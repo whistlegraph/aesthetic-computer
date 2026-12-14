@@ -1,3 +1,4 @@
+import { commentVoice } from './comment-voice.mjs';
 import { promptLayer } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
@@ -1149,6 +1150,8 @@ let chatLog = []; // { at, handle, name, colors, text, vox }
 // 🗣️ A line said aloud (2026-12-12, @jeffrey: "so what i enter is what i say"): the room sends a voiced handle's line back with its audio and word times (server.mjs `voiced`, vox-line.mjs).
 // It plays once as it arrives, from its speaker's mouth; the chip after the line in the chat plays it again (a press while it plays stops it).
 let voxLine = null; // { line, seat, words, wordIndex, voice (sfx.speech) }: the one line being said
+const liveComments = commentVoice(window);
+document.addEventListener('visibilitychange', () => { if (document.hidden) liveComments.stop(); });
 const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
 function voxStop() { voxLine?.voice?.stop(); voxLine = null; }
 const voxMouth = (at) => {
@@ -1156,6 +1159,7 @@ const voxMouth = (at) => {
   return p ? { x: p.x, y: p.y - 0.12, z: p.z } : null; // (the mouth, under the eyes)
 };
 async function voxPlay(line) {
+  liveComments.stop();
   if (!line?.vox) return;
   if (voxLine?.line === line) return voxStop();
   voxStop();
@@ -3627,7 +3631,10 @@ function connect(adopt = null) {
     if (data.type === 'episode-status') episodeStatus(data.text);
     if (data.type === 'said' && typeof data.text === 'string') {
       chatLog = [...chatLog, { at: performance.now(), room, handle: data.handle || null, name: data.name || null,
-        colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
+        source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
+      if (data.source === 'tiktok' && seat >= 0 && selfMember?.handle === 'jeffrey' && sfx.ready && !voxLine)
+        liveComments.say(data, sfx.masterVolume?.gain.value);
+      if (seat >= 0 && data.seat === seat) liveComments.stop();
       sfx.ringMove(data.seat === seat ? 5 : 8);
       // 💬 (this page's own line, taken by the room: said in the partition's chat too, with where its body stands in the lattice)
       if (data.seat === seat && seat >= 0 && partition(room)?.chat && player) {

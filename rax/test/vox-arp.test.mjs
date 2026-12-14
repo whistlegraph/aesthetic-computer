@@ -44,6 +44,7 @@ test('only seated host playback gets the harmony, exactly once across replays', 
   const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('function voxFrame()'));
   let passes = 0, plays = 0;
   const playback = runInNewContext(source + '\nvoxPlay', {
+    window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
     seat: -1, player: null, snapshot: null, voxTokenize: () => [],
     fetch: () => Promise.resolve({ok:true, arrayBuffer: () => new ArrayBuffer(1)}),
     sfx: { ready: true, audio: { decodeAudioData: () => Promise.resolve({

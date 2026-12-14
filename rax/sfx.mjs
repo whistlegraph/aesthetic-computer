@@ -333,7 +333,7 @@ export class Sfx {
         const a = this.audio = new AudioContext();
         this.output = a.createGain();
         this.output.gain.value = 1;
-        const volume = a.createGain();
+        const volume = this.masterVolume = a.createGain();
         let level;
         try { level = window.parent !== window && window.parent.acGetVolume ? window.parent.acGetVolume() : localStorage.getItem('ac-volume'); } catch {}
         volume.gain.value = level == null ? 1 : unit(Number(level), 1);
