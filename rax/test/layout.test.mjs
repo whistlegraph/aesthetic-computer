@@ -57,3 +57,28 @@ test('three quick taps of crouch duck, lay and then go limp, and a fourth stands
     assert.equal(p.prone, undefined);
   }
 });
+
+test('three duck presses enter rag immediately from sitting, standing or midair and replay identically', () => {
+  const ground={...spawn(0),x:0,z:0,onGround:true};
+  for (const start of [ground,{...ground,sitting:true},{...ground,y:40,onGround:false}]) {
+    const inputs=Array.from({length:33},(_,i)=>command({
+      seq:i+1, yaw:0, pitch:0, right:0, fwd:i===32?1:0, buttons:0, posturePress:i%16===0,
+    }));
+    const p=inputs.reduce((p,c)=>step(p,c),start);
+    assert.ok(p.rag && p.limp && !p.sitting && p.ragAmount>0);
+    assert.equal(p.vz,0);
+    assert.deepEqual(reconcile(start,inputs,0).player,p);
+    const up=step(p,tap);
+    assert.ok(!up.limp && !up.rag && !up.layout && !up.prone);
+  }
+});
+
+test('holding duck is one press, and a late third press straightens', () => {
+  let p=step({...spawn(0),x:0,z:0,onGround:true},tap);
+  for(let i=0;i<30;i++) p=step(p,{buttons:2});
+  assert.ok(!p.layout && !p.rag);
+  p=twice(step(p));
+  for(let i=0;i<30;i++) p=step(p);
+  p=step(p,tap);
+  assert.ok(!p.layout && !p.rag);
+});

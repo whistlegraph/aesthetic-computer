@@ -491,8 +491,7 @@ function posture(body, cmd, active, headroom, cfg) {
       body.postureWindow = 17;
     } else body.postureWindow = 17;
   }
-  if (body.prone && (cmd.buttons & 1) && headroom()) {
-    delete body.limp;
+  if (body.prone && !body.limp && (cmd.buttons & 1) && headroom()) {
     delete body.prone;
     delete body.layout;
   }
@@ -672,7 +671,6 @@ function sink(player) {
 }
 
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds) {
-  if (player.limp && !cmd.rag) cmd = { ...cmd, rag: true };
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
   const WALLS = wallsOf(half);
@@ -845,7 +843,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const onMat = inPit(player) && Math.abs(feet - trampolineHeight(trampoline, player.x, player.z)) < .015;
   const grounded = player.onGround && (!!player.trampoline || onMat || (feet < floorHere + .02 && (!slab?.round || feet >= slab.yMin)) || !!support || dome !== null);
   const step = (grounded || afloat) && !(cmd.buttons & 1) ? 0.32 : 0.001;
-  const sitting = !player.prone && !player.layout && !flat && !afloat && grounded && !(cmd.buttons & 1) &&
+  const sitting = !cmd.posturePress && !player.prone && !player.layout && !flat && !afloat && grounded && !(cmd.buttons & 1) &&
     !cmd.fwd && !cmd.right && (player.sitting || (cmd.sit && (cmd.buttons & 2)));
   if (sitting) cmd = { ...cmd, buttons: (cmd.buttons || 0) | 2 };
   // 🛤️ (Beside the walkway's rail, bowl-walk.mjs: a body meets its circle, after the step, and not its posts.)
@@ -883,6 +881,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     player.x > b.xMin - CFG.playerRadius && player.x < b.xMax + CFG.playerRadius &&
     player.z > b.zMin - CFG.playerRadius && player.z < b.zMax + CFG.playerRadius);
   posture(body, cmd, footwork && !body.balloon && !body.skyEntry && !body.trampoline, headroom, cfg);
+  // Apply this tick's pose so the third tap goes loose and the fourth releases it immediately.
+  if (body.limp) cmd = { ...cmd, rag: true, fwd: 0, right: 0, jumpPressed: false, buttons: 0 };
   const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
   clearSpin(body); // Clear saved spins. Repeated lateral taps are plain strafes.
   const skating = wheel && player.monowheel.type === 'skateboard';

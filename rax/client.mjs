@@ -1033,7 +1033,8 @@ let useQueued = false,
   dropQueued = false,
   throwQueued = false, keyXPressed = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
-let posturePressQueued = false;
+// Several duck taps can arrive between frames. Send one per movement command.
+let posturePresses = 0;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
 const ollie = ollieGesture();
 function popBoard() {
@@ -4995,6 +4996,7 @@ function releaseInput({ keepKeys = false } = {}) {
   if (keepKeys) return;
   liftPieceKeys();
   keys.clear();
+  posturePresses = 0;
   crouchToggled = false;
   firingKeys.clear();
   ollie.reset();
@@ -5301,7 +5303,7 @@ document.addEventListener('keydown', (e) => {
   }
   // (A letter is rax's too — C's lens, F, Q — and one left to the page is an error ding on every repeat in AC's Mac app.)
   if (CONTROL_KEYS.includes(e.code) || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) e.preventDefault();
-  if (!e.repeat && ['KeyC','ControlLeft','ShiftLeft','ShiftRight'].includes(e.code) && !typing() && !chalkMode && !dock && player?.alive && !player.bike && !flat()) posturePressQueued = true;
+  if (!e.repeat && ['KeyC','ControlLeft','ShiftLeft','ShiftRight'].includes(e.code) && !typing() && !chalkMode && !dock && player?.alive && !player.bike && !flat()) posturePresses++;
   if (e.code !== 'KeyZ' || !e.repeat) keys.add(e.code);
   // Keep short taps even when both edges arrive between simulation frames.
   if (!e.repeat && skating() && player.onGround && (e.code === 'KeyS' || e.code === 'KeyW') &&
@@ -7229,7 +7231,7 @@ function step(now, xr) {
     if (building) send({ type: 'cancel-build' });
     if (building || asking) { closeBuild(); document.exitPointerLock(); }
     else if (!chalkMode && !typing() && !dock && !flat() && !wristInput && seat >= 0 && player?.alive && !player.bike) {
-      posturePressQueued = true;
+      posturePresses++;
       sitPressAt = now;
       if (player.trampoline || player.layout || player.prone) {
         crouchToggled = sitWasCrouched = false;
@@ -7806,7 +7808,7 @@ function step(now, xr) {
   else if (ollie.sample(gamepad.fwd + pad.fwd, performance.now())) popBoard();
   const walkRight = prompt.open ? 0 : (dock ? 0 : gamepad.right) + pad.right + (driven?.right || 0) + (tapped?.right || 0);
   if (!player?.alive || player.bike || flat() || dock || typing()) {
-    posturePressQueued = false; crouchToggled = false; sitPressAt = null; sitQueued = false;
+    posturePresses = 0; crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
   if (sitPressAt !== null) {
     if (!gamepad.backHeld) {
@@ -7818,7 +7820,7 @@ function step(now, xr) {
     }
   }
   if (player?.sitting && (walkFwd || walkRight || jumpQueued || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
-    posturePressQueued = false; crouchToggled = false; sitPressAt = null; sitQueued = false;
+    posturePresses = 0; crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
   const padCrouch = player?.onGround && !player.trampoline ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
   const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (padCrouch || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
@@ -7913,7 +7915,7 @@ function step(now, xr) {
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && (!player?.bike || (skating() && c.bike)) && !flat()) c.jumpPressed = jumpQueued;
     if (!typing() && keys.has('KeyJ')) c.rag = true;
-    if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
+    if (posturePresses) { c.posturePress = true; posturePresses--; }
     // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)
     if (!typing() && keys.has('KeyJ')) c.rag = true;
     const onAir = hasWrist() && radioChannel?.id === 'ac' && !player?.phones ? wristVolume : 0;

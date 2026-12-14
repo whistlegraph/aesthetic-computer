@@ -131,7 +131,7 @@ Hold one direction during the spin to drift along the aim. Hold duck to brake: B
 
 Hold J to go limp. Release J to straighten and swim or stand. A third quick tap of B after the lay does the same and holds it. Tap B again to stand.
 
-Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to lay out flat. Tap B once to straighten before touchdown. C, Shift and left Ctrl use the same gesture on keys. A hard flat or head-first landing costs health, and a fatal impact leaves a ragdoll to watch.
+Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to lay out flat. Triple-tap B to enter rag mode on the ground or in the air. Tap B again to straighten. C, Shift and left Ctrl use the same gesture on keys. A hard flat or head-first landing costs health, and a fatal impact leaves a ragdoll to watch.
 
 | Move | Xbox | Keyboard |
 | --- | --- | --- |
