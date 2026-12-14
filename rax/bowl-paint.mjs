@@ -1,12 +1,12 @@
 // One world-space pixel grid for every pigment on the round roof. Tiles are
 // allocated on first contact. Source-over keeps the order of overlapping marks.
+import { WALK } from './bowl-walk.mjs';
 import { BOWL_COURT, bowlHeight, bowlRings } from './skate-bowl.mjs';
 
 export const PAINT_SIZE = 1024,
   PAINT_TILE = 32,
   PAINT_HALF = 14;
 const across = PAINT_SIZE / PAINT_TILE,
-  total = across * across,
   pixels = PAINT_TILE * PAINT_TILE;
 const scale = PAINT_SIZE / (2 * PAINT_HALF);
 
@@ -34,7 +34,24 @@ function bankFrame(x, z, reach) {
   return { nx: x / r, nz: z / r, base: extraRun(r) };
 }
 
-const keyOf = (x, y) => (y >> 5) * across + (x >> 5);
+// Keep the original 32x32 tile IDs and pixel pitch for saved paintings.
+// Append the walkway tiles around them in the larger GPU texture.
+const border = Math.ceil((WALK.outer-PAINT_HALF)*scale/PAINT_TILE);
+export const PAINT_PAD = border*PAINT_TILE;
+export const BOWL_SIZE = PAINT_SIZE + 2*PAINT_PAD;
+export const BOWL_SPAN = BOWL_SIZE / scale;
+const width = BOWL_SIZE / PAINT_TILE;
+export const PAINT_TILES = width * width;
+const ids = new Uint16Array(PAINT_TILES), slots = new Uint16Array(PAINT_TILES);
+let next = across*across;
+for (let slot=0; slot<PAINT_TILES; slot++) {
+  const x = slot%width-border, y = Math.floor(slot/width)-border;
+  const id = x>=0 && x<across && y>=0 && y<across ? y*across+x : next++;
+  ids[slot] = id;
+  slots[id] = slot;
+}
+export const paintSlot = id => slots[id];
+export const keyOf = (x,y) => ids[((y+PAINT_PAD)>>5)*width + ((x+PAINT_PAD)>>5)];
 const offsetOf = (x, y) => ((y & 31) * PAINT_TILE + (x & 31)) * 4;
 const hash = (x, y, seed) => {
   let n = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(seed, 83492791);
@@ -132,7 +149,8 @@ export class BowlPaint {
     if (before.size) this.wash = {revision:this.revision, before};
   }
   pixel(x, y, color, amount, mode = 'normal') {
-    if (!amount || x < 0 || y < 0 || x >= PAINT_SIZE || y >= PAINT_SIZE) return;
+    const pad = this.square ? 0 : PAINT_PAD;
+    if (!amount || x < -pad || y < -pad || x >= PAINT_SIZE+pad || y >= PAINT_SIZE+pad) return;
     const id = keyOf(x, y);
     let tile = this.tiles.get(id);
     if (!tile) {
@@ -163,13 +181,14 @@ export class BowlPaint {
     tile.settled = false;
     this.dirty.add(id);
   }
-  brush(x, z, radius, opacity, apply, frame = this.square ? null : bankFrame(x, z, radius)) {
+  brush(x, z, radius, opacity, apply, frame = this.square ? null : bankFrame(x, z, radius), walkway = false) {
+    const pad = walkway ? PAINT_PAD : 0, limit = ((walkway ? WALK.outer : PAINT_HALF)*scale)**2;
     const cx = (x + PAINT_HALF) * scale,
       cy = (z + PAINT_HALF) * scale,
       r = radius * scale;
-    for (let v = Math.max(0, Math.floor(cy - r)); v <= Math.min(PAINT_SIZE - 1, Math.ceil(cy + r)); v++) {
-      for (let u = Math.max(0, Math.floor(cx - r)); u <= Math.min(PAINT_SIZE - 1, Math.ceil(cx + r)); u++) {
-        if (!this.square && (u + 0.5 - PAINT_SIZE / 2) ** 2 + (v + 0.5 - PAINT_SIZE / 2) ** 2 > (PAINT_SIZE / 2) ** 2)
+    for (let v = Math.max(-pad, Math.floor(cy - r)); v <= Math.min(PAINT_SIZE + pad - 1, Math.ceil(cy + r)); v++) {
+      for (let u = Math.max(-pad, Math.floor(cx - r)); u <= Math.min(PAINT_SIZE + pad - 1, Math.ceil(cx + r)); u++) {
+        if (!this.square && (u + 0.5 - PAINT_SIZE / 2) ** 2 + (v + 0.5 - PAINT_SIZE / 2) ** 2 > limit)
           continue;
         const dx = (u + 0.5 - cx) / scale, dz = (v + 0.5 - cy) / scale;
         let amount = 0;
@@ -215,7 +234,7 @@ export class BowlPaint {
         if (Math.min(sections - 1, Math.floor(along * sections)) !== n) return;
         const d = Math.hypot(px - along * vx, pz - along * vz);
         if (d <= radius + .015) return opacity(u,v,d,along);
-      }, (u,v,amount) => this.pixel(u,v,color,amount,mode), frame);
+      }, (u,v,amount) => this.pixel(u,v,color,amount,mode), frame, !this.square && stroke?.[0] === 'spray');
     }
     // Only the room records strokes. Capture the tiles' input revisions
     // before finish stamps them all with the same output revision.
@@ -243,7 +262,7 @@ export class BowlPaint {
       // A wet center on contact, with room in the feathered edge for
       // successive passes to build both coverage and opacity.
       return Math.round((38+176*mist)*pressure*(.84+.32*grain));
-    }, this.onStroke && ['spray', from, to, color, seed, distance]);
+    }, ['spray', from, to, color, seed, distance]);
   }
   chalk(from, to, swatch, seat, speed = 2, pressure = 1, previousPressure = pressure) {
     const red = Math.round((swatch >> 16) * 0.64 + 255 * 0.36);
@@ -320,7 +339,7 @@ export class BowlPaint {
     if (
       !Number.isInteger(id) ||
       id < 0 ||
-      id >= total ||
+      id >= (this.square ? across*across : PAINT_TILES) ||
       !Number.isSafeInteger(rev) ||
       rev < 1 ||
       (this.tiles.get(id)?.rev || 0) >= rev
@@ -401,7 +420,7 @@ export class LocalBowlPaint extends BowlPaint {
   // Decode before publishing. Never roll back a newer live mark or paint over
   // a local spray preview while its server confirmation is in flight.
   restore(rows) {
-    if (!Array.isArray(rows) || rows.length > total) return 0;
+    if (!Array.isArray(rows) || rows.length > PAINT_TILES) return 0;
     const saved = new BowlPaint();
     for (const row of rows)
       if (!Array.isArray(row) || !saved.apply(row)) return 0;

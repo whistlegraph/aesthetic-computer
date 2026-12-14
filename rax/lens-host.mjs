@@ -18,7 +18,7 @@ export { unlens, lensWide } from './planet.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader } from './platform-material.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
-import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
+import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
@@ -254,7 +254,7 @@ ${seaWireShader(true)}
     }
     if (bowl || at == i32(layer.flagstone)) {
       let ground = select(flagstoneGround(uv), uv * 15., bowl);
-      let coord = clamp(ground/28.+.5,vec2f(.5/${PAINT_SIZE}.),vec2f(1.-.5/${PAINT_SIZE}.)) * vec2f(1.,.5);
+      let coord = clamp(ground/${BOWL_SPAN}+.5,vec2f(.5/${BOWL_SIZE}.),vec2f(1.-.5/${BOWL_SIZE}.)) * vec2f(1.,.5);
       var paint = textureSampleLevel(bowlPigment,pixel,coord,0.);
       if (layer.washMix > 0. && paint.a > 0.) {
         paint = mix(paint,textureSampleLevel(bowlPigment,pixel,coord+vec2f(0.,.5),0.),layer.washMix);
@@ -1063,8 +1063,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const { device } = this;
     this.pictures = device.createTexture({ size: [TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_LAYERS], format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-    this.bowlUploads=new BowlUploads();
-    this.bowlTexture=device.createTexture({size:[PAINT_SIZE,2*PAINT_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+    this.bowlUploads=new BowlUploads(true);
+    this.bowlTexture=device.createTexture({size:[BOWL_SIZE,2*BOWL_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
     this.bowlView=this.bowlTexture.createView();
     this.deckUploads=new BowlUploads();
     this.deckTexture=device.createTexture({size:[PAINT_SIZE,PAINT_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});

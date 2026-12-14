@@ -128,9 +128,20 @@ export function bowlRay(o, d, max, half) {
 export const BOWL_CHALK_REACH = 4.5;
 export const SPRAY_REACH = 7;
 export const SPRAY_INK = 0xff167d;
-export function bowlChalkPoint(origin, dir, half, reach = BOWL_CHALK_REACH) {
+// Only paint rays include the flat walkway. Keep the nearest visible face
+// so the lip still blocks a spray directed through the bank.
+export function bowlPaintRay(origin, dir, reach, half, walk) {
   const hit = bowlRay(origin, dir, reach, half);
+  if (!walk || dir.y >= 0) return hit;
+  const t = (walk.y-origin.y)/dir.y;
+  if (t < 0 || t > (hit?.t ?? reach)) return hit;
+  const r = Math.hypot(origin.x+dir.x*t, origin.z+dir.z*t);
+  return r >= walk.inner && r <= walk.outer ? {t, normal:{x:0,y:1,z:0}, walk:true} : hit;
+}
+
+export function bowlChalkPoint(origin, dir, half, reach = BOWL_CHALK_REACH, walk) {
+  const hit = bowlPaintRay(origin, dir, reach, half, walk);
   if (!hit || hit.normal.y <= 0) return null;
   const x = origin.x + dir.x * hit.t, z = origin.z + dir.z * hit.t;
-  return { x, y: bowlHeight(x,z,half), z };
+  return { x, y: hit.walk ? walk.y : bowlHeight(x,z,half), z };
 }

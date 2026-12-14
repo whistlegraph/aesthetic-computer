@@ -3,7 +3,7 @@ import { promptLayer } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
-import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
+import { bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
@@ -42,7 +42,7 @@ import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
-import { POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
+import { WALK, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -4121,13 +4121,14 @@ function canMarkBowl() {
   return room === STAGE && (heldKind() === 'chalk' || heldKind()==='spraypaint') && seat >= 0 && player?.alive && !player.bike &&
     sheetOpen && !down && !away && !typing() && !radial.open && !wristControls() && !dock && !replay;
 }
+const sprayWalk = walls => heldKind() === 'spraypaint' && walls.some(b => b.walk === 'deck') ? WALK : null;
 // Capture a surface point while the pointer and camera still describe the same frame.
 function chalkSurface(pointer, distant = false) {
   const eye = view.aimOrigin(), ray = pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
   if (!eye || !ray) return null;
   const reach = Math.hypot(eye.x-player.x,eye.y-player.y,eye.z-player.z) +
     (distant ? half()*2 : drawingReach());
-  const walls = fixedBoxes(), marble = bowlRay(eye,ray,reach,half());
+  const walls = fixedBoxes(), marble = bowlPaintRay(eye,ray,reach,half(),sprayWalk(walls));
   const stone = platformTopRay(walls,eye,ray,marble?.t ?? reach);
   const hit = stone || marble;
   if (!hit || (!stone && hit.normal.y<=0)) return null;
@@ -4153,7 +4154,7 @@ function chalkContact(at,stone) {
   if (distance < .01 || distance > drawingReach()) return null;
   const dir={x:dx/distance,y:dy/distance,z:dz/distance};
   const walls=fixedBoxes();
-  const reachable=stone ? platformTopRay(walls,player,dir,drawingReach()) : bowlChalkPoint(player,dir,half(),drawingReach());
+  const reachable=stone ? platformTopRay(walls,player,dir,drawingReach()) : bowlChalkPoint(player,dir,half(),drawingReach(),sprayWalk(walls));
   if (!reachable || Math.hypot(reachable.x-at.x,reachable.z-at.z) > .06) return null;
   const blockers=[...walls, ...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)];
   if (blockers.some(b => !b.slab && (rayBox(player,dir,b,distance) < distance-.03))) return null;

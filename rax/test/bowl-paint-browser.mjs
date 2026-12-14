@@ -9,6 +9,16 @@ let browser;
 const fixture = `import {createView} from './view.mjs';
 import {STAGE,STAGE_HALF} from './world.mjs';
 import {BowlPaint} from './bowl-paint.mjs';
+// Exercise the WebGPU paint pipeline on headless software adapters too.
+if (!location.search) {
+  const {LensScene3D}=await import('./lens-host.mjs');
+  LensScene3D.create=async(canvas,options)=>{
+    const device=await (await navigator.gpu.requestAdapter()).requestDevice();
+    const host=new LensScene3D(canvas,device,options);
+    await host.ready;
+    return host;
+  };
+}
 const view=await createView(document.querySelector('#game'));let paint=new BowlPaint();
 window.draw=async(mode)=>{
   if(mode===1) {
@@ -16,8 +26,11 @@ window.draw=async(mode)=>{
     paint.line({x:0,z:11.1},{x:0,z:12.4},.26,0xff00ff,255);
   }
   if(mode===2) paint=new BowlPaint();
-  for(let i=0;i<28;i++){
-    view.render({players:[],seat:-1,me:null,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera:{x:0,y:4.6,z:8.1,yaw:0,pitch:-41},worldTime:10,bare:true,shadows:false,bowlPaint:paint});
+  if(mode===3) paint.spray({x:-15.2,z:-.7},{x:-15.2,z:.7},0xff00ff,71,1.7);
+  // Hold the tide between waves so foam never covers the test mark.
+  const camera=mode>=3 ? {x:-15.2,y:6.1,z:-.65,yaw:0,pitch:-72} : {x:0,y:4.6,z:8.1,yaw:0,pitch:-41};
+  for(let i=0;i<6;i++){
+    view.render({players:[],seat:-1,me:null,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,windSeconds:Date.UTC(2026,11,13)/1000+44,worldTime:10,bare:true,shadows:false,bowlPaint:paint});
     await new Promise(requestAnimationFrame);
   }
   return document.querySelector('#game').raxStats.backend;
@@ -26,7 +39,7 @@ try {
   await app.ready;
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu'] });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu','--use-angle=gl','--ignore-gpu-blocklist'] });
   for (const backend of ['webgpu', 'webgl2', 'canvas2d']) {
     const page = await browser.newPage({ viewport: { width: 640, height: 360 } }),
       errors = [];
@@ -63,8 +76,8 @@ try {
     const count = async (mode) => {
       assert.equal(await page.evaluate((m) => draw(m), mode), backend);
       const file =
-        process.env.RAX_BOWL_PAINT_CAPTURE && mode === 1
-          ? process.env.RAX_BOWL_PAINT_CAPTURE + '-' + backend + '.png'
+        process.env.RAX_BOWL_PAINT_CAPTURE && (mode === 1 || mode === 3)
+          ? process.env.RAX_BOWL_PAINT_CAPTURE + (mode === 3 ? '-deck-' : '-') + backend + '.png'
           : undefined;
       const { data } = PNG.sync.read(await page.screenshot({ path: file }));
       let n = 0;
@@ -74,8 +87,11 @@ try {
     };
     const clean = await count(0),
       painted = await count(1),
-      reset = await count(2);
-    console.log(backend, { clean, painted, reset });
+      reset = await count(2),
+      deck = await count(4),
+      sprayed = await count(3);
+    console.log(backend, { clean, painted, reset, deck, sprayed });
+    assert(sprayed > deck + 30, backend + ' shows spray on the walkway');
     assert(painted > clean + 50, backend + ' shows the bank mark');
     assert(reset <= clean + 5, backend + ' clears the old source');
     assert.deepEqual(errors, []);

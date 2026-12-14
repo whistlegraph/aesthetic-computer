@@ -1,4 +1,4 @@
-import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
+import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, paintSlot } from './bowl-paint.mjs';
 
 // Fade during the two seconds the incoming breaker fills the bowl.
 export function washWeight(source, now = performance.now()) {
@@ -11,6 +11,9 @@ export function washWeight(source, now = performance.now()) {
 // One transparent atlas per viewing camera. A full state replacement may
 // delete tiles, including when a spectator walks to another room.
 export class BowlUploads {
+  constructor(walkway = false) {
+    this.walkway = walkway;
+  }
   source = null;
   generation = -1;
   seen = new Map();
@@ -22,9 +25,12 @@ export class BowlUploads {
     const start = source?.fade && this.fade !== source.fade;
     this.fade = source?.fade;
     if (!start && source === this.source && source?.generation === this.generation) return;
-    const across = PAINT_SIZE / PAINT_TILE;
-    const tile = (id, bytes) =>
-      write((id % across) * PAINT_TILE, Math.floor(id / across) * PAINT_TILE, bytes);
+    const size = this.walkway ? BOWL_SIZE : PAINT_SIZE;
+    const across = size / PAINT_TILE;
+    const tile = (id, bytes, offset = 0) => {
+      const slot = this.walkway ? paintSlot(id) : id;
+      write((slot % across) * PAINT_TILE, Math.floor(slot / across) * PAINT_TILE + offset, bytes);
+    };
     if (source !== this.source || source?.epoch !== this.epoch) {
       for (const id of this.seen.keys()) if (!source?.tiles.has(id)) tile(id, this.clear);
       this.seen.clear();
@@ -33,7 +39,7 @@ export class BowlUploads {
       const changed = this.seen.get(id) !== entry.rev;
       if (!changed && !start) continue;
       if (changed) tile(id, entry.bytes);
-      if (this.fade) tile(id + across*across, source.beforeWash(id,entry.bytes));
+      if (this.fade) tile(id, source.beforeWash(id,entry.bytes), size);
       this.seen.set(id, entry.rev);
     }
     this.source = source;

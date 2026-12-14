@@ -4,7 +4,7 @@ import { BANK_LAYER } from './bank-reflection.mjs';
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
 import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { flagstoneGround } from './flagstones.mjs';
-import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
+import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
 import { washWeight } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
@@ -239,11 +239,13 @@ export class CanvasScene {
             }
             const pigment=onStone?this.platformPaint:(bowl || stonePaint)?this.bowlPaint:null;
             if (pigment) {
-              const x=Math.min(PAINT_SIZE-1,Math.max(0,Math.floor(pu*PAINT_SIZE))), y=Math.min(PAINT_SIZE-1,Math.max(0,Math.floor(pv*PAINT_SIZE)));
-              const id=Math.floor(y/PAINT_TILE)*(PAINT_SIZE/PAINT_TILE)+Math.floor(x/PAINT_TILE);
+              const pad=onStone ? 0 : PAINT_PAD;
+              const x=Math.min(PAINT_SIZE+pad-1,Math.max(-pad,Math.floor(pu*PAINT_SIZE)));
+              const y=Math.min(PAINT_SIZE+pad-1,Math.max(-pad,Math.floor(pv*PAINT_SIZE)));
+              const id=keyOf(x,y);
               const tile=pigment.tiles.get(id);
               if (tile) {
-                const k=((y%PAINT_TILE)*PAINT_TILE+x%PAINT_TILE)*4, b=tile.bytes;
+                const k=((y & 31)*PAINT_TILE+(x & 31))*4, b=tile.bytes;
                 const wash=this.washMix && pigment.fade?.tiles.get(id);
                 const aged=wash && wash.after;
                 if (aged && (aged===b || (aged[k]===b[k] && aged[k+1]===b[k+1] && aged[k+2]===b[k+2] && aged[k+3]===b[k+3]))) {

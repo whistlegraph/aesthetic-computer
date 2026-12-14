@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
-import { BowlPaint } from './bowl-paint.mjs';
+import { BowlPaint, PAINT_TILES } from './bowl-paint.mjs';
 
 const zip = promisify(gzip),
   unzip = promisify(gunzip);
@@ -24,10 +24,10 @@ export class BowlPaintStore {
       if (e.code === 'ENOENT') return;
       throw e;
     }
-    const rows = JSON.parse(await unzip(disk, { maxOutputLength: 8 << 20 }));
+    const rows = JSON.parse(await unzip(disk, { maxOutputLength: 12 << 20 }));
     if (
       !Array.isArray(rows) ||
-      rows.length > 1024 ||
+      rows.length > PAINT_TILES ||
       !rows.every((row) => Array.isArray(row) && this.map.apply(row))
     )
       throw Error('Invalid bowl paint checkpoint');

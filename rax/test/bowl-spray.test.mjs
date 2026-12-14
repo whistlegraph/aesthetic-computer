@@ -4,7 +4,8 @@ import {guestShot} from '../flyover.mjs';
 import {EYE_RADIUS,drawGuestEye} from '../spectator-models.mjs';
 import assert from 'node:assert/strict';
 import {Match} from '../match.mjs';
-import {BowlPaint} from '../bowl-paint.mjs';
+import {BowlPaint,LocalBowlPaint,PAINT_SIZE,PAINT_TILE,keyOf} from '../bowl-paint.mjs';
+import {WALK,walkBoxes} from '../bowl-walk.mjs';
 import {sprayGrip,gripPoint} from '../sights.mjs';
 import {cssColors} from '../../system/public/aesthetic.computer/lib/num.mjs';
 import {sprayFor,waveSprays} from '../armory.mjs';
@@ -205,4 +206,56 @@ test('seven trios rotate through 21 distinct AC palette colors', () => {
   assert.equal(new Set(colors).size, 21);
   for (const color of colors) assert.ok(palette.has(color));
   assert.equal(sprayFor(STAGE)[0].sprayColor, colors[0]);
+});
+
+test('the room accepts spray on the visible walkway within reach',()=>{
+  const m=new Match(), [object]=waveSprays(3,[]);
+  m.half=STAGE_HALF;
+  m.setStageScheme('practice');
+  const slab={...slabOf(STAGE_HALF),ship:true,round:STAGE_HALF};
+  m.setWalls([slab,...walkBoxes()]);
+  m.bowlPaint=new BowlPaint();
+  m.setObjects([object]);
+  const seat=m.join(), can=m.items.get(object.id), p=m.seats[seat].player;
+  can.holder=seat;
+  Object.assign(p,{x:14.5,y:WALK.y+CFG.eyeHeight,z:0});
+  const dest={x:15.3,y:WALK.y,z:.1};
+  assert.deepEqual(m.bowlChalk(p,dest),dest);
+  assert.equal(m.bowlChalk(p,{...dest,y:0}),null);
+  assert.equal(m.bowlChalk(p,{...dest,x:16.35}),null,'behind rail');
+  assert.equal(m.bowlChalk(p,{...dest,x:17}),null,'outside walkway');
+  Object.assign(p,{x:0,z:14});
+  assert.equal(m.bowlChalk(p,{...dest,x:0,z:15.2}),null,'under pad');
+  assert.equal(m.bowlChalk(p,dest),null,'out of reach');
+  Object.assign(p,{x:14.5,z:0});
+  m.setWalls([slab]);
+  assert.equal(m.bowlChalk(p,dest),null,'no deck in room');
+});
+
+test('walkway preview, room spray and restored paint agree around the ring',()=>{
+  const room=new BowlPaint(), local=new LocalBowlPaint(), restored=new LocalBowlPaint();
+  let seq=0;
+  for(const [x,z] of [[15.2,0],[-15.2,0],[0,15.2],[0,-15.2],[11,10]]) {
+    const point={x,y:WALK.y,z};
+    room.spray(null,point,0xff00ff,123,2);
+    local.preview(100,point,0xff00ff,123,2,++seq);
+    assert.equal(room.revision,seq);
+  }
+  assert.equal(restored.restore([...room.tiles.keys()].map(id=>room.packet(id))),seq);
+  for (const [id,tile] of room.tiles) {
+    assert.deepEqual(local.tiles.get(id).bytes,tile.bytes);
+    assert.deepEqual(restored.tiles.get(id).bytes,tile.bytes);
+  }
+});
+
+test('spray crosses the lip without moving existing paint tiles',()=>{
+  const paint=new BowlPaint();
+  paint.spray({x:13.85,z:0},{x:14.6,z:0},0xff00ff,71,1.7);
+  const v=PAINT_SIZE/2;
+  assert.equal(keyOf(PAINT_SIZE-1,v),16*32+31);
+  assert.ok(keyOf(PAINT_SIZE,v)>=1024);
+  for(let u=PAINT_SIZE-2;u<PAINT_SIZE+2;u++) {
+    const tile=paint.tiles.get(keyOf(u,v));
+    assert.ok(tile.bytes[4*(u%PAINT_TILE)+3]>0);
+  }
 });

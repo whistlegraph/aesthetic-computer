@@ -285,12 +285,14 @@ export class Match {
     }
     const x = Math.round(at.x * 100) / 100, z = Math.round(at.z * 100) / 100;
     const board=this.stageScheme === 'flying-heads' ? paintPlatformAt(this.walls,x,z,at.y,.18) : null;
-    const y = board ? board.yMax : bowlHeight(x,z,this.half);
-    if ((!board && Math.hypot(x,z)>this.half) || Math.abs(y-at.y) > .15) return null;
+    const walk = tool === 'spraypaint' && this.walkway ? WALK : null;
+    const r = Math.hypot(x,z);
+    const y = board ? board.yMax : walk && r > this.half ? walk.y : bowlHeight(x,z,this.half);
+    if ((!board && r > (walk?.outer ?? this.half)) || Math.abs(y-at.y) > .15) return null;
     const dx=x-p.x, dy=y-p.y, dz=z-p.z, distance=Math.hypot(dx,dy,dz);
     if (distance < .01 || distance > reach) return null;
     const dir = {x:dx/distance, y:dy/distance, z:dz/distance};
-    const point = board ? platformTopRay(this.walls,p,dir,reach) : bowlChalkPoint(p,dir,this.half,reach);
+    const point = board ? platformTopRay(this.walls,p,dir,reach) : bowlChalkPoint(p,dir,this.half,reach,walk);
     if (!point || Math.hypot(point.x-x,point.z-z) > .06) return null;
     const before = distance-.03;
     const boxes = [...this.walls, ...objectBoxes(this.objects,this.tick/HZ)];

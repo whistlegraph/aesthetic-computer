@@ -20,7 +20,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 import { DECK_MIRROR_LAYER, flagstoneLightShader } from './platform-material.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
-import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
+import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { ResidentGL, RESIDENT_VERTEX_GL } from './resident.mjs';
@@ -250,7 +250,7 @@ void main() {
     }
     if (bowl || at == flagstone) {
       vec2 ground = bowl ? uv * 15. : flagstoneGround(uv);
-      vec2 coord = clamp(ground/28.+.5,.5/${PAINT_SIZE}.,1.-.5/${PAINT_SIZE}.) * vec2(1.,.5);
+      vec2 coord = clamp(ground/${BOWL_SPAN}+.5,.5/${BOWL_SIZE}.,1.-.5/${BOWL_SIZE}.) * vec2(1.,.5);
       vec4 paint = textureLod(bowlPigment,coord,0.);
       if (washMix > 0. && paint.a > 0.) {
         paint = mix(paint,textureLod(bowlPigment,coord+vec2(0.,.5),0.),washMix);
@@ -936,10 +936,10 @@ export class LensScene3DGL {
     this.deckTexture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);
     gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,PAINT_SIZE,PAINT_SIZE);
-    this.bowlUploads=new BowlUploads();
+    this.bowlUploads=new BowlUploads(true);
     this.bowlTexture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
-    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,PAINT_SIZE,2*PAINT_SIZE);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,BOWL_SIZE,2*BOWL_SIZE);
     const sampler = (filter) => {
       const made = gl.createSampler();
       gl.samplerParameteri(made, gl.TEXTURE_MAG_FILTER, filter); gl.samplerParameteri(made, gl.TEXTURE_MIN_FILTER, filter);

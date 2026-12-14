@@ -85,9 +85,10 @@ export function railStop(before, next, feet, radius) {
 // Drawn with a model's own `quad` and `tri` (paint.mjs): the deck in the rim's
 // stone, brackets under it, the rail in the coping's chrome, a lit drum a pad.
 const PAD_INKS = [0xffe066, 0x65f8f9, 0xff7a1a, 0xff78c8, 0x8ef07a];
-export function drawWalk({ quad, tri }, { stone, metal, tint }) {
+export function drawWalk({ quad, tri }, { stone, deck, metal, tint }) {
   const { inner, outer, y, thick, rail } = WALK, sides = BOWL_SIDES, low = y - thick;
-  const paved = corners => ({ texture: stone, uv: corners.map(([x, , z]) => [x / 3.2, z / 3.2]) });
+  // Zero rotation in flagstoneGround recovers world coordinates for paint.
+  const paved = corners => ({ texture: deck, uv: corners.map(([x, , z]) => [x / 1.7, z / 1.7]) });
   for (let k = 0; k < sides; k++) {
     const a = k * TURN / sides, b = (k + 1) * TURN / sides, lit = .72 + .28 * Math.cos((k + .5) * TURN / sides - 2.4);
     const [ix0, iz0] = at(a, inner), [ix1, iz1] = at(b, inner), [ox0, oz0] = at(a, outer), [ox1, oz1] = at(b, outer);
