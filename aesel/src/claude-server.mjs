@@ -35,7 +35,7 @@
 // prompt — but the prompt, not the kernel, is the boundary. See
 // docs/local-contract.md.
 import {spawnBridge as spawn} from './bridge-process.mjs';
-import { mcpConfig, SERVER_NAME } from "./tool-config.mjs";
+import { mcpConfig, SERVER_NAME, BROWSER_NAME } from "./tool-config.mjs";
 import {usageCounts, usageReceipt} from "./usage-receipt.mjs";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -304,7 +304,7 @@ export class ClaudeServer extends EventEmitter {
       args.push("--tools", "", "--mcp-config", JSON.stringify(this.clientMcp), "--allowedTools", "mcp__phone");
     } else if (this.tools) {
       args.push("--mcp-config", JSON.stringify(mcpConfig(this.cwd,this.environment)));
-      args.push("--allowedTools", `mcp__${SERVER_NAME}`, 'mcp__aesel-media');
+      args.push("--allowedTools", `mcp__${SERVER_NAME}`, 'mcp__aesel-media', `mcp__${BROWSER_NAME}`);
     }
     if (this.developerInstructions) {
       args.push("--append-system-prompt", this.developerInstructions);

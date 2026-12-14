@@ -899,6 +899,7 @@ function openEngine({ resume = "" } = {}) {
     developerInstructions: [
       developerInstructions(),
       ...(["claude", "codex"].includes(backend.id) ? [harnessText("live-surface")] : []),
+      ...(["claude", "codex"].includes(backend.id) && process.env.AESEL_BROWSER !== "off" ? [harnessText("browser")] : []),
       ...(["claude", "codex"].includes(backend.id) && memories.available ? [harnessText("person-memory")] : []),
       handoff,
     ].filter(Boolean).join("\n\n"),
