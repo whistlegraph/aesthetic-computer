@@ -13,7 +13,7 @@ export async function handler(event, context) {
 
   // Handle OAuth errors
   if (error) {
-    return respond(400, null, `
+    return respond(400, `
       <!DOCTYPE html>
       <html>
       <head>
@@ -32,12 +32,12 @@ export async function handler(event, context) {
         <p>You can close this window and try again in your terminal.</p>
       </body>
       </html>
-    `, { "content-type": "text/html" });
+    `, { "Content-Type": "text/html" });
   }
 
   // Validate required parameters
   if (!code || !state) {
-    return respond(400, null, `
+    return respond(400, `
       <!DOCTYPE html>
       <html>
       <head>
@@ -52,7 +52,7 @@ export async function handler(event, context) {
         <p>This endpoint should only be accessed via OAuth redirect.</p>
       </body>
       </html>
-    `, { "content-type": "text/html" });
+    `, { "Content-Type": "text/html" });
   }
 
   // Exchange code for tokens
@@ -78,7 +78,7 @@ export async function handler(event, context) {
       const errorData = await tokenResponse.text();
       console.error("Token exchange failed:", errorData);
       
-      return respond(500, null, `
+      return respond(500, `
         <!DOCTYPE html>
         <html>
         <head>
@@ -94,7 +94,7 @@ export async function handler(event, context) {
           <p>Please try again or check the server logs.</p>
         </body>
         </html>
-      `, { "content-type": "text/html" });
+      `, { "Content-Type": "text/html" });
     }
 
     const tokens = await tokenResponse.json();
@@ -107,7 +107,7 @@ export async function handler(event, context) {
     const user = userResponse.ok ? await userResponse.json() : {};
 
     // Return HTML page with tokens embedded (CLI will parse this)
-    return respond(200, null, `
+    return respond(200, `
       <!DOCTYPE html>
       <html>
       <head>
@@ -169,11 +169,11 @@ export async function handler(event, context) {
         </script>
       </body>
       </html>
-    `, { "content-type": "text/html" });
+    `, { "Content-Type": "text/html" });
 
   } catch (err) {
     console.error("Callback error:", err);
-    return respond(500, null, `
+    return respond(500, `
       <!DOCTYPE html>
       <html>
       <head>
@@ -189,6 +189,6 @@ export async function handler(event, context) {
         <p>Please try again or contact support.</p>
       </body>
       </html>
-    `, { "content-type": "text/html" });
+    `, { "Content-Type": "text/html" });
   }
 }
