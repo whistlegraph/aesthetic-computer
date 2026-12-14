@@ -62,3 +62,23 @@ test('glyph cache reads each cluster once, merges pixels and evicts old entries'
   assert.equal(reads, 130);
   assert.deepEqual(chatGlyphCache(() => null)('💜'), []);
 });
+
+test('compact chat previews leave room for others and reopen without losing text', () => {
+  for (const columns of [12, 18, 32, 64]) {
+    for (const text of ['word '.repeat(28).trim(), 'x'.repeat(140), '🌈'.repeat(70)]) {
+      const line = { handle: 'jeffrey', text };
+      const preview = chatLayout(line, columns, true);
+      assert.equal(preview.rows.length, 2);
+      assert.equal(preview.rows[1].at(-1).letters.map(g => g.ch).join(''), '...');
+      for (const run of preview.rows.flat()) {
+        assert(run.offset + run.width + preview.indent <= columns);
+        assert.equal(run.width, run.letters.reduce((w, g) => w + g.width, 0));
+      }
+      const full = chatLayout(line, columns);
+      assert.equal(full.rows.flat().flatMap(r => r.letters.map(g => g.ch)).join(''), text.replaceAll(' ', ''));
+      assert.deepEqual(chatLayout(line, columns, true), preview);
+    }
+    const short = { handle: 'jeffrey', text: 'hi' };
+    assert.deepEqual(chatLayout(short, columns, true).rows, chatLayout(short, columns).rows);
+  }
+});

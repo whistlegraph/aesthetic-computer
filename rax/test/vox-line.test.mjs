@@ -49,7 +49,7 @@ test('a sung subtitle plates the word being said and greys the words to come', (
   for (const ink of [0xff9a76, 0xfffdf4, 0x8d8798, 0x4d431f]) assert.ok(inks.has(ink));
 });
 
-test('spoken chat uses the reel line scale without resizing episode dialogue', () => {
+test('spoken chat uses half the reel line scale without resizing episode dialogue', () => {
   for (const [width, height] of [[1080, 1920], [1280, 720], [390, 800], [320, 180]]) {
     const letterSize = (graphics) => {
       const strokes = [];
@@ -60,7 +60,24 @@ test('spoken chat uses the reel line scale without resizing episode dialogue', (
       return Math.min(...strokes);
     };
     const reel = captionShape('watch this.', width, height).size;
-    for (const said of [-1, 0, 1]) assert.equal(letterSize({ said }), reel);
+    for (const said of [-1, 0, 1]) assert.equal(letterSize({ said }), reel / 2);
     assert.equal(letterSize({}), Math.min(height / 75, width / 92));
+  }
+});
+
+test('long live captions stay on one narrow line and follow the active word', () => {
+  const words = Array(18).fill('hello');
+  for (const [width, height] of [[320, 180], [390, 800], [1280, 720], [1080, 1920]]) {
+    const unit = Math.max(1, Math.round(Math.min(width, height) / 360));
+    for (const said of [0, 8, 17]) {
+      const inks = new Set();
+      episodeInk(width, height, { text: words.join(' '), said }, (x, y, w, h, color) => {
+        assert(x >= width * .26 - 2 * unit && x + w <= width * .74 + 2 * unit);
+        assert(y >= height * .86 - 7 * unit && y + h <= height * .86 + 7 * unit);
+        inks.add(color);
+      });
+      assert.ok(inks.has(0xfffdf4), 'current word remains visible');
+      assert.equal(inks.has(0x8d8798), said !== 17);
+    }
   }
 });

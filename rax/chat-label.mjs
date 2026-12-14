@@ -11,9 +11,9 @@ function cells(s) {
   return segmenter ? Array.from(segmenter.segment(s), g => cell(g.segment)) : Array.from(s, cell);
 }
 
-export function chatLayout(line, columns) {
+export function chatLayout(line, columns, compact = false) {
   const saved = layouts.get(line);
-  if (saved?.columns === columns) return saved;
+  if (saved?.columns === columns && saved.compact === compact) return saved;
   const tiktok = line.source === 'tiktok';
   const title = tiktok ? (line.name || '@viewer').replace(/^TikTok /, '') :
     line.handle ? '@' + line.handle : line.name || 'guest ' + (line.seat + 1);
@@ -44,7 +44,20 @@ export function chatLayout(line, columns) {
       used += glyph.width;
     }
   }
-  const layout = { tiktok, columns, name, indent, rows };
+  // Leave space for other people. Opening chat restores the whole message.
+  if (compact && rows.length > 2) {
+    rows.length = 2;
+    const last = rows[1], limit = room - 3;
+    while (last.length && last.at(-1).offset >= limit) last.pop();
+    const run = last.at(-1);
+    if (run) {
+      while (run.offset + run.width > limit) run.width -= run.letters.pop().width;
+      if (!run.width) last.pop();
+    }
+    const offset = last.length ? last.at(-1).offset + last.at(-1).width : 0;
+    last.push({ index: null, offset, width: 3, letters: cells('...') });
+  }
+  const layout = { tiktok, columns, compact, name, indent, rows };
   layouts.set(line, layout);
   return layout;
 }

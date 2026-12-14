@@ -99,7 +99,7 @@ import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, overheadChat, speechRows } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, ticketRows, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
@@ -4681,6 +4681,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const W = layoutWidth, H = layoutHeight;
     let clockInk = null;
     const markers = [], markerObstacles = [], nameBounds = [];
+    let speechPlaced = false;
     const encounterPanels = [];
     let lockedHead = null, lockedBracket = null, bracketInk = null;
     let cornerHint = null, offerAt = null;
@@ -7112,16 +7113,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (point && Math.abs(point.x) < 1 && Math.abs(point.y) < 1) {
             const u = hud.unit, x = Math.round(point.x * W / 2);
             const y = Math.round((point.y + .32 * headSize * projector.sy / point.depth) * H / 2) + 4 * u;
-            const rows = speechRows(speech.text, Math.min(34, ((W - 2 * hud.safeX) / u - 8) / 6));
-            const w = (Math.max(...rows.map(row => row.length)) * 6 + 7) * u;
-            const h = (rows.length * 11 + 4) * u;
-            markers.push({ id: 'own-speech', mesh: model(({ rect, text }) => {
+            const columns = Math.max(3, Math.floor((W * .45 / u - 4) / 6));
+            const rows = speechRows(speech.text, columns);
+            if (rows.length > 2) {
+              rows.length = 2;
+              rows[1] = rows[1].slice(0, columns - 3) + '...';
+            }
+            const w = (Math.max(...rows.map(smallWidth)) + 4) * u;
+            const h = (rows.length * 9 + 2) * u;
+            markers.push({ id: 'own-speech', mesh: model(({ rect, small }) => {
               rect(-x - w / 2 - u, y - u, 0.000006, w, h, speech.shade);
               rect(-x - w / 2, y, 0.000004, w, h, speech.back);
               rows.forEach((row, k) => {
-                const top = y + h - (4 + 11 * k) * u;
-                text(row, x + u, top - u, 0.000002, u, speech.shade, true);
-                text(row, x, top, 0, u, PAPER, true);
+                const top = y + h - (2 + 9 * k) * u;
+                small(row, x + u, top - u, 0.000002, u, speech.shade);
+                small(row, x, top, 0, u, PAPER);
               });
             }) });
           }
@@ -8430,7 +8436,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           let y = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 64 * unit;
           chatVoxBoxes = [];
           for (const line of [...chat.lines].reverse()) {
-            const layout = chatLayout(line, columns);
+            const layout = chatLayout(line, columns, !chat.open && seat >= 0 && line.seat === seat);
             const { rows, indent } = layout;
             const saying = chat.vox?.line === line ? chat.vox : null;
             for (let k = rows.length - 1; k >= 0; k--) {
@@ -11770,7 +11776,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!at) continue;
         for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= at.x - rect.x; mesh[i + 1] -= at.y - rect.y; }
         const worldOnly = projector.worldOnly;
-        if (id === 'own-speech') projector.worldOnly = false;
+        if (id === 'own-speech') {
+          projector.worldOnly = false;
+          speechPlaced = true;
+        }
         projector.overlay(mesh, W, H);
         projector.worldOnly = worldOnly;
         blocked.push(at);
@@ -11855,7 +11864,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.halvings = 0;
       for (let v = host.scene.vertices, i = from * 18 + 3, end = host.scene.triangleCount * 18; i < end; i += 6) v[i] += 2;
     }
-    if (episodeHud && !xr) {
+    // Keep the lower caption as a fallback when the spoken word can't fit overhead.
+    if (episodeHud && !xr && (!Number.isInteger(episodeHud.said) ||
+        (!speechPlaced && activeSpeechWord(chat?.vox)))) {
       const key = JSON.stringify([W,H,episodeHud]);
       if (episodePlate?.key !== key) {
         const mesh = model(({rect}) => episodeInk(W,H,episodeHud,(x,y,w,h,color) =>

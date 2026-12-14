@@ -99,14 +99,27 @@ export function episodeInk(width, height, graphics, rect) {
   const letters = (text) => Array.from(text.replaceAll('’', "'"), (c) => glyphs[c] || glyphs['?']);
   const measure = (text) => letters(text).reduce((sum, ch) => sum + ch[4], 0);
   const words = graphics.text.split(/\s+/);
-  // Only live speech carries a word index. Match the reel's line captions
-  // (film/overlay.mjs captionShape) before deciding where to wrap.
+  // Live chat gets one short phrase at a time. Keep word indices global
+  // so the highlight and colors carry across phrase boundaries.
   const sung = Number.isInteger(graphics.said);
-  const unit = sung ? 2 * Math.max(1, Math.round(Math.min(width, height) / 360))
+  const unit = sung ? Math.max(1, Math.round(Math.min(width, height) / 360))
     : Math.min(height / 75, width / 92);
-  const maxWidth = width * 0.87;
-  let lines = [graphics.text];
-  if (words.length > 1 && measure(graphics.text) * unit > maxWidth) {
+  const maxWidth = width * (sung ? .48 : .87);
+  let lines = [graphics.text], firstWord = 0;
+  if (sung) {
+    const space = measure(' ');
+    let span = 0, end = 0;
+    for (; end < words.length; end++) {
+      const advance = measure(words[end]);
+      if (span && (span + space + advance) * unit > maxWidth) {
+        if (end > graphics.said) break;
+        firstWord = end;
+        span = 0;
+      }
+      span += (span ? space : 0) + advance;
+    }
+    lines[0] = words.slice(firstWord, end).join(' ');
+  } else if (words.length > 1 && measure(graphics.text) * unit > maxWidth) {
     let best = Infinity;
     for (let i = 1; i < words.length; i++) {
       const pair = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
@@ -125,7 +138,7 @@ export function episodeInk(width, height, graphics, rect) {
   const plain = subtitleInks[graphics.speaker] ?? 0xfff9ee;
   // (Sung: the word being said stands on a plate of its own colour, darkened; the words already said keep their colours; the ones to come wait in grey.)
   if (sung) {
-    let word = 0;
+    let word = firstWord;
     for (const [line, text] of lines.entries()) {
       let x = (width - measure(text) * size) / 2;
       for (const part of text.split(' ')) {
@@ -139,7 +152,7 @@ export function episodeInk(width, height, graphics, rect) {
   // Paint the whole outline first so adjacent strokes stay joined.
   for (const outline of [true, false]) {
     const edge = outline ? Math.max(0.65, size * 0.46) : 0;
-    let word = 0;
+    let word = firstWord;
     for (const [line, text] of lines.entries()) {
       let x = (width - measure(text) * size) / 2;
       const shown = Array.from(text);
