@@ -5107,7 +5107,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const until = me.drowned ? clamp(me.respawnAt/HZ - worldTime, 0, seaHold) : (1-sunk)*SINK_TICKS/HZ + seaHold;
       seaMix = Math.max(.001, (beforeSpawn-until)/crossTime);
       eye = skyEntry(spawn(seat, me.life+1, half));
-      if (!reducedMotion?.matches) eye.y += 3*until + 4*until*until;
+      if (!reducedMotion?.matches) {
+        // A shallow sideways approach gives the deck and sea parallax.
+        // Match both position and velocity at the start of the real drop.
+        const side = direction(eye.yaw + 90), drift = 4*until*until;
+        eye.x += side.x * drift;
+        eye.z += side.z * drift;
+        eye.y += 3*until + 4*until*until;
+      }
       aim = along(eye, direction(eye.yaw, eye.pitch), 100);
     } else if (crossing && me.reborn && seaLife != null && me.life === seaLife+1) {
       seaMix = Math.min(1, (beforeSpawn + Math.max(0, worldTime-me.respawnTick/HZ))/crossTime);

@@ -91,6 +91,8 @@ try {
   assert.ok(lens.crossing < .72 && me().seaTicks > SWIM_TICKS && me().seaTicks < SWIM_TICKS + SINK_TICKS);
   assert.equal(await page.locator('[data-rax-sea-light]').count(),0);
   await page.screenshot({ path: `${out}/sink.png` });
+  await page.waitForFunction(() => window.raxLens?.crossing > .58, null, {timeout:8000});
+  await page.screenshot({ path: `${out}/through.png` });
   for (let i=0;i<400 && me().life===first;i++) await delay(50);
   await page.waitForFunction(() => window.raxLens?.crossing === 0, null, {timeout:8000});
   assert.ok(me().life===first+1 && me().skyEntry);

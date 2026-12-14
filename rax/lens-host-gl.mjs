@@ -551,11 +551,6 @@ void main() {
     outColor = vec4(look(.5 + ndc*vec2(.5,-.5),false), 1.);
     return;
   }
-  vec3 cut = vec3(0.);
-  if (crossing.x > 0.) {
-    cut = tearField(screen, crossing.x);
-    ndc.x += cut.y * crossing.y;
-  }
   vec4 drops = vec4(0.);
   if (spray.y > 0.) {
     vec2 aspect = vec2(sy/sx, 1.);
@@ -811,8 +806,10 @@ void main() {
   }
   rgb = mix(rgb,vec3(.034,.29,.31),poolMix) + vec3(.76,.92,.79)*poolGlint;
   rgb = rgb*(1.-drops.z) + vec3(.86,.96,1.)*drops.w;
-  if (crossing.x > 0.) {
-    rgb = crossSea(screen, rgb, cut, crossing.x, crossing.y);
+  if (crossing.x != 0.) {
+    float invZ = nearness(within ? sharpAt : farAt, within);
+    if (crossing.x < 0.) { outColor = vec4(rgb, sqrt(.5*invZ)); return; }
+    rgb = crossSea(screen, straight, rgb, invZ, crossing.x, crossing.y);
   }
   outColor=vec4(rgb,1.);
 }`;
@@ -1194,9 +1191,19 @@ export class LensScene3DGL {
     gl.bindVertexArray(this.noArray);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (l.saveSea && !this.outputFrame && !this.undertow) {
+      // The opaque canvas loses alpha. Capture the lens with depth in
+      // a separate RGBA target before the HUD, as on WebGPU.
       this.undertow = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, this.undertow);
-      gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, 0, 0, this.canvas.width, this.canvas.height, 0);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, this.canvas.width, this.canvas.height);
+      gl.bindTexture(gl.TEXTURE_2D, this.layers[0].picture);
+      const target = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.undertow, 0);
+      gl.uniform2f(u.crossing, -1, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(target);
     }
     if (strokes?.count && !this.outputFrame) {
       const {made,at}=this.strokeProgram;

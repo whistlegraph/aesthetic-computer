@@ -1,32 +1,61 @@
-// The last submerged view stays on the card. The sky above the player's
-// next spawn is rendered live through it, without a second world draw.
+// Save the submerged view with sqrt(1 / (2*z)) in alpha, the same scale
+// as the scene's distance mask. The incoming view keeps its live depth.
 export function returnShader(wgsl) {
   const scalar = wgsl ? 'let' : 'float', pair = wgsl ? 'let' : 'vec2';
   const v = wgsl ? 'vec2f' : 'vec2', c = wgsl ? 'vec3f' : 'vec3';
-  const fetch = wgsl ? 'textureSampleLevel(undertow, atmosphere, uv, 0.)' :
-    'textureLod(undertow, turned(uv), 0.)';
+  const color = wgsl ? 'let' : 'vec3';
+  const fetch = uv => wgsl ? `textureSampleLevel(undertow, atmosphere, ${uv}, 0.)` :
+    `textureLod(undertow, turned(${uv}), 0.)`;
   return `
-${wgsl ? 'fn tearField(p:vec2f, phase:f32) -> vec3f' : 'vec3 tearField(vec2 p, float phase)'} {
-  // Long diagonal folds, displaced again in narrow horizontal slices.
-  ${scalar} y = p.y - phase*.52;
-  ${scalar} band = floor(y*63.);
-  ${scalar} slip = fract(sin(band*53.17)*731.31)-.5;
-  ${scalar} fold = p.x + .34*y + .14*sin(4.*y + 3.*phase)
-    + .047*sin(15.*y - 4.*phase) + .017*sin(51.*y) + slip*.046;
-  ${scalar} strand = sin(10.*fold + 2.2*phase) + .38*sin(23.*fold - 5.*phase);
-  ${scalar} edge = .5 + .22*fold + .14*strand + .04*slip;
-  ${scalar} pulse = 4.*phase*(1.-phase);
-  return ${c}(phase-edge, pulse*(.023*strand+.054*slip), pulse);
+${wgsl ? 'fn fissure(ray:vec2f, z:f32, lane:f32, width:f32) -> vec3f' :
+  'vec3 fissure(vec2 ray, float z, float lane, float width)'} {
+  // Intersect the view ray with a slanted sheet of broken water. Each
+  // crack stays on its plane as the eye approaches and passes through.
+  ${scalar} hit = z / max(.15, 1. + lane*.24*ray.x - .13*ray.y);
+  ${pair} point = ray * max(0., hit);
+  ${scalar} y = point.y + lane*1.73;
+  ${scalar} chips = fract(sin(floor(y*12.)*53.17)*731.31)-.5;
+  ${scalar} seam = point.x + (.46 + .19*lane)*point.y + .32*sin(y*1.9)
+    + .13*sin(y*5.7) + .048*sin(y*15.) + .096*chips;
+  ${scalar} gap = width - abs(seam) - .12*sin(y*3.1+lane);
+  ${scalar} front = smoothstep(0., .6, hit);
+  ${scalar} distanceToEdge = abs(gap) / (.3 + .13*abs(hit));
+  ${scalar} shine = exp(-distanceToEdge*29.) + .23*exp(-distanceToEdge*4.);
+  return ${c}(mix(1., smoothstep(-.19,.19,gap), front), shine*front,
+    sign(seam)*front*(1.+chips)*exp(-distanceToEdge*1.6));
 }
-${wgsl ? 'fn crossSea(p:vec2f, sky:vec3f, cut:vec3f, phase:f32, motion:f32) -> vec3f' :
-  'vec3 crossSea(vec2 p, vec3 sky, vec3 cut, float phase, float motion)'} {
-  ${pair} xy = p*(1.-.18*phase*motion) - ${v}(cut.y,.26*cut.y)*motion;
-  ${pair} uv = ${v}(.5) + xy*${v}(.5,-.5);
-  ${scalar} rim = exp(-abs(cut.x)*115.) * cut.z * motion;
-  ${scalar} slit = smoothstep(-.11,.11,cut.x);
-  ${scalar} cover = mix(phase,slit,motion*min(1.,cut.z*2.4));
-  ${wgsl ? 'let' : 'vec3'} glint = mix(${c}(.02,.88,1.),${c}(1.,.69,.25),smoothstep(-.01,.01,cut.x));
-  return mix(${fetch}.rgb, sky, cover) + glint * rim * .83;
+${wgsl ? 'fn crossSea(p:vec2f, ray:vec2f, sky:vec3f, invZ:f32, phase:f32, motion:f32) -> vec3f' :
+  'vec3 crossSea(vec2 p, vec2 ray, vec3 sky, float invZ, float phase, float motion)'} {
+  ${pair} axis = ${v}(.5,-.5);
+  ${pair} uv = ${v}(.5) + p*axis;
+  if (motion < .5) { return mix(${fetch('uv')}.rgb, sky, phase); }
+  ${scalar} travel = phase*11.;
+  ${scalar} pulse = 4.*phase*(1.-phase);
+  // The deck reaches the split before the horizon. Depth discontinuities
+  // in the live room cut real silhouettes into the parting water.
+  ${scalar} surface = smoothstep(.009,.034,invZ);
+  ${scalar} width = .03 + phase*1.85 + .63*surface;
+  ${color} a = fissure(ray, 5.-travel, -1., width);
+  ${color} b = fissure(ray, 7.5-travel, 0., width*1.22);
+  ${color} c = fissure(ray, 10.-travel, 1., width*1.47);
+  ${scalar} bend = pulse*(.065*a.z + .044*b.z + .028*c.z);
+  // Sample near and far separately. Warping one UV by its own depth
+  // would stretch the water across the silhouette as it moves.
+  ${pair} drift = (p*.68 + ${v}(.05,.19))*phase;
+  ${pair} distant = uv - axis*(drift*.03 + ${v}(bend,-bend*.45));
+  ${pair} closeUp = uv - axis*drift;
+  ${wgsl ? 'let' : 'vec4'} sea = ${fetch('distant')};
+  ${wgsl ? 'let' : 'vec4'} body = ${fetch('closeUp')};
+  // Fill the water revealed behind a departing surface with deep fog.
+  ${color} deep = mix(sea.rgb, ${c}(.013,.081,.12), smoothstep(.17,.36,sea.a));
+  ${scalar} foreground = smoothstep(.17,.36,body.a)*(1.-smoothstep(.25,.62,phase));
+  ${scalar} opening = a.x*(.24 + b.x*(.23 + .53*c.x));
+  ${scalar} cover = smoothstep(0.,.22,phase)*opening;
+  ${color} glow = ${c}(.16,.92,1.)*a.y + a.x*(${c}(.27,.52,1.)*b.y
+    + b.x*${c}(1.,.69,.32)*c.y);
+  ${color} water = deep + ${c}(.012,.088,.13)*a.x*pulse;
+  ${color} room = mix(water, sky, cover) + glow*pulse*.86;
+  return mix(room, body.rgb, foreground);
 }`;
 }
 

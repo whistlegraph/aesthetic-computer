@@ -537,11 +537,12 @@ fn graded(c: vec3f, at: vec2f) -> vec3f {
   return clamp(g, vec3f(0.), vec3f(1.));
 }
 ${dropletShader(true)}
-struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
-@vertex fn vertex(@builtin(vertex_index) i: u32) -> Out {
+struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @location(1) @interpolate(flat) capture: u32 }
+@vertex fn vertex(@builtin(vertex_index) i: u32, @builtin(instance_index) capture: u32) -> Out {
   var out: Out;
   let corner = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2. - 1.;
   out.position = vec4f(corner, 0., 1.);
+  out.capture = capture;
   out.at = corner; // the screen, -1 to 1, y up
   return out;
 }
@@ -570,11 +571,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   var ndc = flat * vec2f(u.sx, u.sy) * u.wide;
   if (u.blueprint > .5) {
     return vec4f(look(.5 + ndc*vec2f(.5,-.5), false), 1.);
-  }
-  var cut = vec3f(0.);
-  if (u.crossing.x > 0.) {
-    cut = tearField(screen, u.crossing.x);
-    ndc.x += cut.y * u.crossing.y;
   }
   var drops = vec4f(0.);
   if (u.spray.y > 0.) {
@@ -847,8 +843,10 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   }
   rgb = mix(rgb,vec3f(.034,.29,.31),poolMix) + vec3f(.76,.92,.79)*poolGlint;
   rgb = rgb*(1.-drops.z) + vec3f(.86,.96,1.)*drops.w;
-  if (u.crossing.x > 0.) {
-    rgb = crossSea(screen, rgb, cut, u.crossing.x, u.crossing.y);
+  if (in.capture == 1u || u.crossing.x > 0.) {
+    let invZ = nearness(select(farAt, sharpAt, within), within);
+    if (in.capture == 1u) { return vec4f(rgb, sqrt(.5*invZ)); }
+    rgb = crossSea(screen, flat, rgb, invZ, u.crossing.x, u.crossing.y);
   }
   return vec4f(rgb,1.);
 }`;
@@ -1228,7 +1226,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         colorAttachments: [{view, clearValue:clear, loadOp:'clear', storeOp:'store'}],
         depthStencilAttachment: {view:this.depthView, depthClearValue:1, depthLoadOp:'clear', depthStoreOp:'discard', ...stencil},
       });
-      copy.setPipeline(this.lensPipe); copy.setBindGroup(0, this.bind); copy.draw(3); copy.end();
+      copy.setPipeline(this.lensPipe); copy.setBindGroup(0, this.bind); copy.draw(3, 1, 0, 1); copy.end();
       this.undertow = {texture,view};
     }
     // 2. Through the lens to the screen, then the HUD over it, straight.

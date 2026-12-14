@@ -8,7 +8,7 @@ const app = createRaxServer({guests:true});
 await app.ready;
 app.server.listen(0,'127.0.0.1');
 await once(app.server,'listening');
-const browser = await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu']});
+const browser = await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--use-angle=gl','--ignore-gpu-blocklist']});
 try {
   for (const backend of ['Canvas','WebGPU','WebGL']) {
     const page = await browser.newPage();
@@ -16,10 +16,17 @@ try {
     await page.goto('http://127.0.0.1:'+app.server.address().port+'/lens-test');
     await page.evaluate(async backend=>{
       const canvas = document.querySelector('canvas');
-      const host = backend === 'Canvas' ? new (await import('./scene-canvas.mjs')).CanvasScene(canvas, {maxTriangles: 256})
-        : await (backend === 'WebGPU' ? (await import('./lens-host.mjs')).LensScene3D : (await import('./lens-host-gl.mjs')).LensScene3DGL).create(canvas);
+      let host;
+      if (backend === 'Canvas') host = new (await import('./scene-canvas.mjs')).CanvasScene(canvas, {maxTriangles: 256});
+      else if (backend === 'WebGPU') {
+        // Exercise the hardware pipeline even on a software test adapter.
+        const { LensScene3D } = await import('./lens-host.mjs');
+        const adapter = await navigator.gpu.requestAdapter();
+        host = new LensScene3D(canvas, await adapter.requestDevice(), {});
+        await host.ready;
+      } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, warble})=>{
+      window.picture = ({bang, depth, warble, saveSea, crossing, still})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -30,7 +37,7 @@ try {
           host.scene.uvs[i] = depth > 0 ? 1/depth : 0;
           host.scene.uvs[i+1] = -1;
         }
-        const lens = {sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
+        const lens = {saveSea, crossing, still, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
         host.present({clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
         return host.canvas.toDataURL();
       };
@@ -71,6 +78,22 @@ try {
       assert(moved>40,backend+' headphone displacement');
     }
     assert.deepEqual((await earFrame([])).data,silent.data);
+    if (backend !== 'Canvas') {
+      // Identical striped pictures. Change only the distance of one side
+      // of the crossing at a time. A flat screen wipe cannot pass this.
+      const cross = async (sea, sky, still = false) => PNG.sync.read(Buffer.from(
+        (await page.evaluate(([sea,sky,still]) => {
+          window.picture({depth:sea, saveSea:true});
+          return window.picture({depth:sky, crossing:.34, still});
+        }, [sea,sky,still])).split(',')[1], 'base64')).data;
+      const difference = (a,b) => a.reduce((n,v,i) => n + Number(Math.abs(v-b[i]) > 20), 0);
+      const distant = await cross(60,80);
+      assert(difference(distant, await cross(1,80)) > 300, backend+' submerged depth');
+      assert(difference(distant, await cross(60,25)) > 300, backend+' incoming depth');
+      assert.deepEqual(await cross(1,80,true), await cross(60,25,true), backend+' reduced motion');
+      assert.deepEqual((await earFrame([])).data, silent.data, backend+' release the crossing');
+      console.log(backend+' responded to both depth masks and cleared the crossing.');
+    }
     console.log(backend+' warped only surfaces intersecting the 3D wave at centred and offset views.');
     await page.close();
   }
