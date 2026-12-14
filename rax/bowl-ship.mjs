@@ -16,8 +16,9 @@ export function voyage(seconds) {
 const RAD=Math.PI/180;
 export const SEA_PERIOD = 60;
 export const WASH_AT = 10;
+export const DRAIN_AT = 20;
 export const WASH_END = 40;
-const retained = age => smooth((WASH_END-age)/20);
+const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 // Once the front has crossed the court, hold a pool until the drain catches up.
 export const bowlLevel = age => 2.55*smooth((age-9)/3)*retained(age);
 export function tide(seconds) {

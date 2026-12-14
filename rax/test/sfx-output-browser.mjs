@@ -56,6 +56,27 @@ try {
   assert(coast.slow > 0 && coast.slow < coast.right * .5);
   assert.equal(coast.stopped, 0);
   console.log('skateboard dismount', coast);
+  const drain = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const { DRAIN_AT, WASH_END } = await import('/bowl-ship.mjs');
+    const rate = 24000, audio = new OfflineAudioContext(2, 2 * rate, rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.pulseAir = audio.destination;
+    audio.listener.positionY.value = 3;
+    Object.defineProperty(sfx, 'ready', { get: () => true });
+    sfx.drain({age:DRAIN_AT-1});
+    const events = [[.3,(DRAIN_AT+WASH_END)/2],[.6,WASH_END-.5],[.9,WASH_END-.2],[1.2,WASH_END]]
+      .map(([t,age]) => audio.suspend(t).then(() => { sfx.drain({age}); return audio.resume(); }));
+    const [buffer] = await Promise.all([audio.startRendering(), ...events]);
+    const rms = t => Math.sqrt(buffer.getChannelData(0).subarray(t*rate,(t+.2)*rate)
+      .reduce((sum,x) => sum+x*x,0) / (.2*rate));
+    return {full:rms(0), flowing:rms(.32), last:rms(.91), empty:rms(1.5)};
+  });
+  assert.equal(drain.full, 0);
+  assert(drain.flowing > .001 && drain.last > .0001);
+  assert.equal(drain.empty, 0);
+  console.log('bowl drain', drain);
   const cry = await page.evaluate(async () => {
     const { Sfx, fallDepth } = await import('/sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(1, 8 * rate, rate);

@@ -1,6 +1,6 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { SHIP_SEA } from './bowl-ship.mjs';
+import { SHIP_SEA, DRAIN_AT, WASH_END } from './bowl-ship.mjs';
 import { CFG, sinkPhase } from './world.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
@@ -1287,21 +1287,21 @@ export class Sfx {
         this.stopRadio(speaker);
       });
   }
-  positionedOutput(at, refDistance = 2) {
+  positionedOutput(at, refDistance = 2, output = this.output) {
     const a = this.audio;
-    if (!at) return this.output;
+    if (!at) return output;
     if (!validPoint(at)) return (this.silent ||= a.createGain());
     if (sightOpen()) heard(null, 'sound', at, .6); // 👂 (every one-shot with a place comes through here)
-    if (!a.createPanner) return this.output;
+    if (!a.createPanner) return output;
     // A source inside the listener has no binaural direction.
     const L = a.listener, lx = L.positionX ? L.positionX.value : NaN, ly = L.positionY ? L.positionY.value : NaN, lz = L.positionZ ? L.positionZ.value : NaN;
-    if (Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05) return this.output;
+    if (Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05) return output;
     const p = a.createPanner();
     // (HRTF, as the room's held tones are (SpatialTones): a sound is heard before, behind, over or under, not only to a side.)
     Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance, maxDistance: 60, rolloffFactor: 1.4 });
     if (p.positionX) { p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; }
     else p.setPosition?.(at.x, at.y, at.z);
-    p.connect(this.output);
+    p.connect(output);
     return p;
   }
   // 🗣️ A spoken line from a mouth that moves (client.mjs voxPlay): → { at(point), time(), stop() }. `time()` is the seconds said so far, -1 once it is over.
@@ -1585,6 +1585,23 @@ export class Sfx {
     const t=this.audio.currentTime, bus=this.environmentOutput();
     this.wet(bus,t,12-wash.age,{from:170,to:620,attack:Math.max(.06,5-wash.age),q:.55,volume:.11,wobble:1.7});
     this.wet(bus,t+Math.max(0,4.6-wash.age),6,{from:2400,to:430,attack:.34,q:.5,volume:.055});
+  }
+  drain({age}) {
+    const left = WASH_END - age;
+    if (!this.ready || age <= DRAIN_AT || left < .08) return;
+    const t = this.audio.currentTime;
+    if (t < this.nextDrain) return;
+    // Short overlapping gulps follow the flow, even on joining mid-drain.
+    // Air gets into the grate as the remaining water thins.
+    const progress = (age - DRAIN_AT) / (WASH_END - DRAIN_AT);
+    const flow = Math.sin(Math.PI * progress), air = progress ** 3;
+    const strength = (flow + .65 * air) * unit(left / .8);
+    const pitch = (190 + 300 * air) * (.8 + .4 * Math.random());
+    this.nextDrain = t + .13 + .08 * Math.random();
+    const out = this.drainOut ??= this.positionedOutput({x:0, y:.02, z:0}, 6, this.environmentOutput());
+    this.wet(out, t, Math.min(.54, left), {from:pitch*3, to:pitch, q:.85,
+      attack:.07, volume:.09*strength, wobble:5+6*air});
+    this.thump(out, t, Math.min(.115, left), pitch*.48, pitch*1.27, (.009+.035*air)*strength);
   }
   canRattle(strength) {
     if (!this.ready || !(strength>0)) return;

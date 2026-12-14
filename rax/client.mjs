@@ -48,7 +48,7 @@ import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
-import { reconcile, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
+import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -3261,7 +3261,7 @@ function connect(adopt = null) {
         state.players?.[seat]?.life !== player.life || !Number.isSafeInteger(state.acks?.[seat]) ||
         state.acks[seat] > seq || !Number.isSafeInteger(state.tick) || state.tick <= predictionTick) return false;
     predictionTick = state.tick;
-    prediction = state;
+    prediction = movementCorrection(state, snapshot);
     predictionLane = 'udp';
     wire.datagram('fix', state.tick);
     return true;
@@ -7930,7 +7930,7 @@ function step(now, xr) {
       const before = player;
       const worldTick = Math.max(snapshot.tick, predictionTick) + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
-      const seaSeconds = snapshot.epoch/1000 + (worldTick-snapshot.tick)/HZ;
+      const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
       predictedTrampoline?.step(snapshot.players, 1/HZ, player);
       if (player.monowheel && !before.monowheel) {
@@ -8250,6 +8250,7 @@ function step(now, xr) {
     if (ocean && listeningToWorld() && !document.hidden) sfx.breaker(ocean.wash);
     sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
     const listening = at && listeningToWorld() && connected && !down && !replay && !watchingDeath() && !document.hidden;
+    if (listening && ocean) sfx.drain(ocean.wash);
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
     // 📶 Headphones hear the watch over Bluetooth (phones.mjs phonesLink): worn on the arm it is there; out as the drone it reaches so far, and shot down it is gone until it has rebuilt. Looking on as a drone over your own body, the drone is the watch. With the link dropped the pair are silent, and the screen says so (view.mjs phonesLink).

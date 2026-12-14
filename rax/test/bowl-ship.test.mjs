@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CFG, HZ, move, slabOf, spawn, STAGE_HALF, SWIM_TICKS } from '../world.mjs';
 import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
 import { Match } from '../match.mjs';
-import { reconcile } from '../net.mjs';
+import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
 import { paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
 import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
@@ -349,6 +349,24 @@ test('the bowl holds swimmers through the old drain time, then returns them to t
   const full=voyage(start+15);
   assert.equal(waterSurface(full,0,0,-2),seaLevel(full,0,0));
   assert.ok(waterSurface(full,0,0)>waterSurface(voyage(start+28),0,0));
+});
+
+test('delayed socket snapshots and UDP corrections replay the same swimming height',()=>{
+  const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
+  const commands=Array.from({length:18},(_,i)=>({seq:i+1,fwd:1,right:0,buttons:0,yaw:0,pitch:0}));
+  for (const age of [15,26]) {
+    const epoch=(start+age)*1000;
+    const player={...spawn(0),x:0,z:0,y:waterSurface(voyage(start+age),0,0)+.48,
+      vx:0,vy:0,vz:2.4,swimming:true,onGround:false};
+    const packet={tick:120,epoch:1,players:[player],acks:[0]};
+    const replay=s=>reconcile(s.players[0],commands,s.acks[0],[],s.tick,walls,false,null,
+      STAGE_HALF,null,null,[],s.epoch).player;
+    const udp=movementCorrection(packet,{tick:108,epoch:epoch-200});
+    const predicted=replay(udp);
+    assert.ok(predicted.swimming);
+    assert.deepEqual(predicted,replay({...packet,epoch}));
+    assert.equal(packet.epoch,1);
+  }
 });
 
 test('the match and a joining client agree on swimming during the drain',()=>{

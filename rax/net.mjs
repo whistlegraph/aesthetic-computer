@@ -83,6 +83,16 @@ export function seatIdleSeconds(lastAt, now) {
   return left > 0 && left <= SEAT_WARN_MS / 1000 ? left : 0;
 }
 
+// A movement datagram's epoch identifies the connection. Only a full
+// snapshot carries the room clock that drives the sea and the bowl.
+export function roomTimeAtTick(snapshot, tick) {
+  return snapshot.epoch + (tick - snapshot.tick) * 1000 / HZ;
+}
+
+export function movementCorrection(state, snapshot) {
+  return { ...state, epoch: roomTimeAtTick(snapshot, state.tick) };
+}
+
 export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = [], epoch) {
   const remaining = pending.filter((c) => c.seq > ack);
   return {
