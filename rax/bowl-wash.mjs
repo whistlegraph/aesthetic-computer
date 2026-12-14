@@ -1,7 +1,7 @@
 // The wave and drain are in the same deck coordinates as the skaters.
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
-import { openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
+import { openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -15,6 +15,59 @@ const shade=t=>water[Math.max(0,Math.min(water.length-1,Math.floor(t)))];
 const court=[0,.28,.65,1.15,1.9,3,4.4,6,7.6,9,...bowlRings(WALK.inner).slice(1),15,WALK.outer];
 const heights=court.map(r=>r>WALK.inner?WALK.y:bowlHeight(r,0,WALK.inner));
 export { WASH_END };
+
+// Premultiplied pigment and concentration on a one-metre deck grid.
+export class BowlDye {
+  constructor() {
+    this.grid = new Map();
+    this.at = null;
+  }
+  add(grid, x, z, pigment, weight) {
+    const key = x + 64*z;
+    let cell = grid.get(key);
+    if (!cell) grid.set(key, cell = [0,0,0,0,x,z]);
+    for (let i=0;i<4;i++) cell[i] += pigment[i]*weight;
+  }
+  spray(start, tip, ink, age, dose) {
+    const level = bowlLevel(age);
+    if (!dose || level <= .05) return;
+    const dy = tip.y-start[1];
+    const t = start[1] <= level ? 0 : dy < 0 ? (level-start[1])/dy : Infinity;
+    if (t>1) return;
+    const x=start[0]+t*(tip.x-start[0]), z=start[2]+t*(tip.z-start[2]);
+    if (Math.hypot(x,z)>=WALK.inner || bowlHeight(x,z,WALK.inner)>=level) return;
+    this.add(this.grid,Math.round(x),Math.round(z),[ink>>16,(ink>>8)&255,ink&255,1],dose);
+  }
+  advance(now, age) {
+    if (this.at===null || now<this.at || now-this.at>3000 || bowlLevel(age)<=.05) {
+      this.grid.clear();
+      this.at=now;
+    }
+    while (now-this.at>=150) {
+      this.at+=150;
+      const next=new Map();
+      for (const cell of this.grid.values()) {
+        const [,,,,x,z]=cell;
+        if (cell[3]<.002 || Math.hypot(x,z)>=washRadius(age) || bowlHeight(x,z,WALK.inner)>=bowlLevel(age)) continue;
+        const flow=drainCurrent(age,x,z);
+        const dx=Math.tanh(flow?.x || 0)*.15, dz=Math.tanh(flow?.z || 0)*.15;
+        this.add(next,x,z,cell,.67-Math.abs(dx)-Math.abs(dz));
+        this.add(next,x+1,z,cell,.07+Math.max(0,dx));
+        this.add(next,x-1,z,cell,.07+Math.max(0,-dx));
+        this.add(next,x,z+1,cell,.07+Math.max(0,dz));
+        this.add(next,x,z-1,cell,.07+Math.max(0,-dz));
+      }
+      this.grid=next;
+    }
+  }
+  shade(x,z,ink) {
+    const c=this.grid.get(Math.round(x)+64*Math.round(z));
+    if (!c || c[3]<.008) return ink;
+    const a=1-Math.exp(-c[3]);
+    const channel=(shift,i)=>Math.round(((ink>>shift)&255)*(1-a)+c[i]/c[3]*a);
+    return (channel(16,0)<<16)|(channel(8,1)<<8)|channel(0,2);
+  }
+}
 
 // A cast metal grate, flush with the court. The slots end inside the rim.
 export function paintDrain({quad,tri}) {
@@ -48,7 +101,7 @@ function strip(quad,prev,row) {
   for(let i=1;i<row.length;i++) {
     const a=prev[i-1],b=prev[i],c=row[i],d=row[i-1];
     if(a.dry && b.dry && c.dry && d.dry) continue;
-    if(a.field) quad(a.p,b.p,c.p,d.p,[a.field,b.field,c.field,d.field],
+    if(a.field && !(a.dyed || b.dyed || c.dyed || d.dyed)) quad(a.p,b.p,c.p,d.p,[a.field,b.field,c.field,d.field],
       {texture:OCEAN_SURFACE,uv:[a.uv,b.uv,c.uv,d.uv]});
     else quad(a.p,b.p,c.p,d.p,[a.ink,b.ink,c.ink,d.ink]);
   }
@@ -154,7 +207,7 @@ export function spindrift(course,emit) {
   }
 }
 
-export function paintWash({quad,tri},course,shaded=false) {
+export function paintWash({quad,tri},course,shaded=false,dye=null) {
   const t=course.wash.age, bow=-course.spin*Math.PI/180;
   if(t>=WASH_END) return;
   // Steepen the approaching face as it reaches the bow. Its base disappears
@@ -205,7 +258,8 @@ export function paintWash({quad,tri},course,shaded=false) {
       const sheet=Math.max(fill,film-settling*h);
       const y=wet*(sheet+.83*edge+spill)+(1-wet)*(h-.075);
       const foam=4.7*edge+1.1*whirl+.64*ripples+2.6*(1-retreat);
-      row.push({p:[u,y,v],ink:shade(3.7+foam),foam:.25+.128*foam+.08*spill,dry:wet===0 || y<h});
+      const base=shade(3.7+foam), ink=wet && dye ? dye.shade(u,v,base) : base;
+      row.push({p:[u,y,v],ink,dyed:ink!==base,foam:.25+.128*foam+.08*spill,dry:wet===0 || y<h});
     }
     if(shaded) surfaceRow(row,a,course);
     strip(quad,prev,row); prev=row;

@@ -5,7 +5,7 @@ import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, sea
 import { Match } from '../match.mjs';
 import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
-import { paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
+import { BowlDye, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
 import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
 import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
@@ -441,4 +441,29 @@ test('ocean detail reduces triangles without changing buoyancy or breaking the s
     assert.equal(waterSurface(c, 4, 18), water);
   }
   assert.equal(oceanGrid(true, 4).vertices.length, oceanGrid(true).vertices.length);
+});
+
+test('spray entering the flooded bowl mixes, spreads, and leaves with the water', () => {
+  const dye = new BowlDye();
+  dye.advance(0, 15);
+  const tip = {x:2,y:0,z:1};
+  dye.spray([2,4,1], {...tip,y:3}, 0xff0000, 15, 3);
+  assert.equal(dye.grid.size, 0);
+  dye.spray([2,4,1], tip, 0xff0000, 15, 3);
+  dye.spray([2,2,1], tip, 0x0000ff, 15, 3);
+  const ink = dye.shade(2,1,0);
+  assert.ok((ink >> 16) > 100 && (ink & 255) > 100);
+  assert.equal(dye.shade(3,1,0), 0);
+  dye.advance(300, 15.3);
+  assert.ok(dye.shade(3,1,0) > 0);
+  for (const shaded of [false,true]) {
+    const colors = d => {
+      const faces=[];
+      paintWash({tri(){},quad(a,b,c,e,ink){faces.push(ink);}},voyage(start+15),shaded,d);
+      return faces;
+    };
+    assert.notDeepEqual(colors(dye), colors(null));
+  }
+  dye.advance(450, WASH_END);
+  assert.equal(dye.grid.size, 0);
 });

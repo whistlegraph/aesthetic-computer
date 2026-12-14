@@ -18,7 +18,7 @@ import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, drawBankArt, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
-import { paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { BowlDye, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { paintShip, oceanGrid, voyage, bowlLevel, DRAIN_AT, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -2386,6 +2386,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => smokeModel(c, n));
   const sprayCloud = new SprayCloud();
+  const bowlDye = new BowlDye();
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
@@ -4498,6 +4499,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const ledges = scheme?.ledges || null;
     const start = performance.now(),
       now = start;
+    bowlDye.advance(now,course?.wash.age ?? 0);
     const hasGun = i => i >= 0 && !!items?.some(it => it.holder === i && it.kind === 'shoot');
     const gunEquipped = hasGun(seat);
     const parked = !!grid && bare && orbit === 1 && !reticle;
@@ -5657,7 +5659,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (frame !== washFrame || washShaded !== projector.card) {
           washFrame = frame;
           washShaded = projector.card;
-          washMesh = model(mesh=>paintWash(mesh,course,washShaded));
+          washMesh = model(mesh=>paintWash(mesh,course,washShaded,bowlDye.grid.size ? bowlDye : null));
           // Canvas uses the same quarter-opacity marker as the ocean shader.
           if (!washShaded && course.wash.age >= 8)
             for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=6;
@@ -6334,6 +6336,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const start=gripPoint({...at,yaw,pitch,roll},[0,.353,.032]);
             const radius=sprayRadius(Math.hypot(tip.x-holder.x,tip.y-holder.y,tip.z-holder.z),tip.pressure);
             const wind=airAt(weather,tip.x+(place?.x || 0),tip.y,tip.z+(place?.z || 0),windSeconds,{day:sun(phase())});
+            const previous = sprayCloud.nozzles.get(object.id);
+            const elapsed = previous ? Math.max(0,Math.min(100,now-previous.time)) : 16;
+            if (course) bowlDye.spray(start,tip,ink,course.wash.age,elapsed*.012*(tip.pressure ?? 1));
             sprayCloud.emit(now,object.id,start,tip,radius,
               {color:ink,side:tint(ink,.76),top:mixInk(ink,0xffffff,.42)},wind,sprayHalf);
           }
