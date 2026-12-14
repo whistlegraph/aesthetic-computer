@@ -183,7 +183,8 @@ test('pace averages fresh watched draws, keeps GPU peak and clears each interval
     s.begin(i * 20, true, context);
     if (i < 2) {
       sections[0] = i ? 20 : 10;
-      s.end({ render: i ? 34 : 24, sections, triangles: 100 + 2 * i, gpuMax: i ? 4 : 11 });
+      s.end({ render: i ? 34 : 24, sections, triangles: 100 + 2 * i, gpuMax: i ? 4 : 11,
+        presentMs: i ? 8.125 : 3, gpuPending: i ? 1 : 3 });
     } else s.end({ work: 1 });
   }
   const row = framePaceRow(sent[0]);
@@ -191,6 +192,14 @@ test('pace averages fresh watched draws, keeps GPU peak and clears each interval
   assert.equal(row.renderMs, 29);
   assert.equal(row.triangles, 101);
   assert.equal(row.gpuMaxMs, 11);
+  assert.equal(row.presentMaxMs, 8.13);
+  assert.equal(row.gpuPendingMax, 3);
+  for (const v of [-1, Infinity, 60001, '42', null]) {
+    const sanitized = framePaceRow({ ...sent[0], gpuPendingMax: v, presentMaxMs: v });
+    assert.equal(sanitized.gpuPendingMax, undefined);
+    assert.equal(sanitized.presentMaxMs, undefined);
+  }
+  assert.equal(framePaceRow({ ...sent[0], gpuPendingMax: 65 }).gpuPendingMax, undefined);
   assert.equal(row.sectionMs.world, 15);
   assert.equal(row.sectionMs['hud+card'], 1);
   assert.equal(stallRow({ cause: 'render', gap: 80, qualityLevel: 4 }).qualityLevel, 4);
@@ -203,4 +212,6 @@ test('pace averages fresh watched draws, keeps GPU peak and clears each interval
   for (let i = 251; i <= 500; i++) s.begin(i * 20, true, context);
   assert.equal(sent[1].sectionMs, undefined);
   assert.equal(sent[1].gpuMaxMs, undefined);
+  assert.equal(sent[1].gpuPendingMax, undefined);
+  assert.equal(sent[1].presentMaxMs, undefined);
 });

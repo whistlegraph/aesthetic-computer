@@ -42,3 +42,20 @@ test('only level 4 reduces distant models and screens, preserving close detail',
   assert.ok(screenDetail(16, { level: 4 }).hz < screenDetail(16).hz);
   assert.equal(screenDetail(16, { seen: false, level: 4 }).hz, 0);
 });
+
+test('unresolved GPU samples reduce detail only during sustained missed frames', () => {
+  const q = new FrameQuality();
+  let t = 0;
+  function run(n, gap, pending) {
+    for (let i = 0; i < n; i++) q.sample(t += gap, true, 3, 0, pending);
+  }
+  run(180, 16, 2);
+  run(200, 33, 1);
+  run(1, 55, 2);
+  run(50, 33, 0);
+  assert.equal(q.level, 0);
+  run(200, 55, 2);
+  assert.equal(q.level, 4);
+  run(2400, 16, 0);
+  assert.equal(q.level, 0);
+});

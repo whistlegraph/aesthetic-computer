@@ -420,3 +420,25 @@ test('the approaching crest lifts a swimmer outside the rail without flooding th
       undefined,undefined,time+(i-SWIM_TICKS)/HZ);
   assert.ok(swimmer.y>1 && swimmer.swimming);
 });
+
+test('ocean detail reduces triangles without changing buoyancy or breaking the seam', () => {
+  const c = voyage(start + 31);
+  const water = waterSurface(c, 4, 18);
+  for (const [level, spokes] of [112,112,84,56,56].entries()) {
+    const grid = oceanGrid(false, level);
+    assert.equal(grid.vertices.length / 18, spokes * 41 * 2);
+    for (const eye of [{x:0,z:0}, {x:60,z:-80}]) {
+      const v = grid.update(c, eye);
+      assert.equal(v, grid.vertices);
+      assert.ok(v.every(Number.isFinite) && grid.skin.every(Number.isFinite));
+      // Final spoke's second triangle joins the first at every ring.
+      for (let ring = 0; ring < 41; ring++) {
+        const a = ring * 36, b = ((spokes - 1) * 41 + ring) * 36;
+        assert.deepEqual(v.subarray(b + 30,b + 36), v.subarray(a,a + 6));
+        assert.deepEqual(v.subarray(b + 24,b + 30), v.subarray(a + 6,a + 12));
+      }
+    }
+    assert.equal(waterSurface(c, 4, 18), water);
+  }
+  assert.equal(oceanGrid(true, 4).vertices.length, oceanGrid(true).vertices.length);
+});

@@ -57,6 +57,7 @@ export class Stalls {
     this.lastPaceMs = 0;
     this.sectionTotals = new Float64Array(RENDER_SECTIONS.length);
     this.draws = this.renderTotal = this.triangleTotal = this.gpuMax = 0;
+    this.presentMax = this.pendingMax = 0;
     this.ringAt = 0;
     this.ringCount = 0;
   }
@@ -149,6 +150,9 @@ export class Stalls {
             timings.triangles = Math.round(this.triangleTotal / this.draws);
             timings.sectionMs = Object.fromEntries(RENDER_SECTIONS.map((key, i) => [key, mean(this.sectionTotals[i])]));
             if (this.gpuMax > 0) timings.gpuMaxMs = Math.round(this.gpuMax * 100) / 100;
+            if (this.presentMax) timings.presentMaxMs = Math.round(this.presentMax * 100) / 100;
+            if (this.pendingMax) timings.gpuPendingMax = this.pendingMax;
+            this.presentMax = this.pendingMax = 0;
             this.sectionTotals.fill(0);
             this.draws = this.renderTotal = this.triangleTotal = this.gpuMax = 0;
           }
@@ -182,12 +186,14 @@ export class Stalls {
     this.lastSubmit = at;
   }
   // The frame's own cost, once it is drawn.
-  end({ work = 0, render = 0, predict = 0, sections, triangles = 0, gpuMax = 0 }) {
+  end({ work = 0, render = 0, predict = 0, sections, triangles = 0, gpuMax = 0, presentMs = 0, gpuPending = 0 }) {
     if (this.watched && sections?.length === RENDER_SECTIONS.length) {
       this.draws++;
       this.renderTotal += render;
       this.triangleTotal += triangles;
       this.gpuMax = Math.max(this.gpuMax, gpuMax);
+      this.presentMax = Math.max(this.presentMax, presentMs);
+      this.pendingMax = Math.max(this.pendingMax, gpuPending);
       for (let i = 0; i < sections.length; i++) this.sectionTotals[i] += sections[i];
     }
     this.work = work;
@@ -236,6 +242,9 @@ export function framePaceRow(data, { at = Date.now(), session = '' } = {}) {
     row.renderMs = data.renderMs;
     row.sectionMs = Object.fromEntries(RENDER_SECTIONS.map((k) => [k, data.sectionMs[k]]));
     if (ms(data.gpuMaxMs)) row.gpuMaxMs = data.gpuMaxMs;
+    if (ms(data.presentMaxMs)) row.presentMaxMs = data.presentMaxMs;
+    if (Number.isInteger(data.gpuPendingMax) && data.gpuPendingMax >= 0 && data.gpuPendingMax <= 64)
+      row.gpuPendingMax = data.gpuPendingMax;
     if (Number.isInteger(data.triangles) && data.triangles >= 0 && data.triangles <= 1e8) row.triangles = data.triangles;
   }
   return row;

@@ -21,7 +21,7 @@ export class FrameQuality {
   recovery = 0;
   severe = 0;
 
-  sample(now, active, workMs, gpuMs) {
+  sample(now, active, workMs, gpuMs, pending = 0) {
     const gap = now - (this.last ?? now);
     this.last = active ? now : null;
     if (!active || gap <= 0 || gap > 250) {
@@ -31,7 +31,10 @@ export class FrameQuality {
     this.elapsed += gap;
     this.frames++;
     if (gap > 19) this.missed++;
-    if (workMs >= 9 || gpuMs >= 13) this.busy++;
+    // One completion marker is issued every six submissions. Two still
+    // outstanding means an entire sample period has passed without a
+    // completion. Count the backlog while it lasts, even before it drains.
+    if (workMs >= 9 || gpuMs >= 13 || (pending >= 2 && gap > 19)) this.busy++;
     if (this.elapsed < 1100) return;
     // Only halve the world resolution after two busy windows below 25 fps
     // at the old floor. A stable 30 Hz display keeps its existing detail.

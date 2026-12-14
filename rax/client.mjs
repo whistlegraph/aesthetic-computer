@@ -6830,14 +6830,16 @@ function frame(now, xr) {
   if (hosted && now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
   const drawStats = canvas.raxStats !== previousDraw ? canvas.raxStats : null;
   stalls.end({ work: performance.now() - began, render: drawStats?.cpuMs || 0, predict: predicted,
-    sections: drawStats?.sectionMs, triangles: drawStats?.triangles, gpuMax: drawStats?.gpu?.max });
+    sections: drawStats?.sectionMs, triangles: drawStats?.triangles, gpuMax: drawStats?.gpu?.max,
+    presentMs: drawStats?.presentMs, gpuPending: drawStats?.gpu?.queued });
   wireWork = performance.now() - began;
   if (movement) wire.lane(movement.status());
   const wireRow = wire.tick(now);
   if (wireRow && wireWatched && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048)
     send({ type: 'wire-pace', ...wireRow, agent: AGENT, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }) });
   const gpu = canvas.raxStats?.gpu;
-  view.sampleQuality(now, !xr && stalls.watched && sheetShown && sheetOpen, canvas.raxStats?.cpuMs || 0, gpu?.max || 0);
+  view.sampleQuality(now, !xr && stalls.watched && sheetShown && sheetOpen, drawStats?.cpuMs || 0,
+    gpu?.max || 0, gpu?.queued || 0);
   if (gpu?.max) {
     stalls.gpu(gpu.max, gpu.queued);
     gpu.max = 0;

@@ -5549,20 +5549,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Below the coping the opaque bowl hides the entire open sea.
       // The breaker still overtops it, so always draw that pass.
       if (eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
-        const slot = blueprint ? 1 : 0;
+        // Keep separate buffers and revisions across quality transitions.
+        const slot = blueprint ? 1 : Math.min(3, qualityLevel < 2 ? 0 : qualityLevel);
         let oceanMesh = oceans[slot];
         if (!oceanMesh) {
-          oceans[slot] = oceanMesh = oceanGrid(blueprint);
+          oceans[slot] = oceanMesh = oceanGrid(blueprint,qualityLevel);
           setSkin(oceanMesh.vertices,oceanMesh.skin);
         }
-        const frame=Math.floor(windSeconds*45);
-        if (oceanMesh.frame!==frame || oceanMesh.card!==projector.card) {
+        const hz = !blueprint && qualityLevel >= 3 ? (qualityLevel === 4 ? 20 : 30) : 45;
+        const frame=Math.floor(windSeconds*hz);
+        if (oceanMesh.frame!==frame || oceanMesh.hz!==hz || oceanMesh.card!==projector.card) {
+          oceanMesh.hz=hz;
           oceanMesh.frame=frame;
           oceanMesh.card=projector.card;
           oceanMesh.update(course,eye,projector.card);
           oceanMesh.revision = (oceanMesh.revision || 0) + 1;
         }
-        // The same grid and UVs are reused between 45 Hz water samples.
+        // Reuse the grid and UVs between water samples.
         projector.ocean = oceanMesh;
         glassHold = tileView; // Open water is hidden behind the reflected bank.
         draw(oceanMesh.vertices,0,0,0,0,0,1,0,false);
@@ -12024,8 +12027,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth,
       fovea: 0, readingDisplay: false, smooth: false,
     });
+    const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else if (host.present({ blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
+    const presentMs = performance.now() - presentAt;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);
@@ -12093,7 +12098,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       frameGeometry: stats ? host.frameGeometry : undefined, triangles: host.scene.triangleCount, residentFaces: host.resident?.faces || 0, residentShapes: host.resident?.count || 0,
       drawCalls: 1,
       qualityLevel, worldScale,
-      cpuMs: (section(-1), performance.now() - start), sectionMs: sectionNow,
+      cpuMs: (section(-1), performance.now() - start), sectionMs: sectionNow, presentMs,
       gpu,
     };
   }
@@ -12159,7 +12164,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       daylightHintUntil = performance.now() + 1600;
       return daylight;
     },
-    sampleQuality(now, active, work, gpuMs) { quality.sample(now, active && backend !== 'canvas2d', work, gpuMs); },
+    sampleQuality(now, active, work, gpuMs, pending) { quality.sample(now, active && backend !== 'canvas2d', work, gpuMs, pending); },
     // The host's theme: true for dark, false for light, null to follow the system.
     // 🫳 How far off the look the gun bears this frame, in degrees: what a shot is turned by.
     sway() { return { yaw: swayYaw, pitch: swayPitch }; },

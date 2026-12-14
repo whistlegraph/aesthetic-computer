@@ -387,12 +387,19 @@ one-second FPS, cumulative `below60Ms` and `watchedMs` for the page, and
 `qualityLevel` (0–4 for 100%, 85%, 72%, 60%, 50%). Level 4 requires two
 consecutive busy windows below 25 FPS at level 3. It simplifies distant
 objects and reduces distant screen resolution and update rates.
+The ocean uses 112 spokes at levels 0–1, 84 at level 2 and 56 at levels
+3–4. Mesh updates slow from 45 Hz to 30 Hz at level 3 and 20 Hz at level
+4. Swimming and buoyancy still use the full wave field.
 
 For each interval, `draws` counts fresh watched draws. `renderMs`, `sectionMs`
 and `triangles` are per-draw means. Section timings cover main-thread work
 from world drawing through HUD and submission. Earlier setup also contributes
 to `renderMs`. Optional `gpuMaxMs` is the longest observed completion delay,
-including queueing. FPS and quality describe the end of the interval.
+including queueing and callback scheduling. `presentMaxMs` measures the
+longest synchronous presentation call. `gpuPendingMax` counts the peak
+number of unresolved WebGPU completion samples (one issued every six
+submissions). These peaks can occur on different frames. FPS and quality
+describe the end of the interval.
 Compare successive samples
 from the same connection, since their time counters are cumulative.
 

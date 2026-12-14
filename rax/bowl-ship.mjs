@@ -213,9 +213,13 @@ export function breakerRise({crest,height},r) {
 // The second harmonic concentrates the top of each swell. Filter short
 // wavelengths only on the coarse rings of the distant render mesh.
 export function openWater(course,x,z,out=null,spacing=0) {
+  return waveHeight(course,x,z,out,spacing,null);
+}
+function waveHeight(course,x,z,out,spacing,filtered) {
   let y=seaLevel(course,x,z), dx=-course.up[0]/course.up[1], dz=-course.up[2]/course.up[1], crest=0;
-  for (const w of course.waves) {
-    const h=w.height*(spacing ? 1-smooth((w.k*spacing-.9)/1.6) : 1);
+  for (let i=0;i<course.waves.length;i++) {
+    const w=course.waves[i];
+    const h=filtered ? filtered[i] : w.height*(spacing ? 1-smooth((w.k*spacing-.9)/1.6) : 1);
     if (!h) continue;
     const phase=w.phase+x*w.kx+z*w.kz, c=Math.cos(phase);
     y+=h*(c+w.sharp*(c*c-.5));
@@ -319,27 +323,54 @@ export function paintShip({box,quad}) {
 // are refilled for each time sample and shared by both eyes.
 const oceanRadii=[0,5,9,11,12,12.7,13.3,14,14.8,15.6,16.5,17.5,18.6,20,21.5,23,24.6,26.4,
   28.4,30.6,33,35.6,38.6,42,46,50.5,55.5,61,67,74,82,92,104,119,138,161,190,230,300,460,900,2400];
-export function oceanGrid(blueprint = false) {
+// Only the drawing grid changes. Buoyancy and the physical wave field stay
+// on the same clock and retain every swell on every client.
+export function oceanGrid(blueprint = false, level = 0) {
   // The outline needs the displacement alone. Keep the outermost ring.
-  const spokes = blueprint ? 56 : 112;
+  const spokes = blueprint || level >= 3 ? 56 : level === 2 ? 84 : 112;
   const rings = blueprint ? oceanRadii.filter((_, i) => i % 2 === 0 || i === oceanRadii.length - 1) : oceanRadii;
   const count=spokes*(rings.length-1)*2;
   const vertices=new Float32Array(count*18), skin=new Float32Array(count*7);
   const rows=new Float32Array(spokes*rings.length*8), sample={};
+  // Cache the polar grid and per-ring wave filters. The rotating deck
+  // changes phases and directions, but never wavelengths or amplitudes.
   const directions=Array.from({length:spokes},(_,i)=>at(i*TURN/spokes,1));
+  const grid=rings.map((r,j)=>{
+    const spacing=Math.max(r*TURN/spokes,r-(rings[j-1] || 0));
+    const heights=swells.map(w=>w.height*(1-smooth((w.k*spacing-.9)/1.6)));
+    const x=new Float64Array(spokes), z=new Float64Array(spokes);
+    for(let i=0;i<spokes;i++) {
+      x[i]=r*directions[i][0];
+      z[i]=r*directions[i][1];
+    }
+    return {r,x,z,heights};
+  });
+  // Triangles never change their connectivity. Keep the source offsets
+  // and material tags across updates, including the closing seam.
+  const offsets=new Uint16Array(count*3);
+  let atCorner=0;
+  for(let i=0;i<spokes;i++) for(let j=0;j<rings.length-1;j++) {
+    const a=j*spokes+i,b=j*spokes+(i+1)%spokes;
+    offsets[atCorner++]=a*8;
+    offsets[atCorner++]=(a+spokes)*8;
+    offsets[atCorner++]=(b+spokes)*8;
+    offsets[atCorner++]=a*8;
+    offsets[atCorner++]=(b+spokes)*8;
+    offsets[atCorner++]=b*8;
+  }
+  for(let i=0;i<skin.length;i+=7) skin[i]=OCEAN_SURFACE;
   function update(course,eye,shaded=true) {
     const offshore=Math.hypot(eye.x,eye.z)>40;
     const cx=offshore?Math.round(eye.x/4)*4:0, cz=offshore?Math.round(eye.z/4)*4:0;
     const c=Math.cos(course.spin*RAD),s=Math.sin(course.spin*RAD);
     let index=0;
-    for(let j=0;j<rings.length;j++) {
-      const r=rings[j], spacing=Math.max(r*TURN/spokes,r-(rings[j-1] || 0));
-      for(const [u,v] of directions) {
-        const x=cx+r*u,z=cz+r*v, a=c*x+s*z,b=c*z-s*x;
-        const radius=Math.hypot(x,z);
+    for(const ring of grid) {
+      for(let i=0;i<spokes;i++) {
+        const x=cx+ring.x[i],z=cz+ring.z[i], a=c*x+s*z,b=c*z-s*x;
+        const radius=offshore ? Math.hypot(x,z) : ring.r;
         // Displaced water cannot poke through the dry court. Keep the
         // hidden part of the sheet inside the tub, below the stone.
-        const y=Math.min(openWater(course,x,z,blueprint ? null : sample,spacing),-.35+Math.max(0,radius-11.8)*1.7);
+        const y=Math.min(waveHeight(course,x,z,blueprint ? null : sample,0,ring.heights),-.35+Math.max(0,radius-11.8)*1.7);
         if (blueprint) {
           rows[index]=x; rows[index+1]=y; rows[index+2]=z;
           index+=8;
@@ -363,16 +394,12 @@ export function oceanGrid(blueprint = false) {
         rows[index++]=a+course.ripples[0]; rows[index++]=b+course.ripples[1];
       }
     }
-    let k=0,m=0;
-    const corner=i=>{
-      let offset=i*8;
-      for(let j=0;j<6;j++) vertices[k++]=rows[offset++];
-      skin[m++]=rows[offset++]; skin[m++]=rows[offset];
-    };
-    for(let i=0;i<spokes;i++) for(let j=0;j<rings.length-1;j++) {
-      const a=j*spokes+i,b=j*spokes+(i+1)%spokes;
-      skin[m++]=OCEAN_SURFACE; corner(a);corner(a+spokes);corner(b+spokes);
-      skin[m++]=OCEAN_SURFACE; corner(a);corner(b+spokes);corner(b);
+    for(let i=0,k=0,m=0;i<offsets.length;i++) {
+      const o=offsets[i];
+      vertices[k++]=rows[o]; vertices[k++]=rows[o+1]; vertices[k++]=rows[o+2];
+      vertices[k++]=rows[o+3]; vertices[k++]=rows[o+4]; vertices[k++]=rows[o+5];
+      if(i%3===0) m++;
+      skin[m++]=rows[o+6]; skin[m++]=rows[o+7];
     }
     return vertices;
   }
