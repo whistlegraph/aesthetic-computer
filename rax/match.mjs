@@ -724,6 +724,7 @@ export class Match {
     if (this.phase === 'countdown' || this.phase === 'finished') return true;
     if (this.stageScheme === TRAINING) return !this.training || !['approach','resupply','giving','positioning','attack','rebuild'].includes(this.training.phase);
     if (this.stageScheme === 'practice' && this.items.get(TRAINING_GUN)?.shelf === 0) return true;
+    if (BARE_STAGE && this.stageScheme === 'practice' && this.items.has('house-smg-stage')) return false;
     if (this.balloons) return false;
     if (this.waves) return !this.heads.length;
     return !this.nearOpponent && !this.zombies.length && !this.drones.some(d => d.alive) &&

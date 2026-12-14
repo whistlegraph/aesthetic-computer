@@ -9,7 +9,7 @@ import { WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-w
 
 // (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
 const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF, shaftInset: .6 }, roof = [slab, ...walkBoxes()];
-// (🧹 Only what has a pad is lent: for launch that is the headphones, bowl-walk.mjs PAD_ITEMS.)
+// (🧹 Only what has a pad is lent, bowl-walk.mjs PAD_ITEMS.)
 const lent = () => [...wingsFor(STAGE), phonesFor(STAGE)[0], houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), houseRox({ id: 'house-rox-stage', x: 0, z: 0 })].filter(o => PAD_ITEMS.includes(o.id)).map(onPad);
 const body = (over) => ({ ...spawn(0), x: 0, y: CFG.eyeHeight, z: 0, yaw: 0, pitch: 0, ...over });
 let seq = 0;

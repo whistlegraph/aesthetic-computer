@@ -18,9 +18,10 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     const connect = async (suffix = '') => {
       const ws = new WebSocket('ws://127.0.0.1:' + app.server.address().port + '/play?' + originQuery + suffix);
       sockets.push(ws);
-      const peer = {ws};
+      const peer = {ws, chat:[]};
       ws.on('message', raw => {
         const msg = JSON.parse(raw);
+        if (msg.type === 'said') peer.chat.push(msg);
         if (msg.type === 'welcome' || msg.type === 'beyond') peer[msg.type] = msg;
       });
       await wait(() => peer.welcome);
@@ -47,6 +48,14 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     await wait(() => viewer.beyond?.tvEye);
     assert.deepEqual(viewer.beyond.tvEye, pose);
     assert.deepEqual(viewer.beyond.drones, []);
+    const comment = peer => peer.ws.send(JSON.stringify({ type:'tv-chat', user:'guest', text:'hi\nthere', handle:'jeffrey', seat:0 }));
+    comment(fake);
+    comment(viewer);
+    comment(tv);
+    comment(tv);
+    await wait(() => viewer.chat.length);
+    await delay(80);
+    assert.deepEqual(viewer.chat, [{type:'said', seat:-1, name:'TikTok @guest', text:'hi there'}]);
     send(tv, [null, 1, 2, 3, 4]);
     await delay(180);
     assert.deepEqual(viewer.beyond.tvEye, pose);

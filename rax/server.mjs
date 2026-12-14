@@ -2578,7 +2578,23 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             ws.diagnosticJobs.has(id) && Date.now() - ws.diagnosticJobs.get(id) <= 300000) : [] });
         return;
       }
-      // A TV lens only supplies a pose. It is never a seat or a drone.
+      // Only the current signed camera can relay a public TikTok comment.
+      // Never give an external name a Rax handle, a seat or a voice.
+      if (data?.type === 'tv-chat') {
+        if (!cameraVerified || room.tvEye?.ws !== ws || Date.now() - room.tvEye.at > 1200 ||
+            typeof data.text !== 'string' || typeof data.user !== 'string' || now - saidAt < 700) return;
+        const user = data.user.replace(/[^a-zA-Z0-9._]/g, '').slice(0,24);
+        const text = data.text.replace(/[\p{C}\s]+/gu,' ').trim().slice(0,140);
+        if (!user || !text) return;
+        saidAt = now;
+        void chatFilter().then(clean => {
+          if (room.tvEye?.ws !== ws || !room.sessions.has(ws)) return;
+          const message = { type: 'said', seat: -1, name: 'TikTok @' + clean(user), text: clean(text) };
+          for (const client of room.clients.keys()) send(client, message);
+        });
+        return;
+      }
+      // A TV lens is never a seat or a drone.
       if (data?.type === 'tv-eye') {
         if (!watching || key !== STAGE || member.seat >= 0) return;
         if (cameraChallenge) {

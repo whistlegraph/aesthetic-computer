@@ -26,9 +26,7 @@ export const POOL_INSET = Object.freeze({ i:11, k:0, color:0x15223a, ...along(0)
 // (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
 export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
 // What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.
-// 🧹 (Only the headphones for launch. The SMG, the wings and the rox had a pad each until 2026-12-13, @jeffrey: "lets remove tramp and smg and butterfly wings and mirror right now and rox from the raxbowl i wanna focus on basics for launch".)
-// (…and the headphones too, the same day: "remove the headphones". No pad is left; a name here makes one.)
-export const PAD_ITEMS = Object.freeze([]);
+export const PAD_ITEMS = Object.freeze(['house-smg-stage', 'house-wings-stage']);
 const TURN = Math.PI * 2, mm = n => Math.round(n * 1000) / 1000;
 // The angle is the rim's own (view.mjs buildArena): 0 north (+z), a quarter turn east.
 const at = (angle, r) => [Math.sin(angle) * r, Math.cos(angle) * r];
