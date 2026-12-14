@@ -2,6 +2,7 @@
 import { SPLAT_FLOATS } from "../lib/gpu-frame.mjs";
 import { RAD, rax, vector, clamp, bearing, difference, float, sway, wrap } from "./flight.mjs";
 import { emitField, emitRax, emitShip, drawCanopy } from "./solids.mjs";
+import { loadMimeSky } from "../../../../rax/mime-sky.mjs";
 
 const limit=8192, stride=SPLAT_FLOATS;
 class Scene {
@@ -124,6 +125,15 @@ function starCatalog() {
   return stars;
 }
 const stars=starCatalog();
+// 🌌 The MIMEs (rax/mime-sky.mjs): the same stars rax sees at night, along the
+// same directions, in their authors' colours. For now they hang on the far
+// shell like the rest; each carries the distance it will stand at once the
+// MIMEs are places to fly to.
+let mimes=[];
+loadMimeSky().then(list => {
+  if(list) mimes=list.map(m => ({point:[m.x*1800,m.y*1800,m.z*1800],r:m.size*.75,alpha:m.bright?.96:.7,
+    color:[m.color>>16,(m.color>>8)&255,m.color&255],star:m}));
+});
 
 // What each universe colour gives the solids: a clear colour behind the sky
 // pass, star tones, four body colours, the ship, and how deep shade falls.
@@ -183,6 +193,8 @@ export function drawSky(frame,ship,orbit,gaze,w,h,now,{pilot=null}={}) {
   frame.sky(camera.yaw*RAD,camera.pitch*RAD,-scene.focal,scene.horizon,palette,0);
   const [ex,ey,ez]=scene.eye;
   for(const {point:p,r,alpha,tone} of stars) scene.glow(ex+p[0],ey+p[1],ez+p[2],r,ink.stars[tone],alpha);
+  const authored=ship.theme!=="light"; // (on the light sky the MIMEs wear its own dark ink)
+  for(const {point:p,r,alpha,color} of mimes) scene.glow(ex+p[0],ey+p[1],ez+p[2],r,authored?color:ink.stars[0],alpha);
   emitField(scene,ink,now);
   emitRax(scene,ink);
   if(swing>.08) emitShip(scene,ship,ink,now,pilot);

@@ -1,11 +1,15 @@
 import { model, tint } from './paint.mjs';
-import { airColor, blend as blendInk, skyAt, stars, STEPS } from './sky.mjs';
+import { airColor, blend as blendInk, skyAt, STEPS } from './sky.mjs';
+import { loadMimeSky, placeholderStars } from './mime-sky.mjs';
 
 // 🌞 The sky over the world (sky.mjs): a dome of bands from the horizon's
 // colour up to overhead, the sun and the moon as squares on it, and the
 // stars at night. Drawn at the eye and far behind everything, so it never
 // comes closer; rebuilt only when the world's clock steps on.
-const starField = stars();
+// 🌌 The stars are the MIMEs (mime-sky.mjs): the old seeded stars until the
+// catalogue arrives, asked for the first time night falls, then the dome is remade.
+let starField = placeholderStars(), starsAsked = false;
+export const skyStars = () => starField;
 const GROUND_FAR = 0x4a5060; // 🌄 the far land's colour under the air (a city floor), before the light and the air are on it
 let domeKept = null;
 
@@ -34,9 +38,14 @@ export function skyDome(step) {
     const corner = (a, b) => [d.x, d.y, d.z].map((v, i) => v * R + (right[i] * a + up[i] * b) * size / 2);
     quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), color);
   };
+  if (s.stars > 0.3 && !starsAsked) {
+    starsAsked = true;
+    loadMimeSky().then((mimes) => { if (mimes) { starField = mimes; domeKept = null; } });
+  }
   const lights = model(({ quad }) => {
-    if (s.stars > 0.3) for (const star of starField)
-      square(quad, star, star.size, star.bright ? 0xffffff : 0xa9b8e6);
+    if (s.stars > 0.3) for (const star of starField) {
+      square(quad, star, star.size, star.bright ? blendInk(star.color, 0xffffff, 0.45) : star.color); // (a fresh or talked-about MIME burns whiter)
+    }
     if (s.sun.y > -0.12) {
       // (The glow round the sun is in the air itself now: no square of it.)
     }
