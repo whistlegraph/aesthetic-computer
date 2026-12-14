@@ -68,7 +68,7 @@ export function paint({ screen, gpuFrame, wipe, hud, send, handle }) {
   cockpit.pads=[...pads.values()];
   cockpit.step(previous ? (now-previous)/1000 : 0,now); previous = now;
   const frame = cockpit.draw(screen.width,screen.height,now);
-  gpuFrame.send(frame.take(),false,null,sendAtlas?atlas:null,null,true);
+  gpuFrame.send(frame.take(),false,null,sendAtlas?atlas:null,cockpit.takeBig(),true); // (a MIME's picture when it changes: uni/mime-look.mjs)
   sendAtlas = false;
 }
 

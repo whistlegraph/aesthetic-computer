@@ -101,7 +101,7 @@ async function start() {
     cockpit.pads=cockpit.focused?readGamepads():[];
     cockpit.step(before ? (now-before)/1000 : 0,now);
     const frame = cockpit.draw(w,h,now);
-    renderer.render(frame.buffer.subarray(0,frame.length),null,null,atlas,null,cockpit.profiler?cockpit.reportTime:null);
+    renderer.render(frame.buffer.subarray(0,frame.length),null,null,atlas,cockpit.bigImage||null,cockpit.profiler?cockpit.reportTime:null);
     const status = cockpit.status+" · "+cockpit.ship.camera;
     if (status!==lastStatus) { document.title="uni · "+backend+" · "+status; lastStatus=status; }
     before=now; requestAnimationFrame(draw);

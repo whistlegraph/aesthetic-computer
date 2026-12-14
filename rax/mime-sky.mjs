@@ -38,6 +38,7 @@ export function mimeStar(post, now = Date.now()) {
   const talk = Math.min(1, Math.log2(1 + (post.replies || 0)) / 4);
   return {
     key: post.code, code: post.short, name: post.name || null, board: post.board, url: post.url || null,
+    when: post.when || null, replies: post.replies || 0,
     x: Math.cos(turn) * flat, y, z: Math.sin(turn) * flat,
     distance: 1200 + next() * 1200,
     size: 5 + 4 * fresh + 4 * talk + next() * 2,

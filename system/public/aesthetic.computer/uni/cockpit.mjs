@@ -7,6 +7,7 @@ import { bearing, berth, capturePad, clamp, difference, land, RAD, reading, rest
 import { label, rgb, shadowed } from "./atlas.mjs";
 import { drawSky } from "./sky.mjs";
 import { nearest, REACH } from "./mimes.mjs";
+import { lookAt, fields } from "./mime-look.mjs";
 import { drawDash } from "./dash.mjs";
 import { droneAxes } from "../lib/drone-controls.mjs";
 import { createFrameChart } from "../lib/frame-chart.mjs";
@@ -19,6 +20,7 @@ import { dashLayout } from "./dash.mjs";
 
 export const flightKey = "uni:flight";
 export const ZOOM_NEAR = .65, ZOOM_FAR = 240;
+const LOOK_RANGE = 9; // 🔭 how near a MIME before the ship looks at it closely (chart units)
 export const keys = ["space","x","f","g","b","c","y","v","t","escape","w","s","a","d","e","arrowleft","arrowright","arrowup","arrowdown","-","="];
 const mint = [166,214,198], dim = [148,170,187], peach = [255,191,153], panel = [13,22,39];
 // Type on the sky: paper with a dark shadow, or ink with a pale one on Light.
@@ -318,6 +320,7 @@ export class Cockpit {
     // From the seat the console stands under the sky (dash.mjs); its screen is the chart's door too.
     const dash=s.camera==="cockpit" ? drawDash(f,s,w,h,{inReach:this.inReach,entering:this.entering}) : null;
     if (dash) this.hits.push({id:"chart",...dash.screen});
+    this.drawMimeLook(scene,w,h,type);
     this.drawMimeNames(scene,w,h,type);
     // The corner is the system's: AC's label keeps its place and its tap (back
     // to the prompt); where the ship is reads on the row under it.
@@ -388,12 +391,52 @@ export class Cockpit {
     for (const hit of drawFoot(this.frame,{width:w,height:h,safeX:m,safeY:m,rows})) this.hits.push(hit);
   }
 
+  // 🔭 Near a MIME, a close look at it (mime-look.mjs): its picture standing at the star, as big as a thing
+  // 1.6u across would be there, and beside it its record and the start of its source. Only the nearest is
+  // looked at; its picture is the frame's BIG texture, which the host sends the GPU only when it changes.
+  drawMimeLook(scene,w,h,type) {
+    const near=scene.mimes?.[0];
+    if (!near || near.range>LOOK_RANGE) return;
+    const {place,range,at:[x,y,depth]}=near, look=lookAt(place), f=this.frame;
+    const fade=clamp((LOOK_RANGE-range)/(LOOK_RANGE*.35),0,1), dot=place.radius*scene.focal/depth;
+    let right=x+dot+4, top=y;
+    const img=look.image;
+    if (img) {
+      this.bigImage=img;
+      const across=Math.min(1.6*scene.focal/depth,Math.min(w,h)*.55), k=across/Math.max(img.width,img.height);
+      const pw=Math.round(img.width*k), ph=Math.round(img.height*k), px=Math.round(x-pw/2), py=Math.round(y-ph/2);
+      f.ink(255,255,255,Math.round(255*fade)); f.big(px,py,pw,ph,0,0,img.width,img.height);
+      if (fade>.5) { f.ink(...type.soft,Math.round(200*fade)); f.box(px-1,py-1,pw+2,ph+2,0); }
+      right=px+pw+8; top=py;
+    }
+    if (fade<.35) return;
+    // The record, then the start of the source, in a panel kept on the screen.
+    const rows=fields(place,look).map(([k,v])=>[k.padEnd(8)+v,type.ink]);
+    if (look.lines) { rows.push(["",type.soft]); for (const line of look.lines) rows.push([line,type.soft]); }
+    else if (look.state==="loading") rows.push(["...",type.soft]);
+    const wide=Math.max(...rows.map(([t])=>t.length))*6+10, tall=rows.length*11+8;
+    const left=right+wide>w-6 ? Math.max(6,Math.round(x-wide-dot-8)) : Math.round(right);
+    const up=Math.round(clamp(top,24,h-tall-40));
+    f.ink(...panel,Math.round(210*fade)); f.box(left,up,wide,tall);
+    rows.forEach(([text,ink],i)=>label(f,text,left+5,up+5+i*11,ink));
+  }
+
+  // For the host: the BIG texture to send this frame, once each time it changes, as its own copy (the piece's
+  // send hands the buffer over to bios), or null.
+  takeBig() {
+    if (!this.bigImage || this.bigImage===this.bigSent) return null;
+    this.bigSent=this.bigImage;
+    const {pixels,width,height}=this.bigImage;
+    return {pixels:pixels.slice(),width,height};
+  }
+
   // 🌌 The names of the MIMEs near the ship, beside their stars: the nearest few, the closest with whose it is.
   drawMimeNames(scene,w,h,type) {
     const f=this.frame;
     let shown=0;
     for (const {place,range,at:[x,y,depth]} of scene.mimes || []) {
       if (shown>=6) break;
+      if (!shown && range<=LOOK_RANGE*.8) { shown++; continue; } // (the close look names it)
       if (x<0 || y<0 || x>w-8 || y>h-12) continue;
       const r=place.radius*scene.focal/depth, lx=Math.round(x+r+4), ly=Math.round(y-5);
       shadowed(f,place.name,lx,ly,range<=REACH+place.radius?type.key:type.ink,type.shade);
