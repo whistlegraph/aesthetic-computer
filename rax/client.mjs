@@ -260,6 +260,7 @@ window.addEventListener('keydown', e => {
   e.stopImmediatePropagation();
   if (!e.repeat) {
     agentFlight.key('Escape');
+    if (chat.open && !liftLine) clearSayDraft();
     leave();
   }
 }, true);
@@ -1073,6 +1074,48 @@ const prompt = new Prompt();
 // it. The same text entry as the build prompt, with a flat cursor.
 const chat = new Prompt();
 const CHAT_MAX = 140, CHAT_SHOWN_MS = 14000;
+// A release can close the socket and hide Say before the page reloads.
+// Save edits as they happen, in this tab's player slot. Never save lift input.
+const SAY_DRAFT = 'rax-say-draft';
+let pendingSay = null;
+try {
+  const draft = JSON.parse(sessionStorage.getItem(SAY_DRAFT));
+  if (typeof draft?.player === 'string' && draft.player && typeof draft.text === 'string' &&
+      draft.text.length <= CHAT_MAX && /^[ -~]+$/.test(draft.text) &&
+      Number.isInteger(draft.cursor) && draft.cursor >= 0 && draft.cursor <= draft.text.length)
+    pendingSay = draft;
+} catch {}
+function sayPlayer() {
+  return selfMember?.signedIn ? selfMember.handle && '@' + selfMember.handle : owner;
+}
+function canResumeSay() {
+  return pendingSay && pendingSay.room === room && pendingSay.player === sayPlayer();
+}
+function clearSayDraft() {
+  pendingSay = null;
+  try { sessionStorage.removeItem(SAY_DRAFT); } catch {}
+}
+function saveSay() {
+  if (liftLine) return;
+  if (!chat.open || !chat.text) return clearSayDraft();
+  pendingSay = null;
+  const player = sayPlayer();
+  if (!player) return;
+  try {
+    sessionStorage.setItem(SAY_DRAFT, JSON.stringify({ room, player, text: chat.text, cursor: chat.cursor }));
+  } catch {}
+}
+function openSay() {
+  releaseInput();
+  if (liftLine) chat.text = '';
+  liftLine = false;
+  chat.begin();
+  if (canResumeSay()) {
+    chat.text = pendingSay.text;
+    chat.cursor = pendingSay.cursor;
+  }
+  saveSay();
+}
 let chatLog = []; // { at, handle, name, colors, text, vox }
 // 🗣️ A line said aloud (2026-12-12, @jeffrey: "so what i enter is what i say"): the room sends a voiced handle's line back with its audio and word times (server.mjs `voiced`, vox-line.mjs).
 // It plays once as it arrives, from its speaker's mouth; the chip after the line in the chat plays it again (a press while it plays stops it).
@@ -3988,6 +4031,7 @@ canvas.addEventListener('paste', (e) => {
     chat.insert(e.clipboardData?.getData('text') || '');
     chat.text = chat.text.slice(0, CHAT_MAX);
     chat.cursor = Math.min(chat.cursor, chat.text.length);
+    saveSay();
     return;
   }
   if (!prompt.open) return;
@@ -5045,6 +5089,7 @@ document.addEventListener('keydown', (e) => {
       chat.text = chat.text.slice(0, CHAT_MAX);
       chat.cursor = Math.min(chat.cursor, chat.text.length);
     }
+    saveSay();
     if (!(e.metaKey || e.ctrlKey)) e.preventDefault();
     releaseInput();
     return;
@@ -5079,9 +5124,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
     !prompt.open && !radial.open && !chalkMode) {
     e.preventDefault();
-    releaseInput();
-    liftLine = false;
-    chat.begin();
+    openSay();
     return;
   }
   // 🧱 G is the build prompt (2026-11-29: it was Enter, which is chat in most of what is played beside this; INPUT.md): aimed at a thing of yours it changes that thing, else it asks for a new one. Not at the stage, where nothing is built.
@@ -5133,7 +5176,7 @@ document.addEventListener('keydown', (e) => {
       return;
     }
     // 💬 Anywhere else Enter opens the chat line, as T does (2026-11-29: it opened the build prompt, which is G now).
-    if (!radial.open && !chalkMode) { releaseInput(); liftLine = false; chat.begin(); }
+    if (!radial.open && !chalkMode) openSay();
     return;
   }
   if (prompt.open && radial.open && e.key.length === 1) radial.close();
@@ -6749,6 +6792,9 @@ function step(now, xr) {
     chat.open = false;
     chalkMode = null;
     releaseInput();
+  } else if (pendingSay && sheetOpen && seat >= 0 && selfMember && snapshot && heardRoom === room &&
+      !typing() && !radial.open && !chalkMode && canResumeSay()) {
+    openSay();
   }
   sampleAudience(pads, xr);
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
