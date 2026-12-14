@@ -270,3 +270,28 @@ test('queue summaries stay readable with their ticket status and measured spend'
     }
   }
 });
+
+test('the ticket badge counts the whole queue once and stays beside the first ID', async () => {
+  const { ticketRows } = await import('../hud-strips.mjs');
+  const { smallWidth } = await import('../paint.mjs');
+  assert.equal(smallWidth('🎟'), 11, 'the HUD has a ticket glyph');
+  const rows = (waiting, ...states) => {
+    const tickets = states.map((status, i) => ({ id: 'abcde' + i, status }));
+    return ticketRows({ agent: 'codex', machine: 'desk', waiting, tickets }, 96, smallWidth, 0);
+  };
+  for (const [label, lines] of [
+    ['🎟 1', rows(1, 'queued', 'done', 'failed', 'stopped')],
+    ['🎟 2', rows(0, 'working', 'working')],
+    ['🎟 12', rows(10, 'working', 'working', 'queued', 'queued', 'queued')],
+    ['🎟 3', rows(0, 'approval', 'retrying', 'paused')],
+    ['🎟 5+', rows(0, 'working', 'working', 'working', 'working', 'working')],
+  ]) {
+    const first = lines[0].parts.map(p => p.t);
+    assert.equal(first[first.indexOf('abcde0') - 1], label);
+    for (const { wide, parts } of lines) {
+      assert(wide <= 96);
+      assert.equal(wide, parts.reduce((w, p) => w + 5 + smallWidth(p.t), -5));
+    }
+  }
+  assert(!rows(0, 'done', 'failed', 'stopped').some(r => r.parts.some(p => p.t.startsWith('🎟'))));
+});

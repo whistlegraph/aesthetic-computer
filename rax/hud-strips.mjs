@@ -177,7 +177,12 @@ export function ticketRows(board, available, measure, second) {
   }
   const id = part(ticket.id, 0xffffff);
   const state = part(ticket.status, ink[ticket.status] || 0xffd56b);
-  const status = groups([id, state]);
+  // waiting includes queued rows beyond the five on the board. A full
+  // five-row active batch can itself be longer than the board reports.
+  const active = tickets.filter(t => ['working', 'approval', 'retrying', 'paused'].includes(t.status)).length;
+  const open = waiting + active;
+  const badge = part('🎟 ' + open + (active === 5 ? '+' : ''), 0xffd56b);
+  const status = groups(open ? [badge, id, state] : [id, state]);
   if (!status.length) return [];
   if (status[0].wide + tag.w + 5 <= available) {
     status[0].parts.unshift(tag);
@@ -191,7 +196,7 @@ export function ticketRows(board, available, measure, second) {
   if (ticket.usd != null) details.push(part('$' + ticket.usd.toFixed(ticket.usd < .01 ? 4 : 2), 0x94efac));
   if (waiting > tickets.filter(t => t.status === 'queued').length) details.push(part(waiting + ' queued', 0xffd56b));
   for (const p of details) {
-    if (status[0].wide + 5 + p.w > available) break;
+    if (!status[0].parts.includes(state) || status[0].wide + 5 + p.w > available) break;
     status[0].parts.push(p);
     status[0].wide += 5 + p.w;
   }

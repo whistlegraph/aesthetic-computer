@@ -104,6 +104,16 @@ const smallGlyphs = Object.fromEntries(Object.entries(chunky).map(([ch, glyph]) 
   const [width, height, xoff, yoff, advance, rows] = glyph;
   return [ch, { advance, rects: glyphFaces(rows, width, xoff, yoff + height - 8, col => 0x80 >> col) }];
 }));
+// The ticket strip uses a notched stub with a perforated edge.
+smallGlyphs['🎟'] = { advance: 12, rects: glyphFaces([
+  0b11111111111,
+  0b11111110111,
+  0b11111111111,
+  0b01111110110,
+  0b11111111111,
+  0b11111110111,
+  0b11111111111,
+], 11, 0, 0, col => 1 << (10 - col)) };
 const textGlyphs = Object.fromEntries(Object.entries(glyphRows).map(([ch, rows]) =>
   [ch, glyphFaces(rows, 6, 0, 0, col => 1 << col)]));
 

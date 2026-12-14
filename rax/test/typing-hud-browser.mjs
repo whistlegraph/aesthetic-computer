@@ -15,8 +15,11 @@ window.typingHud = async ({ chat, active }) => {
   const state = {
     me, players: [me], seat: 0, stats: true, shadows: false, input: 'keys',
     prompt: { ...line, open: !chat }, chat: { ...line, open: chat, lines: [] },
-    missionBoard: { machine: 'desk', agent: 'codex', waiting: 0,
-      tickets: active ? [{ id: 'abcdef', status: 'working', summary: 'adjust the clock' }] : [] },
+    missionBoard: { machine: 'desk', agent: 'codex', waiting: active ? 1 : 0,
+      tickets: active ? [
+        { id: 'abcdef', status: 'working', summary: 'adjust the clock' },
+        { id: '012345', status: 'queued', summary: 'add a ticket badge' },
+      ] : [] },
   };
   for (let i = 0; i < 3; i++) { view.render(state); await new Promise(requestAnimationFrame); }
   const { hudRegions, grid } = canvas.raxStats;
