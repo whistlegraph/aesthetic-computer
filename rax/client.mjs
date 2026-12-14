@@ -3585,7 +3585,9 @@ function connect(adopt = null) {
         for (const row of data.tiles) if (Array.isArray(row)) platformPaint.apply(row);
       } else {
         if (!bowlPaint || data.reset) bowlPaint = new LocalBowlPaint();
-        for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row);
+        if (data.reset && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'bowl-wash-ready'}));
+        if (data.wash) bowlPaint.applyWash(data.wash);
+        for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row, data.ack);
         if (data.reset && data.snapshot) restoreBowl(socket, bowlPaint, data.snapshot);
       }
     }
@@ -7859,7 +7861,7 @@ function step(now, xr) {
             const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
             bowlPaint ??= new LocalBowlPaint();
             if (!chalkLocal.length || chalkLocal.at(-1).air) bowlPaint.last=null;
-            bowlPaint.preview(now,at,can.sprayColor ?? SPRAY_INK,sentSeq+seat,range);
+            bowlPaint.preview(now,at,can.sprayColor ?? SPRAY_INK,sentSeq+seat,range,seq);
           }
           chalkLocal = [tip];
           sfx.spray(at.pressure ?? 1);

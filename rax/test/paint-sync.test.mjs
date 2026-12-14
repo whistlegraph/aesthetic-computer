@@ -23,7 +23,7 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     await app.ready;
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
-    function connect(watch, holdPaint = false) {
+    function connect(watch, holdPaint = false, smooth = false) {
       const url = new URL(`ws://127.0.0.1:${app.server.address().port}/play`);
       url.search = new URLSearchParams({ room: HOME_ROOM, protocol: PROTOCOL, watch: watch ? '1' : '0' });
       const ws = new WebSocket(url, { autoPong: false });
@@ -45,6 +45,12 @@ test('movement acknowledgements and other clients keep up while a paint batch is
         }
         if (msg.type === 'bowl-paint') {
           if (msg.reset) { peer.tiles.clear(); peer.resets++; }
+          if (msg.reset && smooth) ws.send(JSON.stringify({type:'bowl-wash-ready'}));
+          if (msg.wash) {
+            peer.wash = msg.wash;
+            for (const id of msg.wash.ids) peer.tiles.set(id,msg.wash.revision);
+          }
+          if (msg.tiles.length) peer.paintAck = msg.ack;
           if (msg.snapshot) peer.snapshot = msg.snapshot;
           for (const [id, rev] of msg.tiles) peer.tiles.set(id, rev);
         }
@@ -64,7 +70,7 @@ test('movement acknowledgements and other clients keep up while a paint batch is
       for (let y = 0; y < PAINT_TILE; y++) map.pixel(x, y, 0x334455, 255);
     map.finish();
 
-    const player = connect(false, true);
+    const player = connect(false, true, true);
     await until(() => player.receipts && player.seat >= 0);
     assert.equal(player.tiles.size, 1);
     const tick = player.tick;
@@ -94,6 +100,7 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     player.ws.pong(player.heldPing);
     await until(() => player.tiles.get(0) === revision);
     assert.equal(player.tiles.size, 1, 'restored tiles were skipped, only the changed tile arrived');
+    assert.equal(player.paintAck,1);
     assert.equal(player.resets, 1);
     // Joining rebuilds the room solids, so select the ship after both joins.
     if (!match.slab?.ship) match.slab = {...match.slab,ship:true};
@@ -105,6 +112,9 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     assert.equal(player.resets, 1);
     assert.equal(fast.resets, 1);
     assert.equal(player.tiles.size, 8);
+    assert.deepEqual(player.wash,{revision:aged,ids:[0,1,2,3,4,5,6,7]});
+    assert.equal(player.receipts,3,'one packet for the entire wash after the initial tile and edit');
+    assert.equal(fast.wash,undefined,'older clients still receive full tiles');
     const arriving = connect(true);
     await until(() => arriving.tiles.get(0) === aged && arriving.tiles.get(7) === aged);
     match.cleanBowl();

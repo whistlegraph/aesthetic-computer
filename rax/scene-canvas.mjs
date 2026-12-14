@@ -5,6 +5,7 @@ import { BANK_LAYER } from './bank-reflection.mjs';
 import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { flagstoneGround } from './flagstones.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
+import { washWeight } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
 import { unlens } from './planet.mjs';
@@ -40,7 +41,10 @@ export class CanvasScene {
   }
 
   setPlatformPaint(source) { this.platformPaint=source; }
-  setBowlPaint(source) { this.bowlPaint=source; }
+  setBowlPaint(source) {
+    this.bowlPaint=source;
+    this.washMix=washWeight(source);
+  }
 
   beginFrame() { this.scene.beginFrame(); }
 
@@ -236,10 +240,21 @@ export class CanvasScene {
             const pigment=onStone?this.platformPaint:(bowl || stonePaint)?this.bowlPaint:null;
             if (pigment) {
               const x=Math.min(PAINT_SIZE-1,Math.max(0,Math.floor(pu*PAINT_SIZE))), y=Math.min(PAINT_SIZE-1,Math.max(0,Math.floor(pv*PAINT_SIZE)));
-              const tile=pigment.tiles.get(Math.floor(y/PAINT_TILE)*(PAINT_SIZE/PAINT_TILE)+Math.floor(x/PAINT_TILE));
+              const id=Math.floor(y/PAINT_TILE)*(PAINT_SIZE/PAINT_TILE)+Math.floor(x/PAINT_TILE);
+              const tile=pigment.tiles.get(id);
               if (tile) {
-                const k=((y%PAINT_TILE)*PAINT_TILE+x%PAINT_TILE)*4, a=tile.bytes[k+3]/255;
-                r+=(tile.bytes[k]-r)*a; g+=(tile.bytes[k+1]-g)*a; bl+=(tile.bytes[k+2]-bl)*a;
+                const k=((y%PAINT_TILE)*PAINT_TILE+x%PAINT_TILE)*4, b=tile.bytes;
+                const wash=this.washMix && pigment.fade?.tiles.get(id);
+                const aged=wash && wash.after;
+                if (aged && (aged===b || (aged[k]===b[k] && aged[k+1]===b[k+1] && aged[k+2]===b[k+2] && aged[k+3]===b[k+3]))) {
+                  const old=wash.before, m=this.washMix, a=(b[k+3]+(old[k+3]-b[k+3])*m)/255;
+                  r+=(b[k]+(old[k]-b[k])*m-r)*a;
+                  g+=(b[k+1]+(old[k+1]-b[k+1])*m-g)*a;
+                  bl+=(b[k+2]+(old[k+2]-b[k+2])*m-bl)*a;
+                } else {
+                  const a=b[k+3]/255;
+                  r+=(b[k]-r)*a; g+=(b[k+1]-g)*a; bl+=(b[k+2]-bl)*a;
+                }
               }
             }
           }

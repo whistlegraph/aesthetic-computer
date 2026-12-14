@@ -80,6 +80,25 @@ function decode(text) {
 
 export const sprayRadius = (distance,pressure=1) => (.082+.056*distance)*(.65+.35*pressure);
 
+function weatherTile(id, b) {
+  let changed = false;
+  for (let i = 0; i < b.length; i += 4) {
+    const a = b[i + 3];
+    if (!a) continue;
+    const residue = 64 + Math.floor(32 * hash(id, i / 4, 17));
+    if (a > residue) {
+      b[i + 3] = Math.max(residue, Math.round(a * .72));
+      changed = true;
+    }
+    const r = b[i], g = b[i + 1], blue = b[i + 2];
+    if (Math.max(r, g, blue) - Math.min(r, g, blue) <= 80) continue;
+    const gray = .2126 * r + .7152 * g + .0722 * blue;
+    for (let k = i; k < i + 3; k++) b[k] = Math.round(b[k] * .7 + gray * .3);
+    changed = true;
+  }
+  return changed;
+}
+
 export class BowlPaint {
   constructor(square = false) {
     this.square = square;
@@ -91,6 +110,7 @@ export class BowlPaint {
   }
   clear() {
     this.tiles.clear();
+    this.wash = null;
     this.dirty.clear();
     this.epoch++;
     this.revision++;
@@ -99,28 +119,17 @@ export class BowlPaint {
   // Each breaker leaches color and shows more of the actual stone through
   // the paint. The same pores hold pigment from one wave to the next.
   weather() {
+    const before = new Map();
     for (const [id, tile] of this.tiles) {
       if (tile.settled) continue;
       const b = tile.bytes;
-      let changed = false;
-      for (let i = 0; i < b.length; i += 4) {
-        const a = b[i + 3];
-        if (!a) continue;
-        const residue = 64 + Math.floor(32 * hash(id, i / 4, 17));
-        if (a > residue) {
-          b[i + 3] = Math.max(residue, Math.round(a * .72));
-          changed = true;
-        }
-        const r = b[i], g = b[i + 1], blue = b[i + 2];
-        if (Math.max(r, g, blue) - Math.min(r, g, blue) <= 80) continue;
-        const gray = .2126 * r + .7152 * g + .0722 * blue;
-        for (let k = i; k < i + 3; k++) b[k] = Math.round(b[k] * .7 + gray * .3);
-        changed = true;
-      }
-      if (changed) this.dirty.add(id);
-      else tile.settled = true;
+      if (weatherTile(id, b)) {
+        before.set(id, tile.rev);
+        this.dirty.add(id);
+      } else tile.settled = true;
     }
     this.finish();
+    if (before.size) this.wash = {revision:this.revision, before};
   }
   pixel(x, y, color, amount, mode = 'normal') {
     if (!amount || x < 0 || y < 0 || x >= PAINT_SIZE || y >= PAINT_SIZE) return;
@@ -326,6 +335,39 @@ export class BowlPaint {
 export class LocalBowlPaint extends BowlPaint {
   pending = new Map();
   previewRevision = 0;
+  // Only tiles confirmed at the exact pre-wave revision are sent this way.
+  // Keep locally sprayed pixels on top until the room catches up.
+  applyWash({revision, ids}, now = performance.now()) {
+    const tiles = new Map();
+    for (const id of ids) {
+      const pending = this.pending.get(id);
+      const visible = this.tiles.get(id);
+      const tile = pending ? pending.original : visible;
+      if (!tile || tile.rev >= revision) continue;
+      const before = tile.bytes, after = before.slice();
+      weatherTile(id, after);
+      tiles.set(id, {before, after});
+      if (pending) {
+        pending.original = {rev:revision, bytes:after};
+        copyUnchanged(visible.bytes, before, after);
+        visible.rev = --this.previewRevision;
+      } else this.tiles.set(id, {rev:revision, bytes:after});
+    }
+    if (!tiles.size) return;
+    this.fade = {start:now, tiles};
+    this.revision = Math.max(this.revision, revision);
+    this.generation++;
+  }
+  // The second texture half holds the pre-wave color. Newly edited pixels
+  // are identical in both halves, even mid-fade on an otherwise old tile.
+  beforeWash(id, bytes) {
+    const tile = this.fade.tiles.get(id);
+    if (!tile) return bytes;
+    if (tile.after === bytes) return tile.before;
+    const from = bytes.slice();
+    copyUnchanged(from, tile.after, tile.before);
+    return from;
+  }
   // Decode before publishing. Never roll back a newer live mark or paint over
   // a local spray preview while its server confirmation is in flight.
   restore(rows) {
@@ -344,13 +386,14 @@ export class LocalBowlPaint extends BowlPaint {
     this.generation++;
     return saved.revision;
   }
-  preview(at, point, color, seed, distance) {
+  preview(at, point, color, seed, distance, seq) {
     const last = this.last;
     const gap = last ? Math.hypot(last.x-point.x,last.y-point.y,last.z-point.z) : Infinity;
     if (gap < .035 && at-this.lastAt < 60) return;
     const join=gap<1.5 && at-this.lastAt<1000;
     this.last = point;
     this.lastAt = at;
+    this.lastSeq = seq;
     this.spray(join ? last : null,point,color,seed,distance);
   }
   pixel(x,y,...ink) {
@@ -361,6 +404,7 @@ export class LocalBowlPaint extends BowlPaint {
       if (original) this.tiles.set(id,{bytes:original.bytes.slice()});
     }
     this.pending.get(id).until=this.lastAt+1500;
+    this.pending.get(id).seq=this.lastSeq;
     super.pixel(x,y,...ink);
   }
   finish() {
@@ -371,10 +415,16 @@ export class LocalBowlPaint extends BowlPaint {
     for (const id of this.dirty) this.tiles.get(id).rev=revision;
     this.dirty.clear();
   }
-  apply(row) {
+  apply(row, ack) {
     const id=row[0], saved=this.pending.get(id);
     if (saved?.original && row[1]<=saved.original.rev) return false;
+    const preview = saved && ack < saved.seq && this.tiles.get(id);
     if (!super.apply(row)) return false;
+    if (preview) {
+      saved.original = this.tiles.get(id);
+      this.tiles.set(id, preview);
+      return true;
+    }
     this.pending.delete(id);
     return true;
   }
@@ -389,7 +439,14 @@ export class LocalBowlPaint extends BowlPaint {
   }
   clear() {
     super.clear();
+    this.fade = null;
     this.pending.clear();
     this.last=null;
   }
+}
+
+function copyUnchanged(bytes, reference, replacement) {
+  const dst = new Uint32Array(bytes.buffer), ref = new Uint32Array(reference.buffer);
+  const src = new Uint32Array(replacement.buffer);
+  for (let i=0; i<dst.length; i++) if (dst[i] === ref[i]) dst[i] = src[i];
 }

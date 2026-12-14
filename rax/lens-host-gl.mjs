@@ -75,6 +75,7 @@ uniform bool mirrorReady;
 uniform vec4 glassCrop; // 🪞 (glass.mjs glassCrop)
 uniform sampler2D mirrorPicture;
 uniform sampler2D bowlPigment;
+uniform float washMix;
 uniform sampler2D deckPigment;
 uniform int stone;
 uniform highp int flagstone;
@@ -249,7 +250,11 @@ void main() {
     }
     if (bowl || at == flagstone) {
       vec2 ground = bowl ? uv * 15. : flagstoneGround(uv);
-      vec4 paint = textureLod(bowlPigment,ground/28.+.5,0.);
+      vec2 coord = clamp(ground/28.+.5,.5/${PAINT_SIZE}.,1.-.5/${PAINT_SIZE}.) * vec2(1.,.5);
+      vec4 paint = textureLod(bowlPigment,coord,0.);
+      if (washMix > 0. && paint.a > 0.) {
+        paint = mix(paint,textureLod(bowlPigment,coord+vec2(0.,.5),0.),washMix);
+      }
       c=mix(c,paint.rgb,paint.a);
     }
     if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
@@ -828,7 +833,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','washMix','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -934,7 +939,7 @@ export class LensScene3DGL {
     this.bowlUploads=new BowlUploads();
     this.bowlTexture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
-    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,PAINT_SIZE,PAINT_SIZE);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,PAINT_SIZE,2*PAINT_SIZE);
     const sampler = (filter) => {
       const made = gl.createSampler();
       gl.samplerParameteri(made, gl.TEXTURE_MAG_FILTER, filter); gl.samplerParameteri(made, gl.TEXTURE_MIN_FILTER, filter);
@@ -1074,6 +1079,7 @@ export class LensScene3DGL {
       gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
       gl.bindSampler(2,this.sampler);
       gl.uniform1i(P.at.bowlPigment,2);
+      gl.uniform1f(P.at.washMix,this.bowlUploads.washMix);
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
       gl.uniform1i(P.at.deckPigment,3);
       gl.uniform1i(P.at.stone,stoneLayer);

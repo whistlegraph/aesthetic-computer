@@ -870,15 +870,31 @@ export function createRaxServer({
   // checkpoint happens to reuse the same tile revision numbers.
   const paintBoot = randomUUID();
   const paintPath = () => '/bowl-paint/' + paintBoot + '/' + paintStore.map.epoch + '/';
-  function sendPaint(ws, map, cursors) {
+  function sendPaint(ws, map, cursors, ack) {
     if (!map) return false;
     let cursor = cursors.get(map);
     if (!cursor || cursor.epoch !== map.epoch) {
       cursor = { tiles: new Map(), revision: -1, restored: 0, scan: null, reset: true, epoch: map.epoch };
       cursors.set(map, cursor);
     }
+    // Skip a full repaint after a wave. Only advance tiles for which this
+    // client already has the exact input. Missed edits still travel normally.
+    let wash;
+    if (cursor.washReady && map.wash && cursor.lastWash !== map.wash.revision) {
+      const {revision, before} = map.wash, ids = [];
+      cursor.lastWash = revision;
+      if (revision > cursor.restored) {
+        for (const [id, rev] of before) {
+          const sent = cursor.tiles.get(id) || 0;
+          if (sent >= revision || (sent !== rev && rev > cursor.restored)) continue;
+          ids.push(id);
+          cursor.tiles.set(id, revision);
+        }
+        if (ids.length) wash = {revision, ids};
+      }
+    }
     if (!cursor.scan) {
-      if (cursor.revision === map.revision) return false;
+      if (cursor.revision === map.revision && !wash) return false;
       cursor.scan = map.tiles.entries();
       cursor.revision = map.revision;
     }
@@ -894,21 +910,21 @@ export function createRaxServer({
       bytes += row[2].length;
       cursor.tiles.set(id, tile.rev);
     }
-    if (!rows.length && !cursor.reset) return false;
+    if (!rows.length && !cursor.reset && !wash) return false;
     // Keep sending live tiles until the browser confirms a complete download.
     // Old clients and failed downloads continue on the original paced stream.
     if (cursor.reset && map === paintStore.map && map.tiles.size > rows.length)
       cursor.snapshot = paintPath() + map.revision;
     send(ws, { type: map.square ? 'platform-paint' : 'bowl-paint', reset: cursor.reset,
-      snapshot: cursor.reset ? cursor.snapshot : undefined, tiles: rows });
+      snapshot: cursor.reset ? cursor.snapshot : undefined, wash, ack, tiles: rows });
     cursor.reset = false;
     return true;
   }
-  function sendRoomPaint(ws, match) {
+  function sendRoomPaint(ws, match, seat) {
     if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 8192 || paintInFlight.has(ws)) return;
     const cursors = paintCursors.get(ws);
     if (!cursors) return;
-    const bowl = sendPaint(ws, match.bowlPaint, cursors);
+    const bowl = sendPaint(ws, match.bowlPaint, cursors, match.seats[seat]?.ack);
     const platform = sendPaint(ws, match.platformPaint, cursors);
     if (bowl || platform) {
       // A writable server socket can still have seconds of paint queued downstream.
@@ -2491,6 +2507,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
+      if (data?.type === 'bowl-wash-ready') {
+        const cursor = paintCursors.get(ws)?.get(room.match.bowlPaint);
+        if (cursor) cursor.washReady = true;
+        return;
+      }
       if (data?.type === 'bowl-restored') {
         const map = room.match.bowlPaint, cursor = paintCursors.get(ws)?.get(map);
         if (cursor?.snapshot && cursor.snapshot === data.snapshot && cursor.epoch === map.epoch &&
@@ -3626,7 +3647,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             lane.send(JSON.stringify({ epoch: ws.movementEpoch, room: key, tick: state.tick, bodies: near }));
         }
         if (room.match.bowlPaint && room.match.tick % 3 === 0)
-          for (const ws of room.clients.keys()) sendRoomPaint(ws, room.match);
+          for (const [ws,seat] of room.clients) sendRoomPaint(ws, room.match, seat);
       }
       // 🏙️ Gibbed bodies queued for the roof go up now, outside the loop over rooms (relocate changes it).
       for (const room of [...rooms.values()])

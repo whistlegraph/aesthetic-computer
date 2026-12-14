@@ -78,6 +78,61 @@ test('spray preview and room agree on steep banks while square platforms stay fl
   for (const [id,tile] of room.tiles) assert.deepEqual(local.tiles.get(id).bytes,tile.bytes);
 });
 
+test('a wave fades every tile together without per-frame uploads or fading fresh paint', () => {
+  const room = new BowlPaint(), local = new LocalBowlPaint(), gpu = new BowlUploads();
+  const writes = new Map();
+  const draw = now => gpu.update(local, (x,y,bytes)=>writes.set(x+','+y,bytes), now);
+  for (const x of [0,1,32]) room.pixel(x,0,0xff2255,255);
+  room.finish();
+  for (const id of room.tiles.keys()) local.apply(room.packet(id));
+  draw(0);
+  const original = writes.get('0,0');
+  room.weather();
+  const wash = {revision:room.revision, ids:[0,1]};
+  local.applyWash(wash,100);
+  draw(100);
+  assert.equal(gpu.washMix,1);
+  assert.deepEqual(writes.get('0,'+PAINT_SIZE),original);
+  for (const id of wash.ids) assert.deepEqual(writes.get(id*PAINT_TILE+',0'),room.tiles.get(id).bytes);
+  writes.clear();
+  for (let frame=1; frame<=60; frame++) {
+    const previous = gpu.washMix;
+    draw(100+frame*1000/60);
+    assert.ok(gpu.washMix < previous);
+  }
+  assert.equal(gpu.washMix,.5);
+  assert.equal(writes.size,0);
+  room.pixel(0,0,0x22ff66,255);
+  room.finish();
+  local.apply(room.packet(0));
+  draw(1150);
+  const from = writes.get('0,'+PAINT_SIZE), to = writes.get('0,0');
+  assert.deepEqual(from.slice(0,4),to.slice(0,4),'new paint is fully visible');
+  assert.deepEqual(from.slice(4),original.slice(4),'adjacent paint keeps fading');
+  draw(2100);
+  assert.equal(gpu.washMix,0);
+  assert.equal(local.fade,null);
+});
+
+test('a wash and delayed paint replies keep the newest local pass visible',()=>{
+  const room = new BowlPaint(), local = new LocalBowlPaint();
+  const p = {x:0,y:0,z:0};
+  room.spray(null,p,0x22ff00,12,1);
+  for (const id of room.tiles.keys()) local.apply(room.packet(id));
+  local.preview(10,p,0xff0055,13,1,21);
+  const fresh = sample(local,0,0);
+  room.weather();
+  local.applyWash({revision:room.revision,ids:[...room.tiles.keys()]},20);
+  assert.deepEqual(sample(local,0,0),fresh);
+  room.spray(null,p,0x2200ff,14,1);
+  for (const id of room.tiles.keys()) local.apply(room.packet(id),20);
+  assert.deepEqual(sample(local,0,0),fresh);
+  room.spray(null,p,0xff0055,13,1);
+  for (const id of room.tiles.keys()) local.apply(room.packet(id),21);
+  assert.deepEqual(sample(local,0,0),sample(room,0,0));
+  assert.equal(local.pending.size,0);
+});
+
 test('waves leave a stable tint on stone and fresh paint can cover it', () => {
   const paint = new BowlPaint(), peer = new LocalBowlPaint();
   paint.pixel(512, 512, 0xfa2440, 255);
