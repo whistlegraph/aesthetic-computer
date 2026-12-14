@@ -68,14 +68,20 @@ async function readSlide(url, w, h) {
   function fit(art) {
     try {
       const aw = art.displayWidth || art.width, ah = art.displayHeight || art.height;
-      const scale = Math.min(w/aw, h/ah);
-      const width = Math.max(1, Math.round(aw*scale)), height = Math.max(1, Math.round(ah*scale));
-      ctx.fillStyle = '#100d17';
-      ctx.fillRect(0,0,w,h);
-      ctx.imageSmoothingEnabled = scale < 1;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(art, (w-width)>>1, (h-height)>>1, width, height);
-      return ctx.getImageData(0,0,w,h).data;
+      // One decode serves both surfaces. Preserve the full work on the
+      // bank and crop symmetrically to fill the glass on the wall TV.
+      const draw = scale => {
+        const width = Math.max(1, Math.round(aw*scale)), height = Math.max(1, Math.round(ah*scale));
+        ctx.fillStyle = '#100d17';
+        ctx.fillRect(0,0,w,h);
+        ctx.imageSmoothingEnabled = scale < 1;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(art, (w-width)>>1, (h-height)>>1, width, height);
+        return ctx.getImageData(0,0,w,h).data;
+      };
+      const fit = Math.min(w/aw, h/ah), fill = Math.max(w/aw, h/ah);
+      const bank = draw(fit);
+      return { bank, wall:fit === fill ? bank : draw(fill) };
     } finally { art.close(); }
   }
   if (blob.type === 'image/webp' && typeof ImageDecoder === 'function' &&
@@ -121,11 +127,14 @@ export function poolSlides(files = mimeSlides, read = readSlide) {
       }
     } catch { /* retry transient failures */ } finally { refreshing = false; }
   }
-  return (utc, w, h) => {
+  return (utc, w, h, surface = 'bank') => {
     if (!refreshing && utc >= retry) void refresh(utc,w,h);
     for (let n=0; n<frames.length; n++) {
       const image = frames[(index(utc,frames.length)+n) % frames.length];
-      if (image) return typeof image === 'function' ? image(utc) : image;
+      if (image) {
+        const frame = typeof image === 'function' ? image(utc) : image;
+        return frame[surface] ?? frame;
+      }
     }
     return null;
   };
@@ -179,7 +188,7 @@ export function poolPiece(radio, slide = typeof document === 'undefined' ? null 
       // to use the original radio, clock and personal ticket controls.
       if (!aimed && slide) {
         const { width, height, pixels } = api.screen;
-        const image = slide(radio.clock(), width, height);
+        const image = slide(radio.clock(), width, height, 'wall');
         if (image) {
           if (shown === image) return false;
           pixels.set(image);

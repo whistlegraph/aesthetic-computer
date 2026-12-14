@@ -22,7 +22,8 @@ export function radioFalloff(distance, radius = RADIO_RADIUS) {
 
 // Signed radial travel of the visible surface. The clock and distance share
 // the same units on every eye, including pictures recorded for the wrist.
-export function radioTravel(distance, storm, pressure, clock, uneven) {
+export function radioTravel(distance, storm, pressure, clock, uneven, innerRadius = 0) {
   const phase = distance * 5.8 - clock * 6;
-  return radioFalloff(distance) * (.115 * storm * (.85 * Math.sin(phase) + .15 * uneven * Math.sin(phase * 2)) + .078 * pressure * Math.cos(phase * .72));
+  const fade = innerRadius > 0 ? 1 - radioFalloff(distance - innerRadius, .5) : 1;
+  return fade * radioFalloff(distance) * (.115 * storm * (.85 * Math.sin(phase) + .15 * uneven * Math.sin(phase * 2)) + .078 * pressure * Math.cos(phase * .72));
 }

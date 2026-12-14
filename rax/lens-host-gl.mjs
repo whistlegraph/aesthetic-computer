@@ -324,7 +324,7 @@ uniform bool daylight, darkOutline, blueprint;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it may move
 uniform vec4 screenBounds, glassBounds;
-uniform vec2 radio;
+uniform vec3 radio;
 uniform vec4 radioSource, radioProject;
 uniform vec4 bang, warble[4];
 uniform vec2 warbleBass;
@@ -629,6 +629,7 @@ void main() {
       float dist = length(delta);
       if (dist < radioSource.w && dist > .001) {
         float fade = 1. - smoothstep(0., radioSource.w, dist);
+        if (radio.z > 0.) fade *= smoothstep(radio.z, radio.z + .5, dist);
         float phase = dist * 5.8 - radioProject.w * 6.;
         float travel = fade * (.115 * storm * (.85 * sin(phase) + .15 * radio.y * sin(phase * 2.)) + .078 * radioProject.z * cos(phase * .72));
         vec3 moved = surface + delta * (travel / dist);
@@ -1173,7 +1174,7 @@ export class LensScene3DGL {
     gl.uniform4fv(u.bang, l.bang || [0, 0, 0, 0]);
     gl.uniform4fv(u.radioSource, l.radioSource || [0, 0, 0, 0]);
     gl.uniform4fv(u.radioProject, l.radioProject || [0, 0, 0, 0]);
-    gl.uniform2f(u.radio, l.radio?.delay || 0, l.radio?.uneven || 0);
+    gl.uniform3f(u.radio, l.radio?.delay || 0, l.radio?.uneven || 0, l.radio?.innerRadius || 0);
     gl.uniform1f(u.pivot, l.pivot || 0); gl.uniform1f(u.reach, l.reach > 0 ? l.reach * this.canvas.width : 1e4); gl.uniform1f(u.unit, (l.unit || 1 / 320) * this.canvas.width);
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
     gl.uniform1i(u.darkOutline, l.darkOutline ? 1 : 0);

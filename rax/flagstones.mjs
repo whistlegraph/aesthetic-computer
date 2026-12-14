@@ -59,6 +59,36 @@ export function flagstoneGroundShader(wgsl) {
   }`;
 }
 
+// Cut the face in the stone's own plane. Four strips meet the original
+// grout, then four sloping reveals join the opening to its dark backing.
+function recess(panel, rim, face, emit) {
+  const { across, up, normal, depth, back, halfWidth:w, halfHeight:h, bevel } = panel;
+  const origin = [panel.x, panel.y, panel.z];
+  const local = (p, axis) => axis.reduce((n,v,i) => n + v*(p[i]-origin[i]), 0);
+  const world = ([x,y], d) => origin.map((v,i) => v + x*across[i] + y*up[i] + d*normal[i]);
+  let rest = rim.map(p => [local(p,across), local(p,up)]);
+  for (const [x,y] of [[w+bevel,0],[-w-bevel,0],[0,h+bevel],[0,-h-bevel]]) {
+    // The curved bank can bow an outer edge inward. Fan from the cut.
+    const strip = clip(rest, 2*x, 2*y, 0, 0);
+    const start = strip.findIndex(([u,v]) => Math.abs(u*x+v*y-x*x-y*y) < 1e-9);
+    const outside = strip.slice(start).concat(strip.slice(0,start)).map(p => world(p,depth));
+    for (let i=2; i<outside.length; i++)
+      emit([outside[0],outside[i-1],outside[i]], [face,face,face]);
+    rest = clip(rest, 0, 0, 2*x, 2*y);
+  }
+  const corners = (pad,d) => [[1,-1],[-1,-1],[-1,1],[1,1]]
+    .map(([x,y]) => world([x*(w+pad),y*(h+pad)], d));
+  const outer = corners(bevel,depth), inner = corners(0,back);
+  const dark = 0x101621;
+  for (let i=0; i<4; i++) {
+    const j = (i+1)%4, light = shade(face, [1.15,.67,.38,.8][i]);
+    emit([outer[i],outer[j],inner[j]], [light,light,dark]);
+    emit([outer[i],inner[j],inner[i]], [light,dark,dark]);
+  }
+  emit([inner[0],inner[1],inner[2]], [dark,dark,dark]);
+  emit([inner[0],inner[2],inner[3]], [dark,dark,dark]);
+}
+
 // colorAt(i, k) and bankInset address a stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
 export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset } = {}) {
@@ -134,6 +164,11 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     const cos = Math.cos(angle), sin = Math.sin(angle);
     const center = [cu, cv];
     const joint = new Set(poly);
+    const rimPoints = panel?.bevel ? [] : null;
+    const push = (vertices, colors) => {
+      const uv = vertices.map(([x,,z]) => [band * 64 + (cos*x - sin*z)/1.7, (sin*x + cos*z)/1.7]);
+      triangles.push([...vertices, colors, uv]);
+    };
     const emit = (a, b, c, colors) => {
       const vertices = [a,b,c].map(point => {
         const vertex = place(...point);
@@ -146,8 +181,8 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
         }
         return vertex;
       });
-      const uv = vertices.map(([x,,z]) => [band * 64 + (cos*x - sin*z)/1.7, (sin*x + cos*z)/1.7]);
-      triangles.push([...vertices, colors, uv]);
+      if (rimPoints && a===center) rimPoints.push(vertices[1]);
+      else push(vertices, colors);
       if (bankFace && onBank && a===center) bankFace(...vertices);
     };
     for (let j = 0; j < poly.length; j++) {
@@ -172,6 +207,7 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
         emit(ip, q, iq, [face, rimInk, face]);
       }
     }
+    if (rimPoints) recess(panel, rimPoints, face, push);
   }
   return triangles;
 }

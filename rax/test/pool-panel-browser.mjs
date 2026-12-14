@@ -103,6 +103,32 @@ try {
   other.send({ type:'tower-station', station:'off' });
   await page.waitForFunction(() => !raxSfx.radios.has('tower'));
   assert.equal(reads,1,'the billboard and wall share one painting download');
+  // The green centre matches the TV exactly. Only the bank mural
+  // should show the red margins of a portrait or panoramic painting.
+  for (const [width,height] of [[8,12],[16,6]]) {
+    const probe = 'https://aesthetic.computer/media/paintings/test'+width+'.png';
+    const img = new PNG({width,height});
+    for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
+      const centre = Math.abs(x+.5-width/2)<4 && Math.abs(y+.5-height/2)<3;
+      img.data.set(centre ? [0,255,0,255] : [255,0,0,255], 4*(width*y+x));
+    }
+    await page.route(probe, route => route.fulfill({headers,contentType:'image/png',body:PNG.sync.write(img)}));
+    const result = await page.evaluate(async ({probe,cols,rows}) => {
+      const {poolSlides,poolPiece} = await import('./pieces/pool-panel.mjs');
+      const slides = poolSlides(async () => [probe]);
+      let bank;
+      for (let i=0; i<80 && !bank; i++) {
+        bank = slides(0,cols,rows);
+        if (!bank) await new Promise(resolve => setTimeout(resolve,25));
+      }
+      if (!bank) throw Error('Missing test slide');
+      const pixels = new Uint8ClampedArray(bank.length);
+      poolPiece({clock:()=>0}, slides).paint({screen:{width:cols,height:rows,pixels}});
+      return { full:pixels.every((v,i) => v===[0,255,0,255][i%4]),
+        margins:bank.some((v,i) => i%4===0 && v===255) };
+    }, {probe,...POOL_PANEL});
+    assert.deepEqual(result, {full:true,margins:true}, probe);
+  }
   assert.deepEqual(errors,[]);
   console.log('Billboard, Pool Panel aim, dock, shared tuning, speaker position and shutdown passed.');
 } finally {

@@ -346,7 +346,7 @@ export class CanvasScene {
         const dx = rayX * z - radioSource[0], dy = rayY * z - radioSource[1], dz = z - radioSource[2];
         const dist = Math.hypot(dx,dy,dz);
         if (dist < radioSource[3] && dist > .001) {
-          const travel = radioTravel(dist, storm, radioProject[2], radioProject[3], waves.radio?.uneven || 0) / dist;
+          const travel = radioTravel(dist, storm, radioProject[2], radioProject[3], waves.radio?.uneven || 0, waves.radio?.innerRadius) / dist;
           const invZ = 1 / Math.max(.1,z + dz * travel);
           const nx = (rayX * z + dx * travel) * invZ, ny = (rayY * z + dy * travel) * invZ;
           const bend = lens ? 1 + (2 / (1 + Math.sqrt(1 + nx*nx + ny*ny)) - 1) * lens : 1;

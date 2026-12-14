@@ -13,16 +13,19 @@ import { bowlHeight, BOWL_SIDES } from './skate-bowl.mjs';
 const half = TOWER_TRAMPOLINE.half; // (world.mjs STAGE_HALF: the round roof's radius)
 // `railAt`: the rail's circle, a hand in from the deck's edge. `cells` and `posts`: how many boxes the deck and the rail are (a ring cannot be one box).
 export const WALK = Object.freeze({ inner: half, outer: half + 2.4, y: bowlHeight(half, 0, half), thick: .22, rail: 1, railAt: half + 2.15, cells: 192, posts: 256 });
-// One east-bank flagstone holds the display and speaker. Both share its
-// slant, with the live pixels 5 mm in front of the dark stone face.
+// Sink the display and speaker into one east-bank stone. The glass is at
+// depth zero, between the front lip and the backing inside the socket.
 const panelWidth = .78, yaw = 87.4, pitch = 16;
 const a = yaw*Math.PI/180, tilt = pitch*Math.PI/180;
 const along = d => ({ x:13.333 - d*Math.cos(a), y:3.12, z:.62 + d*Math.sin(a) });
 export const POOL_PANEL = Object.freeze({ ...along(-panelWidth/8), yaw, pitch,
   w:panelWidth, h:panelWidth*3/4, cols:208, rows:156 });
 export const POOL_SPEAKER = Object.freeze(along(panelWidth/2));
-export const POOL_INSET = Object.freeze({ i:11, k:0, color:0x15223a, ...along(0), depth:.005,
-  normal:[Math.sin(a)*Math.cos(tilt), -Math.sin(tilt), Math.cos(a)*Math.cos(tilt)] });
+export const POOL_INSET = Object.freeze({ i:11, k:0, ...along(0), depth:-.018,
+  across:[Math.cos(a), 0, -Math.sin(a)],
+  up:[Math.sin(a)*Math.sin(tilt), Math.cos(tilt), Math.cos(a)*Math.sin(tilt)],
+  normal:[Math.sin(a)*Math.cos(tilt), -Math.sin(tilt), Math.cos(a)*Math.cos(tilt)],
+  halfWidth:panelWidth*5/8 + .004, halfHeight:POOL_PANEL.h/2 + .004, bevel:.018, back:.005 });
 // (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
 export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
 // What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.

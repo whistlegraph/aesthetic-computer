@@ -5367,7 +5367,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     host.setPlatformPaint?.(combatRoof ? platformPaint : null);
     const radioSeen = practice && !xr && !reducedMotion?.matches
       ? { delay: linkRadio?.delay || 0, uneven: linkRadio?.uneven || 0, pressure: speakerPressure,
-        clock: radioClock(worldTime), origin: BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER } : null;
+        // The pool TV, stone lip and speaker stay rigid inside the first metre.
+        innerRadius: BARE_STAGE ? 1 : 0, clock: radioClock(worldTime), origin: BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER } : null;
     radioLook = radioSeen;
     const worldWaves = { ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;

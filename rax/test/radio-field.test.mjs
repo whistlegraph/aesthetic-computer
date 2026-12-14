@@ -23,3 +23,10 @@ test('radio energy attenuates in metres and reaches zero at its boundary', () =>
   assert.equal(radioTravel(RADIO_RADIUS*2,1,.6,1,.1),0);
   assert.notEqual(radioTravel(1,1,.6,1,.1),radioTravel(1,1,.6,1.1,.1));
 });
+
+test('the pool TV stays rigid and the ripple resumes beyond its housing', () => {
+  const move = (d, inner) => radioTravel(d,1,.6,1,.9,inner);
+  for (const d of [0,.5,1]) assert.equal(Math.abs(move(d,1)),0);
+  assert.ok(Math.abs(move(1.25,1) - move(1.25)/2) < 1e-10);
+  assert.equal(move(1.5,1),move(1.5));
+});
