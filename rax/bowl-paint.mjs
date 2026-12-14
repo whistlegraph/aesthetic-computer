@@ -1,5 +1,7 @@
 // One world-space pixel grid for every pigment on the round roof. Tiles are
 // allocated on first contact. Source-over keeps the order of overlapping marks.
+import { BOWL_COURT, bowlHeight, bowlRings } from './skate-bowl.mjs';
+
 export const PAINT_SIZE = 1024,
   PAINT_TILE = 32,
   PAINT_HALF = 14;
@@ -7,6 +9,31 @@ const across = PAINT_SIZE / PAINT_TILE,
   total = across * across,
   pixels = PAINT_TILE * PAINT_TILE;
 const scale = PAINT_SIZE / (2 * PAINT_HALF);
+
+// The atlas stays in x/z. Measure the extra distance up each conical band
+// once, then unfold just the area under the brush along its radial axis.
+const rings = bowlRings(PAINT_HALF);
+let extra = 0;
+const bands = rings.slice(1).map((end, i) => {
+  const start = rings[i], run = end - start;
+  const rise = bowlHeight(end, 0, PAINT_HALF) - bowlHeight(start, 0, PAINT_HALF);
+  const stretch = Math.hypot(run, rise) / run;
+  const band = { start, end, stretch, extra };
+  extra += run * (stretch - 1);
+  return band;
+});
+function extraRun(r) {
+  for (const band of bands) {
+    if (r <= band.end) return band.extra + (r - band.start) * (band.stretch - 1);
+  }
+  return extra;
+}
+function bankFrame(x, z, reach) {
+  const r = Math.hypot(x, z);
+  if (!r || r + reach <= BOWL_COURT) return null;
+  return { nx: x / r, nz: z / r, base: extraRun(r) };
+}
+
 const keyOf = (x, y) => (y >> 5) * across + (x >> 5);
 const offsetOf = (x, y) => ((y & 31) * PAINT_TILE + (x & 31)) * 4;
 const hash = (x, y, seed) => {
@@ -127,7 +154,7 @@ export class BowlPaint {
     tile.settled = false;
     this.dirty.add(id);
   }
-  brush(x, z, radius, fn) {
+  brush(x, z, radius, opacity, apply, frame = this.square ? null : bankFrame(x, z, radius)) {
     const cx = (x + PAINT_HALF) * scale,
       cy = (z + PAINT_HALF) * scale,
       r = radius * scale;
@@ -135,43 +162,65 @@ export class BowlPaint {
       for (let u = Math.max(0, Math.floor(cx - r)); u <= Math.min(PAINT_SIZE - 1, Math.ceil(cx + r)); u++) {
         if (!this.square && (u + 0.5 - PAINT_SIZE / 2) ** 2 + (v + 0.5 - PAINT_SIZE / 2) ** 2 > (PAINT_SIZE / 2) ** 2)
           continue;
-        fn(u, v, (u + 0.5 - cx) / scale, (v + 0.5 - cy) / scale);
+        const dx = (u + 0.5 - cx) / scale, dz = (v + 0.5 - cy) / scale;
+        let amount = 0;
+        if (frame) {
+          // A row can straddle the lip or span six brush pixels on the bank.
+          // Measure both edges and average coverage before blending once.
+          const r = Math.hypot(x + dx, z + dz);
+          const inner = extraRun(r - .5 / scale) - .5 / scale;
+          const outer = extraRun(r + .5 / scale) + .5 / scale;
+          const samples = Math.max(1, Math.round((outer - inner) * scale));
+          for (let i = 0; i < samples; i++) {
+            const offset = inner - frame.base + (i + .5) * (outer - inner) / samples;
+            amount += opacity(u, v, dx + offset * frame.nx, dz + offset * frame.nz) || 0;
+          }
+          amount = Math.round(amount / samples);
+        } else amount = opacity(u, v, dx, dz);
+        if (amount) apply(u, v, amount);
       }
     }
   }
-  segmentPixels(from, to, radius, paint) {
+  segmentPixels(from, to, radius, color, mode, opacity) {
     if (![from.x, from.z, to.x, to.z].every(Number.isFinite)) return;
     const dx = to.x - from.x,
       dz = to.z - from.z,
       length = Math.hypot(dx, dz);
     if (length > 2) return;
-    // Process short sections. Test against the complete segment so coverage
-    // is continuous; skip pixels belonging to previous sections.
-    const sections = Math.max(1, Math.ceil(length / 0.18));
+    // Both endpoints and every sample on a bank need the same local axes.
+    // Flat strokes can still be scanned in short sections.
+    const frame = this.square ? null : bankFrame(from.x + dx / 2, from.z + dz / 2, radius + length / 2 + .02);
+    const sections = frame ? 1 : Math.max(1, Math.ceil(length / 0.18));
+    const start = frame ? extraRun(Math.hypot(from.x, from.z)) - frame.base : 0;
+    const end = frame ? extraRun(Math.hypot(to.x, to.z)) - frame.base : 0;
+    const nx = frame?.nx ?? 0, nz = frame?.nz ?? 0;
+    const vx = dx + nx * (end - start), vz = dz + nz * (end - start);
+    const span2 = vx * vx + vz * vz;
     for (let n = 0; n < sections; n++) {
       const t = (n + 0.5) / sections,
         x = from.x + dx * t,
         z = from.z + dz * t;
       this.brush(x, z, radius + length / (2 * sections) + 0.02, (u, v, s, h) => {
-        const along = length ? Math.max(0, Math.min(1, t + (s * dx + h * dz) / (length * length))) : 0;
+        const px = s + t * dx - nx * start, pz = h + t * dz - nz * start;
+        const along = span2 ? Math.max(0, Math.min(1, (px * vx + pz * vz) / span2)) : 0;
         if (Math.min(sections - 1, Math.floor(along * sections)) !== n) return;
-        const d = Math.hypot(s + (t - along) * dx, h + (t - along) * dz);
-        if (d <= radius + .015) paint(u,v,d,along);
-      });
+        const d = Math.hypot(px - along * vx, pz - along * vz);
+        if (d <= radius + .015) return opacity(u,v,d,along);
+      }, (u,v,amount) => this.pixel(u,v,color,amount,mode), frame);
     }
     this.finish();
   }
   line(from, to, radius, color, opacity, seed = 0, mode = 'normal') {
-    this.segmentPixels(from,to,radius,(u,v,d)=>{
+    this.segmentPixels(from,to,radius,color,mode,(u,v,d)=>{
       const edge=Math.min(1,Math.max(0,(radius+.012-d)*scale));
-      this.pixel(u,v,color,Math.round(opacity*edge*(.58+.42*hash(u,v,seed))),mode);
+      return Math.round(opacity*edge*(.58+.42*hash(u,v,seed)));
     });
   }
   spray(from, to, color, seed, distance) {
     // A close pass lays a solid line. Pull away for a diffuse fan of droplets.
     const pressure = to.pressure ?? 1;
     const radius = sprayRadius(distance,pressure);
-    this.segmentPixels(from || to,to,radius,(u,v,d)=>{
+    this.segmentPixels(from || to,to,radius,color,'normal',(u,v,d)=>{
       const t = d/radius;
       if (t>=1) return;
       const grain = hash(u,v,seed);
@@ -179,7 +228,7 @@ export class BowlPaint {
       if (grain > .15+1.12*mist) return;
       // A wet center on contact, with room in the feathered edge for
       // successive passes to build both coverage and opacity.
-      this.pixel(u,v,color,Math.round((38+176*mist)*pressure*(.84+.32*grain)));
+      return Math.round((38+176*mist)*pressure*(.84+.32*grain));
     });
   }
   chalk(from, to, swatch, seat, speed = 2, pressure = 1, previousPressure = pressure) {
@@ -188,7 +237,7 @@ export class BowlPaint {
     const blue = Math.round((swatch & 255) * 0.64 + 229 * 0.36);
     const color=(red<<16)|(green<<8)|blue;
     const fast=Math.max(0,Math.min(1,speed/9));
-    this.segmentPixels(from || to,to,.113,(u,v,d,along)=>{
+    this.segmentPixels(from || to,to,.113,color,'screen',(u,v,d,along)=>{
       // A patch spans about four pixels of marble. The surrounding teeth
       // break the powder into irregular islands without moving the core.
       const cluster = hash(u>>2,v>>2,seat+31);
@@ -207,7 +256,7 @@ export class BowlPaint {
         opacity=(45+44*cluster)*proximity;
       }
       const load = previousPressure + (pressure - previousPressure) * along;
-      this.pixel(u,v,color,Math.round(opacity * load),'screen');
+      return Math.round(opacity * load);
     });
   }
   blood(x, z, size, shade) {
@@ -216,14 +265,15 @@ export class BowlPaint {
     this.brush(x, z, radius * 1.18, (u, v, dx, dz) => {
       const noise = hash(u, v, shade + 17),
         d = Math.hypot(dx, dz) / radius;
-      if (d < 0.78 + noise * 0.38) this.pixel(u, v, color, Math.round((0.66 + 0.28 * noise) * 255));
-    });
+      if (d < 0.78 + noise * 0.38) return Math.round((0.66 + 0.28 * noise) * 255);
+    }, (u,v,amount) => this.pixel(u,v,color,amount));
     this.finish();
   }
   footprint(x, z, yaw, seat, side) {
     const a = (yaw * Math.PI) / 180,
       c = Math.cos(a),
       s = Math.sin(a);
+    let color;
     this.brush(x, z, 0.19, (u, v, dx, dz) => {
       const along = dx * s + dz * c,
         across = (dx * c - dz * s) * side;
@@ -232,8 +282,9 @@ export class BowlPaint {
       if (Math.abs(along) > 0.155 || Math.abs(across) > width - 0.85 * Math.max(0, Math.abs(along) - 0.12))
         return;
       if ((along + (heel ? 0 : Math.abs(across) * 0.55) + 1) % (0.044 + 0.004 * (seat % 3)) < 0.016) return;
-      this.pixel(u, v, heel ? 0x777a75 : 0x9b9b92, Math.round(70 + 75 * hash(u, v, seat)));
-    });
+      color = heel ? 0x777a75 : 0x9b9b92;
+      return Math.round(70 + 75 * hash(u, v, seat));
+    }, (u,v,amount) => this.pixel(u,v,color,amount));
     this.finish();
   }
   finish() {

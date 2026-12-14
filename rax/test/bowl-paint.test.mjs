@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BowlUploads } from '../bowl-texture.mjs';
 import { BowlPaint, LocalBowlPaint, PAINT_HALF, PAINT_SIZE, PAINT_TILE } from '../bowl-paint.mjs';
+import { bowlHeight } from '../skate-bowl.mjs';
 import { CLEAN_PAD, stageFurnitureBoxes } from '../stage-furniture.mjs';
 import { Match } from '../match.mjs';
 import { CFG, seatColor, STAGE_HALF, slabOf } from '../world.mjs';
@@ -14,6 +15,46 @@ function sample(map, x, z) {
   const id = Math.floor(v / PAINT_TILE) * (PAINT_SIZE / PAINT_TILE) + Math.floor(u / PAINT_TILE);
   return [...(map.tiles.get(id)?.bytes.slice(offset, offset + 4) || [0, 0, 0, 0])];
 }
+
+test('stroke coverage measured along the marble stays uniform across bank joints and the lip', () => {
+  const step = 2 * PAINT_HALF / PAINT_SIZE;
+  function coverage(z, radius) {
+    const map = new BowlPaint();
+    map.line({x:-.2,z}, {x:.2,z}, radius, 0xff00ff, 255);
+    // Integrate opacity across the stroke, weighting rows by their physical
+    // length on the mesh. Average several columns to smooth the brush grain.
+    let total = 0;
+    for (let col = -6; col < 6; col++) {
+      const x = (col + .5) * step;
+      for (let row = Math.floor(z / step) - 8; row <= Math.floor(z / step) + 8; row++) {
+        const t = row * step;
+        const rise = bowlHeight(x,t+step,PAINT_HALF) - bowlHeight(x,t,PAINT_HALF);
+        total += sample(map,x,t+step/2)[3] * Math.hypot(step,rise);
+      }
+    }
+    return total;
+  }
+  for (const radius of [.16, .03]) {
+    const flat = coverage(0, radius);
+    for (const z of [10.3, 12.1, 12.95, 13.34, 13.45, 13.51, 13.52, 13.6, 13.8]) {
+      const ratio = coverage(z, radius) / flat;
+      assert.ok(Math.abs(ratio - 1) < .2, `radius ${radius} at ${z} covered ${ratio} times the flat width`);
+    }
+  }
+});
+
+test('spray preview and room agree on steep banks while square platforms stay flat', () => {
+  const room = new BowlPaint(), local = new LocalBowlPaint(), square = new BowlPaint(true);
+  const p = {x:-13.52, y:0, z:0}, color = 0xff167d;
+  room.spray(null,p,color,8,2);
+  local.preview(0,p,color,8,2);
+  square.spray(null,p,color,8,2);
+  assert.ok(sample(room,p.x,.07)[3] > 0);
+  assert.equal(sample(room,p.x+.07,0)[3], 0);
+  assert.ok(sample(square,p.x+.07,0)[3] > 0);
+  assert.equal(room.tiles.size,local.tiles.size);
+  for (const [id,tile] of room.tiles) assert.deepEqual(local.tiles.get(id).bytes,tile.bytes);
+});
 
 test('waves leave a stable tint on stone and fresh paint can cover it', () => {
   const paint = new BowlPaint(), peer = new LocalBowlPaint();
