@@ -7615,7 +7615,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       eyePaint.get(guestEyeKey(self.guestView));
     if (tvEye && roomKey === STAGE && !replaying && !episodeCamera &&
         drawGoldEye(tvEye, eye, windSeconds)) {
-      tags.push({ guestEye: true, tiktok: true, label: 'TikTok', x: tvEye.x, y: tvEye.y, z: tvEye.z });
+      if (tvEye.platforms?.length !== 0) tags.push({ guestEye: true, platforms: tvEye.platforms ?? ['tiktok'], label: 'Live', x: tvEye.x, y: tvEye.y, z: tvEye.z });
     }
     // The broadcast omits its own network echo. Reflect the actual lens pose
     // without putting a sphere, glint or name in front of the camera.
@@ -8430,7 +8430,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const x = Math.round(s.x * W / 2), y = Math.round(s.y * H / 2);
         if (t.guestEye) {
           const radius = Math.ceil(EYE_RADIUS * projector.sx * W / (2 * s.depth));
-          const reach = (t.tiktok ? 7 : t.label.length * 3 + 3) * unit;
+          const reach = (t.platforms ? 7*t.platforms.length : t.label.length * 3 + 3) * unit;
           const gap = radius + 2 * unit + reach;
           const side = x + gap + reach <= W/2 - hud.safeX ? 1 : -1;
           return { x: x + side * gap, y: y + 3 * unit };
@@ -8582,7 +8582,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const label = t.label || (member?.handle ? `@${member.handle}` : member?.name || `guest ${t.seat + 1}`);
             // 🏳️ Where they connect from (server.mjs, from Cloudflare): a small flag just before the name. (The US is the hand-drawn one the clock wears, symbols.mjs.)
             const country = t.spans ? null : t.country || (t.seat >= 0 ? members.find((m) => m.seat === t.seat)?.country : null);
-            const reach = t.tiktok ? 7*unit : (t.spans ? spanWidthOf(t.spans, unit) : label.length*6*unit)/2 + 3*unit;
+            const reach = t.platforms ? 7*t.platforms.length*unit : (t.spans ? spanWidthOf(t.spans, unit) : label.length*6*unit)/2 + 3*unit;
             const flagWidth = country ? 12*unit : 0;
             let parts = t.at && !plainTags ? details(t.at, bops[t.seat] || 0) : [];
             const left = Math.floor(W/2 + point.x - reach - flagWidth), top = Math.floor(H/2 - point.y - 2*unit);
@@ -8618,12 +8618,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (country === 'US') symbolSquares('us', PAPER, (c, r, color) => dot(c, r, color, 8));
               else flagSquares(country, (c, r, color) => dot(c, r, color, FLAG_W));
             }
-            if (t.tiktok) {
-              // Same screen-facing plane as guest names, with a dark tile against the sky.
-              rect(-x - 5*unit, y - 9*unit, 0.000004, 10*unit, 12*unit, 0x090913);
-              rect(-x - 6*unit, y - 8*unit, 0.000004, 12*unit, 10*unit, 0x090913);
-              symbolSquares('tiktok', PAPER, (c, r, color) =>
-                rect(-x + (4-c)*unit, y + (1-r)*unit, 0, unit, unit, color));
+            if (t.platforms) {
+              t.platforms.forEach((platform,i) => {
+                const center = -x + (i-(t.platforms.length-1)/2)*14*unit;
+                // Same screen-facing plane as guest names, with a dark tile against the sky.
+                rect(center - 5*unit, y - 9*unit, 0.000004, 10*unit, 12*unit, 0x090913);
+                rect(center - 6*unit, y - 8*unit, 0.000004, 12*unit, 10*unit, 0x090913);
+                symbolSquares(platform, PAPER, (c, r, color) =>
+                  rect(center + (4-c)*unit, y + (1-r)*unit, 0, unit, unit, color));
+              });
             } else if (t.spans) {
               rect(-x - reach, y - 8 * unit, 0.000004, 2 * reach, 11 * unit, 0x151823);
               drawSpans({ text }, t.spans, x, y, unit, { shadow: INK });

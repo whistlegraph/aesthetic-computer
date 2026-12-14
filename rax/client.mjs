@@ -3492,7 +3492,7 @@ function connect(adopt = null) {
       const now = performance.now(), simNow = simulationTime(now), next = new Map();
       if (data.tvEye) {
         const [x, y, z, yaw, pitch] = data.tvEye;
-        tvEye = { x, y, z, yaw, pitch, at: now, from: tvEye ? droneAt(tvEye, now) : null };
+        tvEye = { x, y, z, yaw, pitch, platforms: data.tvPlatforms, at: now, from: tvEye ? droneAt(tvEye, now) : null };
       } else tvEye = null;
       // 🌐 Rounds flying in the rooms around (a shot carried on over a seam), flown on here between words.
       farShots = (data.shots || []).map(([id, x, y, z, vx, vy, vz]) => ({ id: `far-${id}`, x, y, z, vx, vy, vz, at: simNow }));

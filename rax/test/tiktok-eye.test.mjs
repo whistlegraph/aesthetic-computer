@@ -50,6 +50,12 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     send(tv, pose, proof);
     await wait(() => viewer.beyond?.tvEye);
     assert.deepEqual(viewer.beyond.tvEye, pose);
+    assert.deepEqual(viewer.beyond.tvPlatforms, ['tiktok']);
+    tv.ws.send(JSON.stringify({type:'tv-eye',pose,platforms:['instagram','youtube','tiktok','unknown','youtube']}));
+    await wait(() => viewer.beyond?.tvPlatforms?.length === 3);
+    assert.deepEqual(viewer.beyond.tvPlatforms, ['tiktok','youtube','instagram']);
+    tv.ws.send(JSON.stringify({type:'tv-eye',pose,platforms:['instagram']}));
+    await wait(() => viewer.beyond?.tvPlatforms?.join() === 'instagram');
     assert.deepEqual(viewer.beyond.drones, []);
     const comment = peer => peer.ws.send(JSON.stringify({ type:'tv-chat', user:'guest', text:'hi\nthere', handle:'jeffrey', seat:0 }));
     comment(fake);

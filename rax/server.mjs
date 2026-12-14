@@ -2711,7 +2711,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         }
         if (!cameraVerified || !Array.isArray(data.pose) || data.pose.length !== 5 ||
             !data.pose.every(n => Number.isFinite(n) && Math.abs(n) <= 50000)) return;
-        room.tvEye = { ws, at: Date.now(), pose: data.pose };
+        const platforms = ['tiktok','youtube','instagram'].filter(name =>
+          Array.isArray(data.platforms) ? data.platforms.includes(name) : name === 'tiktok');
+        room.tvEye = { ws, at: Date.now(), pose: data.pose, platforms };
         return;
       }
       // Share a camera selection only. A guest never drives a physical eye.
@@ -3598,7 +3600,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const tvEye = here.room.tvEye?.pose;
       if (!seen.length && !drones.length && !shots.length && !tvEye && !here.room.beyondSeen) continue; // (nobody, and it was said)
       here.room.beyondSeen = seen.length + drones.length + shots.length + (tvEye ? 1 : 0);
-      const word = JSON.stringify({ type: 'beyond', people: seen, drones, ...(tvEye && { tvEye }), ...(shots.length ? { shots } : {}) });
+      const word = JSON.stringify({ type: 'beyond', people: seen, drones, ...(tvEye && { tvEye, tvPlatforms: tv.platforms }), ...(shots.length ? { shots } : {}) });
       for (const ws of here.room.clients.keys()) sendText(ws, word);
     }
   };
