@@ -17,7 +17,7 @@ import { sprayRadius } from './bowl-paint.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { drawWalk, WALK, POOL_SPEAKER } from './bowl-walk.mjs';
+import { drawWalk, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
 import { paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
@@ -1058,7 +1058,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🪨 The bare roof's floor: flagstones, a Voronoi cell each, no two alike and no gap between (flagstones.mjs; 2026-12-05, @jeffrey: "can we make the floor not marble … more plain … panels … voronoi style … no gap … no regularity so its like a stone wall").
       if (disc && BARE_STAGE) {
         const tiles = bowl && !tileMesh ? bankGlass() : null;
-        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace: tiles?.face });
+        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace: tiles?.face, bankInset: bowl && POOL_INSET });
         if (tiles) tileMesh = tiles.mesh();
         if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
@@ -2351,9 +2351,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tri(point(rings[4], i), point(rings[4], i + 1), [0, 0, -.039 + excursion], 0xb7c4c8);
     }
   }));
-  const poolCabinet = model(({ box, small }) => {
-    box(0, 0, .35, 2.5, 7.56, .7, 0x202636, 0x171825, 0x41465a);
-    box(0, 0, -.01, 2.32, 7.35, .04, 0x101827);
+  const poolGrille = model(({ box, small }) => {
     small('POOL', 0, 2.88, -.05, .078, 0x68efff);
     for (let i=0; i<4; i++) box(0, -2.65-i*.19, -.05, 1.57, .07, .05, 0x37455c);
   });
@@ -11518,10 +11516,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (p.id === 'pool-panel') {
         const {x,y,z} = POOL_SPEAKER;
         const scale = p.w/10, rise = 1.8*scale;
-        draw(poolCabinet, x, y, z, yaw, pitch, scale);
+        draw(poolGrille, x, y, z, yaw, pitch, scale);
         const cone = speakerCones[16 + Math.round(clamp(speakerPressure, -1, 1) * 16)];
         draw(cone, x, y, z, yaw, pitch, 4.6*scale, 0, false);
-        draw(speakerCones[16], x+rise*Math.sin(pitch), y+rise*Math.cos(pitch), z, yaw, pitch, 2.45*scale);
+        const {up} = panelAxes(p);
+        draw(speakerCones[16], x+rise*up[0], y+rise*up[1], z+rise*up[2], yaw, pitch, 2.45*scale);
       }
       if (!p.texturedFace) {
         let kept = panelModels.get(p.id);
@@ -11543,8 +11542,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           kept.cols = cols;
           kept.face = gridModel(cols === p.cols ? p.pixels : kept.pixels, cols, rows, p.w, p.h, -p.h / 2, glass);
         }
-        kept.slab ||= model(({ box }) => box(0, 0, 0.004 + p.deep / 2, p.w + 0.06, p.h + 0.06, p.deep, 0x2a2d3a, 0x22252f, 0x2a2d3a));
-        draw(kept.slab, p.x, p.y, p.z, yaw, pitch);
+        if (p.id !== 'pool-panel') {
+          kept.slab ||= model(({ box }) => box(0, 0, 0.004 + p.deep / 2, p.w + 0.06, p.h + 0.06, p.deep, 0x2a2d3a, 0x22252f, 0x2a2d3a));
+          draw(kept.slab, p.x, p.y, p.z, yaw, pitch);
+        }
         draw(kept.face, p.x, p.y, p.z, yaw, pitch);
         if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       }

@@ -59,9 +59,9 @@ export function flagstoneGroundShader(wgsl) {
   }`;
 }
 
-// colorAt(i, k) addresses one Voronoi stone by its stable seed coordinates.
+// colorAt(i, k) and bankInset address a stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
-export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace } = {}) {
+export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset } = {}) {
   // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
   const N = 400, rs = [], ss = [];
   let s = 0, py = heightAt(0, 0);
@@ -125,7 +125,8 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     // Corners in the order the floor turns (as view.mjs's rings were): by angle about the stone's middle.
     poly.sort((p, q) => Math.atan2(p[0] - cu, p[1] - cv) - Math.atan2(q[0] - cu, q[1] - cv));
     const f = .84 + .26 * hash(seed.i, seed.k, 3), warm = .97 + .06 * hash(seed.i, seed.k, 4);
-    const base = shade(colorAt?.(seed.i, seed.k) ?? stone ?? mineral(seed.i, seed.k), f), middle = shade(base, 1.025), edge = shade(base, .72);
+    const panel = bankInset && seed.i === bankInset.i && seed.k === bankInset.k ? bankInset : null;
+    const base = shade(panel?.color ?? colorAt?.(seed.i, seed.k) ?? stone ?? mineral(seed.i, seed.k), f), middle = shade(base, 1.025), edge = shade(base, .72);
     const tinted = (c) => { const r = Math.min(255, Math.round(((c >> 16) & 255) * warm)); return (r << 16) | (c & 0xffff); };
     const mid = tinted(middle), rimInk = tinted(edge), face = tinted(base);
     const onBank = rOf(Math.hypot(cu, cv)) > court - size;
@@ -137,6 +138,12 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
       const vertices = [a,b,c].map(point => {
         const vertex = place(...point);
         if (joint.has(point)) vertex[1] -= .025;
+        else if (panel) {
+          // Plane only the inner face. The bevel still joins the original grout.
+          const [nx,ny,nz] = panel.normal;
+          const d = panel.depth - (vertex[0]-panel.x)*nx - (vertex[1]-panel.y)*ny - (vertex[2]-panel.z)*nz;
+          for (let axis=0; axis<3; axis++) vertex[axis] += d*panel.normal[axis];
+        }
         return vertex;
       });
       const uv = vertices.map(([x,,z]) => [band * 64 + (cos*x - sin*z)/1.7, (sin*x + cos*z)/1.7]);

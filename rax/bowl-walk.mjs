@@ -13,12 +13,16 @@ import { bowlHeight, BOWL_SIDES } from './skate-bowl.mjs';
 const half = TOWER_TRAMPOLINE.half; // (world.mjs STAGE_HALF: the round roof's radius)
 // `railAt`: the rail's circle, a hand in from the deck's edge. `cells` and `posts`: how many boxes the deck and the rail are (a ring cannot be one box).
 export const WALK = Object.freeze({ inner: half, outer: half + 2.4, y: bowlHeight(half, 0, half), thick: .22, rail: 1, railAt: half + 2.15, cells: 192, posts: 256 });
-// Follow the two steep bands below the east lip. Centre the screen and
-// quarter-width speaker together so both outer edges clear the curved stone.
-const panelWidth = 1.92;
-export const POOL_PANEL = Object.freeze({ x:13.33, z:-panelWidth/8, y:3.3, yaw:90, pitch:14,
-  w:panelWidth, h:panelWidth*3/4, deep:.15, cols:208, rows:156 });
-export const POOL_SPEAKER = Object.freeze({ x:POOL_PANEL.x, y:POOL_PANEL.y, z:panelWidth/2 });
+// One east-bank flagstone holds the display and speaker. Both share its
+// slant, with the live pixels 5 mm in front of the dark stone face.
+const panelWidth = .78, yaw = 87.4, pitch = 16;
+const a = yaw*Math.PI/180, tilt = pitch*Math.PI/180;
+const along = d => ({ x:13.333 - d*Math.cos(a), y:3.12, z:.62 + d*Math.sin(a) });
+export const POOL_PANEL = Object.freeze({ ...along(-panelWidth/8), yaw, pitch,
+  w:panelWidth, h:panelWidth*3/4, cols:208, rows:156 });
+export const POOL_SPEAKER = Object.freeze(along(panelWidth/2));
+export const POOL_INSET = Object.freeze({ i:11, k:0, color:0x15223a, ...along(0), depth:.005,
+  normal:[Math.sin(a)*Math.cos(tilt), -Math.sin(tilt), Math.cos(a)*Math.cos(tilt)] });
 // (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
 export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
 // What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.

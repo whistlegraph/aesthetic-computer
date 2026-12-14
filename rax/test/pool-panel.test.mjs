@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPanel, panelAxes } from '../panel.mjs';
-import { POOL_PANEL, POOL_SPEAKER, WALK } from '../bowl-walk.mjs';
-import { bowlRay } from '../skate-bowl.mjs';
+import { POOL_PANEL, POOL_SPEAKER, POOL_INSET, WALK } from '../bowl-walk.mjs';
+import { BOWL_COURT, bowlHeight, bowlRay } from '../skate-bowl.mjs';
+import { flagstones } from '../flagstones.mjs';
 import { bowlLevel, DRAIN_AT } from '../bowl-ship.mjs';
 import { poolPiece } from '../pieces/pool-panel.mjs';
 
@@ -26,18 +27,36 @@ function listener(room) {
   };
 }
 
-test('the screen and speaker sit in the bank between the full pool and the lip', () => {
+test('the screen and speaker fit inside one flagstone, clear of the grout and water', () => {
   const p = POOL_PANEL;
-  const {up, through:[x,y,z]} = panelAxes(p);
-  assert.equal(p.w/p.h,p.cols/p.rows);
-  assert.equal(POOL_SPEAKER.z-p.z,p.w/2+p.w/8);
-  for (const height of [-p.h/2,0,p.h/2]) {
-    for (const side of [p.z-p.w/2,0,p.z+p.w/2,POOL_SPEAKER.z+p.w/8]) {
-      const face = {x:p.x+up[0]*height, y:p.y+up[1]*height, z:side};
+  const {up, across, through} = panelAxes(p);
+  const local = (v,axis) => (v[0]-p.x)*axis[0]+(v[1]-p.y)*axis[1]+(v[2]-p.z)*axis[2];
+  const speaker = [POOL_SPEAKER.x,POOL_SPEAKER.y,POOL_SPEAKER.z];
+  assert.ok(Math.abs(p.w/p.h-p.cols/p.rows)<1e-9);
+  assert.ok(Math.abs(local(speaker,across)+p.w*5/8)<1e-9);
+  assert.ok(Math.abs(local(speaker,through))<1e-9);
+  const edges = [], centers = new Set();
+  flagstones(WALK.inner,(x,z)=>bowlHeight(x,z,WALK.inner),{
+    court:BOWL_COURT, bankInset:POOL_INSET,
+    bankFace(a,b,c) {
+      if (Math.abs(local(a,through)-.005)>1e-9) return;
+      centers.add(a.join());
+      for (const v of [b,c]) assert.ok(Math.abs(local(v,through)-.005)<1e-9);
+      edges.push([b,c].map(v=>[-local(v,across),local(v,up)]));
+    }
+  });
+  assert.equal(centers.size,1);
+  for (const height of [-p.h/2,p.h/2]) {
+    for (const side of [-p.w/2,p.w*3/4]) {
+      for (const [[x,y],[u,v]] of edges) {
+        const margin = ((u-x)*(height-y)-(v-y)*(side-x))/Math.hypot(u-x,v-y);
+        assert.ok(margin>.04,'the whole display clears every beveled edge');
+      }
+      const [x,y,z] = [p.x,p.y,p.z].map((n,i)=>n+up[i]*height-across[i]*side);
+      const face = {x,y,z};
       assert.ok(face.y > bowlLevel(DRAIN_AT) && face.y < WALK.y);
-      // The marble must meet the back of the case without covering the glass.
-      const wall = bowlRay(face,{x,y,z},p.deep,WALK.inner);
-      assert.ok(wall && wall.t > .01);
+      const wall = bowlRay(face,{x:through[0],y:through[1],z:through[2]},.07,WALK.inner);
+      assert.ok(wall && wall.t > .005,'the physical bank cannot block aiming');
     }
   }
 });
