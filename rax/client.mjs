@@ -27,7 +27,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover, guestShot, homeDroneShot, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -2977,6 +2977,8 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   setScreens(known?.screens || []);
   void streamWorld();
   wristFrames.clear();
+  watches.clear();
+  deckSaid = null;
   chalkStrokes = [];
   chalkVersion++;
   tidyAddress();
@@ -3332,6 +3334,8 @@ function connect(adopt = null) {
     }
     if (data.type === 'welcome') {
       wristFrames.clear();
+      watches.clear();
+      deckSaid = null;
       debugClock = DEBUG_RATES.includes(data.simulationRate) || filmRate(data.simulationRate);
       setSimulationRate(debugClock ? data.simulationRate : 1, messageAt);
     }
@@ -3578,7 +3582,8 @@ function connect(adopt = null) {
     }
     if (data.type === 'hands' && typeof data.id === 'string' && handsValid(data.hands) && headValid(data.head)) farHands.set(data.id, { seat: data.seat, hands: handsUnpacked(data.hands), head: data.head || null, ride: Number.isInteger(data.ride) ? data.ride : null, at: performance.now() });
     if (data.type === 'wrist-face' && data.room===room && Number.isInteger(data.seat)) wristFrames.set(data.seat,data);
-    if (data.type === 'deck' && Number.isInteger(data.seat)) deckSeats.set(data.seat, performance.now());
+    if ((data.type === 'deck' || data.type === 'deck-down') && Number.isInteger(data.seat))
+      watches.update(data.seat, data.type === 'deck', messageAt);
     if (data.type === 'restart' && !data.lifecycle && data.seconds > 0 && Number.isFinite(data.seconds)) restartAt = performance.now() + data.seconds * 1000;
     if (data.type === 'pad-colour') {
       // 🎨 What this handle's pad is drawn in. A colour chosen on this machine before colours went with the handle is handed up once, where the room has none.
@@ -6207,7 +6212,8 @@ async function watchGame() {
     replay = { at: performance.now(), tick: log.at(-1).tick, log, full: true, held: true, whole: true, from: log[0].tick };
   } catch (e) { console.warn('rax: the game did not come:', e?.message || e); sfx.refuse(); } finally { gameAsked = false; }
 }
-let deckSaid = 0; const deckSeats = new Map(); // 📟 (when this page last said its deck is out; and whose decks are out, by seat, as the room last said)
+let deckSaid = null;
+const watches = raisedWatches();
 // 🪽 This body's death, seen from heaven and then again (death-show.mjs): { at, spot, from, cuts, lap, leave }, while it is down.
 let deathShow = null;
 function endDeathShow(stand) {
@@ -6254,8 +6260,11 @@ function replayTick(now) {
   if (seat < 0) replay = null;
   if (!watchingDeath() && reel.active) { endReelPointer('ui:cancel-interactions'); reel.stop(); }
   if (wristOut && (seat < 0 || player?.alive === false || dock)) wristOut = false; // ⌚ (a wrist is not read by a body that is down, nor from in at another screen)
-  // 📟 (Its deck is out: the room is told about once a second, so the others see its arm come up. From the moment it is asked for, while the eye is still on its way in.)
-  if (deckOut() && seat >= 0 && now - deckSaid > 900) { deckSaid = now; send({ type: 'deck' }); }
+  // Announce both edges. Heartbeats also catch spectators who just joined.
+  if (seat < 0) deckSaid = null;
+  else if (deckOut()) {
+    if ((deckSaid === null || now - deckSaid > 900) && send({ type: 'deck' })) deckSaid = now;
+  } else if (deckSaid !== null && send({ type: 'deck-down' })) deckSaid = null;
   if (!replay?.held || seat < 0) return null;
   if (replay.show) {
     if (!deathShow || showPhase(deathShow, now) !== 'watch') return null;
@@ -7529,9 +7538,14 @@ function step(now, xr) {
     if (zoomShot) {
       const i = zoomShot.seat;
       wristShot = zoomWristShot(zoomShot.outside && !deviceDownLeft(i, now) && devices.get(i), snapshot.players[i], now, true);
+    } else if (onAir && !wristShot) {
+      wristShot = watches.shot(now, i => {
+        if (devices.has(i) || deviceDownLeft(i, now) || !members.some(m => m.seat === i && liveSubject(m))) return null;
+        return shownBody(i, tick, now).p;
+      });
     }
     if (zoomShot || wristShot) {
-      ghostOf = globalThis.station.subject = zoomShot?.seat ?? host;
+      ghostOf = globalThis.station.subject = zoomShot?.seat ?? wristShot.wristSeat;
       globalThis.livePOV = !wristShot;
     }
   }
@@ -8672,7 +8686,7 @@ function step(now, xr) {
     replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
     wristTape: worn ? playingTape : hasWrist() && !downed() ? wristTape(now) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
     wristPreview: wristEntry ? clamp((now - wristEntry.at) / HOLD_MS.wrist, 0.02, 1) : 0,
-    decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
+    decks: watches.seats(now),
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
     throwHint: prompt.open ? null : throwHint,

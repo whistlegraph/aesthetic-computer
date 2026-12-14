@@ -1,3 +1,4 @@
+import { direction } from './world.mjs';
 import { DEVICE_FRESH_MS } from './net.mjs';
 import { EYE_RADIUS } from './spectator-models.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
@@ -63,6 +64,45 @@ export function zoomDirector() {
         current.next = now + 24000;
       }
       return current;
+    },
+  };
+}
+
+// The room repeats a raised arm every 900 ms. Keep its original place in
+// line until lowered, even after LIVE has moved on to another player.
+export function raisedWatches() {
+  const raised = new Map();
+  return {
+    clear() { raised.clear(); },
+    update(seat, open, now) {
+      const watch = raised.get(seat);
+      if (!open) raised.delete(seat);
+      else if (watch && now - watch.at < 2600) watch.at = now;
+      else {
+        raised.delete(seat);
+        raised.set(seat, { since: now, at: now });
+      }
+    },
+    seats(now) {
+      for (const [seat, watch] of raised) if (now - watch.at >= 2600) raised.delete(seat);
+      return [...raised.keys()];
+    },
+    shot(now, bodyFor) {
+      for (const [seat, { since, at }] of raised) {
+        // Give the arm time to come up. One four-second cut per opening.
+        if (now - since < 200 || now - since >= 4200 || now - at >= 1600) continue;
+        const p = bodyFor(seat);
+        if (!p?.alive || p.wrist === false) continue;
+        // Look past the left cheek at the worn face other players see.
+        const ahead = direction(p.yaw), left = direction(p.yaw + 90);
+        const eye = p.y + .61 * (p.proneT || 0);
+        const x = p.x + .26 * left.x + .1 * ahead.x, y = eye - .02, z = p.z + .26 * left.z + .1 * ahead.z;
+        const lx = p.x + .14 * left.x + .31 * ahead.x, ly = eye - .36, lz = p.z + .14 * left.z + .31 * ahead.z;
+        const yaw = Math.atan2(lx - x, lz - z) * 180 / Math.PI;
+        const pitch = Math.atan2(ly - y, Math.hypot(lx - x, lz - z)) * 180 / Math.PI;
+        return { x, y, z, lx, ly, lz, yaw, pitch, focalLength: 32, wristSeat: seat };
+      }
+      return null;
     },
   };
 }

@@ -19,9 +19,10 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     const connect = async (suffix = '', query = originQuery) => {
       const ws = new WebSocket('ws://127.0.0.1:' + app.server.address().port + '/play?' + query + suffix);
       sockets.push(ws);
-      const peer = {ws, chat:[]};
+      const peer = {ws, chat:[], decks:[]};
       ws.on('message', raw => {
         const msg = JSON.parse(raw);
+        if (msg.type === 'deck' || msg.type === 'deck-down') peer.decks.push(msg);
         if (msg.type === 'tv-zoom') peer.zooms = msg.list;
         if (msg.type === 'said') peer.chat.push(msg);
         if (msg.type === 'welcome' || msg.type === 'beyond') peer[msg.type] = msg;
@@ -72,6 +73,14 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     await wait(() => viewer.beyond.tvEye?.[0] === 4);
     const player = await connect('', originQuery.replace('&watch=1', ''));
     assert.ok(player.welcome.seat >= 0);
+    const seat = player.welcome.seat;
+    app.rooms.get('origin').match.wristMode = 'attached';
+    for (const peer of [viewer, player])
+      for (const type of ['deck', 'deck', 'deck-down', 'deck-down'])
+        peer.ws.send(JSON.stringify({ type, seat: 99 }));
+    await wait(() => tv.decks.length >= 2);
+    assert.deepEqual(tv.decks, [{ type: 'deck', seat }, { type: 'deck-down', seat }]);
+    assert.deepEqual(player.decks, []);
     const zoom = (seq, focusZoom) => player.ws.send(JSON.stringify({ type: 'input', commands: [
       { seq, focusZoom, outside: true, fwd: 0, right: 0, yaw: 0, pitch: 0 },
     ] }));

@@ -1,7 +1,7 @@
 // 🛫 The idle flyover: a path with no corners that comes round.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover, guestShot, homeDroneShot, wristDirector, zoomDirector } from '../flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, raisedWatches, wristDirector, zoomDirector } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -147,4 +147,42 @@ test('long zooms share time with each other and the regular director', () => {
     const shot = live.shot(now, () => true);
     assert.equal(shot?.seat, now < 5000 || now === 24000 ? 3 : now < 10000 ? 0 : undefined);
   }
+});
+
+test('LIVE frames a raised watch once, tracks turns and releases on lowering', () => {
+  const watches = raisedWatches();
+  let yaw = 0;
+  const shot = now => watches.shot(now, () => ({ ...host, yaw }));
+  watches.update(2, true, 0);
+  assert.equal(shot(150), null);
+  const first = shot(210);
+  assert.equal(first.wristSeat, 2);
+  assert.ok(first.x > 0 && first.lz > first.z && first.pitch < 0);
+  yaw = 90;
+  const turn = shot(300);
+  assert.ok(Math.abs(turn.x - first.z) < 1e-6 && Math.abs(turn.z + first.x) < 1e-6);
+  for (let at = 900; at <= 4500; at += 900) watches.update(2, true, at);
+  assert.equal(shot(4510), null);
+  assert.deepEqual(watches.seats(4510), [2]);
+  watches.update(2, false, 4600);
+  watches.update(2, true, 5000);
+  assert.equal(shot(5300).wristSeat, 2);
+  watches.update(2, false, 5301);
+  assert.equal(shot(5302), null);
+  assert.deepEqual(watches.seats(5302), []);
+});
+
+test('LIVE skips unavailable wearers and forgets missed releases and room changes', () => {
+  const watches = raisedWatches();
+  const body = { ...host, yaw: 0 };
+  watches.update(1, true, 0);
+  watches.update(0, true, 10);
+  assert.equal(watches.shot(300, () => body).wristSeat, 1);
+  for (const missing of [null, { ...body, alive: false }, { ...body, wrist: false }])
+    assert.equal(watches.shot(320, seat => seat === 1 ? missing : body).wristSeat, 0);
+  assert.equal(watches.shot(1700, () => body), null);
+  assert.deepEqual(watches.seats(2700), []);
+  watches.update(1, true, 3000);
+  watches.clear();
+  assert.equal(watches.shot(3300, () => body), null);
 });

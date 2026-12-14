@@ -2875,11 +2875,17 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (data?.type === 'debug-die' && process.env.RAX_DEBUG_DIE === '1' && member.seat >= 0) { room.match.damage(member.seat, 1000, -1); return; } // (a test's own death: only where the server is started with RAX_DEBUG_DIE=1)
       if ((data?.type === 'linger' || data?.type === 'rise') && member.seat >= 0) { room.match.linger(member.seat, data.type === 'linger'); return; } // 🪽 (death-show.mjs)
-      if (data?.type === 'deck' && room.match.hasWrist(member.seat)) {
-        const at = Date.now();
-        if (at - (member.deckAt || 0) < 400) return;
-        member.deckAt = at;
-        const word = JSON.stringify({ type: 'deck', seat: member.seat });
+      if ((data?.type === 'deck' || data?.type === 'deck-down') && room.match.hasWrist(member.seat)) {
+        if (data.type === 'deck') {
+          const at = Date.now();
+          if (at - (member.deckAt || 0) < 400) return;
+          member.deckAt = at;
+          member.deckOpen = true;
+        } else {
+          if (!member.deckOpen) return;
+          member.deckOpen = false;
+        }
+        const word = JSON.stringify({ type: data.type, seat: member.seat });
         for (const other of room.clients.keys()) if (other !== ws) sendText(other, word);
         return;
       }
