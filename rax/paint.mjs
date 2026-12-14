@@ -122,6 +122,7 @@ export const rgb = (color) => [
 ];
 // The @ is index zero, even when the handle follows a prefix.
 export function handleInk(colors, index) {
+  if (!colors?.length) return index === 0 ? 0xff69b4 : 0xc498ff;
   const saved = colors?.[index];
   return saved ? (saved.r << 16) | (saved.g << 8) | saved.b : PAPER;
 }

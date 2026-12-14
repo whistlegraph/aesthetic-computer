@@ -25,18 +25,19 @@ test('AC colors start at @ and follow handles across seat changes', () => {
   drawChatLabel(paint, chatLayout(line, 24), chatColors(line, members), 0, 0);
   assert.deepEqual(inks, [['@', 0x04174d], ['A', 0xc86e14]]);
   assert.equal(chatColors({ ...line, colors }, []), colors);
-  assert.deepEqual(chatColors({ ...line, source: 'tiktok' }, members), []);
+  assert.equal(chatColors({ ...line, source: 'tiktok' }, members), null);
 });
 
-test('unconfigured handles and TikTok names use the default text color throughout', () => {
+test('AC handles default to pink and purple while external and guest labels stay plain', () => {
   for (const line of [
     { handle: 'Ab', text: 'hi' },
+    { name: '@Ab', seat: 2, text: 'hi' },
     { source: 'tiktok', name: 'TikTok @Ab', text: 'hi' },
   ]) {
     const inks = [];
     const pen = { unit: 1, rect() {}, text(ch, x, y, z, unit, ink) { if (!z) inks.push([ch, ink]); } };
     drawChatLabel(pen, chatLayout(line, 24), chatColors(line, []), 0, 0);
-    assert.deepEqual(inks, [['@', PAPER], ['A', PAPER], ['b', PAPER]]);
+    assert.deepEqual(inks, line.handle ? [['@', 0xff69b4], ['A', 0xc498ff], ['b', 0xc498ff]] : [['@', PAPER], ['A', PAPER], ['b', PAPER]]);
   }
 });
 

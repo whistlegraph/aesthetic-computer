@@ -63,8 +63,7 @@ export function chatLayout(line, columns, compact = false) {
 }
 
 export function chatColors(line, members) {
-  if (line.source === 'tiktok') return [];
-  if (!line.handle) return line.name && line.seat >= 0 ? [] : null;
+  if (line.source === 'tiktok' || !line.handle) return null;
   if (line.colors?.length) return line.colors;
   // Partition chat can arrive without colors. A seat may have changed owners.
   return members.find(m => m.handle?.toLowerCase() === line.handle.toLowerCase())?.colors || [];
