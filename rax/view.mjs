@@ -11563,7 +11563,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const distance = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) / zoom;
         const tier = screenDetail(distance * SCREEN_SPAN / p.w, { cols: kept.tier });
         kept.tier = tier.cols;
-        const cols = p.cursor ? p.cols : Math.min(p.cols, tier.cols);
+        const cols = p.cursor || (p.crisp && tier.cols >= 128) ? p.cols : Math.min(p.cols, tier.cols);
         if (kept.frame !== p.frame || kept.glassKey !== glass?.key || kept.cols !== cols) {
           kept.glassKey = glass?.key;
           kept.frame = p.frame;

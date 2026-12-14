@@ -38,7 +38,9 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
+import { createPanel, createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
+import * as ticketsPiece from './pieces/tickets.mjs';
+import { WALK } from './bowl-walk.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -2843,6 +2845,19 @@ const agentSurface = createAgentSurface({
 });
 // The room pairs a signed-in agent with this account's tab.
 let missionBoard = null;
+const ticketQueue = ticketsPiece.ticketQueue();
+// An inward-facing display above the side rail. Keep it out of shared
+// kiosk input, targeting and screen broadcasts.
+let ticketPanel;
+function setMissionBoard(board) {
+  missionBoard = board;
+  ticketQueue.receive(board, performance.now());
+  if (board) ticketPanel ??= createPanel({
+    id:'aesel-tickets', piece:ticketsPiece, host:{ queue:ticketQueue },
+    x:WALK.railAt, z:0, y:WALK.y+WALK.rail+3.75, yaw:90,
+    w:10, h:7.5, cols:208, rows:156, crisp:true,
+  });
+}
 const agentFlight = createAgentFlight({ api: agentSurface.api, send });
 function placePath() {
   const g = scheme();
@@ -3262,7 +3277,7 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     const messageAt = performance.now();
     const data = JSON.parse(e.data);
-    if (data.type === 'aesel-tickets') { missionBoard = data.board; return; }
+    if (data.type === 'aesel-tickets') { setMissionBoard(data.board); return; }
     if (agentFlight.hear(data)) return;
     if (data.type === 'movement-offer') { void lane.offer(data.sdp); return; }
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
@@ -3961,7 +3976,7 @@ function connect(adopt = null) {
   socket.onclose = (e) => {
     lane.close();
     if (socket !== ws) return;
-    missionBoard = null;
+    setMissionBoard(null);
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
     restartAt = 0;
@@ -8359,6 +8374,10 @@ function step(now, xr) {
   // Away from the plaza the kiosks are scenery. Their pixels and frame cache
   // survive the crossing, while their input and sound stay in the plaza.
   const sceneryPanels = [];
+  if (missionBoard && room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0) && !miniature) {
+    ticketPanel.step();
+    sceneryPanels.push(ticketPanel);
+  }
   if (sky && room !== 'lobby') {
     for (const p of yardPanels) {
       if (!p.frame || (!miniature && yardDistance < 90 && now >= (p.nextSceneryFrame || 0))) {
