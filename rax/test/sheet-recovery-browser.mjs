@@ -24,7 +24,27 @@ try {
     top.ff1Pad.buttons[11] = { pressed, value: Number(pressed) };
   }, pressed);
   const errors = [];
-  const entries=[];
+  const entries=[], peeks=[];
+  page.on('request', req=>{
+    if(new URL(req.url()).pathname.endsWith('/room')) peeks.push(req.url());
+  });
+  // Hold the first room messages beyond the prompt's caret timeout.
+  await page.addInitScript(() => {
+    if (window === top || !location.search.includes('embed=prompt')) return;
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        if (!new URL(this.url).pathname.endsWith('/play') || top.releaseRoom) return;
+        const held = [];
+        const hold = event => { event.stopImmediatePropagation(); held.push(event); };
+        this.addEventListener('message', hold);
+        top.releaseRoom = () => {
+          this.removeEventListener('message', hold);
+          for (const event of held) this.dispatchEvent(event);
+        };
+      }
+    };
+  });
   page.on('websocket',ws=>{
     const url=new URL(ws.url());
     if(url.pathname.endsWith('/play') && url.searchParams.get('entry')==='sky') entries.push(url.pathname);
@@ -33,7 +53,7 @@ try {
   await page.route('**/rax/rax-corner.mjs', async route=>route.fulfill({contentType:'text/javascript',
     body:await readFile(new URL('../../system/public/aesthetic.computer/lib/rax-corner.mjs',import.meta.url),'utf8')}));
   const sheet = await readFile(new URL('../../system/public/aesthetic.computer/lib/rax-sheet.mjs', import.meta.url), 'utf8');
-  await page.route('**/sheet.mjs', route => route.fulfill({ contentType: 'text/javascript', body: sheet }));
+  await page.route('**/sheet.mjs', route => route.fulfill({ contentType: 'text/javascript', body: sheet.replace('embed=prompt','embed=prompt&debug') }));
   await page.route('**/host', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html>
     <div id="aesthetic-computer">prompt</div><script type="module">
     import {raxSheet} from '/rax/sheet.mjs';
@@ -52,12 +72,30 @@ try {
   await start(true);
   await page.waitForFunction(()=>window.pollCount>=2 && document.hasFocus());
   await start(false);
-  await page.waitForFunction(() => document.querySelector('iframe').style.zIndex === '1000');
-  console.log('Opened');
+  await page.waitForFunction(() => window.releaseRoom && window.acRaxSheet.up);
+  await page.waitForTimeout(550);
+  assert.equal(await page.evaluate(() => acRaxSheet.cornerWeight),1,'stay folded without a live picture');
+  assert.deepEqual(peeks,[],'no static room preview before Origin');
   const frame = page.frames().find(f => f.url().includes('embed=prompt'));
+  await frame.evaluate(() => { window.raxCamLog = []; top.releaseRoom(); });
+  await frame.waitForFunction(() => {
+    const d = window.raxDebug();
+    return d.tick != null && d.orbitMix > 0 && d.orbitMix < 1;
+  });
+  assert.equal(await frame.evaluate(() => window.raxDebug().room), STAGE);
+  await page.waitForFunction(() => document.querySelector('iframe').style.zIndex === '1000');
+  const heights = await frame.evaluate(() => {
+    const y = window.raxCamLog.map(row=>row[5]).filter(Number.isFinite);
+    delete window.raxCamLog;
+    return y;
+  });
+  console.log('Hosted camera heights', heights.map(Math.round));
+  assert.ok(heights.every((y,i) => !i || y - heights[i-1] < 5), 'no jump from ground to sky at handoff');
+  assert.ok(heights[0] - heights.at(-1) > 10, 'camera descends with the paper');
+  console.log('Opened');
   const connected = () => frame.waitForFunction(() => document.querySelector('canvas')?.raxStats?.connection?.samples >= 1);
   await connected();
-  assert.equal(entries.length,1,'one fresh drop after the host uncovers the game');
+  assert.equal(entries.length,1,'one fresh drop as the host uncovers the game');
   console.log('Connected');
   const before = await page.evaluate(() => paints);
   const clients = app.rooms.get(STAGE).clients;

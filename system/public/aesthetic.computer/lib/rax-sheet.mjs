@@ -27,6 +27,7 @@ let frame, blueprint = false, gameChart = false;
 let state = "cold"; // cold | parked | moving | open
 let pausedLoop = false;
 let awaitingCaret = 0, caretTrip = 0;
+let liveEntry = false, awaitingWorld = 0;
 let historyEntry = false; // We pushed a /rax/ entry for the open sheet.
 let swallowPop = false;
 let said = false; // The guest has run to the end of its script and said hello.
@@ -221,7 +222,7 @@ function placeCursor() {
   const reveal = Math.min(1, t * 2.6);
   placeFold(g, visible && !playing && reveal < 1, reveal);
   if (state === "moving" && reveal === 1) frame.style.clipPath = "";
-  const flying = visible && state === "moving" && !awaitingCaret && !reducedMotion.matches;
+  const flying = visible && state === "moving" && !awaitingWorld && !awaitingCaret && !reducedMotion.matches;
   cursor.hidden = !visible || (!playing && !flying);
   cursor.style.display = cursor.hidden ? "none" : "block";
   if (cursor.hidden) return;
@@ -457,7 +458,7 @@ function popstate(e) {
 let y = 0;
 let goal = 0;
 let toward = null;
-const BEAT = 3200; // Open the paper, cross the rim, settle into the body.
+const BEAT = 1500; // Open the paper, cross the rim, settle into the body.
 let loop = 0;
 let lastStep = 0;
 let from = 0, began = 0; // The move's start value and time.
@@ -512,32 +513,50 @@ function show(room) {
     pendingShow = setTimeout(() => (pendingShow = 0), room ? 20000 : 4000);
     return;
   }
-  const straight = blueprint || reducedMotion.matches;
+  const returning = blueprint;
   blueprint = false;
-  if (state === "parked") post({ type: "rax:sheet", open: true });
-  if (straight) {
-    y = goal = innerHeight;
-    opened();
-    return;
-  }
+  const trip = ++caretTrip;
   state = "moving";
   toward = "open";
+  if (liveEntry && !returning && !room) {
+    // Keep the corner folded until the guest has painted a live frame.
+    // A hung guest must still let the user reach its recovery screen.
+    awaitingWorld = setTimeout(() => worldReady(trip), 6000);
+  }
+  post({ type: "rax:sheet", open: true, trip: awaitingWorld ? trip : undefined });
+  if (returning || reducedMotion.matches) {
+    if (!awaitingWorld) openNow();
+    return;
+  }
   gameAim = { x: innerWidth / 2, y: innerHeight / 2, half: 7, pixel: grid()?.pixel || 1, color: 0x00ffff };
-  goal = innerHeight;
   const s = stage();
   if (s) {
     s.style.opacity = "";
     s.style.willChange = "mask-image";
   }
-  const trip = ++caretTrip;
   // Let the disk present one frame with its caret lifted before freezing the paper.
   awaitingCaret = setTimeout(() => depart(trip), 450);
   window.acSEND?.({ type: "piece:act-alert", content: { name: "rax:caret:lift", trip } });
 }
 
+function openNow() {
+  toward = null;
+  y = goal = innerHeight;
+  opened();
+}
+
+function worldReady(trip) {
+  if (!awaitingWorld || trip !== caretTrip || toward !== "open") return;
+  clearTimeout(awaitingWorld); awaitingWorld = 0;
+  if (!awaitingCaret) depart(trip);
+}
+
 function depart(trip) {
-  if (!awaitingCaret || trip !== caretTrip || toward !== "open") return;
+  if (trip !== caretTrip || toward !== "open" || loop) return;
   clearTimeout(awaitingCaret); awaitingCaret = 0;
+  if (awaitingWorld) return;
+  if (reducedMotion.matches) return openNow();
+  goal = innerHeight;
   printUnderside();
   pausePrompt();
   run();
@@ -547,6 +566,8 @@ function hide() {
   if (!frame || state === "parked" || state === "cold") return;
   clearTimeout(awaitingCaret);
   awaitingCaret = 0;
+  clearTimeout(awaitingWorld);
+  awaitingWorld = 0;
   toward = null;
   cancelAnimationFrame(loop);
   loop = 0;
@@ -657,14 +678,16 @@ addEventListener("message", (e) => {
   if (!frame || e.origin !== location.origin || e.source !== frame.contentWindow) return;
   const d = e.data || {};
   if (d.type === "rax:sheet:chart") return showChart(d.box);
+  if (d.type === "rax:sheet:ready") return worldReady(d.trip);
   if (d.type === "rax:sheet:hello") {
     said = true;
+    liveEntry = !!d.liveEntry;
     gameChart = !!d.chart;
     placeCursor();
     loading(false);
     // This module can load after bios last reported focus: ask the window.
     if (!document.hasFocus() && state === "parked") resting = true;
-    post({ type: "rax:sheet", open: state === "open" || toward === "open", blueprint, grid: grid(), rest: resting, away, ...(dark === null ? {} : { dark }) });
+    post({ type: "rax:sheet", open: state === "open" || toward === "open", trip: awaitingWorld ? caretTrip : undefined, blueprint, grid: grid(), rest: resting, away, ...(dark === null ? {} : { dark }) });
     if (away) frame.style.display = "none"; // (loaded under a piece that is not the prompt: uni's `ready`)
     // A server restart reloads the guest without moving the host's paper.
     // Restore the completed transition too: otherwise its HUD stays hidden
