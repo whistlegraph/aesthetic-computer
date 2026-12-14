@@ -8959,11 +8959,9 @@ if (hosted) {
     // Load the real Prompt during the approach. It pauses after boot.
     setTimeout(paper.warm, 350);
   }
-  // 🖱️ rax's own page (rax.ac), opened with a mouse, starts in mouse-over mode: the pointer is free, the sight waits in the middle to drag, click or double-click to lock in, and the keys walk at once. So the first Escape goes to the prompt (2026-12-09, @jeffrey: "when you land you dont go into mouse lock mode - ur in mouse over mode first, that way one intiial escape will jump to prompt").
-  // (Not on a console, a TV, a split screen's second view or a touch screen, which have controls of their own; not under a test driver, whose browser tests click to lock.)
-  if (!consoleMode && !ff1Player && !secondPlayer && !navigator.webdriver && matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    setFreeCursor(true, { quiet: true });
-    // (In this mode a click does not capture() the mouse, and capture() was what woke the sound: the first press does it.)
+  // Keep the detected controls on direct entry and reload. A desktop click
+  // captures the mouse. Wake audio even if a HUD action consumes that click.
+  if (!consoleMode && !ff1Player && !secondPlayer && matchMedia('(hover: hover) and (pointer: fine)').matches) {
     canvas.addEventListener('pointerdown', () => void sfx.wake(), { once: true, capture: true });
   }
 }

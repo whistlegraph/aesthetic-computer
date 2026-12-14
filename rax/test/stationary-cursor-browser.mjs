@@ -5,28 +5,39 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { PNG } from 'pngjs';
-import { STAGE } from '../world.mjs';
 import { createRaxServer } from '../server.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-cursor-'));
-const app = createRaxServer({ guests: true, stateDir, listHandles: async () => [] });
+const app = createRaxServer({ stateDir, guests: true, listHandles: async () => ['tester'],
+  verifyIdentity: async token => ({handle:token,sub:'account:'+token}) });
 let browser;
 try {
   await app.ready;
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  browser = await chromium.launch({ channel: existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined, args: ['--enable-unsafe-webgpu'] });
+  browser = await chromium.launch({ channel: existsSync('/usr/bin/google-chrome') || existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined, args: ['--enable-unsafe-webgpu'] });
   const page = await browser.newPage({ viewport: { width: 760, height: 480 } });
   page.setDefaultTimeout(30000);
   // Chrome exposes Blueberry's physical gamepad to the test after user activation.
   // This fixture exercises mouse and keyboard exclusively, including a stationary pointer.
-  await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [] }));
+  await page.addInitScript(() => {
+    window.acTOKEN = 'tester';
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [] });
+    // Exercise the ordinary desktop landing that used to skip test browsers.
+    Object.defineProperty(navigator, 'webdriver', { value: false });
+  });
   await page.route('**/health', route => route.fulfill({ json: {} }));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug');
-  await page.waitForFunction(() => window.rax?.state().you?.seated && window.raxDebug?.().player);
+  async function desktopEntry() {
+    await page.waitForFunction(() => window.raxDebug?.().player && raxDebug().orbitMix === 0);
+    assert.deepEqual(await page.evaluate(() => {
+      const { controlMode, freeCursor, sight, locked } = raxDebug();
+      return { controlMode, freeCursor, sight, locked };
+    }), { controlMode: 'keys', freeCursor: false, sight: null, locked: false });
+  }
+  await desktopEntry();
   const cursor = page.locator('img[src="./precise.svg"]');
   async function stationaryPointer(x, y) {
     await page.mouse.move(x, y);
@@ -43,59 +54,31 @@ try {
     assert.deepEqual(await cursor.boundingBox(), at, 'the SVG stays put after key release');
   }
   await stationaryPointer(195, 142);
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => raxDebug().freeCursor && !raxDebug().locked);
-  await stationaryPointer(140, 160);
-  const handle = await page.evaluate(() => raxDebug().sight);
-  assert.deepEqual(handle, { x: 380, y: 240 }, 'empty hands have a centered mouse-look control');
-  const clip = { x: handle.x - 32, y: handle.y - 32, width: 64, height: 64 };
-  const pixels = PNG.sync.read(await page.screenshot({ clip })).data;
-  const corners = new Set();
-  for (let i = 0; i < pixels.length; i += 4) {
-    if (pixels[i] === 0x92 && pixels[i+1] === 0xe8 && pixels[i+2] === 0xd2) {
-      corners.add(((i / 4) % clip.width < 32 ? 'l' : 'r') + (i / 4 < 32 * clip.width ? 't' : 'b'));
-    }
-  }
-  assert.equal(corners.size, 4, 'the four mint brackets are visible before hovering');
-  // Headless Chrome on macOS cannot capture the native pointer. Record the request and
-  // exercise the retry path a browser takes when it declines capture.
+  await page.reload();
+  await desktopEntry();
+  // A browser may decline the first request. Retry on one click, with no
+  // draggable handle and no need to keep the mouse button down to turn.
   await page.evaluate(() => {
     const canvas = document.querySelector('#game');
     window.lookRequests = 0;
     canvas.requestPointerLock = () => {
       window.lookRequests++;
+      delete canvas.requestPointerLock;
       return Promise.reject(new DOMException('Capture declined', 'NotAllowedError'));
     };
   });
-  await page.mouse.dblclick(handle.x, handle.y, { delay: 25 });
-  assert.equal(await page.evaluate(() => window.lookRequests), 1, 'unarmed double-click requests mouse-look');
-  assert.equal(await page.evaluate(() => raxDebug().freeCursor), true, 'a declined capture keeps the handle available');
-  const seat = await page.evaluate(() => raxDebug().seat);
-  const gun = app.rooms.get(STAGE).match.items.get('house-railgun-stage');
-  gun.holder = seat;
-  await page.waitForFunction(id => raxDebug().holding === id && raxDebug().sight, gun.id);
-  const sight = await page.evaluate(() => raxDebug().sight);
-  const x = sight.x + 6, y = sight.y + 3;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  try {
-    await page.mouse.move(x + 60, y + 35, { steps: 5 });
-    await page.waitForFunction(({x,y}) => {
-      const at = raxDebug().sight;
-      return at && Math.abs(at.x - x) < 1 && Math.abs(at.y - y) < 1;
-    }, { x: sight.x + 60, y: sight.y + 35 });
-    const image = await cursor.boundingBox();
-    assert.equal(image.x + image.width / 2, x + 60);
-    assert.equal(image.y + image.height / 2, y + 35);
-    assert.deepEqual(await page.evaluate(() =>
-      [document.documentElement, document.body, document.querySelector('#game')].map(el => getComputedStyle(el).cursor)
-    ), ['none', 'none', 'none'], 'only the page pointer follows a captured drag');
-  } finally {
-    await page.mouse.up();
-  }
-  assert.equal(await page.evaluate(() => raxDebug().freeCursor), true);
+  await page.mouse.click(380, 240);
+  assert.equal(await page.evaluate(() => window.lookRequests), 1);
+  await desktopEntry();
+  await page.mouse.click(380, 240);
+  await page.waitForFunction(() => raxDebug().locked);
+  await cursor.waitFor({state:'hidden'});
+  await page.waitForTimeout(150);
+  const yaw = await page.evaluate(() => raxDebug().yaw);
+  await page.mouse.move(420, 240, {steps: 3});
+  await page.waitForFunction(before => raxDebug().yaw !== before, yaw);
   assert.deepEqual(errors, []);
-  console.log('Unarmed brackets request mouse-look. The SVG tracks armed drags and stays visible during WASD.');
+  console.log('Desktop entry and reload keep WASD, the stationary pointer and single-click mouse-look.');
 } finally {
   await browser?.close();
   await app.close();
