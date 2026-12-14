@@ -50,15 +50,15 @@ try {
   }));
   await page.goto('http://' + host + '/?debug&film&gl=1&room=' + STAGE);
   await page.waitForFunction(() => window.raxDebug?.().tick > 5 && raxDebug().panels.includes('pool-panel'));
-  await page.evaluate(({x,y}) => {
+  await page.evaluate(({x,y,z,w}) => {
     raxSfx.wake();
-    setInterval(() => raxLook({x:x-2,y,z:2.5,yaw:90,pitch:0}), 16);
+    setInterval(() => raxLook({x:x-2,y,z:z+w/4,yaw:90,pitch:0}), 16);
   }, POOL_PANEL);
   await page.waitForFunction(() => raxDebug().focus === 'panel:pool-panel');
   const near = () => [...app.rooms.get(STAGE).sessions.values()].some(m =>
     m.look && Math.abs(m.look.x - (POOL_PANEL.x-2)) < .1);
   for (let i=0; !near() && i<100; i++) await page.waitForTimeout(100);
-  assert.ok(near(), 'room received the drone position at the rail');
+  assert.ok(near(), 'room received the drone position at the wall');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => raxSfx.radios?.get('tower')?.channel.id === 'kpbj' && raxSfx.towerWave()?.some(v => v > .2));
   assert.deepEqual(other.events, ['kpbj']);

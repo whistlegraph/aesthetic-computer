@@ -11517,10 +11517,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const pitch = ((p.pitch || 0) * Math.PI) / 180;
       if (p.id === 'pool-panel') {
         const {x,y,z} = POOL_SPEAKER;
-        draw(poolCabinet, x, y, z, yaw);
+        const scale = p.w/10, rise = 1.8*scale;
+        draw(poolCabinet, x, y, z, yaw, pitch, scale);
         const cone = speakerCones[16 + Math.round(clamp(speakerPressure, -1, 1) * 16)];
-        draw(cone, x, y, z, yaw, 0, 4.6, 0, false);
-        draw(speakerCones[16], x, y+1.8, z, yaw, 0, 2.45);
+        draw(cone, x, y, z, yaw, pitch, 4.6*scale, 0, false);
+        draw(speakerCones[16], x+rise*Math.sin(pitch), y+rise*Math.cos(pitch), z, yaw, pitch, 2.45*scale);
       }
       if (!p.texturedFace) {
         let kept = panelModels.get(p.id);
