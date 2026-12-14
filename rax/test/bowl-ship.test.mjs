@@ -533,11 +533,37 @@ test('spray entering the flooded bowl mixes, spreads, and leaves with the water'
   for (const shaded of [false,true]) {
     const colors = d => {
       const faces=[];
-      paintWash({tri(){},quad(a,b,c,e,ink){faces.push(ink);}},voyage(start+15),shaded,d);
+      paintWash({tri(){},quad(a,b,c,e,ink,skin){faces.push([ink,skin]);}},voyage(start+15),shaded,d);
       return faces;
     };
-    assert.notDeepEqual(colors(dye), colors(null));
+    // Card shading samples the dye texture in deck space. Its mesh,
+    // slopes and foam stay identical, even at the edge of the stain.
+    if (shaded) assert.deepEqual(colors(dye), colors(null));
+    else assert.notDeepEqual(colors(dye), colors(null));
   }
   dye.advance(450, WASH_END);
   assert.equal(dye.grid.size, 0);
+});
+
+test('spraying across a grid line keeps coverage continuous and clears the texture after drain', () => {
+  const drop = x => {
+    const dye=new BowlDye();
+    dye.advance(0,15);
+    dye.spray([x,4,-3], {x,y:0,z:-3}, 0xff0000,15,1);
+    return dye;
+  };
+  const left=drop(2.49), right=drop(2.51);
+  assert.ok(Math.abs((left.shade(2,-3,0)>>16)-(right.shade(2,-3,0)>>16))<=4);
+  const dye=drop(2.5);
+  const {pixels,width}=dye.picture();
+  const at=4*((width/2-3)*width+width/2+2);
+  const a=Math.round(255*(1-Math.exp(-.5)));
+  assert.deepEqual([...pixels.slice(at,at+8)],[a,0,0,a,a,0,0,a]);
+  assert.equal(dye.shade(2.5,-3,0),a<<16);
+  dye.advance(40,15.04);
+  assert.ok(dye.shade(2,-2,0)>0, 'a stain begins to spread on the next sheet');
+  assert.ok(dye.painted);
+  dye.advance(80,WASH_END);
+  assert.ok(dye.picture().pixels.every(v=>v===0));
+  assert.equal(dye.painted,false);
 });

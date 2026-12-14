@@ -1,6 +1,10 @@
 import { OCEAN_SURFACE } from './skin.mjs';
+import { BANK_LAYER } from './bank-reflection.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
+
+// One texel per metre, centred on the grate with a clear border.
+export const DYE_LAYER = BANK_LAYER - 1, DYE_SIZE = 32;
 
 // The deck is the multiplayer coordinate frame. The bowl sails a great
 // circle, so a reconnect or another observer gets the same position.
@@ -432,7 +436,20 @@ export function oceanShader(wgsl) {
   // Interpolate four independent corner values. Wrap at exactly the same
   // 20π metres as the drifting UVs, including on the sheet over the court.
   const noise=wgsl?'fn seaNoise(p:vec2f, count:f32) -> f32':'float seaNoise(vec2 p, float count)';
-  return `${noise} {
+  // The shared picture sampler is nearest. Blend premultiplied texels
+  // explicitly so the dye flows over the rotating triangles in deck space.
+  const dye=wgsl?'fn poolDye(p:vec2f) -> vec4f':'vec4 poolDye(vec2 p)';
+  const sample=(x,y)=>wgsl
+    ? `textureLoad(pictures,base+vec2i(${x},${y}),${DYE_LAYER},0)`
+    : `texelFetch(pictures,ivec3(base+ivec2(${x},${y}),${DYE_LAYER}),0)`;
+  return `${dye} {
+    ${wgsl?'let':'vec2'} uv=p+${v2}(${DYE_SIZE/2}.);
+    ${wgsl?'let':'ivec2'} base=${wgsl?'vec2i':'ivec2'}(floor(uv));
+    ${wgsl?'let':'vec2'} f=fract(uv);
+    return mix(mix(${sample(0,0)},${sample(1,0)},f.x),
+               mix(${sample(0,1)},${sample(1,1)},f.x),f.y);
+  }
+  ${noise} {
     ${wgsl?'let':'vec2'} q=p*(count*.01591549431);
     ${wgsl?'let':'vec2'} u=smoothstep(${v2}(0.),${v2}(1.),fract(q));
     ${wgsl?'let':'vec4'} cell=floor(q).xyxy+${v4}(0.,0.,1.,1.);
@@ -499,11 +516,14 @@ export function oceanShader(wgsl) {
     ${f} lace=.36*shear+.24*wind+.42*chop+.16*mid*(a+b)+fine*(.14*d*e+.29*grain);
     ${f} foam=smoothstep(.39,.96,field.b+lace+.32*mid*grain)*smoothstep(.08,.42,field.b);
     ${v} cap=${v3}(.78,.975,.98)*day*(.77+.25*facing+.10*lace);
-    ${v} tint=mix(mix(water,cap,foam),sky.rgb,haze*.88);
+    ${wgsl?'var':'vec4'} dye=${v4}(0.);
+    if(radius<14. && atSea.y>0.) { dye=poolDye(atSea.xz); }
+    ${v} stained=water*(1.-.88*dye.a)+.88*day*dye.rgb;
+    ${v} tint=mix(mix(stained,cap,foam),sky.rgb,haze*.88);
     if(radius<14. && atSea.y>0.) {
       // Lens alpha steps in eighths. Let the court show through, with
       // stronger reflections at grazing angles and denser whitecaps.
-      ${f} k=3.+floor(3.*grazing*grazing+3.*foam);
+      ${f} k=min(9.,3.+floor(3.*grazing*grazing+3.*foam+2.*dye.a));
       return ${v3}(2.*k+min(tint.r,1.),tint.gb);
     }
     return tint;

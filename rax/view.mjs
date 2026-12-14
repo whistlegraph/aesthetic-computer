@@ -19,7 +19,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, drawBankArt, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawTanker, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { paintShip, oceanGrid, voyage, bowlLevel, DRAIN_AT, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
+import { DYE_LAYER, paintShip, oceanGrid, voyage, bowlLevel, DRAIN_AT, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -804,7 +804,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const screenBounds = projector.screenBounds = new Float32Array(4);
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
-  const textures = createTextures({ host, layers: BANK_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const textures = createTextures({ host, layers: DYE_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const shirtKey = keyOf('fn:shirtqr:225');
   if (inviteCode) textures.register('shirtqr', shirtCode(inviteCode));
   let backPatchInk;
@@ -5668,7 +5668,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (frame !== washFrame || washShaded !== projector.card) {
           washFrame = frame;
           washShaded = projector.card;
-          washMesh = model(mesh=>paintWash(mesh,course,washShaded,bowlDye.grid.size ? bowlDye : null));
+          const dye = bowlDye.grid.size ? bowlDye : null;
+          if (washShaded && (dye || bowlDye.painted)) host.texture(DYE_LAYER,bowlDye.picture());
+          washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye));
           // Canvas uses the same quarter-opacity marker as the ocean shader.
           if (!washShaded && course.wash.age >= 8)
             for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=6;

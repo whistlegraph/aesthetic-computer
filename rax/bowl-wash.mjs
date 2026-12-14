@@ -3,7 +3,7 @@ import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { screen } from './project.mjs';
 import { model } from './paint.mjs';
-import { SHIP_SEA, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
+import { DYE_SIZE, SHIP_SEA, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -23,6 +23,9 @@ export class BowlDye {
   constructor() {
     this.grid = new Map();
     this.at = null;
+    this.painted = false;
+    this.width = this.height = DYE_SIZE;
+    this.pixels = new Uint8Array(DYE_SIZE*DYE_SIZE*4);
   }
   add(grid, x, z, pigment, weight) {
     const key = x + 64*z;
@@ -38,36 +41,64 @@ export class BowlDye {
     if (t>1) return;
     const x=start[0]+t*(tip.x-start[0]), z=start[2]+t*(tip.z-start[2]);
     if (Math.hypot(x,z)>=WALK.inner || bowlHeight(x,z,WALK.inner)>=level) return;
-    this.add(this.grid,Math.round(x),Math.round(z),[ink>>16,(ink>>8)&255,ink&255,1],dose);
+    // Split a moving stream continuously across cell boundaries.
+    const pigment=[(ink>>16)&255,(ink>>8)&255,ink&255,1];
+    for (let i=Math.floor(x);i<=Math.ceil(x);i++) for (let j=Math.floor(z);j<=Math.ceil(z);j++)
+      this.add(this.grid,i,j,pigment,dose*(1-Math.abs(x-i))*(1-Math.abs(z-j)));
   }
   advance(now, age) {
     if (this.at===null || now<this.at || now-this.at>3000 || bowlLevel(age)<=.05) {
       this.grid.clear();
       this.at=now;
     }
-    while (now-this.at>=150) {
-      this.at+=150;
+    // Advance at the sheet's cadence. Preserve the per-second rates of
+    // diffusion, flow and evaporation across low or high refresh rates.
+    const step=1000/30, dt=step/1000, rate=dt/.15;
+    const spread=.07*rate, retain=.95**rate;
+    while (now-this.at>=step) {
+      this.at+=step;
+      if (!this.grid.size) continue;
       const next=new Map();
       for (const cell of this.grid.values()) {
         const [,,,,x,z]=cell;
         if (cell[3]<.002 || Math.hypot(x,z)>=washRadius(age) || bowlHeight(x,z,WALK.inner)>=bowlLevel(age)) continue;
         const flow=drainCurrent(age,x,z);
-        const dx=Math.tanh(flow?.x || 0)*.15, dz=Math.tanh(flow?.z || 0)*.15;
-        this.add(next,x,z,cell,.67-Math.abs(dx)-Math.abs(dz));
-        this.add(next,x+1,z,cell,.07+Math.max(0,dx));
-        this.add(next,x-1,z,cell,.07+Math.max(0,-dx));
-        this.add(next,x,z+1,cell,.07+Math.max(0,dz));
-        this.add(next,x,z-1,cell,.07+Math.max(0,-dz));
+        const dx=Math.tanh(flow?.x || 0)*dt, dz=Math.tanh(flow?.z || 0)*dt;
+        this.add(next,x,z,cell,retain-4*spread-Math.abs(dx)-Math.abs(dz));
+        this.add(next,x+1,z,cell,spread+Math.max(0,dx));
+        this.add(next,x-1,z,cell,spread+Math.max(0,-dx));
+        this.add(next,x,z+1,cell,spread+Math.max(0,dz));
+        this.add(next,x,z-1,cell,spread+Math.max(0,-dz));
       }
       this.grid=next;
     }
   }
+  // A transparent upload after the last drop clears the layer for the next wave.
+  picture() {
+    this.painted = this.grid.size > 0;
+    this.pixels.fill(0);
+    for (const [r,g,b,m,x,z] of this.grid.values()) {
+      if (m<=0) continue;
+      const at=4*((z+DYE_SIZE/2)*DYE_SIZE+x+DYE_SIZE/2);
+      const alpha=1-Math.exp(-m), scale=alpha/m;
+      this.pixels[at]=Math.round(r*scale);
+      this.pixels[at+1]=Math.round(g*scale);
+      this.pixels[at+2]=Math.round(b*scale);
+      this.pixels[at+3]=Math.round(255*alpha);
+    }
+    return this;
+  }
   shade(x,z,ink) {
-    const c=this.grid.get(Math.round(x)+64*Math.round(z));
-    if (!c || c[3]<.008) return ink;
-    const a=1-Math.exp(-c[3]);
-    const channel=(shift,i)=>Math.round(((ink>>shift)&255)*(1-a)+c[i]/c[3]*a);
-    return (channel(16,0)<<16)|(channel(8,1)<<8)|channel(0,2);
+    let r=0,g=0,b=0,a=0;
+    for (let i=Math.floor(x);i<=Math.ceil(x);i++) for (let j=Math.floor(z);j<=Math.ceil(z);j++) {
+      const c=this.grid.get(i+64*j);
+      if (!c || !c[3]) continue;
+      const w=(1-Math.abs(x-i))*(1-Math.abs(z-j))*(1-Math.exp(-c[3]));
+      a+=w;
+      r+=c[0]*w/c[3]; g+=c[1]*w/c[3]; b+=c[2]*w/c[3];
+    }
+    const channel=(shift,v)=>Math.round(((ink>>shift)&255)*(1-a)+v);
+    return (channel(16,r)<<16)|(channel(8,g)<<8)|channel(0,b);
   }
 }
 
@@ -103,7 +134,7 @@ function strip(quad,prev,row) {
   for(let i=1;i<row.length;i++) {
     const a=prev[i-1],b=prev[i],c=row[i],d=row[i-1];
     if(a.dry && b.dry && c.dry && d.dry) continue;
-    if(a.field && !(a.dyed || b.dyed || c.dyed || d.dyed)) quad(a.p,b.p,c.p,d.p,[a.field,b.field,c.field,d.field],
+    if(a.field) quad(a.p,b.p,c.p,d.p,[a.field,b.field,c.field,d.field],
       {texture:OCEAN_SURFACE,uv:[a.uv,b.uv,c.uv,d.uv]});
     else quad(a.p,b.p,c.p,d.p,[a.ink,b.ink,c.ink,d.ink]);
   }
@@ -260,8 +291,8 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
       const sheet=Math.max(fill,film-settling*h);
       const y=wet*(sheet+.83*edge+spill)+(1-wet)*(h-.075);
       const foam=4.7*edge+1.1*whirl+.64*ripples+2.6*(1-retreat);
-      const base=shade(3.7+foam), ink=wet && dye ? dye.shade(u,v,base) : base;
-      row.push({p:[u,y,v],ink,dyed:ink!==base,foam:.25+.128*foam+.08*spill,dry:wet===0 || y<h});
+      const base=shade(3.7+foam), ink=!shaded && wet && dye ? dye.shade(u,v,base) : base;
+      row.push({p:[u,y,v],ink,foam:.25+.128*foam+.08*spill,dry:wet===0 || y<h});
     }
     if(shaded) surfaceRow(row,angle,course);
     strip(quad,prev,row); prev=row;
