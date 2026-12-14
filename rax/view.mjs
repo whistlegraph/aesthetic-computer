@@ -39,7 +39,7 @@ import { iphoneDisplay, iphonePixelSize } from './ac/lib/iphone-display.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
-import { backPatchEdge, createTextures, keyOf } from './textures.mjs';
+import { SHIRT, shirtCode, backPatchEdge, createTextures, keyOf } from './textures.mjs';
 import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
@@ -738,7 +738,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: BANK_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const shirtKey = keyOf('fn:shirtqr:225');
+  if (inviteCode) textures.register('shirtqr', shirtCode(inviteCode));
   let backPatchInk;
+  // Older broadcast clients inject a second surface for the same code.
+  const oldPatchKey = globalThis.liveQR ? keyOf('fn:liveqr:232') : null;
   const cloudBed = createCloudBed(model);
   textures.register('stone',stoneTexture);
   textures.register('flagstone', flagstoneTexture);
@@ -1963,7 +1967,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   // (A body's skin: its own vertex array, made once with the seat's colour and its cloth, and written over each frame. The rows are joined as a soft part's are, swathe above. Each corner the array draws is one of the skin's points, `map`; a few corners far out at the start, never moved, keep the array's bounds (planet.mjs ballOf, kept for an array once) wide enough for any reach of its limbs.)
   const fleshes = new Map();
-  const fleshFor = (key, figure) => {
+  const fleshFor = (key, figure, printed) => {
     const { color, torsoInk } = figure;
     let fl = fleshes.get(key);
     if (fl) return fl;
@@ -2001,6 +2005,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
     fl.map = Int32Array.from(ids);
     fl.made.posed = true; // (🎞️ written over each frame: a recorder weighs it again every draw, export/recorder.mjs)
     wearAll(fl.made, MATERIAL.cloth, 0.5);
+    if (printed) {
+      // Set UVs once, before posing. Only rear trunk faces between the
+      // hips and shoulders change material. They keep their exact joints.
+      const skin = skinOf(fl.made);
+      fl.print = [];
+      const back = id => id >= 0 && id < TRUNK_COUNT && TRUNK_REST[3*id+2] <= 1e-5 &&
+        Math.abs(TRUNK_REST[3*id+1] - SHIRT.center) <= SHIRT.width / 2;
+      for (let i = 0; i < ids.length; i += 3) {
+        if (!back(ids[i]) || !back(ids[i+1]) || !back(ids[i+2])) continue;
+        const s = i / 3 * SKIN_FLOATS;
+        skin[s] = shirtKey;
+        for (let k = 0; k < 3; k++) {
+          const j = 3 * ids[i+k];
+          skin[s+1+2*k] = .5 - TRUNK_REST[j] / SHIRT.width;
+          skin[s+2+2*k] = .5 + (SHIRT.center - TRUNK_REST[j+1]) / SHIRT.width;
+          fl.print.push((i+k)*6 + 3);
+        }
+      }
+    }
     if (fleshes.size >= 48) fleshes.delete(fleshes.keys().next().value); // (people beyond the room come and go)
     fleshes.set(key, fl);
     return fl;
@@ -2045,6 +2068,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const id = map[v] * 3;
       if (id < 0) continue;
       out[o] = P[id]; out[o + 1] = P[id + 1]; out[o + 2] = P[id + 2]; out[o + 3] = C[id]; out[o + 4] = C[id + 1]; out[o + 5] = C[id + 2];
+    }
+    if (fl.print && textures.resolve(shirtKey) >= 0) {
+      for (const at of fl.print) out[at] = out[at+1] = out[at+2] = 1;
     }
     return out;
   };
@@ -3840,6 +3866,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let revealing = null;
   const REVEAL_CHUNK = 24, REVEAL_DROP = 40, REVEAL_EDGE = 60;
   const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
+    if (oldPatchKey !== null && skinOf(made)?.[0] === oldPatchKey) return;
     if (revealing) {
       const cx = (Math.floor(x / REVEAL_CHUNK) + 0.5) * REVEAL_CHUNK, cz = (Math.floor(z / REVEAL_CHUNK) + 0.5) * REVEAL_CHUNK;
       const past = revealing.r - Math.hypot(cx - revealing.x, cz - revealing.z);
@@ -6888,7 +6915,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)
       if (p.bike && p.bikeTurn) p = { ...p, yaw: p.yaw + p.bikeTurn };
-      const f = fighterFor(i, far ? far.colors : members.find(m => m.seat === i)?.colors);
+      const member = far ? null : members.find(m => m.seat === i);
+      const f = fighterFor(i, far ? far.colors : member?.colors);
       projector.ringed = !far && i !== seat && ringTarget('seat:' + i); // ✏️ (another body, aimed at or locked on to)
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
@@ -6923,7 +6951,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       { const hop = !far && p.bike && !p.monowheel ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
       // 👟 Through its own eye a body sees itself when it looks down: its trunk, its arms and its legs, striding (no head, which the eye is in; the arm on a gun is drawn with the gun). Not in a headset, whose hands are its own.
       // 🎬 (A film looking out of this body's eyes, film/camera.mjs `eye`, sees it as a body sees itself: set back from the eye, no head, no name, its hands up in the picture.)
-      const filmEye = !far && !!globalThis.raxFilmEye && members.find((m) => m.seat === i)?.handle?.toLowerCase() === globalThis.raxFilmEye;
+      const filmEye = !far && !!globalThis.raxFilmEye && member?.handle?.toLowerCase() === globalThis.raxFilmEye;
       const whole = !filmEye && !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
       const loose = !far && (p.ragAmount ?? p.rag) ? livingRagPose(p, i, base, now, worldTime) : null;
       if (!far && !loose) livingDolls.delete(i);
@@ -6987,10 +7015,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
-        const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
-        if (globalThis.liveQR && !far && whole && i === globalThis.station?.host && backPatchInk !== f.torsoInk) {
+        const printed = inviteCode && member?.handle?.toLowerCase() === 'jeffrey' && backend !== 'canvas2d';
+        const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}${printed ? ':qr' : ''}`, f, printed);
+        if (printed && backPatchInk !== f.torsoInk) {
           backPatchInk = f.torsoInk;
-          textures.finish('liveqr', backPatchEdge(globalThis.liveQR.size, backPatchInk));
+          textures.finish('shirtqr', backPatchEdge(inviteCode.length, backPatchInk));
         }
         const torso = loose?.blendFrame(loose.torso, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         if (torso) fleshPose(flesh, ...torso);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backPatchEdge, createTextures, keyOf, nameOf, parseName, tierOf } from '../textures.mjs';
+import { joinCode } from '../hud.mjs';
+import { ErrorCorrectLevel } from '../qr.mjs';
+import { shirtCode, backPatchEdge, createTextures, keyOf, nameOf, parseName, tierOf } from '../textures.mjs';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 function rig(over = {}) {
@@ -17,36 +19,32 @@ function rig(over = {}) {
   return { t, sent, steps, advance: (ms) => (clock += ms), at: () => clock };
 }
 
-test('back QR follows the shirt only at its rounded edges and stays cached between palette changes', () => {
+test('the shirt QR keeps its modules and an opaque, palette-matched border', () => {
   const { t, sent } = rig();
-  const key = keyOf('fn:liveqr:232');
-  const paint = (pixels, w) => {
-    pixels.fill(255);
-    for (let y = 32; y < 200; y++) for (let x = 32; x < 200; x++) {
-      const i = 4 * (w * y + x);
-      if ((x >> 3 ^ y >> 3) & 1) pixels.fill(0, i, i + 3);
-    }
-  };
-  paint.still = true;
-  t.register('liveqr', paint);
-  t.finish('liveqr', backPatchEdge(21, p => p[1] > 1.04 ? 0x0000ff : 0xff0000));
+  const cells = joinCode('https://rax.ac/', ErrorCorrectLevel.L);
+  const key = keyOf('fn:shirtqr:225');
+  t.register('shirtqr', shirtCode(cells));
+  t.finish('shirtqr', backPatchEdge(cells.length, p => p[1] > 1.05 ? 0x0000ff : 0xff0000));
   t.resolve(key);
   t.tick(0);
   const { pixels, width } = t.picture(key);
-  const original = new Uint8ClampedArray(pixels.length);
-  paint(original, width);
   const at = (x, y) => 4 * (y * width + x);
-  assert.equal(pixels[3], 0);
-  for (let y = 16; y < 216; y++) {
-    assert.deepEqual(pixels.subarray(at(16, y), at(216, y)), original.subarray(at(16, y), at(216, y)));
+  assert.equal(width, 225);
+  for (let i = 3; i < pixels.length; i += 4) assert.equal(pixels[i], 255);
+  for (let y = -2; y < cells.length + 2; y++) {
+    for (let x = -2; x < cells.length + 2; x++) {
+      const i = at((x + 12) * 5 + 2, (y + 12) * 5 + 2);
+      const color = cells[y]?.[x] ? 0 : 255;
+      for (let c = 0; c < 3; c++) assert.equal(pixels[i+c], color);
+    }
   }
-  for (let x = 1; x <= 16; x++) assert.ok(pixels[at(x, 70)] >= pixels[at(x - 1, 70)]);
-  assert.ok(pixels[at(8, 70)] > 40 && pixels[at(8, 70)] < 120);
+  for (let x = 40; x <= 50; x++) assert.ok(pixels[at(x, 70)] >= pixels[at(x - 1, 70)]);
+  assert.ok(pixels[at(45, 70)] > 40 && pixels[at(45, 70)] < 120);
   assert.ok(pixels[at(0, 70) + 2] > 150);
   assert.ok(pixels[at(0, 170)] > 150);
   t.tick(1);
   assert.equal(sent.length, 1);
-  t.finish('liveqr', backPatchEdge(21, 0x00ff00));
+  t.finish('shirtqr', backPatchEdge(cells.length, 0x00ff00));
   t.tick(2);
   assert.equal(sent.length, 2);
   assert.ok(pixels[at(0, 70) + 1] > 150);

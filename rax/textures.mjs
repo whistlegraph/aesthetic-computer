@@ -51,27 +51,44 @@ export function parseName(name) {
   return { kind: 'unknown', ref: head, still: true, size };
 }
 
-// The broadcast back patch spans 46 cm, with four white modules around
-// the code. Feather only the outer two. Alpha is a cutout in the lens,
-// so blend the white into the shirt's gradient before uploading.
+// The shirt maps a square in rest space. Twelve modules of cloth on each
+// side leave room for the curved flanks and a four-module quiet zone.
+export const SHIRT = { width: .54, center: 1.05, margin: 12 };
+export function shirtCode(cells) {
+  const span = cells.length + 2 * SHIRT.margin;
+  const paint = (pixels, w, h) => {
+    pixels.fill(255);
+    for (let y = 0; y < h; y++) {
+      const row = cells[Math.floor((y + .5) * span / h) - SHIRT.margin];
+      if (!row) continue;
+      for (let x = 0; x < w; x++) {
+        if (!row[Math.floor((x + .5) * span / w) - SHIRT.margin]) continue;
+        const i = 4 * (y * w + x);
+        pixels[i] = pixels[i + 1] = pixels[i + 2] = 0;
+      }
+    }
+  };
+  paint.still = true;
+  return paint;
+}
+
+// Fade the two outer white modules into the shirt. All pixels must
+// stay opaque because this texture replaces the fabric on these faces.
 export function backPatchEdge(size, torsoInk) {
   return (pixels, w, h) => {
-    const span = size + 8;
+    const span = size + 2 * SHIRT.margin, edge = size / 2 + 2;
     for (let y = 0; y < h; y++) {
-      const v = (y + 0.5) / h;
-      const ink = typeof torsoInk === 'function' ? torsoInk([0, 1.27 - 0.46 * v, 0]) : torsoInk;
-      const dy = Math.max(0, 2 - Math.min(v, 1 - v) * span);
+      const v = (y + .5) / h - .5;
+      const ink = typeof torsoInk === 'function' ? torsoInk([0, SHIRT.center - SHIRT.width * v, 0]) : torsoInk;
+      const dy = Math.max(0, Math.abs(v) * span - edge);
       for (let x = 0; x < w; x++) {
-        const dx = Math.max(0, 2 - (Math.min(x, w - 1 - x) + 0.5) * span / w);
+        const dx = Math.max(0, Math.abs((x + .5) / w - .5) * span - edge);
         if (!dx && !dy) continue;
         const i = (y * w + x) * 4;
-        const t = Math.hypot(dx, dy) / 2;
-        if (t >= 1) { pixels[i + 3] = 0; continue; }
-        // A screen is unlit, unlike the fabric beneath it. Shade its rim
-        // and let the fabric colour carry a little farther into the border.
+        const t = Math.min(1, Math.hypot(dx, dy) / 2);
         const blend = t * (2 - t);
         for (let c = 0; c < 3; c++) {
-          const shirt = 0.65 * ((ink >> (16 - 8 * c)) & 255);
+          const shirt = .8 * ((ink >> (16 - 8 * c)) & 255);
           pixels[i + c] += (shirt - pixels[i + c]) * blend;
         }
       }

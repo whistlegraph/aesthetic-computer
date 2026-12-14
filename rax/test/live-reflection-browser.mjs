@@ -9,12 +9,22 @@ import { createView } from './view.mjs';
 import { Projector } from './project.mjs';
 import { model } from './paint.mjs';
 import { drawGuestEye } from './spectator-models.mjs';
-import { STAGE, STAGE_HALF } from './world.mjs';
+import { skinOf, SKIN_FLOATS } from './skin.mjs';
+import { keyOf } from './textures.mjs';
+import { spawn, STAGE, STAGE_HALF } from './world.mjs';
 const canvas = document.querySelector('#game'), view = await createView(canvas);
 const eyes = [12, 20, 32].map(n => model(pen => drawGuestEye(pen, n)));
 const draw = Projector.prototype.draw;
-let calls;
+let calls, shirt;
+const shirtKey = keyOf('fn:shirtqr:225');
 Projector.prototype.draw = function (mesh, x, y, z, yaw, pitch, ...rest) {
+  if (mesh.posed && skinOf(mesh)) {
+    const skin = skinOf(mesh), uv = [];
+    for (let i = 0; i < skin.length; i += SKIN_FLOATS) {
+      if (skin[i] === shirtKey) uv.push(...skin.subarray(i + 1, i + SKIN_FLOATS));
+    }
+    shirt = { faces: mesh.length / 18, uv };
+  }
   if (eyes.some(eye => eye.length === mesh.length && eye.every((v,i) => v === mesh[i])))
     calls.push({ x, y, z, yaw, pitch, viewerZ: this.eye.z });
   return draw.call(this, mesh, x, y, z, yaw, pitch, ...rest);
@@ -30,6 +40,19 @@ window.sample = async (live, guests, yaw = 0, pitch = 0) => {
     await new Promise(requestAnimationFrame);
   }
   return calls;
+};
+window.shirtSample = async (handle, pitch, live) => {
+  globalThis.liveQR = live ? {} : null;
+  const camera = { x: 0, y: 1.05, z: -1.15, yaw: 0, pitch: 0 };
+  const player = { ...spawn(0), alive: true, x: 0, y: 1.7, z: 0, yaw: 0, pitch, skyEntry: false, onGround: true };
+  const members = [{ seat: 0, handle, name: '@jeffrey', colors: [0x0099ff] }];
+  for (let i = 0; i < 3; i++) {
+    shirt = null;
+    view.render({ camera, roomKey: STAGE, half: STAGE_HALF, roof: true, players: [player], members,
+      watchOnly: true, seat: -1, episodeCamera: live, bare: true, shadows: false, windSeconds: 0, sunAt: .34 });
+    await new Promise(requestAnimationFrame);
+  }
+  return shirt;
 };`;
 
 const app = createRaxServer({ guests: true });
@@ -61,6 +84,13 @@ try {
     globalThis.raxGlass = false;
     return sample(true, 2);
   }), [], 'no extra eyes when reflections are off');
+
+  const printed = await page.evaluate(() => shirtSample('jeffrey', 0, false));
+  assert.ok(printed.uv.length && printed.uv.every(n => n >= 0 && n <= 1));
+  assert.deepEqual(await page.evaluate(() => shirtSample('jeffrey', -54, true)), printed,
+    'the same triangles hold the print when bending on LIVE');
+  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, false)), { faces: printed.faces, uv: [] },
+    'same geometry, no print for a matching display name, seat and palette');
 } finally {
   await browser?.close();
   await app.close();
