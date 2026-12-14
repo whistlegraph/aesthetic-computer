@@ -75,7 +75,9 @@ test('a nearby player releases one ball, a kick up the wall scores and the same 
   assert.equal(game.open({...player,x:-8}),false);
   assert.equal(game.step(),false);
   assert.equal(GOAL,SERVE);
-  assert.ok(SERVE.y > 1.5);
+  assert.ok(SERVE.y > 1 && SERVE.y < 1.5);
+  assert.ok(SERVE.s > .95, 'the panel faces across the court');
+  assert.ok(SERVE.corners.every(([u])=>SERVE.y-SERVE.s*u > .2), 'whole panel above floor');
   assert.equal(atServe({...player,x:SERVE.x,y:CFG.eyeHeight+SERVE.y}),true);
   assert.ok(insideSocket(0,0,BALL.r));
   for (const [x,z] of SERVE.corners) assert.ok(!insideSocket(x,z,BALL.r));

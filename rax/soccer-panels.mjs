@@ -56,13 +56,17 @@ export function soccerCovers() {
     band(mesh,.825,-.031,.85,-.031,0x9effe2);
     const transform = draw => (...args) => {
       const ink = args.pop();
-      draw(...args.map(p=>wallPoint(...p)),ink);
+      // Center the badge between the longer upper point and the low bevel.
+      draw(...args.map(([u,d,v])=>wallPoint(u-.23,d,v)),ink);
     };
     football({tri:transform(mesh.tri),quad:transform(mesh.quad)});
   });
   const travel = Math.max(...outline.map(p=>p[1]))-Math.min(...outline.map(p=>p[1]))+.05;
   return (draw, panels) => {
     const open = panels?.serve || 0;
-    if (open < 1) draw(lid,0,0,open*travel);
+    if (open < 1) {
+      const recess = Math.min(1,open*4)*.55;
+      draw(lid,-SERVE.s*recess,-SERVE.c*recess,open*travel);
+    }
   };
 }

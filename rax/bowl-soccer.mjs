@@ -4,18 +4,20 @@ import { BALL, createBowlBall } from './ball.mjs';
 import { flagstones } from './flagstones.mjs';
 import { CFG, DT, STAGE_HALF } from './world.mjs';
 
-import { bowlHeight, bowlGrade, BOWL_COURT } from './skate-bowl.mjs';
+import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 
-// West wall. Project the actual grout onto a plane tangent to the bank.
+// West wall. Project the actual grout onto a near-vertical plane on the lower bank.
 // Local x runs downhill, y points into the court and z runs along the wall.
 function wallStone() {
   let center, edge;
-  const site = {u:-13.8, v:0, spacing:2.25};
+  const site = {u:-13.04, v:0, spacing:1.8};
   const socket = {...site, capture(point,rim) { center = point; edge = rim; }};
   flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF),{court:BOWL_COURT,socket,onlyCell:socket});
-  const [x,y,z] = center;
-  const angle = Math.atan(bowlGrade(-x)), c = Math.cos(angle), s = Math.sin(angle);
-  const corners = edge.map(([a,b,d])=>[(a-x)*c-(b-y)*s,d-z]);
+  const [bankX,y,z] = center;
+  // Bring the face forward so the rising bank clears the lower rim.
+  const x = bankX + .28;
+  const angle = 78*Math.PI/180, c = Math.cos(angle), s = Math.sin(angle);
+  const corners = edge.map(([a,b,d])=>[(a-bankX)*c-(b-y)*s,d-z]);
   return Object.freeze({...site,x,y,z,c,s,corners,edge});
 }
 export const SERVE = wallStone();
