@@ -4301,7 +4301,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (course && !reducedMotion?.matches && !xr) bank.balance = seaLegs(course,p);
       return bank;
     };
-    const waterAt = p => ship ? waterSurface(course,p.x,p.z) : waterLevelIn(roomKey);
+    const waterAt = p => ship ? waterSurface(course,p.x,p.z,p.y) : waterLevelIn(roomKey);
     for (const [index, p] of players.entries()) {
       if (!p) continue;
       const key = p.seat ?? p.handle ?? p.id ?? index;
@@ -5339,7 +5339,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
-    const submerged = immersion(waterLevel, eye.y);
+    const inBowlWater = ship && eye.y >= 0 && Math.hypot(eye.x,eye.z) < WALK.inner;
+    const submerged = immersion(waterLevel, eye.y) * (inBowlWater ? .65 : 1);
     if (lensNow && motion) {
       lensNow.seaBend = motion.bend;
       lensNow.seaFront = waveRadius(seaMix, returning, motion.rush);
@@ -5445,6 +5446,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       glassCamera(mirrorView, projector, glassFrame,tileView);
       if (roomSky) mirrorView.replaySky(roomSky);
     }
+    let waterSheet;
     if (ship && orbit < 1 && !xr?.mixed) {
       const mist = (x,y,z,size,roll,alpha)=>{
         const far=(x-eye.x)*f[0]+(y-eye.y)*f[1]+(z-eye.z)*f[2];
@@ -5481,8 +5483,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           washFrame = frame;
           washShaded = projector.card;
           washMesh = model(mesh=>paintWash(mesh,course,washShaded));
+          // Canvas uses the same quarter-opacity marker as the ocean shader.
+          if (!washShaded && course.wash.age >= 8)
+            for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=6;
         }
-        draw(washMesh,0,0,0,0,0,1,0,false);
+        waterSheet = washMesh;
         if (projector.card) {
           spindrift(course,mist);
           washMist(course,mist);
@@ -11717,6 +11722,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(panels, W, H, true, .25);
     }
+    // Composite the translucent sheet over the court, its paint and swimmers.
+    if (waterSheet) draw(waterSheet,0,0,0,0,0,1,0,false);
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).
     if (smokeShown.length) {
       const yaw = Math.atan2(-projector.forward[0], -projector.forward[2]), pitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));

@@ -323,8 +323,53 @@ test('a crest overtops the rail and the receding water closes around the drain',
   };
   assert.ok(extent(5).top>5.1);
   assert.ok(extent(WASH_AT).radius>14);
-  assert.ok(extent(20).radius<8);
+  assert.ok(extent(20).radius>10);
+  assert.ok(extent(WASH_END-2).radius<8);
   assert.equal(extent(WASH_END).radius,0);
+});
+
+test('the bowl holds swimmers through the old drain time, then returns them to the court',()=>{
+  const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true},...shipBoxes,...walkBoxes()];
+  const step=(p,t,buttons=0,fwd=0)=>move(p,{seq:Math.round(t*HZ),yaw:0,pitch:0,fwd,right:0,buttons},
+    [],t,walls,false,null,STAGE_HALF,undefined,undefined,start+t);
+  const standing={...spawn(0),x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true};
+  let p=standing;
+  for(let i=8*HZ;i<=WASH_END*HZ;i++) {
+    const t=i/HZ;
+    p=step(p,t,t>=15 && t<17 ? 2 : 0,t>=12 && t<13 ? 1 : 0);
+    assert.equal(p.seaTicks,undefined);
+    if(t>=11 && t<=29) assert.ok(p.swimming,`swimming at ${t}`);
+    if(t===14) assert.ok(p.z>1);
+    if(t===17) assert.ok(p.y<waterSurface(voyage(start+t),p.x,p.z) && p.y>=1.55);
+    if(t===22) assert.ok(Math.abs(p.y-waterSurface(voyage(start+t),p.x,p.z)-.48)<.1);
+  }
+  assert.ok(!p.swimming && p.onGround);
+  assert.ok(Math.abs(p.y-CFG.eyeHeight)<.01);
+  assert.ok(!step({...standing,z:WALK.inner+.6,y:WALK.y+CFG.eyeHeight},15).swimming);
+  const full=voyage(start+15);
+  assert.equal(waterSurface(full,0,0,-2),seaLevel(full,0,0));
+  assert.ok(waterSurface(full,0,0)>waterSurface(voyage(start+28),0,0));
+});
+
+test('the match and a joining client agree on swimming during the drain',()=>{
+  const m=new Match(), walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
+  m.half=STAGE_HALF;
+  m.setStageScheme('practice');
+  m.setWalls(walls);
+  const time=start+23;
+  m.now=()=>time*1000 + m.tick*1000/HZ;
+  const seat=m.join();
+  const p={...m.seats[seat].player,x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true};
+  m.seats[seat].player={...p};
+  const commands=Array.from({length:HZ*2},(_,i)=>({seq:i+1,fwd:1,right:0,buttons:0,yaw:0,pitch:0}));
+  for(const cmd of commands) {
+    m.input(seat,[cmd]);
+    m.step();
+  }
+  const actual=m.snapshot().players[seat];
+  const predicted=reconcile(p,commands,0,[],0,walls,false,null,STAGE_HALF,null,null,[],time*1000).player;
+  assert.ok(actual.swimming && predicted.swimming && !actual.seaTicks);
+  assert.ok(Math.abs(actual.y-predicted.y)<.01 && Math.abs(actual.z-predicted.z)<.01);
 });
 
 test('the approaching crest lifts a swimmer outside the rail without flooding the dry deck from below',()=>{

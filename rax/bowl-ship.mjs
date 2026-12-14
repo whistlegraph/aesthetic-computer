@@ -1,5 +1,6 @@
 import { OCEAN_SURFACE } from './skin.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { bowlHeight } from './skate-bowl.mjs';
 
 // The deck is the multiplayer coordinate frame. The bowl sails a great
 // circle, so a reconnect or another observer gets the same position.
@@ -15,6 +16,10 @@ export function voyage(seconds) {
 const RAD=Math.PI/180;
 export const SEA_PERIOD = 60;
 export const WASH_AT = 10;
+export const WASH_END = 40;
+const retained = age => smooth((WASH_END-age)/20);
+// Once the front has crossed the court, hold a pool until the drain catches up.
+export const bowlLevel = age => 2.55*smooth((age-9)/3)*retained(age);
 export function tide(seconds) {
   const t = seconds - epoch, cycle = Math.floor(t / SEA_PERIOD);
   return { cycle, age: t - cycle * SEA_PERIOD };
@@ -85,7 +90,7 @@ function pressure(tick) {
   // The steep breaker strikes the outside of the bow. The water retained
   // on deck then weighs down the tub until it drains.
   const impact=Math.exp(-((age-4.83)**2)/.85);
-  const load=smooth((age-5)/2)*smooth((20-age)/10);
+  const load=smooth((age-5)/2)*retained(age);
   const sample={heights,impact,load};
   if(pressureCache.size>=256) pressureCache.delete(pressureCache.keys().next().value);
   pressureCache.set(tick,sample);
@@ -217,8 +222,12 @@ export function seaCurrent(course,x,z) {
   const slip=course.speed*smooth((r-waterlineRadius)/23);
   return {x:Math.sin(heading)*slip,z:-Math.cos(heading)*slip};
 }
-export function waterSurface(course,x,z) {
+export function waterSurface(course,x,z,y=0) {
   const r=Math.hypot(x,z);
+  if(y>=0 && r<WALK.inner) {
+    const level=bowlLevel(course.wash.age);
+    if(level>bowlHeight(x,z,WALK.inner)) return level;
+  }
   if(r<13) return seaLevel(course,x,z);
   const level=openWater(course,x,z), t=course.wash.age;
   if(t>=8 || r<WALK.outer) return level;
@@ -426,7 +435,14 @@ export function oceanShader(wgsl) {
     ${f} lace=.36*shear+.24*wind+.42*chop+.16*mid*(a+b)+fine*(.14*d*e+.29*grain);
     ${f} foam=smoothstep(.39,.96,field.b+lace+.32*mid*grain)*smoothstep(.08,.42,field.b);
     ${v} cap=${v3}(.78,.975,.98)*day*(.77+.25*facing+.10*lace);
-    return mix(mix(water,cap,foam),sky.rgb,haze*.88);
+    ${v} tint=mix(mix(water,cap,foam),sky.rgb,haze*.88);
+    if(radius<14. && atSea.y>0.) {
+      // Lens alpha steps in eighths. Let the court show through, with
+      // stronger reflections at grazing angles and denser whitecaps.
+      ${f} k=3.+floor(3.*grazing*grazing+3.*foam);
+      return ${v3}(2.*k+min(tint.r,1.),tint.gb);
+    }
+    return tint;
   }`;
 }
 

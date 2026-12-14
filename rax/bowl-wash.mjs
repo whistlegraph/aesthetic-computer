@@ -1,7 +1,7 @@
 // The wave and drain are in the same deck coordinates as the skaters.
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
-import { openWater, breaker, breakerRise, hullRadius, seaLevel } from './bowl-ship.mjs';
+import { openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, WASH_END } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -14,7 +14,7 @@ const water=[0x104555,0x13586b,0x156d80,0x198392,0x2097a2,0x37b4b7,0x66cdd0,0x93
 const shade=t=>water[Math.max(0,Math.min(water.length-1,Math.floor(t)))];
 const court=[0,.28,.65,1.15,1.9,3,4.4,6,7.6,9,...bowlRings(WALK.inner).slice(1),15,WALK.outer];
 const heights=court.map(r=>r>WALK.inner?WALK.y:bowlHeight(r,0,WALK.inner));
-export const WASH_END=22;
+export { WASH_END };
 
 // A cast metal grate, flush with the court. The slots end inside the rim.
 export function paintDrain({quad,tri}) {
@@ -181,7 +181,8 @@ export function paintWash({quad,tri},course,shaded=false) {
   if(t<4) return;
   // Run down the near bank, across the court and up the opposite wall.
   // As the head falls the banks empty first, leaving a shrinking vortex.
-  const remaining=Math.max(0,Math.min(1,(WASH_END-t)/10));
+  const level=bowlLevel(t), settling=smooth((t-10)/3);
+  const remaining=Math.max(0,Math.min(1,(WASH_END-t)/8));
   const radius=WALK.outer*remaining**.78;
   const depth=.34*remaining*remaining;
   let prev;
@@ -198,9 +199,13 @@ export function paintWash({quad,tri},course,shaded=false) {
       const whirl=Math.sin(4*angle+5.5*Math.log(1+r)+4*t)*(1-Math.exp(-r));
       const pool=depth*(1-.85*Math.exp(-r*r*3))+.034*remaining*(whirl+.4*ripples);
       const wet=surge*retreat*smooth((WASH_END-t)*1.4);
-      const y=h+wet*(Math.max(.066,pool/(1+h))+.83*edge+spill)-.075*(1-wet);
+      const film=h+Math.max(.066,pool/(1+h));
+      // As the splash settles, intersect the level surface with the banks.
+      const fill=level+.018*(whirl+.4*ripples);
+      const sheet=Math.max(fill,film-settling*h);
+      const y=wet*(sheet+.83*edge+spill)+(1-wet)*(h-.075);
       const foam=4.7*edge+1.1*whirl+.64*ripples+2.6*(1-retreat);
-      row.push({p:[u,y,v],ink:shade(3.7+foam),foam:.25+.128*foam+.08*spill,dry:wet===0});
+      row.push({p:[u,y,v],ink:shade(3.7+foam),foam:.25+.128*foam+.08*spill,dry:wet===0 || y<h});
     }
     if(shaded) surfaceRow(row,a,course);
     strip(quad,prev,row); prev=row;
@@ -224,8 +229,8 @@ export function paintWash({quad,tri},course,shaded=false) {
     for(let i=0;i<=42;i++) {
       const f=(i+1)/43, r=.12+f*f*Math.min(radius*.86,8);
       const a=arm*turn/6-1.5*Math.log(r)-t*1.6;
-      const y=depth*(1-.85*Math.exp(-r*r*3))+.085;
-      const w=(.018+.073*f)*smooth((t-7)/2)*smooth((WASH_END-t)/2);
+      const y=Math.max(level,depth*(1-.85*Math.exp(-r*r*3)))+.085;
+      const w=(.018+.073*f)*smooth((t-7)/2)*smooth((WASH_END-t)/2)*(1-.8*smooth(level));
       const pair=[point(a,r-w,y),point(a,r+w,y)];
       if(last && Math.sin(i*.72+arm*5+t*5)>-.55)
         quad(last[0],last[1],pair[1],pair[0],shade(7.5+1.7*Math.sin(arm+i*.42+t*3)));

@@ -1541,7 +1541,9 @@ export class Match {
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
           if (!q.alive || (bag ? this.worn(q.seat, it.kind) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
-          if ((it.kind === 'wrist' || it.kind === 'spraypaint') && (!q.onGround || q.bike)) continue;
+          // A diver can reach the court without standing on it. Keep the height check below.
+          const diving = this.slab?.ship && q.swimming && !q.seaTicks;
+          if ((it.kind === 'wrist' || it.kind === 'spraypaint') && ((!q.onGround && !diving) || q.bike)) continue;
           if ((raised || it.kind === 'wrist' || it.kind === 'spraypaint') && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
           if (Math.hypot(q.x - it.x, q.z - it.z) < PICKUP.reach) {
             if (it.kind === 'wrist') it.wearer = q.seat;

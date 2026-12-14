@@ -5,7 +5,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, bowlLevel } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -1025,14 +1025,18 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   delete next.rope;
   delete next.climb;
-  // The deck encloses dry air even when a dipping rim passes sea level.
+  // The deck separates a temporary swimming pool from the open sea.
   const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
-  const surface = outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z)} : SHIP_SEA;
-  if (poolRoom || (outside && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
+  const level = sea && !outside && !riding && !next.balloon && !next.skyEntry ? bowlLevel(sea.wash.age) : 0;
+  const bed = level > 0 ? bowlHeight(next.x,next.z,slab.round) : 0;
+  const inBowl = level > bed + CFG.eyeHeight - .48;
+  const surface = inBowl ? {level, bottom:bed} :
+    outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z,next.y)} : SHIP_SEA;
+  if (poolRoom || ((outside || inBowl) && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
   // Keep counting through surface jumps and troughs, but let a wing flap fly free.
   const flewOut = next.leapt && !next.swimming && next.flaps > (player.flaps || 0);
-  if (slab?.ship && !next.onGround && !next.boat && !flewOut && (next.swimming || player.seaTicks)) {
+  if (slab?.ship && !inBowl && !next.onGround && !next.boat && !flewOut && (next.swimming || player.seaTicks)) {
     // Finish a surface leap in the air. The plunge starts on reentry.
     next.seaTicks = Math.min(SWIM_TICKS, (player.seaTicks || 0) + 1);
     if (next.swimming && surface.level < 0) plunge(player, next);
