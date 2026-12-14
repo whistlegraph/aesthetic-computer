@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SPEECH_HOLD } from '../hud.mjs';
 import { voxArp } from '../vox-arp.mjs';
 
 function level(samples, rate, hz) {
@@ -41,7 +42,7 @@ import { runInNewContext } from 'node:vm';
 
 test('only seated host playback gets the harmony, exactly once across replays', async () => {
   const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
-  const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('function voxFrame()'));
+  const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('function voxFrame('));
   let passes = 0, plays = 0;
   const playback = runInNewContext(source + '\nvoxPlay', {
     window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
@@ -60,4 +61,35 @@ test('only seated host playback gets the harmony, exactly once across replays', 
   await playback({ ...line });
   assert.equal(passes, 1);
   assert.equal(plays, 4);
+});
+
+test('only natural completion leaves a brief caption, with no playing voice', async () => {
+  const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
+  const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('const SEAT_NOTICE_MS'));
+  const line = { seat: 0, text: 'hey', vox: { audio: 'test', words: [{ w: 'hey', s: 0, e: .5 }] } };
+  let seconds = .4;
+  const player = runInNewContext(source + '\n({ voxPlay, voxFrame, tail: () => captionTail, voice: () => voxLine })', {
+    window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
+    seat: -1, player: null, snapshot: null, voxTokenize: () => [], chatLog: [line],
+    voxWordAt: () => 0, SPEECH_HOLD,
+    fetch: async () => ({ ok: true, arrayBuffer: () => new ArrayBuffer(1) }),
+    sfx: { ready: true, audio: { decodeAudioData: async () => ({ duration: .6 }) },
+      speech: () => ({ time: () => seconds, stop() {} }) },
+  });
+  await player.voxPlay(line);
+  player.voxFrame(400);
+  seconds = -1;
+  player.voxFrame(600);
+  assert.equal(player.voice(), null);
+  assert.equal(player.tail().line, line);
+  player.voxFrame(501 + SPEECH_HOLD * 1000);
+  assert.equal(player.tail(), null);
+  await player.voxPlay(line);
+  player.voxFrame(1500);
+  assert.ok(player.tail());
+  await player.voxPlay(line);
+  assert.equal(player.tail(), null);
+  await player.voxPlay(line);
+  assert.equal(player.voice(), null);
+  assert.equal(player.tail(), null);
 });

@@ -66,8 +66,8 @@ window.captionSample = (first, host = 0, seconds = .2) => {
   globalThis.liveQR = {};
   globalThis.station = { host };
   const player = { ...spawn(0), alive:true, x:0, y:1.7, z:0, yaw:0, pitch:0, skyEntry:false };
-  const member = { seat:0, handle:'jeffrey' };
-  const line = { ...member, room:STAGE, text:'hello there', vox:{ words:[{w:'hello',s:0,e:.4}] } };
+  const member = { seat:0, handle:'jeffrey', colors:[{r:230,g:55,b:136},{r:66,g:140,b:230}] };
+  const line = { ...member, room:STAGE, text:'hello there', vox:{ words:[{w:'hello',s:0,e:.4},{w:'there',s:.7,e:1.1}] } };
   const overlay = Projector.prototype.overlay, captions = [];
   Projector.prototype.overlay = function(mesh, w, h) {
     if (!this.worldOnly && mesh.length) {
@@ -81,7 +81,7 @@ window.captionSample = (first, host = 0, seconds = .2) => {
     view.render({ camera:first ? null : {x:0,y:1.7,z:-9,yaw:0,pitch:0}, roomKey:STAGE, half:STAGE_HALF, roof:true,
       players:[player], members:[member], watchOnly:true, seat:first ? 0 : -1, me:first ? player : null,
       mirrored:first, episodeCamera:true, bare:true, shadows:false, windSeconds:0, sunAt:.34,
-      chat:{lines:[line], vox:{line, word:0, seconds}}, episodeHud:{text:line.text, speaker:'@jeffrey', said:0} });
+      chat:{lines:[line], [seconds >= 1.1 ? 'captionTail' : 'vox']:{line, word:seconds >= .7 ? 1 : 0, seconds}}, episodeHud:{text:line.text, speaker:'@jeffrey', said:0} });
   } finally {
     Projector.prototype.overlay = overlay;
   }
@@ -133,8 +133,9 @@ try {
 
   const printed = await page.evaluate(() => shirtSample('jeffrey', 0, false));
   assert.ok(printed.uv.length && printed.uv.every(n => n >= 0 && n <= 1));
-  assert.deepEqual(await page.evaluate(() => shirtSample('jeffrey', -54, true)), { faces: printed.faces, uv: [] },
-    'no permanent back badge while playing on LIVE');
+  assert.deepEqual(await page.evaluate(() => shirtSample('jeffrey', -54, true)), printed,
+    'LIVE keeps the same QR mapping when the host looks down');
+  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, true)), { faces: printed.faces, uv: [] });
   assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, false)), { faces: printed.faces, uv: [] },
     'same geometry, no print for a matching display name, seat and palette');
   const [first, third, other, pause] = await page.evaluate(() =>
@@ -142,7 +143,9 @@ try {
   assert.equal(first.length, 1, 'one host caption, no lower subtitle');
   assert.equal(third.length, 1);
   assert.equal(other.length, 1);
-  assert.deepEqual(pause, [], 'the caption clears between words');
+  assert.equal(pause.length, 1, 'the caption holds between words');
+  assert.equal((await page.evaluate(() => captionSample(true, 0, 1.55))).length, 1, 'last word outlives audio');
+  assert.deepEqual(await page.evaluate(() => captionSample(true, 0, 2.1)), [], 'tail expires');
   assert.notEqual(first[0].top, third[0].top, 'third person still tracks the projected head');
   assert.equal(first[0].height, third[0].height);
   assert.equal(first[0].vertices, third[0].vertices);

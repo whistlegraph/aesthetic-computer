@@ -13,6 +13,7 @@ import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
+import { SPEECH_HOLD } from './hud.mjs';
 import { voxTokenize, voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -1176,7 +1177,8 @@ const liveComments = commentVoice(window);
 let muteLiveComments = false;
 document.addEventListener('visibilitychange', () => { if (document.hidden) liveComments.stop(); });
 const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
-function voxStop() { voxLine?.voice?.stop(); voxLine = null; }
+let captionTail = null;
+function voxStop() { voxLine?.voice?.stop(); voxLine = captionTail = null; }
 const voxMouth = (at) => {
   const p = at === seat ? player : snapshot?.players?.[at];
   return p ? { x: p.x, y: p.y - 0.12, z: p.z } : null; // (the mouth, under the eyes)
@@ -1203,6 +1205,7 @@ async function voxPlay(line) {
     }
     const buffer = await voxBuffers.get(key);
     if (voxLine !== my) return;
+    my.duration = buffer.duration;
     my.voice = sfx.speech(buffer, voxMouth(my.seat));
     if (!my.voice) voxLine = null;
   } catch (error) {
@@ -1211,11 +1214,23 @@ async function voxPlay(line) {
   }
 }
 // (Each frame: the word being said, and the voice kept at the mouth as its body moves.)
-function voxFrame() {
+function voxFrame(now) {
+  if (captionTail && (now >= captionTail.until || !chatLog.includes(captionTail.line))) captionTail = null;
   const v = voxLine;
   if (!v?.voice) return;
   const t = v.voice.time();
-  if (t < 0 || !chatLog.includes(v.line)) return voxStop();
+  if (!chatLog.includes(v.line)) return voxStop();
+  if (t < 0) {
+    // Only natural completion leaves a caption. Playback and replay controls
+    // stay independent of the last word's reading time.
+    voxStop();
+    const word = voxWordAt(v.words, v.duration);
+    const seconds = v.frameAt == null ? v.duration : Math.max(v.duration, v.seconds + (now - v.frameAt) / 1000);
+    const until = now + 1000 * (v.words[word]?.e + SPEECH_HOLD - seconds);
+    if (until > now) captionTail = { line: v.line, word, seconds, until };
+    return;
+  }
+  v.frameAt = now;
   v.wordIndex = voxWordAt(v.words, t);
   v.seconds = t;
   const mouth = voxMouth(v.seat);
@@ -7332,7 +7347,7 @@ function step(now, xr) {
   } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
   sfx.otherFalls(sheetOpen && fallsHere ? snapshot?.players : null, seat, TOWER_DROP, fallSlab?.ship);
   sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
-  voxFrame();
+  voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
@@ -8801,7 +8816,8 @@ function step(now, xr) {
       open: chat.open,
       text: chat.text,
       cursor: chat.cursor,
-      lines: chatLog.filter((l) => chat.open || now - l.at < CHAT_SHOWN_MS || voxLine?.line === l),
+      lines: chatLog.filter((l) => chat.open || now - l.at < CHAT_SHOWN_MS || voxLine?.line === l || captionTail?.line === l),
+      captionTail,
       vox: voxLine && { line: voxLine.line, word: voxLine.wordIndex, seconds: voxLine.seconds, loading: !voxLine.voice }, // 🗣️ (the line being said, and which of its words)
       lift: liftLine && chat.open,
     },

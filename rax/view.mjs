@@ -5614,7 +5614,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The LIVE camera hides ordinary tags but follows its host's public speech.
     const liveCamera = episodeCamera && !!globalThis.liveQR;
     const speaker = liveCamera ? globalThis.station?.host : !bare && !mirrored ? seat : -1;
-    const speech = !xr && !replaying && (liveCamera || orbit <= 0.5) && speaker >= 0 && chat?.vox
+    const speech = !xr && !replaying && (liveCamera || orbit <= 0.5) && speaker >= 0 && (chat?.vox || chat?.captionTail)
       ? overheadChat(chat, roomKey, members.find(m => m.seat === speaker)) : null;
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
@@ -7176,7 +7176,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
-        const printed = !liveCamera && inviteCode && member?.handle?.toLowerCase() === 'jeffrey' && backend !== 'canvas2d';
+        const printed = inviteCode && member?.handle?.toLowerCase() === 'jeffrey' && backend !== 'canvas2d';
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}${printed ? ':qr' : ''}`, f, printed);
         if (printed && backPatchInk !== f.torsoInk) {
           backPatchInk = f.torsoInk;
@@ -7639,27 +7639,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // the same word above center until the host is visible again.
     if (speech && (speechAnchor || liveCamera)) {
       const point = speechAnchor?.point ?? { x: 0, y: .3, depth: 1 };
-      const unit = Math.max(1, Math.round(Math.min(W / 120, H / 90)));
-      markSpeech(point, speechAnchor?.headSize ?? 0, liveCamera ? { ...hud, unit } : hud);
+      const unit = Math.max(1, Math.round(Math.min(W / 105, H / 80)));
+      markSpeech(point, speechAnchor?.headSize ?? 0, liveCamera ? unit : Math.max(hud.unit, Math.min(unit, hud.unit + 1)));
     }
-    function markSpeech(point, headSize, hud) {
-      const u = hud.unit, x = Math.round(point.x * W / 2);
+    function markSpeech(point, headSize, u) {
+      const x = Math.round(point.x * W / 2);
       const y = Math.round((point.y + .32 * headSize * projector.sy / point.depth) * H / 2) + 4 * u;
-      const columns = Math.max(3, Math.floor((liveCamera ? (W - 2 * hud.safeX) / u - 6 : W * .45 / u - 4) / 6));
-      const rows = speechRows(speech.text, columns);
-      if (rows.length > 2) {
-        rows.length = 2;
-        rows[1] = rows[1].slice(0, columns - 3) + '...';
-      }
-      const w = (Math.max(...rows.map(smallWidth)) + 4) * u;
-      const h = (rows.length * 9 + 2) * u;
+      const width = Math.floor((liveCamera ? W - 2 * hud.safeX : W * .52) / u) - 8;
+      const rows = speechRows(speech, width);
+      const widths = rows.map(row => row.at(-1).x + row.at(-1).w);
+      const w = (Math.max(...widths) + 6) * u;
+      const h = (rows.length * 11 + 3) * u;
       markers.push({ id: 'own-speech', mesh: model(({ rect, small }) => {
         rect(-x - w / 2 - u, y - u, 0.000006, w, h, speech.shade);
         rect(-x - w / 2, y, 0.000004, w, h, speech.back);
         rows.forEach((row, k) => {
-          const top = y + h - (2 + 9 * k) * u;
-          small(row, x + u, top - u, 0.000002, u, speech.shade);
-          small(row, x, top, 0, u, PAPER);
+          const top = y + h - (3 + 11 * k) * u;
+          const left = x - widths[k] * u / 2;
+          for (const { ch, x: offset, w, current, lit, ink } of row) {
+            const cx = left + (offset + w / 2) * u;
+            if (current) rect(-cx - (w + 1) * u / 2, top - 9 * u, .000003, (w + 1) * u, 10 * u, lit ? ink : speech.shade);
+            if (!lit) small(ch, cx + u, top - u, .000002, u, speech.shade);
+            small(ch, cx, top, 0, u, lit ? speech.shade : current ? PAPER : ink);
+            if (current) rect(-cx - (w + 1) * u / 2, top - 10 * u, 0, (w + 1) * u, u, ink);
+          }
         });
       }) });
     }

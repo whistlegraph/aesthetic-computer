@@ -1,8 +1,9 @@
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { HOLD_MS } from './controller.mjs';
-import { tint } from './paint.mjs';
+import { smallWidth, tint } from './paint.mjs';
 
-// The chat highlight holds through pauses, but overhead words end with the sound.
+export const SPEECH_HOLD = .95;
+// Lower subtitles still follow only audible words.
 export function activeSpeechWord(vox) {
   const word = vox?.line?.vox?.words?.[vox.word];
   if (vox?.loading || typeof word?.w !== 'string' || !word.w.trim()) return null;
@@ -11,33 +12,54 @@ export function activeSpeechWord(vox) {
 
 // Playback owns the caption, even when an older chat line is replayed.
 export function overheadChat(chat, room, member) {
-  const vox = chat?.vox, line = vox?.line;
+  const vox = chat?.vox ?? chat?.captionTail, line = vox?.line;
   if (!room || !(member?.seat >= 0) || !line || line.room !== room ||
       line.seat !== member.seat || !chat.lines?.includes(line) ||
       (line.handle || null) !== (member.handle || null) ||
       (!line.handle && line.name !== member.name)) return null;
-  const text = activeSpeechWord(vox);
-  if (!text) return null;
+  const words = line.vox?.words, word = words?.[vox.word], t = vox.seconds;
+  if (vox.loading || typeof word?.w !== 'string' || !word.w.trim() || !(t >= word.s && t < word.e + SPEECH_HOLD)) return null;
 
-  // Match film/overlay.mjs: half the darkest handle ink, then a hard shadow.
+  const text = word.w, count = Array.from(text).length;
+  const letter = t >= word.e ? -1 : word.starts?.length === count
+    ? Math.max(0, word.starts.findLastIndex(start => start <= t))
+    : Math.min(count - 1, Math.floor(count * (t - word.s) / (word.e - word.s)));
   const colors = line.colors?.length ? line.colors : member.colors;
-  const light = c => .3 * c.r + .59 * c.g + .11 * c.b;
-  const deep = colors?.length && colors.reduce((a, c) => light(c) < light(a) ? c : a);
-  const back = tint(deep ? (deep.r << 16) | (deep.g << 8) | deep.b : 0x80d9ff, .5);
-  return { text, back, shade: tint(back, .3) };
+  const palette = colors?.length ? colors.map(c => typeof c === 'number' ? c : (c.r << 16) | (c.g << 8) | c.b) : [0x80d9ff];
+  const light = c => .3 * (c >> 16 & 255) + .59 * (c >> 8 & 255) + .11 * (c & 255);
+  const deep = palette.reduce((a, c) => light(c) < light(a) ? c : a);
+  // Cap bright backgrounds and lift dark handle inks toward white.
+  const back = tint(deep, Math.min(.5, 55 / Math.max(1, light(deep))));
+  const inks = palette.map(c => 0xffffff ^ tint(c ^ 0xffffff, .42));
+  return { text, words, index: vox.word, letter, inks, back, shade: tint(back, .3) };
 }
 
-export function speechRows(message, columns) {
-  columns = Math.max(1, Math.floor(columns));
-  const rows = [];
-  while (message.length > columns) {
-    const space = message.lastIndexOf(' ', columns);
-    const end = space > 0 ? space : columns;
-    rows.push(message.slice(0, end));
-    message = message.slice(end).trimStart();
+// Hold a short phrase still as the highlight moves. Page at two rows, keeping
+// even the current letter of an unbroken word inside the available width.
+export function speechRows(speech, width) {
+  const start = speech.index - speech.index % 3;
+  const rows = [[]];
+  let used = 0, focus = 0, color = 0;
+  for (let i = start; i < Math.min(start + 3, speech.words.length); i++) {
+    const word = speech.words[i].w;
+    if (typeof word !== 'string' || !word.trim()) continue;
+    const gap = smallWidth(' ') + 1;
+    if (used && used + gap + smallWidth(word) > width) { rows.push([]); used = 0; }
+    if (used) used += gap;
+    let j = 0;
+    for (const ch of word) {
+      const w = smallWidth(ch);
+      if (used && used + w > width) { rows.push([]); used = 0; }
+      const current = i === speech.index;
+      const lit = current && j === speech.letter;
+      if (lit || (current && speech.letter < 0)) focus = rows.length - 1;
+      rows.at(-1).push({ ch, x: used, w, current, lit, ink: speech.inks[color++ % speech.inks.length] });
+      used += w + 1;
+      j++;
+    }
   }
-  if (message) rows.push(message);
-  return rows;
+  const first = focus - focus % 2;
+  return rows.slice(first, first + 2);
 }
 
 const codes = new Map();

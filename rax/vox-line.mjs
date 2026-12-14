@@ -15,6 +15,20 @@ export function voiceFrom(reply) {
   const audio = typeof reply?.url === 'string' && /^https:\/\/[a-z0-9.-]+\.aesthetic\.computer\//.test(reply.url) ? reply.url : null;
   const words = voxWords(reply?.alignment);
   if (!audio || !words.length) return null;
+  // Keep the provider's uneven letter timing. Match by time and text so
+  // omitted delivery directions never shift the following word's alignment.
+  const { characters, character_start_times_seconds: starts } = reply.alignment;
+  let cursor = 0;
+  for (const word of words) {
+    while (cursor < starts.length && starts[cursor] < word.s - .00051) cursor++;
+    const n = Array.from(word.w).length;
+    const times = starts.slice(cursor, cursor + n);
+    if (times.length === n && characters.slice(cursor, cursor + n).join('') === word.w &&
+        times.every((t, i) => Number.isFinite(t) && t <= word.e + .00051 && (!i || t >= times[i-1]))) {
+      word.starts = times.map(t => +t.toFixed(3));
+      cursor += n;
+    }
+  }
   return { audio, words, duration: words.at(-1).e };
 }
 

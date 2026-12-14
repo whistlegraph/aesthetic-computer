@@ -13,15 +13,15 @@ const playing = (seconds, source = line) => ({
 const read = (vox, lines = [line], player = member) =>
   overheadChat({ lines, draft: 'private draft', vox }, 'origin', player);
 
-test('only the spoken word appears, with silence before, between and after words', () => {
+test('highlight follows speech and holds through pauses until the reading time expires', () => {
   assert.equal(read(null), null);
   assert.equal(read({ ...playing(.2), loading: true }), null);
   assert.equal(read(playing(.05)), null);
   assert.equal(read(playing(.1))?.text, 'hello');
-  assert.equal(read(playing(.4)), null);
-  assert.equal(read(playing(.6)), null);
+  assert.equal(read(playing(.4)).letter, -1);
+  assert.equal(read(playing(.6)).text, 'hello');
   assert.equal(read(playing(.65))?.text, 'there!');
-  assert.equal(read(playing(1)), null);
+  assert.equal(read(playing(1.9)).text, 'there!');
   assert.equal(read(playing(2)), null);
 });
 
@@ -58,15 +58,38 @@ test('overhead background and shadow match the film caption palette', () => {
   });
   assert.deepEqual([shade, back], bars.slice(0, 2));
   assert.equal(read(playing(.2), [line], { ...member, colors }).back, back);
-  assert.equal(read(playing(.2)).back, 0x406d80);
+  assert.deepEqual(read(playing(.2), [line], { ...member, colors }).inks, read(playing(.2, colored), [colored]).inks);
+  assert.notEqual(read(playing(.2)).back, back);
+  for (const c of [0xffffff, 0x000000, 0xffff00, 0x0000ff]) {
+    const { back, inks } = read(playing(.2), [line], { ...member, colors: [c] });
+    const lum = rgb => [16,8,0].reduce((sum, shift, i) => {
+      const v = ((rgb >> shift) & 255) / 255;
+      return sum + [.2126,.7152,.0722][i] * (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    }, 0);
+    assert.ok((lum(inks[0]) + .05) / (lum(back) + .05) >= 4.5);
+  }
 });
 
-test('speech wraps by word and keeps long unbroken messages within the screen', () => {
-  assert.deepEqual(speechRows('a few short words', 6), ['a few', 'short', 'words']);
-  const text = 'abcdefghij'.repeat(14);
-  for (const width of [0, 1, 15, 34]) {
-    const rows = speechRows(text, width);
-    assert.ok(rows.every(row => row.length <= Math.max(1, width)));
-    assert.equal(rows.join(''), text);
+test('the same phrase stays visible while the active word and letter advance', () => {
+  const phrase = t => speechRows(read(playing(t)), 100).flat();
+  const letters = t => phrase(t).filter(g => g.current).map(g => g.ch).join('');
+  assert.equal(letters(.2), 'hello');
+  assert.equal(letters(.9), 'there!');
+  assert.equal(phrase(.2).find(g => g.lit).ch, 'e');
+  assert.equal(phrase(.6).some(g => g.lit), false);
+  assert.equal(phrase(.2).map(g => g.ch).join(''), 'hellothere!');
+  const timed = { ...line, vox: { words: [{...words[0], starts: [.1,.31,.32,.33,.34]}] } };
+  assert.equal(read(playing(.3, timed), [timed]).letter, 0);
+  assert.equal(read(playing(.34, timed), [timed]).letter, 4);
+});
+
+test('long words page to the highlighted letter and keep the palette', () => {
+  const source = { ...line, colors: [0xcc3322, 0x44cc22], vox: { words: [{w:'abcdefghij'.repeat(14),s:0,e:1}] } };
+  const speech = read({line:source,word:0,seconds:.99}, [source]);
+  for (const width of [12, 34, 78]) {
+    const rows = speechRows(speech, width);
+    assert.ok(rows.length <= 2 && rows.flat().every(g => g.x + g.w <= width));
+    assert.equal(rows.flat().find(g => g.lit).ch, 'i');
+    assert.equal(new Set(rows.flat().map(g => g.ink)).size, 2);
   }
 });

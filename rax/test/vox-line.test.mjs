@@ -17,6 +17,7 @@ test('a voiced line carries one timed word for each shown word', () => {
   const voice = voiceFrom(reply);
   assert.equal(voice.words.length, voxTokenize(text).length);
   assert.equal(voice.duration, 1.5);
+  assert.deepEqual(voice.words[1].starts, [.6,.7,.8,.9,1]);
   assert.equal(voxWordAt(voice.words, 0.7), 1);
   assert.equal(voxWordAt(voice.words, -1), -1);
 });
@@ -25,6 +26,8 @@ test('a delivery tag is not a word', () => {
   const tagged = '[shouts] hi';
   const words = voxWords({ characters: [...tagged], character_start_times_seconds: [...tagged].map((_, i) => i), character_end_times_seconds: [...tagged].map((_, i) => i + 1) });
   assert.deepEqual(words.map(w => w.w), ['hi']);
+  const voice = voiceFrom({ ...reply, alignment: { ...alignment, characters: [...tagged] } });
+  assert.deepEqual(voice.words[0].starts, [.9,1]);
 });
 
 test('audio from anywhere but AC is refused', () => {
