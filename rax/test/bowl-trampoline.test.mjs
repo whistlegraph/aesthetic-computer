@@ -40,9 +40,7 @@ function walker(p, bed = new Trampoline([], mat)) {
   return w;
 }
 
-test('the numbers: a round mat in the middle of the court, its rest surface the floor, the pit inside the roof', () => {
-  assert.ok(BARE_STAGE && BOWL_MAT);
-  assert.equal(trampolineGeometry('practice', true), mat);
+test('the optional round mat fits inside the court when enabled', () => {
   assert.deepEqual([mat.x, mat.z, mat.height], [0, 0, 0]);
   assert.ok(2 * mat.half >= 3 && 2 * mat.half <= 4 && mat.half + mat.ring < BOWL_COURT / 2);
   assert.ok(mat.dip < mat.pit && mat.pit < 0.46, 'the pit does not come out under the disc');
@@ -166,38 +164,28 @@ test('a skateboard crosses the middle as if the mat were plain court', () => {
   }
 });
 
-test('the match has the mat on the bare roof, tells it in every snapshot, and keeps it over a restart', () => {
-  const stage = () => {
-    const m = new Match();
-    m.now = () => 0; // Dry court, independent of the wall clock.
-    m.half = H;
-    m.setStageScheme('practice');
-    m.setWalls(roof);
-    m.join(); m.join();
-    m.phase = 'playing';
-    return m;
-  };
-  const m = stage(), p = m.seats[0].player;
-  assert.equal(m.trampoline.geometry, mat);
-  assert.deepEqual(m.snapshot().trampoline, []);
-  Object.assign(p, { x: 0.5, z: 0.3, y: CFG.eyeHeight, sitting: false });
-  for (let i = 1; i <= 14; i++) { m.input(0, [{ seq: i, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: 1 }]); m.step(); }
-  const told = m.snapshot().trampoline;
-  assert.ok(told.length === 50 && Math.min(...told.filter((_, i) => !(i % 2))) < -40, 'the cloth is down under the feet, in the snapshot');
-  // The page makes its own from that, with the same numbers.
-  const page = new Trampoline(told, trampolineGeometry(m.snapshot().stageScheme, BARE_STAGE));
-  assert.equal(trampolineHeight(page, 0.5, 0.3), trampolineHeight(told, 0.5, 0.3, mat));
-  const kept = JSON.parse(JSON.stringify(m.flight()));
-  assert.deepEqual(kept.trampoline, told);
-  const again = stage();
-  again.resume(kept);
-  assert.equal(again.trampoline.geometry, mat);
-  assert.deepEqual(again.trampoline.snapshot(), told);
-  // At rest there is nothing to keep, and a room made again has the mat all the same.
-  const still = stage();
-  assert.equal(still.flight()?.trampoline, undefined);
-  still.resume(still.flight());
-  assert.equal(still.trampoline.geometry, mat);
+test('the practice court stays solid at the drain even after resuming an old mat snapshot', () => {
+  assert.ok(BARE_STAGE && !BOWL_MAT);
+  assert.equal(trampolineGeometry('practice', BARE_STAGE), null);
+  const m = new Match();
+  m.now = () => 0;
+  m.half = H;
+  m.setStageScheme('practice');
+  m.setWalls(roof);
+  m.resume({trampoline: new Trampoline([], mat).snapshot()});
+  assert.equal(m.trampoline, null);
+  const seat = m.join();
+  Object.assign(m.seats[seat].player, body(0, 0));
+  m.phase = 'playing';
+  for (let seq = 1; seq <= HZ; seq++) {
+    m.input(seat, [{seq, yaw:0, pitch:0, fwd:0, right:0, buttons:0}]);
+    m.step();
+    const p = m.seats[seat].player;
+    assert.ok(p.onGround && !p.trampoline && !p.trampolineBeat);
+    assert.equal(feet(p), 0);
+  }
+  assert.equal(m.snapshot().trampoline, undefined);
+  assert.equal(m.flight()?.trampoline, undefined);
 });
 
 test('the court is open where the mat is: no stone inside the pad, none lost outside it', () => {

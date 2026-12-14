@@ -335,31 +335,6 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
   }
 }
 
-// Broadside on the horizon ahead of the route. The deck rotates underneath
-// this whole scene, including the smoke. Local y is height above mean sea.
-const tankerHull = model(({ box, quad, tri }) => {
-  const steel = 0x171c29, rust = 0xad3326, bridge = 0xd9d1ba;
-  box(-8, 0, 0, 148, 10, 28, rust);
-  box(-8, 10, 0, 148, 10, 28, steel, steel, 0x55413e);
-  for (const z of [-14, 14]) {
-    quad([66,-5,z], [75,-5,0], [80,5,0], [66,5,z], rust);
-    quad([66,5,z], [80,5,0], [86,18,0], [66,15,z], steel);
-  }
-  tri([66,15,-14], [86,18,0], [66,15,14], 0x55413e);
-  // Aft accommodation block, bridge windows, funnel and foremast.
-  box(-59, 23, 0, 17, 16, 20, bridge);
-  box(-59, 32.5, 0, 21, 3, 29, 0x233340);
-  box(-59, 35, 0, 23, 2, 29, bridge);
-  box(-59, 41, 0, 1.6, 10, 2, steel);
-  box(-75, 24, 0, 7, 18, 9, rust);
-  box(-75, 35, 0, 7, 4, 9, steel);
-  box(61, 23, 0, 1.5, 16, 2, steel);
-  box(61, 29, 0, 6, 1.3, 2, steel);
-  // Raised pipe run and tank vents along the low deck.
-  for (let x = -42; x <= 48; x += 15) box(x, 17, 0, 5, 4, 9, 0x353039);
-  box(3, 20, 0, 102, 2, 3, 0x905643);
-});
-
 // Tapered tongues with a hot foot and a cooler windblown tip.
 // Use the lens's self-lit pass so the fire stays bright at night.
 const flame = screen(model(({ tri }) => {
@@ -367,38 +342,18 @@ const flame = screen(model(({ tri }) => {
   for (let i=0; i<4; i++)
     tri(base[i], base[(i+1)%4], [1.1,3.6,0], [0xffed77,0xff980b,0xf43507]);
 }));
-const soot = model(({ tri, quad }) => {
-  const rim = (i,y) => [Math.sin(i*Math.PI/4), y, Math.cos(i*Math.PI/4)];
-  const light = 0x39343b, ash = 0x0e0d14;
-  for (let i=0; i<8; i++) {
-    const a = rim(i,-.34), b = rim(i+1,-.34), c = rim(i+1,.34), d = rim(i,.34);
-    tri(d,c,[.16,.9,0], [light,light,0x62565a]);
-    quad(a,b,c,d, [ash,ash,light,light]);
-    tri(a,b,[0,-.9,0], [ash,ash,0x21181c]);
-  }
-});
 
-export function drawTanker(draw, course, seconds) {
-  const {right, up, forward, spin, pitch, roll, drift, heave} = course;
+// At this distance the ocean grid filters out the swells. Root each
+// flame in the mean sea plane as the bowl rolls and turns underneath.
+export function drawWaterFire(draw, course, seconds) {
+  const {right, forward, spin, pitch, roll, drift, heave} = course;
   const yaw = -spin*Math.PI/180;
-  function place(mesh, x, y, z, size) {
-    x -= drift[0];
-    z += 490 - drift[1];
-    draw(mesh, right[0]*x + up[0]*y + forward[0]*z,
-      SHIP_SEA.level + heave + right[1]*x + up[1]*y + forward[1]*z,
-      right[2]*x + up[2]*y + forward[2]*z, yaw, pitch, size, roll, false);
-  }
-  place(tankerHull, 0, 0, 0, 1);
-  for (let i=0; i<9; i++) {
+  for (let i=-6; i<=6; i++) {
+    const x = i*5 - drift[0], z = 490 + 5*Math.sin(i*2.3) - drift[1];
     const flicker = Math.sin(seconds*7+i*13.7) + .5*Math.sin(seconds*11-i);
-    place(flame, -12+i*6, 15, -9+(i%3)*4, 7+5*Math.sin(i*.41)+2*flicker);
-  }
-  // Each parcel grows as it rises and shrinks away before it wraps.
-  for (let i=0; i<18; i++) {
-    const age = ((seconds%16 + 16)/16 + i/18)%1;
-    const x = 9+108*age**1.65+14*Math.sin(i*7.6);
-    const y = 35+90*age+7*Math.sin(19*age+i);
-    const size = (13+22*age+5*Math.cos(i*4))*Math.min(1,age*15,(1-age)*5);
-    if (size>.1) place(soot, x, y, 7+8*Math.cos(i*2), size);
+    const size = (11 - Math.abs(i)*1.15) * (1 + .23*flicker);
+    draw(flame, right[0]*x + forward[0]*z,
+      SHIP_SEA.level + heave + right[1]*x + forward[1]*z,
+      right[2]*x + forward[2]*z, yaw, pitch, size, roll, false);
   }
 }

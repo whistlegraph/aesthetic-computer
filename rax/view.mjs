@@ -20,7 +20,7 @@ import { SERVE, GOAL } from './bowl-soccer.mjs';
 import { soccerCovers, soccerSockets } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, drawBankArt, poolFaces, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
-import { BowlDye, drawTanker, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { BowlDye, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, paintShip, oceanGrid, voyage, bowlLevel, DRAIN_AT, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -5665,7 +5665,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const fade=clamp((far-.35)/1.45,0,1);
         if(alpha*fade>.03) smokeShown.push([far,mistCap(windSeconds,roll,1,1.8*alpha*fade),x,y,z,size,roll]);
       };
-      drawTanker(draw, course, windSeconds);
+      drawWaterFire(draw, course, windSeconds);
       // Below the coping the opaque bowl hides the entire open sea.
       // The breaker still overtops it, so always draw that pass.
       if (eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {

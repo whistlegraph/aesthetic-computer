@@ -6,8 +6,8 @@ export const TOWER_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 14, height: 2.
 export const BOWL_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 1.8, height: 0, size: 7, round: true, flush: true, pit: 0.44, ring: 0.14, dip: 0.42,
   // 🌀 Its spring (2026-12-07, @jeffrey: "can we improve the spring on the tamp … longer springiness … more dynmaic wooomp"): softer and less damped than a mat's (Trampoline.step: `tension` between nodes, `stiffness` back to rest, `damping`), a landing that throws the cloth harder (`thump`), and a body that rides it down for longer before it goes (`release` ticks, where a mat's is TRAMPOLINE_TIMING's).
   tension: 72, stiffness: 46, damping: 2.2, thump: 1.5, release: 24 });
-// The original mat doubles as the drain at the centre of the bowl.
-export const BOWL_MAT = true;
+// Leave the court solid over the flush drain in the practice bowl.
+export const BOWL_MAT = false;
 export const trampolineGeometry = (mode, bare) => bare ? (BOWL_MAT ? BOWL_TRAMPOLINE : null) : mode === 'tower-trampoline' ? TOWER_TRAMPOLINE : TRAMPOLINE;
 const { x: cx, z: cz, half, height, size } = TRAMPOLINE;
 // Fixed simulation ticks since the feet first loaded the bed.
