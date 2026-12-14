@@ -27,7 +27,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover, guestShot, homeDroneShot, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -1919,6 +1919,7 @@ function droneHit(from, to) {
 let freecamPlaced = false;
 let lookAt = 0, lookSaid = ''; // When and what this eye last told the room of itself.
 // 🛸 The devices out in this room, by their bodies' seats (server.mjs tellDevices; never this page's own), and when and what this page last said of its own.
+const liveFollow = liveFollowDirector();
 const liveGroup = liveGroupDirector(), liveWristShot = wristDirector(), zoomWristShot = wristDirector(), liveZoom = zoomDirector();
 let devices = new Map(), deviceAt = 0, deviceSaid = '';
 // (`devicesDown`: whose was shot down, this page's own too, and until when by this page's clock.)
@@ -7575,13 +7576,23 @@ function step(now, xr) {
         return shownBody(i, tick, now).p;
       });
     }
-    if (zoomShot || wristShot) {
+    const pick = zoomShot?.seat ?? wristShot?.wristSeat ?? ghostOf;
+    const follow = liveFollow(now, onAir ? pick : -1, bowlGuest ? members : [],
+      snapshot?.players, i => shownBody(i, tick, now).p, WALK);
+    if (follow?.locked) {
+      wristShot = zoomShot = null;
+      ghostOf = follow.seat;
+      if (globalThis.station) globalThis.station.subject = ghostOf;
+      globalThis.livePOV = globalThis.liveStandby = false;
+      groupShot = follow.shot;
+    } else if (zoomShot || wristShot) {
       ghostOf = globalThis.station.subject = zoomShot?.seat ?? wristShot.wristSeat;
       globalThis.livePOV = !wristShot;
     } else if (onAir && ghostOf >= 0) {
       const cast = members.filter(liveSubject);
       groupShot = liveGroup(now, cast, i => shownBody(i, tick, now).p ?? snapshot.players[i],
         snapshot.items, WALK, canvas.width / Math.max(1, canvas.height), renderedHeads, snapshot.training);
+      groupShot ??= follow?.shot;
       if (groupShot) globalThis.livePOV = false;
     }
   }

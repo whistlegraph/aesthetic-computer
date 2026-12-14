@@ -1,9 +1,10 @@
 // 🛫 The idle flyover: a path with no corners that comes round.
 import { Projector } from '../project.mjs';
 import { WALK } from '../bowl-walk.mjs';
+import { bowlHeight } from '../skate-bowl.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover, guestShot, homeDroneShot, liveGroupDirector, raisedWatches, wristDirector, zoomDirector } from '../flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, wristDirector, zoomDirector } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -283,4 +284,66 @@ test('LIVE alternates solo play, the encounter and the enemy, and reacquires aft
     const shot = take(now, 'next', -6);
     assert.equal(shot.lx, now < 29000 ? -3 : -6);
   }
+});
+
+
+test('LIVE trails travel and leads the frame, clearing the bank on both canvas shapes', () => {
+  const members = [{seat:0}], view = new Projector();
+  for (const aspect of [9/16, 16/9]) {
+    for (let x=0; x<=WALK.outer; x+=.25) for (let yaw=0; yaw<360; yaw+=15) {
+      const floor = r => bowlHeight(Math.min(r,WALK.inner),0,WALK.inner);
+      const dx = Math.sin(yaw*Math.PI/180), dz = Math.cos(yaw*Math.PI/180);
+      const p = {...host, x, y:floor(x)+1.7, yaw:yaw+90, vx:4*dx, vz:4*dz};
+      const {shot:s, locked} = liveFollowDirector()(0,0,members,[p],()=>p,WALK);
+      assert.equal(locked,false);
+      assert.ok((s.lx-p.x)*dx+s.lz*dz > 1.5);
+      if (x<7) assert.ok((s.x-p.x)*dx+s.z*dz < -5);
+      assert.ok(Math.hypot(s.x-p.x,s.y-p.y,s.z) > 6);
+      for (let k=.05;k<=1;k+=.05) {
+        const bottom = p.y-1.3, sight = bottom+(s.y-bottom)*k;
+        assert.ok(sight > floor(Math.hypot(p.x+(s.x-p.x)*k,s.z*k)), 'camera sees over bank');
+      }
+      view.camera(s, {x:s.lx,y:s.ly,z:s.lz}, aspect, 0, 2*Math.atan(12/s.focalLength)*180/Math.PI);
+      for (const height of [-1.7,.25]) for (const side of [-.4,.4]) {
+        const q = view.project(p.x+side,p.y+height,p.z);
+        assert.ok(q && Math.abs(q.x)<.87 && Math.abs(q.y)<.87);
+      }
+    }
+  }
+});
+
+test('LIVE holds the displayed seat through sinking, death, rebirth and the landing wave', () => {
+  const follow = liveFollowDirector(), members = [{seat:0,handle:'jeffrey'},{seat:1,handle:'other'}];
+  const body = {...host, life:1, yaw:359};
+  const take = (now,pick,current,pose=current) =>
+    follow(now,pick,members,[current,host],i=>i ? host : pose,WALK);
+  const first = take(0,0,body);
+  const turn = take(50,0,{...body,yaw:1});
+  assert.ok(Math.hypot(first.shot.x-turn.shot.x,first.shot.z-turn.shot.z)<.2);
+  const sinking = {...body,x:18,y:-10,yaw:90,swimming:true,seaTicks:48};
+  const dead = {...sinking,y:-22,alive:false,drowned:true};
+  const born = {...body,life:2,skyEntry:true,reborn:true,y:31.7};
+  const landed = {...body,life:2};
+  for (const [now,pick,latest,shown] of [[500,0,sinking], [600,1,dead,sinking], [800,-1,dead],
+      [850,1,born,dead], [900,1,born], [1800,1,{...born,y:6}], [1900,1,landed], [2800,1,landed]]) {
+    const {locked,seat,shot} = take(now,pick,latest,shown);
+    assert.equal(locked,true);
+    assert.equal(seat,0);
+    assert.ok(Math.abs(shot.ly-(shown ?? latest).y)<1);
+    if (shot.ly<0) assert.ok(Math.hypot(shot.x,shot.z)>WALK.outer && shot.y<0);
+  }
+  assert.equal(take(3200,1,landed).seat,1);
+});
+
+test('LIVE follows a death when the operator goes to standby but releases a vacated seat', () => {
+  const follow = liveFollowDirector(), members = [{seat:0,handle:'first'}];
+  const take = (now,pick,p) => follow(now,pick,members,[p],()=>p,WALK);
+  take(0,0,host);
+  const dead = {...host,alive:false};
+  assert.equal(take(50,-1,dead).seat,0);
+  assert.equal(take(8050,-1,dead).seat,0);
+  members[0].handle='next';
+  assert.equal(take(8100,-1,host),null);
+  assert.equal(take(8200,0,host).locked,false);
+  assert.equal(take(8250,0,null),null);
 });

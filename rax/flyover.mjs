@@ -1,4 +1,5 @@
 import { direction } from './world.mjs';
+import { BOWL_LIP } from './skate-bowl.mjs';
 import { isThreat } from './drone-training.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { DEVICE_FRESH_MS } from './net.mjs';
@@ -246,6 +247,74 @@ export function homeDroneShot(eye, peers, seconds) {
   return { x, y, z, lx: peer?.x ?? 0, ly: peer?.y ?? 2, lz: peer?.z ?? 0 };
 }
 
+// The operator normally picks a living player. Keep the last subject through
+// the plunge, death, new life and landing, even if the picker has moved on.
+// The latest snapshot can cross a life boundary before the displayed pose.
+export function liveFollowDirector() {
+  let last;
+  return (now, pick, members, players, shown, walk) => {
+    const changing = p => p && (!p.alive || p.skyEntry || p.seaTicks);
+    const member = seat => members.find(m => m.seat === seat && seat >= 0 && !m.idle);
+    const old = last && member(last.seat);
+    const same = old && old.handle === last.handle && players?.[old.seat];
+    const keep = same && (changing(same) || same.life !== last.life || now < last.until);
+    const who = keep ? old : member(pick);
+    if (!who || !players?.[who.seat]) { last = null; return null; }
+    const {seat, handle} = who, current = players[seat], p = shown(seat) ?? current;
+    const previous = same && seat === last.seat ? last : null;
+    const fresh = previous && p.life !== previous.life;
+    const hold = changing(current) || changing(p) || fresh || current.life !== p.life;
+    const until = hold ? now + 1200 : previous?.until ?? 0;
+
+    // Keep a three-quarter silhouette and leave space in front. At speed,
+    // follow the path of travel. At rest, follow the head. Ease short turns
+    // through north but cut straight to a new life or subject.
+    const speed = Math.hypot(p.vx || 0, p.vz || 0);
+    const heading = speed > 1.5 ? Math.atan2(p.vx || 0, p.vz || 0) * 180 / Math.PI : p.lookYaw ?? p.yaw ?? 0;
+    const dt = previous ? now - previous.at : Infinity;
+    const angle = fresh || dt > 500 || dt < 0 ? heading :
+      previous.angle + (((heading-previous.angle)%360+540)%360-180) * (1-Math.exp(-dt/180));
+    last = {seat, handle, at:now, angle, life:p.life, until};
+
+    const forward = direction(angle), back = direction(angle + 150);
+    const radius = Math.hypot(p.x,p.z);
+    let x = p.x + back.x*6.5, z = p.z + back.z*6.5, y = p.y + 2.5;
+    if (radius > walk.outer && p.y < walk.y) {
+      // Stay outside the hull when the swimmer is facing out to sea.
+      const dot = (back.x*p.x + back.z*p.z)/radius;
+      if (dot < 0) {
+        const side = (back.x*p.z - back.z*p.x) < 0 ? -1 : 1;
+        x = p.x + side*6.5*p.z/radius;
+        z = p.z - side*6.5*p.x/radius;
+      }
+    } else {
+      // Raise the boom as it crosses the coping and rail.
+      const bank = Math.max(0, Math.min(1, (Math.hypot(x,z)/walk.inner - .64)/.36));
+      y = Math.max(y, (walk.y+3.8)*bank*bank);
+      // Pivot up if the lip would hide the player. Keep the camera at the
+      // same distance instead of pulling far away on the steepest bank.
+      if (radius < BOWL_LIP && Math.hypot(x,z) > BOWL_LIP) {
+        const along = p.x*back.x + p.z*back.z;
+        const run = Math.sqrt(along*along + BOWL_LIP**2 - radius**2) - along;
+        const base = p.y-1.3, rise = walk.y+.1-base;
+        if (rise*6.5 > (y-base)*run) {
+          const k = Math.hypot(6.5,y-base)/Math.hypot(run,rise);
+          x = p.x + back.x*run*k;
+          z = p.z + back.z*run*k;
+          y = base + rise*k;
+        }
+      }
+    }
+    const lead = p.alive && !p.skyEntry ? 1.6 : 0;
+    const lx = p.x + forward.x*lead, lz = p.z + forward.z*lead;
+    const ly = p.y - (p.prone || p.swimming ? .15 : p.alive ? .65 : 1.25);
+    const shot = { x, y, z, lx, ly, lz, liveFollow:true, focalLength:23,
+      yaw:Math.atan2(lx-x,lz-z)*180/Math.PI,
+      pitch:Math.atan2(ly-y,Math.hypot(lx-x,lz-z))*180/Math.PI };
+    return {seat, shot, locked:now < until};
+  };
+}
+
 // The LIVE operator picks a single lead by activity. Frame the whole bowl
 // group independently of that ranking, including a still partner watching
 // someone paint. Leave a short window for the operator's detail shots.
@@ -300,7 +369,7 @@ export function liveGroupDirector() {
     const focusDistance = Math.hypot(back, rise);
     // Fit both axes of the 24 mm gate, including the nearer side of each
     // body. Widen immediately at the edge, ease back in as players converge.
-    let lens = 55;
+    let lens = 28;
     for (const p of points) {
       const dx = p.x-lx, dy = p.y-ly, dz = p.z-lz;
       const along = dx*Math.sin(az) + dz*Math.cos(az);

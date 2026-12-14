@@ -5336,7 +5336,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const flipping = firstPersonFlip(flyer); // (its spread still widens the sight's gap)
     // 24 mm short-axis gate. The same lens fits landscape and portrait camera tapes.
     const shotFov = camera?.focalLength > 0 ? (2 * Math.atan(12 / camera.focalLength) * 180) / Math.PI : undefined;
-    const offshore = ship && !xr && (orbit>0 || (camera && freeLook))
+    const offshore = ship && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
       ? clamp((Math.hypot(eye.x,eye.z)-WALK.outer)/12,0,1) : 0;
     let balance=0;
     if (offshore) {
