@@ -151,6 +151,9 @@ export function cutsBankGlass(c) {
   return c.xMin < bank.w/2 && c.xMax > -bank.w/2 && c.zMax > bank.near &&
     c.zMin < tilePlane && c.yMin < bank.h && c.yMax > 0;
 }
+export function bankGlassVisible(projector, mesh, half) {
+  return projector.eye.z < half && !projector.unseen(mesh,0,0,0,0,0,1,0);
+}
 export function bankGlass() {
   const vertices=[], skin=[];
   function face(a,b,c) {

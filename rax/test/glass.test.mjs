@@ -1,7 +1,7 @@
 // 🪞 The glass by the mat (glass.mjs): its cut, its camera, and its surface on the card.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GLASS, GLASS_STANDS, bankGlass, cutsBankGlass, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
+import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
 import { aboveDeck, acrossPlane } from '../platform-material.mjs';
 import { mirrorCamera } from '../marble-mirror.mjs';
 import { Projector } from '../project.mjs';
@@ -38,6 +38,20 @@ test('twelve inset bank panels share one upright reflection across both outer ed
   source.camera({x:0,y:1.6,z:7},{x:0,y:1.6,z:13},1);
   glassCamera(reflected,source,glassCrop(source,true),true);
   assert.ok(reflected.eye.z>14 && reflected.forward[2]<0 && reflected.up[1]>0);
+});
+
+test('visible bowl mirror tiles stay active across flight heights', () => {
+  const tiles = bankGlass();
+  flagstones(14,(x,z)=>bowlHeight(x,z,14),{court:BOWL_COURT,bankFace:tiles.face});
+  const mesh = tiles.mesh(), camera = new Projector();
+  camera.card = true;
+  for (const y of [8.9,9,10,75,100]) {
+    const eye = {x:0,y,z:0};
+    camera.camera(eye,{x:0,y:2,z:12},1);
+    assert.ok(bankGlassVisible(camera,mesh,14));
+    camera.camera(eye,{x:0,y:y+5,z:-12},1);
+    assert.equal(bankGlassVisible(camera,mesh,14),false);
+  }
 });
 
 // A box, a metre each way about its middle, eighteen numbers a triangle.
