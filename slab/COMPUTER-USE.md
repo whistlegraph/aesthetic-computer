@@ -56,6 +56,16 @@ resolve the intended element, wait until usable, act once, and check the outcome
   unless `index` is given. Disabled controls and secure text fields are refused.
   Use `frame_click` only when a control has no Accessibility action. Requires
   native capability `ax-act-v1`.
+- `frame_app_keys` posts a key, chord or text to one app's process. The app may
+  stay in the background and the frontmost app receives nothing. Some apps
+  ignore process-targeted keys, so check the result with `frame_elements`.
+- Pressing Esc twice within one second on a Mac's real keyboard stops agent
+  input there for 20 seconds. SlabMenubar refuses native clicks, drags, guards,
+  Accessibility actions and app keys, and stops a drag in progress. Local
+  `macos.mjs` input checks the same record in
+  `~/.local/share/slab/input-stop.json`. Synthetic Esc events never count.
+  Observation keeps working. Remote Puppet `type`/`keys` are not covered yet.
+  Requires native capability `user-stop-v1`.
 - `puppet_snapshot`, `puppet_click`, `puppet_fill`, and `puppet_wait` use strict
   Playwright locators and exact page IDs from `puppet_list.pages`. Playwright is
   attached lazily over CDP with `noDefaults`, preserving browser preferences.

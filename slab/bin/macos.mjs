@@ -27,6 +27,7 @@
 
 import { execFile, execFileSync } from "node:child_process";
 import { withMachineLease, withMachineLeaseSync } from "../lib/computer-use-lease.mjs";
+import { assertInputAllowed } from "../lib/input-stop.mjs";
 
 // ptyInject uses 50ms; 60 leaves headroom for ssh round-trip jitter.
 const SUBMIT_DELAY_MS = 60;
@@ -68,6 +69,7 @@ export function shAsync(spec, command, { stdin } = {}) {
 // host so a second paste cannot replace the clipboard before the first Cmd+V.
 const operations = new Map();
 function asyncOperation(fn, spec, args, optionIndex) {
+  if (fn !== termList) assertInputAllowed(spec);
   const commands = [];
   args[optionIndex] = { ...args[optionIndex], run: (...command) => { commands.push(command); return ""; } };
   fn(spec, ...args);
@@ -310,10 +312,10 @@ end timeout`,
   );
 }
 
-export function clickPoint(spec, ...args) { return withMachineLeaseSync(spec, () => clickPointCore(spec, ...args)); }
+export function clickPoint(spec, ...args) { assertInputAllowed(spec); return withMachineLeaseSync(spec, () => clickPointCore(spec, ...args)); }
 
-export function hoverPoint(spec, ...args) { return withMachineLeaseSync(spec, () => hoverPointCore(spec, ...args)); }
+export function hoverPoint(spec, ...args) { assertInputAllowed(spec); return withMachineLeaseSync(spec, () => hoverPointCore(spec, ...args)); }
 
-export function sendKeys(spec, ...args) { return withMachineLeaseSync(spec, () => sendKeysCore(spec, ...args)); }
+export function sendKeys(spec, ...args) { assertInputAllowed(spec); return withMachineLeaseSync(spec, () => sendKeysCore(spec, ...args)); }
 
-export function typeText(spec, ...args) { return withMachineLeaseSync(spec, () => typeTextCore(spec, ...args)); }
+export function typeText(spec, ...args) { assertInputAllowed(spec); return withMachineLeaseSync(spec, () => typeTextCore(spec, ...args)); }

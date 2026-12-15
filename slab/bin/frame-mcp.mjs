@@ -1135,6 +1135,21 @@ const TOOLS = [
     },
   },
   {
+    name: "frame_app_keys",
+    description: "API-FIRST KEYS: post keystrokes to one app's process. The app may stay in the background and the frontmost app receives nothing. Send key (with optional modifiers) or text. Some apps ignore process-targeted keys; check the result with frame_elements. Prefer frame_act set/insert for text fields.",
+    inputSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        machine: { type: "string" },
+        app: { type: "string", description: "Bundle id or app name." },
+        key: { type: "string", description: "return, tab, escape, delete, arrows, f1–f12, or one character." },
+        modifiers: { type: "array", items: { type: "string", enum: ["cmd", "shift", "option", "control"] } },
+        text: { type: "string", minLength: 1, maxLength: 4000 },
+      },
+      required: ["machine", "app"],
+    },
+  },
+  {
     name: "frame_act",
     description: "API-FIRST ACT: perform an Accessibility action on one control addressed by role + exact name, inside the app. Prefer this over frame_click: the pointer never moves, no screenshot is needed, and the app may stay in the background. Multiple matches fail unless index is given; secure fields are refused. Returns a receipt; pass expect to wait for a result. Falls back to frame_click only when the app exposes no AX action.",
     inputSchema: {
@@ -1503,6 +1518,13 @@ async function toolAct({ machine, app, scope = "windows", role, name, index, act
   return [{ type: "text", text: lines.join("\n") }];
 }
 
+async function toolAppKeys({ machine, app, key, modifiers, text }) {
+  if (!app) throw new Error("app is required: keys go to that app's process only");
+  if ((key === undefined) === (text === undefined)) throw new Error("Send key or text, not both; no action sent");
+  const ax = await nativeAXCall(machine, { op: "keys", app, key, modifiers, text });
+  return [{ type: "text", text: `${ax.via}: ${ax.sent} keystroke${ax.sent === 1 ? "" : "s"} to ${ax.app.name}${ax.app.frontmost ? "" : " (background)"} in ${ax.actMs.toFixed(1)} ms. Apps that read only the hardware stream ignore these; verify with frame_elements.` }];
+}
+
 async function callTool(name, args) {
   switch (name) {
     case "frame": return toolInitialFrame(args || {});
@@ -1524,6 +1546,7 @@ async function callTool(name, args) {
     case "frame_drag": return toolDrag(args || {});
     case "frame_elements": return toolElements(args || {});
     case "frame_act": return toolAct(args || {});
+    case "frame_app_keys": return toolAppKeys(args || {});
     case "frame_list": return toolList();
     case "frame_doctor": return toolDoctor(args || {});
     case "frame_setup": return toolSetup(args || {});
@@ -1558,7 +1581,7 @@ async function handleMessage(message, context) {
           // Keep native input and its verification capture together. Staging
           // does not hold a lease while waiting for a human decision.
           const run = () => callTool(params?.name, params?.arguments);
-          return ["frame_click", "frame_key", "frame_drag", "frame_act", "frame_hover", "frame_wander", "frame_wiggle", "frame_commit_click"].includes(params?.name)
+          return ["frame_click", "frame_key", "frame_drag", "frame_act", "frame_app_keys", "frame_hover", "frame_wander", "frame_wiggle", "frame_commit_click"].includes(params?.name)
             ? withMachineLease(machineSpec(params?.arguments?.machine), run) : run();
         });
         return { jsonrpc: "2.0", id, result: { content } };

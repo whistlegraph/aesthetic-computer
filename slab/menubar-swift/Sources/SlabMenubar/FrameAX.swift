@@ -21,6 +21,9 @@ struct FrameAXRequest: Decodable {
     var action: String?
     var value: String?
     var expect: Expect?
+    var text: String?              // keys: literal text to type
+    var key: String?               // keys: named key, e.g. return, tab, a
+    var modifiers: [String]?       // keys: cmd, shift, option, control
 
     struct Expect: Decodable {
         var attribute: String
@@ -61,6 +64,7 @@ enum FrameAX {
         let started = DispatchTime.now().uptimeNanoseconds
         func ms() -> Double { Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6 }
         guard AXIsProcessTrusted() else { return ["error": "Accessibility not granted to SlabMenubar; no action sent"] }
+        if request.op != "list", let stop = FrameStop.shared.blocked() { return ["error": stop] }
         guard let app = resolveApp(request.app) else {
             return ["error": "App \(request.app ?? "(frontmost)") is not running; no action sent"]
         }
@@ -72,7 +76,7 @@ enum FrameAX {
         let scope = request.scope ?? "windows"
         guard ["windows", "focused", "menu"].contains(scope) else { return ["error": "scope must be windows, focused or menu"] }
         var visited = 0
-        let nodes = collect(root: root, scope: scope, visited: &visited)
+        let nodes = request.op == "keys" ? [] : collect(root: root, scope: scope, visited: &visited)
         let appInfo: [String: Any] = ["name": app.localizedName ?? "?", "bundle": app.bundleIdentifier ?? "",
                                       "pid": app.processIdentifier, "frontmost": app.isActive]
         switch request.op {
@@ -152,8 +156,10 @@ enum FrameAX {
             }
             receipt["ms"] = ms()
             return ["ax": receipt, "nativeCapabilities": [capability]]
+        case "keys":
+            return keys(request, app: app, appInfo: appInfo, started: started)
         default:
-            return ["error": "op must be list or act"]
+            return ["error": "op must be list, act or keys"]
         }
     }
 
@@ -298,5 +304,73 @@ enum FrameAX {
         default:
             return (false, "none", "unknown action")
         }
+    }
+
+    static let keyCodes: [String: CGKeyCode] = [
+        "return": 36, "enter": 76, "tab": 48, "space": 49, "delete": 51, "backspace": 51, "escape": 53, "esc": 53,
+        "forwarddelete": 117, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+        "left": 123, "right": 124, "down": 125, "up": 126,
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
+        "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23,
+        "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34,
+        "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46,
+        ".": 47, "`": 50,
+        "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101,
+        "f10": 109, "f11": 103, "f12": 111,
+    ]
+
+    /// Keyboard input posted to one process (`CGEventPostToPid`): the app may
+    /// stay in the background and the frontmost app receives nothing. Apps
+    /// that read only the HID stream ignore it, so verify the effect.
+    static func keys(_ request: FrameAXRequest, app: NSRunningApplication, appInfo: [String: Any], started: UInt64) -> [String: Any] {
+        let pid = app.processIdentifier
+        var flags: CGEventFlags = []
+        for m in request.modifiers ?? [] {
+            switch m.lowercased() {
+            case "cmd", "command": flags.insert(.maskCommand)
+            case "shift": flags.insert(.maskShift)
+            case "option", "alt", "opt": flags.insert(.maskAlternate)
+            case "control", "ctrl": flags.insert(.maskControl)
+            default: return ["error": "Unknown modifier \(m); no action sent"]
+            }
+        }
+        var events: [(CGEvent, CGEvent)] = []
+        if let key = request.key {
+            guard request.text == nil else { return ["error": "Send key or text, not both; no action sent"] }
+            guard let code = keyCodes[key.lowercased()],
+                  let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+                return ["error": "Unknown key \(key); no action sent"]
+            }
+            down.flags = flags; up.flags = flags
+            events.append((down, up))
+        } else if let text = request.text, !text.isEmpty, text.count <= 4000 {
+            guard flags.isEmpty else { return ["error": "Modifiers apply to key, not text; no action sent"] }
+            for ch in text {
+                let units = Array(String(ch).utf16)
+                guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
+                      let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else {
+                    return ["error": "Unable to allocate key events; no action sent"]
+                }
+                down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                events.append((down, up))
+            }
+        } else {
+            return ["error": "keys needs key or text (1–4000 characters); no action sent"]
+        }
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        for (i, pair) in events.enumerated() {
+            if i > 0, i % 32 == 0, let stop = FrameStop.shared.blocked() {
+                return ["error": stop, "ax": ["op": "keys", "app": appInfo, "via": "pid-events", "sent": i, "of": events.count]]
+            }
+            pair.0.postToPid(pid)
+            pair.1.postToPid(pid)
+            if events.count > 1 { usleep(2000) }
+        }
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+        return ["ax": ["op": "keys", "app": appInfo, "via": "pid-events", "sent": events.count, "actMs": ms,
+                       "ms": Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6],
+                "nativeCapabilities": [capability]]
     }
 }

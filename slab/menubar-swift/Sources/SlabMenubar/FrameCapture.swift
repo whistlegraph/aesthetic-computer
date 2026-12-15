@@ -94,7 +94,13 @@ final class FrameCapture {
         t.setEventHandler { [weak self] in self?.tick() }
         t.resume()
         timer = t
+        FrameStop.shared.start()
         // No ScreenCaptureKit call here — see the type doc: permissions are lazy.
+    }
+
+    static func nativeCaps() -> [String] {
+        ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1", FrameAX.capability]
+            + (FrameStop.shared.active ? [FrameStop.capability] : [])
     }
 
     private func tick() {
@@ -116,6 +122,12 @@ final class FrameCapture {
                 nativeReply(["error": "Invalid or unsupported Live Frame request"]); return
             }
             pullLive(request, session: String(key.dropFirst(8)))
+            return
+        }
+        let inputTokens = ["native-click=", "native-drag=", "native-guard=", "press=", "press-title="]
+        if let stop = FrameStop.shared.blocked(),
+           flags.contains(where: { token in inputTokens.contains { token.hasPrefix($0) } }) {
+            nativeReply(["error": stop])
             return
         }
         if let token = flags.first(where: { $0.hasPrefix("native-ax=") }) {
@@ -937,6 +949,7 @@ final class FrameCapture {
                         let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - pathStart) / 1e6
                         if dueMs > elapsedMs { self.yieldMainRunLoop(for: (dueMs - elapsedMs) / 1000) }
                         move.post(tap: .cghidEventTap)
+                        if index % 8 == 7, FrameStop.shared.blocked() != nil { break }
                     }
                     if drag.effectiveReleaseMs > 0 { self.yieldMainRunLoop(for: drag.effectiveReleaseMs / 1000) }
                 }
@@ -1003,7 +1016,7 @@ final class FrameCapture {
                 let nextID = UUID().uuidString
                 nativeBindings.record(session: session, id: nextID, target: target)
                 nativeReply(["capture": "verified", "capture_scope": "window", "thumb_bytes": 0,
-                    "nativeCapabilities": ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1", FrameAX.capability],
+                    "nativeCapabilities": Self.nativeCaps(),
                     "meta": ["frontmost": ["pid": target.pid]],
                     "crop": ["x": Int(target.bounds.minX), "y": Int(target.bounds.minY),
                              "w": Int(target.bounds.width), "h": Int(target.bounds.height)],
@@ -1369,7 +1382,7 @@ final class FrameCapture {
         func msSince(_ t: UInt64) -> Double { (Double(nowNs() - t) / 1e6 * 10).rounded() / 10 }
         let started = nowNs()
         var env: [String: Any] = [:]
-        env["nativeCapabilities"] = ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1", FrameAX.capability]
+        env["nativeCapabilities"] = Self.nativeCaps()
         if #available(macOS 14.0, *) {
             env["nativeCapabilities"] = (env["nativeCapabilities"] as? [String] ?? []) + ["live-window-v1", "live-rate-v1"]
         }
