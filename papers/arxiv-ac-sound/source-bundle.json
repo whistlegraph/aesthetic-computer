@@ -1,0 +1,7 @@
+{
+  "include": [
+    "README.md", "measurements.json", "opening.json", "figures/cover-prompt.txt", "figures/opening.tex",
+    "figures/paths.tex", "figures/voice.tex", "figures/hello.tex",
+    "figures/pixels.tex", "figures/bars.tex", "figures/room.tex", "figures/taps.tex"
+  ]
+}

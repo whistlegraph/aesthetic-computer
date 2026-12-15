@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AC Sound</title>
+<style>
+@font-face{font-family:Processing;src:url("../../../system/public/pop.aesthetic.computer/fonts/ywft-processing-regular.woff") format("woff");font-display:swap}
+:root{--ink:#33283e;--paper:#fffcf6;--muted:#685e70;--pink:#a13470;--line:#dcd4cd;--accent:var(--pink);--serif:Georgia,serif;--mono:ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+html{color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+body{max-width:1360px;margin:0 auto;padding:30px clamp(16px,4vw,56px) 60px}
+button,a,input{font:inherit}
+button{cursor:pointer;color:inherit;background:none;border:none;padding:0}
+a{color:#65428d;text-underline-offset:3px;text-decoration-thickness:1px}
+a:hover{color:var(--pink)}
+:focus-visible{outline:3px solid #8547bb;outline-offset:4px}
+[hidden]{display:none!important}
+header,nav,.pair,.actions,.search,.group-head{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header,.search,.group-head,.pair{justify-content:space-between}
+header{align-items:baseline;margin:0 0 22px}
+h1,h2,h3,p{margin:0}
+h1{font:normal clamp(2.5rem,5.8vw,5rem)/1 Processing,system-ui,sans-serif;letter-spacing:-.035em}
+.actions{gap:20px}
+.actions a,nav button{font-size:.95rem;font-weight:600}
+.actions a{color:var(--ink)}
+nav{border-bottom:1px solid var(--line);gap:0 24px;margin-bottom:30px}
+nav button{position:relative;color:var(--muted);padding:10px 0 12px}
+nav button[aria-pressed=true]{color:var(--pink)}
+nav button[aria-pressed=true]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:4px;background:currentColor}
+nav small{font:12px var(--mono);letter-spacing:0}
+#paths{display:grid;grid-template-columns:minmax(0,2.15fr) minmax(300px,1fr);gap:clamp(20px,3vw,44px);align-items:start}
+#network svg{width:100%;display:block;overflow:visible}
+#network g{cursor:pointer}
+#network g:hover rect{fill:#ece5db}
+#network g[aria-pressed=true] rect{stroke:var(--accent);stroke-width:2.5px;fill:color-mix(in srgb,var(--accent) 7%,var(--paper))}
+#network g:focus-visible{outline:none}
+#network g:focus-visible rect{stroke:#8547bb;stroke-width:4px;stroke-dasharray:8 5}
+#diagram svg{display:block;width:100%;max-height:78vh;margin:auto}
+#diagram [data-sound]{cursor:pointer}
+#diagram [data-sound]:is(:hover,:focus-visible) rect{stroke:var(--ink);stroke-width:6}
+#diagram [data-sound]:focus-visible{outline:none}
+#diagram .open{display:flex;justify-content:flex-end;gap:14px;margin:8px 0 0;font-size:14px}
+#direct{display:none}
+#compact{display:none}
+#trail{display:none}
+#story{border-top:5px solid var(--accent);padding-top:12px}
+#story .pair{font:600 14px var(--mono);color:var(--accent)}
+#story h2{font:normal clamp(1.68rem,2.6vw,2.55rem)/1.08 var(--serif);letter-spacing:-.03em;text-wrap:balance;margin:14px 0}
+#detail,#rack p{font-size:1rem;line-height:1.55}
+#refs{margin-top:20px;display:flex;gap:7px 18px;flex-wrap:wrap;font-size:14px}
+#refs a{color:var(--accent);font-weight:600}
+#step{display:flex;gap:7px}
+#step button{font:21px/1 system-ui;padding:2px 7px;border:1px solid var(--line);border-radius:3px}
+#step button:hover{background:#efe6dc}
+.samples{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.sample{display:inline-flex;gap:7px;align-items:center;font-size:14px;font-weight:600;border-radius:4px;border:1px solid var(--accent);color:var(--accent);padding:8px 12px;min-height:40px}
+.sample:before{content:"▶";font-size:11px}
+.sample:hover{background:color-mix(in srgb,var(--accent) 8%,var(--paper))}
+.sample[aria-pressed=true]{background:var(--accent);color:white}
+.sample[aria-pressed=true]:before{content:"■"}
+.wave{height:70px;margin-top:20px;position:relative;display:flex;align-items:center}
+.wave svg{width:100%;height:100%;color:var(--accent)}
+.wave i{height:100%;position:absolute;width:2px;background:var(--ink);top:0;left:0}
+#painting{display:block;width:100%;height:auto;image-rendering:pixelated;margin-top:18px}
+#study{display:block;width:100%;max-height:138px;margin-top:12px;fill:none;color:var(--accent);stroke-linejoin:round;stroke-linecap:round}
+#moon{display:block;width:100%;height:154px;object-fit:contain;background:#faf7ee;margin-top:16px}
+#story .samples + .samples{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+#status{font-size:14px;color:var(--pink);margin:8px 0}
+.search{margin-bottom:18px;gap:12px}
+.search input{border:1px solid #9e9394;border-radius:4px;background:white;color:var(--ink);width:min(100%,440px);padding:10px 14px}
+#matches{font:14px var(--mono);color:var(--muted)}
+.group{margin-bottom:30px}
+h3{font:normal 1.7rem/1.2 var(--serif);letter-spacing:-.025em}
+.group-head{padding:0 0 12px;border-bottom:2px solid var(--ink)}
+.row{display:grid;grid-template-columns:1.12fr 3.3fr 1.22fr;gap:1.3em;padding:13px 4px;border-bottom:1px solid var(--line);font-size:15px}
+.row>*{min-width:0;overflow-wrap:anywhere}
+.row>:first-child,.row>:first-child a{color:var(--ink);font-weight:650}
+#folders .row>:first-child{font:600 14px/1.5 var(--mono)}
+#ac .row{grid-template-columns:1fr 2.65fr 2fr}
+#releases .row{grid-template-columns:1.45fr 1.5fr 50px minmax(205px,1.55fr);align-items:baseline}
+#releases .row small{display:block;margin-top:2px;color:var(--muted);font:13px/1.5 system-ui}
+.row .play-links{display:flex;align-items:baseline;gap:6px 15px;justify-content:flex-end;flex-wrap:wrap}
+.row .studio{font:14px var(--mono);margin-right:auto}
+.row time{font:14px var(--mono);white-space:nowrap;text-align:right}
+#tools .filelist{display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:8px 18px;padding:12px 0}
+#tools a{font:14px/1.65 var(--mono);overflow-wrap:anywhere}
+#rack{max-width:850px;margin:0 auto}
+#rack h3{margin-bottom:7px}
+#rack .samples{margin:16px 0 32px}
+#rack .sample{font:15px var(--mono);padding:12px 16px}
+#rack .wave{height:100px}
+#rack details{border-top:1px solid var(--line);margin-top:24px;padding-top:14px}
+#rack summary{font-weight:600;cursor:pointer;color:var(--ink)}
+#rack dl{display:grid;grid-template-columns:1fr 3fr;gap:14px 24px;font-size:15px}
+#rack dt{font-weight:600}
+#rack dd{margin:0;overflow-wrap:anywhere}
+#releases p{margin-bottom:20px}
+body:has(#paths:not([hidden])) #status:empty{display:none}
+@media(max-width:1050px){
+#paths{grid-template-columns:1fr}#network{max-width:850px}#story{max-width:850px}#story h2{font-size:2rem}
+#direct{display:block;margin-top:16px}
+#direct button{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto;text-align:left;align-items:center;gap:6px;font-size:15px;border-top:1px solid var(--line);min-height:44px;padding:10px 0}
+#direct button span{min-width:0;overflow-wrap:anywhere}
+#direct button span:first-child{font-weight:600}#direct button span:nth-child(2){color:var(--muted);text-align:center}
+#direct button span:last-child{text-align:right}
+#direct button:hover{color:var(--pink)}
+}
+@media(max-width:730px){
+body{padding-top:18px}header{margin-bottom:16px;align-items:center}nav{gap:0 17px;margin-bottom:20px}
+nav button{font-size:14px;padding:8px 0}
+.actions{gap:12px}.actions a{font-size:14px}
+#network{display:none}#compact{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+#compact button{padding:8px 3px;border-bottom:2px solid var(--color);font-size:13px;font-weight:600;background:#f2ece5;overflow-wrap:anywhere}
+#compact button[aria-pressed=true]{background:var(--color);color:white}
+#trail{display:block;font:600 13px/1.5 system-ui;color:var(--accent);margin-top:10px}
+#rack dl{display:block}
+#rack dt{margin-top:16px}
+#story{border-width:3px;padding-top:10px}#story h2{font-size:1.85rem}#story .pair{font-size:12px}
+.row,#ac .row,#releases .row{grid-template-columns:1fr;gap:6px;padding:13px 0}
+#releases .row{grid-template-columns:1fr auto}#releases .row>*:nth-child(2){grid-row:2;color:var(--muted);font-size:.88rem}
+#releases .row .play-links{grid-row:3;grid-column:1/-1}#releases .row time{text-align:right;grid-column:2;grid-row:1}
+#releases .row>*:nth-child(2){grid-column:1/-1}
+#releases .play-links a{display:flex;align-items:center;min-height:38px}
+h3{font-size:1.5rem}.samples{gap:6px}.sample{padding:9px 11px}
+}
+@media(pointer:coarse){#step button,#compact button,.sample,nav button{min-height:44px}#step button{min-width:44px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.wave i{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>AC Sound</h1>
+  <div class="actions">
+    <a href="{{paper}}">Paper ↗</a>
+    <a href="../../README.md">Source ↗</a>
+    <a href="https://pop.aesthetic.computer/">Listen ↗</a>
+  </div>
+</header>
+<nav aria-label="Browse AC Sound">
+  <button data-view="paths">Signal paths</button>
+  <button data-view="diagram">Diagram</button>
+  <button data-view="folders">/pop <small></small></button>
+  <button data-view="ac">Across AC <small></small></button>
+  <button data-view="rack">Instruments + effects</button>
+  <button data-view="tools">Tools <small></small></button>
+  <button data-view="releases">Catalogue <small></small></button>
+</nav>
+<main>
+  <div class="search" hidden>
+    <input id="find" type="search" aria-label="Search current index">
+    <span id="matches" aria-live="polite"></span>
+  </div>
+  <section id="paths" aria-label="Nine sound paths">
+    <div id="network"><!--map--></div>
+    <div id="compact" aria-label="Select path"></div>
+    <article id="story">
+      <div class="pair">
+        <span id="position"></span>
+        <div id="step"><button aria-label="Previous path">←</button><button aria-label="Next path">→</button></div>
+      </div>
+      <p id="trail"></p>
+      <h2 id="headline" aria-live="polite"></h2>
+      <p id="detail"></p>
+      <div id="examples"></div>
+      <div id="refs"></div>
+    </article>
+  </section>
+  <section id="diagram" aria-label="Audio connections" hidden>
+    <!--connections-->
+    <div class="open"><a href="../../connections.svg">Full size ↗</a></div>
+    <div id="direct" aria-label="Connections in reading order"></div>
+  </section>
+  <section id="folders" aria-label="Pop directories" hidden></section>
+  <section id="ac" aria-label="AC features" hidden></section>
+  <section id="rack" aria-label="Instruments and effects" hidden>
+    <h3>Six instruments, two notes</h3>
+    <p>Each voice plays the watch’s C5 and E5 at the same timing.</p>
+    <div id="instruments" class="samples"></div>
+    <h3>One supersaw, six treatments</h3>
+    <p>The first button plays the dry sound. The vocoder uses the watch’s spoken “hello” as its second input.</p>
+    <div id="effects" class="samples"></div>
+    <div id="rack-wave"></div>
+    <details><summary>Full studio menu</summary><dl></dl></details>
+  </section>
+  <section id="tools" aria-label="Shared commands and libraries" hidden></section>
+  <section id="releases" aria-label="AC catalogue" hidden></section>
+  <p id="status" role="status"></p>
+</main>
+<script type="application/json" id="data">/*map-data*/</script>
+<script>
+const { groups, ac, tools, catalogue, traces, clips, voices, fx, size, marks, pen, timings, bitmap, stripe, menu } = JSON.parse(document.getElementById("data").textContent);
+const $ = selector => document.querySelector(selector);
+const el = (tag, name, text) => {
+  const node = document.createElement(tag);
+  if (name) node.className = name;
+  if (text) node.textContent = text;
+  return node;
+};
+function anchor(name, href) {
+  const a = el("a", "", name);
+  a.href = href;
+  return a;
+}
+const views = Array.from(document.querySelectorAll("nav button"));
+const counts = { folders: size, ac: ac.length, releases: catalogue.length, tools: tools.length };
+for (const b of views) {
+  const view = b.dataset.view;
+  if (counts[view]) b.querySelector("small").textContent = counts[view];
+  b.onclick = () => go(view === "paths" ? traces[current].id : view);
+}
+function group(view, heading) {
+  const g = el("div","group");
+  if (heading) g.append(el("h3","group-head",heading));
+  $("#" + view).append(g);
+  return g;
+}
+function rows(view, name, list) {
+  const g = group(view, name);
+  for (const cells of list) {
+    const row = el("div","row");
+    for (const cell of cells) {
+      const d = el("div");
+      d.innerHTML = cell; // Escaped repository Markdown, expanded by the builder.
+      row.append(d);
+    }
+    g.append(row);
+  }
+}
+for (const [heading, items] of Object.entries(groups)) rows("folders", heading, items.map(item => item.cells));
+rows("ac", "", ac);
+for (const title of [...new Set(tools.map(t => t.category))].sort()) {
+  const list = el("div", "filelist");
+  for (const t of tools.filter(t => t.category === title)) {
+    const a = anchor(t.path, t.href);
+    a.className = "tool";
+    list.append(a);
+  }
+  group("tools", title).append(list);
+}
+for (const [name,entries] of menu) {
+  $("#rack dl").append(el("dt","",name),el("dd","",entries.join(", ")));
+}
+const nPieces = catalogue.filter(t => t.piece).length;
+$("#releases").append(el("p","","The AC catalogue has " + nPieces + " track pieces and " + (catalogue.length - nPieces) + " audio-only entries. Store availability is tracked separately."));
+const releases = group("releases", "");
+for (const item of catalogue) {
+  const n = Math.round(item.duration);
+  const links = el("div","play-links");
+  const home = anchor("/pop/"+item.folder, "#folders/"+item.folder);
+  home.className = "studio";
+  links.append(home, anchor("Audio ↗",item.audio));
+  if (item.piece) links.append(anchor("Piece ↗",item.piece));
+  const row = el("div","row");
+  const title = el("div","",item.title), credit = el("div","",item.artist);
+  title.append(el("small","",item.released + (item.status === "ac" ? " · AC" : "")));
+  const music = [item.meter, item.bpm && item.bpm + " BPM", item.key].filter(s => s && s !== "—");
+  credit.append(el("small","",music.join(" · ")));
+  const duration = el("time","",Math.floor(n/60)+":"+String(n%60).padStart(2,"0"));
+  duration.dateTime = "PT"+n+"S";
+  row.append(title,credit,duration,links);
+  releases.append(row);
+}
+let view, current = 0;
+function filter(exact = false) {
+  const q = $("#find").value.toLowerCase().trim();
+  let matches = 0;
+  for (const group of $("#" + view).querySelectorAll(".group")) {
+    let visible = 0;
+    const heading = group.querySelector("h3")?.textContent.toLowerCase() || "";
+    for (const row of group.querySelectorAll(".row,.tool")) {
+      row.hidden = exact ? row.firstElementChild.textContent.trim() !== q :
+        !heading.includes(q) && !row.textContent.toLowerCase().includes(q);
+      if (!row.hidden) visible++;
+    }
+    group.hidden = !visible;
+    matches += visible;
+  }
+  $("#matches").textContent = matches ? matches+" of "+counts[view] : "No matches";
+}
+$("#find").oninput = () => {
+  if (location.hash.includes("/")) history.replaceState(null,"","#"+view);
+  filter();
+};
+
+const audio = new Audio();
+const scope = el("div", "wave");
+scope.setAttribute("aria-hidden","true");
+let playing, frame, motion;
+function drawMoon() {
+  const canvas = el("canvas");
+  canvas.id = "moon";
+  canvas.width = 900;
+  canvas.height = 400;
+  canvas.setAttribute("role","img");
+  canvas.setAttribute("aria-label","The first seven strokes of Marimbaba outline the moon and nightcap.");
+  $("#examples").append(canvas);
+  const ctx = canvas.getContext("2d");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const strokes = marks.map(m => {
+    const points = m.pts.map(([x,y]) => [450+(x-28.5)*7.6,200+(y-39)*7.6]);
+    const distances = [0];
+    for(let i=1;i<points.length;i++) {
+      const [a,b] = points[i-1], [x,y] = points[i];
+      distances.push(distances[i-1]+Math.hypot(x-a,y-b));
+    }
+    return { ...m, points, distances };
+  });
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.lineWidth = 5;
+  motion = (time, name) => {
+    const beat = time == null || reduce ? Infinity : time * parseFloat(name) / 60;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for (const m of strokes) {
+      const k = Math.round(Math.min(1,Math.max(0,(beat - m.start) / m.beats)) * 100);
+      const length = m.progress[k] * m.distances.at(-1);
+      ctx.strokeStyle = "rgb("+m.color.join(",")+")";
+      ctx.beginPath();
+      for (const p of m.points) ctx.lineTo(...p);
+      ctx.globalAlpha = .13;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (!length) continue;
+      ctx.beginPath();
+      ctx.moveTo(...m.points[0]);
+      for(let i=1;i<m.points.length;i++){
+        const [a,b] = m.points[i-1], [x,y] = m.points[i];
+        const f = Math.min(1,(length-m.distances[i-1]) / (m.distances[i] - m.distances[i-1]));
+        ctx.lineTo(a+(x-a)*f, b+(y-b)*f);
+        if (f<1) break;
+      }
+      ctx.stroke();
+    }
+  };
+  motion();
+}
+function drawBitmap(painted) {
+  const c = $("#painting") ?? el("canvas");
+  c.width = 256; c.height = 48; c.id = "painting";
+  c.setAttribute("role","img");
+  c.setAttribute("aria-label","Hello encoded as 256 by 48 pixels. The pattern changes when the pitch rises.");
+  const data = Uint8ClampedArray.from(atob(bitmap), c => c.charCodeAt(0));
+  if (painted) {
+    c.setAttribute("aria-label","A one-pixel stripe through the greeting changes three samples every 16 milliseconds.");
+    for (let y=0; y<c.height; y++) data.set(stripe.color,(y*c.width+stripe.column)*4);
+  }
+  c.getContext("2d").putImageData(new ImageData(data,c.width,c.height),0,0);
+  if (!c.isConnected) $("#examples").append(c);
+}
+function drawingStudy(name) {
+  const {line, seconds, notes} = pen[name];
+  const path = "M"+line.map(p => p.join(",")).join(" L");
+  const svg = $("#study");
+  svg.setAttribute("aria-label","One mark, sung as "+notes.map(v=>v===57?"A3":"C4").join(", "));
+  svg.innerHTML = '<path d="'+path+'" stroke="currentColor" stroke-width="4" opacity=".17"/>'+
+    '<path d="'+path+'" class="stroke" stroke="currentColor" stroke-width="4"/>'+
+    '<circle r="5" fill="currentColor"/>';
+  const stroke = svg.querySelector(".stroke"), tip = svg.querySelector("circle");
+  const length = stroke.getTotalLength();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  stroke.style.strokeDasharray = length;
+  motion = time => {
+    const progress = time == null || reduce ? 1 : Math.min(1,time/seconds);
+    const {x,y} = stroke.getPointAtLength(progress*length);
+    tip.setAttribute("cx",x);
+    tip.setAttribute("cy",y);
+    stroke.style.strokeDashoffset = length*(1-progress);
+  };
+  motion();
+}
+function timingStudy(name) {
+  const {band, room} = timings[name];
+  const chart = $("#study");
+  const x = t => 60 + 67*t;
+  chart.setAttribute("aria-label", name + ". The upper row marks the band and the lower row the room.");
+  const ticks = timings["Move both"].band.map(t =>
+    '<path stroke="currentColor" opacity=".18" d="M'+x(t)+' 9v102"/>');
+  const rows = [band, room].map((points, i) => {
+    const y = 34+52*i;
+    return '<text x="6" y="'+(y+4)+'" fill="currentColor" font-size="14">'+(i?"Room":"Band")+'</text>'+
+      points.map(t=>'<path stroke="currentColor" stroke-width="3" d="M'+x(t)+' '+(y-12)+'v24"/>').join("");
+  });
+  chart.innerHTML = ticks.join("")+rows.join("")+'<path id="now" stroke="currentColor" d="M0 7v106" opacity=".55"/>';
+  const marker = chart.querySelector("#now");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  motion = time => marker.setAttribute("transform","translate("+(time == null || reduce ? -20 : x(time))+" 0)");
+  motion();
+}
+
+function draw(name) {
+  if ($("#painting") && view === "paths") drawBitmap(name === "Stripe");
+  if ($("#study") && view === "paths") {
+    if (pen[name]) drawingStudy(name);
+    if (timings[name]) timingStudy(name);
+  }
+  const {ears,shape} = clips[name];
+  const bands = ears || [shape];
+  const bars = bands.map((band,j) => band.map((v,i) => {
+    const h = Math.max(.65, v * .46 / bands.length);
+    const y = (j+.5)*100/bands.length;
+    return '<path stroke="currentColor" stroke-width="2" d="M'+(i*3+1)+' '+(y-h)+'v'+(h*2)+'"/>';
+  }).join(""));
+  scope.innerHTML = '<svg viewBox="0 0 288 100" preserveAspectRatio="none">'+bars.join("")+'</svg><i hidden></i>';
+}
+function reset() {
+  cancelAnimationFrame(frame);
+  if (playing) playing.setAttribute("aria-pressed","false");
+  playing = null;
+  audio.pause();
+  if (motion) motion();
+  const marker = scope.querySelector("i");
+  if (marker) marker.hidden = true;
+}
+function cursor() {
+  const marker = scope.querySelector("i");
+  if (!playing || !marker) return;
+  if (audio.duration) {
+    marker.hidden = false;
+    marker.style.left = 100 * audio.currentTime / audio.duration + "%";
+    if (motion) motion(audio.currentTime,playing.dataset.clip);
+  }
+  frame = requestAnimationFrame(cursor);
+}
+audio.onended = reset;
+function button(name, title) {
+  const b = el("button", "sample", title || name);
+  b.dataset.clip = name;
+  b.setAttribute("aria-pressed","false");
+  b.onclick = async () => {
+    const stop = playing === b;
+    reset();
+    if (stop) return;
+    playing = b;
+    b.setAttribute("aria-pressed","true");
+    draw(name);
+    audio.src = "data:audio/wav;base64," + clips[name].audio;
+    try { await audio.play(); if (playing === b) cursor(); }
+    catch(e) {
+      if (playing === b) { reset(); $("#status").textContent = "This browser could not play the preview."; }
+    }
+  };
+  return b;
+}
+$("#instruments").append(...voices.map(v => button(v)));
+$("#effects").append(button("supersaw","dry"),...fx.map(v => button(v)));
+const destinations = new Map();
+for (const node of document.querySelectorAll("#diagram [data-sound]")) {
+  const label = node.querySelector("text").textContent;
+  const route = node.dataset.sound;
+  destinations.set(label, route);
+  node.setAttribute("role","button");
+  node.setAttribute("tabindex","0");
+  node.setAttribute("aria-label",label + " · " + traces.find(t => t.id === route).title);
+  node.onclick = () => showPath(route);
+  node.onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showPath(route); }
+  };
+}
+for (const edge of document.querySelectorAll("#diagram [data-from]")) {
+  const {from,to,object} = edge.dataset;
+  const row = el("button");
+  row.append(el("span","",from), el("span","",object+"\u00a0→"), el("span","",to));
+  row.onclick = () => showPath(destinations.get(to === "/pop" || from === "Clock" ? from : to));
+  $("#direct").append(row);
+}
+function showPath(id) {
+  go(id);
+  $("#headline").setAttribute("tabindex","-1");
+  $("#headline").focus({preventScroll:true});
+  if (matchMedia("(max-width:1050px)").matches) $("#story").scrollIntoView({block:"start"});
+  else scrollTo(0,0);
+}
+const network = $("#network svg");
+network.setAttribute("role","group");
+network.setAttribute("aria-label","Select a sound path");
+traces.forEach((t,i) => {
+  const b = el("button", "", t.nodes[0]);
+  b.dataset.route = t.id;
+  b.style.setProperty("--color",t.color);
+  $("#compact").append(b);
+  const g = network.querySelector('[data-route="'+t.id+'"]');
+  g.setAttribute("role","button");
+  g.setAttribute("aria-label", t.nodes.join(" to "));
+  g.setAttribute("tabindex","0");
+  b.onclick = g.onclick = () => go(t.id);
+  g.onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(t.id); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = traces[(i + (e.key === "ArrowDown" ? 1 : -1) + traces.length) % traces.length];
+      go(next.id);
+      network.querySelector('[data-route="'+next.id+'"]').focus();
+    }
+  };
+});
+function story() {
+  const t = traces[current];
+  document.body.style.setProperty("--accent",t.color);
+  for (const row of document.querySelectorAll("[data-route]")) row.setAttribute("aria-pressed", String(row.dataset.route === t.id));
+  $("#position").textContent = String(current+1).padStart(2,"0")+" / "+String(traces.length).padStart(2,"0");
+  $("#headline").textContent = t.title;
+  $("#trail").textContent = t.nodes.join(" → ");
+  $("#detail").textContent = t.detail;
+  $("#refs").replaceChildren(...t.refs.map(([name, path]) => anchor(name + " ↗",path)));
+  $("#examples").replaceChildren();
+  if (t.id === "pixels") drawBitmap();
+  if (t.id === "lead") drawMoon();
+  if (t.id === "drawing" || t.id === "take") {
+    const chart = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    chart.id = "study";
+    chart.setAttribute("viewBox","0 0 330 120");
+    chart.setAttribute("role","img");
+    $("#examples").append(chart);
+  }
+  if (t.clips) {
+    draw(t.clips[0]);
+    $("#examples").append(scope);
+    for (const names of t.id === "wrist" ? [[...t.clips.slice(0,2),"Hel","Lo"],["Let go","Hold on","Goodbye"],t.clips.slice(-2)] : [t.clips]) {
+      const controls = el("div","samples");
+      controls.append(...names.map(name => button(name)));
+      $("#examples").append(controls);
+    }
+  }
+}
+$("#step").firstElementChild.onclick = () => go(traces[(current + traces.length - 1) % traces.length].id);
+$("#step").lastElementChild.onclick = () => go(traces[(current + 1) % traces.length].id);
+function render() {
+  const [id, folder] = location.hash.slice(1).split("/");
+  const i = traces.findIndex(t => t.id === id);
+  if (i >= 0) current = i;
+  view = views.some(b => b.dataset.view === id) ? id : "paths";
+  for (const b of views) {
+    b.setAttribute("aria-pressed",String(b.dataset.view === view));
+    $("#" + b.dataset.view).hidden = b.dataset.view !== view;
+  }
+  reset();
+  motion = null;
+  $("#status").textContent = "";
+  document.body.style.removeProperty("--accent");
+  $(".search").hidden = !counts[view];
+  if (counts[view]) {
+    const target = view === "folders" && folder && catalogue.some(t => t.folder === folder);
+    $("#find").value = target ? folder : "";
+    $("#find").placeholder = { folders:"Find a folder or technique", ac:"Find an instrument or connection", tools:"Find a script or module", releases:"Find a track or artist" }[view];
+    filter(Boolean(target));
+    if (target) {
+      scrollTo(0,0);
+      $("#find").focus({ preventScroll: true });
+    }
+  }
+  if (view === "paths") story();
+  if (view === "rack") { draw("supersaw"); $("#rack-wave").append(scope); }
+}
+function go(id) {
+  if (location.hash !== "#"+id) history.pushState(null,"","#"+id);
+  render();
+}
+addEventListener("popstate",render);
+addEventListener("pagehide",reset);
+render();
+addEventListener("load", () => {
+  if (location.hash) requestAnimationFrame(() => scrollTo(0,0));
+});
+</script>
+</body>
+</html>

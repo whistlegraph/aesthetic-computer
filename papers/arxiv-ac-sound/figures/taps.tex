@@ -1,0 +1,15 @@
+\begin{tikzpicture}[x=73pt,y=1pt,text=acdark,font=\sffamily\small]
+\foreach \x in {0,.9,1.8,2.7} {
+  \draw[acdark!30,dashed] (\x,0) -- (\x,35);
+  \draw[acdark!30,dashed] (\x,59) -- (\x,101);
+}
+\foreach \y in {17,82} \draw[acdark!50] (0,\y) -- (2.7,\y);
+\node[anchor=west,text=plum,font=\sffamily\bfseries] at (0,112) {Studio input};
+\node[anchor=west,text=berry,font=\sffamily\bfseries] at (0,47) {Headphone edit};
+\foreach \x in {0,.3,.6,.9,1.2,1.5,1.8,2.1,2.4} \draw[plum,line width=3pt] (\x,72) -- (\x,92);
+\foreach \x in {0,.3901,.8438,1.3717,1.9857} \draw[berry,line width=3pt] (\x,7) -- (\x,27);
+\draw[sea,line width=1.6pt] (2.7,0) -- (2.7,101);
+\node[anchor=east,text=sea,font=\sffamily\bfseries] at (2.75,112) {Chapter V};
+\foreach \x/\v in {0/0,.9/0.9,1.8/1.8,2.7/2.7} \node[below] at (\x,-1) {\v};
+\node at (1.35,-23) {Elapsed seconds};
+\end{tikzpicture}

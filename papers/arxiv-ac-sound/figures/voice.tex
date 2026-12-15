@@ -1,0 +1,15 @@
+\begin{tikzpicture}[x=1.245pt,y=36pt,font=\sffamily\small,text=acdark]
+\fill[acsoftpink] (0,-.96) rectangle (125,.96);
+\fill[acsoftteal] (140,-.96) rectangle (365,.96);
+\draw[acdark!50] (0,0) -- (380,0);
+\input{figures/hello}
+\node[font=\sffamily\bfseries,text=berry] at (62.5,1.28) {hel \(\cdot\) C5 \(\cdot\) 250 ms};
+\node[font=\sffamily\bfseries,text=sea] at (252.5,1.28) {lo \(\cdot\) E5 \(\cdot\) 450 ms};
+\foreach \t in {0,125,140,365,380} \draw[acdark!75] (\t,-1) -- (\t,-1.13);
+\node[below] at (0,-1.13) {0};
+\node[below left,inner sep=1pt] at (125,-1.17) {250};
+\node[below right,inner sep=1pt] at (140,-1.17) {280};
+\node[below left,inner sep=1pt] at (365,-1.17) {730};
+\node[below right,inner sep=1pt] at (380,-1.17) {760};
+\node[below,font=\sffamily\footnotesize] at (239,-1.13) {Time in milliseconds};
+\end{tikzpicture}

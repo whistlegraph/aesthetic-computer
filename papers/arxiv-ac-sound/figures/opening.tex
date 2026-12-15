@@ -1,0 +1,11 @@
+% Chime step indices only, from opening.json.
+\begin{tikzpicture}[x=4.05pt,y=1pt,font=\sffamily\footnotesize,text=acdark]
+\foreach \x in {0,12,24,36,48} \draw[acdark!45] (\x,-7) -- (\x,27);
+\foreach \x/\i in {6/1,18/2,30/3,42/4} \node at (\x,36) {Bar \i};
+\node[anchor=east,font=\sffamily\bfseries\footnotesize,text=sea] at (-1,19) {First};
+\node[anchor=east,font=\sffamily\bfseries\footnotesize,text=berry] at (-1,1) {Edit};
+\foreach \x in {1,2,3,5,6,8,9,11,12,14,15,17,18,21,22,23,25,26,27,29,30,32,33,35,36,38,39,41,42}
+ \fill[sea] (\x+.25,14) rectangle (\x+.75,24);
+\foreach \x in {9,10,16,17,18,25,26,27,29,30,37,38,39,41,42,44,45,47}
+ \fill[berry] (\x+.25,-4) rectangle (\x+.75,6);
+\end{tikzpicture}

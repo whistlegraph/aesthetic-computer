@@ -1,0 +1,16 @@
+% Channel readout, last row. Offset–one indexing. Alpha is ignored here.
+\begin{tikzpicture}[x=27pt,y=1pt,font=\sffamily\small,text=acdark]
+\definecolor{keepgray}{RGB}{128,128,128}
+\definecolor{lastred}{RGB}{128,0,0}
+\foreach \c/\v in {1/keepgray,2/keepgray,3/keepgray,4/lastred,5/black,6/black,7/black,8/black}{
+  \fill[\v] (\c-.48,0) rectangle (\c+.48,22);
+  \node[font=\sffamily\footnotesize] at (\c,32) {\the\numexpr\c+124\relax};
+}
+\node at (4.5,48) {RGB values in row 48};
+\draw[sea,thick] (2,-3) -- (2,-11);
+\draw[berry,thick] (4,-3) -- (4.5,-11);
+\draw[acdark,thick] (7,-3) -- (7,-11);
+\node[font=\sffamily\bfseries\footnotesize,text=sea] at (2,-20) {128, 128, 128};
+\node[font=\sffamily\bfseries\footnotesize,text=berry] at (4.5,-20) {128, 0, 0};
+\node[font=\sffamily\bfseries\footnotesize] at (7,-20) {0, 0, 0};
+\end{tikzpicture}

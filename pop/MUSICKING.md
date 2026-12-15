@@ -25,7 +25,7 @@ end-to-end song generators.**
 | Listen | [pop.aesthetic.computer/releases](https://pop.aesthetic.computer/releases/) · [Aesthetic Dot Computer on Spotify](https://open.spotify.com/artist/7hqUS0ZErVZ3JzdeBEEgDr) · [Whistlegraph Dot Org on Spotify](https://open.spotify.com/artist/04nh3YCovvkIOnefkCi7Hx) |
 | Watch | [Whistlegraph TV](https://tv.whistlegraph.org) (24/7) · [YouTube](https://www.youtube.com/@aesthetic.computer) |
 | Hear | AC Readings podcast, RSS `https://feeds.buzzsprout.com/2628235.rss` |
-| Read | [`pop/SCORE.md`](SCORE.md) · [`pop/RELEASES.md`](RELEASES.md) · [`pop/MASTERING.md`](MASTERING.md) · [`spinging/README.md`](../spinging/README.md) |
+| Read | [AC Sound feature map](README.md) · [`pop/SCORE.md`](SCORE.md) · [`pop/RELEASES.md`](RELEASES.md) · [`pop/MASTERING.md`](MASTERING.md) · [`spinging/README.md`](../spinging/README.md) |
 
 ---
 

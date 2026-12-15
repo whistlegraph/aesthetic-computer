@@ -1,0 +1,11 @@
+\begin{tikzpicture}[x=16.4pt,y=1pt,font=\sffamily\small,text=acdark]
+\foreach \x in {0,3,6,9,12} \draw[acdark!35] (\x,1) -- (\x,69);
+\foreach \x in {1,2,4,5,7,8,10,11} \draw[acdark!30] (\x,1) -- (\x,6);
+\foreach \t/\d/\v/\p in {0/1/57/C5,1/1/41/A4,2/1/12/F4,3/3/12/F4,6/1.5/41/A4,7.5/1.5/27/G4,9/3/12/F4}{
+ \fill[leaf,rounded corners=2pt] (\t+.05,\v-6.5) rectangle (\t+\d-.05,\v+6.5);
+ \node[white,font=\sffamily\bfseries\footnotesize,inner sep=0pt] at (\t+.5*\d,\v) {\p};
+}
+\foreach \x/\n in {1.5/1,4.5/2,7.5/3,10.5/4} \node at (\x,80) {Bar \n};
+\foreach \x in {0,3,6,9,12} \node at (\x,-10) {\x};
+\node[anchor=east,font=\sffamily\footnotesize] at (-.37,-10) {Beat};
+\end{tikzpicture}

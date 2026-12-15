@@ -1,0 +1,37 @@
+% Source-level connections. Every arrow names the object at the crossing.
+\begin{tikzpicture}[x=1pt,y=-1pt,font=\sffamily\small,
+  unit/.style={rounded corners=4pt,minimum width=92pt,minimum height=27pt,inner sep=3pt,
+   align=center,text=white,fill=#1,font=\sffamily\bfseries},
+  flow/.style={draw=acdark,line width=1pt,-{Stealth[length=5pt,width=5pt]}},
+  cargo/.style={text=acdark,font=\sffamily\footnotesize,inner sep=1pt,above=1.8pt}]
+\node[unit=sea] (mic) at (0,0) {stample};
+\node[unit=sea] (pat) at (136,0) {notepat};
+\node[unit=sea] (bios) at (272,0) {Web Audio};
+\node[unit=sea] (tape) at (408,0) {Tape};
+\draw[flow] (mic) -- node[cargo]{pixels} (pat);
+\draw[flow] (pat) -- node[cargo]{notes} (bios);
+\draw[flow] (bios) -- node[cargo]{audio} (tape);
+\node[unit=leaf] (mb) at (0,47) {Menu Band};
+\node[unit=leaf] (ed) at (136,47) {Take editor};
+\node[unit=leaf] (studio) at (272,47) {/pop score};
+\node[unit=ochre] (master) at (408,47) {Master};
+\draw[flow] (mb) -- node[cargo]{MIDI} (ed);
+\draw[flow] (ed) -- node[cargo]{stems} (studio);
+\draw[flow] (studio) -- node[cargo]{mix} (master);
+\node[unit=berry] (wrist) at (0,102) {Rax wrist};
+\node[unit=berry] (vox) at (136,102) {AesthetiVox};
+\node[unit=berry] (bake) at (272,102) {raxsfx};
+\node[unit=ochre] (catalog) at (408,102) {Catalogue};
+\draw[flow] (wrist) -- node[cargo]{speech} (vox);
+\draw[flow] (vox) -- node[cargo]{voice} (bake);
+\draw[flow] (bake) -- node[right=2pt,font=\sffamily\footnotesize]{WAV} (studio);
+\draw[flow] (master) -- node[left=2pt,font=\sffamily\footnotesize]{approved track} (catalog);
+\node[unit=berry] (world) at (0,173) {Rax world};
+\node[unit=ochre] (air) at (136,173) {Rax Radio};
+\node[unit=sea] (clock) at (272,173) {Clock};
+\node[unit=ochre] (juke) at (408,173) {music \(\cdot\) juke};
+\draw[flow] (air) -- node[cargo]{stream} (world);
+\draw[flow] (clock) -- node[cargo]{24\,s} (air);
+\draw[flow] (catalog) -- node[right=1pt,font=\sffamily\footnotesize]{list} (juke);
+\draw[flow,rounded corners=5pt] ([xshift=-22pt]catalog.south) -- (386,137) -- node[cargo]{playlist} (136,137) -- (air);
+\end{tikzpicture}

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 585" font-family="Arial, sans-serif" font-size="22" font-weight="600" fill="#342c3e">
+  <title>AC Sound</title><desc>Nine paths connecting performance, composition, recording and listening. Each row reads from left to right.</desc>
+  <g transform="translate(0 2)" data-route="wrist">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#fffcf6"/>
+    <path fill="#a13470" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">01</text>
+    <text x="185" y="37" text-anchor="middle">Rax wrist</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#a13470" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">AesthetiVox</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#a13470" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">raxsfx</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#a13470" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">gunrunmicro</text></g>
+<g transform="translate(0 67)" data-route="pixels">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#f5f1ed"/>
+    <path fill="#165e76" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">02</text>
+    <text x="185" y="37" text-anchor="middle">Mic or image</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#165e76" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">stample</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#165e76" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">RGB pixels</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#165e76" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">notepat</text></g>
+<g transform="translate(0 132)" data-route="play">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#fffcf6"/>
+    <path fill="#165e76" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">03</text>
+    <text x="185" y="37" text-anchor="middle">Keys or code</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#165e76" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">Piece API</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#165e76" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">Speaker</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#165e76" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">Tape + replay</text></g>
+<g transform="translate(0 197)" data-route="drawing">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#f5f1ed"/>
+    <path fill="#a13470" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">04</text>
+    <text x="185" y="37" text-anchor="middle">Whistlegraph</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#a13470" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">Pen turns</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#a13470" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">Syllable plan</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#a13470" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">Sung line</text></g>
+<g transform="translate(0 262)" data-route="take">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#fffcf6"/>
+    <path fill="#14634e" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">05</text>
+    <text x="185" y="37" text-anchor="middle">Menu Band</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#14634e" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">MIDI + stems</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#14634e" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">Beat grid</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#14634e" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">Arrangement</text></g>
+<g transform="translate(0 327)" data-route="lead">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#f5f1ed"/>
+    <path fill="#14634e" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">06</text>
+    <text x="185" y="37" text-anchor="middle">Marimbaba</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#14634e" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">50 cells</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#14634e" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">Strudel</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#14634e" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">56 or 84 BPM</text></g>
+<g transform="translate(0 392)" data-route="room">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#fffcf6"/>
+    <path fill="#674b99" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">07</text>
+    <text x="185" y="37" text-anchor="middle">11 chapters</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#674b99" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">Seat positions</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#674b99" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">Room model</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#674b99" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">Headphones</text></g>
+<g transform="translate(0 457)" data-route="release">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#f5f1ed"/>
+    <path fill="#824b18" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">08</text>
+    <text x="185" y="37" text-anchor="middle">Studio mix</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#824b18" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">Master + audit</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#824b18" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">Catalogue</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#824b18" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">music · juke</text></g>
+<g transform="translate(0 522)" data-route="radio">
+    <rect x="2" y="1" width="1076" height="58" rx="6" fill="#fffcf6"/>
+    <path fill="#824b18" d="M7 1h50v58H7q-5 0-5-5V6q0-5 5-5"/>
+    <text x="29" y="37" text-anchor="middle" fill="white" font-size="20" font-family="monospace">09</text>
+    <text x="185" y="37" text-anchor="middle">Clock</text><path d="M295 30h38m-8 -7l8 7 -8 7" stroke="#824b18" stroke-width="2.5" fill="none"/><text x="445" y="37" text-anchor="middle">24 s excerpt</text><path d="M555 30h38m-8 -7l8 7 -8 7" stroke="#824b18" stroke-width="2.5" fill="none"/><text x="705" y="37" text-anchor="middle">Rax Radio</text><path d="M815 30h38m-8 -7l8 7 -8 7" stroke="#824b18" stroke-width="2.5" fill="none"/><text x="965" y="37" text-anchor="middle">Rax world</text></g>
+</svg>

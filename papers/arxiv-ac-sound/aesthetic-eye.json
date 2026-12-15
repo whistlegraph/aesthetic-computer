@@ -1,0 +1,264 @@
+{
+  "schema": 1,
+  "paper": "AC Sound",
+  "pdf": "ac-sound.pdf",
+  "expectedFigures": 3,
+  "expectedDiagrams": 9,
+  "figures": [
+    {
+      "id": "hello-bitmap",
+      "page": 4,
+      "crop": [
+        0.09216,
+        0.24848,
+        0.38922,
+        0.06439
+      ],
+      "design": "pass",
+      "checks": {
+        "scale": "pass",
+        "legibility": "pass",
+        "evidenceDominance": "pass",
+        "crop": "pass",
+        "captionFit": "pass"
+      },
+      "notes": "All 48 rows are visible across a single column. The last active pixel is enlarged in the channel diagram directly below."
+    },
+    {
+      "id": "moon-detail",
+      "page": 4,
+      "crop": [
+        0.56569,
+        0.66667,
+        0.12745,
+        0.12273
+      ],
+      "design": "pass",
+      "checks": {
+        "scale": "pass",
+        "legibility": "pass",
+        "evidenceDominance": "pass",
+        "crop": "pass",
+        "captionFit": "pass"
+      },
+      "notes": "The early crop removes only unmarked paper. Both tips of the crescent, the cap and its circle are intact."
+    },
+    {
+      "id": "moon-complete",
+      "page": 4,
+      "crop": [
+        0.70196,
+        0.66667,
+        0.16176,
+        0.12273
+      ],
+      "design": "pass",
+      "checks": {
+        "scale": "pass",
+        "legibility": "pass",
+        "evidenceDominance": "pass",
+        "crop": "pass",
+        "captionFit": "pass"
+      },
+      "notes": "The whole drawing and all margins survive. The crescent and cap are easy to locate beside their detail."
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "wrist-illustration",
+      "page": 1,
+      "crop": [
+        0.25686,
+        0.11364,
+        0.48627,
+        0.37348
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "The complete strap and cone fit inside the square. The image separates the title from the question. This is an illustration without data labels or connecting edges."
+    },
+    {
+      "id": "paths",
+      "page": 2,
+      "crop": [
+        0.08039,
+        0.06136,
+        0.83431,
+        0.26364
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Payloads fit between boxes. The return from the catalogue passes under the vocal path without crossing the WAV arrow."
+    },
+    {
+      "id": "voice",
+      "page": 3,
+      "crop": [
+        0.09216,
+        0.06439,
+        0.81569,
+        0.14091
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "The two runs have separate note labels and distinct start and end times. Both gaps are visible and the last two tick labels have room."
+    },
+    {
+      "id": "voice-table",
+      "page": 3,
+      "crop": [
+        0.08137,
+        0.23864,
+        0.83725,
+        0.11742
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "All seven headers fit. The four rows line up by sample count and the zeroes and shifted errors are easy to compare."
+    },
+    {
+      "id": "opening",
+      "page": 3,
+      "crop": [
+        0.52451,
+        0.72879,
+        0.37941,
+        0.06818
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "The two labelled rows share four bar divisions. The thin rules remain separate from the heavier chime strokes."
+    },
+    {
+      "id": "pixels",
+      "page": 4,
+      "crop": [
+        0.1,
+        0.31288,
+        0.36765,
+        0.10379
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Pixel 128 sits at the boundary of gray and black. Three leaders end under their swatches and clear the numbers."
+    },
+    {
+      "id": "beats",
+      "page": 4,
+      "crop": [
+        0.52059,
+        0.25227,
+        0.38431,
+        0.13182
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "All seven note names are legible. Each block stays inside its beat interval. The two successive F4 attacks remain separate."
+    },
+    {
+      "id": "room",
+      "page": 5,
+      "crop": [
+        0.13627,
+        0.25,
+        0.29804,
+        0.18258
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "The raised front label clears the ring. All five outer numbers and the held seat remain distinct from the listener."
+    },
+    {
+      "id": "taps",
+      "page": 5,
+      "crop": [
+        0.53431,
+        0.29697,
+        0.35392,
+        0.19091
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Two aligned timelines use the same origin and a single end rule. The dashed ticks are light enough to distinguish from both rows of taps."
+    }
+  ],
+  "visualInference": true,
+  "pdfSha256": "e93b3acb0ba4a5ab01312d47f66cd7b576b7eb2aa9d36e8f557e1ef1b6ea0325",
+  "reviewedAt": "2026-12-15T21:55:52Z",
+  "reviewer": {
+    "kind": "visual-inference",
+    "agent": "Codex"
+  },
+  "brand": {
+    "canonicalName": "Aesthetic.Computer",
+    "dotColor": "#B44887",
+    "design": "pass",
+    "checks": {
+      "period": "pass",
+      "dotColor": "pass"
+    }
+  }
+}

@@ -1,0 +1,299 @@
+% !TEX program = xelatex
+% Source notes, scope, and runnable comparisons are in the adjacent README.
+\documentclass[10pt,letterpaper,twocolumn]{article}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{fontspec}
+\setmainfont{Latin Modern Roman}[Extension=.otf,UprightFont=lmroman10-regular,BoldFont=lmroman10-bold,ItalicFont=lmroman10-italic,BoldItalicFont=lmroman10-bolditalic]
+\setsansfont{Latin Modern Sans}[Extension=.otf,UprightFont=lmsans10-regular,BoldFont=lmsans10-bold,ItalicFont=lmsans10-oblique]
+\setmonofont{Latin Modern Mono}[Extension=.otf,UprightFont=lmmono10-regular,Scale=.85]
+\newfontfamily\acbold{ywft-processing-bold}[Path=../../system/public/type/webfonts/,Extension=.ttf]
+\newfontfamily\aclight{ywft-processing-light}[Path=../../system/public/type/webfonts/,Extension=.ttf]
+\usepackage{xcolor,graphicx,titlesec,fancyhdr,tikz,caption}
+\usepackage[protrusion=false]{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref,xurl}
+\usepackage{../ac-paper-table}
+\usepackage{../ac-source-bundle}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{acpink}{RGB}{180,72,135}
+\definecolor{acpurple}{RGB}{120,80,180}
+\definecolor{acdark}{RGB}{64,56,74}
+\definecolor{acgray}{RGB}{119,119,119}
+\definecolor{berry}{RGB}{151,43,99}
+\definecolor{sea}{RGB}{11,97,110}
+\definecolor{leaf}{RGB}{27,99,76}
+\definecolor{plum}{RGB}{99,65,144}
+\definecolor{ochre}{RGB}{126,74,21}
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{\mbox{Aesthetic{\acdot}Computer}}
+\newcommand{\code}[1]{\texttt{\nolinkurl{#1}}}
+\newcommand{\piece}[1]{\href{https://aesthetic.computer/#1}{\texttt{#1}}}
+\newcommand{\pop}{\texttt{/pop}}
+\newcommand{\np}{\emph{Note(s)pat(ial)}}
+\hypersetup{colorlinks=true,linkcolor=acpurple,urlcolor=acpurple,citecolor=acpurple,pdftitle={AC Sound},pdfauthor={@jeffrey},pdfsubject={Instruments, scores, recording and release in Aesthetic.Computer}}
+\titleformat{\section}{\normalfont\bfseries\normalsize\raggedright\uppercase}{\thesection.}{.5em}{}
+\titlespacing{\section}{0pt}{1em}{.35em}
+\titleformat{\subsection}{\normalfont\bfseries\small\raggedright}{\thesubsection}{.5em}{}
+\titlespacing{\subsection}{0pt}{.7em}{.22em}
+\captionsetup{font=small,labelfont={bf,color=acdark},labelsep=period,justification=raggedright,singlelinecheck=false,skip=5pt,hypcap=false}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}
+\fancyhead[C]{\footnotesize\color{acpink}\textit{Working Draft --- not for citation}}
+\fancyfoot[C]{\footnotesize\thepage}
+\AddToHook{shipout/background}{\begin{tikzpicture}[remember picture,overlay]
+\node[rotate=45] at (current page.center) {\aclight\fontsize{66}{72}\selectfont\color{acpink!7!white} WORKING DRAFT};
+\end{tikzpicture}}
+\setlength{\columnsep}{1.8em}
+\setlength{\parskip}{.24em}
+\setlength{\textfloatsep}{10pt}
+\setlength{\intextsep}{9pt}
+\setlength{\dbltextfloatsep}{12pt}
+\renewcommand{\dbltopfraction}{.92}\renewcommand{\topfraction}{.92}
+\renewcommand{\textfraction}{.08}
+\renewcommand{\bibfont}{\footnotesize}
+\setlength{\bibsep}{2.5pt}
+\emergencystretch=1.35em
+\tolerance=1300
+\hyphenpenalty=180
+\raggedbottom
+\clubpenalty=10000
+\widowpenalty=10000
+\InputIfFileExists{version}{}{\newcommand{\paperhash}{7f66545882+}\newcommand{\paperrev}{1}}
+\InputIfFileExists{history}{}{\newcommand{\paperhistory}{}}
+\begin{document}
+\twocolumn[{
+\begin{center}
+{\acbold\fontsize{31}{35}\selectfont\color{acdark}AC Sound}\par
+\smallskip
+\includegraphics[width=.575\textwidth]{figures/cover.png}\par
+\medskip
+{\itshape\fontsize{15}{18}\selectfont\color{acpink}What has to travel with a sound?}\par
+\vspace{.55em}
+{\small\href{https://prompt.ac/@jeffrey}{@jeffrey} \,$\cdot$\, \ac{} \,$\cdot$\, December 15, 2026 \,$\cdot$\, ORCID \href{https://orcid.org/0009-0007-4460-4913}{0009-0007-4460-4913}}\par
+\vspace{.4em}
+{\color{acpink}\rule{\textwidth}{1.2pt}}
+\end{center}
+\begin{quote}\small\noindent\textbf{Abstract.}
+I followed music between the browser, the studio and a room of laptops at \ac{}. Four sung phrases matched sample for sample after a common export. Turning one phrase into a painting exposed a missing piece of information. Without its length, the decoder returned 386 extra samples. Two arrangements and a drawing kept the same fifty cells of a melody. A headphone edition kept eleven chapter times while changing what happens between chapters. These comparisons give me a practical rule for building an instrument. Save what the next player will need to change.
+\end{quote}
+\vspace{.35em}
+}]
+
+\section{Hello}\label{sec:hello}
+Scroll the wheel one notch at a time in \piece{rax}. A little drone comes off your wrist singing \emph{let, go, hel, lo}. Stop after \emph{hel}. The next syllable waits for you.
+
+In a working edit of the dance track \emph{gunrunmicro}, the same voice comes in on beat two. There is no wheel in the studio. Who decides when \emph{lo} starts?
+
+I can hand you a file of the greeting. You can put it on the beat, pitch it up or play it backward. To get your finger back between the two syllables, it helps to know how the thing was made.
+
+\newpage
+\section{A test for a copy}\label{sec:copy}
+Laurie Spiegel describes composing a program that can keep making music. There is also a recording of \emph{A Harmonic Algorithm 2020}, and a later performance with a new distribution of the sound in the room~\citep{spiegel}. Each gives a different answer to a request for a copy.
+
+I tried four such requests on the December 15 working tree~\citep{core}. The code includes a new Rax exporter still in development. First I map the instruments. Then I ask for the sound of the watch, a picture I can play, the lead of a lullaby and a seat in a concert.
+
+\twocolumn[{
+\begin{minipage}{\textwidth}
+\centering
+\input{figures/paths}
+\captionof{figure}{A sound can leave Rax as a sung sample and music can come back over the radio. The arrows name what one program can give another. An approval still separates a working mix from a catalogue track. The wrist edit has yet to cross that line.}\label{fig:paths}
+\end{minipage}
+\vspace{1em}
+}]
+\section{Drawing and playing}\label{sec:play}
+I made the first Whistlegraph in 2019~\citep{whistlegraph}. A line could get longer if you had the breath for it. Camille Klein, Alex Freundlich and I kept the score, rehearsal material and performance of \emph{The Longest Whistlegraph Ever (so far)} together in 2022~\citep{rhizome}. You can see how we did it, then try the drawing yourself.
+
+On the computer the two directions are useful. In \piece{song}, press a key to sound the next syllable and draw its stroke. Hold and drag to bend it. In the studio's Whistlegraph reader, start with the drawing. A turn of at least $30^\circ$ can divide one mark into gestures. One syllable can visit several pitches. A singer gets the resulting plan.
+
+The dates at the heads of four source files tell some of the story. In 2022, \piece{tracker}, developed with Oliver Laumann and Mija Milovic, has twelve tones on a grid. In 2023, \piece{song} pairs notes with words. In 2024, \piece{notepat} puts the scale under your fingers~\citep{notepat}. In 2025, \piece{stample} lets you spread a recording across the pads. You can use the same fingers to play a picture of the recording.
+
+\subsection{Playing somewhere else}
+Send a note from notepat and \piece{notepat-tv} displays its name in yellow on another screen. An Ableton Live device can put the browser instrument inside a track. Another device gives events from the game Oskiewar their own MIDI notes, 36 through 56. Its drum rack arrives empty. You decide what each event sounds like.
+
+TrackDrum sends a different instruction. Where did your finger land on the drumhead? Which fingers were still resting on it? Those fingers damp some of the vibrations that the strike sets off. The shape of the contact matters here.
+
+\newpage
+\section{What a take keeps}\label{sec:take}
+A piece can ask the browser for a note, a sample or the microphone. A sound processor runs in the Web Audio graph~\citep{web}. The piece can read the amplitude back and draw with it. In KidLisp, a bell can be the subject of the picture and the force moving it. Tape keeps sound and frames on one timeline. Share the tape and a short code recalls that particular performance.
+
+Menu Band, a keyboard instrument in the Mac menu bar, gives the studio another choice. A take can have both a list of notes in MIDI and separate audio tracks called stems. The editor measures beats from the chord player's attacks. It moves the room microphone with the percussion. Moving only the drum track would leave a ghost of the old beat in the room track.
+
+The distinction matters at the microphone too. \piece{baktok} can turn your recording around. \piece{whistle} takes a pitch contour and plays it on sine waves. You can recover a tune from those sines. You would have a hard time recovering the room.
+
+Figure~\ref{fig:paths} follows these decisions into \pop{}, the music studio in the source tree. There the vocal editor lets me adjust which bit of a take belongs to a syllable. The chart editor stores a second set of numbers, the beat to play it on and how long to hold it.
+
+That is enough information to change the vowel without dragging the breath in front of it across the bar line. A stereo recording gives me the breath and the vowel already mixed with the band.
+
+Try the vocoder in the listening map. The synthesizer plays C and E. Give it the drone's spoken “hello” as a second input. Now you can hear a pair of vowels in the buzz.
+
+\twocolumn[{
+\begin{minipage}{\textwidth}
+\centering
+\input{figures/voice}
+\captionof{figure}{The joined “hello” before it enters the mix. Each strip spans the lowest and highest amplitude in two milliseconds. The singer leaves 30 ms after each syllable, including the last. The gaps show up as white space.}\label{fig:voice}
+\begin{actable}[colback=acsoftteal]{X|X|X|r|r|r|r}
+\acth{Line} & \acth{First note} & \acth{Second note} & \acth{24 kHz} & \acth{48 kHz} & \acth{Unequal} & \acth{Shifted} \\ \hline
+Let go & G4, 260 ms & C5, 420 ms & 17,760 & 35,518 & 0 & 31,634 \\ \hline
+Hello & C5, 250 ms & E5, 450 ms & 18,240 & 36,478 & 0 & 32,264 \\ \hline
+Hold on & C5, 300 ms & G4, 420 ms & 18,720 & 37,438 & 0 & 33,119 \\ \hline
+Goodbye & G4, 260 ms & C4, 480 ms & 19,200 & 38,398 & 0 & 34,291
+\end{actable}
+\captionof{table}{Mono samples in each browser buffer and studio file. The last two columns count disagreements after converting the browser copy to the file format, first aligned and then one sample late.}\label{tab:voice}
+\end{minipage}
+\vspace{1em}
+}]
+\section{The same singer twice}\label{sec:wrist}
+The drone has sixteen lines of speech. Four have tunes for leaving the wrist and coming home. For “hello” the score gives \texttt{hh ah} a C and \texttt{l ow} the E above it. A program makes speech sounds from these instructions. AesthetiVox uses the WORLD vocoder~\citep{world} to set pitch and duration. While the singer warms up, the drone can speak.
+
+The browser saves each syllable alone and the two together. The wheel plays the singles. The answer to Section~\ref{sec:hello} is in the joined copy. The second syllable starts 280 milliseconds after the first, whatever the tempo of the band.
+
+I ran the Rax module and its worker in Chrome 159, feeding it only local code. I captured the four complete buffers before playback. I also ran a fresh copy of the studio exporter under Node 24, limiting its output to the same four lines. Both paths use the same WebAssembly singer. The test asks whether two ways of calling it agree.
+
+\subsection{What the test can catch}
+Both programs have to find the start and end of each sound, give it to the singer and put the result back in order. A change to the silence threshold in one program would change what the singer gets. A missing gap at the end would change the number of samples even if the sung part agreed.
+
+There is a blind spot. If I write the wrong note in the shared score, both programs will happily sing it. Listen to the way out and the way home. One climbs from G through C to E. The other descends to the C an octave below.
+
+\newpage
+\subsection{Comparing the files}
+For each adjacent pair of browser samples, I wrote the first value and the midpoint. This makes $2(N-1)$ values for $N$ inputs. A peak of 0.89 and rounding to signed 16-bit integers reproduce the export. For “hello” that leaves two fewer samples than doubling 18,240 would suggest.
+
+Every one of the 147,832 positions agreed. I delayed the converted copy one sample, put a zero in front and dropped the end. Now 131,308 positions differed (Table~\ref{tab:voice}). Silence can match even when a sound is late.
+
+\subsection{Putting it on the beat}
+At 124 beats per minute, the second beat falls at 483.87 ms. The first Rax edit of \emph{gunrunmicro} puts “hello” 1.5 ms ahead of it, just before a high E chime. Near the end “goodbye” goes up a whole step.
+
+I ran a second arranging function on the same opening. It kept the greeting on beat two and moved the first chime to beat four. The two notes of the voice now have the room to finish.
+
+\begin{figure}[h]
+\centering
+\input{figures/opening}
+\caption{One stroke per chime. The first score starts with eight attacks. The revision builds the tune in groups of two, three, five and eight.}\label{fig:opening}
+\end{figure}
+
+The listening map plays the two bell parts on a marimba with the same vocal sample. The match in Table~\ref{tab:voice} ends before this choice of instrument, arrangement or room.
+
+\clearpage
+\section{The last pixel}\label{sec:pixels}
+Daphne Oram used drawings on glass and film to describe waveforms and how to play them~\citep{oram}. In AC a picture can be the instructions, as in a Whistlegraph, or the recording itself. I put the greeting from Figure~\ref{fig:voice} through the second kind of picture.
+
+I divided each signed value by 32,768 to get a sample $x$. The encoder writes the nearest integer to $127.5(x+1)$. Three successive samples go into the red, green and blue channels of a pixel. At 256 pixels across, the greeting takes 48 rows.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.94\linewidth]{figures/hello.png}\par\smallskip
+\input{figures/pixels}
+\caption{The greeting as a bitmap, then eight pixels at its end with transparency ignored. Silence encodes as gray. Pixel 128 holds one last sample in red. The following pixels have zero in all four channels, including opacity.}\label{fig:pixels}
+\end{figure}
+
+\subsection{How long is a picture?}
+With the original length, I got 36,478 samples back. The largest absolute error was $1/255$, half a step on the eight-bit scale. The root mean square error was 0.00244. The length was right even though the sample values had changed.
+
+I then told the player I had an ordinary painting. It read all $256\times48\times3=36{,}864$ values. The first 36,478 agreed with the other reading. Each of the remaining 386 was $-1$. That is eight milliseconds at full negative amplitude. I checked the numbers in memory and left that tail out of the listening examples.
+
+I saved the image as a PNG and read it back. Every byte of the four channels survived. The ambiguity in Figure~\ref{fig:pixels} is already present before saving. The general painting reader ignores opacity. Even if it skipped every transparent pixel, the last opaque one would still have two channels too many.
+
+Reading every pixel makes sense for a painter who put black there on purpose. For a recording, keep the sample count and rate with the picture.
+
+Try one more edit. Paint a single vertical stripe through the image. At this width the same mark interrupts the sound every 768 samples. At 48 kHz that is once every 16 milliseconds.
+
+\newpage
+\section{A lullaby in a hurry}\label{sec:lead}
+I wanted to play the lead of \emph{Marimbaba} faster. One way would be to speed up the record. That would speed up the room sound too. Here the part I can change is a list of pitches and beat lengths, written down before the mallets strike.
+
+I read the original text score and separately parsed the melody written into each of two Strudel programs. A cell is an ordered list of pitches with one duration. No pitches means a rest. Two pitches at once still count as one cell.
+
+\begin{figure}[h]
+\centering
+\input{figures/bars}
+\caption{The first twelve beats use seven cells. Strike F4 again at the second bar line and let it ring for three beats. The two notes of bar three each last a beat and a half.}\label{fig:bars}
+\end{figure}
+
+\subsection{What matched}
+All fifty cells agreed in both versions, down to a six-beat G5 and B-flat5 together and three beats of rest at the end. In Strudel, the number after \texttt{@} sets a relative duration~\citep{strudel}. The programs spread the melody over 24 cycles of three beats each.
+
+At 56 beats a minute the written part lasts 77.14 seconds. At 84 it lasts 51.43. The catalogue gives the finished record 83.57 seconds. A player who tried to infer the beat from that duration alone would start too slowly.
+
+The third copy, \piece{marimbagraph}, keeps all fifty cells too. It plays sine waves. The pen moves fast at the attack, then thins as the note dies away.
+
+\begin{figure}[h]
+\centering
+\includegraphics[height=90pt,trim=41bp 202bp 302bp 72bp,clip]{figures/marimbagraph-12.png}\hspace{10pt}
+\includegraphics[height=90pt]{figures/marimbagraph-72.png}
+\caption{The first seven cells draw the crescent and cap, shown in detail. The finished score has 49 marks. The two-note chord draws one long breath. The rest lifts the pen.}\label{fig:moon}
+\end{figure}
+
+I compared scores, without running the Strudel editor. The listening map plays Figure~\ref{fig:bars} on one marimba at both speeds. In \href{https://pat.aesthetic.computer/marimbaba-orbit}{Orbit}, the accompaniment changes too.
+
+\clearpage
+\section{A seat in the middle}\label{sec:room}
+In Mieko Shiomi's \emph{Spatial Poem No.~1}, someone writes a word on a card, puts it somewhere and sends word of the placement back. The place becomes part of the work~\citep{shiomi}. Where should a note come from when you play the piece again?
+
+I wrote \np{} for six laptops at CultureHub LA. Five sit around the audience. I hold the sixth. A subwoofer sits at the front. The laptops run AC Native. A common cue starts the score. Each machine plays its own part~\citep{plork}.
+
+\begin{figure}[h]
+\centering
+\input{figures/room}
+\caption{The mix puts a listener at the center. Five directions are spaced $72^\circ$ apart. Seat 6 sounds close and straight ahead. The sub shares the direction of seat 1. Distances are schematic.}\label{fig:room}
+\end{figure}
+
+Six computers tell you little about how many people can change the music. Knotts and Collins count musicians when they define a laptop ensemble~\citep{knotts}. Here the number six counts places a sound can come from.
+
+For the headphone mix I use filters measured at the ears of a model head~\citep{kemar}. The result offers one position in an imagined room. Like the new diffusion of Spiegel's work~\citep{spiegel}, this is another staging. A microphone in the audience would also have picked up the audience.
+
+\subsection{The same ears in the browser}
+The studio has two recipes. The first places the seats around the head. The second models the small speakers, their fans and the reflections of a room with a 1.1-second reverberation time. It also changes the score. Comparing those two mixes by ear cannot tell me how much difference the score edit alone made.
+
+In the browser, a short interface sound can call on those same ears. The speaker module keeps a selection of the measured filters at three angles to the right, above and below the listener. A tap and a thirteen-minute suite share a very specific piece of equipment.
+
+\newpage
+\section{Which six parts?}\label{sec:doors}
+Two files have the same eleven chapters, 32 lanes and 774.4119-second duration. The September 24 stress report describes 10,739 events and 128 General MIDI programs. That matches the version named \texttt{gm128-fx-kick}. All six machines finished. The report gives no file digest and no measurement of simultaneous acoustic arrival.
+
+The studio editor reads the unsuffixed score. It has 13,241 events. I ran the editor on a copy and compared complete events within each lane, counting duplicates. The output has 13,229 events. Exactly 13,206 rows agree. That leaves 35 rows unique to the input and 23 to the output. Changing a duration counts once on each side.
+
+\begin{figure}[h]
+\centering
+\input{figures/taps}
+\caption{The last 2.7 seconds of the Chase. After one common tap, eight even taps give way to four that slow down. The final interval is one beat at the new tempo of 84.}\label{fig:taps}
+\end{figure}
+
+Each tap uses three events. Four fewer taps explain all twelve missing rows. The other edits let A and C ring into the next chord, hold a low C as the Lullaby arrives and carry an F to the first beat of the Climb. Two chords start swelling 2.2 and 2.4 seconds early. All eleven chapter starts stay put.
+
+Look at the taps in seconds. The first score gives the player 0.300 between attacks right up to the change of tempo. In the edit, the intervals grow from 0.390 to 0.454, 0.528 and 0.614. The last gap lasts 0.714. By the time the new music arrives, its pulse is already in your ear.
+
+I used the short noise component of each tap to find its onset. Then I played those times on a single click, with a lower tone on the next downbeat. That is the comparison I put in the listening map. It takes away the changes of speaker, room and pitch. A test of chapter times alone would miss every edit in Figure~\ref{fig:taps}.
+
+\clearpage
+\section{Back into the world}\label{sec:release}
+A studio in this project is a collection of small programs. There are 77 top-level folders in \pop{} today. Only three song descriptions turn up when I ask its general build command for a list. All three are in the marimba folder. To find the rest, look for the program that makes a particular performance.
+
+The \emph{gunrunmicro} arranger writes events in JavaScript. The working tree now selects a C renderer by default and keeps a JavaScript renderer for comparison. The vocal test in Section~\ref{sec:wrist} precedes both. It says nothing about their relative speed or agreement in the mix.
+
+Other scores start with a modeled guitar string, a reed, or two copies of noise that cancel until an equalizer lets a pitch through. An arranger can listen to the accompaniment alone, choose a version, add the voice and print separate stems. A mastering pass checks the level, the peaks and what disappears in mono.
+
+\subsection{Seventeen listings}
+The public catalogue lists seventeen tracks. Fifteen have their own piece. Two carry the status \texttt{ac}. Those two both have pieces. A listing, a player and distribution to another service are three separate decisions. You can hear the list in \piece{music} or \piece{juke}. A signed-in listener may also see private drafts.
+
+\subsection{Two clocks}
+\piece{rax-radio} can put a 24-second excerpt of a \piece{clock} pattern between songs. The Apple Watch score reader uses the same scheduler. I ran both adapters under Node. The three notes of \texttt{4c4e4g} and five events in a second, two-part pattern agreed in onset, duration, frequency, waveform and velocity.
+
+Both refused speech and live mutation. Put a harp on those first three notes and the radio accepts them while the watch reader declines. This tests the bundled code. I did not measure the watch speaker. Back in Rax, a listener joins the station wherever it is in the song.
+
+\section{What I would keep}\label{sec:end}
+For the watch, keep the individual syllables and the rule that joins them. For the painting, keep the length and rate. For \emph{Marimbaba}, keep the beat weights, even the silent one. For the suite, keep the seat assignments, the version of the score and the edits.
+
+There is a limit to this appetite for saving things. Someone who agrees to a recording may never have agreed to lend a voice to another song. I used generated speech for the comparisons. The attached sources omit takes, private mixes and conversations.
+
+\newpage
+\section{Conclusion}\label{sec:conclusion}
+I want to give the next player the choice I had. When I play you the record, “lo” follows “hel” in 280 milliseconds. When I hand you the instrument, you can make me wait.
+
+\smallskip\noindent{\small To play the examples, run \texttt{node pop/bin/feature-map.mjs} in the repository~\citep{core} and open \code{pop/out/ac-sound/index.html}.}
+
+\section*{Acknowledgments}
+Thanks to Camille Klein and Alex Freundlich for the drawings and songs, Oliver Laumann and Mija Milovic for the tracker, and CultureHub LA for the room.\hspace{3pt}\raisebox{-4pt}{\rotatebox{-12}{\includegraphics[height=19pt]{../arxiv-keymaps/figures/pals-pink.png}}}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\par\medskip\noindent{\footnotesize\color{acgray}Revision \paperrev{} \enspace \texttt{\paperhash}\par\paperhistory}
+\end{document}

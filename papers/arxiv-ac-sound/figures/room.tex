@@ -1,0 +1,13 @@
+\begin{tikzpicture}[x=1pt,y=1pt,text=acdark,font=\sffamily\small]
+\draw[plum!55,thick] (0,0) circle[radius=63pt];
+\foreach \a/\n in {90/1,18/2,-54/3,-126/4,162/5}{
+  \node[circle,fill=plum,text=white,font=\sffamily\bfseries,minimum size=20pt,inner sep=0] at (\a:63pt) {\n};
+}
+\node[anchor=west,text=plum,font=\sffamily\bfseries] at (19,66) {Front + sub};
+\node[circle,fill=berry,text=white,font=\sffamily\bfseries,minimum size=20pt,inner sep=0] at (0,17) {6};
+\node[anchor=west,text=berry] at (10,17) {Held};
+\fill[acdark] (0,0) circle[radius=2.6pt];
+\node at (0,-13) {Listener};
+\node[anchor=east] at (-64,-29) {Left};
+\node[anchor=west] at (64,-29) {Right};
+\end{tikzpicture}

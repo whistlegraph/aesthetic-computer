@@ -1,0 +1,338 @@
+{
+  "node": "v24.22.1",
+  "arch": "arm64",
+  "os": "darwin",
+  "marimbaba": {
+    "cells": 50,
+    "beats": 72,
+    "rests": 1,
+    "chords": 1,
+    "drawing": {
+      "bpm": 56,
+      "gestures": 49,
+      "silent": [
+        [
+          69,
+          3
+        ]
+      ]
+    },
+    "results": [
+      {
+        "name": "marimbaba",
+        "bpm": 56,
+        "meter": 3,
+        "sections": 5,
+        "seconds": 77.14285714285714
+      },
+      {
+        "name": "marimbaba-orbit",
+        "bpm": 84,
+        "meter": 3,
+        "sections": 5,
+        "seconds": 51.42857142857143
+      }
+    ]
+  },
+  "spatial": {
+    "stress": {
+      "seconds": 774.4119,
+      "lanes": 32,
+      "chapters": 11,
+      "seats": 6,
+      "events": 10739,
+      "programs": 128
+    },
+    "input": {
+      "seconds": 774.4119,
+      "lanes": 32,
+      "chapters": 11,
+      "seats": 6,
+      "events": 13241,
+      "programs": 0
+    },
+    "edited": {
+      "seconds": 774.4119,
+      "lanes": 32,
+      "chapters": 11,
+      "seats": 6,
+      "events": 13229,
+      "programs": 0
+    },
+    "identical": 13206,
+    "diffs": [
+      {
+        "lane": "voice (held)",
+        "oldOnly": 2,
+        "newOnly": 2
+      },
+      {
+        "lane": "walk 2",
+        "oldOnly": 1,
+        "newOnly": 1
+      },
+      {
+        "lane": "walk 3",
+        "oldOnly": 1,
+        "newOnly": 1
+      },
+      {
+        "lane": "walk 5",
+        "oldOnly": 1,
+        "newOnly": 1
+      },
+      {
+        "lane": "tap front",
+        "oldOnly": 6,
+        "newOnly": 6
+      },
+      {
+        "lane": "tap back left",
+        "oldOnly": 6,
+        "newOnly": 6
+      },
+      {
+        "lane": "tap back right",
+        "oldOnly": 12,
+        "newOnly": 0
+      },
+      {
+        "lane": "pad a",
+        "oldOnly": 2,
+        "newOnly": 2
+      },
+      {
+        "lane": "pad b",
+        "oldOnly": 2,
+        "newOnly": 2
+      },
+      {
+        "lane": "pad c",
+        "oldOnly": 2,
+        "newOnly": 2
+      }
+    ],
+    "transition": {
+      "start": 240.4453,
+      "boundary": 243.1453,
+      "input": [
+        0,
+        0.3,
+        0.6,
+        0.9,
+        1.2,
+        1.5,
+        1.8,
+        2.1,
+        2.4
+      ],
+      "edited": [
+        0,
+        0.3901,
+        0.8438,
+        1.3717,
+        1.9857
+      ]
+    },
+    "starts": [
+      0,
+      60.42,
+      116.9051,
+      195.1946,
+      243.1453,
+      301.4882,
+      375.8215,
+      441,
+      554.3143,
+      592.437,
+      713.2119
+    ],
+    "outputSha256": "0b75571e67255c672ef7010e185ba42d9054f6317c372f29f7b08ff177fe02a3"
+  },
+  "controls": {
+    "instruments": [
+      "supersaw",
+      "sinepower",
+      "skrill",
+      "hoover",
+      "zitar",
+      "marimba"
+    ],
+    "fx": [
+      "wobble",
+      "bitcrush",
+      "flange",
+      "ringmod",
+      "vocoder"
+    ],
+    "clock": {
+      "test": "4c4e4g",
+      "seconds": 3,
+      "tones": [
+        "4C",
+        "4E",
+        "4G"
+      ],
+      "refused": [
+        "\"hello\"",
+        "4c*"
+      ],
+      "compare": [
+        {
+          "source": "4c4e4g",
+          "seconds": 3,
+          "events": 3
+        },
+        {
+          "source": "{saw:0.7}3a.._3a]c {square:0.4}2a,2e",
+          "seconds": 4,
+          "events": 5
+        }
+      ],
+      "radioOnly": "{harp}4c4e4g"
+    }
+  },
+  "wrist": {
+    "browser": "159.0.8154.59",
+    "phraseCount": 16,
+    "lines": [
+      {
+        "name": "letGo",
+        "notes": [
+          [
+            67,
+            260
+          ],
+          [
+            72,
+            420
+          ]
+        ],
+        "inputFrames": 17760,
+        "frames": 35518,
+        "unequal": 0,
+        "maxAbs": 0,
+        "shifted": 31634,
+        "pcmSha256": "4323a4c1fe568db4a9afffc5e50965a712fea93c8057fc8136b2dce7c46ae1c0"
+      },
+      {
+        "name": "hello",
+        "notes": [
+          [
+            72,
+            250
+          ],
+          [
+            76,
+            450
+          ]
+        ],
+        "inputFrames": 18240,
+        "frames": 36478,
+        "unequal": 0,
+        "maxAbs": 0,
+        "shifted": 32264,
+        "pcmSha256": "b2925d9f03eea7a5a5ee8f22bf027ac1633729e7520938f0a04476862830ce26"
+      },
+      {
+        "name": "holdOn",
+        "notes": [
+          [
+            72,
+            300
+          ],
+          [
+            67,
+            420
+          ]
+        ],
+        "inputFrames": 18720,
+        "frames": 37438,
+        "unequal": 0,
+        "maxAbs": 0,
+        "shifted": 33119,
+        "pcmSha256": "e1fdff82da4ebd0171557ecbaf9fb1a7795a23837d4c25e5a3f3244da3c562f1"
+      },
+      {
+        "name": "goodbye",
+        "notes": [
+          [
+            67,
+            260
+          ],
+          [
+            60,
+            480
+          ]
+        ],
+        "inputFrames": 19200,
+        "frames": 38398,
+        "unequal": 0,
+        "maxAbs": 0,
+        "shifted": 34291,
+        "pcmSha256": "0be5a897508564e80e91335efcfd4bd954c1b3ea8c01a1151a53d79e33fd7019"
+      }
+    ],
+    "pixels": {
+      "width": 256,
+      "height": 48,
+      "withLength": 36478,
+      "asPainting": 36864,
+      "padding": 386,
+      "lastThreeRGBA": [
+        128,
+        128,
+        128,
+        255,
+        128,
+        0,
+        0,
+        255,
+        0,
+        0,
+        0,
+        0
+      ],
+      "rgbaSha256": "2681ba344527e5ee2b1de23331c753888fa7eb4f7db1bf76929044de46990149",
+      "maxAbs": 0.0039215686274509665,
+      "rmsError": 0.0024386085143034927
+    }
+  },
+  "files": {
+    "pop/lib/menu.mjs": "73285cc9d3e0b806ebc3ea1caead579123499a8850b811d8ade0bab6053a9b92",
+    "pop/radio/clock.mjs": "958970f69ec0cfd3ba3e693ddacbea0996e73d49f8d1c29f78aefad8c2b70590",
+    "pop/teknull/bin/clock-offline-scheduler.mjs": "383a87857c8ff8dd501ecc972b667e6b475808540349974a35a6a628f3305783",
+    "system/public/aesthetic.computer/lib/melody-parser.mjs": "975764f84417cdf67835e782c9e824aa70ca8e5603faaa64757691c61fc6301b",
+    "system/public/aesthetic.computer/lib/notepat-convert.mjs": "ba9db264a5f3cd1086f5200817be02ab07c6583f34c1dbcdb28987b980086e18",
+    "system/public/aesthetic.computer/lib/pixel-sample.mjs": "16873ec468ac92418357acdab700e01c1dffeaad50f20221a8f9dfa7bac43d5a",
+    "pop/marimba/marimbaba.np": "bdc4d3fa30c822be1ef68a3ecceef9e39b2e50653a389dbb910aaf49f7750fa5",
+    "ac-strudel/marimbaba.strudel": "87400ee90cd2862d9af17a3918705d3c84887a9ee4bbe69654e13772fbea5a58",
+    "ac-strudel/marimbaba-orbit.strudel": "f16a4efd2f68cd66fa661a44f406836872cddcacf7fdf87b174fb8425eb21820",
+    "system/public/aesthetic.computer/disks/marimbagraph.mjs": "edbc2a0c86890c4feb14625571edc6759862e952ac3b47d7213a6fa5f88fc30c",
+    "fedac/native/scores/notespatial-native-gm128-fx-kick.nsscore": "d3ae52f7f427aa753734977c7079ec81c66167100107d88e2960e35cf5066d18",
+    "fedac/native/scores/notespatial-native.nsscore": "c43c0cad44173eb2bb90cb82a622881a4bbf943a9157965850629ccdde381128",
+    "pop/notespatial/bin/release-score.mjs": "7c6af5c89491b3bb5b24eddf197039a4bdece4cf478f49f1b3f5807e036faa31",
+    "system/public/aesthetic.computer/disks/song.mjs": "f26df168e49f063a31b70bcea890b03d5000454b9c76ade73596411a7f7f44e5",
+    "apple/watch/watch-scores.mjs": "2a517fb217c4e061d199a93323b052405c6e60130ce1bbd8c0f55a31e636f801",
+    "pop/raxsfx/bin/bake.mjs": "2f9bd8c25748745370c24857315c11b33d23000d2e8c4a69bab98b3642efe85e",
+    "pop/raxsfx/sing.mjs": "a238fac52d8a0a075789c2b98547b5fd87ba04d57aaed30fe5a4191f02a014fb",
+    "rax/drone-sfx.mjs": "382ad6db77dbf420881508ea224e0431ffe87ee153f06c00a44a03e9a76d7ff1",
+    "rax/sound-sight.mjs": "2c3682fc121c57068f3c3e2280feaa74c6fbe83b18afef3f589a92cc03213618",
+    "system/public/aesthetic.computer/lib/aesthetivox-worker.mjs": "a9dbf1435911da1be456d61084edd0892a8c103dcbd501217eacd0c49953dd2b",
+    "system/public/aesthetic.computer/lib/aesthetivox.wasm": "ee63ef985ebfc8eef8598294736a85d5102958cda3ab514da8279fad46340848",
+    "system/public/pop.aesthetic.computer/releases/catalog.json": "4b4bdd78e611a4726ab1d27a572a035d916d8935d7612b0f43b039543d17d7dd"
+  },
+  "catalogue": {
+    "tracks": 17,
+    "withPiece": 15,
+    "withoutPiece": [
+      "americomputadora",
+      "momabobasheep"
+    ],
+    "ac": [
+      "wada-jetter-qd-ur",
+      "sailor-song"
+    ],
+    "marimbabaSeconds": 83.5714
+  }
+}
