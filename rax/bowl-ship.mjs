@@ -31,23 +31,58 @@ const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 export const bowlLevel = age => 2.55*smooth((age-9)/3)*retained(age);
 export const washRadius = age => WALK.outer * Math.min(1,Math.max(0,(WASH_END-age)/8))**.78;
 export const drainStrength = age => smooth((age-DRAIN_AT)/5)*smooth((WASH_END-age)/2);
-// The free surface dips over the grate. Keep the depression shallower than
-// the remaining water as the pool turns into a film.
-export const drainSurface = (level, strength, r) =>
-  level - Math.min(.32,level*.65)*strength/(1+2*r*r);
+// A finite vortex core. Radial force balance gives v²/r = g dh/dr,
+// so the dip and the rotation weaken together as the grate takes air.
+const core = 1.8;
+const head = (level, flow) => Math.min(.32, level*.16)*flow*flow;
+export const drainSurface = (level, flow, r) =>
+  level - head(level, flow)/(1 + r*r/(core*core));
+
+// Water retained above the marble. The outer sea never leaks up through
+// dry deck, even when a swell passes the rim.
+export function bowlSurface(age, x, z) {
+  const level = bowlLevel(age);
+  if (!level) return -Infinity;
+  const r = Math.hypot(x,z);
+  if (r >= WALK.inner || r >= washRadius(age)) return -Infinity;
+  const y = drainSurface(level, drainStrength(age), r);
+  return y > bowlHeight(x,z,WALK.inner) ? y : -Infinity;
+}
+
+// Before the basin fills, a shallow sheet travels down the bank. Use
+// the same leading edge for feet and the visible wash.
+export const arrival = along => 4.55 + (WALK.outer-along)/6.1;
+export function frontHeight(t, along, h, fill) {
+  const age = t-arrival(along);
+  const wet = smooth(age/.48);
+  const crest = .83*Math.exp(-((age-.42)**2)/.13);
+  const spill = 3.1*Math.exp(-((t-5.55)**2)/1.7)*Math.max(0,along/WALK.outer)**3;
+  const film = (h+.34/(1+h))*(1-smooth((t-10)/3));
+  return wet*(Math.max(fill,film)+crest+spill)+(1-wet)*(h-.075);
+}
+
+export function deckWaterLevel(course,x,z) {
+  const {age,angle} = course.wash;
+  const fill = bowlSurface(age,x,z);
+  if (age < 4 || age >= 13) return fill;
+  const r = Math.hypot(x,z);
+  if (r >= WALK.outer) return -Infinity;
+  const bed = r > WALK.inner ? WALK.y : bowlHeight(x,z,WALK.inner);
+  const y = frontHeight(age,x*Math.sin(angle)+z*Math.cos(angle),bed,bowlLevel(age));
+  return y > bed ? y : -Infinity;
+}
 
 // A loose deck floats with its wheels just below the surface.
-export const boardWaterline = (age,x,z) =>
-  drainSurface(bowlLevel(age),drainStrength(age),Math.hypot(x,z)) - .08;
+export const boardWaterline = (age,x,z) => bowlSurface(age,x,z) - .08;
 
-// Swirl with the foam in deck coordinates. Cap the angular speed
-// inside the grate so crossing the centre never kicks a swimmer sideways.
 export function drainCurrent(age,x,z) {
-  const flow=drainStrength(age);
-  if (!flow) return null;
-  const r=Math.hypot(x,z);
-  if (r>=WALK.inner || r>washRadius(age) || bowlHeight(x,z,WALK.inner)>=bowlLevel(age)) return null;
-  const pull=flow*(.27+.65/(1+r))/Math.max(.35,r), turn=flow*3.2/(1+r);
+  const flow = drainStrength(age);
+  if (!flow || !Number.isFinite(bowlSurface(age,x,z))) return null;
+  const r = Math.hypot(x,z);
+  // Converging flow accelerates toward the outlet, then turns downward
+  // inside the grate. Neither component is singular at the centre.
+  const pull = flow*(.28 + 1.25/(1+.48*r*r))/Math.max(.44,r);
+  const turn = Math.sqrt(2*9.81*head(bowlLevel(age),flow))*core/(core*core+r*r);
   return {x:-pull*x-turn*z, z:-pull*z+turn*x, turn};
 }
 export function tide(seconds) {
@@ -270,8 +305,8 @@ export function seaCurrent(course,x,z) {
 export function waterSurface(course,x,z,y=0) {
   const r=Math.hypot(x,z);
   if(y>=0 && r<WALK.inner) {
-    const level=bowlLevel(course.wash.age);
-    if(level>bowlHeight(x,z,WALK.inner)) return drainSurface(level,drainStrength(course.wash.age),r);
+    const level=deckWaterLevel(course,x,z);
+    if(Number.isFinite(level)) return level;
   }
   if(r<13) return seaLevel(course,x,z);
   const level=openWater(course,x,z), t=course.wash.age;

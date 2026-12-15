@@ -356,7 +356,9 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base, 
   const y = base + top;
   const legs = hips.map((h, i) => {
     const f = g.feet[i], hip = [h[0], y, h[1]], contact = contacts?.[i], ground = contact?.y ?? floor;
-    const want = [contact?.u ?? f.x, Math.min(y - 0.12, ground + ANKLE + f.lift), contact?.v ?? f.z];
+    // Lift the swinging knee against the water. Keep the stance foot planted.
+    const wade = !f.down && r.ground && !r.slide && bank?.wade ? .19*bank.wade*Math.sin(Math.PI*f.u) : 0;
+    const want = [contact?.u ?? f.x, Math.min(y - 0.12, ground + ANKLE + f.lift + wade), contact?.v ?? f.z];
     if (!f.down) { // (a foot in the air is never further off than the leg is long: it is drawn up toward the hip, as a heel is behind a runner)
       let d = Math.hypot(want[0] - h[0], want[2] - h[1]);
       if (d > REACH * 0.97) { const s = (REACH * 0.97) / d; want[0] = h[0] + (want[0] - h[0]) * s; want[2] = h[1] + (want[2] - h[1]) * s; d = REACH * 0.97; }

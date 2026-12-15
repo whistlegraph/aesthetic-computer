@@ -14,6 +14,7 @@ import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-mod
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
+import { WaterMotion } from './water-motion.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
 import { SERVE } from './bowl-soccer.mjs';
@@ -21,7 +22,7 @@ import { soccerCovers, soccerSockets } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, poolFaces, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { DYE_LAYER, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
+import { DYE_LAYER, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -471,7 +472,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HORIZON, HZ, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HORIZON, HZ, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion, waveRadius, stoneSeeds, stoneShards } from './sea-return.mjs';
@@ -2456,36 +2457,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
-  // 💦 Into the water: a body that goes from falling to swimming throws up a splash, a column and a ring of spray as big as the fall was fast (@jeffrey 2026-12-08: "when splashing we should have water splash!").
-  const SPRAY = [0xffffff, 0xd8f1f4, 0x9fd3dc, 0x5fa8b6].map((c) => model(({ box }) => box(0, 0, 0, 0.16, 0.16, 0.16, c, c, c)));
-  const swimmingWas = new Map();
-  const bubble = model(({ tri }) => {
-    const ring = Array.from({ length: 8 }, (_, i) => [0.046 * Math.cos(i * Math.PI / 4), 0, 0.046 * Math.sin(i * Math.PI / 4)]);
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], b = ring[(i + 1) % ring.length];
-      tri([0, 0.05, 0], b, a, i < 3 ? 0xc2f5ee : 0x74b9bf);
-      tri([0, -0.05, 0], a, b, 0x3b7788);
-    }
-  });
-  function breatheBubbles(p, surface, born) {
-    const facing = direction(p.yaw);
-    for (let i = 0; i < 5 && sparkles.length < 400; i++) {
-      const x = p.x + facing.x * 0.16 + (Math.random() - 0.5) * 0.45;
-      const z = p.z + facing.z * 0.16 + (Math.random() - 0.5) * 0.45;
-      const y = p.y - Math.random() * 0.55, vy = 0.7 + Math.random() * 0.65;
-      sparkles.push({ x, y, z, vy, vx: Math.random() - 0.5, vz: Math.random() - 0.5,
-        spin: 1.6, born, life: Math.min(2200, (surface - y) / vy * 1000), fall: 0, model: bubble });
-    }
-  }
-  function splash(x, y, z, speed) {
-    const born = performance.now(), hard = Math.min(1, Math.max(0.25, speed / 25)), count = Math.round(30 + 90 * hard);
-    for (let i = 0; i < count && sparkles.length < 400; i++) {
-      const a = Math.random() * Math.PI * 2, column = i % 3 === 0, out = column ? Math.random() * 0.6 : 1.5 + Math.random() * 2.5 * hard;
-      sparkles.push({ x: x + Math.cos(a) * 0.3, y, z: z + Math.sin(a) * 0.3, vx: Math.cos(a) * out, vz: Math.sin(a) * out,
-        vy: (column ? 7 + Math.random() * 7 : 2.5 + Math.random() * 4) * hard + 1, fall: 9.8, flat: true,
-        spin: 0, born, life: 900 + Math.random() * 900 * hard, model: SPRAY[i % SPRAY.length] });
-    }
-  }
+  const waterMotion = new WaterMotion();
   function burstColor(x, y, z, count, models) {
     const born = performance.now();
     for (let i = 0; i < count && sparkles.length < 400; i++) {
@@ -4290,7 +4262,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onFootfall = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
+    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onFootfall = null, onSplash = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentFlying = false, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -4368,25 +4340,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const floor = Math.hypot(p.x,p.z)>radius ? WALK.y : bowlHeight(p.x,p.z,radius);
       if (Math.abs(p.y-eyeHeightOf(p)-floor) > .10) return null;
       const bank = footing(p.x,p.z,radius,course?.up);
+      if (course) bank.wade = wadeWeight(deckWaterLevel(course,p.x,p.z)-floor);
       if (course && !reducedMotion?.matches && !xr) bank.balance = seaLegs(course,p);
       return bank;
     };
     const waterAt = p => ship ? waterSurface(course,p.x,p.z,p.y) : waterLevelIn(roomKey);
-    for (const [index, p] of players.entries()) {
-      if (!p) continue;
-      const key = p.seat ?? p.handle ?? p.id ?? index;
-      // (The fall's speed is measured from where the body was drawn last, since one seen over the network carries no velocity and in the water it is damped at once.)
-      const was = swimmingWas.get(key), at = performance.now();
-      const fell = was ? Math.max(was.fell, (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000)) : 0;
-      if (p.swimming && was && !was.swimming && fell > 2) splash(p.x, p.y - 0.5, p.z, fell);
-      let bubbleAt = was?.bubbleAt ?? 0;
-      const bubbleLevel = p.swimming && waterAt(p);
-      if (p.alive && p.swimming && p.y < bubbleLevel && at >= bubbleAt) {
-        breatheBubbles(p, bubbleLevel, at);
-        bubbleAt = at + 85;
-      }
-      swimmingWas.set(key, { bubbleAt, swimming: !!p.swimming, y: p.y, at, fell: p.swimming ? 0 : Math.max(0, (was ? (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000) : 0)) });
-    }
+    const contactLevel = p => course && (p.y ?? 0)>=0 && Math.hypot(p.x,p.z)<WALK.outer
+      ? deckWaterLevel(course,p.x,p.z) : waterAt(p);
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
     const equipped = seat < 0 || (me?.wrist ?? !(roomKey === STAGE && BARE_STAGE));
@@ -4417,6 +4377,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const start = performance.now(),
       now = start;
     bowlDye.advance(now,course?.wash.age ?? 0);
+    waterMotion.advance(now,roomKey,course,contactLevel,onSplash);
+    if (course || Number.isFinite(waterLevelIn(roomKey))) {
+      for (const [index,p] of players.entries()) waterMotion.body(index,index===seat && me ? me : p);
+    }
     const hasGun = i => i >= 0 && !!items?.some(it => it.holder === i && it.kind === 'shoot');
     const gunEquipped = hasGun(seat);
     const parked = !!grid && bare && orbit === 1 && !reticle;
@@ -5583,7 +5547,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           washShaded = projector.card;
           const dye = bowlDye.grid.size ? bowlDye : null;
           if (washShaded && (dye || bowlDye.painted)) host.texture(DYE_LAYER,bowlDye.picture());
-          washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye));
+          washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake));
           // Canvas uses the same quarter-opacity marker as the ocean shader.
           if (!washShaded && course.wash.age >= 8)
             for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=6;
@@ -7054,9 +7018,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           base -= writing.sink;
         }
         const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY, tread);
-        if (i===seat && !far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
+        if (!far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
           rig.gait.heardAt=now;
-          onFootfall?.(rig.gait.strike);
+          const strike = rig.gait.strike;
+          waterMotion.foot(p,rig.gait.feet[strike.side],strike.travel);
+          if (i===seat) onFootfall?.(strike);
         }
         base = p.sitting ? floorY - .51 : stand.base;
         const beat = Math.sin(rig.phase);
@@ -11896,6 +11862,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(panels, W, H, true, .25);
     }
+    if (!blueprint && waterMotion.particles.length)
+      draw(model(mesh=>waterMotion.paint(mesh,projector)),0,0,0,0,0,1,0,false);
     // Composite the translucent sheet over the court, its paint and swimmers.
     if (waterSheet) draw(waterSheet,0,0,0,0,0,1,0,false);
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).

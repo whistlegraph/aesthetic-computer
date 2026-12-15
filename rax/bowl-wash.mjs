@@ -3,7 +3,7 @@ import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { screen } from './project.mjs';
 import { model } from './paint.mjs';
-import { DYE_SIZE, SHIP_SEA, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
+import { DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -164,9 +164,6 @@ export function seaMist(course,emit) {
   }
 }
 
-// Signed time since the front passed a position on the court.
-const arrival=along=>4.55+(WALK.outer-along)/6.1;
-
 // Keep a splash on the lens after the viewer leaves the spray. Reset on
 // scene changes and camera cuts so a replay cannot wet another camera.
 export function sprayLens() {
@@ -240,7 +237,7 @@ export function spindrift(course,emit) {
   }
 }
 
-export function paintWash({quad,tri},course,shaded=false,dye=null) {
+export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   const t=course.wash.age, front=course.wash.angle;
   if(t>=WASH_END) return;
   // Steepen the approaching face as it reaches the rim. Its base disappears
@@ -267,10 +264,10 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
   if(t<4) return;
   // Run down the near bank, across the court and up the opposite wall.
   // As the head falls the banks empty first, leaving a shrinking vortex.
-  const level=bowlLevel(t), settling=smooth((t-10)/3);
+  const level=bowlLevel(t);
   const remaining=Math.max(0,Math.min(1,(WASH_END-t)/8));
   const radius=washRadius(t), flow=drainStrength(t);
-  const depth=.34*remaining*remaining;
+
   let prev;
   for(let i=0;i<=96;i++) {
     const a=turn*i/96, angle=a+front, x=Math.sin(angle),z=Math.cos(angle);
@@ -278,21 +275,20 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
     for(let j=0;j<court.length;j++) {
       const r=court[j],h=heights[j],u=x*r,v=z*r;
       const ripples=Math.sin(1.3*u+v+4*t)+Math.sin(1.7*v-u-3*t+.9*Math.cos(v+.6*t));
-      const age=t-arrival(r*Math.cos(a))-.06*ripples;
-      const surge=smooth(age/.48), edge=Math.exp(-((age-.42)**2)/.13);
-      const retreat=smooth((radius+1.2-r+.24*ripples)/1.2);
-      const spill=3.1*Math.exp(-((t-5.55)**2)/1.7)*Math.max(0,Math.cos(a))**4*(r/WALK.outer)**3;
-      const whirl=Math.sin(4*angle+5.5*Math.log(1+r)+4*t)*(1-Math.exp(-r));
-      const pool=depth*(1-.85*Math.exp(-r*r*3))+.034*remaining*(whirl+.4*ripples);
-      const wet=surge*retreat*smooth((WASH_END-t)*1.4);
-      const film=h+Math.max(.066,pool/(1+h));
-      // As the splash settles, intersect the level surface with the banks.
-      const fill=drainSurface(level,flow,r)+.018*(whirl+.4*ripples);
-      const sheet=Math.max(fill,film-settling*h);
-      const y=wet*(sheet+.83*edge+spill)+(1-wet)*(h-.075);
-      const foam=4.7*edge+1.1*whirl+.64*ripples+2.6*(1-retreat);
-      const base=shade(3.7+foam), ink=!shaded && wet && dye ? dye.shade(u,v,base) : base;
-      row.push({p:[u,y,v],ink,foam:.25+.128*foam+.08*spill,dry:wet===0 || y<h});
+      const along=r*Math.cos(a), age=t-arrival(along);
+      const edge=t<13 ? Math.exp(-((age-.42)**2)/.13) : 0;
+      const retreat=smooth((radius+.5-r)/.65);
+      const fill=drainSurface(level,flow,r);
+      // Once the crest has passed, the banks emerge where the actual
+      // waterline meets the stone. Cap small waves in the last thin film.
+      const surface=t<13 ? frontHeight(t,along,h,level) : fill;
+      const chop=Math.min(.012*remaining,Math.max(0,surface-h)*.18)*ripples;
+      const wave=wake && surface>h ? Math.max(-.22,Math.min(.22,wake.sample(u,v))) : 0;
+      const y=(surface+chop+wave*Math.min(1,(surface-h)*4))*retreat+(h-.04)*(1-retreat);
+      const froth=flow*Math.exp(-r*r*1.6)*(.7+.25*ripples);
+      const foam=4.7*edge+.32*ripples+1.55*froth+Math.abs(wave)*13;
+      const base=shade(3.7+foam), ink=!shaded && y>h && dye ? dye.shade(u,v,base) : base;
+      row.push({p:[u,y,v],ink,foam:.12+.14*foam,dry:y<=h});
     }
     if(shaded) surfaceRow(row,angle,course);
     strip(quad,prev,row); prev=row;
@@ -309,20 +305,6 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
     const w=.05+.15*Math.cos(i*3.85)**2, c=Math.cos(front), s=Math.sin(front);
     quad([p[0]-w*c,y,p[2]+w*s],[p[0],y+.055,p[2]+.04],[p[0]+w*c,y,p[2]-w*s],
       [p[0],y-.025,p[2]-.04],i%4?0xc9fff2:0xffffff);
-  }
-  // Broken foam lines accelerate around the grate and disappear into it.
-  if(t>7) for(let arm=0;arm<6;arm++) {
-    let last;
-    for(let i=0;i<=42;i++) {
-      const f=(i+1)/43, r=.12+f*f*Math.min(radius*.86,8);
-      const a=arm*turn/6-1.5*Math.log(r)-t*1.6;
-      const y=Math.max(drainSurface(level,flow,r),depth*(1-.85*Math.exp(-r*r*3)))+.085;
-      const w=(.018+.073*f)*smooth((t-7)/2)*smooth((WASH_END-t)/2)*(1-.8*smooth(level)*(1-flow));
-      const pair=[point(a,r-w,y),point(a,r+w,y)];
-      if(last && Math.sin(i*.72+arm*5+t*5)>-.55)
-        quad(last[0],last[1],pair[1],pair[0],shade(7.5+1.7*Math.sin(arm+i*.42+t*3)));
-      last=pair;
-    }
   }
   // Spray leaves the crest in ballistic arcs and falls back into the bowl.
   if(t<8) for(let i=0;i<156;i++) {

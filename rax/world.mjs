@@ -5,7 +5,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, bowlLevel, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, deckWaterLevel, bowlSurface, drainCurrent, boardWaterline } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -681,6 +681,14 @@ function sink(player) {
   return next;
 }
 
+// The swimmer rests with eyes 48 cm above water. As the feet meet
+// the bed, blend the horizontal pace into the last swimming stroke.
+const swimDepth = CFG.eyeHeight - .48;
+export function wadeWeight(depth) {
+  const t = clamp(depth/swimDepth, 0, 1);
+  return t*(2-t);
+}
+
 // A board can float in water too shallow to swim in. Allow for rounded
 // snapshots and a tick of receding water when testing the deck height.
 const deckAfloat = (sea, x, y, z) => sea &&
@@ -693,10 +701,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const slab = fixed.find((b) => b.slab) || null;
   const sea = slab?.ship && Number.isFinite(seaSeconds) ? voyage(seaSeconds) : null;
   // A swimmer over the drain must not load the cloth or carry a pending bounce.
-  const swimDepth = CFG.eyeHeight - .48;
   if (sea && trampoline?.geometry === BOWL_TRAMPOLINE) {
     const age = sea.wash.age;
-    if (drainSurface(bowlLevel(age), drainStrength(age), Math.hypot(player.x,player.z)) > swimDepth)
+    if (bowlSurface(age,player.x,player.z) > swimDepth)
       trampoline = null;
   }
   if ((player.trampoline || player.trampolineBeat) && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
@@ -889,14 +896,29 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (body.reborn && body.skyEntry && body.vy < 0 && slab?.ship) {
     cfg.gravity *= Math.max(0, 1 + body.vy / 32);
   }
+  if (grounded && !afloat && !wheel && !riding && !body.frozen && (sea || poolRoom)) {
+    const level = poolRoom ? water.level : deckWaterLevel(sea,body.x,body.z);
+    const wet = wadeWeight(level - feet);
+    if (wet) {
+      cfg.runSpeed += (2.4 - cfg.runSpeed)*wet;
+      cfg.walkSpeed += (1.7 - cfg.walkSpeed)*wet;
+      cfg.groundAccel *= 1 - .18*wet;
+      // Resist carried momentum too, including a fast sideways landing.
+      const drag = Math.exp(-3*wet*DT);
+      body.vx *= drag;
+      body.vz *= drag;
+    }
+  }
   if (sea && afloat && !poolRoom && !body.frozen) {
     // Apply drag relative to the water before pmove handles collisions.
     // Its velocity lerp multiplies the incoming velocity by hVelDecay.
-    const drain=body.y>=0 && body.swimming && drainCurrent(sea.wash.age,body.x,body.z);
-    const current=drain || seaCurrent(sea,body.x,body.z);
-    const drag=(1/cfg.hVelDecay-1)*(drain ? .32 : 1);
-    body.vx+=current.x*drag;
-    body.vz+=current.z*drag;
+    const inside = body.y >= 0 && Math.hypot(body.x,body.z) < half;
+    const current = inside ? drainCurrent(sea.wash.age,body.x,body.z) : seaCurrent(sea,body.x,body.z);
+    if (current) {
+      const drag = (1/cfg.hVelDecay-1)*(inside ? .5 : 1);
+      body.vx += current.x*drag;
+      body.vz += current.z*drag;
+    }
   }
   const footwork = !wheel && !flat && !afloat && !player.frozen && !sitting;
   delete body.landingHit;
@@ -1067,10 +1089,17 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // The deck separates a temporary swimming pool from the open sea.
   const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
   const washedOff = skating && !outside && deckAfloat(sea, next.x, next.y, next.z);
-  const pool = sea && !outside && (!riding || washedOff) && !next.balloon && !next.skyEntry ? bowlLevel(sea.wash.age) : 0;
-  const level = pool && drainSurface(pool,drainStrength(sea.wash.age),Math.hypot(next.x,next.z));
-  const bed = level > 0 ? bowlHeight(next.x,next.z,slab.round) : 0;
+  const level = sea && !outside && (!riding || washedOff) && !next.balloon && !next.skyEntry
+    ? bowlSurface(sea.wash.age,next.x,next.z) : -Infinity;
+  const bed = level > 0 ? Math.max(floor,bowlHeight(next.x,next.z,slab.round)) : 0;
   const inBowl = level > bed + swimDepth;
+  // Catch the last few centimetres of buoyancy lag on the bank or
+  // falling tide. A deliberate leap still follows its airborne arc.
+  if (player.swimming && level > 0 && !inBowl && next.vy <= 0 && next.y <= bed + eyeHeightOf(next) + .12) {
+    next.y = bed + eyeHeightOf(next);
+    next.vy = 0;
+    next.onGround = true;
+  }
   const surface = inBowl ? {level, bottom:bed} :
     outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z,next.y)} : SHIP_SEA;
   if (poolRoom || ((outside || inBowl) && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);

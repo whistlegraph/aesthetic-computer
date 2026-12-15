@@ -8703,6 +8703,8 @@ function step(now, xr) {
     droneBody: !crashed && !archived && seat < 0 ? ownBodySeat() : -1,
     droneLocation: freecam,
     onDevice: (cue) => sfx.device(cue, view.deviceAt?.()), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
+    onSplash: listeningToWorld() && !resting && !prompt.open && !plan.replaying && !film && !document.hidden
+      ? hit => sfx.splash(hit) : null,
     onFootfall: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !film && !document.hidden ? playFootfall : null,
     onVitals: (blueprint || (sheetOpen && sheetShown)) && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,

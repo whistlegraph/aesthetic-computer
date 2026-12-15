@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CFG, DT, STAGE, STAGE_HALF, move, spawn, slabOf } from '../world.mjs';
+import { bowlSurface, deckWaterLevel, drainCurrent, voyage } from '../bowl-ship.mjs';
+import { bowlHeight } from '../skate-bowl.mjs';
+import { WaterMotion } from '../water-motion.mjs';
+
+const slab = {...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true};
+const epoch = Date.UTC(2026,11,13)/1000;
+function step(p,i,age,fwd=1,jump=false) {
+  return move(p,{seq:i,yaw:0,pitch:0,fwd,right:0,buttons:+jump,jumpPressed:jump},
+    [],i*DT,[slab],false,null,STAGE_HALF,null,null,epoch+age);
+}
+function frame(w,i,age,hits) {
+  const course = voyage(epoch+age);
+  w.advance(i*DT*1000,STAGE,course,p=>deckWaterLevel(course,p.x,p.z),e=>hits.push(e));
+}
+
+test('swim out over the bank, plant both feet, wade and walk clear without falling',()=>{
+  let p = {...spawn(0),z:9,y:3.03,swimming:true,onGround:false};
+  const seen = new Set();
+  for (let i=0;i<168;i++) {
+    const age = 15+i*DT;
+    p = step(p,i,age);
+    const bed = bowlHeight(p.x,p.z,STAGE_HALF);
+    const depth = bowlSurface(age,p.x,p.z)-bed;
+    if (p.swimming) {
+      assert.ok(depth>1.22);
+      seen.add('swim');
+    } else {
+      assert.ok(p.onGround);
+      assert.ok(Math.abs(p.y-CFG.eyeHeight-bed)<.02);
+      seen.add(depth>.4 ? 'wade' : depth>0 ? 'shallow' : 'dry');
+    }
+  }
+  assert.deepEqual([...seen],['swim','wade','shallow','dry']);
+});
+
+test('the same forward input speeds up as the water drains',()=>{
+  const speeds = [15,31,32.5,34,36,40].map(age=>{
+    let p = {...spawn(0),z:-1};
+    for (let i=0;i<36;i++) p = step(p,i,age);
+    assert.equal(!!p.swimming,age===15);
+    assert.equal(p.onGround,age!==15);
+    return p.vz;
+  });
+  assert.ok(speeds.every((s,i)=>!i || s>speeds[i-1]),speeds.join(', '));
+  assert.ok(speeds.at(-1)>10);
+});
+
+test('a jump throws spray on takeoff and impact in deep or shallow water only',()=>{
+  for (const start of [15,32.5,40]) {
+    let p = {...spawn(0),z:-.5};
+    const w = new WaterMotion(()=>.41), hits = [];
+    for (let i=0;i<115;i++) {
+      const age = start+i*DT;
+      p = step(p,i,age,0,i===25);
+      frame(w,i,age,hits);
+      w.body(0,p);
+      if (i===25 && start<40) {
+        assert.ok(w.particles.some(d=>!d.air && d.vy>0));
+        assert.ok(w.particles.some(d=>d.air && d.y<hits[0].y));
+      }
+    }
+    assert.deepEqual(hits.map(h=>h.kind),start<40?['jump','entry']:[]);
+  }
+});
+
+test('a footfall displaces water at the shoe, spreads and settles',()=>{
+  const w = new WaterMotion(()=>.3), hits = [];
+  const p = {...spawn(0),z:0}, foot = {x:.5,z:0};
+  frame(w,0,33,hits);
+  w.foot({...p,onGround:false},foot,1);
+  w.foot(p,{x:13.7,z:0},1);
+  assert.equal(hits.length,0);
+  w.foot(p,foot,.3);
+  assert.equal(hits[0].x,foot.x);
+  assert.ok(w.wake.sample(.5,0)<0);
+  assert.equal(w.wake.sample(1.5,0),0);
+  frame(w,3,33.05,hits);
+  assert.ok(w.wake.sample(1.5,0)>0);
+  w.foot(p,foot,1);
+  assert.ok(hits[1].power>hits[0].power);
+  for(let i=4;i<160;i+=4) frame(w,i,33+i*DT,hits);
+  assert.equal(w.wake,null);
+});
+
+test('the draining current carries bubbles around the intake and down the grate',()=>{
+  const w = new WaterMotion(()=>.5);
+  frame(w,0,26,[]);
+  w.bubble(2,1,0,.03);
+  w.bubble(.06,.02,0,.015);
+  const [moving,sinking] = w.particles.slice(-2);
+  frame(w,4,26+4*DT,[]);
+  assert.ok(moving.x<2 && moving.z>0 && moving.y>1);
+  assert.ok(!w.particles.includes(sinking));
+  assert.equal(drainCurrent(39,6,0),null);
+  frame(w,5,40,[]);
+  assert.equal(w.particles.length,0);
+});
+
+test('strokes break the surface, diving exhales underwater, standing still makes no spray',()=>{
+  const w = new WaterMotion(()=>.6), hits = [];
+  const p = {...spawn(0),swimming:true,onGround:false,y:3.03,z:0};
+  for(let i=0;i<36;i++) {
+    frame(w,i,15+i*DT,hits);
+    w.body(0,{...p,z:Math.min(i,20)*.04});
+  }
+  assert.deepEqual(hits.map(h=>h.kind),['stroke']);
+  frame(w,36,15.6,hits);
+  w.body(0,{...p,y:2.1,z:.8});
+  assert.ok(w.particles.slice(-4).every(d=>d.air && d.y<2.1));
+  assert.equal(hits.length,1);
+  w.advance(640,'elsewhere',null,()=>-Infinity);
+  assert.equal(w.particles.length,0);
+  assert.equal(w.wake,null);
+});

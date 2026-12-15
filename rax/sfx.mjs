@@ -1609,6 +1609,16 @@ export class Sfx {
     this.wet(bus,t,12-wash.age,{from:170,to:620,attack:Math.max(.06,5-wash.age),q:.55,volume:.11*BREAKER_GAIN,wobble:1.7});
     this.wet(bus,t+Math.max(0,4.6-wash.age),6,{from:2400,to:430,attack:.34,q:.5,volume:.055*BREAKER_GAIN});
   }
+  splash(hit) {
+    if (!this.ready) return;
+    const t = this.audio.currentTime, force = Math.sqrt(hit.power);
+    const out = this.positionedOutput(hit, 2, this.environmentOutput());
+    const pitch = (.9+.2*Math.random())*(hit.kind==='step' ? 1.35 : 1);
+    // A short displaced gulp, followed by higher spray as the drops fall.
+    this.wet(out,t,.13+.21*force,{from:780*pitch,to:190*pitch,q:.78,volume:.22*force,attack:.008,wobble:9});
+    this.wet(out,t+.018,.16+.38*force,{from:4100*pitch,to:950*pitch,q:.62,volume:.094*force,attack:.028});
+    this.thump(out,t+.045,.055+.045*force,270*pitch,480*pitch,.03*force);
+  }
   drain({age}) {
     const left = WASH_END - age;
     if (!this.ready || age <= DRAIN_AT || left < .08) return;
