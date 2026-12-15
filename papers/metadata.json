@@ -96,7 +96,8 @@
   },
   "arxiv-many-places": {
     "created": "2026-12-15",
-    "revisions": 1
+    "revisions": 2,
+    "updated": "2026-12-15T20:02:58.025Z"
   },
   "arxiv-kidlisp": {
     "created": "2026-03-21",
@@ -130,8 +131,8 @@
   },
   "arxiv-whistlegraph": {
     "created": "2026-03-21",
-    "revisions": 5689,
-    "updated": "2026-12-13T21:31:13.003Z"
+    "revisions": 5690,
+    "updated": "2026-12-15T20:02:58.025Z"
   },
   "arxiv-plork": {
     "created": "2026-03-21",
@@ -365,8 +366,8 @@
   },
   "arxiv-harness-factory": {
     "created": "2026-10-30",
-    "revisions": 2,
-    "updated": "2026-12-12T20:41:41.570Z"
+    "revisions": 3,
+    "updated": "2026-12-15T20:02:58.025Z"
   },
   "arxiv-laptop-performance": {
     "created": "2026-11-02",
