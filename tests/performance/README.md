@@ -2,6 +2,40 @@
 
 Automated performance testing and optimization tools for aesthetic.computer.
 
+## Runtime profiling
+
+Use Node 24 with the repository dependencies installed. To compare static import graphs against a deployed commit, read an archive so local edits stay out of the measurement.
+
+```bash
+revision=f3830d5de520173ee984164fea41cf6f128a8f8d
+snapshot=$(mktemp -d)
+git archive "$revision" 'rax/*.mjs' 'system/public/aesthetic.computer/*.mjs' \
+  'system/public/aesthetic.computer/lib/*.js' 'system/public/aesthetic.computer/dep/*.js' \
+  system/public/ac-radio/stream.mjs 'xbox/live/*.mjs' aesel/src/account-access.mjs \
+  system/public/aesthetic.computer/lib/disk-worker-manifest.json \
+  ':(exclude)system/public/aesthetic.computer/lib/disk.worker.*.mjs' | tar -xf - -C "$snapshot"
+node tests/performance/runtime-size.mjs "$snapshot" > "$snapshot/sizes.json"
+node --test tests/performance/runtime-summary.test.mjs
+```
+
+Use `.` instead of the snapshot to measure a working tree. An optional second path writes experimental minified bundles to a fresh directory. Check the exit code before using partial results. `graphs.disk.matched.identical` checks both tree-shaken builds against the worker manifest. `graphs.disk.matched.variant` identifies the matching build. The six graphs overlap and leave dynamic imports external. Compare `min` with `minShaken` for the effect of tree shaking at fixed minification. `minFiles` minifies each file independently. All sizes are bytes, with gzip level 6 and Brotli quality 5 for every graph, plus Brotli 11 for the two tree-shaken disk builds.
+
+For browser runs, use an isolated Linux GPU host with Puppeteer and Chrome at `/usr/bin/google-chrome` or `$CHROME`. These commands visit the live sites. **Selecting `rax` joins the public room as a named guest**. Omit the route list for just the prompt and Notepat.
+
+```bash
+out=$(mktemp -d)
+node tests/performance/runtime-profile.mjs timing "$out" 5 rax prompt notepat
+node tests/performance/runtime-profile.mjs cpu "$out" 2 rax prompt notepat
+node tests/performance/runtime-profile.mjs coverage "$out" 1 rax prompt notepat
+node tests/performance/runtime-summary.mjs "$out" > "$out/summary.json"
+```
+
+For a private Rax run, start an isolated Rax server on loopback and set its port with `RAX_LOCAL_PORT=8080 node tests/performance/runtime-profile.mjs timing "$out" 1 rax`. The harness blocks HTTPS and secure WebSockets on that page and reports the local results separately. Use a fresh output directory for each batch.
+
+Timing pairs an empty Chrome profile with a new page in the same browser. Each visit lasts 10 seconds. `ready` marks the Rax server welcome or AC piece paint. `wire` and `js` count completed HTTP response bytes including headers and cache validation. `before` counts responses finished by that milestone. `sockets` counts incoming WebSocket payload bytes separately. Timings are milliseconds except `task` and `script`, which are seconds on the main target. Heap size is a point sample in bytes.
+
+CPU and coverage run separately for 16 seconds. CPU profiles split at 6 seconds and report leading functions as a share of each target's non-idle leaf samples. Coverage reports observed UTF-16 code units. Unvisited branches may be essential for interaction. A late target attachment can miss early requests or worker execution. Check `excluded` and the individual samples before comparing medians.
+
 ## Quick Start
 
 ```bash

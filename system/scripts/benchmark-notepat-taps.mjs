@@ -81,7 +81,7 @@ try {
       await page.waitForFunction(() => window.tapProbe.hasHost);
       await page.touchscreen.tap(180, 390); // Unlock Web Audio.
       await page.waitForFunction(() => window.audioWorkletReady && window.tapProbe.ready === 0);
-      await page.touchscreen.tap(370, 21); // Grid toggle in a fresh Pixel 7 profile.
+      await page.touchscreen.tap(page.viewportSize().width - 22, 21); // Rightmost mode button, beside the octave.
       await page.waitForFunction(() => localStorage.getItem("notepat:layout") === '"grid"');
       for (let number = batch; number < batch + 8 && number <= last; number++) {
         const selectedAt = performance.now();
