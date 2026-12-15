@@ -144,7 +144,7 @@ test('the legends say what the decree says: no button named that it does not bin
   assert.ok(legend.includes('[B] duck / hold to sit'));
   assert.doesNotMatch(legend, /\bcrouch\b/i);
   assert.ok(!legend.includes('[DV] density'), 'density is only offered while View is held');
-  assert.match(view, /if \(densityHeld[^\n]*\)\s*rows\.push\([^\n]*\[DV\] density/);
+  assert.match(view, /if \(densityHeld[^\n]*\) \{[^}]*rows\.push\([^\n]*\[DV\] density/);
   assert.ok(!bop.includes("'[LS] move / [LT] jump'") && bop.includes('[A] or up: jump'), 'bop says A jumps, not LT');
   assert.ok(!/\[R3\]/.test(legend), 'R3 alone is not in a legend');
 });

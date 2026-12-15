@@ -1504,7 +1504,7 @@ addEventListener('online', retryNow);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) retryNow(); });
 // 📡 No signal (no-signal.mjs; 2026-12-06, @jeffrey: "i dont even see why we should load the world while offline"): no socket open past its grace and no picture held, so no world is drawn. `signal`: { since, shown, cutAt }, stepped each frame.
 let signal = { since: null, shown: false, cutAt: null }, socketAt = 0, openedAfter = 0; // (`socketAt`: when the socket now held was asked for; `openedAfter`: how many sockets had been asked for when one last opened)
-const controller = new Controller();
+const controller = new Controller({ doubleView: !!view.togglePhosphor });
 const radial = new Radial();
 const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
 const lookLine = document.createElement('span');
@@ -7174,7 +7174,7 @@ function step(now, xr) {
   if (gamepad.density && !prompt.open && !radial.open) {
     changeDensity(-gamepad.density);
   }
-  // VIEW (back) fills the screen with the room, and gives it back.
+  if (gamepad.phosphor) sfx.shutter(view.togglePhosphor('pad') ? 1 : -1);
   // 📏 View tapped behind a body steps the camera's distance (2026-12-06: L3 was that, and is the jump now); anywhere else it fills the screen, as it did.
   if (gamepad.swap && seat >= 0 && third && player?.alive && !dock && !wristControls() && !typing()) { boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0]; keepBoom(); }
   else if (gamepad.fullscreen || gamepad.swap) fullScreen();

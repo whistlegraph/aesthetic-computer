@@ -83,3 +83,42 @@ test('View release distinguishes a tap, a solo hold, a density change and a lost
   view(true); at(3000); at(3020,false); at(3500); view(false);
   assert.equal(at(4000).fullscreen,false);
 });
+
+test('WebGPU View waits for a second tap and never also swaps or toggles fullscreen', () => {
+  const c = new Controller({ doubleView: true }), p = blank();
+  function at(ms, pressed = false, focused = true) {
+    p.buttons[8].pressed = pressed;
+    const { swap, fullscreen, phosphor } = c.sample([p], focused, ms);
+    return [swap, fullscreen, phosphor];
+  }
+  const none = [false,false,false];
+  at(0);
+  at(20,true);
+  assert.deepEqual(at(80),none);
+  assert.deepEqual(at(380,true),none);
+  assert.deepEqual(at(480),[false,false,true]);
+  assert.deepEqual(at(900),none);
+  at(920,true); at(970);
+  assert.deepEqual(at(1270),none);
+  assert.deepEqual(at(1271),[true,false,false]);
+  assert.deepEqual(at(1400),none);
+  at(1450,true); at(1520);
+  at(1600,true);
+  assert.deepEqual(at(2200),[false,true,false]);
+  assert.deepEqual(at(2600),none);
+  at(2700,true); at(2760);
+  at(2800,true); p.buttons[12].pressed = true;
+  assert.equal(c.sample([p],true,2820).density,1);
+  p.buttons[12].pressed = false;
+  assert.deepEqual(at(2890),none);
+  assert.deepEqual(at(3300),none);
+  at(3400,true); at(3450); at(3500,false,false);
+  assert.deepEqual(at(3800),none);
+  at(3900,true); at(3950); c.sample([],true,4000);
+  assert.deepEqual(at(4300),none);
+  at(4400,true); at(4450);
+  p.buttons[9].pressed = true;
+  at(4500,true); p.buttons[9].pressed = false;
+  assert.deepEqual(at(4540),none);
+  assert.deepEqual(at(4900),none);
+});

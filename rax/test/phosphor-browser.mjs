@@ -64,7 +64,6 @@ try {
     const camera = split.attach(layout, 0);
     const display = document.querySelector('[data-rax-display]');
     camera.resize(128,80);
-    camera.togglePhosphor();
     camera.present({ lens });
     const splitSize = [layout.width, display.width];
     camera.togglePhosphor();
@@ -84,19 +83,43 @@ try {
   assert.deepEqual(result.resized, [192,192,768]);
   assert.deepEqual(result.splitSize, [128,768,128]);
   await page.unroute('**/client.mjs*');
-  await page.addInitScript(() => localStorage.setItem('ac-density', '3'));
+  await page.addInitScript(() => {
+    localStorage.setItem('ac-density', '3');
+    window.pad = { id:'Xbox test pad', index:0, connected:true, mapping:'standard', axes:[0,0,0,0],
+      buttons:Array.from({length:17}, () => ({pressed:false,value:0})) };
+    Object.defineProperty(navigator, 'getGamepads', {value: () => [window.pad]});
+    window.fullscreenCount = 0;
+    Element.prototype.requestFullscreen = () => { window.fullscreenCount++; };
+  });
   await page.reload();
   const width = w => page.waitForFunction(w => {
     const c = document.querySelector('#game');
     return c?.raxStats?.grid.width === 128 && c.width === w;
   }, w, {timeout:15000});
-  await width(128);
-  await page.keyboard.press('Shift+p');
   await width(768);
   await page.keyboard.press('Shift+p');
   await width(128);
+  await page.keyboard.press('Shift+p');
+  await width(768);
+  const taps = count => page.evaluate(async count => {
+    const frame = () => new Promise(requestAnimationFrame);
+    for (let i = 0; i < count; i++) {
+      for (const pressed of [true,false]) {
+        Object.assign(window.pad.buttons[8], {pressed,value:Number(pressed)});
+        await frame(); await frame();
+      }
+    }
+  }, count);
+  await taps(2);
+  await width(128);
+  await taps(2);
+  await width(768);
+  assert.equal(await page.evaluate(() => window.fullscreenCount),0);
+  await taps(1);
+  await page.waitForFunction(() => window.fullscreenCount === 1, undefined, {timeout:3500});
+  await width(768);
   assert.deepEqual(errors, []);
-  console.log('Phosphor passed HUD, native resolution, camera isolation, reduced motion, resize, split display and Shift+P.');
+  console.log('Phosphor passed HUD, native resolution, camera isolation, reduced motion, resize, split display, default on, Shift+P and View taps.');
 } finally {
   await browser?.close();
   await app.close();

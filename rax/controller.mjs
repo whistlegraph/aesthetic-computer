@@ -9,6 +9,7 @@
 // (Through rax's own address for it, as chunky-font.mjs is: this file then loads with no import map, so a piece outside the rax page reads a pad as rax does. uni does.)
 import { BUTTON, ULTIMATE_2 } from './gamepad.mjs';
 export { BUTTON, readGamepads } from './gamepad.mjs';
+const VIEW_DOUBLE_MS = 300;
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
 export const HOLD_MS = { wrist: 520, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 };
 // 🔫 A gun's trigger: the shot goes as the pressure passes TRIGGER_BREAK, and none goes again until it has come back under TRIGGER_RESET. One pair for the single shot and for an SMG's repeat (2026-11-29: the repeat went on from 0.5, the browser's own "pressed", below where a shot could begin).
@@ -138,6 +139,7 @@ export const neutralPad = () => ({
   start: false,
   startHeld: false,
   swap: false,
+  phosphor: false,
   density: 0,
   sprinting: false,
 });
@@ -196,7 +198,9 @@ export function lookCurve([x, y], power = LOOK_CURVE) {
 const REST_FRAMES = 90, REST_REACH = 0.3, REST_STEP = 0.015, DEADZONE_MIN = 0.03, FIRST = [0.1, 0.08];
 const newRest = () => ({ cx: 0, cy: 0, px: 0, py: 0, still: 0, noise: 0, known: false });
 export class Controller {
-  constructor() {
+  constructor({ doubleView = false } = {}) {
+    this.doubleView = doubleView;
+    this.viewTapAt = null;
     this.rests = new Map(); // by pad index: its two sticks' resting points
     this.deadzones = [...FIRST]; // left, right, as last sampled
     this.previous = [];
@@ -300,7 +304,7 @@ export class Controller {
       this.index = null;
       this.focused = false;
       this.sprint = this.both = this.viewUsed = false;
-      this.viewDownAt = null;
+      this.viewDownAt = this.viewTapAt = null;
       this.debugHoldAt = null;
       this.debugDone = false;
       this.fullHoldAt = null;
@@ -347,8 +351,17 @@ export class Controller {
       this.fullHoldAt = null;
       if (!this.faceChord) this.fullDone = false;
     }
-    if (!focused || changed || this.both || this.faceChord) this.viewDownAt = null;
-    else if (edge(BUTTON.VIEW)) this.viewDownAt = now;
+    if (!focused || changed || this.both || this.faceChord) {
+      this.viewDownAt = this.viewTapAt = null;
+    } else {
+      // A second press inside the window reserves both taps until release.
+      // It may still become a solo hold or a density change.
+      if (this.viewTapAt !== null && this.viewDownAt === null && now - this.viewTapAt > VIEW_DOUBLE_MS) {
+        result.swap = true;
+        this.viewTapAt = null;
+      }
+      if (edge(BUTTON.VIEW)) this.viewDownAt = now;
+    }
     if (focused) {
       // Each stick's deadzone: the widest any connected pad still needs.
       this.deadzones = FIRST.map((fixed, s) =>
@@ -383,7 +396,10 @@ export class Controller {
       const viewHeld = !!buttons[8] && !this.both && !buttons[9] && !changed && this.focused;
       result.densityHeld = viewHeld;
       result.density = viewHeld ? Number(edge(12)) - Number(edge(13)) : 0;
-      if (viewHeld && (buttons[12] || buttons[13])) this.viewUsed = true;
+      if (viewHeld && (buttons[12] || buttons[13])) {
+        this.viewUsed = true;
+        this.viewTapAt = null;
+      }
       result.dup = !viewHeld && edge(12);
       result.ddown = !viewHeld && edge(13);
       result.floorDirection = viewHeld ? 0 : Number(!!buttons[12]) - Number(!!buttons[13]);
@@ -401,8 +417,15 @@ export class Controller {
       result.start = letGo(9); // (let go: the client makes a tap of it, or a hold: holdTap)
       result.startHeld = !!buttons[9] && !buttons[8] && !this.both && !changed && this.focused;
       if (letGo(BUTTON.VIEW) && !this.viewUsed && this.viewDownAt !== null) {
-        if (now - this.viewDownAt >= HOLD_MS.full) result.fullscreen = true;
-        else result.swap = true;
+        if (now - this.viewDownAt >= HOLD_MS.full) {
+          result.fullscreen = true;
+          this.viewTapAt = null;
+        } else if (!this.doubleView) result.swap = true;
+        else if (this.viewTapAt === null) this.viewTapAt = now;
+        else {
+          result.phosphor = true;
+          this.viewTapAt = null;
+        }
       }
       if (this.faceChord) {
         result.hold = result.backHeld = result.cameraHeld = false;

@@ -1086,7 +1086,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.phosphor = new Phosphor(this);
     const { width, height } = this.canvas;
     this.canvas = { width, height };
-    this.phosphor.resize(width, height);
+    if (this.depth) this.phosphor.resize(width, height);
     return true;
   }
   resize(width, height) {
@@ -1280,7 +1280,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }
     if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
     pass.end();
-    glass?.present(encoder, output, performance.now());
+    glass?.present(encoder, output, performance.now(), plainArea(l));
     device.queue.submit([encoder.finish()]);
   }
   // 🖼️ Lay a picture on texture layer `layer`: { width, height, pixels }
@@ -1334,11 +1334,12 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
 
 // The finished Rax picture stays on its own grid. The glass is one triangle
 // at device resolution, after the HUD and (on a shared display) the split.
+const plainArea = lens => lens?.daylight || lens?.blueprint ? [0, 0, 1, 1] : lens?.codeBounds;
 const phosphorShader = `
 @group(0) @binding(0) var image: texture_2d<f32>;
 @group(0) @binding(1) var previous: texture_2d<f32>;
 @group(0) @binding(2) var smoothPixel: sampler;
-struct Glass { size: vec2f, time: f32, decay: f32 }
+struct Glass { size: vec2f, time: f32, decay: f32, plain: array<vec4f, 4> }
 @group(0) @binding(3) var<uniform> glass: Glass;
 
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -1352,6 +1353,13 @@ fn light(p: vec2f) -> vec3f {
 @fragment fn fragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let uv = pos.xy / glass.size;
   let grid = vec2f(textureDimensions(image));
+  for (var i = 0u; i < 4u; i++) {
+    let rect = glass.plain[i];
+    if (rect.z == 0.) { break; }
+    if (all(uv >= rect.xy) && all(uv < rect.zw)) {
+      return vec4f(textureLoad(image, vec2i(uv * grid), 0).rgb, 1.);
+    }
+  }
   // Leave a flat centre in each AC pixel. Soften just the joins, with a
   // little more spread across a line than between two lines.
   let cell = uv * grid;
@@ -1399,7 +1407,8 @@ class Phosphor {
       layout: 'auto', vertex: { module, entryPoint: 'vertex' },
       fragment: { module, entryPoint: 'fragment', targets: [{ format }] },
     });
-    this.uniform = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.data = new Float32Array(20);
+    this.uniform = device.createBuffer({ size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
   resize(width, height) {
     const { device, surface } = this;
@@ -1426,16 +1435,17 @@ class Phosphor {
     this.last = null;
   }
   get target() { return this.views[this.index]; }
-  present(encoder, output, now) {
+  present(encoder, output, now, plain) {
     const still = this.reduced.matches;
     // A single previous source frame, never the filtered result. No feedback
     // on text or lingering image after tab switches and long frames.
     const dt = this.last === null ? Infinity : now - this.last;
     const decay = still || dt <= 0 || dt > 80 ? 0 : .32 * Math.exp(-dt / 18);
     this.last = still ? null : now;
-    this.device.queue.writeBuffer(this.uniform, 0, new Float32Array([
-      this.surface.width, this.surface.height, still ? 0 : (now % 21000) / 1000, decay,
-    ]));
+    this.data.set([this.surface.width, this.surface.height, still ? 0 : (now % 21000) / 1000, decay]);
+    this.data.fill(0, 4);
+    if (plain) this.data.set(plain, 4);
+    this.device.queue.writeBuffer(this.uniform, 0, this.data);
     const pass = encoder.beginRenderPass({ colorAttachments: [
       { view: output, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' },
     ] });
@@ -1542,7 +1552,8 @@ export async function createSplitDisplay(layout, options) {
   const uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const cameras = [null, null, null, null];
   let last = 0, group, bound = [];
-  let glass = null;
+  // One effect per display. Joining a seat leaves the current setting alone.
+  let glass = new Phosphor(renderer);
   function togglePhosphor() {
     if (glass) { glass.destroy(); glass = null; }
     else glass = new Phosphor(renderer);
@@ -1550,6 +1561,22 @@ export async function createSplitDisplay(layout, options) {
   }
 
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  // Invert picture()'s crop to keep each seat's code sharp in the final pass.
+  function plainAreas(views, width, height) {
+    const areas = [];
+    views.forEach((camera, i) => {
+      if (!camera?.plain || !camera.image) return;
+      const w = views.length > 1 ? .5 : 1;
+      const h = views.length === 4 || (views.length === 3 && i > 0) ? .5 : 1;
+      const x = i === 1 || i === 2 ? .5 : 0, y = i >= 2 ? .5 : 0;
+      const aspect = width * w * camera.image.height / (height * h * camera.image.width);
+      const px = u => x + w * Math.max(0, Math.min(1, (u - .5) / Math.min(1, aspect) + .5));
+      const py = v => y + h * Math.max(0, Math.min(1, (v - .5) / Math.min(1, 1 / aspect) + .5));
+      const [l,t,r,b] = camera.plain;
+      if (px(l) < px(r) && py(t) < py(b)) areas.push(px(l), py(t), px(r), py(b));
+    });
+    return areas;
+  }
   function compose(now) {
     const slots = window.raxLocalSlots?.length ? window.raxLocalSlots : [0];
     const views = slots.map(id => cameras[id]);
@@ -1577,7 +1604,7 @@ export async function createSplitDisplay(layout, options) {
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: glass?.target ?? output,
       loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });
     pass.setPipeline(pipe); pass.setBindGroup(0, group); pass.draw(3); pass.end();
-    glass?.present(encoder, output, now);
+    glass?.present(encoder, output, now, plainAreas(views, width, height));
     device.queue.submit([encoder.finish()]);
   }
 
@@ -1592,6 +1619,7 @@ export async function createSplitDisplay(layout, options) {
       if (cameras[index] !== camera) return;
       const { width, height } = canvas;
       camera.mapRaster = host.mapRaster;
+      camera.plain = plainArea(frame.lens);
       if (!camera.image || camera.image.width !== width || camera.image.height !== height) {
         camera.image?.destroy();
         camera.image = device.createTexture({ format, size: [width, height],
