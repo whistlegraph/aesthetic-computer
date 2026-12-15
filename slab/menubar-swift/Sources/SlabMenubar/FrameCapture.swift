@@ -118,6 +118,14 @@ final class FrameCapture {
             pullLive(request, session: String(key.dropFirst(8)))
             return
         }
+        if let token = flags.first(where: { $0.hasPrefix("native-ax=") }) {
+            guard let data = Data(base64Encoded: String(token.dropFirst("native-ax=".count))), data.count <= 65536,
+                  let request = try? JSONDecoder().decode(FrameAXRequest.self, from: data) else {
+                nativeReply(["error": "Invalid native AX request; no action sent"]); return
+            }
+            nativeReply(FrameAX.handle(request))
+            return
+        }
         if handleNativeInput(mode: mode, flags: flags) {
             return
         }
@@ -995,7 +1003,7 @@ final class FrameCapture {
                 let nextID = UUID().uuidString
                 nativeBindings.record(session: session, id: nextID, target: target)
                 nativeReply(["capture": "verified", "capture_scope": "window", "thumb_bytes": 0,
-                    "nativeCapabilities": ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1"],
+                    "nativeCapabilities": ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1", FrameAX.capability],
                     "meta": ["frontmost": ["pid": target.pid]],
                     "crop": ["x": Int(target.bounds.minX), "y": Int(target.bounds.minY),
                              "w": Int(target.bounds.width), "h": Int(target.bounds.height)],
@@ -1361,7 +1369,7 @@ final class FrameCapture {
         func msSince(_ t: UInt64) -> Double { (Double(nowNs() - t) / 1e6 * 10).rounded() / 10 }
         let started = nowNs()
         var env: [String: Any] = [:]
-        env["nativeCapabilities"] = ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1"]
+        env["nativeCapabilities"] = ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1", FrameAX.capability]
         if #available(macOS 14.0, *) {
             env["nativeCapabilities"] = (env["nativeCapabilities"] as? [String] ?? []) + ["live-window-v1", "live-rate-v1"]
         }

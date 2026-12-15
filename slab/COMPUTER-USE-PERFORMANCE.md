@@ -1,5 +1,23 @@
 # Computer-use latency
 
+## Accessibility actions, December 15, 2026
+
+Calculator computed 12 × 3 through `frame_act` on Neo while it stayed
+in the background. QuickTime remained frontmost throughout.
+
+| Step | Wall time |
+| --- | ---: |
+| List 22 buttons (cold) | 434 ms |
+| First two presses | 818, 257 ms |
+| Next four presses | 65–223 ms |
+| Menu item in a closed menu | 207–629 ms |
+
+Warm presses spent 51–78 ms finding the control and about 5 ms on the
+press itself. Equals took 132 ms while Calculator updated. Times include
+the controller round trip through the local transport. Neo's load average
+was 15–40 during the run, so these are single unrepeated samples. No
+screenshot or OCR ran.
+
 ## Live Frame resource use and QUIC, December 14, 2026
 
 Slab used about four additional percentage points of one CPU core at

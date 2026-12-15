@@ -170,12 +170,12 @@ const recentActionTrails = new FrameStateMap();
 const recentFrames = new FrameStateMap();
 const visionCache = new Map();
 
-async function captureFrame({ live, liveLink, nativeGuard, nativeClick, nativeDrag, expectedTargetId, machine, ocr = true, visual = true, fast = false, screen = false, cursor = true, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false } = {}) {
+async function captureFrame({ live, liveLink, nativeGuard, nativeClick, nativeDrag, nativeAX, expectedTargetId, machine, ocr = true, visual = true, fast = false, screen = false, cursor = true, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false } = {}) {
   if (!machine) throw new Error("`machine` is required (see frame_list)");
   // Xbox uses synchronous curl/GPG helpers; keep that optional backend in a
   // child process so it cannot block fleet Mac requests in the shared server.
   if (machine === "xbox") {
-    if (nativeGuard || nativeClick || nativeDrag || actionOnly || targetAt || targetId || manualCheck || pressAt || pressTitle || clearTarget || clearOverlays) {
+    if (nativeGuard || nativeClick || nativeDrag || nativeAX || actionOnly || targetAt || targetId || manualCheck || pressAt || pressTitle || clearTarget || clearOverlays) {
       throw new Error("xbox is an observe-only Frame target");
     }
     const out = join(tmpdir(), `frame-xbox-${randomUUID()}.jpg`);
@@ -189,7 +189,7 @@ async function captureFrame({ live, liveLink, nativeGuard, nativeClick, nativeDr
   // Share the native transport directly: no Node cold-start or JPEG round-trip
   // through a temporary file for each MCP observation.
   const result = await captureNativeFrame(machine, {
-    session: nativeFrameSession(), live, liveLink, expectedTargetId, nativeGuard, nativeClick, nativeDrag,
+    session: nativeFrameSession(), live, liveLink, expectedTargetId, nativeGuard, nativeClick, nativeDrag, nativeAX,
     memory: true, noOCR: !ocr, noVisual: !visual, fast, screen, cursor, cursorAt, targetAt,
     targetId, manualCheck, pressAt, pressCount, pressTitle, actionOnly,
     clearTarget, clearOverlays, quietOverlay, overlays, crop, baseline, diff,
@@ -1119,6 +1119,49 @@ async function toolTape({ machine, duration, crop, fps, cursor, out, label } = {
 
 const TOOLS = [
   {
+    name: "frame_elements",
+    description: "API-FIRST READ: list a Mac app's Accessibility controls (role, exact name, value, actions) without a screenshot. Works on background apps. Use before frame_act. scope: windows (default), focused, or menu (the menu bar, including closed menus). Secure field values are never returned.",
+    inputSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        machine: { type: "string" },
+        app: { type: "string", description: "Bundle id or app name. Default: frontmost app." },
+        scope: { type: "string", enum: ["windows", "focused", "menu"] },
+        role: { type: "string", description: "Only this AX role, e.g. AXButton. Default: common controls and text." },
+        query: { type: "string", description: "Case-insensitive substring of the name." },
+        limit: { type: "number", minimum: 1, maximum: 500 },
+      },
+      required: ["machine"],
+    },
+  },
+  {
+    name: "frame_act",
+    description: "API-FIRST ACT: perform an Accessibility action on one control addressed by role + exact name, inside the app. Prefer this over frame_click: the pointer never moves, no screenshot is needed, and the app may stay in the background. Multiple matches fail unless index is given; secure fields are refused. Returns a receipt; pass expect to wait for a result. Falls back to frame_click only when the app exposes no AX action.",
+    inputSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        machine: { type: "string" },
+        app: { type: "string", description: "Bundle id or app name. Default: frontmost app." },
+        scope: { type: "string", enum: ["windows", "focused", "menu"], description: "menu reaches menu bar items such as File > Export without opening them." },
+        role: { type: "string", description: "AX role from frame_elements, e.g. AXButton." },
+        name: { type: "string", description: "Exact name (title, description, identifier or placeholder) from frame_elements." },
+        index: { type: "number", minimum: 1, description: "1-based choice among exact matches." },
+        action: { type: "string", enum: ["press", "focus", "set", "insert", "confirm", "increment", "decrement", "showmenu", "cancel", "raise", "pick"], description: "set replaces AXValue; insert types at the selection." },
+        value: { type: "string", maxLength: 16000 },
+        expect: {
+          type: "object", additionalProperties: false,
+          description: "Wait until this attribute of the same element equals a value. Never retries the action.",
+          properties: {
+            attribute: { type: "string" }, equals: { type: "string" },
+            timeoutMs: { type: "number", minimum: 0, maximum: 5000 },
+          },
+          required: ["attribute", "equals"],
+        },
+      },
+      required: ["machine", "role", "name", "action"],
+    },
+  },
+  {
     name: "frame",
     description:
       "FRAME: capture a new visual baseline. Fleet Macs return an isolated JPEG plus OCR and Accessibility centers; machine=xbox returns the complete 1920×1080 Xbox display through Device Portal (observe-only). A frame resets the change baseline used by frame_reframe. Use frame_focus for a bounded read that must not affect that baseline.",
@@ -1419,6 +1462,47 @@ for (const tool of TOOLS) {
   };
 }
 
+// API-first native control: Accessibility calls addressed by role + exact
+// name. No pixels, no pointer movement, and the app may stay in the background.
+const AX_ACTIONS = ["press", "focus", "set", "insert", "confirm", "increment", "decrement", "showmenu", "cancel", "raise", "pick"];
+
+async function nativeAXCall(machine, request) {
+  if (!machine || machine === "xbox") throw new Error("AX control requires a Mac");
+  const { env } = await captureFrame({ machine, nativeAX: request, ocr: false, visual: false, cursor: false });
+  if (!env.ax?.op) throw new Error(`SlabMenubar on ${machine} lacks ax-act-v1; update it (slab/menubar-swift). No action sent`);
+  return env.ax;
+}
+
+function axLine(element, n) {
+  const bits = [n !== undefined ? `${n}.` : "", element.role.replace(/^AX/, ""), JSON.stringify(element.name)];
+  if (element.value !== undefined) bits.push(`= ${JSON.stringify(element.value)}`);
+  if (element.aliases?.length) bits.push(`aka ${element.aliases.map((a) => JSON.stringify(a)).join(", ")}`);
+  if (element.enabled === false) bits.push("[disabled]");
+  if (element.focused) bits.push("[focused]");
+  if (element.actions?.length) bits.push(`{${element.actions.join(",")}}`);
+  return bits.filter(Boolean).join(" ");
+}
+
+async function toolElements({ machine, app, scope = "windows", role, query, limit = 150 }) {
+  const ax = await nativeAXCall(machine, { op: "list", app, scope, role, query, limit });
+  const head = `${ax.app.name} (${ax.app.bundle || "?"}, pid ${ax.app.pid}${ax.app.frontmost ? ", frontmost" : ", background"}) · ${scope} · ${ax.elements.length} elements${ax.truncated ? " (truncated; narrow with role/query)" : ""} · ${ax.visited} nodes in ${Math.round(ax.ms)} ms`;
+  return [{ type: "text", text: [head, ...ax.elements.map((e, i) => axLine(e, i + 1))].join("\n") }];
+}
+
+async function toolAct({ machine, app, scope = "windows", role, name, index, action, value, expect }) {
+  if (!AX_ACTIONS.includes(action)) throw new Error(`action must be one of ${AX_ACTIONS.join(", ")}`);
+  if (!role || typeof name !== "string") throw new Error("role and exact name are required; call frame_elements first");
+  if (["set", "insert"].includes(action) && typeof value !== "string") throw new Error(`${action} needs a string value`);
+  const ax = await nativeAXCall(machine, { op: "act", app, scope, role: role.startsWith("AX") ? role : `AX${role}`, name, index, action, value, expect });
+  const v = ax.verification;
+  const lines = [
+    `${ax.via} ${axLine(ax.element)} in ${ax.app.name}${ax.app.frontmost ? "" : " (background)"} · lookup ${Math.round(ax.lookupMs)} ms, act ${ax.actMs.toFixed(1)} ms`,
+  ];
+  if (ax.after !== undefined) lines.push(`value now ${JSON.stringify(ax.after)}`);
+  if (v) lines.push(`verify ${v.attribute} ${v.ok ? "==" : "!="} ${JSON.stringify(v.expected)} (observed ${JSON.stringify(v.observed)}, ${Math.round(v.ms)} ms)${v.ok ? "" : " — action was performed; observe before retrying"}`);
+  return [{ type: "text", text: lines.join("\n") }];
+}
+
 async function callTool(name, args) {
   switch (name) {
     case "frame": return toolInitialFrame(args || {});
@@ -1438,6 +1522,8 @@ async function callTool(name, args) {
     case "frame_action_trail": return toolActionTrail(args || {});
     case "frame_key": return toolKey(args || {});
     case "frame_drag": return toolDrag(args || {});
+    case "frame_elements": return toolElements(args || {});
+    case "frame_act": return toolAct(args || {});
     case "frame_list": return toolList();
     case "frame_doctor": return toolDoctor(args || {});
     case "frame_setup": return toolSetup(args || {});
@@ -1472,7 +1558,7 @@ async function handleMessage(message, context) {
           // Keep native input and its verification capture together. Staging
           // does not hold a lease while waiting for a human decision.
           const run = () => callTool(params?.name, params?.arguments);
-          return ["frame_click", "frame_key", "frame_drag", "frame_hover", "frame_wander", "frame_wiggle", "frame_commit_click"].includes(params?.name)
+          return ["frame_click", "frame_key", "frame_drag", "frame_act", "frame_hover", "frame_wander", "frame_wiggle", "frame_commit_click"].includes(params?.name)
             ? withMachineLease(machineSpec(params?.arguments?.machine), run) : run();
         });
         return { jsonrpc: "2.0", id, result: { content } };

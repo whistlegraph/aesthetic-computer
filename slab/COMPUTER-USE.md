@@ -47,6 +47,15 @@ resolve the intended element, wait until usable, act once, and check the outcome
   window ID, owning process, and bounds under the lease before input; an
   optional `observationId` also rejects a superseded observation. Staged commits
   require the native overlay's approval ID still to match.
+- `frame_elements` and `frame_act` drive native apps through the Accessibility
+  API rather than pixels. `frame_elements` lists an app's controls (role, exact
+  name, value, actions) without a screenshot. `frame_act` presses, focuses, sets
+  or inserts into one control by role and exact name. The pointer does not move,
+  the app may stay in the background, and `scope: "menu"` reaches items in
+  closed menus. Each call resolves the locator again. More than one match fails
+  unless `index` is given. Disabled controls and secure text fields are refused.
+  Use `frame_click` only when a control has no Accessibility action. Requires
+  native capability `ax-act-v1`.
 - `puppet_snapshot`, `puppet_click`, `puppet_fill`, and `puppet_wait` use strict
   Playwright locators and exact page IDs from `puppet_list.pages`. Playwright is
   attached lazily over CDP with `noDefaults`, preserving browser preferences.
