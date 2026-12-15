@@ -58,9 +58,23 @@ try {
   match.driftAshore(8);
   const item=match.items.get('bowl-wrist');
   const p=match.seats[seat].player;
+  await page.evaluate(()=>{
+    window.fitCues=[];
+    const device=raxSfx.device.bind(raxSfx);
+    raxSfx.device=(cue,...args)=>{fitCues.push(cue); device(cue,...args);};
+  });
   Object.assign(item,{x:p.x,z:p.z,y:0});
   await wait(()=>window.raxDebug().wristEquipped);
   assert.equal(item.wearer,seat);
+  if(process.env.PAX_CAPTURE) {
+    for (const n of [8,18,28]) {
+      await page.waitForFunction(n=>(raxDebug().tabFit || 55)>=n,n);
+      await page.screenshot({path:process.env.PAX_CAPTURE+'fit'+n+'.png'});
+    }
+  }
+  await wait(()=>!raxDebug().tabFit);
+  const {takeoffCards}=await import('../device.mjs');
+  assert.deepEqual(await page.evaluate(()=>fitCues.slice(0,4)),takeoffCards.slice(0,4).map(card=>card.cue));
   await page.keyboard.press('Tab');
   await wait(()=>window.raxDebug().wristOpen);
   await page.keyboard.press('Tab');

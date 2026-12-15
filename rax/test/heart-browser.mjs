@@ -60,22 +60,27 @@ try {
   console.log('heart: spatial, finite');
   const peaks=await page.evaluate(async()=>{
     const {Sfx}=await import('/rax/sfx.mjs');
-    const rate=48000, audio=new OfflineAudioContext(2,rate*3,rate);
+    const rate=48000, audio=new OfflineAudioContext(2,rate*4,rate);
     window.AudioContext=function(){ return audio; };
     const sfx=new Sfx();
     sfx.heal=sfx.loadScream=()=>{};
     Object.defineProperty(sfx,'ready',{get:()=>true});
     await sfx.wake(); await sfx.protected; sfx.frame();
     const schedule=(t,fn)=>audio.suspend(t).then(()=>{sfx.frame();fn();audio.resume();});
-    schedule(.2,()=>sfx.footfall({side:0,travel:.6,accent:false}));
-    schedule(.6,()=>sfx.footfall({side:1,travel:.6,accent:true}));
-    schedule(1,()=>sfx.spray(.8));
-    schedule(1.5,()=>sfx.breaker({cycle:0,age:5}));
+    schedule(.2,()=>sfx.vitals(true,false,185,{x:40,y:0,z:0},'beep'));
+    schedule(.6,()=>sfx.vitals(false,false,0,null,'flatline'));
+    schedule(1.2,()=>sfx.footfall({side:0,travel:.6,accent:false}));
+    schedule(1.6,()=>sfx.footfall({side:1,travel:.6,accent:true}));
+    schedule(2,()=>sfx.spray(.8));
+    schedule(2.5,()=>sfx.breaker({cycle:0,age:5}));
     const samples=(await audio.startRendering()).getChannelData(0);
-    return [.2,.6,1,1.5].map(t=>samples.subarray(t*rate,(t+.22)*rate)
+    return [1.2,1.6,2,2.5,.2,.35,.6,.75,1].map(t=>samples.subarray(t*rate,(t+(t<1.2 ? .09 : .22))*rate)
       .reduce((peak,sample)=>Math.max(peak,Math.abs(sample)),0));
   });
-  console.log('step, snare, can, breaker',peaks);
-  for (const peak of peaks) assert.ok(peak>0 && peak<=1);
+  for (const peak of peaks.slice(0,4)) assert.ok(peak>0 && peak<=1);
+  const [beep,gap,start,held,end]=peaks.slice(4);
+  console.log({beep,gap,start,held,end});
+  assert.ok(beep>.001 && gap<beep*.1);
+  assert.ok(start>.001 && held>start*.8 && end<start*.1);
 
 } finally { await browser?.close(); server.close(); }

@@ -80,6 +80,15 @@ export function paxPullPose(t) {
   return {raise:smooth(0,.34)*(1-smooth(.72,1)),reach:smooth(.18,.5),
     grasp:t>=.46 && t<.96, pull:smooth(.55,.78), fall:smooth(.78,1)};
 }
+// Lift the folded tab into view, seat it on the cuff, then open the glove.
+export function tabFitPose(t) {
+  const pose = paxPullPose(1-t);
+  return {...pose, grasp:t<.54};
+}
+// Schedule on the audio clock so a slow display never bunches notes into a chord.
+export function soundTabFit(play,seconds) {
+  for (const [i,at] of [.08,.21,.34,.45].entries()) play(takeoffCards[i].cue,at*seconds);
+}
 export function soundPaxPull(from,to,play) {
   for (const [i,at] of [.35,.50,.62,.77].entries())
     if (from<at && at<=to) play(takeoffCards[3-i].cue);

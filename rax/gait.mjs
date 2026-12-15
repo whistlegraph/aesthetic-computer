@@ -196,12 +196,20 @@ export function stepVitals(r, seat, armed, firing, health = 100, now = r.at, pla
   const dt = Number.isFinite(now) && Number.isFinite(r.vitalsAt) ? Math.max(0, Math.min(.4, (now - r.vitalsAt) / 1000)) : r.dt;
   r.vitalsAt = now;
   const rest = 66 + (seat % 4) * 2;
-  if (player?.drowned && !player.alive) {
+  r.monitor = null;
+  if (player?.alive === false && (player.drowned || health <= 0)) {
+    if (r.bpm > 0) {
+      r.monitor = 'flatline';
+      r.pulseChanged = now;
+    }
     r.bpm = r.heartPhase = r.breathPhase = r.excitement = 0;
     r.beat = r.inhale = false;
     return;
   }
-  if (r.bpm === 0 || (player?.reborn && player.life !== r.vitalsLife)) {
+  const missed = player?.reborn && player.life !== r.vitalsLife && r.bpm > 0;
+  if (r.bpm === 0 || missed) {
+    if (missed) r.monitor = 'flatline';
+    r.pulseChanged = now;
     // The dead snapshot can fall between two rendered frames.
     r.bpm = rest;
     r.heartPhase = r.breathPhase = r.excitement = 0;
@@ -222,6 +230,7 @@ export function stepVitals(r, seat, armed, firing, health = 100, now = r.at, pla
   r.heartPhase += dt * r.bpm / 60;
   r.breathPhase += dt * (13 + (r.bpm - rest) * 0.29) / 60;
   r.beat = r.heartPhase >= 1;
+  if (r.beat && (sink > 0 || health <= 25)) r.monitor = 'beep';
   r.pulses = (r.pulses || 0) + Math.floor(r.heartPhase);
   r.inhale = r.breathPhase >= 1;
   r.heartPhase %= 1;

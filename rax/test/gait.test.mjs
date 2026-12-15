@@ -367,3 +367,30 @@ test('idle swimmer motion fades into a stroke and stops underwater, on boats and
   r.vf = 2;
   assert.equal(treadOf(r, p, 0, 0), null);
 });
+
+test('the monitor follows danger beats, flatlines once and resets on respawn', () => {
+  const rig = {vf:0,vs:0,dt:0};
+  const player = {life:1,alive:true};
+  const step = (now,hp) => stepVitals(rig,0,false,false,hp,now,player);
+  step(0,100);
+  rig.heartPhase=.99;
+  step(20,25);
+  assert.equal(rig.monitor,'beep');
+  step(40,25);
+  assert.equal(rig.monitor,null);
+  rig.heartPhase=.99;
+  step(60,100);
+  assert.ok(rig.beat && !rig.monitor);
+  player.alive=false;
+  step(80,0);
+  assert.equal(rig.monitor,'flatline');
+  assert.equal(rig.bpm,0);
+  step(110,0);
+  assert.equal(rig.monitor,null);
+  assert.equal(rig.pulseChanged,80);
+  player.alive=true;
+  player.life++;
+  step(320,100);
+  assert.equal(rig.pulseChanged,320);
+  assert.equal(rig.bpm,66);
+});

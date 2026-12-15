@@ -92,7 +92,7 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
     if (p.seaTicks === SWIM_TICKS + Math.round(.4*HZ)) assert.ok(rig.bpm > 170);
     if (p.alive && sinkPhase(p)) {
       peak = Math.max(peak, rig.bpm);
-      if (rig.beat) beatsUnderwater++;
+      if (rig.beat) { assert.equal(rig.monitor,'beep'); beatsUnderwater++; }
     }
     if (p.drowned) assert.deepEqual([rig.bpm, rig.beat, rig.inhale], [0, false, false]);
   };

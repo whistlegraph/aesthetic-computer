@@ -486,7 +486,7 @@ export class Sfx {
     return this.audio?.state === 'running' && this.audible();
   }
   // (`pan`: -1 the left ear, 1 the right.)
-  voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, sweep = duration, attack = .008, pan = 0, place = null } = {}) {
+  voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, sweep = duration, attack = .008, pan = 0, place = null, hold = 0 } = {}) {
     if (!this.ready) return;
     // 🐌 (`rate`: a replay's slow motion, client.mjs replaySounds. A sound made while it is under 1 is that much lower, longer and later, as a tape played slow.)
     const slow = this.rate || 1;
@@ -501,6 +501,7 @@ export class Sfx {
     if (slide) o.frequency.exponentialRampToValueAtTime(frequency * slide, t + sweep / slow);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(volume, t + attack);
+    if (hold) g.gain.setValueAtTime(volume, t + hold / slow);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
     const output = this.positionedOutput(place);
     if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); o.connect(g).connect(p).connect(output); }
@@ -1428,14 +1429,14 @@ export class Sfx {
     this.nextFocusTone = this.audio.currentTime + .065;
     this.voice(410 + 460*amount, .10, {type:'sine', volume:.014, slide:1.12});
   }
-  device(cue, at = null) { // (`at`: where the drone is, for its voice: drone-sfx.mjs WRIST_VOICE)
+  device(cue, at = null, delay = 0) { // (`at`: where the drone is, for its voice: drone-sfx.mjs WRIST_VOICE)
     if (this.ready) singWristLines(this.audio);
     if (['letGo', 'hello', 'holdOn', 'goodbye'].includes(cue)) return speakFromWrist(this, cue, at);
     if (!this.ready) return;
     const card = takeoffCards.find(card => card.cue === cue);
     if (card) {
       // 🔉 (Lift-off is half as loud as it was: the cards' notes, the vent and the motor. 2026-12-13, @jeffrey: "also the lift off drone sound is too loud too".)
-      this.voice(card.pitch, .095, { type: 'sine', volume: .033 });
+      this.voice(card.pitch, .095, { type: 'sine', volume: .033, at:delay });
     } else if (cue === 'vent') {
       this.noise(.18, { from: 5700, to: 680, volume: .020 });
     } else if (cue === 'flap') {
@@ -2274,8 +2275,15 @@ export class Sfx {
     this.voice(note(2), 0.12, { volume: 0.03, at: 0.05 });
   }
   // `body`: where the chest is ({ x, y, z }); heard from the ear (SpatialTones keeps where it is), heartHeard. None: in the middle of the head, as before.
-  vitals(beat, inhale, bpm, body = null) {
-    if (!this.ready || bpm <= 0) return;
+  vitals(beat, inhale, bpm, body = null, monitor = null) {
+    if (!this.ready) return;
+    // Local HUD tones stay audible even when the camera leaves the body.
+    if (monitor === 'flatline') {
+      this.voice(880, .29, {type:'sine', attack:.006, hold:.225, volume:.026});
+    } else if (monitor === 'beep' && beat && bpm > 0) {
+      this.voice(880, .084, {type:'sine', attack:.004, hold:.044, volume:.023});
+    }
+    if (bpm <= 0) return;
     const effort = unit((fin(bpm, 68) - 68) / 65);
     const L = this.audio.listener, ear = this.ear || (L?.positionX ? { x: L.positionX.value, y: L.positionY.value, z: L.positionZ.value } : null);
     const { gain: near, fade, place } = body ? heartHeard(body, ear) : { gain: 1, fade: 1, place: null };
