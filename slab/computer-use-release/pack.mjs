@@ -40,7 +40,7 @@ for (const file of ['slab/bin/frame.mjs', 'slab/bin/frame-mcp.mjs', 'slab/bin/pu
 source('captutor/captutor.mjs', false);
 const captutorPreviousHash = hash(git('show', 'e678ebb766^:captutor/captutor.mjs'));
 const nativeSources = {};
-for (const name of ['FrameCapture', 'FrameNativeInput', 'FrameSocket']) {
+for (const name of ['FrameCapture', 'FrameLive', 'FrameNativeInput', 'FrameSocket']) {
   const path = `slab/menubar-swift/Sources/SlabMenubar/${name}.swift`;
   const bytes = git('show', revision + ':' + path);
   if (hash(readFileSync(join(repo, path))) !== hash(bytes)) throw new Error('Native source differs from release: ' + path);

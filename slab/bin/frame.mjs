@@ -25,7 +25,7 @@
 // puppet at ~/.config/slab/puppet.json. A machine's name doubles as its ssh
 // host (the minis are ssh aliases); set "sshHost" per machine to override.
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -182,39 +182,6 @@ function loadMachines() {
 
 function sshHostFor(name, machines) {
   return machines[name]?.sshHost || name;
-}
-
-// One ssh invocation with a warm multiplexed master so repeated frames are fast.
-// The command is fed to `bash -s` over stdin, NOT passed as an argument: the
-// remote runs the login shell, and some machines use fish (blueberry) which
-// can't parse the bash `for/$()/done` syntax. `bash -s` + stdin is shell-
-// agnostic and sidesteps all quoting.
-function ssh(host, remoteCmd, { timeoutMs = 15000 } = {}) {
-  const cp = join(HOME, ".ssh", `cm-${host}`);
-  return execFileSync(
-    "ssh",
-    [
-      "-o", "ControlMaster=auto",
-      "-o", `ControlPath=${cp}`,
-      "-o", "ControlPersist=300",
-      "-o", "BatchMode=yes",
-      host,
-      "bash -s",
-    ],
-    { input: remoteCmd, encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 },
-  );
-}
-
-// Run a shell command on a machine — locally (no ssh) when it's flagged
-// "local" in the registry (e.g. neo, the controller, capturing its own screen;
-// `ssh localhost` is awkward/host-key-fragile), otherwise over the warm master.
-function runOn(name, machines, cmd, { timeoutMs = 15000 } = {}) {
-  if (machines[name]?.local) {
-    return execFileSync("bash", ["-c", cmd], {
-      encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024,
-    });
-  }
-  return ssh(sshHostFor(name, machines), cmd, { timeoutMs });
 }
 
 function sshOpts(host) {
@@ -428,7 +395,7 @@ export async function captureFrame(name, options = {}) {
     () => captureFrameUnlocked(name, options));
 }
 
-async function captureFrameUnlocked(name, { memory = false, session, nativeGuard, nativeClick, nativeDrag, expectedTargetId, noOCR = false, noVisual = false, fast = false, screen = false, cursor = false, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false, out, json = false, direct = false, preview = false } = {}) {
+async function captureFrameUnlocked(name, { memory = false, session, live, nativeGuard, nativeClick, nativeDrag, expectedTargetId, noOCR = false, noVisual = false, fast = false, screen = false, cursor = false, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false, out, json = false, direct = false, preview = false } = {}) {
   if (name === XBOX_TARGET) {
     if (nativeGuard || nativeClick || nativeDrag || actionOnly || targetAt || targetId || manualCheck || pressAt || pressTitle || clearTarget || clearOverlays) {
       throw new Error("xbox is an observe-only Frame target; use the native gamepad/live-publish loop for control");
@@ -482,7 +449,7 @@ async function captureFrameUnlocked(name, { memory = false, session, nativeGuard
   const nativeMode = nativeGuard || nativeClick || nativeDrag
     ? (nativeDrag ? 'native-drag=' : nativeClick ? 'native-click=' : 'native-guard=') + Buffer.from(JSON.stringify(nativeDrag || nativeClick || nativeGuard)).toString('base64') : '';
   const mode = [expectedTargetId ? `expect-target=${expectedTargetId}` : "", session ? `session=${session}` : "", screen ? "screen" : "window", noOCR ? "noocr" : "full", noVisual ? "novisual" : "", fast ? "fast" : "", cursorAt ? `cursor=${cursorAt[0]},${cursorAt[1]}` : cursor ? "cursor" : "", targetAt ? `target=${targetAt[0]},${targetAt[1]}` : "", targetId ? `target-id=${targetId}` : "", manualCheck ? `manual-check=${manualCheck}` : "", pressAt ? `press=${pressAt[0]},${pressAt[1]},${pressCount}` : "", pressTitle ? `press-title=${Buffer.from(pressTitle, "utf8").toString("base64")}` : "", actionOnly ? "action-only" : "", clearTarget ? "target-clear" : "", clearOverlays ? "overlay-clear" : "", quietOverlay ? "quiet-overlay" : "", overlays ? "overlays" : "", crop ? `crop=${crop.join(",")}` : "", baseline ? "baseline" : "", diff ? "diff" : ""]
-    .concat(nativeMode).filter(Boolean).join(" ");
+    .concat(nativeMode, live ? "live=" + Buffer.from(JSON.stringify(live)).toString("base64") : "").filter(Boolean).join(" ");
   // Use the resident server only if already running (opt-in; see runServer);
   // otherwise a one-shot direct ssh. Both return an ACF1 {json, jpg} frame —
   // the JPEG is raw bytes, never base64.
@@ -509,6 +476,7 @@ async function captureFrameUnlocked(name, { memory = false, session, nativeGuard
     throw new Error(`no frame from ${name} — is SlabMenubar running there? (frame doctor ${name})`);
   }
   if (env.error) throw new Error(env.error);
+  if (live && env.live !== live.requestID) throw new Error("Live response missing or mismatched; capture frame again");
   if (session && (baseline || diff) && env.capture === "ok" && env.observation?.session !== session) {
     throw new Error("Native Frame does not support isolated sessions yet; update SlabMenubar on this machine");
   }
@@ -546,50 +514,59 @@ async function captureFrameUnlocked(name, { memory = false, session, nativeGuard
   console.log(JSON.stringify(rest, null, 2));
 }
 
-// Read a TCC grant state (system DB is world-readable here).
-function srGrant(name, machines) {
-  try {
-    const q =
-      `sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" ` +
-      `"select auth_value from access where service='kTCCServiceScreenCapture' ` +
-      `and client='${APP_BUNDLE}';" 2>/dev/null`;
-    return runOn(name, machines, q).trim();
-  } catch {
-    return "";
-  }
+// One read-only round trip per Mac. Keep the whole sweep inside MCP's 20s
+// budget even when several machines are asleep. Never treat unreadable TCC
+// data as a missing grant.
+const grantQuery = `sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select auth_value from access where service='kTCCServiceScreenCapture' and client='${APP_BUNDLE}';" 2>/dev/null`;
+function probeMac(name, machines) {
+  const host = sshHostFor(name, machines);
+  const local = machines[name]?.local;
+  return new Promise((resolve, reject) => {
+    const child = execFile(local ? "bash" : "ssh",
+      local ? ["-s"] : [...sshOpts(host), "-o", "ConnectTimeout=5", "--", host, "bash -s"],
+      { timeout: 8000, killSignal: "SIGKILL" }, (error, stdout) => {
+        if (error) return reject(new Error(error.killed ? "probe timeout" : error.code || "probe failed"));
+        const match = stdout.match(/^FRAME_STATUS (yes|no) (unknown|[0-9]*)$/m);
+        if (!match) return reject(new Error("invalid probe response"));
+        resolve({ running: match[1] === "yes", sr: match[2] });
+      });
+    child.stdin.on("error", reject);
+    child.stdin.end(`running=$(pgrep -x slab-menubar >/dev/null && echo yes || echo no)
+sr=$(${grantQuery}) || sr=unknown
+printf 'FRAME_STATUS %s %s\n' "$running" "$sr"
+`);
+  });
 }
 
-function doctor(name) {
+async function doctor(name) {
   const machines = loadMachines();
-  const names = name ? [name] : [...Object.keys(machines), XBOX_TARGET];
-  if (!names.length) {
-    console.error(`no machines registered (${CONFIG_PATH})`);
-    process.exit(1);
-  }
-  for (const n of names) {
-    if (n === XBOX_TARGET) {
-      try {
-        const family = JSON.parse(xboxPortalGet("/api/os/devicefamily").toString("utf8"));
-        console.log(`xbox: Device Portal reachable | ${family.DeviceType || "Windows.Xbox"} | screenshot /ext/screenshot`);
-      } catch (error) {
-        console.log(`xbox: UNREACHABLE (${String(error.message || error).split("\n")[0]})`);
-      }
-      continue;
-    }
-    let running = "?";
+  if (name === XBOX_TARGET) {
     try {
-      running = runOn(n, machines, "pgrep -x slab-menubar >/dev/null && echo yes || echo no").trim();
-    } catch (e) {
-      console.log(`${n}: UNREACHABLE (${e.message.split("\n")[0]})`);
-      continue;
+      const family = JSON.parse(xboxPortalGet("/api/os/devicefamily").toString("utf8"));
+      console.log(`xbox: Device Portal reachable | ${family.DeviceType || "Windows.Xbox"} | screenshot /ext/screenshot`);
+    } catch (error) {
+      console.log(`xbox: UNREACHABLE (${error.message.split("\n")[0]})`);
     }
-    const sr = srGrant(n, machines);
-    const srLabel = sr === "2" ? "granted" : sr === "" ? "not listed (capture once to register)" : `denied (auth=${sr})`;
-    console.log(
-      `${n}: SlabMenubar ${running === "yes" ? "running" : "NOT running"} | ` +
-        `Screen Recording ${srLabel} | Accessibility inherited from app trust`,
-    );
+    return;
   }
+  const names = name ? [name] : [...new Set([...Object.keys(machines), XBOX_TARGET])];
+  const rows = await Promise.all(names.map(async n => {
+    try {
+      // Isolate the synchronous Device Portal client from Mac probes.
+      if (n === XBOX_TARGET) return await new Promise((resolve, reject) => {
+        execFile(process.execPath, [fileURLToPath(import.meta.url), "doctor", n],
+          { timeout: 9000 }, (error, stdout) => error ? reject(new Error("portal probe failed or timed out")) : resolve(stdout.trim()));
+      });
+      if (!Object.hasOwn(machines, n)) return `${n}: unknown machine`;
+      const { running, sr } = await probeMac(n, machines);
+      const grant = sr === "2" ? "granted" : sr === "" ? "not listed (capture once to register)" :
+        sr === "unknown" ? "unknown (TCC unavailable)" : `denied (auth=${sr})`;
+      return `${n}: SlabMenubar ${running ? "running" : "NOT running"} | Screen Recording ${grant} | Accessibility not tested`;
+    } catch (error) {
+      return `${n}: UNREACHABLE (${error.message})`;
+    }
+  }));
+  console.log(rows.join("\n"));
 }
 
 async function setup(name) {
@@ -604,7 +581,7 @@ async function setup(name) {
   }
   console.log(`Triggering a capture on ${name} to surface the Screen Recording prompt…`);
   await captureFrame(name, { noOCR: true });
-  const sr = srGrant(name, machines);
+  const { sr } = await probeMac(name, machines);
   if (sr === "2") {
     console.log(`✓ ${name}: Screen Recording already granted — frames will include pixels + OCR.`);
     return;
@@ -677,7 +654,7 @@ else if (cmd === "stop") {
   try { unlinkSync(SOCK_PATH); } catch {}
   try { execFileSync("pkill", ["-f", "frame.mjs server"]); } catch {}
   console.log("frame server stopped");
-} else if (cmd === "doctor") doctor(argv[1]);
+} else if (cmd === "doctor") await doctor(argv[1]);
 else if (cmd === "setup") await setup(argv[1]);
 else if (cmd === "list") list();
 else if (cmd === "view") {

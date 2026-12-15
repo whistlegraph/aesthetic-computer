@@ -31,6 +31,7 @@ final class FrameCapture {
     private let visualDetector = FrameVisualControls()
     private let fm = FileManager.default
     private let nativeBindings = FrameNativeBindings()
+    private var liveCapture: AnyObject?
     private let socket = FrameSocket()
     private var socketOutput: (json: Data, jpg: Data)?
 
@@ -107,6 +108,16 @@ final class FrameCapture {
 
     private func process(_ mode: String) {
         let flags = Set(mode.split(separator: " ").map(String.init))
+        if let token = flags.first(where: { $0.hasPrefix("live=") }) {
+            guard #available(macOS 14.0, *),
+                  let key = flags.first(where: { $0.hasPrefix("session=") }),
+                  let data = Data(base64Encoded: String(token.dropFirst(5))),
+                  let request = try? JSONDecoder().decode(FrameLiveRequest.self, from: data) else {
+                nativeReply(["error": "Invalid or unsupported Live Frame request"]); return
+            }
+            pullLive(request, session: String(key.dropFirst(8)))
+            return
+        }
         if handleNativeInput(mode: mode, flags: flags) {
             return
         }
@@ -771,7 +782,11 @@ final class FrameCapture {
     private func focusedWindowID() -> CGWindowID? { nativeTarget()?.windowID }
 
     private func nativeDesktopAvailable() -> Bool {
-        guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
+        AXIsProcessTrusted() && desktopVisible()
+    }
+
+    private func desktopVisible() -> Bool {
+        guard CGPreflightScreenCaptureAccess(),
               NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.loginwindow",
               let session = CGSessionCopyCurrentDictionary() as? [String: Any],
               session[kCGSessionOnConsoleKey as String] as? Bool == true,
@@ -1330,6 +1345,9 @@ final class FrameCapture {
         let started = nowNs()
         var env: [String: Any] = [:]
         env["nativeCapabilities"] = ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1"]
+        if #available(macOS 14.0, *) {
+            env["nativeCapabilities"] = (env["nativeCapabilities"] as? [String] ?? []) + ["live-window-v1"]
+        }
         if let nativeInput { env["nativeInput"] = nativeInput }
         var tm: [String: Double] = [:]
         let reelActive: Bool
@@ -1475,5 +1493,99 @@ final class FrameCapture {
         if let d = try? JSONSerialization.data(withJSONObject: env, options: []) {
             writeJSON(d)
         }
+    }
+}
+
+@available(macOS 14.0, *)
+private extension FrameCapture {
+    // All lifecycle changes run on the same serial queue as native input.
+    func expireLive(_ live: FrameLive) {
+        queue.asyncAfter(deadline: .now() + 0.5) { [weak self, weak live] in
+            guard let self, let live, self.liveCapture === live else { return }
+            if live.stopped || live.lastRead + .seconds(10) <= .now() ||
+                !self.desktopVisible() || self.nativeTarget() != live.target {
+                live.stop()
+                self.liveCapture = nil
+            } else { self.expireLive(live) }
+        }
+    }
+
+    func pullLive(_ request: FrameLiveRequest, session: String) {
+        var active = liveCapture as? FrameLive
+        func fail(_ message: String) {
+            if active?.session == session { active?.stop(); liveCapture = nil }
+            nativeReply(["error": message])
+        }
+        if request.stop {
+            if active?.session == session { active?.stop(); liveCapture = nil }
+            nativeReply(["live": request.requestID, "status": "stopped"])
+            return
+        }
+        guard let id = request.observationId, (0...1000).contains(request.waitMs),
+              let target = nativeTarget(), nativeBindings.validate(session: session, id: id,
+                current: target, available: desktopVisible()) == nil else {
+            fail("Live Frame requires the current observed window on an unlocked desktop")
+            return
+        }
+        if let current = active {
+            guard current.session == session else { fail("Live Frame busy in another session"); return }
+            if current.observation != id || current.target != target || current.stopped {
+                current.stop()
+                active = nil
+            }
+        }
+        if active == nil {
+            let live = FrameLive(session: session, observation: id, target: target)
+            liveCapture = live
+            active = live
+            live.start()
+            expireLive(live)
+        }
+        guard let live = active else { return }
+        live.lastRead = .now()
+        let old = live.previous
+        // Only send a delta when the caller acknowledges the exact last frame.
+        let matched = old.map { request.cursor == "\(live.streamID):\($0.stamp)" } ?? false
+        let wait = old == nil ? 2.0 : Double(request.waitMs) / 1000
+        guard let (image, stamp) = live.read(after: matched ? (old?.stamp ?? 0) : 0, wait: wait) else {
+            if live.stopped || old == nil || !desktopVisible() || nativeTarget() != target {
+                fail("Live stream unavailable or window changed. Capture a new frame.")
+            } else {
+                nativeReply(["live": request.requestID, "status": "no-new-sample",
+                             "cursor": request.cursor ?? ""])
+            }
+            return
+        }
+        var reply: [String: Any] = ["live": request.requestID, "cursor": "\(live.streamID):\(stamp)",
+            "windowId": target.windowID, "coordinateSpace": "macos-global-points",
+            "displayTimeTicks": String(stamp), "idleTimeoutMs": 10000]
+        var region = target.bounds
+        if matched, let old {
+            let changes = differenceMap(old.image, image, origin: region.origin, scale: 1)
+            region = .null
+            for change in changes {
+                guard let r = change["r"] as? [Int], r.count == 4 else { continue }
+                region = region.union(CGRect(x: r[0], y: r[1], width: r[2], height: r[3]))
+            }
+            if changes.count >= 32 { region = target.bounds }
+            else if !region.isNull { region = region.insetBy(dx: -12, dy: -12).intersection(target.bounds) }
+        }
+        var bytes = Data()
+        if !region.isNull {
+            let rect = region.offsetBy(dx: -target.bounds.minX, dy: -target.bounds.minY)
+            guard let part = image.cropping(to: rect), let data = thumbJPEG(part, maxWidth: 1600) else {
+                fail("Live frame encoding failed"); return
+            }
+            bytes = data
+            reply["region"] = [region.minX, region.minY, region.width, region.height]
+            reply["status"] = matched ? "changed" : "baseline"
+        } else { reply["status"] = "no-significant-change" }
+        guard !live.stopped, desktopVisible(), nativeTarget() == target,
+              let data = try? JSONSerialization.data(withJSONObject: reply) else {
+            fail("Live window changed during capture"); return
+        }
+        live.previous = (image, stamp)
+        writeJPEG(bytes)
+        writeJSON(data)
     }
 }

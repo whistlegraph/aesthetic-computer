@@ -24,6 +24,10 @@ session isolation, native capture, Accessibility trust, and Captutor's imported 
 mouse/keyboard input or printing screen contents. It does not benchmark latency.
 
 `~/.local/share/slab/computer-use/installed.json` records the release and backup.
+Use `install.mjs --upgrade` on an existing installation to preserve the Puppet
+registry, Captutor source, and Claude and Codex client configuration. The
+upgrade refreshes the service definitions, binaries and managed wrappers.
+
 For rollback, restore the saved native app and changed files (including launch
 agents and client configs), remove newly introduced wrappers if no predecessor
 exists, and restart those launch agents. Keep older release directories until

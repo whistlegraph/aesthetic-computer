@@ -24,9 +24,12 @@ const uuid = execFileSync('/usr/bin/dwarfdump', ['--uuid', join(app, 'Contents/M
 assert.equal(uuid, manifest.nativeUUID, 'Native build UUID');
 const imported = await import(pathToFileURL(join(homedir(), '.local/bin/frame.mjs')));
 assert.equal(imported.captureFrame, captureFrame, 'Captutor must import the installed Frame');
-const client = createComputerUseClient({ allowedTools: ['frame', 'frame_click', 'frame_drag', 'puppet_snapshot', 'puppet_choose'], timeoutMs: 5000 });
+const live = Object.keys(manifest.nativeSources ?? {}).some(name => name.endsWith('/FrameLive.swift'));
+const allowedTools = ['frame', 'frame_click', 'frame_drag', 'puppet_snapshot', 'puppet_choose'];
+if (live) allowedTools.push('frame_live', 'puppet_sequence');
+const client = createComputerUseClient({ allowedTools, timeoutMs: 5000 });
 const catalog = await client.discover();
-assert.equal(catalog.tools.length, 5);
+assert.equal(catalog.tools.length, allowedTools.length);
 for (const name of ['frame_click', 'frame_drag']) {
   const schema = catalog.tools.find(t => t.name === name).inputSchema.properties;
   assert(schema.holdMs && schema.verify && schema.settleMs, name + ' speed controls');
@@ -43,6 +46,7 @@ for (const { env, jpg } of [a, b, diff]) {
   assert.equal(env.capture, 'ok', 'Native capture permission/availability');
   assert.equal(env.ax?.trusted, true, 'Native Accessibility permission required for input');
   assert(jpg?.length, 'Native pixels');
+  if (live) assert(env.nativeCapabilities.includes('live-window-v1'));
   for (const cap of ['target-guard-v1', 'guarded-click-v1', 'ax-verify-v1', 'click-hold-v1', 'guarded-drag-v1'])
     assert(env.nativeCapabilities.includes(cap), cap);
 }

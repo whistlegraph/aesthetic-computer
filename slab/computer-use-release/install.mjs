@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { inspectMachineLeases } from '../lib/computer-use-lease.mjs';
 import { createComputerUseClient } from '../lib/computer-use-client.mjs';
 
+const upgrade=process.argv.includes('--upgrade');
 const root=resolve(import.meta.dirname,'../..'), home=homedir();
 if(process.platform!=='darwin' || Number(process.versions.node.split('.')[0])<22) throw new Error('macOS and Node 22+ required');
 const manifest=JSON.parse(readFileSync(join(root,'release.json'),'utf8'));
@@ -38,27 +39,36 @@ const node=process.env.SLAB_NODE || process.execPath;
 const envPath=[dirname(node),join(home,'.local/bin'),'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin','/usr/sbin','/sbin'].join(':');
 const configPath=join(home,'.config/slab/puppet.json');
 const config=existsSync(configPath)?JSON.parse(readFileSync(configPath,'utf8')):{machines:{}};
+if(upgrade && !config.machines?.local?.local) throw new Error('Upgrade requires an existing local Puppet entry');
 config.machines||={};config.machines.local||={local:true,cdpUrl:'http://127.0.0.1:9222',lazy:true};
 if(!config.machines.local.local) throw new Error('Existing local machine entry is not local; inspect configuration');
-write(configPath,JSON.stringify(config,null,2)+'\n');
+if(!upgrade) write(configPath,JSON.stringify(config,null,2)+'\n');
 for(const name of ['frame','puppet','computer-use']) {
  write(join(home,'.local/bin',name),'#!/bin/sh\nexec '+shell(node)+' '+shell(join(root,'slab/bin',name+'.mjs'))+' "$@"\n',0o755);
 }
 // Captutor imports this module in-process; direct CLI users still work.
-const frameModule=join(root,'slab/bin/frame.mjs');
-write(join(home,'.local/bin/frame.mjs'),
-  'export * from '+JSON.stringify('file://'+frameModule)+';\n'+
+const managed = path => existsSync(path) &&
+  /\/\.local\/share\/slab\/(puppet|computer-use)\/releases\/[a-f0-9]+\/slab\/bin\/puppet(-mcp)?\.mjs/.test(readFileSync(path,'utf8'));
+for(const name of ['frame','puppet']) {
+ const entry=join(home,'.local/bin',name+'.mjs');
+ if(name==='puppet' && !managed(entry))continue;
+ const modulePath=join(root,'slab/bin',name+'.mjs');
+ write(entry,
+  'export * from '+JSON.stringify('file://'+modulePath)+';\n'+
   'import {fileURLToPath} from "node:url"; import {resolve} from "node:path";\n'+
   'if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {\n'+
   ' const {spawnSync}=await import("node:child_process");\n'+
-  ' process.exitCode=spawnSync(process.execPath,['+JSON.stringify(frameModule)+',...process.argv.slice(2)],{stdio:"inherit"}).status ?? 1;\n}\n');
+  ' process.exitCode=spawnSync(process.execPath,['+JSON.stringify(modulePath)+',...process.argv.slice(2)],{stdio:"inherit"}).status ?? 1;\n}\n');
+}
+const puppetMcp=join(home,'.local/bin/puppet-mcp.mjs');
+if(managed(puppetMcp))write(puppetMcp,'import '+JSON.stringify('file://'+join(root,'slab/bin/puppet-mcp.mjs'))+';\n',0o755);
 // Iris workers explicitly use this legacy entry instead of the global config.
 for(const name of ['frame','puppet']) {
  const entry=join(home,'.hermes/mcp',name,name+'-mcp.mjs');
  if(existsSync(entry))write(entry,'import '+JSON.stringify('file://'+join(root,'slab/bin',name+'-mcp.mjs'))+';\n',0o755);
 }
 // Update only the known pre-optimization Captutor file, preserving other work.
-for(const dir of [join(home,'aesthetic-computer/captutor'),join(home,'Developer/captutor')]) {
+if(!upgrade) for(const dir of [join(home,'aesthetic-computer/captutor'),join(home,'Developer/captutor')]) {
  const file=join(dir,'captutor.mjs');
  if(!existsSync(file))continue;
  const current=hash(file), expected=manifest.sha256['captutor/captutor.mjs'];
@@ -93,6 +103,7 @@ for(let i=0;i<30;i++) {
  try{await createComputerUseClient({timeoutMs:1500}).discover();break;}
  catch(error){if(i===29)throw error;await new Promise(r=>setTimeout(r,300));}
 }
+if(!upgrade) {
 const endpoints={frame:'http://127.0.0.1:7767/mcp',puppet:'http://127.0.0.1:7769/mcp'};
 const claudePath=join(home,'.claude.json');
 const claude=existsSync(claudePath)?JSON.parse(readFileSync(claudePath,'utf8')):{};
@@ -106,5 +117,6 @@ const codexPath=join(process.env.CODEX_HOME||join(home,'.codex'),'config.toml');
 const codex=existsSync(codexPath)?readFileSync(codexPath,'utf8'):'';
 const preserved=codex.split(/(?=^\[)/m).filter(section=>!/^\[mcp_servers\.(frame|puppet)(?:\.[^\]]+)?\]/.test(section)).join('').trimEnd();
 write(codexPath,preserved+'\n\n'+Object.entries(endpoints).map(([name,url])=>'[mcp_servers.'+name+']\nurl = '+JSON.stringify(url)+'\n').join('\n'));
+}
 write(join(home,'.local/share/slab/computer-use/installed.json'),JSON.stringify({revision:manifest.revision,runtime:root,installedAt:new Date().toISOString(),backup,node,nativeUUID:manifest.nativeUUID,nativeSources:manifest.nativeSources,captutor},null,2)+'\n');
-console.log(JSON.stringify({installed:true,revision:manifest.revision,runtime:root,backup,clients:['Claude','Codex'],captutor,services:servers.map(s=>s[0])}));
+console.log(JSON.stringify({installed:true,revision:manifest.revision,runtime:root,backup,clients:upgrade?'preserved':['Claude','Codex'],captutor,services:servers.map(s=>s[0])}));

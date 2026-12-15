@@ -1,3 +1,4 @@
+import { validateSequence } from "./puppet-sequence.mjs";
 import { randomUUID } from "node:crypto";
 import { choosePageTarget } from "./puppet-choose.mjs";
 
@@ -62,6 +63,7 @@ export class SemanticBrowser {
       try {
         const {targetInfo}=await cdp.send("Target.getTargetInfo");
         this.pages.set(targetInfo.targetId,page);
+        if (targetInfo.targetId === target && !page.isClosed()) return page;
       } finally {await cdp.detach();}
     }
     const page=this.pages.get(target);
@@ -86,7 +88,62 @@ export class SemanticBrowser {
     operation.then(cleanup,cleanup);
     return operation;
   }
+  async sequence(args) {
+    validateSequence(args);
+    const {target, steps, timeout: budget = 5000} = args;
+    const page = await this.page(target);
+    const deadline = performance.now() + budget;
+    const receipts = [];
+    const url = page.url();
+    let navigated = false;
+    const onNavigation = frame => { if (frame === page.mainFrame()) navigated = true; };
+    page.on("framenavigated", onNavigation);
+    const remaining = () => {
+      if (args.disconnected?.() || navigated || page.isClosed() || page.url() !== url)
+        throw new Error("Client disconnected or page changed");
+      const ms = Math.ceil(deadline - performance.now());
+      if (ms <= 0) throw new Error("Sequence deadline reached");
+      return ms;
+    };
+    try {
+      for (const step of steps) {
+        const receipt = {action:step.action, performed:false, verified:false};
+        receipts.push(receipt);
+        const after = semanticLocator(page, step.after.locator);
+        const state = step.after.state ?? "visible";
+        const locator = semanticLocator(page, step.locator);
+        remaining();
+        const count = await after.count();
+        if (count > 1) throw new Error("Ambiguous after condition");
+        const satisfied = state === "attached" ? count === 1 : state === "detached" ? !count :
+          (await after.isVisible()) === (state === "visible");
+        if (satisfied) throw new Error("After condition already satisfied");
+        // Bind to this document. A locator could resolve again in a new page
+        // while waiting for an enabled control with the same name.
+        const element = await locator.elementHandle({timeout:remaining()});
+        try {
+          const ms = remaining();
+          receipt.performed = "unknown";
+          if (step.action === "fill") await element.fill(step.value, {timeout:ms});
+          else await element.click({timeout:ms});
+          receipt.performed = true;
+        } finally { await element.dispose().catch(()=>{}); }
+        await after.waitFor({state, timeout:remaining()});
+        remaining();
+        receipt.verified = true;
+      }
+      return {target, ok:true, receipts};
+    } catch (error) {
+      // Playwright errors can echo form contents. Keep receipts value-free.
+      const reason = error.name === "TimeoutError" ? "Step timed out" :
+        error.name === "Error" && ["Client disconnected or page changed", "Sequence deadline reached",
+          "Ambiguous after condition", "After condition already satisfied"].includes(error.message)
+          ? error.message : "Step failed";
+      return {target, ok:false, receipts, reason, retry:false};
+    } finally { page.off("framenavigated", onNavigation); }
+  }
   async perform(action,args) {
+    if (action === "sequence") return this.sequence(args);
     const ms=timeout(args.timeout), deadline=Date.now()+ms;
     const page=await this.page(args.target);
     const remaining=()=>Math.max(1,deadline-Date.now());
@@ -117,6 +174,7 @@ export class SemanticBrowser {
     const result={action,performed:true,target:args.target,verification:{ok:null}};
     try {
       if(after) {await after.waitFor({state,timeout:remaining()});result.verification={ok:true,state};}
+      if (args.compact === true && !args.image && result.verification.ok) return result;
       Object.assign(result,await this.observe(page,args.target,{...args,timeout:remaining()}));
     } catch(error) {
       // Input was delivered: never turn failed verification into a retryable

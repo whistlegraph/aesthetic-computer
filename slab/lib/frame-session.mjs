@@ -6,7 +6,7 @@ export function withFrameSession(args, context, fn) {
   const supplied=args?.sessionId || context?.headers?.["x-slab-observation-session"];
   const id=supplied || (context?.headers ? randomUUID() : stdioSession);
   if(typeof id!=="string" || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(id)) throw new Error("Invalid frame sessionId");
-  if(context?.headers && !supplied && ["frame_reframe","frame_commit_click","frame_reject_click","frame_action_trail"].includes(context.tool)) {
+  if(context?.headers && !supplied && ["frame_live","frame_reframe","frame_commit_click","frame_reject_click","frame_action_trail"].includes(context.tool)) {
     throw new Error("sessionId is required; reuse the sessionId returned by frame");
   }
   return sessions.run(id,fn);

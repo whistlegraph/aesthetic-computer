@@ -15,6 +15,8 @@
 // Hand-rolled stdio JSON-RPC in the house style (artery/emacs-mcp.mjs), no SDK.
 // Registry stays in the untracked ~/.config/slab/puppet.json `puppet` reads.
 import { existsSync, readFileSync } from "node:fs";
+import { remoteSequence, validateSequence } from "../lib/puppet-sequence.mjs";
+import { withMachineLease } from "../lib/computer-use-lease.mjs";
 import net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -152,6 +154,8 @@ const LOCATOR = { type: "object", description: "Exactly one selector; role also 
   role: { type: "string" }, name: { type: "string" }, label: { type: "string" },
   text: { type: "string" }, testId: { type: "string" }, css: { type: "string" },
 } };
+const {css: _css, ...sequenceSelectors} = LOCATOR.properties;
+const SEQUENCE_LOCATOR = {...LOCATOR, properties:sequenceSelectors, additionalProperties:false};
 const WAIT_STATE = { type: "string", enum: ["visible", "hidden", "attached", "detached"] };
 // Every browser verb takes `browser`. Chrome (the default) goes through the
 // warm CDP daemon; Safari drives the real desktop Safari via safari-puppet.mjs.
@@ -166,12 +170,36 @@ const SEMANTIC_TOOLS = ["snapshot", "click", "fill", "wait"].map(action => ({
     ...(action !== "snapshot" ? { locator: LOCATOR } : {}),
     ...(action === "fill" ? { value: { type: "string" } } : {}),
     ...(action === "wait" ? { state: WAIT_STATE } : { image: { type: "boolean" } }),
-    ...(["click", "fill"].includes(action) ? { after: { type: "object", properties: { locator: LOCATOR, state: WAIT_STATE }, required: ["locator"] } } : {}),
+    ...(["click", "fill"].includes(action) ? {
+      after: { type: "object", properties: { locator: LOCATOR, state: WAIT_STATE }, required: ["locator"] },
+      compact: { type: "boolean", description: "Skip the page snapshot only after a successful after check. image:true always requests the snapshot." },
+    } : {}),
     timeout: { type: "number", description: "Action/wait budget, 1–10000 ms; default 5000. Connection setup is separately bounded." },
   }, required: ["machine", "target", ...(action === "snapshot" ? [] : ["locator"]), ...(action === "fill" ? ["value"] : [])] },
 }));
 
+async function toolSequence({machine, target, browser, steps, timeout}) {
+  const args = {target, browser, steps, timeout};
+  validateSequence(args);
+  const spec = machineSpec(machine);
+  if (spec.local) {
+    try { return text(await rpc({cmd:"sequence", machine, args}, {timeoutMs:135000})); }
+    catch { throw new Error("Sequence outcome unknown. Observe before further input. Never replay the sequence."); }
+  }
+  const host = spec.sshHost || machine;
+  return withMachineLease({sshHost:host}, async () => text(await remoteSequence(host, args)));
+}
+
 const TOOLS = [
+  {name:"puppet_sequence", act:true,
+    description:"ACT on one exact Chrome page via its destination Puppet daemon. Use only explicitly authorized steps on the same document. Each after condition must become true. Stops on ambiguity, navigation, timeout or failed verification. Never replay a partial or unknown outcome. No CSS selectors.",
+    inputSchema:{type:"object", required:["machine","target","steps"], properties:{
+      machine:{type:"string"}, target:{type:"string"}, timeout:{type:"integer",minimum:1,maximum:10000},
+      steps:{type:"array",minItems:1,maxItems:8,items:{type:"object",required:["action","locator","after"],properties:{
+        action:{type:"string",enum:["click","fill"]}, locator:SEQUENCE_LOCATOR, value:{type:"string"},
+        after:{type:"object",required:["locator"],properties:{locator:SEQUENCE_LOCATOR,state:WAIT_STATE}},
+      }}},
+    }}},
   ...SEMANTIC_TOOLS,
   { name: "puppet_choose", act: false,
     description: "CHOOSE without clicking: observe an exact page and ask Jev to select a visible named control for a bounded goal. Sends the goal, up to 40 control labels/roles/selection states and optional recent-action summaries to OpenRouter. Returns a strict locator or observe/wait fallback. Use when selection needs reasoning; known locators should go directly to puppet_click. Selection grants no authorization.",
@@ -253,6 +281,7 @@ const SAFARI = {
 };
 
 const HANDLERS = {
+  puppet_sequence: toolSequence,
   puppet_choose: args => toolSemantic("choose", args),
   ...Object.fromEntries(["snapshot", "click", "fill", "wait"].map(action => [`puppet_${action}`, args => toolSemantic(action, args)])),
   puppet_list: toolList, puppet_eval: toolEval, puppet_upload: toolUpload, puppet_waitfor: toolWaitFor,

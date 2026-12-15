@@ -53,6 +53,12 @@ resolve the intended element, wait until usable, act once, and check the outcome
   A postcondition timeout reports `performed: true` and failed verification;
   an ambiguous dispatch failure reports `performed: "unknown"`. Neither is an
   invitation to repeat input. Read-only waits do not block actions.
+  For a known outcome, pass `compact: true` and an `after` locator to
+  `puppet_click` or `puppet_fill`. A successful check skips the page tree
+  unless `image: true`. Use a condition that distinguishes the new state.
+- `frame_doctor` probes registered machines concurrently. A timeout applies
+  only to that entry. Screen Recording status comes from the TCC database.
+  Check Accessibility separately before relying on native input.
 - MCP initialization supplies the same workflow guidance to any client.
 - `puppet_choose` reads the exact page's named accessible controls and asks Jev
   to select one for a supplied goal. It returns a strict locator without input;
@@ -219,10 +225,61 @@ The current engine paths differ:
   needs a paired, authenticated host bridge; this change exposes no network
   control endpoint. Generated pieces must not receive that bridge or credentials.
 
+## Live window reads
+
+On macOS 14 or later, call `frame` on the focused window. Send its
+`machine`, `sessionId`, and `observationId` to `frame_live`. The first
+read starts a ScreenCaptureKit stream and returns a window JPEG. Pass the
+last returned `cursor` on each subsequent call. Omit it to resynchronize
+after a dropped reply. A changed region uses global macOS points in
+`[x,y,width,height]` order. The timestamp uses the destination's display clock.
+
+The stream keeps the latest complete sample at up to 12 fps. Only requested
+observations cross the network. The delta covers the bounding box of
+significant changes. Tiny changes can be filtered out. Neither
+`no-new-sample` nor `no-significant-change` proves an action succeeded.
+Use a fresh `frame` before input. The live cursor cannot authorize a click.
+
+One session per Mac can stream at a time. Call `frame_live` with the same
+machine and session and `stop: true` when finished. Capture expires after
+10 seconds without a read. A locked desktop or changed window ends the
+stream. Regular Frame observations and the live baseline are independent.
+
+## Verified Chrome sequences
+
+`puppet_sequence` accepts one to eight authorized steps on one exact Chrome
+page. For example, on a test page where editing reveals Ready and saving
+reveals Saved, send the following arguments.
+
+```json
+{
+  "machine": "fixture",
+  "target": "EXACT_PAGE_ID",
+  "steps": [
+    {"action":"fill","locator":{"label":"Name"},"value":"Example","after":{"locator":{"text":"Ready"}}},
+    {"action":"click","locator":{"role":"button","name":"Save"},"after":{"locator":{"text":"Saved"}}}
+  ]
+}
+```
+
+Use an exact label, text, test ID or named role. Every step must change its
+own postcondition. A check already satisfied before input stops execution.
+The default 5-second budget covers the whole sequence after connection
+and page lookup. The maximum is 10 seconds. Check each receipt before
+continuing. Earlier actions persist if a later step fails. Never replay a
+partial sequence or one with a lost reply.
+
+Puppet reuses the SSH channel until 60 seconds of inactivity.
+Remote calls use the configured SSH host alias and the destination's
+`~/.local/share/puppet/puppet.sock`. The destination needs the updated
+daemon and a `local` browser entry marked `local: true` for the same Chrome
+instance. The controller and destination each hold a machine lease. No
+automatic fallback sends input through another connection.
+
 ## Remaining boundaries and next work
 
-1. **Coordinate beyond one controller.** Leases cover cooperating processes on
-   this controller host. They cannot stop a human pointer, another machine's
+1. **Coordinate beyond one controller.** Outside destination sequences, leases
+   cover cooperating processes on this controller host. They cannot stop a human pointer, another machine's
    independent controller, arbitrary AppleScript, or external CDP clients.
    Native focus can still change after the pre-input check. Move arbitration to
    the target host for fleet-wide ownership, and design human handoff there.

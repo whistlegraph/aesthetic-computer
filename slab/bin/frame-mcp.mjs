@@ -170,7 +170,7 @@ const recentActionTrails = new FrameStateMap();
 const recentFrames = new FrameStateMap();
 const visionCache = new Map();
 
-async function captureFrame({ nativeGuard, nativeClick, nativeDrag, expectedTargetId, machine, ocr = true, visual = true, fast = false, screen = false, cursor = true, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false } = {}) {
+async function captureFrame({ live, nativeGuard, nativeClick, nativeDrag, expectedTargetId, machine, ocr = true, visual = true, fast = false, screen = false, cursor = true, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false } = {}) {
   if (!machine) throw new Error("`machine` is required (see frame_list)");
   // Xbox uses synchronous curl/GPG helpers; keep that optional backend in a
   // child process so it cannot block fleet Mac requests in the shared server.
@@ -189,7 +189,7 @@ async function captureFrame({ nativeGuard, nativeClick, nativeDrag, expectedTarg
   // Share the native transport directly: no Node cold-start or JPEG round-trip
   // through a temporary file for each MCP observation.
   const result = await captureNativeFrame(machine, {
-    session: nativeFrameSession(), expectedTargetId, nativeGuard, nativeClick, nativeDrag,
+    session: nativeFrameSession(), live, expectedTargetId, nativeGuard, nativeClick, nativeDrag,
     memory: true, noOCR: !ocr, noVisual: !visual, fast, screen, cursor, cursorAt, targetAt,
     targetId, manualCheck, pressAt, pressCount, pressTitle, actionOnly,
     clearTarget, clearOverlays, quietOverlay, overlays, crop, baseline, diff,
@@ -221,6 +221,25 @@ async function toolInitialFrame(options = {}) {
   const capture = await captureFrame({ ...options, baseline: true });
   recentFrames.set(frameStateKey(options.machine), capture.env);
   return frameContent(capture, options.machine);
+}
+
+async function toolLive({machine, observationId, stop = false, cursor, waitMs = 250}) {
+  if (!machine || machine === "xbox") throw new Error("Live Frame requires a Mac");
+  if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 1000 || typeof stop !== "boolean" ||
+      (cursor !== undefined && (typeof cursor !== "string" || !/^[a-fA-F0-9-]{36}:[0-9]{1,20}$/.test(cursor))))
+    throw new Error("Invalid live cursor, stop flag or waitMs");
+  if (!stop) {
+    const before = recentFrames.get(frameStateKey(machine));
+    if (!observationId || !before?.nativeCapabilities?.includes("live-window-v1"))
+      throw new Error("Capture a window with frame on an updated SlabMenubar first");
+    nativeInputRequest(before, observationId);
+  }
+  const live = {requestID:randomUUID(), observationId, cursor, stop, waitMs};
+  const {env, jpg} = await captureFrame({machine, live, cursor:false, ocr:false, visual:false});
+  const {live:requestID, ...info} = env;
+  const result = [{type:"text", text:JSON.stringify(info)}];
+  if (jpg?.length) result.unshift({type:"image", mimeType:"image/jpeg", data:jpg.toString("base64")});
+  return result;
 }
 
 // REFRAME is change-driven: one silent full-window diff probe advances the
@@ -1111,6 +1130,14 @@ const TOOLS = [
     },
   },
   {
+    name: "frame_live",
+    description: "Observe the window from frame using a session-bound 12 fps maximum stream. Pass its observationId and sessionId. First pull returns the window, then pass the returned cursor for changed pixels only. No new sample does not verify input. Capture frame again before acting. stop:true releases capture; idle expiry 10 seconds.",
+    inputSchema: {type:"object", required:["machine","sessionId"], properties:{
+      machine:{type:"string"}, observationId:{type:"string"}, cursor:{type:"string"},
+      waitMs:{type:"integer", minimum:0, maximum:1000}, stop:{type:"boolean"},
+    }},
+  },
+  {
     name: "frame_reframe",
     description:
       "REFRAME: silently compare the focused window with the last frame/reframe baseline, advance that baseline, use binary-space partitioning to isolate the meaningful changed cluster, then return only that cropped region with quiet OCR. When unchanged, returns text only—no redundant JPEG, OCR pass, or overlay. Optional x/y biases the BSP choice toward a relevant changed cluster without forcing a fixed crop.",
@@ -1388,6 +1415,7 @@ for (const tool of TOOLS) {
 async function callTool(name, args) {
   switch (name) {
     case "frame": return toolInitialFrame(args || {});
+    case "frame_live": return toolLive(args || {});
     case "frame_reframe": return toolReframe(args || {});
     case "frame_focus": return toolFocus(args || {});
     case "frame_clear_overlays": return toolClearOverlays(args || {});

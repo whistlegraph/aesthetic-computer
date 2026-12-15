@@ -1,5 +1,26 @@
 # Computer-use latency
 
+## Destination sequences, December 14, 2026
+
+A verified fill followed by one click took about one fifth as long with a
+warm destination channel in an isolated Chrome fixture on a second Mac.
+
+| Extra buttons | Two controller calls, median / p95 | Destination sequence, median / p95 |
+| --- | ---: | ---: |
+| 0 | 301 / 365 ms | 64 / 78 ms |
+| 500 | 304 / 521 ms | 61 / 93 ms |
+
+Each row has 20 runs per path, alternating order after warmup. The baseline
+used the previously installed Puppet daemon (4ac81a3735), a persistent SSH
+tunnel to CDP, and normal post-action snapshots. The new path used one
+SSH channel to a destination daemon with compact receipts. Both used the
+same Chrome page and Playwright 1.60.0. Outside the timer, the controller
+checked the field, final button text, and exactly one click on every run.
+The test used the LAN SSH alias and an isolated Unix socket. Timings include
+transport and browser checks and exclude model inference, MCP overhead,
+and initial browser or SSH setup. Opening SSH for every sequence erased the
+advantage in a separate pilot. [Sample times in ms](benchmarks/puppet-sequence-2026-12-14.json).
+
 ## Decision context, October 1, 2026
 
 The browser chooser now receives observed selection state and up to three

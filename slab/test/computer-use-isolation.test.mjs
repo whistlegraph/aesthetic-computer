@@ -17,6 +17,7 @@ test("frame session IDs survive asynchronous overlap and never share state keys"
   });
   const [a,b]=await Promise.all([read("one"),read("two")]);
   assert.notEqual(a.key,b.key);assert.notEqual(a.native,b.native);
+  assert.throws(()=>withFrameSession({}, {headers:{},tool:"frame_live"},()=>{}),/sessionId is required/);
   assert.throws(()=>withFrameSession({}, {headers:{},tool:"frame_reframe"},()=>{}),/sessionId is required/);
   assert.throws(()=>withFrameSession({sessionId:"bad token"},{},()=>{}),/Invalid/);
 });

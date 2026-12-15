@@ -858,6 +858,20 @@ function writeStatus() {
 }
 
 async function handleRequest(req, sock) {
+  if (req.cmd === "sequence") {
+    const m = machines.get(req.machine);
+    if (!m?.spec.local) throw new Error("Sequence requires a local browser on the destination");
+    return withMachineLease({local:true}, async () => {
+      await m.ensureConnected();
+      if (!m.targets.has(req.args.target)) throw new Error("Exact page ID missing on destination");
+      const session = m.sessions.get(req.args.target);
+      m.liveFrames.delete(session);
+      try {
+        return await m.semantic.run("sequence", {...req.args, disconnected:() => sock.destroyed});
+      } finally { m.liveFrames.delete(session); }
+    });
+  }
+  if (req.cmd === "semantic" && req.args?.action === "sequence") throw new Error("Use sequence RPC");
   const actions = new Set(["semantic", "eval", "upload", "nav", "reload", "newtab", "close", "stroke", "key", "gesture", "cursor"]);
   if (req.machine && actions.has(req.cmd) && (req.cmd !== "semantic" || ["click", "fill"].includes(req.args?.action))) {
     const spec = machines.get(req.machine)?.spec;
@@ -1055,6 +1069,7 @@ async function cmdDaemon() {
     if (!m.lazy) m.connectLoop();
   }
   const server = net.createServer(sock => {
+    sock.setEncoding("utf8");
     let buf = "";
     sock.on("data", async chunk => {
       buf += chunk;

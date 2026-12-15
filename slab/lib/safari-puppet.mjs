@@ -353,6 +353,7 @@ async function perform(spec, action, args) {
   const result = { action, performed: true, target, verification: { ok: null } };
   try {
     if (args.after) { await waitUntil(spec, target, args.after.locator, afterState, deadline); result.verification = { ok: true, state: afterState }; }
+    if (args.compact === true && !args.image && result.verification.ok) return result;
     Object.assign(result, await observe(spec, target, args));
   } catch (error) {
     result.verification = { ok: false, error: error.message };
