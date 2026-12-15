@@ -2,6 +2,16 @@
  "items": [
   {
    "kind": "paper",
+   "title": "AC Sound",
+   "note": "What has to travel with a sound? · arXiv 6pp",
+   "text": "A Rax wristwatch sings on beat two of a dance track. Its voice survives export, a painting needs its sample count, and a lullaby turns into a drawing.",
+   "meta": "platform · self · 2026-12-15",
+   "date": "2026-12-15",
+   "url": "https://papers.aesthetic.computer/ac-sound-26-arxiv.pdf",
+   "id": "ac-sound"
+  },
+  {
+   "kind": "paper",
    "title": "Aesthetic Spells",
    "note": "",
    "text": "",
@@ -5872,5 +5882,5 @@
    "id": "deadlines"
   }
  ],
- "built": "2026-11-23T05:58:01.203Z"
+ "built": "2026-12-15T22:07:37.440Z"
 }
