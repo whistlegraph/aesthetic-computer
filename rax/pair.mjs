@@ -10,13 +10,27 @@ const number = document.getElementById('number');
 const drone = document.getElementById('drone');
 
 const button = document.getElementById('pair');
+const action = button.querySelector('span');
 const check = document.getElementById('check');
-const retry = 'Open the current address on your Rax screen or scan its QR.';
-const why = {
-  gone: 'This code expired or was used. ' + retry,
-  slow: 'Too many tries. Wait a minute, then scan again.',
-  handle: 'Create a handle at aesthetic.computer, then scan the screen again.',
-};
+const retry = 'Scan the QR code again.';
+function problem(reason, next = retry) {
+  const step = document.createElement('span');
+  step.className = 'next';
+  step.textContent = next;
+  finish(reason, step);
+}
+function explain(error, fallback) {
+  if (error === 'gone') return problem('This code expired or was used.');
+  if (error === 'slow') return problem('Too many tries.', 'Wait a minute before scanning again.');
+  if (error === 'handle') {
+    const link = document.createElement('a');
+    link.href = 'https://aesthetic.computer/imnew';
+    link.textContent = 'Create a handle';
+    return problem(link, 'Then scan the QR code again.');
+  }
+  if (fallback) return problem(fallback);
+  finish('Scan the QR code or open the address on your screen.');
+}
 async function post(path, body) {
   const response = await fetch(new URL(path, import.meta.url), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -31,7 +45,7 @@ function forget() {
   sessionStorage.removeItem('rax-pair-signed');
 }
 function finish(...message) {
-  forget();
+  try { forget(); } catch {}
   drone.hidden = check.hidden = true;
   button.hidden = number.hidden = true;
   status.replaceChildren(...message);
@@ -84,11 +98,11 @@ async function start() {
       location.replace(url.href);
       return;
     }
-    if (!result.check) return finish(why[result.error] || retry);
-    status.textContent = 'Confirm this screen to continue to login.';
+    if (!result.check) return explain(result.error);
+    status.textContent = '';
     const input = check.querySelector('input');
     check.hidden = button.hidden = false;
-    button.textContent = 'Continue';
+    action.textContent = 'Continue';
     input.focus();
     for (;;) {
       await new Promise(resolve => {
@@ -99,24 +113,23 @@ async function start() {
       result = await locate(input.value);
       button.disabled = false;
       if (result.error !== 'check') break;
-      status.textContent = 'Read the confirmation code from your Rax screen.';
+      status.textContent = 'Check the code and try again.';
       input.select();
     }
     check.hidden = button.hidden = true;
-    button.textContent = 'Pair this screen';
-    if (!result.code) return finish(why[result.error] || retry);
+    action.textContent = 'Pair';
+    if (!result.code) return explain(result.error);
     code = result.code;
   }
-  if (!code || !CODE.test(code)) return finish(retry);
+  if (!code || !CODE.test(code)) return explain();
   sessionStorage.setItem('rax-pair', code);
 
   const scan = await post('./pair/scan', { code });
-  if (!scan.screen) return finish(why[scan.error] || retry);
-  paintDroneBadge(drone, scan.drone, glyphRows, guestEyeSprite());
+  if (!scan.screen) return explain(scan.error);
   const login = async () => {
-    if (callback) return finish('Sign-in ended. Scan the screen again.');
-    status.textContent = 'Opening Aesthetic Computer login…';
-    if (!(await signInToPair(code, scan.drone))) {
+    if (callback) return problem('Sign-in ended.');
+    status.textContent = 'Opening sign-in…';
+    if (!(await signInToPair(code))) {
       forget();
       location.replace('https://rax.ac/pair#' + code);
     }
@@ -125,25 +138,30 @@ async function start() {
   if (!token) return login();
   const me = await post('./pair/who', { accessToken: token });
   if (me.error === 'account') return login();
-  if (!me.ok) return finish(why[me.error] || 'Couldn’t check your account. Scan the screen again.');
+  if (!me.ok) return explain(me.error, 'Couldn’t check your account.');
 
+  paintDroneBadge(drone, scan.drone, glyphRows, guestEyeSprite());
   const display = scan.drone && scan.screen.endsWith(' · ' + scan.drone)
     ? scan.screen.slice(0, -(' · ' + scan.drone).length) : scan.screen;
-  status.replaceChildren('Pair ', coloured(me.handle, me.colors), ' with ' + display + '?');
+  const target = document.createElement('span');
+  target.className = 'target';
+  target.append('on ', /^rax(?:[.]ac)?(?: screen)?$/i.test(display)
+    ? document.querySelector('h1 .rax-mark').cloneNode(true) : display);
+  if (!drone.hidden) {
+    action.textContent = 'Pair with';
+    button.setAttribute('aria-label', 'Pair with ' + scan.drone);
+  }
+  status.replaceChildren(coloured(me.handle, me.colors), ' ', target);
   button.hidden = false;
   button.onclick = async () => {
     button.disabled = true;
     try {
       const result = await post('./pair', { code, accessToken: token });
-      if (result.ok) finish('Paired as ', coloured(result.handle, result.colors), '.');
-      else finish(why[result.error] || 'Pairing ended. Scan the screen again.');
-    } catch { finish('Couldn’t reach Rax. Check your screen before scanning again.'); }
+      if (result.ok) finish('Paired as ', coloured(result.handle, result.colors));
+      else explain(result.error, 'Pairing ended.');
+    } catch { problem('Connection lost.', 'Check your screen before scanning again.'); }
   };
 }
 // A phone browser may reuse this tab for a second scan of the same path.
 window.addEventListener('hashchange', () => { if (location.hash) location.reload(); });
-start().catch(() => {
-  try { forget(); } catch {}
-  drone.hidden = true;
-  status.textContent = 'Pairing was interrupted. Scan the screen again.';
-});
+start().catch(() => problem('Pairing was interrupted.'));

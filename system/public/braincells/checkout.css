@@ -38,6 +38,7 @@ select, button, .button {
   font-size: 1rem;
 }
 select {
+  box-shadow: var(--ac-field-shadow);
   margin-top: 4px;
   font-family: system-ui, sans-serif;
   border: 1px solid var(--input-border-color);
@@ -46,6 +47,7 @@ select {
   color: inherit;
 }
 button, .button {
+  box-shadow: var(--ac-button-shadow);
   display: grid;
   place-items: center;
   width: 100%;
@@ -63,6 +65,7 @@ button, .button {
   color: var(--secondary-button-text-color);
   border-color: var(--secondary-button-border-color);
 }
+button:active:not(:disabled), .button:active { box-shadow: var(--ac-field-shadow); }
 button:disabled { opacity: .6; cursor: wait; }
 a { color: var(--link-color); }
 :focus-visible { outline: 3px solid var(--base-focus-color); outline-offset: 3px; }

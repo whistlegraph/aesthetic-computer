@@ -13,7 +13,7 @@ export async function handler(event) {
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · Aesthetic Computer</title>
+<title>Sign in · Aesthetic.Computer</title>
 <meta name="theme-color" content="#50465a">
 <link rel="stylesheet" href="/auth0/page.css">
 <style>
@@ -22,6 +22,8 @@ export async function handler(event) {
 .identity{display:block;margin:0 0 12px;font-size:.83rem;color:#5f5c56;text-decoration:none}
 #status{min-height:1.45em;margin:20px 0 0;font-weight:600;overflow-wrap:anywhere}
 #status:empty{display:none}
+#status .step{display:block;margin-top:8px;font-weight:400;color:var(--font-default-color)}
+#status a.step{color:var(--link-color)}
 #status.err{color:#b3261e}
 #status.ok{color:#1f6f2a}
 #otp{letter-spacing:.22em;font-size:1.3rem;text-align:center}
@@ -29,7 +31,7 @@ export async function handler(event) {
 </style>
 </head><body class="ac-page">
 <main class="ac-card" aria-labelledby="title">
-  <a class="identity" href="https://aesthetic.computer">aesthetic<span class="ac-dot">.</span>computer</a>
+  <a class="identity" href="https://aesthetic.computer">Aesthetic<span class="ac-dot">.</span>Computer</a>
   <h1 id="title">Sign in</h1>
   <div class="code ac-code" aria-label="Device pairing code">${code || "------"}</div>
   <form id="email-form">
@@ -45,7 +47,7 @@ export async function handler(event) {
     <button class="btn secondary" id="change-email" type="button">Send another code</button>
   </form>
   <div id="status" role="status" aria-live="polite"></div>
-  <button class="btn secondary" id="popup-btn" type="button" hidden>Sign in in a new window →</button>
+  <button class="btn secondary" id="popup-btn" type="button" hidden>Open sign-in in a new window →</button>
   <button class="btn secondary" id="retry-pair" type="button" hidden>Try connecting again</button>
 </main>
 
@@ -71,6 +73,13 @@ applyTheme();theme?.addEventListener?.("change",applyTheme);
 function status(message, error = false) {
   el("status").textContent = message;
   el("status").className = error ? "err" : "";
+}
+function step(text, href) {
+  const node = document.createElement(href ? "a" : "span");
+  node.className = "step";
+  node.textContent = text;
+  if (href) node.href = href;
+  return node;
 }
 async function colorHandle(node, handle) {
   const name = String(handle).replace(/^@/, "");
@@ -109,7 +118,7 @@ function sdk() {
   return auth0Client;
 }
 function authError(error) {
-  status(error?.hint || "Sign-in could not finish. Please try again.", true);
+  status(error?.hint || "Try signing in again.", true);
   if (error?.tenant) el("popup-btn").hidden = false;
 }
 async function claimDevice(token) {
@@ -125,26 +134,31 @@ async function claimDevice(token) {
       const missingHandle = data.code === "handle-missing" || data.message === "No handle found for this account";
       const expired = !missingHandle && (data.code === "pair-expired" || data.code === "pair-unavailable" ||
         response.status === 410 || response.status === 404 && /^Code not found/.test(data.message || ""));
-      const message = missingHandle
-        ? "You're signed in, but this account has no AC handle. Use the email for your existing handle, or create a handle at aesthetic.computer/imnew."
-        : expired
-        ? "This screen code expired. Scan the current code on your device."
-        : "Could not connect this account. Try again.";
-      status(message,true);el("retry-pair").hidden = expired;
-      if (missingHandle) el("popup-btn").hidden = false;
+      const details = el("status");
+      details.className = "err";
+      if (missingHandle) {
+        details.replaceChildren("This account has no AC handle.",
+          step("Use the email for your existing handle."),
+          step("Create a handle", "https://aesthetic.computer/imnew"));
+        el("popup-btn").hidden = false;
+      } else if (expired) {
+        details.replaceChildren("This screen code expired.", step("Scan the new code on your device."));
+      } else {
+        details.textContent = "Could not connect this account.";
+      }
+      el("retry-pair").hidden = expired;
       return;
     }
     paired = true;
     el("email-form").hidden = el("code-form").hidden = el("popup-btn").hidden = true;
     const handle = document.createElement("span");
     handle.className = "handle ac-handle";
-    el("status").replaceChildren("Paired as ", handle, ". " + (data.kind === "browser"
-      ? "Return to the game. You're signed in."
-      : "Return to your device to continue."));
+    el("status").replaceChildren("Paired as ", handle,
+      step(data.kind === "browser" ? "Return to the game." : "Return to your device to continue."));
     void colorHandle(handle, data.handle);
     el("status").className = "ok";
   } catch (_) {
-    status("Could not reach the device service. Try again.",true);el("retry-pair").hidden = false;
+    status("Could not reach the device service.",true);el("retry-pair").hidden = false;
   }
 }
 el("email-form").addEventListener("submit", async event => {
@@ -185,7 +199,7 @@ el("popup-btn").addEventListener("click", async () => {
     const client = sdk();
     await client.loginWithPopup({authorizationParams:{redirect_uri:window.location.origin}});
     await claimDevice(await client.getTokenSilently());
-  } catch (_) {status("Sign-in window could not finish. Please try again.",true);}
+  } catch (_) {status("Try signing in again.",true);}
   finally {lock(false);}
 });
 el("retry-pair").addEventListener("click", async () => {

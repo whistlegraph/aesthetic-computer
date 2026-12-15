@@ -25,17 +25,30 @@ body {
   --page-background-image: url(https://oven.aesthetic.computer/kidlisp-backdrop.webp);
   --button-border-width: 1px;
   --social-button-border-width: 1px;
-  --button-border-radius: 8px;
-  --input-border-radius: 8px;
-  --border-radius-outer: 20px;
+  --button-border-radius: 14px;
+  --input-border-radius: 12px;
+  --border-radius-outer: 26px;
   --box-border-width: 4px;
   --box-border-color: var(--ac-pink);
-  --shadow-component-outer: 0 18px 50px rgba(20, 10, 30, 0.45);
+  /* A lit rim above the pink shell and a darker lip beneath it. */
+  --shadow-component-outer:
+    0 -2px 0 #ffb6dd, 0 3px 0 #ad1d69, 0 4px 0 #53113c,
+    0 7px 12px #1f092644, 0 18px 46px #140a1e59,
+    inset 0 1px 0 #ffffff70, inset 0 -2px 1px #45103312;
+  --ac-button-shadow:
+    inset 0 2px 0 #ffffff30, inset 0 -2px 0 #140d252b,
+    0 2px 0 #160c2066, 0 3px 5px #140a1e1a;
+  --ac-field-shadow: inset 0 2px 4px #250c301f, 0 1px 0 #ffffff4d;
   --title-font-size: 1.5rem;
   --default-font-size: 1rem;
   --ulp-label-font-size: 1rem;
   --logo-height: 64px;
 }
+
+/* Account cards include device sign-in, consent and CLI callbacks. */
+.ac-card :is(button, .ac-button) { box-shadow: var(--ac-button-shadow); }
+.ac-card input:not([type=hidden], [type=checkbox], [type=radio]),
+.ac-card :is(button, .ac-button):active { box-shadow: var(--ac-field-shadow); }
 
 /* Keep the creation screen's sharp ink at both caption and display sizes. */
 .ac-handle {
@@ -127,13 +140,34 @@ body {
 /* The animated KidLisp backdrop lives on body; keep Auth0's own layer clear. */
 body::before { background: transparent !important; background-image: none !important; }
 ._prompt-box-outer { width: min(100%, 440px) !important; }
+/* The mobile widget otherwise flattens the card. Let the creation animation
+   take over the shadow when the handle is accepted. */
+#ac-login-stage ._prompt-box-outer > :first-child {
+  border-radius: var(--border-radius-outer) !important;
+  overflow: hidden;
+}
+#ac-login-stage main:not(.ac-handle-won) ._prompt-box-outer > :first-child {
+  box-shadow: var(--shadow-component-outer) !important;
+}
+#ac-login-stage :is(button[data-action-button-primary], button[data-action-button-secondary],
+  button[data-provider], .ac-switch, .af-blockType-next_button button) {
+  border-radius: var(--button-border-radius) !important;
+  box-shadow: var(--ac-button-shadow);
+}
+#ac-login-stage .ulp-field, #ac-login-stage .ulp-field input {
+  border-radius: var(--input-border-radius) !important;
+}
+#ac-login-stage .ulp-field input:not(:focus),
+#ac-login-stage :is(button[data-action-button-primary], button[data-provider], .ac-switch):active {
+  box-shadow: var(--ac-field-shadow);
+}
 #screen-header { padding-bottom: 16px; }
 #screen-header h1 { line-height: 1.25; }
 #screen-header h1 .ac-dot { color: var(--ac-pink); } /* the dot in Aesthetic.Computer; template.html wraps it */
 #screen-header p:empty { display: none; }
 input:not([type=hidden]):not([type=checkbox]) { font-size: 18px !important; min-height: 56px; }
 button[data-action-button-primary], button[data-action-button-secondary] {
-  min-height: 56px; font-size: 18px !important; border-radius: 8px !important;
+  min-height: 56px; font-size: 18px !important; border-radius: var(--button-border-radius) !important;
 }
 /* Social buttons: icon pinned left, label centred. */
 button[data-provider] { justify-content: center !important; }
@@ -153,7 +187,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--base-focus-colo
 @media (max-width: 480px) {
   #ac-login-fit { padding: 16px; }
 }
-.ac-switch { width: 100%; min-height: 56px; padding: 12px 16px; margin-top: 12px; border: 1px solid var(--secondary-button-border-color); border-radius: 8px; background: var(--input-background-color); color: var(--secondary-button-text-color); font: inherit; cursor: pointer; }
+.ac-switch { width: 100%; min-height: 56px; padding: 12px 16px; margin-top: 12px; border: 1px solid var(--secondary-button-border-color); border-radius: var(--button-border-radius); background: var(--input-background-color); color: var(--secondary-button-text-color); font: inherit; cursor: pointer; }
 
 /* Like Aesel's SignInPanelLayout: lay out once, fit the whole card. The
    challenge iframe scales with its parent; its contents and controls stay intact.
@@ -215,7 +249,10 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
 }
 .ac-device #screen-header h1 { font-size: 1.55rem; line-height: 1.2; }
 
-#rax-pair-drone:not([hidden]) { display: block; max-width: 100%; height: auto; margin: 0 auto 8px; image-rendering: pixelated; }
+#rax-pair-mark {
+  display: grid; place-items: center; width: fit-content; margin: 0 auto 10px;
+  padding: 12px 16px; border-radius: var(--button-border-radius); background: #141720; font-size: 32px;
+}
   </style>
 </head>
 {%- assign rax_pair = false -%}
@@ -226,32 +263,8 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
 {%- endif -%}
 <body class="_widget-auto-layout{% if rax_pair or prompt.name == 'device-flow' %} ac-device{% endif %}">
   <div id="ac-login-fit"><div id="ac-login-stage">
-    {% if rax_pair and transaction.params.ext-rax-drone %}
-    <canvas hidden role="img" id="rax-pair-drone" data-name="{{ transaction.params.ext-rax-drone | escape }}"></canvas>
-    <script id="ac-pair-badge">
-const canvas = document.getElementById('rax-pair-drone');
-if (canvas) (function paintDroneBadge(drone, name, glyphRows, sprite) {
-  if (!drone || !name || !/^[a-z0-9-]{1,24}$/i.test(name)) return;
-  const glyphs = Array.from(name, c => glyphRows[c] || glyphRows['?']);
-  const side = sprite.reduce((m, [x, y]) => Math.max(m, x + 1, y + 1), 0);
-  const cell = 4, x0 = side + 3, height = Math.max(side, 12), width = x0 + glyphs.length * 6;
-  drone.width = width * cell;
-  drone.height = height * cell;
-  const ctx = drone.getContext('2d');
-  ctx.scale(cell, cell);
-  sprite.forEach(([x, y, ink]) => {
-    ctx.fillStyle = '#' + ink.toString(16).padStart(6, '0');
-    ctx.fillRect(x, (height - side) / 2 + y, 1, 1);
-  });
-  ctx.fillStyle = getComputedStyle(drone).color || '#e7bedf';
-  const top = Math.round((height - 10) / 2);
-  glyphs.forEach((rows, i) => rows.forEach((bits, y) => {
-    for (let x = 0; x < 6; x++) if (bits & (1 << x)) ctx.fillRect(x0 + i * 6 + x, top + y, 1, 1);
-  }));
-  drone.setAttribute('aria-label', 'Drone ' + name);
-  drone.hidden = false;
-})(canvas, canvas.dataset.name, {"0":[0,14,17,17,21,17,17,14,0,0],"1":[0,4,6,4,4,4,4,14,0,0],"2":[0,14,17,16,12,2,1,31,0,0],"3":[0,14,17,16,12,16,17,14,0,0],"4":[0,8,12,10,9,31,8,8,0,0],"5":[0,31,1,1,15,16,17,14,0,0],"6":[0,12,2,1,15,17,17,14,0,0],"7":[0,31,16,8,8,4,4,2,0,0],"8":[0,14,17,17,14,17,17,14,0,0],"9":[0,14,17,17,30,16,8,6,0,0],"-":[0,0,0,0,31,0,0,0,0,0],"?":[0,14,17,16,8,4,0,4,0,0],"A":[0,4,4,10,14,10,17,17,0,0],"B":[0,15,17,17,15,17,17,15,0,0],"C":[0,14,17,1,1,1,17,14,0,0],"D":[0,7,9,17,17,17,9,7,0,0],"E":[0,31,1,1,15,1,1,31,0,0],"F":[0,31,1,1,15,1,1,1,0,0],"G":[0,14,17,1,25,17,17,30,0,0],"H":[0,17,17,17,31,17,17,17,0,0],"I":[0,14,4,4,4,4,4,14,0,0],"J":[0,28,16,16,16,16,16,15,0,0],"K":[0,17,9,5,3,5,9,17,0,0],"L":[0,1,1,1,1,1,1,31,0,0],"M":[0,17,17,27,27,21,21,17,0,0],"N":[0,17,19,19,21,25,25,17,0,0],"O":[0,14,17,17,17,17,17,14,0,0],"P":[0,15,17,17,15,1,1,1,0,0],"Q":[0,14,17,17,17,17,25,30,0,0],"R":[0,15,17,17,15,17,17,17,0,0],"S":[0,14,17,1,14,16,17,14,0,0],"T":[0,31,4,4,4,4,4,4,0,0],"U":[0,17,17,17,17,17,17,14,0,0],"V":[0,17,17,10,10,10,4,4,0,0],"W":[0,17,21,21,14,10,10,10,0,0],"X":[0,17,17,10,4,10,17,17,0,0],"Y":[0,17,17,17,14,4,4,4,0,0],"Z":[0,31,16,8,4,2,1,31,0,0],"a":[0,0,0,14,16,30,17,30,0,0],"b":[1,1,1,15,17,17,17,15,0,0],"c":[0,0,0,30,1,1,1,30,0,0],"d":[16,16,16,30,17,17,17,30,0,0],"e":[0,0,0,14,17,31,1,30,0,0],"f":[28,2,2,15,2,2,2,2,0,0],"g":[0,0,0,14,17,17,17,30,16,14],"h":[1,1,1,15,17,17,17,17,0,0],"i":[0,4,0,6,4,4,4,4,0,0],"j":[0,8,0,12,8,8,8,8,8,7],"k":[2,2,2,18,10,6,10,18,0,0],"l":[6,4,4,4,4,4,4,4,0,0],"m":[0,0,0,11,21,21,21,21,0,0],"n":[0,0,0,15,17,17,17,17,0,0],"o":[0,0,0,14,17,17,17,14,0,0],"p":[0,0,0,15,17,17,17,15,1,1],"q":[0,0,0,30,17,17,17,30,16,16],"r":[0,0,0,13,19,1,1,1,0,0],"s":[0,0,0,30,1,14,16,15,0,0],"t":[0,2,2,14,2,2,2,28,0,0],"u":[0,0,0,17,17,17,17,30,0,0],"v":[0,0,0,17,17,10,10,4,0,0],"w":[0,0,0,17,21,21,10,10,0,0],"x":[0,0,0,17,10,4,10,17,0,0],"y":[0,0,0,17,17,17,17,30,16,14],"z":[0,0,0,31,8,4,2,31,0,0]}, [[2,0,1053468],[3,0,1053468],[4,0,1053468],[5,0,1053468],[6,0,1053468],[7,0,1053468],[8,0,1053468],[9,0,1053468],[1,1,1053468],[2,1,1053468],[3,1,1053468],[4,1,16776149],[5,1,16775618],[6,1,16774825],[7,1,16773003],[8,1,1053468],[9,1,1053468],[10,1,1053468],[0,2,1053468],[1,2,1053468],[2,2,16774307],[3,2,16775101],[4,2,16773791],[5,2,16772224],[6,2,16770919],[7,2,16769103],[8,2,16766782],[9,2,16763686],[10,2,1053468],[11,2,1053468],[0,3,1053468],[1,3,1053468],[2,3,16774595],[3,3,16776165],[4,3,16776416],[5,3,161432],[6,3,161432],[7,3,16776416],[8,3,16761881],[9,3,16627466],[10,3,1053468],[11,3,1053468],[0,4,1053468],[1,4,16766267],[2,4,16771481],[3,4,16776416],[4,4,2487005],[5,4,2167867],[6,4,2167867],[7,4,2487005],[8,4,16776416],[9,4,15698694],[10,4,10439431],[11,4,1053468],[0,5,1053468],[1,5,16760593],[2,5,16761373],[3,5,161432],[4,5,2167867],[5,5,1052196],[6,5,1052196],[7,5,2167867],[8,5,161432],[9,5,8270088],[10,5,12877857],[11,5,1053468],[0,6,1053468],[1,6,15831047],[2,6,15764487],[3,6,161432],[4,6,2167867],[5,6,1052196],[6,6,1052196],[7,6,2167867],[8,6,161432],[9,6,16766784],[10,6,16761632],[11,6,1053468],[0,7,1053468],[1,7,8401416],[2,7,8664327],[3,7,16776416],[4,7,2487005],[5,7,2167867],[6,7,2167867],[7,7,2487005],[8,7,16776416],[9,7,15375887],[10,7,13136395],[11,7,1053468],[0,8,1053468],[1,8,1053468],[2,8,16764982],[3,8,16763693],[4,8,16776416],[5,8,161432],[6,8,161432],[7,8,16776416],[8,8,12477961],[9,8,10699526],[10,8,1053468],[11,8,1053468],[0,9,1053468],[1,9,1053468],[2,9,13729292],[3,9,13663500],[4,9,12873226],[5,9,11885064],[6,9,10699270],[7,9,11489030],[8,9,13332745],[9,9,16097292],[10,9,1053468],[11,9,1053468],[1,10,1053468],[2,10,1053468],[3,10,1053468],[4,10,13398281],[5,10,14385930],[6,10,15768332],[7,10,16760108],[8,10,1053468],[9,10,1053468],[10,10,1053468],[2,11,1053468],[3,11,1053468],[4,11,1053468],[5,11,1053468],[6,11,1053468],[7,11,1053468],[8,11,1053468],[9,11,1053468]]);
-</script>
+    {% if rax_pair %}
+    <div id="rax-pair-mark"><svg class="rax-mark" viewBox="0 0 43 11" width="172" height="44" style="width:2.6875em;height:0.6875em;vertical-align:-0.0625em" shape-rendering="crispEdges" role="img" aria-label="raX.ac"><style>.rax-rb0{fill:var(--raxmark-r-b0,var(--raxmark-r,var(--raxmark-ink,#e7bedf)))}.rax-rb1{fill:var(--raxmark-r-b1,var(--raxmark-r,var(--raxmark-ink,#d9a6cf)))}.rax-rb2{fill:var(--raxmark-r-b2,var(--raxmark-r,var(--raxmark-ink,#f3d9ee)))}.rax-rc0{fill:var(--raxmark-r-c0,var(--raxmark-r,var(--raxmark-ink,#ff5ff0)))}.rax-ab0{fill:var(--raxmark-a-b0,var(--raxmark-a,var(--raxmark-ink,#ff2bd6)))}.rax-ab1{fill:var(--raxmark-a-b1,var(--raxmark-a,var(--raxmark-ink,#39ff14)))}.rax-ab2{fill:var(--raxmark-a-b2,var(--raxmark-a,var(--raxmark-ink,#00e5ff)))}.rax-ab3{fill:var(--raxmark-a-b3,var(--raxmark-a,var(--raxmark-ink,#ffe600)))}.rax-ab4{fill:var(--raxmark-a-b4,var(--raxmark-a,var(--raxmark-ink,#1fa83a)))}.rax-ab5{fill:var(--raxmark-a-b5,var(--raxmark-a,var(--raxmark-ink,#ff6a00)))}.rax-ab6{fill:var(--raxmark-a-b6,var(--raxmark-a,var(--raxmark-ink,#a45bff)))}.rax-dotb0{fill:var(--raxmark-dot-b0,var(--raxmark-dot,var(--raxmark-ink,#ff5ff0)))}.rax-dotb1{fill:var(--raxmark-dot-b1,var(--raxmark-dot,var(--raxmark-ink,#e7bedf)))}.rax-dotb2{fill:var(--raxmark-dot-b2,var(--raxmark-dot,var(--raxmark-ink,#b967ff)))}.rax-dotb3{fill:var(--raxmark-dot-b3,var(--raxmark-dot,var(--raxmark-ink,#8a4fff)))}.rax-dotb4{fill:var(--raxmark-dot-b4,var(--raxmark-dot,var(--raxmark-ink,#d9a6cf)))}.rax-x{fill:var(--raxmark-x,var(--raxmark-x,var(--raxmark-ink,#e5322d)))}.rax-y{fill:var(--raxmark-y,var(--raxmark-y,var(--raxmark-ink,#2fbf3a)))}.rax-z{fill:var(--raxmark-z,var(--raxmark-z,var(--raxmark-ink,#3a5bff)))}.rax-s{fill:var(--raxmark-shadow,#000)}</style><rect class="rax-s" x="1" y="3" width="1" height="1"/><rect class="rax-s" x="3" y="3" width="1" height="1"/><rect class="rax-s" x="4" y="3" width="1" height="1"/><rect class="rax-s" x="5" y="3" width="1" height="1"/><rect class="rax-s" x="1" y="4" width="1" height="1"/><rect class="rax-s" x="2" y="4" width="1" height="1"/><rect class="rax-s" x="6" y="4" width="1" height="1"/><rect class="rax-s" x="2" y="5" width="1" height="1"/><rect class="rax-s" x="7" y="5" width="1" height="1"/><rect class="rax-s" x="2" y="6" width="1" height="1"/><rect class="rax-s" x="1" y="7" width="1" height="1"/><rect class="rax-s" x="1" y="8" width="1" height="1"/><rect class="rax-s" x="2" y="9" width="1" height="1"/><rect class="rax-s" x="1" y="10" width="1" height="1"/><rect class="rax-s" x="11" y="3" width="1" height="1"/><rect class="rax-s" x="12" y="3" width="1" height="1"/><rect class="rax-s" x="13" y="3" width="1" height="1"/><rect class="rax-s" x="14" y="3" width="1" height="1"/><rect class="rax-s" x="9" y="4" width="1" height="1"/><rect class="rax-s" x="14" y="4" width="1" height="1"/><rect class="rax-s" x="13" y="5" width="1" height="1"/><rect class="rax-s" x="10" y="6" width="1" height="1"/><rect class="rax-s" x="11" y="6" width="1" height="1"/><rect class="rax-s" x="12" y="6" width="1" height="1"/><rect class="rax-s" x="13" y="6" width="1" height="1"/><rect class="rax-s" x="14" y="6" width="1" height="1"/><rect class="rax-s" x="9" y="7" width="1" height="1"/><rect class="rax-s" x="14" y="7" width="1" height="1"/><rect class="rax-s" x="8" y="8" width="1" height="1"/><rect class="rax-s" x="13" y="8" width="1" height="1"/><rect class="rax-s" x="8" y="9" width="1" height="1"/><rect class="rax-s" x="12" y="9" width="1" height="1"/><rect class="rax-s" x="13" y="9" width="1" height="1"/><rect class="rax-s" x="9" y="10" width="1" height="1"/><rect class="rax-s" x="10" y="10" width="1" height="1"/><rect class="rax-s" x="11" y="10" width="1" height="1"/><rect class="rax-s" x="13" y="10" width="1" height="1"/><rect class="rax-s" x="17" y="1" width="1" height="1"/><rect class="rax-s" x="22" y="1" width="1" height="1"/><rect class="rax-s" x="17" y="2" width="1" height="1"/><rect class="rax-s" x="22" y="2" width="1" height="1"/><rect class="rax-s" x="18" y="3" width="1" height="1"/><rect class="rax-s" x="21" y="3" width="1" height="1"/><rect class="rax-s" x="18" y="4" width="1" height="1"/><rect class="rax-s" x="21" y="4" width="1" height="1"/><rect class="rax-s" x="19" y="5" width="1" height="1"/><rect class="rax-s" x="20" y="5" width="1" height="1"/><rect class="rax-s" x="19" y="6" width="1" height="1"/><rect class="rax-s" x="20" y="6" width="1" height="1"/><rect class="rax-s" x="18" y="7" width="1" height="1"/><rect class="rax-s" x="21" y="7" width="1" height="1"/><rect class="rax-s" x="18" y="8" width="1" height="1"/><rect class="rax-s" x="21" y="8" width="1" height="1"/><rect class="rax-s" x="17" y="9" width="1" height="1"/><rect class="rax-s" x="22" y="9" width="1" height="1"/><rect class="rax-s" x="17" y="10" width="1" height="1"/><rect class="rax-s" x="22" y="10" width="1" height="1"/><rect class="rax-s" x="17" y="6" width="1" height="1"/><rect class="rax-s" x="18" y="6" width="1" height="1"/><rect class="rax-s" x="19" y="6" width="1" height="1"/><rect class="rax-s" x="20" y="6" width="1" height="1"/><rect class="rax-s" x="21" y="6" width="1" height="1"/><rect class="rax-s" x="22" y="6" width="1" height="1"/><rect class="rax-s" x="25" y="9" width="1" height="1"/><rect class="rax-s" x="26" y="9" width="1" height="1"/><rect class="rax-s" x="25" y="10" width="1" height="1"/><rect class="rax-s" x="26" y="10" width="1" height="1"/><rect class="rax-s" x="29" y="3" width="1" height="1"/><rect class="rax-s" x="30" y="3" width="1" height="1"/><rect class="rax-s" x="31" y="3" width="1" height="1"/><rect class="rax-s" x="32" y="3" width="1" height="1"/><rect class="rax-s" x="28" y="4" width="1" height="1"/><rect class="rax-s" x="33" y="4" width="1" height="1"/><rect class="rax-s" x="33" y="5" width="1" height="1"/><rect class="rax-s" x="29" y="6" width="1" height="1"/><rect class="rax-s" x="30" y="6" width="1" height="1"/><rect class="rax-s" x="31" y="6" width="1" height="1"/><rect class="rax-s" x="32" y="6" width="1" height="1"/><rect class="rax-s" x="33" y="6" width="1" height="1"/><rect class="rax-s" x="28" y="7" width="1" height="1"/><rect class="rax-s" x="33" y="7" width="1" height="1"/><rect class="rax-s" x="28" y="8" width="1" height="1"/><rect class="rax-s" x="33" y="8" width="1" height="1"/><rect class="rax-s" x="28" y="9" width="1" height="1"/><rect class="rax-s" x="32" y="9" width="1" height="1"/><rect class="rax-s" x="33" y="9" width="1" height="1"/><rect class="rax-s" x="29" y="10" width="1" height="1"/><rect class="rax-s" x="30" y="10" width="1" height="1"/><rect class="rax-s" x="31" y="10" width="1" height="1"/><rect class="rax-s" x="33" y="10" width="1" height="1"/><rect class="rax-s" x="37" y="3" width="1" height="1"/><rect class="rax-s" x="38" y="3" width="1" height="1"/><rect class="rax-s" x="39" y="3" width="1" height="1"/><rect class="rax-s" x="40" y="3" width="1" height="1"/><rect class="rax-s" x="36" y="4" width="1" height="1"/><rect class="rax-s" x="41" y="4" width="1" height="1"/><rect class="rax-s" x="36" y="5" width="1" height="1"/><rect class="rax-s" x="36" y="6" width="1" height="1"/><rect class="rax-s" x="36" y="7" width="1" height="1"/><rect class="rax-s" x="36" y="8" width="1" height="1"/><rect class="rax-s" x="36" y="9" width="1" height="1"/><rect class="rax-s" x="41" y="9" width="1" height="1"/><rect class="rax-s" x="37" y="10" width="1" height="1"/><rect class="rax-s" x="38" y="10" width="1" height="1"/><rect class="rax-s" x="39" y="10" width="1" height="1"/><rect class="rax-s" x="40" y="10" width="1" height="1"/><rect class="rax-rb0" x="0" y="2" width="1" height="1"/><rect class="rax-rb0" x="2" y="2" width="1" height="1"/><rect class="rax-rb0" x="3" y="2" width="1" height="1"/><rect class="rax-rb0" x="4" y="2" width="1" height="1"/><rect class="rax-rb1" x="0" y="3" width="1" height="1"/><rect class="rax-rb1" x="1" y="3" width="1" height="1"/><rect class="rax-rb1" x="5" y="3" width="1" height="1"/><rect class="rax-rb1" x="1" y="4" width="1" height="1"/><rect class="rax-rb1" x="6" y="4" width="1" height="1"/><rect class="rax-rb0" x="1" y="5" width="1" height="1"/><rect class="rax-rb0" x="0" y="6" width="1" height="1"/><rect class="rax-rb1" x="0" y="7" width="1" height="1"/><rect class="rax-rc0" x="1" y="8" width="1" height="1"/><rect class="rax-rb1" x="0" y="9" width="1" height="1"/><rect class="rax-ab5" x="10" y="2" width="1" height="1"/><rect class="rax-ab0" x="11" y="2" width="1" height="1"/><rect class="rax-ab0" x="12" y="2" width="1" height="1"/><rect class="rax-ab6" x="13" y="2" width="1" height="1"/><rect class="rax-ab6" x="8" y="3" width="1" height="1"/><rect class="rax-ab0" x="13" y="3" width="1" height="1"/><rect class="rax-ab4" x="12" y="4" width="1" height="1"/><rect class="rax-ab5" x="9" y="5" width="1" height="1"/><rect class="rax-ab6" x="10" y="5" width="1" height="1"/><rect class="rax-ab3" x="11" y="5" width="1" height="1"/><rect class="rax-ab5" x="12" y="5" width="1" height="1"/><rect class="rax-ab4" x="13" y="5" width="1" height="1"/><rect class="rax-ab1" x="8" y="6" width="1" height="1"/><rect class="rax-ab2" x="13" y="6" width="1" height="1"/><rect class="rax-ab4" x="7" y="7" width="1" height="1"/><rect class="rax-ab5" x="12" y="7" width="1" height="1"/><rect class="rax-ab6" x="7" y="8" width="1" height="1"/><rect class="rax-ab2" x="11" y="8" width="1" height="1"/><rect class="rax-ab2" x="12" y="8" width="1" height="1"/><rect class="rax-ab5" x="8" y="9" width="1" height="1"/><rect class="rax-ab5" x="9" y="9" width="1" height="1"/><rect class="rax-ab3" x="10" y="9" width="1" height="1"/><rect class="rax-ab0" x="12" y="9" width="1" height="1"/><rect class="rax-x" x="16" y="0" width="1" height="1"/><rect class="rax-z" x="21" y="0" width="1" height="1"/><rect class="rax-x" x="16" y="1" width="1" height="1"/><rect class="rax-z" x="21" y="1" width="1" height="1"/><rect class="rax-x" x="17" y="2" width="1" height="1"/><rect class="rax-z" x="20" y="2" width="1" height="1"/><rect class="rax-x" x="17" y="3" width="1" height="1"/><rect class="rax-z" x="20" y="3" width="1" height="1"/><rect class="rax-x" x="18" y="4" width="1" height="1"/><rect class="rax-z" x="19" y="4" width="1" height="1"/><rect class="rax-z" x="18" y="5" width="1" height="1"/><rect class="rax-x" x="19" y="5" width="1" height="1"/><rect class="rax-z" x="17" y="6" width="1" height="1"/><rect class="rax-x" x="20" y="6" width="1" height="1"/><rect class="rax-z" x="17" y="7" width="1" height="1"/><rect class="rax-x" x="20" y="7" width="1" height="1"/><rect class="rax-z" x="16" y="8" width="1" height="1"/><rect class="rax-x" x="21" y="8" width="1" height="1"/><rect class="rax-z" x="16" y="9" width="1" height="1"/><rect class="rax-x" x="21" y="9" width="1" height="1"/><rect class="rax-y" x="16" y="5" width="1" height="1"/><rect class="rax-y" x="17" y="5" width="1" height="1"/><rect class="rax-y" x="18" y="5" width="1" height="1"/><rect class="rax-y" x="19" y="5" width="1" height="1"/><rect class="rax-y" x="20" y="5" width="1" height="1"/><rect class="rax-y" x="21" y="5" width="1" height="1"/><rect class="rax-dotb0" x="24" y="8" width="1" height="1"/><rect class="rax-dotb2" x="25" y="8" width="1" height="1"/><rect class="rax-dotb1" x="24" y="9" width="1" height="1"/><rect class="rax-dotb2" x="25" y="9" width="1" height="1"/><rect class="rax-dotb3" x="28" y="2" width="1" height="1"/><rect class="rax-dotb3" x="29" y="2" width="1" height="1"/><rect class="rax-dotb3" x="30" y="2" width="1" height="1"/><rect class="rax-dotb3" x="31" y="2" width="1" height="1"/><rect class="rax-dotb4" x="27" y="3" width="1" height="1"/><rect class="rax-dotb2" x="32" y="3" width="1" height="1"/><rect class="rax-dotb3" x="32" y="4" width="1" height="1"/><rect class="rax-dotb3" x="28" y="5" width="1" height="1"/><rect class="rax-dotb2" x="29" y="5" width="1" height="1"/><rect class="rax-dotb1" x="30" y="5" width="1" height="1"/><rect class="rax-dotb1" x="31" y="5" width="1" height="1"/><rect class="rax-dotb0" x="32" y="5" width="1" height="1"/><rect class="rax-dotb4" x="27" y="6" width="1" height="1"/><rect class="rax-dotb3" x="32" y="6" width="1" height="1"/><rect class="rax-dotb1" x="27" y="7" width="1" height="1"/><rect class="rax-dotb2" x="32" y="7" width="1" height="1"/><rect class="rax-dotb2" x="27" y="8" width="1" height="1"/><rect class="rax-dotb4" x="31" y="8" width="1" height="1"/><rect class="rax-dotb2" x="32" y="8" width="1" height="1"/><rect class="rax-dotb2" x="28" y="9" width="1" height="1"/><rect class="rax-dotb4" x="29" y="9" width="1" height="1"/><rect class="rax-dotb1" x="30" y="9" width="1" height="1"/><rect class="rax-dotb3" x="32" y="9" width="1" height="1"/><rect class="rax-dotb0" x="36" y="2" width="1" height="1"/><rect class="rax-dotb2" x="37" y="2" width="1" height="1"/><rect class="rax-dotb4" x="38" y="2" width="1" height="1"/><rect class="rax-dotb2" x="39" y="2" width="1" height="1"/><rect class="rax-dotb2" x="35" y="3" width="1" height="1"/><rect class="rax-dotb4" x="40" y="3" width="1" height="1"/><rect class="rax-dotb0" x="35" y="4" width="1" height="1"/><rect class="rax-dotb0" x="35" y="5" width="1" height="1"/><rect class="rax-dotb2" x="35" y="6" width="1" height="1"/><rect class="rax-dotb1" x="35" y="7" width="1" height="1"/><rect class="rax-dotb4" x="35" y="8" width="1" height="1"/><rect class="rax-dotb1" x="40" y="8" width="1" height="1"/><rect class="rax-dotb4" x="36" y="9" width="1" height="1"/><rect class="rax-dotb3" x="37" y="9" width="1" height="1"/><rect class="rax-dotb4" x="38" y="9" width="1" height="1"/><rect class="rax-dotb1" x="39" y="9" width="1" height="1"/></svg></div>
     {% endif %}
     {%- auth0:widget -%}
   </div></div>

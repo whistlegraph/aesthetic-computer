@@ -17,8 +17,7 @@ const widget = `<main><section class="_prompt-box-outer"><header id="screen-head
 // Auth0 resolves the Liquid branch before delivering HTML. Exercise the
 // taller Rax variant here, including its heading inside the measured stage.
 const rendered = template
-  .replace(/{% if rax_pair and transaction.params.ext-rax-drone %}([\s\S]*?){% endif %}/, '$1')
-  .replace('{{ transaction.params.ext-rax-drone | escape }}', 'nori')
+  .replace(/{% if rax_pair %}([\s\S]*?){% endif %}/, '$1')
   .replace(/{%- assign rax_pair = false -%}[\s\S]*?{%- endif -%}/, '')
   .replace(/{% if rax_pair or prompt.name == 'device-flow' %}([\s\S]*?){% endif %}/g, '$1');
 const html = rendered.replace('{%- auth0:head -%}', `<style>
@@ -30,6 +29,8 @@ try {
   const page = await browser.newPage();
   await page.route('**/*', (r) => r.abort());
   await page.setContent(html);
+  assert.equal(await page.locator('#rax-pair-mark svg').getAttribute('aria-label'), 'raX.ac');
+  assert.ok(!template.includes('ext-rax-drone'));
   await page.locator('input').fill('test@example.invalid');
   for (const [width, height] of [[900,700], [495,400], [300,250], [220,160], [390,844]]) {
     await page.setViewportSize({ width, height });
@@ -59,7 +60,7 @@ try {
   for (const title of ['Confirm your device', "You’re all set"]) {
     await page.setContent(html.replace(widget, '<main><section class="_prompt-box-outer"><header id="screen-header"><h1>' + title + '</h1></header><button>Continue</button></section></main>'));
     await page.waitForFunction(() => {
-      const r=document.querySelector('._prompt-box-outer').getBoundingClientRect();
+      const r=document.querySelector('#ac-login-stage').getBoundingClientRect();
       return document.body.classList.contains('ac-device') && Math.abs(r.top+r.height/2-innerHeight/2)<2 && Math.abs(r.left+r.width/2-innerWidth/2)<2;
     });
   }

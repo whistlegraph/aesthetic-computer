@@ -32,6 +32,8 @@ try {
     assert.equal(url.origin, base);
     if (req.method() === 'POST') {
       if (url.pathname === '/pair/locate') return route.fulfill({ json: mode === 'device' ? { url: hi + '/activate' } : req.postDataJSON().check === '1234' ? { code: 'testQR7' } : { check: true } });
+      if (url.pathname === '/pair/scan' && ['slow', 'gone', 'handle'].includes(mode))
+        return route.fulfill({ json: { error: mode } });
       if (url.pathname === '/pair/scan') return route.fulfill({ json: { screen: 'FF1 · nori', drone: 'nori' } });
       if (url.pathname === '/pair/device') return route.fulfill({ json: mode === 'device'
         ? { url: hi + '/activate?user_code=ABCD-EFGH' } : { mode } });
@@ -40,8 +42,8 @@ try {
     }
     const path = url.pathname.slice(1);
     if (path === 'client.mjs') return route.fulfill({ body: '', contentType: 'text/javascript' });
-    if (path === 'auth0/handle.css') return route.fulfill({ contentType: 'text/css',
-      body: await readFile(new URL('../../system/public/auth0/handle.css', import.meta.url)) });
+    if (path === 'auth0/handle.css' || path === 'auth0/card.css') return route.fulfill({ contentType: 'text/css',
+      body: await readFile(new URL('../../system/public/' + path, import.meta.url)) });
     const file = path.startsWith('system/public/') ? '../../' + path
       : path === 'handle-font.mjs' ? '../../system/public/aesthetic.computer/lib/pixel-font-data.mjs'
       : path === 'auth0.js' ? '../../system/public/aesthetic.computer/dep/auth0-spa-js.production.js'
@@ -52,16 +54,16 @@ try {
   });
 
   await page.goto(base + '/pair');
-  await page.getByText('Open the current address', { exact: false }).waitFor();
+  await page.getByText('Scan the QR code', { exact: false }).waitFor();
   assert.equal(await page.locator('button:visible').count(), 0);
   await page.goto(base + '/pair#9411');
-  await page.getByLabel('Code on your Rax screen').fill('1234');
+  await page.getByLabel('Four-digit code on your screen').fill('1234');
   await page.getByRole('button', { name: 'Continue' }).click();
   // Hash-only navigation on an already open page should also accept a rescan.
   await page.waitForURL(hi + '/authorize**');
   assert.equal(authorization.get('code_challenge_method'), 'S256');
   assert.equal(authorization.get('ext-rax'), 'pair');
-  assert.equal(authorization.get('ext-rax-drone'), 'nori');
+  assert.equal(authorization.has('ext-rax-drone'), false);
   assert.ok(!authorization.toString().includes('testQR7'));
 
   await page.goto(base + '/?state=wrong&code=invalid');
@@ -71,11 +73,11 @@ try {
   await page.goto(base + '/pair#testQR7');
   await page.waitForURL(hi + '/authorize**');
   await page.goto(base + '/?code=local-fixture&state=' + encodeURIComponent(authorization.get('state')));
-  const button = page.getByRole('button', { name: 'Pair this screen' });
+  const button = page.getByRole('button', { name: 'Pair with nori', exact: true });
   await button.waitFor();
   assert.equal(page.url(), base + '/pair');
   assert.equal(await page.locator('#number').isVisible(), false);
-  await page.getByText('Pair @jo with FF1?').waitFor();
+  await page.getByText('@jo on FF1').waitFor();
   async function checkHandle() {
     assert.equal(await page.locator('.ac-handle').evaluate(e => getComputedStyle(e).fontSize),
       await page.locator('#say').evaluate(e => getComputedStyle(e).fontSize));
@@ -83,9 +85,28 @@ try {
       JO.map(({ r, g, b }) => `rgb(${r}, ${g}, ${b})`));
   }
   await checkHandle();
-  const badge = page.getByRole('img', { name: 'Drone nori' });
+  const badge = button.locator('#drone');
   await badge.waitFor();
-  assert.ok((await badge.boundingBox()).height <= 36);
+  assert.equal(await page.locator('h1 .rax-mark').getAttribute('aria-label'), 'raX.ac');
+  assert.ok(await page.locator('#say').evaluate(line => line.offsetHeight < 40), 'handle and screen share a line');
+  assert.equal(await page.locator('h1').innerText(), '');
+  assert.equal(await page.locator('footer a').innerText(), 'Aesthetic.Computer');
+  // The letters end on pixel row 8 of 12, leaving three rows for descenders and padding.
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(await button.locator('span').innerText(), 'Pair with');
+    assert.equal(await badge.evaluate(c => getComputedStyle(c).color), 'rgb(255, 255, 255)');
+    const delta = await badge.evaluate(canvas => {
+      const marker = document.createElement('i');
+      marker.style.display = 'inline-block';
+      canvas.before(marker);
+      const baseline = marker.getBoundingClientRect().bottom;
+      marker.remove();
+      const box = canvas.getBoundingClientRect();
+      return box.top + box.height * 9 / 12 - baseline;
+    });
+    assert.ok(Math.abs(delta) < 1, 'TV name sits on the Pair with baseline');
+  }
   const rows = await badge.evaluate(c => {
     const ctx = c.getContext('2d'), cell = 4;
     const { data } = ctx.getImageData(0, 0, c.width, c.height);
@@ -110,14 +131,22 @@ try {
   if (process.env.RAX_PAIR_CAPTURE) await page.screenshot({ path: process.env.RAX_PAIR_CAPTURE });
   assert.equal(approvals, 0);
   await button.click();
-  await page.getByText('Paired as @jo.', { exact: false }).waitFor();
+  await page.getByText('Paired as @jo', { exact: false }).waitFor();
   // Just the pairing, its handle in the owner's colours, a letter each.
-  assert.equal(await page.locator('#say').textContent(), 'Paired as @jo.');
+  assert.equal(await page.locator('#say').textContent(), 'Paired as @jo');
   assert.ok(await page.locator('.ac-handle span').evaluateAll(letters => letters.every(e =>
     getComputedStyle(e).textShadow !== 'none' && parseFloat(getComputedStyle(e).webkitTextStrokeWidth) >= 2)));
   await checkHandle();
   assert.equal(approvals, 1);
-  assert.equal(await badge.count(), 0);
+  assert.equal(await page.locator('#drone').isVisible(), false);
+  for (const reason of ['slow', 'gone', 'handle']) {
+    mode = reason;
+    await page.goto(base + '/pair#scan' + reason);
+    await page.locator('#say .next').waitFor();
+    assert.equal(await page.locator('#say .next').evaluate(e => getComputedStyle(e).display), 'block');
+    assert.doesNotMatch(await page.locator('#say').innerText(), /aesthetic/i);
+    assert.equal(await page.locator('footer .ac-dot').textContent(), '.');
+  }
   mode = 'device';
   await page.goto(base + '/pair#9411');
   await page.waitForURL(hi + '/activate**');

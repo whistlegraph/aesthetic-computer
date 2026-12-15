@@ -67,13 +67,34 @@ body {
 /* The animated KidLisp backdrop lives on body; keep Auth0's own layer clear. */
 body::before { background: transparent !important; background-image: none !important; }
 ._prompt-box-outer { width: min(100%, 440px) !important; }
+/* The mobile widget otherwise flattens the card. Let the creation animation
+   take over the shadow when the handle is accepted. */
+#ac-login-stage ._prompt-box-outer > :first-child {
+  border-radius: var(--border-radius-outer) !important;
+  overflow: hidden;
+}
+#ac-login-stage main:not(.ac-handle-won) ._prompt-box-outer > :first-child {
+  box-shadow: var(--shadow-component-outer) !important;
+}
+#ac-login-stage :is(button[data-action-button-primary], button[data-action-button-secondary],
+  button[data-provider], .ac-switch, .af-blockType-next_button button) {
+  border-radius: var(--button-border-radius) !important;
+  box-shadow: var(--ac-button-shadow);
+}
+#ac-login-stage .ulp-field, #ac-login-stage .ulp-field input {
+  border-radius: var(--input-border-radius) !important;
+}
+#ac-login-stage .ulp-field input:not(:focus),
+#ac-login-stage :is(button[data-action-button-primary], button[data-provider], .ac-switch):active {
+  box-shadow: var(--ac-field-shadow);
+}
 #screen-header { padding-bottom: 16px; }
 #screen-header h1 { line-height: 1.25; }
 #screen-header h1 .ac-dot { color: var(--ac-pink); } /* the dot in Aesthetic.Computer; template.html wraps it */
 #screen-header p:empty { display: none; }
 input:not([type=hidden]):not([type=checkbox]) { font-size: 18px !important; min-height: 56px; }
 button[data-action-button-primary], button[data-action-button-secondary] {
-  min-height: 56px; font-size: 18px !important; border-radius: 8px !important;
+  min-height: 56px; font-size: 18px !important; border-radius: var(--button-border-radius) !important;
 }
 /* Social buttons: icon pinned left, label centred. */
 button[data-provider] { justify-content: center !important; }
@@ -93,7 +114,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--base-focus-colo
 @media (max-width: 480px) {
   #ac-login-fit { padding: 16px; }
 }
-.ac-switch { width: 100%; min-height: 56px; padding: 12px 16px; margin-top: 12px; border: 1px solid var(--secondary-button-border-color); border-radius: 8px; background: var(--input-background-color); color: var(--secondary-button-text-color); font: inherit; cursor: pointer; }
+.ac-switch { width: 100%; min-height: 56px; padding: 12px 16px; margin-top: 12px; border: 1px solid var(--secondary-button-border-color); border-radius: var(--button-border-radius); background: var(--input-background-color); color: var(--secondary-button-text-color); font: inherit; cursor: pointer; }
 
 /* Like Aesel's SignInPanelLayout: lay out once, fit the whole card. The
    challenge iframe scales with its parent; its contents and controls stay intact.
@@ -155,4 +176,7 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
 }
 .ac-device #screen-header h1 { font-size: 1.55rem; line-height: 1.2; }
 
-#rax-pair-drone:not([hidden]) { display: block; max-width: 100%; height: auto; margin: 0 auto 8px; image-rendering: pixelated; }
+#rax-pair-mark {
+  display: grid; place-items: center; width: fit-content; margin: 0 auto 10px;
+  padding: 12px 16px; border-radius: var(--button-border-radius); background: #141720; font-size: 32px;
+}
