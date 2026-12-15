@@ -14,6 +14,8 @@ export const WAKE = /^(aesel|esel|easel|ezel|aisel|aysel|eisel|isel|a-?sel|acell
 const CANCEL = /^(never ?mind|cancel|forget it|nothing)$/;
 export const PAUSE_MS = 1400; // (still for this long after words: the ask is done)
 export const WAKE_WAIT_MS = 5000; // (only "aesel" and then nothing: given up after this)
+// 💤 Listening ends by itself after this long without "aesel" (2026-12-14, @jeffrey: "spoken ends it or just an idle").
+export const IDLE_MS = 10 * 60 * 1000;
 
 const words = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9' -]+/g, ' ').split(/\s+/).filter(Boolean);
 const tidy = (text) => String(text || '').replace(/[^\x20-\x7e]/g, ' ').replace(/^[\s,.:;!?-]+/, '').replace(/\s+/g, ' ').trim().slice(0, 130);
@@ -69,8 +71,10 @@ export class WakeListener {
 // hears through them); otherwise a browser SpeechRecognition, on the device unless `cloud` is allowed.
 export class VoiceAsk {
   // onChange: (on) → whenever listening starts or stops (client.mjs holds the recording open only then).
-  constructor({ listener, native = null, storage = globalThis.localStorage, onChange = () => {} } = {}) {
-    Object.assign(this, { listener, native, storage, onChange });
+  // onIdle: () → listening ended itself after IDLE_MS without the wake word (`heard()` puts that off).
+  constructor({ listener, native = null, storage = globalThis.localStorage, onChange = () => {}, onIdle = () => {}, idleMs = IDLE_MS, timers = { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) } } = {}) {
+    Object.assign(this, { listener, native, storage, onChange, onIdle, idleMs, timers });
+    this.idle = null;
     this.wanted = this.read('rax:voice') === 'on';
     this.cloud = this.read('rax:voice-cloud') === '1';
     this.allowed = false; // (the keeper, signed in)
@@ -107,8 +111,25 @@ export class VoiceAsk {
   show(visible) { if (this.visible !== !!visible) { this.visible = !!visible; this.sync(); } }
 
   // gesture: called from a key press, when a browser may be asked to fetch its on-device model.
+  // The wake word was heard, or an ask sent: the idle wait starts again.
+  heard() {
+    this.timers.clearTimeout(this.idle);
+    this.idle = this.on ? this.timers.setTimeout(() => this.sleep(), this.idleMs) : null;
+  }
+
+  sleep() {
+    this.idle = null;
+    if (!this.on) return;
+    this.wanted = false;
+    this.write('rax:voice', null);
+    this.sync();
+    this.onIdle();
+  }
+
   sync(gesture = false) {
     this.onChange(this.on);
+    if (!this.on) { this.timers.clearTimeout(this.idle); this.idle = null; }
+    else if (!this.idle) this.heard();
     if (this.native) {
       this.native.hearAlways(this.on);
       this.hint = this.on ? 'say aesel' : null;

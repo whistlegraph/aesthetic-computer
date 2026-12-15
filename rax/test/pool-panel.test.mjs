@@ -99,9 +99,9 @@ test('Pool Panel shares station and off, but volume and tab stay local', () => {
   assert.equal(room.station,'r8dio');
 });
 
-test('private ticket page survives tab changes, and goes away on disconnect', () => {
+test('private asks page survives tab changes, and goes away on disconnect', () => {
   const room = {}, a = listener(room), b = listener(room);
-  const board = { waiting:0, tickets:[{id:'8b7197',status:'working',summary:'Pool Panel'}] };
+  const board = { waiting:0, asks:[{id:'8b7197',status:'working',summary:'Pool Panel'}] };
   a.piece.receive(board, performance.now());
   a.panel.step();
   const privateFace = a.panel.pixels.slice();

@@ -1,4 +1,5 @@
 import { glyphRows as sharedGlyphRows } from './handle-font.mjs';
+import { ASK_MARK } from './ask-word.mjs';
 // The shared AC font plus the arrow keys, for the controls legend. Rows are
 // ten tall and bit 1 is the left column. (handle-font.mjs is served as the
 // shared font file itself, so the additions live here.)
@@ -104,17 +105,19 @@ const smallGlyphs = Object.fromEntries(Object.entries(chunky).map(([ch, glyph]) 
   const [width, height, xoff, yoff, advance, rows] = glyph;
   return [ch, { advance, rects: glyphFaces(rows, width, xoff, yoff + height - 8, col => 0x80 >> col) }];
 }));
-// Shared by the ticket strip and the chat receipt.
-export const ticketFaces = glyphFaces([
+// 🗣️ The mark of an Aesel ask, Rax's own speech bubble (2026-12-14: an ask is not a ticket, ask-word.mjs).
+// Shared by the ask strip and the chat receipt; drawn wherever the text has ASK_MARK.
+export { ASK_MARK };
+export const askFaces = glyphFaces([
+  0b01111111110,
   0b11111111111,
-  0b11111110111,
+  0b11011011011,
   0b11111111111,
-  0b01111110110,
-  0b11111111111,
-  0b11111110111,
-  0b11111111111,
+  0b01111111110,
+  0b00111000000,
+  0b00100000000,
 ], 11, 0, 0, col => 1 << (10 - col));
-smallGlyphs['🎟'] = { advance: 12, rects: ticketFaces };
+smallGlyphs[ASK_MARK] = { advance: 12, rects: askFaces };
 const textGlyphs = Object.fromEntries(Object.entries(glyphRows).map(([ch, rows]) =>
   [ch, glyphFaces(rows, 6, 0, 0, col => 1 << col)]));
 

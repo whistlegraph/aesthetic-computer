@@ -1,4 +1,4 @@
-// Exercise the same prompt mesh as the ticket list changes while typing.
+// Exercise the same prompt mesh as the ask list changes while typing.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -16,9 +16,9 @@ window.typingHud = async ({ chat, active }) => {
     me, players: [me], seat: 0, stats: true, shadows: false, input: 'keys',
     prompt: { ...line, open: !chat }, chat: { ...line, open: chat, lines: [] },
     missionBoard: { machine: 'desk', agent: 'codex', waiting: active ? 1 : 0,
-      tickets: active ? [
+      asks: active ? [
         { id: 'abcdef', status: 'working', summary: 'adjust the clock' },
-        { id: '012345', status: 'queued', summary: 'add a ticket badge' },
+        { id: '012345', status: 'queued', summary: 'add an ask badge' },
       ] : [] },
   };
   for (let i = 0; i < 3; i++) { view.render(state); await new Promise(requestAnimationFrame); }
@@ -55,7 +55,7 @@ try {
     }
   }
   assert.deepEqual(errors, []);
-  console.log('Chat and build cancel hints clear the clock and tickets on wide and narrow screens.');
+  console.log('Chat and build cancel hints clear the clock and asks on wide and narrow screens.');
 } finally {
   await browser?.close();
   await app.close();

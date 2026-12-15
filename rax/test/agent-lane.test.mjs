@@ -252,7 +252,7 @@ test('a guest drone not there yet is waited for', async () => {
   assert.equal(amy.last().type, 'lane:flying');
 });
 
-test('only the verified keeper can deliver an addressed ticket to one session', async () => {
+test('only the verified keeper can deliver an addressed ask to one session', async () => {
   const { lane, to, fire } = guestSetup();
   const subscribe = async token => {
     const agent = new Socket();
@@ -275,10 +275,10 @@ test('only the verified keeper can deliver an addressed ticket to one session', 
   assert.equal(lane.mission(member, 'aesel status'), true);
   assert.equal(watcher.last().type, 'lane:listening');
   assert.equal(lane.mission(member, request), true);
-  const ticket = watcher.last();
-  assert.equal(ticket.task, 'check the frame rate');
-  watcher.say({ type: 'lane:ack', id: ticket.id, ok: true });
-  assert.equal(to(ws).at(-1).text, 'Ask ' + ticket.id.slice(0, 6) + ' queued');
+  const ask = watcher.last();
+  assert.equal(ask.task, 'check the frame rate');
+  watcher.say({ type: 'lane:ack', id: ask.id, ok: true });
+  assert.equal(to(ws).at(-1).text, 'Ask ' + ask.id.slice(0, 6) + ' queued');
   assert.equal(lane.mission(member, request), true);
   fire(8000);
   assert.match(to(ws).at(-1).text, /delivery unknown/);
@@ -317,7 +317,7 @@ test('queue titles survive listener and server restarts for the same verified ac
         id, status: i ? 'done' : 'working', summary: 'spoofed',
       })) });
     lane.syncBoard(member);
-    return to(member.ws).at(-1).board.tickets.map(t => t.summary);
+    return to(member.ws).at(-1).board.asks.map(t => t.summary);
   }
   const titles = update(watcher);
   assert.match(titles[0], /^fix the alignment.*\.\.\.$/);

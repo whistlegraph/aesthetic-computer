@@ -89,7 +89,7 @@ test('Aesel queue receipts use the two-cell stub and keep the ID and status', ()
   for (const columns of [12, 24, 64]) {
     const { rows, indent } = chatLayout(line, columns);
     const words = rows.flat();
-    assert.deepEqual(words.map(run => run.letters.map(g => g.ch).join('')), ['🎟', '2dc89a', 'queued']);
+    assert.deepEqual(words.map(run => run.letters.map(g => g.ch).join('')), ['🗣', '2dc89a', 'queued']);
     assert.deepEqual(words.map(run => run.index), [0, 1, 2]);
     assert.equal(words[0].width, 2);
     assert.ok(words.every(run => indent + run.offset + run.width <= columns));
@@ -98,7 +98,7 @@ test('Aesel queue receipts use the two-cell stub and keep the ID and status', ()
   const pen = { unit: 2, rect: (...args) => dots.push(args), text: () => assert.fail('font fallback') };
   const stub = chatLayout(line, 24).rows[0][0];
   assert.equal(drawChatLetters(pen, stub.letters, 4, 10, PAPER), 28);
-  assert.ok(dots.some(([x, y, z, w, , ink]) => x === 4 && y === 10 && z === 0 && w === 22 && ink === 0xffd56b));
+  assert.ok(dots.some(([x, , z, w, , ink]) => x === 4 && z === 0 && w === 22 && ink === 0xffd56b)); // (the bubble's full row)
   assert.ok(dots.every(([x, , , w]) => x >= 4 && x + w <= 28));
   assert.equal(line.text, 'Ask 2dc89a queued');
   for (const other of [{ seat: 0 }, { handle: 'guest' }, { name: 'else' }, { source: 'tiktok' },

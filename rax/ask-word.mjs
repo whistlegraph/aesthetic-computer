@@ -3,3 +3,5 @@
 // be rax tix" … "for in-game currency"), so an ask is never called one. Another word is changed here.
 export const ASK = 'ask', ASKS = 'asks';
 export const Ask = ASK[0].toUpperCase() + ASK.slice(1);
+// Its mark, Rax's own speech bubble (paint.mjs draws it wherever text has this character).
+export const ASK_MARK = '🗣';

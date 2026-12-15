@@ -228,15 +228,15 @@ test('the bottom left stands the portrait over the name, both on the corner\'s m
   assert.ok(card.portrait.y + card.portrait.h < card.name.y);
 });
 
-test('the ticket strip keeps its ID visible, fits a narrow screen and reports only measured spend', async () => {
-  const { ticketRows } = await import('../hud-strips.mjs');
-  const board = { agent: 'codex', machine: 'testbox', waiting: 1, tickets: [
+test('the ask strip keeps its ID visible, fits a narrow screen and reports only measured spend', async () => {
+  const { askRows } = await import('../hud-strips.mjs');
+  const board = { agent: 'codex', machine: 'testbox', waiting: 1, asks: [
     { id: 'a12345', status: 'working', helpers: 2, tokens: 35432 }, { id: 'bbbbbb', status: 'queued' },
   ] };
   for (const width of [96, 210, 400]) {
     const shown = new Set();
     for (let sec = 0; sec < 24; sec += 3) {
-      const rows = ticketRows(board, width, s => s.length * 5, sec);
+      const rows = askRows(board, width, s => s.length * 5, sec);
       assert(rows.length <= 3 && rows.every(r => r.wide <= width));
       assert(rows[0].parts.some(p => p.t === 'a12345'));
       for (const row of rows) for (const p of row.parts) shown.add(p.t);
@@ -244,20 +244,20 @@ test('the ticket strip keeps its ID visible, fits a narrow screen and reports on
     for (const text of ['working', 'codex', 'testbox', '+2 sub', '35,432 tok', 'bbbbbb queued']) assert(shown.has(text), text);
     assert(![...shown].some(s => s.startsWith('$')));
   }
-  assert.deepEqual(ticketRows(null), []);
-  assert.deepEqual(ticketRows({ ...board, tickets: [], waiting: 0 }, 400, s => s.length * 5, 0), []);
+  assert.deepEqual(askRows(null), []);
+  assert.deepEqual(askRows({ ...board, asks: [], waiting: 0 }, 400, s => s.length * 5, 0), []);
 });
 
-test('queue summaries stay readable with their ticket status and measured spend', async () => {
-  const { ticketRows } = await import('../hud-strips.mjs');
-  const board = { agent: 'codex', machine: 'desk', waiting: 1, tickets: [
+test('queue summaries stay readable with their status and measured spend', async () => {
+  const { askRows } = await import('../hud-strips.mjs');
+  const board = { agent: 'codex', machine: 'desk', waiting: 1, asks: [
     { id: '100001', status: 'working', summary: 'show summaries in the queue', tokens: 456 },
     { id: '100002', status: 'queued', summary: 'move the guide' },
     { id: '100003', status: 'done', summary: 'fix layout', tokens: 100 },
     { id: '100004', status: 'failed' },
   ] };
   for (const width of [80, 96, 210, 400]) {
-    const rows = ticketRows(board, width, s => s.length * 5, 0);
+    const rows = askRows(board, width, s => s.length * 5, 0);
     for (const row of rows) {
       assert(row.wide <= width);
       assert.equal(row.wide, row.parts.map(p => p.t).join(' ').length * 5);
@@ -271,20 +271,20 @@ test('queue summaries stay readable with their ticket status and measured spend'
   }
 });
 
-test('the ticket badge counts the whole queue once and stays beside the first ID', async () => {
-  const { ticketRows } = await import('../hud-strips.mjs');
+test('the ask badge counts the whole queue once and stays beside the first ID', async () => {
+  const { askRows } = await import('../hud-strips.mjs');
   const { smallWidth } = await import('../paint.mjs');
-  assert.equal(smallWidth('🎟'), 11, 'the HUD has a ticket glyph');
+  assert.equal(smallWidth('🗣'), 11, 'the HUD has the ask mark');
   const rows = (waiting, ...states) => {
-    const tickets = states.map((status, i) => ({ id: 'abcde' + i, status }));
-    return ticketRows({ agent: 'codex', machine: 'desk', waiting, tickets }, 96, smallWidth, 0);
+    const asks = states.map((status, i) => ({ id: 'abcde' + i, status }));
+    return askRows({ agent: 'codex', machine: 'desk', waiting, asks }, 96, smallWidth, 0);
   };
   for (const [label, lines] of [
-    ['🎟 1', rows(1, 'queued', 'done', 'failed', 'stopped')],
-    ['🎟 2', rows(0, 'working', 'working')],
-    ['🎟 12', rows(10, 'working', 'working', 'queued', 'queued', 'queued')],
-    ['🎟 3', rows(0, 'approval', 'retrying', 'paused')],
-    ['🎟 5+', rows(0, 'working', 'working', 'working', 'working', 'working')],
+    ['🗣 1', rows(1, 'queued', 'done', 'failed', 'stopped')],
+    ['🗣 2', rows(0, 'working', 'working')],
+    ['🗣 12', rows(10, 'working', 'working', 'queued', 'queued', 'queued')],
+    ['🗣 3', rows(0, 'approval', 'retrying', 'paused')],
+    ['🗣 5+', rows(0, 'working', 'working', 'working', 'working', 'working')],
   ]) {
     const first = lines[0].parts.map(p => p.t);
     assert.equal(first[first.indexOf('abcde0') - 1], label);
@@ -293,5 +293,5 @@ test('the ticket badge counts the whole queue once and stays beside the first ID
       assert.equal(wide, parts.reduce((w, p) => w + 5 + smallWidth(p.t), -5));
     }
   }
-  assert(!rows(0, 'done', 'failed', 'stopped').some(r => r.parts.some(p => p.t.startsWith('🎟'))));
+  assert(!rows(0, 'done', 'failed', 'stopped').some(r => r.parts.some(p => p.t.startsWith('🗣'))));
 });

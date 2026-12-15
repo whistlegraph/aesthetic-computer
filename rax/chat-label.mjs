@@ -1,4 +1,4 @@
-import { handleInk, INK, PAPER, ticketFaces } from './paint.mjs';
+import { handleInk, INK, PAPER, ASK_MARK, askFaces } from './paint.mjs';
 import { Ask } from './ask-word.mjs';
 import { symbolSquares } from './symbols.mjs';
 
@@ -33,7 +33,7 @@ export function chatLayout(line, columns, compact = false) {
   let used = 0;
   for (const [index, word] of line.text.split(' ').entries()) {
     if (!word) continue;
-    const letters = queued && index === 0 ? [{ ch: '🎟', width: 2, ticket: true }] : cells(word);
+    const letters = queued && index === 0 ? [{ ch: ASK_MARK, width: 2, ask: true }] : cells(word);
     const width = letters.reduce((sum, g) => sum + g.width, 0);
     if (used && used + 1 + width > room) { rows.push([]); used = 0; }
     if (used) used++;
@@ -123,9 +123,9 @@ export function drawChatLabel({ rect, text, unit }, label, colors, x, y) {
 }
 
 export function drawChatLetters({ rect, text, unit }, letters, x, y, color, colors) {
-  for (const [i, { ch, width, ticket }] of letters.entries()) {
-    if (ticket) {
-      for (const { left, right, y: row, h } of ticketFaces) {
+  for (const [i, { ch, width, ask }] of letters.entries()) {
+    if (ask) {
+      for (const { left, right, y: row, h } of askFaces) {
         rect(x + (left + 1) * unit, y + (row - 1) * unit, 0.000002, (right - left) * unit, h * unit, INK);
         rect(x + left * unit, y + row * unit, 0, (right - left) * unit, h * unit, 0xffd56b);
       }

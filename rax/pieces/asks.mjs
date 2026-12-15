@@ -7,7 +7,7 @@ const running = status => status === 'working' || status === 'retrying';
 const estimate = ms => ms <= 0 ? 'past estimate' :
   ms < minute ? '<1m left' : '~' + Math.ceil(ms / minute) + 'm left';
 
-export function ticketQueue() {
+export function askQueue() {
   let board, current, samples = [], lastSecond;
   return {
     receive(next, now) {
@@ -16,15 +16,15 @@ export function ticketQueue() {
         samples = [];
         return;
       }
-      const lead = next.tickets.find(t => running(t.status));
+      const lead = next.asks.find(t => running(t.status));
       if (current && current.id !== lead?.id) {
-        const ended = next.tickets.find(t => t.id === current.id);
+        const ended = next.asks.find(t => t.id === current.id);
         if (ended?.status === 'done' && current.observed && now > current.start)
           samples = [...samples.slice(-4), now - current.start];
         current = null;
       }
       if (lead && !current) {
-        const previous = board?.tickets.find(t => t.id === lead.id);
+        const previous = board?.asks.find(t => t.id === lead.id);
         current = { id:lead.id, start:now, observed:!!board && (!previous || previous.status === 'queued') };
       }
       board = next;
@@ -36,9 +36,9 @@ export function ticketQueue() {
       lastSecond = second;
       const typical = [...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)] ?? 6 * minute;
       const left = current ? typical - (now - current.start) : 0;
-      const blocked = board.tickets.some(t => t.status === 'approval' || t.status === 'paused');
+      const blocked = board.asks.some(t => t.status === 'approval' || t.status === 'paused');
       let ahead = 0;
-      return { waiting:board.waiting, tickets:board.tickets.map(({ id, status, summary }) => {
+      return { waiting:board.waiting, asks:board.asks.map(({ id, status, summary }) => {
         let time = '';
         if (running(status)) time = estimate(left);
         if (status === 'queued') {
@@ -55,16 +55,16 @@ const colors = { working:'#71ebff', done:'#73efaa', failed:'#ff797c', stopped:'#
 export function paint({ screen, wipe, ink, text, queue, force }) {
   const data = queue?.read(performance.now(), force);
   if (queue && !data) return false;
-  const { tickets = [], waiting = 0 } = data || {};
+  const { asks = [], waiting = 0 } = data || {};
   const w = screen.width, h = screen.height;
   wipe('#101424');
   ink('#c3afff').box(0,0,w,20);
   ink('#15102a').write('Aesel', { x:6, y:2, size:2 });
   const count = waiting + ' queued';
   ink('#15102a').write(count, { x:w-6-text.width(count), y:6 });
-  if (!tickets.length) ink('#d4dbff').write('No ' + ASKS, { center:'xy' });
+  if (!asks.length) ink('#d4dbff').write('No ' + ASKS, { center:'xy' });
   const stride = Math.floor((h-20)/5);
-  tickets.forEach(({id,status,time,summary}, i) => {
+  asks.forEach(({id,status,time,summary}, i) => {
     const y = 20+i*stride;
     const color = colors[status] || '#ffcd76';
     if (i%2) ink('#1b2136').box(0,y,w,stride);

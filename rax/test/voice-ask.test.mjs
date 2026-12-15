@@ -1,7 +1,7 @@
 // 🎙️ Hands-free Aesel (voice-ask.mjs): the wake word, the pause, and what becomes an ask.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WakeListener, VoiceAsk, PAUSE_MS, WAKE_WAIT_MS } from '../voice-ask.mjs';
+import { WakeListener, VoiceAsk, PAUSE_MS, WAKE_WAIT_MS, IDLE_MS } from '../voice-ask.mjs';
 
 function setup() {
   const timers = [], got = [];
@@ -141,4 +141,30 @@ test('an on-device recogniser is asked to hear on the device', async () => {
     assert.equal(started[0].processLocally, true);
     voice.command('off');
   } finally { delete globalThis.SpeechRecognition; }
+});
+
+test('listening ends by itself after IDLE_MS without the name, and /voice brings it back', () => {
+  const timers = [], always = [], idle = [];
+  const fake = { setTimeout: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clearTimeout: t => { if (t) t.live = false; } };
+  const live = () => timers.filter(t => t.live);
+  const voice = new VoiceAsk({ listener: new WakeListener(), native: { hearAlways: on => always.push(on) }, storage: null, timers: fake, onIdle: () => idle.push('idle') });
+  assert.equal(IDLE_MS, 10 * 60 * 1000);
+  voice.allow(true);
+  voice.command('on');
+  assert.deepEqual(live().map(t => t.ms), [IDLE_MS]);
+  voice.heard(); // ("aesel", or an ask sent: the wait starts again)
+  assert.equal(live().length, 1);
+  voice.show(false); // (hidden: nothing listens, nothing counts)
+  assert.equal(live().length, 0);
+  voice.show(true);
+  const [due] = live();
+  due.live = false;
+  due.fn();
+  assert.deepEqual(idle, ['idle']);
+  assert.equal(voice.on, false);
+  assert.equal(always.at(-1), false);
+  assert.equal(live().length, 0);
+  assert.match(voice.command(''), /^Voice on/);
+  assert.equal(voice.on, true);
+  assert.equal(live().length, 1);
 });

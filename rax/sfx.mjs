@@ -522,6 +522,10 @@ export class Sfx {
     this.voice(523.25, 0.12, { volume: 0.025, type: 'triangle' });
     this.voice(466.16, 0.22, { volume: 0.025, type: 'triangle', at: 0.1 });
   }
+  // 💤 Voice listening ended itself (voice-ask.mjs IDLE_MS): the heard chord's notes, softly, falling.
+  aeselSleep() {
+    [987.77, 783.99, 659.25, 523.25].forEach((hz, i) => this.voice(hz, 0.3, { volume: 0.015, type: 'sine', at: i * 0.09 }));
+  }
   matRebound(speed, load) {
     const a = this.audio, now = a.currentTime;
     const strength = Math.min(1, speed / 32), duration = .22 + strength * .26;

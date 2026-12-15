@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPanel, painter} from '../panel.mjs';
-import * as piece from '../pieces/tickets.mjs';
+import * as piece from '../pieces/asks.mjs';
 
 const minute = 60000;
 const board = (...states) => ({
   waiting:states.filter(s => s === 'queued').length,
-  tickets:states.map((status,i) => ({id:'abcde'+i, status, summary:'Task '+i})),
+  asks:states.map((status,i) => ({id:'abcde'+i, status, summary:'Task '+i})),
 });
 
 test('an active batch shares one estimate, independent of repeated updates', () => {
-  const queue = piece.ticketQueue();
-  const times = now => queue.read(now).tickets.map(t => t.time);
+  const queue = piece.askQueue();
+  const times = now => queue.read(now).asks.map(t => t.time);
   queue.receive(board('queued','queued','queued'), 0);
   const work = board('working','working','queued');
   queue.receive(work, minute);
@@ -25,20 +25,20 @@ test('an active batch shares one estimate, independent of repeated updates', () 
 });
 
 test('blocked work has no countdown and a disconnected feed clears its history', () => {
-  const queue = piece.ticketQueue();
+  const queue = piece.askQueue();
   queue.receive(board('approval','queued'), 0);
-  assert.deepEqual(queue.read(0).tickets.map(t => t.time), ['','in line 1']);
+  assert.deepEqual(queue.read(0).asks.map(t => t.time), ['','in line 1']);
   queue.receive(board('working'), minute);
   queue.receive(board('done'), 2*minute);
   queue.receive(null, 3*minute);
   assert.equal(queue.read(3*minute), undefined);
   queue.receive(board('working'), 4*minute);
-  assert.equal(queue.read(4*minute).tickets[0].time, '~6m left');
+  assert.equal(queue.read(4*minute).asks[0].time, '~6m left');
 });
 
-test('an older ticket without a title keeps its status and estimate without a placeholder', () => {
-  const queue = piece.ticketQueue(), data = board('working','queued');
-  delete data.tickets[0].summary;
+test('an older ask without a title keeps its status and estimate without a placeholder', () => {
+  const queue = piece.askQueue(), data = board('working','queued');
+  delete data.asks[0].summary;
   queue.receive(data, performance.now());
   const lines = [], g = painter(208,156);
   g.write = value => lines.push(value);
@@ -47,8 +47,8 @@ test('an older ticket without a title keeps its status and estimate without a pl
 });
 
 test('the side panel fits five summaries and repaints only when pixels change', () => {
-  const queue = piece.ticketQueue(), data = board('working','queued','queued','stopped','done');
-  data.tickets[4].summary = 'W'.repeat(48);
+  const queue = piece.askQueue(), data = board('working','queued','queued','stopped','done');
+  data.asks[4].summary = 'W'.repeat(48);
   const g = painter(208,156), lines = [];
   g.write = (value,{x,y,size=1}) => {
     assert.ok(x>=0 && x+g.text.width(value,size)<=208);
@@ -58,8 +58,8 @@ test('the side panel fits five summaries and repaints only when pixels change', 
   queue.receive(data, performance.now());
   piece.paint({...g, queue});
   assert.ok(lines.includes('Task 0') && lines.includes('Task 3'));
-  assert.equal(lines.slice(-2).join(''),data.tickets[4].summary);
-  const panel = createPanel({id:'tickets', cols:208, rows:156, piece, host:{queue}});
+  assert.equal(lines.slice(-2).join(''),data.asks[4].summary);
+  const panel = createPanel({id:'asks', cols:208, rows:156, piece, host:{queue}});
   queue.receive(data, performance.now());
   panel.step();
   assert.equal(panel.frame,1);

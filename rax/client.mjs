@@ -6497,10 +6497,12 @@ const voiceTape = ff1Player ? null : new VoiceTape({ stream: () => macMic?.sessi
 const voiceAsk = ff1Player ? null : new VoiceAsk({
   native: macMic && window.webkit?.messageHandlers?.acCaptions ? macMic : null,
   onChange: on => { if (on) void voiceTape.open(); else voiceTape.close(); },
+  onIdle: () => { sfx.aeselSleep(); voiceCaption = null; aeselNote('Voice off (idle)'); },
   listener: new WakeListener({
-    onWake: () => { sfx.aeselHeard(); voiceTape.mark(); voiceCaption = { text: 'aesel', until: performance.now() + 8000 }; },
+    onWake: () => { voiceAsk.heard(); sfx.aeselHeard(); voiceTape.mark(); voiceCaption = { text: 'aesel', until: performance.now() + 8000 }; },
     onHeard: ask => { voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 8000 }; },
     onAsk: ask => {
+      voiceAsk.heard();
       sfx.aeselTaken();
       voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 3000 };
       const taken = voiceTape.take();

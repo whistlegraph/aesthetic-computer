@@ -102,7 +102,7 @@ import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
-import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, ticketRows, colourRow, legendSpanRows } from './hud-strips.mjs';
+import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
 import { unifontLine } from './unifont.mjs';
@@ -2577,7 +2577,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let promptKey, promptModel;
   const trickNotice = {};
   let presenceKey, presenceModel;
-  let clockSecond, clockText, clockTime, clockDate, ticketCache;
+  let clockSecond, clockText, clockTime, clockDate, askCache;
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
   let netSince = null; // When the connection went down, for the log's typing.
   // 🔭 The lens: how much of it (1: straight lines near the edge bow a good deal), and how much larger the middle is drawn under all of it. It is done to the finished picture on the card (lens-host.mjs): corner by corner it could not keep two things that lie on one another in order, and holes opened in them.
@@ -4593,16 +4593,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudPack.claim('ff1-status', statusPane.bounds);
     }
     const showClock = !ff1Player && !seats && (!bare || idleCamera);
-    const ticketWidth = Math.floor((layoutWidth - 2 * hud.safeX) / hud.unit);
-    if (!missionBoard || !showClock || xr) ticketCache = null;
-    else if (ticketCache?.board !== missionBoard || ticketCache.width !== ticketWidth || ticketCache.second !== second) {
-      ticketCache = { board: missionBoard, width: ticketWidth, second,
-        rows: ticketRows(missionBoard, ticketWidth, smallWidth, second) };
+    const askWidth = Math.floor((layoutWidth - 2 * hud.safeX) / hud.unit);
+    if (!missionBoard || !showClock || xr) askCache = null;
+    else if (askCache?.board !== missionBoard || askCache.width !== askWidth || askCache.second !== second) {
+      askCache = { board: missionBoard, width: askWidth, second,
+        rows: askRows(missionBoard, askWidth, smallWidth, second) };
     }
-    const tickets = ticketCache?.rows || [];
-    const clockWidth = Math.max(clockFace.wide, ...tickets.map(row => row.wide));
+    const askLines = askCache?.rows || [];
+    const clockWidth = Math.max(clockFace.wide, ...askLines.map(row => row.wide));
     const clockBox = showClock ? hudPack.reserve('clock', 'tr', clockWidth * hud.unit,
-      (badgeHeight + 1 + tickets.length * 10) * hud.unit) : null;
+      (badgeHeight + 1 + askLines.length * 10) * hud.unit) : null;
     let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
@@ -8173,7 +8173,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!promptModel) { /* nothing made yet */ }
       else if (legendAt) cornerHint = { mesh: promptModel, box: legendAt };
       else hudOverlay('controls', promptModel, width, height);
-      // Ticket rows can change without a keystroke. Place cancel independently of the cached text.
+      // Ask rows can change without a keystroke. Place cancel independently of the cached text.
       if (typing) {
         const hint = hintSpans('{esc} cancel', THEME.dim);
         const w = smallSpanWidth(hint, unit);
@@ -9077,7 +9077,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const { unit } = hud;
           const right = clockBox.x + clockBox.w - W / 2, top = H / 2 - clockBox.y;
           paintClock(painter, right - clockFace.wide * unit, top);
-          tickets.forEach(({ parts, wide }, i) => {
+          askLines.forEach(({ parts, wide }, i) => {
             let x = right - wide * unit;
             const y = top - (badgeHeight + 3 + i * 10) * unit;
             for (const { t, w, c } of parts) {
@@ -11681,7 +11681,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const yaw = ((p.yaw || 0) * Math.PI) / 180;
       const pitch = ((p.pitch || 0) * Math.PI) / 180;
       const stoneRadio = p.id === 'pool-panel';
-      if (stoneRadio && poolSurface !== 'tickets') {
+      if (stoneRadio && poolSurface !== 'asks') {
         const {x,y,z} = POOL_SPEAKER;
         const scale = .078, rise = 1.8*scale;
         draw(poolGrille, x, y, z, yaw, pitch, scale);

@@ -63,11 +63,11 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 function boardOf(m, summaries, sub) {
   if (!label(m.machine) || !label(m.agent) || !count(m.waiting) ||
       !Array.isArray(m.tickets) || m.tickets.length > 5) return null;
-  const tickets = [];
+  const asks = [];
   for (const t of m.tickets) {
     if (typeof t?.id !== 'string' || !/^rax-[a-f0-9]{16}$/.test(t.id) || !phases.has(t.status)) return null;
     const summary = summaries.get(summaryKey(sub, t.id.slice(4)));
-    tickets.push({
+    asks.push({
       id: t.id.slice(4, 10), status: t.status,
       ...(summary && { summary }),
       ...(label(t.agent) && { agent: t.agent }),
@@ -77,7 +77,7 @@ function boardOf(m, summaries, sub) {
       ...(Number.isFinite(t.usd) && t.usd >= 0 && { usd: t.usd }),
     });
   }
-  return { machine: m.machine, agent: m.agent, waiting: m.waiting, tickets };
+  return { machine: m.machine, agent: m.agent, waiting: m.waiting, asks };
 }
 
 export class AgentLane {
@@ -121,7 +121,7 @@ export class AgentLane {
     // A board may arrive before its receipt. Update that row immediately.
     const index = lane.boardIds?.indexOf('rax-' + id);
     if (index >= 0) {
-      lane.board.tickets[index].summary = title;
+      lane.board.asks[index].summary = title;
       for (const member of this.tabsOf(lane.sub)) this.syncBoard(member);
     }
   }

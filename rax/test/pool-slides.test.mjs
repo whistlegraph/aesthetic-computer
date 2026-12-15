@@ -85,11 +85,11 @@ test('the radio stays on a plain background when idle and after leaving a tab', 
   panel.act('lift',50,75);
   panel.step();
   assert.equal(station,'ac');
-  piece.receive({waiting:0,tickets:[]},performance.now());
+  piece.receive({waiting:0,asks:[]},performance.now());
   panel.step();
-  const tickets=panel.pixels.slice();
+  const asksShown=panel.pixels.slice();
   panel.act('move',-1,-1);
   panel.step();
-  assert.equal(piece.surface,'tickets');
-  assert.deepEqual(panel.pixels,tickets);
+  assert.equal(piece.surface,'asks');
+  assert.deepEqual(panel.pixels,asksShown);
 });

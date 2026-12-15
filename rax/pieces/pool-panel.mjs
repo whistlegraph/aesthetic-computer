@@ -1,8 +1,8 @@
 // The room shares a station. Each visitor has their own wrist controls,
-// volume and tab. Only a private ticket feed can open the Aesel page.
+// volume and tab. Only a private feed of Aesel asks can open the Aesel page.
 import { poolSpan, POOL_PANEL } from '../bowl-walk.mjs';
 import { painter } from '../panel.mjs';
-import { ticketQueue, paint as paintTickets } from './tickets.mjs';
+import { askQueue, paint as paintAsks } from './asks.mjs';
 
 // The public Mime boards resolve visibility. Only render pixels from AC.
 // Never request post-supplied URLs, execute code or forward credentials.
@@ -142,17 +142,17 @@ function rowAt(y) {
 }
 function control(x,y,tab,privateFeed) {
   if (!POOL_PANEL.contains(x,y)) return;
-  if (tab === 'tickets') return y >= 19 && y < 48 ? 'radio' : undefined;
+  if (tab === 'asks') return y >= 19 && y < 48 ? 'radio' : undefined;
   const row = rowAt(y);
   if (!row || x < row.l || x >= row.r) return;
-  if (row.id === 'tabs') return (privateFeed ? ['radio','clock','tickets'] : ['radio','clock'])[Math.floor((x-row.l)/(row.r-row.l)*(privateFeed?3:2))];
+  if (row.id === 'tabs') return (privateFeed ? ['radio','clock','asks'] : ['radio','clock'])[Math.floor((x-row.l)/(row.r-row.l)*(privateFeed?3:2))];
   if (tab === 'clock') return;
   if (row.id === 'volume') return x < (row.l+row.r)/2 ? 'down' : 'up';
   if ((y-55)%30 < 27) return row.id;
 }
 export function poolPiece(radio) {
-  const queue = ticketQueue();
-  let tab = 'radio', privateFeed = false, pressed, volume = 100, tickets;
+  const queue = askQueue();
+  let tab = 'radio', privateFeed = false, pressed, volume = 100, asksPage;
   let dirty = true, next = 0;
   return {
     get surface() { return tab; },
@@ -161,7 +161,7 @@ export function poolPiece(radio) {
       queue.receive(board, now);
       if (!!board !== privateFeed) {
         privateFeed = !!board;
-        tab = privateFeed ? 'tickets' : 'radio';
+        tab = privateFeed ? 'asks' : 'radio';
         pressed = null;
         dirty = true;
       }
@@ -185,9 +185,9 @@ export function poolPiece(radio) {
       const now = performance.now();
       if (!dirty && now < next) return false;
       next = now + 100;
-      if (tab === 'tickets') {
-        tickets ??= painter(156,155);
-        if (paintTickets({...tickets,queue,force:dirty}) === false) return false;
+      if (tab === 'asks') {
+        asksPage ??= painter(156,155);
+        if (paintAsks({...asksPage,queue,force:dirty}) === false) return false;
       }
       dirty = false;
       wipe(coal);
@@ -201,11 +201,11 @@ export function poolPiece(radio) {
         ink('#1e4957').box(l+3,y,r-l-6,1);
         ink(coal).box(l+5,y,r-l-10,1);
         const row = rowAt(y);
-        if (!row || tab === 'tickets') continue;
+        if (!row || tab === 'asks') continue;
         if (row.id === 'tabs') {
           tabs.forEach((name,i) => {
             const dx = (row.r-row.l)/tabs.length;
-            const active = (name === 'Aesel' ? 'tickets' : name.toLowerCase()) === tab;
+            const active = (name === 'Aesel' ? 'asks' : name.toLowerCase()) === tab;
             ink(active ? amber : '#284156').box(row.l+i*dx,y,dx-2,1);
           });
         } else if (tab === 'radio' && row.id === 'volume') {
@@ -217,15 +217,15 @@ export function poolPiece(radio) {
           ink(on ? coal : mint).box(row.l+3,y,2,1);
         }
       }
-      if (tab === 'tickets') {
+      if (tab === 'asks') {
         for (let y=0;y<155;y++)
-          screen.pixels.set(tickets.screen.pixels.subarray(y*624,(y+1)*624),((y+49)*256+39)*4);
+          screen.pixels.set(asksPage.screen.pixels.subarray(y*624,(y+1)*624),((y+49)*256+39)*4);
         label('Radio',118,26,2,mint);
         return;
       }
       const nav = rowAt(194);
       tabs.forEach((name,i) => label(name,nav.l+(i+.5)*(nav.r-nav.l)/tabs.length-1,190,1,
-        (tab==='tickets'?'aesel':tab) === name.toLowerCase() ? coal : '#fff5df'));
+        (tab==='asks'?'aesel':tab) === name.toLowerCase() ? coal : '#fff5df'));
       if (tab === 'clock') {
         label(time,93,85,3,mint);
         label('UTC',94,121,2,amber);

@@ -1,6 +1,7 @@
 // 🧭 The top and the foot of the screen, for every world that has them: rax's view and uni's cockpit outside.
 // What stands where, in which order and how far apart is decided here; each world measures its own type and
 // paints with its own renderer. Everything is in HUD pixels from the screen's top left, `unit` to a type pixel.
+import { ASK_MARK } from './ask-word.mjs';
 export const ROW = 10; // a row of type, in units
 
 // Where you are, as the corner says it: x,y,z, each in its axis' colour, the commas dim and nothing between.
@@ -129,12 +130,12 @@ export function cornerCard({ unit = 1, height, safeX, safeY, rise = 14 }) {
     name: { x: safeX, y: height - safeY - ROW * unit } };
 }
 
-// Keep request titles beside their IDs. On a phone give the title its own
+// 🗣️ Aesel's asks (its board, agent-lane.mjs). Keep request titles beside their IDs. On a phone give the title its own
 // line if needed, and cycle the worker details in groups that fit.
-export function ticketRows(board, available, measure, second) {
-  if (!board?.tickets?.length) return [];
-  const { tickets, machine, waiting } = board;
-  const ticket = tickets[0];
+export function askRows(board, available, measure, second) {
+  if (!board?.asks?.length) return [];
+  const { asks, machine, waiting } = board;
+  const ask = asks[0];
   const ink = { working: 0x60e7ff, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
   const part = (t, c = 0xe1d5ff) => ({ t, c, w: measure(t) });
   const groups = parts => {
@@ -151,7 +152,7 @@ export function ticketRows(board, available, measure, second) {
     }
     return lines;
   };
-  const agent = part(ticket.agent || board.agent, 0xffabed);
+  const agent = part(ask.agent || board.agent, 0xffabed);
   const host = part(machine, 0xb5caff);
   const tag = part('aesel', 0xffabed);
   function addTitle(lines, title) {
@@ -175,26 +176,26 @@ export function ticketRows(board, available, measure, second) {
     line.parts.push(label);
     line.wide += gap + label.w;
   }
-  const id = part(ticket.id, 0xffffff);
-  const state = part(ticket.status, ink[ticket.status] || 0xffd56b);
+  const id = part(ask.id, 0xffffff);
+  const state = part(ask.status, ink[ask.status] || 0xffd56b);
   // waiting includes queued rows beyond the five on the board. A full
   // five-row active batch can itself be longer than the board reports.
-  const active = tickets.filter(t => ['working', 'approval', 'retrying', 'paused'].includes(t.status)).length;
+  const active = asks.filter(t => ['working', 'approval', 'retrying', 'paused'].includes(t.status)).length;
   const open = waiting + active;
-  const badge = part('🎟 ' + open + (active === 5 ? '+' : ''), 0xffd56b);
+  const badge = part(ASK_MARK + ' ' + open + (active === 5 ? '+' : ''), 0xffd56b);
   const status = groups(open ? [badge, id, state] : [id, state]);
   if (!status.length) return [];
   if (status[0].wide + tag.w + 5 <= available) {
     status[0].parts.unshift(tag);
     status[0].wide += tag.w + 5;
   }
-  addTitle(status, ticket.summary);
+  addTitle(status, ask.summary);
   const details = [agent, host];
-  if (ticket.helpers) details.push(part('+' + ticket.helpers + ' sub', 0x98e5ff));
-  for (const name of ticket.names || []) details.push(part(name, 0x98e5ff));
-  if (ticket.tokens != null) details.push(part(ticket.tokens.toLocaleString('en-US') + ' tok', 0x67f1cd));
-  if (ticket.usd != null) details.push(part('$' + ticket.usd.toFixed(ticket.usd < .01 ? 4 : 2), 0x94efac));
-  if (waiting > tickets.filter(t => t.status === 'queued').length) details.push(part(waiting + ' queued', 0xffd56b));
+  if (ask.helpers) details.push(part('+' + ask.helpers + ' sub', 0x98e5ff));
+  for (const name of ask.names || []) details.push(part(name, 0x98e5ff));
+  if (ask.tokens != null) details.push(part(ask.tokens.toLocaleString('en-US') + ' tok', 0x67f1cd));
+  if (ask.usd != null) details.push(part('$' + ask.usd.toFixed(ask.usd < .01 ? 4 : 2), 0x94efac));
+  if (waiting > asks.filter(t => t.status === 'queued').length) details.push(part(waiting + ' queued', 0xffd56b));
   for (const p of details) {
     if (!status[0].parts.includes(state) || status[0].wide + 5 + p.w > available) break;
     status[0].parts.push(p);
@@ -203,14 +204,14 @@ export function ticketRows(board, available, measure, second) {
   const more = groups(details.filter(p => !status[0].parts.includes(p)));
   const rows = [...status];
   if (more.length) rows.push(more[Math.floor(second / 3) % more.length]);
-  const others = tickets.slice(1).map(t => {
+  const others = asks.slice(1).map(t => {
     const brief = t.id + ' ' + t.status;
     const spent = t.tokens == null ? '' : ' ' + t.tokens.toLocaleString('en-US') + ' tok';
     return part(measure(brief + spent) <= available ? brief + spent : brief, ink[t.status] || 0xffd56b);
   });
-  if (tickets.slice(1).some(t => t.summary)) {
+  if (asks.slice(1).some(t => t.summary)) {
     others.forEach((brief, i) => {
-      const t = tickets[i + 1];
+      const t = asks[i + 1];
       const lines = groups(brief.w <= available ? [brief] : [part(t.id), part(t.status, brief.c)]);
       addTitle(lines, t.summary);
       rows.push(...lines);
