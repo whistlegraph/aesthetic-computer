@@ -2234,25 +2234,55 @@ final class FisheryLayer: CALayer {
     /// addresses and quiet radios fold into one "+N" star.
     private func roomClusters(rows: Int, now: Double, ago: (Double) -> String) -> [ConstellationLayer.Cluster] {
         var out: [ConstellationLayer.Cluster] = []
-        if local["devices"] != nil {
+        // 🔀 A site on this Mac's own network (same router, same subnet) is
+        // the same room scanned twice: its devices join this Mac's LAN
+        // cluster, which takes its Wi-Fi name when this Mac has none, and
+        // only its Bluetooth is drawn apart.
+        var here = local, shared = Set<String>()
+        let net = { (snap: [String: Any]) -> (gateway: String, subnet: String) in
+            let n = snap["network"] as? [String: Any] ?? [:]
+            let me = n["self"] as? String ?? ""
+            return (n["gateway"] as? String ?? "", me.split(separator: ".").dropLast().joined(separator: ".") + "/\(Int(Self.num(n["bits"])))")
+        }
+        let mine = net(local)
+        if local["devices"] != nil, !mine.gateway.isEmpty {
+            var devices = local["devices"] as? [[String: Any]] ?? []
+            var network = local["network"] as? [String: Any] ?? [:]
+            for site in local["_sites"] as? [[String: Any]] ?? [] {
+                guard let snap = site["local"] as? [String: Any], !(site["stale"] as? Bool ?? false),
+                      net(snap) == mine, let theirs = snap["devices"] as? [[String: Any]] else { continue }
+                shared.insert(site["machine"] as? String ?? "?")
+                let keys = Set(devices.compactMap { $0["key"] as? String })
+                let me = network["self"] as? String ?? ""
+                devices += theirs.filter { d in !keys.contains(d["key"] as? String ?? "") && d["ip"] as? String != me }
+                let other = snap["network"] as? [String: Any] ?? [:]
+                if (network["ssid"] as? String ?? "").isEmpty, let ssid = other["ssid"] as? String { network["ssid"] = ssid }
+                network["answered"] = max(Self.num(network["answered"]), Self.num(other["answered"]))
+            }
+            here["devices"] = devices
+            here["network"] = network
+        }
+        if here["devices"] != nil {
             // A Mac that shares a room with another that already listens
             // (the minis, beside neo) keeps ~/.config/blueberry-wallpaper/no-radio.
             if !radioStarted && !FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.config/blueberry-wallpaper/no-radio") {
                 radioStarted = true
                 Radio.shared.start()
             }
-            out += room(local, site: "here", place: "", stale: 0, radio: radioStarted, rows: rows, now: now, ago: ago)
+            out += room(here, site: "here", place: "", stale: 0, radio: radioStarted, rows: rows, now: now, ago: ago)
         }
         for site in local["_sites"] as? [[String: Any]] ?? [] {
             guard let snap = site["local"] as? [String: Any] else { continue }
             let at = Self.num(site["at"])
-            out += room(snap, site: site["machine"] as? String ?? "?", place: site["place"] as? String ?? "",
-                        stale: (site["stale"] as? Bool ?? false) ? at : 0, radio: false, rows: rows, now: now, ago: ago)
+            let machine = site["machine"] as? String ?? "?"
+            out += room(snap, site: machine, place: site["place"] as? String ?? "",
+                        stale: (site["stale"] as? Bool ?? false) ? at : 0, radio: false, lan: !shared.contains(machine),
+                        rows: rows, now: now, ago: ago)
         }
         return out
     }
 
-    private func room(_ snap: [String: Any], site: String, place: String, stale: Double, radio: Bool,
+    private func room(_ snap: [String: Any], site: String, place: String, stale: Double, radio: Bool, lan: Bool = true,
                       rows: Int, now: Double, ago: (Double) -> String) -> [ConstellationLayer.Cluster] {
         typealias Star = ConstellationLayer.Star
         let white = NSColor(white: 0.97, alpha: 1)
@@ -2282,7 +2312,7 @@ final class FisheryLayer: CALayer {
                         tail: tail, state: online ? (fresh ? "slow" : "up") : "away", machine: true,
                         tint: look?.tint ?? white, ms: online ? Self.num(d["ms"]) : 0, icon: d["icon"] as? String ?? "")
         }
-        if let net = snap["network"] as? [String: Any] {
+        if lan, let net = snap["network"] as? [String: Any] {
             let router = devices.first { $0["kind"] as? String == "router" }
             let rest = devices.filter { $0["kind"] as? String != "router" }
             let named = rest.filter { $0["kind"] as? String != "unknown" }.map(star)

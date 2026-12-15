@@ -29,6 +29,8 @@ final class WorldFlyLayer: CALayer {
         /// A panel's middle, turn, width and height; a stack's step and count.
         var x: CGFloat = 0, z: CGFloat = 0, yaw: CGFloat = 0, w: CGFloat = 0, h: CGFloat = 0
         var step: CGFloat = 0, count = 0
+        /// A ring's radius; a box's, when it is a disc (`round`).
+        var r: CGFloat = 0, round: CGFloat = 0
         var color: NSColor?
 
         init(_ row: [String: Any]) {
@@ -41,6 +43,7 @@ final class WorldFlyLayer: CALayer {
             y0 = row["y0"] == nil ? num("y") : num("y0"); y1 = num("y1")
             x = num("x"); z = num("z"); yaw = num("yaw"); w = num("w"); h = num("h")
             step = num("step"); count = Int(num("count"))
+            r = num("r"); round = num("round")
             if let c = (row["color"] as? NSNumber)?.intValue {
                 color = NSColor(srgbRed: CGFloat((c >> 16) & 0xff) / 255, green: CGFloat((c >> 8) & 0xff) / 255,
                                 blue: CGFloat(c & 0xff) / 255, alpha: 1)
@@ -304,6 +307,18 @@ final class WorldFlyLayer: CALayer {
         l.allowsEdgeAntialiasing = true
         group.addSublayer(l)
     }
+    /// A circle lying flat about the middle, `lift` metres up.
+    private func disc(_ radius: CGFloat, _ color: NSColor, width: CGFloat, fill: NSColor? = nil, lift: CGFloat = 0, into group: CALayer) {
+        let l = CAShapeLayer()
+        l.actions = Self.still
+        l.frame = CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius)
+        l.path = CGPath(ellipseIn: l.bounds, transform: nil)
+        l.zPosition = lift
+        l.strokeColor = color.cgColor
+        l.lineWidth = max(width, hair)
+        l.fillColor = fill?.cgColor
+        group.addSublayer(l)
+    }
     /// A rectangle stood upright on the ground at (x, z), facing south before
     /// `yaw` turns it; `lift` raises its foot.
     @discardableResult
@@ -452,6 +467,9 @@ final class WorldFlyLayer: CALayer {
         case "shaft": return (Self.lobbyPink.withAlphaComponent(0.38), 0.04, nil)
         case "tower": return (ink.withAlphaComponent(0.7), 0.05, nil)
         case "fixture": return (ink.withAlphaComponent(0.4), 0.04, nil)
+        case "bowl": return (Self.lobbyPink.withAlphaComponent(0.55), 0.05, nil)
+        case "walk": return (ink.withAlphaComponent(0.45), 0.05, nil)
+        case "rail": return (ink.withAlphaComponent(0.7), 0.05, nil)
         case "build": return (Self.buildGold, 0.05, nil)
         case "screen": return (Self.screenCyan, 0.06, Self.screenCyan.withAlphaComponent(0.08))
         default: return (ink.withAlphaComponent(0.5), 0.05, nil)
@@ -692,6 +710,21 @@ final class WorldFlyLayer: CALayer {
                 grid.lineWidth = hair
                 grid.zPosition = s.y1
                 land.addSublayer(grid)
+            case ("box", _) where s.round > 0:
+                // A disc: its top filled, its underside a line.
+                disc(s.round, l.line, width: l.width, fill: l.fill, lift: s.y1, into: land)
+                disc(s.round, l.line, width: l.width, lift: s.y0, into: land)
+            case ("ring", _):
+                disc(s.r, l.line, width: l.width, lift: s.y0, into: land)
+                if s.y1 > s.y0 {
+                    // A rail: its top, and a post every eighth of the way round.
+                    disc(s.r, l.line, width: l.width, lift: s.y1, into: land)
+                    for k in 0..<8 {
+                        let a = CGFloat(k) * .pi / 4
+                        upright(CGSize(width: max(l.width, hair), height: s.y1 - s.y0), x: s.r * cos(a), z: s.r * sin(a), yaw: a + .pi / 2,
+                                lift: s.y0, fill: l.line, into: land)
+                    }
+                }
             case ("box", _):
                 box(r, from: s.y0, to: s.y1, l, into: land)
                 if r.width >= 0.9, r.height >= 0.9 {

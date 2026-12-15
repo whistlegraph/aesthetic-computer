@@ -199,14 +199,14 @@ test('the bare Origin map has no wave switch; the furnished stage includes its f
     `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`],
     { env: { ...env, RAX_FULL_STAGE: full ? '1' : '0' }, encoding: 'utf8' }));
   const bare = stageRoles(false);
-  assert.deepEqual([...new Set(bare)], ['roof', 'fixture']);
+  assert.deepEqual([...new Set(bare)], ['roof', 'bowl', 'walk', 'rail']); // (🛹 the bowl as rings; its unseen hull is not drawn)
   assert.equal(bare.filter(role => role === 'schemeSwitch').length, 0);
   const roles = stageRoles(true);
   const fixtures = ['office', 'cleanPad', 'flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'gearTable', 'schemeSwitch', 'trampolineStep', 'trampolinePost'];
   for (const feature of fixtures) assert.ok(roles.includes(feature), feature);
   assert.equal(roles.filter(role => role === 'trampolineStep').length, 10);
   assert.equal(roles.filter(role => role === 'trampolinePost').length, 4);
-  assert.deepEqual(roles.filter(role => !fixtures.includes(role)), ['roof', 'tower', 'street']);
+  assert.deepEqual([...new Set(roles.filter(role => !fixtures.includes(role)))], ['roof', 'bowl', 'tower', 'street']);
 });
 
 test('who is on the stage and what is over it: bodies by their feet, heads and a boss where they fly, the wave', () => {

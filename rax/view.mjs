@@ -243,12 +243,12 @@ const BIKE_LEGEND = {
 // ⌚ The wrist's controls, while the eye is in at it (2026-11-29, @jeffrey: "it should be clear when in the screen view what the controls are … how to click or go back and how to still walk"): its pointer, a press, the way out, and walking on with it up. On a pad the sticks have changed places (client.mjs).
 const WRIST_LEGEND = {
   keys: [
-    [' mouse: point / click: press'],
+    [' mouse: point / click: pat'],
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' walk with it up'],
     [['r', 'KeyR'], ' close / ', ['esc', 'Escape'], ' prompt'],
   ],
   pad: [
-    '[LS] point / [A] or [RT] push',
+    '[LS] point / [A] or [RT] pat',
     '[RS] walk with it up',
     '[LT] zoom at pointer',
     'tap [LB] or [B] to leave',
@@ -7920,9 +7920,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const mine = focusObject && focusObject.owner === owner;
       const screenHint = docked && focusObject
         ? [named(focusObject),
-            ...(input === 'touch' ? [focusObject.panel ? 'tap: press' : 'leave'] : [
+            ...(input === 'touch' ? [focusObject.panel ? 'tap: pat' : 'leave'] : [
               ...(pad ? ['[LS] look / [L3] 2x zoom'] : []),
-              pad ? '[RS] point / [A] or [RT] push' : focusObject.panel ? '{enter} or click: press' : '',
+              pad ? '[RS] point / [A] or [RT] pat' : focusObject.panel ? '{enter} or click: pat' : '',
               pad ? '[DH] next / [B] leave' : '{[} {]} next / {esc} leave',
             ])].filter(Boolean).join('\n')
         : null;
@@ -7960,7 +7960,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : me.y < POOL.level + 2 && berths.some(b => Math.hypot(me.x-b.x,me.z-b.z)<0.86) ? 'jump to board'
         : me.swimming ? 'look down and swim to dive' : null);
       // 🧭 What can be done here and now is said under the crosshair, as a thing aimed at says its offer: the water, a world panel's press, what is in the hand when it is no gun (a gun's keys are over its card). The corner keeps only a mode's own (locked on, in at a screen, chalk, the lift). The floor's paint and the build key are on the wrist's list, not standing in a corner (2026-12-03).
-      const panelPush = panels.some((p) => p.cursor) ? (input === 'touch' ? 'tap the screen' : pad ? '[A] or [RT] push' : '{enter} or click: press') : null; // 🖼️ the aim is a world panel's mouse
+      const panelPush = panels.some((p) => p.cursor) ? (input === 'touch' ? 'tap: pat' : pad ? '[A] or [RT] pat' : '{enter} or click: pat') : null; // 🖼️ the aim is a world panel's mouse
       const here = waterHint || panelPush || (carry && !cardKeys ? carry : null);
       if (!watchOnly && !objectHintSpans && here && !(localOffer ? null : objectHint) && !prompt.open && !saying && !radial) objectHintSpans = hintSpans(here, THEME.text);
       const hint = (localOffer ? null : objectHint) || drawing || (car

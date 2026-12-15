@@ -14,6 +14,7 @@
 //   box    a standing box:                          x0 z0 x1 z1 y0 y1
 //   stack  the same flat every `step` metres up:    x0 z0 x1 z1 y step count
 //   panel  an upright rectangle, turned by `yaw`:   x z yaw w h y
+//   ring   a circle of radius `r` about the middle, at y0 (to y1 when it stands): r y0 y1, and its square as x0 z0 x1 z1
 // A shape may carry a `color` (0xrrggbb) and a `label`.
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
@@ -26,6 +27,8 @@ import { PLANET } from './planet.mjs';
 import { HUNG } from './orbits.mjs';
 import { DISPENSER_WALL } from './ball.mjs';
 import { REACH, LAP, GROUNDS } from './park.mjs';
+import { bowlRings, bowlHeight } from './skate-bowl.mjs';
+import { WALK } from './bowl-walk.mjs';
 
 export const MAP_VERSION = 2; // (2: `stage`, 2026-11-28)
 const round = (n) => Math.round(n * 100) / 100;
@@ -105,7 +108,15 @@ export function contentShapes(block, room = {}) {
 // clock's `face` is a panel on the side that looks at the roof.
 export function stageShapes(half = halfOf(STAGE), practice = true, wave = 0, elapsedTicks) {
   const c = CLOCK, over = (b, x, z) => b.xMin <= x && b.xMax >= x && b.zMin <= z && b.zMax >= z;
-  const out = roofBoxes(half, STAGE, practice, wave, elapsedTicks).filter((b) => !b.lab && !b.walk).map((b) => solid(b.slab ? 'roof' : b.glass ? 'glass' : b.fixture || (b.wavePlatform ? 'wavePlatform' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
+  const out = roofBoxes(half, STAGE, practice, wave, elapsedTicks).filter((b) => !b.lab && !b.walk && b.drawn !== false).map((b) => solid(b.slab ? 'roof' : b.glass ? 'glass' : b.fixture || (b.wavePlatform ? 'wavePlatform' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
+  // 🛹 The round roof is a skate bowl (skate-bowl.mjs): its court and banks as rings up to the coping, then the walkway's outer edge and its rail (bowl-walk.mjs). The walkway's own boxes and the solids nobody sees stay off the map.
+  const roof = roofBoxes(half, STAGE, practice, wave, elapsedTicks);
+  if (roof.find((b) => b.slab)?.round) {
+    const ring = (role, r, y0, y1 = y0) => shape('ring', role, { x0: -r, z0: -r, x1: r, z1: r, y0, y1, r });
+    const rings = bowlRings(half).slice(1);
+    for (const [k, r] of rings.entries()) if (k % 2 === 0 || k === rings.length - 1) out.push(ring('bowl', r, bowlHeight(Math.min(r, half - 1e-6), 0, half)));
+    if (roof.some((b) => b.walk)) out.push(ring('walk', WALK.outer, WALK.y), ring('rail', WALK.railAt, WALK.y, WALK.y + WALK.rail));
+  }
   if (roofBoxes(half).some((b) => b.lab)) out.push(solid('lab', { type: 'box', xMin: -LAB.radius, xMax: LAB.radius, yMin: LAB.floor, yMax: -PLATFORM_DEPTH, zMin: -LAB.radius, zMax: LAB.radius })); // 🤖 (the penthouse, one shape: its floor, wall and stair are the room's to walk, not the map's to list)
   for (const b of cityBoxes(half)) {
     const role = b.rim ? 'spire' : b.yMax <= -TOWER_DROP ? 'street'
@@ -120,7 +131,7 @@ export function stageShapes(half = halfOf(STAGE), practice = true, wave = 0, ela
 // `extent`, the space everything but the street stands in (the street runs
 // far past it; a reader frames by this).
 export function stageMap(half = halfOf(STAGE), practice = true, wave = 0, elapsedTicks) {
-  const shapes = stageShapes(half, practice, wave, elapsedTicks), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
+  const shapes = stageShapes(half, practice, wave, elapsedTicks), stands = shapes.filter((s) => (s.k === 'box' || s.k === 'ring') && s.role !== 'street');
   const least = (k) => Math.min(...stands.map((s) => s[k])), most = (k) => Math.max(...stands.map((s) => s[k]));
   const fixtures = BARE_STAGE ? {} : { schemeSwitch: schemeSwitchFor('practice') };
   if (practice && !BARE_STAGE) Object.assign(fixtures, {
