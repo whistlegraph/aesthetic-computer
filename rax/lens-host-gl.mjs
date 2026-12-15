@@ -129,11 +129,7 @@ void main() {
     float weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
     float fade = .26 + .74 * smoothstep(.002, .09, vTex.z);
     outColor = vec4(mix(sky.rgb, vec3(${blueprintInk}), line*weight*fade), 1.);
-    vec4 ray = vec4(vAt, 1., vTex.z);
-    vec3 prev = vec3(dot(portalHead, ray), dot(portalFoot, ray), dot(portalMap, ray));
-    vec2 d = (vAt - prev.xy / max(.001, prev.z)) * 512.;
-    outScreen = prev.z > .1 && all(lessThan(abs(d), vec2(127.)))
-      ? vec4((floor(d) + 128.) / 255., fract(d)) : vec4(0.);
+    outScreen = vec4(0.);
     return;
   }
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
@@ -335,7 +331,6 @@ uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per diop
 uniform vec2 blur;
 uniform float qualityLevel;
 uniform bool daylight, darkOutline, blueprint;
-uniform float paperPhase;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it may move
 uniform vec4 screenBounds, glassBounds;
@@ -570,7 +565,8 @@ void main() {
   // How far out the flat picture has the same thing: t, where r = t k(t).
   float t = r;
   if (lens > 0. && r > 0.) {
-    for (int n = 0; n < 6; n++) {
+    int steps = blueprint && lens <= .85 ? 3 : 6;
+    for (int n = 0; n < steps; n++) {
       float s = sqrt(1. + t * t);
       float k = 1. + (2. / (1. + s) - 1.) * lens;
       float dk = (-2. * t) / (s * (1. + s) * (1. + s)) * lens;
@@ -581,13 +577,6 @@ void main() {
   // The texture's picture is the screen's flat one, at wide times the scale.
   vec2 ndc = straight * vec2(sx, sy) * wide;
   if (blueprint) {
-    if (paperPhase > 0.) {
-      vec4 m = textureLod(farMask, turned(.5 + ndc*vec2(.5,-.5)), 0.);
-      if (m.r > 0.) {
-        ndc += (m.rg*255. - 128. + m.ba) * (paperPhase / 512.);
-        if (any(greaterThan(abs(ndc), vec2(1.)))) { outColor = vec4(haze, 1.); return; }
-      }
-    }
     outColor = vec4(look(.5 + ndc*vec2(.5,-.5),false), 1.);
     return;
   }
@@ -908,7 +897,7 @@ export class LensScene3DGL {
     }
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['paperPhase', 'blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'pulse', 'filmMap', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -1067,7 +1056,6 @@ export class LensScene3DGL {
   // (lens-host.mjs `present`: the same asks, the same answers.)
   present({ strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { gl, scene } = this;
-    this.paper = null;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
     const aa = Math.max(1, Math.min(3, Math.round(l.aa || 1)));
@@ -1109,7 +1097,7 @@ export class LensScene3DGL {
       gl.uniform1i(P.at.deckPigment,3);
       gl.uniform1i(P.at.stone,stoneLayer);
       gl.uniform1i(P.at.flagstone,flagstoneLayer);
-      if(deckRows && stoneLayer>=0)gl.uniform4fv(P.at['deckRows[0]'],deckRows);
+      if(!l.blueprint && deckRows && stoneLayer>=0)gl.uniform4fv(P.at['deckRows[0]'],deckRows);
       gl.activeTexture(gl.TEXTURE0);
       if (this.scalesDirty || P !== this.worldProgram) gl.uniform2fv(P.at.scales, this.scaleData); // (the kept shapes' program is told each frame it draws: it may not have drawn when they last changed)
       // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
@@ -1139,13 +1127,15 @@ export class LensScene3DGL {
     (fovea ? this.layers : [this.layers[0]]).forEach((layer, n) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, layer.frame);
       gl.viewport(0, 0, layer.width, layer.height);
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      // The paper lens reads only the colour attachment.
+      const mask = !l.blueprint || !!strokes;
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, mask ? gl.COLOR_ATTACHMENT1 : gl.NONE]);
       gl.colorMask(true, true, true, true); gl.depthMask(true); gl.stencilMask(0xff);
       gl.clearBufferfv(gl.COLOR, 0, clear);
-      gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
+      if (mask) gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
       gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1, 0);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.STENCIL_TEST);
-      if (l.blueprint) gl.disable(gl.BLEND); // Opaque colour and unblended motion bytes.
+      if (l.blueprint) gl.disable(gl.BLEND);
       else { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
       // The second target holds packed depth and material bits. Its alpha is
       // the low depth byte and must never blend the mask with the last surface.
@@ -1205,7 +1195,6 @@ export class LensScene3DGL {
     gl.uniform1i(u.darkOutline, l.darkOutline ? 1 : 0);
     gl.uniform1i(u.daylight, l.daylight ? 1 : 0);
     gl.uniform1i(u.blueprint, l.blueprint ? 1 : 0);
-    gl.uniform1f(u.paperPhase, l.paperPhase || 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     for (const key of ['poolEye', 'poolBounds']) gl.uniform4fv(u[key], l[key] || [0,0,0,0]);
     for (const key of ['poolR', 'poolU', 'poolF']) gl.uniform4f(u[key], ...(l[key] || [0,0,0]), key === 'poolR' ? l.poolTime || 0 : 0);
@@ -1241,7 +1230,7 @@ export class LensScene3DGL {
     gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
     const shown = aa > 1 || l.smooth ? this.smooth : this.sampler; // (🫧 and a world drawn coarser than the buffer, read between its pixels)
     [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, shown], [u.pictureLit, this.layers[0].picture, this.sampler],
-      [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, l.blueprint ? this.sampler : shown], [u.middleMask, this.layers[1].mask, shown],
+      [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, shown], [u.middleMask, this.layers[1].mask, shown],
       [u.farAir, this.layers[0].mask, this.smooth], [u.middleAir, this.layers[1].mask, this.smooth],
       [u.undertow, this.undertow || this.layers[0].picture, this.smooth],
       [u.filmMap, this.filmMap || this.layers[0].picture, this.smooth]].forEach(([at, texture, sampler], unit) => {
@@ -1282,38 +1271,6 @@ export class LensScene3DGL {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,strokes.count);
     }
     for (let unit = 0; unit < 10; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
-    if (l.paperPhase && !this.outputFrame && !strokes) {
-      this.paper = { hudFirst, hudCount, width: this.canvas.width, height: this.canvas.height };
-    }
-    this.presentHud(hudFirst, hudCount);
-  }
-
-  refreshPaper(phase) {
-    const { gl, paper: p } = this;
-    if (!p || this.outputFrame || this.canvas.width !== p.width || this.canvas.height !== p.height || gl.isContextLost()) return false;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, p.width, p.height);
-    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    if (p.hudCount) gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(this.lensProgram.made);
-    gl.uniform1f(this.lensProgram.at.paperPhase, phase);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.layers[0].picture);
-    gl.bindSampler(0, this.smooth);
-    gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, this.layers[0].mask);
-    gl.bindSampler(4, this.sampler);
-    gl.bindVertexArray(this.noArray);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(4, null);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(0, null);
-    this.presentHud(p.hudFirst, p.hudCount);
-    return true;
-  }
-
-  presentHud(hudFirst, hudCount) {
-    const { gl } = this;
     if (hudCount) {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

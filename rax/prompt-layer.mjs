@@ -38,6 +38,7 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
   };
   function close(room) {
     open = false;
+    if (!piece) turnPaper(frame, false);
     if (independentDensity) grid(null);
     update();
     resume(room);
@@ -79,6 +80,7 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
     if (independentDensity && paperGrid) grid(paperGrid);
     enter();
     update();
+    if (!piece) turnPaper(frame, true);
   }
   // This page's density changed (a pad's View and d-pad, ⌘±): stand alone at it until the prompt has been laid at it too.
   function retune() {
@@ -99,4 +101,32 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
     return true;
   }
   return {warm,show,retune,restore,chart(box) { chartBox = box; sendChart(); }};
+}
+
+// Warm paper follows the same lower-right crease in either hosting direction.
+// Only animate the overlay. Its focus, history and input change immediately,
+// and the live room keeps its camera and continues drawing underneath.
+const turns = new WeakMap();
+const turnMs = 280;
+export function turnPaper(sheet, showing) {
+  if (!sheet?.animate) return;
+  const prior = turns.get(sheet);
+  const start = prior?.currentTime ?? (showing ? 0 : turnMs);
+  prior?.cancel();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // The guest comes to the front as soon as play resumes. Keep the outgoing
+  // paper above it just for the turn, without intercepting a click.
+  const layer = showing ? {} : { zIndex: '1002', pointerEvents: 'none', visibility: 'visible' };
+  const turn = sheet.animate([
+    { ...layer, opacity: 0, clipPath: 'polygon(0 0, 0 0, 0 0, 0 0, 0 0)' },
+    { ...layer, opacity: .62, clipPath: 'polygon(0 0, 100% 0, 100% 0, 0 100%, 0 100%)' },
+    { ...layer, opacity: .76, clipPath: 'polygon(0 0, 100% 0, 100% 100%, 100% 100%, 0 100%)' },
+  ], { duration: turnMs, easing: 'cubic-bezier(.4, 0, .25, 1)', fill: 'both' });
+  turns.set(sheet, turn);
+  turn.currentTime = start;
+  turn.playbackRate = showing ? 1 : -1;
+  turn.onfinish = () => {
+    if (turns.get(sheet) === turn) turns.delete(sheet);
+    turn.cancel();
+  };
 }

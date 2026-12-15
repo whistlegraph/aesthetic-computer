@@ -1,5 +1,5 @@
 import { commentVoice } from './comment-voice.mjs';
-import { promptLayer } from './prompt-layer.mjs';
+import { promptLayer, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
@@ -76,7 +76,7 @@ import { Stalls } from './stalls.mjs';
 import { profile } from './profiler.mjs';
 import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
-import { idleSleep, livePaperPacer, PAPER_FPS, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
+import { idleSleep, livePaperPacer, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
@@ -6948,23 +6948,18 @@ function frame(now, xr) {
     if (now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
     return;
   }
-  // Pace the world before prediction, simulation and projection. Esc keeps
-  // the socket and audio live, and returning to play bypasses the pacer.
-  const paced = !sheetOpen;
-  const background = paced && (resting || document.hidden || (!TOUCH_ALONE && !windowFocused()));
-  const smoothPaper = paced && !background && !xr && !reducedMotion.matches;
-  if (paced && !livePaperDue(now, background ? BACKGROUND_PAPER_FPS : PAPER_FPS)) {
-    if (smoothPaper) view.refreshPaper(now);
-    return;
-  }
-  const fading = paced && resting; // ?lcd fades only behind a background window.
+  // Draw the visible room on every display tick, including actors and water.
+  // Only a background prompt skips simulation and projection between draws.
+  const background = !sheetOpen && (resting || document.hidden || (!TOUCH_ALONE && !windowFocused()));
+  if (background && !livePaperDue(now, BACKGROUND_PAPER_FPS)) return;
+  const fading = !sheetOpen && resting; // ?lcd fades only behind a background window.
   if (!fading) lcd?.off();
   const began = performance.now(), previousDraw = canvas.raxStats;
   let predicted = 0;
   try {
     applyPrediction();
     predicted = performance.now() - began;
-    step(now, xr, smoothPaper);
+    step(now, xr);
     if (snapshot && ws?.readyState === WebSocket.OPEN) sfx.frame();
     frames.ok();
   } catch (error) {
@@ -6997,7 +6992,7 @@ function frame(now, xr) {
     rttMs: connection.rtt, jitterMs: connection.jitter, queuedBytes: ws?.bufferedAmount || 0,
     buildIds: jobs.map((j) => j.id) });
 }
-function step(now, xr, smoothPaper) {
+function step(now, xr) {
   const heading = skating() ? player.yaw : null;
   if (heading !== null && !xr && !lockOn && !replay) {
     if (lastSkateHeading === null) { yaw = heading; boomOrbit = 0; }
@@ -8774,7 +8769,7 @@ function step(now, xr, smoothPaper) {
   const exits = sheetOpen && !inReplay ? departures : [];
   const scene = {
     departures: exits,
-    frameAt: now, simulationRate, blueprint: !sheetOpen && !xr, smoothPaper,
+    frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
     fullscreenInsets, matPhase,
     reveal: deathView?.reveal || null, deathRise: deathShow && showPhase(deathShow, now) === 'watch' ? { left: riseLeft(deathShow, now), of: SHOW.watch } : null, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
     filmSample: sample,
@@ -9144,6 +9139,10 @@ function tendWristWarning(now) {
 }
 function changeSheet(open, live = false) {
   const opening = !sheetOpen && open;
+  // A warm return keeps the player's view. Cold entry has its own flight.
+  if (hosted && ((sheetOpen && !open && live) || (opening && blueprint))) {
+    turnPaper(sameOriginHost()?.document.getElementById('aesthetic-computer'), !open);
+  }
   sheetOpen = open;
   blueprint = !open && live;
   sfx.blueprint(blueprint);

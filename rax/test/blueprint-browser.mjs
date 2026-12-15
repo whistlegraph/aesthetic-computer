@@ -5,7 +5,6 @@ import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
-import { PAPER_FPS } from '../idle-sleep.mjs';
 
 const app = createRaxServer({ guests: true, listHandles: async () => [] });
 await app.ready;
@@ -24,7 +23,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   // Match the parent's colour scheme so Chrome leaves the empty frame transparent.
-  await page.route(/\/prompt(\?[^/]*)?$/, route => route.fulfill({contentType:'text/html', body:'<meta name="color-scheme" content="dark"><body></body>'}));
+  await page.route(/\/prompt(\?[^/]*)?$/, route => route.fulfill({contentType:'text/html', body:'<meta name="color-scheme" content="dark"><body><script>onpointerdown=()=>parent.postMessage({type:"rax:prompt",action:"show"},location.origin)</script></body>'}));
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + (backend === 'webgpu' ? '' : '&gl'));
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('canvas').raxStats);
   await page.mouse.click(480, 270);
@@ -56,29 +55,22 @@ try {
   assert.ok(treble[1] < .02*treble[0]);
   for (const [before, , after] of mix) assert.ok(Math.abs(before - after) < .001);
   await page.waitForFunction(() => window.raxDebug().orbitMix === 0);
-  const playWidth = await page.evaluate(() => document.querySelector('canvas').width);
+  const playWidth = await page.evaluate(() => document.querySelector('#game').width);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.raxDebug().blueprint &&
     document.querySelector('canvas').raxStats.blueprint && window.raxSfx.paperDry.gain.value < .01);
-  const { draws, elapsed, ticks, refreshes } = await page.evaluate(async () => {
+  const { draws, ticks, elapsed } = await page.evaluate(async () => {
     const canvas = document.querySelector('canvas'), start = performance.now();
-    let last = canvas.raxStats, count = last.paperFrames, draws = 0, ticks = 0, refreshes = 0;
+    let last = canvas.raxStats, draws = 0, ticks = 0;
     while (performance.now() - start < 1250) {
       await new Promise(requestAnimationFrame);
       ticks++;
       if (canvas.raxStats !== last) { last = canvas.raxStats; draws++; }
-      else if (last.paperFrames > count) refreshes++;
-      count = last.paperFrames;
     }
-    return { draws, ticks, refreshes, elapsed: performance.now() - start };
+    return { draws, ticks, elapsed: performance.now() - start };
   });
-  assert.ok(draws > 1 && draws <= Math.ceil(elapsed * PAPER_FPS / 1000) + 1, `${draws} draws in ${elapsed} ms`);
-  if (backend === 'canvas2d') assert.equal(refreshes, 0);
-  else {
-    // Leave room for the first pose and occasional stalls.
-    assert.ok(refreshes > 0 && draws + refreshes >= .8*ticks, JSON.stringify({ draws, refreshes, ticks }));
-    assert.equal(await page.evaluate(() => document.querySelector('canvas').width), 960);
-  }
+  assert.ok(draws > 1 && draws >= ticks - 1, JSON.stringify({ draws, ticks, elapsed }));
+  if (backend !== 'canvas2d') assert.equal(await page.evaluate(() => document.querySelector('#game').width), 960);
   const stats = await page.evaluate(() => {
     const { backend, glass } = document.querySelector('canvas').raxStats;
     return { backend, glass, connected: window.rax.state().connected, audio: window.raxSfx.audio.state };
@@ -108,26 +100,37 @@ try {
   assert.ok(broken < image.width*image.height*.001, `${broken} split virtual pixels`);
   assert.ok(dark > image.width * image.height * .4 && lines > 300, 'visible mesh over dark blue');
   assert.ok(soft > 300 && bright < lines * .01, 'dim lines with fractional edge coverage');
+  // Press the paper, reverse the turn partway with Escape, and verify
+  // reduced motion and Back leave no overlay above the resumed game.
+  const overlay = 'iframe[name=rax-prompt]';
+  await page.mouse.click(925, 510);
+  await page.waitForFunction(() => window.raxDebug().sheetOpen);
+  const turning = await page.evaluate(selector => {
+    const sheet = document.querySelector(selector), turn = sheet.getAnimations()[0];
+    if (!turn) return false;
+    turn.pause();
+    turn.currentTime = turn.effect.getTiming().duration / 2;
+    const style = getComputedStyle(sheet);
+    return sheet.inert && style.visibility === 'visible' && style.clipPath.startsWith('polygon(') &&
+      Number(style.opacity) > 0 && Number(style.opacity) < .76 && turn.playbackRate < 0;
+  }, overlay);
+  assert.ok(turning, 'outgoing paper is visible but releases input');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(selector => {
+    const sheet = document.querySelector(selector);
+    return window.raxDebug().blueprint && !sheet.inert && !sheet.getAnimations().length;
+  }, overlay);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const prior = await page.evaluateHandle(() => document.querySelector('canvas').raxStats);
-  await page.waitForFunction(last => document.querySelector('canvas').raxStats !== last, prior);
-  await prior.dispose();
-  const reduced = await page.evaluate(async () => {
-    const canvas = document.querySelector('canvas');
-    for (let i = 0; i < 12; i++) {
-      await new Promise(requestAnimationFrame);
-      if (canvas.raxStats.paperFrames) return false;
-    }
-    return true;
-  });
-  assert.ok(reduced, 'reduced motion disables intermediate frames');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => history.back());
   await page.waitForFunction(() => window.raxDebug().sheetOpen &&
     !document.querySelector('canvas').raxStats.blueprint && window.raxSfx.paperDry.gain.value > .99);
-  assert.equal(await page.evaluate(() => document.querySelector('canvas').width), playWidth);
+  assert.equal(await page.evaluate(() => document.querySelector('#game').width), playWidth);
+  assert.ok(await page.evaluate(selector => {
+    const sheet = document.querySelector(selector);
+    return sheet.inert && getComputedStyle(sheet).visibility === 'hidden' && !sheet.getAnimations().length;
+  }, overlay));
   assert.deepEqual(errors, []);
-  console.log('Blueprint and full mix restored', {stats, mix, draws, elapsed, ticks, refreshes, lines, soft, bright});
+  console.log('Blueprint and full mix restored', {stats, mix, draws, ticks, elapsed, lines, soft, bright});
 } finally {
   await browser?.close();
   await app.close();
