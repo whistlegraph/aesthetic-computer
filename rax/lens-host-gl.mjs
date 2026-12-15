@@ -1,4 +1,5 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
+import { lensScales } from './screen-lod.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
@@ -419,7 +420,8 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   vec2 phase = fract(p * size - .5);
   vec2 weight = clamp((1. - px * size) * 1.6, 0., 1.);
   vec2 offset = (smoothstep(vec2(0.), vec2(1.), phase) - phase) * weight / size;
-  vec3 c = look(reading > .5 ? p : p + offset, within);
+  if (reading > .5 && within) return look(p, true);
+  vec3 c = look(p + offset, within);
   float n = 1.;
   float depth = nearness(p, within);
   // 🎥 The turn and the travel, each thing by its own distance; the body and the hands carried (2026-12-03: lens-host.mjs soft).
@@ -1058,12 +1060,8 @@ export class LensScene3DGL {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
-    const aa = Math.max(1, Math.min(3, Math.round(l.aa || 1)));
-    const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
-    const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
-    const wideScale = over * (l.worldScale || 1);
-    const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster || l.smooth ? gridScale : 1); // (🫧 smooth: the world on its own grid, finer than the HUD's and coarser than the buffer: view.mjs worldFine)
-    this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)]);
+    const {aa, fovea, sizes} = lensScales(l, this.canvas, this.mapRaster);
+    this.room(sizes);
     this.worldPixels = { far: [this.layers[0].width, this.layers[0].height], middle: [this.layers[1].width, this.layers[1].height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (lens-host.mjs)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, !!this.outputFrame,
@@ -1229,7 +1227,7 @@ export class LensScene3DGL {
     gl.uniform2f(u.blur, l.blur?.[0] || 0, l.blur?.[1] || 0); gl.uniform1f(u.focus, l.focus > 0 ? 1 / l.focus : 0); gl.uniform1f(u.dof, l.dof || 0); gl.uniform1f(u.bokeh, l.bokeh || 0);
     gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
     const shown = aa > 1 || l.smooth ? this.smooth : this.sampler; // (🫧 and a world drawn coarser than the buffer, read between its pixels)
-    [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, shown], [u.pictureLit, this.layers[0].picture, this.sampler],
+    [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, l.readingDisplay ? this.smooth : shown], [u.pictureLit, this.layers[0].picture, this.sampler],
       [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, shown], [u.middleMask, this.layers[1].mask, shown],
       [u.farAir, this.layers[0].mask, this.smooth], [u.middleAir, this.layers[1].mask, this.smooth],
       [u.undertow, this.undertow || this.layers[0].picture, this.smooth],

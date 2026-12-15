@@ -1,4 +1,5 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
+import { lensScales } from './screen-lod.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
@@ -605,8 +606,11 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   let weight = clamp((1. - px * size) * 1.6, vec2f(0.), vec2f(1.));
   let offset = (smoothstep(vec2f(0.), vec2f(1.), phase) - phase) * weight / size;
   var c: vec3f;
+  // Resolve only the screen colour with linear filtering. Its depth and
+  // silhouette still use the same samples as the room.
+  if (u.reading > .5 && within) { return glassLook(at, true); }
   if (u.worldGlass > .5) { c = glassLook(at, within); }
-  else { c = look(select(at + offset, at, u.reading > .5), within); }
+  else { c = look(at + offset, within); }
   var n = 1.;
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
   let depth = nearness(at, within);
@@ -1431,13 +1435,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
     // 🪶 aa (1, 2 or 3): the world is drawn that many times finer each way than it is shown and each screen pixel takes the mean of what falls in it, so edges are soft where they were stepped (full-screen anti-aliasing, by supersampling).
-    const aa = Math.max(1, Math.min(3, Math.round(l.aa || 1)));
-    const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
-    // The whole picture at half sharpness and the middle at all of it; or, with no fovea, the whole at all of it (and a middle of one pixel, unused).
+    const {aa, fovea, sizes} = lensScales(l, this.canvas, this.mapRaster);
     const glass = this.optics.worldGlass && !this.isReplayTarget && !l.daylight && !l.blueprint && !l.readingDisplay && !l.bokeh;
-    const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
-    const wideScale = over * (l.worldScale || 1);
-    const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster || l.smooth ? gridScale : 1); // (🫧 smooth: the world on its own grid, finer than the HUD's and coarser than the buffer: view.mjs worldFine)
     if (this.undertow && !l.crossing) {
       this.undertow.texture.destroy();
       this.undertow = this.bind = null;
@@ -1452,7 +1451,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       }
       device.queue.writeTexture({texture:this.filmMap},pixels,{bytesPerRow:width},[width,height]);
     }
-    this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1 || !!l.smooth);
+    this.room(sizes, aa > 1 || !!l.smooth);
     this.worldPixels = { far: [this.layers[0].picture.width, this.layers[0].picture.height], middle: [this.layers[1].picture.width, this.layers[1].picture.height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (what the world was drawn at: view.mjs widens slivers to its pixels)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, worldOnly,

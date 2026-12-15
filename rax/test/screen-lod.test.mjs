@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SCREEN_TIERS, screenDetail, screenSeen, screenRows, carryPixels } from '../screen-lod.mjs';
+import { lensScales, SCREEN_TIERS, screenDetail, screenSeen, screenRows, carryPixels } from '../screen-lod.mjs';
 import { clearOfCar, inCar, CAR, CAR_Z, CAR_WALL } from '../elevator.mjs';
+
+test('screen supersampling leaves the wide image on its own grid', () => {
+  const canvas = {width:960, height:600};
+  const lens = {baseWidth:960, worldScale:.5, fovea:.75};
+  const focus = {...lens, readingDisplay:true};
+  assert.deepEqual(lensScales(lens, canvas).sizes, [.25, .375]);
+  assert.deepEqual(lensScales(focus, canvas).sizes, [.25, 1.5]);
+  assert.deepEqual(lensScales(focus, {width:1920,height:1200}).sizes, [.125, 2560/1920]);
+  assert.deepEqual(lensScales({...focus, fovea:0}, canvas).sizes, [.5, 1/960]);
+  assert.deepEqual(lensScales({...focus, aa:3}, canvas).sizes, [.75, 2560/960]);
+  assert.equal(lensScales({...focus, aa:3}, {width:2560,height:1600}).sizes[1], 2.25);
+});
 
 test('a screen sharpens and speeds up as the eye walks up to it', () => {
   const walk = [60, 30, 15, 6, 2, 1].map((d) => screenDetail(d));

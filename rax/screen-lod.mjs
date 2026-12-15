@@ -55,6 +55,25 @@ export class FrameQuality {
 
 export const WORLD_SCALES = [1, .85, .72, .6, .5];
 
+// Both GPU renderers draw a wide image and a crop. Focusing a screen
+// moves the crop to its glass and samples it through the visible screen
+// mask. Supersample that crop up to 2× per axis, even on a coarse HUD.
+// Keep extra pixels within the 2560 × 1600 budget and preserve existing AA.
+export function lensScales(lens, {width, height}, mapped = false) {
+  const aa = Math.max(1, Math.min(3, Math.round(lens.aa || 1)));
+  const over = Math.max(1, Math.min(2, lens.over || 1)) * aa;
+  const fovea = lens.fovea > 0 && lens.fovea < 1 ? lens.fovea : 0;
+  const grid = (lens.baseWidth || width) / width;
+  const wide = over * (lens.worldScale || 1);
+  if (!fovea) return {aa, fovea, sizes:[wide * grid, 1 / Math.max(width, height)]};
+  let detail = wide * (mapped || lens.smooth ? grid : 1) * fovea;
+  if (lens.readingDisplay) {
+    const crop = over * fovea;
+    detail = Math.max(crop, Math.min(2 * crop, 2560 / width, 1600 / height));
+  }
+  return {aa, fovea, sizes:[wide * .5 * grid, detail]};
+}
+
 // Distance is already corrected for zoom. Keep close objects at full detail.
 export function objectProxyScale(distance, level) {
   const end = level === 4 ? 36 : OBJECT_PROXY_DISTANCE;

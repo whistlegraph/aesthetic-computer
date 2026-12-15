@@ -3035,7 +3035,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !new URLSearchParams(location.search).has('invite'); // (?invite: show it anyway, to look at) // 🏠 a rax being worked on, from this machine
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
+  let wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null, paperGrid = false;
   // 🫧 (An FF1 and a console's TV keep the chunky grid, the 60 fps theirs; so does software drawing. ?smooth=0 asks any screen for it.)
   const displayOptions = new URLSearchParams(location.search);
@@ -3049,8 +3049,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pointerBox = canvas.getBoundingClientRect();
     layoutWidth = cols;
     layoutHeight = rows;
-    // The final composite can resolve a small screen more finely. World targets,
-    // HUD geometry and hit testing retain the room's original pixel grid.
+    // The HUD and canvas stay on the same grid through a dock or wrist
+    // transition. Only the masked screen pass gets extra pixels.
     const map = host.mapRaster;
     // An AC host supplies the pixel grid for flight, the room and its HUD.
     // Only standalone Rax chooses a finer output resolution.
@@ -3060,11 +3060,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const texel = map ? Math.max(1, Math.round(map.width / map.targetW)) : 1;
     let fine = Math.max(1, Math.floor(most));
     while (map && fine > 1 && texel % fine) fine--;
-    const density = readingDisplay && autoDetail && !iphoneDisplay && backend !== 'canvas2d'
-      ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : fine;
-    worldFine = readingDisplay ? 1 : Math.min(2, fine);
-    const readingScale = map && readingDisplay ? Math.max(1, Math.round(cols * density / map.targetW)) : fine;
-    const size = map ? [map.targetW * readingScale, map.targetH * readingScale] : [Math.round(cols * density), Math.round(rows * density)];
+    worldFine = Math.min(2, fine);
+    const size = map ? [map.targetW * fine, map.targetH * fine] : [cols * fine, rows * fine];
     // The parked world may draw slowly behind the transparent prompt.
     // Keep its presented image until the frame that replaces it.
     pendingGridSize = grid ? size : null;
@@ -4380,12 +4377,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
-    const reading = wristOpen || !!(docked && !xr && !bare);
+    const readingDisplay = wristOpen || !!(docked && !xr && !bare);
     // Each paper pixel is repeated on HiDPI screens. Let the compositor
     // repeat it instead of running the lens shader once per device pixel.
     const usePaperGrid = blueprint && !grid && !stats && !host.mapRaster;
-    if (reading !== readingDisplay || usePaperGrid !== paperGrid) {
-      readingDisplay = reading;
+    if (usePaperGrid !== paperGrid) {
       paperGrid = usePaperGrid;
       resize();
     }
@@ -12469,7 +12465,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }),
       frameGeometry: stats ? host.frameGeometry : undefined, triangles: host.scene.triangleCount, residentFaces: host.resident?.faces || 0, residentShapes: host.resident?.count || 0,
       drawCalls: 1,
-      qualityLevel, worldScale,
+      qualityLevel, worldScale, screenPass: readingDisplay ? host.worldPixels : undefined,
       cpuMs: (section(-1), performance.now() - start), sectionMs: sectionNow, presentMs,
       gpu,
     };
