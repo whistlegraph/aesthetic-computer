@@ -231,6 +231,7 @@ function extractFromTex(content) {
 function generateCardsTeX(dir, info, parsed) {
   const extraPackages = [];
   if (parsed.hasListings) extraPackages.push("\\usepackage{listings}");
+  if (parsed.mainBody.includes("\\ackidlisp{")) extraPackages.push("\\usepackage{../ac-paper-kidlisp}");
 
   // Front cover illustration: if figures/cover.png exists, it leads the
   // title card (front-and-center, no pals logo). Otherwise fall back to

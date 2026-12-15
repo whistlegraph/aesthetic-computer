@@ -98,6 +98,9 @@ self-certifies a pass.
 - Labels do not collide with nodes, arrows, art, borders, or watermarks.
 - Contrast survives print and normal-size screen reading.
 - Code/query cards preserve readable type, indentation, and line length.
+- For each `\ackidlisp` figure, inspect its own crop and compare the copied
+  program with the `.lisp` file in the embedded ZIP. Check timing dots, signs,
+  indentation and the contrast of pale color names on the table tint.
 - Generated imagery is inspected for both content fidelity and page composition.
 
 ## House style

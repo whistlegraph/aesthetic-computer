@@ -48,6 +48,15 @@ test("resolves padded and unpadded rendered page filenames", () => {
   assert.equal(renderedPageNumber("page-contact.png"), null);
 });
 
+test("KidLisp code and a still in the same figure get independent review crops", () => {
+  const source = String.raw`
+    \begin{figure*}
+      \ackidlisp{roz}
+      \includegraphics[width=.4\linewidth]{frame}
+    \end{figure*}`;
+  assert.equal(countEvidenceFigures(source), 2);
+});
+
 test("fails when source evidence is absent from the Aesthetic Eye manifest", () => {
   const verdict = validateManifest(baseManifest, "current-hash", 1);
   assert.equal(verdict.pass, false);

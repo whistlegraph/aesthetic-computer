@@ -1,0 +1,234 @@
+[
+  {
+    "episode": "2026-11-15",
+    "hen_id": "886746",
+    "mint_utc": "2026-11-16T00:34:19Z",
+    "swap_utc": "2026-11-16T00:34:31Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-16",
+    "hen_id": "886778",
+    "mint_utc": "2026-11-17T00:34:13Z",
+    "swap_utc": "2026-11-17T00:34:25Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-17",
+    "hen_id": "886834",
+    "mint_utc": "2026-11-18T00:34:16Z",
+    "swap_utc": "2026-11-18T00:34:28Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-18",
+    "hen_id": "886940",
+    "mint_utc": "2026-11-20T18:10:46Z",
+    "swap_utc": "2026-11-20T18:10:58Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-19",
+    "hen_id": "886944",
+    "mint_utc": "2026-11-20T18:17:58Z",
+    "swap_utc": "2026-11-20T18:18:10Z",
+    "ask_xtz": "5",
+    "collect_utc": "2026-11-20T23:22:28Z"
+  },
+  {
+    "episode": "2026-11-20",
+    "hen_id": "886964",
+    "mint_utc": "2026-11-21T00:35:10Z",
+    "swap_utc": "2026-11-21T00:35:34Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-21",
+    "hen_id": "887131",
+    "mint_utc": "2026-11-25T21:32:22Z",
+    "swap_utc": "2026-11-25T21:32:34Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-22",
+    "hen_id": "887042",
+    "mint_utc": "2026-11-23T00:34:25Z",
+    "swap_utc": "2026-11-23T00:34:37Z",
+    "ask_xtz": "5",
+    "collect_utc": "2026-11-23T20:03:37Z"
+  },
+  {
+    "episode": "2026-11-23",
+    "hen_id": "887129",
+    "mint_utc": "2026-11-25T21:22:46Z",
+    "swap_utc": "2026-11-25T21:22:58Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-24",
+    "hen_id": "887130",
+    "mint_utc": "2026-11-25T21:27:28Z",
+    "swap_utc": "2026-11-25T21:27:40Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-26",
+    "hen_id": "887179",
+    "mint_utc": "2026-11-27T00:34:40Z",
+    "swap_utc": "2026-11-27T00:34:52Z",
+    "ask_xtz": "5",
+    "collect_utc": "2026-11-29T10:35:37Z"
+  },
+  {
+    "episode": "2026-11-27",
+    "hen_id": "887209",
+    "mint_utc": "2026-11-28T00:34:28Z",
+    "swap_utc": "2026-11-28T00:34:40Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-28",
+    "hen_id": "887252",
+    "mint_utc": "2026-11-29T00:34:28Z",
+    "swap_utc": "2026-11-29T00:34:40Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-29",
+    "hen_id": "887292",
+    "mint_utc": "2026-11-30T00:34:16Z",
+    "swap_utc": "2026-11-30T00:34:28Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-11-30",
+    "hen_id": "887335",
+    "mint_utc": "2026-12-01T00:33:49Z",
+    "swap_utc": "2026-12-01T00:34:01Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-01",
+    "hen_id": "887372",
+    "mint_utc": "2026-12-02T00:34:40Z",
+    "swap_utc": "2026-12-02T00:34:52Z",
+    "ask_xtz": "5",
+    "collect_utc": "2026-12-03T21:12:43Z"
+  },
+  {
+    "episode": "2026-12-02",
+    "hen_id": "887410",
+    "mint_utc": "2026-12-03T00:34:31Z",
+    "swap_utc": "2026-12-03T00:34:43Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-03",
+    "hen_id": "887725",
+    "mint_utc": "2026-12-14T21:51:31Z",
+    "swap_utc": "2026-12-14T21:51:43Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-04",
+    "hen_id": "887728",
+    "mint_utc": "2026-12-14T21:58:25Z",
+    "swap_utc": "2026-12-14T21:58:37Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-05",
+    "hen_id": "887730",
+    "mint_utc": "2026-12-14T22:35:16Z",
+    "swap_utc": "2026-12-14T22:35:28Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-06",
+    "hen_id": "887731",
+    "mint_utc": "2026-12-14T22:35:46Z",
+    "swap_utc": "2026-12-14T22:36:10Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-07",
+    "hen_id": "887732",
+    "mint_utc": "2026-12-14T22:36:28Z",
+    "swap_utc": "2026-12-14T22:36:40Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-08",
+    "hen_id": "887729",
+    "mint_utc": "2026-12-14T21:59:43Z",
+    "swap_utc": "2026-12-14T21:59:55Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-09",
+    "hen_id": "887727",
+    "mint_utc": "2026-12-14T21:55:13Z",
+    "swap_utc": "2026-12-14T21:55:25Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-10",
+    "hen_id": "887726",
+    "mint_utc": "2026-12-14T21:52:31Z",
+    "swap_utc": "2026-12-14T21:52:55Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-11",
+    "hen_id": "887723",
+    "mint_utc": "2026-12-14T21:43:37Z",
+    "swap_utc": "2026-12-14T21:43:49Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-12",
+    "hen_id": "887724",
+    "mint_utc": "2026-12-14T21:48:37Z",
+    "swap_utc": "2026-12-14T21:49:01Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-13",
+    "hen_id": "887693",
+    "mint_utc": "2026-12-14T00:34:58Z",
+    "swap_utc": "2026-12-14T00:35:10Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  },
+  {
+    "episode": "2026-12-14",
+    "hen_id": "887735",
+    "mint_utc": "2026-12-15T00:34:28Z",
+    "swap_utc": "2026-12-15T00:34:40Z",
+    "ask_xtz": "5",
+    "collect_utc": ""
+  }
+]

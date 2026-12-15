@@ -192,6 +192,11 @@ const PAPER_MAP = {
     siteName: "pals-mark-26-arxiv",
     title: "The Pals Mark",
   },
+  "arxiv-many-places": {
+    base: "many-places",
+    siteName: "many-places-26-arxiv",
+    title: "One Program in Many Places",
+  },
   "arxiv-kidlisp": {
     base: "kidlisp",
     siteName: "kidlisp-26-arxiv",
@@ -610,6 +615,7 @@ const CATEGORIES = [
       "arxiv-stack-summer-26",
       "arxiv-ac",
       "arxiv-magicians-manual",
+      "arxiv-many-places",
       "arxiv-kidlisp",
       "arxiv-hott-kidlisp",
       "arxiv-os",
@@ -809,6 +815,14 @@ function sourcesMtime(entry) {
 
   // Shared style files
   sources.push(...SHARED_STY);
+  // Only papers with KidLisp figures depend on the shared tokenizer and print palette.
+  if (sources.some(src => src.endsWith(".lisp"))) {
+    sources.push(...[
+      "ac-paper-table.sty", "ac-paper-kidlisp.sty", "kidlisp-figure.mjs",
+      "source-bundle.mjs", "../shared/kidlisp-syntax.mjs",
+    ].map(name => join(PAPERS_DIR, name)));
+    sources.push(join(paperDir, "source-bundle.json"));
+  }
 
   let newest = 0;
   for (const src of sources) {
@@ -1160,6 +1174,7 @@ function updateIndex(entries) {
     "stack-of-the-summer-26-arxiv": 0.25,
     "keymaps-social-software-26-arxiv": 0.5,
     "aesthetic-computer-26-arxiv": 1,
+    "many-places-26-arxiv": 2,
     "kidlisp-26-arxiv": 2,
     "hott-kidlisp-26-arxiv": 2.5,
     "plorking-the-planet-26-arxiv": 3,
@@ -1295,6 +1310,11 @@ function updateIndex(entries) {
       detail: "A Mobile-First Runtime for Creative Computing &middot; arXiv 5pp",
       abstract:
         "Aesthetic Computer is presented as a mobile-first creative computing runtime where the interface, publishing flow, and community feedback loop are part of the medium. The paper argues that small pieces can make software feel more social, more portable, and easier to share.",
+    },
+    "many-places-26-arxiv": {
+      detail: "Collecting KidLisp on Tezos &middot; arXiv",
+      abstract:
+        "Eight months after $roz became Keep 2 on Tezos, it ran on a wall in the RAX plaza. What can a collector still run with the network off?",
     },
     "kidlisp-26-arxiv": {
       detail: "A Minimal Lisp for Generative Art on a Social Platform &middot; arXiv 6pp",

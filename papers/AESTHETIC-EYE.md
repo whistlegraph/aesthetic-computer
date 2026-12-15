@@ -67,7 +67,7 @@ it records the SHA-256 of the reviewed PDF.
 ## Evidence-figure checks
 
 Every photographic, screenshot, plotted, or generated image receives five
-checks. The checker inventories every `\includegraphics` item inside figure
+checks. The checker inventories every `\includegraphics` and `\ackidlisp` item inside figure
 environments in the matching TeX source, so omitting an image's manifest
 records is a failure.
 
@@ -143,7 +143,7 @@ Place `aesthetic-eye.json` beside the paper source:
 ```
 
 `crop` is `[x, y, width, height]` in normalized page coordinates, measured from
-the upper-left. `expectedFigures` must match every `\includegraphics` item inside
+the upper-left. `expectedFigures` must match every `\includegraphics` and `\ackidlisp` item inside
 a TeX figure; multi-panel figures therefore require one verdict per embedded
 image. `expectedDiagrams` is the explicit diagram inventory,
 including title illustrations that explain the system rather than merely

@@ -1,0 +1,68 @@
+{
+  "asOfUTC": "2026-12-15 18:53",
+  "source": "https://data.objkt.com/v3/graphql",
+  "days": 30,
+  "sales": 31969,
+  "volumeXtz": 672044,
+  "buyers": 1856,
+  "weekly": [
+    {
+      "weeksAgo": 3,
+      "sales": 7159,
+      "volumeXtz": 199303,
+      "buyers": 943
+    },
+    {
+      "weeksAgo": 2,
+      "sales": 5776,
+      "volumeXtz": 148869,
+      "buyers": 781
+    },
+    {
+      "weeksAgo": 1,
+      "sales": 4965,
+      "volumeXtz": 144111,
+      "buyers": 697
+    },
+    {
+      "weeksAgo": 0,
+      "sales": 12686,
+      "volumeXtz": 146604,
+      "buyers": 911
+    }
+  ],
+  "priceBands": [
+    {
+      "xtz": "0-1",
+      "sales": 12202,
+      "volume": 833
+    },
+    {
+      "xtz": "1-5",
+      "sales": 6577,
+      "volume": 14849
+    },
+    {
+      "xtz": "5-20",
+      "sales": 8350,
+      "volume": 78568
+    },
+    {
+      "xtz": "20-100",
+      "sales": 3763,
+      "volume": 131076
+    },
+    {
+      "xtz": "100-1000",
+      "sales": 998,
+      "volume": 249059
+    },
+    {
+      "xtz": "1000+",
+      "sales": 79,
+      "volume": 197659
+    }
+  ],
+  "excluded": 22,
+  "nonNativeIncluded": 4
+}

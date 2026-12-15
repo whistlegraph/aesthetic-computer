@@ -18,6 +18,9 @@ arxiv-*/history.tex
 # from the manifest and the built PDF, so they are derived, not source.
 .aesthetic-eye/
 
+# Derived from source-bundle.json's explicitly named KidLisp programs.
+*/figures/*.lisp.tex
+
 # Sharing a paper: the reel's work files and renders rebuild from reel.json,
 # the minted PDF is on IPFS, and earlier illustration takes are kept locally.
 arxiv-*/mint/.reel/

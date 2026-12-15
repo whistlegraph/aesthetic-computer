@@ -93,6 +93,9 @@ flagship paper is expected to show its argument, not just state it.
   `node papers/aesthetic-eye.mjs prepare <paper-dir>`, inspect the page contact
   sheet and every evidence-image and diagram crop, record the verdicts, then run
   `node papers/aesthetic-eye.mjs check <paper-dir>`.
+- **D8** KidLisp listings use the [source figure template](SCORE.md#kidlisp-source-figures).
+  The program stays legible and selectable, with every source line intact.
+  Review each `\ackidlisp` crop and check the attached `.lisp` file.
 
 ## E — Cover (`bin/gen-cover.mjs`)
 

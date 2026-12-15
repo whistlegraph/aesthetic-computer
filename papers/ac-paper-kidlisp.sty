@@ -1,0 +1,31 @@
+% KidLisp source in a one-cell house table. See papers/SCORE.md.
+% Add figures/roz.lisp to source-bundle.json, then use \ackidlisp{roz}
+% inside a figure or figure* with a caption and label.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ac-paper-kidlisp}[2026/12/15 KidLisp source figures]
+\@ifundefined{actable}{\RequirePackage{../ac-paper-table}}{}
+
+% Measure each line against the actual cell. A long line should be moved to a
+% wider figure, never silently clipped or typeset as a different program.
+\newcommand{\acKLline}[1]{%
+  \setbox\z@=\hbox{\strut#1}%
+  \ifdim\wd\z@>\linewidth
+    \PackageError{ac-paper-kidlisp}{KidLisp source exceeds the figure width}%
+      {Use a figure* for both columns, or select a shorter example.}%
+  \fi
+  \box\z@
+}
+\newcommand{\ackidlisp}[1]{%
+  \begin{actable}{X}
+    \noindent\vbox{%
+      \ttfamily\fontsize{11}{13}\selectfont
+      \vskip 4pt
+      \IfFileExists{figures/#1.lisp.tex}{\input{figures/#1.lisp.tex}}{%
+        \PackageError{ac-paper-kidlisp}{Missing highlighted program #1}%
+          {Include figures/#1.lisp in source-bundle.json and run paper_build.}%
+      }%
+      \vskip 0pt
+    }
+  \end{actable}%
+}
+\endinput

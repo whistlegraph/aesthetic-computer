@@ -280,6 +280,28 @@ Use [`ac-paper-table.sty`](ac-paper-table.sty):
 
 Options go first, for example `\begin{actable}[colback=acsoftplum]{l|X|r}`. First use: the investor briefs in the vault, `grants/investor-threads-2026-11-18/briefs/`. Papers written before this date still carry `booktabs` tables; convert a paper's tables when that paper is next rebuilt. Figure-Table-QA-Check and Aesthetic Eye reviews should fail a new paper whose tables are not in this style.
 
+### KidLisp source figures
+
+Use `\ackidlisp` for KidLisp program listings in new and revised papers. Keep
+the program in `figures/<name>.lisp` and add that path to the `include` array
+in `source-bundle.json`. Use letters, digits, hyphens or underscores in the name.
+The [first example](arxiv-many-places/many-places.tex) uses [the original 239 bytes](arxiv-many-places/figures/roz.lisp).
+
+```latex
+\usepackage{../ac-paper-kidlisp}
+% In the body
+\begin{figure}[t]
+\ackidlisp{roz}
+\caption{On line four of \texttt{\$roz}, \texttt{2s...} reverses the spin every two seconds.}
+\label{fig:roz}
+\end{figure}
+```
+
+`paper_build` and the mill use the [shared tokenizer](../shared/kidlisp-syntax.mjs)
+and [print colors](kidlisp-figure.mjs). They attach the program and its generated
+TeX. Edit the `.lisp` file and rebuild. Use `figure*` for long lines. Inspect
+the source crop in Aesthetic Eye and compare the copied text with the original.
+
 ## Formats
 
 - **Presentation slides** carry one claim per page. After typesetting, try [slide-dressing](slides/slide-dressing.md) on one complete rendered page before applying a visual treatment across the deck.

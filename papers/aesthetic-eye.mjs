@@ -35,7 +35,7 @@ export function countEvidenceFigures(sourceText) {
   return [...String(sourceText || "").matchAll(/\\begin\{figure\*?\}([\s\S]*?)\\end\{figure\*?\}/g)]
     .reduce(
       (count, match) => count
-        + [...match[1].matchAll(/\\includegraphics(?:\[[^\]]*\])?\{/g)].length,
+        + [...match[1].matchAll(/\\(?:includegraphics(?:\[[^\]]*\])?|ackidlisp)\{/g)].length,
       0,
     );
 }

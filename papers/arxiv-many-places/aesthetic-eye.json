@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "paper": "One Program in Many Places",
+  "pdf": "many-places.pdf",
+  "expectedFigures": 4,
+  "expectedDiagrams": 0,
+  "reviewer": {
+    "kind": "visual-inference",
+    "agent": "Codex"
+  },
+  "brand": {
+    "canonicalName": "Aesthetic.Computer",
+    "dotColor": "#B44887",
+    "design": "pass",
+    "checks": {
+      "period": "pass",
+      "dotColor": "pass"
+    }
+  },
+  "figures": [
+    {
+      "id": "roz-first",
+      "page": 1,
+      "crop": [
+        0.51,
+        0.657,
+        0.203,
+        0.121
+      ],
+      "design": "pass",
+      "checks": {
+        "scale": "pass",
+        "legibility": "pass",
+        "evidenceDominance": "pass",
+        "crop": "pass",
+        "captionFit": "pass"
+      },
+      "notes": "The complete dark frame keeps the vertical strokes and center visible at column scale."
+    },
+    {
+      "id": "roz-second",
+      "page": 1,
+      "crop": [
+        0.713,
+        0.657,
+        0.204,
+        0.121
+      ],
+      "design": "pass",
+      "checks": {
+        "scale": "pass",
+        "legibility": "pass",
+        "evidenceDominance": "pass",
+        "crop": "pass",
+        "captionFit": "pass"
+      },
+      "notes": "The second frame is the same size and field as the first. The shared caption gives the time difference."
+    },
+    {
+      "id": "roz-source",
+      "page": 2,
+      "crop": [
+        0.082,
+        0.064,
+        0.41,
+        0.153
+      ],
+      "design": "pass",
+      "checks": {
+        "scale": "pass",
+        "legibility": "pass",
+        "evidenceDominance": "pass",
+        "crop": "pass",
+        "captionFit": "pass"
+      },
+      "notes": "The eight original lines fit on cream with room for the longer spin and scroll expressions. Timing dots, signs, rainbow and gradient stops remain legible. PDF text and the attached file match all 239 bytes."
+    },
+    {
+      "id": "ugv",
+      "page": 2,
+      "crop": [
+        0.624,
+        0.426,
+        0.179,
+        0.14
+      ],
+      "design": "pass",
+      "checks": {
+        "scale": "pass",
+        "legibility": "pass",
+        "evidenceDominance": "pass",
+        "crop": "pass",
+        "captionFit": "pass"
+      },
+      "notes": "The whole square is present, including the empty gray lower part and the arcs at the top."
+    }
+  ],
+  "diagrams": [],
+  "pdfSha256": "0f02c66d43d357b6627688ed2ff78fe6f65f79131648945d135e41a7fa54d350",
+  "reviewedAt": "2026-12-15T19:58:16Z",
+  "visualInference": true,
+  "pageReview": [
+    "An unaltered square frame from Keep 2 opens the paper. The November entry fits on one line. The two captures below have a clear gap and one caption.",
+    "All eight lines are selectable and fit within the KidLisp panel. The timer, signs and colors survive the print rendering. The entire square of #ugv appears opposite.",
+    "The two tables keep their captions. The plaza references identify both November revisions. The code next to revision 1 scans to https://aesthetic.computer/$roz at 180 dpi. The source attachment fits below it."
+  ],
+  "titleImage": {
+    "page": 1,
+    "crop": [
+      0.29,
+      0.114,
+      0.42,
+      0.327
+    ],
+    "design": "pass",
+    "notes": "Uncropped 768 by 768 frame from a separate offline run of Keep 2. The spiral remains distinct at thumbnail size. The title and subtitle clear its edges."
+  }
+}

@@ -1,0 +1,188 @@
+% !TEX program = xelatex
+\documentclass[10pt,letterpaper,twocolumn]{article}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{fontspec}
+\setmainfont{Latin Modern Roman}[Extension=.otf,UprightFont=lmroman10-regular,BoldFont=lmroman10-bold,ItalicFont=lmroman10-italic,BoldItalicFont=lmroman10-bolditalic]
+\setsansfont{Latin Modern Sans}[Extension=.otf,UprightFont=lmsans10-regular,BoldFont=lmsans10-bold,ItalicFont=lmsans10-oblique]
+\setmonofont{Latin Modern Mono}[Extension=.otf,UprightFont=lmmono10-regular,Scale=0.85]
+\newfontfamily\acbold{ywft-processing-bold}[Path=../../system/public/type/webfonts/,Extension=.ttf]
+\usepackage{xcolor,titlesec,enumitem,fancyhdr,tikz,balance}
+\usepackage[protrusion=false]{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref,xurl}
+\usepackage{../ac-source-bundle}
+\usepackage{../ac-paper-table}
+\usepackage{../ac-paper-kidlisp}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\definecolor{acpink}{RGB}{180,72,135}
+\definecolor{acpurple}{RGB}{120,80,180}
+\definecolor{acdark}{RGB}{64,56,74}
+\definecolor{acgray}{RGB}{119,119,119}
+\definecolor{acgreen}{RGB}{35,105,85}
+\definecolor{acgold}{RGB}{176,122,20}
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{Aesthetic{\acdot}Computer}
+\newcommand{\code}[1]{\texttt{\nolinkurl{#1}}}
+\hypersetup{colorlinks=true,linkcolor=acpurple,urlcolor=acpurple,citecolor=acpurple,pdftitle={One Program in Many Places},pdfauthor={@jeffrey}}
+\titleformat{\section}{\normalfont\bfseries\normalsize\raggedright\uppercase}{\thesection.}{0.5em}{}
+\titlespacing{\section}{0pt}{1em}{0.3em}
+\titleformat{\subsection}{\normalfont\bfseries\small\raggedright}{\thesubsection}{0.5em}{}
+\titlespacing{\subsection}{0pt}{0.7em}{0.2em}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\footnotesize\thepage}
+\setlength{\columnsep}{1.8em}\setlength{\parskip}{0.25em}
+\setlist[enumerate]{nosep,leftmargin=1.4em}
+\setlist[itemize]{nosep,leftmargin=1.2em}
+\renewcommand{\dbltopfraction}{0.9}\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\setcounter{dbltopnumber}{2}
+\emergencystretch=1.4em
+\newcolumntype{R}{>{\raggedright\arraybackslash}X}
+\InputIfFileExists{version}{}{\newcommand{\paperhash}{dev}\newcommand{\paperrev}{1}}
+\InputIfFileExists{history}{}{\newcommand{\paperhistory}{}}
+\renewcommand{\bibfont}{\footnotesize}
+\setlength{\bibsep}{2pt}
+\newcommand{\roz}{\texttt{\$roz}}
+\newcommand{\ugv}{\texttt{\#ugv}}
+\raggedbottom
+\clubpenalty=10000
+\begin{document}
+\twocolumn[{
+\begin{center}
+{\acbold\fontsize{26}{31}\selectfont\color{acdark}One Program in Many Places}\par
+\smallskip
+\includegraphics[width=.50\textwidth]{figures/cover.png}\par
+\medskip
+{\itshape\fontsize{14}{17}\selectfont\color{acpink} What can you keep when anyone can run the work?}\par
+\vspace{0.55em}
+{\small\color{acgray}\href{https://prompt.ac/@jeffrey}{@jeffrey} \,$\cdot$\, \ac{} \,$\cdot$\, December 15, 2026 \,$\cdot$\, ORCID \href{https://orcid.org/0009-0007-4460-4913}{0009-0007-4460-4913}}\par
+\vspace{0.45em}
+{\color{acpink}\rule{\textwidth}{1.2pt}}
+\end{center}
+\begin{quote}\small\noindent\textbf{Abstract.}
+I compared eight lines of KidLisp in the public store, the description of a Tezos token and the file linked from that token. All 239 bytes matched. The file ran offline. The contract reserves a name, but the file associated with it can change. Two other records proved easy to misread. A display error grouped 31 holder addresses under one collector. In a series of 29 automated radio editions, an episode could be eleven days old at its first listing. I propose a dated record of each version a collector can run.
+\end{quote}
+\vspace{0.4em}
+}]
+
+\section{The plaza}
+I saved \roz{} in August 2025. On March 9, 2026, it became Keep number 2 on Tezos \cite{token}. Eight months later it ran on the east wall of the plaza in RAX, the shared world in \ac{}. Here is the whole entry for that screen \cite{plaza}.
+
+\begin{center}
+\texttt{['roz', 7.2, 4.6, 90]}
+\end{center}
+
+The numbers placed the screen and turned it to face the room. Three letters told RAX what to run. There is no version number in that line.
+
+You can run \href{https://aesthetic.computer/$roz}{\roz{}} in \ac{} or change it in the \href{https://kidlisp.com/$roz}{KidLisp editor}. For the cover I opened the file linked from the Keep and let it run for eight and a half seconds. Was the program itself in there?
+
+\section{Three copies}
+On December 15, I looked up \roz{} in the public KidLisp store \cite{kidlisp}. I decoded the description of Keep 2 on Tezos mainnet and unpacked the program inside the HTML file \cite{token}. All three copies were 239 bytes long, line breaks included. They had the same SHA-256 digest. The attached notes let you repeat the comparison.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=.49\linewidth]{figures/roz-a.png}\hfill
+\includegraphics[width=.49\linewidth]{figures/roz-b.png}
+\caption{Two seconds apart in the same offline run of Keep 2. A still preview loses the change of direction.}
+\label{frames}
+\end{figure}
+
+The third line of Figure~\ref{source} draws a line down the middle. The fourth turns and enlarges the drawing.
+
+\begin{figure}[t]
+\ackidlisp{roz}
+\caption{On line four of \href{https://kidlisp.com/$roz}{\roz{}}, \texttt{2s...} reverses the spin every two seconds.}
+\label{source}
+\end{figure}
+
+I served 581,101 bytes of HTML to a fresh Chromium session and blocked all other requests. The program kept drawing (Figure~\ref{frames}). This tests one file in one browser. It says nothing about how long the file will stay available.
+
+Pip Laurenson asks what a museum must preserve when it installs a time-based work again \cite{laurenson}. Try making the cover again. On the last line of Figure~\ref{source}, the program picks a radius of two, four or eight. The line above it picks a color. Even with the same source you can get a different sequence of frames \cite{equal}. I want to preserve the instruction to reverse the spin. I want the program to keep choosing the color.
+
+\section{Where a Keep can change}
+Three things here get called baking. KidLisp's \texttt{(bake)} can carry a drawing layer across frames. The Oven bundles code and a runtime for a browser. Tezos bakers produce blocks and attest to them \cite{bakers}. The Oven can finish a new file while the token still points to the old one.
+
+In version 11 of Keeps, the artist signs a mint with a wallet. A short-lived permit ties the request to the wallet, contract, code and deadline. The contract issues a single token. Its minimum mint fee was 2.5 tez on December 15. A seller sets a separate asking price. Its description can hold the program. Its file references can point to a runnable work and a separate preview on IPFS \cite{core,token}.
+
+I decoded the field called \texttt{content\_hash} in all 92 active token records on December 15. Every value spelled the short name without the dollar sign. For Keep 2 it was \texttt{726f7a}. There were the same three letters I found on the plaza wall, \texttt{roz}. The contract reserves a name. A new HTML file can have that very same name.
+
+While metadata is unlocked, the holder can change the description and the original minting wallet can still refresh file links after a sale. Both paths preserve the code key and royalty fields. The holder can lock the metadata permanently. I found zero locks among the 92 records. Even a lock leaves someone with the job of keeping the file available.
+
+\section{One collector?}
+Our technology page showed one collector. The indexer sent a field named \texttt{account.address}. We looked for an address inside an account. That lookup returned the same value for every holder, \texttt{undefined}.
+
+I read the entire field name, including the dot, and grouped positive balances by address. In the corrected reader, a missing address or two positive balances for the same Keep stop the count. I tested both failures with sample rows.
+
+Token 66 sat at the conventional burn address. Sending it there left a record in storage. Removing that address from the display left 91 Keeps at 31 addresses. Two addresses appeared as first minters. One person may operate several wallets. A contract can hold work for others.
+
+The wallet already shows you your own holdings. How do you open somebody else's work once the listing disappears? At the time of the test no Keeps were listed. I tried the local repair at phone and desktop widths. The \href{https://keep.kidlisp.com/technology}{technology page} and the \href{https://buy.kidlisp.com}{shop} agreed on the count. I could open the \href{https://keep.kidlisp.com/$roz}{record for \roz{}} from the shop and follow links to its file, source and token.
+
+\section{When did the listing start?}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=.42\linewidth]{figures/ugv.png}
+\caption{\ugv{}, 128 by 128 pixels. A collector bought the painting for 5 tez, 192 seconds after minting \cite{sale}.}
+\label{painting}
+\end{figure}
+
+Open \href{https://aesthetic.computer/painting\string~ugv}{\ugv{}} and keep painting. The PNG in Figure~\ref{painting} provides the starting pixels. With \roz{} the starting material is a set of instructions. Either work can put a tool back in the visitor's hand after the sale.
+
+The studio automatically mints radio transcripts as scrolling KidLisp editions on hic et nunc. Audio has its own queue. I matched 29 episode receipts from November 15 through December 14 to mints and applied Teia swaps. November 25 had no receipt. I counted a sale when the applied collection and token transfer shared an operation hash and counter \cite{chain}.
+
+All 29 asks were 5 tez. Eleven works reached the chain on December 14 UTC. One bore the date December 3. Counting from its episode date would give that work eleven days on the market before anybody could buy it.
+
+\begin{table}[ht]
+\begin{actable}{X|r|r}
+\acth{Time since first listing} & \acth{Works} & \acth{Sold}\\ \hline
+At least seven days & 17 & 4\\ \hline
+Less than seven days & 12 & 0
+\end{actable}
+\caption{Radio editions at December 15, 18:53 UTC. All four sales fell inside the first seven days. The painting is a separate release.}
+\label{daily}
+\end{table}
+
+Only 17 listings had a full week of follow-up (Table~\ref{daily}). Four sold for a total of 20 tez before costs. With one price and so little time for the late batch, I can't tell whether another price or schedule would work better.
+
+\section{A week in the market}
+Over the preceding 30 days I counted 31,969 priced sales across 1,856 purchasing addresses in objkt's listing and offer data \cite{objkt}. I used the indexer's tez equivalent, including four payments in other currencies. A filter removed 22 self-purchases or trades in concentrated groups described in the notes. It can also remove legitimate patronage.
+
+\begin{table}[ht]
+\begin{actable}[colback=acsoftteal]{X|r|r}
+\acth{Seven days} & \acth{Previous} & \acth{Latest}\\ \hline
+Sales & 4,965 & 12,686\\ \hline
+Buyer addresses & 697 & 911\\ \hline
+Volume in tez & 144,111 & 146,604
+\end{actable}
+\caption{Adjacent weeks counted back from the observation time. Each column counts distinct buyers independently.}
+\label{market}
+\end{table}
+
+Sales more than doubled while volume rose 1.7\% (Table~\ref{market}). The mean sale fell from about 29 to 12 tez. Of the 30-day total, 18,779 sales were below 5 tez. These trades span collections, currencies and edition sizes. They give me little reason to change the price of a radio episode or to forecast demand for a Keep.
+
+\section{After the sale}
+I want to open \roz{} and see which version I'm running. Put the eight lines beside a download of the token's file. If the editor has a different version, let me compare them. Keep the old file pinned. Give the collector a dated record with the token ID, contract, file identifiers, source digest and lock state. Each signed edit should add a row to that history.
+
+Keep the archive running. For four weeks, feature one work a week for something a visitor can do. Run the radio episode offline. Reverse the spin. Finish a painting. When the queue catches up, date each episode and announce the batch once.
+
+Compare each featured work with an unfeatured one of similar age and asking price over the same week. Record sales and listing availability separately. In a consented session, ask whether a visitor can find and run the file after the listing closes. Keep wallet identities out of the session notes. Editorial selection and a small sample limit what we can infer about sales. A broken file is a failure even if the work sold.
+
+Before release, try \href{https://buy.kidlisp.com/$roz}{\texttt{buy.kidlisp.com/\$roz}} signed out. Find token 2. Take its HTML file to a second machine, turn off the network and wait for the line to reverse.
+
+Copy the eight lines in Figure~\ref{source} into \href{https://lab.kidlisp.com}{KidLisp Lab}, or take \texttt{roz.lisp} from the attached ZIP. Delete the minus sign on line four. Run the two versions side by side and watch for the one that turns back.
+
+\section{Conclusion}
+The plaza called up \roz{} by name. If the program store went away, I could still run the copy I downloaded. I want the collector to have that same independence from me.
+
+\noindent\textbf{Acknowledgments.} Thanks to the people who collect these works and keep asking where else they can run them. I make and sell works in both collections.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\par\smallskip\noindent
+\begin{minipage}[c]{0.24\linewidth}
+\href{https://aesthetic.computer/$roz}{\includegraphics[width=\linewidth]{figures/qr/roz.png}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.74\linewidth}
+{\small\href{https://aesthetic.computer/$roz}{Run \roz{} in \ac{}}\par}
+{\scriptsize\color{acgray}Revision \paperrev{} \enspace \texttt{\paperhash}\par\paperhistory}
+\end{minipage}
+\end{document}
