@@ -4834,13 +4834,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🚶 Through the body's own eye a walk is felt: the eye rises and falls twice a stride and sways once, more the faster it goes, and not at all in the air or on a bike.
       {
         const pose = rigOf(seat, me, now, bankOf(me));
-        if (seat >= 0 && me.alive) {
+        if (seat >= 0 && (me.alive || me.drowned)) {
           const armed = items?.some(it => it.holder === seat && it.kind === 'shoot');
-          if (armed && !third && !xr && !camera && !orbit && !deckIn && !wristIn && !replaying && !me.bike)
+          if (me.alive && armed && !third && !xr && !camera && !orbit && !deckIn && !wristIn && !replaying && !me.bike)
             ownRaise = aimWeight((nearZoom - 1) / 1.2);
           const firing = shotFlashes.some(f => f.seat === seat && now - f.at < 400);
-          stepVitals(pose, seat, armed, firing, me.health, now);
-          if (!asleep && (pose.beat || pose.inhale)) onVitals?.(pose.beat, pose.inhale, pose.bpm);
+          stepVitals(pose, seat, armed, firing, me.health, now, me);
+          if (!asleep && (pose.beat || pose.inhale)) {
+            // The first-person sea crossing moves the camera away from the sinking chest.
+            const innerPulse = !third && !camera && !orbit && sinkPhase(me) > 0;
+            onVitals?.(pose.beat, pose.inhale, pose.bpm, innerPulse);
+          }
         }
         const slideWeight = !third && !xr && !camera && !wristIn && !orbit && !reducedMotion?.matches ? pose.slide : 0;
         const raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), side = direction(me.yaw - 90);
@@ -7024,7 +7028,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (far || i !== seat) {
           const armed = !far && items?.some(it => it.holder === i && it.kind === 'shoot');
           const firing = !far && shotFlashes.some(f => f.seat === i && now - f.at < 400);
-          stepVitals(rig, i, armed, firing, p.health, now);
+          stepVitals(rig, i, armed, firing, p.health, now, p);
         }
         if (skating) {
           // 🏔️ The body stands out of the bank with the board, part of the way, and back over the tail when the stick is held back (2026-12-13, @jeffrey: "can we ad backleaning to skateboard").
@@ -11247,11 +11251,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             word(n, left + 9, top, ammo <= 3 ? 0xff6b6b : 0xffe066);
           });
         }
-        const vitals = me?.alive && rigs.get(face.seat);
-        if (vitals?.bpm) {
+        const vitals = (me?.alive || me?.drowned) && rigs.get(face.seat);
+        if (Number.isFinite(vitals?.bpm)) {
           const label = String(Math.round(vitals.bpm));
           line(9 + smallWidth(label), (left, top) => {
-            icon(['..#..', '.###.', '#####', '#####', '.#.#.'], left, top, vitals.heartPhase < 0.2 ? 0xff797e : 0xad525f);
+            if (vitals.bpm === 0) icon(['#####'], left, top - 2, 0xad525f);
+            else icon(['..#..', '.###.', '#####', '#####', '.#.#.'], left, top, vitals.heartPhase < 0.2 ? 0xff797e : 0xad525f);
             word(label, left + 8, top, 0xf4bcc2);
           });
         }

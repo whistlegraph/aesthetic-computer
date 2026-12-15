@@ -1,6 +1,7 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { SHIP_SEA, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface } from './bowl-ship.mjs';
+import { DROWNING_BPM } from './gait.mjs';
 import { CFG, sinkPhase } from './world.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
@@ -485,7 +486,7 @@ export class Sfx {
     return this.audio?.state === 'running' && this.audible();
   }
   // (`pan`: -1 the left ear, 1 the right.)
-  voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, pan = 0, place = null } = {}) {
+  voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, sweep = duration, attack = .008, pan = 0, place = null } = {}) {
     if (!this.ready) return;
     // 🐌 (`rate`: a replay's slow motion, client.mjs replaySounds. A sound made while it is under 1 is that much lower, longer and later, as a tape played slow.)
     const slow = this.rate || 1;
@@ -497,9 +498,9 @@ export class Sfx {
       g = a.createGain();
     o.type = type;
     o.frequency.setValueAtTime(frequency, t);
-    if (slide) o.frequency.exponentialRampToValueAtTime(frequency * slide, t + duration);
+    if (slide) o.frequency.exponentialRampToValueAtTime(frequency * slide, t + sweep / slow);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(volume, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(volume, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
     const output = this.positionedOutput(place);
     if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); o.connect(g).connect(p).connect(output); }
@@ -2264,13 +2265,18 @@ export class Sfx {
   }
   // `body`: where the chest is ({ x, y, z }); heard from the ear (SpatialTones keeps where it is), heartHeard. None: in the middle of the head, as before.
   vitals(beat, inhale, bpm, body = null) {
-    if (!this.ready) return;
+    if (!this.ready || bpm <= 0) return;
     const effort = unit((fin(bpm, 68) - 68) / 65);
     const L = this.audio.listener, ear = this.ear || (L?.positionX ? { x: L.positionX.value, y: L.positionY.value, z: L.positionZ.value } : null);
     const { gain: near, fade, place } = body ? heartHeard(body, ear) : { gain: 1, fade: 1, place: null };
     if (fade < 0.01) return; // (too far off to hear)
     if (beat) {
-      const now = this.audio.currentTime, dub = .115 - .025 * effort;
+      // At rest the sine rings low. As the beat quickens, its attack and pitch drop tighten.
+      const drive = unit((fin(bpm, 68) - 68) / (DROWNING_BPM - 68));
+      const now = this.audio.currentTime, dub = .14 - .075 * drive;
+      const hz = 78 + 102 * drive, floor = 49 + 9 * drive;
+      const attack = .021 - .018 * drive, tail = .24 - .15 * drive;
+      const sweep = .14 - .117 * drive;
       for (const [bus, full] of [[this.pulseMusic, .18 + .10 * effort], [this.pulseAir, .09 + .05 * effort]]) {
         const depth = full * near;
         const gain = bus.gain;
@@ -2280,9 +2286,9 @@ export class Sfx {
         gain.linearRampToValueAtTime(1 - depth * .65, now + dub + .012);
         gain.linearRampToValueAtTime(1, now + dub + .13);
       }
-      this.voice(112, .13, {type:'triangle', slide:.55, volume:(.068 + .04 * effort) * fade, place});
-      this.voice(172, .048, {type:'sine', slide:.72, volume:(.025 + .012 * effort) * fade, place});
-      this.voice(96, .105, {type:'triangle', slide:.65, volume:(.044 + .028 * effort) * fade, at:dub, place});
+      this.voice(hz, tail, {type:'sine', slide:floor/hz, sweep, attack, volume:(.068 + .04 * drive) * fade, place});
+      this.voice(hz * 1.5, .065 - .039 * drive, {type:'triangle', slide:.55, attack, volume:(.009 + .028 * drive) * fade, place});
+      this.voice(hz * .84, tail * .8, {type:'sine', slide:floor/hz, sweep:sweep * .8, attack, volume:(.044 + .028 * drive) * fade, at:dub, place});
     }
     if (inhale && effort > 0.15) this.wet(this.positionedOutput(place), this.audio.currentTime, 0.48, { from: 760, to: 1280, q: 0.6, volume: 0.018 * effort * fade, attack: 0.14 });
   }

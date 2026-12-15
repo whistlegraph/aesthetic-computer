@@ -5,6 +5,7 @@ import { WALK, walkBoxes } from '../bowl-walk.mjs';
 import { shipBoxes } from '../bowl-ship.mjs';
 import { command, reconcile } from '../net.mjs';
 import { Match } from '../match.mjs';
+import { stepVitals } from '../gait.mjs';
 import { fallDepth } from '../sfx.mjs';
 
 const walls = [{ ...slabOf(STAGE_HALF), round: STAGE_HALF, ship: true }, ...shipBoxes, ...walkBoxes()];
@@ -80,14 +81,30 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
   match.setWalls(walls);
   const seat = match.join(), s = match.seats[seat];
   s.player = {...swimmer(), score:13};
-  const tick = () => { match.input(seat,[input(match.tick+1)]); match.step(); };
+  const rig = {dt:1/HZ, vf:0, vs:0};
+  let peak = 0, beatsUnderwater = 0;
+  const tick = () => {
+    match.input(seat,[input(match.tick+1)]);
+    match.step();
+    const p = s.player;
+    stepVitals(rig, seat, false, false, p.health, match.tick*1000/HZ, p);
+    if (p.seaTicks <= SWIM_TICKS) assert.equal(rig.bpm, 66);
+    if (p.seaTicks === SWIM_TICKS + Math.round(.4*HZ)) assert.ok(rig.bpm > 170);
+    if (p.alive && sinkPhase(p)) {
+      peak = Math.max(peak, rig.bpm);
+      if (rig.beat) beatsUnderwater++;
+    }
+    if (p.drowned) assert.deepEqual([rig.bpm, rig.beat, rig.inhale], [0, false, false]);
+  };
   for (let i=0; i<15*HZ && s.player.alive; i++) tick();
   const p = s.player;
   assert.ok(!p.alive && p.drowned && p.fell && !p.gibbed);
   assert.equal(p.seaTicks, SWIM_TICKS + SINK_TICKS);
   assert.equal(s.deaths,1);
   assert.equal(fallDepth(p, 100, true), null);
+  assert.ok(peak >= 200 && beatsUnderwater >= 3);
   while (match.tick < p.respawnAt) tick();
+  assert.equal(Math.round(rig.bpm), 66);
   assert.ok(s.player.alive && s.player.skyEntry && s.player.reborn && !s.player.seaTicks);
   assert.equal(s.player.life,p.life+1);
   assert.equal(s.player.score,13);

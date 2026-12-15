@@ -92,6 +92,27 @@ test('the audible heartbeat ducks radio and air on the same two strokes and retu
   assert.equal(tones.length,3);
 });
 
+test('each faster heartbeat has a sharper attack, faster pitch sweep and shorter tail', () => {
+  const room = new Sfx(), tones = [];
+  room.audio = {state:'running', currentTime:0};
+  room.pulseMusic = room.pulseAir = {gain:{cancelAndHoldAtTime(){}, linearRampToValueAtTime(){}}};
+  room.voice = (hz, duration, envelope) => tones.push({hz, duration, ...envelope});
+  let last;
+  for (const bpm of [66, 105, 150, 204]) {
+    room.vitals(true, false, bpm);
+    const [lub, edge, dub] = tones.splice(0);
+    if (last) {
+      assert.ok(lub.attack < last.lub.attack && lub.duration < last.lub.duration);
+      assert.ok(lub.hz > last.lub.hz && lub.sweep < last.lub.sweep && lub.slide < last.lub.slide);
+      assert.ok(edge.volume > last.edge.volume && dub.at < last.dub.at);
+    }
+    assert.ok(dub.at + dub.duration < 60/bpm);
+    last = {lub, edge, dub};
+  }
+  room.vitals(true, true, 0);
+  assert.equal(tones.length, 0);
+});
+
 test('the bead sounds twice per shake and stays quiet at rest',()=>{
   const sfx=new Sfx(), taps=[];
   sfx.audio={state:'running',currentTime:1};

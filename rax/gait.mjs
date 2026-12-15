@@ -2,7 +2,7 @@
 //
 // A foot that is down is a place on the ground, kept until it is lifted: the body goes over it, the leg is run from the hip to it (two bones and a knee), and so it cannot slide. Which foot is down is counted by the ground covered, not the clock: a step is so many metres long at a speed (stepOf), a foot stands for so many of them (stanceOf), and the two feet are half a stride apart. Under about 2 m/s each foot stands for more than half the stride and there are always one or two down (a walk); over it less than half, and between two footfalls there is neither (a run). A foot in the air is carried from where it left the ground to where it next comes down, ahead of its hip along the way the body is truly going: so a strafe steps sideways and a walk backwards steps back, with no cycle of their own. A body that stops keeps its feet where they are, then brings them under it one at a time; one that turns where it stands steps round.
 import { bowlHeight, footing } from './skate-bowl.mjs';
-import { direction, KICK } from './world.mjs';
+import { direction, KICK, sinkPhase } from './world.mjs';
 
 export const LEG = [0.37, 0.37], HIP_HIGH = 0.74, HIP_WIDE = 0.125, ANKLE = 0.075; // (thigh and shin; how high on the trunk a hip is and how far to a side; an ankle over the sole)
 // Lift the knee first, extend the lower leg at contact, then fold it back into the gait.
@@ -131,12 +131,25 @@ export function stepRig(r, p, now, bank = null) {
   return r;
 }
 
+export const DROWNING_BPM = 204;
+
 // Run both oscillators continuously so a changing pulse never jumps a breath.
-export function stepVitals(r, seat, armed, firing, health = 100, now = r.at) {
+export function stepVitals(r, seat, armed, firing, health = 100, now = r.at, player = null) {
   // Pose smoothing caps its delta at 50 ms. Pulse follows elapsed time even on a slow display.
   const dt = Number.isFinite(now) && Number.isFinite(r.vitalsAt) ? Math.max(0, Math.min(.4, (now - r.vitalsAt) / 1000)) : r.dt;
   r.vitalsAt = now;
   const rest = 66 + (seat % 4) * 2;
+  if (player?.drowned && !player.alive) {
+    r.bpm = r.heartPhase = r.breathPhase = r.excitement = 0;
+    r.beat = r.inhale = false;
+    return;
+  }
+  if (r.bpm === 0 || (player?.reborn && player.life !== r.vitalsLife)) {
+    // The dead snapshot can fall between two rendered frames.
+    r.bpm = rest;
+    r.heartPhase = r.breathPhase = r.excitement = 0;
+  }
+  r.vitalsLife = player?.life;
   r.bpm ??= rest;
   r.heartPhase ??= (seat * 0.31) % 1;
   r.breathPhase ??= (seat * 0.47) % 1;
@@ -146,6 +159,9 @@ export function stepVitals(r, seat, armed, firing, health = 100, now = r.at) {
   const effort = Math.min(1, (speed+2*climb) / 7);
   const target = rest + (armed ? 12 : 0) + 38 * effort + 30 * r.excitement + 14 * (1 - health / 100);
   r.bpm += (target - r.bpm) * (1 - Math.exp(-dt / (target > r.bpm ? 1.15 : 5.5)));
+  // Follow the plunge itself, including when a snapshot skips part of it.
+  const sink = sinkPhase(player);
+  if (sink > 0) r.bpm = Math.max(r.bpm, rest + (DROWNING_BPM - rest) * (1 - (1 - sink) ** 4));
   r.heartPhase += dt * r.bpm / 60;
   r.breathPhase += dt * (13 + (r.bpm - rest) * 0.29) / 60;
   r.beat = r.heartPhase >= 1;
