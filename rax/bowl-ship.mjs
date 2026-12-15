@@ -557,7 +557,7 @@ export function oceanShader(wgsl) {
     ${f} dust=seaNoise(fold+${v2}(.07*t,.12*t),193.);
     ${f} soft=1.-smoothstep(-2.2,1.2,band);
     ${f} mist=soft*sqrt(soft);
-    ${f} edge=mix(smoothstep(.28,.44,mist+.83*grain+.4*dust),1.,mist);
+    ${f} edge=mix(smoothstep(.28,.44,mist+.83*grain+.4*dust),1.,mist)*(1.-smoothstep(.7,2.3,band));
     ${f} concentration=clamp(.86+.18*u+.16*w+.24*detail+.15*grain,.34,1.);
     ${f} strength=edge*concentration*smoothstep(0.,.45,t)*(1.-smoothstep(${WASH_END-5}.,${WASH_END}.,age));
     return ${v4}(ink.rgb,1.)*strength;

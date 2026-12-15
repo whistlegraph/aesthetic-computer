@@ -1,100 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Raxbox</title>
-<link rel="icon" href="/rax/box/cube.svg">
-<link rel="stylesheet" href="/rax/box/box.css">
+<link rel="icon" href="/_raxbox/rax/box/cube.svg">
+<style>
+  body { margin:0; background:#141225; overflow:hidden }
+  canvas { display:block; width:100vw; height:100dvh; touch-action:none; outline:none }
+  textarea { position:fixed; inset:0; width:1px; height:1px; opacity:0; pointer-events:none; font-size:16px }
+</style>
 <body>
-<header>
-  <h1><img src="/rax/box/cube.svg" width="27" alt="">Raxbox</h1>
-  <nav aria-label="Mode">
-    <button data-mode="studio" aria-pressed="true"><i data-icon="box"></i>Studio</button>
-    <button data-mode="walk" aria-pressed="false"><i data-icon="walk"></i>Walk</button>
-    <button data-mode="bench" aria-pressed="false"><i data-icon="bench"></i>Bench</button>
-  </nav>
-  <div class="status"><span id="backend">Starting</span><span id="fps"></span></div>
-</header>
-<main>
-  <div id="stage">
-    <div id="view" tabindex="0" aria-label="3D viewport. Drag to rotate, scroll to zoom."></div>
-    <div id="error" role="alert" hidden></div>
-    <div id="loading">Opening renderer…</div>
-    <div class="sceneName"><span id="name">Bubblegum</span><span id="counts"></span></div>
-    <div class="tools">
-      <button id="home" title="Reset view (R)" aria-label="Reset view"><i data-icon="home"></i></button>
-      <button id="snap" title="Save PNG" aria-label="Save PNG"><i data-icon="camera"></i></button>
-      <button id="wide" title="Expand viewport (F)" aria-label="Expand viewport" aria-pressed="false"><i data-icon="wide"></i></button>
-    </div>
-    <div id="dot" hidden></div>
-    <div id="walkpad" hidden><button data-key="KeyW">↑</button><button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button><button data-key="Space">Jump</button></div>
-    <div class="transport">
-      <button id="play" aria-label="Pause" title="Pause (Space)"><i data-icon="pause"></i></button>
-      <input id="seek" type="range" aria-label="Animation time" min="0" max="6" step=".01" value="0">
-      <output id="seconds" for="seek">0.0 s</output>
-      <button id="spin" aria-pressed="false" title="Turntable (T)" aria-label="Turntable"><i data-icon="spin"></i></button>
-    </div>
-  </div>
-  <aside>
-    <div id="panel">
-      <section>
-        <h2>Scene <button id="open" class="quiet" title="Open a KidLisp file"><i data-icon="open"></i>Open</button></h2>
-        <input type="file" hidden id="file" accept=".lisp,.kidlisp,.txt">
-        <div id="choices">
-          <button data-scene="goo"><img alt="">Bubblegum</button>
-          <button data-scene="model"><img alt="">Hermit</button>
-          <button data-scene="blocks"><img alt="">Blocks</button>
-          <button data-scene="pool"><img alt="">Dye pool</button>
-          <button data-scene="input" hidden><i data-icon="file"></i>Local file</button>
-        </div>
-        <button id="edit" class="full"><i data-icon="code"></i>Edit KidLisp</button>
-      </section>
-      <section id="walkPanel" hidden>
-        <h2>Walk</h2>
-        <p>WASD to move, drag to look around, Space to jump.</p>
-        <div class="row"><button id="drop">Drop ball</button><button id="clear">Clear balls</button></div>
-        <output id="position"></output>
-      </section>
-      <section id="benchPanel" hidden>
-        <h2>Benchmark</h2>
-        <p>One second to warm up, then a six-second camera pass.</p>
-        <button class="full primary" id="run">Run benchmark</button>
-        <progress id="progress" hidden max="7"></progress>
-        <div id="result" aria-live="polite"></div>
-        <button id="report" class="full" hidden>Save results</button>
-      </section>
-      <section id="poolPanel" hidden>
-        <h2>Pool <button class="quiet" id="sound" aria-pressed="false">Sound off</button></h2>
-        <label>Dye<select id="ink"></select></label>
-        <div class="row"><button id="pour">Spout</button><button id="drain">Drain</button></div>
-        <output id="timer"></output>
-      </section>
-      <section id="lightPanel">
-        <h2>Room</h2>
-        <label>Walls<select id="walls"><option>Cornell</option><option>Neutral</option></select></label>
-        <label>Light position<output id="lampValue">0.0 m</output></label>
-        <input id="lamp" aria-label="Light position" type="range" min="-1.9" max="1.9" step=".1" value="0">
-        <label>Floor grid<input type="checkbox" id="grid"></label>
-      </section>
-      <section>
-        <h2>Renderer</h2>
-        <label id="matLabel">Finish<select id="material">
-          <option value="">As written</option><option>plain</option><option>gloss</option><option>iridescent</option><option>emissive</option><option>metal</option>
-        </select></label>
-        <label id="fieldLabel">Smooth goo<input id="fields" type="checkbox" checked></label>
-        <label>Wireframe<input id="wire" type="checkbox"></label>
-        <label>Resolution<select id="density"><option value=".5">½ ×</option><option selected value="1">1 ×</option><option value="2">2 ×</option></select></label>
-        <output id="resolution"></output>
-      </section>
-    </div>
-    <div id="editor" hidden>
-      <h2><button id="back" class="quiet">← Scene</button>KidLisp</h2>
-      <textarea id="source" spellcheck="false" wrap="off" aria-label="KidLisp source" autocapitalize="off" autocomplete="off"></textarea>
-      <output id="notice" aria-live="polite"></output>
-      <div class="row"><button id="undo">Original</button><button class="primary" id="save">Save .lisp</button></div>
-    </div>
-  </aside>
-</main>
-<script type="module" src="/rax/box/client.mjs"></script>
+<script type="module" src="/_raxbox/rax/box/client.mjs"></script>
 </body>
 </html>

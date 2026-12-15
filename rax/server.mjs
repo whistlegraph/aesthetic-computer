@@ -1125,7 +1125,16 @@ export function createRaxServer({
     guestsOf: (drone) => [...connections].filter((m) => !m.handle && !m.accountId && String(m.droneName || '').toLowerCase() === drone && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws })),
     keeps: (handle) => !!handle && handle.toLowerCase() === keeper,
   });
+  let localBox;
   const handle = async (req, res) => {
+    // Local renderer mode. Neither a public room nor a client connection.
+    if (/^\/(?:~raxbox(?:~|$)|_raxbox\/)/.test(req.url) &&
+        /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(req.headers.host || '') &&
+        ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
+        !req.headers['x-forwarded-for'] && !req.headers.forwarded) {
+      localBox ??= (await import('./box/server.mjs')).raxboxHandler();
+      return localBox(req,res);
+    }
     let url;
     try {
       url = new URL(req.url, 'http://localhost');

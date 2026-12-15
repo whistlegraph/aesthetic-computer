@@ -1,9 +1,10 @@
+import { LensWater } from '../lens-water.mjs';
 import { model } from '../paint.mjs';
 import { keyOf } from '../textures.mjs';
 import { W, H, D } from './space.mjs';
 import { WALK } from '../bowl-walk.mjs';
 import { bowlHeight, bowlRings } from '../skate-bowl.mjs';
-import { DYE_LAYER, FULL_AT, DRAIN_AT, WASH_END, voyage, drainStrength } from '../bowl-ship.mjs';
+import { DYE_LAYER, bowlSurface, FULL_AT, DRAIN_AT, WASH_END, voyage, drainStrength } from '../bowl-ship.mjs';
 import { paintDrain, paintPoolClock, paintJet, paintDyePipe, paintWash, poolInk, BowlDye } from '../bowl-wash.mjs';
 import { WaterSynth, ringDrain } from '../water-sfx.mjs';
 
@@ -104,6 +105,13 @@ export class Cornell {
 // Use the same wash mesh, clock, pipe and shader as the live bowl.
 export class Pool {
   dye = new BowlDye();
+  glass = new LensWater();
+  wet(lens,p,age,cycle,eye) {
+    const level=bowlSurface(age,eye.x,eye.z);
+    this.glass.dye=this.dye;
+    lens.spray=this.glass.frame('pool',age,eye,p,level,{wash:{age,cycle}},null,[]);
+    lens.water=Math.max(0,Math.min(1,4*(level-eye.y)));
+  }
   basin = model(mesh => {
     paintDrain(mesh);
     const rings=[...bowlRings(WALK.inner),WALK.outer];

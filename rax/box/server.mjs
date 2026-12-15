@@ -6,7 +6,7 @@ import { extname, resolve, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const routes = new Set(['/', '/~goo', '/~model', '/~blocks', '/~pool', '/raxbox~pool', '/raxbox', '/raxbox~goo', '/raxbox~model', '/raxbox~blocks']);
+const routes = new Set(['/', '/~goo', '/~model', '/~blocks', '/~pool', '/~raxbox', '/~raxbox~pool', '/~raxbox~goo', '/~raxbox~model', '/~raxbox~blocks', '/raxbox~pool', '/raxbox', '/raxbox~goo', '/raxbox~model', '/raxbox~blocks']);
 const types = { '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.lisp': 'text/plain', '.svg': 'image/svg+xml' };
 
 // Serve only the transitive static imports of these trusted local modules.
@@ -21,16 +21,16 @@ function assets() {
     for (const [, spec] of readFileSync(file, 'utf8').matchAll(/^(?:import|export)\s+(?:[^;'"\n]+?\s+from\s+)?['"](\.[^'"]+)['"]/gm))
       add(posix.join(posix.dirname(url), spec));
   }
-  for (const file of ['index.html', 'box.css', 'cube.svg', 'client.mjs']) add('/rax/box/' + file);
+  for (const file of ['index.html', 'cube.svg', 'client.mjs']) add('/rax/box/' + file);
   for (const name of ['goo', 'hermit', 'blocks']) add('/rax/examples/' + name + '.lisp');
   return files;
 }
 
-export function createRaxbox(sourcePath) {
+export function raxboxHandler(sourcePath) {
   const files = assets();
   if (sourcePath) files.set('/input.lisp', resolve(sourcePath));
-  return createServer((req, res) => {
-    const path = req.url.split('?')[0];
+  return (req, res) => {
+    const path = req.url.split('?')[0].replace(/^\/_raxbox\//,'/');
     const file = files.get(routes.has(path) ? '/rax/box/index.html' : path);
     const reject = (status) => { res.writeHead(status); res.end(); };
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) return reject(403);
@@ -47,8 +47,10 @@ export function createRaxbox(sourcePath) {
       });
       res.end(data);
     });
-  });
+  };
 }
+
+export const createRaxbox = sourcePath => createServer(raxboxHandler(sourcePath));
 
 export function startRaxbox(sourcePath = process.argv[2]) {
   const app = createRaxbox(sourcePath);

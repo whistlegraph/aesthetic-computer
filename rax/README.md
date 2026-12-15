@@ -142,7 +142,9 @@ on both machines. `PORT` overrides 8787.
 
 Run `npm run raxbox` and open [Raxbox](http://127.0.0.1:60313/).
 Pass a KidLisp object with `npm run raxbox -- path/to/model.lisp`.
-The server listens on loopback. Edits stay in the tab until you download
+The local RAX server also runs the mode at `/~raxbox`. Press 1–4 to
+switch scenes, Tab for tools, E to edit and P to save a clean frame.
+The controls share the RAX renderer. Edits stay in the tab until you download
 a copy. No account, game session or publishing service is involved.
 
 - **Studio** opens [Bubblegum](examples/goo.lisp), [Hermit](examples/hermit.lisp)
@@ -155,7 +157,8 @@ a copy. No account, game session or publishing service is involved.
   Save results to compare frame intervals, resolution and renderer settings.
 - **[Dye pool](http://127.0.0.1:60313/~pool)** previews the Raxbowl water
   shader. Pick a CSS color and press Spout or Drain to jump to that event.
-  Enable sound to hear the bell and the drain. Each 60-second cycle reaches
+  Press Dip to surface with dyed drops on the lens. Enable sound for the
+  bell and the drain. Each 60-second cycle reaches
   full depth at 12 seconds, holds for 30, and drains from 42 to 58 seconds.
   Every player sees the same color for a given cycle.
 
