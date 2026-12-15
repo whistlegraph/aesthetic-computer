@@ -103,8 +103,8 @@ import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=2535eb5c28e1";
-import * as decemberBaby from "../lib/december-baby.mjs?v=b5f4cfe4e41e";
-import * as aeselGuide from "../lib/aesel-guide.mjs?v=280c4c723688";
+import * as decemberBaby from "../lib/december-baby.mjs?v=1ef6863c7008";
+import * as aeselGuide from "../lib/aesel-guide.mjs?v=674223ccdab5";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
@@ -7666,7 +7666,7 @@ function paint($) {
 
     const profileGuide = profileAction === "profile" ? ["your @handle is an address", "this one's your corner\nof the computer"]
       : profileAction === "set-handle" ? "pick your handle" : "check your email";
-    curtain?.claim("profile", profile.btn.box, profileGuide, profileAction === "profile" ? "profile" : profileAction === "set-handle" ? "handle" : undefined);
+    curtain?.claim("profile", profile.btn.box, profileGuide, profileAction === "profile" ? "me" : profileAction === "set-handle" ? "handle" : undefined);
     // 🤖 An agent linked to this handle stands after it, in the prompt's own pixels (lib/agent-mark.mjs).
     agentsLinked = linkAgents(profile && profileAction === "profile" ? $.handle?.() : null);
     if (profile && agentsLinked) {

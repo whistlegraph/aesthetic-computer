@@ -405,12 +405,16 @@ export function drawBubble($, spot, landing) {
   }
 }
 
+// Three pixels for the tail, one for the border and four of paper around the words.
+const inset = 3 + 1 + 4, margin = 4;
+export function captionWidth(screen) {
+  return Math.min(screen.width - 2 * (inset + margin) - 1, 208);
+}
+
 export function captionLayout(screen, message, width, landing, regions, held, piece, wordColors) {
   const occupied = [...regions, landing];
-  // Three pixels for the tail, one for the border, and four of paper round the words on every side (2026-12-03, @jeffrey: "needs proper padding, uniform with the text on all sides").
-  const PAD = 4, inset = 3 + 1 + PAD;
   const gap = 5;
-  const maxWidth = Math.min(screen.width - 2 * (inset + gap) - 1, 144);
+  const maxWidth = captionWidth(screen);
   for (const wrap of [maxWidth, Math.floor(maxWidth * 0.67), Math.floor(maxWidth * 0.45)]) {
     const lines = wrapCaption(message, width, wrap, piece, wordColors);
     if (!lines.length) continue;
@@ -419,7 +423,7 @@ export function captionLayout(screen, message, width, landing, regions, held, pi
       const h = rows * 10 - 1 + 2 * inset; // (the last line is nine tall with its shadow, not ten)
       const spot = placeMarker(screen.width, screen.height, {
         x: Math.round(landing.x + (landing.w - w) / 2), y: landing.y - h - 3, w, h,
-      }, occupied, gap);
+      }, occupied, gap, { safeX: margin, safeY: margin });
       if (!spot) continue;
       const pageTime = (SPELL + HOLD) / Math.ceil(lines.length / rows);
       const index = Math.min(Math.ceil(lines.length / rows) - 1, Math.floor(held / pageTime));

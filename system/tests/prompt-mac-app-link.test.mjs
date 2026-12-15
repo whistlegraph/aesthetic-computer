@@ -118,7 +118,7 @@ test("Aesel names the desktop piece at the link", t => {
   for (let step = 0; step < 80 && !landed; step++) { now += 50; landed = frame() === "mac-app"; }
   assert.ok(landed, "it reaches the link");
   for (let step = 0; step < 40; step++) { now += 50; frame(); }
-  assert.equal(text, [..."EnterdesktoptogettheMacapp."].map(ch => ch + ch).join(""));
+  assert.equal(text, [..."desktoptogettheMacapp."].map(ch => ch + ch).join(""));
   assert.equal(colored, "desktop");
   aesel.rest(api);
 });

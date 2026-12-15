@@ -26,14 +26,21 @@ test("the angel follows current guide tags and keeps its moving letters and shad
         text += ch;
       },
     };
-    const api = { screen: { width, height }, ink: () => pen, box() {}, send() {},
+    let paper;
+    const api = { screen: { width, height }, send() {},
+      ink(...color) {
+        paper = !bubble && color.join() === "22,25,46,247";
+        return pen;
+      },
+      // The rounded body is painted in horizontal strips before the tail.
+      box(x, y, w, h) {
+        if (!paper) return;
+        bubble ??= { x, y, w, h };
+        bubble.x = Math.min(x, bubble.x);
+        bubble.w = Math.max(w, bubble.w);
+        bubble.h = y + h - bubble.y;
+      },
       text: { box: () => ({ box: { width: 4 } }) } };
-    api.ink = (...color) => {
-      if (color.join() === "22,25,46,247") return {
-        box(x, y, w, h) { if (w > 5 && h > 5) bubble = { x, y, w, h }; return pen; },
-      };
-      return pen;
-    };
     function frame() {
       text = ""; bubble = null;
       angel.paint(api, pack.taken, badge);
@@ -131,8 +138,8 @@ test("Aesel comes up a hole in the caret, stands clear of what it names, and goe
   for (let step = 0; step < 60 && !landedAt; step++) { now += 50; if (frame() === "prompt") landedAt = now; }
   assert.ok(landedAt, "it reaches its first stop");
   for (let step = 0; step < 30; step++) { now += 50; frame(); }
-  assert.equal(text, [..."Enterlaklokheretochat."].map(ch => ch + ch).join("")); // each glyph and its shadow, out of its mouth
-  assert.equal(colored, "laklok");
+  assert.equal(text, [..."Entercommanduphere!Suchas."].map(ch => ch + ch).join(""));
+  assert.equal(colored, "", "the examples start after Aesel leaves the corner");
   const heldFrames = new Set(), positions = new Set();
   for (let step = 0; step < 22; step++) {
     now += 50; frame();
@@ -141,12 +148,82 @@ test("Aesel comes up a hole in the caret, stands clear of what it names, and goe
   }
   assert.ok(heldFrames.size >= 2, "a standing mood keeps animating");
   assert.equal(positions.size, 1, "the idle variation stays planted");
+  assert.equal(text, [..."Entercommanduphere!Suchas..."].map(ch => ch + ch).join(""));
   now += 4000; frame(); now += 1200; frame(); // on to the next stop
   assert.ok(sprite);
   assert.ok(aesel.recall(api, home));
   for (let step = 0; step < 20; step++) { now += 50; if (!aesel.recall(api, home)) break; }
   assert.equal(aesel.recall(api, home), false);
   assert.equal(aesel.isAway(), false);
+});
+
+test("Aesel teaches Enter once at the caret, then runs the whole tour unaided", t => {
+  let now = 0, ink, text, command, handle = "@pixel.fox";
+  t.mock.method(performance, "now", () => now);
+  const home = { x: 6, y: 18, w: 7, h: 9 };
+  const pack = createPack(192, 320);
+  pack.claim("mimes", { x: 80, y: 290, w: 32, h: 20 }, "browse", "mime");
+  pack.claim("prompt", home, "type here", "laklok");
+  pack.claim("rax", { x: 160, y: 288, w: 32, h: 32 }, "downstairs", "rax");
+  pack.claim("profile", { x: 6, y: 298, w: 64, h: 16 }, "your handle", "me");
+  const pen = { box() { return pen; }, write(ch, { x, y }) {
+    assert.ok(x >= 0 && x + 4 <= 192 && y >= 0 && y + 7 <= 320);
+    if (ink !== "9,13,23") text += ch;
+    if (ink === "140,230,110") command += ch;
+  } };
+  const api = { screen: { width: 192, height: 320 }, box() {}, paste() {},
+    text: { box: () => ({ box: { width: 4 } }) }, handle: () => handle,
+    ink(...rgb) { ink = rgb.join(); return pen; } };
+  function frame() {
+    text = command = "";
+    return aesel.paint(api, pack.taken, home);
+  }
+  aesel.rest();
+  t.after(() => aesel.rest());
+  const stops = [];
+  let last;
+  for (now = 0; now <= 20000; now += 100) {
+    const stop = frame();
+    if (!stop || stop === last) continue;
+    last = stop;
+    now += 2600; // Let the letters and the opening dots land.
+    assert.equal(frame(), stop);
+    stops.push([stop, command, text]);
+    if (stop === "profile") {
+      handle = null;
+      frame();
+      assert.equal(text, "meforyourprofile.");
+    }
+  }
+  assert.deepEqual(stops, [
+    ["prompt", "", "Entercommanduphere!Suchas..."],
+    ["rax", "", "raxforRandomAccessXYZ"],
+    ["profile", "me", "meforyourprofile.Also@aesthetic.computer/@pixel.fox!"],
+    ["mimes", "mime", "mimetobrowsemedia."],
+    ["prompt", "laklok", "lakloktochat."],
+  ]);
+});
+
+test("Aesel trots through several complete strides on a long crossing", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const home = { x: 6, y: 10, w: 6, h: 9 };
+  const targets = [{ id: "rax", piece: "rax", x: 444, y: 210, w: 32, h: 32 }];
+  const frames = [], positions = [];
+  const pen = { box() { return pen; } };
+  const api = { screen: { width: 480, height: 248 }, ink: () => pen,
+    paste(sprite, x) { frames.push(sprite); positions.push(x); } };
+  aesel.rest();
+  t.after(() => aesel.rest());
+  aesel.paint(api, targets, home);
+  for (now = 600; now < 1500; now += 75) {
+    assert.equal(aesel.paint(api, targets, home), null);
+  }
+  assert.equal(new Set(frames.slice(0, 4)).size, 4);
+  for (let i = 4; i < 12; i++) {
+    assert.equal(frames[i], frames[i - 4]);
+    assert.ok(positions[i] > positions[i - 1]);
+  }
 });
 
 test("Aesel matches rax to its initials and colors each axis across wrapped lines", t => {
@@ -169,11 +246,31 @@ test("Aesel matches rax to its initials and colors each axis across wrapped line
   now = 2600;
   assert.equal(frame(), "rax");
   assert.ok(rows.size > 1);
-  assert.equal(letters.join(""), "EnterraxforRandomAccessXYZ");
+  assert.equal(letters.join(""), "raxforRandomAccessXYZ");
   const pink = "255,95,240", yellow = "255,230,0", red = "255,58,58";
   assert.deepEqual(accents, [["r", pink], ["a", yellow], ["x", red], ["R", pink],
     ["A", yellow], ["X", red], ["Y", "70,255,70"], ["Z", "91,140,255"]]);
   aesel.rest();
+});
+
+test("on a narrow prompt Aesel wraps the address at the slash", t => {
+  let now = 0, shadow;
+  t.mock.method(performance, "now", () => now);
+  const home = { x: 6, y: 10, w: 6, h: 9 };
+  const targets = [{ id: "profile", piece: "me", x: 6, y: 180, w: 80, h: 14 }];
+  const lines = new Map();
+  const pen = { box() { return pen; }, write(ch, { y }) {
+    if (!shadow) lines.set(y, (lines.get(y) || "") + ch);
+  } };
+  const api = { screen: { width: 128, height: 200 }, box() {}, paste() {},
+    handle: () => "@abcdefghijklmnop", text: { box: () => ({ box: { width: 4 } }) },
+    ink(...rgb) { shadow = rgb.join() === "9,13,23"; return pen; } };
+  aesel.rest();
+  t.after(() => aesel.rest());
+  aesel.paint(api, targets, home);
+  now = 600; aesel.paint(api, targets, home);
+  now = 3200; aesel.paint(api, targets, home);
+  assert.deepEqual([...lines.values()], ["meforyourprofile.", "aesthetic.computer/", "@abcdefghijklmnop!"]);
 });
 
 test("the docked fairy marks only the selected autocomplete result and follows navigation", () => {

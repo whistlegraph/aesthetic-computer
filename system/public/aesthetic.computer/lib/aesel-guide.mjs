@@ -10,12 +10,12 @@
 
 import { placeMarker } from "./hud-pack.mjs";
 import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
-import { HOP, SPELL, HOLD, glyphWidth, spell, drawBubble, captionLayout } from "./december-baby.mjs?v=b5f4cfe4e41e"; // (stamped: an older cached copy lacks these exports)
+import { SPELL, HOLD, glyphWidth, spell, drawBubble, captionWidth, captionLayout } from "./december-baby.mjs?v=1ef6863c7008";
 
 const RGB = PALETTE.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
 const MOUTH = { x: 23, y: 18 }; // facing right, in frame pixels
 const OPEN = 240, RISE = 320, CLOSE = 220; // the hole opening, Aesel coming up it, the hole closing
-const HOME_RUN = 280, DIVE = 140;
+const TROT_FRAME = 75, HOME_RUN = 280, DIVE = 140;
 const MOODS = ["point", "happy", "wonder", "laugh", "shy", "wave", "sleepy"];
 const STANDING = ["idle", "talk", "point", "happy", "wonder", "laugh", "shy", "wave", "sleepy"];
 
@@ -102,7 +102,7 @@ const rainbow = (h) => {
 };
 
 const pieceHints = {
-  laklok: "here to chat",
+  laklok: "to chat",
   notepat: "to play music",
   commits: "to see recent edits",
   desktop: "to get the Mac app",
@@ -111,7 +111,7 @@ const pieceHints = {
   mail: "to open your inbox",
   wallet: "to see your balance",
   handle: "to choose your handle",
-  profile: "to see your profile",
+  me: "for your profile",
   login: "to sign in",
   signup: "to get a handle",
 };
@@ -125,13 +125,34 @@ const raxColors = {
   XYZ: [red, [70, 255, 70], [91, 140, 255]],
 };
 
-// 🪄 The tour, as the drone keeps it.
-const state = { out: null, at: null, target: null, mood: "point", stop: 0, since: 0, saying: "", left: false };
+function caption($, target, width, held) {
+  const { piece } = target;
+  if (target.id === "prompt" && state.stop === 1) {
+    const dots = Math.max(0, Math.min(3, Math.floor((held - SPELL) / 300)));
+    return "Enter command up here!\nSuch as" + ".".repeat(dots);
+  }
+  if (piece === "rax") return "rax for Random Access XYZ";
+  const hint = pieceHints[piece];
+  const line = `${piece}${hint ? " " + hint : ""}.`;
+  const handle = piece === "me" && $.handle?.();
+  if (!handle) return line;
+
+  // Keep the handle intact on narrow screens, even if the address needs two lines.
+  const domain = "aesthetic.computer/", name = `${handle}!`, prefix = "Also @ ";
+  const measure = (s) => [...s].reduce((n, ch) => n + width(ch), 0);
+  const room = captionWidth($.screen) - measure(domain);
+  const nameWidth = measure(name);
+  const split = nameWidth > room;
+  const lead = measure(prefix) + (split ? 0 : nameWidth) <= room ? prefix : "";
+  return `${line}\n${lead}${domain}${split ? "\n" : ""}${name}`;
+}
+
+const state = { out: null, at: null, target: null, mood: "point", stop: 0, since: 0, left: false };
 let pose = null; // the body's box on screen, and which way it faces
 let back = null; // the run home: { from, since }
 let hole = null; // { opensAt, closesAt }
 
-export function isAway() { return pose !== null; }
+export function isAway() { return state.out !== null; }
 
 // How open the hole is, 0 (the caret's socket) to 1.
 function openness(now) {
@@ -197,6 +218,8 @@ export function paint($, regions, home) {
   const targets = regions.filter((r) => r.piece && r.w > 0 && r.h > 0);
   if (!targets.length || !home) { rest($); return null; }
   const u = unit(screen);
+  // The caret can be claimed after other controls, but always opens the tour.
+  const first = targets.find((r) => r.id === "prompt") ?? targets[0];
   const size = { w: BODY.w * u, h: BODY.h * u };
 
   // ⛏️ Out of the glowing caret first: it opens, and Aesel comes up running.
@@ -206,7 +229,7 @@ export function paint($, regions, home) {
   }
   const up = now - state.out - OPEN;
   if (up >= 0 && !state.at) {
-    const spot = inHole(holeRect(home, u, screen, 1), u), first = targets[0];
+    const spot = inHole(holeRect(home, u, screen, 1), u);
     state.left = first.x + first.w / 2 < spot.x + (BODY.x + BODY.w / 2) * u;
     const fx = state.left ? SIZE - BODY.x - BODY.w : BODY.x;
     pose = { x: spot.x + fx * u, y: spot.y + BODY.y * u, ...size };
@@ -219,16 +242,14 @@ export function paint($, regions, home) {
   if (!state.at) { state.at = { x: pose.x, y: pose.y }; hole.closesAt = now + 160; }
 
   // Next stop.
-  if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.id === state.target.id && t.piece === state.target.piece)) {
+  if (!state.target || now - state.since >= state.run + SPELL + HOLD || !targets.some((t) => t.id === state.target.id && t.piece === state.target.piece)) {
     const last = targets.findIndex((t) => t.id === state.target?.id);
-    const next = targets[(last + 1) % targets.length];
-    const hint = pieceHints[next.piece];
-    state.saying = next.piece === "rax" ? "Enter rax for Random Access XYZ"
-      : `Enter ${next.piece}${hint ? " " + hint : ""}.`;
+    const next = state.target ? targets[(last + 1) % targets.length] : first;
     state.stop += 1;
     state.from = state.at;
     state.target = next;
     state.since = now;
+    state.run = null;
     state.mood = next.id === "signup" ? "wave" : MOODS[state.stop % MOODS.length];
   }
   const target = (state.target = targets.find((t) => t.id === state.target.id) || state.target); // follow moving buttons
@@ -239,12 +260,16 @@ export function paint($, regions, home) {
   }, regions, 2 * u);
   if (!landing) { rest($); return null; }
   const to = landing;
-  const t = Math.min(1, (now - state.since) / HOP), e = ease(t);
-  const dist = Math.hypot(to.x - state.from.x, to.y - state.from.y);
-  const leaping = t < 1 && dist > screen.width * 0.4;
-  const lift = leaping ? Math.sin(Math.PI * t) * Math.min(state.from.y * 0.5, 30 * u, 12 + dist * 0.2) : 0;
+  // Choose whole strides once, so moving controls can't change the beat mid-run.
+  if (state.run === null) {
+    const distance = Math.hypot(to.x - state.from.x, to.y - state.from.y);
+    const strides = Math.min(4, 1 + Math.round(distance / 100));
+    state.run = strides * 4 * TROT_FRAME;
+  }
+  const age = now - state.since, held = age - state.run;
+  const t = Math.min(1, age / state.run), e = (t + ease(t)) / 2;
   const x = Math.round(lerp(state.from.x, to.x, e));
-  const runY = Math.round(lerp(state.from.y, to.y, e) - lift);
+  const runY = Math.round(lerp(state.from.y, to.y, e));
   const y = $.display?.safeTop ? Math.max($.display.safeTop + 2 * u, runY) : runY;
   state.at = to;
   const landed = t >= 1;
@@ -253,23 +278,21 @@ export function paint($, regions, home) {
   let name;
   if (!landed) {
     if (Math.abs(to.x - state.from.x) > 2) state.left = to.x < state.from.x;
-    name = leaping && t > 0.2 && t < 0.8 ? (t < 0.5 ? "tuck" : "leap") : `run${Math.floor(now / 90) % 4}`;
+    name = `run${Math.floor(age / TROT_FRAME) % 4}`;
   } else {
     state.left = target.x + target.w / 2 < x + size.w / 2;
-    const held = now - state.since - HOP;
     // Every held stance has a second frame. Blink briefly between poses;
     // groundEffects keeps planted hooves down across the frame change.
     name = held < SPELL * 0.9 ? (Math.floor(held / 110) % 2 ? "talk" : "idle")
       : (held - SPELL * 0.9) % 960 >= 790 ? "blink" : state.mood;
   }
   pose = { x, y, ...size };
-  groundEffects($, name, state.left, x, y, u, lift, now);
+  groundEffects($, name, state.left, x, y, u, 0, now);
   draw($, name, state.left, x, y, u);
 
   if (landed) {
-    const held = now - state.since - HOP;
     const width = (ch) => glyphWidth($.text, ch);
-    const layout = captionLayout(screen, state.saying, width, landing, regions, held, target.piece,
+    const layout = captionLayout(screen, caption($, target, width, held), width, landing, regions, held, target.piece,
       target.piece === "rax" ? raxColors : undefined);
     if (layout) {
       glisten($, target, held, u);
@@ -290,7 +313,7 @@ export function paint($, regions, home) {
 // 🏃 Home: the hole opens again, Aesel runs back to it and goes down, and it
 // closes to the caret. False once it is over.
 export function recall($, home, occupied = false) {
-  if (!pose || !home) return false;
+  if (!pose || !home) { rest(); return false; }
   const now = performance.now(), u = unit($.screen);
   if (!back) {
     back = { from: { ...pose }, since: now };
@@ -331,6 +354,7 @@ export function rest() {
   planted = {};
   pose = back = hole = null;
   state.out = null;
+  state.stop = 0;
   state.at = state.target = null;
 }
 
