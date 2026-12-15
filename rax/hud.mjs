@@ -14,7 +14,7 @@ export function activeSpeechWord(vox) {
 export function overheadChat(chat, room, member) {
   const vox = chat?.vox ?? chat?.captionTail, line = vox?.line;
   if (!room || !(member?.seat >= 0) || !line || line.room !== room ||
-      line.seat !== member.seat || !chat.lines?.includes(line) ||
+      line.seat !== member.seat || (!vox.local && !chat.lines?.includes(line)) ||
       (line.handle || null) !== (member.handle || null) ||
       (!line.handle && line.name !== member.name)) return null;
   const words = line.vox?.words, word = words?.[vox.word], t = vox.seconds;

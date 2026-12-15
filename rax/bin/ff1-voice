@@ -1,0 +1,15 @@
+#!/bin/bash
+# One existing FF1 dev-player session. No new debug port or browser permission.
+# Alongside this file: ff1-voice.py, zipformer/{encoder,decoder,joiner}.onnx,
+# zipformer/tokens.txt (streaming-zipformer-en-2023-06-26, int8, left-128), lib/
+# containing sherpa-onnx 2.0.4, NumPy and websocket-client for the device Python.
+# Run as feralfile. --start listens now, otherwise hold R3 for 1.2 seconds.
+set -eu
+cd "$(dirname "$0")"
+pid=$(ps -C feral-display -o pid=,args= | awk '/ --cef / && !/--type=/ && /--remote-debugging-port=0/{print $1;exit}')
+test -n "$pid" || { echo 'No active FF1 development player' >&2; exit 1; }
+port=$(head -1 "$HOME"/.state/player/browser/*/DevToolsActivePort)
+uid=$(id -u)
+exec sudo -n nsenter --target "$pid" --net --setuid "$uid" --setgid "$(id -g)" \
+  env HOME="$HOME" XDG_RUNTIME_DIR="/run/user/$uid" PYTHONPATH="$PWD/lib" OPENBLAS_NUM_THREADS=1 \
+  /usr/bin/python3 -B ff1-voice.py "$port" "$@"

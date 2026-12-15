@@ -57,7 +57,7 @@ import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { trackMotion } from './hop-preview.mjs';
 import { MicMeter, openFF1Mic } from './mic-meter.mjs';
-import { VoiceAsk, WakeListener } from './voice-ask.mjs';
+import { VoiceAsk, WakeListener, LiveSpeech, connectFF1Voice } from './voice-ask.mjs';
 import { VoiceTape } from './voice-tape.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -6489,11 +6489,33 @@ const volumeHud = new VolumeHud();
 const macDesktop = /\bAestheticMac\b/.test(navigator.userAgent) ||
   (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2);
 const macMic = macDesktop && !ff1Player ? new MicMeter() : null;
-let micGrant = null, micEvents = null, micLevel = null, micCaption = null, micPageHidden = false;
+let micGrant = null, micEvents = null, micLevel = null, micPageHidden = false;
 // 🎙️ Hands-free Aesel (voice-ask.mjs): `/voice` in chat, for the keeper. "aesel …" and a pause makes an ask,
 // and its recording (voice-tape.mjs) is posted once the room grants it (`ask-tape`).
 const aeselNote = text => { chatLog = [...chatLog, { at: performance.now(), room, handle: null, name: 'Aesel', seat: -1, text }].slice(-8); };
 let voiceCaption = null, askTape = null;
+const liveSpeech = new LiveSpeech();
+let ff1Listening = false;
+function submitVoiceAsk(ask, tape) {
+  send({ type: 'say', text: ('aesel ' + ask).slice(0, CHAT_MAX), voice: true, ...(tape && { tape }) });
+}
+if (ff1Player && !secondPlayer) Object.defineProperty(window, 'raxFF1Voice', {
+  value: options => connectFF1Voice(options, {
+    update(data) {
+      ff1Listening = !!data;
+      micLevel = data?.level ?? null;
+      if (!data) liveSpeech.clear();
+      else if (data.text) liveSpeech.hear(data.text);
+    },
+    cue(which) {
+      if (which === 'heard') sfx.aeselHeard();
+      else if (which === 'taken') sfx.aeselTaken();
+      else if (which === 'sleep') sfx.aeselSleep();
+      else sfx.aeselLetGo();
+    },
+    ask: ask => submitVoiceAsk(ask),
+  }),
+});
 const voiceTape = ff1Player ? null : new VoiceTape({ stream: () => macMic?.session?.stream || null });
 const voiceAsk = ff1Player ? null : new VoiceAsk({
   native: macMic && window.webkit?.messageHandlers?.acCaptions ? macMic : null,
@@ -6508,7 +6530,7 @@ const voiceAsk = ff1Player ? null : new VoiceAsk({
       voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 3000 };
       const taken = voiceTape.take();
       askTape = taken && { ...taken, tape: Math.random().toString(36).slice(2, 12), until: performance.now() + 20000 };
-      send({ type: 'say', text: ('aesel ' + ask).slice(0, CHAT_MAX), voice: true, ...(askTape && { tape: askTape.tape }) });
+      submitVoiceAsk(ask, askTape?.tape);
     },
     onCancel: () => { sfx.aeselLetGo(); voiceTape.take(); voiceCaption = null; },
   }),
@@ -6534,7 +6556,7 @@ function setMicIdentity(member) {
   if (micGrant === (grant || null)) return;
   macMic?.setEnabled(false);
   micEvents?.close(); micEvents = null;
-  micTalkAt = 0; micLevel = null; micCaption = null;
+  micTalkAt = 0; micLevel = null; liveSpeech.clear(); ff1Listening = false;
   micGrant = grant || null;
   syncMic();
 }
@@ -6556,14 +6578,14 @@ function syncMic() {
   if (!visible) {
     micTalkAt = 0;
     micEvents?.close(); micEvents = null;
-    micLevel = null; micCaption = null;
+    micLevel = null; liveSpeech.clear(); ff1Listening = false;
   } else if (ff1Mixer && !micEvents) {
     micEvents = openFF1Mic(micGrant, level => { micLevel = level; }, acceptCaption);
   }
 }
 function acceptCaption(detail) {
   const text = typeof detail?.text === 'string' ? detail.text.trim() : '';
-  if (micVisible() && text) micCaption = {text, until:performance.now()+6500};
+  if (micVisible() && text) liveSpeech.hear(text);
   voiceAsk?.caption(detail);
 }
 window.addEventListener('ac:caption', ({detail}) => acceptCaption(detail));
@@ -8407,8 +8429,11 @@ function step(now, xr) {
   const feedCamera = !xr && episodePicture?.camera;
   const captionsVisible = crew && !xr && sheetOpen && sheetShown && !down && !(feedCamera && cleanEpisode);
   // 🗣️ (No episode playing: a line being said aloud is subtitled as an episode's are, low under the arms, its words lit one by one as they are said.)
+  const micVox = micVisible() && !voxLine && !captionsVisible && !xr && !down
+    ? liveSpeech.frame(now, room, seat, selfMember?.handle) : null;
+  const speaking = voxLine?.voice ? { line: voxLine.line, word: voxLine.wordIndex } : micVox;
   const episodeHud = captionsVisible ? episodeGraphics(crew, episodePicture.tick, HZ, feedCamera ? crew.filmedAt : undefined)
-    : voxLine?.voice && !xr && sheetOpen && sheetShown && !down ? { text: voxLine.line.text, speaker: voxLine.line.handle ? '@' + voxLine.line.handle : 'someone', said: voxLine.wordIndex } : null;
+    : speaking && !xr && sheetOpen && sheetShown && !down ? { text: speaking.line.text, speaker: speaking.line.handle ? '@' + speaking.line.handle : 'someone', said: speaking.word } : null;
   announceEpisode(episodeHud);
   currentTake = feedCamera ? crew?.take : null;
   // 🛹 The wheels stay with the board when its rider jumps off.
@@ -8881,11 +8906,11 @@ function step(now, xr) {
     outputVolume,
     // (Hot: the keeper's meter shown, or /voice listening, whose tape reads the same level from what it keeps.)
     micLevel: voiceAsk?.on ? Math.max(voiceTape.level ?? 0, micVisible() && macMic ? macMic.read(now) : 0) : !micVisible() ? null : macMic ? macMic.read(now) : micLevel,
-    micInterim: voiceCaption && now < voiceCaption.until ? null : voiceAsk?.interim(now) || null,
-    micHint: (micVisible() && macMic?.hint) || voiceAsk?.hint || null,
+    micInterim: micVox || voiceCaption && now < voiceCaption.until ? null : voiceAsk?.interim(now) || null,
+    micHint: (micVisible() && ff1Listening && 'Aesel') || (micVisible() && macMic?.hint) || voiceAsk?.hint || null,
     droneBoost: manualFlight ? boostPressure : 0,
     droneChase: chaseMix,
-    micCaption: voiceCaption && now < voiceCaption.until ? voiceCaption.text : micCaption && now < micCaption.until ? micCaption.text : null,
+    micCaption: !micVox && voiceCaption && now < voiceCaption.until ? voiceCaption.text : null,
     consoleMode,
     version: servedVersion, commit: servedCommit, deployPhase: worldCues.phaseAt ? (worldClock < worldCues.phaseAt ? worldCues.previousPhase : worldCues.phase) : deployPhase, phaseSynced: worldCues.phaseAt > 0, stageAge: stageSince === null ? null : performance.now() - stageSince,
     objects,
@@ -8898,7 +8923,7 @@ function step(now, xr) {
       cursor: chat.cursor,
       lines: chatLog.filter((l) => chat.open || now - l.at < CHAT_SHOWN_MS || voxLine?.line === l || captionTail?.line === l),
       captionTail,
-      vox: voxLine && { line: voxLine.line, word: voxLine.wordIndex, seconds: voxLine.seconds, loading: !voxLine.voice }, // 🗣️ (the line being said, and which of its words)
+      vox: voxLine ? { line: voxLine.line, word: voxLine.wordIndex, seconds: voxLine.seconds, loading: !voxLine.voice } : micVox, // 🗣️ (the line being said, and which of its words)
       lift: liftLine && chat.open,
     },
     tower: hasCar() ? { ...(tower || { here: null }), count: standing(), lift, screen: carScreen(rideNow) } : null,

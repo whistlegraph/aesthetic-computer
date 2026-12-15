@@ -214,3 +214,124 @@ export class VoiceAsk {
     this.listener.end();
   }
 }
+
+// Private mic words use the same line, word clock and speaker as voiced chat.
+// They never enter chat history, replay, or the room socket.
+export class LiveSpeech {
+  clear() { this.line = null; }
+  hear(raw, now = performance.now()) {
+    const text = String(raw || '').trim().replace(/\s+/g, ' ').slice(-500);
+    if (!text) return this.clear();
+    const parts = text.split(' ');
+    const old = this.line?.vox.words || [];
+    let first = 0;
+    while (first < parts.length && old[first]?.w === parts[first]) first++;
+    this.start = Math.min(first, parts.length - 1);
+    this.at = now;
+    const words = parts.map((w, i) => ({ w, s: (i - this.start) * .12, e: (i + 1 - this.start) * .12 }));
+    words.at(-1).e = WORDS_MS / 1000;
+    this.line = { text, vox: { words } };
+  }
+  frame(now, room, seat, handle) {
+    if (!this.line || now - this.at >= WORDS_MS) { this.clear(); return null; }
+    const seconds = Math.max(0, now - this.at) / 1000;
+    const line = Object.assign(this.line, { room, seat, handle });
+    const word = Math.min(line.vox.words.length - 1, this.start + Math.floor(seconds / .12));
+    return { line, word, seconds, local: true };
+  }
+}
+
+// The operator helper stays in the FF1's player session. Only a verified,
+// visible keeper session can open a stream or submit a final, addressed line.
+export async function connectFF1Voice({ start, check, resume, previous }, { update, ask, cue }) {
+  if (window !== top || location.origin !== 'https://rax.ac') return;
+  if (resume && (performance.timeOrigin === previous ||
+      performance.getEntriesByType('navigation')[0]?.type !== 'reload')) return;
+  const grant = window.raxMicrophoneGrant?.();
+  function current() {
+    if (!grant || document.hidden || window.raxMicrophoneGrant?.() !== grant) return false;
+    const state = window.rax?.state();
+    return state?.connected && state.you?.handle?.toLowerCase() === 'jeffrey';
+  }
+  let renewed = -Infinity;
+  async function verify() {
+    if (!current()) return false;
+    const response = await fetch('/microphone-access', {
+      headers: { Authorization: 'Bearer ' + grant }, cache: 'no-store',
+      redirect: 'error', signal: AbortSignal.timeout(1500),
+    }).catch(() => null);
+    if (response?.status !== 204 || !current()) return false;
+    renewed = performance.now();
+    return true;
+  }
+  if (!await verify()) return;
+  let enabled = start, deadline = resume || Date.now() + IDLE_MS, held = 0, latched = false;
+  let result = '', watchdog, closed = false, leaving = false, greeted = false;
+  const wake = () => { if (!greeted) cue('heard'); greeted = true; deadline = Date.now() + IDLE_MS; };
+  const listener = new WakeListener({
+    onWake: wake,
+    onCancel() { greeted = false; cue('cancel'); },
+    onAsk(text) {
+      if (closed || !enabled || !current()) return;
+      const command = text.replace(/[.!?,]+$/, '').trim().toLowerCase();
+      if (check && command !== 'status') { result = 'ignored'; return; }
+      if (['voice off', 'stop listening', 'stop'].includes(command)) return toggle(false);
+      const status = command === 'status';
+      ask(status ? 'status' : text);
+      result = status ? 'status' : 'sent';
+      cue('taken');
+    },
+  });
+  function toggle(on) {
+    enabled = on;
+    listener.end();
+    greeted = false;
+    deadline = Date.now() + IDLE_MS;
+    cue(on ? 'heard' : 'sleep');
+  }
+  function close() {
+    closed = true;
+    clearTimeout(watchdog);
+    listener.end();
+    update(null);
+    window.removeEventListener('pagehide', leave);
+  }
+  function leave() { leaving = true; close(); }
+  window.addEventListener('pagehide', leave);
+  return async function receive({ level = 0, text, final = false, end, error }) {
+    if (leaving) return { leaving };
+    if (closed || end || !current()) { close(); return null; }
+    const now = performance.now();
+    clearTimeout(watchdog);
+    watchdog = setTimeout(close, 5000);
+    result = '';
+    if (!check) {
+      // R3 alone. Releasing L3 after the debug chord must never arm the mic.
+      const buttons = [...navigator.getGamepads()].find(p => p?.connected && p.mapping === 'standard')?.buttons;
+      if (!buttons?.[11]?.pressed) { held = 0; latched = false; }
+      else if (buttons.some((b, i) => i !== 11 && b.pressed)) latched = true;
+      else if (!latched) {
+        held ||= now;
+        if (now - held >= 1200) { toggle(!enabled); latched = true; }
+      }
+    }
+    if (error || (enabled && Date.now() >= deadline)) toggle(false);
+    if (enabled && (final || now - renewed >= 3000) && !await verify()) { close(); return null; }
+    if (closed) return null;
+    if (enabled && text) {
+      const parts = words(text);
+      const offset = /^(hey|okay|ok)$/.test(parts[0]) ? 1 : 0;
+      const name = w => WAKE.test(w) || /^(eazle|easle|ezl)$/.test(w);
+      const n = name(parts[offset]) ? 1 : name(parts.slice(offset, offset + 2).join('')) ? 2 : 0;
+      if (n) wake();
+      if (final) {
+        // Interim hypotheses can change. Only the endpoint may submit an ask.
+        const tail = n ? parts.slice(offset + n) : parts;
+        if (n || listener.awake) listener.hear('aesel ' + tail.join(' '), !!tail.length);
+        greeted = listener.awake;
+      }
+    }
+    update(enabled ? { level, text } : null);
+    return { enabled, result, deadline, page: performance.timeOrigin };
+  };
+}
