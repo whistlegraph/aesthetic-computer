@@ -197,11 +197,6 @@ const PAPER_MAP = {
     siteName: "many-places-26-arxiv",
     title: "One Program in Many Places",
   },
-  "arxiv-ac-sound": {
-    base: "ac-sound",
-    siteName: "ac-sound-26-arxiv",
-    title: "AC Sound",
-  },
   "arxiv-kidlisp": {
     base: "kidlisp",
     siteName: "kidlisp-26-arxiv",
@@ -621,7 +616,6 @@ const CATEGORIES = [
       "arxiv-ac",
       "arxiv-magicians-manual",
       "arxiv-many-places",
-      "arxiv-ac-sound",
       "arxiv-kidlisp",
       "arxiv-hott-kidlisp",
       "arxiv-os",
@@ -1190,7 +1184,6 @@ function updateIndex(entries) {
     "kidlisp-26-arxiv": 2,
     "hott-kidlisp-26-arxiv": 2.5,
     "plorking-the-planet-26-arxiv": 3,
-    "ac-sound-26-arxiv": 3.1,
     "ac-native-os-26-arxiv": 4,
     "piece-api-26-arxiv": 5,
     "who-pays-for-creative-tools-26-arxiv": 6,
@@ -1328,11 +1321,6 @@ function updateIndex(entries) {
       detail: "Collecting KidLisp on Tezos &middot; arXiv",
       abstract:
         "Eight months after $roz became Keep 2 on Tezos, it ran on a wall in the RAX plaza. What can a collector still run with the network off?",
-    },
-    "ac-sound-26-arxiv": {
-      detail: "What has to travel with a sound? &middot; arXiv",
-      abstract:
-        "A wristwatch sings in Rax and on the second beat of a dance track. Four comparisons follow the sound into a painting, a live coding pattern and a room of laptops.",
     },
     "kidlisp-26-arxiv": {
       detail: "A Minimal Lisp for Generative Art on a Social Platform &middot; arXiv 6pp",
