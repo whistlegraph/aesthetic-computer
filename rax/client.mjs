@@ -76,7 +76,7 @@ import { Stalls } from './stalls.mjs';
 import { profile } from './profiler.mjs';
 import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
-import { idleSleep, livePaperPacer } from './idle-sleep.mjs';
+import { idleSleep, livePaperPacer, PAPER_FPS, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
@@ -183,13 +183,6 @@ let sheetOpen = !hosted, blueprint = false;
 let revealTrip = null;
 let chartClip = '';
 const listeningToWorld = () => sheetOpen || (blueprint && !away);
-const paperTint = document.createElement('div');
-paperTint.hidden = true;
-Object.assign(paperTint.style, {
-  position:'fixed', inset:'0', zIndex:'5', pointerEvents:'none',
-  backgroundColor:'rgba(15,68,120,.29)',
-});
-document.body.append(paperTint);
 let touchBeforeCursor = false;
 let freeCursor = false;
 let lockGlide = null, sightGlide = null; // 🎯 a double click's ease onto the sight, and where the sight is drawn meanwhile
@@ -1043,14 +1036,8 @@ let last = performance.now(),
   debt = 0;
 let resting = false; // The host window is in the background (lib/rax-sheet.mjs).
 let away = false; // Another piece has the host's stage: nobody can see the room, so it draws nothing.
-// 💧 With the host page's ?lcd (bios sets window.acLcd), the room behind a
-// background window's paper draws 12 times a second and each frame fades in
-// over the last like a slow liquid-crystal pixel — the turn reads as motion
-// without the edge flicker a plain 20 fps had (2026-11-03), at a fifth of
-// the work. Without it, 60 as before.
+// 💧 With the host page's ?lcd, fade each background frame over the last.
 const LCD = (() => { try { return window.parent !== window && window.parent.acLcd === true; } catch { return false; } })();
-const BACKGROUND_FPS = LCD ? 12 : 60; // The room's top rate behind a background window's paper.
-const UNDERLAY_FPS = 72; // Cold corner preview only.
 const lcd = LCD ? (() => {
   const show = document.createElement('canvas'); // the outgoing frame, fading away
   const saved = document.createElement('canvas'); // the frame on screen, kept for the next fade
@@ -1069,7 +1056,7 @@ const lcd = LCD ? (() => {
         show.style.transition = 'none';
         show.style.opacity = '1';
         void show.offsetWidth; // commit 1 before the fade
-        show.style.transition = `opacity ${Math.round(1000 / BACKGROUND_FPS)}ms linear`;
+        show.style.transition = `opacity ${Math.round(1000 / BACKGROUND_PAPER_FPS)}ms linear`;
         show.style.opacity = '0';
         fading = true;
       }
@@ -1088,7 +1075,6 @@ const lcd = LCD ? (() => {
     },
   };
 })() : null;
-let lastBackgroundFrameAt = 0;
 const livePaperDue = livePaperPacer();
 const presentation = new LocalPresentation(),
   playback = new SnapshotClock(),
@@ -6962,20 +6948,15 @@ function frame(now, xr) {
     if (now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
     return;
   }
-  // Esc keeps the room and sound live through the translucent prompt.
-  // The cold corner preview has its own turn rate and idle sleep above.
+  // Pace the world before prediction, simulation and projection. Esc keeps
+  // the socket and audio live, and returning to play bypasses the pacer.
   const paced = !sheetOpen;
-  if (blueprint) {
-    if (!livePaperDue(now, resting || document.hidden || (!TOUCH_ALONE && !windowFocused()) ? Math.min(30, BACKGROUND_FPS) : 144)) return;
-  } else if (paced) {
-    if (now - lastBackgroundFrameAt < 1000 / (resting ? BACKGROUND_FPS : UNDERLAY_FPS) - 2) return;
-    lastBackgroundFrameAt = now;
+  if (paced) {
+    const background = resting || document.hidden || (!TOUCH_ALONE && !windowFocused());
+    if (!livePaperDue(now, background ? BACKGROUND_PAPER_FPS : PAPER_FPS)) return;
   }
   const fading = paced && resting; // ?lcd fades only behind a background window.
   if (!fading) lcd?.off();
-  // Full rate for a beat after the paper is back, so the return never stutters.
-  // (The corner world runs at full rate: stepping it at 20 fps made the
-  // turning room's edges flicker, 2026-11-03.)
   const began = performance.now(), previousDraw = canvas.raxStats;
   let predicted = 0;
   try {
@@ -9163,7 +9144,6 @@ function changeSheet(open, live = false) {
   const opening = !sheetOpen && open;
   sheetOpen = open;
   blueprint = !open && live;
-  paperTint.hidden = !blueprint;
   sfx.blueprint(blueprint);
   view.paper(open || live);
   if (!open || opening) setFreeCursor(false);

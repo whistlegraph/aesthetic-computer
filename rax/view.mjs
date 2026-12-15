@@ -4752,7 +4752,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     targetRinged = false;
     const ringTarget = (id) => { const on = !!lensNow && !!projector.marks && !!id && focusObject?.id === id; if (on) targetRinged = true; return on; };
     dialPanel = panels.find(p => p.id === 'pool-panel');
-    textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
+    // The wireframe samples no textures. Keep their last frames for re-entry.
+    if (!blueprint) textures.tick(performance.now());
     if (pendingGridSize) {
       host.resize(...pendingGridSize);
       pendingGridSize = null;
@@ -12317,10 +12318,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       monotoneLayers(host.scene, projector.hudRuns, stats ? hudStrokes : null);
       if (lensNow?.ring) lensNow.ring.fill(darkOutline ? 1 : 0, 0, 3);
     }
-    // One texel per virtual pixel, including behind the high-resolution prompt.
+    // Filter the lens warp within the prompt grid, without supersampling.
     if (blueprint && lensNow) Object.assign(lensNow, {
       blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth,
-      fovea: 0, readingDisplay: false, smooth: false,
+      fovea: 0, readingDisplay: false, smooth: true,
     });
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);

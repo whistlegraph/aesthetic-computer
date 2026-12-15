@@ -2,6 +2,8 @@
 const colors = (hex) => hex.map(c => [c >> 16, (c >> 8) & 255, c & 255]);
 export const lightInks = colors([0x183ca3,0xb01431,0x007145,0x976000,0x2437ad,0x8c168e,0x006e82]);
 export const darkInks = colors([0x74a7ff,0xff6276,0x41ec85,0xffd541,0x7d91ff,0xff71ef,0x48e8fa]);
+// Peak wire colour under Prompt, in the same 0–1 range as the clear colour.
+export const blueprintInk = [.16, .41, .57];
 
 export function inkIndex(r, g, b) {
   const high = Math.max(r,g,b), low = Math.min(r,g,b);

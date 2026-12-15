@@ -1,5 +1,5 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
-import { outlineShader } from './outline.mjs';
+import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
 // The world is drawn flat (a pinhole's picture, wider than the screen) into
@@ -116,13 +116,16 @@ ${seaWireShader(true)}
   var out: Painted;
   out.screen = vec4f(0.);
   if (layer.blueprint > .5) {
-    // Barycentric distance in pixels. Fade triangles smaller than a stroke.
-    let width = max(fwidth(in.edge), vec3f(.0001));
-    let edge = in.edge / width;
-    let line = 1. - smoothstep(.55, .91, min(edge.x, min(edge.y, edge.z)));
-    let weight = smoothstep(1.5, 4.5, 1. / max(width.x, max(width.y, width.z)));
+    // Perpendicular distance keeps diagonals as thin as axial edges.
+    // Two adjacent faces share a single pixel of coverage.
+    let dx = dpdx(in.edge);
+    let dy = dpdy(in.edge);
+    let span = inverseSqrt(max(dx*dx + dy*dy, vec3f(1e-8)));
+    let edge = in.edge * span;
+    let line = 1. - smoothstep(0., 1., min(edge.x, min(edge.y, edge.z)));
+    let weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
     let fade = .26 + .74 * smoothstep(.002, .09, in.tex.z);
-    out.color = vec4f(mix(vec3f(.025,.105,.215), vec3f(.42,.88,1.), line*weight*fade), 1.);
+    out.color = vec4f(mix(layer.sky.rgb, vec3f(${blueprintInk}), line*weight*fade), 1.);
     return out;
   }
   var wireWidth = vec3f(0.);

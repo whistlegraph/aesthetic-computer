@@ -1,4 +1,4 @@
-import { inkIndex, lightInks, darkInks } from './outline.mjs';
+import { blueprintInk, inkIndex, lightInks, darkInks } from './outline.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 // A depth-buffered triangle sink for browsers that decline both GPU contexts.
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
@@ -110,6 +110,7 @@ export class CanvasScene {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
+    const wireR = blueprintInk[0]*255 - red, wireG = blueprintInk[1]*255 - green, wireB = blueprintInk[2]*255 - blue;
     for (let p = 0; p < data.length; p += 4) {
       data[p] = red; data[p + 1] = green; data[p + 2] = blue; data[p + 3] = 255;
     }
@@ -135,16 +136,23 @@ export class CanvasScene {
       const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5));
       const y1 = Math.min(height - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
       const du = (by - cy) / area, dv = (cy - ay) / area;
-      const wu = Math.abs(du) + Math.abs((cx - bx) / area);
-      const wv = Math.abs(dv) + Math.abs((ax - cx) / area);
-      const ww = Math.abs((ay - by) / area) + Math.abs((bx - ax) / area);
+      // Barycentric coordinates times the triangle altitudes give edge
+      // distances in pixels, as in the GPU blueprint shaders.
+      let hu, hv, hw, weight;
+      if (blueprint) {
+        const twiceArea = Math.abs(area);
+        hu = twiceArea / Math.hypot(by - cy, cx - bx);
+        hv = twiceArea / Math.hypot(cy - ay, ax - cx);
+        hw = twiceArea / Math.hypot(ay - by, bx - ax);
+        weight = smoothstep(2, 6, Math.min(hu, hv, hw));
+      }
       const winding = Math.sign(area);
       const edgeU = topLeft(cx - bx, cy - by, winding);
       const edgeV = topLeft(ax - cx, ay - cy, winding);
       const edgeW = topLeft(bx - ax, by - ay, winding);
       const uv = tri * 12, textured = vertices[a + 5] > 7.5;
       const layer=Math.round(uvs[uv+3]),onStone=textured && layer===stoneLayer;
-      const picture = textured && this.pictures[layer];
+      const picture = !blueprint && textured && this.pictures[layer];
       // Recover paint coordinates at the corners, before the pixel loop.
       const stonePaint = picture && layer === flagstoneLayer && this.bowlPaint?.tiles.size
         ? [uv, uv+4, uv+8].map(k => {
@@ -171,10 +179,11 @@ export class CanvasScene {
           if (cut && portalNear[index] && u*uvs[uv+2]+v*uvs[uv+6]+w*uvs[uv+10] > portalNear[index]) continue;
           if (blueprint) {
             this.depth[index] = z;
-            const at = index * 4, width = Math.max(wu,wv,ww);
-            const edge = Math.min(u/wu,v/wv,w/ww);
-            const line = Math.max(0,Math.min(1,(.91-edge)/.36)) * Math.max(0,Math.min(1,(1/width-1.5)/3));
-            data[at] = red + 101*line; data[at+1] = green + 198*line; data[at+2] = blue + 200*line;
+            const at = index * 4;
+            const edge = Math.min(u*hu, v*hv, w*hw);
+            const invZ = u*uvs[uv+2] + v*uvs[uv+6] + w*uvs[uv+10];
+            const line = (1 - smoothstep(0, 1, edge)) * weight * (.26 + .74 * smoothstep(.002, .09, invZ));
+            data[at] = red + wireR*line; data[at+1] = green + wireG*line; data[at+2] = blue + wireB*line;
             continue;
           }
           let r = (u * vertices[a + 3] + v * vertices[b + 3] + w * vertices[c + 3] - 2 * opacityMark) * 255;

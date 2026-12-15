@@ -1,25 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { idleSleep, livePaperPacer } from '../idle-sleep.mjs';
+import { idleSleep, livePaperPacer, PAPER_FPS, BACKGROUND_PAPER_FPS } from '../idle-sleep.mjs';
 
-test('the live view under Prompt follows the display up to 144 Hz', () => {
-  for (const hz of [60, 90, 120, 144, 165, 240]) {
-    const due = livePaperPacer();
-    let count = 0;
-    for (let tick = 0; tick < hz * 10; tick++) if (due(tick * 1000 / hz, 144)) count++;
-    assert.equal(count, 10 * Math.min(144, hz), String(hz));
+test('under Prompt, 15 foreground and 6 background draws per second regardless of refresh rate', () => {
+  for (const [limit, expected] of [[PAPER_FPS, 15], [BACKGROUND_PAPER_FPS, 6]]) {
+    for (const hz of [30, 60, 90, 120, 144, 165, 240]) {
+      const due = livePaperPacer();
+      let count = 0;
+      for (let tick = 0; tick < hz * 10; tick++) if (due(tick * 1000 / hz, limit)) count++;
+      assert.equal(count, 10 * expected, `${limit} fps on ${hz} Hz`);
+    }
   }
 });
 
-test('the live view skips missed frames and respects the slower LCD mode', () => {
+test('the live view skips missed draws and updates immediately on a focus change', () => {
   const due = livePaperPacer();
-  assert.ok(due(15, 72));
-  assert.ok(due(6000, 72));
-  assert.ok(!due(6010, 72));
-  assert.ok(due(6040, 12));
-  assert.ok(!due(6120, 12));
-  assert.ok(due(6124, 12));
-  assert.ok(due(6130, 72));
+  assert.ok(due(15, PAPER_FPS));
+  assert.ok(due(6000, PAPER_FPS));
+  assert.ok(!due(6010, PAPER_FPS));
+  assert.ok(due(6040, BACKGROUND_PAPER_FPS));
+  assert.ok(!due(6200, BACKGROUND_PAPER_FPS));
+  assert.ok(due(6207, BACKGROUND_PAPER_FPS));
+  assert.ok(due(6210, PAPER_FPS));
 });
 
 const still = { parked: true, busy: false };

@@ -1,5 +1,5 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
-import { outlineShader } from './outline.mjs';
+import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
 // The same two passes as lens-host.mjs, in WebGL 2, from the same triangle
@@ -122,12 +122,13 @@ void main() {
   vec3 wireWidth = vec3(0.);
   if (seaBend > 0.) wireWidth = fwidth(vEdge);
   if (blueprint) {
-    vec3 width = max(fwidth(vEdge),vec3(.0001));
-    vec3 edge = vEdge / width;
-    float line = 1. - smoothstep(.55, .91, min(edge.x, min(edge.y, edge.z)));
-    float weight = smoothstep(1.5, 4.5, 1. / max(width.x, max(width.y, width.z)));
+    vec3 dx = dFdx(vEdge), dy = dFdy(vEdge);
+    vec3 span = inversesqrt(max(dx*dx + dy*dy, vec3(1e-8)));
+    vec3 edge = vEdge * span;
+    float line = 1. - smoothstep(0., 1., min(edge.x, min(edge.y, edge.z)));
+    float weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
     float fade = .26 + .74 * smoothstep(.002, .09, vTex.z);
-    outColor = vec4(mix(vec3(.025,.105,.215),vec3(.42,.88,1.),line*weight*fade),1.);
+    outColor = vec4(mix(sky.rgb, vec3(${blueprintInk}), line*weight*fade), 1.);
     outScreen = vec4(0.);
     return;
   }

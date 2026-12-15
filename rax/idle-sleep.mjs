@@ -1,4 +1,4 @@
-// 🌙 Idle sleep: the room under an up prompt turns at full rate, then holds
+// 🌙 Idle sleep: the room under an up prompt turns slowly, then holds
 // its last picture once nobody has moved for `quiet` ms. Each frame the
 // projector walks every triangle in the room, a quarter of a core a window
 // (2026-12-12, @jeffrey: "does rax have a kind of sleep or standby mode so it
@@ -19,9 +19,12 @@ export function idleSleep({ quiet = 4000 } = {}) {
   };
 }
 
-// Follow the display up to the caller's ceiling. Carry fractional
-// display frames across draws (e.g. 4 or 5 ticks at 30 Hz). After a
-// stall, start from the current frame without replaying missed draws.
+// Keep the live room moving under Prompt. The cold preview also sleeps
+// once quiet. Neither limit applies to the prompt's own frame loop.
+export const PAPER_FPS = 15, BACKGROUND_PAPER_FPS = 6;
+
+// Carry fractional display frames across draws. After a stall, start
+// from the current frame without replaying missed draws.
 export function livePaperPacer() {
   let due = 0, interval = 0;
   return (now, ceiling) => {

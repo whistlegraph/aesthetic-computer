@@ -5,23 +5,27 @@ import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
+import { PAPER_FPS } from '../idle-sleep.mjs';
 
 const app = createRaxServer({ guests: true, listHandles: async () => [] });
 await app.ready;
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
 const linux = process.platform === 'linux';
+const backend = process.env.RAX_CANVAS ? 'canvas2d' : process.env.RAX_GL ? 'webgl2' : 'webgpu';
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: !linux || !!process.env.RAX_GL,
-    args: ['--enable-unsafe-webgpu', ...(process.env.RAX_GL ? ['--use-angle=gl', '--ignore-gpu-blocklist'] : linux ? ['--enable-gpu', '--ignore-gpu-blocklist',
-      '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] : [])] });
+  const args = backend === 'canvas2d' ? ['--disable-webgl']
+    : backend === 'webgl2' ? (linux ? ['--use-angle=gl', '--ignore-gpu-blocklist'] : [])
+    : ['--enable-unsafe-webgpu', ...(linux ? ['--enable-gpu', '--ignore-gpu-blocklist',
+      '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] : [])];
+  browser = await chromium.launch({ channel: 'chrome', headless: !linux || backend !== 'webgpu', args });
   const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 960, height: 540 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  // Leave the overlaid frame transparent so only the world is sampled.
-  await page.route(/\/prompt(\?[^/]*)?$/, route => route.fulfill({contentType:'text/html', body:'<body></body>'}));
-  await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + (process.env.RAX_GL ? '&gl' : ''));
+  // Match the parent's colour scheme so Chrome leaves the empty frame transparent.
+  await page.route(/\/prompt(\?[^/]*)?$/, route => route.fulfill({contentType:'text/html', body:'<meta name="color-scheme" content="dark"><body></body>'}));
+  await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + (backend === 'webgpu' ? '' : '&gl'));
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('canvas').raxStats);
   await page.mouse.click(480, 270);
   await page.waitForFunction(() => window.raxSfx?.audio?.state === 'running');
@@ -55,38 +59,50 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.raxDebug().blueprint &&
     document.querySelector('canvas').raxStats.blueprint && window.raxSfx.paperDry.gain.value < .01);
-  await page.waitForTimeout(1250);
+  const { draws, elapsed } = await page.evaluate(async () => {
+    const canvas = document.querySelector('canvas'), start = performance.now();
+    let last = canvas.raxStats, draws = 0;
+    while (performance.now() - start < 1250) {
+      await new Promise(requestAnimationFrame);
+      if (canvas.raxStats !== last) { last = canvas.raxStats; draws++; }
+    }
+    return { draws, elapsed: performance.now() - start };
+  });
+  assert.ok(draws > 1 && draws <= Math.ceil(elapsed * PAPER_FPS / 1000) + 1, `${draws} draws in ${elapsed} ms`);
   const stats = await page.evaluate(() => {
     const { backend, glass } = document.querySelector('canvas').raxStats;
     return { backend, glass, connected: window.rax.state().connected, audio: window.raxSfx.audio.state };
   });
-  assert.equal(stats.backend, process.env.RAX_GL ? 'webgl2' : 'webgpu');
+  assert.equal(stats.backend, backend);
   assert.equal(stats.connected, true);
   assert.equal(stats.audio, 'running');
   assert.equal(stats.glass, null);
   const image = PNG.sync.read(await page.screenshot({path:process.env.RAX_BLUEPRINT_CAPTURE}));
-  let dark = 0, lines = 0;
+  let dark = 0, lines = 0, soft = 0, bright = 0;
   for (let i = 0; i < image.data.length; i += 4) {
     const r = image.data[i], g = image.data[i+1], b = image.data[i+2];
-    if (b > r+30 && g < 85) dark++;
-    if (b > r+60 && g > 95) lines++;
+    if (b > r+30 && g < 40) dark++;
+    if (b > r+50 && g >= 40 && g < 65) soft++;
+    if (b > r+60 && g >= 65) lines++;
+    if (b > r+60 && g > 115) bright++;
   }
   // A high-DPI display must repeat the full virtual pixel after lens distortion.
   let broken=0;
   for (let y=0;y<image.height;y+=2) for (let x=0;x<image.width;x+=2) {
     const i=(y*image.width+x)*4+1;
-    // The browser can dither the translucent paper tint by a single channel step.
+    // Allow one channel step of compositor dithering.
     for (const offset of [4,4*image.width,4*image.width+4]) {
       if (Math.abs(image.data[i]-image.data[i+offset])>1) { broken++; break; }
     }
   }
   assert.ok(broken < image.width*image.height*.001, `${broken} split virtual pixels`);
-  assert.ok(dark > image.width * image.height * .4 && lines > 300, 'cyan mesh over blue');
+  assert.ok(dark > image.width * image.height * .4 && lines > 300, 'visible mesh over dark blue');
+  assert.ok(soft > 300 && bright < lines * .01, 'dim lines with fractional edge coverage');
   await page.evaluate(() => history.back());
   await page.waitForFunction(() => window.raxDebug().sheetOpen &&
     !document.querySelector('canvas').raxStats.blueprint && window.raxSfx.paperDry.gain.value > .99);
   assert.deepEqual(errors, []);
-  console.log('Blueprint and full mix restored', {stats, mix, lines});
+  console.log('Blueprint and full mix restored', {stats, mix, draws, elapsed, lines, soft, bright});
 } finally {
   await browser?.close();
   await app.close();
