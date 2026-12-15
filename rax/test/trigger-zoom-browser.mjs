@@ -1,3 +1,4 @@
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-trigger-zoom-'));
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({oneRoom:false, guests:true, stateDir:dir, listHandles:async () => []});
 let browser;
 try {
@@ -39,7 +41,7 @@ try {
   await page.waitForFunction(() => raxDebug().fov < 1.01);
   await squeeze(1, 0);
   await squeeze(6, 0);
-  await page.keyboard.press('KeyV');
+  await scrollCamera(page);
   await page.waitForFunction(() => raxDebug().third);
   await squeeze(6, 1);
   await page.waitForFunction(() => raxDebug().fov > 2.45 && document.querySelector('#game').raxStats?.scanning);

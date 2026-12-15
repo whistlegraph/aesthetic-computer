@@ -2,18 +2,39 @@
 ste: true
 ---
 
-# The Rax Input Decree '26
+# The Rax IO Decree '26
 
-Status: Draft  
+Status: Required for all inputs, open for revision
 Audience: Rax maintainers, scheme authors, players who compete  
 Canonical file: `rax/INPUT.md`  
 Sibling: `kidlisp/docs/core/kidlisp-decree-26.md`
 
 ## 1. Purpose
 
-`The Rax Input Decree '26` defines how a hand controls a body in rax in 2026.
+`The Rax IO Decree '26` defines player controls and feedback for Rax.
 
-This decree is normative for:
+Every input path MUST follow this decree. This includes keyboard, mouse, trackpad, controller, touch, XR, accessibility controls and agents that drive a player. A scheme MUST document each override and restore the standard controls on exit.
+
+An action MUST use the same equipment checks and produce the same result across devices. Each device CAN use a different gesture. An unassigned control MUST stay inactive. The HUD and accessible instructions MUST describe the active control.
+
+### Player controls
+
+| Action | Keyboard and mouse | Standard controller | Touch |
+| --- | --- | --- | --- |
+| Move | WASD | Left stick | Tap ground or drag movement stick |
+| Look | Mouse or arrows | Right stick | Drag |
+| Open the equipped wrist | R or Tab without a target | LB | Tap the watch |
+| Pull camera back | Wheel down past 1× | Y + left stick down | Pinch together |
+| Bring camera in | Wheel up | Y + left stick up | Spread fingers |
+| Drop equipment | X | X | No dedicated gesture |
+| Change between body and free drone when eligible | Q or hold Y | Hold Y for 0.7 s and release | No dedicated gesture |
+
+A player who pulls the camera back still controls the body. A free drone moves independently.
+The wheel is the only direct mouse or keyboard control for third person.
+
+A controller Y tap uses a nearby vehicle first. Otherwise it changes camera view. Idle time MUST NOT move a seated player's camera or launch a wrist drone. Spectator tours are separate.
+
+This decree covers
 - the bindings of the pad, the keys, the mouse and the glass
 - the numbers that define the feel
 - the rules that a binding must obey
@@ -24,7 +45,7 @@ The code obeys this file. If the code and this file disagree, one of them has a 
 ## 2. Versioning Model
 
 - A decree has a year: `'26`, `'27`, `'28`.
-- This decree is a draft until the owner ratifies it. After that, it is frozen.
+- The owner can freeze this edition. Until then, use section 13 to change it.
 - A later decree MUST publish the bindings that it adds, moves and removes.
 
 Terms:
@@ -41,7 +62,7 @@ A build of rax CAN claim one or more levels:
 3. `Glass`: sections 7 and 9 are true for a touch screen.
 4. `Feel`: each number in section 8 is in the file that the row names.
 
-Claim format: `Rax Input Decree '26: Pad + Keys + Glass + Feel`.
+Claim format: `Rax IO Decree '26: Pad + Keys + Glass + Feel`.
 
 ## 4. Words
 
@@ -55,21 +76,22 @@ Claim format: `Rax Input Decree '26: Pad + Keys + Glass + Feel`.
 - Standalone: rax is the top page. Hosted: rax is in a frame below the AC prompt.
 
 A fresh visit starts with the same first-person drop as a sky respawn.
-Reduced motion skips the drop. Returning from Prompt keeps your place.
+Reduced motion skips the drop. When you return from Prompt, you keep your place.
 Roll the mouse wheel up to zoom in and down to zoom out.
-Wrist shortcuts and the personal drone
-require an equipped watch. Everyone starts wearing one by default
-(`RAX_BOWL_WRIST=attached`). With `pickup`, walk over the watch at (4, 4)
-to wear it. Press X to drop it after other gear. Use `off` to disable watches.
+
+In the bowl, walk within 1.5 m of one of four `$pax` drones to wear it.
+You can wear one at a time. Drop other gear first, then press X to release it.
+Step away before you take it again. Another player can take it immediately.
+
+The bowl defaults to `RAX_BOWL_WRIST=pickup`. Use `attached` for a permanent wrist or `off` for none.
 In the water, hold X to pull yourself onto the walkway.
 
-The bowl stays in first person when you stop moving. Another tab mirrors
+Another tab mirrors
 the same view until you click or move there.
 
 In the practice bowl, stand by the panel with the soccer ball and press
-**/**, **O** or **RT**. Run into the ball to kick it. A low shot into
-the amber hole closes the cover and sounds the goal. The ball pops
-back out of the marked panel. The waves bring no loose gear.
+**/**, **O** or **RT**. Run into the ball to kick it. The last player to kick the ball back into the same panel wins.
+Each serve starts a new round.
 
 In modes with skateboards, walk onto a board to ride it.
 
@@ -97,7 +119,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
 | B | 1 | cancel | press | On foot, tap to duck or stand. Hold B while ducking to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. |
 | X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
-| Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
+| Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: watch on or off (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
@@ -240,9 +262,9 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | G | press | Open the build prompt while standing with the gun put away. |
 | C | hold | Draw chalk. |
 | R | press | Raise or lower the wrist, as Tab and LB do. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
-| Y | press, hold | As Y on the pad. Tap to board a nearby vehicle or leave the one you ride, else change between first person and third person. Hold 0.7 s to switch between your body and drone. |
-| V | press | Change between first person and third person, on foot and on a board. Third person lets the wrist device out as the camera. If the device is shot down, the view returns to first person for 6 s. |
-| Q | press | Become a drone. As a drone: take a body. |
+| Y | press, hold | Tap to board or leave a vehicle. Hold 0.7 s to switch roles when eligible. |
+| V | press | No action while seated. As a bowl guest, cycle spectator shots. Shift+V requests VR. |
+| Q | press | Switch between body and free drone when eligible. |
 | B | press | Board or leave a vehicle. |
 | T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
 | /wave, /cheer, /point, /clap, /tap | chat | An emote: the body does it with its arms, and everyone in the room sees it. /point points where you look; /tap taps the shoulder of someone just in front of you. Nothing is said in chat. |
@@ -259,8 +281,8 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 - Acquiring a target with Caps Lock, a click or Tab MUST NOT fire. Only a use press repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - On foot, scroll back from 2.5× aim through 1× to raise your watch. Pull slowly to hold a takeoff drawing on the watch face. Keep pulling to launch, or scroll forward through docking into aim. Pause near 1× to settle in first person. Pause at the midpoint of the wrist flight and it eases the rest of the way in the direction you scrolled. Elsewhere it holds its pose, with the propellers idling once unfolded. The meter reads wrist distance to the left and zoom to the right. The wristband’s blip points toward the drone, with an up or down chevron for elevation. The drawings sound a rising chord on takeoff and the same chord in reverse on return.
-- As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.
-- As a drone: E is fast, Caps Lock targets, F enters a screen or fills the window, B warps to the drone under the reticle or goes home from open space, V shows the drone from behind.
+- As a free drone, scroll in to scan and out to widen the lens.
+- As a drone: E is fast, Caps Lock targets, F enters a screen or fills the window, B warps to the drone under the reticle or goes home from open space.
 - After a death the body respawns automatically. The wrist then plays the last few seconds with game audio and a close-up of the impact. Tap the film to pause or play, drag to scratch, or seek on the bottom rail. Escape closes the wrist.
 - NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
 
@@ -272,7 +294,7 @@ The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add
 
 In drone view, touch the world to fly forward. Drag that finger to look as you fly. Lifting it releases the throttle.
 
-A phone starts in third person. On the home stage, the camera eases toward a loose gun or the current enemy. The player advances toward the gun and keeps a firing distance from enemies. Dragging, holding or tapping a destination takes over.
+The bowl starts in first person without a wrist. On the home stage, the camera eases toward a loose gun or the current enemy. The player advances toward the gun and keeps a firing distance from enemies. Dragging, holding or tapping a destination takes over.
 
 | Input | Edge | Body on foot |
 | --- | --- | --- |
@@ -519,15 +541,16 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 ## 13. How to Change This Decree
 
-1. Change the binding in the code.
+1. Name the action, eligible state, gesture and cancellation rule. Check each input path in the player controls table. Change the binding in the code.
 2. Change the row in this file in the same commit.
-3. Change each legend that shows the binding in the same commit.
+3. Update the HUD, legends, manual and accessible canvas text in the same commit.
 4. Change or add the test in the same commit.
 5. If the action comes from section 11, move its row to section 5, 6 or 7.
 6. Run `node --test rax/test/input-decree.test.mjs`.
 7. Run `npm run ste -- rax/INPUT.md`.
+8. For camera or wrist changes, run `node rax/test/bowl-wrist-browser.mjs`.
 
-## 14. Open Draft Items
+## 14. Open Items
 
 - A pad that has no sticks drops on a tap of X.
 - Keys have no full screen for a body. The pad has no chat.
@@ -535,7 +558,7 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 ### Skateboards and monowheels
 
-The bare bowl has a soccer panel and a goal in the floor. Drone training requires the wrist. Sign in to start a scheme by menu or throw. Hold Y (keyboard Q) for drone mode, open Train with D-pad Up (T), move left/right between fields, change Weapon or Gibs with up/down, then choose Start. The drone approaches in blue, dispenses the weapon in yellow, takes position in orange and turns red to attack. A thrown gun that hits a drone piloted from another screen on your account also starts a scheme with that gun. The scheme headline above the crosshair shows the drone, Gib count and next action when the phase changes. Between events it settles to elapsed time and one action. A body hit scores one Gib. Each fan can be knocked off separately, weakening lift and steering. Losing the last fan also counts as a Gib. Each Gib chimes and brings back the headline. The result shows the final score for six seconds. A winning drone returns and spins in its normal finish. A solo win stows it until you hold Y or press Q. Other pilots keep their drones. When your magazine empties, the drone returns in yellow with a fresh weapon. The kill count carries over. Dying ends the scheme. Reopen Train to restart or finish. In the full practice setup, two monowheels and a skateboard park on the west side. Approach one and tap **Y**, D-pad left or keyboard **B** to ride. The view stays as it was: first person, or third person while your device is out. Keyboard **V** lets the device out or docks it. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
+The west wall panel serves the ball and receives it. Drone training requires the wrist. Sign in to start a scheme by menu or throw. Hold Y (keyboard Q) for drone mode, open Train with D-pad Up (T), move left/right between fields, change Weapon or Gibs with up/down, then choose Start. The drone approaches in blue, dispenses the weapon in yellow, takes position in orange and turns red to attack. A thrown gun that hits a drone piloted from another screen on your account also starts a scheme with that gun. The scheme headline above the crosshair shows the drone, Gib count and next action when the phase changes. Between events it settles to elapsed time and one action. A body hit scores one Gib. Each fan can be knocked off separately, weakening lift and steering. Losing the last fan also counts as a Gib. Each Gib chimes and brings back the headline. The result shows the final score for six seconds. A winning drone returns and spins in its normal finish. A solo win stows it until you hold Y or press Q. Other pilots keep their drones. When your magazine empties, the drone returns in yellow with a fresh weapon. The kill count carries over. Dying ends the scheme. Reopen Train to restart or finish. In the full practice setup, two monowheels and a skateboard park on the west side. Approach one and tap **Y**, D-pad left or keyboard **B** to ride. The view stays as it was: first person, or third person while your device is out. Scroll down to extend the wrist camera or up to dock it. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
 
 On a monowheel, point the left stick or **WASD** toward your destination on screen. The monowheel carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
 

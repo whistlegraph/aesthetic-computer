@@ -1,3 +1,4 @@
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-stick-zoom-'));
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({guests:true, stateDir:dir, listHandles:async () => []});
 let browser;
 try {
@@ -34,7 +36,7 @@ try {
     testPad.axes[1] = walk;
   }, [held,y,walk]);
   const data = () => page.evaluate(() => raxDebug());
-  if (!(await data()).third) await page.keyboard.press('KeyV');
+  if (!(await data()).third) await scrollCamera(page);
   await set(true,-1);
   await page.waitForFunction(() => !raxDebug().third);
   await page.waitForTimeout(520);
@@ -68,7 +70,7 @@ try {
   await set(false,0);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !raxDebug().wristOpen);
-  await page.keyboard.press('KeyV');
+  await scrollCamera(page, false);
   await page.waitForFunction(() => !raxDebug().third);
   await set(true,0,-.45);
   await page.waitForTimeout(120);

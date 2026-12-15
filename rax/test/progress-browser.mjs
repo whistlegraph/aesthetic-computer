@@ -1,3 +1,4 @@
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -12,6 +13,7 @@ const live = process.argv.includes('--live'),
 const lisp = process.argv.includes('--lisp');
 const artifact = process.argv.includes('--artifact'),
   renderOnly = process.argv.includes('--render-only');
+process.env.RAX_BOWL_WRIST = 'attached';
 const token = 'c'.repeat(64),
   app = createRaxServer({ guests: true, builderToken: token });
 await app.ready;
@@ -234,9 +236,9 @@ try {
     if (!(await a.evaluate(() => !!document.pointerLockElement)))
       await a.locator('canvas').click();
     await a.waitForFunction(() => document.pointerLockElement);
-    await a.keyboard.press('KeyV');
+    await scrollCamera(a);
     await a.screenshot({ path: 'tmp/rax/hands-third.png' });
-    await a.keyboard.press('KeyV');
+    await scrollCamera(a, false);
     await a.keyboard.press('KeyG');
     await a.waitForFunction(() => document.querySelector('canvas').raxStats.promptOpen);
     assert.equal(await a.evaluate(() => !!document.pointerLockElement), false);

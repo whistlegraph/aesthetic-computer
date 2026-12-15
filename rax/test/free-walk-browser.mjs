@@ -1,4 +1,5 @@
 // node rax/test/free-walk-browser.mjs
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { createRaxServer } from '../server.mjs';
 import { STAGE, STAGE_RACK } from '../world.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-free-walk-'));
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => [] });
 const errorAngle = (a, b) => Math.abs(((a - b + 540) % 360 + 360) % 360 - 180);
 let browser;
@@ -96,7 +98,7 @@ try {
   await page.waitForFunction(t => raxDebug().tick >= t + 20, stepFrom);
   assert.equal(await page.evaluate(() => raxDebug().third), false, 'walking empty-handed keeps the initial POV');
   await page.keyboard.up('w');
-  await page.keyboard.press('KeyV');
+  await scrollCamera(page);
   await page.waitForFunction(() => raxDebug().third);
   await page.keyboard.down('w');
   await page.waitForFunction(() => raxDebug().third && raxDebug().player.freeWalk);

@@ -136,7 +136,7 @@ export const LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' duck'],
-    [['v', 'KeyV'], ['y', 'KeyY'], ' camera'],
+    ['wheel: camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
     [['caps', 'CapsLock'], ' watch / ', ['tab', 'Tab'], ' hunt'],
@@ -214,7 +214,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 }
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
-    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' duck'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
+    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' duck'], [['c', 'KeyC'], ' kickflip in air'], ['wheel: camera'], [['b', 'KeyB'], ' step off']],
   pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie', '[B] hold: duck', '[Y] step off'],
   touch: [],
 };
@@ -225,7 +225,7 @@ const BIKE_LEGEND = {
     [['space', 'Space'], ' up / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' down'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['z', 'KeyZ'], ' zoom'],
     [['caps', 'CapsLock'], ' watch / ', ['[', 'BracketLeft'], [']', 'BracketRight'], ' switch'],
-    [['b', 'KeyB'], ' get off / ', ['v', 'KeyV'], ' camera'],
+    [['b', 'KeyB'], ' get off / wheel: camera'],
   ],
   pad: [
     '[LS] fly / [RS] aim',
@@ -271,7 +271,7 @@ const STILL_MS = 2500; // (how long without moving is standing still)
 const DRONE_LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move'],
-    [['e', 'KeyE'], ' fast / ', ['v', 'KeyV'], ' drone'],
+    [['e', 'KeyE'], ' fast / wheel: zoom'],
     [['caps', 'CapsLock'], ' lock / ', ['f', 'KeyF'], ' full screen / ', ['b', 'KeyB'], ' warp'],
   ],
   pad: [

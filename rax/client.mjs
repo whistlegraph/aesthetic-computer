@@ -5363,7 +5363,6 @@ document.addEventListener('keydown', (e) => {
     if (!player?.trampolineBeat) sfx.jump();
   }
   if (guestInBowl() && e.code === 'KeyV' && !e.repeat) nextGuestShot();
-  if (seat >= 0 && e.code === 'KeyV' && !e.repeat) chooseThird(!third);
   if (e.code === 'KeyY' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !dock) keyY.down = keyY.pressed = true;
   // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and B warps.
   if (seat < 0 && e.code === 'KeyF' && !e.repeat && !typing()) { if (dock || (focusObject && faceOf(focusObject.id))) pressLock(); else fullScreen(); }
@@ -5692,7 +5691,7 @@ function wristCanTrain() {
     ['practice', TRAINING].includes(snapshot?.stageScheme);
 }
 let cameraHeldAt = null, cameraAdjusted = false;
-const keyY = { down: false, pressed: false, released: false }; // 🅨 (Y on the keys is Y on the pad: tap for a vehicle or the camera, held for the drone)
+const keyY = { down: false, pressed: false, released: false }; // 🅨 (Y on the keys is Y on the pad: tap for a vehicle, held for the drone)
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
 // 🪑 In a headset: the room on a table (immersive.mjs tableEye), or null for life size. B or Y on a controller, or a poke at the wrist slate, changes it.
 let xrTable = null, slateArmed = true;
@@ -6419,6 +6418,7 @@ function holdOn(label, since, ms, now = performance.now()) {
 let localIdleBody = false;
 if (ff1Player && !secondPlayer) {
   window.addEventListener('rax-local-idle', () => {
+    if (room === STAGE) return;
     localIdleBody = true; // (🪑 the room has let the seat go by now, or does as this is heard: A takes the body again either way)
     if (hasWrist()) send({type:'take-drone'});
   });
@@ -7096,6 +7096,8 @@ function step(now, xr) {
   if (gamepad.dleft && seat >= 0 && !dock && !lockOn && !prompt.open && !radial.open) bikeQueued = true;
   // A short Y gesture is resolved on release. A held gesture is consumed even
   // if a frame spans the threshold, the seat changes, or the pad disconnects.
+  // Only the physical pad has a tap-to-camera shortcut.
+  const padCameraRelease = gamepad.cameraRelease;
   if (keyY.down || keyY.pressed || keyY.released) gamepad = { ...gamepad, camera: gamepad.camera || keyY.pressed, cameraHeld: gamepad.cameraHeld || keyY.down, cameraRelease: gamepad.cameraRelease || keyY.released };
   keyY.pressed = keyY.released = false;
   if (gamepad.camera && !typing() && !radial.open) {
@@ -7108,7 +7110,7 @@ function step(now, xr) {
       const canSwitch = seat >= 0 ? canChooseDrone() : !!selfMember?.canTakeBody;
       const held = now - cameraHeldAt >= HOLD_MS.drone;
       const cameraOpen = seat >= 0 ? bodyCameraControls() : !dock && !replay && !xr && !down && !prompt.open && !wristControls();
-      if (gamepad.cameraHeld && cameraOpen && (cameraAdjusted || Math.abs(gamepad.fwd) > 0.15)) {
+      if (!keyY.down && gamepad.cameraHeld && cameraOpen && (cameraAdjusted || Math.abs(gamepad.fwd) > 0.15)) {
         cameraAdjusted = true;
         const dt = Math.min(.1, elapsed);
         if (seat >= 0) stickCameraZoom(-gamepad.fwd, dt, now, heldKind() === 'shoot');
@@ -7128,7 +7130,7 @@ function step(now, xr) {
         cameraHeldAt = null;
         if (seat < 0) {} // (🚁 no view from behind a drone, 2026-12-10, @jeffrey: "make sure drones can't go into third person anymore")
         else if (vehicleAction()) bikeQueued = true;
-        else chooseThird(!third);
+        else if (padCameraRelease) chooseThird(!third);
       }
     }
   }

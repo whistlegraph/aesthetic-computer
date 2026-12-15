@@ -2,6 +2,7 @@
 // screenshot each second while it walks to the gun, the heads come, and it is
 // bitten. For whoever changes the HUD or the heads and cannot see a screen.
 //   node rax/test/look-browser.mjs <out-dir> [seconds]
+import { scrollCamera } from './camera-wheel.mjs';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -15,6 +16,7 @@ const out = process.argv[2], seconds = Number(process.argv[3] || 26);
 if (!out) { console.error('look-browser.mjs <out-dir> [seconds]'); process.exit(1); }
 await mkdir(out, { recursive: true });
 const dir = await mkdtemp(join(tmpdir(), 'rax-look-'));
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
   verifyIdentity: async (token) => ({ handle: token, sub: `account:${token}` }) });
 await app.ready;
@@ -64,7 +66,7 @@ try {
     if (s === Number(process.argv[4] || 9)) void page.evaluate((slow) => { window.rax.look({ yaw: 90 }); return window.rax.move({ fwd: slow ? 0.3 : 1, seconds: slow ? 9 : 6 }); }, process.argv[5] === 'slow').catch(() => {});
     // (`slow`: stepped off, not run off: on to the fire escape; then a look back at the tower, and from behind.)
     if (process.argv[5] === 'slow' && s === Number(process.argv[4] || 9) + 10) await page.evaluate(() => window.rax.look({ yaw: 270, pitch: 20 }));
-    if (process.argv[5] === 'slow' && s === Number(process.argv[4] || 9) + 12) await page.keyboard.press('KeyV');
+    if (process.argv[5] === 'slow' && s === Number(process.argv[4] || 9) + 12) await scrollCamera(page);
     const st = await state();
     await shot(`${String(s).padStart(2, '0')}-${st?.you?.alive === false ? 'down' : 'up'}`);
   }

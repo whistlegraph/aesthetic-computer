@@ -327,7 +327,7 @@ export function drawTowerMap(slice, snapshot, half, seatColor, face, rect) {
 const KEY_CONTROLS = {
   KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
   Space: 'space', ShiftLeft: 'shift', ShiftRight: 'shift', ControlLeft: 'ctrl', AltLeft: 'alt', AltRight: 'alt', KeyC: 'c', CapsLock: 'caps',
-  KeyE: 'e', KeyF: 'f', KeyQ: 'q', KeyX: 'x', KeyZ: 'z', KeyV: 'v',
+  KeyE: 'e', KeyF: 'f', KeyQ: 'q', KeyX: 'x', KeyZ: 'z',
   KeyB: 'b', KeyO: 'o', KeyR: 'r', Tab: 'tab', Enter: 'enter',
   Escape: 'esc', BracketLeft: '[', BracketRight: ']',
 };
@@ -368,7 +368,6 @@ function controlAction(key, c) {
       c.locked ? 'release' : c.bike ? 'down' : 'duck';
     case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'drop' : null;
     case 'Y': return c.vehicle || (c.wrist === false ? null : 'camera');
-    case 'v': return c.wrist === false ? null : 'camera';
     case 'L3': return c.docked ? 'zoom' : c.drone ? null : c.third ? 'camera distance' : 'sprint';
     case 'BACK': return 'full screen';
     case 'START': return c.wrist === false ? 'hold for prompt' : 'wrist history';

@@ -1,4 +1,5 @@
 // Launch with the real client, then exercise the optional equipment in the same room.
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -57,8 +58,17 @@ try {
   await wait(()=>window.raxDebug().wristOpen);
   await page.keyboard.press('Tab');
   await wait(()=>!window.raxDebug().wristOpen);
-  await page.keyboard.press('KeyV');
-  await wait(()=>window.raxDebug().deviceProgress>.9);
+  for (const key of ['KeyV','KeyY']) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(()=>raxDebug().third),false);
+  }
+  await scrollCamera(page);
+  await wait(()=>raxDebug().third && raxDebug().deviceProgress>.9);
+  await scrollCamera(page, false);
+  await wait(()=>!raxDebug().third && raxDebug().deviceProgress<.01);
+  await scrollCamera(page);
+  await wait(()=>raxDebug().third && raxDebug().deviceProgress>.9);
   await page.keyboard.down('KeyX');
   await wait(()=>!window.raxDebug().wristEquipped);
   await page.keyboard.up('KeyX');
