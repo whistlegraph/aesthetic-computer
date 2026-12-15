@@ -44,6 +44,28 @@ test("the footer meters the active provider and fits Codex usage in a narrow ter
   }
 });
 
+test("Mail and Laer keep independent hits when the status bar compresses or moves", () => {
+  const state = {
+    profile: { name: "pro" }, account: "@tester", chat: { open: false }, eggName: "finch",
+    layout: { bottom: ["status", "bar"] }, entries: [], input: "draft", model: "test-model",
+    providerSettings: { backend: "codex" }, spend: { tokens: 8400 }, canPrinter: true,
+  };
+  for (const width of [32, 48, 60, 80, 120]) {
+    const rows = renderFrame(state, width, 16, false).split("\n");
+    const status = rows[14];
+    assert.match(status, /📬.*💬.*🖨/);
+    assert.equal(textWidth(status), width);
+    for (const [icon, action] of [["📬", "amail"], ["💬", "messages"], ["🖨", "printer"]]) {
+      const x = textWidth(status.slice(0, status.indexOf(icon))) + 1;
+      for (const col of [x, x + 1]) assert.equal(headerAction(state, width, 16, col, 15), action);
+      assert.notEqual(headerAction(state, width, 16, x, 2), action);
+    }
+  }
+  for (const overlay of ["approval", "settings", "about", "dropdown"]) {
+    assert.doesNotMatch(proStatus({ ...state, [overlay]: {} }, 100, false).line, /📬|💬/);
+  }
+});
+
 test("the clickable printer icon follows the braincell balance and the handle leads", async () => {
   const { proStatus, headerAction } = await import("../src/render.mjs");
   const state = {profile: {name: "pro"}, account: "@tester", providerSettings: {backend: "ac"}, braincells: 100, canPrinter: true, media: {glyph: "🖼", name: "composite.png"}};

@@ -16,6 +16,10 @@ const setting=name=>process.env[`AESEL_${name}`]||'';
 const fail=message=>{process.stderr.write(`aesthetic: ${message}\n`);process.exit(1);};
 const out=value=>process.stdout.write(value+'\n');
 const args=process.argv.slice(2);
+if(args[0]==='amail'){
+  if(args.length>2 || (args.length===2 && !['inbox','sent'].includes(args[1])))fail('usage: aesel amail [inbox|sent]');
+  args.splice(0,args.length,'--pro','--prompt','/amail '+(args[1]||'inbox'));
+}
 async function run(file,arguments_){
   process.argv=[process.execPath,join(root,file),...arguments_];
   await import(new URL(file,import.meta.url));

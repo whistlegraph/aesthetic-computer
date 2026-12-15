@@ -73,19 +73,19 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
         resize(32, 16)
         assert '› checking the preview' in plain()
         assert 'draft while working' in plain()
-        assert all(sum(2 if c in "🥚💬" else 1 for c in line) == 32 for line in plain().splitlines())
+        assert all(sum(2 if c in "🥚💬📬" else 1 for c in line) == 32 for line in plain().splitlines())
         save('working-narrow')
         # The way into the rooms is on the status bar, not the top right.
         bar = plain().splitlines()[-1]
         assert '💬' in bar and '💬' not in plain().splitlines()[1], bar
-        os.write(master, b'\x1b[<0;%d;16M' % (bar.index('💬') + 1))
+        os.write(master, b'\x1b[<0;%d;16M' % (sum(2 if c in '🥚📬' else 1 for c in bar.split('💬')[0]) + 1))
         wait_for(lambda: 'chat-clock history' in plain())
         # The painting named in the history arrives as rows of half blocks under its message.
         wait_for(lambda: '▀' in plain())
         picture = [line for line in plain().splitlines() if '▀' in line]
         assert len(picture) == 2 and all(line.count('▀') == 8 for line in picture), picture
         assert '#k3d' in plain() and 'https://example.com/x' in plain()
-        assert all(sum(2 if c in "🥚💬" else 1 for c in line) == 32 for line in plain().splitlines())
+        assert all(sum(2 if c in "🥚💬📬" else 1 for c in line) == 32 for line in plain().splitlines())
         assert '💬' in plain().splitlines()[-1] and '💬' not in plain().splitlines()[1]
         save('messages-narrow')
         os.write(master, b'clock draft\t')
@@ -111,6 +111,16 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
         wait_for(lambda: '12 commands' in plain())
         assert '✓ checking the preview' in plain()
         assert 'RAW_' not in plain()
+        # Use the rendered position after reify, including double-width glyphs.
+        wait_for(lambda: '📬' in plain().splitlines()[-1])
+        prefix = plain().splitlines()[-1].split('📬')[0]
+        column = 1 + sum(2 if ord(c) >= 0x1f000 else 1 for c in prefix)
+        os.write(master, f'\x1b[<35;{column};24M'.encode())
+        wait_for(lambda: '\x1b[1m📬' in frame()['frame'])
+        os.write(master, f'\x1b[<0;{column+1};24M'.encode())
+        wait_for(lambda: 'Test letter' in plain() and '1 unread' in plain())
+        os.write(master, b'\x1b')
+        wait_for(lambda: '12 commands' in plain() and 'Test letter' not in plain())
         os.write(master, b'/quit\r')
         wait_for(lambda: child.poll() is not None)
         assert child.returncode == 0

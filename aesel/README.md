@@ -75,11 +75,19 @@ drawing) and voices (syllables in one language, each drawing a mark), rendered a
 in the `paper` or `sky` renderer. `/play score.whistlegraph` runs it in the terminal, where
 left and right swap the renderer. See [media/whistlegraph](media/whistlegraph/README.md).
 
-Inside the TUI: `/login`, `/logout`, `/whoami`, `/publish [file] [slug]`,
+Inside the TUI: `/amail`, `/login`, `/logout`, `/whoami`, `/publish [file] [slug]`,
 `/autopublish [on|off]`, `/piece [name]`, `/runtime [mjs|lisp|p5|l5]`,
 `/backend [claude|codex]`,
 `/model [name]`, `/energy`, `/qr`, `/live`, `/new`, `/clear`, `/reify`, `/help`, `/quit`. Press
 `ctrl-c` to interrupt a running turn or exit while idle.
+
+Click 📬 Mail beside Laer-Klokken, or use `aesel amail` or `/amail`.
+Tab switches between Inbox and Sent. Use ↑ and ↓ to choose a letter and
+Enter to read it. Press r to reply or c from the list to compose.
+Enter reviews the message, y sends it, and Esc goes back.
+Drafts and letters stay out of the agent transcript.
+`/amail web` opens the web mailbox for HTML and attachments. The desktop
+app opens webmail directly. `/inbox` remains the queue for other sessions.
 
 Network interruptions keep the conversation and queued input. Aesel lets the provider reconnect first, then resumes an interrupted turn up to three times. A stuck provider retry is reopened after 90 seconds. Ctrl-C stops recovery; `/retry` resumes it. Authentication and billing failures require attention instead of automatic retries.
 
@@ -544,7 +552,7 @@ machine is free, queues if it is busy, and with `"urgency": "urgent"` interrupts
 the running turn and goes first. `/inbox` shows the pending count and the last
 few delivered. Nothing on this path types into the terminal.
 
-`💬 Messages`, under the egg in the top-right corner, and `/messages` open the
+Click 💬 Laer-Klokken beside Mail or enter `/laer` to open the
 public rooms: Laer Klokken first, Tab for Aesthetic Network. Enter posts as the
 signed-in account, Esc returns to the draft. `network-chat.mjs` speaks to
 `wss://chat-{clock,system}.aesthetic.computer` with the web chat's frames.

@@ -13,6 +13,7 @@ Usage: aesel [directory] [--runtime mjs|lisp|p5|l5]
        aesel lookup FILE TEXT [CONTEXT [MATCHES]]
        aesel --ac-os [aesel|room|gun|enemy]
        aesel doctor
+       aesel amail [inbox|sent]       open AC mail in the terminal
        aesel login | logout | whoami
        aesel publish <file> [slug]
        aesel deploy [commit]

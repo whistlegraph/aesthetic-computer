@@ -69,6 +69,7 @@ import { backendFor, backendMenu, DEFAULT_BACKEND, hostedModel } from "./backend
 import {HOSTED_MODEL_INFO} from './open-models.mjs';
 import {ownKeyBackends} from './open-key.mjs';
 import { GENRES, genreFor } from "./genres.mjs";
+import { Amail } from "./amail.mjs";
 import { NetworkChat } from "./network-chat.mjs";
 import { Inbox } from "./inbox.mjs";
 import { raxLoop, ticketPrompt, ticketTask, TICKET_GATHER_MS, FRESH_TICKET_TOKENS, RECENT_TICKETS, RECENT_TICKET_MS } from "./rax-loop.mjs";
@@ -1425,6 +1426,7 @@ function redraw(immediate = false) {
     const frame = renderFrame(view, process.stdout.columns, process.stdout.rows, process.env.NO_COLOR !== "1");
     // The renderer says where the bar's cursor cell is, and what plain words
     // stand on each transcript row, on the copy it was given.
+    state.voiceAvailable = voiceView.voiceAvailable; // Hit-test the same status layout we drew.
     state.cursorCell = view.cursorCell || null;
     state.topUpHits = view.topUpHits;
     state.askHits = view.askHits || [];
@@ -1890,6 +1892,7 @@ startNativeGamepad();
   }
   await transcriptPending.catch(() => {});
   closing = true;
+  state.amail?.dispose();
   state.chat?.close();
   slabPalette.close();
   turnRecovery.reset();clearTimeout(reconnectTimer);
@@ -2876,6 +2879,7 @@ const agentLink = new AgentLink({ onchange: (agents) => { state.agents = agents;
 function refreshAccount(announce = false) {
   const previous = state.account;
   state.account = session.label();
+  if (state.amail && state.amail.owner !== walletOwner()) closeAmail();
   agentLink.watch(state.account.startsWith("@") ? state.account : null);
   if(coloredAccount!==state.account){
     coloredAccount=state.account;const account=state.account;
@@ -3523,6 +3527,7 @@ async function submitInput(submittedText, submittedMessages = null) {
     }
     if (command === "/quit" || command === "/exit") return finish(0, command);
     if (command === "/close") return closeOut();
+    if (command === "/amail" || command === "/mail") return openAmail(rest);
     if ((command === "/laer" || command === "/messages") && state.chat) return toggleMessages();
     if (command === "/about") {
       state.about = !state.about;
@@ -3733,8 +3738,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /laer · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /laer · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /laer · /amail · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /laer · /amail · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
@@ -4260,6 +4265,35 @@ function copyText(text, success) {
   child.stdin.end(text);
 }
 
+function closeAmail() {
+  state.amail?.dispose();
+  state.amail = null;
+  redraw();
+}
+
+function openAmail(folder) {
+  if (folder === "web" || process.env.AESEL_DESKTOP) return openOutside("https://aesthetic.computer/amail", "Amail");
+  if (state.chat?.open) state.chat.close();
+  if (folder && !["inbox", "sent"].includes(folder)) {
+    addEntry("notice", "Use /amail [inbox|sent|web]. Press c to compose.");
+    return redraw();
+  }
+  if (!session.signedIn) {
+    addEntry("notice", "Sign in with /login to open Amail.");
+    return redraw();
+  }
+  state.about = false;
+  state.settings = state.dropdown = state.selection = null;
+  if (state.hover) {
+    state.hover = "";
+    process.stdout.write("\x1b]22;default\x07");
+    slabSession.pointer("arrow");
+  }
+  state.amail = new Amail(session, redraw, closeAmail);
+  state.amail.folder = folder || "inbox";
+  return state.amail.refresh();
+}
+
 function toggleMessages() {
   if (!state.chat || (state.approval && !state.chat.open)) return;
   if (state.chat.open) state.chat.close();
@@ -4314,6 +4348,7 @@ function ringKey(input) {
 
 function handleKey(input) {
   lastEditorInput = Date.now();
+  if (state.amail) return state.amail.key(input);
   if (state.chat?.open) return chatKey(input);
   if (state.concert && !state.dropdown && !state.approval && !state.settings && !state.about) return concertKey(input);
   if (input !== "\x1b" && state.quitUntil) { state.quitUntil = 0; clearTimeout(quitTimer); }
@@ -4500,7 +4535,8 @@ function decodeKeys(buffer) {
       pasteBuffer = "";
     } else if (token === "\x1b[201~") {
       if (pasteBuffer !== null) {
-        if (state.chat?.open) state.chat.edit(chatText(pasteBuffer));
+        if (state.amail) state.amail.edit(pasteBuffer);
+        else if (state.chat?.open) state.chat.edit(chatText(pasteBuffer));
         else insertText(pasteBuffer);
       }
       pasteBuffer = null;
@@ -4511,6 +4547,18 @@ function decodeKeys(buffer) {
       const mouse = mouseEvent(token);
       if (mouse) {
         if ((!mouseEnabled && !desktopSessionPath && !keyboardClick) || splashing) continue;
+        if (state.amail) {
+          if (mouse.wheel) state.amail.key(mouse.wheel > 0 ? "\x1b[B" : "\x1b[A");
+          else if (mouse.click && !state.amail.pending && state.amail.mode === "list") {
+            const height = Math.max(10, process.stdout.rows || 24);
+            const index = state.amail.listStart(height) + mouse.y - 3;
+            if (mouse.y >= 3 && mouse.y <= height - 2 && state.amail.rows[index]) {
+              state.amail.index = index;
+              void state.amail.read();
+            }
+          }
+          continue;
+        }
         if (state.chat?.open && mouse.wheel) { state.chat.scrollBy(-3 * mouse.wheel); redraw(); continue; }
         if (state.about && mouse.wheel) { scrollAbout(mouse.wheel * 3); continue; }
         if (mouse.wheel) { if(state.settings)handleKey(mouse.wheel>0?"\x1b[B":"\x1b[A");else scrollTranscript(-mouse.wheel * 3); continue; }
@@ -4520,7 +4568,7 @@ function decodeKeys(buffer) {
         // A press on the letterhead is a click on it, not the start of a selection.
         const action = headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y);
         const onLetterhead = state.approval || action.startsWith("ask-option:") || ["braincells", "update", "session-id", "aesel", "asterisk", "model", "workspace"].includes(action);
-        if (pro && !state.chat?.open && action !== "messages" && !state.dropdown && !state.settings && !state.about && !onLetterhead) {
+        if (pro && !state.chat?.open && action !== "messages" && action !== "amail" && !state.dropdown && !state.settings && !state.about && !onLetterhead) {
           const transcriptRows = (process.stdout.rows || 24) - ((state.layout?.bottom || ["gap", "bar", "gap", "status"]).length);
           if (mouse.press && mouse.y <= transcriptRows) {
             state.selection = { anchor: [mouse.x, mouse.y], head: [mouse.x, mouse.y], active: true };
@@ -4571,6 +4619,7 @@ function decodeKeys(buffer) {
           }
           continue;
         }
+        if (mouse.click && action === "amail") { void openAmail(); continue; }
         if (mouse.click && action === "messages") { toggleMessages(); continue; }
         if (mouse.click && action.startsWith("room:") && action.slice(5) !== state.chat.room) { state.chat.show(action.slice(5)); continue; }
         if (mouse.click && action.startsWith("open:")) { openOutside(action.slice(5), "the link"); continue; }
@@ -4718,6 +4767,9 @@ if (state.medium === "piece" && networked) live.watch(liveError);
 if (networked) publishBlankOnce();
 refreshAccount();
 markStartup('account-refreshed');
+// Opening a mailbox does not depend on the model connection.
+const initialMail = /^\/(?:amail|mail)(?: (inbox|sent))?$/.exec(initialPrompt);
+if (initialMail) void openAmail(initialMail[1]);
 slabSession.restore(desktopRestored?.slab);
 // Older auto-selections could come from unrelated paths in command output.
 // Drop those once on reload; explicit piece previews keep their own source.
@@ -4775,7 +4827,7 @@ async function lookForUpdate(force = false) {
 let autoUpdating = false;
 // An open room holds a restart only while a line is being written or sent: a
 // room left open to read would otherwise keep an install from ever updating.
-const windowBusy = () => (state.chat?.open && (state.chat.draft || state.chat.pending)) || drainingInput || pasteBuffer !== null || inputDecoder.pending || utf8Decoder.lastNeed || Date.now() - lastEditorInput < 1000 || state.question || state.approval || turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
+const windowBusy = () => state.amail || (state.chat?.open && (state.chat.draft || state.chat.pending)) || drainingInput || pasteBuffer !== null || inputDecoder.pending || utf8Decoder.lastNeed || Date.now() - lastEditorInput < 1000 || state.question || state.approval || turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
 async function autoUpdate(update, { asked = false } = {}) {
   if (autoUpdating) return;
   if (!asked && !automaticUpdates) return announceUpdate(update.version, "release");
@@ -4986,7 +5038,7 @@ try {
   }
   if (state.medium === "piece" && networked) live.push().catch(() => {});
   redraw();
-  if (initialPrompt) {
+  if (initialPrompt && !initialMail) {
     replaceInput(initialPrompt);
     await submitInput();
   }

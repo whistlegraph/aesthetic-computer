@@ -46,20 +46,20 @@ test("hotlinks in a room are places to click: the sender, a handle, a painting a
   // says what the keys do until something is typed.
   const outside = renderFrame({ ...state, chat: { open: false } }, 60, 16, false).split("\n");
   assert.equal(plain[15], outside[15], "the status bar is the session's own, unchanged by the room");
-  assert.match(plain[15], /^ @me.*💬 Laer-Klokken $/);
+  assert.match(plain[15], /^ @me.*📬  💬 $/);
   assert.equal(plain[14].trim(), "");
-  assert.match(plain[13], /^Message Laer Klokken · Tab room · Esc back\s*$/, "sixty columns take the shorter hint");
-  assert.match(renderFrame(state, 80, 16, false).split("\n")[13], /^Message Laer Klokken · Enter send · Tab room · ↑↓ scroll · Esc back\s*$/);
+  assert.match(cleanText(plain[13]), /^ Message Laer Klokken · Tab room · Esc back\s*$/, "sixty columns take the shorter hint");
+  assert.match(cleanText(renderFrame(state, 80, 16, false).split("\n")[13]), /^ Message Laer Klokken · Enter send · Tab room · ↑↓ scroll · Esc back\s*$/);
   assert.deepEqual(state.cursorCell, { row: 14, col: 1 });
   assert.equal(headerAction(state, 60, 16, 3, 16), "profile", "the handle on the status bar still opens the profile");
-  assert.equal(headerAction(state, 60, 16, 56, 16), "messages", "the room name on the status bar leaves the room");
+  assert.equal(headerAction(state, 60, 16, 58, 16), "messages", "the room name on the status bar leaves the room");
   assert.equal(headerAction(state, 60, 16, 30, 14), "");
   chat.edit("hej ");
   const typed = renderFrame(state, 60, 16, false).split("\n");
-  assert.match(typed[13], /^hej \s*$/);
+  assert.match(cleanText(typed[13]), /^hej \s*$/);
   assert.deepEqual(state.cursorCell, { row: 14, col: 5 });
   chat.notice = "Sending…";
-  assert.match(renderFrame(state, 60, 16, false).split("\n")[15], /Sending….*💬 Laer(-Klokken)? $/);
+  assert.match(renderFrame(state, 60, 16, false).split("\n")[15], /Sending….*📬.*💬( Laer(-Klokken)?)? $/);
   chat.notice = "";
   chat.cursor = 0; chat.edit("", 4);
   const row = plain.findIndex(line => line.includes("#k3d")) + 1;
@@ -154,14 +154,18 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       state.profile = { name: profile };
       const closed = renderFrame(state, width, 16, false).split("\n");
       assert.match(closed[0], /🥚 finch/);
+      const row = profile === "pro" ? 16 : 2;
+      const mailX = 1 + textWidth(closed[row - 1].split("📬")[0]);
+      assert.equal(headerAction(state, width, 16, mailX, row), "amail");
+      assert.equal(headerAction(state, width, 16, mailX + textWidth("📬 Mail"), row), "");
       // Pro keeps the way in on its status bar; studio, with none, under the egg.
       if (profile === "pro") {
-        assert.match(closed[15], /^ @me\s+💬 Laer-Klokken $/);
+        assert.match(closed[15], /^ @me · ♪\s+📬 Mail  💬 Laer(-Klokken)? $/);
         assert.doesNotMatch(closed[1], /💬/);
         assert.equal(headerAction(state, width, 16, width - 4, 16), "messages");
         assert.equal(headerAction(state, width, 16, 3, 16), "profile");
         // The way in holds the right of the bar, past the model.
-        assert.match(renderFrame({ ...state, model: "glm" }, 80, 16, false).split("\n")[15], /^ @me · glm\s+💬 Laer-Klokken $/);
+        assert.match(renderFrame({ ...state, model: "glm" }, 80, 16, false).split("\n")[15], /^ @me · glm · ♪\s+📬 Mail  💬 Laer-Klokken $/);
         assert.notEqual(headerAction(state, width, 16, width - 2, 2), "messages");
       } else {
         assert.match(closed[1], /💬 Laer-Klokken $/);
@@ -180,7 +184,7 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       assert.equal(headerAction(state, width, 16, width - 4, 16), "messages");
       assert.notEqual(headerAction(state, width, 16, width - 2, 2), "messages");
       assert.equal(headerAction(state, width, 16, 17, 2), "room:system");
-      assert.equal(cleanText(frame), frame);
+      assert.equal(cleanText(frame), frame.replace("\x1b[7m \x1b[27m", " "));
       assert.match(frame, /消息 hej/);
       assert.doesNotMatch(frame, /studio draft/);
       chat.close();

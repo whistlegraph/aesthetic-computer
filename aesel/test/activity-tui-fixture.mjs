@@ -22,6 +22,9 @@ globalThis.WebSocket = class {
 };
 const realFetch=globalThis.fetch;
 globalThis.fetch=async function(url,...rest){
+  if (String(url) === "https://aesthetic.computer/api/mail") {
+    return Response.json({ inbox: [{ from: "@fixture", text: "Test letter" }], sent: [], unread: 1 });
+  }
   if(String(url).startsWith("https://aesthetic.computer/media/paintings/")){
     const png=samplePNG(8,4);
     return {ok:true,status:200,headers:new Map([["content-type","image/png"]]),arrayBuffer:async()=>png.buffer.slice(png.byteOffset,png.byteOffset+png.byteLength)};

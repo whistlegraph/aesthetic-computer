@@ -1,3 +1,5 @@
+import { createNetworkClock, monotonicEpoch } from "./network-clock.mjs";
+import { merryHudLine } from "./merry-order.mjs";
 import { createFrameChart } from "./frame-chart.mjs";
 import { pieceFromFactory } from "./piece-factory.mjs";
 import { HUD_DEFAULT_OFFSET, HUD_TEXT_INSET_Y } from "./prompt-layout.mjs";
@@ -390,56 +392,6 @@ const HUD_LABEL_TEXT_MARGIN = 0;
 const KIDLISP_HUD_WRAP_CHARACTER_LIMIT = 28;
 const MIN_HUD_WRAP_WIDTH = 120;
 
-// ✨ Corner label hover drift. Each character wanders on its own soft spring —
-// a slow sideways sway plus an upward hop — so the word reads as alive and
-// pressable while staying legible. Amplitudes are px, speeds are rad/ms
-// (periods of 1.5–3s), and the whole thing scales by an eased 0..1 amount so
-// it wakes up and settles instead of snapping. The hit box never moves.
-const HUD_DRIFT_X = 1.5;
-const HUD_DRIFT_Y = 2;
-const HUD_DRIFT_EASE_IN_MS = 220;
-const HUD_DRIFT_EASE_OUT_MS = 380;
-// Golden-ratio scattered phases, so neighbouring letters never move in step.
-const HUD_DRIFT_PHASES = Float32Array.from(
-  { length: 64 },
-  (_, i) => ((i * 0.6180339887) % 1) * Math.PI * 2,
-);
-
-function hudDriftEase(amount) {
-  return amount * amount * (3 - 2 * amount); // smoothstep
-}
-
-function hudDriftX(i, t, ease) {
-  const p = HUD_DRIFT_PHASES[i & 63];
-  return (
-    HUD_DRIFT_X *
-    ease *
-    (0.65 * Math.sin(t * 0.0021 + p) + 0.35 * Math.sin(t * 0.0037 + p * 1.7))
-  );
-}
-
-function hudDriftY(i, t, ease) {
-  const p = HUD_DRIFT_PHASES[(i + 17) & 63];
-  // |sin| hops: sharp at the floor, soft at the top — the bounce.
-  return -HUD_DRIFT_Y * ease * Math.abs(Math.sin(t * 0.0028 + p));
-}
-
-// Resolve a `\code\` (or a shadow's "r,g,b") the way `write` does; `reset`
-// falls back to the label's base color.
-function hudCodeColor(code, base) {
-  if (!code) return base;
-  if (Array.isArray(code)) return code;
-  const s = code.trim();
-  const lower = s.toLowerCase();
-  if (lower === "reset" || lower === "default" || lower === "base") return base;
-  if (s.includes(",")) {
-    const parts = s.split(",").map((n) => parseInt(n.trim(), 10) || 0);
-    while (parts.length < 3) parts.push(0);
-    return parts.slice(0, 4);
-  }
-  return graph.findColor(s) ?? base;
-}
-
 function resolveTypefaceInstance(typefaceRef) {
   if (!typefaceRef) return undefined;
   if (typefaceRef instanceof Typeface) return typefaceRef;
@@ -768,61 +720,6 @@ function drawHudLabelText(
     shouldWrap,
     typefaceName,
   );
-}
-
-// Hover twin of drawHudLabelText: one `write` per character so each can sit
-// on its own drift offset. Two passes — all shadows first, then all glyphs —
-// so no letter's shadow lands on a drifted neighbour. Color codes are walked
-// with splitColorCodes, and `\n` starts a new line; wrapped text doesn't come
-// here. `i` counts drawn characters and picks the phase.
-function drawHudLabelDrift(
-  $,
-  text,
-  { x, y, typefaceName, typeface, textColor, lineStep, t, ease },
-) {
-  if (!text) return;
-  const parts = splitColorCodes(text);
-  const perCodeShadows = parts.length > 1; // plain labels keep a flat black shadow
-  const blockWidth = typeface?.blockWidth || DEFAULT_TYPEFACE_BLOCK_WIDTH;
-  for (let pass = 0; pass < 2; pass++) {
-    const shadow = pass === 0;
-    let color = textColor;
-    let cx = x,
-      cy = y,
-      i = 0;
-    for (let p = 0; p < parts.length; p++) {
-      if (p % 2 === 1) {
-        color = hudCodeColor(parts[p], textColor);
-        continue;
-      }
-      const run = parts[p];
-      for (let j = 0; j < run.length; j++) {
-        const ch = run[j];
-        if (ch === "\n") {
-          cx = x;
-          cy += lineStep;
-          continue;
-        }
-        if (ch !== " ") {
-          const dx = Math.round(cx + hudDriftX(i, t, ease));
-          const dy = Math.round(cy + hudDriftY(i, t, ease));
-          if (shadow) {
-            $.ink(
-              perCodeShadows
-                ? hudCodeColor(getShadowColorForText(color), "black")
-                : "black",
-            );
-            $.write(ch, { x: dx + 1, y: dy + 1 }, undefined, undefined, false, typefaceName);
-          } else {
-            $.ink(color);
-            $.write(ch, { x: dx, y: dy }, undefined, undefined, false, typefaceName);
-          }
-        }
-        cx += typeface?.getAdvance?.(ch) ?? blockWidth;
-        i++;
-      }
-    }
-  }
 }
 
 export const noWorker = { onMessage: undefined, postMessage: undefined };
@@ -2140,8 +2037,6 @@ let currentPath,
   currentHUDButtonActive = false, // Global flag to block other button interactions when HUD is active
   currentHUDButtonDirectTouch = false, // Track if HUD button was directly tapped (not rolled over)
   currentHUDHovered = false, // Pointer is over the corner label (passive, no press)
-  currentHUDHoverAmount = 0, // 0..1 — how far the hover drift has eased in
-  currentHUDHoverClock = 0, // performance.now() of the last ease step
   currentHUDScrub = 0,
   currentHUDScrubReadyState = null, // null | "share" | "edit"
   currentHUDLabelFontName,
@@ -2777,6 +2672,7 @@ let videoSwitching = false;
 let preloadPromises = {};
 let inFocus;
 const frameChart = createFrameChart();
+let merryLabelCache;
 const fpsHud = { on: false, reelPaintAt: -Infinity, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
 
 // ⏱️ Where the worker's time goes, for the fps HUD: each second, how much of
@@ -2936,6 +2832,37 @@ function heatRows() {
 function fpsHudMeters() {
   const rows = [], w = workTime.last, native = fpsHud.native;
   const mb = (n) => n >= 1024 ? `${(n / 1024).toFixed(1)}G` : `${Math.round(n)}M`;
+  const now = performance.now();
+  const guest = fpsHud.oskie;
+  const timing = $commonApi.gpuFrame.timing;
+  if (guest && now - fpsHud.oskieAt < 1400) {
+    rows.push(guest.backend === "WebGPU" ? "WebGPU" : "WebGL2", guest.width + "x" + guest.height, guest.triangles + " tris");
+    if (guest.backend === "WebGPU") {
+      rows.push((Number.isFinite(guest.gpuMs) ? guest.gpuMs.toFixed(2) : "–") + " ms GPU");
+    }
+    if (guest.frames > 0 && guest.elapsed > 0) {
+      rows.push(Math.round(1000 * guest.frames / guest.elapsed) + " game fps",
+        (guest.renderMs / guest.frames).toFixed(2) + " ms CPU");
+    } else rows.push("– game fps", "– ms CPU");
+    if (guest.fx) rows.push((guest.audioMs == null ? "–" : guest.audioMs.toFixed(1)) + " ms aud", guest.fx);
+  } else if (timing?.frame && now - fpsHud.gpuAt < 1800) {
+    rows.push("WebGPU", timing.frame.width + "x" + timing.frame.height,
+      timing.ms.toFixed(2) + " ms " + timing.kind,
+      Math.round(timing.frame.vertexBytes / 1024) + " KiB verts");
+  }
+  if (fpsHud.split) rows.push("P" + fpsHud.split.pane + " " + (fpsHud.split.authority || "syncing"));
+  if (fpsHud.split && Number.isFinite(fpsHud.deckPitch)) {
+    const stopped = fpsHud.deckPitch === 0;
+    const semitones = stopped ? -12 : 12 * Math.log2(fpsHud.deckPitch);
+    const shift = Math.abs(semitones) < .05 ? "0" :
+      (semitones > 0 ? "+" : "") + semitones.toFixed(Math.abs(semitones) >= 10 ? 0 : 1);
+    rows.push({label:"pitch", centered:true, value:.5 + semitones / 24,
+      text:stopped ? "hold" : shift, ink:0xffa3cf});
+  }
+  if (fpsHud.tapeFps > 0) {
+    rows.push("WebGPU", Math.round(fpsHud.tapeFps) + " tape fps");
+    if (fpsHud.split?.width) rows.push(fpsHud.split.width + "x" + fpsHud.split.height);
+  }
   if (w) {
     rows.push({ label: "wk", value: w.busy, text: `${Math.round(w.busy * 100)}%` });
     rows.push({ label: "pnt", value: w.paintMs / 16.7, text: `${w.paintMs.toFixed(1)}` });
@@ -2967,6 +2894,8 @@ let loadFailure;
 // 🎄 Piece code cache for merry preloading
 // Maps piece slug -> { code, blobUrl, type: 'mjs' | 'lisp' }
 const pieceCodeCache = new Map();
+const openingTapeRequests = new Map();
+let openingTapeId = 0;
 
 // Duration tracking for playlist progress bar (similar to tape system)
 let durationStartTime = null;  // When the piece started (null if no duration) - using performance.now()
@@ -2991,6 +2920,10 @@ let NPnoOnLeave = false;
 class Recorder {
   printProgress = 0;
   presentProgress = 0;
+  get audiblePitch() { return fpsHud.deckPitch; }
+  get timeSpring() { return fpsHud.deckTimeSpring; }
+  get audibleRate() { return fpsHud.deckRate; }
+  get phaseErrorMs() { return fpsHud.deckPhaseError; }
   printing = false; // Set by a callback from `bios`.
   printed = false; // "
   recording = false; // "
@@ -3252,13 +3185,11 @@ function isLeaving(set) {
 
 let docs; // Memorized by `requestDocs`.
 
-let baseTime = Date.now(); // Virtual clock base
-let baseReal = Date.now(); // Real time at last baseTime
+const networkClock = createNetworkClock();
+const networkTime = networkClock.now;
 let clockFetching = false;
-let lastServerTime = undefined;
-const clockReadings = []; // Recent { rtt, offset } readings from /api/clock.
-let clockOffset = 0; // Smoothed offset from server
-const playbackClock = createPlaybackClock(() => baseTime + (Date.now() - baseReal));
+let clockRequest;
+const playbackClock = createPlaybackClock(networkTime);
 
 // 🤖 Robo Class - For sending synthetic events through the act system
 // 🤖 Robo: synthetic pen/event dispatcher decoupled from the hardware pen.
@@ -3348,7 +3279,8 @@ const $commonApi = {
   hd, // 🖼️ Native-resolution Canvas2D layer (see the hd() definition above).
   clock: {
     offset: function () {
-      if (clockFetching) return;
+      if (networkClock.inherited) return Promise.resolve(true);
+      if (clockFetching) return clockRequest;
 
       // Skip API calls in OBJKT mode or SPIDER mode
       if (getPackMode() || (typeof window !== 'undefined' && window.acSPIDER)) {
@@ -3357,9 +3289,9 @@ const $commonApi = {
       }
 
       clockFetching = true;
-      const t0 = Date.now();
+      const t0 = monotonicEpoch();
 
-      fetch("/api/clock")
+      clockRequest = fetch("/api/clock", {cache:"no-store", signal:AbortSignal.timeout(4000)})
         .then((response) => {
           if (!response.ok) {
             return response.text().then((err) => {
@@ -3371,41 +3303,28 @@ const $commonApi = {
           }
 
           return response.text().then((serverTimeISO) => {
-            const t1 = Date.now();
+            const t1 = monotonicEpoch();
             const serverTime = new Date(serverTimeISO).getTime();
+            if (!Number.isFinite(serverTime)) throw Error("Invalid network clock response");
 
-            // Assume serverTime is the midpoint of request
-            const rtt = t1 - t0;
-            const approxClientMidpoint = t0 + rtt / 2;
-            const targetOffset = serverTime - approxClientMidpoint;
-
-            // A reading is only as good as its round trip — the server's time
-            // fell somewhere inside it — so use the recent one with the
-            // shortest. Blending every reading in made each clock wobble, and
-            // the first fetch, queued behind boot, put clocks ~2 s off.
-            clockReadings.push({ rtt, offset: targetOffset });
-            if (clockReadings.length > 8) clockReadings.shift();
-            clockOffset = clockReadings.reduce((a, b) => (b.rtt < a.rtt ? b : a)).offset;
-
-            // Recompute base time to keep virtual time in sync
-            baseTime = Date.now() + clockOffset;
-            baseReal = Date.now();
-
-            // console.log('synced')
-
-            lastServerTime = serverTime;
+            networkClock.observe(t0, t1, serverTime);
             clockFetching = false;
+            return true;
           });
         })
         .catch((err) => {
           console.error("Clock:", err);
           clockFetching = false;
         });
+      return clockRequest;
     },
 
     resync: function () {
-      $commonApi.clock.offset();
+      return $commonApi.clock.offset();
     },
+
+    networkTime,
+    localTime: networkClock.localTime,
 
     time: function () {
       return new Date(playbackClock.time());
@@ -3566,6 +3485,16 @@ const $commonApi = {
   },
 
   // 🎄 Preload piece modules for merry pipelines (prevents network latency during fast cycling)
+  preloadSynthTapes(specs) {
+    if (!specs.length) return;
+    const id = ++openingTapeId;
+    return new Promise(resolve => {
+      const done = () => { clearTimeout(timeout); openingTapeRequests.delete(id); resolve(); };
+      const timeout = setTimeout(done, 3000); // A failed optional preload must not stall the player.
+      openingTapeRequests.set(id, done);
+      send({type: "merry:prepare-tapes", content: {id, specs}});
+    });
+  },
   preloadPieces: async function preloadPieces(pieceNames, onProgress) {
     if (!pieceNames || pieceNames.length === 0) return;
 
@@ -3588,9 +3517,10 @@ const $commonApi = {
       }
 
       try {
+        const options = {cache: "no-store", signal: AbortSignal.timeout(5000)};
         // Try .mjs first, then .lua, then .lisp
         const mjsUrl = `${baseUrl}/aesthetic.computer/disks/${piece}.mjs?v=${Date.now()}`;
-        let response = await fetch(mjsUrl, { cache: 'no-store' });
+        let response = await fetch(mjsUrl, options);
 
         if (response.ok) {
           const code = await response.text();
@@ -3601,7 +3531,7 @@ const $commonApi = {
 
         // Try .lua
         const luaUrl = `${baseUrl}/aesthetic.computer/disks/${piece}.lua?v=${Date.now()}`;
-        response = await fetch(luaUrl, { cache: 'no-store' });
+        response = await fetch(luaUrl, options);
 
         if (response.ok) {
           const code = await response.text();
@@ -3612,7 +3542,7 @@ const $commonApi = {
 
         // Try .lisp
         const lispUrl = `${baseUrl}/aesthetic.computer/disks/${piece}.lisp?v=${Date.now()}`;
-        response = await fetch(lispUrl, { cache: 'no-store' });
+        response = await fetch(lispUrl, options);
 
         if (response.ok) {
           const code = await response.text();
@@ -8013,6 +7943,61 @@ let glazeAfterReframe;
 //                                 and height matches the hardware display
 //                                 hosting aesthetic.computer.
 let lastGap = 0;
+
+// 🔲 A piece's own resolution. `res(n)` gives the piece a square buffer of
+// n pixels to paint in; `res(w, h)` an exact one; `res()` gives it up. The
+// buffer goes to the screen in whole, sharp pixels, centred. The screen itself
+// does not change, so the corner label and the prompt keep their size.
+// (`resolution`, above `res` in age, resizes the screen and all on it.)
+const own = { asked: null, buffer: null, place: null };
+$commonApi.res = function (width, height = width) {
+  if (typeof width === "object" && width) ({ width, height = width } = width);
+  width = floor(width); height = floor(height);
+  own.asked = width > 0 && height > 0 ? { width: min(width, 4096), height: min(height, 4096) } : null;
+  if (!own.asked) own.buffer = own.place = null;
+  return own.asked;
+};
+// A screen point in the piece's buffer (the same point when it has none).
+$commonApi.res.point = (x, y) => {
+  const p = own.place;
+  return p ? { x: floor((x - p.x) / p.scale), y: floor((y - p.y) / p.scale) } : { x, y };
+};
+
+// Nearest-pixel copy of all of `from` into `to` at (x, y), `scale` times the size.
+function ownBlit(from, to, x, y, scale) {
+  const src = new Uint32Array(from.pixels.buffer, from.pixels.byteOffset, from.width * from.height);
+  const dst = new Uint32Array(to.pixels.buffer, to.pixels.byteOffset, to.width * to.height);
+  const w = min(to.width - x, round(from.width * scale)), h = min(to.height - y, round(from.height * scale));
+  for (let j = 0; j < h; j++) {
+    const row = min(from.height - 1, floor(j / scale)) * from.width, out = (y + j) * to.width + x;
+    for (let i = 0; i < w; i++) dst[out + i] = src[row + min(from.width - 1, floor(i / scale))];
+  }
+}
+
+// The buffer the piece paints in this frame, or nothing when it asked for none.
+function ownFrame() {
+  const { asked, buffer: old } = own;
+  if (!asked) return null;
+  if (old?.width !== asked.width || old?.height !== asked.height) {
+    own.buffer = { ...asked, pixels: new Uint8ClampedArray(asked.width * asked.height * 4) };
+    // A new size keeps the picture: the old buffer, or the screen the first time.
+    const from = old ?? screen;
+    ownBlit(from, own.buffer, 0, 0, max(asked.width / from.width, asked.height / from.height));
+  }
+  const { width, height, pixels } = own.buffer;
+  return { width, height, pixels, center: { x: width / 2, y: height / 2 } };
+}
+
+// Put the piece's buffer on the screen: black around it, whole pixels, centred.
+function ownShow() {
+  const { buffer } = own;
+  const fit = min(screen.width / buffer.width, screen.height / buffer.height);
+  const scale = fit >= 1 ? floor(fit) : fit;
+  const x = floor((screen.width - buffer.width * scale) / 2), y = floor((screen.height - buffer.height * scale) / 2);
+  own.place = { x, y, scale };
+  new Uint32Array(screen.pixels.buffer, screen.pixels.byteOffset, screen.width * screen.height).fill(0xff000000);
+  ownBlit(buffer, screen, x, y, scale);
+}
 $commonApi.resolution = function (width, height = width, gap = 0) {
   if (typeof width === "object") {
     const props = width;
@@ -8347,6 +8332,19 @@ let firstLoad = true;
 
 let notice, noticeTimer, noticeColor, noticeOpts; // Renders a full-screen notice on piece-load if present.
 let overlay2D = null; // A per-frame vector display-list drawn on uiCtx (api.overlay).
+
+function recoverFailedJump(slug) {
+  loading = false;
+  leaving = false;
+  const tour = $commonApi.system.merry;
+  if (!tour?.running) return false;
+  const command = tour.originalCommand || "";
+  $commonApi.system.stopMerryPipeline({ reason: "load failure", jumpAfter: false });
+  $commonApi.jump("prompt" + (command ? "~" + command.replace(/~/g, " ") : ""));
+  send({type: "keyboard:unlock"});
+  $commonApi.notice("COULD NOT LOAD " + slug, ["yellow", "red"]);
+  return true;
+}
 
 async function load(
   parsed, // If parsed is not an object, then assume it's source code.
@@ -9216,7 +9214,7 @@ async function load(
         );
         loadFailure = err;
         $commonApi.net.loadFailureText = err.message + "\n" + sourceCode;
-        loading = false;
+        if (recoverFailedJump(slug)) return false;
 
         // Only return a 404 if the error type is correct.
         if (firstLoad && (err.message === "404" || err.message === "403")) {
@@ -9258,7 +9256,7 @@ async function load(
       }
       loadFailure = err;
       $commonApi.net.loadFailureText = err.message + "\n" + (sourceCode || "");
-      loading = false;
+      if (recoverFailedJump(slug)) return false;
 
       // Only return a 404 if the error type is correct.
       if (firstLoad && (err.message === "404" || err.message === "403")) {
@@ -10813,6 +10811,7 @@ async function load(
     lastPaintOut = undefined;
     shouldSkipPaint = false;
     pieceFrameCount = 0;
+    own.asked = own.buffer = own.place = null; // 🔲 the next piece asks for its own
     reel?.loadStarted();
     // Reset acPieceReady so the signal fires again for the next piece
     if (typeof window !== "undefined") {
@@ -10975,7 +10974,6 @@ async function load(
     currentHUDButton = undefined;
     backHint = null;
     currentHUDHovered = false;
-    currentHUDHoverAmount = 0;
     currentHUDScrub = 0;
     currentHUDLeftPad = 0;
     currentHUDQR = null; // Reset QR code when loading new piece
@@ -11897,7 +11895,7 @@ async function makeFrame({ data: { type, content } }) {
 
   // Capture the browser scroll wheel / scroll effect.
   if (type === "scroll" || type === "mime:reel:scroll") {
-    if (reel?.scroll(content) || type === "mime:reel:scroll" || !cachedAPI) return;
+    if (reel?.scroll(content) || type === "mime:reel:scroll" || !cachedAPI || !booted) return; // (not before boot: see focus-change)
     const $api = cachedAPI;
     const data = { ...content };
     Object.assign(data, {
@@ -11931,6 +11929,11 @@ async function makeFrame({ data: { type, content } }) {
       globalThis.MIME_VIEWER_HANDLE = typeof content?.handle === "string" && /^@[A-Za-z0-9_.-]{1,64}$/.test(content.handle) ? content.handle : null;
       $commonApi.needsPaint();
     }
+    return;
+  }
+
+  if (type === "split:tape-label") {
+    if (typeof content === "string" && /^!s-[a-z0-9.-]+$/i.test(content)) $commonApi.hud.label(content);
     return;
   }
 
@@ -12221,7 +12224,36 @@ async function makeFrame({ data: { type, content } }) {
 
   // 📊 Twice a second while the readout is up: the page's collections and
   // long frames, and memory / CPU when the host can see its processes.
+  if (type === "merry:tapes-prepared") { openingTapeRequests.get(content.id)?.(); return; }
+  if (type === "merry:tempo") {
+    const tour = $commonApi.system?.merry;
+    if (tour?.running && tour.bpm) {
+      if (content.toggleLock) tour.toggleLock?.();
+      if (Number.isFinite(content.bpm)) {
+        tour.setBpm(content.bpm);
+        if (!tour.splitChannel) send({type:"merry:tempo-applied",content:{bpm:tour.bpm, command:tour.originalCommand}});
+      }
+      if (typeof content.hover === "boolean") tour.tempoHover = content.hover;
+      noPaint = false;
+    }
+    return;
+  }
+  if (type === "split:stick") {
+    if (booted) actAlerts.push({name:type, content});
+    return;
+  }
+  if (type === "split:clock-offset") {
+    networkClock.inherit(content);
+    return;
+  }
+  if (type === "oskie-render-sample") {
+    fpsHud.oskie = content;
+    fpsHud.oskieAt = performance.now();
+    return;
+  }
   if (type === "fps:stats") {
+    fpsHud.tapeFps = content.tapeFps || 0;
+    fpsHud.split = content.split;
     fpsHud.native = content.native || null; // The graph shows long frames itself.
     fpsHud.gc = 0;
     return;
@@ -12234,7 +12266,12 @@ async function makeFrame({ data: { type, content } }) {
     const changed = content !== inFocus;
     if (changed && fpsHud.on) frameChart.reset();
     inFocus = content;
-    if (!cachedAPI) return; // Hacky... 23.04.21.14.59
+    // Not before the piece has booted: `cachedAPI` is set as boot begins (and
+    // is the last piece's while the next loads), and a piece's act read what
+    // its boot had not made yet. The prompt over rax.ac is focused as it
+    // loads, and logged "Act failure … reading 'input'" (system.prompt) on
+    // every load (2026-12-14, @jeffrey: "fix the preexisting bugs").
+    if (!cachedAPI || !booted) return;
     const $api = cachedAPI;
     if (changed) {
       const data = {};
@@ -12389,7 +12426,11 @@ async function makeFrame({ data: { type, content } }) {
     return;
   }
   if (type === "gpu-frame-ready") { Object.assign($commonApi.gpuFrame,{available:true,backend:content?.backend,software:content?.software,timing:null}); return; }
-  if (type === "gpu-frame-timing") { $commonApi.gpuFrame.timing=content; return; }
+  if (type === "gpu-frame-timing") {
+    $commonApi.gpuFrame.timing = content;
+    fpsHud.gpuAt = performance.now();
+    return;
+  }
   if (type === "gpu-frame-unavailable") { Object.assign($commonApi.gpuFrame,{available:false,backend:null,software:false,timing:null}); return; }
 
   if (type === "gpu-forms-removed") {
@@ -12760,6 +12801,7 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   if (type === "sfx:killed") {
+    if (content.id === fpsHud.deckVoice) fpsHud.deckPhaseError = fpsHud.deckTimeSpring = fpsHud.deckRate = fpsHud.deckPitch = fpsHud.deckVoice = undefined;
     sfxKillReceivers[content.id]?.();
     return;
   }
@@ -12770,6 +12812,13 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   if (type === "sfx:progress:report") {
+    if (Number.isFinite(content.deck?.audiblePitch) && content.id.startsWith("tape:audio_")) {
+      fpsHud.deckVoice = content.id;
+      fpsHud.deckPitch = content.deck.audiblePitch;
+      fpsHud.deckRate = content.deck.rate;
+      fpsHud.deckPhaseError = content.deck.errorMs;
+      fpsHud.deckTimeSpring = content.deck.timeSpring;
+    }
     sfxProgressReceivers[content.id]?.(content); // Resolve the progress report.
     return;
   }
@@ -13531,10 +13580,9 @@ async function makeFrame({ data: { type, content } }) {
           currentText !== "sign" &&
           currentText !== "jas" &&
           currentText !== "nopaint" && // owns Enter/Escape and locks input while saving
-          // numrank keeps Backspace/Enter for gameplay, and aesel for its
-          // typing line (Enter sends, Backspace deletes); Escape still leaves.
+          // numrank keeps Backspace/Enter for gameplay. Escape still leaves.
           !(
-            (currentText === "numrank" || /^aesel(?:[:~]|$)/.test(currentText || "")) &&
+            currentText === "numrank" &&
             (data.key === "Backspace" || data.key === "Enter")
           ) &&
           currentPath !== "aesthetic.computer/disks/prompt"
@@ -14735,8 +14783,7 @@ async function makeFrame({ data: { type, content } }) {
           // Corner prompt button.
           if (!TV_MODE) {
             currentHUDButton?.act(e, {
-              // Passive rollover — the label tints and shakes like a
-              // TextButton so it reads as pressable before you commit.
+              // Change the label tint on rollover.
               hover: () => {
                 currentHUDHovered = true;
                 if (backHint && backHint.leaving == null) backHint.leaving = performance.now() - backHint.since;
@@ -15505,7 +15552,7 @@ async function makeFrame({ data: { type, content } }) {
         recordedFrame = false;
         graph.record(null);
         painting.immediate = false;
-        if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE &&
+        if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE && !own.asked &&
             !Scream.busy() && !reel?.busy() && !$commonApi.rec.recording && !$commonApi.rec.presenting) {
           paintRecorder ||= new PaintRecorder(graph.rasterizeDrawing);
           paintRecorder.begin(screen.pixels, screen.width, screen.height);
@@ -15600,7 +15647,21 @@ async function makeFrame({ data: { type, content } }) {
             // Always call paint() - piece paints underneath, GOL overlays on top
             heat.paintStart = performance.now();
             if (fpsHud.on) workTime.paintStart = heat.paintStart;
+            // 🔲 A piece with its own resolution paints in its own buffer.
+            const ownScreen = paint !== defaults.paint ? ownFrame() : null;
+            const trueScreen = $api.screen;
+            if (ownScreen) {
+              $api.screen = ownScreen;
+              graph.setBuffer(ownScreen);
+            }
             paintOut = paint($api); // Returns `undefined`, `false`, or `DirtyBox`.
+            if (ownScreen) {
+              painting.paint(true); // what the piece queued lands in its buffer
+              $api.screen = trueScreen;
+              graph.setBuffer(screen);
+              ownShow();
+              if (paintOut !== false) paintOut = undefined; // the whole screen changed
+            }
             if (paint !== defaults.paint) previewEvidence.paint();
             graph.gpuLogTick(); // 📊 GPU effect logging every 8 frames
             // Increment piece frame counter only when we actually paint
@@ -15941,10 +16002,26 @@ async function makeFrame({ data: { type, content } }) {
       // codes and all — whenever it changes. The shell's DOM corner label
       // then shows exactly what aesthetic.computer shows, kidlisp source
       // included, instead of re-deriving a label from the slug.
+      const tour = $api.system.merry;
+      if (tour?.running && tour.pipeline.length && !hideLabel) {
+        const step = tour.previousOrder ? Math.min(tour.pipeline.length,
+          Math.floor(Math.max(0, performance.now() - tour.reshuffledAt) / 230 * tour.pipeline.length)) : 0;
+        const index = tour.displayPiece || tour.currentIndex;
+        const bpm = tour.displayBpm ?? tour.bpm;
+        if (merryLabelCache?.tour !== tour || merryLabelCache.index !== index || merryLabelCache.step !== step ||
+            merryLabelCache.hover !== tour.tempoHover || merryLabelCache.bpm !== bpm || merryLabelCache.cycle !== tour.cycleCount || merryLabelCache.width !== screen.width) {
+          merryLabelCache = {tour, index, step, hover:tour.tempoHover, bpm, cycle: tour.cycleCount, width: screen.width, ...merryHudLine(tour, screen.width, step, tf?.blockWidth || DEFAULT_TYPEFACE_BLOCK_WIDTH)};
+        }
+        if (currentHUDQR) $api.hud.qr(null);
+        if (currentHUDTxt !== merryLabelCache.rich || forceTinyHudLabel) {
+          $api.hud.tinyLabel(false);
+          $api.hud.label(merryLabelCache.rich, undefined, 0, merryLabelCache.plain);
+        }
+      } else merryLabelCache = undefined;
       if (shellHTMLMode) shellLabelSync();
 
       // System info label (addressability).
-      let label;
+      let label, tempoRegion;
       const piece = currentHUDTxt?.split("~")[0];
 
 
@@ -16289,19 +16366,14 @@ async function makeFrame({ data: { type, content } }) {
         hudAnimationState.labelHeight = bufferH;
         h = bufferH;
 
-        // Ease the hover drift in and out (clamped dt so a stalled tab can't
-        // leap), then keep painting until it has fully settled.
-        {
-          const now = performance.now();
-          const dt = Math.min(50, now - currentHUDHoverClock);
-          currentHUDHoverClock = now;
-          currentHUDHoverAmount =
-            currentHUDHovered && !currentHUDButton?.down
-              ? Math.min(1, currentHUDHoverAmount + dt / HUD_DRIFT_EASE_IN_MS)
-              : Math.max(0, currentHUDHoverAmount - dt / HUD_DRIFT_EASE_OUT_MS);
+        if (tour?.bpm && merryLabelCache) {
+          const face = selectedLayout.typeface;
+          const before = merryLabelCache.plain.split(":bpm", 1)[0];
+          tempoRegion = {x:currentHUDLeftPad + Math.max(0, currentHUDScrub) + measureLineWidth(before, face),
+            y:Math.max(0, HUD_TEXT_INSET_Y-2), w:measureLineWidth(":bpm"+merryLabelCache.bpm, face),
+            h:hudBlockHeight+4, bpm:merryLabelCache.bpm, lock:tour.lockState,
+            lockWidth:tour.lockState ? measureLineWidth("  ", face) : 0};
         }
-        if (currentHUDHovered || currentHUDHoverAmount > 0) $api.needsPaint();
-
         label = $api.painting(bufferW, bufferH, ($) => {
           // Ensure label renders with clean pan state
           $.unpan();
@@ -16312,6 +16384,16 @@ async function makeFrame({ data: { type, content } }) {
 
 
 
+          if (tempoRegion?.lock) {
+            const x = tempoRegion.x + tempoRegion.w + 2, y = HUD_TEXT_INSET_Y;
+            const open = tempoRegion.lock === "free";
+            $.ink(open ? "yellow" : tempoRegion.lock === "joining" ? "orange" : "cyan");
+            $.box(x, y+4, 6, 4);
+            $.box(x+1, y+1, 1, 3);
+            $.box(x+1, y, 4, 1);
+            $.box(x+4, y+1, 1, open ? 1 : 3);
+            $.ink("black").box(x+2, y+5, 1, 2);
+          }
           let c;
           if (currentHUDTextColor) {
             c = num.shiftRGB(currentHUDTextColor, [255, 255, 255], 0.75);
@@ -16358,21 +16440,17 @@ async function makeFrame({ data: { type, content } }) {
             }
 
             const baseX = currentHUDLeftPad + qrOffset;
-            // ✨ Rollover: tint toward the press green and let each character
-            // drift on its own spring (hudDriftX/Y) — the "I'm alive" cue a
-            // TextButton gives before a press, loosened up per letter.
-            const hoverEase = hudDriftEase(currentHUDHoverAmount);
             // Keep text fixed while scrubbing left; only right-scrub shifts label content.
             const hudTextX = baseX + HUD_LABEL_TEXT_MARGIN + Math.max(0, currentHUDScrub);
             const hudTextY = HUD_TEXT_INSET_Y; // Internal padding; offset keeps the prompt baseline.
             const typefaceNameForWrite = selectedHudFont;
             const hasColorCodes = textContainsColorCodes(text);
             const baseTextColor =
-              hoverEase > 0
+              currentHUDHovered && !currentHUDButton?.down
                 ? num.shiftRGB(
                     graph.findColor(currentHUDTextColor || "white"),
                     [0, 255, 0],
-                    0.4 * hoverEase,
+                    0.4,
                   )
                 : currentHUDTextColor || "white";
 
@@ -16381,38 +16459,18 @@ async function makeFrame({ data: { type, content } }) {
             // Subtract the left margin since text starts at x=HUD_LABEL_TEXT_MARGIN
             const wrapBounds = isKidlispPiece ? ($api.screen.width - 6 - HUD_LABEL_TEXT_MARGIN) : undefined;
 
-            // Drift places glyphs itself, so it takes any label that fits on
-            // one line — including kidlisp-flagged ones (a piece named after
-            // a kidlisp word, like `line`, gets wrapBounds too). A label that
-            // really wraps keeps the tint and lets text.box break its lines.
-            const fitsOneLine =
-              !text?.includes("\n") &&
-              (selectedLayout?.wrappedLines?.length ?? 1) <= 1;
-            if (hoverEase > 0 && (wrapBounds === undefined || fitsOneLine)) {
-              drawHudLabelDrift($, text, {
-                x: hudTextX,
-                y: hudTextY,
-                typefaceName: typefaceNameForWrite,
-                typeface: selectedTypeface,
-                textColor: baseTextColor,
-                lineStep: hudBlockHeight + 1,
-                t: currentHUDHoverClock,
-                ease: hoverEase,
-              });
-            } else {
-              drawHudLabelText($, text, {
-                x: hudTextX,
-                y: hudTextY,
-                typefaceName: typefaceNameForWrite,
-                textColor: baseTextColor,
-                shadowColor: "black",
-                shadowOffsetX: 1,
-                shadowOffsetY: 1,
-                preserveColors: hasColorCodes,
-                bounds: wrapBounds,
-                // wordWrap defaults to true when bounds is set, enabling character wrapping
-              });
-            }
+            drawHudLabelText($, text, {
+              x: hudTextX,
+              y: hudTextY,
+              typefaceName: typefaceNameForWrite,
+              textColor: baseTextColor,
+              shadowColor: "black",
+              shadowOffsetX: 1,
+              shadowOffsetY: 1,
+              preserveColors: hasColorCodes,
+              bounds: wrapBounds,
+              // wordWrap defaults to true when bounds is set, enabling character wrapping
+            });
 
             // ✨ Custom Superscript (e.g. ".com") - draw after the text in cyan
             if (showCustomSuperscript) {
@@ -16661,7 +16719,7 @@ async function makeFrame({ data: { type, content } }) {
         const merry = $api.system.merry;
 
         // Calculate progress based on elapsed time (use UTC-synced clock if available)
-        const now = $commonApi.clock?.time?.()?.getTime?.() || Date.now();
+        const now = merry.getUTCTime?.() ?? Date.now();
         if (merry.startTime && merry.currentPieceStart) {
           const totalElapsed = (now - merry.startTime) / 1000; // in seconds
           const pieceElapsed = (now - merry.currentPieceStart) / 1000;
@@ -17225,6 +17283,7 @@ async function makeFrame({ data: { type, content } }) {
         const finalY = currentHUDOffset.y + hudAnimationState.slideOffset.y + qrYOffset;
 
         sendData.label = {
+          tempoRegion,
           x: finalX,
           y: finalY,
           opacity: hudAnimationState.opacity,
@@ -17302,7 +17361,7 @@ async function makeFrame({ data: { type, content } }) {
       const shouldShowQRForClock = isClockPieceWithCode; // Always show for clock pieces
 
       // Skip ALL pixelated HUD overlays in device mode (device.html has DOM-based overlays)
-      if (!isDeviceModeQR && (shouldShowQRForKidLisp || shouldShowQRForClock) && !hideLabel) {
+      if (!tour?.running && !isDeviceModeQR && (shouldShowQRForKidLisp || shouldShowQRForClock) && !hideLabel) {
         // console.log("🎵 [QR Debug] Entering QR generation for clock");
         try {
           // For clock pieces with cached code, use the cached clock code directly

@@ -1249,7 +1249,9 @@ function eggLabel(state, useColor = false) {
 }
 
 // The rooms are Laer, on the way in and once inside; inside, the name is lit.
-const messagesLabel = "💬 Laer-Klokken", laerLabel = messagesLabel;
+const messagesLabel = "💬 Laer-Klokken";
+const mailLabel = "📬 Mail";
+const mailAndChat = [[mailLabel, messagesLabel], [mailLabel, "💬 Laer"], ["📬", "💬"]];
 const chatLine = value => cleanText(value).replace(/[\n\u0080-\u009f]/g, " ");
 const rightLabel = (value, width) => " ".repeat(Math.max(0, width - 1 - textWidth(value))) + value;
 
@@ -1257,8 +1259,19 @@ const rightLabel = (value, width) => " ".repeat(Math.max(0, width - 1 - textWidt
 // layouts keep it under the egg.
 const messagesOnStatus = state => !!(proLayout(state) && state.chat && !state.chat.open && state.eggName && !state.settings && !state.about && !state.dropdown && !state.approval);
 
-function messagesButton(state, width, useColor) {
-  return rightLabel(paint(useColor, state.hover === "messages" || state.chat.open ? "block bold" : "highlight", messagesLabel), width);
+function messageButtons(state, start, end, useColor) {
+  const choices = state.approval ? [["", messagesLabel], ["", "💬 Laer"], ["", "💬"]] : mailAndChat;
+  const labels = choices.find(pair => textWidth(pair.filter(Boolean).join("  ")) <= end - start);
+  if (!labels) return null;
+  const [mail, chat] = labels;
+  const chatX = end - textWidth(chat);
+  const spans = [{ name: "messages", x: chatX, width: textWidth(chat) }];
+  let line = paint(useColor, state.hover === "messages" || state.chat?.open ? "block bold" : "highlight", chat);
+  if (mail) {
+    spans.unshift({ name: "amail", x: chatX - 2 - textWidth(mail), width: textWidth(mail) });
+    line = paint(useColor, state.hover === "amail" ? "block bold" : "highlight", mail) + "  " + line;
+  }
+  return { line, spans };
 }
 
 function roomTabs(chat) {
@@ -1386,12 +1399,84 @@ function networkChatFrame(state, width, height, useColor) {
   return lines.map(line => (useColor ? color.ground : "") + fit(line, width) + (useColor ? color.reset : "")).join("\n");
 }
 
+function amailFrame(state, width, height, useColor) {
+  const mail = state.amail;
+  state.letterhead = state.chatHits = state.pageRows = [];
+  state.cursorCell = null;
+  const room = width - 2;
+  const ink = (tone, text) => paint(useColor, tone, text);
+  const title = { list: mail.folder === "inbox" ? "Inbox" : "Sent", read: "Letter", write: "Compose", review: "Review" }[mail.mode];
+  const header = ink("handle bold", "Amail") + ink("text bold", "  " + title) + ink("soft", `  ${mail.unread} unread`);
+  const body = [];
+  const paragraph = (tone, value) => body.push(...wrapText(value, room).map(row => ink(tone, row)));
+  let start = 0, hint, cursor;
+  const available = height - 4;
+  if (mail.mode === "list") {
+    hint = width >= 56 ? "↑↓ move  Enter open  Tab switch  c new  r reload  Esc" : "↵ open  Tab  c new  r load  Esc";
+    start = mail.listStart(height);
+    const addressWidth = Math.min(28, Math.floor(room * .37));
+    for (let i = start; i < Math.min(mail.rows.length, start + available); i++) {
+      const row = mail.rows[i];
+      const selected = i === mail.index;
+      const address = clipText(row.address || "unknown", addressWidth);
+      const preview = row.subject || row.text.replace(/\s+/g, " ") || "(empty)";
+      const marker = (selected ? "›" : " ") + (row.read ? " " : "●");
+      body.push(ink(selected ? "highlight bold" : row.read ? "soft" : "text bold",
+        `${marker} ${fit(address, addressWidth)}  ${clipText(preview, room - addressWidth - 5)}`));
+    }
+    start = 0;
+    if (!body.length && !mail.pending && !mail.notice) body.push(ink("muted", "No letters yet."));
+  } else if (mail.mode === "write") {
+    hint = mail.field === "text" ? "↵ review  Tab edit  Esc cancel" : "↵ next  Tab  Esc cancel";
+    for (const [key, label] of [["to", "To"], ["subject", "Subject"], ["text", "Message"]]) {
+      const active = key === mail.field;
+      let row = (active ? "› " : "  ") + label + "  ", cells = textWidth(row);
+      const chars = Array.from(mail.draft[key]);
+      for (let i = 0; i <= chars.length; i++) {
+        const char = chars[i] || "";
+        const span = charWidth(char && char !== "\n" ? char : " ");
+        if (cells + span > room) { body.push(row); row = ""; cells = 0; }
+        if (active && i === mail.cursor) {
+          cursor = { row: body.length, col: cells };
+          row += "\x1b[7m" + (char && char !== "\n" ? char : " ") + "\x1b[27m";
+        } else if (char !== "\n") row += char;
+        if (char === "\n") { body.push(row); row = ""; cells = 0; }
+        else cells += span;
+      }
+      body.push(row);
+    }
+    start = Math.max(0, cursor.row - available + 1);
+    state.cursorCell = { row: cursor.row - start + 3, col: cursor.col + 2 };
+  } else {
+    const review = mail.mode === "review";
+    const row = review ? mail.draft : mail.current;
+    hint = review ? "y send  ↑↓ scroll  Esc edit" : "r reply  ↑↓ scroll  Esc back";
+    const incoming = !review && mail.folder === "inbox";
+    paragraph("handle bold", (incoming ? "From  " : "To  ") + (review ? row.to : row.address));
+    if (incoming && row.external) paragraph(row.verified ? "status" : "error", row.verified ? "Verified email" : "Unverified email");
+    if (row.when) paragraph("muted", row.when);
+    if (row.subject) paragraph("text bold", row.subject);
+    body.push("");
+    paragraph("text", row.text);
+    for (const file of row.files || []) paragraph("soft", "Attachment  " + file);
+    mail.scroll = Math.min(mail.scroll, Math.max(0, body.length - available));
+    start = mail.scroll;
+  }
+  const rows = body.slice(start, start + available);
+  while (rows.length < available) rows.push("");
+  const status = mail.pending || mail.notice || (state.approval ? "Approval waiting · Esc to return" :
+    mail.mode === "write" ? { to: "@handle, code or email", subject: "Optional", text: `${mail.draft.text.length}/500` }[mail.field] : "");
+  return [header, "", ...rows, ink("status", clipText(status, room)), ink("soft", hint)]
+    .map(row => (useColor ? color.ground : "") + fit(" " + row, width) + (useColor ? color.reset : "")).join("\n");
+}
+
 export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   const width = Math.max(32, columns);
   const height = Math.max(10, rows);
   const ground = useColor ? color.ground : "";
   const reset = useColor ? color.reset : "";
 
+  if (state.amail) return amailFrame(state, width, height, useColor);
   if (state.chat?.open) return networkChatFrame(state, width, height, useColor);
 
   let headerCache;
@@ -1574,7 +1659,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     return band >= 0 ? `${row} ${qr.lines[band]}` : row;
   });
 
-  if (bubble) body.unshift(messagesButton(state, width, useColor));
+  if (bubble) body.unshift(rightLabel(messageButtons(state, 0, width - 1, useColor).line, width));
   if (egg || reload) {
     const button = clipText(reload, Math.max(0,width-textWidth(egg)-3));
     body.unshift(paint(useColor,state.hover === "update" ? "block bold" : "highlight",button) + " ".repeat(Math.max(0,width-textWidth(egg)-textWidth(button)-1)) + eggLabel(state, useColor));
@@ -2251,10 +2336,9 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     : listed;
   // The voice rides after whatever the layout lists, unless the layout names it.
   const status = state.voiceAvailable === false || scored.includes("voice") ? scored : [...scored, "voice"];
-  // 💬 holds one place on the right, past the model and what the machine is
-  // doing and left of the meter and the build: Laer on the way in, and lit
-  // once inside a room. Short of room it keeps its icon and gives up its word.
-  const rooms = state.chatStatus !== undefined || messagesOnStatus(state) ? [laerLabel, "💬 Laer", "💬"] : [];
+  // Mail and Laer share the space before the meter, down to two icons.
+  const showButtons = state.chatStatus !== undefined || messagesOnStatus(state);
+  const buttonSpace = showButtons ? textWidth(mailAndChat.at(-1).join("  ")) + 2 : 0;
   const printer = state.canPrinter ? "🖨️" : "";
   // RAX: the cockpit for flying your drone in rax (rax-cockpit.mjs), a tag
   // flush right beside the printer, there whenever the floor is free.
@@ -2306,7 +2390,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // The thread's cost holds its corner; the place and the engine give way first.
   const meter = state.recoveryNotice ? [] : spendParts(state, width - 5);
   const spend = meter.map((part) => part.text).join(" · ");
-  const reserve = (spend ? textWidth(spend) + 3 : 0) + (rooms.length ? 4 : 0) + printerSpace + releaseSpace;
+  const reserve = (spend ? textWidth(spend) + 3 : 0) + buttonSpace + printerSpace + releaseSpace;
   const measure = () => [...keep].reduce((n, name) => (plain[name] ? n + textWidth(plain[name]) + (n ? textWidth(separator) : 0) : n), 1) + reserve;
   // The file in focus is never cut: it is what the card is showing.
   for (const name of ["engine", "score", "workspace", "model", "mode", "inbox", ...(state.chatStatus ? ["media"] : []), "chat", ...(printer && !state.recoveryNotice ? [] : ["handle"])]) {
@@ -2351,14 +2435,15 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // What this thread has cost, flush right: tokens always, dollars when the
   // provider billed them.
   const meterEnd = width - 1 - printerSpace - releaseSpace;
-  const spendFits = spend && x + 3 + textWidth(spend) <= meterEnd;
-  const roomsEnd = spendFits ? meterEnd - textWidth(spend) - 2 : meterEnd;
-  const roomsText = rooms.find((text) => x + 2 + textWidth(text) <= roomsEnd);
-  if (roomsText) {
-    const at = roomsEnd - textWidth(roomsText);
-    line += " ".repeat(at - x) + paint(useColor, state.hover === "messages" || state.chatStatus !== undefined ? "block bold" : "highlight", roomsText);
-    spans.push({ name: "messages", x: at, width: textWidth(roomsText) });
-    x = roomsEnd;
+  const spendFits = spend && x + 3 + buttonSpace + textWidth(spend) <= meterEnd;
+  if (showButtons) {
+    const end = spendFits ? meterEnd - textWidth(spend) - 2 : meterEnd;
+    const buttons = messageButtons(state, x + 2, end, useColor);
+    if (buttons) {
+      line += " ".repeat(buttons.spans[0].x - x) + buttons.line;
+      spans.push(...buttons.spans);
+      x = end;
+    }
   }
   if (spendFits) {
     line += " ".repeat(meterEnd - x - textWidth(spend));
@@ -2448,15 +2533,18 @@ export function transcriptLineCount(state, columns = 80, rows = 24, useColor = t
 // What a press on the status bar's row reaches: the handle opens the profile,
 // the model its settings, the engine the provider menu, the meter the wallet.
 function statusAction(state, columns, x, shape) {
-  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["voice", "update", "printer", "rax", "messages", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
+  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["voice", "update", "printer", "rax", "amail", "messages", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
   return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name) : "";
 }
 
 // Terminal mouse coordinates are one-based, like the displayed header row.
 export function headerAction(state, columns, rows, x, y) {
-  if (columns < 32 || rows < 10) return "";
+  if (state.amail || columns < 32 || rows < 10) return "";
   if (state.chat && !proLayout(state) && !state.chat.open && !state.settings && !state.about && !state.dropdown && !state.approval && state.eggName &&
-      y === 2 && x >= columns - textWidth(messagesLabel) && x < columns) return "messages";
+      y === 2) {
+    const buttons = messageButtons(state, 0, columns - 1, false);
+    return buttons.spans.find(span => x > span.x && x <= span.x + span.width)?.name || "";
+  }
   if (state.chat?.open) {
     if (y === 2) {
       const tab = roomTabs(state.chat).find(tab => x >= tab.x && x < tab.x + tab.label.length);
