@@ -1,11 +1,8 @@
-import { iphoneDisplay, iphonePixelSize } from "./iphone-display.mjs";
-import { AestheticIOSApp, Desktop, iPadAsMac } from "./platform.mjs";
+import { iphonePixelSize } from "./iphone-display.mjs";
 
-// CSS pixels per logical pixel, before rounding to the display's pixel grid.
+// Both sites and the app shells start at the phone's pixel size.
 export function defaultPixelDensity() {
-  if (iphoneDisplay) return iphonePixelSize;
-  if (window.acElectron) return window.acElectron.platform === "linux" ? 2 : 1;
-  return Desktop && !iPadAsMac && !AestheticIOSApp ? 1 : 2;
+  return iphonePixelSize;
 }
 
 // Browser zoom belongs to this tab. Only a dedicated display keeps it across visits.

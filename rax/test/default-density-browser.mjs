@@ -26,14 +26,14 @@ try {
   });
   const viewport = { width: 432, height: 288 };
   for (const [name, userAgent, hasTouch, deviceScaleFactor, density, platform] of [
-    ['desktop', undefined, false, 2, 1],
-    ['touch PC', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', true, 1.5, 1],
+    ['desktop', undefined, false, 2, 2],
+    ['touch PC', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', true, 1.5, 2],
     ['Android with mouse', 'Mozilla/5.0 (Linux; Android 14)', false, 2, 2],
     ['iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', true, 2, 2],
     ['iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', true, 3, 2],
     ['iPad app', 'Aesthetic', true, 2, 2],
-    ['Mac app', 'AestheticMac', false, 2, 1],
-    ['Windows Electron', undefined, false, 1, 1, 'win32'],
+    ['Mac app', 'AestheticMac', false, 2, 2],
+    ['Windows Electron', undefined, false, 1, 2, 'win32'],
     ['Linux Electron', undefined, false, 1, 2, 'linux'],
   ]) {
     const page = await browser.newPage({

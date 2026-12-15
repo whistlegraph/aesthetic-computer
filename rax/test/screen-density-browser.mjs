@@ -19,9 +19,9 @@ try {
   const base = 'http://127.0.0.1:' + app.server.address().port;
   browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
     args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']});
-  // At 2× the device height is just above the automatic 1600 px limit.
-  // A canvas resize on focus used to turn 810 rows into 1600 here.
-  const viewport = {width:864,height:810};
+  // At the 2× default, tripling 540 HUD rows exceeds the 1600 px limit.
+  // Focusing a screen must preserve both the HUD and the 1080-row canvas.
+  const viewport = {width:864,height:1080};
   for (const density of [null, '1.5']) {
     const page = await browser.newPage({viewport,deviceScaleFactor:2});
     const errors = [];
@@ -44,9 +44,10 @@ try {
       },id);
       const {backend,pass,...presentation} = await frame.jsonValue();
       assert.equal(backend,gpu ? 'webgpu':'webgl2');
-      const scale = Number(density) || 1;
+      const scale = Number(density) || 2;
       const width = viewport.width / scale, height = viewport.height / scale;
-      assert.deepEqual(presentation,{width,height,grid:{width,height},density});
+      const detail = density ? 1 : 2;
+      assert.deepEqual(presentation,{width:width*detail,height:height*detail,grid:{width,height},density});
       if (id) {
         // The high resolution target covers only a fraction of the view.
         assert.ok(pass.fovea > 0 && pass.fovea < 1);
