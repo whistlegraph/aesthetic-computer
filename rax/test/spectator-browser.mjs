@@ -70,6 +70,16 @@ try {
     z,
   );
   await page.keyboard.up("w");
+  for (const [width, height, packed] of [[240, 260, true], [240, 80, false], [820, 70, true]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(expected => {
+      if (document.body.hasAttribute("data-packed") !== expected) return false;
+      const [a, b] = [...document.querySelectorAll("header, footer")].map(el => el.getBoundingClientRect());
+      return (a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top) &&
+        [a,b].every(r => r.left >= 0 && r.right <= innerWidth &&
+          (!expected || (r.top >= 0 && r.bottom <= innerHeight)));
+    }, packed);
+  }
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   console.log(

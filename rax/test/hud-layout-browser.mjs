@@ -1,0 +1,109 @@
+// Reproduce the compact Rax window, then change the HUD without reloading.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+
+const probe = `
+import { createView } from './view.mjs';
+import { spawn } from './world.mjs';
+const canvas = document.querySelector('#game'), view = await createView(canvas);
+const me = {...spawn(0), alive:true, wrist:true, onGround:true, x:-2, y:2.1, z:-11.3, yaw:0, pitch:0};
+const self = {seat:0, handle:'jeffrey', owner:'local'};
+window.frame = async ({stats, peer, extra}) => {
+  const state = {
+    inspectHud:true, stats, me, players:[me], seat:0, self, owner:'local',
+    members:[self, {seat:-1, name:peer, owner:'visitor', guestView:true}],
+    face:{seat:0, health:100, alive:true, grinAt:0, hurtAt:0}, braincells:1100000,
+    version:'1gs', battery:{level:.85}, connection:{label:'62 ms',bars:4}, served:'ca',
+    input:'keys', legend:true, held:{keys:['KeyW']}, corner:true, worldPosition:me,
+    prompt:{open:false,text:'',cursor:0}, third:true, wheelDevice:1, shadows:false,
+    ...extra
+  };
+  await new Promise(requestAnimationFrame);
+  view.render(state);
+  const {grid, hudRegions, zoomStage, scanStrokes} = canvas.raxStats;
+  const hit = (id, method) => {
+    const r = hudRegions.find(r => r.id === id);
+    return !!r && !!view[method]((r.x+r.w/2)*canvas.clientWidth/grid.width,(r.y+r.h/2)*canvas.clientHeight/grid.height);
+  };
+  return {grid, hudRegions, zoomStage, scanStrokes, handle:hit('handle','handleHit'), prompt:hit('prompt-button','cornerHit')};
+};`;
+const dir = await mkdtemp(join(tmpdir(),'rax-hud-layout-'));
+const app = createRaxServer({stateDir:dir, guests:true, listHandles:async()=>[]});
+let browser;
+try {
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server, 'listening');
+  browser = await chromium.launch(existsSync('/Applications/Google Chrome.app') ? {channel:'chrome'} : {});
+  const page = await browser.newPage({deviceScaleFactor:2});
+  const errors = [];
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+  await page.addInitScript(() => localStorage.setItem('ac-density','2'));
+  await page.route('**/client.mjs*', r => r.fulfill({contentType:'application/javascript', body:probe}));
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/?invite&grain=0');
+  await page.waitForFunction(() => window.frame);
+  for (const [width,height] of [[465,388],[320,520],[880,460],[392,300]]) {
+    await page.setViewportSize({width,height});
+    for (const [stats,peer,extra] of [
+      [false,'lila',{}],
+      [false,'someone-with-a-long-name',{nearZoom:2.5, micLevel:4, micCaption:'hello there', subtitle:'hello', hold:{label:'watch',progress:.4}}],
+      [true,'lila',{nowPlaying:{label:'radio', title:'blue', out:0}, phonesLink:{linked:false,why:'range',lostFor:400}}],
+      [false,'lila',{input:'touch', touchButtons:[{x:width-56, y:height-54, w:48, h:44, name:'A',color:0xffae00}]}],
+      [false,'lila',{input:'touch', touchButtons:[{x:8, y:height-54, w:48, h:44, name:'B',color:0x00ff55}]}],
+      [false,'lila',{input:'touch',touch:{stick:{ox:75,oy:height-65,x:115,y:height-64}}}],
+      [false,'lila',{freeCursor:true, cursorHover:{}, cursor:{x:width-32,y:height-52}}],
+      [false,'lila',{sticks:{move:[0,0],look:[0,0],buttons:[]}, gauge:{mph:10,rpm:3120,feet:18}}],
+      [false,'lila',{third:false, wheelDevice:0, nearZoom:1.4, lockedOn:true, reticle:true,
+        scanner:true, lockCursor:{x:.5,y:.5},
+        focusObject:{id:'cube', code:'box', x:-2,y:2.1,z:-5, geometry:{name:'box'},
+          box:{xMin:-2.5,xMax:-1.5,yMin:1.6,yMax:2.6,zMin:-5.5,zMax:-4.5}}}],
+    ]) {
+      const {grid,hudRegions,zoomStage,scanStrokes,handle,prompt} = await page.evaluate(state => frame(state),{stats,peer,extra});
+      if (process.env.RAX_HUD_CAPTURE && width===465) {
+        await page.screenshot({path:process.env.RAX_HUD_CAPTURE+'-'+(Object.keys(extra)[0] || 'base')+'.png'});
+      }
+      assert.equal(zoomStage,extra.lockedOn ? 'ads' : 'distance');
+      assert(handle && prompt, 'visible buttons must be clickable');
+      if (width===465 && !Object.keys(extra).length) {
+        assert.deepEqual(grid,{width:233,height:194});
+        assert(hudRegions.some(r=>r.id==='intro'),'jump hint must still fit');
+      }
+      const boxes = hudRegions.filter(r => !r.parent);
+      for (const child of hudRegions.filter(r => r.parent)) {
+        const p = boxes.find(r => r.id === child.parent);
+        assert(p && child.x>=p.x && child.y>=p.y && child.x+child.w<=p.x+p.w && child.y+child.h<=p.y+p.h,
+          JSON.stringify({p,child}));
+      }
+      if (process.env.RAX_HUD_LOG) console.log(JSON.stringify({grid,boxes,zoomStage}));
+      const required = ['handle','portrait','avatar','profile-stats','peers','zoom','clock','invite'];
+      if (extra.lockedOn) required.push('code','target-bracket','target-hint','target-navigation');
+      if (extra.sticks) required.push('controller','drone-gauges');
+      if (extra.touchButtons) required.push('touch-'+extra.touchButtons[0].name);
+      if (extra.touch) required.push('touch-stick','touch-hint');
+      if (extra.cursorHover) required.push('cursor-hint');
+      if (extra.micLevel) required.push('profile-mic','hold','subtitle');
+      if (stats) required.push('debug-chart','now-playing','phones-lost');
+      for (const id of required)
+        assert(hudRegions.some(r=>r.id===id), id+' missing '+JSON.stringify(hudRegions));
+      if (extra.scanner) assert(scanStrokes?.length, 'scanner marks should still be visible');
+      for (const [i,r] of boxes.entries()) {
+        assert(r.x>=0 && r.y>=0 && r.x+r.w<=grid.width && r.y+r.h<=grid.height, JSON.stringify({grid,r}));
+        for (const s of [...boxes.slice(i+1), ...scanStrokes || []]) {
+          assert(r.x>=s.x+s.w || s.x>=r.x+r.w || r.y>=s.y+s.h || s.y>=r.y+r.h,JSON.stringify({grid,r,s}));
+        }
+      }
+    }
+  }
+  assert.deepEqual(errors,[]);
+  console.log('Rax HUD stays clear across resize, peer, distance, caption, debug and touch changes.');
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(dir,{recursive:true,force:true});
+}

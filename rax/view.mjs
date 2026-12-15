@@ -4246,6 +4246,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     tiles = {},
     park = null, basement = false,
     field = null, // 🌳 this room's cell on the tower's grounds ({ i, j }), or null
+    inspectHud = false,
     inspectScenery = false,
     around = [], // the open blocks beside this one: { id, dx, dz, neighbours, plaza, objects, tiles }
     seam = null, // 🫧 { crossing, shown }: the body is between two rooms; shown: draw the rooms' lines as walls (rax?seams)
@@ -4439,8 +4440,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hud.safeY = Math.max(0, paperTop + Math.round((grid.safeTop + 6) * paperUnit));
     }
     const bottom = paperHud ? Math.max(0, grid.safeBottom - (iphoneDisplay ? 4 : 0)) : 0;
-    const footInset = paperHud ? Math.max(0, paperBottom + Math.round((bottom + 10) * paperUnit)) : hud.safeY;
-    const nameInset = paperHud ? Math.max(0, paperLeft + Math.round(10 * paperUnit)) : hud.safeX;
+    let footInset = paperHud ? Math.max(0, paperBottom + Math.round((bottom + 10) * paperUnit)) : hud.safeY;
+    let nameInset = paperHud ? Math.max(0, paperLeft + Math.round(10 * paperUnit)) : hud.safeX;
     // Direction symbols can use the casing. Only the clock and profile need rows outside it.
     const wristSide = Math.min(layoutWidth * 0.02, hud.unit);
     const wristTop = Math.min(layoutHeight * 0.12, hud.safeY + 9 * hud.unit);
@@ -4453,6 +4454,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     hud.safeY += bump;
     const modeIcon = idleCamera ? 'cinematic' : spectator && !bare && scheme ? 'spectator' : null; // (🛸 a drone is drawn in the frame at the foot, where your picture would be; its mark in the corner is for a game's own screen, which has no frame)
     const hudPack = createPack(layoutWidth, layoutHeight, { safeX: hud.safeX, safeY: hud.safeY, gap: 2 * hud.unit });
+    const W = layoutWidth, H = layoutHeight;
+    const pixel = W / Math.max(1, canvas.clientWidth);
+    for (const b of touchButtons) {
+      hudPack.claim('touch-' + b.name, { x: b.x * pixel, y: b.y * pixel,
+        w: b.w * pixel + hud.unit, h: b.h * pixel + hud.unit });
+    }
+    const stickRadius = touch?.stick ? Math.max(36, Math.min(canvas.clientWidth, canvas.clientHeight) * .12) * pixel : 0;
+    if (touch?.stick) {
+      const { ox, oy, x, y } = touch.stick, knob = stickRadius * .3;
+      const left = Math.min(ox * pixel - stickRadius, x * pixel - knob);
+      const top = Math.min(oy * pixel - stickRadius, y * pixel - knob);
+      hudPack.claim('touch-stick', { x: left, y: top,
+        w: Math.max(ox * pixel + stickRadius, x * pixel + knob) + hud.unit - left,
+        h: Math.max(oy * pixel + stickRadius, y * pixel + knob) + hud.unit - top });
+    }
     // 🕰️ The top right corner's first line, over everything else there: the connection (four bars and its milliseconds), where the room is kept (its state: two letters), this machine's battery where the browser tells it, and the time of day to the second. (The sun or moon on an arc stood before the time, and a city's name where the state is, until 2026-11-28.)
     const PLACE_SYMBOLS = { ca: 'us', nj: 'us' }; // (the country a room's state is in: its flag, symbols.mjs)
     const second = Math.floor(Date.now() / 1000);
@@ -4611,50 +4627,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const modeBox = modeIcon && !profileIcon && bare && !xr ? hudPack.reserve(modeIcon, 'bl', 11*hud.unit,9*hud.unit) : null;
     const spraying = seat>=0 && items?.some(it=>it.holder===seat && it.kind==='spraypaint');
     const heldChalk = seat >= 0 && items?.find(it=>it.holder===seat && it.kind==='chalk');
-    let chalkBox;
-    if (heldChalk && !bare && !radial && !xr) {
-      const u=hud.unit, w=(CHALK_THUMB.width+2)*u, h=(CHALK_THUMB.height+2)*u;
-      chalkBox=hudPack.claim('chalk',placeMarker(layoutWidth,layoutHeight,
-        {x:Math.round(layoutWidth/2)+16*u,y:layoutHeight-hud.safeY-h,w,h},hudPack.taken,2*u));
-    }
-    let triggerBox = null, gunInset = 0, ammoColumns = 0;
-    if (trigger && !trigger.scan && !bare && !radial && !xr) {
-      const gunKey=trigger.code || trigger.kind;
-      if (Number.isFinite(ammo)) magazine=Math.max(ammo,gunKey===magazineOf ? magazine : 0);
-      magazineOf=gunKey;
-      const ammoRows=Number.isFinite(ammo) && magazine>16 ? 2 : 1;
-      ammoColumns=Number.isFinite(ammo) ? Math.ceil(magazine/ammoRows) : 0;
-      const labelWidth = spanWidthOf([{ text: trigger.code ? '$' + trigger.code : trigger.kind || '' }], 1);
-      const ammoWidth = ammoColumns * 3;
-      const halfRow = Math.ceil(Math.max(labelWidth, ammoWidth) / 2);
-      gunInset = 2 + Math.max(0, halfRow - 20);
-      const height=(Number.isFinite(ammo) ? 55+(ammoRows-1)*8 : 46)*hud.unit;
-      const width = (gunInset + Math.max(59,22+halfRow))*hud.unit;
-      const desired = { x:Math.round((layoutWidth-width)/2), y:layoutHeight-hud.safeY-height, w:width, h:height };
-      triggerBox = hudPack.claim('trigger', placeMarker(layoutWidth, layoutHeight, desired, hudPack.taken, 2 * hud.unit));
-    }
-    // Leave the lower center to equipment. A touch fires directly on the card.
-    let cardKeys = null, cardKeysBox = null;
-    if (triggerBox && input !== 'touch') {
-      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / [X] drop' : 'click or {f} fire / {x} drop', THEME.dim);
-      const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
-      // 🪟 (In a split the card's keys stand over the card they are for, in the middle, and not in the bottom right corner: there they pushed that view's own control rows a line higher than its neighbours'.)
-      const keysAt = seats ? { x: Math.round(triggerBox.x + (triggerBox.w - w) / 2), y: triggerBox.y - h - 2 * hud.unit, w, h } : { x: layoutWidth-hud.safeX-w, y: layoutHeight-hud.safeY-h-12*hud.unit, w, h };
-      cardKeysBox = hudPack.claim('trigger-keys', placeMarker(layoutWidth, layoutHeight, keysAt, controlObstacles(hudPack.taken), 2*hud.unit));
-    }
-    // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
-    // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
-    if (!bare && !xr && !watchOnly) hudPack.claim('portrait', { x: nameInset, y: layoutHeight - footInset - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
-    const zoomWidth = 60 * hud.unit;
+    const showCardKeys = trigger && !trigger.scan && !bare && !radial && !xr && input !== 'touch';
     const zoomClicked = zoomClickAge < 330;
     const rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
     let wristRange = null;
-    const zoomBox = (zoomClicked || Math.abs(nearZoom - 1) > 0.01 || rangeView) && !bare && !radial && !xr && !deckIn
-      ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('999 ft 11 in 2.5x')) * hud.unit, 10 * hud.unit) : null;
-    triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
-    const W = layoutWidth, H = layoutHeight;
     let clockInk = null;
     const markers = [], markerObstacles = [], nameBounds = [];
+    let drawObjectLabels;
     let speechAnchor = null, speechPlaced = false;
     const encounterPanels = [];
     let lockedHead = null, lockedBracket = null, bracketInk = null;
@@ -4674,7 +4653,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Packing also reserves hit targets and animation clearance. Only visible
     // text needs a debug backing. Keep its padding inside the screen gutter.
+    // Overlay space: origin at the centre, y up; text x is screen-right,
+    // ordinary faces are mirrored, as in the presence layer.
+    const shadowed = (text, line, x, y, unit, color) => {
+      text(line, x + unit, y - unit, 0.000002, unit, INK);
+      text(line, x, y, 0, unit, color);
+    };
     const debugPlates = stats ? [] : undefined;
+    const hudParts = []; // The portrait camera is a child of the portrait reservation.
     function textPlate(id, bounds) {
       if (!debugPlates || !bounds?.w || !bounds.h) return;
       const pad = hud.unit;
@@ -4686,22 +4672,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const bottom = identityRow ? layoutHeight-hud.safeY : Math.min(layoutHeight - hud.safeY, Math.ceil(bounds.y + bounds.h) + pad);
       if (right > x && bottom > y) debugPlates.push({ id, x, y, w: right - x, h: bottom - y });
     }
-    // Stack bottom-center widgets on the same grid column. A long identity
-    // strip or a narrow viewport can move the stack up by one or more rows.
-    function controlObstacles(regions) {
+    let bodyBounds;
+    function controlClearance() {
       const gap = 9*hud.unit;
-      return regions.map(b => ['intro','drone-gauges','vehicle-speed','trigger'].includes(b.id)
-        ? {x:b.x-gap,y:b.y-gap,w:b.w+2*gap,h:b.h+2*gap} : b);
-    }
-    function centerFooter(w, h, preferredY) {
-      const gap = 2*hud.unit;
-      const rect = { x:Math.round((W-w)/2), y:Math.min(Math.round(preferredY),H-hud.safeY-h), w, h };
-      if (rect.x < hud.safeX) return null;
-      const overlaps = b => rect.x < b.x+b.w+gap && rect.x+w+gap > b.x &&
-        rect.y < b.y+b.h+gap && rect.y+h+gap > b.y;
-      for (let b = hudPack.taken.find(overlaps); b; b = hudPack.taken.find(overlaps))
-        rect.y = Math.floor(b.y-gap-h);
-      return rect.y >= hud.safeY ? rect : null;
+      const extra = bodyBounds ? [bodyBounds] : [];
+      for (const b of hudPack.taken) {
+        if (['intro','drone-gauges','vehicle-speed','trigger'].includes(b.id))
+          extra.push({ x:b.x-gap, y:b.y-gap, w:b.w+2*gap, h:b.h+2*gap });
+      }
+      return extra;
     }
     function meshPlate(id, mesh) {
       if (debugPlates && mesh.length) textPlate(id, hudBounds(mesh, layoutWidth, layoutHeight));
@@ -4709,17 +4688,37 @@ export async function createView(canvas, onSubmit, onRainHits) {
     function labelOverlay(mesh, width, height, opacity = 1) {
       projector.overlay(mesh,width,height,false,opacity,textTheme);
     }
-    function hudOverlay(id, mesh, width, height, textBacking = true) {
-      if (mesh.length) {
-        if (camera?.face || stats) {
-          const bounds = hudBounds(mesh, width, height);
-          if (!((id === 'intro' || id === 'handle' || id === 'scheme') && hudPack.taken.some(r => r.id === id)))
-            hudPack.claim(id, bounds);
-          if (stats && textBacking) textPlate(id, bounds);
-        } else if (focusObject || goal?.at || heads.length || eyes.length || tags.length || tapTo) markerObstacles.push(hudBounds(mesh, width, height));
+    // Measure the ink, including overhanging keys and shadows. A cached mesh
+    // stays at its preferred position. Only the copy sent to the renderer moves.
+    function placeInk(id, mesh, options) {
+      if (!mesh?.length) return null;
+      const box = hudBounds(mesh, W, H);
+      const hit = options?.hit;
+      if (hit) {
+        const right = Math.max(box.x + box.w, hit.x + hit.w);
+        const foot = Math.max(box.y + box.h, hit.y + hit.h);
+        box.x = Math.min(box.x, hit.x);
+        box.y = Math.min(box.y, hit.y);
+        box.w = right - box.x;
+        box.h = foot - box.y;
       }
-      if (textBacking) labelOverlay(mesh, width, height);
-      else projector.overlay(mesh, width, height);
+      const at = hudPack.place(id, box, options);
+      if (!at) return null;
+      const dx = at.x - box.x, dy = at.y - box.y;
+      if (dx || dy) {
+        mesh = mesh.slice();
+        for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= dx; mesh[i + 1] -= dy; }
+      }
+      return { mesh, at, dx, dy };
+    }
+    function hudOverlay(id, mesh, width, height, textBacking = true, options) {
+      const slot = placeInk(id, mesh, options);
+      if (!slot) return null;
+      if (textBacking) {
+        textPlate(id, slot.at);
+        labelOverlay(slot.mesh, width, height);
+      } else projector.overlay(slot.mesh, width, height);
+      return slot;
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
     mouseLookRect = null;
@@ -4727,16 +4726,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     eyeAim = freeCursor && cursor && canvas.clientWidth ? { x: Math.max(-1, Math.min(1, cursor.x / canvas.clientWidth * 2 - 1)), y: Math.max(-1, Math.min(1, 1 - cursor.y / canvas.clientHeight * 2)) } : null;
     if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
     tapControlsVisible = showMouseLookShortcut;
-    if (showMouseLookShortcut) {
-      for (const b of touchButtons) {
-        const sx = layoutWidth / canvas.clientWidth, sy = layoutHeight / canvas.clientHeight;
-        hudPack.claim('touch-' + b.name, { x: b.x * sx, y: b.y * sy, w: b.w * sx, h: b.h * sy });
-      }
-    }
     const promptX = paperHud ? Math.max(0, paperLeft + Math.round(6 * paperUnit)) : hud.safeX, promptY = hud.safeY;
     const columns = Math.max(1, Math.floor((layoutWidth - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
-    const buildWidth = Math.max(0, ...buildLines.map((row) => spanWidthOf(row, hud.unit)));
     let promptRows = 0;
     // 🌞 In the world the room follows the world's own day (sky.mjs), the
     // same for everyone; behind the prompt's curtain it keeps the page's
@@ -6572,8 +6564,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const m = model(({ rect: worldRect, text }) =>
         rows.forEach((spans, i) => drawSpans({ rect: flip(worldRect), text }, spans, sx, sy + (rows.length - i) * 11 * unit, unit, { shadow: INK })),
       );
-      meshPlate('build-status', m);
-      projector.overlay(m, W, H);
+      markers.push({ id: 'build-status', mesh: m });
     }
     // 🏷️ What can be picked up and what is coming for you, named by its $code over it, coloured by what it is (2026-12-03, @jeffrey: "can guns have contextual $labels syntax highlighted … in-world … as pickupable or weapons … and enemies … as enemies, cuz they are lisp codes too"): a gun lying loose in gold, an enemy in red; near ones only, the nearer the brighter.
     for (const [id, hx, hy, hz, , kind, stage, , biteSeat, left, most] of heads) {
@@ -6645,61 +6636,63 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const [id] of tagFaces) if (!seen.has(id)) tagFaces.delete(id);
       for (const [id, k] of seen) tagFaces.set(id, k);
       for (const [id, f] of hitFlash) if (now - f.seen > 2000) hitFlash.delete(id);
-      // 📐 Clear of the HUD (what it held last frame), of the crosshair (a label over it steps up past it, a gun's down), and of each other (the nearer kept).
-      tags.sort((a, b) => a.far - b.far);
-      const kept = [], hold = 2 * u, cross = 16 * u; // (`cross`: the crosshair at its widest, locked on)
-      const box = (t) => ({ x: layoutWidth / 2 + t.sx - t.wide / 2 - hold, y: layoutHeight / 2 - t.top - hold, w: t.wide + 2 * hold, h: t.top - t.low + 2 * hold });
-      const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-      for (const t of tags) {
-        if (Math.abs(t.sx) < cross + t.wide / 2 && t.low < cross && t.top > -cross) {
-          const shift = t.weapon ? -cross - t.top : cross - t.low;
-          t.sy += shift; t.y += shift; t.top += shift; t.low += shift;
-          if (t.bar) t.bar.top += shift;
+      // Use the current frame, including labels that just appeared or resized.
+      drawObjectLabels = blocked => {
+        tags.sort((a, b) => a.far - b.far);
+        const kept = [], hold = 2 * u, cross = 16 * u; // (`cross`: the crosshair at its widest, locked on)
+        const box = (t) => ({ x: layoutWidth / 2 + t.sx - t.wide / 2 - hold, y: layoutHeight / 2 - t.top - hold, w: t.wide + 2 * hold, h: t.top - t.low + 2 * hold });
+        const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        for (const t of tags) {
+          if (Math.abs(t.sx) < cross + t.wide / 2 && t.low < cross && t.top > -cross) {
+            const shift = t.weapon ? -cross - t.top : cross - t.low;
+            t.sy += shift; t.y += shift; t.top += shift; t.low += shift;
+            if (t.bar) t.bar.top += shift;
+          }
+          const b = box(t);
+          if (b.x < hud.safeX || b.y < hud.safeY || b.x + b.w > layoutWidth - hud.safeX || b.y + b.h > layoutHeight - hud.safeY) continue;
+          if (blocked.some(r => meets(b, r)) || kept.some((k) => meets(b, k.b))) continue;
+          t.b = b;
+          kept.push(t);
+          nameBounds.push({ id: t.weapon ? 'object-label' : 'enemy-label', ...b });
         }
-        const b = box(t);
-        if (b.x < hud.safeX || b.y < hud.safeY || b.x + b.w > layoutWidth - hud.safeX || b.y + b.h > layoutHeight - hud.safeY) continue;
-        if (previousRegions.some((r) => !['target-hint', 'controls', 'target-bracket'].includes(r.id) && r.w && r.h && meets(b, r)) || kept.some((k) => meets(b, k.b))) continue;
-        t.b = b;
-        kept.push(t);
-        nameBounds.push(b);
-      }
-      if (kept.length) projector.overlay(model(({ rect: worldRect, text, small, inkOffset, inkSince }) => {
-        const mirror = (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c);
-        for (const t of kept) {
-          const start = stats && inkOffset();
-          // (Near the eye a cell of the label at a time is let go, by its place in a four by four Bayer square, not faded: crisp to the last pixel.)
-          const rect = t.level >= 16 ? mirror : (x, y, z, w, h, c) => {
-            for (let i = 0; i < w; i += u) for (let j = 0; j < h; j += u) {
-              const cx = Math.round((x + i) / u), cy = Math.round((y + j) / u);
-              if (BAYER4[(cx & 3) + ((cy & 3) << 2)] < t.level) mirror(x + i, y + j, z, u, u, c);
-            }
-          };
-          if (t.line) {
-            let pen = t.sx - Math.round(t.line.width / 2) * u, i = 0;
-            const inks = t.spans.flatMap((sp) => Array.from(sp.text, () => sp.color)); // (a letter's colour: its span's)
-            for (const pixels of t.line.letters) {
-              const ink = inks[i++] ?? inks[inks.length - 1];
-              for (const [x, y] of pixels) {
-                rect(pen + x * u + u, t.y - y * u - u, 0.000002, u, u, INK);
-                rect(pen + x * u, t.y - y * u, 0.000001, u, u, ink);
+        if (kept.length) projector.overlay(model(({ rect: worldRect, text, small, inkOffset, inkSince }) => {
+          const mirror = (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c);
+          for (const t of kept) {
+            const start = stats && inkOffset();
+            // (Near the eye a cell of the label at a time is let go, by its place in a four by four Bayer square, not faded: crisp to the last pixel.)
+            const rect = t.level >= 16 ? mirror : (x, y, z, w, h, c) => {
+              for (let i = 0; i < w; i += u) for (let j = 0; j < h; j += u) {
+                const cx = Math.round((x + i) / u), cy = Math.round((y + j) / u);
+                if (BAYER4[(cx & 3) + ((cy & 3) << 2)] < t.level) mirror(x + i, y + j, z, u, u, c);
+              }
+            };
+            if (t.line) {
+              let pen = t.sx - Math.round(t.line.width / 2) * u, i = 0;
+              const inks = t.spans.flatMap((sp) => Array.from(sp.text, () => sp.color)); // (a letter's colour: its span's)
+              for (const pixels of t.line.letters) {
+                const ink = inks[i++] ?? inks[inks.length - 1];
+                for (const [x, y] of pixels) {
+                  rect(pen + x * u + u, t.y - y * u - u, 0.000002, u, u, INK);
+                  rect(pen + x * u, t.y - y * u, 0.000001, u, u, ink);
+                }
+              }
+            } else if (t.spans.length) drawSpans({ rect: mirror, text, small }, t.spans, t.sx, t.y, u, { shadow: INK, tiny: t.face === 0 });
+            if (t.bar) {
+              const { w, bw, left, most, segs, flash } = t.bar, x0 = t.sx - Math.round(w / 2 / u) * u, y0 = t.bar.top - 4 * u, f = Math.max(0, left / most);
+              const mix = (a, b, k) => [16, 8, 0].reduce((c, sh) => c | (Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * k) << sh), 0);
+              const ink = flash ? 0xffffff : f > .5 ? mix(0xffd33d, 0x3fb950, (f - .5) * 2) : mix(0xff4d4d, 0xffd33d, f * 2);
+              rect(x0, y0, 0.000003, w, 4 * u, INK);
+              if (segs) for (let k = 0; k < most; k++) rect(x0 + (1 + 4 * k) * u, y0 + u, 0.000002, 3 * u, 2 * u, k < left ? ink : 0x3a2a2e);
+              else {
+                const on = Math.round(bw * f);
+                if (on) rect(x0 + u, y0 + u, 0.000002, on * u, 2 * u, ink);
+                if (bw - on) rect(x0 + (1 + on) * u, y0 + u, 0.000002, (bw - on) * u, 2 * u, 0x3a2a2e);
               }
             }
-          } else if (t.spans.length) drawSpans({ rect: mirror, text, small }, t.spans, t.sx, t.y, u, { shadow: INK, tiny: t.face === 0 });
-          if (t.bar) {
-            const { w, bw, left, most, segs, flash } = t.bar, x0 = t.sx - Math.round(w / 2 / u) * u, y0 = t.bar.top - 4 * u, f = Math.max(0, left / most);
-            const mix = (a, b, k) => [16, 8, 0].reduce((c, sh) => c | (Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * k) << sh), 0);
-            const ink = flash ? 0xffffff : f > .5 ? mix(0xffd33d, 0x3fb950, (f - .5) * 2) : mix(0xff4d4d, 0xffd33d, f * 2);
-            rect(x0, y0, 0.000003, w, 4 * u, INK);
-            if (segs) for (let k = 0; k < most; k++) rect(x0 + (1 + 4 * k) * u, y0 + u, 0.000002, 3 * u, 2 * u, k < left ? ink : 0x3a2a2e);
-            else {
-              const on = Math.round(bw * f);
-              if (on) rect(x0 + u, y0 + u, 0.000002, on * u, 2 * u, ink);
-              if (bw - on) rect(x0 + (1 + on) * u, y0 + u, 0.000002, (bw - on) * u, 2 * u, 0x3a2a2e);
-            }
+            if (stats) meshPlate(t.weapon ? 'object-label' : 'enemy-label', inkSince(start));
           }
-          if (stats) meshPlate(t.weapon ? 'object-label' : 'enemy-label', inkSince(start));
-        }
-      }), layoutWidth, layoutHeight);
+        }), layoutWidth, layoutHeight);
+      };
     }
     codeTags.length = 0;
     // A job that ends with its object present has landed: one big burst.
@@ -7896,6 +7889,77 @@ export async function createView(canvas, onSubmit, onRainHits) {
       glassShown = now;
     }
     filmActors = null;
+    const faceCorners = deckIn && wristDrawn && !xr ? wristCorners(wristDrawn, 0).map(v => projector.project(...v, EYE_NEAR)) : null;
+    if (readingDisplay && lensNow) {
+      // The sharp pass runs before the wide-angle lens. Locate the glass
+      // in that flat picture and quantize its size to avoid churning textures.
+      let corners = wristOpen && wristDrawn && wristCorners(wristDrawn, 0).map(sceneSpot);
+      if (!wristOpen && camera?.face) {
+        const f = camera.face, {across, up} = panelAxes(f);
+        corners = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) =>
+          sceneSpot([f.x, f.y, f.z].map((v,i) => v + across[i]*x*f.w/2 + up[i]*y*f.h/2)));
+      }
+      if (corners && corners.every(Boolean)) {
+        const xs = corners.map(c => c.x), ys = corners.map(c => c.y);
+        const left = Math.max(-1, Math.min(...xs)), right = Math.min(1, Math.max(...xs));
+        const top = Math.min(1, Math.max(...ys)), bottom = Math.max(-1, Math.min(...ys));
+        lensNow.glassBounds = [left, bottom, right, top];
+        lensNow.detailCenter = [(left + right) / 2, (top + bottom) / 2];
+        lensNow.fovea = Math.min(0.99, Math.max(0.125, Math.ceil(Math.max(right-left, top-bottom) * 4 + 0.25) / 8));
+      } else {
+        lensNow.glassBounds = [1, 1, -1, -1];
+      }
+    }
+    const faceBounds = faceCorners?.every(Boolean) ? (() => {
+      const xs = faceCorners.map(p => p.x * W / 2), ys = faceCorners.map(p => p.y * H / 2);
+      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.max(...ys), bottom: Math.min(...ys) };
+    })() : null;
+    // HUD ink may cover the casing. Protect the exact same glass used for pointing.
+    const wristRect = faceBounds && { x: W / 2 + faceBounds.left, y: H / 2 - faceBounds.top,
+      w: faceBounds.right - faceBounds.left, h: faceBounds.top - faceBounds.bottom };
+    wristHitBox = (fallenWrist && deathWristRise>.9) || wristIn > .9 ? wristRect : null;
+    // (A fingertip is broad and the worn watch small: its box is grown to at least twenty-two of the picture's pixels in each direction from its middle, and a little past its own edges.)
+    wornHitBox = null;
+    if (wornSpots && !deckIn) {
+      const xs = wornSpots.map(p => W / 2 + p.x * W / 2), ys = wornSpots.map(p => H / 2 - p.y * H / 2);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const hw = Math.max(22 * hud.unit, (Math.max(...xs) - Math.min(...xs)) / 2 + 6 * hud.unit), hh = Math.max(22 * hud.unit, (Math.max(...ys) - Math.min(...ys)) / 2 + 6 * hud.unit);
+      wornHitBox = { x: cx - hw, y: cy - hh, w: 2 * hw, h: 2 * hh };
+    }
+    wornSpots = null;
+    if (wristRect) hudPack.claim('wrist', wristRect);
+    if (radial) {
+      const { unit } = hud;
+      const key = JSON.stringify([radial, W, H]);
+      if (key !== ringKey) {
+        ringKey = key;
+        const { r, cy } = ringGeometry(W, H);
+        ringModel = model(({ rect: worldRect, text }) => {
+          const rect = flip(worldRect);
+          radialSlots(radial.items.length).forEach((slot, i) => {
+            const label = radial.items[i],
+              x = slot.x * r,
+              y = cy + slot.y * r + 4 * unit,
+              w = (label.length * 6 + 5) * unit;
+            if (i === radial.selected) {
+              rect(x - w / 2 + unit, y - 10 * unit, 0.000004, w, 12 * unit, INK);
+              rect(x - w / 2, y - 9 * unit, 0.000003, w, 12 * unit, 0xffe066);
+              text(label, x, y, 0, unit, INK);
+            } else drawSpans({ rect, text }, phraseSpans(label), x, y, unit);
+          });
+          // The centre names what X (or a tap) does: build once there is a prompt.
+          const centre = radial.ready
+            ? hintSpans(input === 'touch' ? 'build' : '[X] build', INK)
+            : [{ text: radial.title.toLowerCase(), color: INK }];
+          const w = (centre.reduce((n, c) => n + (c.badge ? 10 : c.text.length * 6), 0) + 8) * unit;
+          rect(-w / 2 + unit, cy - 6 * unit, 0.000005, w, 13 * unit, INK);
+          rect(-w / 2, cy - 5 * unit, 0.000004, w, 13 * unit, radial.ready ? 0xffe066 : PAPER);
+          drawSpans({ rect, text }, centre, 0, cy + 5 * unit, unit, { shadow: null });
+        });
+      }
+      hudPack.claim('radial', hudBounds(ringModel, W, H));
+      projector.overlay(ringModel, W, H);
+    }
     const completedTrick = trickResult(trickNotice, trickConfirmed, seat, now);
     if (prompt && !xr) {
       const width = layoutWidth,
@@ -8015,7 +8079,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : me.swimming ? 'look down and swim to dive' : null);
       // 🧭 What can be done here and now is said under the crosshair, as a thing aimed at says its offer: the water, a world panel's press, what is in the hand when it is no gun (a gun's keys are over its card). The corner keeps only a mode's own (locked on, in at a screen, chalk, the lift). The floor's paint and the build key are on the wrist's list, not standing in a corner (2026-12-03).
       const panelPush = panels.some((p) => p.cursor) ? (input === 'touch' ? 'tap: pat' : pad ? '[A] or [RT] pat' : '{enter} or click: pat') : null; // 🖼️ the aim is a world panel's mouse
-      const here = waterHint || panelPush || (carry && !cardKeys ? carry : null);
+      const here = waterHint || panelPush || (carry && !showCardKeys ? carry : null);
       if (!watchOnly && !objectHintSpans && here && !(localOffer ? null : objectHint) && !prompt.open && !saying && !radial) objectHintSpans = hintSpans(here, THEME.text);
       const hint = (localOffer ? null : objectHint) || drawing || (car
           ? pad ? '[DV] tap a floor / hold for roof or B1' : '{enter} pick a floor'
@@ -8274,7 +8338,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         });
       }
-      // Build and chat panels have a fixed location. The action rows can move.
+      // Typing takes precedence over the lower-priority action rows.
       if (!promptModel) { /* nothing made yet */ }
       else if (legendAt) cornerHint = { mesh: promptModel, box: legendAt };
       else hudOverlay('controls', promptModel, width, height);
@@ -8282,36 +8346,52 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (typing) {
         const hint = hintSpans('{esc} cancel', THEME.dim);
         const w = smallSpanWidth(hint, unit);
-        const panel = hudBounds(promptModel, width, height);
-        const at = placeMarker(width, height, { x: width - safeX - w, y: chartTop, w, h: 12 * unit },
-          [...hudPack.taken, panel], 2 * unit);
-        if (at) {
-          const cancel = model(({ rect, text, small }) => {
-            drawSpans({ rect: flip(rect), text, small }, hint, at.x + w / 2 - width / 2,
-              height / 2 - at.y - 3 * unit, unit, { shadow: INK, tiny: true });
-          });
-          hudOverlay('cancel-hint', cancel, width, height);
-          chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
-        }
+        const cancel = model(({ rect, text, small }) => {
+          drawSpans({ rect: flip(rect), text, small }, hint, width/2 - safeX - w/2,
+            height/2 - chartTop - 3*unit, unit, { shadow: INK, tiny: true });
+        });
+        const slot = hudOverlay('cancel-hint', cancel, width, height);
+        if (slot) chartTop = Math.max(chartTop, slot.at.y + slot.at.h + 2*unit);
       }
     }
     section(7);
-    // The portrait frame extends one pixel left of the image. Put its visible
-    // edge on the same grid column as the right edge of the status and QR.
+    // Measure the same identity row for layout, rendering and pointer input.
+    const ownEye = watchOnly && !!profileMember && !profileMember.handle && !bare && !xr;
+    const eyeSpace = ownEye ? (eyeAvatarWidth + 3) * hud.unit : 0;
+    const labelColumns = Math.max(4, Math.floor((W - 2 * hud.safeX - donkeySpace - eyeSpace - Math.max(hud.qrSize, 90) - 18 * hud.unit) / (6 * hud.unit)));
+    const labels = (profileMember ? [profileMember] : []).map((m) => ({
+      seat: m.seat,
+      label: (m.handle ? (m.seat < 0 && m.name && !paperHud ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
+      handle: m.handle,
+      colors: m.handle && m.seat < 0 && m.name && !paperHud ? [...droneColors(m.name), { r: 0, g: 0, b: 0 }, ...handleColorsOf(m.handle, m.colors)] : m.handle ? handleColorsOf(m.handle, m.colors) : m.colors,
+    }));
+    const nameWidth = labels.length ? textInkWidth(labels[0].label,!!labels[0].handle)*hud.unit : 0;
+    const iconSpace = (agents && !agentFlying ? (profileIcon ? 25 : 12) : profileIcon ? 14 : 0) * hud.unit;
+    const splitFoot = seats ? 3 * hud.unit : 0;
+    if (!bare && !xr) {
+      const u = hud.unit, pad = 4*u;
+      const w = Math.max(28*u + pad, nameWidth + eyeSpace + iconSpace + 2*pad + donkeySpace);
+      const h = 47*u, x = nameInset-pad, y = H-footInset+splitFoot-h;
+      // Padding can extend into the gutter. Keep the visible portrait on its inset.
+      const at = placeMarker(W, H, { x, y, w, h }, hudPack.taken, 2*u, {
+        safeX: Math.max(0, Math.min(x, hud.safeX)), safeY: Math.max(0, Math.min(footInset-splitFoot, hud.safeY)),
+      });
+      if (at) { nameInset = at.x + pad; footInset = H - at.y - h + splitFoot; }
+    }
     const identityLeft = -layoutWidth / 2 + nameInset;
     const profileLeft = identityLeft + 5 * hud.unit;
-    const splitFoot = seats ? 3 * hud.unit : 0; // 📐 (in a split the name's line stands on the bottom margin, its tails under it, as the top line hangs from the top one: the name, the portrait and the hearts all come down by this)
     // handleText puts glyph row zero one pixel above its origin.
     const handleY = -layoutHeight / 2 + footInset + (paperHud ? 9 : 10) * hud.unit - splitFoot;
     // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
     const nameRise = !bare && !xr ? 14 * hud.unit : 0;
     const besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
-    const ownEye = watchOnly && !!profileMember && !profileMember.handle && !bare && !xr;
-    const eyeSpace = ownEye ? (eyeAvatarWidth + 3) * hud.unit : 0;
     const handleX = !bare && !xr ? identityLeft + eyeSpace : profileLeft;
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
     const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + footInset + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
+    if (!bare && !xr && !watchOnly) hudPack.claim('portrait', {
+      x: nameInset, y: H/2 - portraitY - 25*hud.unit, w: 28*hud.unit, h: 33*hud.unit,
+    });
     // Both rows start at the portrait. Fit Aesel after the longer of the two.
     const micWidth = 15 + (micHint ? smallWidth(micHint.replace(/^mic /, '')) + 3 : 0);
     let readingColumns = !bare && micLevel !== null ? micWidth + 3 : 0;
@@ -8322,19 +8402,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const width = layoutWidth,
         height = layoutHeight,
         { unit, safeX, safeY, qrSize } = hud;
-      const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - donkeySpace - eyeSpace - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
-      const labels = (profileMember ? [profileMember] : []).map((m) => ({
-        seat: m.seat,
-        label: (m.handle ? (m.seat < 0 && m.name && !paperHud ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
-        handle: m.handle,
-        colors: m.handle && m.seat < 0 && m.name && !paperHud ? [...droneColors(m.name), { r: 0, g: 0, b: 0 }, ...handleColorsOf(m.handle, m.colors)] : m.handle ? handleColorsOf(m.handle, m.colors) : m.colors,
-      }));
-      const nameWidth = labels.length ? textInkWidth(labels[0].label,!!labels[0].handle)*unit : 0;
       const modeX = handleX+nameWidth+5*unit;
       const agentX = modeX+(profileIcon ? 13*unit : 0);
       const pose = agentFlying && guidePose(agentWorking, reducedMotion?.matches, now);
       const donkeyX = Math.max(agentX, besideX + readingColumns * unit);
-      const rowEnd = agents && !agentFlying ? agentX+7*unit : profileIcon ? modeX+9*unit : handleX+nameWidth;
+      const rowEnd = handleX + nameWidth + iconSpace;
       if (labels.length) {
         const bounds = { x:width/2+handleX-eyeSpace-4*unit,y:height/2-handleY-4*unit,w:rowEnd-handleX+eyeSpace+8*unit,h:20*unit };
         if (agentFlying) {
@@ -8345,7 +8417,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         if (!bare) handleRect=bounds;
         if (!bare || profileIcon) hudPack.claim('handle', { ...bounds,
-          h: Math.min(bounds.h, height - safeY - bounds.y) });
+          h: Math.min(bounds.h, height - footInset - bounds.y + splitFoot) });
       }
       const hoverX = handlePoint && handlePoint.x * width / canvas.clientWidth;
       const hoverY = handlePoint && handlePoint.y * height / canvas.clientHeight;
@@ -8411,41 +8483,118 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (agentFlying) drawIdentityIcon(rect, pose, donkeyX, -height/2 + footInset + (donkeyHeight+1)*unit, unit);
             else if (agents) drawIdentityIcon(rect,'agent',agentX,iconTop,unit);
           });
-          if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player) { // (🖥️ not on an FF1: its strip along the top already says the connection, 2026-12-03) // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
-            // No face cam to sit under: shadowed text right-aligned under the QR, coloured by health.
-            const ping = (connection?.label || '').toLowerCase();
-            const bars = connection?.bars || 0;
-            const good = 0x3fb950, fair = 0xffe066, poor = 0xff6b6b;
-            const pingColor = !ping ? THEME.dim : bars >= 3 ? good : bars >= 2 ? fair : poor;
-            const right = width / 2 - safeX;
-            let y = height / 2 - safeY - (cells ? qrSize + 16 * unit : 2 * unit);
-            const line = (spans) => {
-              const w = smallSpanWidth(spans, unit);
-              drawSpans({ rect, text, small }, spans, right - w / 2, y, unit, { tiny: true });
-              y -= 9 * unit;
-            };
-            // One number; its colour carries the connection's health.
-            if (ping) {
-              // Signal as a staircase of four bars rising left to right,
-              // lit bars in the health colour, the rest dark.
-              const wx = right - (smallWidth(ping) + 1) * unit - 13 * unit;
-              const base = y - 7 * unit;
-              for (let i = 0; i < 4; i++) {
-                const h = (2 + i * 2) * unit,
-                  x = wx + i * 3 * unit;
-                const lit = i < bars;
-                rect(x + unit, base - unit, 0.000002, 2 * unit, h, INK);
-                rect(x, base, 0.000001, 2 * unit, h, lit ? pingColor : 0x2c3040);
-                if (lit) rect(x, base + h - unit, 0, 2 * unit, unit, tint(pingColor, 1.25));
-              }
-              line([{ text: ping, color: pingColor }]);
-            }
-          }
         });
       }
-      hudOverlay('handle', presenceModel, width, height);
+      meshPlate('handle', presenceModel);
+      labelOverlay(presenceModel, width, height);
+      if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player) {
+        hudOverlay('ping', model(({ rect: raw, text, small }) => {
+          const rect = flip(raw);
+          // No face cam to sit under: shadowed text right-aligned under the QR, coloured by health.
+          const ping = (connection?.label || '').toLowerCase();
+          const bars = connection?.bars || 0;
+          const good = 0x3fb950, fair = 0xffe066, poor = 0xff6b6b;
+          const pingColor = !ping ? THEME.dim : bars >= 3 ? good : bars >= 2 ? fair : poor;
+          const right = width / 2 - safeX;
+          let y = height / 2 - safeY - (cells ? qrSize + 16 * unit : 2 * unit);
+          const line = (spans) => {
+            const w = smallSpanWidth(spans, unit);
+            drawSpans({ rect, text, small }, spans, right - w / 2, y, unit, { tiny: true });
+            y -= 9 * unit;
+          };
+          // One number; its colour carries the connection's health.
+          if (ping) {
+            // Signal as a staircase of four bars rising left to right,
+            // lit bars in the health colour, the rest dark.
+            const wx = right - (smallWidth(ping) + 1) * unit - 13 * unit;
+            const base = y - 7 * unit;
+            for (let i = 0; i < 4; i++) {
+              const h = (2 + i * 2) * unit,
+                x = wx + i * 3 * unit;
+              const lit = i < bars;
+              rect(x + unit, base - unit, 0.000002, 2 * unit, h, INK);
+              rect(x, base, 0.000001, 2 * unit, h, lit ? pingColor : 0x2c3040);
+              if (lit) rect(x, base + h - unit, 0, 2 * unit, unit, tint(pingColor, 1.25));
+            }
+            line([{ text: ping, color: pingColor }]);
+          }
+        }), width, height);
+      }
     }
-    const pixel = W / Math.max(1, canvas.clientWidth);
+    // 👁️ Looking on there is no face: the connection and where the eye is, in
+    // the world's metres, stand where the face's column would, bottom left.
+    // (📱 Signed out, the sign-in code is in the top-right corner now, with the invite's: 2026-11-30.)
+    if (spectator && !face && !bare && !scheme && camera && !me) {
+      const { unit } = hud;
+      // 🛸 The frame your picture stands in, with a drone in it: you are one. The lines stand beside it, as they do beside the picture.
+      const fx = portraitX, fy = portraitY - 7 * unit; // (no hearts under a drone: its frame's foot on the margin)
+      const x0 = fx + 29 * unit, y0 = fy + 4 * unit;
+      const m = model(({ rect: worldRect, small }) => {
+        const rect = flip(worldRect);
+        const px = (x, y, w, h, c, z = 0.000001) => rect(fx + x * unit, fy + y * unit, z, w * unit, h * unit, c);
+        px(-1, -1, 26, 1, 0x5a5f70); px(-1, 24, 26, 1, 0x5a5f70); px(-1, 0, 1, 24, 0x5a5f70); px(24, 0, 1, 24, 0x5a5f70);
+        // (Seen from before it: a body with one eye, two arms, a rotor over each that turns, and feet. It rides up and down a pixel.)
+        const ride = Math.round(Math.sin(now / 420)), spin = Math.floor(now / 70) % 2;
+        const d = (x, y, w, h, c) => { px(x + 1, y + ride - 1, w, h, INK, 0.000003); px(x, y + ride, w, h, c); };
+        d(3, 15, 18, 1, 0x8b90a0); // the arms
+        d(4, 16, 1, 2, 0x8b90a0); d(19, 16, 1, 2, 0x8b90a0); // the masts
+        for (const at of [4, 19]) spin ? d(at - 3, 18, 7, 1, 0x7fd4ff) : d(at - 1, 18, 3, 1, 0x7fd4ff); // the rotors
+        d(8, 9, 8, 8, 0xd0d4e0); d(9, 8, 6, 1, 0xd0d4e0); d(9, 17, 6, 1, 0xd0d4e0); // the body
+        d(10, 11, 4, 4, 0x10131c); d(11, 12, 2, 2, Math.floor(now / 600) % 5 ? 0xff6b9d : 0xffffff); // its eye, which winks
+        d(8, 6, 1, 2, 0x8b90a0); d(15, 6, 1, 2, 0x8b90a0); d(7, 5, 3, 1, 0x8b90a0); d(14, 5, 3, 1, 0x8b90a0); // the feet
+        const ping = ff1Player ? '' : (connection?.label || '').toLowerCase(), bars = connection?.bars || 0; // (🖥️ an FF1 says it once, along the top)
+        const pingColor = !ping ? 0x8b90a0 : bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
+        const row = 20;
+        if (ping) {
+          for (let i = 0; i < 4; i++) {
+            const h = 2 + i * 2, lit = i < bars;
+            rect(x0 + (i * 3 + 1) * unit, y0 + (row - 8) * unit, 0.000002, 2 * unit, h * unit, INK);
+            rect(x0 + i * 3 * unit, y0 + (row - 7) * unit, 0.000001, 2 * unit, h * unit, lit ? pingColor : 0x2c3040);
+          }
+          const tx = x0 + (14 + smallWidth(ping) / 2) * unit, ty = y0 + row * unit;
+          small(ping, tx + unit, ty - unit, 0.000002, unit, INK);
+          small(ping, tx, ty, 0, unit, pingColor);
+        }
+      });
+      const drone = hudBounds(m, W, H);
+      const portrait = hudPack.taken.find(r => r.id === 'portrait');
+      if (portrait) portrait.w = Math.max(portrait.w, drone.x + drone.w - portrait.x);
+      else hudPack.claim('drone-status', drone);
+      projector.overlay(m, W, H);
+    }
+    if (readings?.length) hudOverlay('profile-stats', readings, W, H);
+    if (!bare && (micLevel !== null || captionText || micInterim)) {
+      const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit; // (over the name, beside the portrait)
+      const mesh = model(({ rect: box, small }) => {
+        const rect = flip(box);
+        if (micLevel !== null) {
+          const live = micLevel > 0 ? 0x78dfc2 : 0x9ba6b4;
+          for (const offset of [1, 0]) {
+            const dot = (x, y, w, h, ink) => rect(left + (x+offset)*unit, foot + (y-offset)*unit, offset * .000002, w*unit, h*unit, offset ? INK : ink);
+            dot(2, 3, 2, 4, live);
+            dot(0, 3, 1, 2, live); dot(5, 3, 1, 2, live);
+            dot(1, 2, 4, 1, live); dot(2, 0, 2, 2, live);
+            for (let i = 0; i < 4; i++) dot(8 + 2*i, 1, 1, i + 1, micLevel > 2*i ? live : 0x626b78);
+          }
+          if (micHint) {
+            const hint = micHint.replace(/^mic /, '');
+            shadowed(small, hint, left + (18 + smallWidth(hint) / 2) * unit, vitalsTop, unit, live);
+          }
+        }
+        if (micInterim && !captionText) {
+          const y = foot + (agentFlying ? 24 : micLevel === null ? 10 : 20) * unit;
+          shadowed(small, micInterim, left + smallWidth(micInterim) / 2 * unit, y, unit, 0x9ba6b4);
+        }
+        if (captionText) {
+          const bottom = foot + (agentFlying ? 16 : micLevel === null ? 1 : 11) * unit, width = (smallWidth(captionText) + 8) * unit;
+          rect(left - unit, bottom - unit, 0.000004, width + 2 * unit, 13 * unit, INK);
+          rect(left, bottom, 0.000002, width, 11 * unit, 0xe1fbf7);
+          for (let i = 0; i < 3; i++) rect(left + (6+i)*unit, bottom - (i+1)*unit, 0, (5-i)*unit, unit, 0xe1fbf7);
+          small(captionText, left + width / 2, bottom + 9 * unit, 0, unit, INK);
+        }
+      });
+      hudOverlay('profile-mic', mesh, W, H);
+    }
     let drawWorldNames;
     const chatting = !bare && chat && (chat.open || chat.lines.length);
     if (!episodeCamera && !xr && (tags.length || ownTag || chatting || ride)) {
@@ -8481,11 +8630,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         return { x, y: y + 10 * unit };
       };
-      const m = model(({ rect: worldRect, text, handleText, small, inkOffset, inkSince }) => {
+      const peerRow = model(({ rect: worldRect, text, small }) => {
         const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
         const system = [...(charge && !clockBox && !seats ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
         if (ownTag && !scheme) {
-          const start = stats && inkOffset();
           const mine = self?.handle?.toLowerCase();
           const peers = members.filter(m => m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner);
           let left = ownTag.x;
@@ -8511,17 +8659,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
               left += set.width * unit + 4 * unit;
             }
           }
-          const end = place(small, details(null, me ? bops[seat] || 0 : 0, system), left, ownTag.y);
-          if (stats) meshPlate('peers', inkSince(start));
-          if (end > ownTag.x) hudPack.claim('peers', {
-            x: W/2+ownTag.x, y: H-hud.safeY-14*unit, w: end-ownTag.x, h: 14*unit,
-          });
+          place(small, details(null, me ? bops[seat] || 0 : 0, system), left, ownTag.y);
         }
-        // 🎮 In a game the score is the headline: top centre, large. A
-        // chain in the air reads under it as +points (and xN from the
-        // second bop); on landing that flies up into the score, which
-        // counts it in and jumps.
-        if (scheme && seat >= 0) {
+      });
+      // The handle hit area has four pixels of padding on the right.
+      hudOverlay('peers', peerRow, W, H, true, { spacing: 0 });
+      if (scheme && seat >= 0) {
+        const score = model(({ text, small }) => {
+          // A chain counts up into the score when the player lands.
           const n = bops[seat] || 0, chain = combos[seat] || null;
           if (chain) {
             if (chain[0] !== chainShown[0]) chainAt = now;
@@ -8542,11 +8687,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const word = scoreShown === 1 ? 'bop' : 'bops', wy = y - unit * 32;
           small(word, unit, wy - unit, 0.000002, unit * 2, INK);
           small(word, 0, wy, 0, unit * 2, THEME.dim);
-          if (debug && me) {
-            const info = `feet ${(me.y - CFG.eyeHeight).toFixed(2)}  vy ${(me.vy || 0).toFixed(1)}  ${me.onGround ? 'ground' : 'air'}${me.duck ? '  duck' : ''}  x ${me.x.toFixed(2)}`;
-            small(info, unit, -H / 2 + hud.safeY + 22 * unit - unit, 0.000002, unit, INK);
-            small(info, 0, -H / 2 + hud.safeY + 22 * unit, 0, unit, 0xffe066);
-          }
           const cy = wy - unit * 26;
           if (chainShown[0] || flyPoints) {
             const kick = Math.max(0, 1 - (now - chainAt) / 200);
@@ -8556,12 +8696,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
             text(label, unit, at - unit, 0.000002, size, INK);
             text(label, 0, at, 0, size, 0xff3296);
           }
-        }
-        // 🛗 The ride is told on the car's own screen (2026-11-19): nothing
-        // of it is laid over the picture.
-        // 💬 Chat: the room's last lines up the left side, over the face cam,
-        // newest lowest. The line being typed is the top line (above).
-        if (chatting) {
+        });
+        hudOverlay('score', score, W, H, false);
+        if (debug && me) hudOverlay('score-debug', model(({ small }) => {
+          const info = `feet ${(me.y - CFG.eyeHeight).toFixed(2)}  vy ${(me.vy || 0).toFixed(1)}  ${me.onGround ? 'ground' : 'air'}${me.duck ? '  duck' : ''}  x ${me.x.toFixed(2)}`;
+          small(info, unit, -H / 2 + hud.safeY + 22 * unit - unit, 0.000002, unit, INK);
+          small(info, 0, -H / 2 + hud.safeY + 22 * unit, 0, unit, 0xffe066);
+        }), W, H, false);
+      }
+      if (chatting) {
+        const history = model(({ rect: worldRect, text }) => {
           const { safeX, safeY } = hud;
           const rect = (x, y, z, w, h, color) => worldRect(-x - w, y, z, w, h, color);
           const left = -W / 2 + safeX + 2, step = 11 * unit;
@@ -8595,20 +8739,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
               y += step;
             }
           }
+        });
+        const slot = hudOverlay('chat', history, W, H, false);
+        if (!slot) chatVoxBoxes = [];
+        else for (const b of chatVoxBoxes) {
+          b.x0 += slot.dx/W; b.x1 += slot.dx/W;
+          b.y0 += slot.dy/H; b.y1 += slot.dy/H;
         }
-        if (globalThis.raxBareTags) tags.length = 0; // 🎬 a film that wants no names over anyone (film/stage.mjs `tags`)
-        if (orbit <= 0.5) for (const t of tags) {
-          if (!t.pop) continue;
-          const point = visibleTag(t);
-          if (!point) continue;
-          const { x, y } = point;
-          const start = stats && inkOffset();
+      }
+      if (globalThis.raxBareTags) tags.length = 0; // 🎬 a film that wants no names over anyone (film/stage.mjs `tags`)
+      if (orbit <= 0.5) for (const t of tags) {
+        if (!t.pop) continue;
+        const point = visibleTag(t);
+        if (!point) continue;
+        const { x, y } = point;
+        markers.push({ id: 'damage-label', mesh: model(({ text }) => {
           text(t.label, x + unit, y - unit, 0.000002, unit, INK);
           text(t.label, x, y, 0, unit, t.color);
-          if (stats) meshPlate('damage-label', inkSince(start));
-        }
-      });
-      projector.overlay(m, W, H);
+        }) });
+      }
       if (tags.length && orbit <= 0.5) drawWorldNames = (blocks) => {
         const unit = hud.unit * (globalThis.raxTagScale || 1); // 🎬 a film's names can stand bigger than the HUD's (film/stage.mjs `tags`)
         const daylight = sun(skyPhase), cloud = weather?.cloud || 0;
@@ -8651,7 +8800,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!at) continue;
             const x = point.x + at.x-left, y = point.y - (at.y-top);
             occupied.push(at);
-            nameBounds.push(at);
+            nameBounds.push({ id: t.departure ? 'departure-name' : t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', ...at });
             nearby.length = 0;
             for (const b of blocks) {
               if (at.x < b.x+b.w+7*unit && at.x+at.w+7*unit > b.x &&
@@ -8692,42 +8841,93 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(names, W, H);
       };
     }
-    // Overlay space: origin at the centre, y up; text x is screen-right,
-    // ordinary faces are mirrored, as in the presence layer.
-    const shadowed = (text, line, x, y, unit, color) => {
-      text(line, x + unit, y - unit, 0.000002, unit, INK);
-      text(line, x, y, 0, unit, color);
-    };
-    if (radial) {
-      const { unit } = hud;
-      const key = JSON.stringify([radial, W, H]);
-      if (key !== ringKey) {
-        ringKey = key;
-        const { r, cy } = ringGeometry(W, H);
-        ringModel = model(({ rect: worldRect, text }) => {
+    let chalkBox;
+    if (heldChalk && !bare && !radial && !xr) {
+      const u=hud.unit, w=(CHALK_THUMB.width+2)*u, h=(CHALK_THUMB.height+2)*u;
+      chalkBox=hudPack.place('chalk',
+        {x:Math.round(layoutWidth/2)+16*u,y:layoutHeight-hud.safeY-h,w,h});
+    }
+    let triggerBox = null, gunInset = 0, ammoColumns = 0;
+    if (trigger && !trigger.scan && !bare && !radial && !xr) {
+      const gunKey=trigger.code || trigger.kind;
+      if (Number.isFinite(ammo)) magazine=Math.max(ammo,gunKey===magazineOf ? magazine : 0);
+      magazineOf=gunKey;
+      const ammoRows=Number.isFinite(ammo) && magazine>16 ? 2 : 1;
+      ammoColumns=Number.isFinite(ammo) ? Math.ceil(magazine/ammoRows) : 0;
+      const labelWidth = spanWidthOf([{ text: trigger.code ? '$' + trigger.code : trigger.kind || '' }], 1);
+      const ammoWidth = ammoColumns * 3;
+      const halfRow = Math.ceil(Math.max(labelWidth, ammoWidth) / 2);
+      gunInset = 2 + Math.max(0, halfRow - 20);
+      const height=(Number.isFinite(ammo) ? 55+(ammoRows-1)*8 : 46)*hud.unit;
+      const width = (gunInset + Math.max(59,22+halfRow))*hud.unit;
+      const desired = { x:Math.round((layoutWidth-width)/2), y:layoutHeight-hud.safeY-height, w:width, h:height };
+      triggerBox = hudPack.place('trigger', desired);
+    }
+    // Leave the lower center to equipment. A touch fires directly on the card.
+    let cardKeys = null, cardKeysBox = null;
+    if (triggerBox && showCardKeys) {
+      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / [X] drop' : 'click or {f} fire / {x} drop', THEME.dim);
+      const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
+      // 🪟 (In a split the card's keys stand over the card they are for, in the middle, and not in the bottom right corner: there they pushed that view's own control rows a line higher than its neighbours'.)
+      const keysAt = seats ? { x: Math.round(triggerBox.x + (triggerBox.w - w) / 2), y: triggerBox.y - h - 2 * hud.unit, w, h } : { x: layoutWidth-hud.safeX-w, y: layoutHeight-hud.safeY-h-12*hud.unit, w, h };
+      cardKeysBox = hudPack.place('trigger-keys', keysAt, { avoid: controlClearance() });
+    }
+    triggerAt = triggerBox;
+    let zoomStage;
+    if ((zoomClicked || Math.abs(nearZoom - 1) > .01 || rangeView) && !bare && !radial && !xr && !deckIn) {
+      const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
+      // More resolution near the wrist, where motion is measured in inches.
+      const lift = wheelDevice ?? deviceOut;
+      const distance = (wristRange ?? 0) >= .0254/2;
+      // (In the eye under the scroll's own camera, nothing is docking: the lens is said, 1.0x. 2026-12-12, @jeffrey: "when hitting 0 it shouldnt say 'docking' … it should give the 'fov'".)
+      const docking = !distance && nearZoom < 1.01 && (lift > 0 || (rangeView && wheelDevice == null));
+      const stage = distance ? 'distance' : docking ? 'docking' : 'ads';
+      const part = distance ? Math.min(1, Math.log1p(wristRange) / Math.log(16))
+        : docking ? Math.min(1, lift / DEVICE.bare) : Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
+      // 🛸 Behind the body the sights are the drone's own lens: a second zoom, said after the distance and drawn as a thin bar from the cursor (2026-12-13, @jeffrey: "this ads zoom from 3rd person is more of a secondary one / from the drone").
+      const second = distance && nearZoom > 1.01 ? Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1))) : 0;
+      const said = distance ? wristDistance(wristRange) + (second ? ' ' + nearZoom.toFixed(1) + 'x' : '') : docking ? 'docking' : nearZoom.toFixed(1) + 'x';
+      const lensInk = distance ? 0x8fffd4 : docking ? 0xd79aff : 0x00ffff;
+      zoomStage = stage;
+      const wide = 60 * unit, tall = 3 * unit;
+      // Keep the bar stable while digits change. On a small screen try the exact width.
+      const full = (66 + Math.max(smallWidth('999 ft 11 in 2.5x'), smallWidth(said))) * unit;
+      const exact = (66 + smallWidth(said)) * unit;
+      const at = hudPack.reserve('zoom', 'bc', full, 10 * unit) ||
+        (exact < full && hudPack.reserve('zoom', 'bc', exact, 10 * unit));
+      if (at) {
+        const x = at.x - W / 2, y = H / 2 - at.y - at.h + 3 * unit;
+        const m = model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
-          radialSlots(radial.items.length).forEach((slot, i) => {
-            const label = radial.items[i],
-              x = slot.x * r,
-              y = cy + slot.y * r + 4 * unit,
-              w = (label.length * 6 + 5) * unit;
-            if (i === radial.selected) {
-              rect(x - w / 2 + unit, y - 10 * unit, 0.000004, w, 12 * unit, INK);
-              rect(x - w / 2, y - 9 * unit, 0.000003, w, 12 * unit, 0xffe066);
-              text(label, x, y, 0, unit, INK);
-            } else drawSpans({ rect, text }, phraseSpans(label), x, y, unit);
-          });
-          // The centre names what X (or a tap) does: build once there is a prompt.
-          const centre = radial.ready
-            ? hintSpans(input === 'touch' ? 'build' : '[X] build', INK)
-            : [{ text: radial.title.toLowerCase(), color: INK }];
-          const w = (centre.reduce((n, c) => n + (c.badge ? 10 : c.text.length * 6), 0) + 8) * unit;
-          rect(-w / 2 + unit, cy - 6 * unit, 0.000005, w, 13 * unit, INK);
-          rect(-w / 2, cy - 5 * unit, 0.000004, w, 13 * unit, radial.ready ? 0xffe066 : PAPER);
-          drawSpans({ rect, text }, centre, 0, cy + 5 * unit, unit, { shadow: null });
+          rect(x + unit, y - unit, 0.000002, wide, tall, INK);
+          rect(x, y, 0.000001, wide, tall, 0x2c3040);
+          const dockStart = x + 24*unit, adsStart = x + 36*unit;
+          rect(x, y, 0, 24*unit, tall, 0x224f45);
+          rect(dockStart, y, 0, 12*unit, tall, 0x633c77);
+          rect(adsStart, y, 0, 24*unit, tall, 0x214e5a);
+          const cursor = distance ? dockStart-24*unit*part : docking ? adsStart-12*unit*part : adsStart+24*unit*part;
+          const from = distance ? dockStart : adsStart;
+          const fill = Math.abs(cursor-from);
+          if (fill) rect(Math.min(cursor,from), y, -.000001, fill, tall, lensInk);
+          if (second) rect(cursor, y + unit, -.0000012, Math.min(24 * unit * second, x + wide - cursor), unit, 0x00ffff);
+          // 🎼 Each note just sung is a mark where the cursor was, in its pitch's colour: tall as the cursor when struck, then in the line and fading (device.mjs scoreNote).
+          const at = performance.now();
+          let struck = null;
+          for (const note of zoomNotes || []) {
+            const age = at - note.at;
+            if (age < 0 || age > SCORE.life) continue;
+            note.off ??= (Math.min(x + wide - unit, cursor + 24 * unit * second) - x) / unit; // (the second zoom's notes are along its own bar)
+            const fresh = age < SCORE.struck;
+            if (fresh) struck = note;
+            rect(x + note.off * unit, y - (fresh ? unit : 0), -.0000015, unit, tall + (fresh ? 2 * unit : 0), fadedInk(note.ink, 0x2c3040, age));
+          }
+          rect(Math.min(x+wide-unit, cursor), y-unit, -.000002, unit, tall+2*unit, struck ? struck.ink : PAPER);
+          const tx = x + wide + (4 + smallWidth(said) / 2) * unit, ty = y + 5 * unit;
+          small(said, tx + unit, ty - unit, 0.000002, unit, INK);
+          small(said, tx, ty, 0, unit, lensInk);
         });
+        projector.overlay(m, W, H);
       }
-      projector.overlay(ringModel, W, H);
     }
     // ☝️ What a hand on the glass is missing, in words: 'drag to move' while no finger walks, '2nd finger looks' while one walks and none looks. Gone with both down, which is how it is played.
     // (The tap scheme says what is not yet done, in turn: 'tap to go', 'drag to look', 'pinch to zoom', and is quiet once all three have been, or while a finger is down.)
@@ -8761,7 +8961,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const at = (x, y) => [x * pixel - W / 2, H / 2 - y * pixel];
         // The phone's buttons: a cap in the action's colour, pressed in while held.
         for (const b of touchButtons) {
-          markerObstacles.push({ x: b.x * pixel, y: b.y * pixel, w: b.w * pixel + unit, h: b.h * pixel + unit });
           const [x, top] = at(b.x, b.y),
             w = b.w * pixel,
             h = b.h * pixel,
@@ -8777,10 +8976,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(cx + size / 2 - thick, cy - size / 2, z, thick, size, color);
         };
         if (touch?.stick) {
-          const radius = Math.max(36, Math.min(canvas.clientWidth, canvas.clientHeight) * 0.12) * pixel;
+          const radius = stickRadius;
           const [ox, oy] = at(touch.stick.ox, touch.stick.oy),
             [kx, ky] = at(touch.stick.x, touch.stick.y);
-          markerObstacles.push({ x: touch.stick.ox * pixel - radius, y: touch.stick.oy * pixel - radius, w: 2 * radius + unit, h: 2 * radius + unit });
           frame(ox + unit, oy - unit, radius * 2, 2 * unit, INK, 0.000003);
           frame(ox, oy, radius * 2, 2 * unit, PAPER, 0.000002);
           const k = radius * 0.6;
@@ -8823,7 +9021,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         for (const [side, [ax, ay], ink] of [[-1, sticks.move, PAPER], [1, sticks.look, 0x00ffff]]) {
           const ox = cx + side * gapX, moved = Math.hypot(ax, ay) > 0.05;
           const kx = ox + Math.max(-1, Math.min(1, ax)) * radius * 0.7, ky = oy - Math.max(-1, Math.min(1, ay)) * radius * 0.7;
-          markerObstacles.push({ x: touch.stick.ox * pixel - radius, y: touch.stick.oy * pixel - radius, w: 2 * radius + unit, h: 2 * radius + unit });
           frame(ox + unit, oy - unit, radius * 2, 2 * unit, INK, 0.000003);
           frame(ox, oy, radius * 2, 2 * unit, moved ? ink : tint(ink, 0.6), 0.000002);
           const k = radius * 0.6;
@@ -8860,24 +9057,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const { unit } = hud, { modes, busy, message } = headsetControls;
       const size = Math.max(20 * unit, Math.ceil(44 * pixel));
       const row = hudPack.reserve('headset', 'br', size * modes.length, size);
-      const buttons = model(({ rect, small }) => {
-        modes.forEach((mode, i) => {
-          const x = row.x + i * size, y = row.y;
-          const cx = Math.round(x + size / 2), cy = Math.round(y + size / 2);
-          const ink = busy ? THEME.dim : mode === 'immersive-vr' ? 0x00ffff : 0xff9ee0;
-          headsetRects.push({ mode, x, y, w: size, h: size });
-          const tile = (dx, dy, w, h, color, z) => rect(W/2 - cx - (dx+w)*unit, H/2 - cy - (dy+h)*unit, z, w*unit, h*unit, color);
-          tile(-9, -8, 18, 17, INK, 0.000004);
-          tile(-6, -6, 12, 1, ink, 0);
-          tile(-7, -5, 1, 5, ink, 0); tile(6, -5, 1, 5, ink, 0);
-          tile(-6, 0, 4, 1, ink, 0); tile(2, 0, 4, 1, ink, 0);
-          tile(-2, -1, 1, 1, ink, 0); tile(1, -1, 1, 1, ink, 0);
-          tile(-1, -2, 2, 1, ink, 0);
-          small(mode === 'immersive-vr' ? 'VR' : 'MR', cx-W/2, H/2-cy-2*unit, 0, unit, PAPER);
+      if (row) {
+        const buttons = model(({ rect, small }) => {
+          modes.forEach((mode, i) => {
+            const x = row.x + i * size, y = row.y;
+            const cx = Math.round(x + size / 2), cy = Math.round(y + size / 2);
+            const ink = busy ? THEME.dim : mode === 'immersive-vr' ? 0x00ffff : 0xff9ee0;
+            headsetRects.push({ mode, x, y, w: size, h: size });
+            const tile = (dx, dy, w, h, color, z) => rect(W/2 - cx - (dx+w)*unit, H/2 - cy - (dy+h)*unit, z, w*unit, h*unit, color);
+            tile(-9, -8, 18, 17, INK, 0.000004);
+            tile(-6, -6, 12, 1, ink, 0);
+            tile(-7, -5, 1, 5, ink, 0); tile(6, -5, 1, 5, ink, 0);
+            tile(-6, 0, 4, 1, ink, 0); tile(2, 0, 4, 1, ink, 0);
+            tile(-2, -1, 1, 1, ink, 0); tile(1, -1, 1, 1, ink, 0);
+            tile(-1, -2, 2, 1, ink, 0);
+            small(mode === 'immersive-vr' ? 'VR' : 'MR', cx-W/2, H/2-cy-2*unit, 0, unit, PAPER);
+          });
         });
-        if (message) small(message, row.x+row.w-W/2-smallWidth(message)*unit/2, H/2-row.y+9*unit, 0, unit, PAPER);
-      });
-      projector.overlay(buttons, W, H);
+        projector.overlay(buttons, W, H);
+        if (message) hudOverlay('headset-message', model(({ small }) =>
+          small(message, row.x+row.w-W/2-smallWidth(message)*unit/2, H/2-row.y+9*unit, 0, unit, PAPER)), W, H);
+      }
     }
     const codeURL = !ship && scanner && focusObject?.code && !radial && !bare
       ? `https://aesthetic.computer/$${focusObject.code}` : null;
@@ -8887,15 +9087,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const labelWidth = codeLabel ? (smallWidth(codeLabel) + 2) * hud.unit : 0;
     const tagSize = codeSize && Math.max(labelWidth, codeSize.size) <= W - 2 * hud.safeX ? codeSize.size : 0;
     const tagHeight = 10 * hud.unit;
-    const freeTag = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: H - hud.safeY - h, w, h }, hudPack.taken, 2 * hud.unit);
+    const freeTag = (w, h) => hudPack.reserve('code', 'br', w, h);
     let tagSlot = tagSize && freeTag(Math.max(labelWidth, tagSize), tagHeight + tagSize);
     const drawTagQr = !!tagSlot;
     if (!tagSlot && codeLabel) tagSlot = freeTag(labelWidth, tagHeight);
-    const codeAt = tagSlot && hudPack.claim('code', tagSlot);
+    const codeAt = tagSlot;
     if (buildLines.length) {
       const { unit } = hud;
       const top = promptY + promptRows * 10 * unit;
-      hudPack.claim('builds', { x: promptX, y: top, w: buildWidth, h: buildLines.length * 10 * unit });
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect);
         buildLines.forEach((spans, i) => {
@@ -8903,7 +9102,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           drawSpans({ rect, text }, spans, -W / 2 + promptX + spanWidthOf(spans, unit) / 2, y, unit, { shadow: INK });
         });
       });
-      projector.overlay(m, W, H);
+      hudOverlay('builds', m, W, H, false);
     }
     // 🎯 The goal: beside the corner block at the top left, in place of what Escape does (below); over the crosshair, large, only where there is no corner block to stand it by.
     const cornerShown = corner && !wristK && input !== 'touch' && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length;
@@ -8914,45 +9113,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     goalBand = null;
     // 😱 (Falling, the crosshair is a frightened face and nothing is written or drawn over it: no word, no symbol, no marker. They stood in front of the face until 2026-11-28.)
     const fallingNow = !cloudStage && roof && !!me && me.alive !== false && me.y < 1.2 && (me.vy ?? 0) < -5;
-    const faceCorners = deckIn && wristDrawn && !xr ? wristCorners(wristDrawn, 0).map(v => projector.project(...v, EYE_NEAR)) : null;
-    if (readingDisplay && lensNow) {
-      // The sharp pass runs before the wide-angle lens. Locate the glass
-      // in that flat picture and quantize its size to avoid churning textures.
-      let corners = wristOpen && wristDrawn && wristCorners(wristDrawn, 0).map(sceneSpot);
-      if (!wristOpen && camera?.face) {
-        const f = camera.face, {across, up} = panelAxes(f);
-        corners = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) =>
-          sceneSpot([f.x, f.y, f.z].map((v,i) => v + across[i]*x*f.w/2 + up[i]*y*f.h/2)));
-      }
-      if (corners && corners.every(Boolean)) {
-        const xs = corners.map(c => c.x), ys = corners.map(c => c.y);
-        const left = Math.max(-1, Math.min(...xs)), right = Math.min(1, Math.max(...xs));
-        const top = Math.min(1, Math.max(...ys)), bottom = Math.max(-1, Math.min(...ys));
-        lensNow.glassBounds = [left, bottom, right, top];
-        lensNow.detailCenter = [(left + right) / 2, (top + bottom) / 2];
-        lensNow.fovea = Math.min(0.99, Math.max(0.125, Math.ceil(Math.max(right-left, top-bottom) * 4 + 0.25) / 8));
-      } else {
-        lensNow.glassBounds = [1, 1, -1, -1];
-      }
-    }
-    const faceBounds = faceCorners?.every(Boolean) ? (() => {
-      const xs = faceCorners.map(p => p.x * W / 2), ys = faceCorners.map(p => p.y * H / 2);
-      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.max(...ys), bottom: Math.min(...ys) };
-    })() : null;
-    // HUD ink may cover the casing. Protect the exact same glass used for pointing.
-    const wristRect = faceBounds && { x: W / 2 + faceBounds.left, y: H / 2 - faceBounds.top,
-      w: faceBounds.right - faceBounds.left, h: faceBounds.top - faceBounds.bottom };
-    wristHitBox = (fallenWrist && deathWristRise>.9) || wristIn > .9 ? wristRect : null;
-    // (A fingertip is broad and the worn watch small: its box is grown to at least twenty-two of the picture's pixels in each direction from its middle, and a little past its own edges.)
-    wornHitBox = null;
-    if (wornSpots && !deckIn) {
-      const xs = wornSpots.map(p => W / 2 + p.x * W / 2), ys = wornSpots.map(p => H / 2 - p.y * H / 2);
-      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-      const hw = Math.max(22 * hud.unit, (Math.max(...xs) - Math.min(...xs)) / 2 + 6 * hud.unit), hh = Math.max(22 * hud.unit, (Math.max(...ys) - Math.min(...ys)) / 2 + 6 * hud.unit);
-      wornHitBox = { x: cx - hw, y: cy - hh, w: 2 * hw, h: 2 * hh };
-    }
-    wornSpots = null;
-    if (wristRect) hudPack.claim('wrist', wristRect);
     const waveGoal = ['clock','head'].includes(goal?.tag) ? goal : null;
     if (waveGoal) goal=null;
     if (goal && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
@@ -9238,15 +9398,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const size = pitch*(matrix.length+2*margin);
           const font = Math.max(1,Math.floor(Math.min((W-8*unit)/(columns+4),H/99)));
           const w = Math.max(size+4*unit,(columns+4)*font), h = size+4*unit+12*font;
-          const at = {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h};
+          const at = hudPack.place('pair', {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h});
+          if (!at) return false;
           pairAt = {rect:at};
-          hudPack.claim('pair',at);
           const count = reducedMotion?.matches ? 1 : 6;
-          const key = [pair.url,code,W,H,unit,count,'scan'].join(':');
+          const key = [pair.url,code,W,H,at.x,at.y,unit,count,'scan'].join(':');
           if (inviteMesh?.key !== key) {
             const light = [0xffffff,0xfffaca,0xffecfd,0xf4edff,0xe0fffe,0xffffff];
             const dark = [0x09051b,0x201041,0x441551,0x291453,0x0d2040,0x09051b];
-            const top = H/2-at.y, left = Math.round((W-size)/2)-W/2;
+            const top = H/2-at.y, left = at.x + Math.round((w-size)/2)-W/2;
             const frames = Array.from({length:count},(_,frame)=>model(({rect,small})=>{
               const paint = flip(rect);
               paint(left,top-size-2*unit,.000003,size,size,0xffffff);
@@ -9255,7 +9415,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 paint(left+(x+margin)*pitch,top-2*unit-(y+margin+1)*pitch,.000002,pitch,pitch,(bit?dark:light)[phase]);
               }));
               paint(at.x-W/2,top-h,.000003,w,12*font,0x1b0d35);
-              let pen = -Math.round(columns*font/2);
+              let pen = at.x + Math.round((w-columns*font)/2) - W/2;
               const baseline = top-h+10*font;
               for (const part of url) {
                 const width = (part.mark?.w ?? smallWidth(part.text))*font;
@@ -9308,9 +9468,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
-        const at = fits ? qrSlot : slot(addressRow ? width : (smallWidth(label) + 2) * unit, captionH);
+        const preferred = fits ? qrSlot : slot(addressRow ? width : (smallWidth(label) + 2) * unit, captionH);
+        const at = preferred && hudPack.place(login ? 'pair' : fits ? 'invite' : 'invite-link', preferred);
         if (at) {
-          hudPack.claim(login ? 'pair' : fits ? 'invite' : 'invite-link', at);
           if (login) pairAt = { rect: at };
           else inviteRect = at;
           if (!scan) chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
@@ -9417,7 +9577,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           letters(cells, s2, left + 9 * s2, foot2, () => 0xd7a6ff);
         }
       });
-      projector.overlay(m, W, H);
+      hudOverlay('arrival', m, W, H, false);
     }
     // Keep the space above the graph when the clock or invitation
     // disappears. Release it on resize or when the graph is closed.
@@ -9496,7 +9656,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const room = sw - 2 * margin;
       const width = Math.max(Math.min(room, 22), Math.min(room >= 240 ? WIDE : MID, room)); // (the short names only where the window is wide enough to spare them)
       const names = width >= WIDE, bars = width >= 34, spark = width >= 30;
-      const floor = (legendBox && legendBox.x + legendBox.w > W - (width + 12) * unit ? legendBox.y - 2 * unit : H) / unit - top0 - margin;
+      const right = W - hud.safeX;
+      let floor = H - hud.safeY;
+      if (legendBox && legendBox.x + legendBox.w > right - (width + 12)*unit)
+        floor = Math.min(floor, legendBox.y - 2*unit);
+      for (const r of hudPack.taken) {
+        if (r.x + r.w + 2*unit > right - width*unit && r.y >= top0*unit)
+          floor = Math.min(floor, r.y - 2*unit);
+      }
+      floor = floor / unit - top0;
       if (stallNote) {
         const stall = group('stall'), wide = width - 2 * PAD - 7;
         let line = '';
@@ -9513,80 +9681,80 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (let i = groups.length - 1; i >= 0 && (tall() > floor || !bars); i--) groups[i].folded = true;
       for (let i = groups.length - 1; i >= 0 && tall() > floor; i--) groups[i].gone = true;
       const shown = groups.filter(g => !g.gone), height = tall();
-      const leftU = Math.max(0, sw - width - margin), topU = Math.max(0, Math.min(top0, H / unit - height));
-      const left = leftU * unit - W / 2, top = H / 2 - topU * unit;
-      const fps = frameChart.fps;
-      const m = model(({ rect: worldRect, small }) => {
-        const rect = flip(worldRect);
-        const box = (x, y, w, h, color, z = 2) => w > 0 && h > 0 && rect(left + x * unit, top - (y + h) * unit, z * 0.000001, w * unit, h * unit, color);
-        const text = (line, x, y, color) => shadowed(small, line, left + (x + smallWidth(line) / 2) * unit, top - (y + 1) * unit, unit, color);
-        const mark = (name, x, y, color) => (CHART_MARKS[name] || CHART_MARKS.box).forEach((row, r) => {
-          for (let c = 0; c < row.length; c++) if (row[c] === '#') { box(x + c + 1, y + r + 1, 1, 1, INK, 3); box(x + c, y + r, 1, 1, color, 1); }
-        });
-        // The head: the pace, and the last frames beside it, a column each, the line across at 60 a second.
-        const pace = fps ? String(fps) : '--', paceW = smallWidth(pace);
-        text(pace, PAD, 1, frameChart.ink);
-        // 🚦 What is drawing, as a light, in the profiler only (2026-12-06, @jeffrey: "what renderer we used in sort of red light / green light way … it should say wgpu … only necessary in the profiler"): green the GPU's own path, amber WebGL, red the canvas.
-        const stack = backend === 'webgpu' ? 'wgpu' : backend === 'webgl2' ? 'wgl2' : '2d', stackW = smallWidth(stack) + 3;
-        text(stack, PAD + paceW + 3, 1, backend === 'webgpu' ? 0x5ee08a : backend === 'webgl2' ? 0xffc04d : 0xff5a4d);
-        const gone = groups.length - shown.length, more = gone ? '+' + gone : '', moreW = more ? smallWidth(more) + 2 : 0; // (groups left out for want of room, counted)
-        if (more) text(more, width - PAD - moreW + 2, 1, DIM);
-        const gx = PAD + paceW + 3 + stackW, gw = width - PAD - moreW - gx, gh = 7;
-        if (spark && gw >= 6) {
-          const high = ms => Math.min(gh, Math.max(1, Math.round(ms / 33.4 * 4)));
-          box(gx, 1, gw, gh, WELL, 4);
-          box(gx, 1 + gh - high(1000 / 60), gw, 1, 0x3b4d63, 3);
-          frameChart.spark(gw, (i, ms, ink) => box(gx + i, 1 + gh - high(ms), 1, high(ms), ink, 2));
-        }
-        let y = HEAD;
-        const valueW = Math.max(12, ...shown.flatMap(g => g.rows.map(r => r.text ? smallWidth(r.text) : 0)));
-        for (const g of shown) {
-          g.y = y;
-          if (g.folded) {
-            // One row for the group: a pip a reading, and the worst one's number.
-            const rank = r => r.ink === BAD ? 2 : r.ink === WARN ? 1 : 0, worst = g.rows.reduce((w, r) => rank(r) > rank(w) ? r : w, g.rows[0]);
-            mark(worst.icon || 'box', PAD, y + 2, g.ink);
-            const label = worst.text || '', labelW = label ? smallWidth(label) : 0, pipsEnd = width - PAD - (labelW ? labelW + 2 : 0);
-            let px = PAD + 7;
-            for (const r of g.rows) { if (px + 3 > pipsEnd) break; box(px + 1, y + 4, 3, 3, INK, 3); box(px, y + 3, 3, 3, r.ink ?? g.ink, 1); px += 4; }
-            if (label) text(label, width - PAD - labelW, y, worst.ink ?? VALUE);
-            y += ROW;
-            continue;
+      const chart = hudPack.place('debug-chart', { x: right - width*unit, y: top0*unit, w: width*unit, h: height*unit });
+      if (chart) {
+        const left = chart.x - W / 2, top = H / 2 - chart.y;
+        const fps = frameChart.fps;
+        const m = model(({ rect: worldRect, small }) => {
+          const rect = flip(worldRect);
+          const box = (x, y, w, h, color, z = 2) => w > 0 && h > 0 && rect(left + x * unit, top - (y + h) * unit, z * 0.000001, w * unit, h * unit, color);
+          const text = (line, x, y, color) => shadowed(small, line, left + (x + smallWidth(line) / 2) * unit, top - (y + 1) * unit, unit, color);
+          const mark = (name, x, y, color) => (CHART_MARKS[name] || CHART_MARKS.box).forEach((row, r) => {
+            for (let c = 0; c < row.length; c++) if (row[c] === '#') { box(x + c + 1, y + r + 1, 1, 1, INK, 3); box(x + c, y + r, 1, 1, color, 1); }
+          });
+          // The head: the pace, and the last frames beside it, a column each, the line across at 60 a second.
+          const pace = fps ? String(fps) : '--', paceW = smallWidth(pace);
+          text(pace, PAD, 1, frameChart.ink);
+          // 🚦 What is drawing, as a light, in the profiler only (2026-12-06, @jeffrey: "what renderer we used in sort of red light / green light way … it should say wgpu … only necessary in the profiler"): green the GPU's own path, amber WebGL, red the canvas.
+          const stack = backend === 'webgpu' ? 'wgpu' : backend === 'webgl2' ? 'wgl2' : '2d', stackW = smallWidth(stack) + 3;
+          text(stack, PAD + paceW + 3, 1, backend === 'webgpu' ? 0x5ee08a : backend === 'webgl2' ? 0xffc04d : 0xff5a4d);
+          const gone = groups.length - shown.length, more = gone ? '+' + gone : '', moreW = more ? smallWidth(more) + 2 : 0; // (groups left out for want of room, counted)
+          if (more) text(more, width - PAD - moreW + 2, 1, DIM);
+          const gx = PAD + paceW + 3 + stackW, gw = width - PAD - moreW - gx, gh = 7;
+          if (spark && gw >= 6) {
+            const high = ms => Math.min(gh, Math.max(1, Math.round(ms / 33.4 * 4)));
+            box(gx, 1, gw, gh, WELL, 4);
+            box(gx, 1 + gh - high(1000 / 60), gw, 1, 0x3b4d63, 3);
+            frameChart.spark(gw, (i, ms, ink) => box(gx + i, 1 + gh - high(ms), 1, high(ms), ink, 2));
           }
-          for (const r of g.rows) {
-            if (r.icon) mark(r.icon, PAD, y + 2, r.words ? r.ink : g.ink);
-            if (r.words) { text(r.words, PAD + 7, y, 0xffd9c2); y += ROW; continue; }
-            let x = PAD + 7;
-            if (names) { text(r.label, x, y, g.ink); x += 18; }
-            const tw = smallWidth(r.text), bx = x, bw = width - PAD - valueW - 2 - bx;
-            text(r.text, width - PAD - tw, y, r.ink && r.ink !== GOOD ? r.ink : VALUE);
-            if (bars && bw >= 5 && (r.value != null || r.swing != null || r.parts)) {
-              box(bx, y + 3, bw, 3, WELL, 3);
-              if (r.parts) {
-                // (Parts of a whole, each at least a column when it is there.)
-                const sum = r.parts.reduce((n, [v]) => n + v, 0) || 1;
-                let px = bx;
-                for (const [v, color] of r.parts) { const w = v ? Math.max(1, Math.min(bx + bw - px, Math.round(v / sum * bw))) : 0; box(px, y + 3, w, 3, color, 2); px += w; }
-              } else if (r.swing != null) {
-                // (A reading either side of nothing: from the middle out, a tick at the middle.)
-                const mid = bx + Math.floor(bw / 2), w = Math.round(Math.abs(r.swing) * Math.floor(bw / 2));
-                box(r.swing < 0 ? mid - w : mid + 1, y + 3, w, 3, r.swing < 0 ? 0xffa4ae : g.ink, 2);
-                box(mid, y + 2, 1, 5, DIM, 1);
-              } else if (r.value > 0) box(bx, y + 3, Math.max(1, Math.round(Math.min(1, r.value) * bw)), 3, r.ink ?? g.ink, 2);
+          let y = HEAD;
+          const valueW = Math.max(12, ...shown.flatMap(g => g.rows.map(r => r.text ? smallWidth(r.text) : 0)));
+          for (const g of shown) {
+            g.y = y;
+            if (g.folded) {
+              // One row for the group: a pip a reading, and the worst one's number.
+              const rank = r => r.ink === BAD ? 2 : r.ink === WARN ? 1 : 0, worst = g.rows.reduce((w, r) => rank(r) > rank(w) ? r : w, g.rows[0]);
+              mark(worst.icon || 'box', PAD, y + 2, g.ink);
+              const label = worst.text || '', labelW = label ? smallWidth(label) : 0, pipsEnd = width - PAD - (labelW ? labelW + 2 : 0);
+              let px = PAD + 7;
+              for (const r of g.rows) { if (px + 3 > pipsEnd) break; box(px + 1, y + 4, 3, 3, INK, 3); box(px, y + 3, 3, 3, r.ink ?? g.ink, 1); px += 4; }
+              if (label) text(label, width - PAD - labelW, y, worst.ink ?? VALUE);
+              y += ROW;
+              continue;
             }
-            y += ROW;
+            for (const r of g.rows) {
+              if (r.icon) mark(r.icon, PAD, y + 2, r.words ? r.ink : g.ink);
+              if (r.words) { text(r.words, PAD + 7, y, 0xffd9c2); y += ROW; continue; }
+              let x = PAD + 7;
+              if (names) { text(r.label, x, y, g.ink); x += 18; }
+              const tw = smallWidth(r.text), bx = x, bw = width - PAD - valueW - 2 - bx;
+              text(r.text, width - PAD - tw, y, r.ink && r.ink !== GOOD ? r.ink : VALUE);
+              if (bars && bw >= 5 && (r.value != null || r.swing != null || r.parts)) {
+                box(bx, y + 3, bw, 3, WELL, 3);
+                if (r.parts) {
+                  // (Parts of a whole, each at least a column when it is there.)
+                  const sum = r.parts.reduce((n, [v]) => n + v, 0) || 1;
+                  let px = bx;
+                  for (const [v, color] of r.parts) { const w = v ? Math.max(1, Math.min(bx + bw - px, Math.round(v / sum * bw))) : 0; box(px, y + 3, w, 3, color, 2); px += w; }
+                } else if (r.swing != null) {
+                  // (A reading either side of nothing: from the middle out, a tick at the middle.)
+                  const mid = bx + Math.floor(bw / 2), w = Math.round(Math.abs(r.swing) * Math.floor(bw / 2));
+                  box(r.swing < 0 ? mid - w : mid + 1, y + 3, w, 3, r.swing < 0 ? 0xffa4ae : g.ink, 2);
+                  box(mid, y + 2, 1, 5, DIM, 1);
+                } else if (r.value > 0) box(bx, y + 3, Math.max(1, Math.round(Math.min(1, r.value) * bw)), 3, r.ink ?? g.ink, 2);
+              }
+              y += ROW;
+            }
           }
-        }
-      });
-      const backing = model(({ rect }) => {
-        const band = (y0, y1, ink) => rect(-left - width * unit, top - y1 * unit, .09, width * unit, (y1 - y0) * unit, blendInk(plateBase, ink, .34));
-        band(0, shown[0]?.y ?? height, chartInk.get('frame'));
-        for (const [i, g] of shown.entries()) band(g.y, shown[i + 1]?.y ?? height, g.ink);
-      });
-      hudPack.claim('debug-chart', { x: leftU * unit, y: topU * unit, w: width * unit, h: height * unit });
-      projector.overlay(backing, W, H, true, .25);
-      projector.overlay(m, W, H);
-
+        });
+        const backing = model(({ rect }) => {
+          const band = (y0, y1, ink) => rect(-left - width * unit, top - y1 * unit, .09, width * unit, (y1 - y0) * unit, blendInk(plateBase, ink, .34));
+          band(0, shown[0]?.y ?? height, chartInk.get('frame'));
+          for (const [i, g] of shown.entries()) band(g.y, shown[i + 1]?.y ?? height, g.ink);
+        });
+        projector.overlay(backing, W, H, true, .25);
+        projector.overlay(m, W, H);
+      }
     }
     // The address locates the body or drone and returns to the prompt when tapped.
     // ⏳ (FF1) A pad nobody has touched is let go after a while: the warning is in the pane, in the game's own letters, as everything else is.
@@ -9595,7 +9763,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const number=centeredNumber(idleSeconds,2*u,ink);
       const caption='move your stick to stay';
       const scale=Math.min(2*u, Math.max(1,Math.floor((W-2*hud.safeX)/(smallWidth(caption)+1))));
-      projector.overlay(model(({rect,small})=>{
+      hudOverlay('idle-warning', model(({rect,small})=>{
         const top=14*u;
         small(caption,u,top-u,.000002,scale,INK);
         small(caption,0,top,0,scale,ink);
@@ -9611,7 +9779,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const fade = age > .75 ? (age - .75) / .25 : 0;
       const place = (w, h, blocks) => placeMarker(W, H, {
         x: Math.round((W - w) / 2), y: Math.round(H * .38) - h - lift, w, h,
-      }, blocks, U);
+      }, blocks, U, hud);
       let s = Math.max(1, Math.min(fit, Math.round(U * punch))), slot;
       while (s > 0) {
         slot = place((line.width + 1) * s, (YWFT_H + 1) * s, hudPack.taken);
@@ -9621,8 +9789,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // A narrow split can fit the same words in the small HUD font.
       if (!slot) {
         const w = smallWidth(completedTrick) + 1, h = 10;
-        const codes = hudPack.taken.filter(b => ['code', 'pair', 'invite', 'invite-link'].includes(b.id));
-        slot = place(w, h, hudPack.taken) || place(w, h, codes);
+        slot = place(w, h, hudPack.taken);
       }
       if (slot) {
         hudPack.claim('trick-award', slot);
@@ -9651,7 +9818,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const u = hud.unit, secs = String(Math.max(1, Math.ceil(deathRise.left / 1000))), word = 'rise in ' + secs;
       const w = 64 * u, h = 17 * u, k = Math.max(0, Math.min(1, deathRise.left / deathRise.of));
       const at = { x: Math.round((W - w) / 2), y: Math.round(H * .78) };
-      projector.overlay(model(({ rect, small }) => {
+      hudOverlay('death-rise', model(({ rect, small }) => {
         const box = (x, y, bw, bh, color, depth) => rect(W / 2 - at.x - x - bw, H / 2 - at.y - y - bh, depth, bw, bh, color);
         box(0, 0, w, h, 0x18252d, 0.000004);
         small(word, at.x + w / 2 - W / 2, H / 2 - at.y - 3 * u, 0.000001, u, 0xf3f1df);
@@ -9695,7 +9862,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         drawSpans({ rect, text, small }, label, across(strip.label, labelW), down(strip.label), unit, { shadow: INK, tiny: compact });
         if (hintW) drawSpans({ rect, text, small }, hint, across(strip.hint, hintW), down(strip.hint), unit, { shadow: INK, tiny: true });
       });
-      hudOverlay('prompt-button', m, W, H);
+      const slot = hudOverlay('prompt-button', m, W, H, true, { hit: cornerRect, bounds: { safeX: promptX, safeY: promptY } });
+      cornerRect = slot?.at ?? null;
     }
     // Reserve the rows immediately after the coordinates, before placing any notices.
     const activeDrill = training && (training.seat===seat || pilotOwnsScheme) && training.phase!=='victory';
@@ -9754,7 +9922,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         schemeInk={key,card,mesh};
       }
       const {card,mesh}=schemeInk;
-      hudPack.claim('scheme',{x,y,w:card.width,h:card.height});
       hudOverlay('scheme',mesh,W,H,!card.frame);
       cornerRows+=Math.ceil((card.height+3*u)/(10*u));
     }
@@ -9772,9 +9939,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 📐 The same clear room on every side of what the dash says (2026-12-05, @jeffrey: "can the led sign have nice margin too … better padding"): the figures stood against the rule over them and against the left edge, and a label's descender in the plate's rim. Inside the rim: the rule, two clear rows, the figures, one, the labels, two; three clear columns at each side.
       const gap = 6 * unit, pad = 5 * unit;
       const w = widths.reduce((a,b) => a+b) + 2 * (gap+pad), h = 8 * size + 18 * unit;
-      const at = centerFooter(w,h,H*.92-h/2) || placeMarker(W,H,{ x:Math.round((W-w)/2), y:Math.round(H*.92-h/2), w,h },hudPack.taken,2*unit);
+      const at = hudPack.reserve('drone-gauges', 'bc', w, h, Math.round(H*.92 - h/2));
       if (at) {
-        hudPack.claim('drone-gauges', at);
         const left = at.x-W/2, top = H/2-at.y;
         projector.overlay(flightDashBacking(left,top,w,h,unit),W,H,true);
         const mesh = model(({ small,rect:raw }) => {
@@ -9825,9 +9991,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       boardDash = {at:now, type:dashboardRide.type, value};
       const mode = skate ? (!me.onGround ? 'air' : dashboardRide.stroke ? 'push' : dashboardRide.braking ? 'brake' : Math.abs(dashboardRide.lean || 0) > .18 ? 'carve' : value < 1 ? 'rest' : 'roll')
         : dashboardRide.turbo ? 'turbo' : dashboardRide.charge > 0 ? 'charge' : 'drive';
-      const w = 70*u, h = 25*u, at = centerFooter(w,h,H-hud.safeY-h-2*u);
+      const w = 70*u, h = 25*u, at = hudPack.reserve('vehicle-speed', 'bc', w, h, H-hud.safeY-h-2*u);
       if (at) {
-        hudPack.claim('vehicle-speed',at);
         const left = at.x-W/2, top = H/2-at.y;
         const ink = skate ? 0xffdb99 : dashboardRide.turbo ? 0xe9abff : 0x98ecdc;
         projector.overlay(flightDashBacking(left,top,w,h,u,skate ? 0x302521 : 0x122d33),W,H,true);
@@ -9846,7 +10011,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const parts = Number.isFinite(gauge.spin) ? [[String(Math.round(gauge.spin)), 0xffd750], [' rpm', THEME.dim]] : [[String(Math.round(gauge.mph)), PAPER], [' mph', THEME.dim]];
       const width = parts.reduce((w, [t]) => w + smallWidth(t) + 1, 0) * unit;
       const at = placeMarker(W, H, { x: promptX, y: promptY + (cornerRows + promptRows + buildLines.length) * 10 * unit + 2 * unit,
-        w: width, h: 10 * unit }, hudPack.taken, 2 * unit);
+        w: width, h: 10 * unit }, hudPack.taken, 2 * unit, hud);
       if (at) {
         hudPack.claim('vehicle-speed', at);
         const m = model(({ small }) => {
@@ -9865,19 +10030,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (subtitle && (!bare || episodeCamera) && !xr) {
       // 📐 (2026-12-03, @jeffrey: "make sure the radio captions dont overlap other ui elements": asked of the HUD's pack, over the portrait and the held gun, between the corners.)
       const { unit } = hud, most = Math.min(W * 0.8, layoutWidth * 0.5), lines = [];
-      if (!hudPack.taken.some((t) => t.id === 'held-gun')) hudPack.claim('held-gun', { x: layoutWidth / 2 - 14 * unit, y: layoutHeight - Math.round(hud.safeY) - 52 * unit, w: 64 * unit, h: 52 * unit });
+
       for (const word of subtitle.split(/\s+/)) {
         const tried = lines.length ? lines[lines.length - 1] + ' ' + word : word;
         if (lines.length && spanWidthOf([{ text: tried }], unit) <= most) lines[lines.length - 1] = tried;
         else lines.push(word);
       }
-      const shown = lines.slice(-2), wide = Math.max(...shown.map((line) => spanWidthOf([{ text: line }], unit)));
-      const at = hudPack.reserve('subtitle', 'bc', wide + 2 * unit, shown.length * 10 * unit), base = layoutHeight / 2 - at.y - at.h;
+      const shown = lines.slice(-2);
+      const base = -H / 2 + hud.safeY + 9 * unit;
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        shown.forEach((line, i) => drawSpans({ rect, text, small }, [{ text: line, color: 0xffd485 }], at.x + at.w / 2 - layoutWidth / 2, base + (shown.length - 1 - i) * 10 * unit, unit, { shadow: INK }));
+        shown.forEach((line, i) => drawSpans({ rect, text, small }, [{ text: line, color: 0xffd485 }], 0, base + (shown.length - 1 - i) * 10 * unit, unit, { shadow: INK }));
       });
-      hudOverlay('subtitle', m, W, H);
+      const avoid = gunEquipped ? [{ x: W/2-14*unit, y: H-hud.safeY-52*unit, w: 64*unit, h: 52*unit }] : [];
+      hudOverlay('subtitle', m, W, H, true, { avoid });
     }
     // 🧭 At the foot of the screen (introRows, set with the controls): the first line coming in (how to move and where every other key is), a drone's keys, and a mode's own (in at a screen, chalk, the lift).
     if (introRows?.length && !bare && !xr) {
@@ -9890,24 +10056,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (pts.length) {
           const xs = pts.map((p) => (p.x + 1) / 2 * layoutWidth), ys = pts.map((p) => (1 - p.y) / 2 * layoutHeight);
           const x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(layoutWidth, Math.max(...xs)), y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(layoutHeight, Math.max(...ys));
-          if (x1 > x0 && y1 > y0) hudPack.claim('avatar', { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+          if (x1 > x0 && y1 > y0) bodyBounds = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
         }
       }
       // (Six rows up: a key's cap and its shadow hang six under the row's own foot, so their foot stands the screen's own margin from the edge, as the top strip's head does from the top. It was twelve on a tall screen, which left the foot's keys more than twice as far in as everything else: 2026-12-05, @jeffrey: "can our control bottom right margins equal the same top status bar margins".)
-      const desired = foot.box, { w, h } = desired;
-      const avoid = controlObstacles(hudPack.taken);
-      const slot=placeMarker(W,H,desired,avoid,Math.max(hud.safeX,hud.safeY));
-      const at=slot ? hudPack.claim('intro',slot) : hudPack.reserve('intro','br',w,h);
+      const at = foot.box;
       const base = H/2 - at.y - at.h;
       const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + foot.up(i), unit, { shadow: INK, tiny: true })));
-      hudOverlay('intro', m, W, H);
+      hudOverlay('intro', m, W, H, true, { avoid: controlClearance() });
     }
     // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
     if (nowPlaying && !bare && !xr && nowPlaying.out < 1) {
       const { unit } = hud;
       const spans = [{ text: nowPlaying.label, color: 0xffd485 }, ...(nowPlaying.title ? [{ text: '  ' + nowPlaying.title, color: PAPER }] : []), ...(nowPlaying.artist ? [{ text: '  ' + nowPlaying.artist, color: THEME.dim }] : [])];
-      const at = hudPack.reserve('now-playing', 'bc', spanWidthOf(spans, unit) + 2 * unit, 9 * unit), base = layoutHeight / 2 - at.y - at.h;
-      const m = model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, spans, at.x + at.w / 2 - layoutWidth / 2, base + Math.round(nowPlaying.out * 6) * unit, unit, { shadow: INK }));
+      const base = -H / 2 + hud.safeY + 9 * unit;
+      const m = model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, spans, 0, base + Math.round(nowPlaying.out * 6) * unit, unit, { shadow: INK }));
       hudOverlay('now-playing', m, W, H);
     }
     // 🪑 The seat let go after three idle minutes (room.mjs expireIdleSeats): said once on a small badge in the middle of the picture, a little over the crosshair, with the key that takes it back under it. It was a line of chat from "rax" up the left side (2026-12-05, @jeffrey: "i dont like rax seat released message formatting or placement or design", "more front and center", "a border and border radius").
@@ -9917,28 +10080,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const title = [{ text: 'seat released', color: 0xffdb99 }];
       const under = [{ text: 'idle 3 min' + (back ? '   ' : ''), color: THEME.dim }, ...(back ? hintSpans(back, PAPER) : [])];
       const w = Math.ceil(Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit)) / unit) * unit + 2 * pad, h = 28 * unit;
-      const at = { x: Math.round((W - w) / 2), y: Math.round(H * 0.36 - h / 2), w, h };
-      hudPack.claim('seat-notice', at);
-      const rise = Math.round(seatNotice.out * 6) * unit, left = at.x - W / 2, top = H / 2 - at.y + rise, see = 1 - seatNotice.out;
-      // (A row of the badge, `row` units down from its top: how far its rounded corner stands in from the side.)
-      const rows = h / unit, corner = (row, round, of = rows) => { const k = Math.min(row, of - 1 - row); return k < round.length ? round[k] : 0; };
-      const OUTER = [3, 2, 1], INNER = [2, 1];
-      projector.overlay(model(({ rect: worldRect }) => {
-        const rect = flip(worldRect);
-        for (let row = 1; row < rows - 1; row++) { const inset = (1 + (corner(row - 1, INNER, rows - 2))) * unit; rect(left + inset, top - (row + 1) * unit, .000004, w - 2 * inset, unit, 0x1c1718); }
-      }), W, H, true, see);
-      projector.overlay(model(({ rect: worldRect, text, small }) => {
-        const rect = flip(worldRect), pen = { rect, text, small }, cx = at.x + at.w / 2 - layoutWidth / 2;
-        // The border: each row's outer span less its inner one.
-        for (let row = 0; row < rows; row++) {
-          const out = corner(row, OUTER) * unit, y = top - (row + 1) * unit;
-          const inn = row === 0 || row === rows - 1 ? null : (1 + corner(row - 1, INNER, rows - 2)) * unit;
-          if (inn === null) rect(left + out, y, .000003, w - 2 * out, unit, 0xb98f5a);
-          else { rect(left + out, y, .000003, inn - out, unit, 0xb98f5a); rect(left + w - inn, y, .000003, inn - out, unit, 0xb98f5a); }
-        }
-        drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: INK });
-        drawSpans(pen, under, cx, top - 16 * unit, unit, { shadow: INK, tiny: true });
-      }), W, H, false, see);
+      const at = hudPack.place('seat-notice', { x: Math.round((W - w) / 2), y: Math.round(H * 0.36 - h / 2) - Math.round(seatNotice.out * 6) * unit, w, h });
+      if (at) {
+        const left = at.x - W / 2, top = H / 2 - at.y, see = 1 - seatNotice.out;
+        // (A row of the badge, `row` units down from its top: how far its rounded corner stands in from the side.)
+        const rows = h / unit, corner = (row, round, of = rows) => { const k = Math.min(row, of - 1 - row); return k < round.length ? round[k] : 0; };
+        const OUTER = [3, 2, 1], INNER = [2, 1];
+        projector.overlay(model(({ rect: worldRect }) => {
+          const rect = flip(worldRect);
+          for (let row = 1; row < rows - 1; row++) { const inset = (1 + (corner(row - 1, INNER, rows - 2))) * unit; rect(left + inset, top - (row + 1) * unit, .000004, w - 2 * inset, unit, 0x1c1718); }
+        }), W, H, true, see);
+        projector.overlay(model(({ rect: worldRect, text, small }) => {
+          const rect = flip(worldRect), pen = { rect, text, small }, cx = at.x + at.w / 2 - layoutWidth / 2;
+          // The border: each row's outer span less its inner one.
+          for (let row = 0; row < rows; row++) {
+            const out = corner(row, OUTER) * unit, y = top - (row + 1) * unit;
+            const inn = row === 0 || row === rows - 1 ? null : (1 + corner(row - 1, INNER, rows - 2)) * unit;
+            if (inn === null) rect(left + out, y, .000003, w - 2 * out, unit, 0xb98f5a);
+            else { rect(left + out, y, .000003, inn - out, unit, 0xb98f5a); rect(left + w - inn, y, .000003, inn - out, unit, 0xb98f5a); }
+          }
+          drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: INK });
+          drawSpans(pen, under, cx, top - 16 * unit, unit, { shadow: INK, tiny: true });
+        }), W, H, false, see);
+      }
     }
     // 📱 A scanned code, big in the middle of the picture (2026-12-07, @jeffrey: "when these codes are entered / read by rax we have a larger overlay … that doesnt add onto the sub qr code label … but shows on screen large … with a 180 second timeout … before it goes away and user has to retry to pair there"). The phone's sign-in page (hi.aesthetic.computer/activate) opens with the same eight letters in its box, and these are what they are checked against from across the room. They were one more line in the small label under the QR. They stay as long as the room keeps the scan (pairing.mjs PAIR_LIMITS.scanned, three minutes), the time left counting down under them, and go with it: the QR comes back new, to scan again. In the QR's own frame and plate, so the two read as one thing.
     // 📶 The headphones' link dropped: said on a small plate over the middle, the cut rune big beside why, while it lasts (2026-12-09, @jeffrey: "we can have a broken connection symbol on screen or something / with a bluetooth icon").
@@ -9948,24 +10112,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const under = [{ text: phonesLink.why === 'down' ? 'drone down' : phonesLink.why === 'range' ? 'out of range' : 'no watch', color: THEME.dim }];
       const icon = 8 * cell, textW = Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit));
       const w = Math.ceil((icon + 5 * unit + textW) / unit) * unit + 2 * pad, h = 26 * unit;
-      const at = { x: Math.round((W - w) / 2), y: Math.round(H * 0.24 - h / 2), w, h };
-      hudPack.claim('phones-lost', at);
-      const left = at.x - W / 2, top = H / 2 - at.y, see = Math.min(1, (phonesLink.lostFor || 0) / 200);
-      projector.overlay(model(({ rect: worldRect }) => {
-        const rect = flip(worldRect);
-        rect(left + unit, top - h + unit, .000004, w - 2 * unit, h - 2 * unit, 0x1c1718);
-      }), W, H, true, see);
-      projector.overlay(model(({ rect: worldRect, text, small }) => {
-        const rect = flip(worldRect), pen = { rect, text, small };
-        rect(left + 2 * unit, top - unit, .000003, w - 4 * unit, unit, border);
-        rect(left + 2 * unit, top - h, .000003, w - 4 * unit, unit, border);
-        rect(left, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
-        rect(left + w - unit, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
-        drawSymbol(rect, 'bluetooth-lost', left + pad, top - (h - icon) / 2, cell, Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, true);
-        const cx = at.x + pad + icon + 5 * unit + textW / 2 - layoutWidth / 2;
-        drawSpans(pen, title, cx, top - 6 * unit, unit, { shadow: INK });
-        drawSpans(pen, under, cx, top - 17 * unit, unit, { shadow: INK, tiny: true });
-      }), W, H, false, see);
+      const at = hudPack.place('phones-lost', { x: Math.round((W - w) / 2), y: Math.round(H * 0.24 - h / 2), w, h });
+      if (at) {
+        const left = at.x - W / 2, top = H / 2 - at.y, see = Math.min(1, (phonesLink.lostFor || 0) / 200);
+        projector.overlay(model(({ rect: worldRect }) => {
+          const rect = flip(worldRect);
+          rect(left + unit, top - h + unit, .000004, w - 2 * unit, h - 2 * unit, 0x1c1718);
+        }), W, H, true, see);
+        projector.overlay(model(({ rect: worldRect, text, small }) => {
+          const rect = flip(worldRect), pen = { rect, text, small };
+          rect(left + 2 * unit, top - unit, .000003, w - 4 * unit, unit, border);
+          rect(left + 2 * unit, top - h, .000003, w - 4 * unit, unit, border);
+          rect(left, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
+          rect(left + w - unit, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
+          drawSymbol(rect, 'bluetooth-lost', left + pad, top - (h - icon) / 2, cell, Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, true);
+          const cx = at.x + pad + icon + 5 * unit + textW / 2 - layoutWidth / 2;
+          drawSpans(pen, title, cx, top - 6 * unit, unit, { shadow: INK });
+          drawSpans(pen, under, cx, top - 17 * unit, unit, { shadow: INK, tiny: true });
+        }), W, H, false, see);
+      }
     }
     if (showPair && pair.userCode && !(seatNotice && seatNotice.out < 1)) {
       const { unit } = hud, pad = 10 * unit, day = paletteName === 'day';
@@ -9982,33 +10147,34 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const big = k * unit, track = Math.floor(k / 2) * unit, wide = ink * big + gaps * track; // (half a big pixel more between letters: a whole one ran them together)
       const bigTop = 18 * unit, underTop = bigTop + 7 * big + 6 * unit;
       const w = Math.ceil(Math.max(textW, wide) / unit) * unit + 2 * pad, h = underTop + 13 * unit;
-      const at = { x: Math.round((W - w) / 2 / unit) * unit, y: Math.max(hud.safeY, Math.round((H * 0.38 - h / 2) / unit) * unit), w, h }; // (over the middle, clear of a body standing there)
-      hudPack.claim('pair-code', at);
-      const left = at.x - W / 2, top = H / 2 - at.y, bottom = top - h, cx = left + w / 2;
-      projector.overlay(model(({ quad }) => {
-        const x0 = -left - unit, x1 = -(left + w) + unit, z = .000004;
-        quad([x1, bottom + unit, z], [x0, bottom + unit, z], [x0, top - unit, z], [x1, top - unit, z], plate);
-      }), W, H);
-      projector.overlay(model(({ rect: worldRect, text, small }) => {
-        const paint = flip(worldRect), pen = { rect: paint, text, small };
-        // (The frame of the QR: each side its own colour, no pixel at the corners, and the side's colour a pixel in at each.)
-        paint(left, bottom + unit, .000003, unit, h - 2 * unit, sideL);
-        paint(left + w - unit, bottom + unit, .000003, unit, h - 2 * unit, sideR);
-        paint(left + unit, bottom, .000003, w - 2 * unit, unit, sideUnder);
-        paint(left + unit, top - unit, .000003, w - 2 * unit, unit, sideOver);
-        for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]])
-          paint(left + unit + x * (w - 3 * unit), top - 2 * unit - y * (h - 3 * unit), .000001, unit, unit, x ? sideR : sideL);
-        drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: letterShadow });
-        // (The first four in the frame's mint, the last four in its pink, each over its shadow a pixel down and across, as the HUD's small letters are.)
-        let x = cx - wide / 2;
-        [...letters].forEach((ch, i) => {
-          const gw = smallWidth(ch) * big, color = i < letters.length / 2 ? sideL : sideR;
-          small(ch, x + gw / 2 + unit, top - bigTop - big - unit, .000002, big, letterShadow);
-          small(ch, x + gw / 2, top - bigTop - big, 0, big, color);
-          x += gw + big + track;
-        });
-        drawSpans(pen, under, cx, top - underTop, unit, { shadow: letterShadow, tiny: true });
-      }), W, H);
+      const at = hudPack.place('pair-code', { x: Math.round((W - w) / 2 / unit) * unit, y: Math.max(hud.safeY, Math.round((H * 0.38 - h / 2) / unit) * unit), w, h }); // (over the middle, clear of a body standing there)
+      if (at) {
+        const left = at.x - W / 2, top = H / 2 - at.y, bottom = top - h, cx = left + w / 2;
+        projector.overlay(model(({ quad }) => {
+          const x0 = -left - unit, x1 = -(left + w) + unit, z = .000004;
+          quad([x1, bottom + unit, z], [x0, bottom + unit, z], [x0, top - unit, z], [x1, top - unit, z], plate);
+        }), W, H);
+        projector.overlay(model(({ rect: worldRect, text, small }) => {
+          const paint = flip(worldRect), pen = { rect: paint, text, small };
+          // (The frame of the QR: each side its own colour, no pixel at the corners, and the side's colour a pixel in at each.)
+          paint(left, bottom + unit, .000003, unit, h - 2 * unit, sideL);
+          paint(left + w - unit, bottom + unit, .000003, unit, h - 2 * unit, sideR);
+          paint(left + unit, bottom, .000003, w - 2 * unit, unit, sideUnder);
+          paint(left + unit, top - unit, .000003, w - 2 * unit, unit, sideOver);
+          for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]])
+            paint(left + unit + x * (w - 3 * unit), top - 2 * unit - y * (h - 3 * unit), .000001, unit, unit, x ? sideR : sideL);
+          drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: letterShadow });
+          // (The first four in the frame's mint, the last four in its pink, each over its shadow a pixel down and across, as the HUD's small letters are.)
+          let x = cx - wide / 2;
+          [...letters].forEach((ch, i) => {
+            const gw = smallWidth(ch) * big, color = i < letters.length / 2 ? sideL : sideR;
+            small(ch, x + gw / 2 + unit, top - bigTop - big - unit, .000002, big, letterShadow);
+            small(ch, x + gw / 2, top - bigTop - big, 0, big, color);
+            x += gw + big + track;
+          });
+          drawSpans(pen, under, cx, top - underTop, unit, { shadow: letterShadow, tiny: true });
+        }), W, H);
+      }
     }
     // Brief optical streak across the shooter's own view of the muzzle.
     if (muzzleGlint) {
@@ -10285,10 +10451,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(streaks, W, H);
     }
-    if (scanning) {
+    const scanStrokes = inspectHud && scanning ? [] : undefined;
+    function drawScanMarks() {
+      // Test each line and its shadow after every label has found a slot.
+      // The full frame is mostly empty space and must not block the HUD.
+      const avoid = [...nameBounds, ...markerObstacles];
       const mesh = model(({ rect: worldRect }) => {
         const rect = flip(worldRect), u = hud.unit;
         const stroke = (x, y, w, h, ink) => {
+          const box = { x: W/2 + x, y: H/2 - y - h, w: w + u, h: h + u };
+          if (!hudPack.clear(box, { avoid, spacing: u })) return;
+          scanStrokes?.push(box);
           rect(x + u, y - u, 0.000002, w, h, 0x10131c);
           rect(x, y, 0, w, h, ink);
         };
@@ -10398,7 +10571,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(cx, Math.min(cy, cy-b*3*u), 0, u, 3*u, 0xffdf72);
         }
       });
-      projector.overlay(mark, W, H);
+      markers.push({ id: 'bike-marker', mesh: mark });
     }
     const stamp = gunEquipped && shareReticle ? [] : null;
     let sheetAim = null;
@@ -10420,7 +10593,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ? (hot.gun ? [hintSpans('click: fire', THEME.text)] : hot.punch ? [hintSpans('click: punch', THEME.text)] : [])
         : [hintSpans(sightDragged ? 'double-click: mouse-look' : 'drag: look', THEME.text)]
       ).map((spans) => spans.map((sp, i) => (i === 0 ? { ...sp, color: 0xffd485 } : sp)));
-      const cross = model(({ rect: worldRect, text, small }) => {
+      const cross = model(({ rect: worldRect }) => {
         const rect = flip(worldRect);
         const pixelBar = (dx, dy, w, h, color) => {
           rect(x + (dx + 1)*u, y + (dy - 1)*u, 0.000002, w*u, h*u, INK);
@@ -10447,9 +10620,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pixelBar(sx * radius, sy * radius - (sy > 0 ? arm - 1 : 0), 1, arm, color);
           }
         }
-        rows.forEach((spans, i) => drawSpans({ rect, text, small }, spans, x, y - (20 + grow + i * 11) * u, u, { shadow: INK, tiny: true }));
       });
+      if (cross.length) markerObstacles.push({ id: 'cursor', ...hudBounds(cross, W, H) });
       projector.overlay(cross, W, H);
+      if (rows.length) hudOverlay('cursor-hint', model(({ rect, text, small }) => {
+        rows.forEach((spans, i) => drawSpans({ rect: flip(rect), text, small }, spans, x,
+          y - (20 + grow + i * 11) * u, u, { shadow: INK, tiny: true }));
+      }), W, H, false, { avoid: markerObstacles });
     }
     reticleFoot = null;
 
@@ -10633,7 +10810,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (The metres under the bracket, wherever the head has taken it.)
         if (threat !== null) {
           const said = `${threat.toFixed(0)}m`, lx = (box.left + box.right) / 2, ly = box.bottom - 3 * unit;
-          projector.overlay(model(({ small }) => { small(said, lx + unit, ly - unit, 0.000002, unit, INK); small(said, lx, ly, 0, unit, lockMode ? lockInk : 0xff3b3b); }), W, H);
+          hudOverlay('target-distance', model(({ small }) => { small(said, lx + unit, ly - unit, 0.000002, unit, INK); small(said, lx, ly, 0, unit, lockMode ? lockInk : 0xff3b3b); }), W, H);
         }
       }
       // With a free mouse the reticle sits on the cursor (2026-11-03).
@@ -10769,7 +10946,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           hudPack.claim('target-bracket', hudBounds(m, W, H));
           projector.overlay(m, W, H);
         }
-      } else if (!sheetAim) hudOverlay('reticle', m, W, H, false);
+      } else if (!sheetAim) {
+        if (m.length) markerObstacles.push({ id: 'reticle', ...hudBounds(m, W, H) });
+        projector.overlay(m, W, H);
+      }
     }
     if (lockSearching && !bare && !xr && !prompt.open && !radial && !replaying && !deckIn && !hold) {
       const {unit} = hud, x = reticleFoot?.x ?? 0, y = (reticleFoot?.y ?? -10*unit) - 7*unit;
@@ -10795,7 +10975,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const { unit } = hud, g = trigger.geometry, gun = trigger.kind !== 'none';
       const width = Math.min(112, Math.floor(W * 0.46 / unit)), height = gun ? 66 : 22;
       const box = placeMarker(W, H, { x: W - hud.safeX - width * unit, y: (H - height * unit) / 2,
-        w: width * unit, h: height * unit }, hudPack.taken, 2 * unit);
+        w: width * unit, h: height * unit }, hudPack.taken, 2 * unit, hud);
       if (box) {
         hudPack.claim('scan', box);
         const mesh = model(({ rect: raw, small, tri }) => {
@@ -10962,11 +11142,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🔎 How far the lens is closed, at the bottom of the screen in the middle while it is (it stood under the reticle, in the way of the aim, until 2026-11-27): a bar that
     // fills as the trigger (or Z) is pressed home, and the power beside it. An
     // analog control shows how much of it is in use (2026-11-27).
-    if (!zoomBox && gunSight && Math.abs(gunSight.x) < 1 && Math.abs(gunSight.y) < 1 && !radial && !deckIn && !wristRect) {
+    if (!zoomStage && gunSight && Math.abs(gunSight.x) < 1 && Math.abs(gunSight.y) < 1 && !radial && !deckIn && !wristRect) {
       const { unit } = hud, label = '[LT] aim';
       const spans = hintSpans(label, 0x9bdace), w = Math.ceil(smallSpanWidth(spans, unit)), h = 10*unit;
       const sx = (1+gunSight.x)*W/2, sy = (1-gunSight.y)*H/2;
-      const box = placeMarker(W,H,{ x:sx+7*unit,y:sy+3*unit,w,h },hudPack.taken,2*unit);
+      const box = placeMarker(W,H,{ x:sx+7*unit,y:sy+3*unit,w,h },hudPack.taken,2*unit,hud);
       if (box && Math.hypot(box.x-sx,box.y-sy) < 40*unit) {
         hudPack.claim('sight-control', box);
         projector.overlay(model(({rect,small,text}) => drawSpans({rect:flip(rect),small,text},spans,box.x-W/2+w/2,H/2-box.y,unit,{tiny:true,shadow:INK})),W,H);
@@ -10978,54 +11158,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (Its room is the key's own height and its shadow, and it is drawn at the top of it: it was drawn eight rows down in a room ten tall, so the key hung out under what it had asked for and whatever was placed next lay over it. 2026-12-05, @jeffrey: "should also fit within its proper region".)
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 11 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
       if (box) projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - unit, unit, { tiny: true, shadow: INK })), W, H);
-    }
-    if (zoomBox) {
-      const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
-      // More resolution near the wrist, where motion is measured in inches.
-      const lift = wheelDevice ?? deviceOut;
-      const distance = (wristRange ?? 0) >= .0254/2;
-      // (In the eye under the scroll's own camera, nothing is docking: the lens is said, 1.0x. 2026-12-12, @jeffrey: "when hitting 0 it shouldnt say 'docking' … it should give the 'fov'".)
-      const docking = !distance && nearZoom < 1.01 && (lift > 0 || (rangeView && wheelDevice == null));
-      const stage = distance ? 'distance' : docking ? 'docking' : 'ads';
-      const part = distance ? Math.min(1, Math.log1p(wristRange) / Math.log(16))
-        : docking ? Math.min(1, lift / DEVICE.bare) : Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
-      // 🛸 Behind the body the sights are the drone's own lens: a second zoom, said after the distance and drawn as a thin bar from the cursor (2026-12-13, @jeffrey: "this ads zoom from 3rd person is more of a secondary one / from the drone").
-      const second = distance && nearZoom > 1.01 ? Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1))) : 0;
-      const said = distance ? wristDistance(wristRange) + (second ? ' ' + nearZoom.toFixed(1) + 'x' : '') : docking ? 'docking' : nearZoom.toFixed(1) + 'x';
-      const lensInk = distance ? 0x8fffd4 : docking ? 0xd79aff : 0x00ffff;
-      zoomBox.stage = stage;
-      const wide = zoomWidth, tall = 3 * unit, at = zoomBox;
-      const x = at.x - W / 2, y = H / 2 - at.y - at.h + 3 * unit;
-      const m = model(({ rect: worldRect, small }) => {
-        const rect = flip(worldRect);
-        rect(x + unit, y - unit, 0.000002, wide, tall, INK);
-        rect(x, y, 0.000001, wide, tall, 0x2c3040);
-        const dockStart = x + 24*unit, adsStart = x + 36*unit;
-        rect(x, y, 0, 24*unit, tall, 0x224f45);
-        rect(dockStart, y, 0, 12*unit, tall, 0x633c77);
-        rect(adsStart, y, 0, 24*unit, tall, 0x214e5a);
-        const cursor = distance ? dockStart-24*unit*part : docking ? adsStart-12*unit*part : adsStart+24*unit*part;
-        const from = distance ? dockStart : adsStart;
-        const fill = Math.abs(cursor-from);
-        if (fill) rect(Math.min(cursor,from), y, -.000001, fill, tall, lensInk);
-        if (second) rect(cursor, y + unit, -.0000012, Math.min(24 * unit * second, x + wide - cursor), unit, 0x00ffff);
-        // 🎼 Each note just sung is a mark where the cursor was, in its pitch's colour: tall as the cursor when struck, then in the line and fading (device.mjs scoreNote).
-        const at = performance.now();
-        let struck = null;
-        for (const note of zoomNotes || []) {
-          const age = at - note.at;
-          if (age < 0 || age > SCORE.life) continue;
-          note.off ??= (Math.min(x + wide - unit, cursor + 24 * unit * second) - x) / unit; // (the second zoom's notes are along its own bar)
-          const fresh = age < SCORE.struck;
-          if (fresh) struck = note;
-          rect(x + note.off * unit, y - (fresh ? unit : 0), -.0000015, unit, tall + (fresh ? 2 * unit : 0), fadedInk(note.ink, 0x2c3040, age));
-        }
-        rect(Math.min(x+wide-unit, cursor), y-unit, -.000002, unit, tall+2*unit, struck ? struck.ink : PAPER);
-        const tx = x + wide + (4 + smallWidth(said) / 2) * unit, ty = y + 5 * unit;
-        small(said, tx + unit, ty - unit, 0.000002, unit, INK);
-        small(said, tx, ty, 0, unit, lensInk);
-      });
-      projector.overlay(m, W, H);
     }
     // 🎯 Looking on, everyone's aim is on the screen too: where each body
     // looks (down its yaw and pitch to the floor, or forty metres out) is
@@ -11201,43 +11333,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.markOverlay(start);
       }
     }
-    // 👁️ Looking on there is no face: the connection and where the eye is, in
-    // the world's metres, stand where the face's column would, bottom left.
-    // (📱 Signed out, the sign-in code is in the top-right corner now, with the invite's: 2026-11-30.)
-    if (spectator && !face && !bare && !scheme && camera && !me) {
-      const { unit } = hud;
-      // 🛸 The frame your picture stands in, with a drone in it: you are one. The lines stand beside it, as they do beside the picture.
-      const fx = portraitX, fy = portraitY - 7 * unit; // (no hearts under a drone: its frame's foot on the margin)
-      const x0 = fx + 29 * unit, y0 = fy + 4 * unit;
-      const m = model(({ rect: worldRect, small }) => {
-        const rect = flip(worldRect);
-        const px = (x, y, w, h, c, z = 0.000001) => rect(fx + x * unit, fy + y * unit, z, w * unit, h * unit, c);
-        px(-1, -1, 26, 1, 0x5a5f70); px(-1, 24, 26, 1, 0x5a5f70); px(-1, 0, 1, 24, 0x5a5f70); px(24, 0, 1, 24, 0x5a5f70);
-        // (Seen from before it: a body with one eye, two arms, a rotor over each that turns, and feet. It rides up and down a pixel.)
-        const ride = Math.round(Math.sin(now / 420)), spin = Math.floor(now / 70) % 2;
-        const d = (x, y, w, h, c) => { px(x + 1, y + ride - 1, w, h, INK, 0.000003); px(x, y + ride, w, h, c); };
-        d(3, 15, 18, 1, 0x8b90a0); // the arms
-        d(4, 16, 1, 2, 0x8b90a0); d(19, 16, 1, 2, 0x8b90a0); // the masts
-        for (const at of [4, 19]) spin ? d(at - 3, 18, 7, 1, 0x7fd4ff) : d(at - 1, 18, 3, 1, 0x7fd4ff); // the rotors
-        d(8, 9, 8, 8, 0xd0d4e0); d(9, 8, 6, 1, 0xd0d4e0); d(9, 17, 6, 1, 0xd0d4e0); // the body
-        d(10, 11, 4, 4, 0x10131c); d(11, 12, 2, 2, Math.floor(now / 600) % 5 ? 0xff6b9d : 0xffffff); // its eye, which winks
-        d(8, 6, 1, 2, 0x8b90a0); d(15, 6, 1, 2, 0x8b90a0); d(7, 5, 3, 1, 0x8b90a0); d(14, 5, 3, 1, 0x8b90a0); // the feet
-        const ping = ff1Player ? '' : (connection?.label || '').toLowerCase(), bars = connection?.bars || 0; // (🖥️ an FF1 says it once, along the top)
-        const pingColor = !ping ? 0x8b90a0 : bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
-        const row = 20;
-        if (ping) {
-          for (let i = 0; i < 4; i++) {
-            const h = 2 + i * 2, lit = i < bars;
-            rect(x0 + (i * 3 + 1) * unit, y0 + (row - 8) * unit, 0.000002, 2 * unit, h * unit, INK);
-            rect(x0 + i * 3 * unit, y0 + (row - 7) * unit, 0.000001, 2 * unit, h * unit, lit ? pingColor : 0x2c3040);
-          }
-          const tx = x0 + (14 + smallWidth(ping) / 2) * unit, ty = y0 + row * unit;
-          small(ping, tx + unit, ty - unit, 0.000002, unit, INK);
-          small(ping, tx, ty, 0, unit, pingColor);
-        }
-      });
-      hudOverlay('drone-status', m, W, H, false);
-    }
     if (face && !bare) {
       // A face cam, bottom left above your handle: its frame, health bar and lines. The picture in it is the camera on your own head (📷 above); only with no body in the world is it the pixel portrait drawn here, in the player's own look.
       const { unit } = hud;
@@ -11317,8 +11412,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         } else px(hx + 4, hy + 3, 4, 1, INK);
 
       });
-      hudOverlay('avatar', m, W, H, false);
-      if (readings.length) hudOverlay('profile-stats', readings, W, H);
+      if (stats || inspectHud) hudParts.push({ id: 'avatar', parent: 'portrait', ...hudBounds(m, W, H) });
+      projector.overlay(m, W, H);
     }
     function profileReadings() {
       const { unit } = hud;
@@ -11407,38 +11502,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           });
         }
       });
-    }
-    if (!bare && (micLevel !== null || captionText || micInterim)) {
-      const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit; // (over the name, beside the portrait)
-      const mesh = model(({ rect: box, small }) => {
-        const rect = flip(box);
-        if (micLevel !== null) {
-          const live = micLevel > 0 ? 0x78dfc2 : 0x9ba6b4;
-          for (const offset of [1, 0]) {
-            const dot = (x, y, w, h, ink) => rect(left + (x+offset)*unit, foot + (y-offset)*unit, offset * .000002, w*unit, h*unit, offset ? INK : ink);
-            dot(2, 3, 2, 4, live);
-            dot(0, 3, 1, 2, live); dot(5, 3, 1, 2, live);
-            dot(1, 2, 4, 1, live); dot(2, 0, 2, 2, live);
-            for (let i = 0; i < 4; i++) dot(8 + 2*i, 1, 1, i + 1, micLevel > 2*i ? live : 0x626b78);
-          }
-          if (micHint) {
-            const hint = micHint.replace(/^mic /, '');
-            shadowed(small, hint, left + (18 + smallWidth(hint) / 2) * unit, vitalsTop, unit, live);
-          }
-        }
-        if (micInterim && !captionText) {
-          const y = foot + (agentFlying ? 24 : micLevel === null ? 10 : 20) * unit;
-          shadowed(small, micInterim, left + smallWidth(micInterim) / 2 * unit, y, unit, 0x9ba6b4);
-        }
-        if (captionText) {
-          const bottom = foot + (agentFlying ? 16 : micLevel === null ? 1 : 11) * unit, width = (smallWidth(captionText) + 8) * unit;
-          rect(left - unit, bottom - unit, 0.000004, width + 2 * unit, 13 * unit, INK);
-          rect(left, bottom, 0.000002, width, 11 * unit, 0xe1fbf7);
-          for (let i = 0; i < 3; i++) rect(left + (6+i)*unit, bottom - (i+1)*unit, 0, (5-i)*unit, unit, 0xe1fbf7);
-          small(captionText, left + width / 2, bottom + 9 * unit, 0, unit, INK);
-        }
-      });
-      hudOverlay('profile-mic', mesh, W, H);
     }
     // ❄️ Snow falling into the open room (2026-11-03): small camera-facing
     // flakes in a volume over and around the room, depth-tested against the
@@ -11925,10 +11988,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         return at;
       };
       let panelY = hud.safeY;
-      const topMargin = { x: 0, y: 0, w: W, h: Math.max(0, hud.safeY-2*u) };
       const panel = (id, w, h) => {
         const at = claim(id, placeMarker(W, H, { x: Math.round((W-w)/2), y: panelY, w, h },
-          [...blocked, topMargin], 2*u));
+          blocked, 2*u, hud));
         if (at) panelY = at.y + at.h + 2*u;
         return at;
       };
@@ -11956,7 +12018,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const anchor = lockedBracket || (spot && { x:clamp((1+spot.x)*W/2,0,W), y:clamp((1-spot.y)*H/2,0,H), w:0, h:0 });
         const slot = (w,h) => anchor && placeMarker(W,H,{
           x:Math.round(anchor.x+anchor.w/2-w/2), y:Math.ceil(anchor.y+anchor.h+3*u), w,h
-        },blocked,2*u);
+        },blocked,2*u,hud);
         const full = slot((Math.max(smallWidth(label), smallWidth(hpText)+20)+4)*u, h);
         const narrow = !full && slot((Math.max(smallWidth(label),smallWidth(hpText))+4)*u, h);
         const oneLine = [label,hpText].filter(Boolean).join(' ');
@@ -11981,13 +12043,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
-    if (markers.length || drawWorldNames) {
+    if (markers.length || drawWorldNames || drawObjectLabels) {
       const blocked = [...hudPack.taken, ...markerObstacles, ...(screenFrame ? [screenFrame] : [])];
       if (clockInk) blocked.push(clockInk);
       for (const { id, mesh } of markers) {
         const rect = hudBounds(mesh, W, H);
-        const at = placeMarker(W, H, rect, blocked, hud.unit) ??
-          (liveCamera && id === 'own-speech' ? placeMarker(W, H, rect, [], hud.unit) : null);
+        const at = placeMarker(W, H, rect, blocked, hud.unit, hud);
         if (!at) continue;
         for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= at.x - rect.x; mesh[i + 1] -= at.y - rect.y; }
         const worldOnly = projector.worldOnly;
@@ -11998,9 +12059,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(mesh, W, H);
         projector.worldOnly = worldOnly;
         blocked.push(at);
-        nameBounds.push(at);
+        nameBounds.push({ id, ...at });
         textPlate(id, at);
       }
+      drawObjectLabels?.(blocked);
       drawWorldNames?.(blocked);
     }
     if (titleMode && pairAt && !bare) {
@@ -12033,7 +12095,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         paint(l,y-15*scale,.000005,width,15*scale,0x180c2e);
         drawSpans({rect:paint,text,small},spans,x,y-3*scale,scale,{tiny:true,shadow:INK});
       })};
-      projector.overlay(guestTitleMesh.mesh,W,H);
+      hudOverlay('guest-title', guestTitleMesh.mesh, W, H, false, { avoid: nameBounds });
     }
     const hostSeat = liveCamera && !xr && !replaying && roomKey === STAGE ? speaker : -1;
     const markAlpha = streamMark(hostSeat, hostSeat >= 0 ? players[hostSeat] : null, frameAt ?? now);
@@ -12050,46 +12112,43 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       const worldOnly = projector.worldOnly;
       projector.worldOnly = false;
-      projector.overlay(mark, W, H, false, markAlpha);
+      const slot = placeInk('stream-mark', mark, { avoid: nameBounds });
+      if (slot) projector.overlay(slot.mesh, W, H, false, markAlpha);
       projector.worldOnly = worldOnly;
     }
     // Controls yield to the current frame's target, names, interaction panels and HUD.
     const showTargetNav = (lockedOn || docked) && !bare && !radial && !xr && !prompt?.open &&
       !replaying && wristIn < .3 && (input !== 'touch' || pointerSource === 'mouse');
     if (!guestLogin && (cornerHint || targetHintMesh?.length || showTargetNav)) {
-      const blocked = [...hudPack.taken, ...markerObstacles, ...nameBounds];
+      const blocked = [...markerObstacles, ...nameBounds];
       if (screenFrame) blocked.push(screenFrame);
       if (clockInk) blocked.push(clockInk);
-      function placeHint(id, mesh, box, opacity = 1) {
-        const at = placeMarker(W, H, box, id==='controls' ? controlObstacles(blocked) : blocked, 2 * hud.unit);
-        if (!at) return null;
-        const dx = at.x - box.x, dy = at.y - box.y;
-        if (dx || dy) {
-          mesh = mesh.slice(); // The corner mesh is cached at its preferred position.
-          for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= dx; mesh[i + 1] -= dy; }
-        }
-        labelOverlay(mesh, W, H, opacity);
-        blocked.push(at);
-        if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, at);
-        return hudPack.claim(id, at);
+      function placeHint(id, mesh, opacity = 1) {
+        const avoid = id === 'controls' ? blocked.concat(controlClearance()) : blocked;
+        const slot = placeInk(id, mesh, { avoid });
+        if (!slot) return null;
+        labelOverlay(slot.mesh, W, H, opacity);
+        if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, slot.at);
+        return slot;
       }
-      if (targetHintMesh?.length) placeHint(serveOffer ? 'serve-hint' : 'target-hint', targetHintMesh, hudBounds(targetHintMesh, W, H), hintOpacity);
+      if (targetHintMesh?.length) placeHint(serveOffer ? 'serve-hint' : 'target-hint', targetHintMesh, hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';
-        const spans = hintSpans(`${prev} prev target   ${next} next target`, PAPER);
-        const mesh = model(({rect,text}) => {
-          drawSpans({rect:flip(rect),text}, spans, 0, -H / 2 + hud.safeY + 11 * unit, unit, {shadow: INK});
-        });
-        placeHint('target-navigation', mesh, hudBounds(mesh, W, H));
+        for (const suffix of [' target', '']) {
+          const spans = hintSpans(`${prev} prev${suffix}   ${next} next${suffix}`, PAPER);
+          const mesh = model(({rect,text}) => {
+            drawSpans({rect:flip(rect),text}, spans, 0, -H / 2 + hud.safeY + 11 * unit, unit, {shadow: INK});
+          });
+          if (placeHint('target-navigation', mesh)) break;
+        }
       }
       if (cornerHint) {
-        const rect = hudBounds(cornerHint.mesh, W, H);
-        const at = placeHint('controls', cornerHint.mesh, rect);
-        if (!at) mouseLookRect = null;
+        const slot = placeHint('controls', cornerHint.mesh);
+        if (!slot) mouseLookRect = null;
         else if (mouseLookRect) {
-          mouseLookRect.x += at.x - rect.x;
-          mouseLookRect.y += at.y - rect.y;
+          mouseLookRect.x += slot.dx;
+          mouseLookRect.y += slot.dy;
         }
       }
     }
@@ -12145,7 +12204,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const worldOnly = projector.worldOnly;
       projector.worldOnly = false;
-      projector.overlay(episodePlate.mesh,W,H);
+      hudOverlay('episode', episodePlate.mesh, W, H, false, { avoid: nameBounds });
       projector.worldOnly = worldOnly;
     }
     // Last HUD label, before the stencil volumes. Appending it after them
@@ -12166,8 +12225,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (label) small(label, left + (5 + smallWidth(label) / 2) * unit, y, z, unit, PAPER);
         small(value, left + w - (5 + smallWidth(value) / 2) * unit, y, z, unit, 0xffabe8);
       });
-      hudOverlay('density', m, W, H, false);
+      hudOverlay('density', m, W, H, false, { avoid: [...nameBounds, ...markerObstacles] });
     }
+    if (scanning) drawScanMarks();
     // 🌑 The shadow volumes go last in the stream; the host counts them in
     // its stencil and shades what lies inside (scene3d-webgpu.mjs).
     let shadow = null;
@@ -12348,7 +12408,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
-      wristDisplays, wristRange, scanning, zoomStage:zoomBox?.stage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
+      wristDisplays, wristRange, scanning, scanStrokes, zoomStage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
       bare, blueprint, worldGlass: host.optics?.worldGlass,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',
@@ -12369,7 +12429,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ...(nadeArcDots ? {nadeTrajectory:{dots:nadeArcDots.length, pull:nadeDraw}} : {}),
       punchHands,
       deathWristRise, wristWarnings:wristAlerts?.lights || 0,
-      grid: { width: layoutWidth, height: layoutHeight }, hudInset:{x:hud.safeX,y:hud.safeY,fullscreen:!!fullscreenInsets}, rideHint: stats ? rideHint : undefined, screenFrame, hudRegions: stats ? hudPack.taken : undefined, debugTextPlates: debugPlates,
+      grid: { width: layoutWidth, height: layoutHeight }, hudInset:{x:hud.safeX,y:hud.safeY,fullscreen:!!fullscreenInsets}, rideHint: stats ? rideHint : undefined, screenFrame, hudRegions: stats || inspectHud ? [...hudPack.taken, ...hudParts, ...nameBounds] : undefined, debugTextPlates: debugPlates,
       trampolineBeat: stats ? me?.trampolineBeat : undefined,
       matPhase: stats ? matPhase : undefined,
       input,
@@ -12628,7 +12688,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const x = cssX * px,
         y = cssY * px,
         slack = 6 * px;
-      return x >= 0 && y >= 0 && x <= cornerRect.x + cornerRect.w + slack && y <= cornerRect.y + cornerRect.h + slack;
+      return x >= cornerRect.x - slack && y >= cornerRect.y - slack &&
+        x <= cornerRect.x + cornerRect.w + slack && y <= cornerRect.y + cornerRect.h + slack;
     },
     destroy() {
       pointerLayer.remove();

@@ -17,10 +17,32 @@ import {
   submitBatch,
 } from "./spectator-scene.mjs";
 import { wasmProjector } from "./wasm/project.mjs";
+import { createPack } from "./hud-pack.mjs";
 
 const canvas = document.querySelector("canvas");
 const status = document.querySelector("#status");
 const coordinates = ["x", "y", "z"].map((id) => document.getElementById(id));
+// The spectator has its own DOM HUD. Repack when a status message wraps,
+// including during startup or a disconnect. In a full window use document flow.
+const panels = [...document.querySelectorAll("header, footer")];
+function layoutHud() {
+  const pack = createPack(canvas.clientWidth, canvas.clientHeight, {
+    safeX: 12, safeY: 12, gap: 8,
+  });
+  const slots = panels.map(panel => {
+    const { width, height } = panel.getBoundingClientRect();
+    return pack.reserve(panel.localName, panel.matches("header") ? "tl" : "bl",
+      Math.ceil(width), Math.ceil(height));
+  });
+  const fits = slots.every(Boolean);
+  document.body.toggleAttribute("data-packed", fits);
+  if (fits) panels.forEach((panel, i) => {
+    panel.style.setProperty("--x", slots[i].x + "px");
+    panel.style.setProperty("--y", slots[i].y + "px");
+  });
+}
+const hudResize = new ResizeObserver(layoutHud);
+for (const element of [canvas, ...panels]) hudResize.observe(element);
 const eye = newEye();
 const controls = new Set([
   "w",

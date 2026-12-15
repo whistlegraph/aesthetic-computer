@@ -5,10 +5,14 @@
 <title>Origin · Rax spectator</title>
 <style>
 * { box-sizing:border-box }
-body { margin:0; background:#2b374d; color:white; font:16px monospace }
-canvas { display:block; width:100vw; height:100vh }
-header, footer { position:fixed; left:.75rem; background:#161a26; padding:.4em .6em }
-header { top:.75rem } footer { bottom:.75rem } a { color:inherit }
+body { margin:0; background:#2b374d; color:white; font:16px monospace; min-height:100dvh;
+  display:flex; flex-direction:column; align-items:flex-start; padding:12px; gap:8px }
+canvas { position:fixed; inset:0; width:100vw; height:100dvh }
+header, footer { position:relative; background:#161a26; padding:.4em .6em;
+  width:max-content; max-width:calc(100vw - 24px); overflow-wrap:anywhere }
+footer { margin-top:auto }
+body[data-packed] :is(header, footer) { position:fixed; left:var(--x); top:var(--y) }
+a { color:inherit }
 #x { color:#ff9999 } #y { color:#9fdfa0 } #z { color:#95cbff }
 </style>
 <canvas aria-label="Live 3D view of the Origin rooftop"></canvas>
