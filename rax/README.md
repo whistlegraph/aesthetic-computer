@@ -520,9 +520,16 @@ A failed test or a stale build blocks the release. A verification failure
 can mean a push already happened.
 
 The worker takes one ask at a time. The [settings](ask-settings.mjs) cover
-the garden gap, radio radius, chalk and spray reach, skate speed and kick.
-Other asks stay open as **manual** for a general Aesel session. `aesel stop`
-ends the listener. It cannot undo a release already in progress.
+the garden gap, radio radius, chalk, spray, skateboard and monowheel handling
+and individual colors for the stones, chalk, rainbow and water. For example,
+`aesel set stone color 2 to #58b6c5` changes the second stone swatch. The radio
+shows the previous and new colors. If other work lands during the tests, the
+worker can rebuild twice. A competing edit to the same value stops the run.
+
+Use `aesel pause` to hold unshipped work and `aesel resume` to continue. A
+release already underway finishes. `aesel stop` disconnects the listener and
+requires a host restart of the service. Unsupported asks stay open as
+**manual** for a general Aesel session.
 
 ### Worker setup
 

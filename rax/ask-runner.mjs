@@ -2,6 +2,9 @@
 // report for the exact candidate triggers a single release after its checkpoint
 // is saved. If the connection drops during deployment, only verify on return.
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describeChange } from './ask-settings.mjs';
 
 const revision = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
@@ -26,6 +29,8 @@ export class AskRunner {
   constructor({ queue, sub, machine, title, send, board, connected, fault }) {
     Object.assign(this, { queue, machine, title, send, board, connected, fault });
     this.owner = ownerOf(sub);
+    this.pauseFile = queue.stateDir && join(queue.stateDir,'aesel-'+this.owner+'.paused');
+    this.paused = !!this.pauseFile && existsSync(this.pauseFile);
     this.pending = Promise.resolve();
   }
 
@@ -65,10 +70,12 @@ export class AskRunner {
     const manual = open.filter(a => a.run?.phase === 'manual' && a.run.owner === this.owner);
     const last = this.queue.list('all').findLast(a => a.run?.owner === this.owner &&
       a.settledAt && this.queue.now()-a.settledAt < 45*60000);
-    const rows = [active,...waiting.slice(0,5),last,...manual].filter(Boolean).slice(0,5);
-    this.board({ machine:this.machine, agent:'aesel', waiting:waiting.length, asks:rows.map(ask => {
+    const history = [...manual,last].filter(Boolean).sort((a,b) => (b.settledAt ?? b.at)-(a.settledAt ?? a.at));
+    const rows = [active,...waiting.slice(0,5),...history].filter(Boolean).slice(0,5);
+    this.board({ machine:this.paused?'paused':this.machine, agent:'aesel', waiting:waiting.length, asks:rows.map(ask => {
       const work = ask.run;
-      return { id:ask.id.slice(0,6), summary:this.title(ask.task), status:work?.phase || 'queued',
+      const held = this.paused && ask === active && work.phase !== 'deploying';
+      return { id:ask.id.slice(0,6), summary:this.title(ask.task), status:held ? 'paused' : work?.phase || 'queued',
         ...(work?.reason && { reason:work.reason }),
         ...(work?.rev && { revision:work.rev.slice(0,10) }),
         ...(work?.checks && { checks:work.checks }),
@@ -79,6 +86,7 @@ export class AskRunner {
 
   async offer() {
     let ask = this.current();
+    if (this.paused && ask?.run.phase !== 'deploying') return this.show();
     if (!ask) {
       ask = this.queue.list('open').find(a => !a.run);
       if (ask && !await this.write(ask, { owner:this.owner, phase:'working' })) return;
@@ -91,6 +99,20 @@ export class AskRunner {
   }
 
   async step(m) {
+    // These two messages originate only in the keeper's authenticated chat.
+    // Keep the socket open so a resume never needs a separate terminal.
+    if (m.type === 'pause' || m.type === 'resume') {
+      const pause = m.type === 'pause';
+      if (this.pauseFile && pause !== this.paused) {
+        if (pause) {
+          await mkdir(this.queue.stateDir,{recursive:true});
+          await writeFile(this.pauseFile,'',{mode:0o600});
+        } else await rm(this.pauseFile,{force:true});
+      }
+      this.paused = pause;
+      if (this.connected()) return this.offer();
+      return;
+    }
     if (!m.type) return this.offer();
     const ask = this.current();
     if (!ask || m.id !== ask.id || ask.id !== this.sent) return;
@@ -105,6 +127,8 @@ export class AskRunner {
     }
     if (m.phase === 'tested' && work.phase === 'testing' && work.rev === m.rev &&
         Number.isSafeInteger(m.checks) && m.checks > 0 && m.checks < 100000) {
+      // A completed test held across a pause must run again on resume.
+      if (this.paused) { this.sent = null; return; }
       if (!await this.write(ask, { ...work, phase:'deploying', checks:m.checks })) return;
       this.show();
       this.send({ type:'lane:deploy', id:ask.id, rev:work.rev, base:work.base });

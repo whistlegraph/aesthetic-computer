@@ -44,6 +44,43 @@ test('only a single declared game value enters the candidate, never arbitrary co
   assert.equal(directProposal('do not move Bell Garden further from the radio'),undefined);
 });
 
+test('every advertised setting reads, updates and reopens the intended value in the current game',async () => {
+  const modules = new Map(), names = new Set();
+  for (const [key,{name,file,unit,choices,min,max}] of settings) {
+    if (!modules.has(file)) modules.set(file,await readFile(new URL('../'+file,import.meta.url),'utf8'));
+    const source = modules.get(file), from = currentSetting(source,key);
+    assert.notEqual(from,undefined,key);
+    assert.ok(!names.has(name));
+    names.add(name);
+    const to = unit === 'RGB' ? (from === '#fedcba' ? '#010203' : '#fedcba') :
+      (choices ?? [min,max]).find(v => v!==from);
+    assert.deepEqual(directProposal('Set '+name+' to '+to),{key,to});
+    const edit = editSetting(source,key,to);
+    assert.equal(currentSetting(edit.source,key),to,key);
+    for (const [other,setting] of settings) {
+      if (other === key || file !== setting.file) continue;
+      assert.equal(currentSetting(edit.source,other),currentSetting(source,other),key+' affected '+other);
+    }
+  }
+});
+
+test('a palette change survives a restart but cannot alter syntax or another swatch',async t => {
+  const {git,options} = await fixture(t);
+  const adapter = await candidateAdapter(options);
+  const c = await adapter.prepare(id,'Set stone color 2 to #C0FFEE');
+  assert.deepEqual(c.files,['flagstones.mjs']);
+  assert.deepEqual(c.change,{key:'stone2',from:'#848d91',to:'#c0ffee'});
+  const read = rev => git('show',rev+':rax/flagstones.mjs');
+  assert.equal(read(c.rev),read(c.base).replace('0x848d91','0xc0ffee'));
+  assert.deepEqual(await (await candidateAdapter(options)).prepare(id,'same request'),c);
+  for (const bad of ['c0ffee','#00112233','#abcdzz','#00aa00;run()','#00cc11\n',0xffff00,null]) {
+    assert.equal(editSetting(read(c.base),'stone2',bad),undefined);
+  }
+  const extra = read(c.base).replace('0x848d91','0x848d91,0x010203');
+  assert.equal(editSetting(extra,'stone2','#010203'),undefined);
+  assert.equal(editSetting(read(c.base),'stone99','#010203'),undefined);
+});
+
 test('a private commit survives a restart without changing HEAD, main or the worktree',async t => {
   const {git,base,root,options} = await fixture(t);
   await writeFile(join(root,'rax','radio-field.mjs'),'unrelated work');

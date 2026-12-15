@@ -27,15 +27,16 @@ try {
   const host = '127.0.0.1:'+app.server.address().port;
   const queue = 'http://'+host+'/aesel/queue';
   const headers = {authorization:'Bearer '+token,'content-type':'application/json'};
-  const task = 'Set radio radius to 6 m';
+  const color = process.env.RAX_ASK_TEST_COLOR === '1';
+  const task = color ? 'Set stone color 2 to #58b6c5' : 'Set radio radius to 6 m';
   const response = await fetch(queue,{headers,method:'POST',body:JSON.stringify({task})});
   assert.equal(response.status,201);
   const {ask} = await response.json();
   const base = process.env.RAX_ASK_TEST_BASE;
   const usePad = process.env.RAX_ASK_TEST_PAD === '1';
   const build = base ? await candidateAdapter({baseOf:async () => base}) : {
-    prepare:async () => ({base:'a'.repeat(40),rev:'b'.repeat(40),files:['radio-field.mjs'],
-      change:{key:'radius',from:5.5,to:6}}),
+    prepare:async () => ({base:'a'.repeat(40),rev:'b'.repeat(40),files:[color?'flagstones.mjs':'radio-field.mjs'],
+      change:color?{key:'stone2',from:'#848d91',to:'#58b6c5'}:{key:'radius',from:5.5,to:6}}),
     test:async () => 4,
   };
   const releases = [], boards = [], errors = [];
@@ -125,7 +126,8 @@ try {
   }
   const row = await wait('live',10000);
   assert.equal(row.id,ask.id.slice(0,6));
-  assert.equal(row.change.values,'5.5 to 6 m');
+  if (color) assert.deepEqual(row.change.colors,['#848d91','#58b6c5']);
+  else assert.equal(row.change.values,'5.5 to 6 m');
   await capture('live');
   const result = await (await fetch(queue+'/'+ask.id,{headers})).json();
   assert.equal(result.ask.status,'done');

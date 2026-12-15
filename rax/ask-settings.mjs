@@ -13,7 +13,43 @@ export const settings = new Map([
   ['kick', { name:'Skate kick', file:'skateboard.mjs', unit:'m/s', min:1, max:5, prefix:'  kick: ' }],
 ]);
 
+// Ranges are absolute so repeated requests cannot walk a value outside
+// the playable range. This table addresses gameplay declarations only.
+for (const [key,name,unit,min,max] of [
+  ['pushRate','Push rate','Hz',1,6], ['pushAccel','Skate acceleration','m/s2',15,48],
+  ['cruiseCadence','Push cadence','s',.25,1], ['roll','Rolling resistance','m/s2',.03,.5],
+  ['drag','Skate drag','',.02,.12], ['looseDrag','Loose board drag','',.25,.9],
+  ['brake','Skate braking','m/s2',2,12], ['pump','Skate pump','',.1,.6],
+  ['airTurn','Air turn','deg/s',90,360], ['kickturn','Kickturn','deg/s',120,420],
+  ['pop','Ollie boost','m/s',.5,3], ['flip','Flip duration','s',.18,.75],
+  ['wind','Ollie crouch','s',.2,.8], ['slide','Skate slide','m/s2',6,22],
+  ['bail','Bail recovery','s',.25,1.2], ['lift','Lip lift','m/s',1,4],
+]) settings.set(key,{name,unit,min,max,file:'skateboard.mjs',prefix:'  '+key+': '});
+for (const [key,name,unit,min,max,prefix] of [
+  ['motor','Monowheel motor','m/s2',16,48,'const MOTOR = '],
+  ['rolling','Monowheel roll','m/s2',.5,3,'const ROLL = '],
+  ['wheelPump','Monowheel pump','',10,30,'const PUMP = '],
+  ['wheelJump','Monowheel jump','m/s',5,10,'  jumpVelocity: '],
+]) settings.set(key,{name,unit,min,max,file:'monowheel.mjs',prefix});
+settings.set('chalkLength',{name:'Chalk length',unit:'m',min:12,max:96,
+  file:'bowl-chalk.mjs',prefix:'export const CHALK_METRES = '});
+settings.set('spacing',{name:'Trail spacing',unit:'m',min:.1,max:.5,
+  file:'chalk-trail.mjs',prefix:'const spacing = '});
+
+// Palette slots are one-based in the game. A six-digit RGB value can
+// replace exactly one existing swatch, never the declaration around it.
+for (const [key,name,file,prefix,count] of [
+  ['stone','Stone','flagstones.mjs','const palette = [',6],
+  ['chalkColor','Chalk','bowl-chalk.mjs','export const CHALK_COLORS = Object.freeze([',7],
+  ['rainbow','Rainbow','skate-bowl.mjs','export const RAINBOW = [',7],
+  ['pearl','Water pearl','water-motion.mjs','const pearl = [',8],
+  ['waterSpray','Water spray','water-motion.mjs','const spray = [',8],
+]) for (let i=0;i<count;i++) {
+  settings.set(key+(i+1),{name:name+' color '+(i+1),file,prefix,index:i,count,unit:'RGB'});
+}
+
 function valid(setting,n) {
+  if (setting.unit === 'RGB') return typeof n === 'string' && /^#[0-9a-f]{6}$/.test(n);
   if (!Number.isFinite(n) || Math.round(n*100)/100 !== n) return false;
   return setting.choices ? setting.choices.includes(n) : n >= setting.min && n <= setting.max;
 }
@@ -22,7 +58,9 @@ export function describeChange(change,files) {
   const setting = settings.get(change?.key);
   if (!setting || files.length !== 1 || files[0] !== setting.file ||
       !valid(setting,change.from) || !valid(setting,change.to) || change.from === change.to) return;
-  return { name:setting.name, values:change.from+' to '+change.to+' '+setting.unit };
+  const values = change.from+' to '+change.to;
+  if (setting.unit === 'RGB') return { name:setting.name,values,colors:[change.from,change.to] };
+  return { name:setting.name, values:setting.unit ? values+' '+setting.unit : values };
 }
 
 // Match a single existing declaration. If it was moved, rewritten or
@@ -39,7 +77,16 @@ function declaration(source,key) {
     if (value) return {value,lines,i,replace:to => seats.get(to)};
     return;
   }
-  const number = /^\d+(?:\.\d+)?(?=[,;])/.exec(line.slice(prefix.length))?.[0];
+  if (setting.unit === 'RGB') {
+    const list = line.slice(prefix.length).split(']')[0];
+    if (!line.includes(']') || !/^\s*0x[\da-f]{6}(?:,\s*0x[\da-f]{6})*\s*$/i.test(list)) return;
+    const colors = [...list.matchAll(/0x([\da-f]{6})/gi)];
+    if (colors.length !== setting.count) return;
+    const color = colors[setting.index], at = prefix.length+color.index+2;
+    return {value:'#'+color[1].toLowerCase(),lines,i,
+      replace:to => line.slice(0,at)+to.slice(1)+line.slice(at+6)};
+  }
+  const number = /^(?:\d+(?:\.\d+)?|\.\d+)(?=[,;])/.exec(line.slice(prefix.length))?.[0];
   if (!number || !valid(setting,Number(number))) return;
   return {value:Number(number),lines,i,replace:to => prefix + to + line.slice(prefix.length+number.length)};
 }

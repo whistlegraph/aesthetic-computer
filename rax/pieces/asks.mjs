@@ -41,7 +41,7 @@ export function askQueue() {
       return { machine:board.machine, waiting:board.waiting, asks:board.asks.map(({ id, status, summary, change, checks, revision, reason }) => {
         let time = '';
         if (running(status)) time = estimate(left);
-        if (status === 'queued' && board.machine !== 'offline') {
+        if (status === 'queued' && !['offline','paused'].includes(board.machine)) {
           ahead++;
           time = blocked || (current && left <= 0) ? 'in line ' + ahead : estimate(left + ahead * typical);
         }
@@ -82,7 +82,7 @@ export function paint({ screen, wipe, ink, text, queue, force }) {
   wipe('#101424');
   ink('#c3afff').box(0,0,w,20);
   ink('#15102a').write('Aesel', { x:6, y:2, size:2 });
-  const count = machine && (!waiting || machine === 'offline') && text.width(machine)<w-68
+  const count = machine && (!waiting || machine === 'offline' || machine === 'paused') && text.width(machine)<w-68
     ? machine : waiting + ' queued';
   ink('#15102a').write(count, { x:w-6-text.width(count), y:6 });
   if (!asks.length) ink('#d4dbff').write('No ' + ASKS, { center:'xy' });
@@ -100,10 +100,17 @@ export function paint({ screen, wipe, ink, text, queue, force }) {
     if (!i && detail) {
       ink('#c3afff').write(detail.name,{x:6,y:y+stride+1});
       if (checks) {
-        const passed = checks+' passed';
+        const passed = text.width(detail.name)+text.width(checks+' passed')<=w-17 ? checks+' passed' : checks+' ok';
         ink('#73efaa').write(passed,{x:w-6-text.width(passed),y:y+stride+1});
       }
-      ink('#ffffff').write(detail.values,{x:6,y:y+stride+10,size:text.width(detail.values,2)<=w-12?2:1});
+      if (detail.colors) {
+        const half = Math.floor(w/2);
+        detail.colors.forEach((rgb,j) => {
+          const left = j*half + 6;
+          ink(rgb).box(left,y+stride+11,14,12);
+          ink('#ffffff').write(rgb,{x:left+18,y:y+stride+13});
+        });
+      } else ink('#ffffff').write(detail.values,{x:6,y:y+stride+10,size:text.width(detail.values,2)<=w-12?2:1});
     }
     if (!summary) return;
     titleLines(summary,w-12,s=>text.width(s)).forEach((line,j) =>

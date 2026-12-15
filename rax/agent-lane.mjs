@@ -238,10 +238,18 @@ export class AgentLane {
     const live = lane && member.accountId === lane.sub;
     const task = match[1].trim();
     const waiting = () => this.queue ? ` · ${this.queue.list('open').length} waiting` : '';
+    if (/^(pause|resume)$/i.test(task) && (!live || lane.runner)) {
+      if (!live) note('Loop off'+waiting());
+      else void lane.runner.receive({type:task.toLowerCase()}).then(() => {
+        if (this.missions === lane) note((lane.runner.paused ? 'Paused' : 'Listening')+waiting());
+      });
+      return true;
+    }
     if (/^(?:status|deploy|skip)(?:\s+[a-f0-9]{6,40})?$/i.test(task)) {
       const ask = live && lane.runner?.current();
       this.syncBoard(member);
-      note((ask ? ask.id.slice(0,6) + ' ' + ask.run.phase : live ? 'Listening' : 'Loop off') + waiting());
+      const state = ask ? ask.id.slice(0,6) + ' ' + ask.run.phase : live ? 'Listening' : 'Loop off';
+      note((live && lane.runner?.paused ? 'Paused' : state) + waiting());
       return true;
     }
     if (/^stop$/i.test(task)) {

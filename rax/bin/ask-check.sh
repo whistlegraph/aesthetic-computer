@@ -34,7 +34,8 @@ isolated=(sudo -n /usr/bin/systemd-run --wait --pipe --quiet --collect
   -p 'InaccessiblePaths=-/opt/ac -/mnt -/srv -/media -/var/lib -/var/log -/etc/aesthetic-computer -/etc/ssh'
   -p "BindReadOnlyPaths=$dir:/work" -p WorkingDirectory=/work
   -E HOME=/tmp -E RAX_CHROME_CHANNEL=chrome -- /usr/local/bin/node)
-tests=(rax/test/{bowl-walk,bowl-footing,skate-bowl,flagstones,radio-field,skateboard,oskie-panel,panel,dock,pool-panel}.test.mjs)
+tests=(rax/test/{bowl-walk,bowl-footing,skate-bowl,flagstones,radio-field,skateboard,oskie-panel,panel,dock,pool-panel}.test.mjs
+       rax/test/{bowl-chalk,chalk-trail,monowheel,water-motion,skate-coast}.test.mjs)
 "${isolated[@]}" --test --test-concurrency=2 --test-reporter=tap "${tests[@]}" > "$stage/results"
 passed=$(awk '/^# pass [0-9]+$/ {print $3}' "$stage/results")
 [[ $passed =~ ^[1-9][0-9]*$ ]]

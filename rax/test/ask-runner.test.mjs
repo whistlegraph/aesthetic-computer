@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import { AgentLane } from '../agent-lane.mjs';
 import { AeselQueue } from '../aesel-queue.mjs';
 import { askRows } from '../hud-strips.mjs';
+import { painter } from '../panel.mjs';
+import { askQueue, paint } from '../pieces/asks.mjs';
+import { settings, describeChange } from '../ask-settings.mjs';
 
 const base = '1'.repeat(40), rev = '2'.repeat(40), other = '3'.repeat(40);
 const files = ['bowl-walk.mjs'], checks = 4;
@@ -152,4 +155,63 @@ test('retry only stale tests, twice at most, never a release',async t => {
   assert.equal(s.worker.all('lane:job').length,4);
   assert.equal(s.worker.all('lane:deploy').length,1);
   assert.equal(s.queue.get(next).status,'failed');
+});
+
+test('a new manual ask is visible ahead of an older release',async t => {
+  const s = await setup(t);
+  let now = 1000;
+  s.queue.now = () => now++;
+  const {id} = await s.ask();
+  await s.report({id,phase:'testing',rev,base,files,change});
+  await s.report({id,phase:'tested',rev,checks});
+  await s.report({id,phase:'live',rev});
+  const next = await s.ask('a feature needing code');
+  await s.report({id:next.id,phase:'failed',reason:'scope'});
+  assert.deepEqual(s.board().asks.map(a=>a.status),['manual','live']);
+});
+
+test('pause holds a passing test through disconnection and resume retests without a terminal',async t => {
+  const dir = await mkdtemp(join(tmpdir(),'rax-paused-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const a = await setup(t,dir);
+  const {id} = await a.ask();
+  await a.report({id,phase:'testing',rev,base,files,change});
+  assert.equal(a.lane.mission(a.guest,'aesel pause'),false);
+  assert.equal(a.lane.mission(a.keeper,'aesel pause',{source:'voice'}),true);
+  await a.lane.missions.runner.pending;
+  assert.equal(a.board().asks[0].status,'paused');
+  await a.report({id,phase:'tested',rev,checks});
+  await a.ask('another request');
+  assert.equal(await a.queue.saved,true);
+  assert.equal(a.worker.all('lane:deploy').length,0);
+  a.worker.close();
+  const b = await setup(t,dir);
+  assert.equal(b.board().machine,'paused');
+  assert.equal(b.worker.all('lane:job').length,0);
+  assert.equal(b.lane.mission(b.keeper,'aesel resume'),true);
+  await b.lane.missions.runner.pending;
+  assert.equal(b.worker.last('lane:job').phase,'testing');
+  assert.equal(b.worker.all('lane:deploy').length,0);
+  await b.report({id,phase:'tested',rev,checks});
+  assert.equal(b.worker.all('lane:deploy').length,1);
+  assert.equal(b.queue.list('all').length,2);
+});
+
+test('the radio inset fits each value, palette, check count and remaining queue',() => {
+  const queue = askQueue(), g = painter(156,155);
+  for (const [key,option] of settings) {
+    const [from,to] = option.unit === 'RGB' ? ['#ff2288','#1122cc'] :
+      option.choices || [option.min,option.max];
+    const change = describeChange({key,from,to},[option.file]);
+    const ask = {id:'aff234',status:'deploying',checks:123,revision:'0123abcdef',summary:'W'.repeat(48),change};
+    const lines = [];
+    g.write = (value,{x,y,size=1}) => {
+      const w = g.text.width(value,size);
+      assert.ok(x >= 0 && x+w <= 156 && y>=0 && y+g.text.height(size)<=155, key+' '+value);
+      for (const other of lines) if (other.y === y) assert.ok(other.x+other.w<=x || x+w<=other.x,key+' '+value);
+      lines.push({x,y,w});
+    };
+    queue.receive({waiting:4,machine:'testbox',asks:[ask,...Array(4).fill({id:'123456',status:'queued',summary:'Waiting'})]},0);
+    paint({...g,queue,force:true});
+  }
 });
