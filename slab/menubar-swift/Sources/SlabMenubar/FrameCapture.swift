@@ -1363,7 +1363,7 @@ final class FrameCapture {
         var env: [String: Any] = [:]
         env["nativeCapabilities"] = ["target-guard-v1", "guarded-click-v1", "ax-verify-v1", "click-hold-v1", "guarded-drag-v1"]
         if #available(macOS 14.0, *) {
-            env["nativeCapabilities"] = (env["nativeCapabilities"] as? [String] ?? []) + ["live-window-v1"]
+            env["nativeCapabilities"] = (env["nativeCapabilities"] as? [String] ?? []) + ["live-window-v1", "live-rate-v1"]
         }
         if let nativeInput { env["nativeInput"] = nativeInput }
         var tm: [String: Double] = [:]
@@ -1544,15 +1544,17 @@ private extension FrameCapture {
             fail("Live Frame requires the current observed window on an unlocked desktop")
             return
         }
+        let fps = request.fps ?? (active?.session == session ? active?.fps : nil) ?? 12
+        guard (1...60).contains(fps) else { fail("Live rate must be 1–60 fps"); return }
         if let current = active {
             guard current.session == session else { fail("Live Frame busy in another session"); return }
-            if current.observation != id || current.target != target || current.stopped {
+            if current.observation != id || current.target != target || current.fps != fps || current.stopped {
                 current.stop()
                 active = nil
             }
         }
         if active == nil {
-            let live = FrameLive(session: session, observation: id, target: target)
+            let live = FrameLive(session: session, observation: id, target: target, fps: fps)
             liveCapture = live
             active = live
             live.start()
@@ -1560,50 +1562,47 @@ private extension FrameCapture {
         }
         guard let live = active else { return }
         live.lastRead = .now()
-        let old = live.previous
-        // Only send a delta when the caller acknowledges the exact last frame.
-        let matched = old.map { request.cursor == "\(live.streamID):\($0.stamp)" } ?? false
+        let old = live.acknowledged(request.cursor)
         let wait = old == nil ? 2.0 : Double(request.waitMs) / 1000
-        guard let (image, stamp) = live.read(after: matched ? (old?.stamp ?? 0) : 0, wait: wait) else {
+        guard let sample = live.read(after: old?.stamp ?? 0, wait: wait) else {
             if live.stopped || old == nil || !desktopVisible() || nativeTarget(liveRead: true) != target {
                 fail("Live stream unavailable or window changed. Capture a new frame.")
             } else {
-                nativeReply(["live": request.requestID, "status": "no-new-sample",
+                nativeReply(["live": request.requestID, "status": "no-new-sample", "fps": fps,
                              "cursor": request.cursor ?? ""])
             }
             return
         }
-        var reply: [String: Any] = ["live": request.requestID, "cursor": "\(live.streamID):\(stamp)",
+        var reply: [String: Any] = ["live": request.requestID, "cursor": live.cursor(sample),
+            "fps": fps, "sequence": sample.sequence,
             "windowId": target.windowID, "coordinateSpace": "macos-global-points",
-            "displayTimeTicks": String(stamp), "idleTimeoutMs": 10000]
-        var region = target.bounds
-        if matched, let old {
-            let changes = differenceMap(old.image, image, origin: region.origin, scale: 1)
-            region = .null
-            for change in changes {
-                guard let r = change["r"] as? [Int], r.count == 4 else { continue }
-                region = region.union(CGRect(x: r[0], y: r[1], width: r[2], height: r[3]))
-            }
-            if changes.count >= 32 { region = target.bounds }
-            else if !region.isNull { region = region.insetBy(dx: -12, dy: -12).intersection(target.bounds) }
+            "displayTimeTicks": String(sample.stamp), "idleTimeoutMs": 10000]
+        var rect = CGRect(origin: .zero, size: target.bounds.size)
+        if let old {
+            reply["baseCursor"] = live.cursor(old)
+            reply["skippedSamples"] = sample.sequence - old.sequence - 1
+            let change = sample.changedRect(since: old)
+            rect = change.isNull ? .null : change.insetBy(dx: -12, dy: -12).intersection(rect)
         }
         var bytes = Data()
-        if !region.isNull {
-            let rect = region.offsetBy(dx: -target.bounds.minX, dy: -target.bounds.minY)
-            guard let part = image.cropping(to: rect), let data = thumbJPEG(part, maxWidth: 1600) else {
+        if !rect.isNull {
+            guard let part = sample.image()?.cropping(to: rect),
+                  let data = thumbJPEG(part, maxWidth: 1600) else {
                 fail("Live frame encoding failed"); return
             }
             bytes = data
+            let region = rect.offsetBy(dx: target.bounds.minX, dy: target.bounds.minY)
             reply["region"] = [region.minX, region.minY, region.width, region.height]
-            reply["status"] = matched ? "changed" : "baseline"
+            reply["status"] = old == nil ? "baseline" : "changed"
         } else { reply["status"] = "no-significant-change" }
         guard !live.stopped else { fail("Live stream ended"); return }
         guard desktopVisible() else { fail("Desktop is unavailable"); return }
         guard nativeTarget(liveRead: true) == target else { fail("Live window changed during capture"); return }
+        reply["sampleAgeMs"] = sample.ageMs
         guard let data = try? JSONSerialization.data(withJSONObject: reply) else {
             fail("Live frame metadata unavailable"); return
         }
-        live.previous = (image, stamp)
+        live.previous = sample
         writeJPEG(bytes)
         writeJSON(data)
     }

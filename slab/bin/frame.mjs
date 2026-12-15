@@ -32,6 +32,7 @@ import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { withMachineLease } from "../lib/computer-use-lease.mjs";
+import { remoteLiveRead, serveLiveReads } from "../lib/frame-live-link.mjs";
 import { localFrame } from "../lib/frame-local.mjs";
 
 const HOME = process.env.HOME;
@@ -395,7 +396,7 @@ export async function captureFrame(name, options = {}) {
     () => captureFrameUnlocked(name, options));
 }
 
-async function captureFrameUnlocked(name, { memory = false, session, live, nativeGuard, nativeClick, nativeDrag, expectedTargetId, noOCR = false, noVisual = false, fast = false, screen = false, cursor = false, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false, out, json = false, direct = false, preview = false } = {}) {
+async function captureFrameUnlocked(name, { memory = false, session, live, liveLink = false, nativeGuard, nativeClick, nativeDrag, expectedTargetId, noOCR = false, noVisual = false, fast = false, screen = false, cursor = false, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false, out, json = false, direct = false, preview = false } = {}) {
   if (name === XBOX_TARGET) {
     if (nativeGuard || nativeClick || nativeDrag || actionOnly || targetAt || targetId || manualCheck || pressAt || pressTitle || clearTarget || clearOverlays) {
       throw new Error("xbox is an observe-only Frame target; use the native gamepad/live-publish loop for control");
@@ -454,7 +455,9 @@ async function captureFrameUnlocked(name, { memory = false, session, live, nativ
   // otherwise a one-shot direct ssh. Both return an ACF1 {json, jpg} frame —
   // the JPEG is raw bytes, never base64.
   let frame = null;
-  if (!direct && existsSync(SOCK_PATH)) {
+  if (live && liveLink && !direct && !machines[name].local) {
+    frame = await remoteLiveRead(sshHostFor(name, machines), session, live);
+  } else if (!direct && existsSync(SOCK_PATH)) {
     try { frame = await requestViaServer(name, mode); } catch (error) {
       // Retry only a failed connection. A timeout may follow a delivered click.
       if (!["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
@@ -649,7 +652,8 @@ if (!cmd || cmd === "-h" || cmd === "--help") {
   );
   process.exit(0);
 }
-if (cmd === "server") runServer();
+if (cmd === "live-relay") await serveLiveReads();
+else if (cmd === "server") runServer();
 else if (cmd === "stop") {
   try { unlinkSync(SOCK_PATH); } catch {}
   try { execFileSync("pkill", ["-f", "frame.mjs server"]); } catch {}

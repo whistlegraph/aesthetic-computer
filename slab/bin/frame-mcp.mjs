@@ -170,7 +170,7 @@ const recentActionTrails = new FrameStateMap();
 const recentFrames = new FrameStateMap();
 const visionCache = new Map();
 
-async function captureFrame({ live, nativeGuard, nativeClick, nativeDrag, expectedTargetId, machine, ocr = true, visual = true, fast = false, screen = false, cursor = true, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false } = {}) {
+async function captureFrame({ live, liveLink, nativeGuard, nativeClick, nativeDrag, expectedTargetId, machine, ocr = true, visual = true, fast = false, screen = false, cursor = true, cursorAt, targetAt, targetId, manualCheck, pressAt, pressCount = 1, pressTitle, actionOnly = false, clearTarget = false, clearOverlays = false, quietOverlay = false, overlays = false, crop, baseline = false, diff = false } = {}) {
   if (!machine) throw new Error("`machine` is required (see frame_list)");
   // Xbox uses synchronous curl/GPG helpers; keep that optional backend in a
   // child process so it cannot block fleet Mac requests in the shared server.
@@ -189,7 +189,7 @@ async function captureFrame({ live, nativeGuard, nativeClick, nativeDrag, expect
   // Share the native transport directly: no Node cold-start or JPEG round-trip
   // through a temporary file for each MCP observation.
   const result = await captureNativeFrame(machine, {
-    session: nativeFrameSession(), live, expectedTargetId, nativeGuard, nativeClick, nativeDrag,
+    session: nativeFrameSession(), live, liveLink, expectedTargetId, nativeGuard, nativeClick, nativeDrag,
     memory: true, noOCR: !ocr, noVisual: !visual, fast, screen, cursor, cursorAt, targetAt,
     targetId, manualCheck, pressAt, pressCount, pressTitle, actionOnly,
     clearTarget, clearOverlays, quietOverlay, overlays, crop, baseline, diff,
@@ -223,19 +223,26 @@ async function toolInitialFrame(options = {}) {
   return frameContent(capture, options.machine);
 }
 
-async function toolLive({machine, observationId, stop = false, cursor, waitMs = 250}) {
+async function toolLive({machine, observationId, stop = false, cursor, fps, waitMs = 250}) {
   if (!machine || machine === "xbox") throw new Error("Live Frame requires a Mac");
   if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 1000 || typeof stop !== "boolean" ||
       (cursor !== undefined && (typeof cursor !== "string" || !/^[a-fA-F0-9-]{36}:[0-9]{1,20}$/.test(cursor))))
     throw new Error("Invalid live cursor, stop flag or waitMs");
+  const before = recentFrames.get(frameStateKey(machine));
+  const liveLink = before?.nativeCapabilities?.includes("live-rate-v1");
+  if (fps !== undefined && (!Number.isInteger(fps) || fps < 1 || fps > 60 || !liveLink))
+    throw new Error("Choose 1–60 fps on an updated host with a current frame");
   if (!stop) {
-    const before = recentFrames.get(frameStateKey(machine));
     if (!observationId || !before?.nativeCapabilities?.includes("live-window-v1"))
       throw new Error("Capture a window with frame on an updated SlabMenubar first");
     nativeInputRequest(before, observationId);
   }
-  const live = {requestID:randomUUID(), observationId, cursor, stop, waitMs};
-  const {env, jpg} = await captureFrame({machine, live, cursor:false, ocr:false, visual:false});
+  const live = {requestID:randomUUID(), observationId, cursor, fps, stop, waitMs};
+  const {env, jpg} = await captureFrame({machine, live, liveLink, cursor:false, ocr:false, visual:false});
+  if (liveLink && ["changed","no-significant-change"].includes(env.status) &&
+      (!cursor || env.baseCursor !== cursor)) {
+    throw new Error("Live delta does not match its baseline. Request a new baseline without a cursor.");
+  }
   const {live:requestID, ...info} = env;
   const result = [{type:"text", text:JSON.stringify(info)}];
   if (jpg?.length) result.unshift({type:"image", mimeType:"image/jpeg", data:jpg.toString("base64")});
@@ -1131,10 +1138,10 @@ const TOOLS = [
   },
   {
     name: "frame_live",
-    description: "Observe the window from frame using a session-bound 12 fps maximum stream. Pass its observationId and sessionId. First pull returns the window, then pass the returned cursor for changed pixels only. No new sample does not verify input. Capture frame again before acting. stop:true releases capture; idle expiry 10 seconds.",
+    description: "Observe the window from frame using a session-bound stream. Set fps to 1–60 on the first pull (default 12). Changing fps resets the baseline. Pass its observationId and sessionId. First pull returns the window, then pass the returned cursor for changed pixels only. No new sample does not verify input. Capture frame again before acting. stop:true releases capture; idle expiry 10 seconds.",
     inputSchema: {type:"object", required:["machine","sessionId"], properties:{
       machine:{type:"string"}, observationId:{type:"string"}, cursor:{type:"string"},
-      waitMs:{type:"integer", minimum:0, maximum:1000}, stop:{type:"boolean"},
+      fps:{type:"integer",minimum:1,maximum:60}, waitMs:{type:"integer", minimum:0, maximum:1000}, stop:{type:"boolean"},
     }},
   },
   {

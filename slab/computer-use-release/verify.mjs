@@ -30,6 +30,8 @@ if (live) allowedTools.push('frame_live', 'puppet_sequence');
 const client = createComputerUseClient({ allowedTools, timeoutMs: 5000 });
 const catalog = await client.discover();
 assert.equal(catalog.tools.length, allowedTools.length);
+const rate = Object.hasOwn(manifest.sha256, 'slab/lib/frame-live-link.mjs');
+if (rate) assert.equal(catalog.tools.find(t => t.name === 'frame_live').inputSchema.properties.fps.maximum, 60);
 for (const name of ['frame_click', 'frame_drag']) {
   const schema = catalog.tools.find(t => t.name === name).inputSchema.properties;
   assert(schema.holdMs && schema.verify && schema.settleMs, name + ' speed controls');
@@ -47,6 +49,7 @@ for (const { env, jpg } of [a, b, diff]) {
   assert.equal(env.ax?.trusted, true, 'Native Accessibility permission required for input');
   assert(jpg?.length, 'Native pixels');
   if (live) assert(env.nativeCapabilities.includes('live-window-v1'));
+  if (rate) assert(env.nativeCapabilities.includes('live-rate-v1'));
   for (const cap of ['target-guard-v1', 'guarded-click-v1', 'ax-verify-v1', 'click-hold-v1', 'guarded-drag-v1'])
     assert(env.nativeCapabilities.includes(cap), cap);
 }

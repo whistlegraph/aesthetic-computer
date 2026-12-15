@@ -234,9 +234,22 @@ last returned `cursor` on each subsequent call. Omit it to resynchronize
 after a dropped reply. A changed region uses global macOS points in
 `[x,y,width,height]` order. The timestamp uses the destination's display clock.
 
-The stream keeps the latest complete sample at up to 12 fps. Only requested
-observations cross the network. The delta covers the bounding box of
-significant changes. Tiny changes can be filtered out. Neither
+For motion, set `fps: 60` on the first read. The default is 12. A stream
+retains its requested limit until stopped or expired. Changing the limit
+(1–60) starts a new baseline. The display and application determine how
+often new samples arrive. Use `waitMs: 0` to check immediately.
+
+Frame retains the last delivered buffer and newest complete sample.
+A delta compares those buffers directly, so a skipped sample cannot hide
+an edit that remains visible. Apply a delta only when its `baseCursor`
+matches the last image you applied. A stale cursor gets a full baseline.
+`sequence` counts complete samples in this stream. `skippedSamples` counts
+the ones between acknowledged pulls. `sampleAgeMs` measures from display
+time to encoding on the host, excluding network and client time.
+
+Updated Macs use a read-only relay over SSH for live pulls. One connection
+per machine stays open for up to ten idle seconds. Only requested results
+cross the network. Older hosts retain the original 12 fps path. Neither
 `no-new-sample` nor `no-significant-change` proves an action succeeded.
 Use a fresh `frame` before input. The live cursor cannot authorize a click.
 
