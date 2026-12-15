@@ -180,7 +180,7 @@ report() {
   row "Homebrew cache" "$(human_size "$HOME/Library/Caches/Homebrew")" "safe when brew idle"
   row "mu mail index vestige" "$(human_size "$HOME/.cache/mu")" "safe; canonical mail lives on jasellite"
   row "Messages cache" "$(human_size "$HOME/Library/Messages/Caches")" "safe when Messages idle"
-  row "Messages attachments" "$(human_size "$HOME/Library/Messages/Attachments")" "$(messages_attachments_policy)"
+  messages_attachment_rows
   row "Slab recordings" "$(human_size "$HOME/.local/share/slab/sessions")" "keeps last 7 days"
   row "Trash" "$(human_size "$HOME/.Trash")" "safe with --apply"
 
@@ -253,10 +253,31 @@ messages_icloud_on() {
   [[ -d "$HOME/Library/Messages/CloudKitMetaData" ]]
 }
 
-messages_attachments_policy() {
-  if messages_icloud_on; then echo "REMOTE-BACKED (Messages in iCloud); --messages-cache"
-  else echo "PROTECTED; Messages in iCloud is off"
+# Only attachments tied to a dated message are ones --messages-cache can move;
+# files Messages keeps for itself (often videos sent from this Mac, sometimes
+# stored twice) belong to no message, may be the only copy, and stay put.
+messages_attachment_rows() {
+  local att="$HOME/Library/Messages/Attachments" db="$HOME/Library/Messages/chat.db"
+  local cutoff old=0 total path size
+  if ! messages_icloud_on; then
+    row "Messages attachments" "$(human_size "$att")" "PROTECTED; Messages in iCloud is off"; return
   fi
+  if ! have sqlite3 || [[ ! -r "$db" ]]; then
+    row "Messages attachments" "$(human_size "$att")" "REPORT; chat.db unreadable, cannot date them"; return
+  fi
+  cutoff=$(date -v-1y '+%Y-%m-%d')
+  while IFS= read -r path; do
+    [[ -f "$path" && "$path" == "$att"/* ]] || continue
+    size=$(stat -f %z -- "$path" 2>/dev/null || echo 0); old=$((old + size))
+  done < <(sqlite3 -readonly "$db" "select replace(a.filename,'~/','$HOME/') from attachment a
+    join message_attachment_join j on j.attachment_id = a.ROWID
+    join message m on m.ROWID = j.message_id
+    where a.filename is not null
+      and (m.date / 1000000000 + 978307200) < cast(strftime('%s', '$cutoff') as integer)
+    group by a.ROWID;" 2>/dev/null)
+  total=$(du -sk -- "$att" 2>/dev/null | awk '{print $1}'); total=${total:-0}
+  row "Messages attachments, over a year" "$(human_kb $((old / 1024)))" "REMOTE-BACKED (Messages in iCloud); --messages-cache"
+  row "Messages attachments, kept" "$(human_kb $((total > old / 1024 ? total - old / 1024 : 0)))" "PROTECTED; recent or unlinked — Settings > Storage"
 }
 
 # The dust tree replaces a dozen du invocations: one screen per root, biggest
