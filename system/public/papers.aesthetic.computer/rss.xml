@@ -5,7 +5,7 @@
   <link rel="alternate" type="text/html" href="https://papers.aesthetic.computer/"/>
   <link rel="self" type="application/atom+xml" href="https://papers.aesthetic.computer/feed.xml"/>
   <id>https://papers.aesthetic.computer/</id>
-  <updated>2026-12-15T20:18:36.356Z</updated>
+  <updated>2026-12-15T22:02:07.799Z</updated>
   <author>
     <name>@jeffrey</name>
     <uri>https://prompt.ac/@jeffrey</uri>
@@ -13,10 +13,20 @@
   <icon>https://papers.aesthetic.computer/papers-og.jpg</icon>
   <rights>CC BY 4.0 unless noted otherwise.</rights>
   <entry>
+    <title>AC Sound</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ac-sound-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/ac-sound-26-arxiv.pdf</id>
+    <updated>2026-12-15T22:02:07.799Z</updated>
+    <published>2026-12-15T00:00:00.000Z</published>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+    <summary type="text">What has to travel with a sound? · arXiv 6pp — A Rax wristwatch sings on beat two of a dance track. Its voice survives export, a painting needs its sample count, and a lullaby turns into a drawing.</summary>
+  </entry>
+  <entry>
     <title>Whistlegraph</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:18:36.356Z</updated>
+    <updated>2026-12-15T22:02:07.799Z</updated>
     <published>2026-03-21T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
@@ -26,16 +36,8 @@
     <title>Pick the Type First</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:18:36.356Z</updated>
+    <updated>2026-12-15T22:02:07.799Z</updated>
     <published>2026-10-30T00:00:00.000Z</published>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Taking Turf</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:18:36.274Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -43,7 +45,15 @@
     <title>Aesthetic Network Traffic Report</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:18:36.273Z</updated>
+    <updated>2026-12-15T22:02:07.676Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Taking Turf</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
+    <updated>2026-12-15T22:02:07.676Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -51,7 +61,7 @@
     <title>iOS So Far</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:18:36.271Z</updated>
+    <updated>2026-12-15T22:02:07.670Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -59,7 +69,7 @@
     <title>No Paint 3.0: The Full Shape</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf"/>
     <id>https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf</id>
-    <updated>2026-12-15T20:18:36.231Z</updated>
+    <updated>2026-12-15T22:02:07.609Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -67,7 +77,7 @@
     <title>Close of August &apos;26</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/close-of-august-26-essay.pdf"/>
     <id>https://papers.aesthetic.computer/close-of-august-26-essay.pdf</id>
-    <updated>2026-12-15T20:18:36.228Z</updated>
+    <updated>2026-12-15T22:02:07.605Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -75,7 +85,7 @@
     <title>Paying for Strangers</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:18:35.894Z</updated>
+    <updated>2026-12-15T22:02:07.199Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
