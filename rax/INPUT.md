@@ -212,6 +212,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Flat scheme (`bop`) | Left stick left and right walks. A or stick up jumps. Stick down ducks. |
 
 - NOTE: Hosted, the prompt page (`system/public/aesthetic.computer/lib/rax-sheet.mjs`) leaves START to rax while the paper is down. START has the same meaning hosted and standalone. A START held for 2 s lifts the paper if rax does not answer.
+- NOTE: Standalone (rax.ac, the FF1), held START lays the prompt over the game, and a press of START on that prompt returns to the game, signed in or not (`rax-sheet.mjs` `overGame`).
 - NOTE: A pad that has no sticks has its own layout (`PROFILES` in `rax/controller.mjs`). X doubles as a modifier there, so a solo tap drops on release.
 
 ## 6. Keys and Mouse

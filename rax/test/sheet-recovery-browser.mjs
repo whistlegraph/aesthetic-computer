@@ -143,7 +143,7 @@ try {
   await page.waitForFunction(()=>!document.getElementById('aesthetic-computer').style.clipPath);
   assert.equal(await frame.evaluate(chart),undefined);
   assert.ok(live.length && live.every(ws=>app.rooms.get(STAGE).clients.has(ws)),'no socket closed on Escape');
-  await page.route('**/prompt',route=>route.fulfill({contentType:'text/html',body:`<!doctype html>
+  await page.route(/\/prompt(\?[^/]*)?$/,route=>route.fulfill({contentType:'text/html',body:`<!doctype html>
     <input><script type="module">
     import {raxSheet} from '/rax/sheet.mjs';
     window.sheet=raxSheet;

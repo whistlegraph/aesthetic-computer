@@ -3130,6 +3130,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     showDensity();
     return acDensity();
   }
+  // 🔬 The density given outright (rax/prompt-layer.mjs: the prompt over this page changed its own, and the two are one value); null is the default again.
+  function densityTo(value) {
+    if (value !== null && !(value > 0)) return acDensity();
+    const before = acDensity();
+    try {
+      if (value === null) localStorage.removeItem('ac-density');
+      else localStorage.setItem('ac-density', String(Math.max(.5, Math.min(8, value))));
+    } catch {}
+    if (acDensity() !== before) { resize(); showDensity(); }
+    return acDensity();
+  }
   // An AC page in another tab or window changed it: follow.
   addEventListener('storage', (e) => { if (e.key === 'ac-density' && grid === null) resize(); });
   observer.observe(canvas);
@@ -12240,6 +12251,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The host's pixel grid: { pixel, left, top } (CSS pixels per buffer
     // pixel, and where the prompt's canvas starts); null to stand alone.
     density: setDensity,
+    densityTo,
+    densityNow: () => acDensity(), // (the one this page keeps, whoever lays the grid)
     showDensity,
     toggleDaylight() {
       daylight = !daylight;

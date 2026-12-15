@@ -5274,6 +5274,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     try {
       sessionStorage.setItem("ac-density", newDensity.toString()); // per window (see boot.mjs)
     } catch {}
+    // 🔬 Over a game on its own page (rax.ac) the game keeps the one density both are drawn at: say so (lib/rax-sheet.mjs). A reset is the game's own default.
+    window.acRaxSheet?.densityChanged?.(direction === 0 ? null : newDensity);
 
     window.acMimeSheet?.resize(); // The feed under the curtain keeps the prompt's pixels.
     // 🧊 Hold the picture that is up until the new size has drawn, as a
@@ -5322,6 +5324,21 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   window.acDensity = () => density; // (lib/mime-sheet.mjs sizes the feed by it.)
   window.acChangeDensity = changeDensity; // rax under the paper hands its ⌘± up here.
+  // 🔬 A density given outright, by a game this prompt lies over (lib/rax-sheet.mjs `overGame`): the two are one value (2026-12-14). Not said back.
+  window.acSetDensity = (value) => {
+    if (!Number.isFinite(value) || value <= 0) return density;
+    const next = normalizeDensity(Math.max(0.5, Math.min(DENSITY_MAX, value)));
+    if (next === density) return density;
+    density = next;
+    window.acPACK_DENSITY = next;
+    window.acAutoDensityOverride = true;
+    try {
+      sessionStorage.setItem("ac-density", next.toString()); // per window (see boot.mjs)
+    } catch {}
+    window.acMimeSheet?.resize();
+    frame();
+    return density;
+  };
 
   // Keyboard listener for density controls (capture phase to intercept early)
   window.addEventListener("keydown", (e) => {

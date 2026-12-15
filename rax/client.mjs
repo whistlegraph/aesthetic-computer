@@ -259,7 +259,7 @@ const toHost = (message) => {
 let escFlash = null;
 function leave() {
   if (!sheetOpen || blueprint) return;
-  if (secondPlayer) return leaveSplit('https://aesthetic.computer/prompt');
+  if (secondPlayer) return leaveSplit('https://aesthetic.computer/prompt?density=' + view.densityNow()); // (🔬 at the one density: rax/prompt-layer.mjs)
   if (hosted) toHost({ type:'rax:sheet:leave' });
   else paper.show();
 }
@@ -5176,8 +5176,10 @@ function changeDensity(step) {
   } else {
     view.density(-step);
     sfx.shutter?.(-step);
+    retunePaper(); // (the prompt over this page is drawn at it too: rax/prompt-layer.mjs)
   }
 }
+let retunePaper = () => {};
 if (!hosted && nativePane) window.acChangeDensity = changeDensity;
 
 // Take app shortcuts before chat, focused controls, and the movement keys.
@@ -9108,6 +9110,8 @@ function changeSheet(open, live = false) {
 }
 const paper = !hosted && promptLayer({
   independentDensity: nativePane,
+  density: () => view.densityNow(),
+  setDensity: value => view.densityTo(value),
   grid: g => view.grid(g),
   toggleChart: toggleStats,
   enter: () => changeSheet(false,true),
@@ -9121,6 +9125,7 @@ const paper = !hosted && promptLayer({
     if (typeof destination === 'string' && destination !== room) travel(destination);
   },
 });
+if (paper) retunePaper = paper.retune;
 if (hosted) {
   // 🌙 A pointer over the prompt wakes the sleeping room (typing does not: the words are the prompt's).
   const stir = () => sleep.wake(performance.now());

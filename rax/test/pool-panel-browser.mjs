@@ -48,7 +48,7 @@ try {
       emit(buffer, 0, buffer.duration, Date.now()+90);
     }`,
   }));
-  await page.route('**/prompt', route => route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
+  await page.route(/\/prompt(\?[^/]*)?$/, route => route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
   await page.goto('http://' + host + '/?debug&film&gl=1&room=' + STAGE);
   await page.waitForFunction(() => window.raxDebug?.().tick > 5 && raxDebug().panels.includes('pool-panel'));
   const {x,y,z} = POOL_PANEL;

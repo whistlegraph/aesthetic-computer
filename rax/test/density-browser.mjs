@@ -58,7 +58,7 @@ try {
   await page.evaluate(() => window.acChangeDensity(0));
   await check(page, 240);
   if (process.env.AC_SHOT_DIR) await page.screenshot({ path: process.env.AC_SHOT_DIR + '/rax-density.png', clip: { x: 0, y: 0, width: 480, height: 110 } });
-  await page.route(base + '/prompt', route => route.fulfill({ contentType: 'text/html', body: `
+  await page.route(new RegExp('^' + base + '/prompt(\\?.*)?$'), route => route.fulfill({ contentType: 'text/html', body: `
     <script>
       window.sheet = action => parent.postMessage({type:'rax:prompt', action,
         value: action === 'show' ? null : {pixel:3,width:160,height:100}}, location.origin);
@@ -101,4 +101,67 @@ try {
   await check(frame, 160);
   assert.deepEqual(errors, []);
   console.log('Embedded zoom, reset, HUD, duck and movement passed');
+
+  // 🔬 One density for rax standing alone and the prompt over it (2026-12-14,
+  // @jeffrey: "make sure our prompt and rax dpy / density never goes out of
+  // sync with one another!"): a browser, as the FF1 is, not the app.
+  const own = await browser.newPage({ viewport: { width: 480, height: 300 } });
+  own.setDefaultTimeout(20000);
+  const ownErrors = [];
+  own.on('pageerror', error => { ownErrors.push(error.message); console.error(error.message); });
+  await own.addInitScript(gpu => {
+    if (!gpu) Object.defineProperty(navigator, 'gpu', { value: undefined });
+    window.acTOKEN = 'density-test';
+    if (window === top && !sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('ac-density', '2'); }
+  }, !!process.env.RAX_GPU);
+  await own.route(new RegExp('^' + base + '/prompt(\\?.*)?$'), route => route.fulfill({ contentType: 'text/html', body: `
+    <script>
+      let density = Number(new URLSearchParams(location.search).get('density')) || 1;
+      window.loadedAt = density; window.words = [];
+      const say = (action, value) => parent.postMessage({ type: 'rax:prompt', action, value }, location.origin);
+      const laid = d => ({ pixel: d, left: 0, top: 0, width: 480 / d, height: 300 / d, density: d });
+      window.change = d => { density = d; say('density', d); say('grid', laid(d)); }; // (bios changeDensity, then the reframe)
+      window.stale = d => say('grid', laid(d));
+      window.back = () => say('show', null);
+      addEventListener('message', e => {
+        if (e.source !== parent || e.data?.type !== 'rax:paper') return;
+        words.push(e.data.density);
+        if (e.data.density > 0 && e.data.density !== density) { density = e.data.density; say('grid', laid(density)); }
+      });
+      say('ready', laid(density));
+    </script>` }));
+  const width = w => own.waitForFunction(w => document.querySelector('#game')?.raxStats?.grid.width === w, w);
+  await own.goto(base + '/rax/?debug&smooth=0');
+  await width(240);
+  await own.waitForFunction(() => window.raxDebug?.().alive);
+  await own.keyboard.press('Escape');
+  await own.waitForFunction(() => document.querySelector('iframe[name=rax-prompt]')?.style.visibility === 'visible');
+  const over = own.frame({ name: 'rax-prompt' });
+  await over.waitForFunction(() => window.words?.length > 0);
+  assert.equal(await over.evaluate(() => loadedAt), 2, 'the prompt loads at rax\'s density');
+  await width(240);
+  await over.evaluate(() => change(3));
+  await width(160);
+  assert.equal(await own.evaluate(() => localStorage.getItem('ac-density')), '3', 'a change on the prompt is kept by rax');
+  await over.evaluate(() => stale(2));
+  await own.waitForTimeout(300);
+  await width(160);
+  await over.evaluate(() => back());
+  await own.waitForFunction(() => document.querySelector('iframe[name=rax-prompt]')?.style.visibility === 'hidden');
+  await own.evaluate(() => document.querySelector('#game').focus());
+  await own.keyboard.press('BracketLeft'); // (larger pixels, standing alone)
+  await width(120);
+  await over.waitForFunction(() => words.at(-1) === 4);
+  assert.equal(await own.evaluate(() => localStorage.getItem('ac-density')), '4');
+  await own.reload();
+  await width(120);
+  await own.waitForFunction(() => window.raxDebug?.().alive);
+  await own.keyboard.press('Escape');
+  await own.waitForFunction(() => document.querySelector('iframe[name=rax-prompt]')?.style.visibility === 'visible');
+  const again = own.frame({ name: 'rax-prompt' });
+  await again.waitForFunction(() => window.words?.length > 0);
+  assert.equal(await again.evaluate(() => loadedAt), 4, 'a reload keeps the one density');
+  await width(120);
+  assert.deepEqual(ownErrors, []);
+  console.log('Standalone rax and the prompt over it keep one density');
 } finally { await browser.close(); await app.close(); }

@@ -14,11 +14,31 @@ const overGame = window.parent !== window && (window.frameElement?.dataset?.raxW
   (window.name === "rax-prompt" && /^https:\/\/rax\.ac\//.test(document.referrer)));
 const gameOrigin = overGame && document.referrer ? new URL(document.referrer).origin : location.origin;
 const game = (action, value) => parent.postMessage({ type: "rax:prompt", action, value }, gameOrigin);
+// 🔬 Over the game the prompt is drawn at the game's density, one value for
+// both (2026-12-14, @jeffrey: "make sure our prompt and rax dpy / density
+// never goes out of sync with one another!"). The game keeps it (rax.ac's own
+// storage; rax/prompt-layer.mjs) and says it with every word to this page; a
+// change made here goes up to it (bios `changeDensity`), and the grid this
+// page reports carries the density it was laid at.
+const sameDensity = (a, b) => Math.abs(a - b) < 1e-3;
+const gameGrid = () => {
+  const g = grid();
+  return g && { ...g, density: window.acDensity?.() };
+};
+function takeDensity(value) {
+  if (!(value > 0) || !window.acDensity || sameDensity(window.acDensity(), value)) return;
+  window.acSetDensity?.(value);
+  // This screen could not take it exactly (whole pixels in the Mac app): the game keeps what it could.
+  if (!sameDensity(window.acDensity(), value)) game("density", window.acDensity());
+}
+let overOpen = false; // The game has lifted this page over itself.
 if (overGame) addEventListener("message", e => {
   if (e.source !== parent || e.origin !== gameOrigin) return;
   if (e.data?.type === "rax:paper:chart") return showChart(e.data.box);
   if (e.data?.type !== "rax:paper") return;
   gameChart = e.data.open && e.data.chart;
+  overOpen = e.data.open === true;
+  if (Number.isFinite(e.data.density)) takeDensity(e.data.density);
   if (e.data.open) resumePrompt();
   else pausePrompt();
 });
@@ -643,10 +663,12 @@ addEventListener("keydown", e => {
 }, true);
 
 let startWas = false, withView = false, startAt = 0, startedOnPrompt = false;
+// (The FF1's kiosk can leave the keyboard's focus with the game's page while this one is up over it: lib/gamepad.mjs `padHasFocus`, and rax's own `ff1Player`.)
+const ff1 = /\bRaxFF1\/\d+\b/.test(navigator.userAgent);
 setInterval(() => {
   let down = false, view = false;
   const pads = connectedPads();
-  if (!pads.length || !padHasFocus() || window.acMimeSheet?.up) {
+  if (!pads.length || !(overGame ? overOpen && (padHasFocus() || ff1) : padHasFocus()) || window.acMimeSheet?.up) {
     startWas = pads.some(pad => pad.buttons[BUTTON.START]?.pressed);
     startedOnPrompt = withView = false;
     startAt = 0;
@@ -663,11 +685,13 @@ setInterval(() => {
   // A guest that does not answer is still left: START held two seconds.
   if (down && !startWas) {
     startAt = performance.now();
-    startedOnPrompt = state === "parked" && !away;
+    startedOnPrompt = overGame ? !away : state === "parked" && !away;
   }
   if (down && state === "open" && !withView && startAt && performance.now() - startAt > 2000) { startAt = 0; hide(); }
   if (!down && startWas && startedOnPrompt && !withView) {
-    if (state === "parked" && !away) show();
+    // 🎮 Over the game (rax.ac, the FF1's television) there is no sheet here: START hands the screen back to the game under this page, signed in or not (2026-12-14, @jeffrey: "start doesnt open rax if ur not logged in?" … "make sure my controller can go to prompt and back like normal").
+    if (overGame) { if (!away) game("show"); }
+    else if (state === "parked" && !away) show();
   }
   if (!down && !view) withView = false;
   startWas = down;
@@ -784,7 +808,7 @@ function nativeCursorHidden(on) {
 function framed() {
   placeCursor();
   placeLoader();
-  if (overGame) game("grid", grid());
+  if (overGame) game("grid", gameGrid());
   else if (said) post({ type: "rax:sheet", grid: grid() });
 }
 
@@ -803,6 +827,8 @@ window.acRaxSheet = {
     if (overGame) game("toggle-chart");
     else post({ type: "rax:sheet", toggleChart: true });
   },
+  // bios changed the density here (⌘± ⌘0, a pad's View and d-pad): over a game, the game keeps it (null: back to its default).
+  densityChanged(value) { if (overGame) game("density", value); },
   aim, get traveling() { return state !== "open"; }, get cornerWeight() { return 1 - Math.min(1, y / Math.max(1, innerHeight)); }, popstate, framed, windowFocus, offstage, get up() { return state === "open" || state === "moving"; } }; // (`up`: rax has the screen, and the pad with it)
 
 // Messages from the prompt piece:
@@ -815,7 +841,7 @@ export function raxSheet({ action, value } = {}) {
   // 🪟 This page is in a window in the world (rax/ac-window.mjs): it opens no world of its own.
   if (overGame) {
     if (action === "show" || action === "visit") game("show", value);
-    if (action === "warm") game("ready", grid());
+    if (action === "warm") game("ready", gameGrid());
     if (action === "entry") { entryVisible = !!value; placeCursor(); }
     if (action === "near") near = value > 1;
     return;

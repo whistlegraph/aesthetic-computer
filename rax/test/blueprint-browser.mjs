@@ -20,7 +20,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   // Leave the overlaid frame transparent so only the world is sampled.
-  await page.route('**/prompt', route => route.fulfill({contentType:'text/html', body:'<body></body>'}));
+  await page.route(/\/prompt(\?[^/]*)?$/, route => route.fulfill({contentType:'text/html', body:'<body></body>'}));
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + (process.env.RAX_GL ? '&gl' : ''));
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('canvas').raxStats);
   await page.mouse.click(480, 270);
