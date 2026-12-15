@@ -3,6 +3,7 @@ import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
+import { drawSchemeCard } from './scheme-scroll.mjs';
 import { schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
@@ -2616,6 +2617,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
   let statusPane = null;
   let lastDrillResult = null, drillResultAt = -Infinity;
+  let schemeKey = null, schemeAt = -Infinity, schemeInk = null;
 
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   let panelTop = null;
@@ -9710,35 +9712,50 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const handle=members.find(m=>m.seat===winner)?.handle;
       const who=handle ? '@'+handle : 'P'+(winner+1);
       objective={name:'RAX BALL',progress:winner==null?'0/1':'1/1',result:done,
-        elapsedTicks:(endedAt ?? trainingTick)-startedAt,
+        elapsedTicks:(endedAt ?? trainingTick)-startedAt, won:done && winner!=null,
         action:!done?'Kick it back in first':winner==null?'No goal':winner===seat?'You win!':who+' wins!'};
     } else if (activeDrill || (result && now-drillResultAt<6000)) {
       const run=activeDrill?training:trainingResult;
       const heldGun=items?.some(it=>it.holder===training?.seat && it.kind==='shoot');
       const headline=schemeHeadline(run,result,heldGun);
-      objective={name:'TRAIN',progress:run.kills+'/'+run.goal,result,
+      objective={name:'TRAIN',progress:run.kills+'/'+run.goal,result,won:result==='won',
         elapsedTicks:(run.endedAt ?? trainingTick)-run.startedAt,pulse:trainingPulse && !reducedMotion?.matches,
         action:result?headline.phase:headline.action};
     } else if (waveGoal) {
-      objective={name:'WAVES',progress:waveGoal.sub || (waveGoal.tag==='clock'?'1':waveGoal.count),action:waveGoal.tag==='clock'?'Get ready':waveGoal.sub?waveGoal.count:waveGoal.text,
+      objective={name:'WAVE',progress:waveGoal.sub?.replace(/^wave /,'') || (waveGoal.tag==='clock'?'1':waveGoal.count+' HP'),action:waveGoal.tag==='clock'?'Get ready':waveGoal.sub?waveGoal.count:waveGoal.text,
         count:waveGoal.tag==='clock'?Number(waveGoal.count):0};
     }
+    const nextScheme = objective && (objective.name + ':' + (objective.name==='RAX BALL' ? soccer.startedAt : activeDrill ? training.startedAt : ''));
+    if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
     if (objective && !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial) {
-      const u=hud.unit, x=promptX, y=promptY+(cornerRows*10+3)*u;
-      const credit = soccer?.painting;
-      if (credit && objective.name==='RAX BALL' && !objective.result) {
-        const caption = '  #'+credit.code+' '+credit.artist;
-        if ((objective.action.length+caption.length)*7*u < W-x-hud.safeX-16*u) objective.action+=caption;
+      const u=hud.unit, x=promptX, y=promptY+((cornerRows+buildLines.length)*10+3)*u;
+      // Keep the centre open and leave room for the right-hand performance chart.
+      const height=Math.max(20*u,Math.floor(Math.min(H*.32,H/2-y-8*u)));
+      const right=Math.min(W-hud.safeX,...hudPack.taken
+        .filter(r=>r.x>x && r.y<y+height && r.y+r.h>y).map(r=>r.x-2*u));
+      const width=Math.max(0,Math.min(right-x,Math.max(208*u,Math.floor(W*.5))));
+      const painting=objective.name==='RAX BALL' && soccer.painting;
+      const credit=painting && '#'+painting.code+' '+painting.artist;
+      const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);
+      // Rebuild the mesh only when the visible second, task or layout changes.
+      const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
+        objective.progress,objective.count,objective.result,objective.won,objective.pulse,
+        Math.floor((objective.elapsedTicks || 0)/HZ)]);
+      if (schemeInk?.key!==key) {
+        const card=schemeDisplay({...objective,credit,width,height,unit:u});
+        const mesh=model(({rect})=>{
+          const left=x-W/2, top=H/2-y, paint=flip(rect);
+          if (card.frame) return drawSchemeCard(paint,card,left,top,open);
+          if (card.digit) drawSchemeLine(paint,card.digit,left+7*u+card.digit.offset,top,INK);
+          drawSchemeLine(paint,card.title,left+card.inset,top,INK);
+          drawSchemeLine(paint,card.task,left+card.inset,top-10*u,INK);
+        });
+        schemeInk={key,card,mesh};
       }
-      const card=schemeDisplay({...objective,width:W-x-hud.safeX,unit:u});
+      const {card,mesh}=schemeInk;
       hudPack.claim('scheme',{x,y,w:card.width,h:card.height});
-      hudOverlay('scheme',model(({rect})=>{
-        const left=x-W/2, top=H/2-y, paint=flip(rect);
-        if (card.digit) drawSchemeLine(paint,card.digit,left+7*u+card.digit.offset,top,INK);
-        drawSchemeLine(paint,card.title,left+card.inset,top,INK);
-        drawSchemeLine(paint,card.task,left+card.inset,top-10*u,INK);
-      }),W,H);
-      cornerRows+=3;
+      hudOverlay('scheme',mesh,W,H,!card.frame);
+      cornerRows+=Math.ceil((card.height+3*u)/(10*u));
     }
     if (gauge && Number.isFinite(gauge.rpm) && !bare) {
       const { unit } = hud;

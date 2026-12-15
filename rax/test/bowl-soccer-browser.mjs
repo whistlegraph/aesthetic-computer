@@ -54,16 +54,27 @@ try {
       const {player,soccer} = raxDebug();
       return soccer?.phase==='ready' && Math.hypot(player.x-x, player.z-z)<3.2 && player.y<2;
     }, SERVE);
+    await actor.evaluate(() => window.raxStatsPanel(true));
     await actor.waitForFunction(hint, null, { timeout: 5000 });
     if (process.env.SERVE_CAPTURE) await actor.screenshot({path:process.env.SERVE_CAPTURE});
     console.log(key, here().x, here().y, here().z);
     await actor.keyboard.press(key);
     await actor.waitForFunction(()=>raxDebug().soccer?.phase==='countdown');
-    await actor.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='serve-hint'), null, { timeout: 2000 });
+    await actor.waitForFunction(()=>{
+      const regions = document.querySelector('#game').raxStats?.hudRegions;
+      return regions?.some(r=>r.id==='scheme') && !regions.some(r=>r.id==='serve-hint');
+    }, null, { timeout: 5000 });
+    const regions = await actor.evaluate(() => document.querySelector('#game').raxStats.hudRegions);
+    const scroll = regions.find(r => r.id === 'scheme');
+    assert.ok(scroll.h > 20 && scroll.y + scroll.h < 100);
+    for (const other of regions.filter(r => ['prompt-button','debug-chart','clock'].includes(r.id))) {
+      assert.ok(scroll.y >= other.y + other.h || scroll.x + scroll.w <= other.x, other.id);
+    }
     if (process.env.COUNT_CAPTURE) await actor.screenshot({path:process.env.COUNT_CAPTURE});
     await viewer.waitForFunction(()=>cues.includes('pop'), null, {timeout:15000});
     await actor.waitForFunction(()=>raxDebug().soccer?.phase==='play');
     assert.equal(room.bowlBall.panels.phase,'play');
+    if (process.env.PLAY_CAPTURE) await actor.screenshot({path:process.env.PLAY_CAPTURE});
     for (let i=0; i<60 && room.bowlBall.ball.x<SERVE.x+2; i++) await actor.waitForTimeout(50);
     assert.ok(room.bowlBall.ball.x >= SERVE.x+2, 'ball shot clear of the stone');
     Object.assign(room.bowlBall.ball,{x:-9,y:BALL.r,z:GOAL.z,vx:-10,vy:2,vz:0});

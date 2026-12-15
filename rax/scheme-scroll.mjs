@@ -1,4 +1,113 @@
 import {hintSpans,drawSpans,spanWidth} from './highlight.mjs';
+import { drawSchemeLine } from './scheme-line.mjs';
+import { SYMBOLS, symbolSquares } from './symbols.mjs';
+
+// Coordinates inside the scroll start at its top left. The rolls move over
+// fixed ink, so the text never stretches or shifts while the paper opens.
+export function drawSchemeCard(rect, card, left, top, open = 1) {
+  const { frame:u, theme, title, task, caption, digit, inset } = card;
+  const w = card.width/u, height = card.height/u;
+  const h = theme.paper==='marquee' ? height : Math.round(15+(height-15)*(1-(1-open)**3));
+  const edge = 0x321e31, copper = 0x97502e, gold = 0xf0a64a, light = 0xffefab;
+  const band = (x,y,bw,bh,color,layer=6) =>
+    rect(left+x*u,top-(y+bh)*u,layer*.000001,bw*u,bh*u,color);
+  const roll = y => {
+    band(1,y,w-2,6,edge,5);
+    band(0,y+1,w,4,edge,5);
+    band(2,y+1,w-4,4,copper,4);
+    band(3,y+1,w-6,2,gold,3);
+    band(7,y+1,w-14,3,0xd59653,3);
+    band(7,y+1,w-14,1,light,2);
+    band(8,y+2,w-16,1,0xffce79,2);
+    for (const x of [4,w-7]) {
+      band(x,y,3,6,edge,2);
+      band(x+1,y+1,1,4,gold,1);
+      band(x+1,y+1,1,1,light,0);
+    }
+  };
+  if (theme.paper === 'notebook') {
+    // A folded page, narrow red margin and the wire through each punched hole.
+    band(2,4,w-3,h-4,0x172744,13);
+    band(1,3,w-3,h-4,0x5986a9,12);
+    band(2,4,w-5,h-7,0xfffef2,11);
+    band(3,h-3,w-7,1,0xc4d6e9,10);
+    const rule = 9+title.height/u;
+    for (let y=rule; y<h-4; y+=task.height/u) band(2,y,w-5,1,0xa2d2f3,10);
+    band(34,4,1,h-7,0xf39794,9);
+    for (let x=7; x<w-8; x+=10) {
+      band(x,5,4,2,0x59759b,8);
+      band(x,0,3,6,0x16284b,7);
+      band(x+1,1,1,4,0xc3e3ec,6);
+    }
+    for (let k=0;k<6;k++) {
+      band(w-9+k,h-9+k,6-k,1,0xb3d0ea,8);
+      band(w-9+k,h-9+k,1,1,0x6082a3,7);
+    }
+  } else if (theme.paper === 'marquee') {
+    // Chamfered arcade cabinet with a string of chase lights on entry.
+    band(3,0,w-6,h,0x120f25,12);
+    band(0,3,w,h-6,0x120f25,12);
+    band(4,1,w-8,h-2,0x9e44d5,11);
+    band(1,4,w-2,h-8,0xff519d,11);
+    band(3,5,w-6,h-10,0x1e143d,10);
+    for (let x=6; x<w-7; x+=6) {
+      const lit=(x/6+Math.floor(open*12))%3===0;
+      for (const y of [2,h-4]) band(x,y,3,2,lit ? 0xffec76 : 0x461e70,9);
+    }
+    for (let y=8; y<h-6; y+=3) band(4,y,w-8,1,0x2c1949,9);
+    band(35,7,1,h-14,0xb056ec,8);
+  } else {
+    band(4,4,w-8,h-8,edge,12);
+    band(5,5,w-10,h-10,0xb57248,11);
+    band(6,6,w-12,h-12,0xf7dda0,10);
+    band(7,7,w-14,h-14,0xffedbb,9);
+    for (let y=9; y<h-7; y+=7) {
+      band(6,y,2,1,0xe1ab68,8);
+      band(w-9,y-1,3,1,0xe1ab68,8);
+    }
+    roll(0);
+    roll(h-6);
+  }
+  const clipped = (x,y,z,bw,bh,ink) => {
+    const bottom = Math.max(top-(h-6)*u,y);
+    const end = Math.min(top-6*u,y+bh);
+    if (end>bottom) rect(x,bottom,z,bw,end-bottom,ink);
+  };
+  const stamp = (x,y,bw,bh,ink,layer) =>
+    clipped(left+x*u,top-(y+bh)*u,layer*.000001,bw*u,bh*u,ink);
+  const cx=theme.paper==='parchment' ? 22 : 18, cy=Math.floor(height/2);
+  if (theme.paper==='parchment') {
+    const seal = (r,dy,ink,layer) => {
+      stamp(cx-r+4,cy-r+dy,2*r-8,2*r,ink,layer);
+      stamp(cx-r+2,cy-r+2+dy,2*r-4,2*r-4,ink,layer);
+      stamp(cx-r,cy-r+4+dy,2*r,2*r-8,ink,layer);
+    };
+    seal(13,1,0xba774e,8);
+    seal(13,0,edge,7);
+    seal(12,0,gold,6);
+    seal(11,0,card.won ? 0x156951 : 0xae3046,5);
+  } else if (theme.paper==='notebook') {
+    // A sticker held down by a strip of tape.
+    stamp(cx-12,cy-12,25,25,0xa0b6c5,8);
+    stamp(cx-12,cy-12,24,24,card.pulse ? 0x057357 : 0x204b7f,7);
+    stamp(cx-11,cy-11,22,22,0x193156,6);
+    stamp(cx-6,cy-14,13,4,card.pulse ? 0x62e3ad : 0xf7ce72,5);
+  }
+  if (digit) {
+    drawSchemeLine(clipped,digit,left+cx*u+digit.offset,top-(cy-11)*u,edge,u);
+  } else {
+    const icon = card.won ? 'trophy' : theme.icon;
+    const rows=SYMBOLS[icon];
+    symbolSquares(icon,theme.paper==='marquee' ? 0xff5999 : light,(x,y,color)=>stamp(cx-rows[0].length+2*x,cy-rows.length+2*y,2,2,color,3));
+  }
+  const titleTop = top-9*u, taskTop = titleTop-title.height-u;
+  const ink = (line,y) => drawSchemeLine(clipped,line,left+inset,y,theme.shade,u);
+  ink(title,titleTop);
+  ink(task,taskTop);
+  if (caption) ink(caption,taskTop-task.height);
+}
+
+// Keep the former drill API for clients draining across a release.
 // The scroll uses the normal AC font, with six pixels of advance per letter.
 const ICONS_PER_ROW = 8;
 const ICON_ADVANCE = 11;
