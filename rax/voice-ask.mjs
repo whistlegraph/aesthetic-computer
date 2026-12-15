@@ -76,13 +76,14 @@ export class WakeListener {
 // The microphone and a recogniser, on or off. `native`: the Mac app's captions are there (MicMeter
 // hears through them); otherwise a browser SpeechRecognition, on the device unless `cloud` is allowed.
 export class VoiceAsk {
-  // onChange: (on) → whenever listening starts or stops (client.mjs holds the recording open only then).
+  // onChange(on, captionsOnly) controls the ask recording. Captions never need one.
   // onIdle: () → listening ended itself after IDLE_MS without the wake word (`heard()` puts that off).
   constructor({ listener, native = null, storage = globalThis.localStorage, onWords = () => {}, onChange = () => {}, onIdle = () => {}, idleMs = IDLE_MS, timers = { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) } } = {}) {
     Object.assign(this, { listener, native, storage, onWords, onChange, onIdle, idleMs, timers });
     this.idle = null;
     this.wanted = this.read('rax:voice') === 'on';
     this.cloud = this.read('rax:voice-cloud') === '1';
+    this.captionsOnly = false;
     this.allowed = false; // (the keeper, signed in)
     this.visible = true;
     this.hint = null;
@@ -97,6 +98,7 @@ export class VoiceAsk {
   interim(now) { return this.on && this.words && now - this.wordsAt < WORDS_MS ? this.words : ''; }
   hearing(text) {
     const words = String(text || '').trim().replace(/\s+/g, ' ');
+    if (words && this.captionsOnly) this.heard();
     if (words) this.onWords(words); // render the complete line before shortening the meter label
     this.words = words.length > WORDS_CHARS ? '…' + words.slice(-WORDS_CHARS) : words;
     this.wordsAt = performance.now();
@@ -107,18 +109,28 @@ export class VoiceAsk {
 
   get on() { return this.wanted && this.allowed && this.visible; }
 
-  // `/voice`, `/voice on|off|cloud|local`. → the line to show.
+  // `/voice captions` displays speech for this session without arming asks.
   command(arg = '') {
     if (!this.allowed) return 'Voice asks are for the keeper, signed in';
     arg = arg.trim().toLowerCase();
-    if (arg === 'cloud' || arg === 'local') {
+    const captions = arg === 'captions';
+    const toggle = !this.wanted;
+    if (this.on && captions !== this.captionsOnly) {
+      // Never reuse a partial transcript across caption and ticket modes.
+      this.wanted = false;
+      this.sync();
+    }
+    this.captionsOnly = captions;
+    if (captions) this.wanted = true;
+    else if (arg === 'cloud' || arg === 'local') {
       this.cloud = arg === 'cloud';
       this.write('rax:voice-cloud', this.cloud ? '1' : null);
       this.wanted = true;
-    } else this.wanted = arg === 'on' ? true : arg === 'off' ? false : !this.wanted;
-    this.write('rax:voice', this.wanted ? 'on' : null);
+    } else this.wanted = arg === 'on' ? true : arg === 'off' ? false : toggle;
+    this.write('rax:voice', this.wanted && !captions ? 'on' : null);
     this.sync(true);
     if (!this.wanted) return 'Voice off';
+    if (captions) return 'Live captions · Aesel requests off';
     return this.native ? 'Voice on: say "aesel" and then what you want' :
       this.cloud ? 'Voice on (your browser\'s speech service hears it): say "aesel" and then what you want' :
         'Voice on: say "aesel" and then what you want';
@@ -144,7 +156,7 @@ export class VoiceAsk {
   }
 
   sync(gesture = false) {
-    this.onChange(this.on);
+    this.onChange(this.on, this.captionsOnly);
     if (!this.on) {
       this.timers.clearTimeout(this.idle);
       this.idle = null;
@@ -153,7 +165,7 @@ export class VoiceAsk {
     } else if (!this.idle) this.heard();
     if (this.native) {
       this.native.hearAlways(this.on);
-      this.hint = this.on ? 'say aesel' : null;
+      this.hint = this.on ? (this.captionsOnly ? 'captions' : 'say aesel') : null;
       return;
     }
     if (this.on && !this.rec) void this.start(gesture);
@@ -165,7 +177,7 @@ export class VoiceAsk {
   caption({ text, final } = {}) {
     if (!this.native || !this.on) return;
     this.hearing(text);
-    this.listener.hear(text, !!final);
+    if (!this.captionsOnly) this.listener.hear(text, !!final);
   }
 
   async start(gesture) {
@@ -186,9 +198,9 @@ export class VoiceAsk {
       else if (state === 'downloadable' || state === 'downloading') this.hint = 'type /voice';
     }
     if (this.rec !== rec) return;
-    if (!local && !this.cloud) {
+    if (!local && (!this.cloud || this.captionsOnly)) {
       this.rec = null;
-      this.hint = this.hint === 'type /voice' ? this.hint : 'voice: /voice cloud';
+      this.hint = this.captionsOnly ? 'no local captions' : this.hint === 'type /voice' ? this.hint : 'voice: /voice cloud';
       return;
     }
     rec.onresult = (e) => {
@@ -196,7 +208,7 @@ export class VoiceAsk {
       let text = '';
       for (const result of e.results) text += ' ' + (result[0]?.transcript || '');
       this.hearing(text);
-      this.listener.hear(text);
+      if (!this.captionsOnly) this.listener.hear(text);
     };
     rec.onerror = (e) => {
       if (this.rec !== rec) return;
@@ -213,7 +225,7 @@ export class VoiceAsk {
       const wait = Math.min(8000, 250 * 2 ** this.tries++);
       setTimeout(() => { if (this.on && !this.rec) void this.start(false); }, wait);
     };
-    rec.onstart = () => { this.tries = 0; this.hint = 'say aesel'; };
+    rec.onstart = () => { if (this.rec === rec) { this.tries = 0; this.hint = this.captionsOnly ? 'captions' : 'say aesel'; } };
     try { rec.start(); } catch { this.rec = null; this.hint = 'voice failed'; }
   }
 

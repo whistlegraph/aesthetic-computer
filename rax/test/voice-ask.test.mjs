@@ -224,3 +224,41 @@ test('an aborted browser recogniser cannot deliver or finish speech after revoca
     assert.deepEqual(got, ['wake']);
   } finally { voice.command('off'); delete globalThis.SpeechRecognition; }
 });
+
+test('captions show spoken requests without arming the listener or saving the mode', () => {
+  const { listener, got, pause } = setup();
+  const words = [], recording = [], stored = new Map();
+  const storage = { getItem: k => stored.get(k), setItem: (k, v) => stored.set(k, v), removeItem: k => stored.delete(k) };
+  const voice = new VoiceAsk({ listener, native: { hearAlways() {} }, storage,
+    onWords: w => words.push(w), onChange: (on, captions) => recording.push(on && !captions) });
+  voice.allow(true);
+  voice.command('captions');
+  voice.caption({text:'Aesel add rain', final:true});
+  pause();
+  assert.deepEqual(words, ['Aesel add rain']);
+  assert.deepEqual(got, []);
+  assert(!recording.some(Boolean));
+  assert(!stored.has('rax:voice'));
+  voice.command('on');
+  assert.equal(recording.at(-1), true);
+  voice.caption({text:'Aesel make the'});
+  voice.command('captions');
+  pause();
+  assert.deepEqual(got, ['wake']);
+  assert.equal(recording.at(-1), false);
+  voice.command('');
+  assert.equal(voice.on, false);
+});
+
+test('an old cloud preference cannot start a remote recogniser for captions', async () => {
+  class Recognition { start() { assert.fail('cloud started'); } }
+  globalThis.SpeechRecognition = Recognition;
+  const voice = new VoiceAsk({ listener: new WakeListener(), storage: {getItem:k=>k==='rax:voice-cloud'?'1':null} });
+  try {
+    voice.allow(true);
+    voice.command('captions');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(voice.rec,null);
+    assert.equal(voice.hint,'no local captions');
+  } finally { voice.command('off'); delete globalThis.SpeechRecognition; }
+});

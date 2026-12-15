@@ -2889,7 +2889,7 @@ const agentSurface = createAgentSurface({
       half: half(), edges: aloft(room) ? [] : openEdges() || [], neighbours: park?.neighbours || null,
       said: chatLog.slice(-8).map((c) => ({ at: c.at, name: c.handle ? `@${c.handle}` : c.name || 'someone', text: c.text })),
       notice,
-      voice: voiceAsk?.on ? { level: voiceTape.level, words: voiceAsk.interim(performance.now()) } : null, // (the hot mic's HUD readings)
+      voice: voiceAsk?.on && !voiceAsk.captionsOnly ? { level: voiceTape.level, words: voiceAsk.interim(performance.now()) } : null, // (the hot mic's HUD readings)
     };
   },
   act: {
@@ -5193,10 +5193,12 @@ document.addEventListener('keydown', (e) => {
   // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
   if (e.key === '?' && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) cribOpen = !cribOpen; return; }
   if (macMic?.enabled && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
-      e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.code === 'KeyM' && !e.shiftKey && !e.ctrlKey && !e.metaKey && (!e.altKey || voiceAsk?.native)) {
     e.preventDefault();
-    // 🗣️ M is push to talk and nothing else (2026-11-30, @jeffrey: "m wouldnt have any other use"): held, the Mac app listens for words, from the press so the first is not lost; let go (below), it stops. The meter itself is always up with the paper.
-    if (!e.repeat) { micTalkAt = performance.now(); macMic.talk(true); }
+    if (!e.repeat) {
+      if (e.altKey) voiceCommand(voiceAsk.on && voiceAsk.captionsOnly ? '/voice off' : '/voice captions');
+      else { micTalkAt = performance.now(); macMic.talk(true); }
+    }
     return;
   }
   if (watchingDeath() && e.code === 'Space' && !typing()) {
@@ -6521,8 +6523,8 @@ const voiceTape = ff1Player ? null : new VoiceTape({ stream: () => macMic?.sessi
 const voiceAsk = ff1Player ? null : new VoiceAsk({
   native: macMic && window.webkit?.messageHandlers?.acCaptions ? macMic : null,
   onWords: showMicWords,
-  onChange: on => {
-    if (on) void voiceTape.open();
+  onChange: (on, captionsOnly) => {
+    if (on && !captionsOnly) void voiceTape.open();
     else { voiceTape.close(); liveSpeech.clear(); voiceCaption = null; }
   },
   onIdle: () => { sfx.aeselSleep(); voiceCaption = null; aeselNote('Voice off (idle)'); },
@@ -6601,6 +6603,18 @@ function acceptCaption(detail) {
   else showMicWords(detail?.text); // push-to-talk and FF1 mixer captions
 }
 window.addEventListener('ac:caption', ({detail}) => acceptCaption(detail));
+// The Mac app delivers recognition to the main web view. In the prompt
+// the game is a same-origin child, so listen on the host while shown.
+if (hosted && voiceAsk?.native) {
+  const parent = sameOriginHost();
+  const receive = ({detail}) => {
+    if (micVisible() && macMic.captionsOn) acceptCaption(detail);
+  };
+  const attach = () => parent?.addEventListener('ac:caption', receive);
+  attach();
+  window.addEventListener('pageshow', attach);
+  window.addEventListener('pagehide', () => parent?.removeEventListener('ac:caption', receive));
+}
 window.addEventListener('blur', () => { if (micTalkAt) { micTalkAt = 0; macMic?.talk(false); } });
 window.addEventListener('pagehide', () => { micPageHidden = true; syncMic(); });
 window.addEventListener('pageshow', () => { micPageHidden = false; syncMic(); });
@@ -8919,7 +8933,7 @@ function step(now, xr) {
     // (Hot: the keeper's meter shown, or /voice listening, whose tape reads the same level from what it keeps.)
     micLevel: voiceAsk?.on ? Math.max(voiceTape.level ?? 0, micVisible() && macMic ? macMic.read(now) : 0) : !micVisible() ? null : macMic ? macMic.read(now) : micLevel,
     micInterim: micVox || voiceCaption && now < voiceCaption.until ? null : voiceAsk?.interim(now) || null,
-    micHint: (micVisible() && ff1Listening && 'Aesel') || (micVisible() && macMic?.hint) || voiceAsk?.hint || null,
+    micHint: (micVisible() && ff1Listening && 'Aesel') || (micVisible() && macMic?.hint) || voiceAsk?.hint || (macMic?.talking && 'listening') || null,
     droneBoost: manualFlight ? boostPressure : 0,
     droneChase: chaseMix,
     micCaption: !micVox && voiceCaption && now < voiceCaption.until ? voiceCaption.text : null,

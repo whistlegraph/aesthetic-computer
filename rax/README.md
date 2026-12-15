@@ -46,7 +46,7 @@ The pink line follows the front truck and the blue line follows the rear. The wh
 The landing ring and signed crosshair readout show the projected horizontal speed change since takeoff.
 Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera look, frame timing, and network latency use real time.
 
-Only signed-in **@jeffrey** receives a microphone grant for the current connection. On Mac, entering the world can open the default input for the level meter. Hold **M** in the Mac app for private live subtitles.
+Only signed-in **@jeffrey** receives a microphone grant for the current connection. On Mac, entering the world can open the default input for the level meter. Hold **M** in the Mac app for private live subtitles. For continuous subtitles, press **Option+M** in the Mac app or enter `/voice captions` in Rax chat. This session mode skips Aesel requests and audio recording. Stop it with `/voice off`.
 
 Use `/voice on` for hands-free Aesel requests and `/voice off` to stop them. Saying “Aesel” followed by a request and a pause saves the request and its available audio privately. Ordinary subtitles stay out of chat. The browser uses local recognition unless you opt into its speech service with `/voice cloud`. Use `/voice local` to switch back.
 
