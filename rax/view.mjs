@@ -2575,7 +2575,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const AA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('aa') ? Math.max(1, Math.min(3, Number(q.get('aa')) || 1)) : 1; })();
   // 👁️ How much of the picture, from its middle out, is drawn at full sharpness (lens-host.mjs); ?fovea=0 draws all of it so, ?fovea=0.3 a smaller middle.
   const FOVEA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('fovea') ? Math.max(0, Math.min(0.9, Number(q.get('fovea')) || 0)) : 0.5; })();
-  // 🎞️ Film grain over the world (lens-host.mjs), not the HUD (2026-12-03, @jeffrey: "smoother, less pixelated … and more roughed up"): how strong at its strongest, in the middle greys. An FF1 has it lighter, its picture being drawn smaller and stretched to the TV; a headset none. ?grain=0 turns it off.
+  // 🎞️ Floaters in world glass, film grain otherwise (lens-host.mjs), not the HUD (2026-12-03, @jeffrey: "smoother, less pixelated … and more roughed up"): how strong at its strongest, in the middle greys. An FF1 has it lighter, its picture being drawn smaller and stretched to the TV; a headset none. ?grain=0 turns it off.
   const GRAIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('grain') ? Math.max(0, Math.min(0.2, Number(q.get('grain')) || 0)) : 0.04; })();
   // 🌈 How far a wide lens parts red from blue at the picture's corners, in the screen's pixels (2026-12-03, @jeffrey: "and lens effects"): nothing in the middle half. ?chroma=0 takes it away.
   const CHROMA = 1.1;
@@ -5317,12 +5317,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ? returnMotion(sunk, returning ? me.y - CFG.eyeHeight : null) : null;
     const tracking = inPlay && !seaTransit && !asleep && !xr && wristK < .01;
     const f = projector.forward, right = projector.right, up = projector.up;
-    let smear = null, slide = null;
+    let smear = null, slide = null, turnX = 0, turnY = 0;
     // 🔎 (2026-12-03, @jeffrey: "we should consider our zoom level in our post processing alot": the lens closed on a thing, a small turn sweeps many pixels, so the most a smear may run is held in the screen's pixels and shortened as the lens closes; the colour split and the radio's boil are measured in the screen's pixels too, a little finer as it closes.)
     const smearMost = 18 / Math.sqrt(zoom);
     if (tracking && lastForward && camDt > 0 && camDt < .1) {
       const dotLast = axis => lastForward[0] * axis[0] + lastForward[1] * axis[1] + lastForward[2] * axis[2];
       const ahead = dotLast(f), shutter = Math.min(1, 1 / (75 * camDt));
+      // The eye's contents follow the angular turn regardless of zoom or shutter.
+      if (ahead > .8) { turnX = dotLast(right); turnY = -dotLast(up); }
       if (ahead > .94) {
         const scale = .5 * projector.stretch * shutter / ahead;
         const x = dotLast(right) * projector.sx * scale, y = -dotLast(up) * projector.sy * scale;
@@ -5421,9 +5423,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (lensNow && (saveSea || seaMix)) {
       lensNow.saveSea = saveSea;
       lensNow.crossing = seaMix;
-      lensNow.still = !!reducedMotion?.matches;
     }
     if (lensNow) {
+      lensNow.still = !!reducedMotion?.matches;
+      lensNow.turnX = turnX;
+      lensNow.turnY = turnY;
+      lensNow.floaterSun = sunNow ? .5 + .5*sunNow.y : .5;
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
       lensNow.flow = flowTime;
@@ -12244,6 +12249,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (heart?.bpm) {
       const ph = heart.heartPhase || 0, effort = Math.min(1, Math.max(0, (heart.bpm - 68) / 65));
       const thump = pulse ? Math.abs(pulse[0]) : (Math.exp(-ph * 22) + (ph > .17 ? .6 * Math.exp(-(ph - .17) * 22) : 0)) * (.22 + .5 * effort);
+      if (lensNow && !lensNow.still) lensNow.floaterPulse = Math.min(1, thump + .30*effort);
       if (thump > .03) {
         if (inPlay && !third && !idleCamera && !replaying && seat >= 0) {
           warbleSeen.push(chestPulse(projector.sy, thump));

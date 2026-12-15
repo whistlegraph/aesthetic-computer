@@ -19,11 +19,11 @@ try {
   const page = await browser.newPage({ viewport: {width: 384, height: 240}, deviceScaleFactor: 2, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (/validation error|invalid shader|invalid render|invalid texture/i.test(m.text())) errors.push(m.text()); });
+  page.on('console', m => { if (/validation error|invalid shader|invalid render|invalid texture|invalid commandbuffer|write range|too small/i.test(m.text())) errors.push(m.text()); });
   await page.route('**/client.mjs*', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
   await page.goto(base);
   const result = await page.evaluate(async () => {
-    const { LensScene3D, createSplitDisplay } = await import('./lens-host.mjs');
+    const { LensScene3D, createSplitDisplay, FloaterDrift } = await import('./lens-host.mjs');
     const canvas = document.querySelector('#game');
     const host = await LensScene3D.create(canvas);
     host.resize(128, 80);
@@ -47,20 +47,32 @@ try {
     const hudOff = draw(true), off = draw(false), after = host.worldPixels;
     host.toggleWorldGlass();
     const restored = draw(false).pixels === on.pixels;
-    // Use a flat field to isolate the changing grain from other world motion.
-    const grain = (time, still = false) => {
+    // Hold the world still. Only the periphery of a bright field should
+    // change, and reduced motion must suppress turn and pulse as well.
+    const field = (time, motion={}) => {
       host.beginFrame();
-      host.present({ lens:{...lens, grain:.12, time, still}, clear:[.5,.5,.5,1], hudRuns:[] });
+      host.present({ lens:{...lens, grain:.09, time, ...motion}, clear:[.84,.84,.84,1], hudRuns:[] });
       probe.drawImage(canvas,0,0);
-      return probe.canvas.toDataURL();
+      return probe.getImageData(0,0,128,80).data;
     };
-    const seed = grain(1), held = grain(1.01), next = grain(1.11);
-    const frozen = grain(2,true) === grain(3,true);
-    host.toggleWorldGlass();
-    grain(4);
-    const released = !host.life;
-    host.toggleWorldGlass();
-    grain(5);
+    const baseline = field(0,{grain:0}), frame = field(1), next = field(1.2);
+    let centerChanges = 0, drift = 0;
+    for (let y=0;y<80;y++) for (let x=0;x<128;x++) {
+      const i = (y*128+x)*4;
+      if (Math.hypot((x-63.5)/64,(y-39.5)/40) < .35 && baseline[i]!==frame[i]) centerChanges++;
+      if (frame[i]!==next[i]) drift++;
+    }
+    const fixed = field(2,{still:true}), turned = field(2.1,{still:true,turnX:.3,floaterPulse:1});
+    const frozen = fixed.every((v,i)=>v===turned[i]);
+    // Compare with an unturned eye to separate inertia from resting drift.
+    const eye = new FloaterDrift(), rest = new FloaterDrift();
+    const travel = (time,turnX=0) => eye.step({time,turnX})[0] - rest.step({time})[0];
+    travel(0);
+    const first = travel(.02,.2), coast = travel(.18);
+    let settle;
+    for (let i=2;i<=35;i++) settle = travel(i/10);
+    const inertia = first > 0 && coast > first && Math.abs(settle) < .003;
+    const reset = travel(10) === 0;
     host.resize(192,120);
     const resized = [host.depth.width,canvas.width];
     host.destroy();
@@ -82,14 +94,14 @@ try {
     await camera.device.queue.onSubmittedWorkDone();
     camera.destroy();
     return { before, after, hudSame:hudOff.pixels===hudOn.pixels, hudSoft:hudOn.soft,
-      center:on.center, held:seed===held, evolved:next!==seed, frozen, released,
+      center:on.center, centerChanges, drift, frozen, inertia, reset,
       soft:on.soft, hard:off.soft, restored, resized, shared, splitSize };
   });
   assert.deepEqual(result.before, result.after);
   assert.ok(result.hudSame && result.restored && result.shared);
   assert.equal(result.hudSoft,0);
   assert.equal(result.center,0);
-  assert.ok(result.held && result.evolved && result.frozen && result.released, JSON.stringify(result));
+  assert.ok(result.centerChanges===0 && result.drift>10 && result.frozen && result.inertia && result.reset, JSON.stringify(result));
   assert.ok(result.soft>result.hard+80,JSON.stringify(result));
   assert.deepEqual(result.resized, [192,192]);
   assert.deepEqual(result.splitSize, [128,128,128]);
@@ -130,7 +142,7 @@ try {
   await page.waitForFunction(() => window.fullscreenCount === 1, undefined, {timeout:3500});
   await glass(true);
   assert.deepEqual(errors, []);
-  console.log('World glass passed sharp center, cellular grain, peripheral smoothing, unchanged HUD pixels, resize, split display, default on, Shift+P and View taps.',result);
+  console.log('World glass passed sharp center, drifting floaters, peripheral smoothing, unchanged HUD pixels, resize, split display, default on, Shift+P and View taps.',result);
 } finally {
   await browser?.close();
   await app.close();
