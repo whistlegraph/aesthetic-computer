@@ -156,6 +156,12 @@ while IFS= read -r mode; do
   /usr/bin/notifyutil -p computer.aesthetic.frame-agent
   rm -f "$d/frame.done"; printf '%s' "$mode" > "$d/frame.req"
   for i in $(seq 1 400); do [ -f "$d/frame.done" ] && break; sleep 0.01; done
+  if [ ! -f "$d/frame.done" ]; then
+    rm -f "$d/frame.req"
+    e='{"error":"no answer from SlabMenubar; request withdrawn (frame doctor)"}'
+    el=$(printf '%s' "$e" | wc -c | tr -d ' ')
+    printf 'ACF1 %s 0\n%s' "$el" "$e"; continue
+  fi
   emit
 done`;
 const AGENT_REMOTE_PATH = "~/.local/share/slab/frame-agent.sh";
@@ -358,6 +364,9 @@ function directFrame(name, machines, mode, timeoutMs = 15000) {
       `d="$HOME/.local/share/slab/state"; mkdir -p "$d"; rm -f "$d/frame.done"; ` +
       `/usr/bin/notifyutil -p computer.aesthetic.frame-agent; printf '%s' '${mode}' > "$d/frame.req"; ` +
       `for i in $(seq 1 400); do [ -f "$d/frame.done" ] && break; sleep 0.01; done; ` +
+      // No answer means no frame: never return an earlier request's output,
+      // and withdraw the request so a later launch cannot act on it.
+      `[ -f "$d/frame.done" ] || { rm -f "$d/frame.req"; printf 'ACF1 0 0\\n'; exit 0; }; ` +
       `j="$d/frame.out.json"; p="$d/frame.out.jpg"; ` +
       `jl=$(wc -c < "$j" 2>/dev/null | tr -d ' '); pl=$(wc -c < "$p" 2>/dev/null | tr -d ' '); ` +
       `[ -z "$jl" ] && jl=0; [ -z "$pl" ] && pl=0; ` +
