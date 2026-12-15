@@ -5326,6 +5326,12 @@ document.addEventListener('keydown', (e) => {
     releaseInput();
     return;
   }
+  if (view.togglePhosphor && e.code === 'KeyP' && e.shiftKey && !typing() && !dock && !radial.open && !chalkMode &&
+      !e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    if (!e.repeat) sfx.shutter(view.togglePhosphor() ? 1 : -1);
+    return;
+  }
   if (e.code === 'Backslash' && !e.shiftKey && !typing() && !dock && !radial.open && !chalkMode &&
       !e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();

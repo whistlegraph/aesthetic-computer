@@ -1071,6 +1071,28 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       layer.resident = this.residentPipe && !this.isReplayTarget ? device.createBindGroup({ layout: this.residentPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
     }
   }
+  // Keep all camera calculations (including mirrors and depth) in source
+  // pixels. Only the last pass sees the physical size of the canvas.
+  togglePhosphor() {
+    if (this.phosphor) {
+      this.phosphor.destroy();
+      this.phosphor = null;
+      const { width, height } = this.canvas;
+      this.canvas = this.context.canvas;
+      this.canvas.width = width;
+      this.canvas.height = height;
+      return false;
+    }
+    this.phosphor = new Phosphor(this);
+    const { width, height } = this.canvas;
+    this.canvas = { width, height };
+    this.phosphor.resize(width, height);
+    return true;
+  }
+  resize(width, height) {
+    super.resize(width, height);
+    if (!this.isReplayTarget && this.phosphor) this.phosphor.resize(this.canvas.width, this.canvas.height);
+  }
   secondCamera(canvas) {
     // Each player allocates texture IDs independently. Geometry uploads share the
     // device queue and finish submitting before the other view begins its frame.
@@ -1233,8 +1255,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       this.undertow = {texture,view};
     }
     // 2. Through the lens to the screen, then the HUD over it, straight.
+    const output = this.outputView ?? this.context.getCurrentTexture().createView();
+    const glass = this.outputView ? null : this.phosphor;
     let pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: this.outputView ?? this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
+      colorAttachments: [{ view: glass?.target ?? output, clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
     });
     pass.setPipeline(this.lensPipe); pass.setBindGroup(0, this.bind); pass.draw(3);
@@ -1256,6 +1280,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }
     if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
     pass.end();
+    glass?.present(encoder, output, performance.now());
     device.queue.submit([encoder.finish()]);
   }
   // 🖼️ Lay a picture on texture layer `layer`: { width, height, pixels }
@@ -1299,10 +1324,130 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }
   }
   destroy() {
+    this.phosphor?.destroy();
     this.releaseCamera();
     this.uvBuffer.destroy();
     this.uniform.destroy();
     super.destroy();
+  }
+}
+
+// The finished Rax picture stays on its own grid. The glass is one triangle
+// at device resolution, after the HUD and (on a shared display) the split.
+const phosphorShader = `
+@group(0) @binding(0) var image: texture_2d<f32>;
+@group(0) @binding(1) var previous: texture_2d<f32>;
+@group(0) @binding(2) var smoothPixel: sampler;
+struct Glass { size: vec2f, time: f32, decay: f32 }
+@group(0) @binding(3) var<uniform> glass: Glass;
+
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32((i << 1u) & 2u) * 2. - 1., f32(i & 2u) * 2. - 1., 0., 1.);
+}
+
+fn light(p: vec2f) -> vec3f {
+  return textureSampleLevel(image, smoothPixel, p, 0.).rgb;
+}
+
+@fragment fn fragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let uv = pos.xy / glass.size;
+  let grid = vec2f(textureDimensions(image));
+  // Leave a flat centre in each AC pixel. Soften just the joins, with a
+  // little more spread across a line than between two lines.
+  let cell = uv * grid;
+  let width = min(vec2f(.5), vec2f(.85, .65) * grid / glass.size + .08);
+  let offset = fract(cell) - .5;
+  let edge = 1. - smoothstep(vec2f(0.), width, .5 - abs(offset));
+  let at = (floor(cell) + .5 + .5 * sign(offset) * edge) / grid;
+  let x = vec2f(1. / grid.x, 0.);
+  let y = vec2f(0., 1. / grid.y);
+  let middle = light(at);
+  let left = light(at - x);
+  let right = light(at + x);
+  let around = (left + right + light(at - y) + light(at + y)) * .25;
+  // Prompt's horizontal colour bleed, with the centre kept bright enough
+  // for single-pixel letters. Only highlights spill into adjacent cells.
+  var c = mix(middle, vec3f(left.r, .5 * (left.g + right.g), right.b), .11);
+  c += .26 * max(around - middle, vec3f(0.)) * around;
+  c = mix(vec3f(dot(c, vec3f(.299, .587, .114))), c, 1.12);
+  c = mix(c, c * c * (3. - 2. * c), .23);
+  if (glass.decay > 0.) {
+    let last = textureSampleLevel(previous, smoothPixel, at, 0.).rgb;
+    c += max(last * last - c, vec3f(0.)) * glass.decay;
+  }
+
+  // The mask is fixed to the glass even as the camera or grid changes.
+  let stripe = u32(pos.x) % 3u;
+  let mask = array<vec3f, 3>(vec3f(1.06,.97,.97), vec3f(.97,1.06,.97), vec3f(.97,.97,1.06));
+  let scan = cos(2.0943951 * (pos.y + glass.time * 5.));
+  let bar = fract(uv.y - glass.time / 7.);
+  let roll = smoothstep(0., .12, bar) * (1. - smoothstep(.12, .3, bar));
+  let maskStrength = 1. - .55 * smoothstep(.58, .95, dot(c, vec3f(.299, .587, .114)));
+  c *= mix(vec3f(1.), mask[stripe], maskStrength) * (.997 + .052 * scan + .037 * roll);
+  return vec4f(saturate(c), 1.);
+}`;
+
+class Phosphor {
+  constructor({ device, format, context, smooth }) {
+    this.device = device;
+    this.format = format;
+    this.surface = context.canvas;
+    this.sampler = smooth;
+    this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const module = device.createShaderModule({ code: phosphorShader });
+    this.pipeline = device.createRenderPipeline({
+      layout: 'auto', vertex: { module, entryPoint: 'vertex' },
+      fragment: { module, entryPoint: 'fragment', targets: [{ format }] },
+    });
+    this.uniform = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  }
+  resize(width, height) {
+    const { device, surface } = this;
+    const rect = surface.getBoundingClientRect();
+    const max = device.limits.maxTextureDimension2D;
+    const w = Math.min(max, Math.max(1, Math.round(rect.width * devicePixelRatio)));
+    const h = Math.min(max, Math.max(1, Math.round(rect.height * devicePixelRatio)));
+    if (surface.width !== w) surface.width = w;
+    if (surface.height !== h) surface.height = h;
+    if (this.frames?.[0].width === width && this.frames[0].height === height) return;
+    this.frames?.forEach(frame => frame.destroy());
+    this.frames = [0, 1].map(() => device.createTexture({
+      size: [width, height], format: this.format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    }));
+    this.views = this.frames.map(frame => frame.createView());
+    this.groups = this.views.map((view, i) => device.createBindGroup({
+      layout: this.pipeline.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: view }, { binding: 1, resource: this.views[1 - i] },
+        { binding: 2, resource: this.sampler }, { binding: 3, resource: { buffer: this.uniform } },
+      ],
+    }));
+    this.index = 0;
+    this.last = null;
+  }
+  get target() { return this.views[this.index]; }
+  present(encoder, output, now) {
+    const still = this.reduced.matches;
+    // A single previous source frame, never the filtered result. No feedback
+    // on text or lingering image after tab switches and long frames.
+    const dt = this.last === null ? Infinity : now - this.last;
+    const decay = still || dt <= 0 || dt > 80 ? 0 : .32 * Math.exp(-dt / 18);
+    this.last = still ? null : now;
+    this.device.queue.writeBuffer(this.uniform, 0, new Float32Array([
+      this.surface.width, this.surface.height, still ? 0 : (now % 21000) / 1000, decay,
+    ]));
+    const pass = encoder.beginRenderPass({ colorAttachments: [
+      { view: output, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' },
+    ] });
+    pass.setPipeline(this.pipeline);
+    pass.setBindGroup(0, this.groups[this.index]);
+    pass.draw(3);
+    pass.end();
+    this.index = 1 - this.index;
+  }
+  destroy() {
+    this.frames?.forEach(frame => frame.destroy());
+    this.uniform.destroy();
   }
 }
 
@@ -1397,6 +1542,12 @@ export async function createSplitDisplay(layout, options) {
   const uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const cameras = [null, null, null, null];
   let last = 0, group, bound = [];
+  let glass = null;
+  function togglePhosphor() {
+    if (glass) { glass.destroy(); glass = null; }
+    else glass = new Phosphor(renderer);
+    return !!glass;
+  }
 
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   function compose(now) {
@@ -1408,7 +1559,8 @@ export async function createSplitDisplay(layout, options) {
     const raster = views.find(camera => camera?.mapRaster)?.mapRaster;
     const height = raster?.displayH ?? Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 4 || (views.length === 3 && i > 0) ? 2 : 1)));
     const width = raster?.displayW ?? Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
-    if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
+    if (glass) glass.resize(width, height);
+    else if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
     const textures = [0,1,2,3].map(i => views[i]?.image ? views[i] : ready);
     const bindings = [...textures.map(t => t.image), ...textures.map(t => t.hud)];
     if (bindings.some((tex,i) => tex !== bound[i])) {
@@ -1421,15 +1573,18 @@ export async function createSplitDisplay(layout, options) {
     device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, .5, views.length,
       reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI), ...[0,1,2].map(i => Number(!!views[i]?.image)), Number(!!views[3]?.image), 0, 0, 0]));
     const encoder = device.createCommandEncoder();
-    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(),
+    const output = context.getCurrentTexture().createView();
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: glass?.target ?? output,
       loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });
     pass.setPipeline(pipe); pass.setBindGroup(0, group); pass.draw(3); pass.end();
+    glass?.present(encoder, output, now);
     device.queue.submit([encoder.finish()]);
   }
 
   function attach(canvas, index, onDeviceLost) {
     const host = index ? renderer.secondCamera(canvas) : renderer;
     host.canvas = canvas;
+    host.togglePhosphor = togglePhosphor;
     const camera = { image: null };
     cameras[index] = camera;
     const present = host.present.bind(host);

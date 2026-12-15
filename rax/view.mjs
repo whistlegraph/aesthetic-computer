@@ -693,6 +693,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   }
   canvas.dataset.engine = backend;
+  if (host.togglePhosphor) {
+    canvas.setAttribute('aria-keyshortcuts', 'Shift+P');
+    canvas.setAttribute('aria-label', (canvas.getAttribute('aria-label') || 'Rax.') + ' Shift P toggles phosphor.');
+  }
   // Composite the wrist pointer after the world, including the wrist's video
   // and motion blur. Its size is in CSS pixels so density changes keep it legible.
   const pointerLayer = document.createElement('canvas');
@@ -2637,7 +2641,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const tagFaces = new Map(), hitFlash = new Map(); // 🔤 (each label's face last frame, by what it names; 🩹 each enemy's hits left as last seen, and when they last fell)
   let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null, movedAt = -Infinity;
   const recentControls = {};
-  let daylight = false, daylightHintUntil = 0;
+  let daylight = false, displayHint = '', displayHintUntil = 0;
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
   let dronedAt = null, crossRows = null, reticleFoot = null;
@@ -8133,9 +8137,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (!spraying && throwHint && !bare && !replaying)
         rows.push(colourRow(hintSpans(throwHint + ' throw', THEME.text)));
-      if (daylightHintUntil > now && !prompt.open && !saying) {
+      if (displayHintUntil > now && !prompt.open && !saying) {
         rows.length = 0;
-        rows.push(colourRow(hintSpans('{\\} outline ' + (daylight ? 'on' : 'off'), PAPER)));
+        rows.push(colourRow(hintSpans(displayHint, PAPER)));
       }
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
       const rowPitch = (input === 'pad' ? 16 : 14) * unit;
@@ -12378,9 +12382,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     densityTo,
     densityNow: () => acDensity(), // (the one this page keeps, whoever lays the grid)
     showDensity,
+    togglePhosphor: host.togglePhosphor && (() => {
+      const on = host.togglePhosphor();
+      displayHint = '{SHIFT} {P} phosphor ' + (on ? 'on' : 'off');
+      displayHintUntil = performance.now() + 1600;
+      return on;
+    }),
     toggleDaylight() {
       daylight = !daylight;
-      daylightHintUntil = performance.now() + 1600;
+      displayHint = '{\\} outline ' + (daylight ? 'on' : 'off');
+      displayHintUntil = performance.now() + 1600;
       return daylight;
     },
     sampleQuality(now, active, work, gpuMs, pending) { quality.sample(now, active && backend !== 'canvas2d', work, gpuMs, pending); },

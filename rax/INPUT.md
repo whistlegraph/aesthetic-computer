@@ -272,6 +272,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | `?` (Shift + `/`) | press | Show or hide the full list of keys. |
 | Backquote | press | Toggle the debug layer. |
+| Shift+P | press | Toggle WebGPU phosphor on the whole picture, including the HUD. Off at launch. |
 | Backslash | press | Toggle outline rendering. The world and HUD follow the system light or dark appearance. |
 | Shift+Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | Open Prompt over the running room. Sound continues. |
