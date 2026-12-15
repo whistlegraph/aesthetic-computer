@@ -12090,8 +12090,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (heart?.bpm) {
       const ph = heart.heartPhase || 0, effort = Math.min(1, Math.max(0, (heart.bpm - 68) / 65));
       const thump = (Math.exp(-ph * 22) + (ph > .17 ? .6 * Math.exp(-(ph - .17) * 22) : 0)) * (.22 + .5 * effort);
-      const a = (me.yaw || 0) * Math.PI / 180, at = thump > .03 ? projector.project(me.x + Math.sin(a) * .22, me.y - .42, me.z + Math.cos(a) * .22, 0.05) : null;
-      if (at && Math.abs(at.x) < 1.6 && at.y > -2.6 && at.y < 1.6) warbleSeen.push([at.x, Math.max(at.y, -1.9), Math.min(1.1, .5 / Math.max(at.depth, .1)), thump]); // (pushed, not put first: music comes before the heart when four are already shown)
+      if (thump > .03) {
+        if (inPlay && !third && !idleCamera && !replaying && seat >= 0) {
+          // Inside the body, pulse across the view even when looking away from the chest.
+          const reach = 1.5 * Math.hypot(1 / projector.sx, 1 / projector.sy);
+          warbleSeen.push([0, 0, reach, thump * .55]);
+        } else {
+          const a = (me.yaw || 0) * Math.PI / 180;
+          const at = projector.project(me.x + Math.sin(a) * .22, me.y - .42, me.z + Math.cos(a) * .22, .05);
+          if (at && Math.abs(at.x) < 1.6 && at.y > -2.6 && at.y < 1.6)
+            warbleSeen.push([at.x, Math.max(at.y, -1.9), Math.min(1.1, .5 / Math.max(at.depth, .1)), thump]);
+        }
+      }
     }
     if (warbleSeen.length && !reducedMotion?.matches) {
       worldWaves.warble = warbleSeen.slice(0, 4);
