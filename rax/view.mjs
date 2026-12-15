@@ -18,8 +18,8 @@ import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
-import { SERVE } from './bowl-soccer.mjs';
-import { raxBall, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
+import { SERVE, ballGallery } from './bowl-soccer.mjs';
+import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, poolFaces, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
@@ -360,7 +360,7 @@ import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_ME
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { chatLayout, chatColors, drawChatLabel, drawChatLetters } from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
-import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
+import { broadcastMark, raxMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
@@ -479,16 +479,26 @@ import {
 import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion, waveRadius, stoneSeeds, stoneShards } from './sea-return.mjs';
 import { ALPHABET, PALETTE, FRAMES } from './aesel-guide-sprite.mjs';
 
-// The guide's standing pose, trimmed to its ink and batched into horizontal runs.
-const donkey = [];
-const donkeyWidth = 19, donkeyHeight = 26;
-FRAMES.idle.forEach((row, y) => {
-  for (let x = 0; x < row.length;) {
-    const start = x, cell = row[x++];
-    while (row[x] === cell) x++;
-    if (cell !== '.') donkey.push([start - 6, y - 4, x - start, 1, parseInt(PALETTE[ALPHABET.indexOf(cell) - 1], 16)]);
-  }
-});
+// Keep the hooves on one baseline and reserve the widest stride even at rest.
+const donkeyWidth = 24, donkeyHeight = 26;
+function guideFrame(name, working) {
+  const runs = [];
+  FRAMES[name].forEach((row, y) => {
+    for (let x = 0; x < row.length;) {
+      const start = x, cell = row[x++];
+      while (row[x] === cell) x++;
+      if (cell !== '.') runs.push([start - 3, y - 4, x - start, 1, parseInt(PALETTE[ALPHABET.indexOf(cell) - 1], 16)]);
+    }
+  });
+  if (working) runs.push([3,0,1,5,0xffc73c],[1,2,5,1,0xffec78],[2,1,3,3,0xffec78],[3,2,1,1,0xfffef0]);
+  return runs;
+}
+function guidePose(working, still, now) {
+  if (still) return working ? 'point' : 'idle';
+  if (working) return 'run' + (Math.floor(now / 120) % 4);
+  const t = now % 6400;
+  return t < 140 || (t >= 2750 && t < 2890) ? 'blink' : t >= 2900 && t < 3380 ? 'happy' : 'idle';
+}
 
 const identitySprite = name => {
   const pixels = [];
@@ -496,7 +506,8 @@ const identitySprite = name => {
   return pixels;
 };
 const identityIcons = {
-  donkey,
+  ...Object.fromEntries(['idle','blink','happy','point','run0','run1','run2','run3'].map(name =>
+    [name, guideFrame(name, name === 'point' || name.startsWith('run'))])),
   cinematic: identitySprite('camera'),
   spectator: identitySprite('drone'),
   agent: [[2,0,3,1,0x46c85a],[3,1,1,1,0x46c85a],[1,2,5,1,0xb44887],[0,3,7,3,0xb44887],
@@ -2988,6 +2999,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperLeft = 0, paperRight = 0, paperTop = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
+  let guestTitleMesh;
+  const titleBrand = raxMark({word:'RAX',glitch:0});
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const STRIP_DEBUG = new URLSearchParams(location.search).has('debug'); // (🎮 the FF1 strip's pads in full: maker, wire, charge)
   const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !new URLSearchParams(location.search).has('invite'); // (?invite: show it anyway, to look at) // 🏠 a rax being worked on, from this machine
@@ -3283,7 +3296,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   };
   let ballModel, ballSeen = null;
-  const ballFor = () => ballModel ||= raxBall();
+  const rubber = pixels => pixels.fill(255);
+  rubber.still = true;
+  textures.register('rubber',rubber);
+  const rubberKey = keyOf('fn:rubber:8');
+  const ballFor = () => ballModel ||= raxBall(rubberKey);
+  for (const {code} of ballGallery) textures.register('ball-'+code,ballSwatch(code));
+  let printedBall, surfaceKey;
   const ballCasters = [];
   const ballVolume = model(({ tri, quad }) => {
     const r = BALL.r * 0.94, end = -70;
@@ -4120,7 +4139,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
+    guestLogin = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
@@ -4237,7 +4256,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onFootfall = null, onSplash = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentFlying = false, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
+    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentFlying = false, agentWorking = false, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -4554,6 +4573,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
     const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
+    const titleMode = showPair && !pair.userCode && !pair.checking && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
     inviteRect = null;
     pairAt = null;
     const haveJoinPatch = (!bare || idleCamera) && !xr && !radial && layoutJoinPatch(layoutWidth,layoutHeight);
@@ -4602,7 +4622,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
-    if (!bare && !xr && !watchOnly) hudPack.claim('portrait', { x: nameInset + donkeySpace, y: layoutHeight - footInset - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
+    if (!bare && !xr && !watchOnly) hudPack.claim('portrait', { x: nameInset, y: layoutHeight - footInset - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
@@ -5497,7 +5517,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const fade=clamp((far-.35)/1.45,0,1);
         if(alpha*fade>.03) smokeShown.push([far,mistCap(windSeconds,roll,1,1.8*alpha*fade),x,y,z,size,roll]);
       };
-      drawWaterFire(draw, course, windSeconds);
       // Below the coping the opaque bowl hides the entire open sea.
       // The breaker still overtops it, so always draw that pass.
       if (eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
@@ -5854,8 +5873,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const {id,x,y,z} = ball;
       if (!ballRoll.has(id)) ballRoll.set(id,rollingBall(ballFor()));
       const day = Math.min(1, Math.max(0, (sunNow?.y ?? 1) * 2 + 0.15));
-      const mesh = ballRoll.get(id)(ball,ballDt,eye,lamp,day);
-      draw(mesh,x,y,z,0,0,1,0,false,filmActors ? mesh.slice() : mesh);
+      const skin = ball.panels?.painting ? printedBall : ballFor();
+      const mesh = ballRoll.get(id)(ball,ballDt,eye,lamp,day,skin);
+      const recorded = filmActors ? mesh.slice() : mesh;
+      if (filmActors) setSkin(recorded,skinOf(mesh));
+      draw(mesh,x,y,z,0,0,1,0,false,recorded);
       if (casting && Math.hypot(x-eye.x, z-eye.z) < shadowReach * zoom) ballCasters.push(x, y, z);
     }
     if (courtyard) {
@@ -5864,6 +5886,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawBall({id:'display',x,y:courtyard.dy + DISPENSER.height + BALL.r,z});
     }
     for (const ball of balls) {
+      if (ball.panels?.painting) {
+        const {code} = ball.panels.painting;
+        const printKey = keyOf('#'+code+':256');
+        const key = textures.resolve(printKey)>=0 ? printKey : keyOf('fn:ball-'+code+':12');
+        if (key!==surfaceKey) {
+          surfaceKey = key;
+          printedBall = raxBall(rubberKey,key);
+        }
+        textures.resolve(key); // warm the swatch during the serve countdown
+      }
       if (ball.panels && !['pop','play','drop'].includes(ball.panels.phase)) {
         ballRoll.delete(ball.id);
         continue;
@@ -8198,18 +8230,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     section(7);
     // The portrait frame extends one pixel left of the image. Put its visible
     // edge on the same grid column as the right edge of the status and QR.
-    // Give Aesel a column of its own so its ears clear the portrait and vitals.
     const identityLeft = -layoutWidth / 2 + nameInset;
-    const profileLeft = identityLeft + donkeySpace + 5 * hud.unit;
+    const profileLeft = identityLeft + 5 * hud.unit;
     const splitFoot = seats ? 3 * hud.unit : 0; // 📐 (in a split the name's line stands on the bottom margin, its tails under it, as the top line hangs from the top one: the name, the portrait and the hearts all come down by this)
     // handleText puts glyph row zero one pixel above its origin.
     const handleY = -layoutHeight / 2 + footInset + (paperHud ? 9 : 10) * hud.unit - splitFoot;
-    const donkeyFoot = paperHud ? footInset + 14 * hud.unit : hud.safeY;
     // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
-    const nameRise = !bare && !xr ? 14 * hud.unit : 0, besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
+    const nameRise = !bare && !xr ? 14 * hud.unit : 0;
+    let besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
     const ownEye = watchOnly && !!profileMember && !profileMember.handle && !bare && !xr;
     const eyeSpace = ownEye ? (eyeAvatarWidth + 3) * hud.unit : 0;
-    const handleX = !bare && !xr ? identityLeft + (paperHud ? 0 : donkeySpace) + eyeSpace : profileLeft;
+    const handleX = !bare && !xr ? identityLeft + eyeSpace : profileLeft;
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
     const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + footInset + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
@@ -8229,13 +8260,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const nameWidth = labels.length ? textInkWidth(labels[0].label,!!labels[0].handle)*unit : 0;
       const modeX = handleX+nameWidth+5*unit;
       const agentX = modeX+(profileIcon ? 13*unit : 0);
+      const pose = agentFlying && guidePose(agentWorking, reducedMotion?.matches, now);
+      const donkeyX = Math.max(agentX, besideX);
       const rowEnd = agents && !agentFlying ? agentX+7*unit : profileIcon ? modeX+9*unit : handleX+nameWidth;
       if (labels.length) {
         const bounds = { x:width/2+handleX-eyeSpace-4*unit,y:height/2-handleY-4*unit,w:rowEnd-handleX+eyeSpace+8*unit,h:20*unit };
-        if (agentFlying) hudPack.claim('aesel', {
-          x: nameInset, y: height - donkeyFoot - (donkeyHeight+1)*unit,
-          w: (donkeyWidth+1)*unit, h: (donkeyHeight+1)*unit,
-        });
+        if (agentFlying) {
+          // Keep the handle's hit target on its letters. Meters and peers start past the guide.
+          besideX = donkeyX + donkeySpace;
+          hudPack.claim('aesel', {
+            x: width/2+donkeyX, y: height-footInset-(donkeyHeight+1)*unit,
+            w: (donkeyWidth+1)*unit, h: (donkeyHeight+1)*unit,
+          });
+        }
         if (!bare) handleRect=bounds;
         if (!bare || profileIcon) hudPack.claim('handle', { ...bounds,
           h: Math.min(bounds.h, height - safeY - bounds.y) });
@@ -8246,7 +8283,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hoverY >= handleRect.y && hoverY < handleRect.y + handleRect.h);
       if (labels.length && !bare)
         ownTag = {
-          x: rowEnd + 4 * unit,
+          x: agentFlying ? besideX : rowEnd + 4 * unit,
           baseline: handleY,
           y: handleY - 2 * unit, // (the small letters' middle on the handle's own letters' middle: they stood two rows high)
         };
@@ -8257,7 +8294,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : '';
       const key = JSON.stringify([
         labels,
-        agents, agentFlying, profileIcon, ownEye, handleX, handleY, handleHovered, unit,
+        agents, pose, donkeyX, footInset, profileIcon, ownEye, handleX, handleY, handleHovered, unit,
         meter,
         jitter,
         connection?.bars,
@@ -8301,7 +8338,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             );
             const iconTop = y + textIconTop(label,!!handle,7)*unit;
             if (profileIcon) drawIdentityIcon(rect,profileIcon,modeX,iconTop,unit);
-            if (agentFlying) drawIdentityIcon(rect, 'donkey', identityLeft, -height/2 + donkeyFoot + (donkeyHeight+1)*unit, unit);
+            if (agentFlying) drawIdentityIcon(rect, pose, donkeyX, -height/2 + footInset + (donkeyHeight+1)*unit, unit);
             else if (agents) drawIdentityIcon(rect,'agent',agentX,iconTop,unit);
           });
           if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player) { // (🖥️ not on an FF1: its strip along the top already says the connection, 2026-12-03) // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
@@ -9111,7 +9148,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (login || (self && !scheme && !SERVED_HERE && !seats)) { // (🏠 never the invite on a rax served from this machine: 2026-12-04, @jeffrey)
         const matrix = login || inviteCode;
         const unit = hud.unit;
-        const metrics = joinPatchQr(matrix, unit);
+        const scan = login && titleMode === 'scan';
+        const scale = scan ? Math.max(unit,Math.floor(Math.min(W*.62,H*.53)/(matrix.length+6))) : unit;
+        const metrics = joinPatchQr(matrix, scale);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const addressRow = login && pair.address ? '/' + pair.address : '';
         const check = login && !pair.userCode && ((pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null)); // (a scanned code's letters are shown big in the middle, not here: `pair.userCode` below)
@@ -9144,7 +9183,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
           ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
         const day = daylight ? !darkOutline : paletteName === 'day';
-        const qrSlot = slot(width, height);
+        const qrSlot = scan && height+32*unit<H && width<W
+          ? {x:Math.round((W-width)/2),y:Math.round((H-height)/2),w:width,h:height}
+          : slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
         const at = fits ? qrSlot : slot(addressRow ? width : (smallWidth(label) + 2) * unit, captionH);
@@ -9152,7 +9193,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           hudPack.claim(login ? 'pair' : fits ? 'invite' : 'invite-link', at);
           if (login) pairAt = { rect: at };
           else inviteRect = at;
-          chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
+          if (!scan) chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
           const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit, daylight, day, !!reducedMotion?.matches].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
@@ -9574,6 +9615,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (objective && !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial) {
       const u=hud.unit, x=promptX, y=promptY+(cornerRows*10+3)*u;
+      const credit = soccer?.painting;
+      if (credit && objective.name==='RAX BALL' && !objective.result) {
+        const caption = '  #'+credit.code+' '+credit.artist;
+        if ((objective.action.length+caption.length)*7*u < W-x-hud.safeX-16*u) objective.action+=caption;
+      }
       const card=schemeDisplay({...objective,width:W-x-hud.safeX,unit:u});
       hudPack.claim('scheme',{x,y,w:card.width,h:card.height});
       hudOverlay('scheme',model(({rect})=>{
@@ -11829,6 +11875,43 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       drawWorldNames?.(blocked);
     }
+    if (titleMode && pairAt && !bare) {
+      const {rect:box} = pairAt;
+      const scan = titleMode==='scan', watch = titleMode==='watch';
+      const u = Math.max(1,Math.floor(Math.min(H/128,W/180)));
+      const size = Math.floor(Math.min(H*.23/titleBrand.h,(W-2*(box.w+hud.safeX+5))/titleBrand.w));
+      const full = !scan && !watch && size>=2;
+      const pulse = scan || reducedMotion?.matches ? 1 : Math.round(8+8*Math.cos(now*.0035))/16;
+      const x = full ? 0 : Math.round(box.x+box.w/2-W/2);
+      const y = full ? -Math.round(H*.08) : Math.round(H/2-box.y-box.h-5*hud.unit);
+      const text = scan ? 'B  BACK' : 'A  LOG IN';
+      const scale = full || scan ? u : hud.unit;
+      const width = (smallWidth(text)+10)*scale;
+      const key = [text,x,y,full,size,scale,pulse].join('/');
+      if (guestTitleMesh?.key!==key) guestTitleMesh = {key, mesh:model(({rect,small})=>{
+        const paint = flip(rect);
+        if (full) {
+          const left = -Math.round(titleBrand.w*size/2), top = y+titleBrand.h*size+6*u;
+          for (const p of titleBrand.pixels) {
+            const px = left+p.x*size, py = top-(p.y+1)*size;
+            paint(px-1,py-1,.000002,size+2,size+2,0x180c2e);
+            paint(px,py,0,size,size,parseInt(p.color.slice(1),16));
+          }
+        }
+        if (y-14*scale < -H/2) return;
+        const l = x-Math.round(width/2);
+        paint(l,y-13*scale,.000003,width,13*scale,0x180c2e);
+        paint(l+scale,y-13*scale,.000002,width-2*scale,scale,scan ? 0xff598a : mixInk(0xe58a20,0xffea60,pulse));
+        paint(l+2*scale,y-11*scale,.000002,9*scale,10*scale,scan ? 0xff598a : mixInk(0x39dd95,0xffee66,pulse));
+        const glyph = scan ? [30,17,17,30,17,17,30] : [14,17,17,31,17,17,17];
+        glyph.forEach((bits,row)=>{
+          for(let i=0;i<5;i++) if (bits & (16>>i))
+            paint(l+(4+i)*scale,y-(row+4)*scale,0,scale,scale,0x180c2e);
+        });
+        small(text.slice(3),x+5*scale,y-2*scale,0,scale,0xfff6df);
+      })};
+      projector.overlay(guestTitleMesh.mesh,W,H);
+    }
     const hostSeat = liveCamera && !xr && !replaying && roomKey === STAGE ? speaker : -1;
     const markAlpha = streamMark(hostSeat, hostSeat >= 0 ? players[hostSeat] : null, frameAt ?? now);
     if (markAlpha >= 1/16) {
@@ -11899,6 +11982,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(model(mesh=>waterMotion.paint(mesh,projector)),0,0,0,0,0,1,0,false);
     // Composite the translucent sheet over the court, its paint and swimmers.
     if (waterSheet) draw(waterSheet,0,0,0,0,0,1,0,false);
+    // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.
+    if (ship && orbit < 1 && !xr?.mixed && !blueprint)
+      drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1));
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).
     if (smokeShown.length) {
       const yaw = Math.atan2(-projector.forward[0], -projector.forward[2]), pitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));

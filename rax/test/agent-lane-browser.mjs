@@ -53,9 +53,16 @@ try {
   const badge = () => page.evaluate(() => {
     const stats = document.querySelector('#game').raxStats;
     const box = stats?.hudRegions?.find(r => r.id === 'aesel');
-    return box && { box, grid: stats.grid, plate: stats.hudRegions.some(r => r.id === 'agent-plate') };
+    return box && { box, grid: stats.grid, plate: stats.hudRegions.some(r => r.id === 'agent-plate'),
+      handle: stats.hudRegions.find(r => r.id === 'handle'), vitals: stats.hudRegions.find(r => r.id === 'profile-stats') };
   });
-  const { box, grid, plate } = await wait(badge);
+  const checkGuide = ({box, handle, vitals}) => {
+    assert.ok(handle && box.x >= handle.x + handle.w, 'the donkey clears the right edge of the handle');
+    if (vitals) assert.ok(vitals.x >= box.x + box.w, 'the vitals clear the ears');
+  };
+  const linked = await wait(badge);
+  checkGuide(linked);
+  const { box, grid, plate } = linked;
   assert.equal(plate, false);
   assert.ok(box.x >= 0 && box.x + box.w < grid.width/2 && box.y > grid.height/2 && box.y + box.h <= grid.height);
   await shot('1-linked');
@@ -71,8 +78,10 @@ try {
   assert.ok(Array.isArray(seen.nearby));
   const from = { x: seen.you.x, z: seen.you.z };
   const to = { x: from.x + 3, z: from.z };
-  const walked = await call('walkTo', to, { within: 1, seconds: 15 });
-  await shot('2-flying');
+  const walking = call('walkTo', to, { within: 1, seconds: 15 });
+  if (shots) { await delay(200); await shot('2-flying'); }
+  const walked = await walking;
+  checkGuide(await badge());
   assert.equal(walked.ok, true, `the walk: ${JSON.stringify(walked)}`);
   const after = await call('state');
   assert.ok(Math.hypot(after.you.x - to.x, after.you.z - to.z) <= 1.6, `stood at ${after.you.x}, ${after.you.z}`);
@@ -87,6 +96,7 @@ try {
       const active = await badge();
       return active && active.grid.height > active.grid.width;
     });
+    checkGuide(await badge());
     await shot('portrait');
   }
   // esc at the page takes the stick back, and the lane ends.

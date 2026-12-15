@@ -37,7 +37,15 @@ const ease = t => t*t*(3 - 2*t);
 const depth = -.64;
 const ticks = seconds => Math.round(seconds / DT);
 
+// Public #paintings from the AC Mime image/png board. Keep each credit
+// with its code so a late join or a replay sees the room's original pick.
+export const ballGallery = [
+  ['qpu','@q13R608tx'], ['nrh','@Maelyn'], ['283','@wumbus'],
+  ['bxb','@q13R608tx'], ['3sf','@m005e'], ['ugv','@jeffrey'],
+].map(([code,artist])=>({code,artist}));
+
 export function createBowlSoccer(match) {
+  let painting = Math.floor(Math.random()*ballGallery.length);
   const physics = createBowlBall(match);
   const { ball } = physics;
   const park = () => Object.assign(ball, { x:x+s*depth, y:y+c*depth, z, vx: 0, vy: 0, vz: 0 });
@@ -50,11 +58,12 @@ export function createBowlSoccer(match) {
     ball,
     get kicked() { return cue === 'kick'; },
     get panels() { return { phase, serve:opening, goal:opening,
-      ...(phase !== 'ready' && {scheme:'soccer', winner, startedAt,
+      ...(phase !== 'ready' && {scheme:'soccer', winner, startedAt, painting:ballGallery[painting],
         ...(phase === 'scored' || phase === 'close' || phase === 'drop' ? {endedAt:entry.tick} : {})}),
       ...(cue && {cue}) }; },
     open(p) {
       if (phase !== 'ready' || !atServe(p)) return false;
+      painting = (painting+1)%ballGallery.length;
       startedAt = match.tick || 0;
       change('countdown');
       return true;

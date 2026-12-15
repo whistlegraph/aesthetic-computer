@@ -90,3 +90,22 @@ test('pixel coverage has a soft, porous rim, changes over time and clears at zer
   const coverage = new Set(Array.from({length:64}, (_,i) => sample(.5,.75,.12,.04,i)[3]));
   assert.equal(coverage.size, 2);
 });
+
+test('the offshore fire has an emissive base and a cooler plume that thins downwind', async () => {
+  const { fireColumn, cloudPixel } = await import('../smoke.mjs');
+  const seconds = 1797206400;
+  const mesh = fireColumn(seconds, 1);
+  assert.equal(mesh.length, 2*18);
+  assert.deepEqual(fireColumn(seconds+32, 1), mesh);
+  const at = (t,x,y,day = 1) => {
+    const code = -fireColumn(seconds+t, day)[3]-8;
+    return cloudPixel(Math.floor(code)/24, (code%1-.125)/.75, x, y, 0, 0, new Float32Array(4));
+  };
+  const core = at(0,0,0,0), smoke = at(0,.2,.6);
+  assert.ok(core[0]>.95 && core[1]>.95 && core[2]<.6 && core[3]>.98);
+  assert.ok(smoke[0]<.35 && smoke[0]<smoke[2] && smoke[3]>.15);
+  assert.ok(smoke[0]>at(0,.2,.6,0)[0]);
+  assert.equal(at(0,.45,1)[3],0);
+  assert.equal(at(0,-.33,.6)[3],0);
+  assert.notDeepEqual(at(.33,.2,.6), smoke);
+});

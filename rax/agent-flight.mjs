@@ -31,12 +31,15 @@ export function fitAnswer(result, max = ANSWER_BYTES) {
   return size(out) <= max ? out : { ok: false, error: 'the answer was too long' };
 }
 
-export function createAgentFlight({ api, send }) {
-  let flying = false;
+export function createAgentFlight({ api, send, now = () => performance.now() }) {
+  let flying = false, visibleUntil = 0;
+  const active = new Set();
 
   function reset() {
     if (!flying) return;
     flying = false;
+    active.clear();
+    visibleUntil = 0;
     try { api.stop(); } catch {}
   }
 
@@ -53,8 +56,16 @@ export function createAgentFlight({ api, send }) {
       return;
     }
     const list = Array.isArray(args) ? args.slice(0, 2) : [];
+    // Passive state polls must not keep the guide running between asks.
+    const command = !['state', 'stats', 'describe', 'stop'].includes(verb);
+    const call = {};
+    if (command) {
+      active.add(call);
+      visibleUntil = now() + 480; // one stride for a quick action
+    }
     let result;
     try { result = await api[verb](...list); } catch (error) { result = { ok: false, error: String(error?.message || error).slice(0, 200) }; }
+    active.delete(call);
     send({ type: 'agent-done', id, result: fitAnswer(result) });
   }
 
@@ -72,5 +83,7 @@ export function createAgentFlight({ api, send }) {
     release,
     reset,
     flying: () => flying,
+    working: board => flying && (active.size > 0 || now() < visibleUntil ||
+      !!board?.asks?.some(a => a.status === 'working' || a.status === 'retrying')),
   };
 }

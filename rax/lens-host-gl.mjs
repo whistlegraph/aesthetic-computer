@@ -17,7 +17,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 //     with a whole alpha and comes out as it is written;
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
-import { DECK_MIRROR_LAYER, flagstoneLightShader } from './platform-material.mjs';
+import { DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
@@ -112,6 +112,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
 }
 ${flagstoneLightShader(false)}
 ${flagstoneGroundShader(false)}
+${ballRubberShader(false)}
 ${marbleNormalShader(false)}
 ${glassShader(false)}
 ${cloudShader(false)}
@@ -166,7 +167,7 @@ void main() {
     outColor = cloudPixel(c.r, c.gb, gl_FragCoord.xy);
     if (outColor.a <= 0.) discard;
     float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
-    outScreen = vec4(0., hi, 0., (nv - hi) * 255.);
+    outScreen = vec4(step(.06, outColor.r - outColor.b), hi, 0., (nv - hi) * 255.);
     return;
   }
   bool textured = c.b > 7.5;
@@ -191,8 +192,15 @@ void main() {
     if (any(lessThan(uv, vec2(-.001))) || any(greaterThan(uv, vec2(1.001)))) t = fract(uv);
     t = clamp(t, vec2(0.), vec2(1.));
     vec4 texel = textureLod(pictures, vec3(t * scales[at], float(at)), 0.);
-    if (texel.a < .5) discard;
-    c *= daylight && screen < .5 ? (vec3(.70) + .48*texel.rgb - .31*dot(texel.rgb,vec3(.2126,.7152,.0722))) : texel.rgb;
+    bool ball = uv.x < -62. && uv.x > -65. && uv.y < -62. && uv.y > -65.;
+    if (!ball && texel.a < .5) discard;
+    if (ball) {
+      float grain = rubber(uv,uvDX,uvDY,stoneDX,stoneDY,eyePoint,lamp);
+      c = min(vec3(1.),c*mix(vec3(.18,.08,.30),texel.rgb,texel.a)*grain);
+      bevel = 0.;
+    } else {
+      c *= daylight && screen < .5 ? (vec3(.70) + .48*texel.rgb - .31*dot(texel.rgb,vec3(.2126,.7152,.0722))) : texel.rgb;
+    }
     if (!daylight && at == flagstone) {
       float hu = textureLod(pictures,vec3(fract(uv+vec2(1./256.,0.))*scales[at],float(at)),0.).a-texel.a;
       float hv = textureLod(pictures,vec3(fract(uv+vec2(0.,1./256.))*scales[at],float(at)),0.).a-texel.a;

@@ -1,8 +1,7 @@
 // The wave and drain are in the same deck coordinates as the skaters.
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
-import { screen } from './project.mjs';
-import { model } from './paint.mjs';
+import { fireColumn } from './smoke.mjs';
 import { DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
@@ -317,24 +316,16 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   }
 }
 
-// Tapered tongues with a hot foot and a cooler windblown tip.
-// Use the lens's self-lit pass so the fire stays bright at night.
-const flame = screen(model(({ tri }) => {
-  const base = [[-1,0,-.6],[1,0,-.6],[1,0,.6],[-1,0,.6]];
-  for (let i=0; i<4; i++)
-    tri(base[i], base[(i+1)%4], [1.1,3.6,0], [0xffed77,0xff980b,0xf43507]);
-}));
-
-// At this distance the ocean grid filters out the swells. Root each
-// flame in the mean sea plane as the bowl rolls and turns underneath.
-export function drawWaterFire(draw, course, seconds) {
+// Draw the far side first. Each column includes its own hot base and the
+// cooling plume downwind. Keep the feet fixed in sea space as the bowl turns.
+const fires = [[-18,495,89,7.3], [18,490,76,17.8], [0,486,125,0]];
+export function drawWaterFire(draw, course, seconds, daylight = 1) {
   const {right, forward, spin, pitch, roll, drift, heave} = course;
   const yaw = -spin*Math.PI/180;
-  for (let i=-6; i<=6; i++) {
-    const x = i*5 - drift[0], z = 490 + 5*Math.sin(i*2.3) - drift[1];
-    const flicker = Math.sin(seconds*7+i*13.7) + .5*Math.sin(seconds*11-i);
-    const size = (11 - Math.abs(i)*1.15) * (1 + .23*flicker);
-    draw(flame, right[0]*x + forward[0]*z,
+  for (const [east,north,height,phase] of fires) {
+    const x = east - drift[0], z = north - drift[1];
+    const size = height*(1+.012*Math.sin(seconds*1.8+phase));
+    draw(fireColumn(seconds+phase,daylight), right[0]*x + forward[0]*z,
       SHIP_SEA.level + heave + right[1]*x + forward[1]*z,
       right[2]*x + forward[2]*z, yaw, pitch, size, roll, false);
   }

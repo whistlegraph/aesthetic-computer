@@ -97,3 +97,40 @@ test('perf is a call the tab runs, and its answer fits the socket', async () => 
   assert.equal(done.result.pace.fps, 41.4);
   assert.ok(JSON.stringify(done.result).length <= ANSWER_BYTES);
 });
+
+test('the guide distinguishes idle polling, active asks, quick actions and concurrent calls', async () => {
+  let at = 0, finish;
+  const board = status => ({ asks: [{ status }] });
+  const api = {
+    state: () => ({}),
+    jump: () => ({ok:true}),
+    walkTo: () => new Promise(resolve => { finish = resolve; }),
+  };
+  const f = createAgentFlight({ api, send() {}, now: () => at });
+  assert.equal(f.working(board('working')), false);
+  f.hear({ type:'agent-flying' });
+  f.hear({ type:'agent-do', verb:'state' });
+  await settle();
+  for (const status of ['queued','paused','approval','done','failed','stopped'])
+    assert.equal(f.working(board(status)),false,status);
+  for (const status of ['working','retrying']) assert.equal(f.working(board(status)),true,status);
+  f.hear({ type:'agent-do', verb:'jump' });
+  await settle();
+  assert.equal(f.working(),true);
+  at = 500;
+  assert.equal(f.working(),false);
+  f.hear({ type:'agent-do', verb:'walkTo' });
+  f.hear({ type:'agent-do', verb:'jump' });
+  await settle();
+  at = 2000;
+  assert.equal(f.working(),true);
+  finish({ok:true});
+  await settle();
+  assert.equal(f.working(),false);
+  f.hear({ type:'agent-do', verb:'walkTo' });
+  f.reset();
+  f.hear({ type:'agent-flying' });
+  assert.equal(f.working(),false);
+  finish({ok:true});
+  await settle();
+});

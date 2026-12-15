@@ -153,6 +153,8 @@ test('each serve starts a new race and only the final kick wins', () => {
   };
   assert.ok(game.open({alive:true,x:-10.2,y:CFG.eyeHeight,z:SERVE.z}));
   assert.equal(game.panels.phase,'countdown');
+  const firstPrint = game.panels.painting;
+  assert.ok(firstPrint.artist.startsWith('@'));
   for(let i=1;i<3*HZ;i++) {
     game.step();
     assert.ok(['countdown','open'].includes(game.panels.phase));
@@ -165,12 +167,14 @@ test('each serve starts a new race and only the final kick wins', () => {
   kick(1);
   kick(0);
   advance('drop');
+  assert.deepEqual(game.panels.painting,firstPrint);
   assert.equal(game.panels.winner, 0);
   advance('scored');
   assert.equal(game.panels.winner, 0);
   advance('ready');
   assert.ok(game.open({alive:true,x:-10.2,y:CFG.eyeHeight,z:SERVE.z}));
   advance('pop');
+  assert.notEqual(game.panels.painting.code,firstPrint.code);
   assert.equal(game.panels.winner, null);
   advance('play');
   shot();
@@ -190,5 +194,26 @@ test('RAX BALL holds its roll at rest and stays visible in moonlight', async () 
   for (let n=0;n<moved.length;n+=6) {
     assert.ok(Math.abs(Math.hypot(...moved.subarray(n,n+3))-BALL.r)<.004);
     for(let c=n+3;c<n+6;c++) assert.ok(moved[c]>=base[c]*.44);
+  }
+});
+
+
+test('bright rubber and painting highlights never encode a transparency flag', async () => {
+  const {raxBall,rollingBall,ballSwatch} = await import('../soccer-panels.mjs');
+  const {ballGallery} = await import('../bowl-soccer.mjs');
+  const {skinOf} = await import('../skin.mjs');
+  for (const {code} of ballGallery) {
+    const rgba = new Uint8ClampedArray(12*12*4);
+    ballSwatch(code)(rgba,12,12);
+    assert.ok(rgba.every((c,i)=>i%4!==3 || c===255));
+    assert.ok(new Set(rgba).size>3);
+  }
+  const shell=raxBall(12), print=raxBall(12,15), roll=rollingBall(shell);
+  const eye={x:0,y:1,z:0};
+  for (const surface of [shell,print]) {
+    const mesh=roll({x:0,y:0,z:0},0,eye,eye,1,surface);
+    assert.ok(skinOf(mesh).includes(12));
+    if (surface===print) assert.ok(skinOf(mesh).includes(15));
+    assert.ok(mesh.every((v,i)=>i%6<3 || v>=0 && v<1.5));
   }
 });

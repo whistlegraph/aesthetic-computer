@@ -15,7 +15,7 @@ import { strokeWGSL } from './hud-strokes.mjs';
 // the view writes its overlays a whole unit nearer than anything in the
 // world (z below -0.5 in the stream; project.mjs `under`).
 export { unlens, lensWide } from './planet.mjs';
-import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader } from './platform-material.mjs';
+import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
@@ -105,6 +105,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
 // is not drawn at all, so a painting's empty parts are holes.
 ${flagstoneLightShader(true)}
 ${flagstoneGroundShader(true)}
+${ballRubberShader(true)}
 ${marbleNormalShader(true)}
 ${glassShader(true)}
 ${cloudShader(true)}
@@ -160,6 +161,8 @@ ${seaWireShader(true)}
   if (c.r < -8.) {
     out.color = cloudPixel(c.r, c.gb, in.position.xy);
     if (out.color.a <= 0.) { discard; }
+    // Fire emits through the haze. Cool smoke and spray still take the sky tint.
+    out.screen.r = step(.06, out.color.r - out.color.b);
     let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
     out.screen.g = floor(nv * 255.) / 255.;
     out.screen.a = (nv - out.screen.g) * 255.;
@@ -188,9 +191,16 @@ ${seaWireShader(true)}
     if (any(uv < vec2f(-.001)) || any(uv > vec2f(1.001))) { t = fract(uv); }
     t = clamp(t, vec2f(0.), vec2f(1.));
     let tex = textureSampleLevel(pictures, pixel, t * s, clamp(at, 0, ${TEXTURE_LAYERS - 1}), 0.);
-    if (tex.a < .5) { discard; }
+    let ball = uv.x < -62. && uv.x > -65. && uv.y < -62. && uv.y > -65.;
+    if (!ball && tex.a < .5) { discard; }
     let flatMaterial = layer.daylight > .5 && out.screen.r < .5;
-    c *= select(tex.rgb, (vec3f(.70) + .48*tex.rgb - .31*dot(tex.rgb,vec3f(.2126,.7152,.0722))), flatMaterial);
+    if (ball) {
+      let grain = rubber(uv,uvDX,uvDY,stoneDX,stoneDY,eyePoint,layer.lamp);
+      c = min(vec3f(1.),c*mix(vec3f(.18,.08,.30),tex.rgb,tex.a)*grain);
+      bevel = 0.;
+    } else {
+      c *= select(tex.rgb, (vec3f(.70) + .48*tex.rgb - .31*dot(tex.rgb,vec3f(.2126,.7152,.0722))), flatMaterial);
+    }
     if (layer.daylight < .5 && at == i32(layer.flagstone)) {
       let hu = textureSampleLevel(pictures,pixel,fract(uv+vec2f(1./256.,0.))*s,at,0.).a-tex.a;
       let hv = textureSampleLevel(pictures,pixel,fract(uv+vec2f(0.,1./256.))*s,at,0.).a-tex.a;

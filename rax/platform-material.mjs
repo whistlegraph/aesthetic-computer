@@ -242,3 +242,30 @@ export function stoneCoordinates(b, rows) {
   rows[i + 2] = dz;
   rows[i + 3] = b.zMin - u[1] * dz;
 }
+
+// A staggered field of rounded rubber studs. Differentiate the height in
+// material space and transform that slope to the eye using screen derivatives.
+// Both backends skip the relief when a stud covers less than two pixels.
+export function ballRubberShader(wgsl) {
+  const v = wgsl ? 'vec3f':'vec3', p = wgsl ? 'vec2f':'vec2';
+  const f = wgsl ? 'let':'float', v2 = wgsl ? 'let':p, v3 = wgsl ? 'let':v;
+  const signature = wgsl
+    ? 'fn rubber(uv:vec2f, ux:vec2f, uy:vec2f, dx:vec3f, dy:vec3f, eye:vec3f, sun:vec3f) -> f32'
+    : 'float rubber(vec2 uv, vec2 ux, vec2 uy, vec3 dx, vec3 dy, vec3 eye, vec3 sun)';
+  return signature + ` {
+    ${f} footprint = 30.*max(length(ux),length(uy));
+    if (footprint >= .50) { return 1.; }
+    ${v2} grid = uv*30.;
+    ${v2} q = fract(grid + ${p}(fract(floor(grid.y)*.5),0.)) - ${p}(.5);
+    ${v2} slope = -.65*q*max(0.,1.-5.*dot(q,q));
+    ${v3} area = cross(dx,dy);
+    ${f} mag = max(length(area),1e-10);
+    ${v3} axis = area/mag;
+    ${v3} n = -sign(dot(axis,eye))*axis;
+    ${v3} grad = (cross(dy,axis)*dot(slope,ux)+cross(axis,dx)*dot(slope,uy))/mag;
+    ${v3} b = normalize(n-grad/max(1.,length(grad)*2.));
+    ${f} sheen = max(0.,dot(reflect(normalize(eye),b),sun));
+    ${f} relief = .65*dot(b-n,sun) + .19*pow(sheen,16.);
+    return 1.+relief*(1.-smoothstep(.22,.50,footprint));
+  }`;
+}

@@ -1,4 +1,4 @@
-// Render a plume on the stage, then place it on each side of the radio cabinet.
+// Render a plume on the stage, then place it on each side of an opaque cabinet.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -31,13 +31,24 @@ try {
       localStorage.setItem('rax:glaze','off');
       const { createView } = await import('./view.mjs'), { STAGE, HZ } = await import('./world.mjs');
       const canvas = document.querySelector('canvas'), view = await createView(canvas);
+      const {model} = await import('./paint.mjs'), {voyage} = await import('./bowl-ship.mjs');
+      const windSeconds = Date.UTC(2026,11,14)/1000+40;
+      // The bare bowl no longer includes the radio. Stage a fixed occluder instead.
+      view.stage([{model:model(({box})=>box(0,0,0,.5,1.2,1.2,0x395481,0x2a364b,0x7182a2)),x:7.8,y:1.1,z:1.5}]);
       performance.now = () => 2000;
+      window.fire = (sunAt) => {
+        const {right,up,forward,drift,heave} = voyage(windSeconds);
+        const [x,y,z] = forward.map((v,i)=>v*(490-drift[1])-right[i]*drift[0]+up[i]*43);
+        const camera = {x:0,y:18,z:0,yaw:Math.atan2(x,z)*180/Math.PI,
+          pitch:Math.atan2(y-18+heave,Math.hypot(x,z))*180/Math.PI,focalLength:64};
+        view.render({camera,roof:true,roomKey:STAGE,bare:true,shadows:false,windSeconds,sunAt});
+      };
       window.frame = (age, pos, close = false) => {
         const at = close ? {x:pos,y:.75,z:1.5} : {x:3,y:.2,z:1};
         const fx = {effect:'smoke', start:60, end:60 + HZ * 4.5, at, wind: close ? {x:0,y:0,z:0} : {x:.7,y:0,z:0}};
         const camera = close ? {x:5.25,y:1.1,z:1.5,yaw:90,pitch:0} : {x:3,y:1.8,z:-4,yaw:0,pitch:-3};
         view.render({camera, roof:true, roomKey:STAGE, bare:true, shadows:false,
-          worldTime:1 + Math.max(0, age), nadeEffects:age > 0 ? [fx] : []});
+          windSeconds,worldTime:1 + Math.max(0, age), nadeEffects:age > 0 ? [fx] : []});
       };
     },engine);
     assert.equal(await page.locator('canvas').first().getAttribute('data-engine'),engine);
@@ -64,6 +75,13 @@ try {
     assert(plume.pixels > 900 && plume.shades > 28 && evolution.pixels > 700);
     assert(exposed > 500 && cover < exposed * .1, 'foreground cabinet retains its pixels');
     assert(cabinet(inside) > 500, 'the cloud remains visible while flying through its center');
+    for (const sun of [.34,.84]) {
+      await page.evaluate(sun=>window.fire(sun),sun);
+      const {data}=PNG.sync.read(await page.screenshot());
+      let flame=0;
+      for(let i=0;i<data.length;i+=4) if (data[i]>200 && data[i]-data[i+2]>110) flame++;
+      assert.ok(flame>300,engine+' visible offshore fire at sun '+sun+' ('+flame+' pixels)');
+    }
     assert.deepEqual(errors,[]);
     await page.close();
   }

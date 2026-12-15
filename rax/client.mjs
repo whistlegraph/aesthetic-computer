@@ -1916,6 +1916,7 @@ let gate = null;
 // 📱 Signed out and looking on, a phone can sign this tab in (pair-desk.mjs).
 const pairDesk = createPairDesk();
 let gamepad;
+let guestLogin = 'title', guestPair = null;
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
 let members = [], roomSpectators = 0;
 const wristFrames = new Map();
@@ -2773,7 +2774,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
-    ghostOf, guestMode, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    ghostOf, guestMode, guestLogin, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -7071,6 +7072,16 @@ function step(now, xr) {
   const sticksNow = sheetOpen && !!(gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY);
   if ((!sfx.ready && sticksNow && !sticksMoving) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
   sticksMoving = sticksNow;
+  if (!guestInBowl() || !controller.id || !sheetOpen) guestLogin = 'title';
+  else if (guestPair && !guestPair.userCode && !typing() && !radial.open && !down && !xr && !film) {
+    if (gamepad.select) {
+      guestLogin = 'scan';
+      gamepad.jump = gamepad.select = gamepad.hold = false;
+    } else if (gamepad.cancel) {
+      guestLogin = guestLogin === 'scan' ? 'title' : 'watch';
+      gamepad.cancel = gamepad.backHeld = false;
+    }
+  }
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
   // Tapping Start opens wrist history. Holding it leaves for the prompt.
   {
@@ -7116,7 +7127,10 @@ function step(now, xr) {
         if (canSwitch) { if (seat >= 0) takeDrone(); else takeBody(); }
       } else if (gamepad.cameraRelease) {
         cameraHeldAt = null;
-        if (seat < 0) {} // (🚁 no view from behind a drone, 2026-12-10, @jeffrey: "make sure drones can't go into third person anymore")
+        if (guestInBowl() && padCameraRelease && guestLogin !== 'scan') {
+          guestLogin = 'watch';
+          nextGuestShot();
+        } else if (seat < 0) {} // (🚁 no view from behind a drone, 2026-12-10, @jeffrey: "make sure drones can't go into third person anymore")
         else if (vehicleAction()) bikeQueued = true;
         else if (padCameraRelease) chooseThird(!third);
       }
@@ -8745,14 +8759,15 @@ function step(now, xr) {
     spectator: seat < 0 && !watchOnly && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
-    pair: pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
+    pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
+    guestLogin: bowlGuest && !globalThis.liveSubjectSeat && controller.id ? guestLogin : null,
     controller: controller.id,
     padLayout: controller.layout,
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { colour: selfMember?.handle ? ownPadColour : undefined, battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && ((sheetOpen && sheetShown) || blueprint),
     missionBoard,
-    agents: agentLink.agents, agentFlying: agentFlight.flying(), roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, agentFlying: agentFlight.flying(), agentWorking: agentFlight.working(missionBoard), roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,

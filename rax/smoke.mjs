@@ -158,9 +158,62 @@ export function mistCap(seconds,seed,daylight,alpha) {
   return cloudCap(MIST_PHASE+light*32+phase,alpha*.16);
 }
 
+// Keep this band above mist (512..760). The clock wraps every 32 seconds.
+// Integer harmonics meet at the wrap, even when replaying an old frame.
+const FIRE_PHASE = 768;
+// A narrow foot and a wider crown bound the plume. The red tag uses the
+// same layout as the other clouds, with daylight in the fractional field.
+const fireTemplate = (() => {
+  const vertex = (x,y) => [x,y,0,0,x,y];
+  const a=vertex(-.35,0), b=vertex(.35,0), c=vertex(.93,1), d=vertex(-.35,1);
+  return new Float32Array([...a,...b,...c,...a,...c,...d]);
+})();
+export function fireColumn(seconds, daylight) {
+  const tick = ((Math.floor(seconds*24)%768)+768)%768;
+  const marker = -8 - FIRE_PHASE*24 - tick - .125 - .75*daylight;
+  const mesh = fireTemplate.slice();
+  for (let i=3; i<mesh.length; i+=6) mesh[i] = marker;
+  return mesh;
+}
+
+// In the distant view, integrate each column as one optical thickness.
+// Low-frequency eddies steer both fields. Fine flame detail rises faster
+// and cools into a slower, spreading layer of soot.
+function firePixel(time, daylight, u, y, out) {
+  const t = time * Math.PI/16;
+  const x = u-y*(.12+.34*y);
+  const curl = Math.sin(13*x+18*y-7*t);
+  const roll = Math.sin(31*x-28*y+11*t+2.1*curl);
+  const puff = Math.sin(38*x+52*y-21*t+2.8*roll);
+  const ash = Math.sin(91*x-94*y+35*t+3*puff);
+  const flow = .46*curl+.3*roll+.17*puff+.07*ash;
+  const w = x + (.009+.14*y*y)*flow;
+  const width = .12+.21*y;
+  const cloud = Math.max(0,1-(w/width)**2);
+  const soot = cloud*cloud*(1-y)**2*(3.2+2*flow)*Math.min(1,y*10);
+  const density = (.035+daylight*(.155+.10*flow+.12*y))*(1-.38*cloud);
+  if (y>.48) {
+    const a = 1-Math.exp(-2.8*soot);
+    out[0]=out[1]=density; out[2]=density+.025; out[3]=a<.013 ? 0 : a;
+    return out;
+  }
+  const tongue = Math.sin(91*w-23*y+22*t+.55*puff);
+  const tip = Math.sin(173*w-59*y+47*t+1.4*tongue);
+  const fuel = 1.01-3.35*y-4.95*Math.abs(w)+.24*flow+.20*tongue+.115*tip;
+  const hot = Math.max(0,Math.min(1,fuel*1.55));
+  const glow = Math.exp(-13*y-48*w*w);
+  const a = 1-Math.exp(-5*hot-2.8*soot-.95*glow);
+  out[0] = Math.min(1,density+4.8*hot+1.25*glow);
+  out[1] = Math.min(1,density+1.14*hot**2+.22*glow);
+  out[2] = Math.min(1,density+.025+.44*hot**5);
+  out[3] = a<.013 ? 0 : a;
+  return out;
+}
+
 // Software counterpart of the two lens fragments. The rasterizer supplies the
 // same interpolated local coordinates and performs its regular scene depth test.
 export function cloudPixel(t, strength, x, y, pixelX, pixelY, out) {
+  if (t >= FIRE_PHASE) return firePixel(t-FIRE_PHASE,strength,x,y,out);
   x *= 2; y *= 2;
   const bend = Math.sin(x * 3.1 + y * 1.8 + t * .63);
   const roll = Math.sin(y * 4.9 - x * 1.7 - t * .9 + 2.2 * bend);
@@ -191,6 +244,36 @@ export function cloudShader(wgsl) {
     ${f} code = -mark - 8.;
     ${f} t = floor(code) / 24.;
     ${f} strength = clamp((fract(code) - .125) / .75, 0., 1.);
+    if (t >= ${FIRE_PHASE}.) {
+      ${f} phase = (t - ${FIRE_PHASE}.) * .19634954;
+      ${f} h = p.y;
+      ${f} u = p.x-h*(.12+.34*h);
+      ${f} curl = sin(13.*u+18.*h-7.*phase);
+      ${f} turn = sin(31.*u-28.*h+11.*phase+2.1*curl);
+      ${f} puff = sin(38.*u+52.*h-21.*phase+2.8*turn);
+      ${f} ash = sin(91.*u-94.*h+35.*phase+3.*puff);
+      ${f} flow = .46*curl+.3*turn+.17*puff+.07*ash;
+      ${f} w = u+(.009+.14*h*h)*flow;
+      ${f} radius = w/(.12+.21*h);
+      ${f} cloud = max(0.,1.-radius*radius);
+      ${f} soot = cloud*cloud*(1.-h)*(1.-h)*(3.2+2.*flow)*min(1.,h*10.);
+      ${f} gray = (.035+strength*(.155+.10*flow+.12*h))*(1.-.38*cloud);
+      if (h > .48) {
+        ${f} haze = 1.-exp(-2.8*soot);
+        if (haze < .013) { return ${vec4}(0.); }
+        return ${vec4}(gray,gray,gray+.025,haze);
+      }
+      ${f} tongue = sin(91.*w-23.*h+22.*phase+.55*puff);
+      ${f} tip = sin(173.*w-59.*h+47.*phase+1.4*tongue);
+      ${f} fuel = 1.01-3.35*h-4.95*abs(w)+.24*flow+.20*tongue+.115*tip;
+      ${f} hot = clamp(fuel*1.55,0.,1.);
+      ${f} glow = exp(-13.*h-48.*w*w);
+      ${f} opacity = 1.-exp(-5.*hot-2.8*soot-.95*glow);
+      if (opacity < .013) { return ${vec4}(0.); }
+      return ${vec4}(min(1.,gray+4.8*hot+1.25*glow),
+        min(1.,gray+1.14*hot*hot+.22*glow),
+        min(1.,gray+.025+.44*hot*hot*hot*hot*hot),opacity);
+    }
     ${f} x = p.x * 2.;
     ${f} y = p.y * 2.;
     ${f} bend = sin(x * 3.1 + y * 1.8 + t * .63);
