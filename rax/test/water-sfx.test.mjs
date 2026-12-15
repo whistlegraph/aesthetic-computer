@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BubbleBank, bubbleImpulse, cloudFrequency } from '../water-sfx.mjs';
+import { BubbleBank, WaterSynth, bubbleImpulse, cloudFrequency } from '../water-sfx.mjs';
 
 const rate = 48000;
+function randomSource(seed = 738) {
+  return ()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32;
+}
 function bankAt(hz) {
-  let seed = 738;
-  return new BubbleBank(hz,()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32);
+  return new BubbleBank(hz,randomSource());
 }
 const rms = samples => Math.sqrt(samples.reduce((s,v)=>s+v*v,0)/samples.length);
 const crossings = x => x.reduce((n,v,i)=>n+(v>0 && x[i-1]<=0),0);
@@ -55,5 +57,46 @@ test('impacts vary at the same force, fall silent and stay below the recorded co
       assert.ok(level>.00005 && level<.01,kind+' '+level);
       assert.ok(rms(a.slice(-hz*.01))<level*.002);
     }
+  }
+});
+
+test('water textures vary with pressure, depth and the gesture',()=>{
+  const synth = new WaterSynth(randomSource());
+  for(const [kind,depth] of [['step',.04],['step',.21],['step',.6],['stroke',.4],['jump',.3],['entry',.8]]) {
+    const play = power=>synth.render({kind,depth,power});
+    const soft = play(.12), hard = play(.94), next = play(.94);
+    assert.ok(rms(hard)>rms(soft)*1.5,kind);
+    assert.ok(hard.every(x=>Number.isFinite(x) && Math.abs(x)<.3));
+    assert.ok(hard.some((x,i)=>i<next.length && Math.abs(x-next[i])>.005));
+    assert.equal(Math.abs(hard.at(-1)),0);
+  }
+  assert.equal(synth.sheets.size,5);
+  const step = depth=>synth.render({kind:'step',power:.7,depth});
+  assert.ok(step(.05).length<step(.6).length);
+  assert.equal(synth.sheets.size,5);
+});
+
+test('a plunge starts with heavy displacement and sheds lighter spray',()=>{
+  const synth = new WaterSynth(randomSource());
+  const x = synth.render({kind:'entry',depth:.8,power:1});
+  function energy(start) {
+    const part = x.subarray(start*synth.rate,(start+.38)*synth.rate);
+    const delta = part.slice(1).map((v,i)=>v-part[i]);
+    return {level:rms(part), brightness:rms(delta)/rms(part)};
+  }
+  const early = energy(.08), spray = energy(.89);
+  assert.ok(early.level>spray.level);
+  assert.ok(spray.brightness>early.brightness*1.4);
+});
+
+test('the looping breaker and drain use short, continuous noise beds',()=>{
+  const synth = new WaterSynth(randomSource());
+  for (const name of ['wave','drain']) {
+    const x = synth.bed(name);
+    const level = rms(x);
+    assert.ok(level>.03 && level<.12);
+    assert.ok(x.every(v=>Math.abs(v)<.8));
+    assert.ok(Math.abs(x.at(-1)-x[0])<level*2);
+    assert.ok(rms(x.subarray(0,1200))>level*.4);
   }
 });

@@ -2,7 +2,7 @@ The crouched monowheel rev uses a 0.94-second excerpt of “Chainsaw” by Augus
 
 The skateboard’s park-wheels.wav is the two-second wheel loop rendered from Oskiewar’s [native skate sound](../../xbox/runtime/include/ac/skate_sound.hpp) at 48 kHz. The wheel-roll mix and the monowheel’s four-note electric hum follow the park’s updateSkateAudio and updateMotorAudio in revision 345da52aff, with Rax’s room clock keeping the beat.
 
-`water.mp3` combines mono excerpts from these [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) field recordings. The cuts were filtered, leveled and faded before encoding.
+The water synth uses octave levels and timing measured from the reference file `water.mp3`. Rax generates the audio during play. The file combines mono excerpts from these [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) field recordings. The cuts were filtered, leveled and faded before encoding.
 
 | Water | Recording |
 | --- | --- |

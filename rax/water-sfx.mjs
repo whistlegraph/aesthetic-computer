@@ -122,3 +122,202 @@ export class BubbleBank {
     return samples;
   }
 }
+
+// Measured envelopes from sounds/water.mp3 (credits in sounds/CREDITS.md).
+// Rows are seconds and RMS x 1000 in octaves centred on 110 Hz through
+// 7 kHz. These control turbulent motion independently of ringing bubbles.
+// In particular the bass of a plunge dies away before its spray lands.
+const profiles = {
+  step: [
+    [0,    3, 4, 6,13,12, 6, 5],
+    [.045,16,27,42,64,69,41,36],
+    [.105, 6,10,21,49,68,37,43],
+    [.18,  3, 4, 5,21,42,23,15],
+    [.255, 2, 2, 3, 7, 9, 5, 4],
+    [.37,  0, 0, 0, 0, 0, 0, 0],
+  ],
+  wade: [
+    [0,    4, 5, 6,10,22,12, 6],
+    [.035,14,25,18,36,116,81,15],
+    [.105,10,18,20,23,26,29, 9],
+    [.175, 9,10, 9,14,14,18, 6],
+    [.26, 10,14,13,21,45,36,10],
+    [.36,  9,11,13,31,31,26, 7],
+    [.49,  0, 0, 0, 0, 0, 0, 0],
+  ],
+  stroke: [
+    [0,    4, 2, 8,10,21,12, 2],
+    [.065, 5, 5,31,39,39,52, 7],
+    [.15,  6, 8,40,82,59,55, 9],
+    [.3,   6, 5,20,45,30,39, 8],
+    [.44,  6, 6,31,41,44,56,12],
+    [.6,   0, 0, 0, 0, 0, 0, 0],
+  ],
+  jump: [
+    [0,    2, 3, 8,15,14,15,10],
+    [.09,  6,10,41,62,46,30,27],
+    [.18,  4, 8,27,36,34,28,17],
+    [.32,  2, 3, 6, 9, 8, 6, 3],
+    [.54,  4, 4,13,21,16,16, 7],
+    [.76,  0, 0, 0, 0, 0, 0, 0],
+  ],
+  entry: [
+    [0,   20,21,13,16,15,17,26],
+    [.08, 34,44,30,28,30,34,39],
+    [.29, 25,30,25,22,22,21,21],
+    [.52, 28,38,36,21,20,21,24],
+    [.87,  5,11,16,21,26,31,34],
+    [1.24, 2, 6,12,15,18,22,18],
+    [1.8,  2, 3, 6, 7, 9, 9, 8],
+    [2.16, 0, 0, 0, 0, 0, 0, 0],
+  ],
+};
+const gains = {step:.104,wade:.14,stroke:.093,jump:.16,entry:.20};
+
+// The same short, windowed grains feed every contact. A cascade of two
+// bandpasses colours each grain. Spend more cycles on low frequencies,
+// keep the fine droplets short, and normalize energy before mixing.
+function octave(rate, band, random) {
+  const w = tau * 110 * 2**band / rate;
+  const alpha = Math.sin(w)/2, a = 2*Math.cos(w)/(1+alpha);
+  const b = (1-alpha)/(1+alpha), c = alpha/(1+alpha);
+  const n = Math.round(rate*Math.max(.01,.08/2**band));
+  const grains = [];
+  let x1=0,x2=0,y1=0,y2=0,z1=0,z2=0;
+  for (let j=0;j<12;j++) {
+    const grain = new Float32Array(n);
+    let energy = 0;
+    for (let i=0;i<n;i++) {
+      const x = random()-.5;
+      const y = c*(x-x2)+a*y1-b*y2;
+      const z = c*(y-y2)+a*z1-b*z2;
+      x2=x1; x1=x; y2=y1; y1=y; z2=z1; z1=z;
+      grain[i] = z*Math.sin(Math.PI*i/n);
+      energy += grain[i]*grain[i];
+    }
+    const scale = Math.sqrt(.5*n/Math.max(1e-12,energy));
+    for (let i=0;i<n;i++) grain[i]*=scale;
+    grains.push(grain);
+  }
+  return grains;
+}
+
+// 24 kHz retains the upper spray band and bounds synthesis work on
+// high-rate audio devices. Web Audio resamples at the output.
+export class WaterSynth extends BubbleBank {
+  constructor(random = Math.random) {
+    super(24000,random);
+    this.bands = new Array(7);
+    this.sheets = new Map();
+    this.windows = [.06,.018].map(seconds=>{
+      const n = 2*Math.round(seconds*this.rate/2);
+      return Float32Array.from({length:n},(_,i)=>Math.sin(Math.PI*i/n));
+    });
+  }
+
+  warm() {
+    const jobs = Object.keys(profiles);
+    const schedule = globalThis.requestIdleCallback || setTimeout;
+    let b = 0;
+    const next = () => {
+      if (b<this.bands.length) {
+        this.bands[b] ??= octave(this.rate,b,this.random);
+        b++;
+      } else if (jobs.length) this.sheet(jobs.shift());
+      else return;
+      schedule(next);
+    };
+    schedule(next);
+  }
+
+  // Build the low displacement and the finer breaking water separately.
+  // Their relative timing and strength change on every strike.
+  sheet(kind) {
+    if (this.sheets.has(kind)) return this.sheets.get(kind);
+    const profile = profiles[kind], length = Math.ceil(profile.at(-1)[0]*this.rate);
+    const sheet = [new Float32Array(length),new Float32Array(length)];
+    this.texture(profile,sheet[0],sheet[1],.7);
+    // A displaced window can cross the onset mid-grain.
+    const ramp = Math.round(this.rate*.003);
+    for (const band of sheet) for (let i=0;i<ramp;i++) band[i]*=i/ramp;
+    this.sheets.set(kind,sheet);
+    return sheet;
+  }
+
+  texture(profile, body, spray, scatter) {
+    const {random,rate} = this, length = body.length;
+    const end = profile.at(-1)[0];
+    for (let band=0;band<this.bands.length;band++) {
+      const grains = this.bands[band] ??= octave(rate,band,random);
+      const n = grains[0].length;
+      const out = band<3 ? body : spray;
+      let row = 0;
+      for (let at=-Math.floor(n*random());at<length;) {
+        const time = end*unit((at+n*.5)/length);
+        while (row+2<profile.length && time>profile[row+1][0]) row++;
+        const lo = profile[row], hi = profile[row+1];
+        const u = (time-lo[0])/(hi[0]-lo[0]);
+        const rms = lo[band+1]*(1-u)+hi[band+1]*u;
+        const grain = grains[Math.floor(random()*grains.length)];
+        const amp = .001*rms*(1+scatter*(2*random()-1));
+        const last = Math.min(n,length-at);
+        for (let i=Math.max(0,-at);i<last;i++) out[at+i]+=amp*grain[i];
+        at+=Math.round(n*(.33+.34*random()));
+      }
+    }
+  }
+
+  // Overlap randomly displaced windows along the synthesized envelope.
+  // The window squares sum to one. Avoid a resampling pass or a graph
+  // of independent Web Audio nodes for each disturbance.
+  scatter(out, kind, span, level, tilt) {
+    const sheet = this.sheet(kind), random = this.random;
+    const length = Math.min(out.length,Math.round(span*this.rate));
+    for (let layer=0;layer<2;layer++) {
+      const src = sheet[layer], window = this.windows[layer], n = window.length;
+      const stretch = src.length/length;
+      const gain = level*gains[kind]*(1+(layer ? .55 : -.7)*tilt);
+      for (let at=-n/2;at<length;at+=n/2) {
+        const from = Math.round(at*stretch+(random()-.5)*n);
+        const amp = gain*(.64+.68*random());
+        const last = Math.min(n,length-at,src.length-from);
+        for (let i=Math.max(0,-at,-from);i<last;i++) out[at+i]+=amp*window[i]*src[from+i];
+      }
+    }
+  }
+
+  // The moving shin ('wade') is distinct from a planted foot in deep water.
+  render(hit, allocate = mono) {
+    const power = unit(hit.power);
+    if (!(power>0)) return;
+    const kind = hit.kind;
+    if (kind==='wade' || !Object.hasOwn(profiles,kind)) return super.render(hit,allocate);
+    const depth = hit.depth || 0;
+    const wade = kind==='step' ? unit((depth-.1)/.22) : 0;
+    const seconds = profiles[kind].at(-1)[0];
+    const span = (seconds+(profiles.wade.at(-1)[0]-seconds)*wade)*(.76+.24*power+.12*this.random());
+    const out = super.render(hit,n=>allocate(Math.max(n,Math.ceil(span*this.rate))));
+    const tilt = .14*(power-.5)-.26*unit(depth/.65)+.18*(this.random()-.5);
+    if (wade<1) this.scatter(out,kind,span,Math.sqrt(power*(1-wade)),tilt);
+    if (wade>0) this.scatter(out,'wade',span,Math.sqrt(power*wade),tilt);
+    const fade = Math.round(this.rate*.012);
+    for (let i=0;i<fade;i++) out[out.length-1-i]*=i/fade;
+    return out;
+  }
+
+  // Generate seamless, reusable turbulence. The live filters, playback
+  // speed, source positions and flow envelope continue to move over it.
+  bed(kind, allocate = mono) {
+    const bands = kind==='drain' ? [33,9,33,19,7,7,14] : [18,31,38,44,29,18,10];
+    const out = allocate(this.rate*2);
+    const seam = this.rate*.1;
+    const raw = new Float32Array(out.length+seam);
+    this.texture([[0,...bands],[1,...bands]],raw,raw,.5);
+    out.set(raw.subarray(0,out.length));
+    for (let i=0;i<seam;i++) {
+      const phase = Math.PI*.5*i/seam;
+      out[i] = raw[i]*Math.sin(phase)+raw[out.length+i]*Math.cos(phase);
+    }
+    return out;
+  }
+}

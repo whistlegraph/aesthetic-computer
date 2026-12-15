@@ -16,7 +16,7 @@ const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/javascript');
     const base = shared.includes(req.url) ? new URL('../', dir) : dir;
     res.end(await readFile(new URL(req.url.slice(1), base)));
-  } else if (req.url === '/scream.mp3' || req.url === '/sounds/water.mp3') {
+  } else if (req.url === '/scream.mp3') {
     res.setHeader('Content-Type', 'audio/mpeg');
     res.end(await readFile(new URL(req.url.slice(1), dir)));
   } else if (req.url === '/sounds/board-rev.wav' || req.url === '/sounds/park-wheels.wav') {
@@ -60,7 +60,7 @@ try {
   console.log('skateboard dismount', coast);
   const bubbles = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
-    const { BubbleBank } = await import('/water-sfx.mjs');
+    const { WaterSynth } = await import('/water-sfx.mjs');
     const rate = 44100;
     // No recording loaded. Each cloud should reach the listener from its own position.
     async function burst(kind,x) {
@@ -70,7 +70,7 @@ try {
       sfx.pulseAir = audio.destination;
       sfx.ear = {x:0,y:0,z:0};
       let seed = 718;
-      sfx.bubbleBank = new BubbleBank(rate,()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32);
+      sfx.waterSynth = new WaterSynth(()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32);
       Object.defineProperty(sfx, 'ready', {value:true});
       sfx.bubbles({kind,x,y:0,z:0,power:.9,depth:.4,density:.8});
       const buffer = await audio.startRendering();
@@ -93,12 +93,12 @@ try {
     sfx.audio = audio;
     sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', {value:true});
-    const loading = sfx.prepareWater();
-    if (loading !== sfx.prepareWater()) throw Error('repeated water download');
-    await loading;
-    const offsets = [];
-    const play = sfx.waterSound.bind(sfx);
-    sfx.waterSound = (...args) => { offsets.push(args[0]); play(...args); };
+    const sources = [], create = audio.createBufferSource.bind(audio);
+    audio.createBufferSource = () => {
+      const node = create();
+      sources.push(node);
+      return node;
+    };
     audio.createOscillator = () => { throw Error('pitched splash'); };
     const events = [[.1,'step',.04],[.6,'step',.04],[1.1,'step',.6],
       [1.8,'stroke'],[2.6,'jump'],[3.5,'entry'],[5.9,'entry',.05,0],
@@ -111,13 +111,16 @@ try {
     const signal = buffer.getChannelData(0);
     const rms = (at,len) => Math.sqrt(signal.subarray(at*rate,(at+len)*rate)
       .reduce((sum,x)=>sum+x*x,0)/(len*rate));
-    return {offsets, levels:events.map(([t])=>rms(t,.32)), tail:rms(4.4,.55),
+    const lengths = sources.map(node=>node.buffer.duration);
+    const a = sources[0].buffer.getChannelData(0), b = sources[1].buffer.getChannelData(0);
+    return {lengths, varied:a.some((x,i)=>i<b.length && Math.abs(x-b[i])>.001), levels:events.map(([t])=>rms(t,.32)), tail:rms(4.4,.55),
       gap:rms(5.84,.05), peak:signal.reduce((m,x)=>Math.max(m,Math.abs(x)),0)};
   });
-  const [first, next, wade, stroke, jump, entry, bank] = contacts.offsets;
-  assert(first < 2.4 && next < 2.4 && first !== next && bank < 2.4);
-  assert(wade >= 2.4 && wade < 5 && stroke >= 5 && stroke < 8.1);
-  assert(jump >= 8.1 && jump < 10.5 && entry >= 10.5 && entry < 17.25);
+  assert.equal(contacts.lengths.length,10,'one source per hit, including bubbles');
+  const [first,next,wade,stroke,jump,entry,bank] = contacts.lengths;
+  assert(first<.41 && next<.41 && contacts.varied && bank<.41);
+  assert(wade>.43 && wade<.53 && stroke>.54 && stroke<.65);
+  assert(jump>.68 && jump<.83 && entry>1.9 && entry<2.3);
   assert(contacts.levels.every(v => v > .001 && v < .1), JSON.stringify(contacts));
   assert(contacts.tail > .0001 && contacts.gap < .00001 && contacts.peak < .8, JSON.stringify(contacts));
   console.log('water contacts', contacts);
@@ -129,13 +132,22 @@ try {
     sfx.audio = audio;
     sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', { get: () => true });
-    await sfx.prepareWater();
-    sfx.breaker({age:5, cycle:1});
-    const samples = (await audio.startRendering()).getChannelData(0);
-    return Math.sqrt(samples.reduce((sum,x) => sum+x*x,0) / samples.length);
+    const frame = age=>sfx.breaker({age,angle:Math.PI/2,cycle:1});
+    frame(5);
+    const start = sfx.breaking;
+    const updates = Array.from({length:15},(_,i)=>audio.suspend((i+1)/10).then(()=>{
+      frame(5+audio.currentTime);
+      if (sfx.breaking!==start) throw Error('restarted the wave');
+      return audio.resume();
+    }));
+    const [buffer] = await Promise.all([audio.startRendering(),...updates]);
+    const rms = (ch,t)=>Math.sqrt(buffer.getChannelData(ch).subarray(t*rate,(t+.3)*rate)
+      .reduce((sum,x)=>sum+x*x,0)/(.3*rate));
+    return {left:rms(0,.2),right:rms(1,.2),late:rms(1,1.13),quiet:rms(1,1.91)};
   });
-  assert(breaker > .002 && breaker < .013);
   console.log('wave crash', breaker);
+  assert(breaker.right>.002 && breaker.right<.02 && breaker.right>1.5*breaker.left);
+  assert(breaker.late>.001 && breaker.quiet<.0001);
 
   const drain = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
@@ -145,8 +157,9 @@ try {
     sfx.audio = audio;
     sfx.pulseAir = audio.destination;
     audio.listener.positionY.value = 3;
+    // Load the offline HRTF kernel before suspending the render thread.
+    audio.createPanner().panningModel = 'HRTF';
     Object.defineProperty(sfx, 'ready', { get: () => true });
-    await sfx.prepareWater();
     sfx.drain({age:DRAIN_AT-1});
     const events = [[.3,(DRAIN_AT+WASH_END)/2],[.6,WASH_END-.5],[.9,WASH_END-.2],[1.2,WASH_END]]
       .map(([t,age]) => audio.suspend(t).then(() => { sfx.drain({age}); return audio.resume(); }));
@@ -167,7 +180,7 @@ try {
     sfx.audio = audio;
     sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', {value:true});
-    await sfx.prepareWater();
+    audio.createPanner().panningModel = 'HRTF';
     sfx.drain({age:29});
     const original = sfx.drainVoice.source;
     const updates = Array.from({length:14}, (_,i) => audio.suspend((i+1)/10).then(()=>{
@@ -190,8 +203,8 @@ try {
     sfx.audio = audio;
     sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', { get: () => true });
-    await sfx.prepareWater();
-    // Replay the same part of the recording to isolate direction and distance.
+    audio.createPanner().panningModel = 'HRTF';
+    // Start at the same point in the turbulence to isolate direction and distance.
     function gulp() { sfx.drain({age:30}); }
     // Join while the listener is still at the origin, then walk across the
     // grate. Allow one gulp per stop for the HRTF filter to settle.
@@ -212,6 +225,40 @@ try {
   assert(westR > 1.2*westL && eastL > 1.2*eastR, JSON.stringify(crossing));
   assert(farL > 0 && farL < .45*eastL, JSON.stringify(crossing));
   console.log('crossing the drain', crossing);
+  // Measure synthesis and spatial source setup separately from audio
+  // rendering. A burst here is a moving shin, returning spray and intake.
+  const synthCost = await page.evaluate(async()=>{
+    const { Sfx } = await import('/sfx.mjs');
+    const rate = 48000, audio = new OfflineAudioContext(2,3*rate,rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.pulseAir = audio.destination;
+    sfx.ear = {x:0,y:1,z:0};
+    Object.defineProperty(sfx,'ready',{value:true});
+    const timings = {moving:[],step:[],plunge:[]};
+    function time(name,fn) {
+      const start = performance.now();
+      fn();
+      timings[name].push(performance.now()-start);
+    }
+    for(let i=0;i<48;i++) {
+      const hit = {x:1.4,y:0,z:i%3,depth:.4,power:.78,duration:.06};
+      time('moving',()=>{
+        sfx.bubbles({...hit,kind:'wade'});
+        sfx.bubbles({...hit,kind:'drops'});
+        sfx.bubbles({...hit,kind:'drain',density:.68});
+      });
+      time('step',()=>sfx.splash({...hit,kind:'step'}));
+      time('plunge',()=>sfx.splash({...hit,kind:'entry',fall:12}));
+    }
+    return Object.fromEntries(Object.entries(timings).map(([key,t])=>{
+      const cold = t.shift();
+      t.sort((a,b)=>a-b);
+      return [key,{cold,median:t[23],p95:t[44]}];
+    }));
+  });
+  console.log('water setup in ms',synthCost);
+
   const cry = await page.evaluate(async () => {
     const { Sfx, fallDepth } = await import('/sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(1, 8 * rate, rate);

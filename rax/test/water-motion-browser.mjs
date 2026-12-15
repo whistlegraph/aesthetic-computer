@@ -64,7 +64,6 @@ window.waterShot=async mode=>{
     const audio=sfx.audio=new OfflineAudioContext(2,44100,44100);
     sfx.pulseAir=audio.destination;
     Object.defineProperty(sfx,'ready',{value:true});
-    await sfx.prepareWater();
     sfx.splash({kind:'step',x:0,y:0,z:0,power:.5});
     const buffer=await audio.startRendering();
     if(!buffer.getChannelData(0).some(x=>Math.abs(x)>.0001)) throw Error('silent step');
