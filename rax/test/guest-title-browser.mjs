@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 
 const app = createRaxServer({guests:false,oneRoom:true,listHandles:async()=>[]});
@@ -17,16 +18,60 @@ try {
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
+    localStorage.setItem('rax:pad-lock','on');
     window.pad={connected:true,id:'Xbox Wireless Controller',index:0,mapping:'standard',
       axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
   });
-  await page.goto('http://127.0.0.1:'+app.server.address().port+'/?console=ff1&debug&grain=0');
+  // Hold the game module so even a fast browser shows its loading surface.
+  const entry = 'http://127.0.0.1:'+app.server.address().port+'/?console=ff1&debug&grain=0';
+  const cdp = await page.context().newCDPSession(page);
+  const firstPaint = async reload=>{
+    let resume;
+    const held = new Promise(resolve=>{ resume=resolve; });
+    await page.route('**/client.mjs*',async route=>{ await held; await route.continue(); },{times:1});
+    if (reload) await page.reload({waitUntil:'commit'});
+    else await page.goto(entry,{waitUntil:'commit'});
+    try {
+      await page.waitForSelector('html.rax-boot #game');
+      // Playwright waits for fonts, which need the blocked module to finish.
+      const {data} = await cdp.send('Page.captureScreenshot',{format:'png'});
+      const boot = PNG.sync.read(Buffer.from(data,'base64'));
+      assert.ok(boot.data.every((value,i)=>i%4===3 || value<40),'dark loading frame');
+    } finally { resume(); }
+  };
+  await firstPaint(false);
   const waitFor = mode=>page.waitForFunction(mode=>{
     const d = window.raxDebug?.();
     return d?.watchOnly && d.guestLogin===mode && d.guestCodeReady;
   },mode,{timeout:15000});
   await waitFor('title');
+  await page.waitForFunction(()=>document.documentElement.classList.contains('rax-ready'));
+  await firstPaint(true);
+  await waitFor('title');
+  await page.waitForFunction(()=>document.documentElement.classList.contains('rax-ready'));
+  const checkTitle = async mode=>{
+    await page.evaluate(async()=>{
+      raxStatsPanel(true);
+      for (const b of [3,4,5,7,14,15]) Object.assign(pad.buttons[b],{pressed:true,value:1});
+      pad.axes[2]=.85;
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      for (const b of pad.buttons) Object.assign(b,{pressed:false,value:0});
+      pad.axes[2]=0;
+    });
+    await page.keyboard.press('BracketRight');
+    await page.keyboard.press('v');
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const state=await page.evaluate(()=>{
+      const {lock,dock,guestLogin}=raxDebug();
+      const regions=document.querySelector('#game').raxStats.hudRegions;
+      return [guestLogin,lock,dock,localStorage.getItem('rax:pad-lock'),
+        regions.filter(r=>['target-hint','target-navigation','controls'].includes(r.id)).length];
+    });
+    assert.deepEqual(state,[mode,null,null,'on',0]);
+    await page.evaluate(()=>raxStatsPanel(false));
+    await page.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions);
+  };
   for(const [mode,b] of [['title',-1],['scan',0],['title',1],['watch',1],['scan',0]]) {
     if (b>=0) {
       await page.evaluate(i=>Object.assign(pad.buttons[i],{pressed:true,value:1}),b);
@@ -34,6 +79,7 @@ try {
       await page.evaluate(i=>Object.assign(pad.buttons[i],{pressed:false,value:0}),b);
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     }
+    if (mode!=='watch') await checkTitle(mode);
     if(process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+mode+'.png'});
     assert.equal(await page.evaluate(()=>raxDebug().seat),-1);
   }

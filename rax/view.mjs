@@ -9170,9 +9170,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const unit = hud.unit;
         const scan = login && titleMode === 'scan';
         if (scan && pair.address) {
-          const label = 'https://rax.ac/' + pair.address;
-          const pitch = Math.max(1,Math.floor(Math.min(W*.78,H*.56)/(matrix.length+8)));
-          const size = pitch*(matrix.length+8);
+          const url = [{text:'https://',color:0xc6b5ff},{text:'rax.ac',color:0x73ffda},
+            {text:'/'+pair.address,color:0xffed74}];
+          const label = url.map(span=>span.text).join('');
+          const margin = 2;
+          const pitch = Math.max(1,Math.floor(Math.min(W*.78,H*.56)/(matrix.length+2*margin)));
+          const size = pitch*(matrix.length+2*margin);
           const font = Math.max(1,Math.floor(Math.min((W-8*unit)/(smallWidth(label)+4),H/99)));
           const w = Math.max(size+4*unit,(smallWidth(label)+4)*font), h = size+4*unit+12*font;
           const at = {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h};
@@ -9194,10 +9197,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               paint(left,top-size-2*unit,.000003,size,size,0xffffff);
               matrix.forEach((row,y)=>row.forEach((bit,x)=>{
                 const phase = (frame+Math.floor((x+2*y)/4))%6;
-                paint(left+(x+4)*pitch,top-2*unit-(y+5)*pitch,.000002,pitch,pitch,(bit?dark:light)[phase]);
+                paint(left+(x+margin)*pitch,top-2*unit-(y+margin+1)*pitch,.000002,pitch,pitch,(bit?dark:light)[phase]);
               }));
               paint(at.x-W/2,top-h,.000003,w,12*font,0x1b0d35);
-              small(label,0,top-h+10*font,.000001,font,0x75ffe6);
+              drawSpans({rect:paint,small},url,0,top-h+10*font,font,{tiny:true,shadow:null});
             }));
             inviteMesh = {key,frames};
           }
@@ -11938,11 +11941,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const pulse = scan || reducedMotion?.matches ? 1 : Math.round(8+8*Math.cos(now*.0035))/16;
       const x = full ? 0 : Math.round(box.x+box.w/2-W/2);
       const y = full ? -Math.round(H*.08) : Math.round(H/2-box.y-box.h-5*hud.unit);
-      const text = scan ? 'B  BACK' : 'A  LOG IN';
+      const action = scan ? '[B] back' : '[A] log in';
+      const spans = hintSpans(action,0xfff6df);
       const scale = full || scan ? u : hud.unit;
-      const width = (smallWidth(text)+10)*scale;
-      const key = [text,x,y,full,size,scale,pulse].join('/');
-      if (guestTitleMesh?.key!==key) guestTitleMesh = {key, mesh:model(({rect,small})=>{
+      const width = smallSpanWidth(spans,scale)+5*scale;
+      const key = [JSON.stringify(spans),x,y,full,size,scale,pulse].join('/');
+      if (guestTitleMesh?.key!==key) guestTitleMesh = {key, mesh:model(({rect,small,text})=>{
         const paint = flip(rect);
         if (full) {
           const left = -Math.round(titleBrand.w*size/2), top = y+titleBrand.h*size+6*u;
@@ -11952,17 +11956,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             paint(px,py,0,size,size,parseInt(p.color.slice(1),16));
           }
         }
-        if (y-14*scale < -H/2) return;
+        if (y-15*scale < -H/2) return;
         const l = x-Math.round(width/2);
-        paint(l,y-13*scale,.000003,width,13*scale,0x180c2e);
-        paint(l+scale,y-13*scale,.000002,width-2*scale,scale,scan ? 0xff598a : mixInk(0xe58a20,0xffea60,pulse));
-        paint(l+2*scale,y-11*scale,.000002,9*scale,10*scale,scan ? 0xff598a : mixInk(0x39dd95,0xffee66,pulse));
-        const glyph = scan ? [30,17,17,30,17,17,30] : [14,17,17,31,17,17,17];
-        glyph.forEach((bits,row)=>{
-          for(let i=0;i<5;i++) if (bits & (16>>i))
-            paint(l+(4+i)*scale,y-(row+4)*scale,0,scale,scale,0x180c2e);
-        });
-        small(text.slice(3),x+5*scale,y-2*scale,0,scale,0xfff6df);
+        paint(l,y-15*scale,.000005,width,15*scale,0x180c2e);
+        if (!scan) paint(l+scale,y-15*scale,.000004,width-2*scale,scale,mixInk(0xe58a20,0xffea60,pulse));
+        drawSpans({rect:paint,text,small},spans,x,y-3*scale,scale,{tiny:true,shadow:INK});
       })};
       projector.overlay(guestTitleMesh.mesh,W,H);
     }
@@ -11987,7 +11985,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Controls yield to the current frame's target, names, interaction panels and HUD.
     const showTargetNav = (lockedOn || docked) && !bare && !radial && !xr && !prompt?.open &&
       !replaying && wristIn < .3 && (input !== 'touch' || pointerSource === 'mouse');
-    if (cornerHint || targetHintMesh?.length || showTargetNav) {
+    if (!guestLogin && (cornerHint || targetHintMesh?.length || showTargetNav)) {
       const blocked = [...hudPack.taken, ...markerObstacles, ...nameBounds];
       if (screenFrame) blocked.push(screenFrame);
       if (clockInk) blocked.push(clockInk);

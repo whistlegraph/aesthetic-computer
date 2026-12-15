@@ -17,6 +17,10 @@ Every input path MUST follow this decree. This includes keyboard, mouse, trackpa
 
 An action MUST use the same equipment checks and produce the same result across devices. Each device CAN use a different gesture. An unassigned control MUST stay inactive. The HUD and accessible instructions MUST describe the active control.
 
+### Golden eye title and pairing
+
+The title owns the controller. A or Enter opens login. B or Backspace returns from the code to the title, then to watching. Hold START or press Escape for the prompt. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
+
 ### Player controls
 
 | Action | Keyboard and mouse | Standard controller | Touch |

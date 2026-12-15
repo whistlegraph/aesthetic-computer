@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<style>html { background:#10121c }</style>
 <meta name="rax-debug-regions">
     <meta name="rax-build">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -50,7 +52,14 @@
 </script>
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #141720; cursor: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none; overscroll-behavior: none; }
-  @media (prefers-color-scheme: light) { html, body { background: #cfe3f5; } }
+  /* Keep the sky palette and blank GPU surfaces behind the first game frame. */
+  html.rax-boot::after {
+    content:''; position:fixed; inset:0; background:#10121c; z-index:90; pointer-events:none;
+    transition:opacity 180ms ease-out;
+  }
+  html.rax-boot.rax-ready::after { opacity:0 }
+  iframe[data-rax-second-pad] { background:#10121c; color-scheme:dark }
+  @media (prefers-reduced-motion: reduce) { html.rax-boot::after { transition:none } }
   /* The world draws its own pointers. The Mac app sets AC's pointer on every element, as important: its rule is put in after this page's own, so this one is the more exact of the two (:root) and says none, as important. */
   html:root, html:root body, html:root body * { cursor: none !important; }
   canvas { display: block; width: 100%; height: 100%; outline: none; image-rendering: pixelated; touch-action: none; cursor: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -71,6 +80,13 @@
   #rax-mirror a { color:#e7bedf; }
   #rax-mirror :focus-visible { outline:3px solid #ffd23f; outline-offset:2px; }
 </style>
+<script>
+  if (new URLSearchParams(location.search).get('console') === 'ff1' ||
+      /RaxFF1\//.test(navigator.userAgent) || Array.from(location.ancestorOrigins || []).includes('http://127.0.0.1:8080')) {
+    document.documentElement.classList.add('rax-boot');
+    setTimeout(() => document.documentElement.classList.remove('rax-boot'), 8000);
+  }
+</script>
 <canvas id="game" tabindex="0" aria-label="Rax world. On a headset, press Shift V for VR or Shift M for mixed reality. Click to capture the mouse. Press Enter to prompt Aesel. Enter submits, Escape cancels. WASD moves, mouse aims, Space jumps, scroll down with a wrist drone to pull back and up to return, Escape returns to the prompt. A $tab drone can wash ashore. Move close to wear it. With empty hands press X to pull it off. In air or water, hold C with WASD or B with the left stick to flip. On a controller, hold LB to open an equipped wrist, RB focuses a target, A jumps, and the left trigger zooms. While focused on a screen, press left or right on the d-pad to cycle targets. On touch, tap to move, hold to run, and drag to look. Tap the upper-left rax label to return to the prompt."></canvas>
 <noscript>
   <style>

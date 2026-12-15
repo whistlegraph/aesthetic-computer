@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
+import { raxMarkTiny } from '../rax-mark.mjs';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-ff1-test-'));
@@ -65,7 +66,10 @@ try {
     const pair = hudRegions.find(r => r.id === 'pair');
     return { grid, pair, strip: hudRegions.find(r => r.id === 'ff1-status') };
   });
-  const safeRight = Math.max(6, Math.ceil(layout.grid.width * .02));
+  // Four edge pixels plus the fullscreen curve on the shorter axis (hudLayout).
+  const safeRight = 4 + Math.max(4, Math.ceil(Math.min(layout.grid.width,layout.grid.height)*.025));
+  await artwork.waitForFunction(()=>getComputedStyle(document.documentElement,'::after').opacity==='0' ||
+    !document.documentElement.classList.contains('rax-boot'));
   assert.ok(layout.pair.y >= layout.strip.y + layout.strip.h && layout.pair.y < layout.grid.height / 4);
   assert.equal(layout.grid.width - layout.pair.x - layout.pair.w, safeRight);
   assert.ok(Math.abs(layout.grid.width - layout.strip.x - layout.strip.w - safeRight) <= 3, JSON.stringify(layout));
@@ -93,7 +97,8 @@ try {
   const slash = inkBounds(badge, [255, 131, 198]), digits = inkBounds(badge, [128, 244, 207]);
   const lastDigits = inkBounds(badge, [169, 223, 255]);
   assert(lastDigits.left > digits.right, 'the second pair has its own space and color');
-  assert(lastDigits.right - slash.left >= badge.width * .80, 'the address spans the QR');
+  const mark = raxMarkTiny({suffix:'.ac'});
+  assert(Math.abs((lastDigits.right + 1 - slash.left)/scale - mark.w) <= 1, 'the address spans the rax.ac mark');
   assert(digits.left - slash.right >= 2 * scale, 'the slash stands apart from the digits');
   assert(digits.top > badge.width && digits.bottom < badge.height, 'the full address sits under the QR');
   const people = new URL('/people', artwork.url()).href;
@@ -116,14 +121,16 @@ try {
   await tv.goto('http://127.0.0.1:' + app.server.address().port + '/?console=ff1');
   const statusIncludes = text => document.querySelector('#rax-tv-status-description')?.textContent.includes(text);
   await tv.waitForFunction(statusIncludes, 'connect a pad to join');
+  const started = await tv.evaluate(()=>performance.timeOrigin);
   await tv.evaluate(() => window.testPads.push({
     id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, mapping: 'standard',
     axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed: false, value: 0})),
   }));
-  await tv.waitForFunction(statusIncludes, 'P1 Xbox Bluetooth');
+  await tv.waitForFunction(statusIncludes, 'P1 Xbox');
   await tv.waitForFunction(statusIncludes, 'connect pad to splitscreen');
   await tv.evaluate(() => window.testPads.length = 0);
   await tv.waitForFunction(statusIncludes, 'connect a pad to join');
+  assert.equal(await tv.evaluate(()=>performance.timeOrigin),started,'the page stays mounted through a controller change');
   assert.deepEqual(mixerRequests, []);
   await tv.close();
   assert.deepEqual(errors, []);

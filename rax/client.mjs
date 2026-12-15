@@ -1375,6 +1375,7 @@ let padSaid = null; // 🎮 { text, until }: the pad just touched, named for a f
 const padsTold = new Set(); // 🎮 the pads the server has been told of, each once a page
 // Check the loaded page against the server, regardless of whether its socket survived the release.
 let reloadAt = 0;
+let bootCover = document.documentElement.classList.contains('rax-boot');
 let servedVersion = bootRevision?.slice(0, 7), servedCommit = null, deployPhase = 0, stageSince = null;
 const releaseJSON = async (path) => {
   const response = await fetch(new URL(path, import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
@@ -1940,6 +1941,7 @@ function keepTV(owner,grant) {
   } catch {}
 }
 let guestLogin = 'title', guestPair = null;
+const titleControls = () => guestInBowl() && controller.id && sheetOpen && !globalThis.liveSubjectSeat && guestLogin !== 'watch';
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
 let members = [], roomSpectators = 0;
 const wristFrames = new Map();
@@ -2046,9 +2048,10 @@ let padLockMode = false, lockFought = false; // (lockFought: this lock mode has 
 try { padLockMode = localStorage.getItem('rax:pad-lock') === 'on'; } catch {}
 let clickLockMode = false; // 🖱️ (clickTrack, below: Caps Lock's mode, turned on by a click)
 const keyTracking = () => keyboardLockEnabled || clickLockMode;
-const autoLocking = () => (keyTracking() && !padRemembered && pointerSource !== 'touch') || (padLockMode && padRemembered);
+const autoLocking = () => !guestInBowl() && ((keyTracking() && !padRemembered && pointerSource !== 'touch') || (padLockMode && padRemembered));
 try { keyboardLockEnabled = localStorage.getItem('rax:caps-lock') === 'on'; } catch {}
 function readCapsLock(event) {
+  if (guestInBowl()) return;
   if (!event.isTrusted || typeof event.getModifierState !== 'function') return;
   const enabled = event.getModifierState('CapsLock');
   if (event.code === 'CapsLock' && !typing() && !keyPanel()) {
@@ -2253,7 +2256,7 @@ function selectables() {
   return [...aimTargets.keys(), ...objects.map((o) => o.id), ...walls.map((w) => `wall:${w.code}`), ...screens.map((s) => `screen:${s.id}`), ...panels.list.filter((p) => !p.hidden && p.label).map((p) => `panel:${p.id}`)];
 }
 function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
-  if (id && (crashed || wornTarget(id))) return;
+  if (id && (guestInBowl() || crashed || wornTarget(id))) return;
   if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
   const face = id && !trackOnly && faceOf(id);
   if (id || lockOn) wheelCamera = null;
@@ -4119,7 +4122,7 @@ canvas.addEventListener('click', (e) => {
   const link = !locked() && view.linkAt(e.offsetX, e.offsetY);
   if (link) return void window.open(link, '_blank', 'noopener');
   if (guestInBowl()) {
-    if (!touchy(e) && !typing() && !radial.open) nextGuestShot();
+    if (!titleControls() && !touchy(e) && !typing() && !radial.open) nextGuestShot();
     return;
   }
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
@@ -5173,6 +5176,14 @@ if (hosted || nativePane) window.addEventListener('keydown', e => {
 }, true);
 
 document.addEventListener('keydown', (e) => {
+  if (titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
+    if (!e.repeat && guestPair && !guestPair.userCode) {
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') guestLogin = 'scan';
+      if (e.code === 'Backspace') guestLogin = guestLogin === 'scan' ? 'title' : 'watch';
+    }
+    e.preventDefault();
+    return;
+  }
   // Ctrl arrives before +/−/0. Don't send a duck tap or show its hint.
   if ((hosted || nativePane) && (e.key === 'Control' || ((e.ctrlKey || e.metaKey) && e.key === 'Shift'))) return;
   if (e.isTrusted && !e.repeat && CONTROL_KEYS.includes(e.code)) useControls('mouse');
@@ -6624,7 +6635,7 @@ let boomSaveTimer = 0;
 addEventListener('wheel', (e) => {
   if (!sheetOpen) return;
   e.preventDefault(); // The page never scrolls or zooms under the world.
-  if (typing()) return;
+  if (typing() || titleControls()) return;
   stickOwnsAim = false;
   if (watchingDeath() && !e.ctrlKey) { reel.scroll(e.deltaX, e.deltaY); return; }
   // Wheel up moves toward the subject. Keep pinch, continuous trackpad
@@ -6999,6 +7010,12 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = false; // (🦘 L3 is a jump now, below; the stick's rim is still the sprint)
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
+  // The guest title owns the pad before world input, including held triggers.
+  const titlePad = titleControls() && !xr && !film;
+  if (titlePad) {
+    const {select,cancel,startHeld} = gamepad;
+    gamepad = {...neutralPad(),select,cancel,startHeld};
+  }
   const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
   keyXPressed = false;
 
@@ -7112,6 +7129,7 @@ function step(now, xr) {
       gamepad.cancel = gamepad.backHeld = false;
     }
   }
+  if (titlePad) gamepad.select = gamepad.cancel = false;
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
   // Tapping Start opens wrist history. Holding it leaves for the prompt.
   {
@@ -7283,7 +7301,7 @@ function step(now, xr) {
   // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
   if (deckOut() && gamepad.cancel) { stowDeck(); releaseAim(); sfx.ringBack(); gamepad.cancel = false; }
   // 🚶 (With the wrist up the sticks are swapped where they are read: the right walks, the left is the wrist's pointer.)
-  const canLock = !typing() && !radial.open && !wristControls();
+  const canLock = !guestInBowl() && !typing() && !radial.open && !wristControls();
   const lockEye = seat < 0 ? freecam : player?.alive ? player : null;
   if (lockEye && canLock && padFocused && controller.id && !down && sheetOpen) {
     if (gamepad.focus) { combatHoldAt = now; combatHeld = false; }
@@ -7637,6 +7655,7 @@ function step(now, xr) {
     ghostOf = members.find(liveSubject)?.seat ?? -1;
   }
   const bowlGuest = ghost && room === STAGE;
+  if (bowlGuest && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || ghostOf < 0) guestMode = 'orbit';
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
@@ -9011,6 +9030,10 @@ function step(now, xr) {
   };
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
   view.render(scene);
+  if (bootCover && ((connected && snapshot) || signal.shown)) {
+    bootCover = false;
+    requestAnimationFrame(()=>document.documentElement.classList.add('rax-ready'));
+  }
   // The host can peel back the corner once this frame has been drawn.
   if (revealTrip != null && (connected || signal.shown)) {
     toHost({ type: 'rax:sheet:ready', trip: revealTrip });
