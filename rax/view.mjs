@@ -15,7 +15,7 @@ import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { LensWater } from './lens-water.mjs';
-import { WaterMotion } from './water-motion.mjs';
+import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
 import { SERVE } from './bowl-soccer.mjs';
@@ -4318,8 +4318,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       return bank;
     };
     const waterAt = p => ship ? waterSurface(course,p.x,p.z,p.y) : waterLevelIn(roomKey);
-    const contactLevel = p => course && (p.y ?? 0)>=0 && Math.hypot(p.x,p.z)<WALK.outer
-      ? deckWaterLevel(course,p.x,p.z) : waterAt(p);
+    const contactLevel = p => contactLevelAt(course,roomKey,p);
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
     const equipped = seat < 0 || (me?.wrist ?? !(roomKey === STAGE && BARE_STAGE));
@@ -6992,8 +6991,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
           rig.gait.heardAt=now;
           const strike = rig.gait.strike;
-          waterMotion.foot(p,rig.gait.feet[strike.side],strike.travel);
-          if (i===seat) onFootfall?.(strike);
+          const wetStep = waterMotion.foot(p,rig.gait.feet[strike.side],strike.travel);
+          if (i===seat) onFootfall?.(strike,wetStep);
         }
         base = p.sitting ? floorY - .51 : stand.base;
         const beat = Math.sin(rig.phase);

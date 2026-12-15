@@ -12,6 +12,9 @@ const server = createServer(async (req, res) => {
   if (/\.(mjs|js)$/.test(file.pathname) && file.href.startsWith(root.href) && existsSync(file)) {
     res.setHeader('Content-Type', 'application/javascript');
     res.end(await readFile(file));
+  } else if (file.pathname.endsWith('/rax/sounds/water.mp3') && file.href.startsWith(root.href)) {
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.end(await readFile(file));
   } else res.end('<!doctype html><title>RAX heart</title>');
 });
 server.listen(0, '127.0.0.1');
@@ -66,6 +69,7 @@ try {
     sfx.heal=sfx.loadScream=()=>{};
     Object.defineProperty(sfx,'ready',{get:()=>true});
     await sfx.wake(); await sfx.protected; sfx.frame();
+    await sfx.prepareWater();
     const schedule=(t,fn)=>audio.suspend(t).then(()=>{sfx.frame();fn();audio.resume();});
     schedule(.2,()=>sfx.vitals(true,false,185,{x:40,y:0,z:0},'beep'));
     schedule(.6,()=>sfx.vitals(false,false,0,null,'flatline'));

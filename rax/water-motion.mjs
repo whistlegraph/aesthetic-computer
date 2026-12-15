@@ -1,9 +1,20 @@
 // Water contacts are reconstructed from the displayed bodies. This works
 // for predicted steps, interpolated neighbours and recordings alike.
-import { bowlLevel, bowlSurface, drainCurrent, drainStrength, washRadius, WASH_AT, WASH_END } from './bowl-ship.mjs';
+import { deckWaterLevel, waterSurface, bowlLevel, bowlSurface, drainCurrent, drainStrength, washRadius, WASH_AT, WASH_END } from './bowl-ship.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { eyeHeightOf } from './world.mjs';
+import { waterLevelIn } from './dive.mjs';
+
+export function contactLevelAt(course,room,p) {
+  if (!course) return waterLevelIn(room);
+  return (p.y ?? 0)>=0 && Math.hypot(p.x,p.z)<WALK.outer
+    ? deckWaterLevel(course,p.x,p.z) : waterSurface(course,p.x,p.z,p.y);
+}
+
+export function feetWet(p,level) {
+  return level - (p.y-eyeHeightOf(p)) > .005 || (p.swimming && Number.isFinite(level));
+}
 
 const turn = Math.PI*2;
 const unit = n => Math.min(1, Math.max(0,n));
@@ -165,7 +176,7 @@ export class WaterMotion {
     }
   }
 
-  splash(kind,x,y,z,p,power) {
+  splash(kind,x,y,z,p,power,{depth,fall,audible=true}={}) {
     const rand = this.random;
     const impact = kind==='entry' || kind==='jump';
     const wake = kind==='wake';
@@ -173,7 +184,7 @@ export class WaterMotion {
     const force = Math.sqrt(power);
     if (y>0 && this.age>WASH_AT-1 && this.age<WASH_END && Math.hypot(x,z)<WALK.inner)
       (this.wake ??= new Wake()).push(x,z,power);
-    if (!wake) this.onSplash?.({kind,x,y,z,power});
+    if (!wake && audible) this.onSplash?.({kind,x,y,z,power,depth,fall});
     for (let i=0;i<count;i++) {
       const a = turn*rand(), u = Math.cos(a), v = Math.sin(a);
       const radius = impact ? .2+.14*rand() : wake ? .17 : .07*rand();
@@ -196,7 +207,7 @@ export class WaterMotion {
     if (!p?.alive || p.boat || p.bike) { this.bodies.delete(key); return; }
     const now = this.now, rand = this.random;
     const level = this.waterAt(p), feet = p.y-eyeHeightOf(p);
-    const depth = level-feet, wet = depth>.005 || (p.swimming && Number.isFinite(level));
+    const depth = level-feet, wet = feetWet(p,level);
     const down = !!(p.onGround || p.swimming);
     const prev = this.bodies.get(key);
     const b = {at:now,x:p.x,y:p.y,z:p.z,down,wet,level,depth,vy:p.vy || 0,travel:0};
@@ -213,7 +224,7 @@ export class WaterMotion {
       this.splash('jump',prev.x,prev.level,prev.z,p,
         unit(.12+.036*Math.max(rise,b.vy)+.13*unit(prev.depth)));
     } else if (wet && !prev.wet && (fall>1 || speed>.6)) {
-      this.splash('entry',p.x,level,p.z,p,unit(.09+.047*fall+.023*speed));
+      this.splash('entry',p.x,level,p.z,p,unit(.09+.047*fall+.023*speed),{fall,depth});
     } else if (wet && p.onGround && !p.swimming && speed>1.4) {
       // Shins part water between footfalls, even on the first short dash.
       b.travel = prev.travel + distance;
@@ -223,8 +234,12 @@ export class WaterMotion {
       }
     } else if (p.swimming && wet && p.y>=level-.12) {
       b.travel = prev.travel + distance;
+      b.nextStroke = prev.nextStroke ?? now;
       if (b.travel>.52) {
-        this.splash('stroke',p.x,level,p.z,p,.12+.28*unit(speed/3));
+        // Several sprays can come from the same arm stroke.
+        const audible = now >= b.nextStroke;
+        if (audible) b.nextStroke = now + 410;
+        this.splash('stroke',p.x,level,p.z,p,.12+.28*unit(speed/3),{audible});
         b.travel = 0;
       }
     }
@@ -271,6 +286,7 @@ export class WaterMotion {
     const level = this.waterAt(foot), depth = level-(p.y-eyeHeightOf(p));
     if (!(depth>.005)) return;
     const power = (.12+.38*travel+.17*unit(depth/.55))*unit(depth/.09);
-    this.splash('step',foot.x,level,foot.z,p,power);
+    this.splash('step',foot.x,level,foot.z,p,power,{depth});
+    return true;
   }
 }

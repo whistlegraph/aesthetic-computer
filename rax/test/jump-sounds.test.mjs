@@ -17,6 +17,9 @@ test('a body seen on the ground and then going up off it hops where it is; yours
   hops([body(), body({ onGround: true })]);
   hops([body(), body({ onGround: false, vy: 5 })]);
   assert.equal(heard.length, 2); // (down again, and up again: the next jump)
+  hops([body(), body({onGround:false, swimming:true})]);
+  hops([body(), body({onGround:false, vy:6})]);
+  assert.equal(heard.length, 2); // the stroke out of the water already has a splash
   hops(null);
   hops([body(), body({ onGround: false, vy: 6 })]);
   assert.equal(heard.length, 2); // (nothing seen on the ground since the room went: not a jump)

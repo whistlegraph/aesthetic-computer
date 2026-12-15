@@ -110,6 +110,7 @@ import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
+import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
@@ -1547,10 +1548,10 @@ for (const type of ['pointerdown', 'pointermove']) {
   });
 }
 // 💓 (Heard from the chest, so from a third-person camera, a drone or a death show it is further off and to a side: sfx.mjs heartHeard.)
-const playFootfall = strike => {
+const playFootfall = (strike,wetStep) => {
   const slab = platformSlab();
   if (canSpray()) sfx.canRattle(strike.travel);
-  sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
+  if (!wetStep) sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
 };
 const playVitals = (beat, inhale, bpm, innerPulse, monitor) => sfx.vitals(beat, inhale, bpm, player && !innerPulse ? { x: player.x, y: player.y - .55, z: player.z } : null, monitor);
 // 🪟 One window sounds (2026-12-05, @jeffrey: "resource sharing across multiple windows"): with four of the Mac app's open on one room, each ran the whole of the room's sound and the room was heard four times over. The windows of one origin share a lock (Web Locks); the one last focused takes it from whichever has it, and the rest are quiet with their sound's clock stopped. One that closes hands it to the next in line. (`?sound=all` or no Web Locks: every window sounds, as before.)
@@ -8354,6 +8355,7 @@ function step(now, xr) {
   try { droneSound(sfx, connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() ? { eyes: drones, devices: [...devices.values()].filter((d) => now - d.at < 1500), heads: shownHeads, training: snapshot?.training, results: snapshot?.trainingResults, now } : null); } catch (error) { console.warn('🚁 drone sound', error); } // (a sound never stops the frame)
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
+  const ocean = platformSlab()?.ship && voyage(worldClock/1000);
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
   if (movingBody && connected && !down && sheetOpen && !document.hidden && document.hasFocus() &&
       !typing() && !radial.open && !dock && !nearing && !touring && !warp && !held && !joining()) {
@@ -8371,20 +8373,22 @@ function step(now, xr) {
     const turn = clamp(angle / Math.max(elapsed, 1 / 240) / 145, 0, 1);
     // ⭕ On a roof the ear knows where the feet are (2026-11-29, @jeffrey): a step is higher the further out from the middle it falls, and within EDGE_NEAR of the edge the shoes squeal, more the nearer it is (sfx.mjs edge), on the ground or in the air over it.
     const roofUnder = seat >= 0 ? platformSlab() : null, EDGE_NEAR = 1.8;
-    sfx.motion(travel, turn, seat >= 0 && movingBody.onGround && !movingBody.bike && !movingBody.boat,
+    const wetFeet = seat >= 0 && !movingBody.boat && !movingBody.bike &&
+      feetWet(movingBody,contactLevelAt(ocean,room,movingBody));
+    sfx.motion(wetFeet ? 0 : travel, turn, seat >= 0 && movingBody.onGround && !movingBody.bike && !movingBody.boat,
       movingBody.prone ? 'crawl' : movingBody.footTrick === 'slide' ? 'slide' : 'step');
     if (turn > .45 && canSpray()) sfx.canRattle(turn);
     const brink = roofUnder && movingBody.y > 0 && !movingBody.bike ? slabEdge(roofUnder, movingBody.x, movingBody.z) : Infinity;
     sfx.edge(brink > 0 && brink < EDGE_NEAR ? (1 - brink / EDGE_NEAR) * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))) : 0);
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
-    if (continuous && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike) sfx.hop(); // 🐇 (leaving the ground upward: a jump, not a step off an edge)
-    if (continuous && prev.aloftAt != null && !aloft && movingBody.onGround && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
+    if (continuous && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike) sfx.hop(); // 🐇 (leaving the ground upward: a jump, not a step off an edge)
+    if (continuous && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).
     if (continuous && (movingBody.flaps || 0) > (prev.flaps || 0)) sfx.flap(movingBody.flaps);
     const flutterNow = seat >= 0 ? flutterLevel(movingBody) : 0; // (🎚️ as loud as the flutter's envelope pushes, over the glide's own hum)
     sfx.flutter(seat >= 0 && (!!movingBody.glide || flutterNow > 0), flutterNow);
-    lastMotionLook = { room, seat, life: movingBody.life, flaps: movingBody.flaps || 0, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
+    lastMotionLook = { room, seat, wetFeet, life: movingBody.life, flaps: movingBody.flaps || 0, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
   } else if (lastMotionLook) {
     lastMotionLook = null;
     sfx.wheelMotor();
@@ -8394,7 +8398,6 @@ function step(now, xr) {
   }
   {
     const at = view.aimOrigin() || (seat < 0 ? freecam : displayed || player);
-    const ocean = platformSlab()?.ship && voyage(worldClock/1000);
     if (ocean && listeningToWorld() && !document.hidden) sfx.breaker(ocean.wash);
     sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
     const listening = at && listeningToWorld() && connected && !down && !replay && !watchingDeath() && !document.hidden;

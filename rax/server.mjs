@@ -248,7 +248,7 @@ const assets = new Map([
   ['/sounds/bowl-groove.wav', ['sounds/bowl-groove.wav','audio/wav']],
   ['/sounds/park-wheels.wav', ['sounds/park-wheels.wav', 'audio/wav']],
   ['/sounds/board-rev.wav', ['sounds/board-rev.wav', 'audio/wav']],
-  ...['pipes', 'grate'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
+  ...['pipes', 'grate', 'water'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
   ...[...episodeLines, ...['listen','wish','sky','whisper'].map(id => id + '-prutti'), 'roof','board','mount','push','bank','ollie','flip','double','out','end','roof-skater','out-skater'].map(id => [`/voice/episode/${id}.mp3`, [`voice/episode/${id}.mp3`, 'audio/mpeg']]),
   ...['post-tape', 'camera-tape', 'camera-monitor', 'episode-speech'].map(name => ['/'+name+'.mjs', [name+'.mjs','text/javascript']]),

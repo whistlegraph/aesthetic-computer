@@ -16,9 +16,9 @@ const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/javascript');
     const base = shared.includes(req.url) ? new URL('../', dir) : dir;
     res.end(await readFile(new URL(req.url.slice(1), base)));
-  } else if (req.url === '/scream.mp3') {
+  } else if (req.url === '/scream.mp3' || req.url === '/sounds/water.mp3') {
     res.setHeader('Content-Type', 'audio/mpeg');
-    res.end(await readFile(new URL('scream.mp3', dir)));
+    res.end(await readFile(new URL(req.url.slice(1), dir)));
   } else if (req.url === '/sounds/board-rev.wav' || req.url === '/sounds/park-wheels.wav') {
     res.setHeader('Content-Type', 'audio/wav');
     res.end(await readFile(new URL(req.url.slice(1), dir)));
@@ -58,6 +58,42 @@ try {
   assert(coast.slow > 0 && coast.slow < coast.right * .5);
   assert.equal(coast.stopped, 0);
   console.log('skateboard dismount', coast);
+  const contacts = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const rate = 44100, audio = new OfflineAudioContext(2, 7*rate, rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.pulseAir = audio.destination;
+    Object.defineProperty(sfx, 'ready', {value:true});
+    const loading = sfx.prepareWater();
+    if (loading !== sfx.prepareWater()) throw Error('repeated water download');
+    await loading;
+    const offsets = [];
+    const play = sfx.waterSound.bind(sfx);
+    sfx.waterSound = (...args) => { offsets.push(args[0]); play(...args); };
+    audio.createOscillator = () => { throw Error('pitched splash'); };
+    const events = [[.1,'step',.04],[.6,'step',.04],[1.1,'step',.6],
+      [1.8,'stroke'],[2.6,'jump'],[3.5,'entry'],[5.9,'entry',.05,0],
+      [6.07,'step',.08],[6.24,'step',.18],[6.41,'step',.3]];
+    const contacts = events.map(([time,kind,depth,fall])=> audio.suspend(time).then(()=>{
+      sfx.splash({kind,depth,fall,power:.72,x:0,y:0,z:0});
+      return audio.resume();
+    }));
+    const [buffer] = await Promise.all([audio.startRendering(), ...contacts]);
+    const signal = buffer.getChannelData(0);
+    const rms = (at,len) => Math.sqrt(signal.subarray(at*rate,(at+len)*rate)
+      .reduce((sum,x)=>sum+x*x,0)/(len*rate));
+    return {offsets, levels:events.map(([t])=>rms(t,.32)), tail:rms(4.4,.55),
+      gap:rms(5.84,.05), peak:signal.reduce((m,x)=>Math.max(m,Math.abs(x)),0)};
+  });
+  const [first, next, wade, stroke, jump, entry, bank] = contacts.offsets;
+  assert(first < 2.4 && next < 2.4 && first !== next && bank < 2.4);
+  assert(wade >= 2.4 && wade < 5 && stroke >= 5 && stroke < 8.1);
+  assert(jump >= 8.1 && jump < 10.5 && entry >= 10.5 && entry < 17.25);
+  assert(contacts.levels.every(v => v > .001 && v < .1), JSON.stringify(contacts));
+  assert(contacts.tail > .0001 && contacts.gap < .00001 && contacts.peak < .8, JSON.stringify(contacts));
+  console.log('water contacts', contacts);
+
   const breaker = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(2, 2 * rate, rate);
@@ -65,6 +101,7 @@ try {
     sfx.audio = audio;
     sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', { get: () => true });
+    await sfx.prepareWater();
     sfx.breaker({age:5, cycle:1});
     const samples = (await audio.startRendering()).getChannelData(0);
     return Math.sqrt(samples.reduce((sum,x) => sum+x*x,0) / samples.length);
@@ -81,6 +118,7 @@ try {
     sfx.pulseAir = audio.destination;
     audio.listener.positionY.value = 3;
     Object.defineProperty(sfx, 'ready', { get: () => true });
+    await sfx.prepareWater();
     sfx.drain({age:DRAIN_AT-1});
     const events = [[.3,(DRAIN_AT+WASH_END)/2],[.6,WASH_END-.5],[.9,WASH_END-.2],[1.2,WASH_END]]
       .map(([t,age]) => audio.suspend(t).then(() => { sfx.drain({age}); return audio.resume(); }));
@@ -94,6 +132,29 @@ try {
   assert(drain.last > .00005 && drain.last < .0008, JSON.stringify(drain));
   assert.equal(drain.empty, 0);
   console.log('bowl drain', drain);
+  const stream = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const rate = 24000, audio = new OfflineAudioContext(2, 2 * rate, rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.pulseAir = audio.destination;
+    Object.defineProperty(sfx, 'ready', {value:true});
+    await sfx.prepareWater();
+    sfx.drain({age:29});
+    const original = sfx.drainVoice.source;
+    const updates = Array.from({length:14}, (_,i) => audio.suspend((i+1)/10).then(()=>{
+      audio.listener.positionX.value = -1.5;
+      sfx.drain({age:29+audio.currentTime});
+      if (sfx.drainVoice.source !== original) throw Error('restarted the drain');
+      return audio.resume();
+    }));
+    const [buffer] = await Promise.all([audio.startRendering(), ...updates]);
+    const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+    return {stereo:left.some((v,i)=>Math.abs(v-right[i])>.0001),
+      late:left.subarray(1.25*rate,1.4*rate).some(v=>Math.abs(v)>.0001),
+      stopped:left.subarray(1.85*rate).every(v=>v===0)};
+  });
+  assert.deepEqual(stream, {stereo:true,late:true,stopped:true});
   const crossing = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(2, 3.6 * rate, rate);
@@ -101,13 +162,9 @@ try {
     sfx.audio = audio;
     sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', { get: () => true });
-    // Replay the same gulp to isolate direction and distance.
-    function gulp() {
-      const random = Math.random;
-      let seed = 23;
-      Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-      try { sfx.drain({age:30}); } finally { Math.random = random; }
-    }
+    await sfx.prepareWater();
+    // Replay the same part of the recording to isolate direction and distance.
+    function gulp() { sfx.drain({age:30}); }
     // Join while the listener is still at the origin, then walk across the
     // grate. Allow one gulp per stop for the HRTF filter to settle.
     gulp();

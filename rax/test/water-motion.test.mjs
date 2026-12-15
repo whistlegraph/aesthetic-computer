@@ -71,9 +71,10 @@ test('a footfall displaces water at the shoe, spreads and settles',()=>{
   const p = {...spawn(0),z:0}, foot = {x:.5,z:0};
   frame(w,0,33,hits);
   w.foot({...p,onGround:false},foot,1);
-  w.foot(p,{x:13.7,z:0},1);
+  assert.ok(!w.foot(p,{x:13.7,z:0},1));
   assert.equal(hits.length,0);
-  w.foot(p,foot,.3);
+  assert.equal(w.foot(p,foot,.3),true);
+  assert.ok(hits[0].depth > 0);
   assert.equal(hits[0].x,foot.x);
   assert.ok(w.wake.sample(.5,0)<0);
   assert.equal(w.wake.sample(1.5,0),0);
@@ -114,4 +115,17 @@ test('strokes break the surface, diving exhales underwater, standing still makes
   w.advance(640,'elsewhere',null,()=>-Infinity);
   assert.equal(w.particles.length,0);
   assert.equal(w.wake,null);
+});
+
+test('several sprays per stroke sound once per swimmer',()=>{
+  const w = new WaterMotion(()=>.6), hits = [];
+  const p = {...spawn(0),swimming:true,onGround:false,y:3.03,z:0};
+  for (let i=0;i<60;i++) {
+    frame(w,i,15+i*DT,hits);
+    w.body(0,{...p,x:0,z:i*.09});
+    w.body(1,{...p,x:1,z:i*.09});
+  }
+  const count = x=>hits.filter(h=>h.kind==='stroke' && h.x===x).length;
+  assert.ok(count(0)>=2 && count(0)<=3);
+  assert.equal(count(0), count(1));
 });

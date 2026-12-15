@@ -10,6 +10,16 @@ const MASTER = 1.8;
 // Water layers overlap for seconds at a time. Trim the sources so other
 // sounds sharing the environmental bus keep their level.
 const SURF_GAIN = .5, BREAKER_GAIN = .4, DRAIN_GAIN = .2;
+// Seconds in sounds/water.mp3. Each take includes a tapered tail and
+// a short silent guard so the next transient stays out of this contact.
+const WATER_HITS = {
+  step:   { start: 0,    length: .40, count: 6, gain: .125 },
+  wade:   { start: 2.4,  length: .52, count: 5, gain: .15 },
+  stroke: { start: 5,    length: .62, count: 5, gain: .105 },
+  jump:   { start: 8.1,  length: .80, count: 3, gain: .18 },
+  entry:  { start: 10.5, length: 2.25, count: 3, gain: .235 },
+};
+const WAVE_START = 17.25, DRAIN_START = 28.25;
 // Each ten-percent step raises the watch's confirmation by two semitones.
 export const wristBlipHz = volume => 523.25 * 2 ** (Math.min(100, Math.max(0, volume)) / 60);
 const GORE_VOICES = 14; // 🩸 gore's sounds at once, at most (goreOut)
@@ -376,6 +386,7 @@ export class Sfx {
         this.heal();
       }
       this.loadScream();
+      this.prepareWater();
       if (this.audio.state !== 'running') return this.audio.resume().catch(() => {});
     } catch {}
     return Promise.resolve();
@@ -1011,7 +1022,7 @@ export class Sfx {
       if (i === ownSeat || !p?.alive) { was.delete(i); continue; }
       const down = !!(p.onGround || p.swimming || p.boat);
       if (was.get(i) === true && !down && (p.vy || 0) > 4 && !p.bike) this.hop({ x: p.x, y: p.y, z: p.z });
-      was.set(i, down);
+      was.set(i, down && !p.swimming);
     }
   }
   // 😱 One note of a falling body's scream. A saw through two formants (an open "ah": 800 and 1250 Hz) with a quick shake on its pitch, so it is a voice and not a tone. `step` picks the note from a falling arpeggio (a minor seventh, two octaves of it), and `depth` (0 at the roof, 1 at the street) brings the whole thing down an octave and makes it louder.
@@ -1603,56 +1614,109 @@ export class Sfx {
     if (accent) this.wet(this.output,this.audio.currentTime,.125,
       {from:3400,to:1350,q:.75,volume:.023+.018*travel});
   }
+  prepareWater() {
+    if (!this.audio || this.waterBuffer || performance.now() < (this.waterRetry || 0)) return;
+    // Share one decode. A late download must never replay old footsteps.
+    return this.waterLoading ??= fetch(new URL('./sounds/water.mp3', import.meta.url))
+      .then(response => {
+        if (!response.ok) throw new Error('water audio unavailable');
+        return response.arrayBuffer();
+      })
+      .then(data => this.audio.decodeAudioData(data))
+      .then(buffer => { this.waterBuffer = buffer; })
+      .catch(() => { this.waterRetry = performance.now() + 10000; })
+      .finally(() => { this.waterLoading = null; });
+  }
+  waterSound(offset, length, volume, rate = 1, at = null) {
+    const a = this.audio, t = a.currentTime;
+    const bus = this.environmentOutput(), out = this.positionedOutput(at, 2, bus);
+    const source = a.createBufferSource(), gain = a.createGain();
+    source.buffer = this.waterBuffer;
+    source.playbackRate.value = rate;
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(volume * MASTER,t + (at ? .004 : .09));
+    source.connect(gain).connect(out);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (out !== bus && out !== this.silent) out.disconnect();
+    };
+    source.start(t, offset, length);
+  }
   breaker(wash) {
     if (!this.ready || wash.age<1 || wash.age>10 || this.heardWave===wash.cycle) return;
+    if (!this.waterBuffer) return this.prepareWater();
     this.heardWave=wash.cycle;
-    const t=this.audio.currentTime, bus=this.environmentOutput();
-    this.wet(bus,t,12-wash.age,{from:170,to:620,attack:Math.max(.06,5-wash.age),q:.55,volume:.11*BREAKER_GAIN,wobble:1.7});
-    this.wet(bus,t+Math.max(0,4.6-wash.age),6,{from:2400,to:430,attack:.34,q:.5,volume:.055*BREAKER_GAIN});
+    this.waterSound(WAVE_START + wash.age - 1, 12 - wash.age, .12 * BREAKER_GAIN);
   }
   splash(hit) {
-    if (!this.ready) return;
-    const t = this.audio.currentTime, force = Math.sqrt(hit.power);
-    const out = this.positionedOutput(hit, 2, this.environmentOutput());
-    const pitch = (.9+.2*Math.random())*(hit.kind==='step' ? 1.35 : 1);
-    // A short displaced gulp, followed by higher spray as the drops fall.
-    this.wet(out,t,.13+.21*force,{from:780*pitch,to:190*pitch,q:.78,volume:.22*force,attack:.008,wobble:9});
-    this.wet(out,t+.018,.16+.38*force,{from:4100*pitch,to:950*pitch,q:.62,volume:.094*force,attack:.028});
-    this.thump(out,t+.045,.055+.045*force,270*pitch,480*pitch,.03*force);
+    if (!this.ready || !(hit.power > 0)) return;
+    if (!this.waterBuffer) return this.prepareWater();
+    let kind = hit.kind;
+    // Stepping off the bank is a small displacement, even at a sprint.
+    if (kind === 'entry' && hit.fall < 1) kind = 'step';
+    if (kind === 'entry' && hit.power < .34) kind = 'jump';
+    if (kind === 'step' && hit.depth > .21) kind = 'wade';
+    const set = WATER_HITS[kind];
+    if (!set) return;
+    const last = this.lastWaterHit ??= {};
+    const previous = last[kind];
+    let take = Math.floor(Math.random() * (previous === undefined ? set.count : set.count - 1));
+    if (previous !== undefined && take >= previous) take++;
+    last[kind] = take;
+    const force = Math.sqrt(unit(hit.power));
+    const rate = 1.04 - .07 * force + .06 * (Math.random() - .5);
+    this.waterSound(set.start + take * set.length, set.length, set.gain * force, rate, hit);
   }
   drain({age}) {
     const left = WASH_END - age;
     if (!this.ready || age <= DRAIN_AT || left < .08) return;
-    const t = this.audio.currentTime;
-    if (t < this.nextDrain) return;
-    // The listener can still be at the origin on the first frame. In that
-    // case positionedOutput returns the dry bus. Never cache it as the grate.
-    const bus = this.environmentOutput();
-    const out = this.drainOut ?? this.positionedOutput({x:0, y:.02, z:0}, 2, bus);
-    if (out !== bus) this.drainOut = out;
-
-    // Deep water muffles the pipe. As the funnel exposes the grate, the
-    // rush breaks into brighter splashes and smaller pockets of air.
-    const flow = drainStrength(age), depth = drainSurface(bowlLevel(age),flow,0);
-    const air = 1 / (1 + 3*depth), strength = DRAIN_GAIN * Math.sqrt(flow);
-    this.nextDrain = t + .11 + .12*Math.random() + .05*air;
-    const throat = (150 + 260*air) * (.85 + .3*Math.random());
-    this.wet(out, t, Math.min(.5,left), {from:throat*1.65, to:throat, q:.8,
-      attack:.045, volume:.11*strength, wobble:3 + 5*Math.random()});
-    this.wet(out, t, Math.min(.25,left), {from:1900+2500*air, to:730, q:.95,
-      attack:.014, volume:(.021+.025*air)*strength});
-
-    // A gulp releases a short irregular cluster. Smaller bubbles resonate
-    // higher and die away faster, with a slight rise as they surface.
-    const count = 2 + Math.floor(Math.random()*3);
-    let delay = .008;
-    for (let i=0; i<count && delay+.02<left; i++) {
-      const hz = throat * (.65 + Math.random()**2 * (2+air));
-      const duration = Math.min(.095, 23/hz, left-delay);
-      this.thump(out,t+delay,duration,hz,hz*(1.08+.23*Math.random()),
-        (.012+.007*Math.random())*strength);
-      delay += .012+.038*Math.random();
+    if (!this.waterBuffer) return this.prepareWater();
+    const a = this.audio, t = a.currentTime;
+    let voice = this.drainVoice;
+    // Follow room time, including joining midway through a wash. Between
+    // updates the recording runs continuously, with no retriggered gulps.
+    if (!voice || Math.abs(age - voice.age - (t - voice.start)) > .24 || t - voice.updated > .32) {
+      if (voice) {
+        holdGain(voice.gain.gain,t);
+        voice.gain.gain.setTargetAtTime(0,t,.008);
+        voice.source.stop(t+.04);
+      }
+      const source = a.createBufferSource(), filter = a.createBiquadFilter(), gain = a.createGain();
+      source.buffer = this.waterBuffer;
+      gain.gain.value = 0;
+      filter.Q.value = .4;
+      source.connect(filter).connect(gain);
+      source.onended = () => {
+        source.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+        if (voice.out !== this.environment) voice.out?.disconnect();
+        if (this.drainVoice?.source === source) this.drainVoice = null;
+      };
+      source.start(t, DRAIN_START + age - DRAIN_AT, left);
+      this.drainVoice = voice = {source,filter,gain,start:t,age};
     }
+    if (voice.updated != null && t - voice.updated < .055) return;
+    voice.updated = t;
+    // On the first frame the listener can still be at the grate. Switch
+    // from the shared bus to a panner once the ear moves away.
+    if (!voice.out || voice.out === this.environment) {
+      const out = this.positionedOutput({x:0,y:.02,z:0},2,this.environmentOutput());
+      if (voice.out !== out) {
+        voice.gain.disconnect();
+        voice.gain.connect(out);
+        voice.out = out;
+      }
+    }
+    const flow = drainStrength(age), depth = drainSurface(bowlLevel(age),flow,0);
+    voice.filter.frequency.setTargetAtTime(1800 + 6200/(1 + 2*depth), t, .06);
+    const level = voice.gain.gain;
+    holdGain(level,t);
+    level.setTargetAtTime(.22 * MASTER * DRAIN_GAIN * Math.cbrt(flow), t, .03);
+    // If we leave the room, fade and release without another frame.
+    level.setTargetAtTime(0,t+.19,.03);
+    voice.source.stop(t+.36);
   }
   canRattle(strength) {
     if (!this.ready || !(strength>0)) return;

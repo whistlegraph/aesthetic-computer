@@ -55,7 +55,8 @@ window.waterShot=async mode=>{
     view.render({windSeconds:seconds,roomKey:STAGE,half:STAGE_HALF,seat:mode==='first'?0:-1,camera:mode==='first'?null:camera,
       me:mode==='first'?{...p,pitch:-54,lookPitch:-54}:null,shotSlab:slab,
       players:mode==='jump'||walking?[p]:[],roof:true,bare:true,stageScheme:'practice',items:[],shadows:false,
-      sunAt:.43,onSplash:hit=>hits.push(hit.kind)});
+      sunAt:.43,onSplash:hit=>hits.push(hit.kind),
+      onFootfall:(_,wet)=>hits.push(wet?'wet':'dry')});
     await new Promise(requestAnimationFrame);
   }
   if (mode==='wade') {
@@ -63,6 +64,7 @@ window.waterShot=async mode=>{
     const audio=sfx.audio=new OfflineAudioContext(2,44100,44100);
     sfx.pulseAir=audio.destination;
     Object.defineProperty(sfx,'ready',{value:true});
+    await sfx.prepareWater();
     sfx.splash({kind:'step',x:0,y:0,z:0,power:.5});
     const buffer=await audio.startRendering();
     if(!buffer.getChannelData(0).some(x=>Math.abs(x)>.0001)) throw Error('silent step');
@@ -85,6 +87,10 @@ try{
     const hits=await page.evaluate(m=>waterShot(m),mode);
     if(process.env.RAX_WATER_CAPTURE) await page.screenshot({path:join(process.env.RAX_WATER_CAPTURE,mode+'.png')});
     if(mode==='wade'||mode==='first') assert.ok(hits.includes('step'),'the planted shoe splashes during a stride');
+    if(mode==='first') {
+      assert.ok(hits.includes('wet'),'water replaces the dry step in first person');
+      assert.ok(!hits.includes('dry'));
+    }
     if(mode==='jump') assert.deepEqual(hits,['jump'],'jumping from the shallows splashes once');
   }
   const coverage={};

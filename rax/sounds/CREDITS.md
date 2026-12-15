@@ -1,3 +1,14 @@
 The crouched monowheel rev uses a 0.94-second excerpt of “Chainsaw” by AugustSandberg, recorded March 14, 2020. The Rax sample starts about 48.32 seconds into the recording and mixes it to mono, filters it and crossfades the loop. [Original recording](https://freesound.org/people/AugustSandberg/sounds/508846/) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 
 The skateboard’s park-wheels.wav is the two-second wheel loop rendered from Oskiewar’s [native skate sound](../../xbox/runtime/include/ac/skate_sound.hpp) at 48 kHz. The wheel-roll mix and the monowheel’s four-note electric hum follow the park’s updateSkateAudio and updateMotorAudio in revision 345da52aff, with Rax’s room clock keeping the beat.
+
+`water.mp3` combines mono excerpts from these [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) field recordings. The cuts were filtered, leveled and faded before encoding.
+
+| Water | Recording |
+| --- | --- |
+| Shallow steps | [River footsteps](https://freesound.org/people/Webb-n-Flow/sounds/810481/) by Webb-n-Flow |
+| Wading and swimming | [Walking in Water](https://freesound.org/people/craigsmith/sounds/480617/) and [Person Swimming](https://freesound.org/people/craigsmith/sounds/438845/) by craigsmith |
+| Takeoff | [Hand splash](https://freesound.org/people/swordofkings128/sounds/398032/) by swordofkings128, plus the river and swimming recordings |
+| Landing | [First jump](https://freesound.org/people/yurkobb/sounds/280219/) and [second jump](https://freesound.org/people/yurkobb/sounds/280220/) by yurkobb, [water splash](https://freesound.org/people/audiosmedia/sounds/243519/) by audiosmedia |
+| Breaker | [Waves Crashing on shore](https://freesound.org/people/Tom_Kaszuba/sounds/659001/) by Tom_Kaszuba |
+| Drain | [Bathtub draining](https://freesound.org/people/Andron827/sounds/774653/) by Andron827 |
