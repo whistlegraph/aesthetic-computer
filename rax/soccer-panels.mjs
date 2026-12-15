@@ -3,12 +3,25 @@ import { BALL } from './ball.mjs';
 import { SERVE, wallPoint } from './bowl-soccer.mjs';
 
 const plum = 0x321452, citrus = 0xffed65, mint = 0x5affde, flame = 0xff5124;
-const rows = ['111110','110011','110011','111110','111100','110110','110011'];
-function mark(quad, project, ink) {
-  const at = (x,y) => project(x-3+.15*(3.5-y),3.5-y);
+const letter = ['#####.','##..##','##..##','#####.','####..','##.##.','##..##'];
+const grin = [
+  '..oo...oo..',
+  '..oo...oo..',
+  '..oo...oo..',
+  '...........',
+  '#.........#',
+  '.##.....##.',
+  '..#######..',
+  '....###....',
+];
+function mark(quad, project, ink, rows = letter) {
+  const at = (x,y) => {
+    const v = rows.length/2-y;
+    return project(x-rows[0].length/2+(rows===letter ? .15*v : 0),v);
+  };
   rows.forEach((row,y) => {
-    for (let x=0; x<row.length; x++) if (row[x]==='1')
-      quad(at(x,y),at(x+1,y),at(x+1,y+1),at(x,y+1),ink);
+    for (let x=0; x<row.length; x++) if (row[x]!=='.')
+      quad(at(x,y),at(x+1,y),at(x+1,y+1),at(x,y+1),row[x]==='o' ? mint : ink);
   });
 }
 
@@ -34,10 +47,12 @@ export function raxBall() {
           quad(at(a,u),at(b,u),at(b,v),at(a,v),cap[k] ?? inks[j]);
         }
       }
+      // The smile faces into the bowl when the hatch opens.
+      const pixel = side>0 ? .083 : .098;
       mark(quad,(h,v) => {
-        const y=v*.098, z=-side*h*.098;
+        const y=v*pixel, z=-side*h*pixel;
         return [side*r*Math.sqrt(1.015-y*y-z*z),r*y,r*z];
-      },citrus);
+      },citrus,side>0 ? grin : letter);
     }
   });
 }

@@ -5865,7 +5865,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawBall({id:'display',x,y:courtyard.dy + DISPENSER.height + BALL.r,z});
     }
     for (const ball of balls) {
-      if (ball.panels && !['pop','play','drop'].includes(ball.panels.phase)) continue;
+      if (ball.panels && !['pop','play','drop'].includes(ball.panels.phase)) {
+        ballRoll.delete(ball.id);
+        continue;
+      }
       drawBall(ball);
     }
     filmActors = filmSample?.room;
