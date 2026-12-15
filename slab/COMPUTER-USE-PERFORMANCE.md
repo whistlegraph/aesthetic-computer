@@ -1,5 +1,43 @@
 # Computer-use latency
 
+## Live Frame resource use and QUIC, December 14, 2026
+
+Slab used about four additional percentage points of one CPU core at
+ten pulls per second. Request frequency had more impact than the
+capture limit in this window.
+
+| Live capture | Slab CPU, 12 fps limit | Slab CPU, 60 fps limit |
+| --- | ---: | ---: |
+| Open without reads | 12–15% | 16–18% |
+| 10 reads/s | 17% | 16–18% |
+| Up to 60 reads/s | 25% | 24–26% |
+
+With capture off, Slab used 12–14% of a core. Two five-second trials
+per setting ran in opposite orders. These are process CPU times for the
+whole menu bar app. They exclude WindowServer, GPU, SSH and controller
+work. Slab's resident memory ranged from 50 to 116 MiB across samples
+and settled at 52 MiB after stop. At ten reads/s the JPEGs and response
+metadata totaled 46–58 KB/s before network overhead. Window size and
+motion change these costs.
+
+On two Macs, alternating the return path on the same live session
+gave the following times. The controller used a reverse SSH tunnel
+for the read-only relay, with direct tailnet QUIC for selected replies.
+
+| Response | SSH median / p95 | QUIC median / p95 |
+| --- | ---: | ---: |
+| Full JPEG, 32 per path, about 46 KB | 35.5 / 89.8 ms | 38.2 / 156.1 ms |
+| Incremental, 60 per path | 27.8 / 48.2 ms | 28.7 / 45.3 ms |
+
+The incremental runs returned 24 and 31 changed images respectively.
+Each QUIC helper used around 13–15 MiB resident memory and about
+0.1 CPU seconds during this eight-second run. A separate series of
+longer blocks saw stalls on both paths, including a six-second QUIC
+read. There is no consistent speedup here. Pulls wait for the prior
+cursor, so they cannot overlap like the synthetic trials below.
+Default sessions keep SSH. Above 12 fps, upgraded tailnet peers
+negotiate QUIC automatically.
+
 ## Live Frame, December 14, 2026
 
 The persistent read-only relay in `67938986d9` reduced the median time
@@ -70,7 +108,7 @@ One reliable QUIC stream per image delivered the most current updates
 within 33.3 ms on a direct tailnet link. Adding one XOR repair packet
 to five datagrams delivered the most within 16.7 ms under simulated
 loss. It costs 20% extra payload and still loses whole updates.
-The deployed Live Frame relay uses SSH.
+The live relay uses reliable streams for high-rate QUIC replies.
 
 | 5% simulated loss | Verified | Current within 16.7 ms | Current within 33.3 ms |
 | --- | ---: | ---: | ---: |

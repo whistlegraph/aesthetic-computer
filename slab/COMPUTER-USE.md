@@ -247,9 +247,20 @@ matches the last image you applied. A stale cursor gets a full baseline.
 the ones between acknowledged pulls. `sampleAgeMs` measures from display
 time to encoding on the host, excluding network and client time.
 
-Updated Macs use a read-only relay over SSH for live pulls. One connection
-per machine stays open for up to ten idle seconds. Only requested results
-cross the network. Older hosts retain the original 12 fps path. Neither
+Remote live pulls use one read-only SSH connection per machine. The default
+12 fps setting needs no QUIC process. Above 12 fps, two upgraded Macs
+connected over tailnet IPv4 try QUIC after the first baseline. Each
+subsequent response can use its own reliable stream. The reply's
+`transport` field reports `ssh` or `quic`. Only requested results cross
+the network. The controller waits for each pull before requesting another.
+
+SSH carries the requests, first image, one-time connection credentials
+and stop receipt. The ephemeral UDP socket binds to the SSH destination's
+tailnet address and accepts only the connecting peer. If negotiation fails,
+reads continue on SSH. A lost in-flight read is never retried automatically.
+Omit the cursor to recover. Set `fps: 12` to release the helpers, or set
+`SLAB_FRAME_QUIC=0` on the controller to keep SSH for high rates as well.
+Older hosts retain the original 12 fps path. Neither
 `no-new-sample` nor `no-significant-change` proves an action succeeded.
 Use a fresh `frame` before input. The live cursor cannot authorize a click.
 

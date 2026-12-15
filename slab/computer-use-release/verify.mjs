@@ -1,6 +1,6 @@
 // Read-only deployment check. Never prints screen contents or sends input.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { accessSync, constants, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -15,6 +15,7 @@ const manifest = JSON.parse(readFileSync(join(root, 'release.json')));
 for (const [path, expected] of Object.entries(manifest.sha256)) {
   assert.equal(createHash('sha256').update(readFileSync(join(root, path))).digest('hex'), expected, path);
 }
+if (manifest.sha256['slab/bin/frame-quic']) accessSync(join(root,'slab/bin/frame-quic'),constants.X_OK);
 const installed = JSON.parse(readFileSync(join(homedir(), '.local/share/slab/computer-use/installed.json')));
 assert.equal(installed.runtime, root);
 assert.equal(installed.revision, manifest.revision);

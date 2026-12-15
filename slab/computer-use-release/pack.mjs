@@ -36,6 +36,17 @@ for (const file of ['slab/bin/frame.mjs', 'slab/bin/frame-mcp.mjs', 'slab/bin/pu
   'slab/bin/puppet-mcp.mjs', 'slab/bin/computer-use.mjs', 'slab/bin/reel.mjs',
   'slab/computer-use-release/install.mjs', 'slab/computer-use-release/verify.mjs',
   'captutor/lib/frame-client.mjs']) source(file);
+// Compile exactly the committed helper. Older revisions have no Go dependency.
+if (git('ls-tree', revision, '--', 'slab/frame-quic/main.go').length) {
+  for (const file of ['main.go', 'go.mod', 'go.sum']) source('slab/frame-quic/' + file, false);
+  const helper = 'slab/bin/frame-quic';
+  execFileSync('go', ['build', '-mod=readonly', '-trimpath', '-buildvcs=false', '-p', '2',
+    '-ldflags=-s -w', '-o', join(root, helper), '.'], {
+    cwd: join(root, 'slab/frame-quic'),
+    env: {...process.env, GOWORK:'off', GOMAXPROCS:'2'},
+  });
+  sha256[helper] = hash(readFileSync(join(root, helper)));
+}
 // Only this verified predecessor may be replaced in an existing Captutor install.
 source('captutor/captutor.mjs', false);
 const captutorPreviousHash = hash(git('show', 'e678ebb766^:captutor/captutor.mjs'));

@@ -8,6 +8,11 @@ node slab/computer-use-release/pack.mjs HEAD /tmp/computer-use-release \
   /path/to/tested/node_modules slab/menubar-swift/.build/release/slab-menubar-swift
 ```
 
+Build on Apple Silicon with Go 1.27.1 or later. Packaging compiles the
+committed `slab/frame-quic` source and hashes the executable with the
+runtime. Target Macs need no Go installation. Test the helper with
+`cd slab/frame-quic && go test ./...`.
+
 Copy the directory to `~/.local/share/slab/computer-use/releases/<revision>` on
 each Apple Silicon Mac. Back up `~/Applications/SlabMenubar.app` and its launch
 agent before using `slab/menubar-swift/deploy-host.sh HOST` to install that same

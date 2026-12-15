@@ -118,3 +118,57 @@ exec "${process.execPath}" "${process.cwd()}/slab/bin/frame.mjs" live-relay
   await assert.rejects(request("lost-peer"),/channel lost/);
   assert.equal((await readFile(audit,"utf8")).trim().split("\n").length,2);
 });
+
+test("high-rate sessions negotiate after the baseline and stay on SSH when setup fails", {timeout:8000}, async t => {
+  const { writeFile, readFile, copyFile } = await import("node:fs/promises");
+  const { randomUUID } = await import("node:crypto");
+  const root = await mkdtemp("/tmp/slab-live-upgrade-");
+  const savedPath = process.env.PATH, savedPreference = process.env.SLAB_FRAME_QUIC;
+  t.after(async () => {
+    process.env.PATH = savedPath;
+    if (savedPreference === undefined) delete process.env.SLAB_FRAME_QUIC;
+    else process.env.SLAB_FRAME_QUIC = savedPreference;
+    await rm(root,{recursive:true,force:true});
+  });
+  await mkdir(join(root,"bin"));
+  await mkdir(join(root,"lib"));
+  for (const file of ["frame-live-link","frame-socket","computer-use-lease"]) {
+    await copyFile("slab/lib/"+file+".mjs",join(root,"lib",file+".mjs"));
+  }
+  const audit = join(root,"requests");
+  await writeFile(join(root,"ssh"),`#!${process.execPath}
+const {createInterface}=require("node:readline");
+const {appendFileSync}=require("node:fs");
+createInterface({input:process.stdin}).on("line",line=>{
+  const {live,transport}=JSON.parse(line);
+  appendFileSync("${audit}",(transport||"ssh")+"\\n");
+  const frame={live:live.requestID,status:live.stop?"stopped":"baseline"};
+  const offer=transport==="offer"?{Token:"private"}:undefined;
+  const json=Buffer.from(JSON.stringify({id:live.requestID,frame,offer}));
+  const h=Buffer.alloc(12);
+  h.write("ACF2");
+  h.writeUInt32BE(json.length,4);
+  process.stdout.write(Buffer.concat([h,json]));
+});
+`,{mode:0o755});
+  // A receiver that cannot establish the UDP connection.
+  await writeFile(join(root,"bin/frame-quic"),"#!/bin/sh\nread -r offer\nexit 1\n",{mode:0o755});
+  process.env.PATH = root + ":" + savedPath;
+  process.env.SLAB_FRAME_QUIC = "1";
+  const {remoteLiveRead} = await import(join(root,"lib/frame-live-link.mjs"));
+  const read = async (fps,stop=false) => {
+    const live={requestID:randomUUID(),observationId:"fixture",fps,stop,waitMs:0};
+    const {json}=await remoteLiveRead("fixture","fixture",live);
+    assert.equal(JSON.parse(json).transport,"ssh");
+    assert.equal(JSON.parse(json).live,live.requestID);
+    assert.doesNotMatch(json,/private|Token|offer/);
+  };
+  await read(12);
+  await read(60);
+  await read(60);
+  await read(12);
+  process.env.SLAB_FRAME_QUIC = "0";
+  await read(60);
+  await read(undefined,true);
+  assert.equal(await readFile(audit,"utf8"),"ssh\noffer\nssh\nrelease\nssh\nssh\n");
+});
