@@ -50,6 +50,20 @@ try {
   await firstPaint(true);
   await waitFor('title');
   await page.waitForFunction(()=>document.documentElement.classList.contains('rax-ready'));
+  // A display shortcut still works over the guest title without entering the room.
+  if (await page.evaluate(()=>document.querySelector('#game').raxStats.backend==='webgpu')) {
+    await page.evaluate(async()=>{
+      for (const pressed of [true,false,true,false]) {
+        Object.assign(pad.buttons[8],{pressed,value:Number(pressed)});
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      }
+    });
+    const glass = on=>page.waitForFunction(on=>document.querySelector('#game').raxStats.worldGlass===on,on);
+    await glass(false);
+    await page.keyboard.press('Shift+p');
+    await glass(true);
+    await waitFor('title');
+  }
   const checkTitle = async mode=>{
     await page.evaluate(async()=>{
       raxStatsPanel(true);

@@ -5177,7 +5177,8 @@ if (hosted || nativePane) window.addEventListener('keydown', e => {
 }, true);
 
 document.addEventListener('keydown', (e) => {
-  if (titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
+  const glassShortcut = view.toggleWorldGlass && e.code === 'KeyP' && e.shiftKey;
+  if (!glassShortcut && titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
     if (!e.repeat && guestPair && !guestPair.userCode) {
       if (e.code === 'Enter' || e.code === 'NumpadEnter') guestLogin = 'scan';
       if (e.code === 'Backspace') guestLogin = guestLogin === 'scan' ? 'title' : 'watch';
@@ -5338,7 +5339,7 @@ document.addEventListener('keydown', (e) => {
     releaseInput();
     return;
   }
-  if (view.toggleWorldGlass && e.code === 'KeyP' && e.shiftKey && !typing() && !dock && !radial.open && !chalkMode &&
+  if (glassShortcut && !typing() && !dock && !radial.open && !chalkMode &&
       !e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     if (!e.repeat) sfx.shutter(view.toggleWorldGlass() ? 1 : -1);
@@ -7014,8 +7015,8 @@ function step(now, xr) {
   // The guest title owns the pad before world input, including held triggers.
   const titlePad = titleControls() && !xr && !film;
   if (titlePad) {
-    const {select,cancel,startHeld} = gamepad;
-    gamepad = {...neutralPad(),select,cancel,startHeld};
+    const {select,cancel,startHeld,worldGlass} = gamepad;
+    gamepad = {...neutralPad(),select,cancel,startHeld,worldGlass};
   }
   const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
   keyXPressed = false;
