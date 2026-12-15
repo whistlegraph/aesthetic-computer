@@ -3,7 +3,7 @@ import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
 import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
-import { schemeHeadline, schemeLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
+import { schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
@@ -99,7 +99,7 @@ import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
-import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
+import { movementHints, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
@@ -132,36 +132,38 @@ const START_ROWS = ['[START] [D>] $ wrist', 'hold [START] prompt']; // (the same
 export const LEGEND = {
   // Lines stay under thirty columns so a phone or a narrow window shows them whole.
   // Keys and pad list the same actions, row for row (2026-11-08).
-  // 📜 Every row here is read by the code and laid down in INPUT.md (The Rax Input Decree, 2026-11-29: X and B destroy only when held, START and Tab are the $ wrist, the right button and Z are the lens, Shift makes you duck, L3 sprints, G builds and Enter chats). A binding changed is changed there, here and in the tests together.
+  // Keep these rows in sync with the Rax IO Decree (INPUT.md).
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' duck'],
     ['wheel: camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
-    [['caps', 'CapsLock'], ' watch / ', ['tab', 'Tab'], ' hunt'],
+    [['caps', 'CapsLock'], ' watch'],
     [['g', 'KeyG'], ' build'],
-    [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' prompt'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
+    ['hold ', ['r', 'KeyR'], ' wrist'],
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
-    [['tab', 'Tab'], ['$', 'Digit4'], ' wrist / ', ['t', 'KeyT'], ' chat'],
+    [['$', 'Digit4'], ' wrist history'],
+    [['t', 'KeyT'], ' chat'],
     [['enter', 'Enter'], ' chat'],
     [['esc', 'Escape'], ' prompt'],
     [['?', 'Slash'], ' all keys'],
   ],
   pad: [
     '[LS] move / [RS] look',
-    '[A] jump / [LT] zoom',
+    '[LT] zoom',
     'empty: [RT] punch',
-    '[A] or [L3] jump / [Y] ride or camera',
-    'behind: [VIEW] distance',
+    '[A] or [L3] jump',
+    '[Y] ride or camera',
+    'behind: [BACK] distance',
     'zoom in: eye, then gun sights',
     '[RT] use / [X] drop',
-    '[RB] watch or hunt / go in',
+    '[RB] watch / go in',
     '[B] duck / hold to sit',
     'locked: [D<][D>] switch',
     'locked: tap [B] release',
     'locked: hold [B] remove',
-    'tap [LB] wrist / [B] back',
+    'hold [LB] wrist',
     ...START_ROWS,
     ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
   ],
@@ -241,7 +243,7 @@ const WRIST_LEGEND = {
   keys: [
     [' mouse: point / click: press'],
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' walk with it up'],
-    [['r', 'KeyR'], ['esc', 'Escape'], ' prompt'],
+    [['r', 'KeyR'], ' close / ', ['esc', 'Escape'], ' prompt'],
   ],
   pad: [
     '[LS] point / [A] or [RT] push',
@@ -254,18 +256,6 @@ const WRIST_LEGEND = {
 // 🧭 Coming in, the one line to start with and where the rest are, at the foot of the screen for INTRO_MS (2026-12-03): every other key is said where it acts (an aimed thing's offer under the crosshair, the gun's over its card) and all of them are listed in at the wrist.
 const INTRO_MS = 14000, BIKE_KEYS_MS = 6000, RUN_TIP_MS = 5000;
 // (2026-12-03, @jeffrey: "id prefer move and stuff stay on screen when user is idle … and then jump and duck and stuff be when they are moving … more wise contextual hints there"): standing still, how to move and where every key is, for as long as they stand; moving, the next thing to try (jump, then duck), each until it has been done once.
-const introLines = (input) => input === 'pad'
-  ? PROFILES[padLayoutShown()]
-    ? ['[D+] move', '[START] wrist: every button']
-    : ['[LS] move / [RS] look', 'tap [LB] wrist: every button']
-  : input === 'keys' ? ['{w}{a}{s}{d} move / mouse look', '{tab} wrist: every key'] : [];
-const movingLines = (input, tried) => {
-  const pad = input === 'pad', jump = pad ? '[A]' : '{space}', duck = pad ? '[B]' : '{shift}';
-  if (input !== 'pad' && input !== 'keys') return [];
-  if (!tried.jump) return [jump + ' jump'];
-  if (!tried.duck) return ['hold ' + duck + ' duck / running: slide'];
-  return [];
-};
 const STILL_MS = 2500; // (how long without moving is standing still)
 // 🚁 A drone's controls (looking on), in the same shape.
 const DRONE_LEGEND = {
@@ -277,7 +267,7 @@ const DRONE_LEGEND = {
   pad: [
     '[LS] move / [RS] look',
     '[LT] zoom / [RT] boost',
-    '[RB] watch / [B] warp / [Y] camera',
+    '[RB] watch / [B] warp',
   ],
   touch: [],
 };
@@ -290,18 +280,19 @@ const CONSOLE_DRONE_LEGEND = {
 const sticklessLegend = (p) => [
   '[D+] move / [L] [R] strafe',
   'hold [L][R]: [D+] look',
-  `[A] jump / [Y] ride or camera / [${p.use}] use`,
+  `[A] jump / [${p.use}] use`,
+  '[Y] ride or camera',
   `[${p.lock}] lock or go in`,
   '[B] let go / hold [B] remove',
   '[X] drop',
   ...START_ROWS.map((row) => row.replace(' / [D>] $ wrist', '').replace('[D>] ', '')),
-  'hold [X]: [L] build / [R] zoom',
+  'hold [X]: [L] wrist / [R] zoom',
   PLAIN_ROOF ? 'hold [X]: [D>] $ wrist' : 'hold [X]: [D>] $ wrist / [D<] bike',
 ];
 const sticklessDrone = (p) => [
   '[D+] move / [L] [R] strafe',
   'hold [L][R]: [D+] look',
-  `[${p.lock}] watch / [B] warp / [Y] camera`,
+  `[${p.lock}] watch / [B] warp`,
 ];
 // Each action has its own colour, shared by its words and its key caps (2026-11-08): the colours, and the rows they
 // colour, are hud-strips.mjs's now, where uni's cockpit says its controls in them too.
@@ -310,7 +301,14 @@ function legendRows(input, held = {}, table = LEGEND) {
   // (A pad with no sticks has rows of its own; a table that is neither of these, as a game's, is said in its buttons by hintSpans.)
   const profile = input === 'pad' && PROFILES[padLayoutShown()];
   const own = profile && (table === LEGEND ? sticklessLegend(profile) : (table === DRONE_LEGEND || table === CONSOLE_DRONE_LEGEND) ? sticklessDrone(profile) : null);
-  return legendSpanRows(input, held, own || table[input] || table.keys, hintSpans, THEME.dim, !!own); // (hud-strips.mjs)
+  const lines = own || table[input] || table.keys;
+  const available = held.context?.wrist === false && [LEGEND, LAB_LEGEND, SKATE_LEGEND, WHEEL_LEGEND].includes(table)
+    ? lines.flatMap(row => {
+        if (row === 'hold [X]: [L] wrist / [R] zoom') return ['hold [X]: [R] zoom'];
+        if (row === '[Y] ride or camera' && held.context.vehicle) return ['[Y] ' + held.context.vehicle];
+        return /wrist|camera|behind:/.test(typeof row === 'string' ? row : row.join(' ')) ? [] : [row];
+      }) : lines;
+  return legendSpanRows(input, held, available, hintSpans, THEME.dim, !!own); // (hud-strips.mjs)
 }
 // 🔘 A row of the controls said short, for a small screen (2026-11-28, @jeffrey: "just list available buttons … only show action name when button is pressed"): its keys stand alone, and a key's action is named only while that key is down.
 function briefRow(row) {
@@ -352,7 +350,6 @@ import { PROFILES, padName, readGamepads, padLabel, PAD_LOW } from './controller
 import { padArt } from './pad-art.mjs';
 import { sightOpen, sightMarks, sightSources, sightHover, sightName, KINDS as SIGHT_KINDS } from './sound-sight.mjs';
 import { padColour, tintArt, markInk } from './pad-colour.mjs';
-import { countdownPixels } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
@@ -2625,7 +2622,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
   let statusPane = null;
   let lastDrillResult = null, drillResultAt = -Infinity;
-  let headlineKey = null, headlineAt = 0;
+
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   let panelTop = null;
   let objectHintSpans = null; // What the highlighted object offers, drawn at the object.
@@ -4661,7 +4658,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Leave the lower center to equipment. A touch fires directly on the card.
     let cardKeys = null, cardKeysBox = null;
     if (triggerBox && input !== 'touch') {
-      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / [X] drop' : 'click or {enter} fire / {x} drop', THEME.dim);
+      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / [X] drop' : 'click or {f} fire / {x} drop', THEME.dim);
       const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
       // 🪟 (In a split the card's keys stand over the card they are for, in the middle, and not in the bottom right corner: there they pushed that view's own control rows a line higher than its neighbours'.)
       const keysAt = seats ? { x: Math.round(triggerBox.x + (triggerBox.w - w) / 2), y: triggerBox.y - h - 2 * hud.unit, w, h } : { x: layoutWidth-hud.safeX-w, y: layoutHeight-hud.safeY-h-12*hud.unit, w, h };
@@ -4738,7 +4735,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (mesh.length) {
         if (camera?.face || stats) {
           const bounds = hudBounds(mesh, width, height);
-          if (!((id === 'intro' || id === 'handle') && hudPack.taken.some(r => r.id === id)))
+          if (!((id === 'intro' || id === 'handle' || id === 'scheme') && hudPack.taken.some(r => r.id === id)))
             hudPack.claim(id, bounds);
           if (stats && textBacking) textPlate(id, bounds);
         } else if (focusObject || goal?.at || heads.length || eyes.length || tags.length || tapTo) markerObstacles.push(hudBounds(mesh, width, height));
@@ -7877,7 +7874,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           ? `[RT] ${verb} / [X] drop`
           : input === 'touch'
             ? null
-            : verb === 'shoot' ? 'click or {enter} fire / {x} drop' : `click or {f} ${verb} / {x} drop`
+            : verb === 'shoot' ? 'click or {f} fire / {x} drop' : `click or {f} ${verb} / {x} drop`
         : null;
       const drawing = chalkMode
         ? pad
@@ -7987,17 +7984,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const itemOnly = !drawing && (!objectHint || (!lockedOn && !docked));
       const showLegend = legend && (!moded || itemOnly) && !spectator && !wallCode && !prompt.open && !building;
       const returnToKeys = showMouseLookShortcut && !bare && !prompt.open && !saying;
-      // 🧭 The first line, for its few seconds, drawn at the foot of the screen (below, by the radio's words), not in the corner.
+      // Restore the movement reminder whenever steering stops, including while drifting in a current.
       if (me?.alive) {
-        if (Math.hypot(me.vx || 0, me.vz || 0) > .4 || me.onGround === false) movedAt = now;
-        if (me.onGround === false && (me.vy || 0) > 1) tried.jump = true;
+        const steering = held.logical?.includes('LS') || held.keys?.some(k => ['KeyW','KeyA','KeyS','KeyD'].includes(k));
+        if (steering || (!me.swimming && (Math.hypot(me.vx || 0, me.vz || 0) > .4 || me.onGround === false))) movedAt = now;
+        if (!me.swimming && me.onGround === false && (me.vy || 0) > 1) tried.jump = true;
         if ((me.crouchT || 0) > .5) tried.duck = true;
       }
       const still = now - movedAt > STILL_MS;
       const learning = now - (seatedAt ?? now) < INTRO_MS;
-      const movement = movingLines(input, tried);
-      const footLines = learning ? (still || !movement.length ? introLines(input).slice(0,equipped ? 2 : 1) : movement) : [];
-      introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.bike && !me?.trampolineBeat && me?.alive && !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
+      const footLines = movementHints(me, input, { still, learning, tried, equipped, locked:lockedOn,
+        touchScheme:touch?.scheme, stickless:!!PROFILES[padLayoutShown()] });
+      introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.trampolineBeat &&
+        !asleep && !saying && !radial && !docked && !replaying && !crib && !chalkMode && !car && !gate && !screenCursor &&
+        !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
         ? footLines.map((line) => colourRow(hintSpans(line, THEME.text))) : null;
       const rows = bare
         ? []
@@ -8066,10 +8066,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
       if (me?.alive && !watchOnly && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
           !radial && !docked && !deckIn && !wristPreview && !car && !gate && !scheme?.flat &&
-          !returnToKeys && !screenCursor && !wallCode && !building) {
+          !returnToKeys && !chalkMode && !crib && !screenCursor && !held.context?.panel && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
-        const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me)).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
+        const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
       }
       const guideOver = spectator ? now - (dronedAt ?? now) >= INTRO_MS : me?.alive && !learning;
@@ -8857,6 +8857,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     wornSpots = null;
     if (wristRect) hudPack.claim('wrist', wristRect);
+    const waveGoal = ['clock','head'].includes(goal?.tag) ? goal : null;
+    if (waveGoal) goal=null;
     if (goal && !fallingNow && !bare && !xr && !radial && !prompt?.open) {
       const { unit } = hud, clear = Math.max(12 * unit, Math.min(aimReach + 4 * unit, Math.min(W, H) / 2 - 40 * unit)), out = clear + 6 * unit; // (clear of the crosshair's corners wherever a head has taken them, and never off the screen)
       // (One word, upright: the first of what there is to do (grab, kill, wave), and beside the crosshair the number that goes with it. Whole sentences and words turned on their sides round the aim were too much to read there.)
@@ -8869,13 +8871,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🫳 (A pat's own little picture before its word: a finger coming down on the glass where the screen is touched, a mouse's button going down where there is a mouse. Two pictures, in turn.)
         if (goal.pat && pointerSource !== 'pad') drawSymbol(rect, `pat-${pointerSource === 'touch' ? 'hand' : 'mouse'}-${Math.floor(now / 280) % 2}`, -spanWidthOf(word, unit) / 2 - (8 + 4) * unit, out + 8 * unit, unit, Math.floor(now / 280) % 2 ? 0xffffff : goal.color);
         // Enemy goals use the marker at the enemy's location.
-        if (goal.symbol && goal.tag !== 'head' && goal.tag !== 'clock') {
+        if (goal.symbol) {
           const jx = Math.round(Math.sin(now / 37) * 1.3) * unit, jy = Math.round(Math.cos(now / 29) * 1.3) * unit, ink = Math.floor(now / 130) % 4 === 0 ? 0xffffff : goal.color;
           if (!goal.at) drawSymbol(rect, goal.symbol, -4 * unit + jx, 4 * unit + jy, unit, ink); // (📍 a goal with a place has its mark there, not in the crosshair: below)
           // (…and a second, still, after the word: a controller, where one is plugged in.)
           if (goal.also) drawSymbol(rect, goal.also, spanWidthOf(word, unit) / 2 + 4 * unit, out + 8 * unit, unit, 0xd0d4e0);
         }
-        if (num && goal.tag !== 'clock' && goal.tag !== 'head') drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
+        if (num) drawSpans({ rect, text }, [{ text: num, color: 0xffffff }], clear + 3 * unit + spanWidthOf([{ text: num }], unit) / 2, 5 * unit, unit, { shadow: INK });
       });
       hudOverlay('goal', m, W, H);
     }
@@ -9450,24 +9452,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // The address locates the body or drone and returns to the prompt when tapped.
     // ⏳ (FF1) A pad nobody has touched is let go after a while: the warning is in the pane, in the game's own letters, as everything else is.
-    // ⏳ A countdown (2026-12-03, @jeffrey: "in ywft font … like a countdown … more aggressive as it dies down"): the seconds big in YWFT Bold, gold at ten going to red at one, each new second punching in large and settling, and shaking harder the fewer are left; the words small over it.
     if (idleSeconds) {
-      const U = hud.unit, urge = Math.max(0, Math.min(1, (10 - idleSeconds) / 9)); // 0 at ten seconds, 1 at one
-      const beat = (performance.now() % 1000) / 1000; // (the countdown ticks on whole seconds, so this is where in its second it is)
-      const digits = ywftLine(String(idleSeconds)), punch = 1 + (0.35 + 0.65 * urge) * Math.max(0, 1 - beat * 4);
-      const s = Math.max(1, Math.round(U * (1 + urge) * punch));
-      const mix = (a, b) => Math.round(a + (b - a) * urge);
-      const ink = (mix(0xff, 0xff) << 16) | (mix(0xd4, 0x3a) << 8) | mix(0x85, 0x3a);
-      const shake = urge * urge * 3 * U, sx = Math.round((Math.random() * 2 - 1) * shake), sy = Math.round((Math.random() * 2 - 1) * shake);
-      const foot = -Math.round(H * 0.12), left = -Math.round((digits.width * s) / 2) + sx;
-      projector.overlay(model(({ rect: worldRect, text }) => {
-        const rect = flip(worldRect);
-        for (const pixels of digits.letters) for (const [x, y] of pixels) {
-          rect(left + x * s + s, foot + sy + y * s - s, 0.000002, s, s, INK);
-          rect(left + x * s, foot + sy + y * s, 0.000001, s, s, ink);
-        }
-        shadowed(text, 'move your stick to stay', 0, foot + (YWFT_H + 1) * s + 4 * U, 2 * U, urge > 0.6 && beat < 0.5 ? 0xff6a5a : 0xffd485);
-      }), W, H);
+      const u=hud.unit, ink=idleSeconds<=3 ? 0xff6a5a : 0xffd485;
+      const number=centeredNumber(idleSeconds,2*u,ink);
+      const caption='move your stick to stay';
+      const scale=Math.min(2*u, Math.max(1,Math.floor((W-2*hud.safeX)/(smallWidth(caption)+1))));
+      projector.overlay(model(({rect,small})=>{
+        const top=14*u;
+        small(caption,u,top-u,.000002,scale,INK);
+        small(caption,0,top,0,scale,ink);
+        drawSchemeLine(flip(rect),number,number.offset,top-10*scale-2*u,INK);
+      }),W,H);
     }
     // 🛹 A trick done, big in the middle like the countdown (2026-12-03, @jeffrey: "tricks in the center of screen … like countdowns … when they are completed"): its name in YWFT Bold, punching in large, settling, then rising and fading out.
     if (completedTrick && !bare && !xr) {
@@ -9562,6 +9557,47 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (hintW) drawSpans({ rect, text, small }, hint, across(strip.hint, hintW), down(strip.hint), unit, { shadow: INK, tiny: true });
       });
       hudOverlay('prompt-button', m, W, H);
+    }
+    // Reserve the rows immediately after the coordinates, before placing any notices.
+    const activeDrill = training && (training.seat===seat || pilotOwnsScheme) && training.phase!=='victory';
+    if (activeDrill && !replaying) lastDrillResult=null;
+    const result = !activeDrill && me?.alive && !deathRise && seat>=0 && trainingResult?.result;
+    if (result && trainingResult.endedAt!==lastDrillResult) {
+      lastDrillResult=trainingResult.endedAt;
+      drillResultAt=now;
+    }
+    const soccer=balls[0]?.panels;
+    let objective;
+    if (soccer?.scheme==='soccer' && !offline) {
+      const {winner,phase,startedAt,endedAt}=soccer;
+      const done=['drop','close','scored'].includes(phase);
+      const handle=members.find(m=>m.seat===winner)?.handle;
+      const who=handle ? '@'+handle : 'P'+(winner+1);
+      objective={name:'SOCCER',progress:winner==null?'0/1':'1/1',result:done,
+        elapsedTicks:(endedAt ?? trainingTick)-startedAt,
+        action:!done?'Kick it back in first':winner==null?'No goal':winner===seat?'You win!':who+' wins!'};
+    } else if (activeDrill || (result && now-drillResultAt<6000)) {
+      const run=activeDrill?training:trainingResult;
+      const heldGun=items?.some(it=>it.holder===training?.seat && it.kind==='shoot');
+      const headline=schemeHeadline(run,result,heldGun);
+      objective={name:'TRAIN',progress:run.kills+'/'+run.goal,result,
+        elapsedTicks:(run.endedAt ?? trainingTick)-run.startedAt,pulse:trainingPulse && !reducedMotion?.matches,
+        action:result?headline.phase:headline.action};
+    } else if (waveGoal) {
+      objective={name:'WAVES',progress:waveGoal.sub || (waveGoal.tag==='clock'?'1':waveGoal.count),action:waveGoal.tag==='clock'?'Get ready':waveGoal.sub?waveGoal.count:waveGoal.text,
+        count:waveGoal.tag==='clock'?Number(waveGoal.count):0};
+    }
+    if (objective && !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial) {
+      const u=hud.unit, x=promptX, y=promptY+(cornerRows*10+3)*u;
+      const card=schemeDisplay({...objective,width:W-x-hud.safeX,unit:u});
+      hudPack.claim('scheme',{x,y,w:card.width,h:card.height});
+      hudOverlay('scheme',model(({rect})=>{
+        const left=x-W/2, top=H/2-y, paint=flip(rect);
+        if (card.digit) drawSchemeLine(paint,card.digit,left+7*u+card.digit.offset,top,INK);
+        drawSchemeLine(paint,card.title,left+card.inset,top,INK);
+        drawSchemeLine(paint,card.task,left+card.inset,top-10*u,INK);
+      }),W,H);
+      cornerRows+=3;
     }
     if (gauge && Number.isFinite(gauge.rpm) && !bare) {
       const { unit } = hud;
@@ -9998,20 +10034,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 📟 Not down, but worth a word: one line where the outage's log goes.
     // 📐 Sized as the corner's place is (2026-12-09, @jeffrey: "update prompt corner labels arent responsive like the … coords"): small letters in a split, when the corner's are small, or when the line runs into what stands on its right (the invite's code); in small letters and still too long, a row a clause. It stayed in the large face at every size, and "update ready · waiting for a quiet room" ran under the code.
-    const soccer = balls[0]?.panels;
-    if (soccer?.scheme === 'soccer' && !offline && !prompt.open && !bare && !wristOpen) {
-      const {winner} = soccer;
-      const handle = members.find(m => m.seat === winner)?.handle;
-      const who = handle ? '@' + handle : 'P' + (winner + 1);
-      const title = winner != null ? (winner === seat ? 'You win!' : who + ' wins!')
-        : soccer.phase === 'play' || soccer.phase === 'pop' ? 'First to kick it back in wins' : 'No goal';
-      const unit = Math.min(hud.unit * 2, Math.max(1, Math.floor((W - 2 * hud.safeX) / (smallWidth(title) + 6))));
-      hudOverlay('soccer', model(({rect, small}) => {
-        const width = (smallWidth(title) + 6) * unit, top = H/2 - hud.safeY - 27 * hud.unit;
-        flip(rect)(-width/2, top-10*unit, .000002, width, 12*unit, 0x10161f);
-        small(title, 0, top, 0, unit, winner == null ? 0x9effe2 : 0xffd35c);
-      }), W, H);
-    }
     if (wire && !offline && !prompt.open) {
       const { unit } = hud;
       const safeX = hud.safeX, safeY = hud.safeY;
@@ -10272,9 +10294,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(cross, W, H);
     }
     reticleFoot = null;
-    let reticleTop = null;
+
     // (With no gun in hand too, the crosshair is there over anything that can be chosen: 2026-12-12, @jeffrey: "it shoudl still like reticle over stuff like not hide what ur selecting".)
-    const contextualAim = lockedOn || !!focusObject || screenCursor || objectHintSpans || goal?.tag === 'clock' || flight?.forecast?.landingGain != null;
+    const contextualAim = lockedOn || !!focusObject || screenCursor || objectHintSpans || flight?.forecast?.landingGain != null;
     if ((gunEquipped || contextualAim) && !freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
@@ -10357,9 +10379,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let half = (threat !== null && armed ? 4 : afraid ? 7 * faceK : lockedOn ? 4 : focusObject ? 5 : 7 + Math.round(speed * 5 * (1 - Math.max(0, Math.min(1, (nearZoom - 1) / 1.2))))) * unit,
         arm = 4 * unit,
         t = unit;
-      const countdown = goal?.tag === 'clock' && !deckIn && !screenCursor && !lockCursor && !prompt?.open && !afraid;
-      if (countdown) half = 11 * unit;
-      else if (!lockedOn && !focusObject) half += Math.round(flipping.spread) * unit;
+      if (!lockedOn && !focusObject) half += Math.round(flipping.spread) * unit;
       // ⚡ A shot of this body's own: for a tenth of a second the corners jump out and go white.
       const shotFlash = !!trigger && now - trigger.firedAt < 100;
       if (shotFlash && !lockedOn && threat === null) half += 3 * unit;
@@ -10487,20 +10507,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // rect(left, bottom, w, h): screen x right, y up, whole pixels.
         // 🎯 (On whole pixels always, 2026-11-30, @jeffrey: "the dot in cursor is always pixel centered … never a pixel off": on a picture an odd number of pixels across or high the middle falls between two, and every square of the crosshair is moved the half pixel on to the grid.)
         const flat = flip(worldRect), ox = (W % 2) / 2, oy = (H % 2) / 2;
-        let capture = countdown;
+        let capture = false;
         const rect0 = (x, y, z, w, h, color) => {
           if (capture && z === 0) stamp?.push([x, y, w, h, color]);
           flat(x + ox, y + oy, z, w, h, daylight ? (color === INK ? hudShadow : hudInk) : color);
         };
         const rect = lockCursor || screenCursor ? rect0 : (x, y, z, w, h, color) => rect0(x + cx0, y + cy0, z, w, h, color);
-        if (countdown) {
-          countdownPixels(goal.count, (column, row, ink) => {
-            const x = column * unit, y = row * unit;
-            rect(x + unit, y - unit, 0.000003, unit, unit, INK);
-            rect(x, y, 0, unit, unit, ink);
-          }, goal.beat, goal.reducedMotion);
-          return;
-        }
         const projectedGain = flight?.forecast?.landingGain;
         if (projectedGain != null && !screenCursor && !lockCursor && !hold && !afraid) {
           const gain = Math.abs(projectedGain) < .005 ? 0 : projectedGain;
@@ -10515,7 +10527,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 🧭 (Where the lock's or the aim's own keys go on from, under it: crossRows, drawn after the crosshair.)
           const moved = !(lockCursor || screenCursor);
           if (objectHintSpans && !sheetAim) offerAt = { x: cx + (moved ? cx0 : 0), y: under + (moved ? cy0 : 0) };
-          reticleTop = { x: cx + (moved ? cx0 : 0), y: (box ? box.top : half) + (moved ? cy0 : 0) };
           reticleFoot = { x: cx + (moved ? cx0 : 0), y: under + (moved ? cy0 : 0) - (objectHintSpans ? 12 : 2) * unit };
         }
         capture = !afraid;
@@ -10529,12 +10540,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(x, y, 0, w, h, shotFlash && !lockMode ? 0xffffff : color);
         };
         // ✳️ (A goal's symbol on the crosshair's middle is the point itself: no dot or cross is drawn under it. And a goal that is not about aiming at all, a window waiting for a click, has no crosshair: only its symbol.)
-        const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && goal.tag !== 'head' && !bare && !radial && !prompt?.open, noCross = (!gunEquipped && !(lockedOn && box)) || (symbolPoint && (!!goal.plain || !box)); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
+        const symbolPoint = !!goal?.symbol && !goal.at && !fallingNow && !bare && !radial && !prompt?.open, noCross = (!gunEquipped && !(lockedOn && box)) || (symbolPoint && (!!goal.plain || !box)); // (2026-11-29: with a symbol on the middle there is no aim cursor round it at all, no corners, stick square or dot: a gun to grab looked like something to shoot. A bracket round a thing aimed at stays.)
         // 🔴 Down the sights the crosshair is one hard red dot (2026-11-29, @jeffrey: "turn cursor into more of a red dot / something more sharp"): no corners, no stick square, nothing that moves with the walk. A bracket round a thing (a head, a lock) stays.
         const sight = !third && orbit <= 0 && (nearZoom - 1) / 1.2 > 0.12 && !box && !screenCursor && !lockCursor && !afraid && !noCross;
         if (stamp && symbolPoint) symbolSquares(goal.symbol, goal.color, (x, y, ink) => stamp.push([
           cx0 + (x - 4) * unit, cy0 + (3 - y) * unit, unit, unit, ink]));
-        if ((!aimingGun || impact) && !daylight && sheetCursor?.aim && pointerSource === 'mouse' && !sight && !noCross && !afraid && !countdown && !waiting && !threatK && !box && !lockCursor && !screenCursor) {
+        if ((!aimingGun || impact) && !daylight && sheetCursor?.aim && pointerSource === 'mouse' && !sight && !noCross && !afraid &&  !waiting && !threatK && !box && !lockCursor && !screenCursor) {
           const px = canvas.clientWidth / W;
           const x = impact ? impact.x + ox : orbit ? 0 : cx0;
           const y = impact ? impact.y + oy : orbit ? 0 : cy0;
@@ -10804,45 +10815,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
-    const schemeText = schemeType(hud.unit); // (the HUD's own pixel and small type: it was a screen pixel, whatever the density, 2026-12-06)
-    const activeDrill = !!training && (training.seat===seat || pilotOwnsScheme) && training.phase!=='victory';
-    const result = trainingResult?.result;
-    if (activeDrill && !replaying) lastDrillResult=null;
-    const canShowResult = result && me?.alive && !replaying && !deathRise && !prompt.open && !xr && seat>=0 && !activeDrill;
-    if (canShowResult && trainingResult.endedAt!==lastDrillResult) {
-      lastDrillResult=trainingResult.endedAt;
-      drillResultAt=now;
-    }
-    const resultNotice = canShowResult && now-drillResultAt<6000;
-    if (!xr && !replaying && !prompt?.open && (activeDrill || resultNotice)) {
-      const run=activeDrill?training:trainingResult;
-      const heldGun=items?.some(it=>it.holder===training?.seat && it.kind==='shoot');
-      const headline=schemeHeadline(run,resultNotice ? result : null,heldGun);
-      const key=[run.startedAt,run.endedAt,run.kills,headline.phase,headline.action].join('|');
-      if (key!==headlineKey) { headlineKey=key; headlineAt=now; }
-      const line=schemeLine(run,headline,{
-        age:now-headlineAt, elapsedTicks:trainingTick-run.startedAt, result:resultNotice,
-        reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, ...schemeText,
-      });
-      const center=W/2+(reticleTop?.x || 0);
-      const above=H/2-(reticleTop?.y ?? 7*hud.unit)-8*hud.unit-line.height;
-      const box=hudPack.claim('scheme-line',{
-        x:Math.round(Math.max(hud.safeX,Math.min(center-line.width/2,W-hud.safeX-line.width))),
-        y:Math.round(Math.max(hud.safeY,Math.min(above,H-hud.safeY-line.height))),
-        w:line.width,h:line.height,
-      });
-      projector.overlay(model(({rect})=>drawSchemeLine(flip(rect),line,box.x-W/2,H/2-box.y,INK)),W,H);
-    } else headlineKey=null;
-    // 🔢 While a scheme runs, its count stands large in the top left and its clock in the top right (scheme-line.mjs schemeCorners).
-    if (activeDrill && !xr && !replaying && !prompt?.open && !bare) {
-      const big = hud.unit * (W / hud.unit < 300 ? 2 : 3);
-      const { count, clock } = schemeCorners(training, trainingTick - training.startedAt, big, trainingPulse && !reducedMotion?.matches, schemeText.font);
-      hudPack.claim('corner-label', { x: 0, y: 0, w: Math.min(W / 2, 140 * hud.unit), h: hud.safeY + 11 * hud.unit }); // (the piece's own label and its hint stand there, outside the pack)
-      for (const [id, corner, line] of [['scheme-count', 'tl', count], ['scheme-clock', 'tr', clock]]) {
-        const box = hudPack.reserve(id, corner, line.width, line.height);
-        if (box) projector.overlay(model(({ rect }) => drawSchemeLine(flip(rect), line, box.x - W / 2, H / 2 - box.y, INK)), W, H);
-      }
-    }
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
       const { unit } = hud, spans = [{ cap: clickTrack ? (spectator ? 'click' : 'tab') : 'caps' }, { text: holding?.item === 'shoot' ? ' hunt' : ' watch', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
       // (Its room is the key's own height and its shadow, and it is drawn at the top of it: it was drawn eight rows down in a room ten tall, so the key hung out under what it had asked for and whatever was placed next lay over it. 2026-12-05, @jeffrey: "should also fit within its proper region".)

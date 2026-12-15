@@ -1,15 +1,8 @@
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
-import { HZ } from './world.mjs';
+import { HZ, SCHEME_LEAD } from './world.mjs';
 
-// Pixel emoji share the HUD's grid on the FF1 and in browsers.
-const icons = {
-  drone: ['xx   xx',' x   x ','  xxx  ',' x o x ','  xxx  ',' x   x ','xx   xx'],
-  parcel: [' xxxxx ','xxxooxx','xxxooxx','xxxxxxx','xxxxxxx','xxxxxxx',' xxxxx '],
-  trophy: [' xxxxx ','xxoooxx',' xooox ','  xxx  ','   x   ','   x   ',' xxxxx '],
-  broken: [' xx xx ','xxxxoxx','xxxoxxx',' xxoxx ','  xox  ','   x   ','       '],
-};
 const phases = {
   approach: ['approach', 'Meet', 0x83c6ff, 'drone'],
   giving: ['handoff', 'Take', 0xffdd79, 'parcel'],
@@ -28,31 +21,46 @@ export function schemeHeadline(run, result, heldGun) {
   return {phase,action:(needsGun?'Pick up':verb)+' '+object,color,icon};
 }
 
-export function schemeLine(run, headline, {age,elapsedTicks,result,reduced,pulse,width,unit,font=regular}) {
-  const {phase,action,color,icon}=headline;
-  const seconds=Math.max(0,Math.floor((elapsedTicks || 0)/HZ));
-  const timer=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-  const token=(text,color)=>({text,color});
-  const mark={art:{rows:icons[icon],ink:{x:color,o:0x504b64}}};
-  const divider=token(' | ',0x93a1ab);
-  const cursor=token('_',reduced || Math.floor(age/560)%2===0 ? color : 0x85949e);
-  const count=token(run.kills+'/'+run.goal,pulse && !reduced ? 0xffffff : THEME.number);
-  const compact=[token(timer,THEME.head),divider];
-  const expanded=[mark,token(phase.toUpperCase(),color),divider,token('Gibs ',THEME.key),count,divider];
-  const open=result || age<2800;
-  const actionInk=result ? THEME.text : THEME.string;
-  let prefix=open ? expanded : compact;
-  const measure = text => lineWidth([...prefix,token(text,actionInk),cursor],font)*unit;
-  if (open && measure(action)>width) prefix=[token(phase.toUpperCase(),color),divider,count,divider];
-  if (measure(action)>width) prefix=open ? [count,divider] : compact;
-  let fitted=action;
-  if (measure(fitted)>width) {
-    while (fitted && measure(fitted+'.')>width) fitted=fitted.slice(0,-1);
-    fitted+='.';
+// All players read the same server tick, including a player who joins mid-count.
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, unit}) {
+  const elapsed = Math.max(0, elapsedTicks || 0);
+  const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
+  const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
+  const timer = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+  const span = (text,color) => ({text,color});
+  const row = (spans, scale = unit) => ({spans, unit:scale, font:regular,
+    width:lineWidth(spans,regular)*scale, height:9*scale});
+  const digit = remaining > 0 ? centeredNumber(remaining,2*unit,0xffd485) : null;
+  const inset = digit ? 16*unit : 0;
+  const room = width - inset;
+  const score = span(progress,pulse ? 0xffffff : THEME.number);
+  const header = [span(name+' ',THEME.head), score];
+  if (!digit && elapsedTicks != null) header.push(span('  '+timer,THEME.dim));
+  if (row(header).width > room) header.splice(2);
+  if (row(header).width > room) header.shift();
+  const title = row(header);
+  const label = span(action,result ? 0xffd485 : THEME.string);
+  if (row([label]).width > room) {
+    while (label.text && row([span(label.text+'.')]).width > room) label.text = label.text.slice(0,-1);
+    label.text += '.';
   }
-  const shown=!reduced && open ? fitted.slice(0,Math.max(1,Math.floor(age/22)+1)) : fitted;
-  const spans=[...prefix,token(shown,actionInk),cursor];
-  return {spans,unit,font,width:measure(fitted),height:(font.height+1)*unit,visibleWidth:lineWidth(spans,font)*unit};
+  const task = row([label]);
+  return {title,task,digit,inset,width:inset+Math.max(title.width,task.width),height:20*unit};
+}
+
+// Centre the visible strokes, including the narrow 1, independent of font bearings.
+export function centeredNumber(value, unit, color) {
+  const text = String(value);
+  let left=Infinity, right=-Infinity, pen=0;
+  for (const ch of text) {
+    const glyph=regular.letters[ch];
+    for (const [x,,w] of glyph.strokes) {
+      left=Math.min(left,pen+x);
+      right=Math.max(right,pen+x+w);
+    }
+    pen+=glyph.advance;
+  }
+  return {spans:[{text,color}],unit,font:regular,offset:-Math.round((left+right)*unit/2)};
 }
 
 // Keep editable fields on one baseline. A narrow split follows the selected field.
@@ -113,25 +121,12 @@ const regular = {height:HEIGHT,letters:Object.fromEntries(Object.entries(glyphs)
   return [ch,{advance,strokes}];
 }))};
 
-// The HUD's pixel and type for the line (view.mjs hands it `hud.unit`).
-export const schemeType = unit => ({unit,font:regular});
 function lineWidth(spans,{letters}) {
   let width=0;
   for (const span of spans) {
-    if (span.art) width+=span.art.rows[0].length+2;
-    else for (const ch of span.text) width+=(letters[ch] || letters['?']).advance;
+    for (const ch of span.text) width+=(letters[ch] || letters['?']).advance;
   }
   return width+1; // The shadow extends a pixel beyond the ink.
-}
-// 🔢 The count and the clock of a running scheme, large, for the top corners (2026-12-06, @jeffrey: "it should keep a clear score / kill count maybe larger stuff when running a scheme … more in top left and top right").
-export function schemeCorners(run, elapsedTicks, unit, pulse = false, font = regular) {
-  const seconds = Math.max(0, Math.floor((elapsedTicks || 0) / HZ));
-  const timer = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-  const line = spans => ({ spans, unit, font, width: lineWidth(spans, font) * unit, height: (font.height + 1) * unit });
-  return {
-    count: line([{ art: { rows: icons.drone, ink: { x: 0xff9993, o: 0x504b64 } } }, { text: run.kills + '/' + run.goal, color: pulse ? 0xffffff : THEME.number }]),
-    clock: line([{ text: timer, color: THEME.head }]),
-  };
 }
 export function drawSchemeLine(rect,line,left,top,shadow) {
   const u=line.unit, {letters}=line.font;
@@ -141,17 +136,10 @@ export function drawSchemeLine(rect,line,left,top,shadow) {
     rect(pen+x*u,top-(y+1)*u,0,w*u,u,color);
   };
   for (const span of line.spans) {
-    if (span.art) {
-      span.art.rows.forEach((row,y)=>Array.from(row).forEach((pixel,x)=>{
-        if (pixel!==' ') stroke(x,y,1,span.art.ink[pixel]);
-      }));
-      pen+=(span.art.rows[0].length+2)*u;
-    } else {
-      for (const ch of span.text) {
-        const glyph=letters[ch] || letters['?'];
-        for (const [x,y,w] of glyph.strokes) stroke(x,y,w,span.color);
-        pen+=glyph.advance*u;
-      }
+    for (const ch of span.text) {
+      const glyph=letters[ch] || letters['?'];
+      for (const [x,y,w] of glyph.strokes) stroke(x,y,w,span.color);
+      pen+=glyph.advance*u;
     }
   }
 }

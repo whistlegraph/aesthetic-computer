@@ -2,7 +2,7 @@
 // its position so a late arrival, a second camera and a tape see the same play.
 import { BALL, createBowlBall } from './ball.mjs';
 import { flagstones } from './flagstones.mjs';
-import { CFG, DT, STAGE_HALF } from './world.mjs';
+import { CFG, DT, STAGE_HALF, SCHEME_LEAD } from './world.mjs';
 
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 
@@ -43,24 +43,29 @@ export function createBowlSoccer(match) {
   const park = () => Object.assign(ball, { x:x+s*depth, y:y+c*depth, z, vx: 0, vy: 0, vz: 0 });
   park();
   let phase = 'ready', age = 0, opening = 0, cue, entry, cleared = false;
+  let startedAt = 0;
   let lastTouch = null, winner = null;
   const change = next => { phase = next; age = 0; };
   return {
     ball,
     get kicked() { return cue === 'kick'; },
     get panels() { return { phase, serve:opening, goal:opening,
-      ...(phase !== 'ready' && phase !== 'open' && {scheme:'soccer', winner}),
+      ...(phase !== 'ready' && {scheme:'soccer', winner, startedAt,
+        ...(phase === 'scored' || phase === 'close' || phase === 'drop' ? {endedAt:entry.tick} : {})}),
       ...(cue && {cue}) }; },
     open(p) {
       if (phase !== 'ready' || !atServe(p)) return false;
-      change('open');
+      startedAt = match.tick || 0;
+      change('countdown');
       return true;
     },
     step() {
       cue = null;
       if (phase === 'ready') return false;
       age++;
-      if (phase === 'open') {
+      if (phase === 'countdown') {
+        if (age >= SCHEME_LEAD - ticks(.4)) change('open');
+      } else if (phase === 'open') {
         if (age === 1) cue = 'open';
         opening = ease(age / ticks(.4));
         if (opening === 1) { change('pop'); cue = 'pop'; }
@@ -84,7 +89,7 @@ export function createBowlSoccer(match) {
         if (distance > 1.5) cleared = true;
         if (cleared && distance <= BALL.r+.06 && distance >= -BALL.r &&
             insideSocket(downhill,ball.z-z,BALL.r)) {
-          entry = { x: ball.x, y: ball.y, z: ball.z };
+          entry = { tick:match.tick, x: ball.x, y: ball.y, z: ball.z };
           Object.assign(ball, {vx:0, vy:0, vz:0});
           winner = lastTouch;
           change('drop');
@@ -104,7 +109,8 @@ export function createBowlSoccer(match) {
         lastTouch = winner = null;
         cleared = false;
         park();
-        change('open');
+        entry = null;
+        change('ready');
       }
       return true;
     },

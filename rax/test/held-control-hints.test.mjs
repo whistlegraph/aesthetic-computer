@@ -98,3 +98,16 @@ test('Escape leaves a focused screen before the prompt', () => {
   assert.equal(action(true), 'leave screen');
   assert.equal(action(false), 'prompt');
 });
+
+test('held labels respect equipment, movement and panel state',()=>{
+  const actions=(controls,context,input='pad')=>heldControlHints({},0,input,controls,context).map(row=>row.action);
+  assert.deepEqual(actions(['L3','LB','Y'],{wrist:false}),['jump']);
+  assert.deepEqual(actions(['Y'],{drone:true}),[]);
+  assert.deepEqual(actions(['LS','B'],{swimming:true}),['swim','dive']);
+  assert.deepEqual(actions(['KeyW','KeyC'],{swimming:true},'keys'),['swim','dive']);
+  assert.deepEqual(actions(['RT'],{soccer:true}),['serve']);
+  assert.deepEqual(actions(['Enter'],{gun:true},'keys'),[]);
+  assert.deepEqual(actions(['Slash'],{soccer:true},'keys'),['serve']);
+  assert.deepEqual(actions(['LB'],{bike:true,wrist:true}),[]);
+  assert.deepEqual(actions(['A','B','LS'],{disabled:true}),[]);
+});

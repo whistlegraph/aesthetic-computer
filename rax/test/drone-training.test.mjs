@@ -4,7 +4,7 @@ import { Match, AUTO_CLIP } from '../match.mjs';
 import { HZ, STAGE, STAGE_HALF, slabOf, muzzleAt } from '../world.mjs';
 import { houseSmg, rackFor } from '../armory.mjs';
 import { TRAINING, TRAINING_GUN, trainingLoan, WEAPONS } from '../drone-training.mjs';
-import { schemeHeadline, schemeLine, schemeSetupLine } from '../scheme-line.mjs';
+import { schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine, schemeSetupLine } from '../scheme-line.mjs';
 import { FAN_SLOTS, droneContact } from '../drone-parts.mjs';
 import { moveFreecam } from '../freecam.mjs';
 import { backflipPose } from '../trick-hud.mjs';
@@ -41,7 +41,12 @@ test('pickup is safe and starting a configured scheme presents the weapon before
   assert(m.startTraining(seat,{weapon:'Shotgun',goal:2},'Indigo'));
   const loan=m.items.get(trainingLoan('Shotgun'));
   assert(loan.awayUntil);
-  for(let i=0;i<HZ*4;i++){seen.add(m.training.phase);advance(m,1);}
+  for(let i=0;i<HZ*4;i++){
+    if(i<3*HZ) assert.notEqual(m.training.phase,'attack');
+    if(i===3*HZ) assert.equal(m.training.phase,'attack');
+    seen.add(m.training.phase);
+    advance(m,1);
+  }
   assert.deepEqual([...seen],['approach','giving','positioning','attack']);
   assert.equal(loan.awayUntil,0);
   assert(loan.scatter);
@@ -219,24 +224,24 @@ test('piloted drones remain independent in free skate', () => {
   assert.deepEqual(m.watchers.map(w=>w.eye),['other']);
 });
 
-test('the headline settles to a timer and action, expands on events, and keeps results readable', () => {
-  const run={phase:'attack',name:'Hizo',weapon:'SMG',kills:1,goal:3};
-  const line=(age,result=null,options={})=>schemeLine(run,schemeHeadline(run,result,true),{
-    age,elapsedTicks:67*HZ,result,reduced:false,pulse:false,width:640,unit:1,...options,
-  });
-  const words=line=>line.spans.map(s=>s.text).join('');
-  const full=line(500), compact=line(3000);
-  assert.match(words(full), /ATTACK.*Gibs 1\/3.*Gib Hizo/);
-  assert.equal(words(compact),'1:07 | Gib Hizo_');
-  assert.equal(full.unit,1);
-  assert.equal(compact.unit,full.unit);
-  assert(compact.width<full.width);
-  assert.equal(line(0).width,full.width);
-  assert(line(0).visibleWidth<full.width);
-  assert.equal(words(line(0,null,{reduced:true})),words(full));
-  assert.match(words(line(4500,'won')), /WON.*Free skate/);
-  assert(line(500,null,{width:85}).width<=85);
-  assert.equal(schemeHeadline(run,null,false).action,'Pick up SMG');
+test('scheme countdown, score and clock share the same layout across activities',()=>{
+  for(const name of ['TRAIN','SOCCER']) {
+    const card=elapsedTicks=>schemeDisplay({name,progress:'0/1',action:'Kick it back in first',elapsedTicks,width:100,unit:1});
+    for(const i of [0,1,2]) {
+      const line=card(i*HZ);
+      assert.equal(line.digit.spans[0].text,String(3-i));
+      assert.ok(line.width<=100);
+      assert.equal(line.title.spans[1].text,'0/1');
+    }
+    assert.equal(card(3*HZ).digit,null);
+    assert.match(card(70*HZ).title.spans.at(-1).text,/1:07/);
+  }
+  for (let i=1;i<=10;i++) {
+    const number=centeredNumber(i,3,1), edges=[];
+    drawSchemeLine((x,y,z,w)=>{if(!z)edges.push(x,x+w);},number,number.offset,0,0);
+    assert.ok(Math.abs(Math.min(...edges)+Math.max(...edges))<=1);
+  }
+  assert.equal(schemeHeadline({phase:'attack',weapon:'SMG'},null,false).action,'Pick up SMG');
 });
 
 test('Train edits one line at HUD size and keeps the selected field in a narrow split',()=>{

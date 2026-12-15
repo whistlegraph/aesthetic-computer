@@ -15,7 +15,7 @@ import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
-  HZ,
+  HZ, SCHEME_LEAD,
   DT,
   FRAG_LIMIT, KICK,
   MAX_PLAYERS,
@@ -814,7 +814,7 @@ export class Match {
     this.zombies = this.zombies.filter(z => !z.head);
     if (this.waves) {
       this.clearDecals();
-      this.openingWaveAt = this.tick + 3 * HZ;
+      this.openingWaveAt = this.tick + SCHEME_LEAD;
     }
     this.stageChanged?.();
     if (mode === 'practice' || mode === TRAINING) {
@@ -2349,7 +2349,7 @@ export class Match {
     if (run.phase==='victory') { this.setStageScheme('practice'); return; }
     if (run.eye) this.droneFanLost?.(run.eye,0);
     if (s && result==='won') s.sideDroneStowed=!this.pilotingSideDrone?.(run.seat);
-    if (s) s.trainingResult={endedAt:this.tick,eye:run.eye,name:run.name,weapon:run.weapon,goal:run.goal,kills:run.kills,result};
+    if (s) s.trainingResult={startedAt:run.startedAt,endedAt:this.tick,eye:run.eye,name:run.name,weapon:run.weapon,goal:run.goal,kills:run.kills,result};
     if (result==='won' && s?.player.alive && this.practiceDrone) {
       this.practiceDrone.lostFans=0;
       run.phase='victory'; run.since=this.tick;
@@ -2419,7 +2419,7 @@ export class Match {
       d.yaw=victory?target.yaw+180+Math.min(1,age/1.4)*360:Math.atan2(target.x-d.x,target.z-d.z)*180/Math.PI;
       d.box=cube(d,d.r);
       if (victory && age>2) this.setStageScheme('practice');
-      else if (run.phase==='positioning' && this.tick-run.since>=HZ) {run.phase='attack';d.born=this.tick;}
+      else if (run.phase==='positioning' && this.tick-run.since>=HZ && this.tick>=run.startedAt+SCHEME_LEAD) {run.phase='attack';d.born=this.tick;}
       return;
     }
     const damage=d.lostFans ? damagedFlight(d.lostFans,this.tick/HZ) : null;
@@ -2493,7 +2493,7 @@ export class Match {
     }
     if (this.clearOnNextRun) this.clearDecals();
     // One pickup starts the room's count. Dropping or passing the gun cannot restart it.
-    if (!this.wave && this.openingWaveAt === null && this.hasHeldGun()) this.openingWaveAt = this.tick + 3 * HZ;
+    if (!this.wave && this.openingWaveAt === null && this.hasHeldGun()) this.openingWaveAt = this.tick + SCHEME_LEAD;
     const ready = this.wave ? this.tick >= this.headAt : this.openingWaveAt !== null && this.tick >= this.openingWaveAt;
     // The boss materializes after the last ordinary head of its wave.
     if (this.bossOwed && !this.heads.length && !this.headsOwed && this.tick >= this.headAt) {

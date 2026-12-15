@@ -26,6 +26,7 @@ import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.compute
 
 export const HZ = 60;
 export const DT = 1 / HZ;
+export const SCHEME_LEAD = 3 * HZ;
 export const DEBUG_RATES = Object.freeze([1, 0.5, 0.25, 0.125]);
 export const INTERP_TICKS = 6;
 // 🔔 How many ticks an event is still news. The page drops older ones, so a snapshot carries only these (2026-12-14: the last 32 rode every snapshot
@@ -669,7 +670,7 @@ function plunge(player, next) {
 }
 
 function sink(player) {
-  const next = { ...player, seaTicks: player.seaTicks + 1, swimming: true, onGround: false };
+  const next = clearFootwork({ ...player, seaTicks: player.seaTicks + 1, swimming: true, onGround: false });
   delete next.leapt;
   delete next.poolJump;
   plunge(player, next);
@@ -906,10 +907,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   posture(body, cmd, footwork && !body.balloon && !body.skyEntry && !body.trampoline, headroom, cfg);
   // Apply this tick's pose so the third tap goes loose and the fourth releases it immediately.
   if (body.limp) cmd = { ...cmd, rag: true, fwd: 0, right: 0, jumpPressed: false, buttons: 0 };
-  const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
+  // The swimmer can turn, but the pool owns buoyancy and the jump button.
+  const swimTurns = afloat && player.swimming && !player.boat && !wheel && !flat &&
+    !player.frozen && !cmd.rag && !body.balloon && !player.seaTicks;
+  const buttons = footwork || swimTurns ? prepareFootwork(body, cmd, cfg, DT, swimTurns) : cmd.buttons;
   clearSpin(body); // Clear saved spins. Repeated lateral taps are plain strafes.
   const skating = wheel && player.monowheel.type === 'skateboard';
-  if (!footwork) clearFootwork(body, skating);
+  if (!footwork && !swimTurns) clearFootwork(body, skating);
   if (skating) boardWings(body, cmd, cfg); // 🛹🦋 (the bag flies on a board too: footwork.mjs)
   // Limit work from a stale powered-wheel snapshot. A full-scale motor command fits well within 256 strides.
   const parts = wheel ? Math.min(skating ? Infinity : 256, skateSteps(player)) : 1;
@@ -1071,6 +1075,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z,next.y)} : SHIP_SEA;
   if (poolRoom || ((outside || inBowl) && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
+  if (swimTurns && (next.boat || next.onGround || outside)) clearFootwork(next);
   if (washedOff || (skating && next.swimming)) {
     next.bike = false;
     delete next.monowheel;

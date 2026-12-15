@@ -107,7 +107,7 @@ export function wallBeside(p, obstacles, radius) {
 
 // p and cfg belong to this invocation of world.move. Apply impulses before
 // pmove so horizontal sweeps, gravity and ceilings process every boost.
-export function prepareFootwork(p, cmd, cfg, dt) {
+export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
   const buttons = cmd.buttons || 0, grounded = p.onGround;
   const jump = cmd.jumpPressed ?? !!((buttons & 1) && !(p.footButtons & 1));
   const crouch = !!(buttons & 2);
@@ -119,6 +119,14 @@ export function prepareFootwork(p, cmd, cfg, dt) {
   }
   if (p.footTrick) p.footFrames++;
   delete p.glide;
+  if (swimming) {
+    if (!isFlip(p.footTrick)) endPose(p);
+    endChain(p);
+    delete p.footBuffer;
+    delete p.wallSpent;
+    delete p.wingHeld;
+    endWings(p);
+  }
   const speed = Math.hypot(p.vx, p.vz);
   const running = Math.hypot(cmd.fwd || 0, cmd.right || 0) > .35;
 
@@ -136,7 +144,7 @@ export function prepareFootwork(p, cmd, cfg, dt) {
     cfg.groundAccel = 0;
   }
 
-  if (!grounded && !crouch && (!p.wallSpent || p.footTrick === 'wall run') && speed >= FOOTWORK.wallSpeed) {
+  if (!swimming && !grounded && !crouch && (!p.wallSpent || p.footTrick === 'wall run') && speed >= FOOTWORK.wallSpeed) {
     const wall = runningWall(p, cfg, cmd);
     if (wall && !['backflip', 'frontflip', 'sideflip', 'triple jump'].includes(p.footTrick)) {
       if (p.footTrick !== 'wall run') {
@@ -167,21 +175,24 @@ export function prepareFootwork(p, cmd, cfg, dt) {
     const turnDone = turning && p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks);
     const forward = cmd.fwd || 0, side = cmd.right || 0;
     const directed = Math.hypot(forward, side) > .25;
+    // Water has no ballistic landing deadline. Keep the same turn and release timing.
+    const flightLeft = () => {
+      if (swimming) return Infinity;
+      const height = Math.max(0, p.y - cfg.eyeHeight - cfg.groundY);
+      return Math.floor((p.vy + Math.sqrt(p.vy * p.vy + 2 * cfg.gravity * height)) / cfg.gravity / dt) - 1;
+    };
     // 🤸 Tucked and turning, crouch let go: the body opens into a layout. Opened, it turns slower (the rest of
     // the turn stretched, never past the water or the ground), and with a direction held it twists once round
     // its own length on the way: a layout, a full twist; thrown backwards while going forwards, a gainer.
     if (turning && !turnDone && crouchEnd && !p.flipOpen && !p.layout && p.footFrames >= FOOTWORK.layoutHold) {
-      const height = Math.max(0, p.y - cfg.eyeHeight - cfg.groundY);
-      const flight = Math.floor((p.vy + Math.sqrt(p.vy * p.vy + 2 * cfg.gravity * height)) / cfg.gravity / dt) - 1;
+      const flight = flightLeft();
       const ticks = p.flipTicks || FOOTWORK.backflipTicks, left = ticks - p.footFrames;
       const stretched = Math.max(left, Math.min(flight - 1, Math.round(left * FOOTWORK.layoutSlow)));
       p.flipOpen = { at: p.footFrames, t0: p.footFrames / ticks, twist: directed ? Math.sign(side) || 1 : 0 };
       p.flipTicks = p.footFrames + stretched;
     }
     if (crouch && directed && !p.layout && !cmd.noInput && (!turning || turnDone)) {
-      const height = Math.max(0, p.y - cfg.eyeHeight - cfg.groundY);
-      const seconds = (p.vy + Math.sqrt(p.vy * p.vy + 2 * cfg.gravity * height)) / cfg.gravity;
-      const remaining = Math.floor(seconds / dt) - 1;
+      const remaining = flightLeft();
       // Keep the existing short tuck on ordinary jumps. A second turn needs a full
       // rotation's worth of flight, so holding tuck near touchdown cannot farm flips.
       if (!turning || remaining >= FOOTWORK.tuckedTurnTicks) {
@@ -201,6 +212,11 @@ export function prepareFootwork(p, cmd, cfg, dt) {
         if (p.footTrick === 'backflip' && along >= FOOTWORK.gainerSpeed) p.flipGainer = true; else delete p.flipGainer;
         endChain(p);
       }
+    }
+    if (swimming) {
+      // Without a landing, the first completed turn that doesn't link ends the series.
+      if (turnDone && !(crouch && directed) && !cmd.noInput) finishLanding(p);
+      return buttons;
     }
     // 🦋 Wearing wings (wings.mjs): jump pressed in the air flaps, held while falling glides. A wall run's kick comes first, above.
     const flapped = jump && flap(p, cfg), held = !!(buttons & 1) && !crouch;
@@ -234,6 +250,12 @@ export function landFootwork(p, prevGround) {
   if (!p.onGround || prevGround) return;
   if (p.hopChain && p.hopChain < FOOTWORK.hopChain) p.hopWindow = FOOTWORK.landingWindow;
   else endChain(p);
+  finishLanding(p);
+  delete p.wallSpent;
+  endWings(p);
+}
+
+function finishLanding(p) {
   if (p.flipSeries) {
     const complete = p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks) - 1;
     const count = p.flipSeries.count + Number(complete);
@@ -243,6 +265,4 @@ export function landFootwork(p, prevGround) {
   } else if (p.footTrick === 'backflip' && p.footFrames < (p.flipTicks || FOOTWORK.backflipTicks) - 4) endPose(p);
   else if (isFlip(p.footTrick)) finishPose(p, flipName(p) + opened(p));
   else if (p.footTrick) finishPose(p);
-  delete p.wallSpent;
-  endWings(p);
 }

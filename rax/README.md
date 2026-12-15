@@ -51,13 +51,13 @@ Every binding and every number that defines the feel is laid down in
 
 Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Guns rise on the center deck. The surrounding platforms change height with each wave. Step off a platform to land and fight on the roof below. Going over the building edge into the clouds costs one life. You drop back into the same wave from above, looking down at the deck. A team defeated in combat returns to balloon practice.
 
-WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to duck and release to stand. Tap duck in midair with a direction to flip. The mouse aims, the left button
+WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to duck and release to stand. Hold C with WASD in the air or while swimming to flip. Keep holding to link turns. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. Caps Lock tracks the nearest eligible target until switched off. F or E
 enters a screen or uses the item in hand. Press X to drop an item or board. G opens
-the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, the wheel controls camera distance. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
+the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, the wheel controls camera distance. Escape returns to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
-the pointer, and the arrow keys turn and tilt. The opening guide lasts 14 seconds. Afterward, using a key, stick, trigger or button shows its action at the lower right. Simultaneous actions stack, held controls stay lit and released taps linger for 850 ms.
+the pointer, and the arrow keys turn and tilt. The opening guide lasts 14 seconds. Pause for 2.5 seconds to see the movement controls again. Afterward, using a key, stick, trigger or button shows its action at the lower right. Simultaneous actions stack, held controls stay lit and released taps linger for 850 ms.
 Handles float above players. A compact room list and connection meter are
 rendered in the engine, with no DOM overlays. The aim point sits at the ray's
 impact in the world. The canvas retains an accessible control description.

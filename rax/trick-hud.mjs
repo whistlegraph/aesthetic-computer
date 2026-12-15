@@ -1,7 +1,29 @@
 import { FOOTWORK } from './footwork.mjs';
 import { WINGS } from './wings.mjs';
 
-export function trickHints(p, input, touchScheme, locked, wall = true) {
+function moveControl(input,stickless) {
+  return input === 'keys' ? '{w}{a}{s}{d}' : stickless ? '[DV] / [L] / [R]' : '[LS]';
+}
+
+export function movementHints(p, input, {still, learning, tried = {}, equipped, locked, touchScheme, stickless} = {}) {
+  if (!p?.alive || p.bike || p.boat || p.balloon || p.seaTicks || p.frozen || p.limp || p.skyEntry) return [];
+  const pad = input === 'pad';
+  if (input === 'touch') return still ? [touchScheme === 'sticks' ? 'drag to move' : 'tap to move'] : [];
+  if (!pad && input !== 'keys') return [];
+  const move = moveControl(input,stickless);
+  if (still) {
+    const lines = [move + (p.swimming ? ' swim' : ' move')];
+    if (learning && equipped && !locked && !p.swimming)
+      lines.push(pad ? 'hold [LB] wrist' : 'hold {r} wrist');
+    return lines;
+  }
+  if (!learning || !p.onGround || p.swimming || p.sitting || p.prone) return [];
+  if (!tried.jump) return [pad ? '[A] jump' : '{space} jump'];
+  if (!tried.duck && (!pad || !locked)) return [pad ? '[B] duck' : '{shift} duck'];
+  return [];
+}
+
+export function trickHints(p, input, touchScheme, locked, wall = true, stickless = false) {
   if (!p?.alive || p.sitting) return [];
   const pad = input === 'pad', keys = input === 'keys';
   if (p.monowheel?.type === 'skateboard') {
@@ -32,22 +54,25 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
       : [stick + ' flick twice one side: dash', stick + ' left-right ×7, fast: spin'];
   }
   if (!pad && !keys) return [];
-  if (p.spinRate) return keys ? ['tap its way: faster', 'hold {c}: brake'] : ['[LS] tap its way: faster', 'hold [B]: brake']; // 🌀 (spin.mjs)
+  if (p.boat || p.balloon || p.seaTicks || p.limp || p.frozen || p.layout || p.prone) return [];
   const jump = pad ? '[A]' : '{space}', crouch = pad ? '[B]' : '{shift}';
+  const flip = (pad ? '[B]' : '{c}') + ' + ' + moveControl(input,stickless);
+  const canFlip = !pad || !locked;
   if (p.footTrick === 'wall run') return [jump + ' kick off wall'];
   if (['backflip','frontflip','sideflip'].includes(p.footTrick))
-    return !p.onGround && (p.vy > 9 || p.flipSeries) ? [pad ? 'hold [B] + direction to link' : 'hold {c} + direction to link'] : [];
+    return canFlip && !p.onGround && !p.flipOpen && (p.swimming || p.vy > 9 || p.flipSeries) ? ['hold ' + flip + ' to link'] : [];
+  if (p.swimming) return canFlip ? [flip + ' flip'] : [];
   if (p.footTrick === 'triple jump') return [];
   if (wall && !p.onGround && p.vy > 1 && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.wallSpeed &&
       p.footTrick !== 'double jump')
     return [pad ? 'hold [LS] forward along wall' : 'hold {w} along wall'];
   // 🦋 Wings on the back, in the air: a press flaps while flaps are left; held, it glides (wings.mjs). Ruined wings say nothing.
   if (p.wings > 0 && !p.onGround) return (p.flaps || 0) < WINGS.lifts.length ? [jump + ' flap', 'hold ' + jump + ' glide'] : ['hold ' + jump + ' glide'];
-  if ((p.hopChain === 1 || p.hopChain === 2) && (!p.onGround || p.hopWindow > 0))
-    return [...(!p.onGround ? [pad ? 'direction + [B] flip' : 'direction + {c} flip'] : []), ...(p.hopChain < FOOTWORK.hopChain ? [jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'] : [])];
-  if (!p.onGround) return [pad ? 'direction + [B] flip' : 'direction + {c} flip']; // (only with a wall at the shoulder: 2026-12-03, @jeffrey: "wall run should only show up on the wall")
+  if (FOOTWORK.hopChain > 1 && (p.hopChain === 1 || p.hopChain === 2) && (!p.onGround || p.hopWindow > 0))
+    return [...(!p.onGround && canFlip ? [flip + ' flip'] : []), ...(p.hopChain < FOOTWORK.hopChain ? [jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'] : [])];
+  if (!p.onGround) return canFlip ? [flip + ' flip'] : []; // (only with a wall at the shoulder: 2026-12-03, @jeffrey: "wall run should only show up on the wall")
   if (p.crouchT > .55 || p.footTrick === 'slide')
-    return [jump + ' jump', pad ? 'in air: [B] + direction to flip' : 'in air: {c} + direction to flip'];
+    return [jump + ' jump', ...(canFlip ? ['in air: ' + flip + ' flip'] : [])];
   if ((!pad || !locked) && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.slideSpeed)
     return ['hold ' + crouch + ' to slide'];
   return FOOTWORK.hopChain >= 3 ? ['run, ' + jump + ' each landing: triple jump'] : []; // (no chain, no tip: footwork.mjs hopChain)

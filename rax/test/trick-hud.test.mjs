@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Projector } from '../project.mjs';
 import { direction, rayBox } from '../world.mjs';
-import { backflipPose, headUp, firstPersonFlip, unbankSight, trickHints, trickResult, TRICK_SHOWN_MS } from '../trick-hud.mjs';
+import { backflipPose, headUp, firstPersonFlip, unbankSight, movementHints, trickHints, trickResult, TRICK_SHOWN_MS } from '../trick-hud.mjs';
 import { FOOTWORK } from '../footwork.mjs';
 
 const player = { life: 1, alive: true, onGround: true, vx: 0, vz: 0 };
@@ -12,7 +12,7 @@ test('each seat gets bindings for its movement context and input device', () => 
   assert.doesNotMatch(trickHints({ ...player, vx: 8 }, 'pad', null, true).join(), /slide/);
   if (FOOTWORK.hopChain >= 3) assert.match(trickHints({ ...player, hopChain: 2, hopWindow: 4 }, 'pad').join(), /\[A\].*triple/);
   else assert.deepEqual(trickHints(player, 'keys'), []);
-  assert.match(trickHints({ ...player, crouchT: 1 }, 'keys').join(), /space.*jump.*in air:.*direction to flip/);
+  assert.match(trickHints({ ...player, crouchT: 1 }, 'keys').join(), /space.*jump.*in air:.*c.*w.*a.*s.*d.*flip/);
   assert.deepEqual(trickHints({ ...player, footTrick: 'wall run' }, 'keys'), ['{space} kick off wall']);
   assert.deepEqual(trickHints(player, 'touch', 'tap'), []);
   const bike = { ...player, bike: true };
@@ -113,4 +113,22 @@ test('a first-person flip turns the eye as the body turns', async () => {
   assert.ok(quarter.forward[1] > -0.2 && Math.abs(quarter.forward[0]) > 0.9, 'a downward look sweeps to the side');
   const off = flipEye({ ...p, footTrick: null }, { x: 0, y: 10, z: 0 }, 9.2, basis);
   assert.equal(off, null);
+});
+
+test('idle movement survives onboarding and flips repeat the current movement binding',()=>{
+  const swim={...player,onGround:false,swimming:true};
+  for (const [input,move,combo] of [['keys','{w}{a}{s}{d}','{c} + {w}{a}{s}{d}'],['pad','[LS]','[B] + [LS]']]) {
+    assert.deepEqual(movementHints(player,input,{still:true,learning:false}),[move+' move']);
+    assert.deepEqual(movementHints(swim,input,{still:true}),[move+' swim']);
+    assert.deepEqual(trickHints(swim,input),[combo+' flip']);
+    assert.deepEqual(trickHints({...swim,footTrick:'frontflip'},input),['hold '+combo+' to link']);
+    for (const key of ['boat','frozen','seaTicks','limp','balloon']) {
+      assert.deepEqual(trickHints({...swim,[key]:true},input),[]);
+      assert.deepEqual(movementHints({...swim,[key]:true},input,{still:true}),[]);
+    }
+  }
+  assert.deepEqual(trickHints(swim,'pad',null,true),[]);
+  assert.deepEqual(trickHints(swim,'touch'),[]);
+  assert.deepEqual(movementHints(player,'pad',{still:true,stickless:true}),['[DV] / [L] / [R] move']);
+  assert.deepEqual(trickHints(swim,'pad',null,false,true,true),['[B] + [DV] / [L] / [R] flip']);
 });

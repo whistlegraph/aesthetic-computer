@@ -7,7 +7,7 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { createBowlSoccer, SERVE, GOAL, insideSocket, atServe } = await import('../bowl-soccer.mjs');
 const { BALL, createBowlBall, ballAt } = await import('../ball.mjs');
-const { CFG, STAGE, STAGE_HALF } = await import('../world.mjs');
+const { CFG, HZ, STAGE, STAGE_HALF } = await import('../world.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
 const { createRaxServer } = await import('../server.mjs');
 const { originQuery } = await import('../spectator-state.mjs');
@@ -115,7 +115,7 @@ test('a nearby player releases one ball, a kick up the wall scores and the same 
     bodies = [{x:b.x+.55,y:CFG.eyeHeight,z:b.z,vx:-6,vz:0}];
     step();
     bodies = [];
-    let shut = false, emerged = false;
+    let shut = false;
     for (let i=0; i<180; i++) {
       step();
       if (game.panels.phase === 'scored') {
@@ -123,15 +123,16 @@ test('a nearby player releases one ball, a kick up the wall scores and the same 
         assert.ok(b.y < SERVE.y);
         shut = true;
       }
-      if (game.panels.phase === 'pop' && b.x>SERVE.x) {
-        assert.ok(shut && game.panels.serve === 1 && b.y > SERVE.y);
-        emerged = true;
-      }
     }
-    assert.ok(emerged);
-    assert.deepEqual(cues.splice(-5),['kick','net','goal','open','pop']);
-    assert.equal(game.panels.goal,1);
-    assert.equal(game.panels.serve,1);
+    assert.ok(shut);
+    assert.deepEqual(cues.splice(-3),['kick','net','goal']);
+    for (let i=0;i<600;i++) assert.equal(game.step(),false);
+    assert.deepEqual(game.panels,{phase:'ready',serve:0,goal:0});
+    if (!round) {
+      assert.ok(game.open(player));
+      for (let i=0;i<240;i++) step();
+      assert.equal(game.panels.phase,'play');
+    }
   }
 });
 
@@ -152,8 +153,14 @@ test('each serve starts a new race and only the final kick wins', () => {
     bodies = [];
   };
   assert.ok(game.open({alive:true,x:-10.2,y:CFG.eyeHeight,z:SERVE.z}));
-  assert.equal(game.panels.scheme, undefined);
-  advance('pop');
+  assert.equal(game.panels.phase,'countdown');
+  for(let i=1;i<3*HZ;i++) {
+    game.step();
+    assert.ok(['countdown','open'].includes(game.panels.phase));
+    assert.equal(game.panels.scheme,'soccer');
+  }
+  game.step();
+  assert.equal(game.panels.phase,'pop');
   assert.equal(game.panels.scheme, 'soccer');
   advance('play');
   kick(1);
@@ -162,6 +169,8 @@ test('each serve starts a new race and only the final kick wins', () => {
   assert.equal(game.panels.winner, 0);
   advance('scored');
   assert.equal(game.panels.winner, 0);
+  advance('ready');
+  assert.ok(game.open({alive:true,x:-10.2,y:CFG.eyeHeight,z:SERVE.z}));
   advance('pop');
   assert.equal(game.panels.winner, null);
   advance('play');

@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, CFG } from '../world.mjs';
-import { SERVE, GOAL, createBowlSoccer } from '../bowl-soccer.mjs';
+import { SERVE, GOAL } from '../bowl-soccer.mjs';
 import { BALL } from '../ball.mjs';
 
 const app = createRaxServer({guests:true, listHandles:async()=>['tester'], verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
@@ -47,7 +47,6 @@ try {
   assert.equal(match.bikes.length,0);
   if (process.env.SOCCER_CAPTURE) await viewer.screenshot({path:process.env.SOCCER_CAPTURE});
   for (const key of ['Slash','KeyO']) {
-    if (key==='KeyO') room.bowlBall = createBowlSoccer(match);
     Object.assign(here(), {x:-10.2,z:SERVE.z+1.1,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
     await actor.waitForFunction(({x,z})=>{
       const {player,soccer} = raxDebug();
@@ -55,19 +54,21 @@ try {
     }, SERVE);
     console.log(key, here().x, here().y, here().z);
     await actor.keyboard.press(key);
+    await actor.waitForFunction(()=>raxDebug().soccer?.phase==='countdown');
+    if (process.env.COUNT_CAPTURE) await actor.screenshot({path:process.env.COUNT_CAPTURE});
     await viewer.waitForFunction(()=>cues.includes('pop'), null, {timeout:15000});
     await actor.waitForFunction(()=>raxDebug().soccer?.phase==='play');
     assert.equal(room.bowlBall.panels.phase,'play');
     for (let i=0; i<60 && room.bowlBall.ball.x<SERVE.x+2; i++) await actor.waitForTimeout(50);
     assert.ok(room.bowlBall.ball.x >= SERVE.x+2, 'ball shot clear of the stone');
     Object.assign(room.bowlBall.ball,{x:-9,y:BALL.r,z:GOAL.z,vx:-10,vy:2,vz:0});
-    await viewer.waitForFunction(()=>cues.filter(c=>c==='pop').length===2,null,{timeout:15000});
+    await viewer.waitForFunction(()=>raxDebug().soccer?.phase==='ready' && cues.includes('goal'),null,{timeout:15000});
     for (const page of [actor,viewer]) {
-      await page.waitForFunction(()=>cues.length>=6);
+      await page.waitForFunction(()=>raxDebug().soccer?.phase==='ready' && cues.includes('goal'));
       const cues = await page.evaluate(()=>window.cues.splice(0));
-      assert.deepEqual(cues.filter(c=>c!=='kick'),['open','pop','net','goal','open','pop']);
+      assert.deepEqual(cues.filter(c=>c!=='kick'),['open','pop','net','goal']);
     }
-    console.log(key, 'opened the panel, scored and returned the ball for both clients');
+    console.log(key, 'left the panel closed for both clients until the next serve');
   }
   assert.deepEqual(errors, []);
 } finally {

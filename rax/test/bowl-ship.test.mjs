@@ -568,3 +568,31 @@ test('spraying across a grid line keeps coverage continuous and clears the textu
   assert.ok(dye.picture().pixels.every(v=>v===0));
   assert.equal(dye.painted,false);
 });
+
+test('swimmers tuck, link and open flips while dive and leap keep their own motion',()=>{
+  const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
+  const swimmer=()=>({...spawn(0),x:0,z:4,y:3.03,yaw:0,vx:0,vy:0,vz:0,swimming:true,onGround:false});
+  const step=(p,seq,fwd=0,right=0,buttons=2)=>move(p,{seq,yaw:0,pitch:0,fwd,right,buttons},[],
+    seq/HZ,walls,false,null,STAGE_HALF,null,null,start+15+seq/HZ);
+  const dive=step(swimmer(),1);
+  assert.ok(!dive.footTrick && dive.swimming);
+  assert.ok(step(swimmer(),1,0,0,1).leapt);
+  for (const [fwd,right,name] of [[1,0,'frontflip'],[-1,0,'backflip'],[0,1,'sideflip'],[0,-1,'sideflip'],[1,1,'frontflip']]) {
+    let p=step(swimmer(),1,fwd,right);
+    assert.equal(p.footTrick,name);
+    assert.equal(p.y,dive.y);
+    assert.equal(p.flipAngle,Math.atan2(right,fwd));
+    const n=p.flipTicks;
+    for(let i=2;i<=n+1;i++) p=step(p,i,fwd,right);
+    assert.equal(p.flipSeries?.count,1);
+    for(let i=n+2;i<=2*n+1;i++) p=step(p,i);
+    assert.equal(p.footAward?.name,'double '+name);
+    assert.ok(!p.footTrick);
+  }
+  let p=swimmer();
+  for(let i=1;i<=10;i++) p=step(p,i,1);
+  p=step(p,11,1,0,0);
+  assert.ok(p.flipOpen.twist);
+  assert.ok(!step({...p,frozen:true},12,1).footTrick);
+  assert.ok(!step({...p,boat:true},12,1).footTrick);
+});

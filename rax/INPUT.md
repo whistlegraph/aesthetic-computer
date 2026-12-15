@@ -23,7 +23,7 @@ An action MUST use the same equipment checks and produce the same result across 
 | --- | --- | --- | --- |
 | Move | WASD | Left stick | Tap ground or drag movement stick |
 | Look | Mouse or arrows | Right stick | Drag |
-| Open the equipped wrist | R or Tab without a target | LB | Tap the watch |
+| Open the equipped wrist | Hold R or tap Tab without a target | Hold LB | Tap the watch |
 | Pull camera back | Wheel down past 1× | Y + left stick down | Pinch together |
 | Bring camera in | Wheel up | Y + left stick up | Spread fingers |
 | Drop equipment | X | X | No dedicated gesture |
@@ -91,7 +91,7 @@ the same view until you click or move there.
 
 In the practice bowl, stand by the panel with the soccer ball and press
 **/**, **O** or **RT**. Run into the ball to kick it. The last player to kick the ball back into the same panel wins.
-Each serve starts a new round.
+Soccer and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. After the result, the panel stays shut until someone serves again.
 
 In modes with skateboards, walk onto a board to ride it.
 
@@ -120,7 +120,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | B | 1 | cancel | press | On foot, tap to duck or stand. Hold B while ducking to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. |
 | X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
-| LB | 4 | wrist | press | Raise or lower the left wrist. |
+| LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap: watch on or off (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
@@ -150,11 +150,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 ### Movement tricks
 
-Flick left, right, left on the stick or on A and D to spin. Each flick to the opposite side after that adds speed, to a maximum of about 325 rpm. The readout shows the rpm. The spin slows by itself, more slowly in the air, and the eye then returns to the aim.
-
-The spin turns the body and the eye. It does not turn the aim: the legs and a shot go where the aim points. A mark on a ring around the centre shows the aim, and the top of the ring is the direction of the eye.
-
-Hold one direction during the spin to drift along the aim. Hold duck to brake with B on the pad or C or Shift on the keys.
+After 2.5 seconds without movement, show WASD or the left stick again, even after the opening guide ends. On a stickless controller, use D-pad up and down for forward and back, and L or R for sideways movement. Flip and link prompts repeat the same movement control.
 
 In the AC app and under the prompt, Ctrl or Cmd with +, − or 0 enlarges pixels, shrinks them or resets the density. The top of the screen briefly shows the new density. Left Ctrl works as a duck key only in a standalone browser.
 
@@ -165,13 +161,13 @@ Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to l
 | Move | Xbox | Keyboard |
 | --- | --- | --- |
 | Slide | Tap B while running. | Press C, Shift or Left Ctrl while running. |
-| Air flip | In the air, hold B and point the left stick. | In the air, hold C, Shift or Left Ctrl and use WASD. |
+| Air or swimming flip | Hold B and point the left stick. | Hold C, Shift or Left Ctrl and use WASD. |
 | Air tuck | In the air, hold B with the left stick centred. | In the air, hold C, Shift or Left Ctrl with WASD released. |
 | Wall run and wall jump | Jump alongside a wall and hold the left stick forward along it. Tap A again to kick away. | Jump alongside a wall and hold W along it. Tap Space again to kick away. |
 | Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
 | Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
 
-Hold duck in midair to draw up your knees. Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the rotation between those axes. Hold both controls through a full turn to begin the next one if there is enough airtime. Centre the stick or release WASD to finish the turn in a tuck. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
+Hold duck alone in midair to tuck or in water to dive. While swimming, hold B with the left stick or C with WASD to link flips. Release either control to finish the series. Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the rotation between those axes. Hold both controls through a full turn to begin the next one if there is enough airtime. Centre the stick or release WASD to finish the turn in a tuck. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
 
 The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. The death camera follows the intact body for four seconds. The trampoline absorbs the fall.
 
@@ -213,8 +209,6 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
 | Y | ride a nearby vehicle, step off, or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 
-- The sprint latch starts when L3 is released in first person while the left stick is away from rest.
-- The sprint latch ends when the left stick returns to rest.
 - The trigger of a gun has travel (section 8.5). It is not a tap and not a hold.
 
 ### 5.3 Other contexts
@@ -262,7 +256,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | C or Left Ctrl | hold | Duck on foot. Release to stand. |
 | G | press | Open the build prompt while standing with the gun put away. |
 | C | hold | Draw chalk. |
-| R | press | Raise or lower the wrist, as Tab and LB do. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
+| R | hold | Hold to raise the wrist. Tap to close. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
 | Y | press, hold | Tap to board or leave a vehicle. Hold 0.7 s to switch roles when eligible. |
 | V | press | No action while seated. As a bowl guest, cycle spectator shots. Shift+V requests VR. |
 | Q | press | Switch between body and free drone when eligible. |
@@ -426,7 +420,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
-| Wrist meter (kept; R is a tap since 2026-12-06) | 520 ms | controller.mjs | `wrist: 520` |
+| Hold R or LB to open the wrist | 520 ms | controller.mjs | `wrist: 520` |
 | Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
 | Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
 | Hold Y for a drone | 700 ms | controller.mjs | `drone: 700` |

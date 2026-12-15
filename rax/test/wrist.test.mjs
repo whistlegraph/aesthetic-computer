@@ -226,7 +226,7 @@ test('down, the screen hangs where the body fell and is gone in to there', () =>
 
 test('Escape returns to Prompt and B still dismisses the wrist first', async () => {
   const client = await readFile(new URL('../client.mjs', import.meta.url), 'utf8');
-  assert.match(client, /agentFlight\.key\('Escape'\);\s+leave\(\);/);
+  assert.match(client, /if \(leaveScreen\(\)\) return;\s+agentFlight\.key\('Escape'\);\s+if \(chat\.open && !liftLine\) clearSayDraft\(\);\s+leave\(\);/);
   const b = client.indexOf('if (deckOut() && gamepad.cancel) { stowDeck();');
   assert.ok(b > 0 && /gamepad\.cancel = false; \}/.test(client.slice(b, b + 120)), 'B is taken and let go of');
   for (const later of ['const lockedOn = !!lockOn && seat >= 0']) assert.ok(client.indexOf(later) > b, 'before B\'s other meanings');

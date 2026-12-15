@@ -328,11 +328,18 @@ const KEY_CONTROLS = {
   KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
   Space: 'space', ShiftLeft: 'shift', ShiftRight: 'shift', ControlLeft: 'ctrl', AltLeft: 'alt', AltRight: 'alt', KeyC: 'c', CapsLock: 'caps',
   KeyE: 'e', KeyF: 'f', KeyQ: 'q', KeyX: 'x', KeyZ: 'z',
-  KeyB: 'b', KeyO: 'o', KeyR: 'r', Tab: 'tab', Enter: 'enter',
+  KeyB: 'b', KeyO: 'o', Slash: '/', KeyR: 'r', Tab: 'tab', Enter: 'enter',
   Escape: 'esc', BracketLeft: '[', BracketRight: ']',
 };
 
 function controlAction(key, c) {
+  if (c.disabled) return null;
+  if (c.soccer && !c.docked && !c.panel && (key === 'o' || key === '/' || key === 'RT')) return 'serve';
+  if (c.swimming && !c.docked) {
+    if (['LS','w','a','s','d'].includes(key)) return 'swim';
+    if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';
+    if (key === 'L3' || key === 'space' || (key === 'A' && !c.panel)) return null;
+  }
   if (!c.drone && !c.docked && c.board) {
     const skate = c.board === 'skateboard';
     switch (key) {
@@ -367,15 +374,16 @@ function controlAction(key, c) {
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
       c.locked ? 'release' : c.bike ? 'down' : 'duck';
     case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'drop' : null;
-    case 'Y': return c.vehicle || (c.wrist === false ? null : 'camera');
-    case 'L3': return c.docked ? 'zoom' : c.drone ? null : c.third ? 'camera distance' : 'sprint';
-    case 'BACK': return 'full screen';
+    case 'Y': return c.vehicle || (c.drone ? (c.canTake ? 'hold to take body' : null) : c.wrist === false ? null : 'camera');
+    case 'L3': return c.docked ? 'zoom' : c.drone || c.bike ? null : 'jump';
+    case 'BACK': return c.third && !c.drone && !c.docked ? 'camera distance' : 'full screen';
     case 'START': return c.wrist === false ? 'hold for prompt' : 'wrist history';
-    case 'LB': case 'r': case 'tab': return !c.drone && c.wrist !== false ? 'wrist' : null;
+    case 'tab': return c.locked ? 'release' : c.gun ? 'hunt' : !c.drone && c.wrist !== false ? 'wrist' : null;
+    case 'LB': case 'r': return !c.drone && !c.bike && !c.docked && c.wrist !== false ? 'wrist' : null;
     case 'D<': return c.docked || c.locked ? 'previous target' : c.vehicle || null;
     case 'D>': return c.docked || c.locked ? 'next target' : c.wrist === false ? null : 'wrist history';
     case 'D^': case 'Dv': return c.car ? 'floor' : null;
-    case 'alt': return !c.drone && !c.bike && !c.docked ? 'walk' : null;
+    case 'alt': return !c.drone && !c.bike && !c.docked && !c.swimming && !c.boat ? 'walk' : null;
     case 'c': return !c.drone && !c.bike && !c.docked ? 'duck' : null;
     case 'shift': case 'ctrl': return c.drone ? null : c.bike ? 'down' : 'duck';
     case 'b': return c.drone ? (c.peer ? 'warp to drone' : 'warp home') : c.vehicle || null;
@@ -385,7 +393,7 @@ function controlAction(key, c) {
       if (c.drone && key === 'e') return 'boost';
       return c.docked ? 'leave screen' : c.screen ? 'enter screen' : c.drone ? 'full screen' :
         c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
-    case 'enter': return c.docked || c.panel ? 'push' : !c.drone && c.gun ? 'fire' : null;
+    case 'enter': return c.panel ? 'push' : null;
     case '[': case ']': return c.locked || c.docked ? 'switch target' : null;
     case 'esc': return c.docked ? 'leave screen' : 'prompt';
     default: return null;
@@ -393,7 +401,7 @@ function controlAction(key, c) {
 }
 
 export function heldControlHints(memory, now, input, controls, context) {
-  const scope = context && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}`;
+  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}`;
   if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
   if (!scope) return [];
   const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);
