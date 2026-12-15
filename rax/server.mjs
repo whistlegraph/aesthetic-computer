@@ -3857,6 +3857,26 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           void Promise.all([paintStore.save(),platformStore.save()]).catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
         // Every tick (60 Hz): smaller gaps to interpolate across.
         const state = room.match.snapshot();
+        // Queue movement before serializing and recording the full snapshot.
+        // The ordered copy goes out every tick, even when the lane is full.
+        if (lanes.size) {
+          const rows = bodyRows(state);
+          for (const [ws, seat] of room.clients) {
+            const lane = ws.movementPeer;
+            if (!lane?.ready()) continue;
+            // Give corrections priority within the shared datagram budget.
+            if (seat >= 0 && state.tick % 3 === 0 && ws.movementSeen !== undefined && state.tick - ws.movementSeen > 3) {
+              const { tick, phase, players, acks, bikes, trampoline, stageScheme } = state;
+              lane.send(JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
+                players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
+                acks, bikes, trampoline, stageScheme }));
+            }
+            if (rows.length <= (seat >= 0 ? 1 : 0)) continue;
+            const near = bodyRowsFor(rows, seat, seat >= 0 ? state.players[seat] : room.sessions.get(ws)?.look);
+            if (near.length && (near.length <= 4 || state.tick % 2 === 0))
+              lane.send(JSON.stringify({ epoch: ws.movementEpoch, room: key, tick: state.tick, bodies: near }));
+          }
+        }
         const episode = room.production?.step(state.tick, room.match.walls);
         if (episode) state.episode = episode;
         else if (room.production) {
@@ -3872,28 +3892,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           .map(m => ({id:m.eye, name:m.droneName || 'spectator', x:m.look.x, y:m.look.y, z:m.look.z, yaw:m.look.yaw, pitch:m.look.pitch || 0})) : [];
         const snap = JSON.stringify(state);
         tapes.frame(key, room.match, snap, room.members, room.tapeBalls, episode, eyes);
-        const rows = lanes.size ? bodyRows(state) : null; // 📡 where everyone is, once for the room (net.mjs)
         // 📦 (One datagram is about 1.2 KB before it splits; a bigger snapshot rides the socket alone.)
         const datagram = snap.length <= SNAPSHOT_DATAGRAM ? snap : null;
-        for (const [ws, seat] of room.clients) {
+        for (const ws of room.clients.keys()) {
           const lane = ws.movementPeer;
           if (datagram && lane?.snapshot && ws.movementEpoch)
             lane.snapshot('{"epoch":' + ws.movementEpoch + ',"room":' + JSON.stringify(key) + ',"snapshot":' + datagram + '}');
           sendText(ws, snap);
-          if (!lane?.ready()) continue;
-          // This body's correction while the socket lags. Replay, room events
-          // and the full snapshot still consume the ordered stream.
-          if (seat >= 0 && state.tick % 3 === 0 && ws.movementSeen !== undefined && state.tick - ws.movementSeen > 3) {
-            const { tick, phase, players, acks, bikes, trampoline, stageScheme } = state;
-            lane.send(JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
-              players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
-              acks, bikes, trampoline, stageScheme }));
-          }
-          // The others' bodies, every tick (every other with more than four of them), ahead of the socket.
-          if (!rows || rows.length <= (seat >= 0 ? 1 : 0)) continue;
-          const near = bodyRowsFor(rows, seat, seat >= 0 ? state.players[seat] : room.sessions.get(ws)?.look);
-          if (near.length && (near.length <= 4 || state.tick % 2 === 0))
-            lane.send(JSON.stringify({ epoch: ws.movementEpoch, room: key, tick: state.tick, bodies: near }));
         }
         if (room.match.bowlPaint && room.match.tick % 3 === 0)
           for (const [ws,seat] of room.clients) sendRoomPaint(ws, room.match, seat);

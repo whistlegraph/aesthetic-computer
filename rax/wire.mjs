@@ -73,6 +73,12 @@ export class WireWatch {
     if (long) this.busyAt = now;
     this.each((t) => { t.frames++; if (long) t.long++; });
   }
+  // A full datagram competes for the same tick as a compact body update.
+  // Only the ordered copy measures WebSocket pacing, even if it arrives last.
+  snapshot(tick, at, hz, others, viaUdp) {
+    if (viaUdp) this.datagram('snapshot', tick, at, others);
+    else this.socket(tick, at, hz, others);
+  }
   // A snapshot off the socket, landing `at`. `hz`: the room's ticks a second
   // (the debug clock changes it). `others`: whether it has bodies besides this one.
   socket(tick, at, hz, others) {
@@ -97,9 +103,8 @@ export class WireWatch {
     this.bodyTicks.set(tick, -1);
     this.trim(tick);
   }
-  // Something off the datagram lane: 'fix' (this body), 'bodies' (the others) or 'ball'.
-  datagram(kind, tick, at) {
-    if (kind === 'bodies') {
+  datagram(kind, tick, at, others = false) {
+    if (kind === 'bodies' || (kind === 'snapshot' && others)) {
       const by = this.bodyTicks.get(tick);
       if (by === -1) this.each((t) => t.stale++);
       else if (by === undefined) { this.bodyTicks.set(tick, at); this.trim(tick); }
@@ -138,7 +143,7 @@ export class WireWatch {
     this.report = new Tally(now, this.up);
     if (this.rtcState) Object.assign(row, { rtcState: this.rtcState, rtcReason: this.rtcReason,
       rtcAttempts: this.rtcAttempts, rtcOpens: this.rtcOpens });
-    return row.ws || row.bodiesIn || row.fixIn ? row : null;
+    return row.ws || row.bodiesIn || row.fixIn || row.snapsIn ? row : null;
   }
   reading() { return this.shown; }
 }

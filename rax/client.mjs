@@ -3302,7 +3302,6 @@ function connect(adopt = null) {
     if (state.snapshot) {
       if (socket !== ws || socket.readyState !== WebSocket.OPEN || state.epoch !== movementEpoch || state.room !== room ||
           state.snapshot.type !== 'snapshot' || !Number.isSafeInteger(state.snapshot.tick)) return false;
-      wire.datagram('snapshot', state.snapshot.tick, performance.now());
       socket.onmessage({ parsed: state.snapshot });
       return true; // (it carries this body's correction too, the 'fix' a lagging socket used to need)
     }
@@ -3791,7 +3790,12 @@ function connect(adopt = null) {
               `Object version ${data.version} ready. Enter to prompt Aesel.`,
       );
     }
-    if (data.type === 'snapshot') stalls.heard((1 / simulationRate - 1) * 1000 / HZ);
+    if (data.type === 'snapshot') {
+      // Measure both arrivals before discarding the older copy. Only a full
+      // snapshot from the data channel enters this handler already parsed.
+      wire.snapshot(data.tick, messageAt, HZ * simulationRate, data.players.some((p, i) => p && i !== seat), !!e.parsed);
+      stalls.heard((1 / simulationRate - 1) * 1000 / HZ);
+    }
     if (data.type === 'snapshot' && !document.hidden && sheetOpen) diagnostics.snapshot();
     if (data.type !== 'snapshot' || (snapshot && data.tick <= snapshot.tick)) {
       diagnostics.max('messageMaxMs', performance.now() - messageAt);
@@ -3846,7 +3850,7 @@ function connect(adopt = null) {
       if (prediction && diagnostics.enabled) diagnostics.values.snapshotsCoalesced++;
       resetPrediction ||= !!snapshot && predictsMovement(data.phase) !== predictsMovement(snapshot.phase);
       prediction = data;
-      predictionLane = 'ws';
+      predictionLane = e.parsed ? 'udp' : 'ws';
     }
     if (!netClock && Number.isFinite(data.epoch)) { // (until aesthetic.computer's own clock has answered: syncClock)
       const offset = data.epoch - Date.now();
@@ -3905,7 +3909,6 @@ function connect(adopt = null) {
     playback.receive(data.tick, simAt);
     bodies.receive(data.moves, data.players, simAt);
     bodyTracks.snapshot(data, seat);
-    wire.socket(data.tick, messageAt, HZ * simulationRate, data.players.some((p, i) => p && i !== seat));
     if (notice === 'CONNECTING') notice = '';
     const dealt = []; // (🔔 this message's fresh events, for one hit ding after them: hitDing)
     for (const event of data.events) {

@@ -23,6 +23,25 @@ test('a snapshot is late by how far it landed behind the earliest, and the late 
   assert.equal(row.own, 1, 'the 40 ms one came with a long frame here');
 });
 
+test('full UDP snapshots and body updates race the actual socket once per tick', () => {
+  const w = new WireWatch(() => 0);
+  w.lane({ open: true });
+  w.snapshot(1, 10, 60, true, true);
+  w.datagram('bodies', 1, 15);
+  w.snapshot(1, 30, 60, true, false);
+  w.snapshot(2, 50, 60, true, false);
+  w.snapshot(2, 51, 60, true, true);
+  w.datagram('bodies', 3, 55);
+  w.snapshot(3, 58, 60, true, true);
+  w.snapshot(3, 70, 60, true, false);
+  const row = w.tick(WIRE_REPORT_MS);
+  assert.deepEqual([row.ws, row.quiet, row.snapsIn, row.bodiesIn], [3, 20, 3, 2]);
+  assert.deepEqual([row.first, row.wsFirst, row.lead, row.stale], [2, 1, 18, 1]);
+  w.snapshot(4, 5100, 60, false, true);
+  const solo = w.tick(2 * WIRE_REPORT_MS);
+  assert.deepEqual([solo.ws, solo.snapsIn, solo.first, solo.wsFirst], [0, 1, 0, 0]);
+});
+
 test('two landing together is a clump, and the longest silence is kept', () => {
   const c = clock(), w = new WireWatch(c.now);
   const at = [16, 33, 50, 150, 151, 152, 166];

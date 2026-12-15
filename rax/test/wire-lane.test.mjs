@@ -58,9 +58,16 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
       return false;
     }, werift.RTCPeerConnection);
     watcher.ws.on('word', (data) => {
-      if (data.type === 'movement-offer') void lane.offer(data.sdp, data.attempt);
+      if (data.type === 'movement-offer') {
+        const lines = data.sdp.split(/\r?\n/);
+        assert.equal(lines.filter(line => line === 'a=ice-lite').length, 1);
+        assert.ok(lines.indexOf('a=ice-lite') < lines.findIndex(line => line.startsWith('m=')),
+          'Firefox requires ice-lite at session scope');
+        void lane.offer(data.sdp, data.attempt);
+      }
       if (data.type === 'movement-unavailable') lane.unavailable(data.attempt, data.reason);
       if (data.type === 'snapshot') {
+        wire.lane(lane.status());
         tracks.snapshot(data, ownSeat);
         wire.socket(data.tick, performance.now(), 60, data.players.some((p, i) => p && i !== ownSeat));
       }
@@ -81,6 +88,28 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     assert.notEqual(socket.movementPeer, original);
     assert.equal(lane.status().rtcAttempts, 2);
     assert.equal(lane.status().rtcOpens, 2);
+    // Compare server dispatch order independently of local network timing.
+    const peer = socket.movementPeer, sendFast = peer.send.bind(peer), sendOrdered = socket.send.bind(socket);
+    let lastSnapshot = -1, lastBody = -1, paired = 0, outOfOrder = 0;
+    peer.send = text => {
+      const data = JSON.parse(text);
+      if (data.bodies) {
+        if (lastSnapshot >= data.tick) outOfOrder++;
+        lastBody = data.tick;
+      }
+      return sendFast(text);
+    };
+    socket.send = (text, ...args) => {
+      if (typeof text === 'string') {
+        const data = JSON.parse(text);
+        if (data.type === 'snapshot') {
+          lastSnapshot = data.tick;
+          if (lastBody === data.tick) paired++;
+        }
+      }
+      return sendOrdered(text, ...args);
+    };
+    const beforeWalk = heard;
     // The walker walks.
     const epoch = walker.seen.welcome.movementEpoch;
     let seq = 0;
@@ -88,8 +117,14 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
       const commands = [{ seq: ++seq, fwd: 1, right: 0, yaw: 45, pitch: 0, buttons: 0 }];
       walker.ws.send(JSON.stringify({ type: 'input', commands, epoch, in: 'wirelane' }));
     }, 1000 / 60);
-    await until(() => heard > 60, 8000).catch(() => { throw Error(`heard ${heard} datagrams; ${watcher.seen.snaps.length} snapshots; walker at ${JSON.stringify(watcher.seen.snaps.at(-1)?.players?.[walkSeat])}`); });
-    clearInterval(walking);
+    try { await until(() => heard > beforeWalk + 60, 8000); }
+    finally {
+      clearInterval(walking);
+      peer.send = sendFast;
+      socket.send = sendOrdered;
+    }
+    assert.ok(paired > 0, 'ordered snapshots continue alongside body datagrams');
+    assert.equal(outOfOrder, 0, 'movement is queued before its ordered snapshot');
     // (Over loopback the socket often wins: a datagram for a tick it already brought is dropped, and counted stale.)
     const track = tracks.track(walkSeat);
     assert.ok(track.at(-1).players[walkSeat].x !== track[0].players[walkSeat].x, 'the walker moved in the watcher\'s track');

@@ -33,7 +33,10 @@ export async function movementPeer({ offer, input, closed, onEnd }) {
     };
     await peer.setLocalDescription(await peer.createOffer());
     if (ended || closed()) { close(); return; }
-    offer(peer.localDescription.sdp);
+    // Werift 0.29 puts ice-lite under m=application. Firefox needs it at
+    // session scope (RFC 8839 §5.3) to take the controlling ICE role.
+    const sdp = peer.localDescription.sdp.replace(/^a=ice-lite\r?\n/gm, '');
+    offer(sdp.replace(/^m=/m, 'a=ice-lite\r\nm='));
     return {
       answer(sdp) {
         if (ended || answered || typeof sdp !== 'string' || sdp.length > 7000) return;
