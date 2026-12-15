@@ -9,6 +9,7 @@
   },
   "scripts": {
     "rax": "node rax/server.mjs",
+    "raxbox": "node rax/box/server.mjs",
     "rax:studio": "node rax/studio.mjs",
     "rax:builder": "node rax/aesel.mjs",
     "rax:rig": "node rax/rig.mjs",

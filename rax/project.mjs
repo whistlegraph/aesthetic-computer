@@ -2,7 +2,7 @@
 // reusable scene buffer. Every face and letter participates in the depth test.
 import { projectRadio } from './radio-field.mjs';
 import { bend, sight, hidden, depthRange, lensWide, widest, ballOf, NEAR, FAR, SPLIT, SHARE } from './planet.mjs';
-import { skinOf, SKIN_FLOATS, SMOOTH_SURFACE, GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
+import { skinOf, SKIN_FLOATS, isObjectSurface, GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 // 📺 Screens: models whose pixels are a picture shown, not a thing lit. The
 // lens (lens-host.mjs) glazes them as the Prompt's paper is glazed.
 const SCREENS = new WeakSet();
@@ -666,7 +666,7 @@ export class Projector {
     } else if (this.scene.uvs) {
       // 🌫️ (Every shape says how far off its corners are, textured or not: 1/z, which the card writes beside the screens' mask for the lens's depth of field. lens-host.mjs.)
       const far = this.scene.uvs, u = tri * 12, L = this.layer, w0 = 1 / Math.max(1e-4, z0), w1 = 1 / Math.max(1e-4, z1), w2 = 1 / Math.max(1e-4, z2);
-      far[u + 3] = far[u + 7] = far[u + 11] = L === SMOOTH_SURFACE || L === GLASS_SURFACE || L === OCEAN_SURFACE ? L : -1;
+      far[u + 3] = far[u + 7] = far[u + 11] = isObjectSurface(L) || L === GLASS_SURFACE || L === OCEAN_SURFACE ? L : -1;
       far[u + 2] = w0; far[u + 6] = w1; far[u + 10] = w2;
       // 🪞 (The glass's u, v go over their distance as a texture's do, so the card has them true to the perspective: glass.mjs.)
       if (L === GLASS_SURFACE || L === OCEAN_SURFACE) {
@@ -731,7 +731,7 @@ export class Projector {
     const near = NEAR;
     // 📺 A screen's green is lifted by 4 so the lens knows its pixels (marks: on for the WebGPU host only).
     const lift = (this.marks && isScreen(vertices) ? 4 : 0) + ((this.card || this.scene.fragmentPortal) && !this.immersive && this.cut && this.aperture ? 8 : 0);
-    if (vertices.length >= 216 && this.unseen(vertices, x, y, z, yaw, pitch, scale, roll)) return; // (a dozen triangles and up: fewer are as soon drawn as asked about)
+    if (vertices.length >= 216 && !vertices.volumes && this.unseen(vertices, x, y, z, yaw, pitch, scale, roll)) return; // (a dozen triangles and up: fewer are as soon drawn as asked about)
     // 🕳️ Inside the ball the land is overhead and all round: what is behind
     // the eye in the flat world may be ahead of it on the ball, so nothing
     // is cut away here, before the bending (`put` cuts after it).
@@ -790,7 +790,19 @@ export class Projector {
     // sees only a fraction of the textured wall.
     const pieces = (flat || (fixed && still)) && !whole && !this.warpStrength && vertices.length >= CHUNK * 18 * 8 ? piecesOf(vertices) : null;
     const pr = pieces ? Math.abs(scale) : 0;
+    // Every goo field owns a consecutive run of fallback orbs. A host with
+    // a field pass can replace the whole run, including within a mixed model.
+    const volumes = vertices.volumes && this.scene.goo && this.card && !this.immersive &&
+      !this.warpStrength && !this.reflect && !(lift & 4) && !(this.planet && this.bends) ? vertices.volumes : null;
+    let volume = 0;
     for (let i = 0; i < vertices.length; i += 18) {
+      if (volumes && volumes[volume]?.start === i) {
+        const field = volumes[volume++];
+        if (this.scene.goo.add(field, m, scale, this)) {
+          i = field.end - 18;
+          continue;
+        }
+      }
       if (pieces && i % (CHUNK * 18) === 0) {
         const out = outside(pieces, i / (CHUNK * 18) * 4, m, pr, scaleX, scaleY, shiftX, shiftY, near);
         if (out) { i += CHUNK * 18 - 18; continue; }
@@ -815,7 +827,7 @@ export class Projector {
       const z0 = a[2], z1 = a[5], z2 = a[8];
       if (!whole && z0 < near && z1 < near && z2 < near) continue;
       const s = skin ? (i / 18) * SKIN_FLOATS : -1;
-      if (skin) this.layer = skin[s] === SMOOTH_SURFACE ? SMOOTH_SURFACE : (skin[s] === GLASS_SURFACE || skin[s] === OCEAN_SURFACE) ? (this.textures ? skin[s] : -1) : this.textures && skin[s] >= 0 ? this.textures(skin[s]) : -1; // (🪞 the glass is glass where textures are worn: where it is the card's, not passed over flat)
+      if (skin) this.layer = isObjectSurface(skin[s]) ? skin[s] : (skin[s] === GLASS_SURFACE || skin[s] === OCEAN_SURFACE) ? (this.textures ? skin[s] : -1) : this.textures && skin[s] >= 0 ? this.textures(skin[s]) : -1; // (🪞 the glass is glass where textures are worn: where it is the card's, not passed over flat)
       // The GPU bends textured faces in the same pass as plain ones.
       // Reject offscreen faces before gathering colours and UVs. Only a
       // clipped face needs interpolated attributes on this path.

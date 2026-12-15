@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 const dir=await mkdtemp(join(tmpdir(),'rax-bowl-view-')),app=createRaxServer({stateDir:dir,guests:false,listHandles:async()=>[]});
 const probe=`
+import {DRAIN_AT,WASH_END} from './bowl-ship.mjs';
 import {LensWater} from './lens-water.mjs';
 const wetFrame=LensWater.prototype.frame;
 let coverage,particles;
@@ -40,7 +41,7 @@ window.waterShot=async mode=>{
   now+=1000;
   const walking=mode==='wade'||mode==='first';
   const slab={...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true};
-  const age=mode==='drain' ? 26 : mode==='dive' ? 18 : 32.5;
+  const age=mode==='drain' ? DRAIN_AT+6 : mode==='dive' ? 18 : DRAIN_AT+(WASH_END-DRAIN_AT)*.625;
   const camera=mode==='dive'?{x:0,y:1,z:-4,yaw:0,pitch:6}:
     mode==='drain'?{x:1.2,y:6.4,z:-3.4,yaw:-20,pitch:-52}:
     {x:1.5,y:1.64,z:-3.1,yaw:-26,pitch:1};

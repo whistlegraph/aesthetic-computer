@@ -7,6 +7,9 @@ import { keyOf } from './textures.mjs';
 const SKINS = new WeakMap();
 export const SKIN_FLOATS = 7;
 export const SMOOTH_SURFACE = -2; // Untextured, smoothly lit geometry has no facet bevel.
+export const GLOSS_SURFACE = -5, IRIDESCENT_SURFACE = -6;
+export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SURFACE || tag === IRIDESCENT_SURFACE;
+export const finishTag = name => name === 'gloss' ? GLOSS_SURFACE : name === 'iridescent' ? IRIDESCENT_SURFACE : name === 'emissive' ? SMOOTH_SURFACE : -1;
 export const OCEAN_SURFACE = -4; // Deck slopes, white water and a travelling ripple field.
 export const GLASS_SURFACE = -3; // 🪞 The glass (glass.mjs): untextured, its u, v the metres across the pane, and the card's shader makes it a mirror.
 export const skinOf = (made) => SKINS.get(made) || null;
@@ -43,7 +46,10 @@ export function objectSkin(frame) {
   const skin = new Float32Array(frame.vertices.length / 18 * SKIN_FLOATS).fill(-1);
   for (const [part, name] of frame.materials) {
     const [start, end] = frame.ranges[part], offset = start / 18 * SKIN_FLOATS;
-    if (name === 'metal') {
+    const tag = finishTag(name);
+    if (isObjectSurface(tag)) {
+      for (let i = offset; i < end / 18 * SKIN_FLOATS; i += SKIN_FLOATS) skin[i] = tag;
+    } else if (name === 'metal') {
       const mesh = frame.vertices.subarray(start, end);
       skin.set(skinOf(wearAll(mesh, keyOf('fn:metal:64'), .3)), offset);
     } else if (end - start === 36) {
@@ -52,4 +58,29 @@ export function objectSkin(frame) {
     }
   }
   return skin;
+}
+
+// The two hosts use the same view-space highlights. The mesh supplies its
+// face normal via screen derivatives, a field supplies its analytic gradient.
+export function finishShader(wgsl) {
+  const vec = wgsl ? 'let' : 'vec3', scalar = wgsl ? 'let' : 'float';
+  const body = `
+  ${vec} n = normal / max(length(normal), 1e-12);
+  ${vec} v = normalize(eye);
+  ${vec} r = reflect(v, n);
+  ${scalar} edge = 1. - clamp(abs(dot(n, v)), 0., 1.);
+  ${scalar} key = max(0., dot(r, normalize(vec3f(-.46, .68, -.65))));
+  ${scalar} sun = max(0., dot(r, light));
+  ${scalar} shine = .65 * pow(key, 34.) + .27 * pow(key, 7.) + .45 * pow(sun, 48.);
+  ${wgsl ? 'var' : 'vec3'} base = ink;
+  if (tag < ${IRIDESCENT_SURFACE + .5}) {
+    ${vec} film = .5 + .5 * cos(vec3f(.4, 2.5, 4.6) + vec3f(edge * 10. + r.y * 1.8));
+    base = mix(ink, .18 + .82 * film, .38 + .34 * edge);
+  }
+  return clamp(base + vec3f(.45, .76, 1.) * (.52 * edge * edge) +
+               vec3f(1., .98, .93) * shine, vec3f(0.), vec3f(1.));
+}`;
+  if (wgsl) return 'fn objectFinish(ink: vec3f, normal: vec3f, eye: vec3f, light: vec3f, tag: f32) -> vec3f {' + body;
+  return 'vec3 objectFinish(vec3 ink, vec3 normal, vec3 eye, vec3 light, float tag) {' +
+    body.replaceAll('vec3f', 'vec3');
 }

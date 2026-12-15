@@ -23,9 +23,10 @@ import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
+import { GooPass, gooShader } from './goo.mjs';
 import { glassShader, FULL } from './glass.mjs';
 import { oceanShader, dropletShader } from './bowl-ship.mjs';
-import { GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
+import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, finishShader } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { Resident, RESIDENT_VERTEX } from './resident.mjs';
 import { cloudShader } from './smoke.mjs';
@@ -108,6 +109,19 @@ ${flagstoneLightShader(true)}
 ${flagstoneGroundShader(true)}
 ${ballRubberShader(true)}
 ${marbleNormalShader(true)}
+${finishShader(true)}
+fn throughPortal(at: vec2f, invZ: f32) -> bool {
+  let ray = at * layer.portalMap.xy + layer.portalMap.zw;
+  let axis = layer.portalFoot.xy - layer.portalHead.xy;
+  let t = clamp(dot(ray-layer.portalHead.xy,axis)/max(dot(axis,axis),1e-9),0.,1.);
+  let body = mix(layer.portalHead,layer.portalFoot,t);
+  let radius = body.z * (1. + .35 * 4. * t * (1.-t));
+  // A fixed grid in the undistorted view gives both foveal layers the same feather.
+  let cell = vec2u(vec2i(floor(ray * 180.))) & vec2u(3u);
+  let rank = ((cell.x ^ cell.y) & 1u)*8u + (cell.y & 1u)*4u + (((cell.x ^ cell.y) >> 1u) & 1u)*2u + (cell.y >> 1u);
+  return invZ > body.w && distance(ray,body.xy) < radius*(.91+.19*(f32(rank)+.5)/16.);
+}
+${gooShader}
 ${glassShader(true)}
 ${cloudShader(true)}
 ${oceanShader(true)}
@@ -151,15 +165,7 @@ ${seaWireShader(true)}
   if (c.g > 7.5) {
     c.g -= 8.;
     if (c.r >= 0. && c.r <= 1.5 && c.g < 3.5 && layer.portalHead.w > 0.) {
-      let ray = in.at * layer.portalMap.xy + layer.portalMap.zw;
-      let axis = layer.portalFoot.xy - layer.portalHead.xy;
-      let t = clamp(dot(ray-layer.portalHead.xy,axis)/max(dot(axis,axis),1e-9),0.,1.);
-      let body = mix(layer.portalHead,layer.portalFoot,t);
-      let radius = body.z * (1. + .35 * 4. * t * (1.-t));
-      // A fixed grid in the undistorted view gives both foveal layers the same feather.
-      let cell = vec2u(vec2i(floor(ray * 180.))) & vec2u(3u);
-      let rank = ((cell.x ^ cell.y) & 1u)*8u + (cell.y & 1u)*4u + (((cell.x ^ cell.y) >> 1u) & 1u)*2u + (cell.y >> 1u);
-      if (in.tex.z > body.w && distance(ray,body.xy) < radius*(.91+.19*(f32(rank)+.5)/16.)) { discard; }
+      if (throughPortal(in.at, in.tex.z)) { discard; }
     }
   }
   if (c.r < -8.) {
@@ -282,6 +288,7 @@ ${seaWireShader(true)}
       if (at == i32(layer.metal)) { out.screen.b = .08; }
     }
   }
+  if (in.tex.w < ${GLOSS_SURFACE + .5} && c.r < 1.5) { c = objectFinish(c, cross(stoneDX, stoneDY), eyePoint, layer.lamp, in.tex.w); }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(in.tex.w - (${GLASS_SURFACE}.)) < .5) { c = glassPixel(in.tex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, layer.scale, vec2f(layer.shiftX, layer.shiftY), layer.lamp, layer.sky, layer.glassCrop); }
   if (abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(in.tex.xy / invZ, c, eyePoint, layer.up, layer.east.xyz, layer.lamp, layer.sky, layer.zenith.rgb, layer.seaEye.xyz, max(length(uvDX),length(uvDY))); }
@@ -1257,6 +1264,9 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'vertex', buffers: worldBuffers }, fragment: { module: worldModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] }, primitive, depthStencil: depth }),
       device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: hudModule, entryPoint: 'vertex', buffers }, fragment: { module: hudModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive, depthStencil: depth }),
       device.createRenderPipelineAsync(lensPipeline(format)),
+      device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'gooVertex' },
+        fragment: { module: worldModule, entryPoint: 'gooFragment', targets: [{ format }, { format: MASK }] },
+        primitive, depthStencil: depth }),
     ];
     if (this.shadows) {
       // The shadows' solids, counted as the shared host counts them, drawn at each picture's own size.
@@ -1275,7 +1285,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.uniform = device.createBuffer({ size: LENS_BYTES + FLOATERS.length*STRAND_FLOATS*4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
-    this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, solidPipe, markPipe]) => {
+    this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, gooPipe, solidPipe, markPipe]) => {
+      this.gooPipe = gooPipe;
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
       this.strokePipe = device.createRenderPipeline({
         layout: lensLayout,
@@ -1299,6 +1310,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
           return pipe;
         }, (error) => console.warn('🧱 resident shapes off:', error?.message || error));
     });
+  }
+  beginFrame() {
+    super.beginFrame();
+    this.scene.goo?.begin();
   }
   allocateCamera() {
     const { device } = this;
@@ -1324,6 +1339,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.undertow = null;
     this.drift = new FloaterDrift();
     this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 224, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers);
     this.bindWorldLayers();
   }
   bindWorldLayers() {
@@ -1346,7 +1362,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
     for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'worldPipe', 'hudPipe',
-      'lensPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
+      'lensPipe', 'gooPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
     camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
@@ -1472,6 +1488,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix]));
     if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
+    scene.goo?.upload();
     const residents = !worldOnly && !!this.resident?.flush();
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
@@ -1482,6 +1499,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       });
       // 🧱 (The resident shapes first, the page's after: what is drawn over them, the see-through and the smoke, is still laid over what is there.)
       if (residents && layer.resident) { pass.setPipeline(this.residentPipe); pass.setBindGroup(0, layer.resident); this.resident.encode(pass); }
+      scene.goo?.encode(pass, layer);
       if (worldCount) { pass.setPipeline(this.worldPipe); pass.setBindGroup(0, layer.world); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.draw(worldCount * 3); }
       if (cast && this.solidPipe && this.markPipe) {
         pass.setPipeline(this.solidPipe); pass.setBindGroup(0, layer.solid); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(cast.count * 3, 1, shadowFirst * 3);
@@ -1564,6 +1582,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.releaseLayers();
   }
   releaseLayers() {
+    this.scene.goo?.buffer.destroy();
     this.filmMap?.destroy();
     this.undertow?.texture.destroy();
     for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }

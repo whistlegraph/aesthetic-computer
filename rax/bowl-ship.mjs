@@ -24,11 +24,11 @@ export const SEA_PERIOD = 60;
 const bearingStep = Math.PI*(3-Math.sqrt(5));
 const incoming = cycle => (cycle*bearingStep)%(2*Math.PI);
 export const WASH_AT = 10;
-export const DRAIN_AT = 20;
-export const WASH_END = 40;
+export const FULL_AT = 12, DRAIN_AT = FULL_AT + 30, WASH_END = 58;
+export const DYE_AT = FULL_AT + .67, DYE_X = 9.5;
 const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 // Once the front has crossed the court, hold a pool until the drain catches up.
-export const bowlLevel = age => 2.55*smooth((age-9)/3)*retained(age);
+export const bowlLevel = age => 2.55*smooth((age-9)/(FULL_AT-9))*retained(age);
 export const washRadius = age => WALK.outer * Math.min(1,Math.max(0,(WASH_END-age)/8))**.78;
 export const drainStrength = age => smooth((age-DRAIN_AT)/5)*smooth((WASH_END-age)/2);
 // A finite vortex core. Radial force balance gives v²/r = g dh/dr,
@@ -81,7 +81,8 @@ export function drainCurrent(age,x,z) {
   const r = Math.hypot(x,z);
   // Converging flow accelerates toward the outlet, then turns downward
   // inside the grate. Neither component is singular at the centre.
-  const pull = flow*(.28 + 1.25/(1+.48*r*r))/Math.max(.44,r);
+  // Preserve the radial travel of the original 20-second drawdown.
+  const pull = flow*(20/(WASH_END-DRAIN_AT))*(.28 + 1.25/(1+.48*r*r))/Math.max(.44,r);
   const turn = Math.sqrt(2*9.81*head(bowlLevel(age),flow))*core/(core*core+r*r);
   return {x:-pull*x-turn*z, z:-pull*z+turn*x, turn};
 }
@@ -492,6 +493,32 @@ export function oceanShader(wgsl) {
     ${wgsl?'let':'vec4'} h=fract(sin(k.xzxz*13.37+k.yyww*83.19)*4375.91);
     return mix(mix(h.x,h.y,u.x),mix(h.z,h.w,u.x),u.y)-.5;
   }
+  // Two texels in the unused border carry the cycle's CSS ink and the
+  // shared clock. Domain warping folds the leading edge into thin wisps.
+  ${wgsl?'fn pipePlume(p:vec2f) -> vec4f':'vec4 pipePlume(vec2 p)'} {
+    ${wgsl?'let':'ivec2'} base=${wgsl?'vec2i':'ivec2'}(0,0);
+    ${wgsl?'let':'vec4'} ink=${sample(0,0)};
+    if (ink.a<.5) { return ${v4}(0.); }
+    ${wgsl?'let':'vec4'} clock=${sample(1,0)};
+    ${f} age=dot(clock.rg,${v2}(255.,.99609375));
+    ${f} t=age-${DYE_AT};
+    if (t<=0. || age>=${WASH_END}.) { return ${v4}(0.); }
+    ${f} r=length(p);
+    ${f} spin=max(age-${DRAIN_AT}.,0.)*9./(3.+r*r);
+    ${wgsl?'let':'vec2'} q=${v2}(cos(spin)*p.x+sin(spin)*p.y,cos(spin)*p.y-sin(spin)*p.x);
+    ${wgsl?'let':'vec2'} v=q-${v2}(${DYE_X},0.);
+    ${f} spread=max(t,0.)*1.55;
+    ${f} u=seaNoise(v+${v2}(t*.34,t*.14),13.);
+    ${f} w=seaNoise(v.yx+${v2}(-t*.23,t*.18),16.);
+    ${wgsl?'let':'vec2'} fold=v+min(4.5,spread*.94)*${v2}(u,w);
+    ${f} detail=seaNoise(fold-${v2}(.2*t,.09*t),39.);
+    ${f} band=length(fold)+1.65*detail-spread;
+    ${f} edge=1.-smoothstep(-1.3,.6,band);
+    ${f} filament=sin(4.*band+13.*detail+7.*w);
+    ${f} concentration=clamp(.80+.25*u+.23*w+.22*filament*exp(-.16*abs(band)),.3,.97);
+    ${f} strength=edge*concentration*smoothstep(0.,.45,t)*(1.-smoothstep(${WASH_END-5}.,${WASH_END}.,age));
+    return ${v4}(ink.rgb,1.)*strength;
+  }
   ${head} {
     ${f} fine=1.-smoothstep(.035,.32,footprint);
     ${f} mid=1.-smoothstep(.18,1.2,footprint);
@@ -552,13 +579,16 @@ export function oceanShader(wgsl) {
     ${f} foam=smoothstep(.39,.96,field.b+lace+.32*mid*grain)*smoothstep(.08,.42,field.b);
     ${v} cap=${v3}(.78,.975,.98)*day*(.77+.25*facing+.10*lace);
     ${wgsl?'var':'vec4'} dye=${v4}(0.);
-    if(radius<14. && atSea.y>0.) { dye=poolDye(atSea.xz); }
-    ${v} stained=water*(1.-.88*dye.a)+.88*day*dye.rgb;
+    if(radius<14. && atSea.y>0.) {
+      dye=poolDye(atSea.xz);
+      dye=dye+pipePlume(atSea.xz)*(1.-dye.a);
+    }
+    ${v} stained=water*(1.-.94*dye.a)+.94*day*dye.rgb;
     ${v} tint=mix(mix(stained,cap,foam),sky.rgb,haze*.88);
     if(radius<14. && atSea.y>0.) {
       // Lens alpha steps in eighths. Let the court show through, with
       // stronger reflections at grazing angles and denser whitecaps.
-      ${f} k=min(9.,3.+floor(3.*grazing*grazing+3.*foam+2.*dye.a));
+      ${f} k=min(9.,3.+floor(3.*grazing*grazing+3.*foam+3.6*dye.a));
       return ${v3}(2.*k+min(tint.r,1.),tint.gb);
     }
     return tint;

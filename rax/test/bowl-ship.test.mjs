@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CFG, HZ, move, slabOf, spawn, STAGE_HALF, SWIM_TICKS } from '../world.mjs';
-import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, DRAIN_AT, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
 import { Match } from '../match.mjs';
 import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
@@ -413,7 +413,7 @@ test('the bowl holds swimmers through the old drain time, then returns them to t
     const t=i/HZ;
     p=step(p,t,t>=15 && t<17 ? 2 : 0,t>=12 && t<13 ? 1 : 0);
     assert.equal(p.seaTicks,undefined);
-    if(t>=11 && t<=29) assert.ok(p.swimming,`swimming at ${t}`);
+    if(t>=11 && t<=DRAIN_AT+7) assert.ok(p.swimming,`swimming at ${t}`);
     if(t===14) assert.ok(p.z>1);
     if(t===17) assert.ok(p.y<waterSurface(voyage(start+t),p.x,p.z) && p.y>=1.55);
     if(t===22) assert.ok(Math.abs(p.y-waterSurface(voyage(start+t),p.x,p.z)-.48)<.1);
@@ -423,16 +423,16 @@ test('the bowl holds swimmers through the old drain time, then returns them to t
   assert.ok(!step({...standing,z:WALK.inner+.6,y:WALK.y+CFG.eyeHeight},15).swimming);
   const full=voyage(start+15);
   assert.equal(waterSurface(full,0,0,-2),seaLevel(full,0,0));
-  assert.ok(waterSurface(full,0,0)>waterSurface(voyage(start+28),0,0));
+  assert.ok(waterSurface(full,0,0)>waterSurface(voyage(start+DRAIN_AT+7),0,0));
 });
 
 test('the drain lowers the surface and carries swimmers around and inward, but they can swim free',()=>{
   const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true},...shipBoxes,...walkBoxes()];
-  const course=voyage(start+26);
+  const course=voyage(start+DRAIN_AT+6);
   assert.ok(waterSurface(course,0,0)<waterSurface(course,0,4)-.2);
   const swim=fwd=>{
     let p={...spawn(0),x:0,z:4,y:3.03,onGround:false,swimming:true};
-    for(let i=20*HZ;i<=26*HZ;i++) {
+    for(let i=DRAIN_AT*HZ;i<=(DRAIN_AT+6)*HZ;i++) {
       p=move(p,{seq:i,yaw:0,pitch:0,fwd,right:0,buttons:0},[],i/HZ,walls,false,null,STAGE_HALF,null,null,start+i/HZ);
     }
     return p;
@@ -445,7 +445,7 @@ test('the drain lowers the surface and carries swimmers around and inward, but t
 test('delayed socket snapshots and UDP corrections replay the same swimming height',()=>{
   const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
   const commands=Array.from({length:18},(_,i)=>({seq:i+1,fwd:1,right:0,buttons:0,yaw:0,pitch:0}));
-  for (const age of [15,26]) {
+  for (const age of [15,DRAIN_AT+6]) {
     const epoch=(start+age)*1000;
     const player={...spawn(0),x:0,z:0,y:waterSurface(voyage(start+age),0,0)+.48,
       vx:0,vy:0,vz:2.4,swimming:true,onGround:false};
@@ -465,7 +465,7 @@ test('the match and a joining client agree on swimming during the drain',()=>{
   m.half=STAGE_HALF;
   m.setStageScheme('practice');
   m.setWalls(walls);
-  const time=start+23;
+  const time=start+DRAIN_AT+3;
   m.now=()=>time*1000 + m.tick*1000/HZ;
   const seat=m.join();
   const p={...m.seats[seat].player,x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true};

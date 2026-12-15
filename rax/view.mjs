@@ -23,8 +23,8 @@ import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
-import { BowlDye, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { DYE_LAYER, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize } from './bowl-ship.mjs';
+import { BowlDye, poolInk, paintPoolClock, paintDyePipe, paintJet, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { DYE_LAYER, FULL_AT, DYE_AT, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -2356,6 +2356,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => smokeModel(c, n));
   const sprayCloud = new SprayCloud();
   const bowlDye = new BowlDye();
+  let dyePipe, pipeInk, poolClock, clockAge;
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
@@ -5578,14 +5579,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
         glassHold = false;
         if (!blueprint && projector.card) seaMist(course,mist);
       }
-      if (!blueprint && course.wash.age < WASH_END) {
+      const {age, cycle} = course.wash;
+      const ink = poolInk(cycle)[1];
+      if (pipeInk !== ink) {
+        pipeInk = ink;
+        dyePipe = model(mesh => paintDyePipe(mesh, ink));
+      }
+      draw(dyePipe);
+      if (!blueprint && age < WASH_END) {
+        if (clockAge !== Math.floor(age)) {
+          clockAge = Math.floor(age);
+          poolClock = model(mesh => paintPoolClock(mesh, clockAge, ink));
+        }
+        if (poolClock.length) draw(poolClock);
+        if (age >= FULL_AT && age <= DYE_AT + 5)
+          draw(model(mesh => paintJet(mesh, age, ink)));
         // Reuse one sheet between eyes and high refresh frames.
         const frame = Math.floor(windSeconds*30);
         if (frame !== washFrame || washShaded !== projector.card) {
           washFrame = frame;
           washShaded = projector.card;
           const dye = bowlDye.grid.size ? bowlDye : null;
-          if (washShaded && (dye || bowlDye.painted)) host.texture(DYE_LAYER,bowlDye.picture());
+          if (washShaded) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
           washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake));
           // Canvas uses the same quarter-opacity marker as the ocean shader.
           if (!washShaded && course.wash.age >= 8)
@@ -5596,7 +5611,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           spindrift(course,mist);
           washMist(course,mist);
         }
-      } else washMesh = washFrame = null;
+      } else {
+        if (washShaded && bowlDye.painted) host.texture(DYE_LAYER,bowlDye.picture());
+        washMesh = washFrame = null;
+      }
     }
     if (!blueprint && cloudStage && today && orbit < 1 && !xr?.mixed) {
       const bed = cloudBed(eye,weather,windSeconds,today,skyStep);

@@ -6,7 +6,7 @@
 
 import { parseSource, sourceFrame, sourceTones, sourceHair, beatAt } from "./object-language.mjs";
 
-const SHAPES = /\((?:slab|orb|capsule)\s/;
+const SHAPES = /\((?:slab|orb|capsule|patch|goo)\s/;
 
 export function isObjectLisp(source) {
   if (typeof source !== "string") return false;

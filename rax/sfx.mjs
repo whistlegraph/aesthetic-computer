@@ -1,5 +1,5 @@
 import { takeoffCards, hzOf } from './device.mjs';
-import { WaterSynth } from './water-sfx.mjs';
+import { WaterSynth, ringDrain } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { SHIP_SEA, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface } from './bowl-ship.mjs';
 import { seaDub, SINK_BPM } from './gait.mjs';
@@ -1725,7 +1725,13 @@ export class Sfx {
       source.stop(t+.48);
     }
   }
-  drain({age}) {
+  drain({age, cycle}) {
+    // A resumed tab or a late join hears only the flow already in progress.
+    if (this.ready && age >= DRAIN_AT && age < DRAIN_AT+.35 && cycle !== this.bellCycle) {
+      this.bellCycle = cycle;
+      const bus = this.environmentOutput(), out = this.positionedOutput({x:0,y:.02,z:0}, 4, bus);
+      ringDrain(this.audio, out, .12*MASTER, () => { if (out !== bus) out.disconnect(); });
+    }
     const left = WASH_END - age;
     if (!this.ready || age <= DRAIN_AT || left < .08) return;
     const a = this.audio, t = a.currentTime;

@@ -357,3 +357,23 @@ export class WaterSynth extends BubbleBank {
     return out;
   }
 }
+
+// A short strike on the grate, with two faster-decaying inharmonic partials.
+export function drainBell(rate = 24000) {
+  return Float32Array.from({ length: Math.floor(rate*1.3) }, (_, i) => {
+    const t = i/rate, phase = tau*880*t;
+    return Math.min(1, t*500)*(.58*Math.sin(phase)*Math.exp(-5*t)
+      + .23*Math.sin(phase*2.71)*Math.exp(-9*t) + .12*Math.sin(phase*4.17)*Math.exp(-16*t));
+  });
+}
+
+export function ringDrain(audio, output, gain, ended) {
+  const source = audio.createBufferSource(), volume = audio.createGain();
+  const bell = drainBell();
+  source.buffer = audio.createBuffer(1, bell.length, 24000);
+  source.buffer.getChannelData(0).set(bell);
+  volume.gain.value = gain;
+  source.connect(volume).connect(output);
+  source.onended = () => { source.disconnect(); volume.disconnect(); ended?.(); };
+  source.start();
+}

@@ -276,12 +276,17 @@ export function parseGeometry(text) {
     ? geometry(JSON.parse(clean))
     : parseSource(clean);
 }
-export const OBJECT_INSTRUCTIONS = `You are Aesel, making objects for rax's minimal solid-color 3D world.
+export const OBJECT_INSTRUCTIONS = `You are Aesel, making objects for rax's 3D world.
 Return ONLY a short Oskiewar object KidLisp program. Start with ; Object name. No markdown or JSON.
 Use explicit balanced parentheses. Units metres, x sideways, y up, z forward; ground y=0.
 Shapes: (slab xMin yMin zMin xMax yMax zMax), (orb x y z radius [sides]),
 (capsule x1 y1 z1 x2 y2 z2 width [sides]), (tri 9 coordinates), (quad 12 coordinates).
 Slabs use opposite corners, NOT centers/dimensions. Thin wings may be .02 thick. Sides 3..8.
+(patch 4 ...) takes 16 xyz control points in four rows for a bicubic Bézier surface. Use 1..8 segments, costing twice their square in triangles.
+(material gloss), (material iridescent), (material emissive), (material metal) or (material plain) sets the finish for following shapes in this scope.
+(goo .3 (ink pink) (orb 0 1 0 .6) (ink cyan) (move (sin time) 0 0 (orb 0 1.5 0 .4))) blends orbs on WebGPU.
+Set a plain, gloss, iridescent or emissive material before goo. Blend .005..2, 1..8 orbs per goo, at most 4 groups.
+Inside goo use only orb, ink, move, rotate, repeat and bindings. Scale uniformly outside. Budget for fallback orbs.
 Words: (text "WORDS" [height]) is one shape: a flat line of capitals, centred on x, standing on y=0 at z=0,
 read from the -z side. height .05..4 (default .3), 1..24 characters of A-Z ÆØÅ 0-9 . , ! ? - + : ' / and spaces.
 Signs, labels, shop fronts, name plates and anything asked to SAY something ALWAYS use text for the words,

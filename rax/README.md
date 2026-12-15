@@ -138,6 +138,27 @@ includes File → Rax Test Rig; installed releases need a rebuild to get it.
 For a LAN session, run `HOST=0.0.0.0 npm run rax` and use the host's LAN address
 on both machines. `PORT` overrides 8787.
 
+## Raxbox
+
+Run `npm run raxbox` and open [Raxbox](http://127.0.0.1:60313/).
+Pass a KidLisp object with `npm run raxbox -- path/to/model.lisp`.
+The server listens on loopback. Edits stay in the tab until you download
+a copy. No account, game session or publishing service is involved.
+
+- **Studio** opens [Bubblegum](examples/goo.lisp), [Hermit](examples/hermit.lisp)
+  or [Blocks](examples/blocks.lisp) in a Cornell box with approximate wall
+  lighting and contact shadows. Drag to turn, scroll to zoom and press R
+  to reset. T toggles the turntable, F expands the view and Space pauses.
+- **Walk** uses WASD, drag or arrow keys to look, and Space to jump.
+  Drop balls to test the model’s per-part collision boxes.
+- **Bench** warms up for one second and runs a six-second camera pass.
+  Save results to compare frame intervals, resolution and renderer settings.
+- **[Dye pool](http://127.0.0.1:60313/~pool)** previews the Raxbowl water
+  shader. Pick a CSS color and press Spout or Drain to jump to that event.
+  Enable sound to hear the bell and the drain. Each 60-second cycle reaches
+  full depth at 12 seconds, holds for 30, and drains from 42 to 58 seconds.
+  Every player sees the same color for a given cycle.
+
 ## botbop
 
 **aesthetic.computer/botbop** opens it: the prompt's `botbop`, which drops the
@@ -252,8 +273,7 @@ Life changes snap only when the body really was set down elsewhere.
 
 `paint.mjs` builds solid-color models and geometry from the shared Oskiewar
 5x7 block font. `project.mjs` clips faces at the near plane and projects them
-into the shared triangle stream. The world uses white, gray, black and seat
-colors with broad ambient shading: no textures or post effects.
+into the shared triangle stream. The GPU hosts add textures, material shading and lens effects.
 Third person shows a body with hands; first person draws no arms or hands, only the aim point and anything held. Collision and network authority
 remain independent of rendering.
 
@@ -555,13 +575,38 @@ Submitting resumes mouse capture; Escape cancels your unfinished build. If the
 browser refuses capture, the in-engine prompt says `CLICK MOVE`.
 
 The `oskiewar-object-v1` format stores canonical source per immutable version.
-Supported shapes are `slab`, `orb`, `capsule`, `tri`, and `quad`; transforms are
-`move`, `rotate`, and constant `scale`. `ink`, `def`, `let`, and bounded `repeat`
-compose them. `sin`/`cos` of `time` animate wings, feet, and paths without a
-separate creature protocol. Shapes bake into retained parts; their transformed
-bounds supply the same collision boxes on client and server. Placement uses a
-conservative envelope of the whole animation. Wings and curved objects use
-box approximations for collision, not triangle-exact collision.
+Use `slab`, `orb`, `capsule`, `tri`, `quad` and `text` with `move`, `rotate` and
+constant `scale`. `def`, `let` and bounded `repeat` compose parts. Animate using
+`sin` and `cos` of `time`. Color with `ink` or a directional `fade`. `fur` adds
+strands and `tone` adds sound. Client and server use per-part collision boxes.
+Placement accounts for the whole animation.
+
+`(material gloss)` adds highlights, `iridescent` shifts hue with the viewing
+angle, and `emissive` keeps the ink bright without lighting nearby objects.
+`metal` uses the brushed texture. `(material #code)` puts a painting on a quad.
+Each applies to following shapes in the same scope until changed or reset
+with `(material plain)`. These are built-in finishes. WebGPU and WebGL 2
+support the mesh highlights and color shifts.
+
+`(patch [segments] ...)` takes sixteen xyz control points in four rows.
+The bicubic Bézier surface uses `2 × segments²` triangles, with 1–8 segments
+per side and a default of 6. See the curved screen in [Hermit](examples/hermit.lisp).
+
+```lisp
+(material iridescent)
+(goo .35
+  (ink pink) (orb 0 1 0 .65)
+  (ink cyan) (move (sin time) 0 0 (orb 0 1.65 0 .45)))
+```
+
+WebGPU ray marches a smooth union of spheres and blends their inks. The
+first number sets the blend distance in local units (.005–2). Use 1–8 orbs
+per group and up to four groups per object. Set the finish before `goo`
+and use uniform scale outside it. Inside, use `orb`, `ink`, `move`, `rotate`,
+`repeat`, `let` and `def`. Each orb keeps its own collision box. Its optional
+side count affects only the fallback mesh, which counts toward the triangle
+budget. Other hosts, curved planet views and frames exceeding the field
+budget show individual orbs.
 
 Only transforms animate: dimensions and colors remain constant. The admission
 pass limits nesting, expression expansion, loops, shapes, and triangle count

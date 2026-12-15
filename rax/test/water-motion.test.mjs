@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CFG, DT, STAGE, STAGE_HALF, move, spawn, slabOf } from '../world.mjs';
-import { bowlSurface, deckWaterLevel, drainCurrent, voyage } from '../bowl-ship.mjs';
+import { DRAIN_AT, WASH_END, SEA_PERIOD, bowlSurface, deckWaterLevel, drainCurrent, voyage } from '../bowl-ship.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 import { WaterMotion } from '../water-motion.mjs';
 
+const draining = fraction => DRAIN_AT + fraction*(WASH_END-DRAIN_AT);
 const slab = {...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true};
 const epoch = Date.UTC(2026,11,13)/1000;
 function step(p,i,age,fwd=1,jump=false) {
@@ -37,7 +38,7 @@ test('swim out over the bank, plant both feet, wade and walk clear without falli
 });
 
 test('the same forward input speeds up as the water drains',()=>{
-  const speeds = [15,31,32.5,34,36,40].map(age=>{
+  const speeds = [15,draining(.55),draining(.625),draining(.7),draining(.8),WASH_END,SEA_PERIOD+3].map(age=>{
     let p = {...spawn(0),z:-1};
     for (let i=0;i<36;i++) p = step(p,i,age);
     assert.equal(!!p.swimming,age===15);
@@ -49,7 +50,7 @@ test('the same forward input speeds up as the water drains',()=>{
 });
 
 test('a jump throws spray on takeoff and impact in deep or shallow water only',()=>{
-  for (const start of [15,32.5,40]) {
+  for (const start of [15,draining(.625),WASH_END]) {
     let p = {...spawn(0),z:-.5};
     const w = new WaterMotion(()=>.41), hits = [];
     for (let i=0;i<115;i++) {
@@ -57,19 +58,19 @@ test('a jump throws spray on takeoff and impact in deep or shallow water only',(
       p = step(p,i,age,0,i===25);
       frame(w,i,age,hits);
       w.body(0,p);
-      if (i===25 && start<40) {
+      if (i===25 && start<WASH_END) {
         assert.ok(w.particles.some(d=>!d.air && d.vy>0));
         assert.ok(w.particles.some(d=>d.air && d.y<hits[0].y));
       }
     }
-    assert.deepEqual(hits.map(h=>h.kind),start<40?['jump','entry']:[]);
+    assert.deepEqual(hits.map(h=>h.kind),start<WASH_END?['jump','entry']:[]);
   }
 });
 
 test('a footfall displaces water at the shoe, spreads and settles',()=>{
   const w = new WaterMotion(()=>.3), hits = [];
   const p = {...spawn(0),z:0}, foot = {x:.5,z:0};
-  frame(w,0,33,hits);
+  frame(w,0,draining(.65),hits);
   w.foot({...p,onGround:false},foot,1);
   assert.ok(!w.foot(p,{x:13.7,z:0},1));
   assert.equal(hits.length,0);
@@ -78,25 +79,25 @@ test('a footfall displaces water at the shoe, spreads and settles',()=>{
   assert.equal(hits[0].x,foot.x);
   assert.ok(w.wake.sample(.5,0)<0);
   assert.equal(w.wake.sample(1.5,0),0);
-  frame(w,3,33.05,hits);
+  frame(w,3,draining(.65)+.05,hits);
   assert.ok(w.wake.sample(1.5,0)>0);
   w.foot(p,foot,1);
   assert.ok(hits[1].power>hits[0].power);
-  for(let i=4;i<160;i+=4) frame(w,i,33+i*DT,hits);
+  for(let i=4;i<160;i+=4) frame(w,i,draining(.65)+i*DT,hits);
   assert.equal(w.wake,null);
 });
 
 test('the draining current carries bubbles around the intake and down the grate',()=>{
   const w = new WaterMotion(()=>.5);
-  frame(w,0,26,[]);
+  frame(w,0,DRAIN_AT+6,[]);
   w.bubble(2,1,0,.03);
   w.bubble(.06,.02,0,.015);
   const [moving,sinking] = w.particles.slice(-2);
-  frame(w,4,26+4*DT,[]);
+  frame(w,4,DRAIN_AT+6+4*DT,[]);
   assert.ok(moving.x<2 && moving.z>0 && moving.y>1);
   assert.ok(!w.particles.includes(sinking));
-  assert.equal(drainCurrent(39,6,0),null);
-  frame(w,5,40,[]);
+  assert.equal(drainCurrent(WASH_END-1,6,0),null);
+  frame(w,5,WASH_END,[]);
   assert.equal(w.particles.length,0);
 });
 
@@ -185,8 +186,8 @@ test('only air near a flowing intake drives the drain resonance',()=>{
     return hits;
   }
   assert.deepEqual(intake(15,20,.5),[]);
-  assert.deepEqual(intake(26,20,5),[]);
-  const [sparse] = intake(26,2,.5), [dense] = intake(26,20,.5);
+  assert.deepEqual(intake(DRAIN_AT+6,20,5),[]);
+  const [sparse] = intake(DRAIN_AT+6,2,.5), [dense] = intake(DRAIN_AT+6,20,.5);
   assert.equal(dense.kind,'drain');
   assert.ok(dense.density>sparse.density && dense.power>sparse.power);
 });

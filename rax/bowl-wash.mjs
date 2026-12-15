@@ -2,7 +2,7 @@
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { fireColumn } from './smoke.mjs';
-import { DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
+import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -16,6 +16,83 @@ const shade=t=>water[Math.max(0,Math.min(water.length-1,Math.floor(t)))];
 const court=[0,.28,.65,1.15,1.9,3,4.4,6,7.6,9,...bowlRings(WALK.inner).slice(1),15,WALK.outer];
 const heights=court.map(r=>r>WALK.inner?WALK.y:bowlHeight(r,0,WALK.inner));
 export { WASH_END };
+
+// A deterministic palette of CSS named colours. Keep the same dye for
+// spectators, reconnects and recordings without transmitting any events.
+export const poolInks = [
+  ['DeepPink',0xff1493], ['Turquoise',0x40e0d0], ['DarkOrange',0xff8c00],
+  ['BlueViolet',0x8a2be2], ['SpringGreen',0x00ff7f], ['Coral',0xff7f50],
+  ['DodgerBlue',0x1e90ff], ['Gold',0xffd700], ['MediumOrchid',0xba55d3],
+  ['Chartreuse',0x7fff00], ['Crimson',0xdc143c], ['DeepSkyBlue',0x00bfff],
+];
+export const poolInk = cycle => poolInks[((cycle % poolInks.length) + poolInks.length) % poolInks.length];
+export const secondsLeft = age => Math.max(0, Math.ceil(DRAIN_AT - Math.max(FULL_AT, age)));
+
+const mouth = [WALK.inner-1, WALK.y+.55, 0];
+// A round pipe along x, including its dark opening, bands and dye collar.
+export function paintDyePipe({quad,tri,box}, ink) {
+  const [x,y] = mouth;
+  const ring = (a,dx,r) => [x+dx, y+r*Math.sin(a), r*Math.cos(a)];
+  for (let i=0;i<16;i++) {
+    const a=turn*i/16,b=turn*(i+1)/16;
+    const steel=[0x9caaba,0xe5edf2,0x8296a4,0x3c5365][Math.floor(i/4)];
+    for (const [from,to,r,color] of [[0,1.32,.18,steel],[.06,.18,.23,ink],[.87,.96,.21,0x36434e],[1.17,1.33,.21,ink]])
+      quad(ring(a,from,r),ring(b,from,r),ring(b,to,r),ring(a,to,r),color);
+    quad(ring(a,0,.18),ring(b,0,.18),ring(b,0,.12),ring(a,0,.12),0xcbd4db);
+    tri(mouth,ring(a,0,.12),ring(b,0,.12),0x152137);
+  }
+  box(x+1.23,y-.35,0,.32,.55,.35,0x647789);
+}
+
+export function paintJet({quad,tri}, age, ink) {
+  const [x,y] = mouth;
+  const flight = DYE_AT-FULL_AT;
+  const elapsed = age-FULL_AT;
+  if (elapsed<0 || elapsed>5+flight) return;
+  // Ballistic stream. Its leading and trailing ends take the same time
+  // to travel from the outlet to the deck-space dye origin.
+  const ring = (f,a) => {
+    const radius=.111+.009*Math.sin(f*29-age*18);
+    return [x+(DYE_X-x)*f, y-4.905*(f*flight)**2+Math.sin(a)*radius,
+      Math.cos(a)*radius+.06*f*Math.sin(17*f-age*8)];
+  };
+  const lo=Math.max(0,(elapsed-5)/flight), hi=Math.min(1,elapsed/flight);
+  for (let i=0;i<16;i++) {
+    const f=lo+(hi-lo)*i/16,g=lo+(hi-lo)*(i+1)/16;
+    for (let j=0;j<6;j++) {
+      const a=j*turn/6,b=(j+1)*turn/6;
+      quad(ring(f,a),ring(f,b),ring(g,b),ring(g,a),j===1?0xfff6ef:ink);
+    }
+  }
+  if (hi<1) return;
+  for (let i=0;i<18;i++) {
+    const a=i*2.4, f=(age*2.8+i*.618)%1;
+    const p=point(a,.5*f,2.56+.7*f*(1-f));
+    p[0]+=DYE_X;
+    tri(p,[p[0]+.055,p[1]+.03,p[2]],[p[0]-.02,p[1]+.08,p[2]+.045],i%3?ink:0xffffff);
+  }
+}
+
+// The grate counts down in thirty sectors. Digits face the first seat.
+export function paintPoolClock({quad,tri}, age, ink) {
+  if (age<FULL_AT || age>DRAIN_AT+1) return;
+  const left=secondsLeft(age), light=left<=5?0xffbc35:0xfffdef;
+  for (let i=0;i<30;i++) {
+    const a=i*turn/30,b=a+turn/36;
+    tri([0,.026,0],point(a,.38,.026),point(a+turn/30,.38,.026),0x091420);
+    quad(point(a,.52,.029),point(b,.52,.029),point(b,.64,.029),point(a,.64,.029),
+      i<left?(i%5===0?light:ink):0x263342);
+  }
+  const masks=[63,6,91,79,102,109,125,7,127,111];
+  const bars=[[0,2,1,0],[1,1,0,1],[1,-1,0,1],[0,-2,1,0],[-1,-1,0,1],[-1,1,0,1],[0,0,1,0]];
+  for (const [i,digit] of [Math.floor(left/10),left%10].entries()) {
+    for (const [j,[x,z,w,d]] of bars.entries()) {
+      if (!(masks[digit] & (1<<j))) continue;
+      const pos=(u,v)=>[(.5-i)*.28-.085*x+u*(.067*w+.016),.034,.086*z+v*(.067*d+.016)];
+      quad(pos(-1,-1),pos(1,-1),pos(1,1),pos(-1,1),light);
+    }
+  }
+}
 
 // Premultiplied pigment and concentration on a one-metre deck grid.
 export class BowlDye {
@@ -73,8 +150,8 @@ export class BowlDye {
     }
   }
   // A transparent upload after the last drop clears the layer for the next wave.
-  picture() {
-    this.painted = this.grid.size > 0;
+  picture(wash) {
+    this.painted = this.grid.size > 0 || !!wash;
     this.pixels.fill(0);
     for (const [r,g,b,m,x,z] of this.grid.values()) {
       if (m<=0) continue;
@@ -84,6 +161,12 @@ export class BowlDye {
       this.pixels[at+1]=Math.round(g*scale);
       this.pixels[at+2]=Math.round(b*scale);
       this.pixels[at+3]=Math.round(255*alpha);
+    }
+    // These two corner texels lie outside the circular pool, even
+    // including the bilinear filter footprint. Encode seconds as Q8.8.
+    if (wash) {
+      const color=poolInk(wash.cycle)[1], clock=Math.floor(wash.age*256);
+      this.pixels.set([color>>16, color>>8, color, 255, clock>>8, clock, 0, 0]);
     }
     return this;
   }
@@ -286,7 +369,14 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
       const y=(surface+chop+wave*Math.min(1,(surface-h)*4))*retreat+(h-.04)*(1-retreat);
       const froth=flow*Math.exp(-r*r*1.6)*(.7+.25*ripples);
       const foam=4.7*edge+.32*ripples+1.55*froth+Math.abs(wave)*13;
-      const base=shade(3.7+foam), ink=!shaded && y>h && dye ? dye.shade(u,v,base) : base;
+      let base=shade(3.7+foam);
+      if (!shaded && y>h && t>DYE_AT) {
+        const color=poolInk(course.wash.cycle)[1];
+        const k=.68*smooth(((t-DYE_AT)*1.55-Math.hypot(u-DYE_X,v)+ripples*.45)/2)*smooth((WASH_END-t)/5);
+        const channel=n=>Math.round(((base>>n)&255)*(1-k)+((color>>n)&255)*k);
+        base=(channel(16)<<16)|(channel(8)<<8)|channel(0);
+      }
+      const ink=!shaded && y>h && dye ? dye.shade(u,v,base) : base;
       row.push({p:[u,y,v],ink,foam:.12+.14*foam,dry:y<=h});
     }
     if(shaded) surfaceRow(row,angle,course);

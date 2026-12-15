@@ -232,7 +232,8 @@ function admit(source, lenient = false) {
     if (c === ')' && --depth < 0) fail('Unexpected closing parenthesis');
   }
   if (depth) fail('Finish the open parentheses');
-  const program = read(source),
+  // Surface pragmas keep the geometry readable by earlier object viewers.
+  const program = read(source.replace(/^\s*;\s*#surface\s+(metal|plain|gloss|iridescent|emissive|#[A-Za-z0-9]{2,16})\s*$/gm, '(material $1)')),
     boxes = [];
   let count = 0,
     work = 0,
@@ -243,6 +244,11 @@ function admit(source, lenient = false) {
   const tones = [];
   // Fur per primitive (null when bare), in box order.
   const furs = [];
+  const materials = new Map(), SURFACE = Symbol();
+  const volumes = [], balls = new Map();
+  let goo = null, fieldBounds;
+  const objectForms = ['slab', 'orb', 'capsule', 'tri', 'quad', 'patch', 'goo', 'material', 'move', 'rotate', 'scale', 'ink', 'fade', 'repeat', 'let', 'def', 'fur', 'tone', 'text'];
+
   const fades = [];
   let fur = null;
   const node = (parent, text) => {
@@ -261,14 +267,39 @@ function admit(source, lenient = false) {
     pi: { code: Math.PI, range: [Math.PI, Math.PI] },
     tau: { code: 2 * Math.PI, range: [2 * Math.PI, 2 * Math.PI] },
   };
+  function include(placed) {
+    if (placed.some((r) => !finite(r))) fail('Expression is not finite');
+    // A smooth union can extend beyond both spheres. Apply the same smooth
+    // minimum to each supporting plane for placement, keeping collisions
+    // per orb. Two coincident orbs grow by a quarter of the blend distance.
+    if (goo) {
+      const k = goo.blend;
+      const lower = (a, b) => Math.min(a, b) - .25 * k * Math.max(0, 1 - Math.abs(a - b) / k) ** 2;
+      if (fieldBounds) placed = placed.map(([lo, hi], i) => [
+        lower(lo, fieldBounds[i][0]), -lower(-hi, -fieldBounds[i][1]),
+      ]);
+      fieldBounds = placed;
+    }
+    placed.forEach(([lo, hi], i) => {
+      extent[i][0] = Math.min(extent[i][0], lo);
+      extent[i][1] = Math.max(extent[i][1], hi);
+    });
+    if (!lenient && (placed[0][0] < -6.001 || placed[0][1] > 6.001 ||
+      placed[2][0] < -6.001 || placed[2][1] > 6.001 ||
+      placed[1][0] < -0.001 || placed[1][1] > 10.001))
+      fail('Keep the entire animation inside x/z -6..6 and y 0..10; move rotating wings higher');
+  }
   function body(forms, scope, transforms = [], parent = 0) {
     const local = { ...scope },
       out = [];
+    let material = scope[SURFACE];
     for (const f of forms) {
       if (++work > 512) fail('Object exceeds its instruction budget');
       if (!Array.isArray(f) || typeof f[0] !== 'string')
         fail('Expected an object form');
       const [op, ...args] = f;
+      if (goo && !['orb', 'ink', 'move', 'rotate', 'repeat', 'let', 'def'].includes(op))
+        fail('Inside goo use orbs, ink, move, rotate, repeat or bindings');
       if (op === 'let' || op === 'def') {
         if (
           args.length !== 2 ||
@@ -283,10 +314,38 @@ function admit(source, lenient = false) {
         local[args[0]] = e;
         continue;
       }
-      // (fur length [density] forms...): strands grow from the surfaces of
-      // the shapes inside, along their outward normals. Visual only.
+      if (op === 'material') {
+        const [name] = args;
+        if (args.length !== 1 || typeof name !== 'string' || !/^(plain|metal|gloss|iridescent|emissive|#[a-zA-Z0-9]{2,16})$/.test(name))
+          fail('Use plain, metal, gloss, iridescent, emissive or a #painting for a surface');
+        material = local[SURFACE] = name === 'plain' ? null : name;
+        continue;
+      }
+      if (op === 'goo') {
+        if (volumes.length >= 4) fail('Use at most 4 goo volumes');
+        if (fur || material === 'metal' || material?.startsWith('#'))
+          fail('Goo takes plain, gloss, iridescent or emissive ink without fur');
+        const blend = expression(args[0], local).range;
+        if (!exact(blend) || blend[0] < .005 || blend[0] > 2)
+          fail('goo needs a constant blend distance from .005 to 2');
+        let scale = 1;
+        for (const t of transforms) if (t.kind === 'scale') {
+          if (t.args.some(([v]) => v !== t.args[0][0])) fail('Use uniform scale around goo');
+          scale *= t.args[0][0];
+        }
+        if (!(scale * blend[0] > 0)) fail('goo scale is too small');
+        goo = { blend: blend[0] * scale, material, balls: [], start: 0, end: 0 };
+        fieldBounds = null;
+        volumes.push(goo);
+        const parts = body(args.slice(1), local, transforms, node(parent, head(f, 2)));
+        if (!goo.balls.length) fail('goo needs at least one orb');
+        goo = null;
+        out.push(['move', 0, 0, 0, ...parts]);
+        continue;
+      }
+      // Fur grows along the outward normals of the shapes inside.
       if (op === 'fur') {
-        const numeric = args.filter((a) => typeof a === 'number' || (Array.isArray(a) && !['slab', 'orb', 'capsule', 'tri', 'quad', 'move', 'rotate', 'scale', 'ink', 'fade', 'repeat', 'let', 'def', 'fur', 'tone', 'text'].includes(a[0])));
+        const numeric = args.filter((a) => typeof a === 'number' || (Array.isArray(a) && !objectForms.includes(a[0])));
         const n = Math.min(2, numeric.length);
         const values = args.slice(0, n).map((a) => expression(a, local));
         if (!n || values.some((v) => !exact(v.range)))
@@ -339,22 +398,7 @@ function admit(source, lenient = false) {
             ? 2
             : op === 'scale' &&
                 Array.isArray(args[1]) &&
-                [
-                  'slab',
-                  'orb',
-                  'capsule',
-                  'tri',
-                  'quad',
-                  'move',
-                  'rotate',
-                  'scale',
-                  'ink',
-                  'fade',
-                  'let',
-                  'def',
-                  'repeat',
-                  'text',
-                ].includes(args[1][0])
+                objectForms.includes(args[1][0])
               ? 1
               : 3;
         if (op === 'rotate' && (typeof args[0] !== 'string' || axis < 0))
@@ -462,6 +506,7 @@ function admit(source, lenient = false) {
       // (text "WORDS" [height]): a line of flat lettering, one shape. The
       // letters are quads, so a sign can carry its words inside the budget.
       if (op === 'text') {
+        if (material?.startsWith('#')) fail('Put a painting on a quad');
         const quoted = typeof args[0] === 'string' && /^"[^"\\]*"$/.test(args[0]);
         if (!quoted || args.length > 2)
           fail('text needs words in double quotes, then an optional height: (text "OPEN" .4)');
@@ -480,24 +525,12 @@ function admit(source, lenient = false) {
         if (++count > 32) fail('Use at most 32 shapes');
         const { quads, bounds } = lettering(words, height);
         const placed = transformed(bounds, transforms);
-        if (placed.some((r) => !finite(r))) fail('Expression is not finite');
-        placed.forEach(([lo, hi], i) => {
-          extent[i][0] = Math.min(extent[i][0], lo);
-          extent[i][1] = Math.max(extent[i][1], hi);
-        });
-        if (
-          !lenient &&
-          (placed[0][0] < -6.001 || placed[0][1] > 6.001 ||
-            placed[2][0] < -6.001 || placed[2][1] > 6.001 ||
-            placed[1][0] < -0.001 || placed[1][1] > 10.001)
-        )
-          fail(
-            'Keep the entire animation inside x/z -6..6 and y 0..10; move rotating wings higher',
-          );
+        include(placed);
         const leaf = node(parent, print(f));
         for (let k = leaf; k > 0; k = nodes[k].parent) nodes[k].boxes.push(boxes.length);
         nodes[0].boxes.push(boxes.length);
         furs.push(fur);
+        if (material) materials.set(boxes.length, material);
         boxes.push(boxOf(placed));
         animated ||= transforms.some((t) =>
           (t.args || [t.angle]).some((r) => !exact(r)),
@@ -506,12 +539,14 @@ function admit(source, lenient = false) {
         out.push(['move', ['*', 'time', 0], 0, 0, ...quads]);
         continue;
       }
+      if (material?.startsWith('#') && op !== 'quad') fail('Put a painting on a quad');
       const arities = {
         slab: [6],
         orb: [4, 5],
         capsule: [7, 8],
         tri: [9],
         quad: [12],
+        patch: [48, 49],
       };
       if (!arities[op]?.includes(args.length))
         fail(`Unsupported shape or arguments: ${op}`);
@@ -531,6 +566,13 @@ function admit(source, lenient = false) {
         if (values[3] < 0.005) fail('orb radius must be at least .005');
         values[3] = Math.min(6, values[3]);
         bounds = values.slice(0, 3).map((v) => [v - values[3], v + values[3]]);
+        if (goo) {
+          if (goo.balls.length >= 8) fail('Use at most 8 orbs per goo');
+          if (values.length === 4) values.push(6);
+          const ball = { center: [0, 0, 0], radius: 0, color: null };
+          balls.set(boxes.length, { goo, ball, values });
+          goo.balls.push(ball);
+        }
       } else if (op === 'capsule') {
         if (values[6] < 0.005) fail('capsule width must be at least .005');
         values[6] = Math.min(6, values[6]);
@@ -538,11 +580,15 @@ function admit(source, lenient = false) {
           Math.min(values[i], values[i + 3]) - values[6] / 2,
           Math.max(values[i], values[i + 3]) + values[6] / 2,
         ]);
-      } else
+      } else {
+        const lead = op === 'patch' && values.length === 49 ? 1 : 0;
+        if (lead && (!Number.isInteger(values[0]) || values[0] < 1 || values[0] > 8))
+          fail('patch needs 1 to 8 segments');
         bounds = [0, 1, 2].map((i) => {
-          const v = values.filter((_, j) => j % 3 === i);
+          const v = values.filter((_, j) => (j - lead) % 3 === i);
           return [Math.min(...v), Math.max(...v)];
         });
+      }
       if (
         (op === 'orb' && values.length === 5) ||
         (op === 'capsule' && values.length === 8)
@@ -552,26 +598,11 @@ function admit(source, lenient = false) {
           fail('Use 3 to 8 sides');
       }
       const placed = transformed(bounds, transforms);
-      if (placed.some((r) => !finite(r))) fail('Expression is not finite');
-      placed.forEach(([lo, hi], i) => {
-        extent[i][0] = Math.min(extent[i][0], lo);
-        extent[i][1] = Math.max(extent[i][1], hi);
-      });
-      if (
-        !lenient &&
-        (placed[0][0] < -6.001 ||
-          placed[0][1] > 6.001 ||
-          placed[2][0] < -6.001 ||
-          placed[2][1] > 6.001 ||
-          placed[1][0] < -0.001 ||
-          placed[1][1] > 10.001)
-      )
-        fail(
-          'Keep the entire animation inside x/z -6..6 and y 0..10; move rotating wings higher',
-        );
+      include(placed);
       const leaf = node(parent, print(f));
       for (let k = leaf; k > 0; k = nodes[k].parent) nodes[k].boxes.push(boxes.length);
       nodes[0].boxes.push(boxes.length);
+      if (material) materials.set(boxes.length, material);
       furs.push(fur);
       boxes.push(boxOf(placed));
       animated ||= transforms.some((t) =>
@@ -585,7 +616,7 @@ function admit(source, lenient = false) {
   }
   const plan = body(program, env);
   if (!count) fail('Object needs at least one shape');
-  return { plan, boxes, animated, extent, tree: nodes, tones, furs, fades };
+  return { plan, boxes, animated, extent, tree: nodes, tones, furs, fades, materials, volumes, balls };
 }
 function boundsOf(points) {
   return [0, 1, 2].map((i) => {
@@ -668,7 +699,7 @@ function compiled(source) {
     length = 0,
     boxes = [],
     ranges = [],
-    sampleTime,
+    sampleTime, lighting,
     rendered = false,
     render = true;
   function emit(part, m, at) {
@@ -681,7 +712,20 @@ function compiled(source) {
       zx = m[at + 9], zy = m[at + 10], zz = m[at + 11];
     let minX = Infinity, minY = Infinity, minZ = Infinity,
       maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-    for (let i = 0; i < 8; i++) {
+    // Keep the exact sphere independent of the fallback orb's tessellation.
+    const field = accepted.balls.get(boxes.length);
+    if (field) {
+      const { ball, values: [x, y, z, r] } = field;
+      const c = ball.center;
+      c[0] = ox + x * xx + y * yx + z * zx;
+      c[1] = oy + x * xy + y * yy + z * zy;
+      c[2] = oz + x * xz + y * yz + z * zz;
+      const radius = ball.radius = r * Math.hypot(xx, xy, xz);
+      ball.color = part.triangles[0].color;
+      minX = c[0] - radius; maxX = c[0] + radius;
+      minY = c[1] - radius; maxY = c[1] + radius;
+      minZ = c[2] - radius; maxZ = c[2] + radius;
+    } else for (let i = 0; i < 8; i++) {
       const x = part.bounds[0][i & 1 ? 1 : 0],
         y = part.bounds[1][i & 2 ? 1 : 0], z = part.bounds[2][i & 4 ? 1 : 0],
         wx = ox + x * xx + y * yx + z * zx,
@@ -696,6 +740,8 @@ function compiled(source) {
       d: maxZ - minZ, color: 0xc0c0c0 });
     if (!render) return;
     const start = length, runs = fadeRuns && fadeRuns[boxes.length - 1];
+    const emissive = (lighting?.material || accepted.materials.get(boxes.length - 1)) === 'emissive';
+    const sun = lighting?.direction || objectLight;
     let corner = 0;
     for (const t of part.triangles) {
       if (length + 18 > vertices.length) fail('Object exceeds 512 triangles');
@@ -703,8 +749,8 @@ function compiled(source) {
         ny = t.normal[0] * xy + t.normal[1] * yy + t.normal[2] * zy,
         nz = t.normal[0] * xz + t.normal[1] * yz + t.normal[2] * zz,
         norm = Math.hypot(nx, ny, nz);
-      const shade = norm ? 0.72 + 0.28 * Math.max(0,
-        (nx * objectLight[0] + ny * objectLight[1] + nz * objectLight[2]) / norm) : 1;
+      const shade = norm && !emissive ? 0.72 + 0.28 * Math.max(0,
+        (nx * sun[0] + ny * sun[1] + nz * sun[2]) / norm) : 1;
       const light = shade / 255, fade = runs && t.fade, from = fade && fade.from, to = fade && fade.to;
       let red = t.color[0] * light, green = t.color[1] * light, blue = t.color[2] * light;
       for (let i = 0; i < 9; i += 3) {
@@ -725,6 +771,10 @@ function compiled(source) {
       corner += 3;
     }
     ranges[boxes.length - 1] = [start, length];
+    if (field) {
+      if (field.ball === field.goo.balls[0]) field.goo.start = start;
+      field.goo.end = length;
+    }
   }
   // 🌈 A fade is one run across all it paints in the object as it stands at
   // rest (time 0), and a part that moves takes its colours with it: every
@@ -761,9 +811,10 @@ function compiled(source) {
     sketch: (id, m, at) => emit(sketches[id], m, at),
     face: () => fail('Object must use retained parts'),
   };
-  const frame = (time = 0, draw = true) => {
+  const frame = (time = 0, draw = true, light) => {
     time = accepted.animated ? time : 0;
-    if (time !== sampleTime || (draw && !rendered)) {
+    if (time !== sampleTime || light !== lighting || (draw && !rendered)) {
+      lighting = light;
       length = 0;
       boxes = [];
       ranges = [];
@@ -772,7 +823,11 @@ function compiled(source) {
       sampleTime = time;
       rendered = draw;
     }
-    return { vertices: vertices.subarray(0, length), boxes, ranges };
+    const made = vertices.subarray(0, length);
+    // Same lifetime as the animated vertex buffer. The WebGPU projector
+    // consumes these fields instead of projecting the indicated orb ranges.
+    if (draw && accepted.volumes.length) made.volumes = accepted.volumes;
+    return { vertices: made, boxes, ranges, materials: accepted.materials };
   };
   frame(0); // Reject excessive triangles before publication.
   const result = {
@@ -968,8 +1023,8 @@ export function sourceGeometry(raw) {
     animated: p.animated,
   };
 }
-export function sourceFrame(shape, time = 0, draw = true) {
-  return compiled(shape.source).frame(time, draw);
+export function sourceFrame(shape, time = 0, draw = true, light) {
+  return compiled(shape.source).frame(time, draw, light);
 }
 export function parseSource(text) {
   const source = String(text)

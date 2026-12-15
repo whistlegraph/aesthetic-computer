@@ -24,7 +24,7 @@
 
 import { seaVertexShader } from './sea-return.mjs';
 import { NEAR, SHARE } from './planet.mjs';
-import { SKIN_FLOATS, SMOOTH_SURFACE, OCEAN_SURFACE } from './skin.mjs';
+import { SKIN_FLOATS, isObjectSurface, OCEAN_SURFACE } from './skin.mjs';
 
 export const RESIDENT_STILL = 3; // frames a shape must be drawn unchanged before it is kept on the card
 export const RESIDENT_LEAST = 48; // faces: a smaller shape is as soon drawn in the page
@@ -40,13 +40,13 @@ function fingerprint(v) {
   return h ^ ((v[n - 1] * 4096) | 0);
 }
 
-// 🖼️ Each face's texture as the layer it stands on now (-1: none yet, or none; SMOOTH_SURFACE kept as it is).
+// 🖼️ Each face's texture as the layer it stands on now (-1: none yet, or none; object finishes keep their negative tags).
 function wornSkin(tris, skin, worn) {
   const worked = new Float32Array(tris * SKIN_FLOATS);
   worked.set(skin.subarray(0, worked.length));
   for (let i = 0; i < worked.length; i += SKIN_FLOATS) {
     const key = worked[i];
-    worked[i] = key === SMOOTH_SURFACE ? SMOOTH_SURFACE : key >= 0 ? worn.layers.get(key) ?? -1 : -1;
+    worked[i] = isObjectSurface(key) ? key : key >= 0 ? worn.layers.get(key) ?? -1 : -1;
   }
   return worked;
 }
@@ -378,7 +378,7 @@ void main() {
   if (marks.z < -.5) depth = 1. + marks.z / 4194304.; // (🌌 a layer of the sky)
   vec3 colour = qc[ids[corner]];
   float w = 1. / max(1e-4, z[corner]);
-  vTex = vec4(0., 0., w, worn < -1.5 ? ${SMOOTH_SURFACE}. : -1.);
+  vTex = vec4(0., 0., w, worn);
   if (worn >= 0.) vTex = vec4(quv[ids[corner]] * w, w, worn);
   vec3 bent = bendSea(mine, vTex);
   vWave = bent.z;
@@ -512,7 +512,7 @@ fn residentDepth(z: f32) -> f32 {
   if (inst.marks.z < -.5) { depth = 1. + inst.marks.z / 4194304.; } // (🌌 a layer of the sky: 1 - layer / 0x400000, as the page writes it)
   let colour = qc[ids[corner]];
   let w = 1. / max(1e-4, z[corner]);
-  out.tex = vec4f(0., 0., w, select(-1., ${SMOOTH_SURFACE}., worn < -1.5));
+  out.tex = vec4f(0., 0., w, worn);
   if (worn >= 0. || worn == ${OCEAN_SURFACE}.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
   let bent = bendSea(mine, out.tex);
   out.wave = bent.z;
