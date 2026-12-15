@@ -138,9 +138,10 @@ test('an address is taken from the proxy only when the proxy is this machine', (
 });
 
 test('a phone signs a looking-on screen in: seated under its handle, for that socket only', async () => {
+  const colors = [207, 168, 127].map(r => ({ r, g: 208, b: 255 }));
   const app = createRaxServer({
     verifyIdentity: verify,
-    resolveHandleColors: async () => null,
+    resolveHandleColors: async () => colors,
     listHandles: async () => [],
   });
   await app.ready;
@@ -189,13 +190,13 @@ test('a phone signs a looking-on screen in: seated under its handle, for that so
     assert.deepEqual(await post('/pair/scan', { code }), { status: 200, screen: 'Rax · ' + drone, drone });
     assert.deepEqual(await post('/pair/device', { code }), { status: 200, mode: 'browser' });
     assert.equal((await post('/pair/device', { code }, { Origin: 'https://elsewhere.example' })).status, 403);
-    assert.deepEqual(await post('/pair/who', { accessToken: 'phone-token' }), { status: 200, ok: true, handle: 'jo' });
+    assert.deepEqual(await post('/pair/who', { accessToken: 'phone-token' }), { status: 200, ok: true, handle: 'jo', colors });
 
     assert.equal((await post('/pair', { code, accessToken: 'stolen' })).status, 401);
     assert.equal((await post('/pair', { code, accessToken: 'phone-token' }, { Origin: 'https://elsewhere.example' })).status, 403, 'only our own page');
     assert.equal(tv.messages.some((m) => m.type === 'role'), false);
 
-    assert.deepEqual(await post('/pair', { code, accessToken: 'phone-token' }), { status: 200, ok: true, handle: 'jo' });
+    assert.deepEqual(await post('/pair', { code, accessToken: 'phone-token' }), { status: 200, ok: true, handle: 'jo', colors });
     await wait(() => tv.messages.some((m) => m.type === 'role' && m.seat >= 0));
     await wait(() => tv.messages.some((m) => m.type === 'presence' && m.self?.handle === 'jo'));
     const people = [...app.rooms.get('pairing').sessions.values()], member = people.find((m) => m.handle);

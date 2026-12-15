@@ -36,7 +36,7 @@ try {
       if (url.pathname === '/pair/device') return route.fulfill({ json: mode === 'device'
         ? { url: hi + '/activate?user_code=ABCD-EFGH' } : { mode } });
       if (url.pathname === '/pair') approvals++;
-      return route.fulfill({ json: { ok: true, handle: 'jo', colors: url.pathname === '/pair' ? JO : undefined } });
+      return route.fulfill({ json: { ok: true, handle: 'jo', colors: JO } });
     }
     const path = url.pathname.slice(1);
     if (path === 'client.mjs') return route.fulfill({ body: '', contentType: 'text/javascript' });
@@ -76,9 +76,16 @@ try {
   assert.equal(page.url(), base + '/pair');
   assert.equal(await page.locator('#number').isVisible(), false);
   await page.getByText('Pair @jo with FF1?').waitFor();
-  assert.equal(await page.locator('.ac-handle span').evaluate(e => getComputedStyle(e).color), 'rgb(255, 63, 164)');
+  async function checkHandle() {
+    assert.equal(await page.locator('.ac-handle').evaluate(e => getComputedStyle(e).fontSize),
+      await page.locator('#say').evaluate(e => getComputedStyle(e).fontSize));
+    assert.deepEqual(await page.locator('#say span span').evaluateAll(l => l.map(e => getComputedStyle(e).color)),
+      JO.map(({ r, g, b }) => `rgb(${r}, ${g}, ${b})`));
+  }
+  await checkHandle();
   const badge = page.getByRole('img', { name: 'Drone nori' });
   await badge.waitFor();
+  assert.ok((await badge.boundingBox()).height <= 36);
   const rows = await badge.evaluate(c => {
     const ctx = c.getContext('2d'), cell = 4;
     const { data } = ctx.getImageData(0, 0, c.width, c.height);
@@ -108,8 +115,7 @@ try {
   assert.equal(await page.locator('#say').textContent(), 'Paired as @jo.');
   assert.ok(await page.locator('.ac-handle span').evaluateAll(letters => letters.every(e =>
     getComputedStyle(e).textShadow !== 'none' && parseFloat(getComputedStyle(e).webkitTextStrokeWidth) >= 2)));
-  assert.deepEqual(await page.locator('#say span span').evaluateAll(l => l.map(e => getComputedStyle(e).color)),
-    JO.map(({ r, g, b }) => `rgb(${r}, ${g}, ${b})`));
+  await checkHandle();
   assert.equal(approvals, 1);
   assert.equal(await badge.count(), 0);
   mode = 'device';
