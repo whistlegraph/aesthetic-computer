@@ -28,7 +28,7 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
-**Bell Garden** occupies the stone just left of the radio on the east wall of the Origin bowl. Enter `rax bell-garden` at the prompt, open [the local panel](http://127.0.0.1:8787/~bell-garden), or aim at the stone and press F. Walk with WASD, the arrows, the left stick, or a held pointer. Ring all eight bells to hear the chord and start another round. Escape steps away and pauses your game.
+**Bell Garden** sits high on the southwest wall of the Origin bowl, about 23 metres from the radio. Enter `rax bell-garden` at the prompt, open [the local panel](http://127.0.0.1:8787/~bell-garden), or aim at the stone and press F. Walk with WASD, the arrows, the left stick, or a held pointer. Ring all eight bells to hear the chord and start another round. Escape steps away and pauses your game.
 
 The panel loads [Aesel’s .oskie example](../system/public/oskie/examples/bell-garden.oskie) into the AC player’s sandbox. Play and sound are local to each visitor. The host accepts `oskiewar-1` games in `own` mode and needs the [installed engine](../docs/private-products.md#local-work). Run `node rax/test/oskie-panel-browser.mjs` to test the game, switch cartridges and check that the radio still takes focus.
 

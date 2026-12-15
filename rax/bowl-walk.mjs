@@ -51,7 +51,7 @@ function stoneScreen(i, k, at, yaw, pitch, width, right = 0, rise = 0) {
   return {inset,panel,uv,span};
 }
 const radio = stoneScreen(11,0,{x:13.333,y:3.12,z:.62},87.4,16,1.66,.06,-.12);
-const garden = stoneScreen(11,-1,{x:13.38,y:3.4,z:-.75},93.2,14,1.6);
+const garden = stoneScreen(-6,-11,{x:-6.176,y:3.413,z:-11.792},-152.3,20.5,1.67);
 export const {inset:POOL_INSET, panel:POOL_PANEL, span:poolSpan} = radio;
 export const {inset:OSKIE_INSET, panel:OSKIE_PANEL} = garden;
 export const BANK_INSETS = Object.freeze([POOL_INSET, OSKIE_INSET]);

@@ -30,8 +30,8 @@ try {
   const capture = (name,clip) => process.env.ART_CAPTURE && page.screenshot({path:process.env.ART_CAPTURE+'.'+name+'.png',clip});
   await page.goto(base+'/?debug&film&gl=1&room='+STAGE);
   await page.waitForFunction(() => window.raxDebug?.().panels.includes('oskie-panel'));
-  const {x,y,z} = OSKIE_PANEL;
-  await page.evaluate(({x,y,z}) => {
+  const {x,y,z,yaw} = OSKIE_PANEL;
+  await page.evaluate(({x,y,z,yaw}) => {
     raxSfx.wake();
     window.notes = [];
     const voice = raxSfx.voice.bind(raxSfx);
@@ -39,8 +39,10 @@ try {
       if (options?.place?.x === x) notes.push(hz);
       return voice(hz,seconds,options);
     };
-    window.aim = setInterval(() => raxLook({x:x-2.3, y:y-.1, z:z+.4,yaw:90,pitch:0}),16);
-  },{x,y,z});
+    const angle = yaw*Math.PI/180;
+    window.aim = setInterval(() => raxLook({x:x-2.3*Math.sin(angle), y:y-.1,
+      z:z-2.3*Math.cos(angle),yaw,pitch:0}),16);
+  },{x,y,z,yaw});
   await page.waitForFunction(() => raxDebug().focus === 'panel:oskie-panel');
   const iframe = await page.waitForSelector('iframe[title="Bell garden"]',{state:'attached'});
   assert.equal(await iframe.getAttribute('sandbox'),'allow-scripts');
@@ -50,7 +52,7 @@ try {
   assert.ok(files.some(([path,status]) => path.endsWith('/bell-garden.oskie') && status === 200));
   assert.ok(files.some(([path,status]) => path.endsWith('/oskiewar-engine.js') && status === 200));
   assert.ok(!files.some(([path]) => path.includes('fight')));
-  await capture('wall',{x:295,y:185,width:570,height:415});
+  await capture('wall',{x:255,y:180,width:570,height:390});
   await page.evaluate(() => clearInterval(aim));
   await page.keyboard.press('f');
   await page.waitForFunction(() => raxDebug().dock?.id === 'panel:oskie-panel' && raxDebug().dock.t === 1);
@@ -64,7 +66,14 @@ try {
   assert.notEqual(await page.evaluate(() => raxDebug().inside.ink),before);
   await capture('ring');
   const touch = await page.context().newCDPSession(page);
-  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:695,y:330}]});
+  // The HUD can shift the docked screen to make room for controls.
+  const point = await page.evaluate(() => {
+    const canvas = document.querySelector('#game');
+    const {screenFrame:f,grid} = canvas.raxStats, rect = canvas.getBoundingClientRect();
+    return {x:rect.left+(f.x+f.w*.65)*rect.width/grid.width,
+      y:rect.top+(f.y+f.h*.45)*rect.height/grid.height};
+  });
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
   await game.waitForFunction(() => window.__oskiewarTouch.pointer.down &&
     window.__oskiewarTouch.pointer.x > 540,null,{polling:50,timeout:4000});
   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
