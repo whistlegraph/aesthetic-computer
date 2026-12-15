@@ -104,7 +104,7 @@ const rainbow = (h) => {
 const pieceHints = {
   laklok: "to chat",
   notepat: "to play music",
-  commits: "to see recent edits",
+  changes: "to see recent edits",
   desktop: "to get the Mac app",
   mime: "to browse media",
   give: "to support AC",

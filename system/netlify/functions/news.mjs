@@ -529,7 +529,7 @@ function footer() {
       <span>|</span>
       <a href="https://give.aesthetic.computer" class="news-external-link" target="_blank" rel="noopener" data-i18n="give">Give</a>
       <span>|</span>
-      <a href="https://aesthetic.computer/commits" class="news-modal-link" data-modal-url="https://aesthetic.computer/commits" data-i18n="commits">Commits</a>
+      <a href="https://aesthetic.computer/changes" class="news-modal-link" data-modal-url="https://aesthetic.computer/changes" data-i18n="changes">Changes</a>
       <span>|</span>
       <div class="news-lang-selector" id="news-lang-selector">
         <button type="button" class="lang-trigger">

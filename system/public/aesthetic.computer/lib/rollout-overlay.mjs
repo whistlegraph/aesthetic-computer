@@ -6,7 +6,7 @@ import { placeMarker } from "./hud-pack.mjs";
 export function createRolloutOverlay() {
   const paint = createVersionBadge();
   const badge = document.createElement("a");
-  badge.href = "/commits";
+  badge.href = "/changes";
   badge.style.cssText = "position:fixed;line-height:0;z-index:2147483647;top:env(safe-area-inset-top,0px);right:env(safe-area-inset-right,0px)";
   const canvas = document.createElement("canvas");
   canvas.height = badgeHeight;
@@ -86,7 +86,7 @@ export function createRolloutOverlay() {
     state = window.acReleaseUpdate = { phase, label, text, hash };
     canvas.width = badgeWidth(text);
     const title = ["Version", text, hash].filter(Boolean).join(" ");
-    badge.setAttribute("aria-label", title + ". View commits");
+    badge.setAttribute("aria-label", title + ". View changes");
     badge.title = title;
     if (!badge.isConnected) document.body.append(badge);
     draw();

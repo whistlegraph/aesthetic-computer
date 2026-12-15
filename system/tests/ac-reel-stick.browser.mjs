@@ -134,7 +134,7 @@ try {
     return el;
   });
   await page.waitForFunction(() => {
-    const r = document.querySelector('a[href="/commits"]').getBoundingClientRect();
+    const r = document.querySelector('a[href="/changes"]').getBoundingClientRect();
     return r.bottom <= 0 || r.top >= 32 || r.right <= innerWidth - 90;
   });
   const canvas = badge.locator('canvas');

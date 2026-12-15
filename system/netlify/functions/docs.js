@@ -3852,8 +3852,8 @@ void draw() {
         examples: ["clock cdefg", "clock:0.5 {square}cdefgab", "clock (ceg) (dfa)", "clock ^cdefg"],
         done: true
       },
-      commits: {
-        sig: "commits",
+      changes: {
+        sig: "changes",
         desc: "Browse the live commit history.",
         done: true,
       },

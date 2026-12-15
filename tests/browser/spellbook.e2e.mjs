@@ -50,7 +50,7 @@ const CASES = [
   cast("handles", { back: "Escape" }), cast("@jeffrey", { back: "Escape" }),
   // V. Rooms
   cast("laklok", { hook: false }), cast("laer-klokken", { hook: false }), cast("chat", { hook: false }),
-  cast("profile", { back: "Escape" }), cast("commits", { back: "Escape" }),
+  cast("profile", { back: "Escape" }), cast("changes", { back: "Escape" }),
   cast("r8dio", { back: "Escape" }), cast("juke", { back: "Escape" }), cast("moods", { back: "Escape" }),
   { id: "key:ArrowDown", kind: "key", key: "ArrowDown" },
   { id: "key:Tab", kind: "key", key: "Tab", back: "Escape" },

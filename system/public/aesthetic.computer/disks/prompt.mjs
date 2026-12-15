@@ -81,6 +81,7 @@ const BARE_KIDLISP_CODE = /^[0-9A-Za-z]{3,64}$/;
 
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
 import { badgeHeight, badgeWidth, createVersionBadge, updateSlotWidth } from "../lib/release-badge.mjs?v=hash-2";
+import { glyphs as badgeGlyphs } from "../lib/chunky-font.mjs";
 const drawReleaseBadge = createVersionBadge();
 let releaseLayoutKey = "";
 import { isIPhoneDisplay } from "../lib/iphone-display.mjs";
@@ -231,10 +232,10 @@ let login, // A login button in the center of the display.
   profile, // A profile page button.
   profileAction,
   walletBtn, // Tezos wallet button (shown when connected)
-  commitBtn, // Commit hash button (navigates to commits piece)
+  commitBtn, // Commit hash button (opens changes)
   notepatBtn; // 🎹 Notepat button (to the right of the commit button)
 
-// 🖥️ "get the mac app": a quiet link under the commit badge, for Mac browsers
+// The apps link sits left of the release ticker, for Mac browsers
 // only (macOS is the one desktop build there is to offer). An iPad calls
 // itself a Mac and a worker cannot count its touch points, so the link waits
 // for a mouse to move: only that proves a desktop. Taken once, it stays away.
@@ -6905,7 +6906,7 @@ function paint($) {
       });
     }
 
-    // Commits (lime) - jump to 'commits'
+    // Commits (lime) - jump to 'changes'
     if (recentCommits.length > 0) {
       const numCommits = Math.min(5, recentCommits.length);
       recentCommits.slice(0, numCommits).forEach((commit) => {
@@ -6914,7 +6915,7 @@ function paint($) {
         commitItems.push({
           type: "commit",
           text: `[${commit.hash}] ${commit.message} ~${author}`,
-          code: "commits",
+          code: "changes",
           color: [100, 255, 100],
         });
       });
@@ -7208,7 +7209,7 @@ function paint($) {
       if (slot) {
         cBox.x = slot.x;
         cBox.y = slot.y;
-        curtain?.claim("commit", cBox, ["want to see what changed?", "peek under the hood\nat the latest edits"], "commits");
+        curtain?.claim("commit", cBox, ["want to see what changed?", "peek under the hood\nat the latest edits"], "changes");
         if (updating) {
           releaseSlot = { x: cBox.x, y: cBox.y, w: cBox.w, h: cBox.h };
         } else {
@@ -7228,21 +7229,46 @@ function paint($) {
     }
 
     if (MacOS && Website && mouseSeen && !macAppTaken && showLoginCurtain && flairEnabled && !net.iframe) {
-      macAppBtn ||= new $.ui.TextButtonSmall("get the mac app");
+      macAppBtn ||= new $.ui.TextButtonSmall("apps");
       const mBox = macAppBtn.btn.box;
-      const badge = commitBtn?.btn.box; // Under the commit badge, or in its place.
-      mBox.x = screen.width - mBox.w - 6;
-      mBox.y = badge ? badge.y + badge.h + 3 : 6 + safeTop;
-      const slot = curtain ? placeMarker(screen.width, screen.height, mBox, curtain.taken) : mBox;
-      macAppBtn.btn.disabled = !slot;
-      if (slot) {
-        mBox.x = slot.x;
-        mBox.y = slot.y;
+      const badge = commitBtn?.btn.box;
+      mBox.w = 30;
+      mBox.x = (badge ? badge.x - 3 : screen.width - 6) - mBox.w;
+      mBox.y = badge ? badge.y : 6 + safeTop;
+      // The ticker has priority. Never float the link into another row.
+      const slot = placeMarker(screen.width, screen.height, mBox, curtain?.taken || []);
+      macAppBtn.btn.disabled = !slot || slot.x !== mBox.x || slot.y !== mBox.y;
+      if (!macAppBtn.btn.disabled) {
         curtain?.claim("mac-app", mBox, ["this runs as\na mac app too", "want me in your dock?"], "desktop");
-        const rest = darkPaper ? [20, 24, 44, 170] : [255, 255, 255, 150];
-        const lit = darkPaper ? [44, 52, 96, 220] : [255, 255, 255, 230];
-        const text = darkPaper ? [170, 200, 255] : [40, 60, 120];
-        macAppBtn.paint($, [rest, rest, text, rest], [lit, lit, text, lit], undefined, [lit, lit, text, lit]);
+        const { x, y, w, h } = mBox;
+        const hot = macAppBtn.btn.over || macAppBtn.btn.down;
+        const paper = hot ? [255, 170, 215] : darkPaper ? [66, 32, 67] : [255, 219, 238];
+        const light = darkPaper && !hot;
+        const pill = (inset, color) => {
+          $.ink(...color).box(x + 3, y + inset, w - 6, h - 2 * inset, "fill")
+            .box(x + 1 + inset, y + 1 + inset, w - 2 - 2 * inset, h - 2 - 2 * inset, "fill")
+            .box(x + inset, y + 3, w - 2 * inset, h - 6, "fill");
+        };
+        pill(0, light ? [191, 109, 168] : [145, 37, 94]);
+        pill(1, paper);
+        const top = y + (macAppBtn.btn.down ? 1 : 0);
+        const heart = top + (hot ? 2 : 3);
+        $.ink(...(light ? [255, 132, 193] : [195, 19, 92]))
+          .box(x + 3, heart, 2, 1, "fill").box(x + 6, heart, 2, 1, "fill")
+          .box(x + 3, heart + 1, 5, 2, "fill").box(x + 4, heart + 3, 3, 1, "fill")
+          .box(x + 5, heart + 4, 1, 1, "fill");
+        // Align the lowercase letters with the heart, including the two descenders.
+        $.ink(...(light ? [255, 230, 247] : [71, 16, 57]));
+        let left = x + 11;
+        for (const ch of macAppBtn.txt) {
+          const [width, height, dx, dy, advance, rows] = badgeGlyphs[ch];
+          for (let row = 0; row < height; row++) {
+            for (let col = 0; col < width; col++) {
+              if (rows[row] & (128 >> col)) $.box(left + dx + col, top + 9 - height - dy + row, 1, 1, "fill");
+            }
+          }
+          left += advance;
+        }
       }
     } else if (macAppBtn) {
       macAppBtn.btn.disabled = true;
@@ -9053,13 +9079,13 @@ function act({
     });
   }
 
-  // 📦 Commit button - flips to commits, whose matching badge flips back
+  // 📦 Commit button - flips to changes, whose matching badge flips back
   if (commitBtn && !commitBtn.btn.disabled) {
     commitBtn.btn.act(e, {
       down: () => downSound(),
       push: () => {
         pushSound();
-        jump("commits");
+        jump("changes");
       },
       cancel: () => cancelSound(),
     });
