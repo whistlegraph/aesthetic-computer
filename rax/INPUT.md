@@ -79,8 +79,9 @@ A fresh visit starts with the same first-person drop as a sky respawn.
 Reduced motion skips the drop. When you return from Prompt, you keep your place.
 Roll the mouse wheel up to zoom in and down to zoom out.
 
-In the bowl, walk within 1.5 m of one of four `$pax` drones to wear it.
-You can wear one at a time. Drop other gear first, then press X to release it.
+A wash can bring one `$pax` drone into the bowl. Walk or swim within 1.5 m to wear it.
+
+Drop other gear first, then press X to pull it off with your right hand.
 Step away before you take it again. Another player can take it immediately.
 
 The bowl defaults to `RAX_BOWL_WRIST=pickup`. Use `attached` for a permanent wrist or `off` for none.
@@ -150,7 +151,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 ### Movement tricks
 
-After 2.5 seconds without movement, show WASD or the left stick again, even after the opening guide ends. On a stickless controller, use D-pad up and down for forward and back, and L or R for sideways movement. Flip and link prompts repeat the same movement control.
+After 2.5 seconds without movement, show WASD or the left stick again, even after the guide ends. On a stickless controller, use D-pad up and down for forward and back, and L or R for sideways movement. Flip and link prompts repeat the same movement control.
 
 In the AC app and under the prompt, Ctrl or Cmd with +, − or 0 enlarges pixels, shrinks them or resets the density. The top of the screen briefly shows the new density. Left Ctrl works as a duck key only in a standalone browser.
 
@@ -167,7 +168,9 @@ Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to l
 | Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
 | Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
 
-Hold duck alone in midair to tuck or in water to dive. While swimming, hold B with the left stick or C with WASD to link flips. Release either control to finish the series. Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the rotation between those axes. Hold both controls through a full turn to begin the next one if there is enough airtime. Centre the stick or release WASD to finish the turn in a tuck. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
+Hold duck alone in midair to tuck or in water to dive. In water, hold B with the left stick or C with WASD to link flips. Release either control to finish the series.
+
+Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the axis. Hold both controls through a turn to start another if you have enough airtime. Change direction between turns to mix flips. Centre the stick or release WASD to finish in a tuck.
 
 The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. The death camera follows the intact body for four seconds. The trampoline absorbs the fall.
 

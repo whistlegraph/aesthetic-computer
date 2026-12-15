@@ -29,6 +29,7 @@ try {
   const seat=await page.evaluate(()=>window.raxDebug().seat);
   const match=app.rooms.get(STAGE).match;
   assert.equal(match.wristMode,'pickup');
+  match.now=()=>0;
   await page.mouse.click(320,200);
   const first=async()=>{
     await page.waitForTimeout(450);
@@ -49,6 +50,12 @@ try {
   await page.keyboard.press('Tab');
   await first();
   console.log('Launch stays in first person through V, wheel and Tab.');
+  assert.ok(!match.items.has('bowl-wrist'));
+  const random=match.random;
+  match.random=()=>0;
+  match.washWrist(10);
+  match.random=random;
+  match.driftAshore(8);
   const item=match.items.get('bowl-wrist');
   const p=match.seats[seat].player;
   Object.assign(item,{x:p.x,z:p.z,y:0});
@@ -70,6 +77,13 @@ try {
   await scrollCamera(page);
   await wait(()=>raxDebug().third && raxDebug().deviceProgress>.9);
   await page.keyboard.down('KeyX');
+  await wait(()=>window.raxDebug().paxPull>5);
+  if(process.env.PAX_CAPTURE) {
+    for (const n of [15,26,37]) {
+      await page.waitForFunction(n=>(raxDebug().paxPull || 55)>=n,n);
+      await page.screenshot({path:process.env.PAX_CAPTURE+n+'.png'});
+    }
+  }
   await wait(()=>!window.raxDebug().wristEquipped);
   await page.keyboard.up('KeyX');
   await first();

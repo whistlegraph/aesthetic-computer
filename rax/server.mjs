@@ -426,7 +426,8 @@ export function createRaxServer({
   };
   let roundResetAt = 0, reloadAt = 0;
   const runningScheme = () => Array.from(rooms).some(([key, room]) =>
-    (schemeFor(key) && room.match.count > 0) || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
+    (schemeFor(key) && room.match.count > 0) || !!room.match.training ||
+    (room.match.count > 0 && room.match.stageScheme === 'practice' && room.bowlBall?.panels.scheme === 'soccer') || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
 
   const connections = new Set();
   // Only these two fixed feeds need a same-origin stream for Web Audio.

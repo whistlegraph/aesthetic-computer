@@ -20,7 +20,7 @@ npm run rax
 
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
-Walk up to one of the four [`$pax`](https://aesthetic.computer/$pax) drones in the bowl to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
+A [`$pax`](https://aesthetic.computer/$pax) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
 Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs` to publish a revision under the original KidLisp code as a child. The bowl keeps the original tag and renders the checked-in shape.
 

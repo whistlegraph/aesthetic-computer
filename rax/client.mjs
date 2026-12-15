@@ -97,7 +97,7 @@ import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
-import { ReleaseFollower, WorldCues, releaseLine } from './release-follow.mjs';
+import { ReleaseFollower, WorldCues } from './release-follow.mjs';
 import { signalStrength, SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
 import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
@@ -1292,37 +1292,10 @@ function logNet(text, flags = {}) {
 const loadedPage = document.querySelector('meta[name="rax-build"]');
 const bootRevision = loadedPage?.dataset.version || null;
 const release = new ReleaseFollower(loadedPage?.content, sessionStorage);
-let announceUntil = release.updated ? performance.now() + 30000 : 0;
-function announceUpdate() {
-  if (performance.now() >= announceUntil) { announceUntil = 0; return; }
-  if (release.target || !servedCommit?.message || voxLine) return;
-  try {
-    const synth = window.speechSynthesis;
-    if (synth?.speaking || synth?.pending) return;
-    announceUntil = 0;
-    const text = releaseLine(servedCommit.message);
-    if (!text || !synth || !window.SpeechSynthesisUtterance) return;
-    const line = new SpeechSynthesisUtterance(text);
-    line.lang = 'en-US';
-    synth.speak(line);
-  } catch { announceUntil = 0; } // The update chime still works without a system voice.
-}
 let worldCues = new WorldCues(), cueHost = null;
-let cueTimer;
 function receiveTimeline(state) {
-  if (!state) return;
-  worldCues.observe(state);
-  clearTimeout(cueTimer);
-  const schedule = () => {
-    const now = roomUTC();
-    if (ws?.readyState === WebSocket.OPEN && !secondPlayer && sfx.ready)
-      worldCues.schedule(now, (ready, delay) => sfx.releaseCue(ready, delay));
-    const next = Math.min(...[worldCues.startAt, worldCues.updateAt, worldCues.stopAt].filter(at => at > now + 1000));
-    if (Number.isFinite(next)) cueTimer = setTimeout(schedule, next - now - 950);
-  };
-  schedule();
+  if (state) worldCues.observe(state);
 }
-let restartAt = 0; // Older servers send a relative countdown.
 function roomUTC(now = performance.now()) {
   return connection.utcOffset === null ? Date.now() + (clockOffset || 0) : now + connection.utcOffset;
 }
@@ -1494,8 +1467,21 @@ function watchHealth(soon = false) {
       if (r.ok) {
         const h = await r.json().catch(() => ({}));
         logNet(`server up: ${String(h.revision || '').slice(0, 10)}, building ${h.building ?? '?'}`, { good: true });
-        healthAsking = false;
-        connect();
+        // A replacement server and page should bring the player back just once.
+        // A plain network interruption still reconnects the existing socket.
+        if (h.pageBuild && !parked && ws?.readyState === WebSocket.CLOSED) {
+          release.observe(h.pageBuild);
+          if (release.target && !scheme()) {
+            const play = await releaseJSON('./release-window').catch(()=>null);
+            if (play?.active === false && !parked && ws?.readyState === WebSocket.CLOSED && release.take()) {
+              keepLook();
+              location.reload();
+              return;
+            }
+          }
+        }
+        healthAsking=false;
+        if (!parked && ws?.readyState === WebSocket.CLOSED) connect();
         return;
       }
       logNet(`server answered ${r.status} (restarting?)`, { bad: true });
@@ -2773,7 +2759,7 @@ if (query.has('debug'))
     room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
-    third, droneView, boomLength, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
+    third, droneView, boomLength, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
     locked: locked(),
@@ -3307,7 +3293,6 @@ function connect(adopt = null) {
     wire.datagram('fix', state.tick);
     return true;
   });
-  restartAt = 0;
   socket.onclose = socket.onerror = null;
   // The door was open: hear what the room said while it waited, then hand
   // in the passage (after this function has set the socket's ears).
@@ -3603,7 +3588,6 @@ function connect(adopt = null) {
     if (data.type === 'wrist-face' && data.room===room && Number.isInteger(data.seat)) wristFrames.set(data.seat,data);
     if ((data.type === 'deck' || data.type === 'deck-down') && Number.isInteger(data.seat))
       watches.update(data.seat, data.type === 'deck', messageAt);
-    if (data.type === 'restart' && !data.lifecycle && data.seconds > 0 && Number.isFinite(data.seconds)) restartAt = performance.now() + data.seconds * 1000;
     if (data.type === 'pad-colour') {
       // 🎨 What this handle's pad is drawn in. A colour chosen on this machine before colours went with the handle is handed up once, where the room has none.
       const local = controller.id ? padColour({ id: controller.id, index: controller.index }) : null;
@@ -4036,7 +4020,6 @@ function connect(adopt = null) {
     setMissionBoard(null);
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
-    restartAt = 0;
     if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; sentAway = true; return; } // (🚪 sent away by the keeper: no coming back on its own)
     sfx.quiet();
     notepatScreen.leave();
@@ -6929,7 +6912,7 @@ function step(now, xr) {
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
   const worldClock = roomUTC(now);
-  if (reloadAt && worldClock >= reloadAt && !(sheetOpen && scheme()) && release.take()) {
+  if (reloadAt && worldClock >= reloadAt && !(sheetOpen && (scheme() || snapshot?.training || balls[0]?.panels?.scheme)) && release.take()) {
     keepLook();
     location.reload();
     return;
@@ -7594,12 +7577,6 @@ function step(now, xr) {
     activeSeconds += Math.min(0.1, elapsed);
   const connected = ws?.readyState === WebSocket.OPEN && snapshot && stale !== room;
   const pictured = connected || (snapshot && stale === room); // 🧊 (an outage: the room as last seen is still drawn)
-  if (sfx.ready && connected && !secondPlayer) {
-    worldCues.schedule(roomUTC(), (ready, delay) => sfx.releaseCue(ready, delay));
-    if (announceUntil) announceUpdate();
-  }
-  const restartIn = worldCues.stopAt ? worldCues.stopAt - worldClock : restartAt - now;
-  const startedAgo = worldClock - worldCues.startAt;
   let spectatorShot = null;
   let droneThrust = 0, manualFlight = false;
   const ownMirror = !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
@@ -7893,7 +7870,7 @@ function step(now, xr) {
     if (seat < 0 || !connected || joining()) launchingDrone = false;
     else if (!canLaunchFromWrist() || view.deviceProgress() >= 1) enterDrone();
   }
-  if (seat >= 0 && !hasWrist()) {
+  if (seat >= 0 && (!hasWrist() || snapshot?.players?.[seat]?.paxPull)) {
     third = thirdBeforeLock = launchingDrone = false;
     wheelCamera = launchedEye = null;
     wheelOwed = 0;
@@ -8716,7 +8693,7 @@ function step(now, xr) {
     // 🎯 The room's goal, said across the top of the screen (the stage's: take the gun, then the heads).
     // (No goal says "pat", in letters or aloud, since 2026-11-29, @jeffrey: "nothing.. just symbols". What is to be pressed is shown by its picture: the pointer, and a finger or a mouse going down.)
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
-    goal: voice.goal(downed() ? null
+    goal: voice.goal(downed() || down || stale===room ? null
       // ✂️ A box of the room is about to be taken out (cuts.mjs): everyone is told, with the seconds left.
       : [...(snapshot?.cuts || []), ...(snapshot?.adds || [])].some(c => c.at > tick) ? { text: 'stand clear', whole: true, count: String(Math.max(1, Math.ceil((Math.min(...[...(snapshot.cuts || []), ...(snapshot.adds || [])].filter(c => c.at > tick).map(c => c.at)) - tick) / HZ))), sub: 'the room is being rebuilt', color: 0xff5a5f, tag: 'cut' }
       // (Not on a phone: a page under the prompt there is seldom the focused one, though every touch reaches it, and it said 'click to play' for good.)
@@ -8727,7 +8704,6 @@ function step(now, xr) {
       : seat < 0 && authState === 'failed' ? { text: authTries < 2 ? 'sign-in did not go through: trying again' : 'sign-in failed: reload to try again', silent: true, symbol: 'lock', whole: true, color: 0xff6b6b }
       : signingIn() ? { text: authState === 'slow' ? 'still signing in' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
       : asleep ? null
-      : restartIn > 0 ? { text: 'room restarting', silent: true, whole: true, count: `${Math.ceil(restartIn / 1000)}s`, color: 0xffdf78 }
       : officePatrol && seat >= 0 && inTowerOffice(player) ? {
         text:officePatrol.phase === 'cleared' ? 'Office clear' : 'Office patrol', silent:true, whole:true,
         count:officePatrol.phase === 'active' ? String(officePatrol.soldiers.length) : '',
@@ -8754,7 +8730,7 @@ function step(now, xr) {
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
     me: useMirror ? shownPlayers[mirrorBody] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
-      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
+      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), paxPull:snapshot?.players?.[seat]?.paxPull, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
@@ -8942,14 +8918,7 @@ function step(now, xr) {
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
     radio,
-    // 📟 The server quiet for a moment (not yet an outage), or the page just back on new code.
-    wire: !sheetOpen || down ? null
-      : ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held
-        ? { text: `no word from the server ${((now - connection.lastSnapshot) / 1000).toFixed(1)} s`, color: 0xffe066 }
-        : release.target && worldClock >= worldCues.updateAt ? { text: 'update ready · waiting for a quiet room', color: 0xffdf78 }
-        : connected && startedAgo >= 0 && startedAgo < 3500 ? { text: 'room online'.slice(0, 1 + Math.floor(startedAgo / 32)), color: 0x3fb950 }
-        : connected && worldCues.updateAt && worldClock >= worldCues.updateAt && worldClock - worldCues.updateAt < 9000 ? { text: 'rax updated', color: 0x3fb950 }
-        : streakNote && now < streakNote.until ? streakNote : null,
+    wire: sheetOpen && !down && streakNote && now < streakNote.until ? streakNote : null,
     cursor: sight || sightGlide,
     cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, punch: officeFists(), dragging: !!sightDrag } : null,
     pointerSource,

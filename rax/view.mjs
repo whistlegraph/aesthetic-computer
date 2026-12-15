@@ -1,7 +1,7 @@
 import { guestShot, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
-import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
+import { DEVICE, BEATS, paxPullPose, soundPaxPull, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -472,7 +472,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HORIZON, HZ, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HORIZON, HZ, PAX_PULL_TICKS, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion, waveRadius, stoneSeeds, stoneShards } from './sea-return.mjs';
@@ -1672,6 +1672,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const foldedWrist = sourceFrame(sourceGeometry({name:WRIST_CODE, source:WRIST_SOURCE})).vertices;
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
+  let lastPull = 0;
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
@@ -4467,7 +4468,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
-      const phase = phaseSynced ? deployPhase : hostUpdate?.phase || deployPhase;
+      const phase = debug && (phaseSynced ? deployPhase : hostUpdate?.phase || deployPhase);
       const text = phase ? updateLabel(phase, phase === hostUpdate?.phase ? hostUpdate.label : undefined) : version;
       const line = [
         ...(text ? [{ badge: text, hash: hostUpdate?.hash || version, commit: phase ? null : commit, w: badgeWidth(text), gap: 6 }] : []),
@@ -4676,7 +4677,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // strip or a narrow viewport can move the stack up by one or more rows.
     function controlObstacles(regions) {
       const gap = 9*hud.unit;
-      return regions.map(b => ['drone-gauges','vehicle-speed','trigger'].includes(b.id)
+      return regions.map(b => ['intro','drone-gauges','vehicle-speed','trigger'].includes(b.id)
         ? {x:b.x-gap,y:b.y-gap,w:b.w+2*gap,h:b.h+2*gap} : b);
     }
     function centerFooter(w, h, preferredY) {
@@ -4770,18 +4771,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!me) chalkEyeBend = 0;
     // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
     const deviceFlies = equipped && !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
-    const deviceGoal = deviceFlies && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
+    const pullTime = !replaying && me?.alive ? (me.paxPull || 0)/PAX_PULL_TICKS : 0;
+    if (pullTime > lastPull) soundPaxPull(lastPull,pullTime,cue=>onDevice?.(cue));
+    lastPull=pullTime;
+    const deviceGoal = deviceFlies && !pullTime && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
     if (returningToWrist && me && seat >= 0) {
       if (deviceFlies && me.alive) deviceOut = 1;
       returningToWrist = false;
     }
     const previousOut = deviceOut;
-    const scrubbing = wheelDevice != null && deviceFlies && !deckIn && !wristPreview && !replaying && me.alive;
+    const scrubbing = !pullTime && wheelDevice != null && deviceFlies && !deckIn && !wristPreview && !replaying && me.alive;
     deviceAsked = scrubbing ? wheelDevice > DEVICE.eye : deviceGoal === 1;
     deviceOut = scrubbing ? wheelDevice : deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
+    // Finish docking in the reach beat, before the glove closes on the clasp.
+    if (pullTime) deviceOut=Math.min(deviceOut, Math.max(0,1-pullTime/.34));
     const venting = deviceFlies && !replaying && previousOut < BEATS.blades[0] && deviceOut >= BEATS.blades[0];
     if (venting) ventAt = now;
-    if (deviceFlies && !replaying && me?.alive) soundDeviceTravel(previousOut, deviceOut, cue => onDevice?.(cue));
+    if (!pullTime && deviceFlies && !replaying && me?.alive) soundDeviceTravel(previousOut, deviceOut, cue => onDevice?.(cue));
     const lens = deviceFlies ? deviceLens(deviceOut) : { rise: 1, glide: 1 }, deviceCam = lens.glide;
     let lensOver = null; // (🎬 where the picture meets the device over the head, device.mjs deviceOver: its flight climbs to the same place)
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
@@ -7128,6 +7134,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
         const hipDeg = (skating ? deckYaw * 180 / Math.PI + 82 : p.yaw) - rig.hip * 180 / Math.PI, hipRight = direction(hipDeg - 90), legYaw = hipDeg * Math.PI / 180;
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
+        const pull = watch && p.paxPull && !xr && !reducedMotion?.matches
+          ? paxPullPose(p.paxPull/PAX_PULL_TICKS) : null;
+        let clasp = null;
         let touchGlass = null;
         for (const side of [-1, 1]) {
           // (An arm swings by the stride's own count, against its own side's leg; going backwards it swings the other way round.)
@@ -7230,6 +7239,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             for (let k = 0; k < 3; k++) { to[k] += (read[k] - to[k]) * up; pole[k] += (low[k] - pole[k]) * up; }
             // 🎬 For the device (device.mjs BEATS) the watch is brought up as one looks at a watch, out along the line of sight and in the picture: up before it lifts off, down as it rises; up again to catch it, and down once it is on.
             let launch = mine && !replaying ? deviceArm(deviceOut) : !far ? deviceArm(devicesSeen.get(i)?.out || 0) : 0;
+            if (pull) launch = pull.raise;
             if (launch > 0) {
               launch = launch * launch * (3 - 2 * launch);
               const seen = direction(p.lookYaw ?? p.yaw, p.lookPitch ?? p.pitch), look = mine ? projector.forward : [seen.x, seen.y, seen.z], reach = deviceReach(eyeAt, look, [-right.x, 0, -right.z], mine ? 0.085 : 0.26);
@@ -7332,6 +7342,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
             touchWrist = fingertip.map((v,k) => v + back[k]*span);
             for (let k=0; k<3; k++) to[k] = touchWrist[k];
           }
+          const stripping = side===1 && pull && clasp && !grip;
+          let palmAxis;
+          if (stripping) {
+            const axis=[right.x,0,right.z], forward=[ahead.x,0,ahead.z];
+            const center=[clasp.x,clasp.y,clasp.z];
+            // Bend the hand inward at the wrist. Solve the sleeve to the cuff, not the fingertips.
+            palmAxis=axis.map((x,k)=>x-.28*forward[k]-(k===1 ? .24 : 0));
+            const offset=wristHand({elbow:palmAxis,wrist:[0,0,0]});
+            const palm=[offset.x,offset.y,offset.z].map(v=>v*.57);
+            const end=whole ? eyeAt.map((x,k)=>x+.14*axis[k]+.42*forward[k]-(k===1 ? .21+.19*pull.fall : 0))
+              : [eye.x,eye.y,eye.z].map((x,k)=>x+.13*projector.right[k]+.44*projector.forward[k]
+                  -(.07+.19*pull.fall)*projector.up[k]);
+            for (let k=0;k<3;k++) {
+              const touch=center[k]+.05*clasp.n[k];
+              const grasp=touch+(end[k]-touch)*pull.pull-palm[k];
+              to[k]+=(grasp-to[k])*pull.reach;
+              pole[k]+=(axis[k]-(k===1?1:0)-pole[k])*pull.reach;
+            }
+          }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
           if (side === -1 && heldGrip?.support) {
             const contact = heldGrip.raise * heldGrip.reach * (1 - up);
@@ -7366,14 +7395,26 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const { x, y, z, yaw, pitch } = grip.pose;
             drawPart(closedHand(f, grip.socket), x, y, z, yaw, pitch, 1, grip.pose.roll || 0);
           } else {
-            const hand = wristHand({ elbow, wrist });
-            drawPart(punching ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
+            const bend=stripping ? elbow.map((v,k)=>v+(wrist[k]+palmAxis[k]*.3-v)*pull.reach) : elbow;
+            const hand = wristHand({ elbow:bend, wrist });
+            if (stripping && pull.grasp) {
+              // The closed glove is shorter than the open hand. Keep its heel at the cuff.
+              hand.x=wrist[0]+.57*(hand.x-wrist[0]);
+              hand.y=wrist[1]+.57*(hand.y-wrist[1]);
+              hand.z=wrist[2]+.57*(hand.z-wrist[2]);
+            }
+            drawPart(punching || (stripping && pull.grasp) ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
+            if (stripping && pull.pull>0) {
+              const mix=(a,b)=>a+(b-a)*pull.pull;
+              drawPart(foldedWrist,mix(clasp.x,hand.x),mix(clasp.y,hand.y-.076),mix(clasp.z,hand.z),clasp.yaw,pull.pull*.4,.36);
+            }
             if (punching && canvas.raxStats) {
               (punchHands ||= []).push({seat:i, side, firstPerson:!whole, spot:projector.project(hand.x, hand.y, hand.z)});
             }
           }
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
-          if (watch && side === -1) {
+          if (pull && worn) clasp=worn;
+          if (watch && side === -1 && !pull?.pull) {
             const turn = 0.62 * Math.sin(Math.PI * lockK);
             const normal = raised && fw.map((v, k) => -v * Math.cos(turn) + projector.right[k] * Math.sin(turn));
             const pose = raised ? mixPose(worn, poseAt(raised.center, normal), lockK) : worn;
@@ -7959,7 +8000,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const still = now - movedAt > STILL_MS;
       const learning = now - (seatedAt ?? now) < INTRO_MS;
-      const footLines = movementHints(me, input, { still, learning, tried, equipped, locked:lockedOn,
+      const footLines = movementHints(me, input, { still, learning, tried, equipped:equipped && !me?.paxPull, locked:lockedOn,
         touchScheme:touch?.scheme, stickless:!!PROFILES[padLayoutShown()] });
       introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.trampolineBeat &&
         !asleep && !saying && !radial && !docked && !replaying && !crib && !chalkMode && !car && !gate && !screenCursor &&
@@ -8037,6 +8078,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
         const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me), !!PROFILES[padLayoutShown()]).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
         for (const line of hints) rows.push(colourRow(hintSpans(line, THEME.text)));
+        // A swim reminder and its flip combo share a baseline grid and move as one.
+        if (hints.length && introRows && !footHint) {
+          rows.push(...introRows);
+          introRows=null;
+        }
       }
       const guideOver = spectator ? now - (dronedAt ?? now) >= INTRO_MS : me?.alive && !learning;
       const showHeld = guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep &&
@@ -8082,13 +8128,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         rows.push(colourRow(hintSpans('{\\} outline ' + (daylight ? 'on' : 'off'), PAPER)));
       }
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
+      const rowPitch = (input === 'pad' ? 16 : 14) * unit;
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.8 : 0.26); // (❓ the crib sheet asked for with ? keeps its words while it fits: it is the keys' own list, whatever hand is in use; a pad's buttons are said where they apply)
       let visible = rows.slice(
         -Math.max(3, Math.floor((height - 2 * safeY) / (11 * unit)) - 3),
       ).map((r) => Object.assign(clipSpans(brief && r.legend ? briefRow(r) : r, columns), { sticks: !!r.caption })).filter((r) => r.length);
       // 📐 The controls give way to a small screen (a narrow window, a page zoomed in): while they are wider than two fifths of it, or taller than a third, the top rows go, down to the last (the hint for what is aimed at). They come back as the screen grows.
       if (!prompt.open && !saying)
-        while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.9 : 0.4) || visible.length * 14 * unit > height / ((wristIn > 0.6 || crib) && !xr ? 1.35 : 3))) visible = visible.slice(1); // (⌚ in at the wrist the whole list stands: it is asked for there)
+        while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.9 : 0.4) || visible.length * rowPitch > height / ((wristIn > 0.6 || crib) && !xr ? 1.35 : 3))) visible = visible.slice(1); // (⌚ in at the wrist the whole list stands: it is asked for there)
       if (input === 'keys' && !prompt.open && !saying && showLegend && now - keymapOpenedAt < 200)
         visible = visible.slice(-Math.max(1, Math.ceil(visible.length * (now - keymapOpenedAt) / 200)));
       // 🪟 In a split the rows for the controls in the hand (the sticks held, mostly) are the last in every view, on the same lines, and what is said of the thing in hand or aimed at stands over them (2026-12-06, @jeffrey: "hud elements align properly … vertically align too"). It was under them, so a view with a gun had its sticks a row higher than its neighbour's.
@@ -8099,7 +8146,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
       // Prepare the corner rows at their preferred position. Pack them after the target and HUD.
       const legendWidth = Math.ceil(Math.max(0, ...visible.map(row => smallSpanWidth(row, unit))));
-      const legendHeight = 14 * visible.length * unit;
+      const legendHeight = rowPitch * visible.length;
       const legendAt = !prompt.open && !saying && !replaying && !(deckIn && me?.alive === false) && visible.length // (not over a tape: the keys do nothing while a death is watched)
         ? { x: width - safeX - legendWidth, y: height - safeY - legendHeight, w: legendWidth, h: legendHeight }
         : null;
@@ -8107,11 +8154,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const i = visible.findIndex(row => row[0]?.cap === 'click to look');
         if (i >= 0) {
           const w = smallSpanWidth(visible[i], unit);
-          mouseLookRect = { x: legendAt.x + legendAt.w - w, y: legendAt.y + 14 * i * unit, w, h: 14 * unit };
+          mouseLookRect = { x: legendAt.x + legendAt.w - w, y: legendAt.y + i * rowPitch, w, h: rowPitch };
         }
       }
       const travel = visible.flatMap(row => row.filter(s => s.badge && held.analog?.[s.badge] != null).map(s => badgeTravel(s.badge)));
-      const key = JSON.stringify([visible, travel, chordFill, width, height, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
+      const key = JSON.stringify([visible, rowPitch, travel, chordFill, width, height, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
       if (key !== promptKey) {
         promptKey = key;
         promptModel = model(({ rect: worldRect, text, small }) => {
@@ -8140,7 +8187,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const right = legendAt.x + legendAt.w - width / 2;
             visible.forEach((spans, i) => {
               const w = smallSpanWidth(spans, unit);
-              const rowY = height / 2 - legendAt.y - (seats ? 6 : 4) * unit - i * 14 * unit; // (📐 in a split the last row's foot is on the margin itself, as far from the bottom as the top line is from the top)
+              const rowY = height / 2 - legendAt.y - (seats ? 6 : 4) * unit - i * rowPitch; // (📐 in a split the last row's foot is on the margin itself, as far from the bottom as the top line is from the top)
               if (spans[0]?.debugChord && chordFill) {
                 const end = spans.findIndex(span => span.text === ')');
                 if (end > 1) {
@@ -9943,14 +9990,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       netLog.forEach((l, i) => { if (l.good && netLog.slice(i + 1).some((x) => x.bad)) from = i + 1; });
       const outage = netLog.slice(from).slice(-8);
       const back = !!outage.at(-1) && !outage.at(-1).bad;
-      const lines = [
+      const lines = !debug || now-netSince<5000 ? [{text:'reconnecting',color:THEME.dim}] : [
         { text: outageAge === null ? 'room connection lost' : 'rax is shutting down', color: 0xff6b6b },
         ...outage.map((l) => ({ text: `${l.when} ${l.text}`.slice(0, cols), color: l.bad ? 0xff6b6b : l.good ? 0x3fb950 : THEME.text })),
         { text: back ? 'rebooting' : 'waiting for the server', color: THEME.dim },
       ];
       // Sixty letters a second, counted from the first line: a line that
       // arrives late starts typing when the ones above it are done.
-      let budget = Math.floor((outageAge ?? (now - netSince)) / 16);
+      let budget = lines.length === 1 ? Infinity : Math.floor((outageAge ?? (now - netSince)) / 16);
       const shown = [];
       for (const l of lines) {
         if (budget <= 0) break;
@@ -9999,7 +10046,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('call', m, W, H);
     }
     // 📟 Not down, but worth a word: one line where the outage's log goes.
-    // 📐 Sized as the corner's place is (2026-12-09, @jeffrey: "update prompt corner labels arent responsive like the … coords"): small letters in a split, when the corner's are small, or when the line runs into what stands on its right (the invite's code); in small letters and still too long, a row a clause. It stayed in the large face at every size, and "update ready · waiting for a quiet room" ran under the code.
     if (wire && !offline && !prompt.open) {
       const { unit } = hud;
       const safeX = hud.safeX, safeY = hud.safeY;

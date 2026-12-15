@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
-import { CFG, DT, move, slabOf, spawn, STAGE_HALF as half } from '../world.mjs';
+import { CFG, DT, PAX_PULL_TICKS, move, slabOf, spawn, STAGE_HALF as half } from '../world.mjs';
 import { bowlHeight, footing, strideScale } from '../skate-bowl.mjs';
 import { ANKLE, LEG, newRig, stepRig, standOf } from '../gait.mjs';
 
@@ -97,7 +97,10 @@ test('the optional wrist belongs to one wearer until dropped and has a pickup co
   assert.equal(m.snapshot().players[a].wrist,false);
   assert.equal(m.items.has('bowl-wrist'),false);
   m.wristMode='pickup';
-  m.setObjects([]);
+  m.random=()=>0;
+  m.washWrist(10);
+  m.driftAshore(8);
+  Object.assign(m.items.get('bowl-wrist'),{x:4,z:4,y:0});
   Object.assign(m.seats[a].player,{x:4,z:4,onGround:true});
   m.step();
   assert.equal(m.snapshot().players[a].wrist,true);
@@ -108,6 +111,9 @@ test('the optional wrist belongs to one wearer until dropped and has a pickup co
   assert.equal(m.snapshot().items.find(i=>i.kind==='wrist').wearer,a);
   m.input(a,[{seq:1,yaw:0,pitch:0,fwd:0,right:0,drop:true}]);
   m.step();
+  assert.ok(m.hasWrist(a) && m.seats[a].player.paxPull);
+  for(let i=0;i<PAX_PULL_TICKS;i++) m.step();
+  assert.ok(!m.seats[a].player.paxPull);
   const item=m.items.get('bowl-wrist');
   assert.equal(m.hasWrist(a),false);
   assert.equal(m.seats[a].player.raxRadio,undefined);
@@ -126,18 +132,30 @@ test('the optional wrist belongs to one wearer until dropped and has a pickup co
   assert.equal(item.wearer,-1);
 });
 
-test('two players can take different wrist drones and neither can take a second',()=>{
-  const m=new Match(), a=m.join(), b=m.join();
+test('the bowl starts empty and a wash can bring one wearable, never a second',()=>{
+  const m=new Match(), a=m.join();
   m.wristMode='pickup';
   m.setObjects([]);
-  const wrists=[...m.items.values()].filter(it=>it.kind==='wrist');
-  assert.equal(wrists.length,4);
-  for(const [seat,item] of [[a,wrists[0]],[b,wrists[1]]])
-    Object.assign(m.seats[seat].player,{x:item.x+1.35,z:item.z,onGround:true});
+  assert.equal(m.items.size,0);
+  m.random=()=>.9;
+  m.washWrist(10);
+  assert.equal(m.items.size,0);
+  m.random=()=>0;
+  m.washWrist(70);
+  m.driftAshore(1);
+  const item=m.items.get('bowl-wrist');
+  assert.ok(item.drifting && Math.hypot(item.x,item.z)>5);
+  m.driftAshore(8);
+  assert.ok(!item.drifting);
+  m.setWalls(walls);
+  Object.assign(m.seats[a].player,{x:item.x,z:item.z,y:item.y+.5,swimming:true,onGround:false});
   m.stepItems();
-  assert.ok(m.hasWrist(a) && m.hasWrist(b));
-  Object.assign(m.seats[a].player,{x:wrists[2].x,z:wrists[2].z});
-  m.stepItems();
-  assert.equal(wrists[2].wearer,-1);
-  assert.equal(wrists[1].wearer,b);
+  assert.ok(m.hasWrist(a));
+  m.washWrist(130);
+  assert.equal(m.items.size,1);
+  assert.equal(item.wearer,a);
+  m.leave(a);
+  m.random=()=>.8;
+  m.washWrist(190);
+  assert.equal(m.items.size,0);
 });

@@ -70,6 +70,21 @@ export const takeoffCards = [
     [[-3,1],[0,4],[3,1]], [[0,4],[0,-1]], [[-5,-2],[-3,-2],[-2,-3],[2,-3],[3,-2],[5,-2]],
   ] },
 ];
+// The right glove meets the clasp before it pulls away. The same four
+// notes as takeoff descend from contact to release.
+export function paxPullPose(t) {
+  const smooth=(a,b)=>{
+    const u=Math.min(1,Math.max(0,(t-a)/(b-a)));
+    return u*u*(3-2*u);
+  };
+  return {raise:smooth(0,.34)*(1-smooth(.72,1)),reach:smooth(.18,.5),
+    grasp:t>=.46 && t<.96, pull:smooth(.55,.78), fall:smooth(.78,1)};
+}
+export function soundPaxPull(from,to,play) {
+  for (const [i,at] of [.35,.50,.62,.77].entries())
+    if (from<at && at<=to) play(takeoffCards[3-i].cue);
+}
+
 export const takeoffCard = out => out >= DEVICE.eye ? -1 : takeoffCards.findLastIndex(card => out >= card.at);
 const launchCues = [
   ...takeoffCards.map(({ at, cue }, i) => [at, cue, takeoffCards[i - 1]?.cue]),

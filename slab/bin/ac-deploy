@@ -27,6 +27,7 @@
 //                              and comes back; lith stays up). Refuses when
 //                              anything outside rax/ changed. --wait-round
 //                              first waits for a round reset with nobody in.
+//   ac-deploy rax --verify     read back Rax pages without deploying or restarting
 //   ac-deploy rax --push       push committed main and release those exact pages
 //   ac-deploy rax --reload blueberry,here
 //                              …and then has the Mac app on each of those
@@ -500,6 +501,7 @@ async function verifyRaxPages(files, sha) {
               // The origin inserts module stamps into these two parts of the committed HTML, and fills in the build tag (rax/server.mjs: `<meta name="rax-build" content=… data-version=…>`; left in, every change to index.html read as not served, 2026-12-09).
               const html = body.toString().replace(/("[.]\/[^"]+\.mjs":"[.]\/[^"]+\.mjs\?v=[a-z0-9]+",)+/, "")
                 .replace(/src="[.]\/client\.mjs\?v=[a-z0-9]+"/, 'src="./client.mjs"')
+                .replace(/<meta name="rax-debug-regions" content="[^"]*">/, '<meta name="rax-debug-regions">')
                 .replace(/<meta name="rax-build" content="[^"]*" data-version="[^"]*">/, '<meta name="rax-build">');
               body = Buffer.from(html);
             }
@@ -559,10 +561,13 @@ async function releaseRax(sha) {
     // `--wait-round`: first wait for a fresh round reset with nobody in (an empty world never makes one, so it is asked for, not assumed; 2026-12-03, @jeffrey: "i like dropping everyone").
     if (!there && process.argv.includes("--wait-round")) await runAsync(process.execPath, [join(ROOT, "rax/bin/wait-for-round.mjs"), `https://${host}/rax/`]);
     const card = "/root/.local/share/rax/process-8786.json";
-    const cycle = restart ? ` && was=$(sed -n 's/.*"pid":\\([0-9]*\\).*/\\1/p' ${card}) && { [ -z "$was" ] || kill -INT "$was"; } && for i in $(seq 1 150); do now=$(sed -n 's/.*"pid":\\([0-9]*\\).*/\\1/p' ${card} 2>/dev/null); if [ -n "$now" ] && [ "$now" != "$was" ] && curl -sf -m 1 -o /dev/null http://127.0.0.1:8786/rax/health; then echo "rax $now"; exit 0; fi; sleep 0.1; done; echo "rax did not come back in 15 s" >&2; exit 1` : "";
+    // Lith's core HEAD does not move on a Rax-only deploy. Compare the installed
+    // process with the freshly unpacked tree before interrupting a running room.
+    const unchanged = `node --input-type=module -e 'import {raxBuild} from "../lith/rax-build.mjs"; import {readFileSync} from "node:fs"; const live=JSON.parse(readFileSync("${card}")); process.exit(live.build===raxBuild()?0:1)'`;
+    const cycle = restart ? ` && if ${unchanged}; then echo unchanged; exit 0; fi && was=$(sed -n 's/.*"pid":\\([0-9]*\\).*/\\1/p' ${card}) && { [ -z "$was" ] || kill -INT "$was"; } && for i in $(seq 1 150); do now=$(sed -n 's/.*"pid":\\([0-9]*\\).*/\\1/p' ${card} 2>/dev/null); if [ -n "$now" ] && [ "$now" != "$was" ] && curl -sf -m 1 -o /dev/null http://127.0.0.1:8786/rax/health; then echo "rax $now"; exit 0; fi; sleep 0.1; done; echo "rax did not come back in 15 s" >&2; exit 1` : "";
     const put = there ? { status: 0 } : ssh(`tar -xmf - -C /opt/ac && cd /opt/ac/rax && f=$(mktemp .served.XXXXXXXX) && printf %s '${record}' | base64 -d > "$f" && chmod 644 "$f" && mv "$f" .served${cycle}`, tar);
     if (put.status !== 0) fail(restart ? "rax did not come back on the new files — see journalctl -u lith on lith" : "could not put the pages on lith");
-    if (!there) say("✓", `${files.length} file${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)})${restart ? `, rax restarted (${String(put.stdout).trim()})` : ""} · ${elapsed()}`);
+    if (!there) say("✓", `${files.length} file${files.length === 1 ? "" : "s"} on lith (${files.map((f) => f.slice(4)).join(", ").slice(0, 120)})${restart && String(put.stdout).trim() !== "unchanged" ? `, rax restarted (${String(put.stdout).trim()})` : ""} · ${elapsed()}`);
     await Promise.all([
       purgeEdge(files.map(file => file.slice(4))),
       verifyRaxPages(files, sha).catch((error) => fail(`rax is not serving ${sha.slice(0, 10)} as committed: ${error.message}`)),
@@ -695,6 +700,12 @@ if (aeselOnly) {
 }
 
 if (raxOnly) {
+  if (verifyOnly) {
+    const files = ["rax/index.html", "rax/client.mjs", "rax/view.mjs",
+      ...git("diff", "--name-only", "--diff-filter=AM", sha+"~1", sha, "--", "rax/").split("\n").filter(Boolean)];
+    await verifyRaxPages([...new Set(files)], sha);
+    process.exit(0);
+  }
   const ahead = pushMain ? "0" : git("rev-list", "--count", "origin/main..main");
   if (ahead !== "0") fail(`local main is ${ahead} commit(s) ahead of the knot — push first; production only serves what the knot has`);
   say("→", `shipping rax at ${sha.slice(0, 10)} to lith (lith stays up; rax restarts only if its process changed)`);

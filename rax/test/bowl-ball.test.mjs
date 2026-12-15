@@ -37,7 +37,7 @@ test('a kick climbs the bank, rolls back and floats through a wash', () => {
   assert.ok(sim.still());
 });
 
-test('a new player sees the closed panel and four loose wrist drones', {timeout:8000}, async () => {
+test('a new player sees the closed panel and an empty court', {timeout:8000}, async () => {
   const app = createRaxServer({guests:true,listHandles:async()=>[]});
   let ws;
   try {
@@ -59,8 +59,7 @@ test('a new player sees the closed panel and four loose wrist drones', {timeout:
     assert.equal(match.bikes.length,0);
     assert.equal(match.onWaveItems,undefined);
     const court = [...match.items.values()].filter(o => Math.hypot(o.x,o.z) <= STAGE_HALF);
-    assert.equal(court.length, 4);
-    assert.ok(court.every(o => o.kind === 'wrist' && o.wearer === -1));
+    assert.equal(court.length, 0);
   } finally {
     ws?.close();
     await app.close();

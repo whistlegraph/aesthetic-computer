@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Sfx } from '../sfx.mjs';
 import { readFile } from 'node:fs/promises';
-import { DEVICE, BEATS, droneBearing, wristDistance, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors, stringView } from '../device.mjs';
+import { DEVICE, BEATS, paxPullPose, soundPaxPull, droneBearing, wristDistance, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors, stringView } from '../device.mjs';
 
 test('the device is out behind the body and docked everywhere else', () => {
   assert.equal(deviceTarget({ third: true }), 1);
@@ -147,4 +147,15 @@ test('on the string the picture is taken from the drone over the rim, and never 
   const under = stringView(rope, { x: rope.x, y: rope.y - 1.1, z: rope.z });
   assert.ok(Math.hypot(under.aim.x - under.eye.x, under.aim.z - under.eye.z) > 0.3, 'a body hanging under it is still looked at from a slant');
   assert.ok(Math.hypot(under.aim.x, under.aim.z) > Math.hypot(under.eye.x, under.eye.z), 'outward, so the picture does not turn over as the body comes in');
+});
+
+test('the glove closes before pulling and plays each descending note once',()=>{
+  assert.equal(paxPullPose(.5).grasp,true);
+  assert.equal(paxPullPose(.5).pull,0);
+  assert.equal(paxPullPose(.8).pull,1);
+  assert.equal(paxPullPose(1).grasp,false);
+  const cues=[];
+  soundPaxPull(0,.5,c=>cues.push(c));
+  soundPaxPull(.5,1,c=>cues.push(c));
+  assert.deepEqual(cues,['lift','rotors','brace','clasp']);
 });

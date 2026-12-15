@@ -15,7 +15,7 @@ import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
-  HZ, SCHEME_LEAD,
+  HZ, SCHEME_LEAD, PAX_PULL_TICKS,
   DT,
   FRAG_LIMIT, KICK,
   MAX_PLAYERS,
@@ -461,12 +461,26 @@ export class Match {
     this.backwash = drops;
   }
 
+  // One chance per wash. A worn drone stays with its owner, a loose one washes away.
+  washWrist(seconds) {
+    if (this.wristMode !== 'pickup') return;
+    const id='bowl-wrist';
+    if (this.items.get(id)?.wearer >= 0) return;
+    this.items.delete(id);
+    this.washedWrist=null;
+    if (this.random() >= .2) return;
+    const a=voyage(seconds).wash.angle + Math.PI, radius=5;
+    this.washedWrist={id,item:'wrist',x:Math.sin(a)*radius,z:Math.cos(a)*radius};
+    this.setObjects(this.tapeObjects);
+    (this.backwash ??= []).push({id,a,radius,lane:0});
+  }
+
   driftAshore(age) {
     if (!this.backwash) return;
     for (const {id, a, radius, lane, board} of this.backwash) {
       const item = board ? this.bikes.find(b => b.id === id) : this.items.get(id);
       if (!item || item.drifting === false) continue;
-      if (item.rider >= 0 || item.holder >= 0) { item.drifting = false; continue; }
+      if (item.rider >= 0 || item.holder >= 0 || item.wearer >= 0) { item.drifting = false; continue; }
       const t = clamp(age / (7 + lane*.45), 0, 1);
       const r = radius + (13.5-radius)*(1-t)**2;
       const angle = a + (.32 + lane*.12)*Math.sin(Math.PI*t);
@@ -521,6 +535,8 @@ export class Match {
     for (const b of this.bikes) {
       if ((b.washed || b.bowlSeat != null) && b.rider < 0) sweep(b,true);
     }
+    const wrist=this.items.get('bowl-wrist');
+    if (wrist?.wearer < 0) sweep(wrist,false);
     for (const {id} of this.waveItems || []) {
       const item = this.items.get(id);
       if (item && item.holder < 0) sweep(item,false);
@@ -581,12 +597,7 @@ export class Match {
   setObjects(list = []) {
     if (this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
     this.tapeObjects = list;
-    if (this.wristMode === 'pickup') {
-      const pads = [[4,4], [-4,4], [-4,-4], [4,-4]];
-      list = [...list, ...pads.map(([x,z], i) => ({
-        id: i ? 'bowl-wrist-' + i : 'bowl-wrist', item:'wrist', house:true, x, z,
-      }))];
-    }
+    if (this.wristMode === 'pickup' && this.washedWrist) list = [...list,this.washedWrist];
     this.objects = list.filter((o) => !o.item);
     // One box around each target's parts: what a round, a poke or a throw meets.
     this.targets = list.filter((o) => o.target && !o.item).map((o) => {
@@ -664,6 +675,7 @@ export class Match {
     if (head) { delete p.phones; delete p.loud; }
     else if (it.kind === 'wrist') {
       delete p.raxRadio;
+      delete p.paxPull;
       it.droppedBy = p.seat;
     }
     else if (it.kind === 'wings') { delete p.wings; endWings(p); }
@@ -848,6 +860,10 @@ export class Match {
     if (c.drop) {
       // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag"; 🎧 the headphones last)
       const bag = !it && (this.worn(p.seat, 'wings') || this.worn(p.seat, 'phones') || this.worn(p.seat, 'wrist'));
+      if (bag?.kind === 'wrist' && (!c.use || p.paxPull)) {
+        p.paxPull ||= 1;
+        return;
+      }
       const thrown = it || bag;
       if (thrown && (c.use || (this.waves && it?.kind === 'shoot'))) {
         if (bag) this.unwear(bag, p);
@@ -1475,6 +1491,14 @@ export class Match {
           continue;
         }
         if (it.kind === 'wrist') {
+          if (p.paxPull && ++p.paxPull >= PAX_PULL_TICKS) {
+            const f=direction(p.yaw), r=direction(p.yaw-90);
+            this.unwear(it,p);
+            Object.assign(it,{x:p.x+.42*f.x+.22*r.x, y:p.y-.42, z:p.z+.42*f.z+.22*r.z,
+              vx:1.6*f.x+.5*p.vx, vy:.25, vz:1.6*f.z+.5*p.vz});
+            this.emit('drop',{seat:p.seat,item:it.id});
+            continue;
+          }
           Object.assign(it, { x:p.x, y:p.y-.4, z:p.z, vx:0, vy:0, vz:0 });
           continue;
         }
@@ -1610,7 +1634,7 @@ export class Match {
       if ((this.balloons || this.waves) && it.kind === 'chalk') continue;
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
       // 🛤️ (Up on the bowl's walkway and its bank a thing is as high as the lip: it is taken by a body standing level with it, as on a wave's deck.)
-      const raised = it.stageSlot != null || (this.walkway && it.y >= PICKUP.under);
+      const raised = it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
@@ -2015,7 +2039,10 @@ export class Match {
       const {cycle: wash, age} = tide(seaSeconds-WASH_AT);
       if (this.lastWash != null && wash > this.lastWash) {
         this.cleanBowl({ wave: true });
-        if (this.onWaveItems && this.stageScheme === 'practice') this.washAshore(wash, seaSeconds-age);
+        if (this.stageScheme === 'practice') {
+          if (this.onWaveItems) this.washAshore(wash, seaSeconds-age);
+          this.washWrist(seaSeconds-age);
+        }
       }
       this.driftAshore(age);
       this.lastWash = Math.max(this.lastWash ?? wash, wash);
