@@ -139,7 +139,7 @@ export const neutralPad = () => ({
   start: false,
   startHeld: false,
   swap: false,
-  phosphor: false,
+  worldGlass: false,
   density: 0,
   sprinting: false,
 });
@@ -423,7 +423,7 @@ export class Controller {
         } else if (!this.doubleView) result.swap = true;
         else if (this.viewTapAt === null) this.viewTapAt = now;
         else {
-          result.phosphor = true;
+          result.worldGlass = true;
           this.viewTapAt = null;
         }
       }

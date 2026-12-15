@@ -647,10 +647,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!secondPlayer) window.raxSplitDisplay = display;
         host = display.attach(canvas, localSeat, options.onDeviceLost);
         document.documentElement.classList.add(secondPlayer ? 'rax-camera-two' : 'rax-camera-one');
-      } else {
-        host = await LensScene3D.create(canvas, options);
-        host.togglePhosphor();
-      }
+      } else host = await LensScene3D.create(canvas, options);
       backend = 'webgpu';
     } catch (error) {
       why.push(`WebGPU: ${error?.message || error}`);
@@ -696,9 +693,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   }
   canvas.dataset.engine = backend;
-  if (host.togglePhosphor) {
+  if (host.toggleWorldGlass) {
     canvas.setAttribute('aria-keyshortcuts', 'Shift+P');
-    canvas.setAttribute('aria-label', (canvas.getAttribute('aria-label') || 'Rax.') + ' Double-tap View or press Shift P to toggle phosphor.');
+    canvas.setAttribute('aria-label', (canvas.getAttribute('aria-label') || 'Rax.') + ' Double-tap View or press Shift P to toggle world glass.');
   }
   // Composite the wrist pointer after the world, including the wrist's video
   // and motion blur. Its size is in CSS pixels so density changes keep it legible.
@@ -8130,7 +8127,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const showDebugChord = !bare && !saying && !prompt.open && !replaying &&
         !!debugHold;
       if (densityHeld && !bare && !prompt.open && !saying && !replaying) {
-        if (host.togglePhosphor) rows.push(colourRow(hintSpans('[BACK] [BACK] phosphor', PAPER)));
+        if (host.toggleWorldGlass) rows.push(colourRow(hintSpans('[BACK] [BACK] world glass', PAPER)));
         rows.push(colourRow(hintSpans('[DV] density', PAPER)));
       }
       const chordFill = Math.round((debugHold?.progress || 0) * 64);
@@ -12240,12 +12237,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('density', m, W, H, false);
     }
-    // Preserve the module boundaries and quiet zone of the join code.
-    const codeBox = pairAt?.rect || inviteRect || qrRect;
-    if (lensNow && codeBox) {
-      const { x, y, w, h } = codeBox;
-      lensNow.codeBounds = [x / W, y / H, (x + w) / W, (y + h) / H];
-    }
     if (targetRinged && lensNow) lensNow.ring = [...rgb(0x00ffff), 1];
     if (daylight && !xr) {
       monotoneLayers(host.scene, projector.hudRuns, stats ? hudStrokes : null);
@@ -12282,7 +12273,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
       wristDisplays, wristRange, scanning, zoomStage:zoomBox?.stage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
-      bare, blueprint,
+      bare, blueprint, worldGlass: host.optics?.worldGlass,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',
       camera: camera || null,
@@ -12391,10 +12382,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     densityTo,
     densityNow: () => acDensity(), // (the one this page keeps, whoever lays the grid)
     showDensity,
-    togglePhosphor: host.togglePhosphor && ((source) => {
-      const on = host.togglePhosphor();
+    toggleWorldGlass: host.toggleWorldGlass && ((source) => {
+      const on = host.toggleWorldGlass();
       const keys = source === 'pad' ? '[BACK] [BACK]' : '{SHIFT} {P}';
-      displayHint = keys + ' phosphor ' + (on ? 'on' : 'off');
+      displayHint = keys + ' world glass ' + (on ? 'on' : 'off');
       displayHintUntil = performance.now() + 1600;
       return on;
     }),

@@ -310,7 +310,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec4f, crossing: vec4f }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, crossing: vec4f }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -328,6 +328,11 @@ fn lit(t: texture_2d<f32>, at: vec2f) -> f32 {
 fn look(at: vec2f, within: bool) -> vec3f {
   if (within) { return textureSampleLevel(middle, nearest, at, 0.).rgb; }
   return textureSampleLevel(picture, nearest, at, 0.).rgb;
+}
+// Linear colour only. Depth, screen masks and HUD coordinates stay discrete.
+fn glassLook(p: vec2f, within: bool) -> vec3f {
+  if (within) { return textureSampleLevel(middle, atmosphere, p, 0.).rgb; }
+  return textureSampleLevel(picture, atmosphere, p, 0.).rgb;
 }
 fn maskAt(at: vec2f, within: bool, filtering: sampler) -> vec4f {
   if (within) { return textureSampleLevel(middleMask, filtering, at, 0.); }
@@ -414,7 +419,9 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   let phase = fract(at * size - .5);
   let weight = clamp((1. - px * size) * 1.6, vec2f(0.), vec2f(1.));
   let offset = (smoothstep(vec2f(0.), vec2f(1.), phase) - phase) * weight / size;
-  var c = look(select(at + offset, at, u.reading > .5), within);
+  var c: vec3f;
+  if (u.worldGlass > .5) { c = glassLook(at, within); }
+  else { c = look(select(at + offset, at, u.reading > .5), within); }
   var n = 1.;
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
   let depth = nearness(at, within);
@@ -436,14 +443,31 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   let mist = air(at, within) * step(1e-6, depth);
   if (u.bokeh > 0.) { return mix(filmBlur(at, px, within, depth), u.haze, mist * mix(.85, .3, min(1., u.dof))); }
   let blurred = mist * 1.5;
-  let sharp = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
+  let peripheral = smoothstep(.42, 1.24, rim);
+  let edgeBlur = select(smoothstep(.62, 1.3, rim) * 3.2, peripheral * (3.6 + 1.6 * smoothstep(.015, .36, off)), u.worldGlass > .5);
+  let sharp = off * 5. + edgeBlur;
   let coc = blurScale * min(5. + 3. * max(0., u.dof - 1.), (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
   // 🌫️ (Where the air is all of the softening, a look that lands on something nearer counts for nothing, so a far thing never takes a near one's edge: the hands and the near world keep their outlines against the distance.)
   let share = blurred / max(sharp + blurred, 1e-4);
-  // Luminance-only unsharp mask inside the focus band. Roll off near hard
-  // outlines and while the shutter is smearing the image.
   let acuity = min(1., u.dof) * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
-  if (u.qualityLevel < 2. && acuity > .01 && mist < .3 && depth > .000001 && masked(at, within) < .5) {
+  // Trade the sharpening taps for a small, tilted footprint. A stair step
+  // has contrast on both axes. Give it more coverage than a straight edge.
+  // The wider defocus and shutter kernels below already cover their edges.
+  let aperture = coc * (1. - smoothstep(.5, 4., travel));
+  if (u.worldGlass > .5) {
+    if (u.qualityLevel < 2. && travel <= .35 && aperture <= .4) {
+      let radius = (.68 + .42 * peripheral) / size;
+      let dx = radius * vec2f(1., -.23);
+      let dy = radius * vec2f(.23, 1.);
+      let l = glassLook(at - dx, within);
+      let r = glassLook(at + dx, within);
+      let b = glassLook(at + dy, within);
+      let t = glassLook(at - dy, within);
+      let bend = min(abs(l - c) + abs(r - c), abs(t - c) + abs(b - c));
+      let corner = smoothstep(.06, .32, max(bend.r, max(bend.g, bend.b)));
+      c = mix(c, .25 * (l+r+b+t), .11 + .33 * corner + .32 * peripheral);
+    }
+  } else if (u.qualityLevel < 2. && acuity > .01 && mist < .3 && depth > .000001 && masked(at, within) < .5) {
     let tap = 1. / size;
     let low = .25 * (look(at + vec2f(tap.x, 0.), within) + look(at - vec2f(tap.x, 0.), within)
       + look(at + vec2f(0., tap.y), within) + look(at - vec2f(0., tap.y), within));
@@ -451,15 +475,23 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
     let gain = .68 * acuity * (1. - smoothstep(.09, .24, abs(high)));
     c += vec3f(clamp(high, -.055, .055) * gain) * n;
   }
-  let aperture = coc * (1. - smoothstep(.5, 4., travel));
   if (travel > .35 || aperture > .4) {
-    let taps = max(4, select(12, 8, travel > .35) - 2 * i32(u.qualityLevel));
+    let budget = select(12, 8, travel > .35);
+    let taps = max(4, select(budget, 6, u.worldGlass > .5) - 2 * i32(u.qualityLevel));
     for (var i = 0; i < taps; i++) {
       let t = (f32(i) + .5) / f32(taps);
       var sampleAt = at + turn * t;
       if (aperture > .4) {
-        let a = f32(i) * 2.399963;
-        sampleAt += vec2f(cos(a), sin(a)) * sqrt(t) * aperture * px;
+        if (u.worldGlass > .5) {
+          // Tilt and flatten the peripheral dabs. Opposite pairs keep
+          // the footprint centred at both the four and six sample budgets.
+          let brush = array<vec2f, 6>(vec2f(.48,.26), vec2f(-.48,-.26),
+            vec2f(.24,-.68), vec2f(-.24,.68), vec2f(.89,-.35), vec2f(-.89,.35));
+          sampleAt += brush[i] * aperture * px;
+        } else {
+          let a = f32(i) * 2.399963;
+          sampleAt += vec2f(cos(a), sin(a)) * sqrt(t) * aperture * px;
+        }
       }
       // Continue a trail across the high-resolution inset into the wide picture.
       let useMiddle = within && all(sampleAt >= vec2f(.001)) && all(sampleAt <= vec2f(.999));
@@ -473,7 +505,8 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
         let there = nearness(sampleAt, useMiddle);
         if (there > depth * 1.15 && abs(1. - there * u.pivot) < .4) { w *= .1; }
       }
-      c += look(sampleAt, useMiddle) * w;
+      if (u.worldGlass > .5) { c += glassLook(sampleAt, useMiddle) * w; }
+      else { c += look(sampleAt, useMiddle) * w; }
       n += w;
     }
   }
@@ -776,10 +809,19 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     if (dot(split, split) > .0625) {
       let p = select(farBent, sharpBent, within);
       if (masked(p, within) < .5) {
-        let d = split * px0;
-        let raw = look(p, within);
-        rgb.r += look(p + d, within).r - raw.r;
-        rgb.b += look(p - d, within).b - raw.b;
+        if (u.worldGlass > .5) {
+          // Off-axis through thick glass, the colour planes separate most
+          // on distant silhouettes. Keep the green plane on the sight line.
+          let depth = nearness(p, within);
+          let d = split * px0 * (1. + 1.4 * (1. - smoothstep(.035, .42, depth)));
+          rgb.r = mix(rgb.r, glassLook(p + d, within).r, .46);
+          rgb.b = mix(rgb.b, glassLook(p - d, within).b, .46);
+        } else {
+          let d = split * px0;
+          let raw = look(p, within);
+          rgb.r += look(p + d, within).r - raw.r;
+          rgb.b += look(p - d, within).b - raw.b;
+        }
       }
     }
     if (u.glaze > 0.) {
@@ -963,6 +1005,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   }
   constructor(canvas, device, options = {}) {
     super(canvas, device, options);
+    // Split cameras share the switch. Every camera resolves its world before drawing its HUD.
+    this.optics = { worldGlass: true };
     // 📺 `localStorage["rax:glaze"] = "off"` shows the screens and the world unglazed.
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
@@ -1071,33 +1115,15 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       layer.resident = this.residentPipe && !this.isReplayTarget ? device.createBindGroup({ layout: this.residentPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
     }
   }
-  // Keep all camera calculations (including mirrors and depth) in source
-  // pixels. Only the last pass sees the physical size of the canvas.
-  togglePhosphor() {
-    if (this.phosphor) {
-      this.phosphor.destroy();
-      this.phosphor = null;
-      const { width, height } = this.canvas;
-      this.canvas = this.context.canvas;
-      this.canvas.width = width;
-      this.canvas.height = height;
-      return false;
-    }
-    this.phosphor = new Phosphor(this);
-    const { width, height } = this.canvas;
-    this.canvas = { width, height };
-    if (this.depth) this.phosphor.resize(width, height);
-    return true;
-  }
-  resize(width, height) {
-    super.resize(width, height);
-    if (!this.isReplayTarget && this.phosphor) this.phosphor.resize(this.canvas.width, this.canvas.height);
+  toggleWorldGlass() {
+    this.optics.worldGlass = !this.optics.worldGlass;
+    return this.optics.worldGlass;
   }
   secondCamera(canvas) {
     // Each player allocates texture IDs independently. Geometry uploads share the
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
-    for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'worldPipe', 'hudPipe',
+    for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'worldPipe', 'hudPipe',
       'lensPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
@@ -1188,6 +1214,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const aa = Math.max(1, Math.min(3, Math.round(l.aa || 1)));
     const over = Math.max(1, Math.min(2, l.over || 1)) * aa, fovea = l.fovea > 0 && l.fovea < 1 ? l.fovea : 0;
     // The whole picture at half sharpness and the middle at all of it; or, with no fovea, the whole at all of it (and a middle of one pixel, unused).
+    const glass = this.optics.worldGlass && !this.isReplayTarget && !l.daylight && !l.blueprint && !l.readingDisplay && !l.bokeh;
     const gridScale = (l.baseWidth || this.canvas.width) / this.canvas.width;
     const wideScale = over * (l.worldScale || 1);
     const detailScale = l.readingDisplay ? over : wideScale * (this.mapRaster || l.smooth ? gridScale : 1); // (🫧 smooth: the world on its own grid, finer than the HUD's and coarser than the buffer: view.mjs worldFine)
@@ -1217,7 +1244,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
-      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, 0, 0, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), 0, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
@@ -1255,10 +1282,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       this.undertow = {texture,view};
     }
     // 2. Through the lens to the screen, then the HUD over it, straight.
-    const output = this.outputView ?? this.context.getCurrentTexture().createView();
-    const glass = this.outputView ? null : this.phosphor;
     let pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: glass?.target ?? output, clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
+      colorAttachments: [{ view: this.outputView ?? this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
     });
     pass.setPipeline(this.lensPipe); pass.setBindGroup(0, this.bind); pass.draw(3);
@@ -1280,7 +1305,6 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }
     if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
     pass.end();
-    glass?.present(encoder, output, performance.now(), plainArea(l));
     device.queue.submit([encoder.finish()]);
   }
   // 🖼️ Lay a picture on texture layer `layer`: { width, height, pixels }
@@ -1324,140 +1348,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }
   }
   destroy() {
-    this.phosphor?.destroy();
     this.releaseCamera();
     this.uvBuffer.destroy();
     this.uniform.destroy();
     super.destroy();
-  }
-}
-
-// The finished Rax picture stays on its own grid. The glass is one triangle
-// at device resolution, after the HUD and (on a shared display) the split.
-const plainArea = lens => lens?.daylight || lens?.blueprint ? [0, 0, 1, 1] : lens?.codeBounds;
-const phosphorShader = `
-@group(0) @binding(0) var image: texture_2d<f32>;
-@group(0) @binding(1) var previous: texture_2d<f32>;
-@group(0) @binding(2) var smoothPixel: sampler;
-struct Glass { size: vec2f, time: f32, decay: f32, plain: array<vec4f, 4> }
-@group(0) @binding(3) var<uniform> glass: Glass;
-
-@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  return vec4f(f32((i << 1u) & 2u) * 2. - 1., f32(i & 2u) * 2. - 1., 0., 1.);
-}
-
-fn light(p: vec2f) -> vec3f {
-  return textureSampleLevel(image, smoothPixel, p, 0.).rgb;
-}
-
-@fragment fn fragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let uv = pos.xy / glass.size;
-  let grid = vec2f(textureDimensions(image));
-  for (var i = 0u; i < 4u; i++) {
-    let rect = glass.plain[i];
-    if (rect.z == 0.) { break; }
-    if (all(uv >= rect.xy) && all(uv < rect.zw)) {
-      return vec4f(textureLoad(image, vec2i(uv * grid), 0).rgb, 1.);
-    }
-  }
-  // Leave a flat centre in each AC pixel. Soften just the joins, with a
-  // little more spread across a line than between two lines.
-  let cell = uv * grid;
-  let width = min(vec2f(.5), vec2f(.85, .65) * grid / glass.size + .08);
-  let offset = fract(cell) - .5;
-  let edge = 1. - smoothstep(vec2f(0.), width, .5 - abs(offset));
-  let at = (floor(cell) + .5 + .5 * sign(offset) * edge) / grid;
-  let x = vec2f(1. / grid.x, 0.);
-  let y = vec2f(0., 1. / grid.y);
-  let middle = light(at);
-  let left = light(at - x);
-  let right = light(at + x);
-  let around = (left + right + light(at - y) + light(at + y)) * .25;
-  // Prompt's horizontal colour bleed, with the centre kept bright enough
-  // for single-pixel letters. Only highlights spill into adjacent cells.
-  var c = mix(middle, vec3f(left.r, .5 * (left.g + right.g), right.b), .11);
-  c += .26 * max(around - middle, vec3f(0.)) * around;
-  c = mix(vec3f(dot(c, vec3f(.299, .587, .114))), c, 1.12);
-  c = mix(c, c * c * (3. - 2. * c), .23);
-  if (glass.decay > 0.) {
-    let last = textureSampleLevel(previous, smoothPixel, at, 0.).rgb;
-    c += max(last * last - c, vec3f(0.)) * glass.decay;
-  }
-
-  // The mask is fixed to the glass even as the camera or grid changes.
-  let stripe = u32(pos.x) % 3u;
-  let mask = array<vec3f, 3>(vec3f(1.06,.97,.97), vec3f(.97,1.06,.97), vec3f(.97,.97,1.06));
-  let scan = cos(2.0943951 * (pos.y + glass.time * 5.));
-  let bar = fract(uv.y - glass.time / 7.);
-  let roll = smoothstep(0., .12, bar) * (1. - smoothstep(.12, .3, bar));
-  let maskStrength = 1. - .55 * smoothstep(.58, .95, dot(c, vec3f(.299, .587, .114)));
-  c *= mix(vec3f(1.), mask[stripe], maskStrength) * (.997 + .052 * scan + .037 * roll);
-  return vec4f(saturate(c), 1.);
-}`;
-
-class Phosphor {
-  constructor({ device, format, context, smooth }) {
-    this.device = device;
-    this.format = format;
-    this.surface = context.canvas;
-    this.sampler = smooth;
-    this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    const module = device.createShaderModule({ code: phosphorShader });
-    this.pipeline = device.createRenderPipeline({
-      layout: 'auto', vertex: { module, entryPoint: 'vertex' },
-      fragment: { module, entryPoint: 'fragment', targets: [{ format }] },
-    });
-    this.data = new Float32Array(20);
-    this.uniform = device.createBuffer({ size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  }
-  resize(width, height) {
-    const { device, surface } = this;
-    const rect = surface.getBoundingClientRect();
-    const max = device.limits.maxTextureDimension2D;
-    const w = Math.min(max, Math.max(1, Math.round(rect.width * devicePixelRatio)));
-    const h = Math.min(max, Math.max(1, Math.round(rect.height * devicePixelRatio)));
-    if (surface.width !== w) surface.width = w;
-    if (surface.height !== h) surface.height = h;
-    if (this.frames?.[0].width === width && this.frames[0].height === height) return;
-    this.frames?.forEach(frame => frame.destroy());
-    this.frames = [0, 1].map(() => device.createTexture({
-      size: [width, height], format: this.format,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-    }));
-    this.views = this.frames.map(frame => frame.createView());
-    this.groups = this.views.map((view, i) => device.createBindGroup({
-      layout: this.pipeline.getBindGroupLayout(0), entries: [
-        { binding: 0, resource: view }, { binding: 1, resource: this.views[1 - i] },
-        { binding: 2, resource: this.sampler }, { binding: 3, resource: { buffer: this.uniform } },
-      ],
-    }));
-    this.index = 0;
-    this.last = null;
-  }
-  get target() { return this.views[this.index]; }
-  present(encoder, output, now, plain) {
-    const still = this.reduced.matches;
-    // A single previous source frame, never the filtered result. No feedback
-    // on text or lingering image after tab switches and long frames.
-    const dt = this.last === null ? Infinity : now - this.last;
-    const decay = still || dt <= 0 || dt > 80 ? 0 : .32 * Math.exp(-dt / 18);
-    this.last = still ? null : now;
-    this.data.set([this.surface.width, this.surface.height, still ? 0 : (now % 21000) / 1000, decay]);
-    this.data.fill(0, 4);
-    if (plain) this.data.set(plain, 4);
-    this.device.queue.writeBuffer(this.uniform, 0, this.data);
-    const pass = encoder.beginRenderPass({ colorAttachments: [
-      { view: output, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' },
-    ] });
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.groups[this.index]);
-    pass.draw(3);
-    pass.end();
-    this.index = 1 - this.index;
-  }
-  destroy() {
-    this.frames?.forEach(frame => frame.destroy());
-    this.uniform.destroy();
   }
 }
 
@@ -1552,31 +1446,8 @@ export async function createSplitDisplay(layout, options) {
   const uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const cameras = [null, null, null, null];
   let last = 0, group, bound = [];
-  // One effect per display. Joining a seat leaves the current setting alone.
-  let glass = new Phosphor(renderer);
-  function togglePhosphor() {
-    if (glass) { glass.destroy(); glass = null; }
-    else glass = new Phosphor(renderer);
-    return !!glass;
-  }
 
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  // Invert picture()'s crop to keep each seat's code sharp in the final pass.
-  function plainAreas(views, width, height) {
-    const areas = [];
-    views.forEach((camera, i) => {
-      if (!camera?.plain || !camera.image) return;
-      const w = views.length > 1 ? .5 : 1;
-      const h = views.length === 4 || (views.length === 3 && i > 0) ? .5 : 1;
-      const x = i === 1 || i === 2 ? .5 : 0, y = i >= 2 ? .5 : 0;
-      const aspect = width * w * camera.image.height / (height * h * camera.image.width);
-      const px = u => x + w * Math.max(0, Math.min(1, (u - .5) / Math.min(1, aspect) + .5));
-      const py = v => y + h * Math.max(0, Math.min(1, (v - .5) / Math.min(1, 1 / aspect) + .5));
-      const [l,t,r,b] = camera.plain;
-      if (px(l) < px(r) && py(t) < py(b)) areas.push(px(l), py(t), px(r), py(b));
-    });
-    return areas;
-  }
   function compose(now) {
     const slots = window.raxLocalSlots?.length ? window.raxLocalSlots : [0];
     const views = slots.map(id => cameras[id]);
@@ -1586,8 +1457,7 @@ export async function createSplitDisplay(layout, options) {
     const raster = views.find(camera => camera?.mapRaster)?.mapRaster;
     const height = raster?.displayH ?? Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 4 || (views.length === 3 && i > 0) ? 2 : 1)));
     const width = raster?.displayW ?? Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
-    if (glass) glass.resize(width, height);
-    else if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
+    if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
     const textures = [0,1,2,3].map(i => views[i]?.image ? views[i] : ready);
     const bindings = [...textures.map(t => t.image), ...textures.map(t => t.hud)];
     if (bindings.some((tex,i) => tex !== bound[i])) {
@@ -1600,18 +1470,15 @@ export async function createSplitDisplay(layout, options) {
     device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, .5, views.length,
       reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI), ...[0,1,2].map(i => Number(!!views[i]?.image)), Number(!!views[3]?.image), 0, 0, 0]));
     const encoder = device.createCommandEncoder();
-    const output = context.getCurrentTexture().createView();
-    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: glass?.target ?? output,
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(),
       loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });
     pass.setPipeline(pipe); pass.setBindGroup(0, group); pass.draw(3); pass.end();
-    glass?.present(encoder, output, now, plainAreas(views, width, height));
     device.queue.submit([encoder.finish()]);
   }
 
   function attach(canvas, index, onDeviceLost) {
     const host = index ? renderer.secondCamera(canvas) : renderer;
     host.canvas = canvas;
-    host.togglePhosphor = togglePhosphor;
     const camera = { image: null };
     cameras[index] = camera;
     const present = host.present.bind(host);
@@ -1619,7 +1486,6 @@ export async function createSplitDisplay(layout, options) {
       if (cameras[index] !== camera) return;
       const { width, height } = canvas;
       camera.mapRaster = host.mapRaster;
-      camera.plain = plainArea(frame.lens);
       if (!camera.image || camera.image.width !== width || camera.image.height !== height) {
         camera.image?.destroy();
         camera.image = device.createTexture({ format, size: [width, height],

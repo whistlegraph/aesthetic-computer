@@ -1,4 +1,4 @@
-// node rax/test/phosphor-browser.mjs
+// node rax/test/world-glass-browser.mjs
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -27,35 +27,27 @@ try {
     const canvas = document.querySelector('#game');
     const host = await LensScene3D.create(canvas);
     host.resize(128, 80);
-    const lens = { sx:1, sy:1, wide:1, lens:0, fovea:.5, time:1, glaze:0, mist:0 };
-    const draw = () => {
+    const lens = { sx:1, sy:1, wide:1, lens:0, fovea:0, time:1, glaze:0, mist:0 };
+    const probe = document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+    const draw = hud => {
       host.beginFrame();
-      // A grey HUD triangle on a black field. Three neighbouring display
-      // columns inside the same HUD texel should pick out R, G and B.
-      host.scene.vertices.set([-1,-1,-1,.5,.5,.5, 1,-1,-1,.5,.5,.5, -1,1,-1,.5,.5,.5]);
+      // The same staircase in the scene, then on a transparent HUD.
+      const z = hud ? -1 : 0;
+      host.scene.vertices.set([-1,-1,z,1,1,1, 1,-1,z,1,1,1, -1,1,z,1,1,1]);
       host.scene.triangleCount = 1;
-      host.present({ lens, hudRuns:[0,1] });
-      return canvas.toDataURL();
+      host.present({ lens, hudRuns:hud ? [0,1] : [] });
+      probe.drawImage(canvas,0,0);
+      const image = probe.getImageData(0,0,128,80).data;
+      const soft = image.filter((x,i)=>i%4===0 && x>5 && x<250).length;
+      return {soft, pixels:probe.canvas.toDataURL()};
     };
-    const off = draw(), before = host.worldPixels;
-    host.togglePhosphor();
-    const on = draw(), after = host.worldPixels;
-    const output = [canvas.width, canvas.height];
-    const probe = document.createElement('canvas').getContext('2d');
-    probe.drawImage(canvas, 60, 240, 3, 1, 0, 0, 3, 1);
-    const stripes = Array.from(probe.getImageData(0, 0, 3, 1).data);
-    const mirror = host.replayTarget({mirror:true});
-    const held = host.phosphor.index;
-    mirror.present({lens});
-    const skipped = held === host.phosphor.index;
-    mirror.destroy();
-    const still = draw() === on;
+    const hudOn = draw(true), on = draw(false), before = host.worldPixels;
+    host.toggleWorldGlass();
+    const hudOff = draw(true), off = draw(false), after = host.worldPixels;
+    host.toggleWorldGlass();
+    const restored = draw(false).pixels === on.pixels;
     host.resize(192,120);
-    draw();
-    const resized = [host.depth.width, host.phosphor.frames[0].width, canvas.width];
-    host.togglePhosphor();
-    host.resize(128,80);
-    const restored = draw() === off && !host.phosphor;
+    const resized = [host.depth.width,canvas.width];
     host.destroy();
 
     const layout = document.createElement('canvas');
@@ -66,22 +58,23 @@ try {
     camera.resize(128,80);
     camera.present({ lens });
     const splitSize = [layout.width, display.width];
-    camera.togglePhosphor();
+    const second = split.attach(document.createElement('canvas'), 1);
+    second.toggleWorldGlass();
+    const shared = !camera.optics.worldGlass;
+    second.destroy();
     camera.present({ lens });
     splitSize.push(display.width);
     await camera.device.queue.onSubmittedWorkDone();
     camera.destroy();
-    return { before, after, output, stripes, skipped, still, resized, restored, splitSize };
+    return { before, after, hudSame:hudOff.pixels===hudOn.pixels, hudSoft:hudOn.soft,
+      soft:on.soft, hard:off.soft, restored, resized, shared, splitSize };
   });
   assert.deepEqual(result.before, result.after);
-  assert.deepEqual(result.output, [768,480]);
-  for (let i = 0; i < 3; i++) {
-    const rgb = result.stripes.slice(4*i, 4*i+3);
-    assert.equal(rgb.indexOf(Math.max(...rgb)), i, JSON.stringify(result.stripes));
-  }
-  assert(result.skipped && result.still && result.restored);
-  assert.deepEqual(result.resized, [192,192,768]);
-  assert.deepEqual(result.splitSize, [128,768,128]);
+  assert.ok(result.hudSame && result.restored && result.shared);
+  assert.equal(result.hudSoft,0);
+  assert.ok(result.soft>result.hard+80,JSON.stringify(result));
+  assert.deepEqual(result.resized, [192,192]);
+  assert.deepEqual(result.splitSize, [128,128,128]);
   await page.unroute('**/client.mjs*');
   await page.addInitScript(() => {
     localStorage.setItem('ac-density', '3');
@@ -92,15 +85,15 @@ try {
     Element.prototype.requestFullscreen = () => { window.fullscreenCount++; };
   });
   await page.reload();
-  const width = w => page.waitForFunction(w => {
+  const glass = on => page.waitForFunction(on => {
     const c = document.querySelector('#game');
-    return c?.raxStats?.grid.width === 128 && c.width === w;
-  }, w, {timeout:15000});
-  await width(768);
+    return c?.raxStats?.grid.width === 128 && c.width === 128 && c.raxStats.worldGlass === on;
+  }, on, {timeout:20000});
+  await glass(true);
   await page.keyboard.press('Shift+p');
-  await width(128);
+  await glass(false);
   await page.keyboard.press('Shift+p');
-  await width(768);
+  await glass(true);
   const taps = count => page.evaluate(async count => {
     const frame = () => new Promise(requestAnimationFrame);
     for (let i = 0; i < count; i++) {
@@ -111,15 +104,15 @@ try {
     }
   }, count);
   await taps(2);
-  await width(128);
+  await glass(false);
   await taps(2);
-  await width(768);
+  await glass(true);
   assert.equal(await page.evaluate(() => window.fullscreenCount),0);
   await taps(1);
   await page.waitForFunction(() => window.fullscreenCount === 1, undefined, {timeout:3500});
-  await width(768);
+  await glass(true);
   assert.deepEqual(errors, []);
-  console.log('Phosphor passed HUD, native resolution, camera isolation, reduced motion, resize, split display, default on, Shift+P and View taps.');
+  console.log('World glass passed world smoothing, unchanged HUD pixels, resize, split display, default on, Shift+P and View taps.',result);
 } finally {
   await browser?.close();
   await app.close();

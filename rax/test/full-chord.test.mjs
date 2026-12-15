@@ -88,8 +88,8 @@ test('WebGPU View waits for a second tap and never also swaps or toggles fullscr
   const c = new Controller({ doubleView: true }), p = blank();
   function at(ms, pressed = false, focused = true) {
     p.buttons[8].pressed = pressed;
-    const { swap, fullscreen, phosphor } = c.sample([p], focused, ms);
-    return [swap, fullscreen, phosphor];
+    const { swap, fullscreen, worldGlass } = c.sample([p], focused, ms);
+    return [swap, fullscreen, worldGlass];
   }
   const none = [false,false,false];
   at(0);

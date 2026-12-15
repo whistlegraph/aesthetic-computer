@@ -129,7 +129,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | RB | 5 | focus | press | Tap: watch on or off (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
-| VIEW | 8 | swap | release | Double-tap to toggle phosphor on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
+| VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomClick | press | Jump, as A. It no longer latches the sprint, steps the camera distance, or zooms and orbits with the right stick (2026-12-06). |
 | R3 | 11 | none | none | Nothing. Reserved (section 11). |
@@ -144,7 +144,7 @@ Sticks:
 - The right stick turns the eye.
 
 Chords:
-- On WebGPU, press VIEW again within 300 ms of releasing it to toggle phosphor. A single tap waits out that window. Other renderers act immediately.
+- On WebGPU, press VIEW again within 300 ms of releasing it to toggle world glass. A single tap waits out that window. Other renderers act immediately.
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
 - Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none acts alone (B's remove, X's drop, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
@@ -277,7 +277,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | `?` (Shift + `/`) | press | Show or hide the full list of keys. |
 | Backquote | press | Toggle the debug layer. |
-| Shift+P | press | Toggle WebGPU phosphor. It starts on, including over the HUD. QR codes, outline and blueprint views stay clear. |
+| Shift+P | press | Toggle world glass on WebGPU. It starts on, smoothing jagged edges and softening peripheral detail. The HUD stays sharp. |
 | Backslash | press | Toggle outline rendering. The world and HUD follow the system light or dark appearance. |
 | Shift+Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | Open Prompt over the running room. Sound continues. |
