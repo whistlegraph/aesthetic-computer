@@ -1,5 +1,6 @@
 // 🛹 A look at a skateboard on the bowl's bank in a real page: the body is kept on the wall, heading along it and then up it, and photographed from behind.
 //   RAX_HEADLESS=1 RAX_CHROME=/usr/bin/google-chrome node rax/test/skate-lean-look.mjs [dir]
+import { scrollCamera } from './camera-wheel.mjs';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -10,6 +11,7 @@ import { CFG, STAGE_HALF } from '../world.mjs';
 
 const out = process.argv[2] || new URL('../../tmp/rax/', import.meta.url).pathname;
 await mkdir(out, { recursive: true });
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({ guests: true, prefix: '/rax' });
 app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
 const browser = await chromium.launch({ headless: process.env.RAX_HEADLESS === '1', ...(process.env.RAX_CHROME ? { executablePath: process.env.RAX_CHROME } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -24,7 +26,7 @@ try {
   for (let k = 0; k < 400 && !snap?.players?.some(Boolean); k++) await delay(50);
   await delay(3000);
   await page.locator('canvas#game').click();
-  await page.keyboard.press('KeyV');
+  await scrollCamera(page);
   const room = [...app.rooms.values()].find((r) => r.match.seats.some((s) => s?.player));
   const rider = room.match.seats.find((s) => s?.player);
   // (The page rides the board itself once it is on it: the body is set rolling at the bank on a slant, and photographed as it goes up and comes round.)

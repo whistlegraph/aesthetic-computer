@@ -161,3 +161,21 @@ test('duck travels through the wire and the shared movement simulation, includin
   assert.equal(body.y, 2 + CFG.eyeHeight);
   assert.ok(step(3).vy > 0);
 });
+
+test('the IO decree separates body camera, spectator and free flight controls', () => {
+  const client = readFileSync(here('client.mjs'), 'utf8');
+  const legend = readFileSync(here('view.mjs'), 'utf8');
+  const canvas = readFileSync(here('index.html'), 'utf8');
+  const rows = table('### Player controls');
+  assert.deepEqual(rows.find(r=>r[0]==='Pull camera back').slice(1),
+    ['Wheel down past 1×','Y + left stick down','Pinch together']);
+  assert.match(client, /else if \(padCameraRelease\) chooseThird\(!third\)/);
+  assert.doesNotMatch(client, /KeyV[^\n]*chooseThird|idlePlayerCamera/);
+  assert.match(client, /guestInBowl\(\).*KeyV.*nextGuestShot/);
+  assert.match(legend, /wheel: camera/);
+  assert.doesNotMatch(legend, /KeyV.*camera/);
+  assert.match(canvas, /scroll down with a wrist drone/);
+  const manual = readFileSync(here('manual.mjs'), 'utf8');
+  assert.match(manual, /Scroll down to pull back, up to return/);
+  assert.match(client, /rax-local-idle[^{]+\{\s*if \(room === STAGE\) return;/);
+});

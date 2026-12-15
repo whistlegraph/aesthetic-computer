@@ -1,3 +1,4 @@
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
@@ -10,6 +11,7 @@ import { _electron as electron } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
 const accounts = process.argv.includes('--accounts');
+process.env.RAX_BOWL_WRIST = 'attached';
 const server = createRaxServer({ guests: true,
   prefix: '/rax',
   ...(accounts
@@ -288,7 +290,7 @@ try {
       initial[1 - leftSeat].x,
       'input stays with the selected client',
     );
-    await pages[0].keyboard.press('KeyV');
+    await scrollCamera(pages[0]);
     await pages[0].keyboard.press('Escape');
     await pages[0].waitForFunction(() => !document.pointerLockElement);
     await app.evaluate(({ BaseWindow }) =>

@@ -1,3 +1,4 @@
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-watch-'));
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => ['pilot'],
   verifyIdentity: async () => ({ handle: 'pilot', sub: 'test:pilot' }) });
 let browser;
@@ -24,7 +26,7 @@ try {
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + slow);
   await page.waitForFunction(() => window.raxDebug?.().alive && raxDebug().seat >= 0);
   await page.mouse.click(450, 300);
-  if (await page.evaluate(() => raxDebug().third)) await page.keyboard.press('KeyV');
+  if (await page.evaluate(() => raxDebug().third)) await scrollCamera(page, false);
   await page.waitForFunction(() => raxDebug().deviceProgress === 0);
   await page.evaluate(() => {
     window.launchSounds = [];

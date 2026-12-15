@@ -1,6 +1,7 @@
 // 🎥 Behind the body, running toward the camera, the camera keeps its distance frame by frame
 // (2026-12-06, @jeffrey: "when i run toward myself i see it stutter at times").
 //   node rax/test/camera-smooth-browser.mjs     (THROTTLE=3: a slow processor, so frames of one, two and three ticks)
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-cam-'));
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => ['jeffrey'], verifyIdentity: async (token) => ({ handle: token, sub: `account:${token}` }) });
 await app.ready;
 app.server.listen(0, '127.0.0.1');
@@ -25,7 +27,7 @@ try {
   await page.mouse.click(320, 200);
   if (process.env.THROTTLE) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE) });
   const room = [...app.rooms.values()][0], seat = await page.evaluate(() => raxDebug().seat);
-  await page.keyboard.press('KeyV');
+  await scrollCamera(page);
   const steps = [];
   for (let pass = 0; pass < 4; pass++) {
     // On the court beside the middle, looking north: S runs the body south, at the camera.

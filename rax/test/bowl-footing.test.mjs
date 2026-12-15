@@ -114,6 +114,9 @@ test('the optional wrist belongs to one wearer until dropped and has a pickup co
   Object.assign(item,{x:4,y:0,z:4,vx:0,vy:0,vz:0});
   m.step();
   assert.equal(item.wearer,-1);
+  m.tick += 120;
+  m.stepItems();
+  assert.equal(item.wearer,-1, 'standing still does not reclaim the dropped wrist');
   Object.assign(m.seats[b].player,{x:4,z:4,onGround:true});
   m.step();
   assert.equal(item.wearer,b);
@@ -121,4 +124,20 @@ test('the optional wrist belongs to one wearer until dropped and has a pickup co
   assert.equal(m.hasWrist(b),false);
   m.stepItems();
   assert.equal(item.wearer,-1);
+});
+
+test('two players can take different wrist drones and neither can take a second',()=>{
+  const m=new Match(), a=m.join(), b=m.join();
+  m.wristMode='pickup';
+  m.setObjects([]);
+  const wrists=[...m.items.values()].filter(it=>it.kind==='wrist');
+  assert.equal(wrists.length,4);
+  for(const [seat,item] of [[a,wrists[0]],[b,wrists[1]]])
+    Object.assign(m.seats[seat].player,{x:item.x+1.35,z:item.z,onGround:true});
+  m.stepItems();
+  assert.ok(m.hasWrist(a) && m.hasWrist(b));
+  Object.assign(m.seats[a].player,{x:wrists[2].x,z:wrists[2].z});
+  m.stepItems();
+  assert.equal(wrists[2].wearer,-1);
+  assert.equal(wrists[1].wearer,b);
 });

@@ -136,7 +136,7 @@ export const LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' duck'],
-    [['v', 'KeyV'], ['y', 'KeyY'], ' camera'],
+    ['wheel: camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
     [['caps', 'CapsLock'], ' watch / ', ['tab', 'Tab'], ' hunt'],
@@ -214,7 +214,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 }
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
-    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' duck'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
+    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' duck'], [['c', 'KeyC'], ' kickflip in air'], ['wheel: camera'], [['b', 'KeyB'], ' step off']],
   pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie', '[B] hold: duck', '[Y] step off'],
   touch: [],
 };
@@ -225,7 +225,7 @@ const BIKE_LEGEND = {
     [['space', 'Space'], ' up / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' down'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['z', 'KeyZ'], ' zoom'],
     [['caps', 'CapsLock'], ' watch / ', ['[', 'BracketLeft'], [']', 'BracketRight'], ' switch'],
-    [['b', 'KeyB'], ' get off / ', ['v', 'KeyV'], ' camera'],
+    [['b', 'KeyB'], ' get off / wheel: camera'],
   ],
   pad: [
     '[LS] fly / [RS] aim',
@@ -271,7 +271,7 @@ const STILL_MS = 2500; // (how long without moving is standing still)
 const DRONE_LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move'],
-    [['e', 'KeyE'], ' fast / ', ['v', 'KeyV'], ' drone'],
+    [['e', 'KeyE'], ' fast / wheel: zoom'],
     [['caps', 'CapsLock'], ' lock / ', ['f', 'KeyF'], ' full screen / ', ['b', 'KeyB'], ' warp'],
   ],
   pad: [
@@ -356,6 +356,7 @@ import { countdownPixels } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
+import { WRIST_CODE, WRIST_SOURCE } from './wrist-pickup.mjs';
 import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { chatLayout, chatColors, drawChatLabel, drawChatLetters } from './chat-label.mjs';
@@ -1671,6 +1672,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const ADS_LOW = 0.2, modelTops = new WeakMap();
   const topOfModel = (v) => { let top = modelTops.get(v); if (top === undefined) { top = 0; for (let k = 1; k < v.length; k += 6) if (v[k] > top) top = v[k]; modelTops.set(v, top); } return top; };
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
+  const foldedWrist = sourceFrame(sourceGeometry({name:WRIST_CODE, source:WRIST_SOURCE})).vertices;
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
@@ -6160,6 +6162,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       sliceAt = -Infinity;
     }
     filmActors = filmSample?.actors;
+    for (const it of items || []) if (it.kind === 'wrist' && it.wearer < 0 && !it.away) {
+      const y = it.y + .18 + (reducedMotion?.matches ? 0 : .045 * Math.sin(worldTime * 3 + it.x));
+      draw(foldedWrist, it.x, y, it.z, Math.atan2(eye.x-it.x, eye.z-it.z) + Math.PI);
+      codeTags.push({id:it.id, x:it.x, y:y+.36, z:it.z, label:[['$'+WRIST_CODE,0x83ffcd,0x55c8a1]], compact:true, above:14, reach:8});
+    }
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
     projector.kept = !!scanner; // 🔭 (the room's things keep their own colours in a drone's scan: lens-host.mjs)
     for (const object of objects) {
@@ -6892,9 +6899,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(converting ? launchFace(deviceOut, !reducedMotion?.matches && now - ventAt < 105 && takeoffCard(deviceOut) === takeoffCards.length - 1) : wristFace(mine, out, Math.hypot(pose.x-eye.x, pose.y-eye.y, pose.z-eye.z), zoom * pose.scale, now, frame), ...args);
       if (mine || frame) wristDisplays.push({x:pose.x,y:pose.y,z:pose.z,n:pose.n,seat:index, tab:mine?wristMenuTab:frame.tab, cols:mine?wristFaces.get('me')?.cols:remoteFaces.get(index)?.cols, shared:!!frame});
       if (!converting && mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, worldTime);
-    }
-    for (const it of items || []) if (it.kind === 'wrist' && it.wearer < 0 && !it.away) {
-      drawWatch({ ...poseAt([it.x,it.y+.085,it.z], [0,1,.25]), scale:2 }, false, false, -1);
     }
     filmActors = null;
     if (fallenWrist) {

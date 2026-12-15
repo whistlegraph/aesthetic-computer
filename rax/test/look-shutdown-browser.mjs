@@ -3,6 +3,7 @@
 // before, then at 0.3, 1, 3 and 6 seconds gone; the server comes back on the
 // same port and there is a picture once the body is seated again.
 //   node rax/test/look-shutdown-browser.mjs <out-dir>     (LOOK_THIRD=1: from behind the body; LOOK_QUERY='debug&gl': the WebGL 2 card; LOOK_REDUCED=1: motion reduced)
+import { scrollCamera } from './camera-wheel.mjs';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -17,6 +18,7 @@ if (!out) { console.error('look-shutdown-browser.mjs <out-dir>'); process.exit(1
 await mkdir(out, { recursive: true });
 const dir = await mkdtemp(join(tmpdir(), 'rax-look-'));
 const serve = async (port = 0) => {
+process.env.RAX_BOWL_WRIST = 'attached';
   const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
     verifyIdentity: async (token) => ({ handle: token, sub: `account:${token}` }) });
   await app.ready;
@@ -43,7 +45,7 @@ try {
   const [x, z] = (process.env.LOOK_AT || '2.5,-2').split(',').map(Number);
   await page.evaluate(([x, z]) => window.rax.walkTo({ x, z }, { within: 0.3, seconds: 10 }), [x, z]).catch(() => {});
   await page.evaluate(([y, p]) => window.rax.look({ yaw: y, pitch: p }), [Number(process.env.LOOK_YAW || 130), Number(process.env.LOOK_PITCH || 12)]);
-  if (process.env.LOOK_THIRD) await page.keyboard.press('KeyV');
+  if (process.env.LOOK_THIRD) await scrollCamera(page);
   await delay(1500);
   await shot('00-before');
   const poses = { before: await pose() };

@@ -1,3 +1,4 @@
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
@@ -6,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({ guests: true, prefix: '/rax' });
 app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
 const base = process.env.RAX_URL || `http://127.0.0.1:${app.server.address().port}/rax/`;
@@ -85,7 +87,7 @@ try {
   } finally { await a.page.keyboard.up('KeyD'); }
   await a.page.keyboard.press('Space');
   await wait(() => a.snap?.players[0].y > 1.8, 'jump');
-  await a.page.keyboard.press('KeyV');
+  await scrollCamera(a.page);
   await a.page.screenshot({ path: new URL('third-person.png', shots).pathname });
   await b.page.close();
   await wait(() => a.snap?.phase === 'waiting', 'opponent disconnect');

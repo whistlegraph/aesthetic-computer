@@ -1,9 +1,10 @@
 // 👀 A look at the device (device.mjs), in pictures: a local rax, one signed-in
 // body standing in the open. Through its own eye looking down at its forearm;
-// V, and a burst of pictures as the wrist's screen lifts off and the camera
-// goes out with it; V again, and the landing; then the wrist raised from
+// Scroll down, and a burst of pictures as the wrist's screen lifts off and the camera
+// goes out with it; scroll up, and the landing; then the wrist raised from
 // behind the body (the device docks, the arm comes up).
 //   node rax/test/look-device-browser.mjs <out-dir>
+import { scrollCamera } from './camera-wheel.mjs';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -17,6 +18,7 @@ const out = process.argv[2];
 if (!out) { console.error('look-device-browser.mjs <out-dir>'); process.exit(1); }
 await mkdir(out, { recursive: true });
 const dir = await mkdtemp(join(tmpdir(), 'rax-look-'));
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
   verifyIdentity: async (token) => ({ handle: token, sub: `account:${token}` }) });
 await app.ready;
@@ -41,11 +43,11 @@ try {
   await page.evaluate(() => window.rax.walkTo({ x: 0, z: 0 }, { within: 0.4, seconds: 10 })).catch(() => {});
   await page.evaluate(([y, p]) => window.rax.look({ yaw: y, pitch: p }), [Number(process.env.LOOK_YAW || 200), Number(process.env.LOOK_PITCH || -25)]);
   await delay(900); await shot('0-as-it-stands');
-  // (A walk goes behind the body by itself the first time: V until the picture is the body's own eye is not knowable from here, so both ways round are taken, twice.)
+  // Pull back, dock, then pull back again.
   for (const round of ['1', '2', '3']) {
-    await page.keyboard.press('KeyV');
-    await burst(`${round}-v`);
-    await delay(500); await shot(`${round}-v-settled`);
+    await scrollCamera(page, round !== '2');
+    await burst(`${round}-wheel`);
+    await delay(500); await shot(`${round}-wheel-settled`);
   }
   await page.keyboard.press('Tab');
   await burst('5-wrist-up', 900 * slow);

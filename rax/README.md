@@ -20,6 +20,10 @@ npm run rax
 
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
+Walk up to one of the four [`$pax`](https://aesthetic.computer/$pax) drones in the bowl to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
+
+Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs` to publish a revision under the original KidLisp code as a child. The bowl keeps the original tag and renders the checked-in shape.
+
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
 The server also serves the guide at `/manual.json`. At the AC prompt, type
@@ -43,7 +47,7 @@ Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera loo
 Microphone input is available only to the signed-in **@jeffrey** account. On Mac, entering the world can request the default input and show its level above the portrait. Hold **M** in the Mac app to transcribe speech into a bubble. Hiding or leaving Rax releases the input. Signing out or switching accounts also stops capture. Guests and other handles can play with sound without a microphone prompt.
 
 Every binding and every number that defines the feel is laid down in
-[INPUT.md](INPUT.md), The Rax Input Decree; the notes here are a summary of it.
+[INPUT.md](INPUT.md), The Rax IO Decree; the notes here are a summary of it.
 
 Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Guns rise on the center deck. The surrounding platforms change height with each wave. Step off a platform to land and fight on the roof below. Going over the building edge into the clouds costs one life. You drop back into the same wave from above, looking down at the deck. A team defeated in combat returns to balloon practice.
 
@@ -51,8 +55,7 @@ WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C,
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. Caps Lock tracks the nearest eligible target until switched off. F or E
 enters a screen or uses the item in hand. Press X to drop an item or board. G opens
-the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, V switches
-first/third person. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
+the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, the wheel controls camera distance. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
 the pointer, and the arrow keys turn and tilt. The opening guide lasts 14 seconds. Afterward, using a key, stick, trigger or button shows its action at the lower right. Simultaneous actions stack, held controls stay lit and released taps linger for 850 ms.
 Handles float above players. A compact room list and connection meter are
@@ -73,7 +76,7 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
-**Controller.** Tap Y beside a free vehicle to board it, or tap Y while riding to get off. Elsewhere a tap switches first and third person. When signed in, hold Y for 0.7 seconds and release to switch between your body and drone. Hold Y and push the left stick up to bring the camera closer or down to back out. D-pad left and keyboard B also board or leave a vehicle. A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
+**Controller.** Tap Y beside a free vehicle to board it, or tap Y while riding to get off. Elsewhere a tap switches first and third person. When eligible, hold Y for 0.7 seconds and release to switch between your body and drone. Hold Y and push the left stick up to bring the camera closer or down to back out. D-pad left and keyboard B also board or leave a vehicle. A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
 Tap RB to toggle auto-lock in a body or a drone. Hold RB for 180 ms to acquire a nearby enemy. The right stick moves the reticle within
 the selected target. Releasing the stick leaves it in place. While focused on a screen, tilt the left stick to look around and release it to recenter the view. Click the stick to toggle an extra 2× zoom. It combines with LT for up to 5× and resets when you leave the screen. RT presses or holds
 at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets or moves between screens. On the east-side tabletop radio, D-pad up/down selects a station and A or RT tunes it for the room. B or RB leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
@@ -111,7 +114,7 @@ npm run rax:rig
 This runs the Electron AC app's dedicated test mode against production. Each
 pane has its own renderer and persistent player identity, and both join one newly
 generated room. Click a pane to control it; Escape releases the mouse so you
-can click the other. V switches that client's camera. The native Test menu
+can click the other. Scroll to adjust that client's camera. The native Test menu
 reloads both clients (Cmd-R) or focuses the left/right client (Cmd-1/Cmd-2).
 Closing the window disconnects both clients and exits the test app.
 Slab tiles the pair as one window with Cmd-Option-T; Cmd-Option-arrow moves

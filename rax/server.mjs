@@ -170,7 +170,7 @@ const assets = new Map([
     'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'death-reel', 'demo-camera', 'reel-format', 'reel-player',
-    'boss-shape', 'wrist-share', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
+    'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'kidlisp-wall', 'roz-wallpaper',
     'screen-lod',
     'ball', 'bowl-soccer', 'soccer-panels',
@@ -2088,7 +2088,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           opened.bowlBall = createBowlSoccer(opened.match);
           opened.match.soccer = true;
           const mode = process.env.RAX_BOWL_WRIST;
-          opened.match.wristMode = mode === 'pickup' || mode === 'off' ? mode : 'attached';
+          opened.match.wristMode = mode === 'attached' || mode === 'off' ? mode : 'pickup';
           opened.match.setObjects(store.objects(key));
         }
         opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));

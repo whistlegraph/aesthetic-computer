@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-wrist-'));
+process.env.RAX_BOWL_WRIST='attached';
 const app = createRaxServer({ stateDir, guests: true, listHandles: async () => [] });
 let browser;
 try {

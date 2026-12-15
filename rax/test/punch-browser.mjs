@@ -1,3 +1,4 @@
+import { scrollCamera } from './camera-wheel.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-punch-'));
+process.env.RAX_BOWL_WRIST = 'attached';
 const app = createRaxServer({oneRoom:false, guests:true, stateDir:dir, listHandles:async () => []});
 let browser;
 try {
@@ -39,7 +41,7 @@ try {
   const squeeze = async (index, value) => page.evaluate(([i,v]) => padButton(i,v), [index,value]);
   for (const [index, side, firstPerson] of [[7,1,false]]) { // (RT only: LT no longer punches, 2026-12-06)
     if (!firstPerson) {
-      await page.keyboard.press('KeyV');
+      await scrollCamera(page);
       await page.waitForFunction(() => raxDebug().third);
     }
     await squeeze(index, .45);
