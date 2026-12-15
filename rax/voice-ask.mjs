@@ -73,8 +73,8 @@ export class WakeListener {
 export class VoiceAsk {
   // onChange: (on) → whenever listening starts or stops (client.mjs holds the recording open only then).
   // onIdle: () → listening ended itself after IDLE_MS without the wake word (`heard()` puts that off).
-  constructor({ listener, native = null, storage = globalThis.localStorage, onChange = () => {}, onIdle = () => {}, idleMs = IDLE_MS, timers = { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) } } = {}) {
-    Object.assign(this, { listener, native, storage, onChange, onIdle, idleMs, timers });
+  constructor({ listener, native = null, storage = globalThis.localStorage, onWords = () => {}, onChange = () => {}, onIdle = () => {}, idleMs = IDLE_MS, timers = { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) } } = {}) {
+    Object.assign(this, { listener, native, storage, onWords, onChange, onIdle, idleMs, timers });
     this.idle = null;
     this.wanted = this.read('rax:voice') === 'on';
     this.cloud = this.read('rax:voice-cloud') === '1';
@@ -92,6 +92,7 @@ export class VoiceAsk {
   interim(now) { return this.on && this.words && now - this.wordsAt < WORDS_MS ? this.words : ''; }
   hearing(text) {
     const words = String(text || '').trim().replace(/\s+/g, ' ');
+    if (words) this.onWords(words); // render the complete line before shortening the meter label
     this.words = words.length > WORDS_CHARS ? '…' + words.slice(-WORDS_CHARS) : words;
     this.wordsAt = performance.now();
   }
@@ -183,6 +184,7 @@ export class VoiceAsk {
       return;
     }
     rec.onresult = (e) => {
+      if (this.rec !== rec || !this.on) return;
       let text = '';
       for (const result of e.results) text += ' ' + (result[0]?.transcript || '');
       this.hearing(text);

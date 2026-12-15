@@ -7564,17 +7564,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (speech && (speechAnchor || liveCamera)) {
       const point = speechAnchor?.point ?? { x: 0, y: .3, depth: 1 };
       const unit = Math.max(1, Math.round(Math.min(W / 105, H / 80)));
-      markSpeech(point, speechAnchor?.headSize ?? 0, liveCamera ? unit : Math.max(hud.unit, Math.min(unit, hud.unit + 1)));
+      markSpeech(point, speechAnchor?.headSize ?? 0, liveCamera ? unit : Math.max(hud.unit, Math.round(Math.min(W, H) / 140)));
     }
     function markSpeech(point, headSize, u) {
       const x = Math.round(point.x * W / 2);
       const y = Math.round((point.y + .32 * headSize * projector.sy / point.depth) * H / 2) + 4 * u;
-      const width = Math.floor((liveCamera ? W - 2 * hud.safeX : W * .52) / u) - 8;
+      const width = Math.floor((liveCamera ? W - 2 * hud.safeX : W * .64) / u) - 8;
       const rows = speechRows(speech, width);
       const widths = rows.map(row => row.at(-1).x + row.at(-1).w);
       const w = (Math.max(...widths) + 6) * u;
       const h = (rows.length * 11 + 3) * u;
-      markers.push({ id: 'own-speech', mesh: model(({ rect, small }) => {
+      markers.push({ id: 'own-speech', mesh: model(({ rect, text }) => {
         rect(-x - w / 2 - u, y - u, 0.000006, w, h, speech.shade);
         rect(-x - w / 2, y, 0.000004, w, h, speech.back);
         rows.forEach((row, k) => {
@@ -7583,8 +7583,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           for (const { ch, x: offset, w, current, lit, ink } of row) {
             const cx = left + (offset + w / 2) * u;
             if (current) rect(-cx - (w + 1) * u / 2, top - 9 * u, .000003, (w + 1) * u, 10 * u, lit ? ink : speech.shade);
-            if (!lit) small(ch, cx + u, top - u, .000002, u, speech.shade);
-            small(ch, cx, top, 0, u, lit ? speech.shade : current ? PAPER : ink);
+            if (!lit) text(ch, cx + u, top - u, .000002, u, speech.shade, true);
+            text(ch, cx, top, 0, u, lit ? speech.shade : current ? PAPER : ink, true);
             if (current) rect(-cx - (w + 1) * u / 2, top - 10 * u, 0, (w + 1) * u, u, ink);
           }
         });

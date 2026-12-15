@@ -3,6 +3,7 @@
 # Alongside this file: ff1-voice.py, zipformer/{encoder,decoder,joiner}.onnx,
 # zipformer/tokens.txt (streaming-zipformer-en-2023-06-26, int8, left-128), lib/
 # containing sherpa-onnx 2.0.4, NumPy and websocket-client for the device Python.
+# Optional quiet final pass: ggml-base.en.bin and pywhispercpp 1.5.1 in lib/.
 # Run as feralfile. --start listens now, otherwise hold R3 for 1.2 seconds.
 set -eu
 cd "$(dirname "$0")"

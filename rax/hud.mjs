@@ -1,6 +1,6 @@
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { HOLD_MS } from './controller.mjs';
-import { smallWidth, tint } from './paint.mjs';
+import { tint } from './paint.mjs';
 
 export const SPEECH_HOLD = .95;
 // Lower subtitles still follow only audible words.
@@ -43,12 +43,12 @@ export function speechRows(speech, width) {
   for (let i = start; i < Math.min(start + 3, speech.words.length); i++) {
     const word = speech.words[i].w;
     if (typeof word !== 'string' || !word.trim()) continue;
-    const gap = smallWidth(' ') + 1;
-    if (used && used + gap + smallWidth(word) > width) { rows.push([]); used = 0; }
+    const gap = 6;
+    if (used && used + gap + 6 * Array.from(word).length - 1 > width) { rows.push([]); used = 0; }
     if (used) used += gap;
     let j = 0;
     for (const ch of word) {
-      const w = smallWidth(ch);
+      const w = 5; // font_1 advances six pixels including the space after the ink
       if (used && used + w > width) { rows.push([]); used = 0; }
       const current = i === speech.index;
       const lit = current && j === speech.letter;

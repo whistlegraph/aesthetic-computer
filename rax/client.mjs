@@ -6519,7 +6519,11 @@ if (ff1Player && !secondPlayer) Object.defineProperty(window, 'raxFF1Voice', {
 const voiceTape = ff1Player ? null : new VoiceTape({ stream: () => macMic?.session?.stream || null });
 const voiceAsk = ff1Player ? null : new VoiceAsk({
   native: macMic && window.webkit?.messageHandlers?.acCaptions ? macMic : null,
-  onChange: on => { if (on) void voiceTape.open(); else voiceTape.close(); },
+  onWords: showMicWords,
+  onChange: on => {
+    if (on) void voiceTape.open();
+    else { voiceTape.close(); liveSpeech.clear(); }
+  },
   onIdle: () => { sfx.aeselSleep(); voiceCaption = null; aeselNote('Voice off (idle)'); },
   listener: new WakeListener({
     onWake: () => { voiceAsk.heard(); sfx.aeselHeard(); voiceTape.mark(); voiceCaption = { text: 'aesel', until: performance.now() + 8000 }; },
@@ -6583,10 +6587,12 @@ function syncMic() {
     micEvents = openFF1Mic(micGrant, level => { micLevel = level; }, acceptCaption);
   }
 }
+function showMicWords(text) {
+  if (micVisible() && typeof text === 'string' && text.trim()) liveSpeech.hear(text);
+}
 function acceptCaption(detail) {
-  const text = typeof detail?.text === 'string' ? detail.text.trim() : '';
-  if (micVisible() && text) liveSpeech.hear(text);
-  voiceAsk?.caption(detail);
+  if (voiceAsk?.native && voiceAsk.on) voiceAsk.caption(detail);
+  else showMicWords(detail?.text); // push-to-talk and FF1 mixer captions
 }
 window.addEventListener('ac:caption', ({detail}) => acceptCaption(detail));
 window.addEventListener('blur', () => { if (micTalkAt) { micTalkAt = 0; macMic?.talk(false); } });

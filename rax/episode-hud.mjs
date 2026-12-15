@@ -1,5 +1,6 @@
 import { episodeSpeaker, subtitleInks } from './episode-speech.mjs';
 import { glyphs } from './chunky-font.mjs';
+import { glyphRows } from './handle-font.mjs';
 // Phrase boundaries follow the recorded performances, relative to each room cue.
 const dialogue = {
   roof: [2.35, [0, 'Who put a skatepark on the roof?']],
@@ -92,19 +93,24 @@ const WORD_INKS = [0xff9a76, 0xffe066, 0x8ff0a4, 0x80d9ff, 0xc9a7ff, 0xff8fc7];
 const wordInk = (i) => WORD_INKS[((i % WORD_INKS.length) + WORD_INKS.length) % WORD_INKS.length];
 const shade = (c, k) => (Math.round((c >> 16 & 255) * k) << 16) | (Math.round((c >> 8 & 255) * k) << 8) | Math.round((c & 255) * k);
 
-// MatrixChunky glyphs in the same coordinates as the room HUD and the tape.
+// Spoken captions share font_1 with the handle. Its ten rows start at the
+// top of the line and bit zero is the left edge. Episode art keeps its font.
+const speechGlyphs = Object.fromEntries(Object.entries(glyphRows).map(([ch, rows]) =>
+  [ch, [6, 10, 0, -2, 6, rows]]));
 export function episodeInk(width, height, graphics, rect) {
   if (graphics?.stamp) stampInk(width, height, graphics.stamp, rect);
   if (!graphics?.text) return;
-  const letters = (text) => Array.from(text.replaceAll('’', "'"), (c) => glyphs[c] || glyphs['?']);
+  const sung = Number.isInteger(graphics.said);
+  const font = sung ? speechGlyphs : glyphs;
+  const letters = (text) => Array.from(text.replaceAll('’', "'"), c => font[c] || font['?']);
+  const bit = col => sung ? 1 << col : 128 >> col;
   const measure = (text) => letters(text).reduce((sum, ch) => sum + ch[4], 0);
   const words = graphics.text.split(/\s+/);
   // Live chat gets one short phrase at a time. Keep word indices global
   // so the highlight and colors carry across phrase boundaries.
-  const sung = Number.isInteger(graphics.said);
-  const unit = sung ? Math.max(1, Math.round(Math.min(width, height) / 360))
+  const unit = sung ? Math.max(1, Math.round(Math.min(width, height) / 180))
     : Math.min(height / 75, width / 92);
-  const maxWidth = width * (sung ? .48 : .87);
+  const maxWidth = width * (sung ? .76 : .87);
   let lines = [graphics.text], firstWord = 0;
   if (sung) {
     const space = measure(' ');
@@ -161,12 +167,12 @@ export function episodeInk(width, height, graphics, rect) {
         const ink = !sung ? plain : word > graphics.said ? 0x8d8798 : word === graphics.said ? 0xfffdf4 : wordInk(word);
         for (let row = 0; row < h; row++) {
           for (let col = 0; col < w; ) {
-            if (!(rows[row] & (128 >> col))) {
+            if (!(rows[row] & bit(col))) {
               col++;
               continue;
             }
             const start = col++;
-            while (col < w && rows[row] & (128 >> col)) col++;
+            while (col < w && rows[row] & bit(col)) col++;
             rect(
               x + (dx + start) * size - edge,
               top + (line * 10 + 8 - h - dy + row) * size - edge,

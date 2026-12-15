@@ -68,6 +68,10 @@ try {
       await page.evaluate(t => window.recogniser.hear(t), hearing);
     }
     assert.equal(await page.evaluate(() => window.rax.state().voice.words), hearing);
+    await page.waitForFunction(t => document.querySelector('#game + [aria-live]')?.textContent.endsWith(t), hearing,
+      { timeout: 3000 });
+    assert.equal(await page.evaluate(t => window.rax.state().said.some(s => s.text.includes(t)), hearing), false,
+      'interim speech shares the subtitle renderer without entering chat');
     await page.waitForTimeout(200);
     if (shots) await page.screenshot({ path: join(shots, `voice-hot-${mode.replace(' ', '-')}.png`), clip: { x: 0, y: 300, width: 320, height: 100 } });
     const hot = await page.evaluate(() => window.rax.state().voice.level);

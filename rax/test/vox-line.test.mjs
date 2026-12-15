@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { voiceFrom, voiceLine } from '../vox-line.mjs';
 import { voxWordAt, voxTokenize, voxWords } from '../../system/public/aesthetic.computer/lib/vox.mjs';
 import { episodeInk } from '../episode-hud.mjs';
-import { captionShape } from '../film/overlay.mjs';
+import { glyphRows } from '../handle-font.mjs';
 
 const text = 'hello there rax';
 const alignment = {
@@ -52,7 +52,7 @@ test('a sung subtitle plates the word being said and greys the words to come', (
   for (const ink of [0xff9a76, 0xfffdf4, 0x8d8798, 0x4d431f]) assert.ok(inks.has(ink));
 });
 
-test('spoken chat uses half the reel line scale without resizing episode dialogue', () => {
+test('spoken chat doubles the pixel scale and keeps episode dialogue unchanged', () => {
   for (const [width, height] of [[1080, 1920], [1280, 720], [390, 800], [320, 180]]) {
     const letterSize = (graphics) => {
       const strokes = [];
@@ -62,25 +62,37 @@ test('spoken chat uses half the reel line scale without resizing episode dialogu
       });
       return Math.min(...strokes);
     };
-    const reel = captionShape('watch this.', width, height).size;
-    for (const said of [-1, 0, 1]) assert.equal(letterSize({ said }), reel / 2);
+    const unit = Math.max(1, Math.round(Math.min(width, height) / 180));
+    for (const said of [-1, 0, 1]) assert.equal(letterSize({ said }), unit);
     assert.equal(letterSize({}), Math.min(height / 75, width / 92));
   }
 });
 
-test('long live captions stay on one narrow line and follow the active word', () => {
+test('long live captions stay on one line and follow the active word', () => {
   const words = Array(18).fill('hello');
   for (const [width, height] of [[320, 180], [390, 800], [1280, 720], [1080, 1920]]) {
-    const unit = Math.max(1, Math.round(Math.min(width, height) / 360));
-    for (const said of [0, 8, 17]) {
+    const unit = Math.max(1, Math.round(Math.min(width, height) / 180));
+    for (const said of [0, 6, 8, 17]) {
       const inks = new Set();
       episodeInk(width, height, { text: words.join(' '), said }, (x, y, w, h, color) => {
-        assert(x >= width * .26 - 2 * unit && x + w <= width * .74 + 2 * unit);
+        assert(x >= width * .12 - 2 * unit && x + w <= width * .88 + 2 * unit);
         assert(y >= height * .86 - 7 * unit && y + h <= height * .86 + 7 * unit);
         inks.add(color);
       });
       assert.ok(inks.has(0xfffdf4), 'current word remains visible');
-      assert.equal(inks.has(0x8d8798), said !== 17);
+      // The last word on each page has no following grey word.
+      const perPage = Math.floor((width * .76 / unit + 6) / 36);
+      assert.equal(inks.has(0x8d8798), said !== 17 && (said + 1) % perPage !== 0);
     }
   }
+});
+
+test('spoken text paints the handle font in its native bit order', () => {
+  const rows = Array(10).fill(0);
+  episodeInk(640, 360, { text: 'f', said: 0 }, (x, y, w, h, color) => {
+    if (color !== 0xfffdf4) return;
+    const row = Math.round((y - (360 * .86 - 10)) / 2);
+    rows[row] |= ((1 << (w / 2)) - 1) << ((x - 314) / 2);
+  });
+  assert.deepEqual(rows, glyphRows.f);
 });

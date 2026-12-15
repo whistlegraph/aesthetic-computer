@@ -24,9 +24,34 @@ HERE = Path(__file__).resolve().parent
 FRAME = 1280  # 40 ms, mono s16le, 16 kHz
 
 
+class QuietSpeech:
+    """Optional local second pass for short, quiet utterances only."""
+    def __init__(self, path):
+        import _pywhispercpp as w
+        self.w = w
+        self.ctx = w.whisper_init_from_file_with_params(str(path), w.whisper_context_default_params())
+        self.params = p = w.whisper_full_default_params(w.WHISPER_SAMPLING_GREEDY)
+        p.no_context = p.no_timestamps = p.single_segment = p.suppress_nst = True
+        p.print_progress = p.print_realtime = p.print_timestamps = False
+        p.temperature_inc = 0
+        p.n_threads = 4
+        p.language = 'en'
+
+    def read(self, pcm):
+        samples = np.frombuffer(pcm, dtype='<i2').astype(np.float32)
+        samples /= max(1, np.abs(samples).max()) * 1.25
+        w = self.w
+        if w.whisper_full(self.ctx, self.params, samples, samples.size):
+            return ''
+        return ' '.join(w.whisper_full_get_segment_text(self.ctx, i).decode(errors='replace')
+                        for i in range(w.whisper_full_n_segments(self.ctx))).strip().lower()
+
+
 class Recognizer:
     """Incremental captions, with one final line after the speech endpoint."""
     def __init__(self):
+        path = HERE / 'ggml-base.en.bin'
+        self.quiet = QuietSpeech(path) if path.is_file() else None
         model = HERE / 'zipformer'
         self.engine = sherpa_onnx.OnlineRecognizer.from_transducer(
             tokens=str(model / 'tokens.txt'), encoder=str(model / 'encoder.onnx'),
@@ -39,20 +64,45 @@ class Recognizer:
     def reset(self):
         self.stream = self.engine.create_stream()
         self.last = ''
+        self.envelope = .001
+        self.above_floor = 0
+        self.phrase = bytearray()
         self.peak = 0
         self.stream.accept_waveform(16000, np.zeros(3200, dtype=np.float32))
 
     def feed(self, pcm):
         samples = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768
         db = 10 * math.log10(max(1e-12, float(np.mean(samples * samples))))
-        self.peak = max(self.peak, min(8, max(0, math.ceil(8 * (db + 66) / 30))))
-        self.stream.accept_waveform(16000, samples)
+        self.peak = max(self.peak, min(8, max(0, math.ceil(8 * (db + 72) / 36))))
+        self.above_floor += int(db >= -70)
+        if self.quiet and self.phrase is not None:
+            if db > -38 or len(self.phrase) >= 12 * 32000:
+                self.phrase = None
+            else:
+                self.phrase.extend(pcm)
+        # Only adjust the ASR copy. Fast attack prevents clipping on a loud
+        # syllable, with a one-second release between words.
+        self.envelope = max(float(np.abs(samples).max()), self.envelope * .96)
+        gain = min(128., .85 / max(.00001, self.envelope))
+        self.stream.accept_waveform(16000, samples * gain)
         if not self.engine.is_ready(self.stream):
             return
         self.engine.decode_stream(self.stream)
         text = self.engine.get_result(self.stream).strip().lower()
         final = self.engine.is_endpoint(self.stream)
+        # Suppress noise-only guesses without gating consonants out of the audio.
+        if self.above_floor < 3:
+            text = ''
         if final:
+            if text and self.phrase and self.above_floor >= 5:
+                # The streaming model often hears a whispered "easel" as
+                # "chisel". Recheck the unmodified signal, without a prompt.
+                second = self.quiet.read(self.phrase)
+                if second and (second.startswith(('easel', 'aesel')) or
+                               not text.startswith(('easel', 'aesel'))):
+                    text = second
+            self.phrase = bytearray()
+            self.above_floor = 0
             self.engine.reset(self.stream)
         if text and (text != self.last or final):
             self.last = '' if final else text
