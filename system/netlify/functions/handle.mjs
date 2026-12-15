@@ -120,6 +120,9 @@ async function handleRequest(event, context, claimed) {
           message: "Missing query parameter: for (or use ?count=true)",
         });
       }
+      if (id === "all" && includeColors) {
+        return respond(200, await handleFor(id, "aesthetic", true));
+      }
       const result = await handleFor(id);
 
       if (typeof result === "string") {

@@ -12,7 +12,7 @@ assert.ok(template.includes(js));
 // opaque iframe whose container may grow after validation or interaction.
 const widget = `<main><section class="_prompt-box-outer"><header id="screen-header"><h1>Aesthetic.Computer</h1></header>
 <form><label>Email <input name="email" type="email"></label><button data-action-button-primary>Continue</button></form>
-<p>Create account</p><p>OR</p><button data-provider="google">Continue with Google</button>
+<p><a href="/u/signup/identifier">Create account</a></p><p>OR</p><button data-provider="google">Continue with Google</button>
 <button data-provider="apple">Continue with Apple</button><div id="challenge"></div></section></main>`;
 // Auth0 resolves the Liquid branch before delivering HTML. Exercise the
 // taller Rax variant here, including its heading inside the measured stage.
@@ -28,7 +28,20 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage();
   await page.route('**/*', (r) => r.abort());
+  await page.route('**/handle?for=all&colors=true', (r) => r.fulfill({ json: {
+    handles: ['@jo', '@ida', '@bean', '@piano', '@map', '@bird', '@rose', '@fern'],
+    colors: { '@jo': [{ r: 14, g: 15, b: 16 }, { r: 250, g: 0, b: 7 }] },
+  } }));
   await page.setContent(html);
+  const crowd = page.locator('.ac-signup-crowd');
+  await crowd.locator(':scope > span > span:nth-child(2)').first().waitFor({state:'attached'});
+  assert.equal(await crowd.getAttribute('aria-hidden'), 'true');
+  assert.deepEqual(await crowd.locator(':scope > span:first-child > span:first-child > span').evaluateAll(
+    letters => letters.map(el => getComputedStyle(el).color)
+  ), ['rgb(14, 15, 16)', 'rgb(250, 0, 7)', 'rgb(90, 220, 140)']);
+  assert.match(await crowd.locator(':scope > span > span > span').first().evaluate(e => getComputedStyle(e).textShadow), /0.35.*1px 1px 0px/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await crowd.evaluate(e => e.getAnimations({subtree:true}).length), 0);
   assert.equal(await page.locator('#rax-pair-mark svg').getAttribute('aria-label'), 'raX.ac');
   assert.ok(!template.includes('ext-rax-drone'));
   await page.locator('input').fill('test@example.invalid');

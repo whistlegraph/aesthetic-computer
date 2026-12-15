@@ -19,11 +19,18 @@ export const ISSUER = "https://aesthetic.computer";
 export const TOKEN_PREFIX = "act_";
 
 // The products a connector can be linked to.
+const games = {
+  name: "Aesthetic.Computer", home: "https://aesthetic.computer/oskie/",
+  permissions: ["Read your handle", "Create and edit your games", "Publish games when you ask"],
+};
 export const RESOURCES = {
-  "https://notepaint.art/mcp": { name: "notepaint", home: "https://notepaint.art", permissions: "paint, and spend your Braincells when it does" },
-  "https://aesthetic.computer/mcp/ac": { name: "Aesthetic.Computer", home: "https://aesthetic.computer/oskie/", permissions: "read your AC handle, create and edit your game projects, and publish games when you ask" },
-  "https://mcp.aesthetic.computer": { name: "Aesthetic.Computer", home: "https://aesthetic.computer/oskie/", permissions: "read your AC handle, create and edit your game projects, and publish games when you ask" },
-  "https://mcp.aesthetic.computer/": { name: "Aesthetic.Computer", home: "https://aesthetic.computer/oskie/", permissions: "read your AC handle, create and edit your game projects, and publish games when you ask" },
+  "https://notepaint.art/mcp": {
+    name: "notepaint", home: "https://notepaint.art",
+    permissions: ["Paint with your account", "Spend your Braincells on paint"],
+  },
+  "https://aesthetic.computer/mcp/ac": games,
+  "https://mcp.aesthetic.computer": games,
+  "https://mcp.aesthetic.computer/": games,
 };
 
 const CODE_MS = 10 * 60 * 1000;

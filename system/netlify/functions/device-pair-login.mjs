@@ -19,7 +19,11 @@ export async function handler(event) {
 <style>
 /* The shared card (auth0/page.css) carries the look. These are this page's
    own hooks: the script sets #status's class to err, ok or nothing. */
-.identity{display:block;margin:0 0 12px;font-size:.83rem;color:#5f5c56;text-decoration:none}
+@font-face{font-family:Berkeley;src:url('/type/webfonts/BerkeleyMonoVariable-Regular.woff2') format('woff2');font-display:swap}
+.ac-card{font:16px/1.45 Berkeley,Menlo,monospace}
+.ac-card .identity{display:block;margin:0 0 12px;font-size:21px;color:var(--font-default-color);text-decoration:none}
+.ac-card h1{font-family:Processing,monospace;font-weight:400}
+.ac-card button{font-weight:400}
 #status{min-height:1.45em;margin:20px 0 0;font-weight:600;overflow-wrap:anywhere}
 #status:empty{display:none}
 #status .step{display:block;margin-top:8px;font-weight:400;color:var(--font-default-color)}

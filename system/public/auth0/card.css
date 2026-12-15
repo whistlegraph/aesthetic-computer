@@ -12,6 +12,11 @@
   --secondary-button-text-color: #202019;
   --base-focus-color: #a32770;
   --ac-pink: #ff3fa4;
+  --ac-action: #ff78ba;
+  --ac-action-hover: #ff94c9;
+  --ac-action-pressed: #ff65ad;
+  --ac-action-ink: #34132c;
+  --ac-action-edge: #ac195f;
 }
 body {
   --page-background-color: #eee9df;
@@ -38,7 +43,44 @@ body {
   --logo-height: 64px;
 }
 
+/* Codes need a distinct zero and consistent character widths across sign-in pages. */
+:root { --ac-code-font: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+.ac-code, #ac-login-stage input:is([name="code"], [name="otp"], [autocomplete="one-time-code"]),
+.ac-card input[autocomplete="one-time-code"], #check input[inputmode="numeric"] {
+  font-family: var(--ac-code-font) !important;
+  font-weight: 400 !important;
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+#ac-login-stage input:is([name="code"], [name="otp"], [autocomplete="one-time-code"]),
+.ac-card input[autocomplete="one-time-code"] {
+  font-size: 20px !important;
+  letter-spacing: .08em;
+}
+.ac-card input[autocomplete="one-time-code"]::placeholder { font-size: 16px; letter-spacing: normal; }
+
 /* Account cards include device sign-in, consent and CLI callbacks. */
 .ac-card :is(button, .ac-button) { box-shadow: var(--ac-button-shadow); }
 .ac-card input:not([type=hidden], [type=checkbox], [type=radio]),
 .ac-card :is(button, .ac-button):active { box-shadow: var(--ac-field-shadow); }
+
+/* Shared by the phone pairing header and its hosted sign-in badge. */
+.rax-band, #rax-pair-mark {
+  background-color: #e6daff;
+  --raxmark-r: #942568;
+  --raxmark-dot: #bd1265;
+  --raxmark-shadow: #36204942;
+  --raxmark-x: #ce214a;
+  --raxmark-y: #007344;
+  --raxmark-z: #284fc5;
+  --raxmark-a: #48318b;
+  --raxmark-a-b1: #00745d;
+  --raxmark-a-b3: #ad2959;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rax-band, #rax-pair-mark { animation: rax-band 16s ease-in-out infinite alternate; }
+}
+@keyframes rax-band {
+  0% { background-color: #e6daff; }
+  50% { background-color: #c8f5f0; }
+  100% { background-color: #ffe1eb; }
+}

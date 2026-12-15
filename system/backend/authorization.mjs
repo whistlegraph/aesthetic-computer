@@ -250,18 +250,29 @@ export async function getHandleOrEmail(sub) {
 
 // Connects to the Redis cache or MongoDB database to obtain a user's handle
 // from their ID (across tenants).
-export async function handleFor(id, tenant = "aesthetic") {
+export async function handleFor(id, tenant = "aesthetic", includeColors = false) {
   // const time = performance.now();
 
   if (id === "all") {
     // 📖 Get an aggregate list of all handles.
     const database = await connect();
-    const collection = database.db.collection("@handles");
-    const randomHandles = await collection
-      .aggregate([{ $sample: { size: 100 } }, { $project: { handle: 1 } }])
-      .toArray();
-    await database.disconnect();
-    return randomHandles.map((doc) => "@" + doc.handle);
+    try {
+      const projection = includeColors ? { _id: 0, handle: 1, colors: 1 } : { _id: 0, handle: 1 };
+      const rows = await database.db.collection("@handles")
+        .aggregate([{ $sample: { size: 100 } }, { $project: projection }])
+        .toArray();
+      const handles = rows.map((doc) => "@" + doc.handle);
+      if (!includeColors) return handles;
+      const colors = {};
+      for (const row of rows) {
+        if (Array.isArray(row.colors) && row.colors.length) {
+          colors["@" + row.handle] = row.colors.map(c => c && { r: c.r, g: c.g, b: c.b });
+        }
+      }
+      return { handles, colors };
+    } finally {
+      await database.disconnect();
+    }
   } else {
     // 🙆 Get a specific user handle.
     if (tenant === "sotce" && !id.startsWith("sotce-")) id = "sotce-" + id;

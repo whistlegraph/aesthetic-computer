@@ -77,11 +77,11 @@ try {
   await button.waitFor();
   assert.equal(page.url(), base + '/pair');
   assert.equal(await page.locator('#number').isVisible(), false);
-  await page.getByText('@jo on FF1').waitFor();
+  await page.getByText('@jo ↔ FF1 Art Computer').waitFor();
   async function checkHandle() {
     assert.equal(await page.locator('.ac-handle').evaluate(e => getComputedStyle(e).fontSize),
       await page.locator('#say').evaluate(e => getComputedStyle(e).fontSize));
-    assert.deepEqual(await page.locator('#say span span').evaluateAll(l => l.map(e => getComputedStyle(e).color)),
+    assert.deepEqual(await page.locator('#say .ac-handle > span').evaluateAll(l => l.map(e => getComputedStyle(e).color)),
       JO.map(({ r, g, b }) => `rgb(${r}, ${g}, ${b})`));
   }
   await checkHandle();
@@ -90,12 +90,17 @@ try {
   assert.equal(await page.locator('h1 .rax-mark').getAttribute('aria-label'), 'raX.ac');
   assert.ok(await page.locator('#say').evaluate(line => line.offsetHeight < 40), 'handle and screen share a line');
   assert.equal(await page.locator('h1').innerText(), '');
-  assert.equal(await page.locator('footer a').innerText(), 'Aesthetic.Computer');
+  assert.equal(await page.locator('footer a').innerText(), 'AC');
   // The letters end on pixel row 8 of 12, leaving three rows for descenders and padding.
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    assert.equal(await button.locator('span').innerText(), 'Pair with');
-    assert.equal(await badge.evaluate(c => getComputedStyle(c).color), 'rgb(255, 255, 255)');
+    assert.ok(await page.locator('footer').evaluate(e => e.clientHeight < 2 * parseFloat(getComputedStyle(e).lineHeight) && e.scrollWidth <= e.clientWidth));
+    assert.equal(await button.locator('span canvas').textContent(), 'Pair with');
+    assert.equal(await button.locator('span canvas').evaluate(e => e.getBoundingClientRect().top),
+      await badge.evaluate(e => e.getBoundingClientRect().top));
+    assert.equal(await badge.evaluate(c => getComputedStyle(c).color), 'rgb(52, 19, 44)');
+    assert.ok(await button.evaluate(b => b.clientHeight >= 44 && b.scrollWidth <= b.clientWidth));
+    assert.ok(await page.locator('h1').evaluate(e => e.scrollWidth <= e.clientWidth));
     const delta = await badge.evaluate(canvas => {
       const marker = document.createElement('i');
       marker.style.display = 'inline-block';
@@ -145,7 +150,7 @@ try {
     await page.locator('#say .next').waitFor();
     assert.equal(await page.locator('#say .next').evaluate(e => getComputedStyle(e).display), 'block');
     assert.doesNotMatch(await page.locator('#say').innerText(), /aesthetic/i);
-    assert.equal(await page.locator('footer .ac-dot').textContent(), '.');
+    assert.ok(await page.locator('footer').evaluate(e => e.getBoundingClientRect().top > document.querySelector('main').getBoundingClientRect().bottom));
   }
   mode = 'device';
   await page.goto(base + '/pair#9411');

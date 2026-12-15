@@ -82,30 +82,45 @@ function page(title, body, status = 200) {
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title>
 <link rel="stylesheet" href="/auth0/page.css">
 <style>
-/* The shared card (auth0/page.css) carries the look; the script sets
-   #status's class to dim or err. */
-.dim{font-size:.83rem;color:#5f5c56}.err{color:#b3261e;font-weight:600}
-#signin input{margin-top:12px}#status{margin:20px 0 0}#status:empty{display:none}
+.ac-card{font:16px/1.45 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.ac-card h1{margin:10px 0 16px;font:600 21px/1.3 ui-monospace,Menlo,monospace}
+.dim{font-size:14px;color:#5f5c56}.err{color:#b3261e}
+.ac-card p{margin:10px 0}
+.ac-card ul{width:fit-content;max-width:100%;text-align:left;font-size:15px;margin:0 auto;padding-left:1.25em}
+.ac-card li::marker{color:#a32770}
+.ac-card .identity{font-size:21px}
+.ac-card #as{margin-bottom:4px}
 #cells img{vertical-align:-2px}
+#cells{margin-top:0}
+#status:empty{display:none}
+#signin input{margin-top:12px}
+.ac-card .options{display:flex;justify-content:space-evenly;flex-wrap:wrap;margin:8px 0 -8px}
+.ac-card .options button{width:auto;min-height:44px;margin:0;padding:6px;border:0;box-shadow:none;background:none;color:var(--link-color);font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:3px}
 </style></head><body class="ac-page"><main class="ac-card">${body}</main></body></html>`,
   };
 }
 
 export function linkPage({ client, product, request }) {
   const host = new URL(client.redirect).host;
+  const brand = product.name === "Aesthetic.Computer"
+    ? 'Aesthetic<span class="ac-dot">.</span>Computer' : escape(product.name);
   return page(`Link ${product.name}`, `
-<h1>Link ${escape(client.name)} to your AC account</h1>
-<p><b>${escape(client.name)}</b> wants to use <b>${escape(product.name)}</b> as you: ${escape(product.permissions)}.</p>
-<p class="dim">It will return to ${escape(host)}. It can't reach the rest of your AC account.</p>
-<section id="who" hidden><p id="as"></p><p id="cells" class="dim" hidden><img src="/aesthetic.computer/braincell.svg" alt="" width="14" height="14"> <span id="count"></span><span id="more" hidden> · <a href="/braincells" target="_blank" rel="noopener">get braincells</a></span></p><button class="go" id="approve">Link</button><button class="secondary" id="other">Use another account</button></section>
+<div class="identity">${brand}</div>
+<h1>Link <bdi>${escape(client.name)}</bdi>?</h1>
+<ul aria-label="Access requested">${product.permissions.map(line => `<li>${escape(line)}</li>`).join("")}</ul>
+<p class="dim">Returns to <bdi>${escape(host)}</bdi></p>
+<section id="who" hidden><p id="as"></p><p id="cells" class="dim" hidden><img src="/aesthetic.computer/braincell.svg" alt="" width="14" height="14"> <span id="count"></span><span id="more" hidden> · <a href="/braincells" target="_blank" rel="noopener">get braincells</a></span></p><button class="go" id="approve">Link</button></section>
 <section id="signin" hidden>
-  <p class="dim">Sign in with AC</p>
-  <input id="email" type="email" autocomplete="email" placeholder="email">
-  <button class="go" id="send">Send a code</button>
-  <div id="codebox" hidden><input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="six digit code"><button class="go" id="verify">Sign in</button></div>
+  <input id="email" type="email" autocomplete="email" aria-label="Email" placeholder="Email">
+  <button class="go" id="send">Email me a code</button>
+  <div id="codebox" hidden><input id="code" inputmode="numeric" autocomplete="one-time-code" aria-label="Six-digit code" placeholder="Six-digit code"><button class="go" id="verify">Sign in</button></div>
 </section>
-<button class="secondary" id="deny">Cancel</button>
-<p id="status" class="dim"></p>
+<div class="options">
+  <button id="other" hidden>Switch account</button>
+  <button id="change" hidden>Change email</button>
+  <button id="deny">Cancel</button>
+</div>
+<p id="status" role="status" class="dim"></p>
 <script type="application/json" id="request">${JSON.stringify(request).replace(/</g, "\\u003c")}</script>
 <script type="module">
 import { otpSignIn } from "/aesthetic.computer/lib/auth0-otp.mjs";
@@ -139,7 +154,7 @@ async function show() {
     try {
       const { handle, braincells } = await link("whoami");
       const name = Object.assign(document.createElement("span"), { className: "ac-handle", textContent: handle });
-      $("as").replaceChildren("Signed in as ", name);
+      $("as").replaceChildren(name);
       // Colours only, and never in the way: the name is already on the page, and a
       // failed load must not stop this script, which is the whole consent step.
       import("/auth0/handle.mjs").then((m) => m.paintHandle(name)).catch(() => {});
@@ -148,13 +163,26 @@ async function show() {
         $("count").textContent = braincells.toLocaleString() + (braincells === 1 ? " braincell" : " braincells");
         $("more").hidden = braincells > 0;
       }
-      $("who").hidden = false; $("signin").hidden = true; return;
+      $("change").hidden = true; $("other").hidden = $("who").hidden = false; $("signin").hidden = true; return;
     } catch (error) { say(error.message, true); }
   }
-  $("who").hidden = true; $("signin").hidden = false;
+  $("other").hidden = $("who").hidden = true; $("signin").hidden = false;
+  emailStep();
 }
+function emailStep() {
+  $("change").hidden = $("codebox").hidden = true;
+  $("email").hidden = $("send").hidden = false;
+  $("code").value = "";
+}
+$("change").onclick = () => { emailStep(); say(""); $("email").focus(); };
 $("send").onclick = async () => {
-  try { await otp.sendCode($("email").value); $("codebox").hidden = false; say("Check your email for a code."); }
+  try {
+    await otp.sendCode($("email").value);
+    $("email").hidden = $("send").hidden = true;
+    $("change").hidden = $("codebox").hidden = false;
+    say("Check " + $("email").value);
+    $("code").focus();
+  }
   catch (error) { say(error.hint || error.message, true); }
 };
 $("verify").onclick = async () => {

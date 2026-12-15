@@ -2,7 +2,7 @@
 import { accountToken, finishPairLogin, signInToPair } from './account.mjs';
 import { CODE } from './pair-number.mjs';
 import { guestEyeSprite } from './guest-eye.mjs';
-import { paintDroneBadge } from './pair-badge.mjs';
+import { paintDroneBadge, paintPairLabel } from './pair-badge.mjs';
 import { glyphRows } from './handle-font.mjs';
 
 const status = document.getElementById('say');
@@ -145,12 +145,27 @@ async function start() {
     ? scan.screen.slice(0, -(' · ' + scan.drone).length) : scan.screen;
   const target = document.createElement('span');
   target.className = 'target';
-  target.append('on ', /^rax(?:[.]ac)?(?: screen)?$/i.test(display)
-    ? document.querySelector('h1 .rax-mark').cloneNode(true) : display);
-  if (!drone.hidden) {
-    action.textContent = 'Pair with';
-    button.setAttribute('aria-label', 'Pair with ' + scan.drone);
+  const arrow = document.createElement('span');
+  arrow.className = 'pair-arrow';
+  arrow.setAttribute('role', 'img');
+  arrow.setAttribute('aria-label', 'with');
+  arrow.textContent = '↔';
+  target.append(arrow, ' ');
+  if (/^ff1$/i.test(display)) {
+    const computer = document.createElement('span');
+    computer.className = 'ff1';
+    computer.textContent = 'FF1 Art Computer';
+    target.append(computer);
+  } else {
+    target.append(/^rax(?:[.]ac)?(?: screen)?$/i.test(display)
+      ? document.querySelector('h1 .rax-mark').cloneNode(true) : display);
   }
+  const label = document.createElement('canvas');
+  label.textContent = drone.hidden ? 'Pair' : 'Pair with';
+  label.setAttribute('aria-hidden', 'true');
+  button.setAttribute('aria-label', drone.hidden ? 'Pair' : 'Pair with ' + scan.drone);
+  action.replaceChildren(label);
+  paintPairLabel(label, label.textContent, glyphRows);
   status.replaceChildren(coloured(me.handle, me.colors), ' ', target);
   button.hidden = false;
   button.onclick = async () => {

@@ -5,6 +5,8 @@ html { font-size: 18px !important; }
    Braincells) stays the light base; these load after it and after Auth0's theme. */
 :root {
   color-scheme: light dark;
+  --primary-color: var(--ac-action);
+  --button-font-color: var(--ac-action-ink);
   --widget-background-color: #fdeef5;
   --input-background-color: #fffafc;
   --input-border-color: #8a6f7d;
@@ -17,10 +19,6 @@ html { font-size: 18px !important; }
   --computed-readonly-color: #ecd9e3;
 }
 @media (prefers-color-scheme: dark) {
-  :root, .af-custom-form-container .af-form {
-    --primary-color: #ff3fa4;
-    --button-font-color: #1d1522;
-  }
   :root {
     --widget-background-color: #1d1522;
     --input-background-color: #120d16;
@@ -88,13 +86,40 @@ body::before { background: transparent !important; background-image: none !impor
 #ac-login-stage :is(button[data-action-button-primary], button[data-provider], .ac-switch):active {
   box-shadow: var(--ac-field-shadow);
 }
+/* Keep the dynamic image source. Only its frame and footprint change. */
+#ac-login-stage #screen-header #prompt-logo-center,
+#ac-login-stage .af-form h3::before {
+  --art-size: clamp(68px, min(23vw, 11svh), 88px);
+  width: var(--art-size) !important;
+  height: var(--art-size) !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: cover;
+  border-radius: 24% !important;
+  box-shadow: 0 -1px 0 #fff9, 0 0 0 1px #29112738, 0 2px 0 #48163155, 0 5px 10px #24091926;
+}
 #screen-header { padding-bottom: 16px; }
 #screen-header h1 { line-height: 1.25; }
-#screen-header h1 .ac-dot { color: var(--ac-pink); } /* the dot in Aesthetic.Computer; template.html wraps it */
+#screen-header h1 .ac-dot { color: var(--ac-pink) !important; -webkit-text-stroke: .085em var(--ac-pink); } /* the dot in Aesthetic.Computer; template.html wraps it */
 #screen-header p:empty { display: none; }
 input:not([type=hidden]):not([type=checkbox]) { font-size: 18px !important; min-height: 56px; }
 button[data-action-button-primary], button[data-action-button-secondary] {
   min-height: 56px; font-size: 18px !important; border-radius: var(--button-border-radius) !important;
+}
+#ac-login-stage :is(button[data-action-button-primary], .af-blockType-next_button button) {
+  min-height: 56px;
+  background-color: var(--ac-action) !important;
+  border: 1px solid var(--ac-action-edge) !important;
+  color: var(--ac-action-ink) !important;
+}
+@media (hover: hover) {
+  #ac-login-stage :is(button[data-action-button-primary], .af-blockType-next_button button):enabled:hover {
+    background-color: var(--ac-action-hover) !important;
+  }
+}
+#ac-login-stage :is(button[data-action-button-primary], .af-blockType-next_button button):enabled:active {
+  background-color: var(--ac-action-pressed) !important;
+  box-shadow: var(--ac-field-shadow);
 }
 /* Social buttons: icon pinned left, label centred. */
 button[data-provider] { justify-content: center !important; }
@@ -102,6 +127,56 @@ button[data-provider] > span[data-provider] { position: absolute; left: 18px; to
 button[data-provider] > span:not([data-provider]) { text-align: center !important; }
 /* "Create account" / "Log in" under the form, centred like the rest of the card. */
 p:has(> a[href*="/u/"]) { text-align: center; }
+#ac-login-stage p > a[href*="/u/signup"] {
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-height: 44px; max-width: 100%; padding: 9px 18px 3px;
+  position: relative; vertical-align: middle;
+  font-family: ac-device-processing, ulp-font, system-ui, sans-serif !important;
+  font-weight: 700 !important; line-height: 1.15;
+  border-radius: 24px; border: 1px solid #e34b98;
+  background: linear-gradient(#fffafd, #ffe4f4 48%, #ffcee8 52%, #ffe0f2);
+  box-shadow: inset 0 2px 0 #fff, 0 2px 0 #ba347e, 0 3px 9px #ff3fa438;
+  color: #9a0958 !important; text-shadow: 0 1px #fff; text-decoration: none;
+}
+/* The handles sit behind the opaque link, outside its accessible name. */
+#ac-login-stage p:has(> a[href*="/u/signup"]) { position: relative; isolation: isolate; }
+.ac-signup-crowd {
+  position: absolute; inset: 0 -12px; overflow: hidden; z-index: -1;
+  pointer-events: none; user-select: none;
+  font: 700 12px/1.2 "Comic Relief", "Comic Sans MS", cursive;
+}
+.ac-signup-crowd > span { position: absolute; width: 24%; height: 1.3em; }
+.ac-signup-crowd > span:nth-child(1) { left: 3%; top: 11%; rotate: -5deg; }
+.ac-signup-crowd > span:nth-child(2) { right: 4%; top: 12%; rotate: 5deg; }
+.ac-signup-crowd > span:nth-child(3) { left: 6%; bottom: 11%; rotate: 4deg; }
+.ac-signup-crowd > span:nth-child(4) { right: 2%; bottom: 11%; rotate: -5deg; }
+.ac-signup-crowd > span > span { position: absolute; inset: 0; white-space: nowrap; }
+.ac-signup-crowd > span > span + span { display: none; }
+.ac-signup-crowd > span > span > span {
+  -webkit-text-stroke: 1.35px #26172f;
+  paint-order: stroke fill;
+  text-shadow: 1px 1px 0 rgb(32 20 42 / 35%);
+}
+@media (prefers-color-scheme: dark) {
+  .ac-signup-crowd > span > span > span { -webkit-text-stroke-color: #fff0fa; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ac-signup-crowd > span { animation: ac-float 4s ease-in-out var(--phase) infinite alternate; }
+  .ac-signup-crowd > span:nth-child(even) { animation-direction: alternate-reverse; }
+  .ac-signup-crowd > span > span:not(:only-child) {
+    display: block; animation: ac-arrive 8s ease-in-out var(--arrival, var(--phase)) infinite;
+  }
+  .ac-signup-crowd > span > span + span { --arrival: calc(var(--phase) - 4s); }
+}
+@keyframes ac-float { from { translate: -8px -2px; } to { translate: 8px 2px; } }
+@keyframes ac-arrive {
+  0%, 50%, 100% { opacity: 0; }
+  0% { translate: 0 5px; }
+  8%, 42% { opacity: 1; translate: 0 0; }
+  50% { translate: 0 -5px; }
+}
+#ac-login-stage p > a[href*="/u/signup"]:hover { border-color: #aa105e; text-decoration: underline; }
+#ac-login-stage p > a[href*="/u/signup"]:active { box-shadow: var(--ac-field-shadow); }
 /* The OR divider is the div right before the social-provider forms. */
 div:has(+ div > form[data-provider]) { font-size: 1rem !important; letter-spacing: 0.08em; }
 div:has(+ div > form[data-provider]) > span { padding: 0 14px; }
@@ -171,12 +246,12 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
 .ac-device #ac-login-stage { width: min(440px, 100%); }
 .ac-device #ac-login-stage main { padding: 12px !important; }
 .ac-device #ac-login-stage #screen-header { text-align: center; }
-.ac-device #ac-login-stage :is(h1, h2, p, label, button, input) {
+.ac-device #ac-login-stage :is(h1, h2, p, label, button) {
   font-family: ac-device-processing, ulp-font, system-ui, sans-serif !important;
 }
 .ac-device #screen-header h1 { font-size: 1.55rem; line-height: 1.2; }
 
 #rax-pair-mark {
   display: grid; place-items: center; width: fit-content; margin: 0 auto 10px;
-  padding: 12px 16px; border-radius: var(--button-border-radius); background: #141720; font-size: 32px;
+  padding: 12px 16px; border-radius: var(--button-border-radius); font-size: 32px;
 }

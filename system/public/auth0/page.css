@@ -15,6 +15,8 @@
 @import url("card.css");
 @import url("handle.css");
 
+@font-face { font-family: Processing; src: url("https://aesthetic.computer/type/webfonts/ywft-processing-regular.woff2") format("woff2"); font-display: swap; }
+.ac-card .identity { font-family: Processing, monospace; }
 html { font-size: 18px; }
 body.ac-page {
   margin: 0; min-height: 100svh; box-sizing: border-box; padding: 32px 16px;
@@ -38,7 +40,7 @@ body.ac-page {
 .ac-card p { margin: 0 0 20px; text-wrap: pretty; }
 .ac-card a { color: var(--link-color); }
 .ac-card code { font: 0.95em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f3f0ea; border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
-.ac-card .ac-dot { color: var(--ac-pink); } /* the dot in Aesthetic.Computer */
+.ac-card .ac-dot { color: var(--ac-pink); -webkit-text-stroke: .09em var(--ac-pink); } /* the dot in Aesthetic.Computer */
 
 .ac-card .ac-handle { font-weight: 700; }
 .ac-handle.big { display: block; margin: 0 auto 20px; font-size: 2.4rem; }
@@ -48,6 +50,9 @@ body.ac-page {
   border: var(--button-border-width) solid var(--primary-color); border-radius: var(--button-border-radius);
   background: var(--primary-color); color: var(--button-font-color);
   font: inherit; font-weight: 600; line-height: 1.3; text-align: center; text-decoration: none; cursor: pointer;
+}
+.ac-card:has(input[autocomplete="one-time-code"]) button:is(.go, .btn):not(.secondary) {
+  background: var(--ac-action); border-color: var(--ac-action-edge); color: var(--ac-action-ink);
 }
 .ac-card button.secondary, .ac-card .ac-button.secondary { background: #fff; color: var(--secondary-button-text-color); border-color: var(--secondary-button-border-color); }
 .ac-card button[disabled] { opacity: 0.55; cursor: default; }
@@ -71,7 +76,7 @@ body.ac-page {
 .ac-card input:focus-visible { outline: 3px solid var(--base-focus-color); outline-offset: 0; }
 .ac-card form { margin: 0; }
 /* A short code the person compares with another screen. */
-.ac-code { margin: 0 0 20px; font: 700 2rem/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ac-code { margin: 0 0 20px; font: 400 clamp(26px, 8vw, 34px)/1.2 var(--ac-code-font); letter-spacing: 0.14em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 @media (max-width: 480px) {
   body.ac-page { padding: 16px; }
