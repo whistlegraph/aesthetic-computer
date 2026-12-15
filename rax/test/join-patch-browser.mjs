@@ -16,6 +16,8 @@ const fixture = `import { createView } from './view.mjs';
 const canvas = document.querySelector('#game'), view = await createView(canvas);
 const camera = {x:0,y:3,z:0,yaw:90,pitch:0,zoom:1}, self = {handle:'pilot',owner:'fixture',seat:-1};
 window.patch = async () => {
+  // The fixture replaces the client that normally lifts the boot cover.
+  document.documentElement.classList.remove('rax-boot');
   for(let i=0;i<3;i++) {
     view.render({stats:true,camera,self,owner:'fixture',seat:-1,spectator:true,members:[self],shadows:false,
       pair:{url:${JSON.stringify(url)},address:'1954',number:'6382'}});
@@ -54,8 +56,8 @@ try {
     }
     const caption = (rows+4)*pitch;
     for(const y of [2*pitch,caption-4*pitch,caption+2*pitch,box.h-3*pitch]) {
-      assert.equal(pixel(0,y),joinPatchNight.sides[0],'the left frames align');
-      assert.equal(pixel(box.w-1,y),joinPatchNight.sides[1],'the right frames align');
+      assert.notEqual(pixel(0,y),joinPatchNight.sides[0],'no left border');
+      assert.notEqual(pixel(box.w-1,y),joinPatchNight.sides[1],'no right border');
     }
     const colors = new Set();
     for(let y=caption;y<box.h-1;y++) for(let x=1;x<box.w-1;x++) colors.add(pixel(x,y));

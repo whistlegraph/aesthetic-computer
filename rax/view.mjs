@@ -3007,6 +3007,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let guestTitleMesh;
   const titleBrand = raxMark({word:'RAX',glitch:0});
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
+  const addressInkAt = (i,day=false) => day
+    ? (i===0 ? 0xd4267f : i<=2 ? 0x0c8f6c : 0x2c6fd6)
+    : (i===0 ? 0xff83c6 : i<=2 ? 0x80f4cf : 0xa9dfff);
+  // A diagonal glint crosses the letter faces without changing the QR grid.
+  function logoInk(p,phase) {
+    const ink = parseInt(p.color.slice(1),16);
+    if (phase==null) return ink;
+    const distance = Math.abs(p.x + .55*p.y - phase*35 + 4);
+    return mixInk(ink,0xffffff,Math.max(0,1-distance/4)*.68);
+  }
   const STRIP_DEBUG = new URLSearchParams(location.search).has('debug'); // (🎮 the FF1 strip's pads in full: maker, wire, charge)
   const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !new URLSearchParams(location.search).has('invite'); // (?invite: show it anyway, to look at) // 🏠 a rax being worked on, from this machine
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
@@ -9172,7 +9182,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(frames[Math.floor(now/165)%frames.length],W,H);
       } else if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
-        if (!daylight) projector.overlay(fuzz[Math.floor(now / 110) % fuzz.length],W,H);
+        const frame = Math.floor(now / 140) % fuzz.length;
+        if (!daylight) projector.overlay(fuzz[frame],W,H);
         projector.overlay(inviteMesh.mesh,W,H);
       }
     }
@@ -9184,37 +9195,43 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const unit = hud.unit;
         const scan = login && titleMode === 'scan';
         if (scan && pair.address) {
-          const url = [{text:'https://',color:0xc6b5ff},{text:'rax.ac',color:0x73ffda},
-            {text:'/'+pair.address,color:0xffed74}];
-          const label = url.map(span=>span.text).join('');
+          const code = String(pair.address);
+          const url = [{text:'https',color:0xc6b5ff},{text:'://',color:addressInkAt(0)},
+            {mark:joinBrand},{text:'/',color:addressInkAt(0)},
+            {text:code.slice(0,2),color:addressInkAt(1)},{text:code.slice(2),color:addressInkAt(3)}];
+          const columns = url.reduce((n,part)=>n+1+(part.mark?.w ?? smallWidth(part.text)),-1);
           const margin = 2;
           const pitch = Math.max(1,Math.floor(Math.min(W*.78,H*.56)/(matrix.length+2*margin)));
           const size = pitch*(matrix.length+2*margin);
-          const font = Math.max(1,Math.floor(Math.min((W-8*unit)/(smallWidth(label)+4),H/99)));
-          const w = Math.max(size+4*unit,(smallWidth(label)+4)*font), h = size+4*unit+12*font;
+          const font = Math.max(1,Math.floor(Math.min((W-8*unit)/(columns+4),H/99)));
+          const w = Math.max(size+4*unit,(columns+4)*font), h = size+4*unit+12*font;
           const at = {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h};
           pairAt = {rect:at};
           hudPack.claim('pair',at);
           const count = reducedMotion?.matches ? 1 : 6;
-          const key = [pair.url,label,W,H,unit,count,'scan'].join(':');
+          const key = [pair.url,code,W,H,unit,count,'scan'].join(':');
           if (inviteMesh?.key !== key) {
             const light = [0xffffff,0xfffaca,0xffecfd,0xf4edff,0xe0fffe,0xffffff];
             const dark = [0x09051b,0x201041,0x441551,0x291453,0x0d2040,0x09051b];
-            const neon = [0xff67bb,0xffbe62,0xffed65,0x5affde,0x8ca4ff,0xc480ff];
             const top = H/2-at.y, left = Math.round((W-size)/2)-W/2;
             const frames = Array.from({length:count},(_,frame)=>model(({rect,small})=>{
               const paint = flip(rect);
-              for (let i=2;i>0;i--) {
-                const pad = i*unit;
-                paint(left-pad,top-size-2*unit-pad,.000003+i*.000001,size+2*pad,size+2*pad,neon[(frame+i*2)%6]);
-              }
               paint(left,top-size-2*unit,.000003,size,size,0xffffff);
               matrix.forEach((row,y)=>row.forEach((bit,x)=>{
                 const phase = (frame+Math.floor((x+2*y)/4))%6;
                 paint(left+(x+margin)*pitch,top-2*unit-(y+margin+1)*pitch,.000002,pitch,pitch,(bit?dark:light)[phase]);
               }));
               paint(at.x-W/2,top-h,.000003,w,12*font,0x1b0d35);
-              drawSpans({rect:paint,small},url,0,top-h+10*font,font,{tiny:true,shadow:null});
+              let pen = -Math.round(columns*font/2);
+              const baseline = top-h+10*font;
+              for (const part of url) {
+                const width = (part.mark?.w ?? smallWidth(part.text))*font;
+                if (part.mark) {
+                  for (const p of part.mark.pixels)
+                    paint(pen+p.x*font,baseline-p.y*font,0,font,font,logoInk(p,count>1 ? frame/count : null));
+                } else small(part.text,pen+width/2,baseline,0,font,part.color);
+                pen += width+font;
+              }
             }));
             inviteMesh = {key,frames};
           }
@@ -9267,11 +9284,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit, daylight, day, !!reducedMotion?.matches].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
-            // 🏷️ Two pieces (2026-12-05, @jeffrey: "so it looks rounded … then the black section under can be its own little label"): the code in a frame of its four colours with its corners off, and under it, two rows clear, the mark and the address on a dark label of their own, its corners off too.
             const captionTop = top - (fits ? metrics.size + 4 * unit : 0);
-            // (The label, in its frame: a border row, two clear, the mark, two, the address and its shadow, two, a border row. 2026-12-05, @jeffrey: "the text inside … vertically centered again … its own polychrome border".)
             const labelFoot = captionTop - captionH - (fits ? 2 * unit : 0);
-            // 🌗 By day the label is a pale plate with dark letters (2026-12-06, @jeffrey: "needs a light mode … rn it looks too dark behind"), and the frames' four colours are deeper there. The night's four moved off the plain cyan and gold toward the mark's own neon.
             // 📺 One flat plate under glitch fuzz (hud.mjs labelFuzz), no longer fading to near black at its top; each letter's shadow is its own colour turned down, a glitch's ghost, not black (2026-12-10, @jeffrey: "i dont like the black fade or edge having black … it should be more like glitch fuzz / raxfuzz").
             const plate = day ? 0xf3eafd : joinPatchNight.plate;
             const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : joinPatchNight.sides;
@@ -9283,26 +9297,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const hushSmall = (text, x, y) => { const w = smallWidth(text) * unit; hush(x - w / 2, x + w / 2 + unit, y - 8 * unit, y + unit); };
             const mesh = model(({ rect, small }) => {
               const paint = flip(rect);
-              // A one-pixel outline with only the four outer corner pixels missing.
-              const frame = (x, top, w, h) => {
-                const bottom = top - h;
-                paint(x, bottom + unit, .000003, unit, h - 2 * unit, sideL);
-                paint(x + w - unit, bottom + unit, .000003, unit, h - 2 * unit, sideR);
-                paint(x + unit, bottom, .000003, w - 2 * unit, unit, sideUnder);
-                paint(x + unit, top - unit, .000003, w - 2 * unit, unit, sideOver);
-              };
-              if (fits) {
-                frame(codeLeft, top, width, metrics.size + 2 * unit);
-                drawQr(paint, matrix, codeLeft + unit, top - unit, metrics);
-              }
-              if (!daylight) frame(left, captionTop, at.w, captionTop - labelFoot);
+              if (fits) drawQr(paint, matrix, codeLeft + unit, top - unit, metrics);
               const cx = left + at.w / 2, y = captionTop - (fits ? 3 : 2) * unit;
               if (brand && label === caption) {
                 const paint = flip(rect), x0 = left + Math.round((at.w - brand.w * unit) / 2), y0 = y - brand.h * unit; // (its top two rows under the code)
                 for (const p of brand.pixels) {
                   paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, .000002, unit, unit, ghost(deep(parseInt(p.color.slice(1), 16))));
                 }
-                for (const p of brand.pixels) paint(x0 + p.x * unit, y0 + (brand.h - p.y - 1) * unit, 0, unit, unit, deep(parseInt(p.color.slice(1), 16)));
+                if (daylight) for (const p of brand.pixels)
+                  paint(x0+p.x*unit,y0+(brand.h-p.y-1)*unit,0,unit,unit,letter);
                 hush(x0, x0 + (brand.w + 1) * unit, y0 - unit, y0 + brand.h * unit);
               } else {
                 small(label, cx + unit, y - unit, 0.000002, unit, ghost(letter));
@@ -9317,7 +9320,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
                   if (i) pen += addressKern(i) * addressUnit;
                   const glyph = addressRow[i], width = smallWidth(glyph) * addressUnit;
                   const x = pen + width / 2;
-                  const ink = daylight ? letter : day ? (i === 0 ? 0xd4267f : i <= 2 ? 0x0c8f6c : 0x2c6fd6) : i === 0 ? 0xff83c6 : i <= 2 ? 0x80f4cf : 0xa9dfff;
+                  const ink = daylight ? letter : addressInkAt(i,day);
                   small(glyph, x + unit, rowY - unit, .000002, addressUnit, ghost(ink));
                   small(glyph, x, rowY, 0, addressUnit, ink);
                   hushSmall(glyph, x, rowY);
@@ -9336,6 +9339,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const backing = Array.from({ length: reducedMotion?.matches ? 1 : 6 }, (_, frame) => model(({ quad, rect }) => {
               const x0 = -left - unit, x1 = -(left + at.w) + unit, bottom = labelFoot + unit, z = .000004, paint = flip(rect);
               quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - unit, z], [x1, captionTop - unit, z], plate);
+              if (brand && label === caption) {
+                const x0 = left + Math.round((at.w-brand.w*unit)/2);
+                const y0 = captionTop - (fits ? 3 : 2)*unit;
+                for (const p of brand.pixels)
+                  paint(x0+p.x*unit,y0-(p.y+1)*unit,.000001,unit,unit,deep(logoInk(p,reducedMotion?.matches ? null : frame/6)));
+              }
               for (const [x, y, w, ink] of labelFuzz(cols, rows, { frame, day, plate, sides: [sideL, sideR, sideUnder, sideOver], quiet }))
                 paint(innerLeft + x * unit, innerTop - (y + 1) * unit, .0000035, w * unit, unit, ink);
             }));
@@ -9633,7 +9642,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const hintW = smallSpanWidth(hint, unit);
       // (Where the place and its hint stand is the top strip's own: hud-strips.mjs topLeft, which uni's cockpit reads too.)
       const strip = topLeft({ unit, width: W, height: H, safeX, safeY, label: { wide: spanWidthOf(label, unit), small: smallSpanWidth(label, unit) },
-        hint: hintW, clock: clockBox, compact: !!seats, press: input === 'touch' ? 44 * pixel : 0 });
+        hint: hintW, clock: clockBox ?? statusPane?.bounds, compact: !!seats, press: input === 'touch' ? 44 * pixel : 0 });
       const { compact, labelW } = strip, across = (at, w) => at.x - W / 2 + w / 2, down = (at) => H / 2 - at.y - 2 * unit;
       cornerCompact = compact;
       cornerRows = strip.rows;
@@ -11952,28 +11961,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const u = Math.max(1,Math.floor(Math.min(H/128,W/180)));
       const size = Math.floor(Math.min(H*.23/titleBrand.h,(W-2*(box.w+hud.safeX+5))/titleBrand.w));
       const full = !scan && !watch && size>=2;
-      const pulse = scan || reducedMotion?.matches ? 1 : Math.round(8+8*Math.cos(now*.0035))/16;
+      const phase = full && !reducedMotion?.matches ? Math.floor(now/80)%32/32 : null;
       const x = full ? 0 : Math.round(box.x+box.w/2-W/2);
       const y = full ? -Math.round(H*.08) : Math.round(H/2-box.y-box.h-5*hud.unit);
       const action = scan ? '[B] back' : '[A] log in';
       const spans = hintSpans(action,0xfff6df);
       const scale = full || scan ? u : hud.unit;
       const width = smallSpanWidth(spans,scale)+5*scale;
-      const key = [JSON.stringify(spans),x,y,full,size,scale,pulse].join('/');
+      const key = [JSON.stringify(spans),x,y,full,size,scale,phase].join('/');
       if (guestTitleMesh?.key!==key) guestTitleMesh = {key, mesh:model(({rect,small,text})=>{
         const paint = flip(rect);
         if (full) {
           const left = -Math.round(titleBrand.w*size/2), top = y+titleBrand.h*size+6*u;
           for (const p of titleBrand.pixels) {
-            const px = left+p.x*size, py = top-(p.y+1)*size;
-            paint(px-1,py-1,.000002,size+2,size+2,0x180c2e);
-            paint(px,py,0,size,size,parseInt(p.color.slice(1),16));
+            const lift = phase==null ? 0 : Math.round(size*.45*Math.sin(2*Math.PI*phase-p.x*.28));
+            const px = left+p.x*size, py = top-(p.y+1)*size+lift;
+            paint(px+1,py-2,.000002,size,size,0x180c2e);
+            paint(px,py,0,size,size,logoInk(p,phase));
           }
         }
         if (y-15*scale < -H/2) return;
         const l = x-Math.round(width/2);
         paint(l,y-15*scale,.000005,width,15*scale,0x180c2e);
-        if (!scan) paint(l+scale,y-15*scale,.000004,width-2*scale,scale,mixInk(0xe58a20,0xffea60,pulse));
         drawSpans({rect:paint,text,small},spans,x,y-3*scale,scale,{tiny:true,shadow:INK});
       })};
       projector.overlay(guestTitleMesh.mesh,W,H);
