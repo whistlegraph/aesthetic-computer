@@ -3,7 +3,7 @@ import { WaterSynth } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { SHIP_SEA, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface } from './bowl-ship.mjs';
 import { DROWNING_BPM } from './gait.mjs';
-import { CFG, sinkPhase } from './world.mjs';
+import { CFG, sinkPhase, slabEdge } from './world.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
@@ -45,6 +45,13 @@ export const AMBIENT_RANGE = {
 const fin = (v, or = 0) => (typeof v === 'number' && v - v === 0 ? v : or);
 const hold = (v, [lo, hi], or = lo) => Math.max(lo, Math.min(hi, fin(v, or)));
 const unit = (v, or = 0) => hold(v, [0, 1], or);
+
+// The slab ends at the coping. The deck continues to the handrail.
+// Both the shoe warning and the exposed wind track that outer circle.
+export function edgeProximity(roof, x, z) {
+  const distance = roof.ship ? WALK.railAt - Math.hypot(x,z) : slabEdge(roof,x,z);
+  return distance >= 0 ? unit(1 - distance / 1.8) : 0;
+}
 
 // Zero starts the voice at the lip. At splashdown waterCry takes over.
 export function fallDepth(p, drop, ship = false) {
@@ -89,7 +96,7 @@ export function ambientMix(s = {}) {
   const windGain = (0.003 + 0.02 * blow * (0.35 + 0.65 * open)) * (1 - 0.38 * gusty * gustPulse);
   const windFreq = (200 + 45 * wind + 500 * open * blow) * muffle * (1 + 0.12 * drift);
   // 🎐 Its whistle over an open edge: a narrow, pitched band that climbs with the speed of the air (an Aeolian tone), only where the ear is high and exposed.
-  const whistleGain = 0.007 * ease((wind - 3) / 10) * ease((open - 0.35) / 0.5) * (0.7 + 0.3 * drift);
+  const whistleGain = 0.007 * unit(s.rail, 1) * ease((wind - 3) / 10) * ease((open - 0.35) / 0.5) * (0.7 + 0.3 * drift);
   const whistleFreq = (380 + 75 * wind) * (1 + 0.05 * drift), whistleQ = 4 + 10 * open;
   // 🏙️ The city under it: a low rumble of traffic, busier by day, fading as the ear climbs.
   const passing = 0.5 + 0.5 * Math.cos(T * 0.55 + Math.sin(T * 0.23));

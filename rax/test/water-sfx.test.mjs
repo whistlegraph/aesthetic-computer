@@ -100,3 +100,26 @@ test('the looping breaker and drain use short, continuous noise beds',()=>{
     assert.ok(rms(x.subarray(0,1200))>level*.4);
   }
 });
+
+test('swimming has two low gulps with a dip between them, even at paddling speed',()=>{
+  const synth = new WaterSynth(randomSource());
+  for (const power of [.14,.4]) {
+    let pull=0, dip=0, release=0, tail=0, energy=0, treble=0;
+    for (let i=0;i<20;i++) {
+      const x = synth.render({kind:'stroke',power});
+      const level = (a,b)=>rms(x.subarray(a*synth.rate,b*synth.rate));
+      pull += level(.01,.07);
+      dip += level(.10,.14);
+      release += level(.15,.255);
+      tail += level(.32,.4);
+      for (let j=1;j<x.length;j++) {
+        energy += x[j]**2;
+        treble += (x[j]-x[j-1])**2;
+      }
+    }
+    assert.ok(pull>dip*1.5 && release>dip*1.15 && release>tail*1.4,
+      JSON.stringify({power,pull,dip,release,tail}));
+    // The first difference weights high frequencies. Catch a return to spray.
+    assert.ok(Math.sqrt(treble/energy)<.22);
+  }
+});

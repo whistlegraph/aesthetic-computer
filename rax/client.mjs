@@ -91,7 +91,7 @@ import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
 import { TouchPad, TOUCH_LOOK_GAIN, updateLookLine, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
-import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview, fallDepth } from './sfx.mjs';
+import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
@@ -1731,12 +1731,13 @@ function ambientState(at, f, ocean) {
   const air = weather && at.y >= 0 && !scheme() ? airAt(weather, at.x + place.x, at.y, at.z + place.z, Date.now() / 1000, { day }) : null;
   const wind = air ? Math.hypot(air.x, air.y, air.z) : 0, roof = platformSlab();
   const lee = PLAIN_ROOF ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(at.x - CLOCK.x, at.z - CLOCK.z) - CLOCK.r) / 8));
-  const brink = roof && at.y > 0 ? slabEdge(roof, at.x, at.z) : Infinity, rim = brink < 6 ? 1 - Math.max(0, brink) / 6 : 0;
+  const rail = roof?.ship ? (at.y > 0 ? edgeProximity(roof, at.x, at.z) : 0) : undefined;
+  const rim = rail ?? (roof && at.y > 0 ? clamp(1 - slabEdge(roof, at.x, at.z) / 6, 0, 1) : 0);
   const exposure = (roof ? 0.25 + 0.4 * Math.min(1, Math.max(0, at.y) / 15) + 0.35 * rim : 0.15) * (1 - 0.7 * lee);
   const body = seat >= 0 ? (player?.alive !== false ? player : null) : freecam;
   let near = Infinity; for (const [, x, y, z] of snapshot?.heads || []) near = Math.min(near, Math.hypot(x - at.x, y - at.y, z - at.z));
   return { surf: ocean ? surfAt(ocean,at) : undefined,
-    time: performance.now() / 1000, wind, gust: weather?.gust, rain: weather?.rain, snow: weather?.snow, height: at.y, exposure, day,
+    time: performance.now() / 1000, wind, gust: weather?.gust, rain: weather?.rain, snow: weather?.snow, height: at.y, exposure, rail, day,
     side: wind > 0.05 ? (air.x * f.z - air.z * f.x) / wind : 0, // (from the ear's right, as the panners hear it: forward × up)
     speed: body ? Math.hypot(body.vx || 0, body.vz || 0) : 0, fall: body && !body.onGround ? Math.abs(body.vy || 0) : 0,
     near, heads: snapshot?.heads?.length || 0, waiting: snapshot?.heads && snapshot.armed && !snapshot.boss && !snapshot.left ? 1 : 0,
@@ -8438,15 +8439,14 @@ function step(now, xr) {
     const angle = continuous && !lockOn ? Math.hypot(((yaw - prev.yaw + 540) % 360) - 180, pitch - prev.pitch) : 0;
     const travel = clamp((speed - 0.1) / 10, 0, 1);
     const turn = clamp(angle / Math.max(elapsed, 1 / 240) / 145, 0, 1);
-    // ⭕ On a roof the ear knows where the feet are (2026-11-29, @jeffrey): a step is higher the further out from the middle it falls, and within EDGE_NEAR of the edge the shoes squeal, more the nearer it is (sfx.mjs edge), on the ground or in the air over it.
-    const roofUnder = seat >= 0 ? platformSlab() : null, EDGE_NEAR = 1.8;
+    const roofUnder = seat >= 0 ? platformSlab() : null;
     const wetFeet = seat >= 0 && !movingBody.boat && !movingBody.bike &&
       feetWet(movingBody,contactLevelAt(ocean,room,movingBody));
     sfx.motion(wetFeet ? 0 : travel, turn, seat >= 0 && movingBody.onGround && !movingBody.bike && !movingBody.boat,
       movingBody.prone ? 'crawl' : movingBody.footTrick === 'slide' ? 'slide' : 'step');
     if (turn > .45 && canSpray()) sfx.canRattle(turn);
-    const brink = roofUnder && movingBody.y > 0 && !movingBody.bike ? slabEdge(roofUnder, movingBody.x, movingBody.z) : Infinity;
-    sfx.edge(brink > 0 && brink < EDGE_NEAR ? (1 - brink / EDGE_NEAR) * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))) : 0);
+    const edge = roofUnder && movingBody.y > 0 && !movingBody.bike ? edgeProximity(roofUnder, movingBody.x, movingBody.z) : 0;
+    sfx.edge(edge * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))));
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
     if (continuous && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike) sfx.hop(); // 🐇 (leaving the ground upward: a jump, not a step off an edge)

@@ -5,13 +5,13 @@
 const tau = 2 * Math.PI;
 const unit = x => Math.max(0, Math.min(1, x));
 
-export function bubbleImpulse(rate, mm, rise = 0) {
+export function bubbleImpulse(rate, mm, rise = 0, loss = 0) {
   const r = mm * .001;
   const damping = .13/r + .0072/(r*Math.sqrt(r));
-  const gain = Math.exp(-damping/rate);
+  const gain = Math.exp(-(damping+loss)/rate);
   let phase = 0, step = 3/r/rate, amp = 1;
   const sweep = step * damping * rise / rate;
-  const wave = new Float32Array(Math.ceil(7 * rate/damping));
+  const wave = new Float32Array(Math.ceil(7 * rate/(damping+loss)));
   for (let i=0;i<wave.length;i++) {
     wave[i] = Math.min(1,phase) * amp * Math.sin(tau*phase);
     phase += step;
@@ -52,27 +52,27 @@ function cloud(hit, power) {
   switch (hit.kind) {
     case 'drain': {
       const density = unit(hit.density || 0);
-      return {span, births:span*(140+670*density), low:.85, high:3.6+6*density,
+      return {span, births:span*(140+670*density), low:1.65, high:3.9+8*density,
         volume:.00105, density, rise:.07};
     }
     case 'wade':
-      return {span, births:span*(160+780*power), low:.48, high:2.3+3.3*depth,
-        volume:.003, density:0, rise:.16};
+      return {span, births:span*(115+435*power), low:1.6, high:4.5+4.1*depth,
+        volume:.0021, density:0, rise:.12};
     case 'drops':
-      return {span:.032, births:2+22*power, low:.42, high:1.7+1.8*power,
-        volume:.0024, density:0, rise:.24};
+      return {span:.032, births:2+10*power, low:1.9, high:4+2.3*power,
+        volume:.00088, density:0, rise:.12};
     case 'step':
-      return {span:.11, births:8+42*power, low:.5, high:2.5+2.8*depth,
-        volume:.0038, density:0, rise:.18};
+      return {span:.11, births:6+30*power, low:1.4, high:4.5+2.6*depth,
+        volume:.003, density:0, rise:.12};
     case 'stroke':
-      return {span:.21, births:18+90*power, low:.62, high:5.6,
-        volume:.004, density:0, rise:.12};
+      return {span:.21, births:8+32*power, low:2.6, high:8.3,
+        volume:.0024, density:0, rise:.1};
     case 'jump':
-      return {span:.15, births:20+66*power, low:.53, high:4.9,
-        volume:.0047, density:0, rise:.2};
+      return {span:.15, births:12+46*power, low:1.6, high:7.8,
+        volume:.0036, density:0, rise:.14};
     case 'entry':
-      return {span:.28, births:45+180*power, low:.7, high:5+4*power,
-        volume:.0052, density:power, rise:.09};
+      return {span:.28, births:30+100*power, low:1.65, high:7+4*power,
+        volume:.0042, density:power, rise:.09};
   }
 }
 
@@ -172,7 +172,13 @@ const profiles = {
     [2.16, 0, 0, 0, 0, 0, 0, 0],
   ],
 };
-const gains = {step:.104,wade:.14,stroke:.093,jump:.16,entry:.20};
+// Keep the measured timing. Let displaced water carry the weight of
+// each contact, especially the pull of an arm below the surface.
+// [body through 440 Hz, spray from 880 Hz up]
+const gains = {
+  step:[.17,.045], wade:[.206,.05], stroke:[.123,.014],
+  jump:[.205,.064], entry:[.198,.085],
+};
 
 // The same short, windowed grains feed every contact. A cascade of two
 // bandpasses colours each grain. Spend more cycles on low frequencies,
@@ -209,6 +215,7 @@ export class WaterSynth extends BubbleBank {
     super(24000,random);
     this.bands = new Array(7);
     this.sheets = new Map();
+    this.gulps = new Map();
     this.windows = [.06,.018].map(seconds=>{
       const n = 2*Math.round(seconds*this.rate/2);
       return Float32Array.from({length:n},(_,i)=>Math.sin(Math.PI*i/n));
@@ -276,7 +283,7 @@ export class WaterSynth extends BubbleBank {
     for (let layer=0;layer<2;layer++) {
       const src = sheet[layer], window = this.windows[layer], n = window.length;
       const stretch = src.length/length;
-      const gain = level*gains[kind]*(1+(layer ? .55 : -.7)*tilt);
+      const gain = level*gains[kind][layer]*(1+(layer ? .55 : -.7)*tilt);
       for (let at=-n/2;at<length;at+=n/2) {
         const from = Math.round(at*stretch+(random()-.5)*n);
         const amp = gain*(.64+.68*random());
@@ -284,6 +291,21 @@ export class WaterSynth extends BubbleBank {
         for (let i=Math.max(0,-at,-from);i<last;i++) out[at+i]+=amp*window[i]*src[from+i];
       }
     }
+  }
+
+  // A pocket pinches off under the hand, then breaks into smaller ones.
+  // The pitch rises as the pocket shrinks. Breakup damps it quickly so
+  // even the largest bubbles make a short gulp instead of a held note.
+  gulp(out, seconds, mm, gain) {
+    const start = Math.round(seconds*this.rate);
+    const radius = Math.round(mm*2)/2;
+    let pulse = this.gulps.get(radius);
+    if (!pulse) {
+      pulse = bubbleImpulse(this.rate,radius,.65,23);
+      this.gulps.set(radius,pulse);
+    }
+    const length = Math.min(pulse.length,out.length-start);
+    for (let i=0;i<length;i++) out[start+i]+=pulse[i]*gain;
   }
 
   // The moving shin ('wade') is distinct from a planted foot in deep water.
@@ -300,6 +322,20 @@ export class WaterSynth extends BubbleBank {
     const tilt = .14*(power-.5)-.26*unit(depth/.65)+.18*(this.random()-.5);
     if (wade<1) this.scatter(out,kind,span,Math.sqrt(power*(1-wade)),tilt);
     if (wade>0) this.scatter(out,'wade',span,Math.sqrt(power*wade),tilt);
+    const pocket = {stroke:.044,entry:.048,jump:.024,step:.024*wade}[kind];
+    if (pocket>0) {
+      const stroke = kind==='stroke';
+      const gain = Math.sqrt(power)*pocket;
+      const radius = (stroke ? 16 : kind==='entry' ? 20 : 12) * (.84+.25*this.random()+.1*power);
+      const first = .012+.022*this.random();
+      this.gulp(out,first,radius,gain);
+      this.gulp(out,first+.014+.018*this.random(),radius*.68,gain*.46);
+      if (stroke || kind==='entry') {
+        const second = first+.136+.065*this.random();
+        this.gulp(out,second,radius*(.71+.18*this.random()),gain*(.58+.27*this.random()));
+        this.gulp(out,second+.021,radius*.55,gain*.28);
+      }
+    }
     const fade = Math.round(this.rate*.012);
     for (let i=0;i<fade;i++) out[out.length-1-i]*=i/fade;
     return out;
@@ -308,7 +344,7 @@ export class WaterSynth extends BubbleBank {
   // Generate seamless, reusable turbulence. The live filters, playback
   // speed, source positions and flow envelope continue to move over it.
   bed(kind, allocate = mono) {
-    const bands = kind==='drain' ? [33,9,33,19,7,7,14] : [18,31,38,44,29,18,10];
+    const bands = kind==='drain' ? [36,18,28,15,5,3,3] : [29,40,38,26,15,7,3];
     const out = allocate(this.rate*2);
     const seam = this.rate*.1;
     const raw = new Float32Array(out.length+seam);

@@ -1,7 +1,8 @@
 // 🌫️ The bed under everything (sfx.mjs ambientMix): finite and in range whatever the world hands it, and moving the right way.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Sfx, ambientMix, AMBIENT_RANGE as R } from '../sfx.mjs';
+import { WALK } from '../bowl-walk.mjs';
+import { Sfx, edgeProximity, ambientMix, AMBIENT_RANGE as R } from '../sfx.mjs';
 
 const ranges = {
   'wind.freq': R.wind, 'whistle.freq': R.whistle, 'city.freq': R.city, 'rush.freq': R.rush, 'rain.freq': R.rain,
@@ -19,6 +20,22 @@ function check(mix, label) {
   }
 }
 const base = { time: 100, wind: 5, gust: 8, rain: 0, snow: 0, height: 4, exposure: 0.5, day: 0.6, speed: 0, fall: 0, near: Infinity, heads: 0, waiting: 0, health: 100 };
+
+test('the bowl warns at the outer rail and stays quiet at the pool lip',()=>{
+  const ship = {ship:true,round:WALK.inner};
+  const at = r => edgeProximity(ship,.6*r,.8*r);
+  const wind = r => ambientMix({...base,exposure:1,wind:14,rail:at(r)}).whistle.gain;
+  for (const r of [0,WALK.inner-1,WALK.inner,WALK.outer]) {
+    assert.equal(at(r),0);
+    assert.equal(wind(r),0);
+  }
+  assert.ok(at(WALK.railAt-1)>0);
+  assert.ok(at(WALK.railAt-.3)>at(WALK.railAt-1));
+  assert.ok(wind(WALK.railAt-.3)>0);
+  assert.equal(edgeProximity(ship,WALK.railAt,0),1);
+  assert.ok(edgeProximity({xMax:12,zMax:10},0,9)>0);
+  assert.equal(edgeProximity({round:12},10,0),0);
+});
 
 test('at sea the surf brightens over a crest and replaces the traffic hum',()=>{
   const low=ambientMix({...base,surf:.1}),high=ambientMix({...base,surf:1});
