@@ -79,7 +79,7 @@ A fresh visit starts with the same first-person drop as a sky respawn.
 Reduced motion skips the drop. When you return from Prompt, you keep your place.
 Roll the mouse wheel up to zoom in and down to zoom out.
 
-A wash can bring one `$pax` drone into the bowl. Walk or swim within 1.5 m to wear it.
+A wash can bring one `$tab` drone into the bowl. Walk or swim within 1.5 m to wear it.
 
 Drop other gear first, then press X to pull it off with your right hand.
 Step away before you take it again. Another player can take it immediately.
