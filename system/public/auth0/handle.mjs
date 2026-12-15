@@ -1,24 +1,19 @@
-// A handle in its owner's colours, one per character: the same reading the
-// chat, the prompt and Aesel give it (/api/handle-colors; where the owner
-// chose none, AC's character palette from nom.mjs).
+// Saved colours include the @. Unpainted characters match handle creation.
 //
 //   <span class="ac-handle" data-handle="@jeffrey">@jeffrey</span>
 //   import { paintHandles } from "https://aesthetic.computer/auth0/handle.mjs";
 //   paintHandles();          // every [data-handle] on the page
 //
 // The letters are on the page before any colour arrives, so a failed lookup
-// only leaves them in the palette.
-const PALETTE = [[255, 105, 97], [255, 170, 80], [255, 225, 90], [150, 225, 90], [90, 220, 140], [90, 215, 210], [95, 180, 255], [150, 150, 255], [200, 140, 255], [255, 140, 210]];
+// leaves the pink @ and white name intact.
 const API = "https://aesthetic.computer/api/handle-colors?handle=";
 
+// Also inlined in the Auth0 template by auth0-branding/build.mjs.
 export function characterColors(handle, saved) {
   return Array.from(handle).map((character, index) => {
     const custom = saved?.[index];
     if (custom && [custom.r, custom.g, custom.b].every((n) => Number.isFinite(n) && n >= 0 && n <= 255)) return [custom.r, custom.g, custom.b].map(Math.round);
-    const ch = character.toLowerCase();
-    if (ch >= "a" && ch <= "z") return PALETTE[(ch.charCodeAt(0) - 97) % 10];
-    if (ch >= "0" && ch <= "9") return PALETTE[Number(ch)];
-    return character === "@" ? [255, 63, 164] : [220, 180, 255];
+    return character === "@" ? [255, 63, 164] : [255, 255, 255];
   });
 }
 

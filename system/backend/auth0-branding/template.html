@@ -285,7 +285,7 @@ p:has(> a[href*="/u/"]) { text-align: center; }
   text-shadow: 1px 1px 0 rgb(32 20 42 / 35%);
 }
 @media (prefers-color-scheme: dark) {
-  .ac-signup-crowd > span > span > span { -webkit-text-stroke-color: #fff0fa; }
+  .ac-signup-crowd > span > span > span[data-painted] { -webkit-text-stroke-color: #fff0fa; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .ac-signup-crowd > span { animation: ac-float 4s ease-in-out var(--phase) infinite alternate; }
@@ -458,14 +458,10 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
       }
       /* ac-colors:start */
 function characterColors(handle, saved) {
-  const PALETTE = [[255, 105, 97], [255, 170, 80], [255, 225, 90], [150, 225, 90], [90, 220, 140], [90, 215, 210], [95, 180, 255], [150, 150, 255], [200, 140, 255], [255, 140, 210]];
   return Array.from(handle).map((character, index) => {
     const custom = saved?.[index];
     if (custom && [custom.r, custom.g, custom.b].every((n) => Number.isFinite(n) && n >= 0 && n <= 255)) return [custom.r, custom.g, custom.b].map(Math.round);
-    const ch = character.toLowerCase();
-    if (ch >= "a" && ch <= "z") return PALETTE[(ch.charCodeAt(0) - 97) % 10];
-    if (ch >= "0" && ch <= "9") return PALETTE[Number(ch)];
-    return character === "@" ? [255, 63, 164] : [220, 180, 255];
+    return character === "@" ? [255, 63, 164] : [255, 255, 255];
   });
 }
       /* ac-colors:end */
@@ -475,6 +471,7 @@ function characterColors(handle, saved) {
         Array.from(name).forEach(function (letter, index) {
           var glyph = document.createElement('span');
           glyph.textContent = letter;
+          if (saved && saved[index]) glyph.setAttribute('data-painted', '');
           glyph.style.color = 'rgb(' + colors[index].join(',') + ')';
           item.append(glyph);
         });

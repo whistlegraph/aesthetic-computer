@@ -38,7 +38,13 @@ try {
   assert.equal(await crowd.getAttribute('aria-hidden'), 'true');
   assert.deepEqual(await crowd.locator(':scope > span:first-child > span:first-child > span').evaluateAll(
     letters => letters.map(el => getComputedStyle(el).color)
-  ), ['rgb(14, 15, 16)', 'rgb(250, 0, 7)', 'rgb(90, 220, 140)']);
+  ), ['rgb(14, 15, 16)', 'rgb(250, 0, 7)', 'rgb(255, 255, 255)']);
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    assert.deepEqual(await crowd.locator(':scope > span:nth-child(2) > span:first-child > span').evaluateAll(
+      letters => letters.map(el => getComputedStyle(el).color)
+    ), ['rgb(255, 63, 164)', ...Array(3).fill('rgb(255, 255, 255)')]);
+  }
   assert.match(await crowd.locator(':scope > span > span > span').first().evaluate(e => getComputedStyle(e).textShadow), /0.35.*1px 1px 0px/);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await crowd.evaluate(e => e.getAnimations({subtree:true}).length), 0);
