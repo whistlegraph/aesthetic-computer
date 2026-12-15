@@ -676,6 +676,7 @@ export class Match {
     else if (it.kind === 'wrist') {
       delete p.raxRadio;
       delete p.paxPull;
+      delete p.tabFit;
       it.droppedBy = p.seat;
     }
     else if (it.kind === 'wings') { delete p.wings; endWings(p); }
@@ -861,6 +862,7 @@ export class Match {
       // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag"; 🎧 the headphones last)
       const bag = !it && (this.worn(p.seat, 'wings') || this.worn(p.seat, 'phones') || this.worn(p.seat, 'wrist'));
       if (bag?.kind === 'wrist' && (!c.use || p.paxPull)) {
+        delete p.tabFit;
         p.paxPull ||= 1;
         return;
       }
@@ -1491,6 +1493,7 @@ export class Match {
           continue;
         }
         if (it.kind === 'wrist') {
+          if (p.tabFit && ++p.tabFit >= PAX_PULL_TICKS) delete p.tabFit;
           if (p.paxPull && ++p.paxPull >= PAX_PULL_TICKS) {
             const f=direction(p.yaw), r=direction(p.yaw-90);
             this.unwear(it,p);
@@ -1653,7 +1656,7 @@ export class Match {
             if (it.y < q.y - CFG.eyeHeight - PICKUP.under || it.y > q.y + PICKUP.under) continue;
           } else if ((raised || it.kind === 'wrist' || paintTool) && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
           if (Math.hypot(q.x - it.x, q.z - it.z) < (swimming || it.kind === 'wrist' ? 1.5 : PICKUP.reach)) {
-            if (it.kind === 'wrist') { it.wearer = q.seat; delete it.droppedBy; }
+            if (it.kind === 'wrist') { it.wearer = q.seat; q.tabFit = 1; delete it.droppedBy; }
             else if (it.kind === 'phones') { it.wearer = q.seat; q.phones = it.tint; }
             else if (bag) { it.wearer = q.seat; q.wings = it.hp; }
             else it.holder = q.seat;

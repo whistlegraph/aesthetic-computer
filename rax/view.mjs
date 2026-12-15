@@ -1,7 +1,7 @@
 import { guestShot, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
-import { DEVICE, BEATS, paxPullPose, soundPaxPull, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
+import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -19,7 +19,7 @@ import { WaterMotion } from './water-motion.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
 import { SERVE } from './bowl-soccer.mjs';
-import { soccerCovers, soccerSockets } from './soccer-panels.mjs';
+import { raxBall, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, poolFaces, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
@@ -1041,7 +1041,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
   let tileMesh, dialFace, returnStones;
-  const drawCovers = soccerCovers();
+  const drawCovers = stoneCover(flagstoneMaterial);
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -1069,7 +1069,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let court = stones;
         if (bowl) {
           if (BOWL_MAT) court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
-          soccerSockets({quad});
+          stoneSocket({quad});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -1673,7 +1673,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // ⌚ The screen on the wrist (wrist.mjs): its casing, a slab under the face (the face is at z = 0 and looks along -z, as a standing screen's does), and the band that holds it, round the forearm (drawn along the bone, as the forearm is). `wristIn` is how far the eye has gone in to this body's own, 0 to 1; `wristSeen` where that screen was when it was last drawn; `wristFaces` each face's grid as it was last made.
   const foldedWrist = sourceFrame(sourceGeometry({name:WRIST_CODE, source:WRIST_SOURCE})).vertices;
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
-  let lastPull = 0;
+  let lastPull = 0, lastFit = 0;
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
@@ -3282,10 +3282,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.draw(seamPanel(width, destination === crossingFrom ? SEAM.crossing : ink), dx + sx * width / 2, dy, dz + sz * width / 2, sx ? Math.PI / 2 : 0);
     }
   };
-  // ⚽ The ball: a small sphere in black and white patches, turned by how
-  // far it has rolled.
-  let ballModel = null, litBall = null, ballSeen = null;
-  const ballNormals = [];
+  let ballModel, ballSeen = null;
+  const ballFor = () => ballModel ||= raxBall();
   const ballCasters = [];
   const ballVolume = model(({ tri, quad }) => {
     const r = BALL.r * 0.94, end = -70;
@@ -3523,33 +3521,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     });
   }
-  // (A football proper: twelve black pentagons and twenty white hexagons, an
-  // icosahedron with its corners cut, each corner pushed out to the sphere.)
-  const ballFor = () => (ballModel ||= model(({ quad }) => {
-    const R = BALL.r, F = (1 + Math.sqrt(5)) / 2, corners = [];
-    for (const a of [-1, 1]) for (const b of [-F, F]) corners.push([0, a, b], [a, b, 0], [b, 0, a]);
-    const sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
-    const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
-    const out = (p) => { const d = Math.hypot(p[0], p[1], p[2]); return [(p[0] / d) * R, (p[1] / d) * R, (p[2] / d) * R]; };
-    const third = (p, q) => [p[0] + (q[0] - p[0]) / 3, p[1] + (q[1] - p[1]) / 3, p[2] + (q[2] - p[2]) / 3];
-    const near = (i) => corners.map((_, j) => j).filter((j) => j !== i && Math.abs(Math.hypot(...sub(corners[i], corners[j])) - 2) < 0.01);
-    // A face's corners in order round its middle, then as a fan of quads.
-    const face = (points, ink) => {
-      const mid = points.reduce((m, p) => [m[0] + p[0], m[1] + p[1], m[2] + p[2]], [0, 0, 0]);
-      const u = sub(points[0], mid.map((v) => v / points.length)), n = out(mid), v = cross(n, u);
-      const ring = points.map((p) => { const d = sub(p, mid.map((m) => m / points.length)); return [Math.atan2(dot(d, v), dot(d, u)), out(p)]; }).sort((p, q) => p[0] - q[0]).map(([, p]) => p);
-      for (let k = 1; k + 1 < ring.length; k += 2) {
-        const c = ring[k + 2] || ring[k + 1];
-        quad(ring[0], ring[k], ring[k + 1], c, ink);
-        quad(c, ring[k + 1], ring[k], ring[0], ink);
-        for (let i = 0; i < 4; i++) ballNormals.push(n[0] / R, n[1] / R, n[2] / R);
-      }
-    };
-    corners.forEach((c, i) => face(near(i).map((j) => third(c, corners[j])), 0x16181d));
-    for (let i = 0; i < 12; i++) for (const j of near(i)) for (const k of near(i))
-      if (i < j && j < k && near(j).includes(k))
-        face([[i, j], [j, i], [j, k], [k, j], [k, i], [i, k]].map(([p, q]) => third(corners[p], corners[q])), 0xf4f4f0);
-  }));
   // 🟦 A grid of pixels (RGBA) as a model: `wide` by `tall` metres about x = 0,
   // its foot at `base`, facing -z; a row's run of one colour is one quad. The
   // standing KidLisp screens and the world panels are both drawn with it.
@@ -4775,6 +4746,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const pullTime = !replaying && me?.alive ? (me.paxPull || 0)/PAX_PULL_TICKS : 0;
     if (pullTime > lastPull) soundPaxPull(lastPull,pullTime,cue=>onDevice?.(cue));
     lastPull=pullTime;
+    const fitTime = !replaying && me?.alive ? (me.tabFit || 0)/PAX_PULL_TICKS : 0;
+    if (fitTime && !lastFit && onDevice) soundTabFit(onDevice,PAX_PULL_TICKS/HZ);
+    lastFit=fitTime;
     const deviceGoal = deviceFlies && !pullTime && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
     if (returningToWrist && me && seat >= 0) {
       if (deviceFlies && me.alive) deviceOut = 1;
@@ -4802,16 +4776,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🚶 Through the body's own eye a walk is felt: the eye rises and falls twice a stride and sways once, more the faster it goes, and not at all in the air or on a bike.
       {
         const pose = rigOf(seat, me, now, bankOf(me));
-        if (seat >= 0 && (me.alive || me.drowned)) {
+        if (seat >= 0 && (me.alive || me.drowned || me.health === 0)) {
           const armed = items?.some(it => it.holder === seat && it.kind === 'shoot');
           if (me.alive && armed && !third && !xr && !camera && !orbit && !deckIn && !wristIn && !replaying && !me.bike)
             ownRaise = aimWeight((nearZoom - 1) / 1.2);
           const firing = shotFlashes.some(f => f.seat === seat && now - f.at < 400);
           stepVitals(pose, seat, armed, firing, me.health, now, me);
-          if (!asleep && (pose.beat || pose.inhale)) {
+          if (!asleep && (pose.beat || pose.inhale || pose.monitor)) {
             // The first-person sea crossing moves the camera away from the sinking chest.
             const innerPulse = !third && !camera && !orbit && sinkPhase(me) > 0;
-            onVitals?.(pose.beat, pose.inhale, pose.bpm, innerPulse);
+            onVitals?.(pose.beat, pose.inhale, pose.bpm, innerPulse, pose.monitor);
           }
         }
         const slideWeight = !third && !xr && !camera && !wristIn && !orbit && !reducedMotion?.matches ? pose.slide : 0;
@@ -5875,42 +5849,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     filmActors = filmSample?.actors;
     ballCasters.length = 0;
-    function drawBall(x, y, z, yaw = 0, roll = 0) {
-      const base = ballFor();
-      litBall ||= base.slice();
-      // Turn the lamp into the rolling ball's local coordinates. Each leather
-      // panel keeps one normal, including across its internal triangles.
-      const skyLight = lamp || { x: 0, y: 1, z: 0 };
-      const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(roll), b = Math.sin(roll);
-      const lx = c * skyLight.x - s * skyLight.z, forward = s * skyLight.x + c * skyLight.z;
-      const ly = a * skyLight.y + b * forward, lz = -b * skyLight.y + a * forward;
+    const ballDt = ballSeen === null ? 0 : Math.min(0.1, (now - ballSeen) / 1000);
+    ballSeen = now;
+    function drawBall(ball) {
+      const {id,x,y,z} = ball;
+      if (!ballRoll.has(id)) ballRoll.set(id,rollingBall(ballFor()));
       const day = Math.min(1, Math.max(0, (sunNow?.y ?? 1) * 2 + 0.15));
-      for (let i = 0, j = 0; i < base.length; i += 18, j += 3) {
-        const diffuse = Math.max(0, lx * ballNormals[j] + ly * ballNormals[j+1] + lz * ballNormals[j+2]);
-        const light = 0.19 + day * 0.25 + diffuse * (0.17 + day * 0.32);
-        // One face normal per triangle, one RGB triplet per vertex.
-        for (let k = i; k < i + 18; k += 6) {
-          litBall[k+3] = base[k+3] * light * (0.82 + 0.18 * day);
-          litBall[k+4] = base[k+4] * light * (0.9 + 0.1 * day);
-          litBall[k+5] = base[k+5] * light;
-        }
-      }
-      draw(litBall, x, y, z, yaw, roll, 1, 0, true, filmActors ? litBall.slice() : litBall);
+      const mesh = ballRoll.get(id)(ball,ballDt,eye,lamp,day);
+      draw(mesh,x,y,z,0,0,1,0,false,filmActors ? mesh.slice() : mesh);
       if (casting && Math.hypot(x-eye.x, z-eye.z) < shadowReach * zoom) ballCasters.push(x, y, z);
     }
     if (courtyard) {
       const x = courtyard.dx + DISPENSER.x, z = courtyard.dz + DISPENSER.z;
       draw(dispenserModel, x, courtyard.dy, z);
-      drawBall(x, courtyard.dy + DISPENSER.height + BALL.r, z);
+      drawBall({id:'display',x,y:courtyard.dy + DISPENSER.height + BALL.r,z});
     }
-    const ballDt = ballSeen === null ? 0 : Math.min(0.1, (now - ballSeen) / 1000);
-    ballSeen = now;
     for (const ball of balls) {
-      if (ball.panels && !['pop','play','drop'].includes(ball.panels.phase)) continue;
-      const pace = Math.hypot(ball.vx, ball.vz);
-      const angle = ((ballRoll.get(ball.id) || 0) + pace * ballDt / BALL.r) % (2 * Math.PI);
-      ballRoll.set(ball.id, angle);
-      drawBall(ball.x, ball.y, ball.z, pace > 0.05 ? Math.atan2(ball.vx, ball.vz) : 0, angle);
+      if (ball.panels && !['pop','play','drop'].includes(ball.panels.phase)) {
+        ballRoll.delete(ball.id);
+        continue;
+      }
+      drawBall(ball);
     }
     filmActors = filmSample?.room;
     if (tower && !ledges) {
@@ -7140,13 +7099,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
         const hipDeg = (skating ? deckYaw * 180 / Math.PI + 82 : p.yaw) - rig.hip * 180 / Math.PI, hipRight = direction(hipDeg - 90), legYaw = hipDeg * Math.PI / 180;
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
-        const pull = watch && p.paxPull && !xr && !reducedMotion?.matches
-          ? paxPullPose(p.paxPull/PAX_PULL_TICKS) : null;
+        const heldGrip = !flail && !far && !riders.get(i) && gripOf.get(i);
+        const fitting = p.tabFit && !heldGrip && !(i === seat && (deckIn || deviceOut || wristIn));
+        const pull = watch && !xr && !reducedMotion?.matches
+          ? p.paxPull ? paxPullPose(p.paxPull/PAX_PULL_TICKS)
+            : fitting ? tabFitPose(p.tabFit/PAX_PULL_TICKS) : null
+          : null;
         let clasp = null;
         const fidget = !far && i === seat && idleHands(rig.gait, p, now,
           !whole && !filmEye && !xr && !camera && !idleCamera && !orbit && !asleep && !replaying &&
           !reducedMotion?.matches && !loose && !wall && !flail && !writing && !docked && !deviceOut &&
-          !deckIn && !wristIn && !p.filmWrist && !decks.includes(i) && !gripOf.has(i) && !items?.some(it => it.holder === i));
+          !p.tabFit && !p.paxPull && !deckIn && !wristIn && !p.filmWrist && !decks.includes(i) && !gripOf.has(i) && !items?.some(it => it.holder === i));
         let touchGlass = null;
         for (const side of [-1, 1]) {
           // (An arm swings by the stride's own count, against its own side's leg; going backwards it swings the other way round.)
@@ -7309,7 +7272,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
               pole[k] += (A[k] * arm.pole[0] + O[k] * arm.pole[1] + U[k] * arm.pole[2] - pole[k]) * w;
             }
           }
-          const heldGrip = !flail && !far && !riders.get(i) && gripOf.get(i);
           const grip = side === 1 && heldGrip;
           const began = p[side === -1 ? 'punchL' : 'punchR'];
           const age = worldTime - began / HZ;
@@ -9597,7 +9559,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const done=['drop','close','scored'].includes(phase);
       const handle=members.find(m=>m.seat===winner)?.handle;
       const who=handle ? '@'+handle : 'P'+(winner+1);
-      objective={name:'SOCCER',progress:winner==null?'0/1':'1/1',result:done,
+      objective={name:'RAX BALL',progress:winner==null?'0/1':'1/1',result:done,
         elapsedTicks:(endedAt ?? trainingTick)-startedAt,
         action:!done?'Kick it back in first':winner==null?'No goal':winner===seat?'You win!':who+' wins!'};
     } else if (activeDrill || (result && now-drillResultAt<6000)) {
@@ -11246,13 +11208,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
             word(n, left + 9, top, ammo <= 3 ? 0xff6b6b : 0xffe066);
           });
         }
-        const vitals = (me?.alive || me?.drowned) && rigs.get(face.seat);
+        const vitals = (me?.alive || me?.drowned || me?.health === 0) && rigs.get(face.seat);
         if (Number.isFinite(vitals?.bpm)) {
           const label = String(Math.round(vitals.bpm));
           line(9 + smallWidth(label), (left, top) => {
-            if (vitals.bpm === 0) icon(['#####'], left, top - 2, 0xad525f);
-            else icon(['.#.#.', '#####', '#####', '.###.', '..#..'], left, top, vitals.heartPhase < 0.2 ? 0xff797e : 0xad525f);
-            word(label, left + 8, top, 0xf4bcc2);
+            const dead = vitals.bpm === 0, heart = ['.#.#.', '#####', '#####', '.###.', '..#..'];
+            const age = now - (vitals.pulseChanged ?? -Infinity);
+            const t = reducedMotion?.matches ? 1 : Math.min(1,age/(dead ? 205 : 420));
+            const flash = dead ? 0xff595f : 0x67ffcc;
+            if (dead) icon(['#####'],left,top-2,t<1 ? 0xffac92 : 0xad525f);
+            if (t<1) {
+              // Split along the centre seam, then draw the same pixels home on respawn.
+              const spread = dead ? t : 1-t;
+              heart.forEach((row,r) => [...row].forEach((bit,c) => {
+                if (bit !== '#' || spread > .72 + ((r*3+c)%4)*.09) return;
+                const side = c<2 || (c===2 && r%2) ? -1 : 1;
+                const x = left+c+side*Math.round(spread*(1+(r+c)%2));
+                const y = top-1-r+Math.round(spread*(3-r+((c+r)%3)));
+                px(x+1,y-1,1,1,INK,.000002);
+                px(x,y,1,1,spread<.2 ? 0xfff9dd : flash);
+              }));
+            } else if (!dead) icon(heart,left,top,vitals.heartPhase<.2 ? 0xff797e : 0xad525f);
+            word(label,left+8,top,t<1 ? flash : 0xf4bcc2);
           });
         }
       });

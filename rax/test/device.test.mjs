@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Sfx } from '../sfx.mjs';
 import { readFile } from 'node:fs/promises';
-import { DEVICE, BEATS, paxPullPose, soundPaxPull, droneBearing, wristDistance, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors, stringView } from '../device.mjs';
+import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors, stringView } from '../device.mjs';
 
 test('the device is out behind the body and docked everywhere else', () => {
   assert.equal(deviceTarget({ third: true }), 1);
@@ -116,8 +116,8 @@ test('the page is served device.mjs, and the view and the sound know it', async 
   assert.match(view, /if \(deviceFlies\) third = deviceOut > DEVICE\.eye;/, 'the picture is the eye until the device rises, and behind the body until it has come back down');
   assert.match(view, /deviceOut < DEVICE\.bare \?/, 'the wrist is read once it is on the band');
   assert.match(view, /deviceArm\(deviceOut\)/, 'the arm comes up for it');
-  assert.match(await read('sfx.mjs'), /\n  device\(cue, at = null\) \{/);
-  assert.match(await read('client.mjs'), /onDevice: \(cue\) => sfx\.device\(cue, view\.deviceAt\?\.\(\)\)/);
+  assert.match(await read('sfx.mjs'), /\n  device\(cue, at = null, delay = 0\) \{/);
+  assert.match(await read('client.mjs'), /onDevice: \(cue,delay\) => sfx\.device\(cue, view\.deviceAt\?\.\(\),delay\)/);
 });
 
 test('the wrist blip follows the wearer and preserves elevation and range', () => {
@@ -158,4 +158,16 @@ test('the glove closes before pulling and plays each descending note once',()=>{
   soundPaxPull(0,.5,c=>cues.push(c));
   soundPaxPull(.5,1,c=>cues.push(c));
   assert.deepEqual(cues,['lift','rotors','brace','clasp']);
+});
+
+test('pickup carries the tab to the wrist and releases it on an ascending arpeggio',()=>{
+  const notes=[];
+  soundTabFit((cue,delay)=>notes.push([cue,delay]),.9);
+  assert.deepEqual(notes.map(n=>n[0]),['clasp','brace','rotors','lift']);
+  assert.ok(notes.every((n,i)=>!i || n[1]>notes[i-1][1]+.09));
+  assert.equal(tabFitPose(.1).pull,1);
+  assert.equal(tabFitPose(.46).pull,0);
+  assert.ok(tabFitPose(.46).grasp);
+  assert.equal(tabFitPose(.6).grasp,false);
+  assert.equal(tabFitPose(1).raise,0);
 });

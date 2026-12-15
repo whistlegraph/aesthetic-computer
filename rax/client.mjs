@@ -1552,7 +1552,7 @@ const playFootfall = strike => {
   if (canSpray()) sfx.canRattle(strike.travel);
   sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
 };
-const playVitals = (beat, inhale, bpm, innerPulse) => sfx.vitals(beat, inhale, bpm, player && !innerPulse ? { x: player.x, y: player.y - .55, z: player.z } : null);
+const playVitals = (beat, inhale, bpm, innerPulse, monitor) => sfx.vitals(beat, inhale, bpm, player && !innerPulse ? { x: player.x, y: player.y - .55, z: player.z } : null, monitor);
 // 🪟 One window sounds (2026-12-05, @jeffrey: "resource sharing across multiple windows"): with four of the Mac app's open on one room, each ran the whole of the room's sound and the room was heard four times over. The windows of one origin share a lock (Web Locks); the one last focused takes it from whichever has it, and the rest are quiet with their sound's clock stopped. One that closes hands it to the next in line. (`?sound=all` or no Web Locks: every window sounds, as before.)
 let soundsHere = true, soundTurn = 0, soundQueued = null;
 function soundLost() {
@@ -2759,7 +2759,7 @@ if (query.has('debug'))
     room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
-    third, droneView, boomLength, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
+    third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
     locked: locked(),
@@ -8679,7 +8679,7 @@ function step(now, xr) {
     zoomNotes,
     droneBody: !crashed && !archived && seat < 0 ? ownBodySeat() : -1,
     droneLocation: freecam,
-    onDevice: (cue) => sfx.device(cue, view.deviceAt?.()), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
+    onDevice: (cue,delay) => sfx.device(cue, view.deviceAt?.(),delay), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
     onSplash: listeningToWorld() && !resting && !prompt.open && !plan.replaying && !film && !document.hidden
       ? hit => sfx.splash(hit) : null,
     onFootfall: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !film && !document.hidden ? playFootfall : null,
@@ -8730,7 +8730,7 @@ function step(now, xr) {
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
     me: useMirror ? shownPlayers[mirrorBody] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
-      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), paxPull:snapshot?.players?.[seat]?.paxPull, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
+      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,

@@ -90,9 +90,9 @@ In the water, hold X to pull yourself onto the walkway.
 Another tab mirrors
 the same view until you click or move there.
 
-In the practice bowl, stand by the panel with the soccer ball and press
-**/**, **O** or **RT**. Run into the ball to kick it. The last player to kick the ball back into the same panel wins.
-Soccer and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. After the result, the panel stays shut until someone serves again.
+In the practice bowl, stand by the R stone in the west wall and press
+**/**, **O** or **RT**. Run into the ball to kick it. The first player to kick it back through the hatch wins.
+RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. After the result, the stone stays shut until someone serves again.
 
 In modes with skateboards, walk onto a board to ride it.
 

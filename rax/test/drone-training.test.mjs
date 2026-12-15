@@ -225,7 +225,7 @@ test('piloted drones remain independent in free skate', () => {
 });
 
 test('scheme countdown, score and clock share the same layout across activities',()=>{
-  for(const name of ['TRAIN','SOCCER']) {
+  for(const name of ['TRAIN','RAX BALL']) {
     const card=elapsedTicks=>schemeDisplay({name,progress:'0/1',action:'Kick it back in first',elapsedTicks,width:100,unit:1});
     for(const i of [0,1,2]) {
       const line=card(i*HZ);

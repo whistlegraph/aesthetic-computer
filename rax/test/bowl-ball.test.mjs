@@ -178,3 +178,17 @@ test('each serve starts a new race and only the final kick wins', () => {
   advance('scored');
   assert.equal(game.panels.winner, null);
 });
+
+test('RAX BALL holds its roll at rest and stays visible in moonlight', async () => {
+  const {raxBall,rollingBall} = await import('../soccer-panels.mjs');
+  const base=raxBall(), roll=rollingBall(base);
+  const eye={x:1,y:1,z:1}, lamp={x:0,y:1,z:0};
+  const at={x:0,y:0,z:0};
+  const moved=roll({...at,vx:1,vz:2},.08,eye,lamp,0).slice();
+  assert.notEqual(moved[0],base[0]);
+  assert.deepEqual(roll(at,.08,eye,lamp,0),moved);
+  for (let n=0;n<moved.length;n+=6) {
+    assert.ok(Math.abs(Math.hypot(...moved.subarray(n,n+3))-BALL.r)<.004);
+    for(let c=n+3;c<n+6;c++) assert.ok(moved[c]>=base[c]*.44);
+  }
+});

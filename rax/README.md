@@ -65,7 +65,7 @@ The renderer follows canvas resizes, adapts portrait camera framing and draws
 without antialiasing. Solid triangle faces, geometric bitmap letters and pixelated canvas
 scaling keep the pixel edges sharp. Resizing is supported.
 
-Walk up to the football dispenser in the courtyard to roll out a ball. Step away
+Walk up to the RAX BALL dispenser in the courtyard to roll out a ball. Step away
 and return for another. Everyone nearby can kick the balls across park boundaries.
 
 The east side inside the plaza lobby has stairs marked B1. Walk down into the basement or take the elevator down from G. Tap the car’s up or down arrow once per floor, or hold it to scroll. Hold for two seconds for the roof or B1. The car departs after a short pause. Jump through an open tower window to the block below. B1 opens onto the inner sea beneath the planet’s surface. Jump from the scaffold or take the dock stairs to the water. Look down while swimming to dive. Tap Y or jump beside a rowboat to board. Either control also dismounts at sea.
