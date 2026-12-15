@@ -36,36 +36,60 @@ export function askQueue() {
       lastSecond = second;
       const typical = [...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)] ?? 6 * minute;
       const left = current ? typical - (now - current.start) : 0;
-      const blocked = board.asks.some(t => t.status === 'approval' || t.status === 'paused');
+      const blocked = board.asks.some(t => ['approval','paused','testing','deploying'].includes(t.status));
       let ahead = 0;
-      return { waiting:board.waiting, asks:board.asks.map(({ id, status, summary }) => {
+      return { machine:board.machine, waiting:board.waiting, asks:board.asks.map(({ id, status, summary, change, checks, revision, reason }) => {
         let time = '';
         if (running(status)) time = estimate(left);
-        if (status === 'queued') {
+        if (status === 'queued' && board.machine !== 'offline') {
           ahead++;
           time = blocked || (current && left <= 0) ? 'in line ' + ahead : estimate(left + ahead * typical);
         }
-        return { id, status, summary, time };
+        if (reason || revision) time = reason || revision;
+        return { id, status, summary, time, change, checks };
       }) };
     },
   };
 }
 
-const colors = { working:'#71ebff', done:'#73efaa', failed:'#ff797c', stopped:'#ff967d' };
+const colors = { working:'#71ebff', testing:'#71ebff', deploying:'#71ebff',
+  live:'#73efaa', done:'#73efaa', failed:'#ff797c', stopped:'#ff967d' };
+
+function titleLines(title, width, measure) {
+  const lines = [];
+  while (title && lines.length < 2) {
+    let cut = title.length;
+    while (cut && measure(title.slice(0,cut)) > width) cut--;
+    if (!cut) break;
+    const space = title.lastIndexOf(' ', cut);
+    if (cut < title.length && space > 12 && !lines.length) cut = space;
+    let line = title.slice(0,cut);
+    if (lines.length && cut < title.length) {
+      while (line && measure(line+'...') > width) line = line.slice(0,-1);
+      line += '...';
+    }
+    lines.push(line);
+    title = title.slice(cut).trim();
+  }
+  return lines;
+}
+
 export function paint({ screen, wipe, ink, text, queue, force }) {
   const data = queue?.read(performance.now(), force);
   if (queue && !data) return false;
-  const { asks = [], waiting = 0 } = data || {};
+  const { asks = [], waiting = 0, machine } = data || {};
   const w = screen.width, h = screen.height;
   wipe('#101424');
   ink('#c3afff').box(0,0,w,20);
   ink('#15102a').write('Aesel', { x:6, y:2, size:2 });
-  const count = waiting + ' queued';
+  const count = machine && (!waiting || machine === 'offline') && text.width(machine)<w-68
+    ? machine : waiting + ' queued';
   ink('#15102a').write(count, { x:w-6-text.width(count), y:6 });
   if (!asks.length) ink('#d4dbff').write('No ' + ASKS, { center:'xy' });
   const stride = Math.floor((h-20)/5);
-  asks.forEach(({id,status,time,summary}, i) => {
-    const y = 20+i*stride;
+  const detail = asks[0]?.change;
+  asks.slice(0,detail ? 4 : 5).forEach(({id,status,time,summary,checks}, i) => {
+    const y = 20+(detail && i ? i+1 : i)*stride;
     const color = colors[status] || '#ffcd76';
     if (i%2) ink('#1b2136').box(0,y,w,stride);
     ink(color).box(0,y+2,2,stride-4);
@@ -73,12 +97,16 @@ export function paint({ screen, wipe, ink, text, queue, force }) {
     ink('#bac4e8').write(id, { x:6, y:top });
     ink(color).write(status, { x:40, y:top });
     ink(color).write(time, { x:w-6-text.width(time), y:top });
+    if (!i && detail) {
+      ink('#c3afff').write(detail.name,{x:6,y:y+stride+1});
+      if (checks) {
+        const passed = checks+' passed';
+        ink('#73efaa').write(passed,{x:w-6-text.width(passed),y:y+stride+1});
+      }
+      ink('#ffffff').write(detail.values,{x:6,y:y+stride+10,size:text.width(detail.values,2)<=w-12?2:1});
+    }
     if (!summary) return;
-    const title = summary;
-    let cut = title.length;
-    while (cut && text.width(title.slice(0,cut)) > w-12) cut--;
-    if (cut < title.length) cut = title.lastIndexOf(' ',cut) > 12 ? title.lastIndexOf(' ',cut) : cut;
-    ink('#ffffff').write(title.slice(0,cut), { x:6, y:y+10 });
-    if (cut < title.length) ink('#ffffff').write(title.slice(cut).trim(), { x:6, y:y+18 });
+    titleLines(summary,w-12,s=>text.width(s)).forEach((line,j) =>
+      ink('#ffffff').write(line,{x:6,y:y+10+8*j}));
   });
 }

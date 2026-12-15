@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { EventEmitter } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { AgentLane } from '../agent-lane.mjs';
+import { AeselQueue } from '../aesel-queue.mjs';
+import { askRows } from '../hud-strips.mjs';
+
+const base = '1'.repeat(40), rev = '2'.repeat(40), other = '3'.repeat(40);
+const files = ['bowl-walk.mjs'], checks = 4;
+const change = {key:'garden',from:23.12,to:26.53};
+class Socket extends EventEmitter {
+  readyState = 1;
+  frames = [];
+  send(line) { this.frames.push(JSON.parse(line)); }
+  close() { this.readyState = 3; this.emit('close'); }
+  all(type) { return this.frames.filter(m => m.type === type); }
+  last(type) { return this.all(type).at(-1); }
+}
+
+async function setup(t, stateDir, sub = 'acct') {
+  const queue = new AeselQueue({stateDir});
+  const tab = (accountId,handle) => ({accountId, handle, ws:new Socket(), signedIn:true});
+  const keeper = tab(sub,'keeper'), guest = tab('B','guest'), tabs = [keeper,guest];
+  const lane = new AgentLane({ queue, stateDir,
+    keeps:name => name === 'keeper', verify:async token => token === 'ok' && {sub, handle:'keeper'},
+    tabsOf:id => tabs.filter(a => a.accountId === id), sendTab:(ws,data) => ws.send(JSON.stringify(data)) });
+  const worker = new Socket();
+  lane.attach(worker);
+  t.after(() => { worker.close(); return queue.saved; });
+  const report = m => lane.fromAgent(lane.missions, JSON.stringify({type:'lane:report', ...m}));
+  await lane.fromAgent([...lane.lanes][0], JSON.stringify({type:'lane:missions',token:'ok',autoDeploy:1,machine:'testbox'}));
+  const ask = async (task = 'please move the garden') => {
+    assert.ok(lane.mission(keeper,'aesel '+task));
+    await lane.missions.runner.pending;
+    return queue.list('all').at(-1);
+  };
+  const board = () => keeper.ws.last('aesel-board').board;
+  return {worker,queue,keeper,guest,lane,ask,report,board};
+}
+
+test('a passing report deploys the exact candidate once and only a verified release settles it',async t => {
+  const {worker,queue,keeper,guest,lane,ask,report,board} = await setup(t);
+  const first = await ask(), {id} = first;
+  const second = await ask('change the lights');
+  assert.equal(worker.all('lane:job').length,1);
+  assert.equal(board().waiting,1);
+  assert.equal(board().asks[0].summary,'move the garden');
+  assert.equal(guest.ws.frames.length,0);
+  await report({id,phase:'live',rev});
+  await report({id,phase:'tested',rev,checks});
+  await report({id,phase:'testing',rev,base,files:['../other.mjs'],change});
+  await report({id,phase:'testing',rev,base:rev,files,change});
+  await report({id,phase:'testing',rev,base,files,change:{key:'garden',from:23.12,to:8}});
+  assert.equal(first.run.phase,'working');
+  await report({id,phase:'testing',rev,base,files,change,summary:'untrusted'});
+  await report({id,phase:'tested',rev:other,checks});
+  await report({id,phase:'tested',rev,checks:0});
+  assert.equal(board().asks[0].status,'testing');
+  assert.equal(board().asks[0].summary,'move the garden');
+  assert.equal(queue.settle(id,'done').code,409);
+  assert.equal(lane.mission(keeper,'aesel deploy '+id.slice(0,6),{source:'voice'}),true);
+  assert.equal(queue.list('all').length,2);
+  assert.equal(worker.all('lane:deploy').length,0);
+  await Promise.all([1,2].map(() => report({id,phase:'tested',rev,checks})));
+  assert.deepEqual(worker.all('lane:deploy'),[{type:'lane:deploy',id,rev,base}]);
+  const row = board().asks[0];
+  assert.equal(row.status,'deploying');
+  assert.equal(row.checks,4);
+  assert.deepEqual(row.change,{name:'Garden gap',values:'23.12 to 26.53 m'});
+  assert.equal(row.rev,undefined);
+  const hints = askRows(board(),240,str=>str.length*5,0).flatMap(r=>r.parts.map(p=>p.t));
+  assert.ok(hints.includes('4 passed'));
+  await report({id,phase:'live',rev:other});
+  assert.equal(first.status,'claimed');
+  await report({id,phase:'live',rev});
+  assert.equal(first.status,'done');
+  assert.equal(first.note,'live '+rev.slice(0,10));
+  assert.equal(worker.last('lane:job').id,second.id);
+  await report({id:second.id,phase:'failed',reason:'tests'});
+  assert.equal(second.status,'failed');
+  assert.equal(board().asks[0].reason,'tests');
+});
+
+test('a test resumes after restart and an interrupted release can only be verified',async t => {
+  const dir = await mkdtemp(join(tmpdir(),'rax-asks-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const a = await setup(t,dir);
+  const {id} = await a.ask();
+  await a.report({id,phase:'testing',rev,base,files,change});
+  a.worker.close();
+  assert.equal(a.board().machine,'offline');
+  assert.equal(a.board().asks[0].status,'paused');
+  const stranger = await setup(t,dir,'changed-account');
+  assert.deepEqual(stranger.board().asks,[]);
+  stranger.worker.close();
+  const b = await setup(t,dir);
+  assert.equal(b.worker.last('lane:job').phase,'testing');
+  await b.report({id,phase:'tested',rev,checks});
+  b.worker.close();
+  const c = await setup(t,dir);
+  assert.equal(c.worker.last('lane:job').phase,'deploying');
+  await c.report({id,phase:'tested',rev,checks});
+  assert.equal(c.worker.all('lane:deploy').length,0);
+  await c.report({id,phase:'live',rev});
+  assert.equal(c.queue.get(id).status,'done');
+  c.worker.close();
+  const d = await setup(t,dir);
+  assert.equal(d.board().asks[0].status,'live');
+  assert.equal(d.worker.all('lane:job').length,0);
+});
+
+test('a failed checkpoint cannot authorize a deployment', async t => {
+  const s = await setup(t);
+  const {id} = await s.ask();
+  await s.report({id,phase:'testing',rev,base,files,change});
+  s.queue.save = async () => false;
+  await s.report({id,phase:'tested',rev,checks});
+  assert.equal(s.worker.all('lane:deploy').length,0);
+  assert.equal(s.queue.get(id).run.phase,'testing');
+  assert.equal(s.lane.missions,null);
+});
+
+test('stopping in Rax stops a test from authorizing any release',async t => {
+  const s = await setup(t);
+  const {id} = await s.ask();
+  await s.report({id,phase:'testing',rev,base,files,change});
+  const runner = s.lane.missions.runner;
+  assert.equal(s.lane.mission(s.keeper,'aesel stop'),true);
+  await runner.receive({type:'lane:report',phase:'tested',id,rev,checks});
+  assert.equal(s.worker.all('lane:deploy').length,0);
+  assert.equal(s.queue.get(id).run.phase,'testing');
+  assert.equal(s.queue.settle(id,'open',{recover:true}).ask.status,'open');
+});
+
+test('retry only stale tests, twice at most, never a release',async t => {
+  const s = await setup(t);
+  const {id} = await s.ask();
+  for (const rev of ['a','b','c'].map(c => c.repeat(40))) {
+    await s.report({id,phase:'testing',rev,base,files,change});
+    await s.report({id,phase:'failed',reason:'stale',rev});
+  }
+  assert.equal(s.worker.all('lane:job').length,3);
+  assert.equal(s.worker.all('lane:deploy').length,0);
+  assert.equal(s.queue.get(id).status,'failed');
+  const next = (await s.ask()).id;
+  await s.report({id:next,phase:'testing',rev,base,files,change});
+  await s.report({id:next,phase:'tested',rev,checks});
+  await s.report({id:next,phase:'failed',reason:'stale',rev});
+  assert.equal(s.worker.all('lane:job').length,4);
+  assert.equal(s.worker.all('lane:deploy').length,1);
+  assert.equal(s.queue.get(next).status,'failed');
+});

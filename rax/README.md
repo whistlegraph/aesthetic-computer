@@ -507,6 +507,48 @@ modules in the capture.
 node rax/test/sheet-transition-browser.mjs /tmp/rax-entry.html --worktree
 ```
 
+## Aesel asks
+
+As the signed-in keeper, say or type `aesel set radio radius to 6 m`.
+The worker tests and deploys supported changes automatically. The game can
+be closed. Check the HUD, the pool radio’s **Aesel** tab or `aesel status`.
+**Live** means the worker verified the served revision and changed module.
+A failed test or a stale build blocks the release. A verification failure
+can mean a push already happened.
+
+The worker takes one ask at a time. The [settings](ask-settings.mjs) cover
+the garden gap, radio radius, chalk and spray reach, skate speed and kick.
+Other asks stay open as **manual** for a general Aesel session. `aesel stop`
+ends the listener. It cannot undo a release already in progress.
+
+### Worker setup
+
+Use a dedicated Linux clone on branch `rax-worker`, with no local `main`.
+It needs Node 24, Chrome, the project's dependencies and installed Oskie engine,
+a keeper AC login and the normal `ac-deploy rax` release access. Set
+`git config --local rax.askWorker true` in that clone. Keep its working tree
+on the trusted worker revision. Run `node rax/bin/ask-worker.mjs --live`.
+It connects outbound on the keeper’s existing `/agent` listener slot.
+Only one listener, including the Aesel terminal, can occupy it.
+
+- [The test harness](bin/ask-check.sh) needs noninteractive access to start
+  a transient systemd unit. The unprivileged test process gets loopback and a
+  read-only game snapshot. To check a tailnet peer from the host, set
+  `RAX_ASK_PEER` to its name.
+- Direct requests work without inference. Optionally set `RAX_ASK_MODEL` to
+  a hosted Aesel model ID. Other requests then send the ask text and supported
+  settings to hosted inference and can consume model usage. Only a validated
+  setting and value can enter the commit.
+- After tests, the worker checks upstream and production against the tested
+  base, runs `ac-deploy rax --push` and checks the served revision and module
+  bytes. Reconnecting mid-release only verifies.
+
+Run `node rax/test/ask-worker-browser.mjs` for a loopback test with simulated
+publishing. Set `RAX_CHROME_CHANNEL=chrome` for system Chrome,
+`RAX_ASK_TEST_PAD=1` for controller input and `RAX_ASK_TEST_BASE` to a full
+commit hash for a real private build. The test leaves its private refs under
+`refs/rax-asks/` and `refs/rax-tested/` for inspection.
+
 ## Aesel objects
 
 Press G to open a GPU-rendered text prompt. Type a request such as `add a staircase`

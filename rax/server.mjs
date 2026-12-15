@@ -1352,6 +1352,8 @@ export function createRaxServer({
       }
       if (req.method === 'GET') return aeselQueue.get(id) ? say(200, { ask: await askOut(aeselQueue.get(id)) }) : say(404, { error: 'Not in the queue' });
       if (req.method === 'DELETE' && id) {
+        const active = aeselQueue.get(id);
+        if (active?.status === 'claimed' && active.run) return say(409,{error:'The worker is handling this ask'});
         const gone = aeselQueue.remove(id);
         if (!gone) return say(404, { error: 'Not in the queue' });
         if (gone.audio?.key) await askAudio?.remove(gone.audio.key).catch(() => console.warn('🎙️ Rax could not delete a recording'));
@@ -1365,7 +1367,10 @@ export function createRaxServer({
         agentLane.offer(ask);
         return say(201, { ask });
       }
-      const { ask, error, code } = aeselQueue.settle(id, body?.action, { by: body?.by, note: body?.note });
+      const { ask, error, code } = aeselQueue.settle(id, body?.action, {
+        by:body?.by, note:body?.note, recover:!agentLane.missions?.runner,
+      });
+      if (!error && body?.action === 'open') agentLane.offer(ask);
       return error ? say(code, { error }) : say(200, { ask: await askOut(ask) });
     }
     // 🎙️ A spoken ask's recording, posted by the page that said it with the one-time grant its socket was given (ask-audio.mjs). A 16-bit PCM WAV.

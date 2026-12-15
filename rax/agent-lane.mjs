@@ -4,6 +4,8 @@
 // The token travels in the first frame after welcome, never in the URL.
 // Agent → server: lane:hello { token, name, drone? } · lane:do { id, verb, args } · lane:end
 // lane:missions { token } subscribes to the keeper's own addressed chat, without flying a tab.
+// With autoDeploy:1 a worker receives one lane:job at a time. Rax persists
+// a successful test receipt before sending lane:deploy (ask-runner.mjs).
 // Server → agent: lane:welcome · lane:waiting · lane:flying · lane:done { id, result } · lane:ended { reason }
 // Server → tab:   agent-flying { name } · agent-do { id, verb, args } · agent-gone { reason }
 // Tab → server:   agent-done { id, result } · agent-release
@@ -13,6 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Ask } from './ask-word.mjs';
+import { AskRunner, offlineBoard } from './ask-runner.mjs';
 
 export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say', 'perf', 'stats']);
 export const READ_VERBS = Object.freeze(['state', 'describe', 'perf', 'stats']); // (all a guest drone's lane may ask: three that change nothing, and that screen's own ` panel)
@@ -160,8 +163,24 @@ export class AgentLane {
       if (m.type === 'lane:missions') {
         if (!this.keeps(who.handle)) return this.end(lane, 'Keeper only', 4403);
         if (this.missions) return this.end(lane, 'Another session is listening', 4409);
+        if (m.autoDeploy !== undefined && (m.autoDeploy !== 1 || !this.queue || !label(m.machine)))
+          return this.end(lane, 'Bad worker request', 4400);
         this.missions = Object.assign(lane, { state: 'missions', sub: who.sub, pending: new Map() });
         this.touch(lane);
+        if (m.autoDeploy === 1) {
+          lane.runner = new AskRunner({
+            queue:this.queue, sub:who.sub, machine:m.machine, title:askSummary,
+            connected:() => this.missions === lane,
+            send:({type,...data}) => say(lane.ws, type, data),
+            board:board => {
+              lane.board = board;
+              for (const member of this.tabsOf(lane.sub)) this.syncBoard(member);
+            },
+            fault:() => this.end(lane, 'Could not checkpoint ask', 1011),
+          });
+          say(lane.ws, 'lane:listening', { handle:who.handle, autoDeploy:1 });
+          return lane.runner.receive();
+        }
         say(lane.ws, 'lane:listening', { handle: who.handle });
         // 🎫 What was asked while nobody listened is handed over now, oldest first.
         for (const ask of this.queue?.list('open').slice(0, 20) || []) this.deliver(lane, ask);
@@ -180,6 +199,10 @@ export class AgentLane {
     if (m.type === 'lane:end') return this.end(lane, 'the agent ended it', 1000);
     if (lane === this.missions) {
       if (m.type === 'lane:ping') { this.touch(lane); return say(lane.ws, 'lane:pong'); }
+      if (lane.runner) {
+        if (m.type === 'lane:report') await lane.runner.receive(m);
+        return;
+      }
       if (m.type === 'lane:tickets') {
         const board = boardOf(m, this.summaries, lane.sub);
         if (!board) return;
@@ -197,8 +220,9 @@ export class AgentLane {
 
   syncBoard(member) {
     const lane = this.missions;
-    if (!lane?.board || !member.signedIn || member.accountId !== lane.sub || !this.keeps(member.handle)) return;
-    this.sendTab(member.ws, { type: 'aesel-board', board: lane.board });
+    if (!member.signedIn || !member.accountId || !this.keeps(member.handle)) return;
+    const board = lane ? member.accountId === lane.sub && lane.board : offlineBoard(this.queue,member.accountId,askSummary);
+    if (board) this.sendTab(member.ws, { type: 'aesel-board', board });
   }
 
   // Use the socket's verified account, never a name or ID supplied in chat.
@@ -214,7 +238,12 @@ export class AgentLane {
     const live = lane && member.accountId === lane.sub;
     const task = match[1].trim();
     const waiting = () => this.queue ? ` · ${this.queue.list('open').length} waiting` : '';
-    if (/^status$/i.test(task)) { note((live ? 'Listening' : 'Loop off') + waiting()); return true; }
+    if (/^(?:status|deploy|skip)(?:\s+[a-f0-9]{6,40})?$/i.test(task)) {
+      const ask = live && lane.runner?.current();
+      this.syncBoard(member);
+      note((ask ? ask.id.slice(0,6) + ' ' + ask.run.phase : live ? 'Listening' : 'Loop off') + waiting());
+      return true;
+    }
     if (/^stop$/i.test(task)) {
       if (!live) note('Loop off' + waiting());
       else { note('Stopped listening'); this.end(lane, 'Stopped in Rax'); }
@@ -222,12 +251,17 @@ export class AgentLane {
     }
     // 🎫 Kept first, then handed over: a line said while Aesel is away waits in the queue.
     const ask = this.queue?.add({ task, from: member.handle, source, room });
+    if (this.queue && !ask) { note('Could not save this ask'); return true; }
     if (ask) heard(ask);
     if (!live) {
+      this.syncBoard(member);
       note(ask ? `${Ask} ${ask.id.slice(0, 6)} saved for Aesel` : 'Loop off. Use /rax loop on in Aesel.');
       return true;
     }
-    this.deliver(lane, ask || { id: token(), task }, note);
+    if (lane.runner) {
+      note(`${Ask} ${ask.id.slice(0,6)} queued`);
+      void lane.runner.receive();
+    } else this.deliver(lane, ask || { id: token(), task }, note);
     return true;
   }
 
@@ -250,6 +284,7 @@ export class AgentLane {
 
   // An ask made over HTTP goes straight to a listening Aesel too.
   offer(ask) {
+    if (this.missions?.runner) return void this.missions.runner.receive();
     if (this.missions && ask) this.deliver(this.missions, ask);
   }
 
@@ -260,7 +295,7 @@ export class AgentLane {
     const status = { claim: 'claimed', done: 'done', failed: 'failed', drop: 'dropped' };
     for (const row of rows) {
       const ask = this.queue.get(row.id.slice(4)), act = action[row.status];
-      if (!ask || !act || ask.status === status[act]) continue;
+      if (!ask || ask.run || !act || ask.status === status[act]) continue;
       if (act === 'claim' && ask.status !== 'open') continue; // (a settled ask is not taken up again by an old board)
       this.queue.settle(ask.id, act, { by: machine, ...(row.status === 'stopped' && { note: 'stopped in Aesel' }) });
     }
@@ -343,7 +378,11 @@ export class AgentLane {
     lane.state = 'gone';
     if (lane === this.missions) {
       if (lane.board) {
-        for (const { ws } of this.tabsOf(lane.sub)) this.sendTab(ws, { type: 'aesel-board', board: null });
+        for (const member of this.tabsOf(lane.sub)) {
+          const board = lane.runner && member.signedIn && this.keeps(member.handle)
+            ? offlineBoard(this.queue,lane.sub,askSummary) : null;
+          this.sendTab(member.ws, { type: 'aesel-board', board });
+        }
       }
       this.missions = null;
       for (const finish of lane.pending.values()) finish('delivery unknown');

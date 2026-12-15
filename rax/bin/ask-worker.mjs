@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+// A headless Aesel listener. No inbound port. Only the automatic deployment protocol
+// can run this worker, even when talking to an older Rax server.
+import { hostname } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
+import { freshSession } from '../../shared/ac-token.mjs';
+import { RAX_AGENT_URL } from '../../aesel/src/rax-link.mjs';
+import { describeChange } from '../ask-settings.mjs';
+
+const valid = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
+const jobID = s => typeof s === 'string' && /^[a-f0-9]{16}$/.test(s);
+
+// Reuse work across a transient network loss. On process restart the
+// adapter can recover the exact commit from its private Git ref.
+export function askWorker({ machine = hostname().split('.')[0], token, adapter,
+  connect = () => new WebSocket(RAX_AGENT_URL), log = () => {} }) {
+  let socket, current, pulse, stopped = false;
+  let pending = Promise.resolve();
+  const own = ws => ws === socket && ws.readyState === 1 && !stopped;
+  const send = (ws, m) => { if (own(ws)) ws.send(JSON.stringify(m)); };
+  async function run(ws,m) {
+    if (!own(ws) || !jobID(m.id)) return;
+    const id = m.id;
+    const report = (phase, data) => {
+      log(id.slice(0,6),phase);
+      send(ws,{ type:'lane:report', id, phase, ...data });
+    };
+    if (m.type === 'lane:settled') {
+      if (current?.id === id) current = null;
+      return;
+    }
+    let reason = 'prepare', rev = m.rev;
+    try {
+      if (m.type === 'lane:job') {
+        if (!['working','testing','deploying'].includes(m.phase)) return;
+        if (m.phase !== 'working' && (!valid(m.rev) || !valid(m.base))) return;
+        if (current?.id !== id) current = {id};
+        if (m.phase === 'working') {
+          if (typeof m.task !== 'string' || !/^[ -~]{1,140}$/.test(m.task)) return;
+          const candidate = current.candidate = await adapter.prepare(id,m.task);
+          rev = candidate.rev;
+          if (!valid(rev) || !valid(candidate.base) || candidate.base === rev ||
+              !describeChange(candidate.change,candidate.files)) throw Error();
+          if (!own(ws)) return;
+          report('testing',{rev,base:candidate.base,files:candidate.files,change:candidate.change});
+        } else {
+          current.candidate = {rev,base:m.base};
+        }
+        if (m.phase !== 'deploying') {
+          reason = 'tests';
+          const checks = await adapter.test(id,current.candidate);
+          if (!Number.isSafeInteger(checks) || checks < 1 || checks >= 100000) throw Error();
+          current.tested = true;
+          return report('tested',{rev,checks});
+        }
+      } else if (m.type === 'lane:deploy') {
+        if (current?.id !== id || !current.tested || current.candidate.rev !== rev ||
+            current.candidate.base !== m.base) return;
+        current.tested = false;
+        log(id.slice(0,6),'deploying',rev.slice(0,10));
+        reason = 'release';
+        await adapter.deploy(id,current.candidate);
+      } else return;
+      reason = 'verify';
+      if (await adapter.verify(id,current.candidate) !== rev) throw Error();
+      report('live',{rev});
+    } catch (error) {
+      if (['model','stale','scope','interrupted'].includes(error?.reason)) reason = error.reason;
+      report('failed',{reason,rev});
+    }
+  }
+
+  function listen() {
+    return new Promise(resolve => {
+      const ws = socket = connect();
+      let listening = false, alive = true, retry = true;
+      pulse = setInterval(() => {
+        if (!alive || !listening) { ws.close(); return; }
+        alive = false;
+        send(ws,{type:'lane:ping'});
+      },20000);
+      ws.onclose = () => {
+        clearInterval(pulse);
+        if (socket === ws) socket = null;
+        resolve(!stopped && retry);
+      };
+      ws.onerror = () => ws.close();
+      ws.onmessage = async ({data}) => {
+        if (!own(ws)) return;
+        let m;
+        try { m = JSON.parse(data); } catch { return; }
+        if (m?.type === 'lane:welcome' && !listening) {
+          try { send(ws,{type:'lane:missions',autoDeploy:1,machine,token:await token()}); }
+          catch { retry = false; ws.close(); }
+        } else if (m?.type === 'lane:listening') {
+          if (m.autoDeploy !== 1) { retry = false; ws.close(); return; }
+          listening = true;
+          log('listening',machine);
+        } else if (m?.type === 'lane:pong') alive = true;
+        else if (m?.type === 'lane:ended') {
+          retry = m.reason === 'idle';
+          ws.close();
+        } else if (listening && ['lane:job','lane:deploy','lane:settled'].includes(m?.type)) {
+          pending = pending.then(() => run(ws,m)).catch(() => ws.close());
+        }
+      };
+    });
+  }
+  return {
+    async start() {
+      while (!stopped && await listen()) await delay(3000);
+      await pending;
+    },
+    close() { stopped = true; socket?.close(); },
+  };
+}
+
+if (import.meta.main) {
+  if (process.argv.length !== 3 || process.argv[2] !== '--live') {
+    console.error('Run ask-worker.mjs --live from a dedicated Rax worker checkout. See rax/README.md.');
+    process.exitCode = 2;
+  } else {
+    const { candidateAdapter, aeselProposer } = await import('./ask-candidate.mjs');
+    const token = async () => {
+      const session = await freshSession();
+      if (session?.user?.handle?.replace(/^@/,'').toLowerCase() !== 'jeffrey') throw Error('Keeper login required');
+      return session.access_token;
+    };
+    const model = process.env.RAX_ASK_MODEL;
+    const adapter = await candidateAdapter({live:true,propose:model ? aeselProposer({model,token}) : undefined});
+    const worker = askWorker({adapter,log:console.log,token});
+    process.once('SIGINT',worker.close);
+    process.once('SIGTERM',worker.close);
+    await worker.start();
+  }
+}

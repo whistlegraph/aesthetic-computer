@@ -136,7 +136,7 @@ export function askRows(board, available, measure, second) {
   if (!board?.asks?.length) return [];
   const { asks, machine, waiting } = board;
   const ask = asks[0];
-  const ink = { working: 0x60e7ff, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
+  const ink = { working: 0x60e7ff, testing: 0x60e7ff, deploying: 0x60e7ff, live: 0x69edac, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
   const part = (t, c = 0xe1d5ff) => ({ t, c, w: measure(t) });
   const groups = parts => {
     const lines = [];
@@ -180,7 +180,7 @@ export function askRows(board, available, measure, second) {
   const state = part(ask.status, ink[ask.status] || 0xffd56b);
   // waiting includes queued rows beyond the five on the board. A full
   // five-row active batch can itself be longer than the board reports.
-  const active = asks.filter(t => ['working', 'approval', 'retrying', 'paused'].includes(t.status)).length;
+  const active = asks.filter(t => ['working', 'approval', 'retrying', 'paused', 'testing', 'deploying'].includes(t.status)).length;
   const open = waiting + active;
   const badge = part(ASK_MARK + ' ' + open + (active === 5 ? '+' : ''), 0xffd56b);
   const status = groups(open ? [badge, id, state] : [id, state]);
@@ -191,6 +191,8 @@ export function askRows(board, available, measure, second) {
   }
   addTitle(status, ask.summary);
   const details = [agent, host];
+  if (ask.checks) details.unshift(part(ask.checks+' passed', 0x69edac));
+  if (ask.reason || ask.revision) details.push(part(ask.reason || ask.revision, ink[ask.status]));
   if (ask.helpers) details.push(part('+' + ask.helpers + ' sub', 0x98e5ff));
   for (const name of ask.names || []) details.push(part(name, 0x98e5ff));
   if (ask.tokens != null) details.push(part(ask.tokens.toLocaleString('en-US') + ' tok', 0x67f1cd));

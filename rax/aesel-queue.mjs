@@ -62,19 +62,23 @@ export class AeselQueue {
   }
 
   // claim, done, failed, drop, or open (back in the queue). → { ask } or { error, code }.
-  settle(id, action, { by = null, note = null } = {}) {
+  settle(id, action, { by = null, note = null, recover = false } = {}) {
     const ask = this.asks.get(id);
     if (!ask) return { error: 'Not in the queue', code: 404 };
     const status = { claim: 'claimed', done: 'done', failed: 'failed', drop: 'dropped', open: 'open' }[action];
-    if (!status) return { error: 'action is claim, done, failed, drop or open', code: 400 };
+    if (typeof action !== 'string' || !STATUSES.includes(status)) return { error: 'action is claim, done, failed, drop or open', code: 400 };
+    if (ask.run && ask.status === 'claimed' &&
+        !(recover && ask.run.phase !== 'deploying' && ['open','drop'].includes(action)))
+      return { error: 'The worker is handling this ask', code: 409 };
     by = label(by, 40);
     if (action === 'claim' && ask.status === 'claimed' && ask.by && by && ask.by !== by)
       return { error: `Claimed by ${ask.by}`, code: 409 };
     if (action === 'claim' && SETTLED.has(ask.status)) return { error: `Already ${ask.status}`, code: 409 };
     const at = this.now();
+    if (ask.run?.phase === 'manual' || action === 'drop') delete ask.run;
     ask.status = status;
     if (status === 'claimed') Object.assign(ask, { by: by || ask.by || 'aesel', claimedAt: at });
-    else if (status === 'open') { delete ask.by; delete ask.claimedAt; delete ask.settledAt; delete ask.note; }
+    else if (status === 'open') { delete ask.by; delete ask.claimedAt; delete ask.settledAt; delete ask.note; delete ask.run; }
     else ask.settledAt = at;
     if (label(note, 200)) ask.note = label(note, 200);
     this.save();
@@ -98,13 +102,14 @@ export class AeselQueue {
   }
 
   save() {
-    if (!this.file) return;
+    if (!this.file) return Promise.resolve(true);
     const rows = JSON.stringify([...this.asks.values()]);
-    this.saved = this.saved.then(async () => {
+    return this.saved = this.saved.then(async () => {
       await mkdir(this.stateDir, { recursive: true });
       const temp = this.file + '.tmp';
       await writeFile(temp, rows, { mode: 0o600 });
       await rename(temp, this.file);
-    }).catch(() => console.warn('🎫 Rax could not save the Aesel queue'));
+      return true;
+    }).catch(() => { console.warn('🎫 Rax could not save the Aesel queue'); return false; });
   }
 }

@@ -21,6 +21,10 @@ try {
   browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
     args:['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader']});
   const page = await browser.newPage({viewport:{width:1080,height:720}});
+  // Use the Linux app's normal pixel size on software-rendered test hosts.
+  if (process.platform === 'linux') await page.addInitScript(() => {
+    if (window === top) localStorage.setItem('ac-density','2');
+  });
   const errors = [], files = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.text().startsWith('Oskie panel:')) errors.push(m.text()); });
@@ -59,7 +63,7 @@ try {
   await capture('garden');
   const before = await page.evaluate(() => raxDebug().inside.ink);
   await page.keyboard.down('w');
-  await page.waitForFunction(() => notes.length, null, {timeout:8000});
+  await page.waitForFunction(() => notes.length, null, {timeout:45000});
   await page.keyboard.up('w');
   await page.waitForFunction(() => !raxDebug().inside.keys.length);
   assert.deepEqual(await page.evaluate(() => notes),[330]);

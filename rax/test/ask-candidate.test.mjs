@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { aeselProposer, candidateAdapter, directProposal } from '../bin/ask-candidate.mjs';
+import { currentSetting, describeChange, editSetting, settings } from '../ask-settings.mjs';
+
+const id = '1234abcd5678ef90';
+const task = 'Move Bell Garden further from the radio';
+const garden = 'const garden = stoneScreen(-6,-11,{x:-6.176,y:3.413,z:-11.792},-152.3,20.5,1.67);';
+const scope = {reason:'scope'};
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(),'ask-candidate-'));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const git = (...args) => execFileSync('git',['-C',root,'-c','core.hooksPath=/dev/null',
+    '-c','user.name=Aesel','-c','user.email=aesel@localhost','-c','commit.gpgSign=false',...args],{encoding:'utf8'}).trim();
+  git('init','-q','-b','pilot');
+  await mkdir(join(root,'rax'));
+  for (const file of new Set([...settings.values()].map(s => s.file))) {
+    const original = await readFile(new URL('../'+file,import.meta.url),'utf8');
+    await writeFile(join(root,'rax',file),original.replace(/^const garden = .*$/m,garden));
+  }
+  git('add','rax');
+  git('commit','-qm','Initial world');
+  const base = git('rev-parse','HEAD');
+  return {root,git,base,options:{root,baseOf:async () => base,peer:null}};
+}
+
+test('only a single declared game value enters the candidate, never arbitrary code', () => {
+  const source = 'export const RADIO_RADIUS = 5.5;\n';
+  assert.equal(editSetting(source,'radius',7).source,'export const RADIO_RADIUS = 7;\n');
+  for (const value of ['6','6; run()',0,-1,null,Infinity,NaN,5.5,8.0001,16])
+    assert.equal(editSetting(source,'radius',value),undefined);
+  assert.equal(editSetting(source+source,'radius',4),undefined);
+  assert.equal(editSetting('export const RADIO_RADIUS = other;','radius',4),undefined);
+  assert.equal(editSetting(source,'__proto__',4),undefined);
+  assert.equal(describeChange({key:'radius',from:5,to:8},['server.mjs']),undefined);
+  assert.equal(currentSetting(garden,'garden'),23.12);
+  assert.deepEqual(directProposal(task),{key:'garden',to:26.53});
+  assert.deepEqual(directProposal('set skate speed to 22 m/s'),{key:'speed',to:22});
+  assert.equal(directProposal('do not move Bell Garden further from the radio'),undefined);
+});
+
+test('a private commit survives a restart without changing HEAD, main or the worktree',async t => {
+  const {git,base,root,options} = await fixture(t);
+  await writeFile(join(root,'rax','radio-field.mjs'),'unrelated work');
+  const status = git('status','--short');
+  const tested = [];
+  const worker = await candidateAdapter({...options,check:async rev => {tested.push(rev);return 4;}});
+  const result = await worker.prepare(id,task);
+  assert.equal(result.base,base);
+  assert.deepEqual(result.files,['bowl-walk.mjs']);
+  assert.equal(result.change.to,26.53);
+  assert.equal(git('diff','--name-only',base,result.rev),'rax/bowl-walk.mjs');
+  assert.doesNotMatch(git('show','-s','--format=%B',result.rev),/Bell Garden/);
+  assert.equal(git('rev-parse','HEAD'),base);
+  assert.equal(git('status','--short'),status);
+  assert.equal(git('branch','--list','main'),'');
+  assert.equal(git('for-each-ref','refs/rax-tested'),'');
+  const resumed = await candidateAdapter(options);
+  assert.deepEqual(await resumed.prepare(id,task),result);
+  assert.equal(await worker.test(id,result),4);
+  assert.deepEqual(tested,[result.rev]);
+  assert.equal(git('rev-parse','refs/rax-tested/'+id),result.rev);
+  await assert.rejects(worker.deploy(id,result),scope);
+  await assert.rejects(worker.verify(id,result),scope);
+  await assert.rejects(candidateAdapter({...options,live:true}),scope);
+  await assert.rejects(worker.test(id,{...result,base:result.rev}),scope);
+  await assert.rejects(worker.prepare('../main',task),scope);
+  await assert.rejects(worker.prepare('1111111111111111','run something in a shell'),scope);
+  git('update-ref','refs/rax-asks/'+id,base);
+  await assert.rejects(worker.test(id,result),scope);
+  assert.deepEqual(tested,[result.rev]);
+});
+
+test('a changing base or a failed check never writes a test receipt',async t => {
+  const {git,base,options} = await fixture(t);
+  let head = base;
+  const worker = await candidateAdapter({...options,baseOf:async () => head,
+    check:async rev => {head = rev;return 9;}});
+  const result = await worker.prepare(id,task);
+  await assert.rejects(worker.test(id,result),{reason:'stale'});
+  await assert.rejects(worker.test(id,result),{reason:'stale'});
+  const empty = await candidateAdapter({...options,check:async () => 0});
+  await assert.rejects(empty.test(id,result),{reason:'tests'});
+  assert.equal(git('for-each-ref','refs/rax-tested'),'');
+});
+
+test('rebuilding on a new base preserves unrelated commits and stops for a competing edit',async t => {
+  const {options,git,root} = await fixture(t);
+  let calls = 0;
+  const worker = await candidateAdapter({...options,baseOf:async () => git('rev-parse','HEAD'),
+    propose:async () => {calls++; return {key:'radius',to:6};}});
+  const first = await worker.prepare(id,'give the radio a little more range');
+  git('commit','--allow-empty','-qm','Other work');
+  const next = await worker.prepare(id,'same request');
+  assert.equal(next.base,git('rev-parse','HEAD'));
+  assert.notEqual(next.rev,first.rev);
+  assert.deepEqual(next.change,first.change);
+  const path = join(root,'rax','radio-field.mjs');
+  await writeFile(path,(await readFile(path,'utf8')).replace('RADIUS = 5.5;','RADIUS = 7;'));
+  git('commit','-qam','Another player already adjusted the radio');
+  await assert.rejects(worker.prepare(id,'same request'),{reason:'stale'});
+  assert.equal(calls,1);
+});
+
+test('optional inference gets the ask and settings only and cannot supply a command',async t => {
+  const {options} = await fixture(t);
+  let calls = 0;
+  const propose = aeselProposer({model:'fake',turn:async ({content}) => {
+    calls++;
+    assert.equal(content.options.find(o => o.key === 'speed').value,21);
+    assert.doesNotMatch(JSON.stringify(content),/\.mjs|stoneScreen|\.git|token/);
+    return {text:calls===1?'{"key":"speed","to":22}':'{"key":"kick","to":3,"run":"date"}'};
+  }});
+  const worker = await candidateAdapter({...options,propose});
+  await worker.prepare(id,task);
+  assert.equal(calls,0);
+  const candidate = await worker.prepare('1111222233334444','let me skate a little faster');
+  assert.deepEqual(candidate.change,{key:'speed',from:21,to:22});
+  await assert.rejects(worker.prepare('2222333344445555','do a thing'),scope);
+  assert.equal(calls,2);
+});
+
+test('release requires the tested ref, unchanged upstream, matching health and exact served bytes',async t => {
+  const {git,root,options,base} = await fixture(t);
+  git('branch','-m','rax-worker');
+  git('config','--local','rax.askWorker','true');
+  // All Git traffic stays inside the temporary repository. Stand in for
+  // ac-deploy at the production boundary and intercept every HTTP request.
+  const origin = join(root,'.git','origin.git');
+  git('init','--bare','-q',origin);
+  git('remote','add','origin',origin);
+  git('push','-q','origin','HEAD:refs/heads/main');
+  const head = () => git('--git-dir='+origin,'rev-parse','refs/heads/main');
+  await mkdir(join(root,'slab','bin'),{recursive:true});
+  await writeFile(join(root,'slab/bin/ac-deploy'),`
+    const {execFileSync} = require('node:child_process');
+    if (process.argv[2] !== 'rax') process.exit(1);
+    if (process.argv[3] === '--push') execFileSync('git',['-c','core.hooksPath=/dev/null','push','origin','refs/heads/main']);
+    else if (process.argv[3] !== '--verify') process.exit(1);
+  `);
+  let health = base, bytes = 'old';
+  t.mock.method(globalThis,'fetch',async url => {
+    assert.equal(new URL(url).origin,'https://aesthetic.computer');
+    if (url.endsWith('/.commit-ref')) return new Response(base);
+    if (url.endsWith('/rax/health')) return Response.json({revision:health});
+    if (url.endsWith('/rax/')) return new Response('<script type="importmap">{"imports":{"./bowl-walk.mjs":"./bowl-walk.mjs?v=2"}}</script>');
+    assert.ok(url.endsWith('/rax/bowl-walk.mjs?v=2'));
+    return new Response(bytes);
+  });
+  const adapter = await candidateAdapter({...options,live:true,check:async () => 4});
+  const proposal = await adapter.prepare(id,task);
+  await assert.rejects(adapter.deploy(id,proposal),scope);
+  assert.equal(head(),base);
+  await adapter.test(id,proposal);
+  health = '0'.repeat(40);
+  await assert.rejects(adapter.deploy(id,proposal),{reason:'stale'});
+  assert.equal(head(),base);
+  health = base;
+  await adapter.deploy(id,proposal);
+  assert.equal(head(),proposal.rev);
+  assert.equal(git('branch','--list','main'),'');
+  await assert.rejects(adapter.deploy(id,proposal),{reason:'stale'});
+  await assert.rejects(adapter.verify(id,proposal),{reason:'verify'});
+  health = proposal.rev;
+  await assert.rejects(adapter.verify(id,proposal),{reason:'verify'});
+  bytes = execFileSync('git',['-C',root,'show',proposal.rev+':rax/bowl-walk.mjs']);
+  assert.equal(await adapter.verify(id,proposal),proposal.rev);
+});

@@ -1,0 +1,132 @@
+// Serialize the keeper's asks on the existing /agent connection. A passing
+// report for the exact candidate triggers a single release after its checkpoint
+// is saved. If the connection drops during deployment, only verify on return.
+import { createHash } from 'node:crypto';
+import { describeChange } from './ask-settings.mjs';
+
+const revision = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
+const reasons = new Set(['prepare','model','scope','tests','stale','release','verify','interrupted']);
+const ownerOf = sub => createHash('sha256').update(sub).digest('hex');
+
+// A disconnected worker may have finished a test or begun publishing.
+// Keep the last checkpoint visible until the connection returns.
+export function offlineBoard(queue,sub,title) {
+  if (!queue) return null;
+  const owner = ownerOf(sub);
+  const held = queue.list('claimed').find(a => a.run?.owner === owner);
+  const open = queue.list('open').filter(a => !a.run || a.run.owner === owner);
+  const rows = [held,...open].filter(Boolean).slice(0,5);
+  if (!rows.length) return null;
+  return {agent:'aesel',machine:'offline',waiting:open.length,asks:rows.map(a => ({
+    id:a.id.slice(0,6),summary:title(a.task),status:a === held ? 'paused' : a.run?.phase || 'queued',
+  }))};
+}
+
+export class AskRunner {
+  constructor({ queue, sub, machine, title, send, board, connected, fault }) {
+    Object.assign(this, { queue, machine, title, send, board, connected, fault });
+    this.owner = ownerOf(sub);
+    this.pending = Promise.resolve();
+  }
+
+  // A new listener resumes from disk. Never authorize a release on its
+  // predecessor's socket.
+  receive(message = {}) {
+    this.pending = this.pending.then(async () => {
+      if (this.connected()) await this.step(message);
+    }).catch(() => { if (this.connected()) this.fault(); });
+    return this.pending;
+  }
+
+  current() {
+    return this.queue.list('claimed').find(a => a.by === this.machine && a.run?.owner === this.owner);
+  }
+
+  async write(ask, run, status = 'claimed') {
+    const prior = { ...ask };
+    Object.assign(ask, { status, run, by:this.machine, claimedAt:ask.claimedAt ?? this.queue.now() });
+    if (status === 'open') {
+      delete ask.by;
+      delete ask.claimedAt;
+    } else if (status !== 'claimed') {
+      ask.settledAt = this.queue.now();
+      ask.note = run.phase + (run.reason ? ' ' + run.reason : run.rev ? ' ' + run.rev.slice(0,10) : '');
+    }
+    if (!await this.queue.save()) {
+      if (this.queue.get(ask.id) === ask) this.queue.asks.set(ask.id, prior);
+      throw Error('Queue write failed');
+    }
+    return this.connected() && this.queue.get(ask.id) === ask;
+  }
+
+  show() {
+    const active = this.current(), open = this.queue.list('open');
+    const waiting = open.filter(a => !a.run);
+    const manual = open.filter(a => a.run?.phase === 'manual' && a.run.owner === this.owner);
+    const last = this.queue.list('all').findLast(a => a.run?.owner === this.owner &&
+      a.settledAt && this.queue.now()-a.settledAt < 45*60000);
+    const rows = [active,...waiting.slice(0,5),last,...manual].filter(Boolean).slice(0,5);
+    this.board({ machine:this.machine, agent:'aesel', waiting:waiting.length, asks:rows.map(ask => {
+      const work = ask.run;
+      return { id:ask.id.slice(0,6), summary:this.title(ask.task), status:work?.phase || 'queued',
+        ...(work?.reason && { reason:work.reason }),
+        ...(work?.rev && { revision:work.rev.slice(0,10) }),
+        ...(work?.checks && { checks:work.checks }),
+        ...(work?.change && { change:describeChange(work.change,work.files) }),
+      };
+    }) });
+  }
+
+  async offer() {
+    let ask = this.current();
+    if (!ask) {
+      ask = this.queue.list('open').find(a => !a.run);
+      if (ask && !await this.write(ask, { owner:this.owner, phase:'working' })) return;
+    }
+    this.show();
+    if (!ask || this.sent === ask.id) return;
+    this.sent = ask.id;
+    const {phase, rev, base} = ask.run;
+    this.send({ type:'lane:job', id:ask.id, phase, task:ask.task, rev, base });
+  }
+
+  async step(m) {
+    if (!m.type) return this.offer();
+    const ask = this.current();
+    if (!ask || m.id !== ask.id || ask.id !== this.sent) return;
+    const work = ask.run;
+    if (m.type !== 'lane:report') return;
+    if (m.phase === 'testing' && work.phase === 'working' && revision(m.base) && revision(m.rev) &&
+        m.base !== m.rev && Array.isArray(m.files) && describeChange(m.change,m.files)) {
+      const {key,from,to} = m.change;
+      if (await this.write(ask, { ...work, phase:'testing', base:m.base, rev:m.rev,
+        files:m.files, change:{key,from,to} })) this.show();
+      return;
+    }
+    if (m.phase === 'tested' && work.phase === 'testing' && work.rev === m.rev &&
+        Number.isSafeInteger(m.checks) && m.checks > 0 && m.checks < 100000) {
+      if (!await this.write(ask, { ...work, phase:'deploying', checks:m.checks })) return;
+      this.show();
+      this.send({ type:'lane:deploy', id:ask.id, rev:work.rev, base:work.base });
+      return;
+    }
+    if (m.phase === 'live' && work.phase === 'deploying' && work.rev === m.rev) {
+      if (!await this.write(ask, { ...work, phase:'live' }, 'done')) return;
+    } else if (m.phase === 'failed' && m.reason === 'stale' && work.phase === 'testing' &&
+        work.rev === m.rev && (work.retries || 0) < 2) {
+      // Only a test can restart. Once a release has begun it may already
+      // have pushed, and must never be replayed.
+      if (!await this.write(ask,{owner:this.owner,phase:'working',retries:(work.retries || 0)+1})) return;
+      this.sent = null;
+      return this.offer();
+    } else if (m.phase === 'failed' && m.reason === 'scope' && work.phase === 'working') {
+      // A different Aesel can still take this one via the normal queue.
+      if (!await this.write(ask, {owner:this.owner,phase:'manual'},'open')) return;
+    } else if (m.phase === 'failed' && reasons.has(m.reason) && (!work.rev || m.rev === work.rev)) {
+      if (!await this.write(ask, { ...work, phase:'failed', reason:m.reason }, 'failed')) return;
+    } else return;
+    this.sent = null;
+    this.send({ type:'lane:settled', id:ask.id, status:ask.status });
+    await this.offer();
+  }
+}

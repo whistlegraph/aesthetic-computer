@@ -161,7 +161,7 @@ export function poolPiece(radio) {
       queue.receive(board, now);
       if (!!board !== privateFeed) {
         privateFeed = !!board;
-        tab = privateFeed ? 'asks' : 'radio';
+        tab = board?.asks?.length ? 'asks' : 'radio';
         pressed = null;
         dirty = true;
       }
