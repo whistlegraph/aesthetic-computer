@@ -55,7 +55,9 @@ try {
       probe.drawImage(canvas,0,0);
       return probe.getImageData(0,0,128,80).data;
     };
-    const baseline = field(0,{grain:0}), frame = field(1), next = field(1.2);
+    const baseline = field(0,{grain:0}), frame = field(1);
+    field(1.05,{turnX:-.10});
+    const next = field(1.15);
     let centerChanges = 0, drift = 0;
     for (let y=0;y<80;y++) for (let x=0;x<128;x++) {
       const i = (y*128+x)*4;
@@ -64,15 +66,34 @@ try {
     }
     const fixed = field(2,{still:true}), turned = field(2.1,{still:true,turnX:.3,floaterPulse:1});
     const frozen = fixed.every((v,i)=>v===turned[i]);
-    // Compare with an unturned eye to separate inertia from resting drift.
-    const eye = new FloaterDrift(), rest = new FloaterDrift();
-    const travel = (time,turnX=0) => eye.step({time,turnX})[0] - rest.step({time})[0];
-    travel(0);
-    const first = travel(.02,.2), coast = travel(.18);
-    let settle;
-    for (let i=2;i<=35;i++) settle = travel(i/10);
-    const inertia = first > 0 && coast > first && Math.abs(settle) < .003;
-    const reset = travel(10) === 0;
+    // Replay the 120 ms glance from the side-by-side study. Track the
+    // same joint at different refresh rates, including a mid-turn reversal.
+    const path = (hz,reverse=false) => {
+      const eye = new FloaterDrift();
+      const ease = t => { const a = Math.max(0,Math.min(1,t)); return a*a*(3-2*a); };
+      let previous = 0, peak = 0, at = 0, stretch = 0;
+      for (let i=0;i<=4*hz;i++) {
+        const time = i/hz;
+        const yaw = -.205*(ease((time-.35)/.12)-(reverse ? 1.55*ease((time-.72)/.15) : 0));
+        eye.step({time,turnX:yaw-previous});
+        previous = yaw;
+        const {nodes} = eye.strands[0], point = nodes[2];
+        const travel = Math.hypot(point.x-point.ox,point.y-point.oy);
+        if (travel>peak) { peak=travel; at=time; }
+        for (let j=1;j<nodes.length;j++) {
+          const a=nodes[j-1], b=nodes[j];
+          stretch = Math.max(stretch,Math.abs(Math.hypot(b.x-a.x,b.y-a.y)/b.length-1));
+        }
+      }
+      const reset = eye.step({time:10}).every((v,i)=>v===origin[i]);
+      return {peak,at,stretch,reset};
+    };
+    const origin = new FloaterDrift().step({time:0});
+    const paths = [30,60,120,144].map(hz=>path(hz));
+    const reverse = path(120,true);
+    const inertia = paths.every(p=>p.peak>11 && p.peak<12.5 && p.at>.53 && p.at<.65 && p.stretch<.01);
+    const reset = paths.every(p=>p.reset) && reverse.reset;
+    const reversal = reverse.at>.87 && reverse.at<1.16 && reverse.stretch<.01;
     host.resize(192,120);
     const resized = [host.depth.width,canvas.width];
     host.destroy();
@@ -94,14 +115,14 @@ try {
     await camera.device.queue.onSubmittedWorkDone();
     camera.destroy();
     return { before, after, hudSame:hudOff.pixels===hudOn.pixels, hudSoft:hudOn.soft,
-      center:on.center, centerChanges, drift, frozen, inertia, reset,
+      center:on.center, centerChanges, drift, frozen, inertia, reset, reversal,
       soft:on.soft, hard:off.soft, restored, resized, shared, splitSize };
   });
   assert.deepEqual(result.before, result.after);
   assert.ok(result.hudSame && result.restored && result.shared);
   assert.equal(result.hudSoft,0);
   assert.equal(result.center,0);
-  assert.ok(result.centerChanges===0 && result.drift>10 && result.frozen && result.inertia && result.reset, JSON.stringify(result));
+  assert.ok(result.centerChanges===0 && result.drift>10 && result.frozen && result.inertia && result.reset && result.reversal, JSON.stringify(result));
   assert.ok(result.soft>result.hard+80,JSON.stringify(result));
   assert.deepEqual(result.resized, [192,192]);
   assert.deepEqual(result.splitSize, [128,128,128]);
@@ -142,7 +163,7 @@ try {
   await page.waitForFunction(() => window.fullscreenCount === 1, undefined, {timeout:3500});
   await glass(true);
   assert.deepEqual(errors, []);
-  console.log('World glass passed sharp center, drifting floaters, peripheral smoothing, unchanged HUD pixels, resize, split display, default on, Shift+P and View taps.',result);
+  console.log('World glass passed sharp center, liquid floaters, reversals, peripheral smoothing, unchanged HUD pixels, resize, split display, default on, Shift+P and View taps.',result);
 } finally {
   await browser?.close();
   await app.close();

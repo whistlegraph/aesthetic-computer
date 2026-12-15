@@ -315,94 +315,159 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // wide: how much wider the texture's picture is than the screen's would be flat;
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
-// Two translucent layers, drawn once in the lens's own coordinates.
-// Each strand has a dim edge and a clearer interior. Beads share the
-// same profile. The zero of both signed channels is byte 128.
-function floaterTexture(device) {
-  const width = 640, height = 400;
-  const pixels = new Uint8Array(width*height*2).fill(128);
-  const field = new Float32Array(width*height).fill(9), touched = [];
-  function dab(x,y,r) {
-    const reach = Math.ceil(3*r);
-    for (let j=Math.floor(y)-reach; j<=y+reach; j++)
-      for (let i=Math.floor(x)-reach; i<=x+reach; i++) {
-        const d = ((i-x)**2+(j-y)**2)/(r*r);
-        const k = j*width+i;
-        if (d >= field[k]) continue;
-        if (field[k] === 9) touched.push(k);
-        field[k] = d;
-      }
-  }
-  function strand(channel, opacity, points) {
-    touched.length = 0;
-    for (let i=0;i<points.length;i++) {
-      const [x,y,r] = points[i], [a,b,w] = points[i+1] || points[i];
-      const steps = Math.max(1,Math.ceil(Math.hypot(a-x,b-y)*3));
-      for (let j=0;j<steps;j++) {
-        const f = j/steps;
-        dab(2*(x+(a-x)*f),2*(y+(b-y)*f),2*(r+(w-r)*f));
-      }
-    }
-    for (const k of touched) {
-      const d = Math.sqrt(field[k]);
-      field[k] = 9;
-      const shadow = Math.exp(-1.85*(d-1)**2);
-      const glow = .48*Math.exp(-2*d*d) + .21*Math.exp(-2*(d-2.1)**2);
-      const at = 2*k+channel;
-      pixels[at] = Math.min(255,Math.max(0,pixels[at]+Math.round(125*opacity*(glow-shadow))));
-    }
-  }
-  strand(0,.86,[[39,53,.55],[42,55,1],[43,59,1.4],[42,62,1.2],[39,63,1.1],
-    [38,61,.95],[40,59,1.15],[45,60,1.4],[49,64,1],[50,68,.8],[53,70,.5]]);
-  strand(0,.65,[[242,154,.7],[246,151,1.3],[248,147,1.5],[247,144,1.1],[247,140,.6]]);
-  strand(0,.62,[[202,27,1.75]]);
-  strand(0,.37,[[205,23,.85]]);
-  strand(1,.65,[[263,49,.65],[267,49,1.4],[271,52,2.1],[272,56,2.35],[275,60,1.4],[280,61,.6]]);
-  strand(1,.48,[[81,160,2.35],[83,158,1.75]]);
-  strand(1,.35,[[78,165,1.2]]);
-  strand(1,.38,[[28,111,1.55]]);
-  const texture = device.createTexture({size:[width,height],format:'rg8unorm',
-    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
-  device.queue.writeTexture({texture},pixels,{bytesPerRow:width*2},[width,height]);
-  return texture;
+// Coordinates and widths are in the 320 × 200 reference view. Depth is
+// internal to the eye. The world depth buffer only affects visibility.
+const FLOW_DT = 1/120, DRAG = .5;
+const LENS_BYTES = 512, MAX_POINTS = 12, STRAND_FLOATS = (2+MAX_POINTS)*4;
+const FLOATERS = [
+  // opacity, depth, depth change end to end, flexibility, [x,y,radius]...
+  [.86,.24,.16,.84,[[39,53,.55],[42,55,1],[43,59,1.4],[42,62,1.2],[39,63,1.1],
+    [38,61,.95],[40,59,1.15],[45,60,1.4],[49,64,1],[50,68,.8],[53,70,.5]]],
+  [.65,.56,-.26,.72,[[242,154,.7],[246,151,1.3],[248,147,1.5],[247,144,1.1],[247,140,.6]]],
+  [.62,.40,0,.66,[[202,27,1.75]]],
+  [.37,.66,0,.72,[[205,23,.85]]],
+  [.65,.78,-.33,.88,[[263,49,.65],[267,49,1.4],[271,52,2.1],[272,56,2.35],[275,60,1.4],[280,61,.6]]],
+  [.48,.63,.1,.72,[[81,160,2.35],[83,158,1.75]]],
+  [.35,.55,0,.70,[[78,165,1.2]]],
+  [.38,.30,0,.70,[[28,111,1.55]]],
+];
+
+function makeStrand([opacity,depth,tilt,flex,points]) {
+  const nodes = points.map(([x,y,r],i) => {
+    const z = depth + tilt*(i/Math.max(1,points.length-1)-.5);
+    const prev = points[i-1], length = prev ? Math.hypot(x-prev[0],y-prev[1]) : 0;
+    const fast = 1-Math.exp(-FLOW_DT/(.055+.245*z*(1-.66*DRAG)));
+    const slow = 1-Math.exp(-FLOW_DT/(.47+.39*z-.24*DRAG));
+    const gain = (.73+.63*z)*(1.20-.51*DRAG);
+    const sink = (4.2+4.8*z)*(1.18-.55*DRAG);
+    return {x,y,r,z,ox:x,oy:y,length,fast,slow,gain,sink,ux:0,uy:0,vx:0,vy:0};
+  });
+  const mx = nodes.reduce((a,p)=>a+p.x,0)/nodes.length;
+  const my = nodes.reduce((a,p)=>a+p.y,0)/nodes.length;
+  const relax = 1-Math.exp(-FLOW_DT*(.26+.42*DRAG-.11*depth));
+  const stiffness = 1-Math.exp(-FLOW_DT*(6+9*DRAG)/flex);
+  return {nodes,mx,my,relax,stiffness,depth,opacity};
 }
 
-// A turn imparts velocity. The two layers coast back at different rates.
-// Discontinuities (cuts, pauses and reduced motion) discard the impulse.
+function flowStep(strand,dx,dy,energy) {
+  const {nodes,mx,my,relax,stiffness} = strand;
+  const dt = FLOW_DT;
+  // The immediate current follows the turn. The slower return flow persists
+  // through reversals. Variation through depth shears the ends of a strand.
+  let cx = 0, cy = 0;
+  for (const p of nodes) {
+    p.ux += p.fast*(dx/dt-p.ux);
+    p.uy += p.fast*(dy/dt-p.uy);
+    p.vx += p.slow*(p.ux-p.vx);
+    p.vy += p.slow*(p.uy-p.vy);
+    const u = .25*dx/dt + 1.02*p.ux - .85*p.vx;
+    const v = .25*dy/dt + 1.02*p.uy - .85*p.vy;
+    const omega = (u*(p.y-100)-v*(p.x-160))*.022;
+    p.x += dt*(82*p.gain*u - omega*(p.y-my) + .08*p.gain*(p.x-160)*v);
+    p.y += dt*(69*p.gain*v + omega*(p.x-mx) + energy*p.sink + .10*p.gain*(p.y-100)*u);
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= nodes.length;
+  cy /= nodes.length;
+  // Translate the whole strand at the travel limit on sustained turns.
+  const backX = Math.min(30,Math.max(-30,(cx-mx)*(1-relax))) - (cx-mx);
+  const backY = Math.min(24,Math.max(-24,(cy-my)*(1-relax))) - (cy-my);
+  if (nodes.length === 1) {
+    nodes[0].x += backX;
+    nodes[0].y += backY;
+    return;
+  }
+  // Fit a soft rotation to the original loop, then constrain lengths
+  // independently so the thread can bend without stretching.
+  let dot = 0, cross = 0;
+  for (const p of nodes) {
+    const rx = p.ox-mx, ry = p.oy-my;
+    dot += rx*(p.x-cx) + ry*(p.y-cy);
+    cross += rx*(p.y-cy) - ry*(p.x-cx);
+  }
+  const spin = Math.atan2(cross,dot)*Math.exp(-dt*(.92+.8*DRAG));
+  const c = Math.cos(spin), s = Math.sin(spin);
+  for (const p of nodes) {
+    const x = p.ox-mx, y = p.oy-my;
+    p.x += (cx+c*x-s*y-p.x)*stiffness + backX;
+    p.y += (cy+s*x+c*y-p.y)*stiffness + backY;
+  }
+  for (let pass=0;pass<5;pass++) for (let j=1;j<nodes.length;j++) {
+    const i = pass%2 ? nodes.length-j : j;
+    const a = nodes[i-1], b = nodes[i], x = b.x-a.x, y = b.y-a.y;
+    const scale = .49*(1-b.length/Math.max(.001,Math.hypot(x,y)));
+    a.x += x*scale; a.y += y*scale;
+    b.x -= x*scale; b.y -= y*scale;
+  }
+}
+
+// Keep the fluid on a fixed clock. At high refresh rates save turn deltas
+// until the next step. Discard momentum on cuts and under reduced motion.
 export class FloaterDrift {
-  offset = new Float32Array(4);
-  x = 0; y = 0; vx = 0; vy = 0; slowX = 0; slowY = 0;
+  strands = FLOATERS.map(makeStrand);
+  data = new Float32Array(FLOATERS.length*STRAND_FLOATS);
+  energy = 0;
+  carry = 0;
+  dx = 0;
+  dy = 0;
+
   step(lens) {
-    const time = lens.still ? 0 : lens.time ?? performance.now()/1000;
-    const dt = time - this.time;
-    this.time = time;
+    const now = lens.time ?? performance.now()/1000;
+    const dt = now-this.time;
+    this.time = now;
     if (lens.still || !(dt >= 0 && dt < .25)) {
-      this.x = this.y = this.vx = this.vy = this.slowX = this.slowY = 0;
-    } else if (dt > 0) {
-      const damp = Math.exp(-4*dt), settle = Math.exp(-1.6*dt);
-      const limit = v => Math.min(.65,Math.max(-.65,v));
-      this.vx = limit(this.vx + (lens.turnX || 0)*1.3);
-      this.vy = limit(this.vy + (lens.turnY || 0)*1.6);
-      this.x = this.x*settle + this.vx*(settle-damp)/2.4;
-      this.y = this.y*settle + this.vy*(settle-damp)/2.4;
-      this.slowX += (this.x-this.slowX)*(1-damp);
-      this.slowY += (this.y-this.slowY)*(1-damp);
-      this.vx *= damp;
-      this.vy *= damp;
+      if (this.moving) {
+        for (const {nodes} of this.strands) for (const p of nodes) {
+          p.x = p.ox; p.y = p.oy;
+          p.ux = p.uy = p.vx = p.vy = 0;
+        }
+      }
+      this.moving = false;
+      this.energy = this.carry = this.dx = this.dy = 0;
+    } else {
+      this.carry += dt;
+      this.dx += lens.turnX || 0;
+      this.dy += lens.turnY || 0;
+      const count = Math.floor((this.carry+1e-6)/FLOW_DT);
+      if (count) {
+        this.carry -= count*FLOW_DT;
+        const turn = Math.hypot(this.dx,this.dy);
+        const scale = 1/Math.max(count,turn/.035);
+        const dx = this.dx*scale, dy = this.dy*scale;
+        if (turn) this.moving = true;
+        for (let i=0;this.moving && i<count;i++) {
+          this.energy = Math.min(1.45,this.energy*Math.exp(-FLOW_DT*.94)+Math.hypot(dx,dy)*6.8);
+          for (const strand of this.strands) flowStep(strand,dx,dy,this.energy);
+        }
+        this.dx = this.dy = 0;
+      }
     }
+
     const beat = lens.still ? 0 : lens.floaterPulse || 0;
-    const x = Math.tanh(10*this.x), y = Math.tanh(9*this.y);
-    const a = this.offset;
-    a[0] = .105*x + .037*Math.sin(.41*time) + .013*Math.sin(.86*time);
-    a[1] = .125*y + .052*Math.sin(.32*time) + .004*beat;
-    a[2] = .062*Math.tanh(10*this.slowX) - .045*Math.sin(.29*time);
-    a[3] = .074*Math.tanh(9*this.slowY) - .037*Math.sin(.51*time) - .002*beat;
-    return a;
+    for (let k=0;k<this.strands.length;k++) {
+      const {nodes,opacity,depth} = this.strands[k];
+      const base = k*STRAND_FLOATS;
+      const pulse = (1.2-2*depth)*beat;
+      let left=Infinity, top=Infinity, right=-Infinity, bottom=-Infinity;
+      for (let i=0;i<nodes.length;i++) {
+        const p = nodes[i], j = base+8+4*i, y = p.y+pulse;
+        this.data[j] = p.x; this.data[j+1] = y;
+        this.data[j+2] = p.r; this.data[j+3] = p.z;
+        left = Math.min(left,p.x-4*p.r); top = Math.min(top,y-4*p.r);
+        right = Math.max(right,p.x+4*p.r); bottom = Math.max(bottom,y+4*p.r);
+      }
+      this.data[base] = left; this.data[base+1] = top;
+      this.data[base+2] = right; this.data[base+3] = bottom;
+      this.data[base+4] = nodes.length; this.data[base+5] = opacity;
+    }
+    return this.data;
   }
 }
 
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, crossing: vec4f, pulse: vec2f, sun: f32, drift: vec4f }
+struct Floater { bounds: vec4f, info: vec4f, points: array<vec4f,${MAX_POINTS}> }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, crossing: vec4f, pulse: vec2f, sun: f32, fibres: array<Floater,${FLOATERS.length}> }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -413,7 +478,31 @@ struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dit
 @group(0) @binding(7) var atmosphere: sampler;
 @group(0) @binding(8) var undertow: texture_2d<f32>;
 @group(0) @binding(9) var filmMap: texture_2d<f32>;
-@group(0) @binding(10) var floaters: texture_2d<f32>;
+fn filament(q:vec2f,k:u32)->f32 {
+  let box=u.fibres[k].bounds;
+  if(any(q<box.xy)||any(q>box.zw)){return 0.;}
+  let info=u.fibres[k].info;
+  var a=u.fibres[k].points[0];
+  var closest=length(q-a.xy)/a.z;
+  var depth=a.w;
+  for(var j=1u;j<u32(info.x);j++){
+    let b=u.fibres[k].points[j];
+    let e=b.xy-a.xy;
+    let t=clamp(dot(q-a.xy,e)/max(.001,dot(e,e)),0.,1.);
+    let p=mix(a,b,t);
+    let d=length(q-p.xy)/p.z;
+    if(d<closest){closest=d;depth=p.w;}
+    a=b;
+  }
+  let d=closest;
+  // Softer rims for filaments farther from the retina.
+  let haze=depth;
+  let band=(d-1.)/(1.+.41*haze);
+  let center=.48*exp(-2.*d*d)*(1.-.58*haze);
+  let halo=.21*exp(-2.*(d-2.1)*(d-2.1))*(1.-.6*haze);
+  let shade=exp(-1.85*band*band);
+  return .98*info.y*(center+halo-shade)*(1.-.36*haze);
+}
 // Read one stencil texel even when the world colours are supersampled.
 fn lit(t: texture_2d<f32>, at: vec2f) -> f32 {
   return textureSampleLevel(t, shadowPoint, at, 0.).a;
@@ -997,10 +1086,10 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
       let rim = smoothstep(.36,.75,length(in.at));
       if (rim > 0. && filmMask.r < .5) {
         let uv = in.at*vec2f(.5,-.5)+.5;
-        let tangent = vec2f(.5-uv.y,uv.x-.5);
-        let a = textureSampleLevel(floaters,atmosphere,uv-u.drift.xy+tangent*u.drift.y*.62,0.).r;
-        let b = textureSampleLevel(floaters,atmosphere,uv-u.drift.zw-tangent*u.drift.z*.74,0.).g;
-        let fleck = (a+b-256./255.)*2.;
+        var fleck = 0.;
+        for (var k=0u;k<${FLOATERS.length}u;k++) {
+          fleck += filament(uv*vec2f(320.,200.),k);
+        }
         let surface = select(select(1.,.68,abs(filmMask.b-.04)<.008),1.14,abs(filmMask.b-.08)<.008);
         let light = smoothstep(.12,.89,value)*(.70+.30*u.sun);
         let far = 1.-.65*smoothstep(.08,.52,filmMask.g);
@@ -1143,11 +1232,9 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const primitive = { topology: 'triangle-list', cullMode: 'none' };
     const depth = { format: this.depthFormat, depthWriteEnabled: true, depthCompare: 'less-equal' };
     const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS + strokeWGSL });
-    this.floaters = floaterTexture(device);
-    this.floaterView = this.floaters.createView();
     const fragment = GPUShaderStage.FRAGMENT;
     const lensBindings = device.createBindGroupLayout({entries:[
-      ...[0,3,5,6,8,9,10].map(binding=>({binding,visibility:fragment,texture:{}})),
+      ...[0,3,5,6,8,9].map(binding=>({binding,visibility:fragment,texture:{}})),
       ...[1,4,7].map(binding=>({binding,visibility:fragment,sampler:{}})),
       {binding:2,visibility:fragment,buffer:{type:'uniform'}},
     ]});
@@ -1175,7 +1262,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
-    this.uniform = device.createBuffer({ size: 528, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = device.createBuffer({ size: LENS_BYTES + FLOATERS.length*STRAND_FLOATS*4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, solidPipe, markPipe]) => {
@@ -1248,7 +1335,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // Each player allocates texture IDs independently. Geometry uploads share the
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
-    for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'floaterView', 'worldPipe', 'hudPipe',
+    for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'worldPipe', 'hudPipe',
       'lensPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
@@ -1320,8 +1407,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         { binding: 0, resource: this.layers[0].view }, { binding: 1, resource: smooth ? this.smooth : this.sampler }, { binding: 2, resource: { buffer: this.uniform } }, { binding: 3, resource: this.layers[1].view }, { binding: 4, resource: this.sampler },
         { binding: 5, resource: this.layers[0].maskView }, { binding: 6, resource: this.layers[1].maskView }, { binding: 7, resource: this.smooth },
         { binding: 8, resource: this.undertow?.view || this.layers[0].view },
-        { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view },
-        { binding: 10, resource: this.floaterView }] });
+        { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view }] });
     }
     this.boundSea = this.undertow;
     this.bindSmooth = smooth;
@@ -1373,7 +1459,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), 0, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
-      l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, 0, ...this.drift.step(l)])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+    if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
@@ -1478,7 +1565,6 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   }
   destroy() {
     this.releaseCamera();
-    this.floaters.destroy();
     this.uvBuffer.destroy();
     this.uniform.destroy();
     super.destroy();
