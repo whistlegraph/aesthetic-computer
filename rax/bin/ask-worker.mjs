@@ -12,7 +12,7 @@ const jobID = s => typeof s === 'string' && /^[a-f0-9]{16}$/.test(s);
 
 // Reuse work across a transient network loss. On process restart the
 // adapter can recover the exact commit from its private Git ref.
-export function askWorker({ machine = hostname().split('.')[0], token, adapter,
+export function askWorker({ machine = hostname().split('.')[0], token, adapter, model,
   connect = () => new WebSocket(RAX_AGENT_URL), log = () => {} }) {
   let socket, current, pulse, stopped = false;
   let pending = Promise.resolve();
@@ -90,7 +90,7 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter,
         let m;
         try { m = JSON.parse(data); } catch { return; }
         if (m?.type === 'lane:welcome' && !listening) {
-          try { send(ws,{type:'lane:missions',autoDeploy:1,machine,token:await token()}); }
+          try { send(ws,{type:'lane:missions',autoDeploy:1,machine,model,token:await token()}); }
           catch { retry = false; ws.close(); }
         } else if (m?.type === 'lane:listening') {
           if (m.autoDeploy !== 1) { retry = false; ws.close(); return; }
@@ -126,9 +126,10 @@ if (import.meta.main) {
       if (session?.user?.handle?.replace(/^@/,'').toLowerCase() !== 'jeffrey') throw Error('Keeper login required');
       return session.access_token;
     };
-    const model = process.env.RAX_ASK_MODEL;
-    const adapter = await candidateAdapter({live:true,propose:model ? aeselProposer({model,token}) : undefined});
-    const worker = askWorker({adapter,log:console.log,token});
+    const backend = process.env.RAX_ASK_BACKEND || 'ac';
+    const model = process.env.RAX_ASK_MODEL || (backend === 'codex' ? 'gpt-6.3-astra' : undefined);
+    const adapter = await candidateAdapter({live:true,propose:model ? aeselProposer({backend,model,token}) : undefined});
+    const worker = askWorker({adapter,model,log:console.log,token});
     process.once('SIGINT',worker.close);
     process.once('SIGTERM',worker.close);
     await worker.start();

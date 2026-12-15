@@ -47,14 +47,15 @@ async function room(t) {
     send({type:'account',accessToken:name});
     await until(() => history.some(m => m.type === 'role' && m.seat >= 0));
     const board = () => history.findLast(m => m.type === 'aesel-board')?.board;
-    return {send,board,close:()=>ws.close(),receive:phase => until(() => board()?.asks.find(a => a.status === phase))};
+    const receipt = () => history.findLast(m => m.type === 'said' && m.name === 'Aesel')?.text;
+    return {send,board,receipt,close:()=>ws.close(),receive:phase => until(() => board()?.asks.find(a => a.status === phase))};
   }
   const request = (path,method='GET',body) => fetch('http://'+host+'/aesel/queue'+path,{
     method,headers:{authorization:'Bearer keeper','content-type':'application/json'},
     body:body && JSON.stringify(body),
   });
-  function start(adapter) {
-    const worker = askWorker({machine:'worker',token:async () => 'keeper',adapter,
+  function start(adapter,model) {
+    const worker = askWorker({machine:'worker',token:async () => 'keeper',adapter,model,
       connect:() => new WebSocket('ws://'+host+'/agent')});
     const done = worker.start();
     const close = () => {worker.close();return done;};
@@ -63,6 +64,17 @@ async function room(t) {
   }
   return {signIn,request,start};
 }
+
+test('only the keeper can see the active model in status, without creating an ask',async t => {
+  const {signIn,start,request} = await room(t);
+  const keeper = await signIn('keeper'), guest = await signIn('guest');
+  start({},'gpt-6.3-astra');
+  await until(() => keeper.board()?.machine === 'worker');
+  keeper.send({type:'say',text:'aesel status'});
+  assert.equal(await until(keeper.receipt),'Listening · 0 waiting · gpt-6.3-astra');
+  assert.equal(guest.receipt(),undefined);
+  assert.deepEqual((await (await request('')).json()).asks,[]);
+});
 
 test('the game shows progress and release needs no game input or connected tab',async t => {
   const {signIn,start,request} = await room(t);

@@ -168,6 +168,8 @@ export class AgentLane {
         this.missions = Object.assign(lane, { state: 'missions', sub: who.sub, pending: new Map() });
         this.touch(lane);
         if (m.autoDeploy === 1) {
+          if (typeof m.model === 'string' && /^[a-z0-9][a-z0-9./_-]{0,63}$/i.test(m.model))
+            lane.model = m.model;
           lane.runner = new AskRunner({
             queue:this.queue, sub:who.sub, machine:m.machine, title:askSummary,
             connected:() => this.missions === lane,
@@ -249,7 +251,7 @@ export class AgentLane {
       const ask = live && lane.runner?.current();
       this.syncBoard(member);
       const state = ask ? ask.id.slice(0,6) + ' ' + ask.run.phase : live ? 'Listening' : 'Loop off';
-      note((live && lane.runner?.paused ? 'Paused' : state) + waiting());
+      note((live && lane.runner?.paused ? 'Paused' : state) + waiting() + (live && lane.model ? ' · '+lane.model : ''));
       return true;
     }
     if (/^stop$/i.test(task)) {

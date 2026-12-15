@@ -545,10 +545,18 @@ Only one listener, including the Aesel terminal, can occupy it.
   a transient systemd unit. The unprivileged test process gets loopback and a
   read-only game snapshot. To check a tailnet peer from the host, set
   `RAX_ASK_PEER` to its name.
-- Direct requests work without inference. Optionally set `RAX_ASK_MODEL` to
-  a hosted Aesel model ID. Other requests then send the ask text and supported
-  settings to hosted inference and can consume model usage. Only a validated
-  setting and value can enter the commit.
+- Direct settings commands work without inference. For natural language,
+  choose the worker's backend. `aesel status` shows its configured model.
+  - For Aesel TUI’s Codex bridge, install the Codex CLI on the worker’s PATH,
+    sign in to ChatGPT as the service user with `codex login --device-auth`,
+    then set `RAX_ASK_BACKEND=codex` and `RAX_ASK_MODEL=gpt-6.3-astra`.
+    Use a model available to that account. Each ask uses an ephemeral,
+    read-only thread with no workspace tools. A failed sign-in or model
+    request stops that ask. There is no fallback to hosted inference.
+  - For hosted Aesel inference, set `RAX_ASK_BACKEND=ac` and `RAX_ASK_MODEL`
+    to the hosted model ID. These requests can consume braincells.
+  - The model gets the ask and supported settings. The worker validates
+    the selected setting and value before generating a change.
 - After tests, the worker checks upstream and production against the tested
   base, runs `ac-deploy rax --push` and checks the served revision and module
   bytes. Reconnecting mid-release only verifies.
@@ -556,7 +564,9 @@ Only one listener, including the Aesel terminal, can occupy it.
 Run `node rax/test/ask-worker-browser.mjs` for a loopback test with simulated
 publishing. Set `RAX_CHROME_CHANNEL=chrome` for system Chrome,
 `RAX_ASK_TEST_PAD=1` for controller input and `RAX_ASK_TEST_BASE` to a full
-commit hash for a real private build. The test leaves its private refs under
+commit hash for a real private build. With a private build, set
+`RAX_ASK_TEST_CODEX=gpt-6.3-astra` to spend a real Codex turn on a sample
+request. The test leaves its private refs under
 `refs/rax-asks/` and `refs/rax-tested/` for inspection.
 
 ## Aesel objects

@@ -12,7 +12,7 @@ import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 import { POOL_PANEL } from '../bowl-walk.mjs';
 import { askWorker } from '../bin/ask-worker.mjs';
-import { candidateAdapter } from '../bin/ask-candidate.mjs';
+import { aeselProposer, candidateAdapter, directProposal } from '../bin/ask-candidate.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'rax-auto-'));
 const keeper = 'keeper', token = 'test-login';
@@ -28,19 +28,27 @@ try {
   const queue = 'http://'+host+'/aesel/queue';
   const headers = {authorization:'Bearer '+token,'content-type':'application/json'};
   const color = process.env.RAX_ASK_TEST_COLOR === '1';
-  const task = color ? 'Set stone color 2 to #58b6c5' : 'Set radio radius to 6 m';
+  const base = process.env.RAX_ASK_TEST_BASE;
+  const model = process.env.RAX_ASK_TEST_CODEX;
+  const direct = color ? 'Set stone color 2 to #58b6c5' : 'Set radio radius to 6 m';
+  const task = !model ? direct : color ? 'Please recolor the second stone swatch to #58b6c5' :
+    'I want to hear the radio from six meters away. Could you adjust its range?';
+  if (model) {
+    assert.match(base || '',/^[a-f0-9]{40}$/, 'a Codex test needs a private base commit');
+    assert.equal(directProposal(task),undefined);
+  }
   const response = await fetch(queue,{headers,method:'POST',body:JSON.stringify({task})});
   assert.equal(response.status,201);
   const {ask} = await response.json();
-  const base = process.env.RAX_ASK_TEST_BASE;
   const usePad = process.env.RAX_ASK_TEST_PAD === '1';
-  const build = base ? await candidateAdapter({baseOf:async () => base}) : {
+  const propose = model ? aeselProposer({backend:'codex',model}) : undefined;
+  const build = base ? await candidateAdapter({baseOf:async () => base,propose}) : {
     prepare:async () => ({base:'a'.repeat(40),rev:'b'.repeat(40),files:[color?'flagstones.mjs':'radio-field.mjs'],
       change:color?{key:'stone2',from:'#848d91',to:'#58b6c5'}:{key:'radius',from:5.5,to:6}}),
     test:async () => 4,
   };
   const releases = [], boards = [], errors = [];
-  worker = askWorker({machine:base ? undefined : 'testbox',token:async () => token,
+  worker = askWorker({machine:base ? undefined : 'testbox',token:async () => token,model,
     connect:() => new WebSocket('ws://'+host+'/agent'),
     log:console.log,adapter:{
       prepare:build.prepare,
@@ -110,7 +118,7 @@ try {
   };
   await dock();
   if (base) {
-    await wait('testing',10000);
+    await wait('testing',model ? 130000 : 10000);
     await capture('testing');
     // No keeper tab or input is needed to test, release or settle the ask.
     await page.goto('about:blank');
