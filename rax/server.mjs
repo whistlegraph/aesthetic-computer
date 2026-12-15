@@ -1597,7 +1597,8 @@ export function createRaxServer({
     }
     // (`/~word` is the page itself, asked for a room by name: client.mjs reads the word.)
     // 🗣️ (A clip is served by its name's shape, from the folder: the list read as the server started named only the clips of that moment, and a deploy that remade some lines left this process, which a page's change does not restart, refusing the new clips and failing on the old: 2026-11-29, the voice gone.)
-    const asset = assets.get(/^\/~[a-z0-9:,-]{1,40}$/.test(decodeURIComponent(path)) ? '/' : path)
+    // (`/prompt` is the page too: the address while the prompt is laid over the game, rax/prompt-layer.mjs `restore`.)
+    const asset = assets.get(/^\/~[a-z0-9:,-]{1,40}$/.test(decodeURIComponent(path)) || path === '/prompt' ? '/' : path)
       || (/^\/voice\/clips\/[a-z0-9-]{1,80}\.mp3$/.test(path) ? [path.slice(1), 'audio/mpeg'] : undefined); // (a room's word, or a cube's: ~studio, ~1,0,-2, ~2:0,0,0)
     // (HEAD is answered as GET without its body: some link previewers ask that first.)
     if (!['GET', 'HEAD'].includes(req.method) || !asset) {

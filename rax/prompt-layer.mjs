@@ -53,7 +53,7 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
     if (action==='density' && (value === null || value > 0)) { setDensity(value); send(); }
     if ((action==='ready' || action==='grid') && value?.pixel > 0 && value.width > 1 && value.height > 1 && laidHere(value)) {
       paperGrid = value;
-      // A direct app window owns its zoom while the preloaded prompt sleeps.
+      // A direct app window lays its own grid while the preloaded prompt sleeps: at the same density (the prompt follows this page's, above), so only the pixels' alignment is its own.
       if (open || !independentDensity) grid(value);
     }
     if (action==='toggle-chart' && open && !piece) toggleChart();
@@ -73,7 +73,7 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
     warm();
     if (push) {
       previous={href:location.href,state:history.state};
-      history.pushState({raxPrompt:true},'', '/prompt');
+      history.pushState({raxPrompt:true},'', '/prompt' + location.search); // (the address keeps its words, ?console=ff1 among them, for a reload: restore)
     }
     open = true;
     if (independentDensity && paperGrid) grid(paperGrid);
@@ -87,5 +87,16 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
     grid(null);
     send();
   }
-  return {warm,show,retune,chart(box) { chartBox = box; sendChart(); }};
+  // 🔁 Loaded at /prompt (a reload with the prompt up, or Forward to it): the
+  // game comes up with the prompt over it, as it was, and leaving the prompt
+  // goes to the game's own address (2026-12-14, @jeffrey: "fix the
+  // preexisting bugs": a reload there was rax.ac/prompt, a 404).
+  function restore() {
+    if (open || location.pathname !== '/prompt') return false;
+    previous = {href: '/' + location.search, state: null};
+    history.replaceState({raxPrompt:true}, '', location.href);
+    show(false);
+    return true;
+  }
+  return {warm,show,retune,restore,chart(box) { chartBox = box; sendChart(); }};
 }

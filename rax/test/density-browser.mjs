@@ -58,17 +58,39 @@ try {
   await page.evaluate(() => window.acChangeDensity(0));
   await check(page, 240);
   if (process.env.AC_SHOT_DIR) await page.screenshot({ path: process.env.AC_SHOT_DIR + '/rax-density.png', clip: { x: 0, y: 0, width: 480, height: 110 } });
+  // The prompt over the app's game is drawn at the game's density, not its own (2026-12-14, @jeffrey: "keep it"): it loads at it, follows it, and says its own change back.
   await page.route(new RegExp('^' + base + '/prompt(\\?.*)?$'), route => route.fulfill({ contentType: 'text/html', body: `
     <script>
-      window.sheet = action => parent.postMessage({type:'rax:prompt', action,
-        value: action === 'show' ? null : {pixel:3,width:160,height:100}}, location.origin);
+      let density = Number(new URLSearchParams(location.search).get('density')) || 1;
+      window.loadedAt = density; window.words = [];
+      const laid = d => ({ pixel: d, left: 0, top: 0, width: 480 / d, height: 300 / d, density: d });
+      window.sheet = (action, d) => parent.postMessage({ type: 'rax:prompt', action, value: action === 'show' ? null : action === 'density' ? d : laid(d ?? density) }, location.origin);
+      window.change = d => { density = d; sheet('density', d); sheet('grid'); };
+      addEventListener('message', e => {
+        if (e.data?.type !== 'rax:paper') return;
+        words.push(e.data.density);
+        if (e.data.density > 0 && e.data.density !== density) { density = e.data.density; sheet('grid'); }
+      });
       sheet('ready');
     </script>` }));
   await page.keyboard.press('Escape');
-  await check(page, 160);
+  await page.waitForFunction(() => document.querySelector('iframe[name=rax-prompt]'));
+  await page.waitForFunction(() => window.frames['rax-prompt']?.location.href.includes('/prompt'));
   const prompt = page.frame({ name: 'rax-prompt' });
-  await prompt.evaluate(() => { sheet('show'); sheet('grid'); });
+  await prompt.waitForFunction(() => window.words?.length > 0);
+  assert.equal(await prompt.evaluate(() => loadedAt), 2, 'the prompt loads at the app\'s density');
   await check(page, 240, false);
+  await prompt.evaluate(() => sheet('grid', 3)); // (a grid at another density is stale)
+  await page.waitForTimeout(200);
+  await check(page, 240, false);
+  await prompt.evaluate(() => change(3)); // ⌘+ on the prompt
+  await check(page, 160);
+  await prompt.evaluate(() => sheet('show'));
+  await check(page, 160);
+  assert.equal(await page.evaluate(() => localStorage.getItem('ac-density')), '3', 'the app keeps the prompt\'s change');
+  await page.evaluate(() => window.acChangeDensity(0));
+  await check(page, 240);
+  await prompt.waitForFunction(() => words.at(-1) === 2);
   console.log('Standalone Linux zoom, reset, HUD and View menu passed');
 
   // The prompt owns the grid and replies only when its pixel size changes.

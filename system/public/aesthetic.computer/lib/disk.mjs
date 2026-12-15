@@ -11895,7 +11895,7 @@ async function makeFrame({ data: { type, content } }) {
 
   // Capture the browser scroll wheel / scroll effect.
   if (type === "scroll" || type === "mime:reel:scroll") {
-    if (reel?.scroll(content) || type === "mime:reel:scroll" || !cachedAPI) return;
+    if (reel?.scroll(content) || type === "mime:reel:scroll" || !cachedAPI || !booted) return; // (not before boot: see focus-change)
     const $api = cachedAPI;
     const data = { ...content };
     Object.assign(data, {
@@ -12266,7 +12266,12 @@ async function makeFrame({ data: { type, content } }) {
     const changed = content !== inFocus;
     if (changed && fpsHud.on) frameChart.reset();
     inFocus = content;
-    if (!cachedAPI) return; // Hacky... 23.04.21.14.59
+    // Not before the piece has booted: `cachedAPI` is set as boot begins (and
+    // is the last piece's while the next loads), and a piece's act read what
+    // its boot had not made yet. The prompt over rax.ac is focused as it
+    // loads, and logged "Act failure … reading 'input'" (system.prompt) on
+    // every load (2026-12-14, @jeffrey: "fix the preexisting bugs").
+    if (!cachedAPI || !booted) return;
     const $api = cachedAPI;
     if (changed) {
       const data = {};

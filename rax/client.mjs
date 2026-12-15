@@ -2831,6 +2831,7 @@ const addressOf = (id) => new URL(ONE_ROOM && id === PLAZA ? `./~${PLAZA_WORD}` 
 function tidyAddress() {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) joinURL = addressOf(room).href;
   if (window.parent !== window) return; // (under the prompt the host keeps the address)
+  if (history.state?.raxPrompt || location.pathname === '/prompt') return; // (🔁 the prompt is laid over the game: its address stands, for a reload: prompt-layer.mjs `restore`)
   try {
     const address = addressOf(room);
     address.search = location.search.replace(/([?&])room=[^&]*&?/, '$1').replace(/[?&]$/, ''); // (the rest as written: ?debug stays ?debug)
@@ -9173,3 +9174,4 @@ const headset = immersive({ frame, release: releaseXRContacts, getYaw: () => yaw
 } });
 syncMic();
 headset.show(sheetOpen && sheetShown);
+paper && paper.restore(); // (🔁 at /prompt: the prompt comes up over the game, as before a reload. Last: entering reads all of the above.)
