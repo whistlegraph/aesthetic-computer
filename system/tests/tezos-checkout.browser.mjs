@@ -50,7 +50,7 @@ try {
   await page.getByRole('heading', {name:`${credits.toLocaleString('en-US')} braincells`,exact:true}).waitFor();
   await page.reload();
   assert.equal(await page.getByLabel('Amount', {exact:true}).inputValue(),pack,'selected pack survives reload');
-  await page.getByRole('button', { name:'Connect wallet', exact:true }).click();
+  await page.getByRole('button', { name:'Connect Tezos wallet', exact:true }).click();
   await page.getByRole('button', { name:`Pay ${tez} tez`, exact:true }).waitFor();
   assert.equal(new URL(page.url()).hash, '');
   assert.equal(await page.evaluate(() => window.operations.length), 0, 'connecting/signing never sends funds');

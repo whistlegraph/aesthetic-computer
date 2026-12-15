@@ -5,6 +5,14 @@ const KT1_ADDRESS_RE = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
 // Legacy fallback — real v9 production contract (deprecated, all tokens migrated to v11).
 export const LEGACY_KEEPS_CONTRACT = "KT1HoPURtwqXy58UYfZYh4ufoaMSNcsb9pCF";
 
+// Keep the public status check and the Keeps UI on the same contract when
+// the profile document has no address.
+export function defaultKeepsContract(network) {
+  if (network !== "mainnet") return LEGACY_KEEPS_CONTRACT;
+  return (process.env.KEEP_MINT_EXPECTED_CONTRACT || "").trim() ||
+    "KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB";
+}
+
 function pickAddressCandidate(value, network = "mainnet") {
   if (!value) return null;
 

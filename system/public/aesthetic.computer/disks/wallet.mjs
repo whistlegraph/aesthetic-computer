@@ -613,7 +613,7 @@ async function fetchOwnedKeeps(address, network = "mainnet") {
       const burnTransfers = burnRes.ok ? await burnRes.json() : [];
       const burnInfo = {}; // tokenId -> { burnedBy, burnedAt }
       for (const tx of burnTransfers) {
-        // A burn is a transfer to null address (burn address) or balance going to 0
+        // Only a burn operation or transfer to the burn address counts.
         if (tx.to?.address === null || tx.to?.address === "tz1burnburnburnburnburnburnburjAYjjX" || !tx.to) {
           burnInfo[tx.token.tokenId] = {
             burnedBy: tx.from?.alias || tx.from?.address?.slice(0, 8) + "..." || "unknown",
@@ -623,13 +623,14 @@ async function fetchOwnedKeeps(address, network = "mainnet") {
       }
 
       // TzKT returns token metadata directly in the response
-      ownedKeeps = data.map((tb) => {
+      // A transferred Keep leaves a zero balance too. Keep only actual burns in history.
+      ownedKeeps = data.filter(tb => Number(tb.balance) > 0 || burnInfo[tb.token.tokenId]).map((tb) => {
         const tokenId = tb.token.tokenId;
         const meta = tb.token.metadata || {};
         const name = meta.name || `#${tokenId}`;
         const balance = parseInt(tb.balance) || 0;
         const mintedAt = tokenMintDates[tokenId] || tb.token.firstTime;
-        const burned = balance === 0;
+        const burned = balance === 0 && !!burnInfo[tokenId];
         const burn = burnInfo[tokenId] || {};
 
         return {
@@ -973,7 +974,7 @@ function paint($) {
 
       // Build unified keeps: merge keptPieces with ownership info from ownedKeeps
       const unifiedKeeps = keptPieces.map(p => {
-        const owned = ownedKeeps.find(o => o.tokenId === p.kept?.tokenId);
+        const owned = ownedKeeps.find(o => String(o.tokenId) === String(p.kept?.tokenId));
         const tid = p.kept?.tokenId;
         const burned = owned?.burned || false;
         return {
@@ -986,7 +987,7 @@ function paint($) {
           mintedAt: owned?.mintedAt || (p.kept?.mintedAt ? new Date(p.kept.mintedAt) : null),
           lastActivity: owned?.lastActivity || owned?.mintedAt || (p.kept?.mintedAt ? new Date(p.kept.mintedAt) : null),
           balance: owned?.balance || 0,
-          objktUrl: owned?.objktUrl || (tid ? getObjktUrl(tid, keepsNetwork, keepsContract) : `${keepsObjktBase}/collection/${keepsContract}`),
+          objktUrl: owned?.objktUrl || (tid != null ? getObjktUrl(tid, keepsNetwork, keepsContract) : `${keepsObjktBase}/collection/${keepsContract}`),
           authored: true,
           source: p.source || '',
           hits: p.hits || 0,
@@ -996,9 +997,9 @@ function paint($) {
       });
 
       // Add collected tokens (owned but not authored by user)
-      const authoredTokenIds = new Set(keptPieces.map(p => p.kept?.tokenId).filter(Boolean));
+      const authoredTokenIds = new Set(keptPieces.map(p => p.kept?.tokenId).filter(id => id != null).map(String));
       for (const owned of ownedKeeps) {
-        if (!authoredTokenIds.has(owned.tokenId)) {
+        if (!authoredTokenIds.has(String(owned.tokenId))) {
           unifiedKeeps.push({
             code: owned.name?.replace('$', '') || `token${owned.tokenId}`,
             tokenId: owned.tokenId,

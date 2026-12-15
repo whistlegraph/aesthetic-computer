@@ -620,6 +620,13 @@
       color: var(--ac-purple);
     }
 
+    .keep-detail-contract {
+      margin-left: auto;
+      margin-right: 14px;
+      font: 13px var(--font-mono);
+      color: var(--text-primary);
+    }
+
     .keep-detail-close {
       background: none;
       border: none;
@@ -742,11 +749,13 @@
 
     .keep-detail-btn-row {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
     }
 
     .keep-detail-btn-row .keep-detail-btn {
-      flex: 1;
+      flex: 1 1 auto;
+      padding-inline: 8px;
     }
 
     .keep-detail-loading {
@@ -2802,6 +2811,11 @@
     #keeps-embed-empty .embed-empty-code { font-size: 22px; opacity: 0.5; }
     .embedded #keeps-embed-empty { display: flex; }
     .embedded.has-piece #keeps-embed-empty { display: none; }
+    .embedded #keeps-embed-empty.show-record {
+      position: fixed; inset: 0; overflow: auto; padding: 12px; align-items: stretch;
+      justify-content: flex-start; color: var(--text-primary); background: var(--bg-primary);
+    }
+    .show-record .keep-detail-row { flex-wrap: wrap; gap: 8px; }
 
     /* Embedded keep flow is the tab's content, NOT a modal: no dark backdrop,
        no floating centered box, no close × / Cancel (you just switch tabs).
@@ -2903,6 +2917,7 @@
   </style>
   <script>if (window.self !== window.top) document.documentElement.classList.add('embedded');</script>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <link rel="stylesheet" href="https://aesthetic.computer/aesthetic.computer/lib/keeps/token-record.css">
 </head>
 
 <body>
@@ -3258,12 +3273,13 @@
           <span>All <span class="kl-brand"><span style="color:#FF6B6B">K</span><span style="color:#4ECDC4">i</span><span style="color:#FFE66D">d</span><span style="color:#A8E6CF">L</span><span style="color:#FF8B94">i</span><span style="color:#F7DC6F">s</span><span style="color:#BB8FCE">p</span><span style="color:#70D6FF">.com</span></span> pieces are given a unique <span class="code-slot" id="code-slot">$code</span>.</span>
           <span>Keep your KidLisp pieces on Tezos.</span>
           <span>A KidLisp piece can only be kept by its author.</span>
-          <span>Each keep costs <span class="keeps-price keeps-price-tez"><span class="tez-prefix">ꜩ</span>&thinsp;2.5</span> <span class="keeps-fee-detail">(<span id="keeps-xtz-usd" class="keeps-price-usd">~$0.91 USD</span>)</span></span>
+          <span>Each keep costs <span class="keeps-price keeps-price-tez"><span class="tez-prefix">ꜩ</span>&thinsp;2.5</span> <span class="keeps-fee-detail">(<span id="keeps-xtz-usd" class="keeps-price-usd">USD unavailable</span>)</span></span>
         </div>
 
         <button id="keeps-enter-btn" class="keeps-enter-btn" style="display:none;" onclick="enterKeeps()">Enter</button>
 
-        <!-- Technology section moved to /technology page -->
+        <a class="keeps-about-btn" href="https://keep.kidlisp.com/kept">Browse Keeps</a>
+        <a class="keeps-about-btn" href="https://keep.kidlisp.com/technology">Contract &amp; holders</a>
       </div>
     </div>
 
@@ -3369,11 +3385,12 @@
   </div>
 
   <!-- KEEP DETAIL MODAL (permalink overlay) -->
-  <div class="keep-detail-overlay" id="keep-detail-overlay">
+  <div class="keep-detail-overlay" id="keep-detail-overlay" role="dialog" aria-modal="true" aria-labelledby="keep-detail-title">
     <div class="keep-detail-modal">
       <div class="keep-detail-header">
         <span class="keep-detail-title" id="keep-detail-title">$code</span>
-        <button class="keep-detail-close" onclick="closeKeepDetailModal()">&times;</button>
+        <a class="keep-detail-contract" href="https://keep.kidlisp.com/technology">Contract</a>
+        <button class="keep-detail-close" aria-label="Close Keep" onclick="closeKeepDetailModal()">&times;</button>
       </div>
       <div id="keep-detail-content">
         <div class="keep-detail-loading">Loading...</div>
@@ -3436,7 +3453,7 @@
     }
     if (WALLET_VIA_PARENT) {
       window.addEventListener('message', (e) => {
-        if (e.origin !== window.location.origin) return;
+        if (e.source !== window.parent || e.origin !== window.location.origin) return;
         const d = e.data;
         if (d?.type !== 'wallet:rpc:reply') return;
         console.log('🔑 [iframe wallet] ← parent reply:', d.id, d.ok ? 'OK' : ('ERR ' + d.error));
@@ -3524,7 +3541,7 @@
       }
 
       // Fetch live stats from TzKT
-      if (contract) fetchLiveStats(contract, network);
+      if (contract && addressEl) fetchLiveStats(contract, network);
     }
 
     async function fetchLiveStats(contract, network) {
@@ -4451,7 +4468,7 @@
 
       const xtz = (entry.mutez / 1_000_000).toFixed(2);
       const thumb = token?.thumbnail_uri
-        ? token.thumbnail_uri.replace('ipfs://', 'https://ipfs.io/ipfs/')
+        ? token.thumbnail_uri.replace('ipfs://', 'https://ipfs.aesthetic.computer/ipfs/')
         : '';
       const seller = shortAddress(entry.sellerAddress);
       const buyer = shortAddress(entry.buyerAddress);
@@ -4461,13 +4478,13 @@
       const objktUrl = `${objktBase}/tokens/${contract}/${tokenId}`;
       const tzktBase = network === 'mainnet' ? 'https://tzkt.io' : `https://${network}.tzkt.io`;
       const tzktUrl = `${tzktBase}/${contract}/tokens/${tokenId}`;
-      const acUrl = `https://aesthetic.computer/${code}`;
+      const acUrl = `https://aesthetic.computer/$${code}`;
       const permalink = `https://keep.kidlisp.com/$${code}`;
 
       const statusClass = entry.status === 'sold' ? 'sold' : entry.status === 'active' ? 'active' : 'unlisted';
-      const statusText = entry.status === 'sold' ? 'Sold' : entry.status === 'active' ? 'For Sale' : 'Not Listed';
+      const statusText = entry.status === 'sold' ? 'Sold' : entry.status === 'active' ? 'For Sale' : entry.status === 'unknown' ? 'Keep' : 'Not Listed';
 
-      let sideInfo = '';
+      let sideInfo = entry.holder ? `<div class="keep-detail-row"><span class="keep-detail-label">Holder</span><a href="https://tzkt.io/${encodeURIComponent(entry.holder.address)}" target="_blank" rel="noopener">${escapeHtml(entry.holder.alias || shortAddress(entry.holder.address))}</a></div>` : '';
       if (entry.status === 'sold') {
         sideInfo = `<div class="keep-detail-row"><span class="keep-detail-label">Seller</span><span class="keep-detail-value">${escapeHtml(seller)}</span></div>`;
         if (buyer) sideInfo += `<div class="keep-detail-row"><span class="keep-detail-label">Buyer</span><span class="keep-detail-value">${escapeHtml(buyer)}</span></div>`;
@@ -4486,33 +4503,44 @@
       detailContent.innerHTML = `
         <div class="keep-detail-thumb">${thumb ? `<img src="${escapeHtml(thumb)}" alt="${escapeHtml(codeDisplay)}" />` : ''}</div>
         <div class="keep-detail-body">
-          <div class="keep-detail-row">
+          ${entry.status === 'unknown' ? '' : `<div class="keep-detail-row">
             <span class="keep-detail-status ${statusClass}">${statusText}</span>
-            <span class="keep-detail-price ${statusClass}">ꜩ${xtz}</span>
-          </div>
+            ${entry.mutez > 0 ? `<span class="keep-detail-price ${statusClass}">ꜩ${xtz}</span>` : ''}
+          </div>`}
           <div class="keep-detail-row"><span class="keep-detail-label">Token</span><span class="keep-detail-value">#${escapeHtml(String(tokenId))}</span></div>
           ${sideInfo}
           ${timeRow}
+          <div class="record-slot"></div>
         </div>
         <div class="keep-detail-actions">
-          <a class="keep-detail-btn primary" href="${escapeHtml(objktUrl)}" target="_blank" rel="noopener">${buyBtnLabel} ↗</a>
+          <a class="keep-detail-btn ${entry.status === 'active' ? 'primary' : 'secondary'}" href="${escapeHtml(objktUrl)}" target="_blank" rel="noopener">${buyBtnLabel} ↗</a>
           <div class="keep-detail-btn-row">
-            <a class="keep-detail-btn secondary" href="${escapeHtml(acUrl)}" target="_blank" rel="noopener">Run Piece ↗</a>
+            <a class="keep-detail-btn secondary" href="${escapeHtml(acUrl)}" target="_blank" rel="noopener">Run in AC ↗</a>
+            <a class="keep-detail-btn secondary" href="https://kidlisp.com/$${encodeURIComponent(code)}" target="_blank" rel="noopener">Source ↗</a>
             <a class="keep-detail-btn secondary" href="${escapeHtml(tzktUrl)}" target="_blank" rel="noopener">TzKT ↗</a>
           </div>
           <div class="keep-detail-btn-row">
-            <button class="keep-detail-btn secondary" onclick="copyPermalink('${escapeHtml(permalink)}')">Copy Link</button>
+            <button class="keep-detail-btn secondary" data-copy-keep>Copy Link</button>
             <a class="keep-detail-btn secondary" href="https://twitter.com/intent/tweet?url=${encodeURIComponent(permalink)}&text=${encodeURIComponent(codeDisplay + ' — KidLisp Keep on Tezos')}" target="_blank" rel="noopener">Share on X</a>
           </div>
         </div>
       `;
 
+      const slot = detailContent.querySelector('.record-slot');
+      detailContent.querySelector('[data-copy-keep]').onclick = () => copyPermalink(permalink);
+      if (network === 'mainnet') {
+        slot.textContent = 'Reading token…';
+        import('https://aesthetic.computer/aesthetic.computer/lib/keeps/token-record.mjs')
+          .then(({showTokenRecord}) => showTokenRecord(slot, tokenId, name, contract))
+          .catch(() => { slot.textContent = 'Token details unavailable'; });
+      } else slot.remove();
       detailOverlay.classList.add('open');
+      detailOverlay.querySelector('.keep-detail-modal').scrollTop = 0;
       document.body.style.overflow = 'hidden';
 
       // Push permalink URL
-      if (isKeepsDomain) {
-        history.pushState({ tab: 'market', code }, '', `/$${code}`);
+      if (isKeepsDomain && location.pathname !== `/$${code}`) {
+        history.pushState({ tab: 'kept', code }, '', `/$${code}`);
       }
     }
 
@@ -4521,13 +4549,13 @@
       document.body.style.overflow = '';
       // Restore market URL
       if (isKeepsDomain && location.pathname.match(/^\/\$/)) {
-        history.pushState({ tab: 'market' }, '', '/buy');
+        history.replaceState({ tab: 'kept' }, '', '/kept');
       }
     }
 
     function copyPermalink(url) {
       navigator.clipboard.writeText(url).then(() => {
-        const btn = detailOverlay.querySelector('[onclick^="copyPermalink"]');
+        const btn = detailOverlay.querySelector('[data-copy-keep]');
         if (btn) {
           const orig = btn.textContent;
           btn.textContent = 'Copied!';
@@ -4536,7 +4564,54 @@
       }).catch(() => {});
     }
 
+    // The public collection is independent of the signed-in author's private index.
+    let publicKeeps;
+    async function showPublicKeeps(code) {
+      revealUI();
+      hideInlineAbout();
+      setIndexSearchVisible(false);
+      grid.textContent = 'Loading Keeps…';
+      try {
+        const { loadHoldings } = await import('https://aesthetic.computer/aesthetic.computer/lib/keeps/collection.mjs');
+        const contract = getKeepsContractAddress();
+        if (!contract || getTezosNetwork() !== 'mainnet') throw Error('Mainnet unavailable');
+        const holders = await loadHoldings(contract);
+        publicKeeps = holders.flatMap(holder => holder.tokens.map(t => ({
+          holder, status: 'unknown',
+          token: { token_id: t.tokenId, name: t.name, thumbnail_uri: t.thumbnailUri, artifact_uri: t.artifactUri },
+        }))).filter(e => /^\$[a-zA-Z0-9_-]+$/.test(e.token.name))
+          .sort((a,b) => b.token.token_id - a.token.token_id);
+        grid.replaceChildren();
+        for (const entry of publicKeeps) {
+          const link = document.createElement('a');
+          link.className = 'keeps-about-btn';
+          link.style.minHeight = '44px';
+          link.href = '/' + entry.token.name;
+          link.textContent = entry.token.name + ' · #' + entry.token.token_id;
+          link.addEventListener('click', event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            openKeepDetailModal(entry);
+          });
+          grid.append(link);
+        }
+        if (!publicKeeps.length) grid.textContent = 'No current holdings.';
+        if (code) openKeepDetailByCode(code);
+      } catch {
+        grid.textContent = 'Collection unavailable. Please try again.';
+      }
+    }
+
     async function openKeepDetailByCode(code) {
+      if (!/^[a-zA-Z0-9_-]+$/.test(code)) return;
+      if (publicKeeps) {
+        const entry = publicKeeps.find(e => e.token.name === '$' + code);
+        if (entry) return openKeepDetailModal(entry);
+        detailTitle.textContent = '$' + code;
+        detailContent.textContent = 'No current holding for this code.';
+        detailOverlay.classList.add('open');
+        return;
+      }
       // First check if we have it in the current market data
       const match = detailSortedEntries.find(e => {
         const name = e.token?.name || '';
@@ -4945,7 +5020,7 @@
         const name = token?.name || `Token #${tokenId}`;
         const code = name.startsWith('$') ? name : `#${tokenId}`;
         const thumb = token?.thumbnail_uri
-          ? token.thumbnail_uri.replace('ipfs://', 'https://ipfs.io/ipfs/')
+          ? token.thumbnail_uri.replace('ipfs://', 'https://ipfs.aesthetic.computer/ipfs/')
           : '';
         const seller = shortAddress(entry.sellerAddress);
         const buyer = shortAddress(entry.buyerAddress);
@@ -4977,6 +5052,7 @@
 
     document.querySelectorAll('.keeps-tab').forEach(tab => {
       tab.addEventListener('click', () => {
+        if (publicKeeps) { location.assign(pathForTab(tab.dataset.tab)); return; }
         switchTab(tab.dataset.tab, { pushState: true });
       });
     });
@@ -5039,6 +5115,7 @@
       if (!route.mintOpen && mintOpenNow) {
         closeMintModal();
       }
+      if (publicKeeps && !route.code && route.tab === 'unkept') { location.reload(); return; }
       switchTab(route.tab);
       // Open the correct modal for the new URL.
       if (route.mintOpen && route.code) {
@@ -5739,7 +5816,7 @@
       try {
         if (!window.auth0) return;
         const isKeepsDomain = window.location.hostname === 'keep.kidlisp.com';
-        const redirectUri = isKeepsDomain ? window.location.origin + '/' : window.location.origin + window.location.pathname;
+        const redirectUri = IS_EMBEDDED && isKidlispDomain ? window.location.origin : isKeepsDomain ? window.location.origin + '/' : window.location.origin + window.location.pathname;
         acAuth0Client = await window.auth0.createAuth0Client({
           domain: 'aesthetic.us.auth0.com',
           clientId: 'LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt',
@@ -7262,42 +7339,94 @@
     let pendingEmbedPayload = null;
     let embedHandledKey = null;
 
+    async function readSavedPiece(code) {
+      const res = await fetch(`${AC_BASE}/api/store-kidlisp?code=${encodeURIComponent(code)}&nohit=true`);
+      if (!res.ok) throw Error('Piece lookup failed');
+      const piece = await res.json();
+      if (typeof piece.source !== 'string') throw Error('No saved program');
+      return piece;
+    }
+
+    async function showEmbeddedToken(panel, piece, code, tokenId) {
+      const label = document.createElement('strong');
+      label.textContent = '$' + code + ' · #' + tokenId + (piece.handle ? ' · ' + piece.handle : '');
+      const header = document.createElement('div');
+      header.className = 'keep-detail-row';
+      header.append(label);
+      for (const [text, path] of [['Open Keep ↗', '$' + encodeURIComponent(code)], ['Contract ↗', 'technology']]) {
+        const a = document.createElement('a');
+        a.href = 'https://keep.kidlisp.com/' + path;
+        a.textContent = text;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        header.append(a);
+      }
+      const slot = document.createElement('div');
+      panel.classList.add('show-record');
+      panel.replaceChildren(header, slot);
+      try {
+        const {showTokenRecord} = await import('https://aesthetic.computer/aesthetic.computer/lib/keeps/token-record.mjs');
+        await showTokenRecord(slot, tokenId, '$' + code, getKeepsContractAddress());
+      } catch { slot.textContent = 'Token details unavailable'; }
+    }
+
     async function openEmbeddedKeep(payload = {}) {
       let code = String(payload.code || '').replace(/^\$/, '').trim();
       const source = typeof payload.source === 'string' ? payload.source : '';
+      if (pendingEmbedPayload && pendingEmbedPayload !== payload) return;
       // Dedupe so repeated posts of the same piece don't reopen the modal.
       const key = source && source.trim()
-        ? 'src:' + source.length + ':' + source.trim().slice(0, 48)
+        ? 'src:' + code + ':' + source
         : (code ? 'code:' + code : '');
       if (!key || key === embedHandledKey) return;
+      embedHandledKey = '';
+      document.documentElement.classList.remove('has-piece');
+      closeMintModal();
+      const empty = document.getElementById('keeps-embed-empty');
+      empty.classList.remove('show-record');
+      if (empty) empty.textContent = 'Checking Keep…';
 
-      // Auto-store the current source first: store-kidlisp dedupes by hash and
-      // returns the canonical $code, so we always keep exactly what's in the
-      // editor (even if the cached code was for an older edit).
-      if (source && source.trim()) {
-        try {
+      // Reading an existing work must work signed out and without a write.
+      // Compare the program before trusting a code left by an earlier edit.
+      try {
+        let piece = code ? await readSavedPiece(code) : null;
+        if (pendingEmbedPayload && pendingEmbedPayload !== payload) return;
+        if (source.trim() && piece?.source.replace(/\r\n/g, '\n') !== source.replace(/\r\n/g, '\n')) {
           const headers = { 'Content-Type': 'application/json' };
           if (acToken) headers['Authorization'] = `Bearer ${acToken}`;
           const res = await fetch(`${AC_BASE}/api/store-kidlisp`, {
             method: 'POST', headers, body: JSON.stringify({ source }),
           });
-          if (res.ok) { const d = await res.json(); if (d.code) code = d.code; }
-        } catch (e) { console.warn('[KEEPS embed] store-kidlisp failed:', e?.message || e); }
+          if (!res.ok) throw Error('Save failed');
+          code = (await res.json()).code;
+          if (!code) throw Error('No code returned');
+          piece = await readSavedPiece(code);
+        }
+        if (!piece || !code) return;
+        await ensureKeepsConfig();
+        if (!getKeepsContractAddress()) throw Error('Contract unavailable');
+        if (pendingEmbedPayload && pendingEmbedPayload !== payload) return;
+        embedHandledKey = key;
+        const active = getActiveKeepRecord(piece);
+        if (active?.tokenId != null && (!acUser?.sub || acUser.sub !== piece.user)) {
+          return showEmbeddedToken(empty, piece, code, active.tokenId);
+        }
+        document.documentElement.classList.add('has-piece');
+        openMintModal({ ...piece, code });
+      } catch {
+        if (!pendingEmbedPayload || pendingEmbedPayload === payload) {
+          empty.textContent = 'Keep status unavailable. Reopen Keep to retry.';
+        }
       }
-      if (!code) return;
-
-      embedHandledKey = key;
-      document.documentElement.classList.add('has-piece');
-      openMintModal({ code });
     }
 
     if (IS_EMBEDDED) {
       window.addEventListener('message', (e) => {
-        if (e.origin !== window.location.origin) return;
+        if (e.source !== window.parent || e.origin !== window.location.origin) return;
         const d = e.data;
         if (!d || d.type !== 'keeps:piece') return;
         pendingEmbedPayload = d;
-        openEmbeddedKeep(d);
+        if (keepsConfig.contractAddress) openEmbeddedKeep(d);
       });
     }
 
@@ -7349,6 +7478,11 @@
         const tabs = document.querySelector('.keeps-tabs');
         if (tabs) tabs.classList.remove('locked');
         setIndexSearchVisible(true);
+
+        if (!route.mintOpen && (route.code || (route.tab === 'kept' && !acUser))) {
+          pendingDeepLinkCode = null;
+          return showPublicKeeps(route.code);
+        }
 
         // Pre-load Beacon SDK
         initTezosWallet().catch(e => console.warn('Beacon pre-init failed:', e));
@@ -7495,7 +7629,13 @@
     // Auth gates the index: do not load entries until user is authenticated + has handle.
     async function bootstrapKeepsPage() {
       ensureKeepsConfig(); // start loading immediately, don't block auth
-      await initAuth0();
+      const route = tabFromLocation();
+      // A shared work must remain readable when silent sign-in stalls.
+      if (route.code && !route.mintOpen && !IS_EMBEDDED) {
+        void initAuth0();
+      } else {
+        await initAuth0();
+      }
       await init();
     }
 
@@ -7517,7 +7657,7 @@
           const price = data?.tezos?.usd;
           if (price) el.textContent = '~$' + (price * 2.5).toFixed(2) + ' USD';
         })
-        .catch(() => { el.textContent = '~$0.91 USD'; });
+        .catch(() => { el.textContent = 'USD unavailable'; });
     })();
 
 
@@ -7550,7 +7690,7 @@
 
   <footer class="keeps-footer">
     <div class="footer-buy">
-      <span class="footer-buy-label">See also:</span>
+      <a href="https://keep.kidlisp.com/technology">Technology</a>
       <a href="https://buy.kidlisp.com" class="footer-buy-link"><span class="buy-b">b</span><span class="buy-u">u</span><span class="buy-y">y</span><span class="dot">.</span><span class="baby-k">K</span><span class="baby-i">i</span><span class="baby-d">d</span><span class="baby-l">L</span><span class="baby-i2">i</span><span class="baby-s">s</span><span class="baby-p">p</span><span class="com-part">.com</span></a>
     </div>
   </footer>

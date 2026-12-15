@@ -1,0 +1,57 @@
+.keep-record {
+  --record-line: var(--border-color, var(--border));
+  --record-link: var(--ac-purple, var(--purple));
+  display: grid;
+  gap: 10px;
+  font: 13px/1.4 var(--font-mono, monospace);
+  color: var(--text-primary, var(--text));
+}
+.keep-record > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.keep-record > div > span:first-child {
+  color: var(--text-secondary, var(--text2));
+  font-size: 11px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.keep-record > div > span + span {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+}
+.keep-record a {
+  color: var(--record-link);
+  text-underline-offset: .2em;
+}
+.keep-record > section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(128px,100%),1fr));
+  gap: 8px;
+}
+.keep-record > section > * {
+  display: grid;
+  place-items: center;
+  padding: 7px 4px;
+  min-height: 44px;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+  text-align: center;
+  text-decoration: none;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--record-line);
+}
+.keep-record > section > a {
+  color: white;
+  background: #6333a8;
+  border-color: #6333a8;
+}
+.keep-record > section > *:hover { border-color: currentColor; }
+.keep-record button:disabled { opacity: .6; cursor: wait; }
+.keep-record output:empty { display: none; }

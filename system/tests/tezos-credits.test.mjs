@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { InMemorySigner } from '@taquito/signer';
-import { b58cencode, prefix } from '@taquito/utils';
+import { b58Encode, PrefixV2 } from '@taquito/utils';
 import { tezosPayments, quoteAmount, displayPrice, ownershipPayload, verifyOwnership, matchingPayment, TEZOS_TREASURY } from '../backend/tezos-credits.mjs';
 import { createHandler } from '../netlify/functions/aesel-tezos.mjs';
 
@@ -88,7 +88,7 @@ test('display conversions expose a dated, expiring rate without requiring a chec
 });
 
 test('wallet proof is a real signed message bound to this checkout and AC account', async () => {
-  const signer = new InMemorySigner(b58cencode(randomBytes(32), prefix.edsk2));
+  const signer = new InMemorySigner(b58Encode(randomBytes(32), PrefixV2.Ed25519Seed));
   const intent = { _id:'checkout', handle:'test', nonce:'random' };
   const signature = (await signer.sign(ownershipPayload(intent))).prefixSig;
   const proof = { address:await signer.publicKeyHash(), publicKey:await signer.publicKey(), signature };

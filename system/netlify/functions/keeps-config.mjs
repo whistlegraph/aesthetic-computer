@@ -1,6 +1,6 @@
 import { connect } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
-import { getKeepsContractAddress, LEGACY_KEEPS_CONTRACT } from "../../backend/tezos-keeps-contract.mjs";
+import { defaultKeepsContract, getKeepsContractAddress, LEGACY_KEEPS_CONTRACT } from "../../backend/tezos-keeps-contract.mjs";
 
 const NO_CACHE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -19,10 +19,6 @@ const VERSION_BY_PROFILE = {
   v5rc: "5.0.0-rc",
   v4: "4.0.0",
 };
-
-const DEFAULT_MAINNET_V11_CONTRACT =
-  (process.env.KEEP_MINT_EXPECTED_CONTRACT || "").trim() ||
-  "KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB";
 
 function normalizeNetwork(value) {
   const normalized = String(value || "").trim().toLowerCase();
@@ -77,13 +73,8 @@ function objktForNetwork(network) {
   return network === "mainnet" ? "https://objkt.com" : `https://${network}.objkt.com`;
 }
 
-function defaultFallbackContract(network = "mainnet") {
-  if (network === "mainnet") return DEFAULT_MAINNET_V11_CONTRACT;
-  return LEGACY_KEEPS_CONTRACT;
-}
-
 function fallbackPayload(network = "mainnet", reason = "fallback") {
-  const fallbackContractAddress = defaultFallbackContract(network);
+  const fallbackContractAddress = defaultKeepsContract(network);
   const fallbackProfile = fallbackContractAddress === LEGACY_KEEPS_CONTRACT ? "legacy" : "v11";
   const fallbackVersion = VERSION_BY_PROFILE[fallbackProfile] || null;
   return {
@@ -121,7 +112,7 @@ export async function handler(event) {
       db,
       network,
       secretId,
-      fallback: defaultFallbackContract(network),
+      fallback: defaultKeepsContract(network),
     });
 
     const profile = resolveProfile(secretDoc, network);

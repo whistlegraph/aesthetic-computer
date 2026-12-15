@@ -12,15 +12,15 @@
   <style>
     :root {
       --bg: #1e1e1e; --bg2: #252526; --bg3: #2d2d30;
-      --text: #d4d4d4; --text2: #858585; --border: #3e3e42;
-      --purple: rgb(205, 92, 155); --green: #00ff41;
+      --text: #d4d4d4; --text2: #bdbdbd; --border: #3e3e42;
+      --purple: #f28fc7; --green: #00ff41;
       --font-mono: 'Noto Sans Mono', 'SF Mono', 'Consolas', monospace;
       --font-fun: 'Comic Relief', 'Comic Sans MS', cursive;
     }
     @media (prefers-color-scheme: light) {
       :root {
         --bg: #f7f7f7; --bg2: #e8e8e8; --bg3: white;
-        --text: #111; --text2: #666; --border: #ddd;
+        --text: #111; --text2: #535353; --purple: #932362; --green: #006936; --border: #ddd;
       }
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -65,7 +65,7 @@
     a { color: var(--purple); }
     .stat-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
       margin-bottom: 20px;
     }
@@ -78,7 +78,7 @@
     }
     .stat-value {
       font-family: var(--font-mono);
-      font-size: 22px;
+      font-size: clamp(16px, 5vw, 22px);
       font-weight: 700;
       color: var(--green);
     }
@@ -104,23 +104,37 @@
       margin: 6px 0;
     }
     .contract-links {
-      display: flex; gap: 10px; margin-top: 8px;
+      display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px;
     }
-    .contract-links a {
+    .contract-links a, .contract-links button {
       font-size: 12px;
+      font-family: inherit;
+      line-height: inherit;
+      background: transparent;
+      cursor: pointer;
       padding: 4px 10px;
       border: 1px solid var(--border);
       border-radius: 6px;
       text-decoration: none;
       color: var(--text2);
     }
-    .contract-links a:hover { border-color: var(--purple); color: var(--purple); }
+    .contract-links :is(a, button):hover { border-color: var(--purple); color: var(--purple); }
+    #copy-contract { color: var(--purple); }
+    .inspect-keep { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-bottom:16px; }
+    .inspect-keep select {
+      border: 1px solid var(--border); padding: 8px; border-radius: 6px;
+      max-width: 100%; background: var(--bg3); font: 14px var(--font-mono); color: var(--text);
+    }
+    .inspect-keep a { font-size: 14px; }
     .board {
       font-family: var(--font-mono);
       font-size: 12px;
       color: var(--text2);
       margin-bottom: 20px;
     }
+    .board > div { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-bottom:1px solid var(--border); flex-wrap:wrap; overflow-wrap:anywhere; }
+    .board { font-size:14px; }
+    .board span { white-space:nowrap; }
     footer {
       text-align: center;
       padding: 30px;
@@ -131,6 +145,7 @@
     footer a { color: var(--purple); text-decoration: none; }
   </style>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <link rel="stylesheet" href="https://aesthetic.computer/aesthetic.computer/lib/keeps/token-record.css">
 </head>
 <body>
   <header>
@@ -138,42 +153,43 @@
     <h1>Technology</h1>
   </header>
   <main>
-    <h2>Live Stats</h2>
-    <div class="stat-grid" id="stats">
-      <div class="stat"><div class="stat-value" id="stat-keeps">—</div><div class="stat-label">Keeps</div></div>
-      <div class="stat"><div class="stat-value" id="stat-holders">—</div><div class="stat-label">Holders</div></div>
-      <div class="stat"><div class="stat-value" id="stat-creators">—</div><div class="stat-label">Creators</div></div>
-      <div class="stat"><div class="stat-value" id="stat-age">—</div><div class="stat-label">Live Since</div></div>
-    </div>
-
-    <h2>Keepers</h2>
-    <div class="board" id="keepers-board">Loading...</div>
-
-    <h2>Buyers</h2>
-    <div class="board" id="buyers-board">Loading...</div>
-
-    <h2>How It Works</h2>
-    <p>Each keep is an <strong>FA2 token on Tezos</strong>. Your KidLisp source is bundled into a self-contained HTML file, a thumbnail is rendered, and both are pinned to <strong>IPFS</strong>. No KidLisp servers are needed to view your token — it works on objkt and any FA2 marketplace.</p>
-    <p>Duplicate keeps are rejected on-chain by content hash. Royalties (9% author, 1% platform) are encoded at keep time and honored by all FA2 marketplaces.</p>
-
     <div class="contract-box">
-      <div style="font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:0.04em;">Active Contract</div>
+      <div style="font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:0.04em;">KidLisp Keeps · Tezos mainnet · FA2 v11</div>
       <div class="contract-addr" id="contract-addr">KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB</div>
+      <div id="terms">Loading contract terms…</div>
       <div class="contract-links">
+        <button type="button" id="copy-contract" aria-live="polite">Copy address</button>
+        <a href="https://github.com/whistlegraph/aesthetic-computer/blob/main/tezos/kidlisp_keeps_fa2_v11.py">Source</a>
+        <a href="https://api.tzkt.io/v1/contracts/KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB/storage">Storage</a>
         <a href="https://tzkt.io/KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB" target="_blank">TzKT</a>
         <a href="https://objkt.com/collections/KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB" target="_blank">objkt</a>
         <a href="https://tzkt.io/KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB/operations" target="_blank">Operations</a>
       </div>
     </div>
 
-    <h2>Your Guarantees</h2>
-    <ul>
-      <li><strong>Only you can keep.</strong> A short-lived signed permit ties the transaction to your wallet and content hash. No admin mint path exists.</li>
-      <li><strong>Only you can burn.</strong> Admin cannot burn on your behalf.</li>
-      <li><strong>Content and royalties are immutable.</strong> Nobody can change what you made or what you earn.</li>
-      <li><strong>You can freeze metadata.</strong> Irreversible, owner-only — not even admin can undo it.</li>
-      <li><strong>Transfers always work.</strong> Even if the contract is paused, FA2 transfers stay live. You can always move or sell.</li>
-    </ul>
+    <div class="contract-box">
+      <div class="inspect-keep">
+        <select id="choose-token" aria-label="Inspect a Keep" disabled><option value="2">#2 · $roz</option></select>
+        <a id="open-keep" href="/$roz">Open Keep ↗</a>
+      </div>
+      <div id="token-record" aria-live="polite">Reading token…</div>
+    </div>
+    <p>The Oven packs a KidLisp program and its runtime into HTML. The token points to files on IPFS. <a href="https://papers.aesthetic.computer/many-places-26-arxiv.pdf">One Program in Many Places</a> follows $roz from the editor to Keep 2.</p>
+    <p>A signed permit binds the mint to a contract, wallet, short code and deadline. The contract rejects duplicate active codes. Marketplace royalty payments depend on the venue.</p>
+    <p>The owner or original minter can update the file links until the owner permanently locks the metadata. A rebake prepares files. An on-chain edit publishes the change, preserving the code key and royalty fields. Only the owner can burn a Keep.</p>
+    <h2>Collection</h2>
+    <div class="stat-grid" id="stats">
+      <div class="stat"><div class="stat-value" id="stat-keeps">—</div><div class="stat-label">Held Keeps</div></div>
+      <div class="stat"><div class="stat-value" id="stat-holders">—</div><div class="stat-label">Holder addresses</div></div>
+      <div class="stat"><div class="stat-value" id="stat-creators">—</div><div class="stat-label">First minters</div></div>
+      <div class="stat"><div class="stat-value" id="stat-age">—</div><div class="stat-label">Live Since</div></div>
+    </div>
+
+    <h2>Current holders</h2>
+    <div class="board" id="keepers-board">Loading...</div>
+
+    <h2>Recent objkt sales</h2>
+    <div class="board" id="buyers-board">Loading...</div>
 
     <h2>Reports</h2>
     <ul>
@@ -187,72 +203,103 @@
     <a href="https://keep.kidlisp.com">keep.kidlisp.com</a>
   </footer>
 
-<script>
-  const CONTRACT = 'KT1Q1irsjSZ7EfUN4qHzAB2t7xLBPsAWYwBB';
-
-  async function loadStats() {
+<script type="module">
+  const el = id => document.getElementById(id);
+  const unavailable = 'Unavailable';
+  const contract = el('contract-addr').textContent;
+  el('copy-contract').addEventListener('click', async event => {
+    const button = event.currentTarget;
     try {
-      const [tokensRes, holdersRes, opsRes] = await Promise.all([
-        fetch(`https://api.tzkt.io/v1/tokens?contract=${CONTRACT}&limit=10000&select=id`),
-        fetch(`https://api.tzkt.io/v1/tokens/balances?token.contract=${CONTRACT}&balance.gt=0&limit=10000&select=account.address`),
-        fetch(`https://api.tzkt.io/v1/contracts/${CONTRACT}`),
-      ]);
-      const tokens = await tokensRes.json();
-      const holders = await holdersRes.json();
-      const contract = await opsRes.json();
-
-      document.getElementById('stat-keeps').textContent = tokens.length;
-      document.getElementById('stat-holders').textContent = new Set(holders).size;
-
-      if (contract.firstActivity) {
-        const date = new Date(contract.firstActivityTime || contract.firstActivity);
-        document.getElementById('stat-age').textContent = date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+      await navigator.clipboard.writeText(contract);
+      button.textContent = 'Copied';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(el('contract-addr'));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = 'Address selected';
+    }
+    setTimeout(() => { button.textContent = 'Copy address'; }, 2000);
+  });
+  const picker = el('choose-token');
+  const names = new Map([['2', '$roz']]);
+  const recordModule = import('https://aesthetic.computer/aesthetic.computer/lib/keeps/token-record.mjs');
+  async function inspect() {
+    const id = picker.value;
+    const name = names.get(id);
+    const host = el('token-record');
+    el('open-keep').href = /^\$[a-zA-Z0-9_-]+$/.test(name)
+      ? '/' + name : 'https://tzkt.io/' + contract + '/tokens/' + id;
+    try {
+      const {showTokenRecord} = await recordModule;
+      await showTokenRecord(host, id, name, contract);
+    } catch { host.textContent = 'Token details unavailable'; }
+  }
+  picker.addEventListener('change', inspect);
+  inspect();
+  function link(text, path) {
+    const a = document.createElement('a');
+    a.href = 'https://tzkt.io/' + path;
+    a.textContent = text;
+    return a;
+  }
+  function addressLink(address, alias) {
+    const a = link((alias ? alias + ' · ' : '') + address.slice(0, 7) + '…' + address.slice(-4), address);
+    a.title = address;
+    return a;
+  }
+  function board(id, rows, empty) {
+    el(id).replaceChildren(...rows.map(cells => {
+      const row = document.createElement('div');
+      row.append(...cells);
+      return row;
+    }));
+    if (!rows.length) el(id).textContent = empty;
+  }
+  async function showCollection({readTzkt, countMinters, loadHoldings, recentSales, V11}) {
+    if (contract !== V11) throw Error('Contract mismatch');
+    const base = '/contracts/' + contract;
+    readTzkt(base + '/storage').then(data => {
+      const {keep_fee, artist_royalty_bps, platform_royalty_bps, paused} = data;
+      if (![keep_fee, artist_royalty_bps, platform_royalty_bps].every(v => /^\d+$/.test(v)) ||
+          typeof paused !== 'boolean') throw Error();
+      el('terms').textContent = (paused ? 'Minting paused' : 'Mint fee ' + keep_fee / 1e6 + ' XTZ') +
+        ' · Royalty defaults ' + artist_royalty_bps / 100 + '% artist, ' + platform_royalty_bps / 100 + '% platform';
+    }).catch(() => el('terms').textContent = 'Contract terms unavailable');
+    readTzkt(base).then(data => {
+      el('stat-age').textContent = new Intl.DateTimeFormat('en-US', {month:'short',year:'numeric',timeZone:'UTC'})
+        .format(new Date(data.firstActivityTime));
+    }).catch(() => el('stat-age').textContent = '—');
+    countMinters().then(n => el('stat-creators').textContent = n).catch(() => el('stat-creators').textContent = '—');
+    const holdings = loadHoldings().then(holders => {
+      names.clear();
+      for (const holder of holders) for (const token of holder.tokens) names.set(token.tokenId, token.name);
+      if (names.size) {
+        picker.replaceChildren(...[...names].sort(([a],[b]) => Number(a) - Number(b))
+          .map(([id,name]) => new Option('#' + id + ' · ' + name, id)));
+        picker.disabled = false;
+        if (names.get('2') === '$roz') picker.value = '2';
+        else inspect();
       }
-    } catch {}
-
-    // Creators (unique minters)
-    try {
-      const res = await fetch(`https://api.tzkt.io/v1/tokens?contract=${CONTRACT}&limit=10000&select=firstMinter.address`);
-      const minters = await res.json();
-      document.getElementById('stat-creators').textContent = new Set(minters.filter(Boolean)).size;
-    } catch {}
+      el('stat-keeps').textContent = names.size;
+      el('stat-holders').textContent = holders.length;
+      board('keepers-board', holders.map(({address,alias,tokens}) => [
+        addressLink(address,alias), tokens.length + (tokens.length === 1 ? ' Keep' : ' Keeps')
+      ]), 'No current holdings');
+    }).catch(() => el('keepers-board').textContent = unavailable);
+    const sales = await recentSales().catch(() => null);
+    await holdings;
+    if (!sales) { el('buyers-board').textContent = unavailable; return; }
+    board('buyers-board', sales.map(({buyer,hash,date,price,tokenId}) => [
+      addressLink(buyer), link(names.get(tokenId) || '#' + tokenId, contract + '/tokens/' + tokenId),
+      link((price == null ? '' : price + ' XTZ · ') + date.slice(0,10), hash)
+    ]), 'No recent matched sales');
   }
-
-  async function loadBoards() {
-    try {
-      // Keepers (top holders by count)
-      const res = await fetch(`https://api.tzkt.io/v1/tokens/balances?token.contract=${CONTRACT}&balance.gt=0&limit=10000&select=account.address,balance`);
-      const balances = await res.json();
-      const holderMap = {};
-      balances.forEach(b => {
-        const addr = typeof b === 'string' ? b : b[0] || b.address;
-        holderMap[addr] = (holderMap[addr] || 0) + 1;
-      });
-      const sorted = Object.entries(holderMap).sort((a, b) => b[1] - a[1]).slice(0, 10);
-      document.getElementById('keepers-board').innerHTML = sorted.map(([addr, count], i) =>
-        `<div>${i + 1}. ${addr.slice(0, 8)}… — ${count} keeps</div>`
-      ).join('');
-    } catch { document.getElementById('keepers-board').textContent = 'Failed to load'; }
-
-    try {
-      // Buyers (recent purchases)
-      const res = await fetch('https://data.objkt.com/v3/graphql', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: `query { event(where: { fa_contract: { _eq: "${CONTRACT}" }, marketplace_event_type: { _eq: "list_buy" } }, order_by: { timestamp: desc }, limit: 10) { timestamp price_xtz recipient_address token { name } } }` }),
-      });
-      const data = await res.json();
-      const events = data?.data?.event || [];
-      document.getElementById('buyers-board').innerHTML = events.map(ev => {
-        const date = new Date(ev.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        const price = (Number(ev.price_xtz) / 1_000_000).toFixed(0);
-        return `<div>${ev.recipient_address?.slice(0, 8)}… bought ${ev.token?.name || '?'} for ${price} XTZ — ${date}</div>`;
-      }).join('') || 'No purchases yet';
-    } catch { document.getElementById('buyers-board').textContent = 'Failed to load'; }
-  }
-
-  loadStats();
-  loadBoards();
+  import('https://aesthetic.computer/aesthetic.computer/lib/keeps/collection.mjs')
+    .then(showCollection).catch(() => {
+      for (const id of ['terms','keepers-board','buyers-board']) el(id).textContent = unavailable;
+    });
 </script>
 </body>
 </html>

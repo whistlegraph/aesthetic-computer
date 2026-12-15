@@ -6,43 +6,50 @@
 // Minting is handled separately via the oven server or CLI
 
 import { authorize, handleFor, hasAdmin } from "../../backend/authorization.mjs";
+import { loadKidlispPiece } from "../../backend/kidlisp-read.mjs";
 import { connect } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
 import { analyzeKidLisp, ANALYZER_VERSION } from "../../backend/kidlisp-analyzer.mjs";
-import { getKeepsContractAddress, LEGACY_KEEPS_CONTRACT } from "../../backend/tezos-keeps-contract.mjs";
+import { defaultKeepsContract, getKeepsContractAddress } from "../../backend/tezos-keeps-contract.mjs";
 
-const dev = process.env.CONTEXT === "dev";
-
-// Configuration
-let CONTRACT_ADDRESS = LEGACY_KEEPS_CONTRACT;
 const NETWORK = process.env.TEZOS_NETWORK || "mainnet";
 
-// Convert string to hex bytes (for Tezos)
-function stringToBytes(str) {
-  return Buffer.from(str, "utf8").toString("hex");
+async function lookupPiece(pieceName) {
+  const database = await connect();
+  try {
+    const contract = await getKeepsContractAddress({
+      db: database.db,
+      network: NETWORK,
+      fallback: defaultKeepsContract(NETWORK),
+    });
+    return { contract, piece: await loadKidlispPiece(database, pieceName) };
+  } finally {
+    await database.disconnect();
+  }
 }
 
-// Check if a piece name is already minted via TzKT
-async function checkMintStatus(pieceName) {
-  const keyBytes = stringToBytes(pieceName);
-  const url = `https://api.${NETWORK}.tzkt.io/v1/contracts/${CONTRACT_ADDRESS}/bigmaps/content_hashes/keys/${keyBytes}`;
-  
+async function checkMintStatus(pieceName, contract) {
+  const key = Buffer.from(pieceName, "utf8").toString("hex");
+  const api = NETWORK === "mainnet" ? "api.tzkt.io" : `api.${NETWORK}.tzkt.io`;
+  const url = `https://${api}/v1/contracts/${contract}/bigmaps/content_hashes/keys/${key}`;
   try {
-    const response = await fetch(url);
-    if (response.status === 200) {
-      const data = await response.json();
-      if (data.active) {
-        return { 
-          minted: true, 
-          tokenId: data.value,
-          objktUrl: `https://${NETWORK === "mainnet" ? "" : "ghostnet."}objkt.com/tokens/${CONTRACT_ADDRESS}/${data.value}`,
-        };
-      }
-    }
-    return { minted: false };
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    // TzKT returns No Content for a key never written. An HTTP error or an
+    // unexpected response must not be interpreted as an available name.
+    if (response.status === 204) return { minted: false };
+    if (response.status !== 200) throw Error("TzKT unavailable");
+    const data = await response.json();
+    if (data.key !== key || typeof data.active !== "boolean") throw Error("Unexpected key");
+    if (!data.active) return { minted: false };
+    if (typeof data.value !== "string" || !/^\d+$/.test(data.value)) throw Error("Invalid token ID");
+    return {
+      minted: true,
+      tokenId: data.value,
+      objktUrl: `https://${NETWORK === "mainnet" ? "" : "ghostnet."}objkt.com/tokens/${contract}/${data.value}`,
+    };
   } catch (error) {
     console.error("Error checking mint status:", error);
-    return { minted: false, error: error.message };
+    return { error: true };
   }
 }
 
@@ -62,17 +69,7 @@ async function handleGet(event) {
   }
   
   try {
-    const database = await connect();
-    CONTRACT_ADDRESS = await getKeepsContractAddress({
-      db: database.db,
-      network: NETWORK,
-      fallback: LEGACY_KEEPS_CONTRACT,
-    });
-    const collection = database.db.collection("kidlisp-codes");
-    
-    // Get piece from database
-    const piece = await collection.findOne({ code: pieceName });
-    await database.disconnect();
+    const { contract, piece } = await lookupPiece(pieceName);
     
     if (!piece) {
       return respond(404, { 
@@ -83,13 +80,12 @@ async function handleGet(event) {
     }
     
     // Check if already minted
-    const mintStatus = await checkMintStatus(pieceName);
+    const mintStatus = await checkMintStatus(pieceName, contract);
     
+    if (mintStatus.error) return respond(503, { error: "Keep status unavailable", canMint: false });
     // Get owner handle
     let ownerHandle = null;
-    let ownerSub = null;
     if (piece.user) {
-      ownerSub = piece.user;
       ownerHandle = await handleFor(piece.user);
       if (ownerHandle) ownerHandle = `@${ownerHandle}`;
     }
@@ -99,10 +95,9 @@ async function handleGet(event) {
       piece: pieceName,
       exists: true,
       owner: ownerHandle || "@anon",
-      ownerSub,
       minted: mintStatus.minted,
       canMint: !mintStatus.minted && !!piece.user,
-      contract: CONTRACT_ADDRESS,
+      contract,
       network: NETWORK,
     };
     
@@ -179,26 +174,15 @@ async function handlePost(event) {
   const isAdmin = await hasAdmin(user);
   
   try {
-    const database = await connect();
-    CONTRACT_ADDRESS = await getKeepsContractAddress({
-      db: database.db,
-      network: NETWORK,
-      fallback: LEGACY_KEEPS_CONTRACT,
-    });
-    const collection = database.db.collection("kidlisp-codes");
-    
-    // Get piece from database
-    const piece = await collection.findOne({ code: pieceName });
+    const { contract, piece } = await lookupPiece(pieceName);
     
     if (!piece) {
-      await database.disconnect();
       return respond(404, { error: `Piece '$${pieceName}' not found` });
     }
     
     // Check ownership (unless admin)
-    if (!isAdmin && piece.user && piece.user !== user.sub) {
-      const ownerHandle = await handleFor(piece.user);
-      await database.disconnect();
+    if (!isAdmin && piece.user !== user.sub) {
+      const ownerHandle = piece.user ? await handleFor(piece.user) : null;
       return respond(403, { 
         error: "You don't own this piece",
         owner: ownerHandle ? `@${ownerHandle}` : "another user",
@@ -206,9 +190,11 @@ async function handlePost(event) {
     }
     
     // Check if already minted
-    const mintStatus = await checkMintStatus(pieceName);
+    const mintStatus = await checkMintStatus(pieceName, contract);
+    if (mintStatus.error) {
+      return respond(503, { error: "Keep status unavailable" });
+    }
     if (mintStatus.minted) {
-      await database.disconnect();
       return respond(409, {
         error: "This piece has already been minted",
         tokenId: mintStatus.tokenId,
@@ -218,9 +204,7 @@ async function handlePost(event) {
     
     // Analyze the piece for traits
     const analysis = analyzeKidLisp(piece.source);
-    
-    await database.disconnect();
-    
+
     // Return mint request details
     // The actual minting will be done by the oven server or CLI
     return respond(200, {

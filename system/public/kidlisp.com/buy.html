@@ -414,7 +414,9 @@
 
     .modal-links {
       display: flex;
-      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 16px;
       font-size: 15px;
       font-weight: 600;
     }
@@ -438,7 +440,7 @@
     /* ── Tabs ── */
     .tabs {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       align-items: stretch;
       gap: 0;
       padding: 0;
@@ -483,6 +485,22 @@
       border-bottom-color: var(--gold);
       box-shadow: inset 0 -1px 0 rgba(255, 230, 109, 0.5);
     }
+    .contract-tab {
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: clamp(17px, 4vw, 24px);
+      color: var(--neon-pink);
+      background: rgba(205,92,155,.08);
+      border-bottom: 4px solid transparent;
+      text-decoration: none;
+    }
+    .contract-tab:hover { border-color: currentColor; }
+    @media (prefers-color-scheme: light) {
+      .tab[data-tab="fresh"] { color: #006d47; text-shadow: none; }
+      .tab[data-tab="albums"] { color: #835500; text-shadow: none; }
+      .contract-tab { color: #8b275f; }
+    }
 
     .shop-intro {
       max-width: 760px;
@@ -509,6 +527,10 @@
     }
     .album-row {
       display: flex;
+      width: 100%;
+      color: inherit;
+      border: 0;
+      text-align: left;
       align-items: center;
       gap: 16px;
       padding: 16px 20px;
@@ -544,7 +566,7 @@
       z-index: 0;
       pointer-events: none;
     }
-    .album-row:first-child .album-bar {
+    .album-entry:first-child .album-bar {
       background: var(--gold);
     }
     .album-rank {
@@ -573,6 +595,11 @@
       font-weight: 900;
       flex-shrink: 0;
       text-shadow: 0 1px 4px rgba(0,0,0,0.7);
+    }
+    @media (prefers-color-scheme: light) {
+      .album-row::before { background: linear-gradient(90deg, var(--bg), rgba(250,248,255,.86)); }
+      .album-row:hover::before { background: rgba(255,255,255,.94); }
+      .album-rank, .album-name, .album-count { text-shadow: none; }
     }
     .album-tokens {
       display: none;
@@ -724,7 +751,8 @@
 
   <div class="tabs">
     <button class="tab active" data-tab="fresh">Shop</button>
-    <button class="tab" data-tab="albums">Buyers</button>
+    <button class="tab" data-tab="albums">Holders</button>
+    <a class="contract-tab" href="https://keep.kidlisp.com/technology">Contract</a>
   </div>
 
 
@@ -753,7 +781,7 @@
   </div>
 
   <footer>
-    <div class="footer-label">See also:</div>
+    <a href="https://keep.kidlisp.com/kept">Browse Keeps</a>
     <a href="https://keep.kidlisp.com" class="footer-keeps"><span class="kl0">k</span><span class="kl1">e</span><span class="kl2">e</span><span class="kl3">p</span><span class="com-part">.</span><span class="baby-k">K</span><span class="baby-i">i</span><span class="baby-d">d</span><span class="baby-l">L</span><span class="baby-i2">i</span><span class="baby-s">s</span><span class="baby-p">p</span><span class="com-part">.com</span></a>
   </footer>
 
@@ -772,8 +800,8 @@
 
   // ── State ──
   let listings = [];
-  let soldEvents = [];
-  let albums = [];
+  let listingsFailed = false;
+  let albums;
   let walletAddress = null;
   let beaconClient = null;
   let currentTab = 'fresh';
@@ -902,79 +930,22 @@
       body: JSON.stringify({ query }),
     });
     const data = await res.json();
-    return data?.data?.listing_active || [];
+    if (!res.ok || data.errors?.length || !Array.isArray(data.data?.listing_active)) throw Error('Listings unavailable');
+    return data.data.listing_active;
   }
 
-  async function fetchSoldEvents() {
-    const query = `query {
-      event(
-        where: {
-          fa_contract: { _eq: "${CONTRACT}" }
-          marketplace_event_type: { _eq: "list_buy" }
-        }
-        order_by: { timestamp: desc }
-        limit: 200
-      ) {
-        timestamp
-        price_xtz
-        recipient_address
-        creator_address
-        token { token_id name thumbnail_uri artifact_uri }
-      }
-    }`;
-    const res = await fetch(OBJKT_GQL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
-    });
-    const data = await res.json();
-    return data?.data?.event || [];
-  }
-
-  async function fetchAlbums() {
-    const [balRes, creatorsRes] = await Promise.all([
-      fetch(`https://api.tzkt.io/v1/tokens/balances?token.contract=${CONTRACT}&balance.gt=0&limit=200&select=account.address,account.alias,token.metadata.name,token.tokenId,token.metadata.thumbnailUri`),
-      fetch(`https://api.tzkt.io/v1/tokens/transfers?token.contract=${CONTRACT}&from.null=true&limit=200&select=to.address,token.tokenId`),
-    ]);
-    const data = await balRes.json();
-    const creators = await creatorsRes.json();
-    // Build set of original minters (token creator = first recipient of mint)
-    const minterByToken = {};
-    for (const c of creators) minterByToken[String(c['token.tokenId'])] = c['to.address'];
-    // Build set of token IDs currently listed for sale
-    const listedIds = new Set(listings.map(l => String(l.token?.token_id)));
-    // Group by holder, excluding listed tokens and original minters
-    const grouped = {};
-    for (const b of data) {
-      const addr = b['account.address'];
-      const tokenId = String(b['token.tokenId']);
-      if (listedIds.has(tokenId)) continue;
-      if (addr === minterByToken[tokenId]) continue;
-      if (!grouped[addr]) grouped[addr] = { address: addr, alias: b['account.alias'], tokens: [] };
-      grouped[addr].tokens.push({ name: b['token.metadata.name'], tokenId: b['token.tokenId'], thumbnailUri: b['token.metadata.thumbnailUri'] });
-    }
-    // Sort by count desc, filter out empty
-    return Object.values(grouped).filter(a => a.tokens.length > 0).sort((a, b) => b.tokens.length - a.tokens.length);
+  function escapeHtml(text) {
+    const span = document.createElement('span');
+    span.textContent = text;
+    return span.innerHTML.replaceAll('"', '&quot;').replaceAll("'", '&#39;');
   }
 
   function formatXTZ(mutez) {
-    return (Number(mutez) / 1_000_000).toFixed(mutez % 1_000_000 === 0 ? 0 : 2);
-  }
-
-  function thumbUrl(uri, name) {
-    if (name) {
-      const code = name.startsWith('$') ? name : '$' + name;
-      return `${OVEN}${code}?density=1&nowait=true&source=buy`;
-    }
-    if (!uri) return '';
-    if (uri.startsWith('ipfs://')) {
-      return 'https://ipfs.aesthetic.computer/ipfs/' + uri.replace('ipfs://', '');
-    }
-    return uri;
+    return String(Number(mutez) / 1_000_000);
   }
 
   function animatedWebpUrl(uri) {
-    if (!uri) return '';
+    if (!/^(ipfs|https):\/\/[-a-zA-Z0-9_./]+$/.test(uri)) return '';
     if (uri.startsWith('ipfs://')) {
       return 'https://ipfs.aesthetic.computer/ipfs/' + uri.replace('ipfs://', '');
     }
@@ -999,7 +970,7 @@
     // Sort by most recently listed first
     const sorted = [...listings].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     if (!sorted.length) {
-      grid.innerHTML = '<div class="loading">No active listings</div>';
+      grid.innerHTML = `<div class="loading">${listingsFailed ? 'Listings unavailable' : 'No active listings'} · <a href="https://keep.kidlisp.com/kept">Browse Keeps</a></div>`;
       return;
     }
 
@@ -1015,10 +986,10 @@
       const bgStyle = animated ? `background-image:url('${animated}')` : '';
       return `<div class="card" data-id="${askId}" style="${bgStyle}">
         <div class="card-body">
-          <div class="card-code">${name}</div>
+          <div class="card-code">${escapeHtml(name)}</div>
           <div class="card-price">${price} XTZ</div>
-          <div class="card-seller">seller: ${seller}</div>
-          ${creatorLabel ? `<div class="card-seller">author: ${creatorLabel}</div>` : ''}
+          <div class="card-seller">seller: ${escapeHtml(seller)}</div>
+          ${creatorLabel ? `<div class="card-seller">author: ${escapeHtml(creatorLabel)}</div>` : ''}
           <div class="card-seller">listed: ${listed}</div>
         </div>
         <button class="card-buy-btn" data-ask="${askId}">${walletAddress ? 'Buy — ' + price + ' XTZ' : 'Buy'}</button>
@@ -1048,15 +1019,14 @@
   function renderAlbumsGrid() {
     grid.classList.remove('sold-grid');
     grid.classList.add('albums-grid');
-    if (!albums.length) {
-      grid.innerHTML = '<div class="loading">Loading albums…</div>';
-      fetchAlbums().then(data => { albums = data; renderAlbumsGrid(); });
+    if (!albums?.length) {
+      grid.textContent = albums === undefined ? 'Loading holdings…' : albums === null ? 'Holdings unavailable' : 'No current holdings';
       return;
     }
 
     const maxCount = albums[0]?.tokens.length || 1;
     grid.innerHTML = albums.map((album, i) => {
-      const name = album.alias || sellerName(album.address);
+      const name = escapeHtml(album.alias || sellerName(album.address));
       const tokens = album.tokens.sort((a, b) => Number(a.tokenId) - Number(b.tokenId));
       const lastToken = tokens[tokens.length - 1];
       const lastThumb = animatedWebpUrl(lastToken?.thumbnailUri);
@@ -1064,19 +1034,21 @@
       const pct = Math.round((album.tokens.length / maxCount) * 100);
       const medal = i === 0 ? '\uD83E\uDD47' : i === 1 ? '\uD83E\uDD48' : i === 2 ? '\uD83E\uDD49' : `${i + 1}`;
       return `<div class="album-entry">
-        <div class="album-row" data-idx="${i}" style="${rowBg}">
-          <div class="album-bar" style="width:${pct}%"></div>
-          <div class="album-rank">${medal}</div>
-          <div class="album-name">${name}</div>
-          <div class="album-count">${album.tokens.length}</div>
-        </div>
+        <button type="button" class="album-row" data-idx="${i}" style="${rowBg}" aria-expanded="false">
+          <span class="album-bar" style="width:${pct}%"></span>
+          <span class="album-rank">${medal}</span>
+          <span class="album-name">${name}</span>
+          <span class="album-count">${album.tokens.length}</span>
+        </button>
         <div class="album-tokens" data-idx="${i}">
           ${tokens.map(t => {
             const thumb = animatedWebpUrl(t.thumbnailUri);
-            return `<div class="album-thumb" data-code="${t.name}">
-              ${thumb ? `<img src="${thumb}" alt="${t.name}" loading="lazy" />` : `<div style="width:80px;height:80px;background:var(--bg3);border-radius:8px;border:1px solid var(--border)"></div>`}
-              <div class="album-thumb-label">${t.name}</div>
-            </div>`;
+            const href = /^\$[a-zA-Z0-9_-]+$/.test(t.name) ? KEEPS_URL + '/' + t.name
+              : 'https://tzkt.io/' + CONTRACT + '/tokens/' + t.tokenId;
+            return `<a class="album-thumb" href="${href}">
+              ${thumb ? `<img src="${thumb}" alt="${escapeHtml(t.name)}" loading="lazy" />` : `<div style="width:80px;height:80px;background:var(--bg3);border-radius:8px;border:1px solid var(--border)"></div>`}
+              <div class="album-thumb-label">${escapeHtml(t.name)}</div>
+            </a>`;
           }).join('')}
         </div>
       </div>`;
@@ -1085,60 +1057,11 @@
     grid.querySelectorAll('.album-row').forEach(row => {
       row.addEventListener('click', () => {
         const tokens = row.nextElementSibling;
-        tokens.classList.toggle('open');
+        row.setAttribute('aria-expanded', String(tokens.classList.toggle('open')));
       });
     });
 
-    grid.querySelectorAll('.album-thumb').forEach(thumb => {
-      thumb.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const code = thumb.dataset.code;
-        window.open(`https://aesthetic.computer/${code}`, '_blank');
-      });
-    });
   }
-
-  function openSoldModal(ev) {
-    const name = ev.token?.name || `#${ev.token?.token_id}`;
-    const tokenId = ev.token?.token_id;
-    const price = formatXTZ(ev.price_xtz);
-    const code = name.startsWith('$') ? name.slice(1) : tokenId;
-
-    const permalink = location.origin + '/' + (name.startsWith('$') ? name : '$' + code);
-
-    selectedListing = null; // Not purchasable
-    document.getElementById('modal-title').textContent = name + ' (sold)';
-    document.getElementById('modal-price').textContent = price + ' XTZ';
-    document.getElementById('modal-seller').textContent = 'Buyer: ' + ev.recipient_address;
-
-    const permalinkEl = document.getElementById('modal-permalink');
-    permalinkEl.textContent = permalink;
-    permalinkEl.href = permalink;
-
-    const preview = document.getElementById('modal-preview');
-    preview.innerHTML = '';
-    const artUri = ev.token?.artifact_uri || ev.token?.thumbnail_uri;
-    if (artUri) {
-      const ipfsUrl = artUri.startsWith('ipfs://') ? 'https://ipfs.aesthetic.computer/ipfs/' + artUri.replace('ipfs://', '') : artUri;
-      const iframe = document.createElement('iframe');
-      iframe.src = ipfsUrl;
-      iframe.setAttribute('sandbox', 'allow-scripts');
-      preview.appendChild(iframe);
-    }
-
-    document.getElementById('modal-links').innerHTML = `
-      <a href="${OBJKT_BASE}/tokens/${CONTRACT}/${tokenId}" target="_blank">objkt ↗</a>
-    `;
-
-    buyBtn.disabled = true;
-    buyBtn.textContent = 'Sold';
-    buyStatus.textContent = new Date(ev.timestamp).toLocaleString();
-    buyStatus.className = 'buy-status';
-
-    history.pushState({ code }, name, '/' + (name.startsWith('$') ? name : '$' + code));
-    overlay.classList.add('open');
-  }
-
 
   // ── Modal (fullscreen) ──
   function openModal(listing) {
@@ -1174,8 +1097,10 @@
 
     // Links
     document.getElementById('modal-links').innerHTML = `
-      <a href="${OBJKT_BASE}/tokens/${CONTRACT}/${tokenId}" target="_blank">objkt ↗</a>
-      <a href="https://tzkt.io/${CONTRACT}/tokens/${tokenId}" target="_blank">tzkt ↗</a>
+      <a href="${OBJKT_BASE}/tokens/${CONTRACT}/${encodeURIComponent(tokenId)}" target="_blank" rel="noopener">objkt ↗</a>
+      <a href="https://tzkt.io/${CONTRACT}/tokens/${encodeURIComponent(tokenId)}" target="_blank" rel="noopener">TzKT ↗</a>
+      <a href="https://keep.kidlisp.com/$${encodeURIComponent(code)}">View Keep</a>
+      <a href="https://keep.kidlisp.com/technology">Contract</a>
     `;
 
     buyStatus.textContent = '';
@@ -1195,7 +1120,7 @@
     }
 
     // Update URL to permalink
-    history.pushState({ code }, name, '/' + (name.startsWith('$') ? name : '$' + code));
+    if (location.pathname !== '/$' + code) history.pushState({ code }, name, '/$' + code);
     overlay.classList.add('open');
   }
 
@@ -1227,6 +1152,7 @@
       const code = path;
       const listing = listings.find(l => l.token?.name === code);
       if (listing) openModal(listing);
+      else if (/^\$[a-zA-Z0-9_-]+$/.test(code)) location.replace(KEEPS_URL + '/' + code);
     }
   }
 
@@ -1354,26 +1280,23 @@
 
   // ── Init ──
   async function loadMarket() {
+    import('https://aesthetic.computer/aesthetic.computer/lib/keeps/collection.mjs')
+      .then(({loadHoldings}) => loadHoldings(CONTRACT))
+      .then(data => { albums = data; })
+      .catch(() => { albums = null; })
+      .finally(() => { if (currentTab === 'albums') renderAlbumsGrid(); });
     try {
-      const [freshData, soldData, albumsData] = await Promise.all([fetchListings(), fetchSoldEvents(), fetchAlbums()]);
-      listings = freshData;
-      soldEvents = soldData;
-      albums = albumsData;
-      const allAddrs = [
-        ...freshData.map(l => l.seller_address),
-        ...freshData.flatMap(l => (l.token?.creators || []).map(c => c.creator_address)),
-        ...albumsData.map(a => a.address),
-      ];
-      await resolveSellerNames(allAddrs);
-      renderGrid();
-
-      // Route from URL on first load (after listings are available)
-      if (!selectedListing) routeFromURL();
-      // Deep-link code matched nothing → drop the loading modal back to the shop
-      if (deepLinkPending && !selectedListing) closeModal(true);
-    } catch (err) {
-      console.error('[buy] Failed to load:', err);
-      if (deepLinkPending && !selectedListing) closeModal(true);
+      listings = await fetchListings();
+    } catch {
+      listingsFailed = true;
+    }
+    renderGrid();
+    routeFromURL();
+    if (deepLinkPending && !selectedListing) closeModal(true);
+    const addresses = listings.flatMap(l => [l.seller_address, ...(l.token?.creators || []).map(c => c.creator_address)]);
+    if (addresses.length) {
+      await resolveSellerNames(addresses);
+      if (currentTab === 'fresh' && !grid.querySelector('.card-buy-btn:disabled')) renderGrid();
     }
   }
 

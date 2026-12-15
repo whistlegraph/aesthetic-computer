@@ -26,10 +26,6 @@
   <!-- Note: We use inline @font-face instead of external CSS which has broken relative URLs -->
   <link rel="stylesheet" href="https://aesthetic.computer/type/webfonts/berkeley-mono-variable.css" media="print" onload="this.media='all'" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <!-- Auth0 SDK is loaded on demand by loadAuth0SDK() with Monaco's AMD define()
-       hidden — a static UMD <script> races the AMD loader and never sets
-       window.auth0, hanging the login button. -->
-
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Comic+Relief:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans+Mono:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <!-- Flag icons for language selector (lazy-loaded — not needed at startup) -->
@@ -3824,6 +3820,15 @@
     #reference-panel .docs-header {
       display: flex;
       width: 100%;
+    }
+
+    /* Five fixed-width tabs used to scroll the entire panel sideways when
+       Keep received focus. Let the tab strip shrink with its own panel. */
+    #reference-panel .docs-header > .tab {
+      flex: 0 1 94px;
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 0;
     }
     
     /* Match reference panel header to console header colors */
@@ -9290,13 +9295,13 @@
     <div class="bottom-row" id="bottom-row">
       <div class="reference-section" id="reference-panel">
         <div class="docs-header">
-          <div class="tab mobile-only" data-tab="console" id="console-tab" style="width: 94px; min-width: 94px; box-sizing: border-box; padding: 0;">Console</div>
+          <div class="tab mobile-only" data-tab="console" id="console-tab">Console</div>
           <div class="tab" data-tab="reference" id="reference-tab" style="display: none;">Cards</div>
-          <div class="tab active" data-tab="guide" id="guide-tab" style="width: 94px; min-width: 94px; box-sizing: border-box; padding: 0;">Learn</div>
-          <div class="tab" data-tab="list" id="list-tab" style="width: 94px; min-width: 94px; box-sizing: border-box; padding: 0;">List</div>
-          <div class="tab" data-tab="jukebox" id="jukebox-tab" style="width: 94px; min-width: 94px; box-sizing: border-box; padding: 0;">Music</div>
-          <div class="tab" data-tab="keep" id="keep-tab" style="width: 94px; min-width: 94px; box-sizing: border-box; padding: 0;">Keep</div>
-          <div class="tab" data-tab="jockey" id="jockey-tab" style="width: 94px; min-width: 94px; box-sizing: border-box; padding: 0; display: none;">Jockey</div>
+          <div class="tab active" data-tab="guide" id="guide-tab">Learn</div>
+          <div class="tab" data-tab="list" id="list-tab">List</div>
+          <div class="tab" data-tab="jukebox" id="jukebox-tab">Music</div>
+          <div class="tab" data-tab="keep" id="keep-tab">Keep</div>
+          <div class="tab" data-tab="jockey" id="jockey-tab" style="display: none;">Jockey</div>
         </div>
         <!-- Console content (shown in mobile single-column mode) -->
         <div class="docs-content hidden" id="mobile-console-content">
@@ -9332,7 +9337,7 @@
         </div><!-- /list-content -->
         <div class="docs-content hidden" id="keep-content">
           <!-- keeps.html directly (same-origin) — NOT /keeps, which 301s cross-origin to keep.kidlisp.com and breaks the embedded postMessage/localStorage handshake. -->
-          <iframe id="keeps-iframe" data-src="https://kidlisp.com/keeps.html" style="width: 100%; height: 100%; border: none; flex: 1;"></iframe>
+          <iframe id="keeps-iframe" data-src="/keeps.html" style="width: 100%; height: 100%; border: none; flex: 1;"></iframe>
         </div>
         <div class="docs-content hidden" id="jukebox-content">
           <!-- Jukebox sub-tabs -->
@@ -15569,8 +15574,11 @@ s("ape_breaks_3").loopAt(2)</textarea>
       try {
         const keepsIframe = document.getElementById('keeps-iframe');
         if (!keepsIframe?.contentWindow) return;
-        const code = (localStorage.getItem('kidlisp-current-code') || '').trim();
-        const source = (window.editor?.getValue?.() || '').trim();
+        const route = location.pathname.match(/\/\$([a-zA-Z0-9_-]+)$/)?.[1];
+        const code = (localStorage.getItem('kidlisp-current-code') || route || '').trim();
+        // The loading animation briefly puts scrambled text into Monaco.
+        const loading = code && document.getElementById('kidlisp-editor')?.classList.contains('decrypting');
+        const source = loading ? '' : (window.editor?.getValue?.() || '');
         if (!code && !source) return;
         keepsIframe.contentWindow.postMessage(
           { type: 'keeps:piece', code, source },
@@ -15582,7 +15590,7 @@ s("ape_breaks_3").loopAt(2)</textarea>
     // The embedded keeps page announces readiness; (re)send the current piece.
     window.addEventListener('message', (e) => {
       if (e.origin !== window.location.origin) return;
-      if (e.data?.type === 'keeps:ready') postCurrentPieceToKeeps();
+      if (e.source === document.getElementById('keeps-iframe')?.contentWindow && e.data?.type === 'keeps:ready') postCurrentPieceToKeeps();
     });
 
     // ── Global Tezos wallet (parent-hosted) ──────────────────────────────────
@@ -15642,7 +15650,7 @@ s("ape_breaks_3").loopAt(2)</textarea>
     window.addEventListener('message', async (e) => {
       if (e.origin !== window.location.origin) return;
       const d = e.data;
-      if (d?.type !== 'wallet:rpc') return;
+      if (d?.type !== 'wallet:rpc' || e.source !== document.getElementById('keeps-iframe')?.contentWindow) return;
       console.log('🔑 [PARENT wallet:rpc] received:', d.method, 'net=', d.params?.network);
       const reply = (ok, payload) => {
         console.log('🔑 [PARENT wallet:rpc] reply:', d.method, ok ? 'OK' : 'ERR', ok ? payload : payload);
@@ -20438,15 +20446,12 @@ s("ape_breaks_3").loopAt(2)</textarea>
         if (window.auth0) return Promise.resolve();
         if (_auth0SDKPromise) return _auth0SDKPromise;
         _auth0SDKPromise = new Promise((resolve, reject) => {
-          // Hide Monaco's AMD define() so the UMD bundle takes the global path.
-          const savedDefine = window.define;
-          try { window.define = undefined; } catch (e) {}
-          const restore = () => { try { window.define = savedDefine; } catch (e) {} };
-          const s = document.createElement('script');
-          s.src = '/aesthetic.computer/dep/auth0-spa-js.production.js';
-          s.onload = () => { restore(); window.__auth0SDKReady = true; resolve(); };
-          s.onerror = (e) => { restore(); _auth0SDKPromise = null; reject(e); };
-          document.head.appendChild(s);
+          // Auth0 ships an AMD export. Keep define available to Monaco throughout startup.
+          require(['/aesthetic.computer/dep/auth0-spa-js.production.js'], sdk => {
+            window.auth0 = sdk;
+            window.__auth0SDKReady = true;
+            resolve();
+          }, error => { _auth0SDKPromise = null; reject(error); });
         });
         return _auth0SDKPromise;
       }
@@ -20460,10 +20465,6 @@ s("ape_breaks_3").loopAt(2)</textarea>
             logBoot('auth', 'session');
             return;
           }
-          // Load the Auth0 SDK (UMD). The editor has Monaco's AMD loader, which
-          // would otherwise capture this UMD via define() and never set
-          // window.auth0 — the root of the "SDK still loading" login hang. We
-          // load it ourselves with define hidden so it sets the global.
           if (!window.auth0) {
             try { await loadAuth0SDK(); } catch (e) { console.warn('[AUTH] Auth0 SDK load failed:', e?.message || e); }
           }
