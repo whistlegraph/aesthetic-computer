@@ -13,6 +13,7 @@
    code · label + input (a field) · .ac-code (a code to compare with another
    screen). No script is needed for any of it. */
 @import url("card.css");
+@import url("handle.css");
 
 html { font-size: 18px; }
 body.ac-page {
@@ -39,14 +40,8 @@ body.ac-page {
 .ac-card code { font: 0.95em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f3f0ea; border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
 .ac-card .ac-dot { color: var(--ac-pink); } /* the dot in Aesthetic.Computer */
 
-/* A handle, each character in the colour its owner chose (handle.mjs fills
-   the spans). Light colours sit on a white card, so every letter is inked
-   round like the handle the sign-in prints when a name is won. */
-.ac-handle { display: inline-flex; font-weight: 700; white-space: nowrap; line-height: 1; vertical-align: baseline; }
-.ac-handle { letter-spacing: 0.03em; }
-.ac-handle span { color: var(--ac-pink); -webkit-text-stroke: 0.1em #202019; paint-order: stroke fill; }
-.ac-handle.big { display: flex; justify-content: center; margin: 0 0 20px; font-size: 2.4rem; }
-.ac-handle.big span { text-shadow: 0.07em 0.07em 0 #202019; }
+.ac-card .ac-handle { font-weight: 700; }
+.ac-handle.big { display: block; margin: 0 auto 20px; font-size: 2.4rem; }
 
 .ac-card button, .ac-card .ac-button {
   box-sizing: border-box; display: block; width: 100%; min-height: 56px; margin: 12px 0 0; padding: 12px 16px;

@@ -39,7 +39,7 @@ function show(next) {
   showPack();
   $('lede').hidden = true;
   $('signin').hidden = true;
-  $('account').textContent = `For @${intent.handle}`;
+  showAccount(intent.handle);
   $('recipient').hidden = false;
   $('return').hidden = !fromApp;
   $('connect').hidden = ['credited','expired'].includes(intent.status) || Boolean(intent.sender);
@@ -115,6 +115,11 @@ async function signedIn() {
   } catch {}
   return null;
 }
+function showAccount(handle) {
+  $('account').hidden = !handle;
+  $('account-name').textContent = handle ? handle.replace(/^@/, '') : '';
+}
+
 async function handleFor(sub) {
   try {
     const r = await fetch(`/handle?for=${encodeURIComponent(sub)}`, { cache:'no-store' });
@@ -132,7 +137,7 @@ async function showBuyer() {
   $('signin').hidden = !locked;
   $('signin').textContent = buyer ? 'Get a handle' : 'Sign in';
   $('quantity').textContent = 'Braincells';
-  $('account').textContent = locked ? '' : `For @${handle.replace(/^@/, '')}`;
+  showAccount(handle);
   $('usd').hidden = true;
   if (!locked) showPack();
 }

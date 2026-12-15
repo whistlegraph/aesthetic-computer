@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { loginCSS, cardFile } from './styles.mjs';
+import { loginCSS, cardFile, handleFile } from './styles.mjs';
 // Hot CSS preview through the existing fleet CDP connection. No credentials leave Chrome.
 import {readFile,writeFile} from 'node:fs/promises';
 import {watch} from 'node:fs';
@@ -28,6 +28,6 @@ async function update(){
 await update();
 if(!args.includes('--once')){
   console.log('Watching login.css. Reload Chrome to discard the unsaved preview.');
-  watch(cardFile,()=>{clearTimeout(timer);timer=setTimeout(update,150);});
+  for (const file of [cardFile, handleFile]) watch(file,()=>{clearTimeout(timer);timer=setTimeout(update,150);});
   watch(new URL('./',import.meta.url),(event,file)=>{if(file==='login.css'){clearTimeout(timer);timer=setTimeout(update,150);}});
 }

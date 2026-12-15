@@ -37,11 +37,17 @@ function finish(...message) {
   status.replaceChildren(...message);
 }
 // @handle in its owner's own colours, a letter each, the @ included
-// (/api/handle-colors via the server); plain when they are not to hand.
+// (/api/handle-colors via the server); use the creation colours until then.
 function coloured(handle, colors) {
   const text = '@' + handle;
-  if (!Array.isArray(colors) || colors.length !== text.length) return text;
   const span = document.createElement('span');
+  span.className = 'ac-handle';
+  if (!Array.isArray(colors) || colors.length !== text.length) {
+    const at = document.createElement('span');
+    at.textContent = '@';
+    span.append(at, handle);
+    return span;
+  }
   span.append(...Array.from(text, (c, i) => {
     const letter = document.createElement('span');
     const { r, g, b } = colors[i];
@@ -123,7 +129,7 @@ async function start() {
 
   const display = scan.drone && scan.screen.endsWith(' · ' + scan.drone)
     ? scan.screen.slice(0, -(' · ' + scan.drone).length) : scan.screen;
-  status.textContent = 'Pair @' + me.handle + ' with ' + display + '?';
+  status.replaceChildren('Pair ', coloured(me.handle, me.colors), ' with ' + display + '?');
   button.hidden = false;
   button.onclick = async () => {
     button.disabled = true;

@@ -74,7 +74,9 @@ function status(message, error = false) {
 }
 async function colorHandle(node, handle) {
   const name = String(handle).replace(/^@/, "");
-  node.textContent = "@" + name;
+  const at = document.createElement("span");
+  at.textContent = "@";
+  node.replaceChildren(at, name);
   if (!/^[a-z0-9_-]{1,64}$/i.test(name)) return;
   try {
     const response = await fetch("/api/oskiewar-leaderboard?handles=" + encodeURIComponent(name.toLowerCase()));

@@ -40,6 +40,8 @@ try {
     }
     const path = url.pathname.slice(1);
     if (path === 'client.mjs') return route.fulfill({ body: '', contentType: 'text/javascript' });
+    if (path === 'auth0/handle.css') return route.fulfill({ contentType: 'text/css',
+      body: await readFile(new URL('../../system/public/auth0/handle.css', import.meta.url)) });
     const file = path.startsWith('system/public/') ? '../../' + path
       : path === 'handle-font.mjs' ? '../../system/public/aesthetic.computer/lib/pixel-font-data.mjs'
       : path === 'auth0.js' ? '../../system/public/aesthetic.computer/dep/auth0-spa-js.production.js'
@@ -74,6 +76,7 @@ try {
   assert.equal(page.url(), base + '/pair');
   assert.equal(await page.locator('#number').isVisible(), false);
   await page.getByText('Pair @jo with FF1?').waitFor();
+  assert.equal(await page.locator('.ac-handle span').evaluate(e => getComputedStyle(e).color), 'rgb(255, 63, 164)');
   const badge = page.getByRole('img', { name: 'Drone nori' });
   await badge.waitFor();
   const rows = await badge.evaluate(c => {
@@ -103,6 +106,8 @@ try {
   await page.getByText('Paired as @jo.', { exact: false }).waitFor();
   // Just the pairing, its handle in the owner's colours, a letter each.
   assert.equal(await page.locator('#say').textContent(), 'Paired as @jo.');
+  assert.ok(await page.locator('.ac-handle span').evaluateAll(letters => letters.every(e =>
+    getComputedStyle(e).textShadow !== 'none' && parseFloat(getComputedStyle(e).webkitTextStrokeWidth) >= 2)));
   assert.deepEqual(await page.locator('#say span span').evaluateAll(l => l.map(e => getComputedStyle(e).color)),
     JO.map(({ r, g, b }) => `rgb(${r}, ${g}, ${b})`));
   assert.equal(approvals, 1);

@@ -109,6 +109,7 @@ const assets = new Map([
   ['/release-follow.mjs', ['release-follow.mjs', 'application/javascript']],
   ['/aesel/pixel.woff', ['../system/public/aesel/pixel.woff', 'font/woff']],
   ['/manual.mjs', ['manual.mjs', 'application/javascript']],
+  ['/auth0/handle.css', ['../system/public/auth0/handle.css', 'text/css']],
   ['/manual.css', ['../system/public/raxdocs.css', 'text/css']],
   ['/radio-stream.mjs', ['../system/public/ac-radio/stream.mjs', 'application/javascript']],
   ['/precise.svg', ['../system/public/aesthetic.computer/cursors/precise.svg', 'image/svg+xml']],

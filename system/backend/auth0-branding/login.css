@@ -138,8 +138,7 @@ main.af-custom-form:not(:has(.af-step)) .af-custom-form-container::after {
 .ac-handle-note { font-size: 22px; line-height: 1.2; white-space: nowrap; color: #fff; text-shadow: 2px 2px 0 #202019, -1px -1px 0 #202019, 1px -1px 0 #202019, -1px 1px 0 #202019; }
 /* Letters only pop (transform and opacity, which the compositor can run alone);
    the line bobs as one. Shadowed text repainting per letter per frame crawled. */
-.ac-handle-print span { display: inline-block; color: #fff; -webkit-text-stroke: 4px #202019; paint-order: stroke fill; text-shadow: 6px 6px 0 #202019; will-change: transform, opacity; animation: ac-pop .14s cubic-bezier(.2, 1.7, .4, 1) both; }
-.ac-handle-print .ac-handle-at { color: #ff3fa4; }
+.ac-handle-print span { display: inline-block; color: #fff; will-change: transform, opacity; animation: ac-pop .14s cubic-bezier(.2, 1.7, .4, 1) both; }
 main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-out .15s ease-out forwards; }
 
 /* Use the handle form's Processing type for device confirmation and completion. */
