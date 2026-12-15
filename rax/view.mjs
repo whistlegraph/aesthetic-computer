@@ -12100,6 +12100,26 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(episodePlate.mesh,W,H);
       projector.worldOnly = worldOnly;
     }
+    // Last HUD label, before the stencil volumes. Appending it after them
+    // makes both GPU backends treat the volumes as opaque world geometry.
+    if (now < densityUntil && !xr && !episodeCamera) {
+      if (densityUntil === Infinity) densityUntil = now + 1200;
+      const value = Number((grid?.pixel ?? pixelScale).toFixed(2)) + 'x';
+      const label = W >= smallWidth('Density ' + value) + 10 ? 'Density ' : '';
+      const width = smallWidth(label + value) + 10;
+      const unit = Math.min(Math.max(1, Math.round(2 / pixelScale)), W / width, H / 18);
+      const w = width * unit, h = 15 * unit;
+      const left = Math.round((W - w) / 2) - W / 2;
+      const top = H / 2 - Math.round(Math.min(hud.safeY, H - h));
+      const m = model(({ rect, small }) => {
+        // The clock and stats use depth zero. Cover their ink as well.
+        rect(-left - w, top - h, -.000006, w, h, 0x120e1b);
+        const y = top - 4 * unit, z = -.000008;
+        if (label) small(label, left + (5 + smallWidth(label) / 2) * unit, y, z, unit, PAPER);
+        small(value, left + w - (5 + smallWidth(value) / 2) * unit, y, z, unit, 0xffabe8);
+      });
+      hudOverlay('density', m, W, H, false);
+    }
     // 🌑 The shadow volumes go last in the stream; the host counts them in
     // its stencil and shades what lies inside (scene3d-webgpu.mjs).
     let shadow = null;
@@ -12243,25 +12263,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       worldWaves.warbleBass = [Math.max(earsEased.bass, blareEased.bass), Math.max(earsEased.left, earsEased.right, blareEased.level), 0, 0];
       worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
-    }
-    // Draw in the last HUD pass, including when the prompt canvas is hidden.
-    if (now < densityUntil && !xr && !episodeCamera) {
-      if (densityUntil === Infinity) densityUntil = now + 1200;
-      const value = Number((grid?.pixel ?? pixelScale).toFixed(2)) + 'x';
-      const label = W >= smallWidth('Density ' + value) + 10 ? 'Density ' : '';
-      const width = smallWidth(label + value) + 10;
-      const unit = Math.min(Math.max(1, Math.round(2 / pixelScale)), W / width, H / 18);
-      const w = width * unit, h = 15 * unit;
-      const left = Math.round((W - w) / 2) - W / 2;
-      const top = H / 2 - Math.round(Math.min(hud.safeY, H - h));
-      const m = model(({ rect, small }) => {
-        // The clock and stats use depth zero. Cover their ink as well.
-        rect(-left - w, top - h, -.000006, w, h, 0x120e1b);
-        const y = top - 4 * unit, z = -.000008;
-        if (label) small(label, left + (5 + smallWidth(label) / 2) * unit, y, z, unit, PAPER);
-        small(value, left + w - (5 + smallWidth(value) / 2) * unit, y, z, unit, 0xffabe8);
-      });
-      hudOverlay('density', m, W, H, false);
     }
     if (targetRinged && lensNow) lensNow.ring = [...rgb(0x00ffff), 1];
     if (daylight && !xr) {
