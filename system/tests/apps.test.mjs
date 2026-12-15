@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as apps from "../public/aesthetic.computer/disks/apps.mjs";
 
-function directory(width, height) {
+function directory(width, height, display) {
   apps.boot();
   const jumps = [], labels = [];
   const pen = {
@@ -11,7 +11,7 @@ function directory(width, height) {
   };
   function paint() {
     labels.length = 0;
-    apps.paint({ screen: { width, height }, ink: () => pen, wipe() {} });
+    apps.paint({ screen: { width, height }, display, ink: () => pen, wipe() {} });
   }
   function send(type, x, y) {
     apps.act({ event: { is: name => name === type, x, y }, jump: link => jumps.push(link), needsPaint: paint });
@@ -21,14 +21,21 @@ function directory(width, height) {
     send("lift", x, y);
   }
   paint();
-  return { jumps, labels, send, tap };
+  function resize(w, h) {
+    width = w;
+    height = h;
+    send("reframed");
+  }
+  return { jumps, labels, send, tap, resize };
 }
 
-test("all 16 app options and the back button have distinct destinations", () => {
+test("the 16 apps have distinct destinations and the runtime owns the HUD", () => {
   const { jumps, labels, tap } = directory(400, 255);
-  assert.equal(labels.length, 17);
+  assert.ok(!apps.nohud);
+  assert.equal(labels.length, 16);
+  assert.ok(labels.every(({ label, y }) => label !== "apps" && y >= 33));
   for (const label of [...labels]) tap(label);
-  assert.equal(new Set(jumps).size, 17);
+  assert.equal(new Set(jumps).size, 16);
   assert.equal(jumps[0], "desktop");
   assert.match(jumps[1], /tree\/main\/apple$/);
   assert.match(jumps[2], /apps.apple.com\/app\/id6450940883$/);
@@ -37,7 +44,6 @@ test("all 16 app options and the back button have distinct destinations", () => 
   assert.match(jumps[7], /app=aesel&latest=windows$/);
   assert.equal(jumps[8], "out:https://aesel.app/#install");
   assert.match(jumps[9], /apple\/aesel$/);
-  assert.equal(jumps.at(-1), "prompt");
 });
 
 test("dragging a phone list never activates the app under the finger", () => {
@@ -49,8 +55,8 @@ test("dragging a phone list never activates the app under the finger", () => {
   send("scroll", 0, 1000);
   tap(labels.find(({ label }) => label === "Choir"));
   assert.match(jumps[0], /id6822165424$/);
-  tap(labels.at(-1));
-  assert.equal(jumps[1], "prompt");
+  tap({ x: 12, y: 10 });
+  assert.equal(jumps.length, 1);
 });
 
 test("arrow navigation reveals offscreen apps and Enter follows the selection", () => {
@@ -60,4 +66,27 @@ test("arrow navigation reveals offscreen apps and Enter follows the selection", 
   send("keyboard:down:escape");
   assert.match(jumps[0], /latest=mac$/);
   assert.equal(jumps[1], "prompt");
+});
+
+test("the grid reflows with the viewport and leaves the HUD and safe areas free", () => {
+  const { labels, resize, tap, jumps } = directory(195, 422);
+  assert.equal(labels.length, 16);
+  assert.equal(new Set(labels.map(label => label.x)).size, 1);
+  resize(400, 255);
+  assert.equal(new Set(labels.map(label => label.x)).size, 2);
+  resize(600, 375);
+  assert.equal(new Set(labels.map(label => label.y)).size, 4);
+  tap(labels[6]);
+  assert.match(jumps[0], /latest=mac$/);
+  resize(720, 450);
+  tap({ x: 90, y: 80 });
+  tap({ x: 630, y: 380 });
+  assert.equal(jumps[1], "desktop");
+  assert.match(jumps[2], /id6822165424$/);
+  const phone = directory(180, 360, { safeTop: 20, safeBottom: 12 });
+  phone.tap({ x: 25, y: 40 });
+  phone.tap({ x: 25, y: 350 });
+  assert.deepEqual(phone.jumps, []);
+  phone.tap(phone.labels[0]);
+  assert.deepEqual(phone.jumps, ["desktop"]);
 });

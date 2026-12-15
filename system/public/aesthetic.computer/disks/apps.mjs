@@ -1,13 +1,15 @@
 // apps — Aesthetic Computer downloads
 import { glyphs, ascent } from "../lib/chunky-font.mjs";
 
-export const nohud = true;
 const source = "https://tangled.org/aesthetic.computer/core/tree/main/apple";
 const store = id => "https://apps.apple.com/app/id" + id;
 const aesel = platform => "https://aesthetic.computer/api/download?app=aesel&latest=" + platform;
 
-// Nine pixels square, drawn at 2x. The same icon follows an app across platforms.
+// Nine pixels square, drawn at integer scales. The same icon follows an app across platforms.
 const computer = [[255, 174, 214], [0x0fe,0x101,0x145,0x101,0x139,0x101,0x0fe,0x010,0x07c]];
+const mobile = [computer[0], [0x07c,0x082,0x092,0x082,0x0aa,0x082,0x0ba,0x082,0x07c]];
+const usb = [computer[0], [0x07c,0x054,0x07c,0x0fe,0x082,0x0aa,0x082,0x082,0x07c]];
+const tapes = [computer[0], [0x044,0x028,0x0fe,0x101,0x121,0x139,0x121,0x101,0x0fe]];
 const donkey = [[164, 211, 255], [0x082,0x0c6,0x0ee,0x07c,0x054,0x07c,0x082,0x0aa,0x07c]];
 const piano = [[255, 223, 124], [0,0x1ff,0x155,0x155,0x155,0x101,0x145,0x1ff,0]];
 const slab = [[185, 165, 255], [0,0x01e,0x073,0x1c7,0x11d,0x175,0x1d8,0x070,0]];
@@ -19,10 +21,10 @@ const choir = [[131, 228, 229], [0x0fe,0x101,0x101,0x155,0x101,0x0fe,0x028,0x030
 const apps = [
   [computer, "AC Desktop", "Mac / universal", "desktop"],
   [computer, "AC Native", "Mac / Swift source", source],
-  [computer, "AC Native", "iPhone + iPad / App Store", store(6450940883)],
-  [computer, "AC Mobile", "Android / debug APK", "https://github.com/whistlegraph/aesthetic-computer/releases/tag/android-v1.1.0"],
-  [computer, "AC OS", "PC / USB image", "os"],
-  [computer, "AC Tapes", "Apple TV / source", source + "/tvos-tapes"],
+  [mobile, "AC Native", "iPhone + iPad / App Store", store(6450940883)],
+  [mobile, "AC Mobile", "Android / debug APK", "https://github.com/whistlegraph/aesthetic-computer/releases/tag/android-v1.1.0"],
+  [usb, "AC OS", "PC / USB image", "os"],
+  [tapes, "AC Tapes", "Apple TV / source", source + "/tvos-tapes"],
   [donkey, "Aesel", "Mac / Apple silicon", aesel("mac")],
   [donkey, "Aesel", "Windows x64 / unsigned beta", aesel("windows")],
   [donkey, "Aesel Terminal", "Mac + Linux + Windows", "https://aesel.app/#install"],
@@ -35,90 +37,139 @@ const apps = [
   [choir, "Choir", "iPhone / App Store", store(6822165424)],
 ];
 
-const row = 29, gap = 4;
-let scroll, active, press, columns, left, top, width, height, limit;
+const { floor, min, max } = Math;
+const darkInk = [24, 18, 39];
+let scroll, active, press, columns, left, top, width, height, limit, row, gap;
 
 export function boot() {
   scroll = 0;
   active = -1;
   press = null;
+  columns = 0;
 }
 
 function clamp(n) {
-  return Math.max(0, Math.min(limit, Math.round(n)));
+  return max(0, min(limit, Math.round(n)));
 }
 
-const back = -2;
 function hit({ x, y }) {
-  if (x >= left && x < left + 46 && y >= top - 18 && y < top) return back;
-  const col = Math.floor((x - left) / (width + gap));
+  const col = floor((x - left) / (width + gap));
   const dy = y - top + scroll;
   if (y < top || y >= top + height || col < 0 || col >= columns ||
       (x - left) % (width + gap) >= width || dy % row >= row - gap) return -1;
-  const index = Math.floor(dy / row) * columns + col;
+  const index = floor(dy / row) * columns + col;
   return index < apps.length ? index : -1;
 }
 
-export function paint({ screen, display, ink, wipe }) {
-  const paper = [27, 20, 42];
-  wipe(...paper);
-  columns = screen.width >= 320 ? 2 : 1;
-  width = Math.min(180, Math.floor((screen.width - 10 + gap) / columns) - gap);
-  left = Math.floor((screen.width - columns * (width + gap) + gap) / 2);
-  const content = Math.ceil(apps.length / columns) * row - gap;
-  top = (display?.safeTop || 0) + 18;
-  height = Math.max(1, screen.height - top - 5 - (display?.safeBottom || 0));
-  limit = Math.max(0, content - height);
-  top += Math.max(0, Math.floor((height - content) / 2));
+function measure(text) {
+  let width = 0;
+  for (const ch of text) width += glyphs[ch][4];
+  return width;
+}
+
+function chunky(pen, text, x, y, scale = 1) {
+  for (const ch of text) {
+    const [w, h, dx, dy, advance, rows] = glyphs[ch];
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        if (rows[j] & (128 >> i)) pen.box(x + (dx + i) * scale, y + (ascent - h - dy + j) * scale, scale, scale, "fill");
+      }
+    }
+    x += advance * scale;
+  }
+}
+
+function layout(screen, display) {
+  // Keep the first visible app in view across rotations and changes of density.
+  const first = columns ? floor(scroll / row) * columns : 0;
+  const previous = columns, stride = row;
+  const margin = screen.width >= 564 ? 8 : 5;
+  columns = screen.width >= 564 ? 4 : screen.width >= 280 ? 2 : 1;
+  const rows = Math.ceil(apps.length / columns);
+  // The prompt HUD's back hint reaches y=30. Leave the bottom corner clear too.
+  top = (display?.safeTop || 0) + (screen.width >= 120 && screen.height >= 80 ? 33 : 18);
+  // Compact rows can sit beside the bottom-right HUD when the text ends early.
+  const besideCorner = screen.width / columns >= 174 && screen.height / rows < 60;
+  const bottom = (display?.safeBottom || 0) + (besideCorner ? 5 : min(30, floor(screen.height / 6)));
+  height = max(1, screen.height - top - bottom);
+  const available = floor((height + 2) / rows);
+  gap = available >= 40 ? 6 : available >= 28 ? 4 : 2;
+  width = min(244, floor((screen.width - 2 * margin + gap) / columns) - gap);
+  left = floor((screen.width - columns * (width + gap) + gap) / 2);
+  row = max(width < 112 ? 36 : 24, min(116, available));
+  const content = rows * row - gap;
+  limit = max(0, content - height);
+  top += max(0, floor((height - content) / 2));
+  if (columns !== previous || row !== stride) {
+    scroll = floor((active >= 0 ? active : first) / columns) * row;
+    press = null;
+  }
   scroll = clamp(scroll);
+  return content;
+}
+
+export function paint({ screen, display, ink, wipe, dark }) {
+  const paper = dark ? [16, 16, 24] : [240, 240, 245];
+  const detailInk = dark ? [192, 193, 212] : [68, 66, 90];
+  wipe(...paper);
+  const content = layout(screen, display);
+  const h = row - gap;
+  const stacked = h >= 60 && width >= 112;
+  const large = stacked && h >= 78;
+  const labelHeight = large ? 32 : stacked ? 23 : width < 112 ? 28 : 18;
+  const scale = stacked
+    ? min(6, floor((h - labelHeight - 2) / 11))
+    : h >= 37 && width >= 160 ? 3 : 2;
+  const side = scale * 11;
   apps.forEach(([[color, icon], title, detail], index) => {
     const x = left + (index % columns) * (width + gap);
     const hot = active === index;
-    const y = top + row * Math.floor(index / columns) - scroll + (hot && press ? 1 : 0);
-    if (y + row <= top || y >= top + height) return;
-    const w = width, h = row - gap;
-    ink(...(hot ? [255, 255, 255] : color))
-      .box(x + 2, y, w - 4, h, "fill")
-      .box(x, y + 2, w, h - 4, "fill")
-      .box(x + 1, y + 1, w - 2, h - 2, "fill");
-    const pen = ink(...paper);
-    const inset = width >= 136 ? 28 : 4;
-    for (let j = 0; inset === 28 && j < icon.length; j++) {
-      for (let i = 0; i < 9; i++) {
-        if (icon[j] & (256 >> i)) pen.box(x + 5 + i * 2, y + 4 + j * 2, 2, 2, "fill");
-      }
-    }
-    pen.write(title, { x: x + inset, y: y + 4 });
-    // Use the badge font's exact advances so the letters stay separated.
-    let cursor = x + inset;
-    const small = ink(61, 39, 77);
-    for (const ch of detail) {
-      const [w, h, dx, dy, advance, rows] = glyphs[ch];
-      for (let j = 0; j < h; j++) {
-        for (let i = 0; i < w; i++) {
-          if (rows[j] & (128 >> i)) small.box(cursor + dx + i, y + 14 + ascent - h - dy + j, 1, 1, "fill");
+    const y = top + row * floor(index / columns) - scroll + (hot && press ? 1 : 0);
+    if (y + h <= top || y >= top + height) return;
+    const cx = x + floor(width / 2);
+    if (hot) ink(...color).box(x, y, width, h, "fill");
+    const drawIcon = stacked || width >= 132;
+    const iy = y + floor((h - side - (stacked ? labelHeight : 0)) / 2);
+    if (drawIcon) {
+      const ix = stacked ? cx - floor(side / 2) : x;
+      const tile = ink(...(hot ? darkInk : color));
+      tile.box(ix + 2, iy, side - 4, side, "fill")
+        .box(ix, iy + 2, side, side - 4, "fill")
+        .box(ix + 1, iy + 1, side - 2, side - 2, "fill");
+      const pen = ink(...(hot ? color : darkInk));
+      for (let j = 0; j < icon.length; j++) {
+        for (let i = 0; i < 9; i++) {
+          if (icon[j] & (256 >> i)) pen.box(ix + (1 + i) * scale, iy + (1 + j) * scale, scale, scale, "fill");
         }
       }
-      cursor += advance;
     }
-    if (width >= 145) for (let i = -3; i <= 3; i++) ink(...paper).box(x + w - 6 - Math.abs(i), y + 12 + i, 2, 1, "fill");
+    const tx = x + (drawIcon ? side + 5 : 2);
+    const ty = stacked ? iy + side + 4 : y + floor((h - labelHeight) / 2);
+    const titleInk = ink(...(dark && !hot ? color : darkInk));
+    if (large) chunky(titleInk, title, cx - measure(title), ty, 2);
+    else if (width < 90) chunky(titleInk, title, tx, ty);
+    else titleInk.write(title, { x: stacked ? cx - title.length * 3 : tx, y: ty });
+    const detailY = ty + (large ? 19 : 10);
+    const pen = ink(...(hot ? darkInk : detailInk));
+    if (width < 112) {
+      const lines = detail.replace("Mac + Linux + Windows", "Mac + Linux / Windows").split(" / ");
+      lines.forEach((line, i) => chunky(pen, line, tx, detailY + i * 10));
+    } else {
+      chunky(pen, detail, stacked ? cx - floor(measure(detail) / 2) : tx, detailY);
+    }
   });
   if (limit) {
     ink(...paper).box(0, 0, screen.width, top, "fill")
       .box(0, top + height, screen.width, screen.height - top - height, "fill");
-    const thumb = Math.max(5, Math.floor(height * height / content));
-    ink(255, 174, 214).box(screen.width - 3, top + Math.round(scroll / limit * (height - thumb)), 2, thumb, "fill");
+    const thumb = max(5, floor(height * height / content));
+    ink(...detailInk).box(screen.width - 3, top + Math.round(scroll / limit * (height - thumb)), 2, thumb, "fill");
   }
-  const link = ink(...(active === back ? [255, 174, 214] : [255, 255, 255]));
-  for (let i = -3; i <= 3; i++) link.box(left + Math.abs(i), top - 10 + i, 2, 1, "fill");
-  link.write("apps", { x: left + 9, y: top - 14 });
   return false;
 }
 
 export function act({ event: e, jump, needsPaint }) {
   const last = active, offset = scroll, down = press;
   function open(index) {
-    if (index === back) return jump("prompt");
     const target = apps[index][3];
     jump(target.startsWith("https:") ? "out:" + target : target);
   }
