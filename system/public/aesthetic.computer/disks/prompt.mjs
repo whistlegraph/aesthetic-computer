@@ -7252,13 +7252,15 @@ function paint($) {
         pill(0, light ? [191, 109, 168] : [145, 37, 94]);
         pill(1, paper);
         const top = y + (macAppBtn.btn.down ? 1 : 0);
-        const heart = top + (hot ? 2 : 3);
-        $.ink(...(light ? [255, 132, 193] : [195, 19, 92]))
-          .box(x + 3, heart, 2, 1, "fill").box(x + 6, heart, 2, 1, "fill")
-          .box(x + 3, heart + 1, 5, 2, "fill").box(x + 4, heart + 3, 3, 1, "fill")
-          .box(x + 5, heart + 4, 1, 1, "fill");
-        // Align the lowercase letters with the heart, including the two descenders.
+        // Seven pixels across, with a separate leaf and a two-pixel bite.
         $.ink(...(light ? [255, 230, 247] : [71, 16, 57]));
+        const apple = [0b0000110, 0b0001100, 0b0110010, 0b1111111, 0b1111100,
+          0b1111100, 0b1111111, 0b0111110, 0b0110110];
+        for (let row = 0; row < apple.length; row++) {
+          for (let col = 0; col < 7; col++) {
+            if (apple[row] & (64 >> col)) $.box(x + 3 + col, y + 1 + row, 1, 1, "fill");
+          }
+        }
         let left = x + 11;
         for (const ch of macAppBtn.txt) {
           const [width, height, dx, dy, advance, rows] = badgeGlyphs[ch];
