@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { cssColors } from '../../system/public/aesthetic.computer/lib/num.mjs';
 import { FULL_AT, DYE_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DYE_SIZE, bowlLevel, drainStrength, voyage } from '../bowl-ship.mjs';
 import { BowlDye, poolInk, poolInks, secondsLeft, paintPoolClock, paintJet, paintDyePipe } from '../bowl-wash.mjs';
+import { WALK } from '../bowl-walk.mjs';
+import { WaterMotion } from '../water-motion.mjs';
 import { model } from '../paint.mjs';
 import { drainBell } from '../water-sfx.mjs';
 import { Sfx } from '../sfx.mjs';
@@ -44,14 +46,20 @@ test('the ink and subsecond clock leave player spray intact', () => {
   assert.equal(dye.picture().pixels.some(Boolean),false);
 });
 
-test('stream leaves the rim at full depth and the clock clears after zero', () => {
+test('side nozzle sprays at full depth and the clock clears after zero', () => {
   const ink=poolInk(0)[1], pipe=model(m=>paintDyePipe(m,ink));
   const mesh=(fn,t)=>model(m=>fn(m,t,ink));
   assert.ok(pipe.length && pipe.every(Number.isFinite));
   assert.equal(mesh(paintJet,FULL_AT-.1).length,0);
   const jet=mesh(paintJet,DYE_AT+.1);
   assert.ok(jet.length && jet.every(Number.isFinite));
-  assert.equal(mesh(paintJet,DYE_AT+5.1).length,0);
+  for (let i=0;i<pipe.length;i+=6) {
+    assert.ok(Math.hypot(pipe[i],pipe[i+2])<WALK.inner);
+    assert.ok(pipe[i+1]<WALK.y-.4 && pipe[i+1]>bowlLevel(FULL_AT));
+  }
+  assert.deepEqual(mesh(paintJet,DYE_AT+.1),jet);
+  assert.ok(mesh(paintJet,DYE_AT+5.1).length,'the last grains rebound');
+  assert.equal(mesh(paintJet,FULL_AT+5.61).length,0);
   assert.equal(mesh(paintPoolClock,FULL_AT-.1).length,0);
   assert.ok(mesh(paintPoolClock,DRAIN_AT).length);
   assert.equal(mesh(paintPoolClock,DRAIN_AT+1.1).length,0);
@@ -69,4 +77,24 @@ test('one bell at the start of each drain with a decaying tail', () => {
   const sfx={audio,ready:true,environmentOutput:()=>null,positionedOutput:()=>null};
   for (const cycle of [0,0,1,1]) Sfx.prototype.drain.call(sfx,{age:DRAIN_AT,cycle});
   assert.equal(strikes,2);
+});
+
+test('splash droplets keep the pigment at their origin as they fly', () => {
+  const water=new WaterMotion(()=>.44), wash={cycle:0,age:15};
+  const dye=water.dye=new BowlDye();
+  water.wash=wash;
+  const splash=x=>{
+    water.particles.length=0;
+    water.splash('jump',x,2.55,0,{vx:0,vz:0},1);
+    return water.particles.find(p=>!p.air);
+  };
+  const pink=splash(10.3);
+  assert.ok((pink.ink>>16)>180);
+  assert.equal(splash(-9).ink,0);
+  assert.equal(dye.pigment(wash,15,-1,0),0);
+  dye.spray([0,4,0],{x:0,y:0,z:0},0x00ff00,15,5);
+  assert.ok((splash(0).ink&0xff00)>0xe000);
+  wash.cycle++;
+  assert.notEqual(splash(10.3).ink,pink.ink);
+  assert.ok((pink.ink>>16)>180);
 });

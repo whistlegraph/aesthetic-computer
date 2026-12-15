@@ -125,6 +125,7 @@ export class WaterMotion {
     this.now = now;
     this.room = room;
     this.age = age;
+    this.wash = course?.wash;
     this.waterAt = waterAt;
     this.onSplash = onSplash;
     if (this.onBubbles && !onBubbles) {
@@ -219,6 +220,7 @@ export class WaterMotion {
     const wake = kind==='wake';
     const count = Math.ceil((impact ? 80 : wake ? 19 : 38)*power);
     const force = Math.sqrt(power);
+    const ink = this.dye?.pigment(this.wash,x,y,z) || 0;
     if (y>0 && this.age>WASH_AT-1 && this.age<WASH_END && Math.hypot(x,z)<WALK.inner)
       (this.wake ??= new Wake()).push(x,z,power);
     if (!wake && audible) this.onSplash?.({kind,x,y,z,power,depth,fall});
@@ -235,7 +237,7 @@ export class WaterMotion {
       } else {
         const vy = force*(1.1+rand()*(impact ? 5.9 : wake ? 2.2 : 4.1));
         this.particles.push({x:x+u*radius, y:y+.015, z:z+v*radius,
-          vx,vy,vz,size,life:.3+2*vy/9.81,air:false});
+          vx,vy,vz,size,ink,life:.3+2*vy/9.81,air:false});
       }
     }
   }
@@ -303,7 +305,10 @@ export class WaterMotion {
       const h = size*(p.air ? .91 : 1+Math.abs(p.vy)*.19);
       const point = (u,v) => [p.x+size*u*right[0]+h*v*up[0],
         p.y+size*u*right[1]+h*v*up[1],p.z+size*u*right[2]+h*v*up[2]];
-      const color = p.air ? pearl : spray;
+      const color = p.air ? pearl : p.ink ? spray.map(c=>{
+        const blend=shift=>Math.round(((c>>shift)&255)*.23+((p.ink>>shift)&255)*.77);
+        return (blend(16)<<16)|(blend(8)<<8)|blend(0);
+      }) : spray;
       if (d>size*220) {
         tri(point(-1,-.7),point(0,1),point(1,-.7),[color[4],color[2],color[1]]);
         continue;

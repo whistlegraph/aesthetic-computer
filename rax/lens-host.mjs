@@ -839,9 +839,11 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     return vec4f(look(.5 + ndc*vec2f(.5,-.5), false), 1.);
   }
   var drops = vec4f(0.);
+  var film = vec4f(0.);
   if (u.spray.y > 0.) {
     let aspect = vec2f(u.sy/u.sx, 1.);
-    drops = wetGlass(in.at,u.spray.xy);
+    film = textureSampleLevel(filmMap,atmosphere,in.at*vec2f(.5,-.5)+vec2f(.5),0.);
+    drops = wetGlass(in.at,u.spray.xy,film.r);
     ndc += drops.xy * u.wide / aspect;
   }
   if (u.water > 0. && u.crossing.z == 0.) {
@@ -1136,7 +1138,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     rgb = mix(rgb, vec3f(.013, .081, .12), u.water * (1. - exp(-.11 * metres)));
   }
   rgb = mix(rgb,vec3f(.034,.29,.31),poolMix) + vec3f(.76,.92,.79)*poolGlint;
-  rgb = rgb*(1.-drops.z) + vec3f(.86,.96,1.)*drops.w;
+  rgb = waterPigment(rgb,film)*(1.-drops.z) + vec3f(.86,.96,1.)*drops.w;
   if (in.capture == 1u || u.crossing.x > 0.) {
     let invZ = nearness(select(farAt, sharpAt, within), within);
     if (in.capture == 1u) { return vec4f(rgb, sqrt(.5*invZ)); }
@@ -1458,14 +1460,14 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       this.undertow = this.bind = null;
     }
     if (l.spray) {
-      const {width,height,pixels} = l.spray;
+      const {width,height,rgba} = l.spray;
       if (this.filmMap?.width!==width || this.filmMap.height!==height) {
         this.filmMap?.destroy();
-        this.filmMap = device.createTexture({size:[width,height],format:'r8unorm',
+        this.filmMap = device.createTexture({size:[width,height],format:'rgba8unorm',
           usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING});
         this.bind = null;
       }
-      device.queue.writeTexture({texture:this.filmMap},pixels,{bytesPerRow:width},[width,height]);
+      device.queue.writeTexture({texture:this.filmMap},rgba,{bytesPerRow:width*4},[width,height]);
     }
     this.room(sizes, aa > 1 || !!l.smooth);
     this.worldPixels = { far: [this.layers[0].picture.width, this.layers[0].picture.height], middle: [this.layers[1].picture.width, this.layers[1].picture.height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (what the world was drawn at: view.mjs widens slivers to its pixels)

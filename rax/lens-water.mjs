@@ -21,7 +21,7 @@ export function sprayContact(p,previous,eye,camera) {
   return [(1+px)/2,(1-py)/2];
 }
 
-// A single-channel thickness map. Large impacts coat the window. A
+// Each bead carries the pigment it picked up at the surface. Large impacts coat the window. A
 // receding edge sheds beads, some pinned, others heavy enough to run.
 export class LensWater {
   constructor(random=Math.random) {
@@ -29,35 +29,35 @@ export class LensWater {
     this.drops = [];
   }
 
-  scatter(x,y,radius,count,now,run=false) {
+  scatter(x,y,radius,count,now,run=false,ink=0) {
     const rand = this.rand;
     for(let i=0;i<count;i++) {
       const a = rand()*Math.PI*2, r = radius*Math.sqrt(rand());
       const u = x+r*Math.cos(a)/this.aspect, v = y+r*Math.sin(a);
       if (u<0 || u>1 || v<0 || v>1) continue;
       const size = run ? .009+.019*rand() : .0025+.006*rand()**2;
-      this.drops.push({x:u,y:v,size,born:now,life:1.1+rand()*2.7,
+      this.drops.push({x:u,y:v,size,ink,born:now,life:1.1+rand()*2.7,
         delay:.09+rand()*.56,drift:rand()-.5,speed:run ? .26+rand()*.74 : rand()**6*.09});
     }
   }
 
-  coat(x,y,strength,now) {
+  coat(x,y,strength,now,ink=0) {
     const rand = this.rand;
     const reach=strength*(.8+.54*strength);
-    this.sheet = {x,y,reach,born:now,phase:rand()*20};
+    this.sheet = {x,y,ink,reach,born:now,phase:rand()*20};
     // A few thicker rivulets keep running after the film has parted.
     for(let i=0;i<42;i++) {
       const u = rand(), v = rand();
       if (Math.hypot(1.14*(u-x),v-y)>reach) continue;
-      this.scatter(u,v,.035,1,now+.28+v*.53,true);
-      this.scatter(u,v,.13,5,now+.24+v*.47);
+      this.scatter(u,v,.035,1,now+.28+v*.53,true,ink);
+      this.scatter(u,v,.13,5,now+.24+v*.47,false,ink);
     }
   }
 
   // Fill from the incoming side. Gravity opens the top first. Adjacent
   // columns empty at different rates, pooling along the scalloped lip.
   film(now) {
-    const {width:w,height:h,pixels} = this;
+    const {width:w,height:h} = this;
     const {x,y,born,phase} = this.sheet;
     const age = now-born, reach = this.sheet.reach*clamp(.14+age*6);
     const t = Math.max(0,age-.12);
@@ -98,13 +98,24 @@ export class LensWater {
       for(let j=Math.max(0,Math.ceil(top));j<Math.min(h,low);j++) {
         const d=Math.min((j-top)*weight,low-j), k=4*j;
         const ripple=c*ripples[k]+v*ripples[k+1]+c2*ripples[k+2]+v2*ripples[k+3];
-        pixels[i+j*w]=Math.min(255,(thick+ripple+93*clamp(1-d/14))*clamp(d/5));
+        this.deposit(i+j*w,Math.min(255,(thick+ripple+93*clamp(1-d/14))*clamp(d/5)),this.sheet.ink);
       }
     }
   }
 
-  bead(x,y,radius,volume) {
-    const {width:w,height:h,pixels} = this;
+  // The thickest drop supplies refraction and pigment at an overlap.
+  // Red holds the original height field. GBA hold the local ink.
+  deposit(i,height,ink) {
+    if (height<=this.pixels[i]) return;
+    const bytes=this.texture.rgba, j=i*4;
+    bytes[j]=this.pixels[i]=height;
+    bytes[j+1]=ink>>16;
+    bytes[j+2]=ink>>8;
+    bytes[j+3]=ink;
+  }
+
+  bead(x,y,radius,volume,ink) {
+    const {width:w,height:h} = this;
     const r=Math.max(1.2,radius*h), cx=x*w, cy=y*h;
     const lo=Math.max(0,Math.floor(cx-r)), hi=Math.min(w-1,Math.ceil(cx+r));
     for(let j=Math.max(0,Math.floor(cy-r));j<=Math.min(h-1,cy+r);j++) {
@@ -113,7 +124,7 @@ export class LensWater {
         const cap=q-((i-cx)/r)**2;
         if (cap>0) {
           const k=i+j*w;
-          pixels[k]=Math.max(pixels[k],volume*Math.sqrt(cap));
+          this.deposit(k,volume*Math.sqrt(cap),ink);
         }
       }
     }
@@ -126,12 +137,12 @@ export class LensWater {
     if(this.width!==w || this.height!==h) {
       this.width=w; this.height=h;
       this.pixels=new Uint8Array(w*h);
-      this.texture={width:w,height:h,pixels:this.pixels};
+      this.texture={width:w,height:h,pixels:this.pixels,rgba:new Uint8Array(w*h*4)};
       this.edge=new Float32Array(w);
       this.normal=new Float32Array(w);
       this.bottom=new Float32Array(w);
       this.ripples=new Float32Array(4*h);
-    } else this.pixels.fill(0);
+    } else { this.pixels.fill(0); this.texture.rgba.fill(0); }
     if(this.sheet) this.film(now);
     let kept=0;
     for(const d of this.drops) {
@@ -147,9 +158,9 @@ export class LensWater {
       const tail=Math.min(.126,fall,d.speed*.14);
       for(let k=1;k<=12 && tail>r;k++) {
         const f=k/12;
-        this.bead(x-d.drift*tail*f*.08/this.aspect,y-tail*f,r*(.6-.38*f),wet*135*(1-f));
+        this.bead(x-d.drift*tail*f*.08/this.aspect,y-tail*f,r*(.6-.38*f),wet*135*(1-f),d.ink);
       }
-      this.bead(x,y,r,wet*(d.size>.009?220:155));
+      this.bead(x,y,r,wet*(d.size>.009?220:155),d.ink);
     }
     if(this.sheet || kept) return this.texture;
   }
@@ -173,7 +184,7 @@ export class LensWater {
     if (!room || this.under) return;
     this.aspect=Math.max(.25,Math.min(4,camera.sy/camera.sx));
     if (emerged) {
-      this.coat(.5,.65,1,now);
+      this.coat(.5,.65,1,now,this.dye?.pigment(course?.wash,eye.x,level,eye.z));
       this.lastWave=wave?.[2];
       this.flooded=true;
     } else if (wave && wave[0]<.35) {
@@ -199,7 +210,7 @@ export class LensWater {
       if (!at) continue;
       p.life=0;
       const energy=clamp(p.size*14+.06*Math.hypot(p.vx,p.vy,p.vz));
-      this.scatter(at[0],at[1],.045+.2*energy,Math.ceil(12+63*energy),now);
+      this.scatter(at[0],at[1],.045+.2*energy,Math.ceil(12+63*energy),now,false,p.ink);
     }
     return this.draw(now);
   }

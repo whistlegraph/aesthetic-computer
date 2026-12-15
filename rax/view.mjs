@@ -23,8 +23,8 @@ import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
-import { BowlDye, poolInk, paintPoolClock, paintDyePipe, paintJet, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { DYE_LAYER, FULL_AT, DYE_AT, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize } from './bowl-ship.mjs';
+import { BowlDye, poolInk, SPRAY_END, paintPoolClock, paintDyePipe, paintJet, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { DYE_LAYER, FULL_AT, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -2489,6 +2489,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
   const waterMotion = new WaterMotion();
+  lensWater.dye = waterMotion.dye = bowlDye;
   function burstColor(x, y, z, count, models) {
     const born = performance.now();
     for (let i = 0; i < count && sparkles.length < 400; i++) {
@@ -5592,7 +5593,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           poolClock = model(mesh => paintPoolClock(mesh, clockAge, ink));
         }
         if (poolClock.length) draw(poolClock);
-        if (age >= FULL_AT && age <= DYE_AT + 5)
+        if (age >= FULL_AT && age <= SPRAY_END)
           draw(model(mesh => paintJet(mesh, age, ink)));
         // Reuse one sheet between eyes and high refresh frames.
         const frame = Math.floor(windSeconds*30);

@@ -25,7 +25,7 @@ const bearingStep = Math.PI*(3-Math.sqrt(5));
 const incoming = cycle => (cycle*bearingStep)%(2*Math.PI);
 export const WASH_AT = 10;
 export const FULL_AT = 12, DRAIN_AT = FULL_AT + 30, WASH_END = 58;
-export const DYE_AT = FULL_AT + .67, DYE_X = 9.5;
+export const DYE_AT = FULL_AT + .15, DYE_X = 10.3;
 const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 // Once the front has crossed the court, hold a pool until the drain catches up.
 export const bowlLevel = age => 2.55*smooth((age-9)/(FULL_AT-9))*retained(age);
@@ -551,9 +551,14 @@ export function oceanShader(wgsl) {
     ${wgsl?'let':'vec2'} fold=v+min(4.5,spread*.94)*${v2}(u,w);
     ${f} detail=seaNoise(fold-${v2}(.2*t,.09*t),39.);
     ${f} band=length(fold)+1.65*detail-spread;
-    ${f} edge=1.-smoothstep(-1.3,.6,band);
-    ${f} filament=sin(4.*band+13.*detail+7.*w);
-    ${f} concentration=clamp(.80+.25*u+.23*w+.22*filament*exp(-.16*abs(band)),.3,.97);
+    // A dense centre and isolated grains at the perimeter, like the can
+    // footprint. Keep the flecks in the moving dye instead of screen space.
+    ${f} grain=seaNoise(fold-${v2}(.16*t,.06*t),596.);
+    ${f} dust=seaNoise(fold+${v2}(.07*t,.12*t),193.);
+    ${f} soft=1.-smoothstep(-2.2,1.2,band);
+    ${f} mist=soft*sqrt(soft);
+    ${f} edge=mix(smoothstep(.28,.44,mist+.83*grain+.4*dust),1.,mist);
+    ${f} concentration=clamp(.86+.18*u+.16*w+.24*detail+.15*grain,.34,1.);
     ${f} strength=edge*concentration*smoothstep(0.,.45,t)*(1.-smoothstep(${WASH_END-5}.,${WASH_END}.,age));
     return ${v4}(ink.rgb,1.)*strength;
   }
@@ -637,11 +642,15 @@ export function oceanShader(wgsl) {
 // Its slope refracts the scene and catches a soft reflection of the sky.
 export function dropletShader(wgsl) {
   const f=wgsl?'let':'float', v=wgsl?'let':'vec2', v2=wgsl?'vec2f':'vec2', v4=wgsl?'vec4f':'vec4';
-  const head=wgsl?'fn wetGlass(p:vec2f, stepUV:vec2f) -> vec4f':'vec4 wetGlass(vec2 p, vec2 stepUV)';
+  const head=wgsl?'fn wetGlass(p:vec2f, stepUV:vec2f, h:f32) -> vec4f':'vec4 wetGlass(vec2 p, vec2 stepUV, float h)';
   const sample=offset=>wgsl ? `textureSampleLevel(filmMap,atmosphere,uv${offset},0.).r` : `textureLod(filmMap,uv${offset},0.).r`;
-  return `${head} {
+  return `${wgsl?'fn waterPigment(rgb:vec3f, film:vec4f) -> vec3f':'vec3 waterPigment(vec3 rgb, vec4 film)'} {
+    ${wgsl?'let':'vec3'} ink=film.gba;
+    ${f} strength=max(max(ink.x,ink.y),ink.z);
+    return mix(rgb,ink/max(.001,strength),strength*smoothstep(.02,.8,film.r)*.74);
+  }
+  ${head} {
     ${v} uv=p*${v2}(.5,-.5)+${v2}(.5);
-    ${f} h=${sample('')};
     if(h<.003) { return ${v4}(0.); }
     ${v} dx=${v2}(stepUV.x,0.);
     ${v} dy=${v2}(0.,stepUV.y);

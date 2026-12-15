@@ -1,6 +1,8 @@
 // Visual spray only. The room still owns the paint deposited on the bowl.
 import { bowlHeight } from './skate-bowl.mjs';
 
+export const sprayPeriod = pressure => 1000 / (180 + 320 * pressure);
+
 export class SprayCloud {
   constructor(random = Math.random) {
     this.random = random;
@@ -23,7 +25,7 @@ export class SprayCloud {
     const air = !!tip.air;
     const aim = continuous && !!prev.tip.air === air ? prev.tip : tip;
     let born = continuous ? prev.next : now - 16;
-    const period = 1000 / (180 + 320 * pressure);
+    const period = sprayPeriod(pressure);
     // Distribute births between frames. Once released, each grain keeps its
     // own launch point and direction even if the hand turns or drops the can.
     for (; born <= now; born += period) {
@@ -44,11 +46,11 @@ export class SprayCloud {
       const travelX = (dx + c*u - s*v*dy/range) * reach;
       const travelZ = (dz - s*u - c*v*dy/range) * reach;
       const travelY = air ? (dy + v*Math.hypot(dx,dz)/range) * reach
-        : bowlHeight(x + travelX, z + travelZ, half) - y;
+        : tip.water ? dy : bowlHeight(x + travelX, z + travelZ, half) - y;
       const flight = (.045 + range / (18 + random() * 12)) * reach;
       const tail = air ? 0 : random() < .24 ? .13 + random() * .24 : 0;
       this.grains.push({
-        born, flight, tail, air, x, y, z, ink,
+        born, flight, tail, air, x, y, z, ink, water:tip.water,
         dx: travelX, dy: travelY, dz: travelZ,
         size: (.008 + .014 * random()) * (.7 + .3 * pressure),
         vx: wind.x * .32 + Math.cos(a) * .62,
@@ -82,7 +84,7 @@ export class SprayCloud {
       } else if (bounce) {
         const lift = bounce * (g.vy - 3.4*bounce);
         if (lift <= 0) continue;
-        y = bowlHeight(x, z, half) + lift;
+        y = (g.water ? g.y+g.dy : bowlHeight(x, z, half)) + lift;
         size *= 1 - bounce/g.tail;
       } else {
         y += 2.4*g.flight*g.flight*t*(1-t);

@@ -2,7 +2,10 @@
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { fireColumn } from './smoke.mjs';
-import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
+import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
+import { SprayCloud, sprayPeriod } from './spray-particles.mjs';
+import { sprayRadius } from './bowl-paint.mjs';
+import { tint } from './paint.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -28,49 +31,68 @@ export const poolInks = [
 export const poolInk = cycle => poolInks[((cycle % poolInks.length) + poolInks.length) % poolInks.length];
 export const secondsLeft = age => Math.max(0, Math.ceil(DRAIN_AT - Math.max(FULL_AT, age)));
 
-const mouth = [WALK.inner-1, WALK.y+.55, 0];
-// A round pipe along x, including its dark opening, bands and dye collar.
-export function paintDyePipe({quad,tri,box}, ink) {
+// Seat a short nozzle in the steep inner bank, above the full waterline.
+// The back of the mounting flange intersects the stone below the coping.
+const mouth = [13.18, 3.29, 0];
+export function paintDyePipe({quad,tri}, ink) {
   const [x,y] = mouth;
-  const ring = (a,dx,r) => [x+dx, y+r*Math.sin(a), r*Math.cos(a)];
+  const ring = (a,dx,r) => [x+dx,y+r*Math.sin(a),r*Math.cos(a)];
+  const profile = [[.39,.15],[.235,.15],[.235,.079],[.12,.079],[.12,.094],[.053,.094],[.053,.072],[0,.072],[0,.046]];
   for (let i=0;i<16;i++) {
     const a=turn*i/16,b=turn*(i+1)/16;
     const steel=[0x9caaba,0xe5edf2,0x8296a4,0x3c5365][Math.floor(i/4)];
-    for (const [from,to,r,color] of [[0,1.32,.18,steel],[.06,.18,.23,ink],[.87,.96,.21,0x36434e],[1.17,1.33,.21,ink]])
-      quad(ring(a,from,r),ring(b,from,r),ring(b,to,r),ring(a,to,r),color);
-    quad(ring(a,0,.18),ring(b,0,.18),ring(b,0,.12),ring(a,0,.12),0xcbd4db);
-    tri(mouth,ring(a,0,.12),ring(b,0,.12),0x152137);
+    for(let j=1;j<profile.length;j++) {
+      const v=(angle,k)=>ring(angle,...profile[k]);
+      quad(v(a,j-1),v(b,j-1),v(b,j),v(a,j),j===5 || j===6 ? ink : j===2 ? 0x344253 : steel);
+    }
+    tri(mouth,ring(a,0,.046),ring(b,0,.046),0x152137);
   }
-  box(x+1.23,y-.35,0,.32,.55,.35,0x647789);
 }
 
-export function paintJet({quad,tri}, age, ink) {
-  const [x,y] = mouth;
-  const flight = DYE_AT-FULL_AT;
-  const elapsed = age-FULL_AT;
-  if (elapsed<0 || elapsed>5+flight) return;
-  // Ballistic stream. Its leading and trailing ends take the same time
-  // to travel from the outlet to the deck-space dye origin.
-  const ring = (f,a) => {
-    const radius=.111+.009*Math.sin(f*29-age*18);
-    return [x+(DYE_X-x)*f, y-4.905*(f*flight)**2+Math.sin(a)*radius,
-      Math.cos(a)*radius+.06*f*Math.sin(17*f-age*8)];
-  };
-  const lo=Math.max(0,(elapsed-5)/flight), hi=Math.min(1,elapsed/flight);
-  for (let i=0;i<16;i++) {
-    const f=lo+(hi-lo)*i/16,g=lo+(hi-lo)*(i+1)/16;
-    for (let j=0;j<6;j++) {
-      const a=j*turn/6,b=(j+1)*turn/6;
-      quad(ring(f,a),ring(f,b),ring(g,b),ring(g,a),j===1?0xfff6ef:ink);
-    }
+// Use the can's aerosol paths. Bake births once, then sample by wash age so
+// a seek, a late join, or a second view sees the same specks in flight.
+const nozzle = new SprayCloud();
+const interval = sprayPeriod(1), spraySpan = 5000;
+export const SPRAY_END = FULL_AT + (spraySpan+600)/1000;
+let births;
+function nozzleBirths() {
+  let seed=73;
+  const emitter=new SprayCloud(()=> (seed=seed*16807%2147483647)/2147483647);
+  const distance=mouth[0]-DYE_X;
+  const aim={x:DYE_X, y:bowlLevel(FULL_AT), z:0, water:true};
+  const wind={x:0,y:0,z:0};
+  const radius=sprayRadius(distance)*1.65;
+  for(let ms=0;ms<=spraySpan;ms+=50) {
+    const tip={...aim, z:.29*Math.sin(ms*.007), x:DYE_X+.17*Math.sin(ms*.015)};
+    emitter.emit(ms,'pool',mouth,tip,radius,{},wind,WALK.inner);
   }
-  if (hi<1) return;
-  for (let i=0;i<18;i++) {
-    const a=i*2.4, f=(age*2.8+i*.618)%1;
-    const p=point(a,.5*f,2.56+.7*f*(1-f));
-    p[0]+=DYE_X;
-    tri(p,[p[0]+.055,p[1]+.03,p[2]],[p[0]-.02,p[1]+.08,p[2]+.045],i%3?ink:0xffffff);
-  }
+  return emitter.grains.filter(g=>g.born>=0);
+}
+
+export function paintJet({box}, age, ink) {
+  const ms=(age-FULL_AT)*1000;
+  if (ms<0 || age>SPRAY_END) return;
+  births ??= nozzleBirths();
+  const first=Math.max(0,Math.floor((ms-600)/interval));
+  nozzle.grains=births.slice(first,Math.floor(ms/interval)+1);
+  const side=tint(ink,.76), top=tint(ink,1.26);
+  nozzle.draw(ms,WALK.inner,(x,y,z,w)=>{
+    const size=w*1.45;
+    box(x,y,z,size,size,size,ink,side,top);
+  });
+}
+
+// Coarse deck-space concentration for splash births and the CPU renderer.
+// The fragment pass adds finer turbulence and overspray at this front.
+function pipeInk(wash,x,z,base) {
+  const t=wash.age-DYE_AT;
+  if (!(t>0) || wash.age>=WASH_END) return base;
+  const r=Math.hypot(x,z), spin=Math.max(wash.age-DRAIN_AT,0)*9/(3+r*r);
+  const u=Math.cos(spin)*x+Math.sin(spin)*z-DYE_X, v=Math.cos(spin)*z-Math.sin(spin)*x;
+  const k=.88*smooth(t/.35)*smooth((t*1.55-Math.hypot(u,v)+1)/2)*smooth((WASH_END-wash.age)/5);
+  const color=poolInk(wash.cycle)[1];
+  const channel=n=>Math.round(((base>>n)&255)*(1-k)+((color>>n)&255)*k);
+  return (channel(16)<<16)|(channel(8)<<8)|channel(0);
 }
 
 // The grate counts down in thirty sectors. Digits face the first seat.
@@ -169,6 +191,11 @@ export class BowlDye {
       this.pixels.set([color>>16, color>>8, color, 255, clock>>8, clock, 0, 0]);
     }
     return this;
+  }
+  pigment(wash,x,y,z) {
+    if (!wash || !(y>0) || !Number.isFinite(bowlSurface(wash.age,x,z))) return 0;
+    const ink=pipeInk(wash,x,z,0);
+    return this.grid.size ? this.shade(x,z,ink) : ink;
   }
   shade(x,z,ink) {
     let r=0,g=0,b=0,a=0;
@@ -370,12 +397,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
       const froth=flow*Math.exp(-r*r*1.6)*(.7+.25*ripples);
       const foam=4.7*edge+.32*ripples+1.55*froth+Math.abs(wave)*13;
       let base=shade(3.7+foam);
-      if (!shaded && y>h && t>DYE_AT) {
-        const color=poolInk(course.wash.cycle)[1];
-        const k=.68*smooth(((t-DYE_AT)*1.55-Math.hypot(u-DYE_X,v)+ripples*.45)/2)*smooth((WASH_END-t)/5);
-        const channel=n=>Math.round(((base>>n)&255)*(1-k)+((color>>n)&255)*k);
-        base=(channel(16)<<16)|(channel(8)<<8)|channel(0);
-      }
+      if (!shaded && y>h && t>DYE_AT) base=pipeInk(course.wash,u,v,base);
       const ink=!shaded && y>h && dye ? dye.shade(u,v,base) : base;
       row.push({p:[u,y,v],ink,foam:.12+.14*foam,dry:y<=h});
     }

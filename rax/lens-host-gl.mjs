@@ -585,9 +585,11 @@ void main() {
     return;
   }
   vec4 drops = vec4(0.);
+  vec4 film = vec4(0.);
   if (spray.y > 0.) {
     vec2 aspect = vec2(sy/sx, 1.);
-    drops = wetGlass(at,spray.xy);
+    film = textureLod(filmMap,at*vec2(.5,-.5)+vec2(.5),0.);
+    drops = wetGlass(at,spray.xy,film.r);
     ndc += drops.xy * wide / aspect;
   }
   if (water > 0. && crossing.z == 0.) {
@@ -838,7 +840,7 @@ void main() {
     rgb = mix(rgb, vec3(.013, .081, .12), water * (1. - exp(-.11 * metres)));
   }
   rgb = mix(rgb,vec3(.034,.29,.31),poolMix) + vec3(.76,.92,.79)*poolGlint;
-  rgb = rgb*(1.-drops.z) + vec3(.86,.96,1.)*drops.w;
+  rgb = waterPigment(rgb,film)*(1.-drops.z) + vec3(.86,.96,1.)*drops.w;
   if (crossing.x != 0.) {
     float invZ = nearness(within ? sharpAt : farAt, within);
     if (crossing.x < 0.) { outColor = vec4(rgb, sqrt(.5*invZ)); return; }
@@ -1205,15 +1207,15 @@ export class LensScene3DGL {
     }
     gl.uniform4f(u.crossing, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0);
     if (l.spray) {
-      const {width,height,pixels} = l.spray;
+      const {width,height,rgba} = l.spray;
       this.filmMap ||= gl.createTexture();
       gl.activeTexture(gl.TEXTURE9);
       gl.bindTexture(gl.TEXTURE_2D,this.filmMap);
       if (this.filmWidth!==width || this.filmHeight!==height) {
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,width,height,0,gl.RED,gl.UNSIGNED_BYTE,pixels);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
         this.filmWidth=width;
         this.filmHeight=height;
-      } else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,width,height,gl.RED,gl.UNSIGNED_BYTE,pixels);
+      } else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
       gl.uniform2f(u.spray,1/width,1/height);
     } else gl.uniform2f(u.spray,0,0);
     gl.uniform2f(u.pulse,l.pulse?.[0] || 0,l.pulse?.[1] || 0);

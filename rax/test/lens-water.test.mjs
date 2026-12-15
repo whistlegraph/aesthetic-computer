@@ -82,3 +82,28 @@ test('mist on one side builds into a single sheet and clears on a camera cut',()
   assert.equal(lens.sheet,sheet);
   assert.equal(frame(.39,.9,'other'),undefined);
 });
+
+test('pigment travels with the film, the running beads and isolated impacts',()=>{
+  const lens=water(), camera=aimed(), ink=0x18a8cf;
+  lens.dye={pigment:()=>ink};
+  const frame=(t,y,room='a',particles=[])=>lens.frame(room,t,{...eye,y},camera,1,null,null,particles);
+  const check=(texture,expected)=>{
+    assert.ok(texture.pixels.some(Boolean));
+    for(let i=0;i<texture.pixels.length;i++) {
+      const j=i*4, c=texture.rgba;
+      const color=(c[j+1]<<16)|(c[j+2]<<8)|c[j+3];
+      if(c[j]!==texture.pixels[i] || (c[j] && color!==expected)) assert.fail('wrong thickness or ink');
+    }
+  };
+  frame(0,.5);
+  frame(.1,1.2);
+  check(frame(.35,1.3),ink);
+  frame(.73,1.3);
+  check(frame(1.16,1.3),ink);
+  assert.equal(frame(1.2,2,'b'),undefined);
+  frame(1.22,2,'b',[{...shot(),ink:0xfe230a}]);
+  check(frame(1.29,2,'b'),0xfe230a);
+  frame(1.34,2,'c');
+  frame(1.38,2,'c',[shot()]);
+  check(frame(1.44,2,'c'),0);
+});
