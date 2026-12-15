@@ -252,8 +252,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
 | O or / | press | Serve RAX BALL beside the ready R stone. In chat, these keys type text. |
-| M (Mac app) | hold | As @jeffrey, hold M for live captions. Release to stop. |
-| Option + M (Mac app) | press | As @jeffrey, toggle continuous captions without Aesel requests. |
+| M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
 | Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |

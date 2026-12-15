@@ -2629,7 +2629,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   let panelTop = null;
   let objectHintSpans = null; // What the highlighted object offers, drawn at the object.
-  let previousRegions = [], screenFrame = null, frameLayoutKey = '', handleRect = null;
+  let previousRegions = [], screenFrame = null, frameLayoutKey = '', handleRect = null, micRect = null;
   const overlayBounds = new WeakMap();
   let headsetRects = [];
   let wristHitBox = null;
@@ -4234,8 +4234,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     commit = null, deployPhase = 0, phaseSynced = false,
     version = null, // 🏷️ the build served (client.mjs servedVersion), first on the top line
     droneBoost = 0, droneChase = 0,
+    micToggle = null, // null hides the control, false offers to start it
     micLevel = null,
     micHint = null,
+    micMode = 'captions',
     micCaption = null,
     micInterim = null, // (the words /voice hears right now, faint, before "aesel")
     debugHold = null, densityHeld = false, gunLock = null,
@@ -4724,7 +4726,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       return slot;
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
-    mouseLookRect = null;
+    mouseLookRect = micRect = null;
     if (!chat?.lines?.length) chatVoxBoxes = [];
     eyeAim = freeCursor && cursor && canvas.clientWidth ? { x: Math.max(-1, Math.min(1, cursor.x / canvas.clientWidth * 2 - 1)), y: Math.max(-1, Math.min(1, 1 - cursor.y / canvas.clientHeight * 2)) } : null;
     if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
@@ -8415,8 +8417,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       x: nameInset, y: H/2 - portraitY - 25*hud.unit, w: 28*hud.unit, h: 33*hud.unit,
     });
     // Both rows start at the portrait. Fit Aesel after the longer of the two.
-    const micWidth = 15 + (micHint ? smallWidth(micHint.replace(/^mic /, '')) + 3 : 0);
-    let readingColumns = !bare && micLevel !== null ? micWidth + 3 : 0;
+    const showMic = !bare && (micToggle !== null || micLevel !== null);
+    const micAction = micToggle ? 'stop' : micHint ? 'retry' : 'start';
+    const micKey = input === 'touch' ? 'tap to ' : '{M} ';
+    const micStatus = micHint || (micMode === 'cloud' ? 'cloud' : micMode === 'local' ? 'Aesel' : '');
+    const micText = [micStatus, micToggle === null ? '' : micKey + micAction].filter(Boolean).join(' ');
+    const micColor = micHint ? 0xffcc72 : micToggle ? 0x78dfc2 : THEME.text;
+    const micLabel = showMic ? hintSpans(micText, micColor) : [];
+    const micIcon = micLevel === null ? 9 : 18;
+    const micWidth = micIcon + smallSpanWidth(micLabel, 1);
+    let readingColumns = showMic ? micWidth + 3 : 0;
     const readings = face && !bare && profileReadings();
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
@@ -8585,24 +8595,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(m, W, H);
     }
     if (readings?.length) hudOverlay('profile-stats', readings, W, H);
-    if (!bare && (micLevel !== null || captionText || micInterim)) {
-      const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit; // (over the name, beside the portrait)
-      const mesh = model(({ rect: box, small }) => {
-        const rect = flip(box);
-        if (micLevel !== null) {
-          const live = micLevel > 0 ? 0x78dfc2 : 0x9ba6b4;
-          for (const offset of [1, 0]) {
-            const dot = (x, y, w, h, ink) => rect(left + (x+offset)*unit, foot + (y-offset)*unit, offset * .000002, w*unit, h*unit, offset ? INK : ink);
-            dot(2, 3, 2, 4, live);
-            dot(0, 3, 1, 2, live); dot(5, 3, 1, 2, live);
-            dot(1, 2, 4, 1, live); dot(2, 0, 2, 2, live);
+    if (showMic) {
+      const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit;
+      const mesh = model(({ rect: box, text, small }) => {
+        const rect = flip(box), live = micHint || micToggle ? micColor : micLevel > 0 ? 0x78dfc2 : 0xc6ccd5;
+        for (const offset of [1, 0]) {
+          const dot = (x, y, w, h, ink) => rect(left + (x+offset)*unit, foot + (y-offset)*unit, offset * .000002, w*unit, h*unit, offset ? INK : ink);
+          dot(2, 3, 2, 4, live);
+          dot(0, 3, 1, 2, live); dot(5, 3, 1, 2, live);
+          dot(1, 2, 4, 1, live); dot(2, 0, 2, 2, live);
+          if (micLevel !== null) {
             for (let i = 0; i < 4; i++) dot(8 + 2*i, 1, 1, i + 1, micLevel > 2*i ? live : 0x626b78);
           }
-          if (micHint) {
-            const hint = micHint.replace(/^mic /, '');
-            shadowed(small, hint, left + (18 + smallWidth(hint) / 2) * unit, vitalsTop, unit, live);
-          }
         }
+        drawSpans({ rect, text, small }, micLabel, left + (micIcon + micWidth) / 2 * unit,
+          vitalsTop, unit, { shadow: INK, tiny: true });
+      });
+      const slot = hudOverlay('profile-mic', mesh, W, H);
+      if (micToggle !== null && slot) micRect = slot.at;
+    }
+    if (!bare && (captionText || micInterim)) {
+      const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit;
+      const mesh = model(({ rect: box, small }) => {
+        const rect = flip(box);
         if (micInterim && !captionText) {
           const y = foot + (agentFlying ? 24 : micLevel === null ? 10 : 20) * unit;
           shadowed(small, micInterim, left + smallWidth(micInterim) / 2 * unit, y, unit, 0x9ba6b4);
@@ -8615,7 +8630,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           small(captionText, left + width / 2, bottom + 9 * unit, 0, unit, INK);
         }
       });
-      hudOverlay('profile-mic', mesh, W, H);
+      hudOverlay('profile-caption', mesh, W, H);
     }
     let drawWorldNames;
     const chatting = !bare && chat && (chat.open || chat.lines.length);
@@ -12633,6 +12648,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     headsetHit(cssX, cssY) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       return headsetRects.find(r => x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h)?.mode;
+    },
+    micHit(cssX, cssY) {
+      if (!micRect) return false;
+      const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
+      const r = micRect;
+      // Expand toward open space on touch screens, never across another control.
+      if (x < r.x || x >= r.x + r.w) return false;
+      if (y >= r.y && y < r.y + r.h) return true;
+      const pad = Math.max(0, (40 * layoutHeight / canvas.clientHeight - r.h) / 2);
+      return y >= r.y - pad && y < r.y + r.h + pad &&
+        !previousRegions.some(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
     },
     handleHit(cssX, cssY) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;

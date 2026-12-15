@@ -1,13 +1,6 @@
-// 🎙️ Hands-free Aesel (2026-12-14, @jeffrey: "can we work on rax auto translating our microphone info
-// and also taking in 'aesel' words and recognizing them so i can speak aesel requests without a hold to
-// talk button?", "it should play a chord / little series of tones whenever it hears aesel", "then
-// translate that into a ticket right? … after i 'stop' speaking / the pause").
-// Words are heard on the device: the Mac app's own recogniser (Captions in aesthetic_computerApp.swift,
-// on-device where macOS can, fed only while someone is speaking), or a browser's SpeechRecognition with
-// processLocally. What leaves the machine: the words after "aesel", as a chat line the server keeps as an
-// ask (aesel-queue.mjs), and the recording of that span, kept privately in Spaces (voice-tape.mjs,
-// ask-audio.mjs; 2026-12-14, @jeffrey: "keep audio too"). A browser that cannot hear on the device is
-// used only after `/voice cloud`.
+// Private live captions and opt-in hands-free Aesel requests.
+import { MicMeter } from './mic-meter.mjs';
+import { recognizeSpeech } from './browser-speech.mjs';
 
 // How the wake word comes out of a recogniser that has never heard it.
 export const WAKE = /^(aesel|esel|easel|ezel|aisel|aysel|eisel|isel|a-?sel|acell|asell)('?s)?$/;
@@ -73,167 +66,115 @@ export class WakeListener {
   }
 }
 
-// The microphone and a recogniser, on or off. `native`: the Mac app's captions are there (MicMeter
-// hears through them); otherwise a browser SpeechRecognition, on the device unless `cloud` is allowed.
+// Mic power is session-only. Chat can select how to listen, but only the
+// M key or a tap on the meter starts a new capture.
 export class VoiceAsk {
-  // onChange(on, captionsOnly) controls the ask recording. Captions never need one.
-  // onIdle: () → listening ended itself after IDLE_MS without the wake word (`heard()` puts that off).
-  constructor({ listener, native = null, storage = globalThis.localStorage, onWords = () => {}, onChange = () => {}, onIdle = () => {}, idleMs = IDLE_MS, timers = { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) } } = {}) {
-    Object.assign(this, { listener, native, storage, onWords, onChange, onIdle, idleMs, timers });
-    this.idle = null;
-    this.wanted = this.read('rax:voice') === 'on';
-    this.cloud = this.read('rax:voice-cloud') === '1';
-    this.captionsOnly = false;
-    this.allowed = false; // (the keeper, signed in)
+  constructor({ listener, mic = new MicMeter(), recognize = recognizeSpeech, onWords = () => {}, onSamples = () => {},
+    onStop = () => {}, onIdle = () => {}, idleMs = IDLE_MS, timers = globalThis } = {}) {
+    Object.assign(this, { listener, mic, recognize, onWords, onSamples, onStop, onIdle, idleMs, timers });
+    this.allowed = false;
     this.visible = true;
+    this.session = null;
+    this.mode = 'captions';
     this.hint = null;
-    this.level = 0;
-    this.rec = null;
-    this.tries = 0;
-    this.words = ''; // (what the recogniser hears right now, for the keeper's own HUD only: never sent)
-    this.wordsAt = 0;
+    this.words = '';
   }
 
-  // The last words heard, while fresh (WORDS_MS), tail first when long; else ''.
-  interim(now) { return this.on && this.words && now - this.wordsAt < WORDS_MS ? this.words : ''; }
-  hearing(text) {
-    const words = String(text || '').trim().replace(/\s+/g, ' ');
-    if (words && this.captionsOnly) this.heard();
-    if (words) this.onWords(words); // render the complete line before shortening the meter label
-    this.words = words.length > WORDS_CHARS ? '…' + words.slice(-WORDS_CHARS) : words;
-    this.wordsAt = performance.now();
-  }
+  get on() { return !!this.session; }
+  get captionsOnly() { return this.mode === 'captions'; }
+  get level() { return this.mic.level; }
 
-  read(key) { try { return this.storage?.getItem(key); } catch { return null; } }
-  write(key, value) { try { value === null ? this.storage?.removeItem(key) : this.storage?.setItem(key, value); } catch {} }
+  allow(allowed) { this.allowed = !!allowed; if (!allowed) this.stop(); }
+  show(visible) { this.visible = !!visible; if (!visible) this.stop(); }
+  interim(now) { return this.on && now - this.wordsAt < WORDS_MS ? this.words : ''; }
 
-  get on() { return this.wanted && this.allowed && this.visible; }
-
-  // `/voice captions` displays speech for this session without arming asks.
   command(arg = '') {
-    if (!this.allowed) return 'Voice asks are for the keeper, signed in';
+    if (!this.allowed || !this.visible) return 'Voice requires the signed-in keeper';
     arg = arg.trim().toLowerCase();
-    const captions = arg === 'captions';
-    const toggle = !this.wanted;
-    if (this.on && captions !== this.captionsOnly) {
-      // Never reuse a partial transcript across caption and ticket modes.
-      this.wanted = false;
-      this.sync();
+    if (arg === 'off' || (!arg && this.on)) {
+      this.stop();
+      return 'Voice off';
     }
-    this.captionsOnly = captions;
-    if (captions) this.wanted = true;
-    else if (arg === 'cloud' || arg === 'local') {
-      this.cloud = arg === 'cloud';
-      this.write('rax:voice-cloud', this.cloud ? '1' : null);
-      this.wanted = true;
-    } else this.wanted = arg === 'on' ? true : arg === 'off' ? false : toggle;
-    this.write('rax:voice', this.wanted && !captions ? 'on' : null);
-    this.sync(true);
-    if (!this.wanted) return 'Voice off';
-    if (captions) return 'Live captions · Aesel requests off';
-    return this.native ? 'Voice on: say "aesel" and then what you want' :
-      this.cloud ? 'Voice on (your browser\'s speech service hears it): say "aesel" and then what you want' :
-        'Voice on: say "aesel" and then what you want';
+    if (!['', 'on', 'captions', 'cloud', 'local'].includes(arg)) return '/voice captions, on, local, cloud or off';
+    const mode = arg === 'cloud' || arg === 'captions' ? arg : 'local';
+    if (mode !== this.mode) this.stop();
+    this.mode = mode;
+    const name = this.captionsOnly ? 'Private captions' : mode === 'cloud' ? 'Aesel with browser speech service' : 'Aesel voice requests';
+    return name + (this.on ? ' on' : ' · Press M or tap the mic to start');
   }
 
-  allow(allowed) { if (this.allowed !== !!allowed) { this.allowed = !!allowed; this.sync(); } }
-  show(visible) { if (this.visible !== !!visible) { this.visible = !!visible; this.sync(); } }
+  toggle() {
+    if (this.on) return this.stop();
+    if (!this.allowed || !this.visible) return;
+    const session = this.session = new AbortController();
+    this.hint = 'waiting';
+    this.heard();
+    void this.start(session);
+  }
 
-  // gesture: called from a key press, when a browser may be asked to fetch its on-device model.
-  // The wake word was heard, or an ask sent: the idle wait starts again.
+  async start(session) {
+    const { signal } = session;
+    let feed;
+    const fail = hint => {
+      if (signal.aborted) return;
+      this.stop();
+      this.hint = hint;
+    };
+    try {
+      const input = await this.mic.open((samples, rate) => {
+        if (signal.aborted) return;
+        if (!this.captionsOnly) this.onSamples(samples, rate);
+        feed?.(samples);
+      }, () => fail('mic ended'));
+      if (signal.aborted) return;
+      this.hint = 'loading';
+      await this.recognize({
+        ...input, signal, cloud: this.mode === 'cloud',
+        onError: fail,
+        onLoading: () => {
+          if (signal.aborted) return;
+          feed = null;
+          this.hint = 'loading';
+        },
+        onReady: accept => {
+          if (signal.aborted) return;
+          feed = accept;
+          this.hint = null;
+        },
+        onWords: (text, final) => {
+          if (signal.aborted) return;
+          const line = String(text || '').trim().replace(/\s+/g, ' ');
+          if (line) {
+            this.words = line.length > WORDS_CHARS ? '…' + line.slice(-WORDS_CHARS) : line;
+            this.wordsAt = performance.now();
+            this.onWords(line);
+            if (this.captionsOnly) this.heard();
+          }
+          if (!this.captionsOnly) this.listener.hear(line, final);
+        },
+      });
+    } catch (error) {
+      fail(error.name === 'NotAllowedError' ? 'denied' : error.name === 'NotReadableError' ? 'busy' : 'unavailable');
+    }
+  }
+
   heard() {
     this.timers.clearTimeout(this.idle);
-    this.idle = this.on ? this.timers.setTimeout(() => this.sleep(), this.idleMs) : null;
-  }
-
-  sleep() {
-    this.idle = null;
-    if (!this.on) return;
-    this.wanted = false;
-    this.write('rax:voice', null);
-    this.sync();
-    this.onIdle();
-  }
-
-  sync(gesture = false) {
-    this.onChange(this.on, this.captionsOnly);
-    if (!this.on) {
-      this.timers.clearTimeout(this.idle);
-      this.idle = null;
-      this.words = '';
-      this.listener.discard();
-    } else if (!this.idle) this.heard();
-    if (this.native) {
-      this.native.hearAlways(this.on);
-      this.hint = this.on ? (this.captionsOnly ? 'captions' : 'say aesel') : null;
-      return;
-    }
-    if (this.on && !this.rec) void this.start(gesture);
-    else if (!this.on && this.rec) this.stop();
-    if (!this.on) this.hint = null;
-  }
-
-  // The Mac app's guess at what is being said (an `ac:caption` event).
-  caption({ text, final } = {}) {
-    if (!this.native || !this.on) return;
-    this.hearing(text);
-    if (!this.captionsOnly) this.listener.hear(text, !!final);
-  }
-
-  async start(gesture) {
-    const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-    if (!Recognition) { this.hint = 'no voice here'; return; }
-    const rec = this.rec = new Recognition();
-    const lang = 'en-US';
-    Object.assign(rec, { continuous: true, interimResults: true, lang, maxAlternatives: 1 });
-    let local = false;
-    if ('processLocally' in rec && typeof Recognition.available === 'function') {
-      const options = { langs: [lang], processLocally: true };
-      let state = await Recognition.available(options).catch(() => 'unavailable');
-      if ((state === 'downloadable' || state === 'downloading') && gesture && typeof Recognition.install === 'function') {
-        this.hint = 'voice loading';
-        state = await Recognition.install(options).then(ok => ok ? 'available' : 'unavailable').catch(() => 'unavailable');
-      }
-      if (state === 'available') { rec.processLocally = true; local = true; }
-      else if (state === 'downloadable' || state === 'downloading') this.hint = 'type /voice';
-    }
-    if (this.rec !== rec) return;
-    if (!local && (!this.cloud || this.captionsOnly)) {
-      this.rec = null;
-      this.hint = this.captionsOnly ? 'no local captions' : this.hint === 'type /voice' ? this.hint : 'voice: /voice cloud';
-      return;
-    }
-    rec.onresult = (e) => {
-      if (this.rec !== rec || !this.on) return;
-      let text = '';
-      for (const result of e.results) text += ' ' + (result[0]?.transcript || '');
-      this.hearing(text);
-      if (!this.captionsOnly) this.listener.hear(text);
-    };
-    rec.onerror = (e) => {
-      if (this.rec !== rec) return;
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.hint = 'mic denied'; this.wanted = false; }
-      else if (e.error === 'language-not-supported') { this.hint = 'voice: no english'; this.wanted = false; }
-    };
-    rec.onend = () => {
-      if (this.rec !== rec) return;
-      this.listener.end();
-      this.level = 0;
-      this.rec = null;
-      if (!this.on) return;
-      // (A recogniser stops itself after a while of quiet: begun again, more slowly if it keeps stopping at once.)
-      const wait = Math.min(8000, 250 * 2 ** this.tries++);
-      setTimeout(() => { if (this.on && !this.rec) void this.start(false); }, wait);
-    };
-    rec.onstart = () => { if (this.rec === rec) { this.tries = 0; this.hint = this.captionsOnly ? 'captions' : 'say aesel'; } };
-    try { rec.start(); } catch { this.rec = null; this.hint = 'voice failed'; }
+    if (this.on) this.idle = this.timers.setTimeout(() => { this.stop(); this.onIdle(); }, this.idleMs);
   }
 
   stop() {
-    const rec = this.rec;
-    this.rec = null;
-    this.level = 0;
-    try { rec?.abort(); } catch {}
+    const session = this.session;
+    this.session = null;
+    this.mode = 'captions';
+    this.hint = null;
+    if (!session) return;
+    session.abort();
+    this.mic.close();
+    this.timers.clearTimeout(this.idle);
+    this.listener.discard();
+    this.words = '';
+    this.onStop();
   }
 }
 

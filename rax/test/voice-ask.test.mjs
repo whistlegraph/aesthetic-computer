@@ -84,181 +84,131 @@ test('only printable words, and no more than a chat line', () => {
   assert(ask.length <= 130);
 });
 
-test('voice stays off until asked, is the keeper\'s alone, and listens through the Mac app where it can', () => {
-  const store = new Map(), always = [];
-  const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
-  const native = { hearAlways: on => always.push(on) };
-  const voice = new VoiceAsk({ listener: new WakeListener(), native, storage });
-  assert.equal(voice.on, false);
-  assert.match(voice.command(''), /keeper/);
-  assert.equal(voice.on, false);
+function voiceFixture() {
+  const { listener, got, pause } = setup();
+  const calls = [], timers = [], words = [], written = [];
+  const mic = {
+    open(samples, ended) {
+      calls.push('open');
+      Object.assign(this, { samples, ended });
+      return { track: {}, rate: 48000 };
+    },
+    close() { calls.push('closed'); },
+  };
+  const heard = [];
+  const voice = new VoiceAsk({
+    listener, mic,
+    recognize(options) { heard.push(options); options.onReady(); },
+    onWords: line => words.push(line),
+    onSamples: data => written.push(data),
+    onIdle: () => calls.push('idle'),
+    timers: {
+      setTimeout(fn, ms) { const timer = { fn, ms, live: true }; timers.push(timer); return timer; },
+      clearTimeout(timer) { if (timer) timer.live = false; },
+    },
+  });
+  const toggle = async () => { voice.toggle(); await Promise.resolve(); };
+  return { voice, toggle, got, pause, calls, mic, words, written, heard, live: () => timers.filter(t => t.live) };
+}
+
+test('identity, chat commands and visibility never open the mic', async () => {
+  const { voice, toggle, calls } = voiceFixture();
   assert.match(voice.command('cloud'), /keeper/);
-  assert.equal(store.size, 0);
+  await toggle();
   voice.allow(true);
-  assert.equal(voice.on, false);
-  voice.command('on');
-  assert.equal(voice.on, true);
-  assert.equal(store.get('rax:voice'), 'on');
-  assert.equal(always.at(-1), true);
+  for (const mode of ['', 'on', 'cloud', 'captions', 'local', 'off']) voice.command(mode);
   voice.show(false);
-  assert.equal(always.at(-1), false);
+  await toggle();
   voice.show(true);
-  assert.equal(voice.command('off'), 'Voice off');
-  assert.equal(always.at(-1), false);
-  assert.equal(store.has('rax:voice'), false);
-});
-
-test('a browser that cannot hear on the device waits for /voice cloud', async () => {
-  const started = [];
-  class Recognition { start() { started.push(this); } abort() {} }
-  globalThis.SpeechRecognition = Recognition;
-  try {
-    const voice = new VoiceAsk({ listener: new WakeListener(), storage: null });
-    voice.allow(true);
-    voice.command('on');
-    await new Promise(r => setImmediate(r));
-    assert.equal(started.length, 0);
-    assert.match(voice.hint, /cloud/);
-    voice.command('cloud');
-    await new Promise(r => setImmediate(r));
-    assert.equal(started.length, 1);
-    assert.equal(started[0].continuous, true);
-    voice.command('off');
-  } finally { delete globalThis.SpeechRecognition; }
-});
-
-test('an on-device recogniser is asked to hear on the device', async () => {
-  const started = [];
-  class Recognition {
-    processLocally = false;
-    static available = async ({ processLocally }) => processLocally ? 'available' : 'unavailable';
-    start() { started.push(this); }
-    abort() {}
-  }
-  globalThis.SpeechRecognition = Recognition;
-  try {
-    const voice = new VoiceAsk({ listener: new WakeListener(), storage: null });
-    voice.allow(true);
-    voice.command('on');
-    await new Promise(r => setImmediate(r));
-    assert.equal(started.length, 1);
-    assert.equal(started[0].processLocally, true);
-    voice.command('off');
-  } finally { delete globalThis.SpeechRecognition; }
-});
-
-test('listening ends by itself after IDLE_MS without the name, and /voice brings it back', () => {
-  const timers = [], always = [], idle = [];
-  const fake = { setTimeout: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clearTimeout: t => { if (t) t.live = false; } };
-  const live = () => timers.filter(t => t.live);
-  const voice = new VoiceAsk({ listener: new WakeListener(), native: { hearAlways: on => always.push(on) }, storage: null, timers: fake, onIdle: () => idle.push('idle') });
-  assert.equal(IDLE_MS, 10 * 60 * 1000);
-  voice.allow(true);
-  voice.command('on');
-  assert.deepEqual(live().map(t => t.ms), [IDLE_MS]);
-  voice.heard(); // ("aesel", or an ask sent: the wait starts again)
-  assert.equal(live().length, 1);
-  voice.show(false); // (hidden: nothing listens, nothing counts)
-  assert.equal(live().length, 0);
-  voice.show(true);
-  const [due] = live();
-  due.live = false;
-  due.fn();
-  assert.deepEqual(idle, ['idle']);
   assert.equal(voice.on, false);
-  assert.equal(always.at(-1), false);
-  assert.equal(live().length, 0);
-  assert.match(voice.command(''), /^Voice on/);
+  assert.deepEqual(calls, []);
+  await toggle();
   assert.equal(voice.on, true);
-  assert.equal(live().length, 1);
+  await toggle();
+  assert.deepEqual(calls, ['open', 'closed']);
 });
 
-test('the words being heard are kept for the HUD while fresh, tail only, and only while listening', () => {
-  const store = new Map([['rax:voice', 'on']]);
-  const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
-  const voice = new VoiceAsk({ listener: new WakeListener(), native: { hearAlways() {} }, storage });
-  voice.caption({ text: 'not yet listening' });
-  assert.equal(voice.interim(performance.now()), '');
+test('the toggle captions privately, without the wake listener, cloud service or tape', async () => {
+  const { voice, toggle, got, mic, words, written, heard, pause } = voiceFixture();
   voice.allow(true);
-  voice.caption({ text: '  so   what about  ' });
-  const at = voice.wordsAt;
-  assert.equal(voice.interim(at), 'so what about');
-  assert.equal(voice.interim(at + WORDS_MS), '');
-  voice.caption({ text: 'word '.repeat(30) });
+  await toggle();
+  const first = heard[0];
+  assert.equal(first.cloud, false);
+  first.onWords('  Aesel add   rain ', true);
+  mic.samples('sound');
+  pause();
+  assert.deepEqual(words, ['Aesel add rain']);
+  assert.equal(voice.interim(voice.wordsAt), 'Aesel add rain');
+  assert.equal(voice.interim(voice.wordsAt + WORDS_MS), '');
+  first.onWords('word '.repeat(30), false);
   assert.equal(voice.interim(voice.wordsAt).length, WORDS_CHARS + 1);
-  voice.command('off');
+  assert.deepEqual(got, []);
+  assert.deepEqual(written, []);
+  await toggle();
+  assert(first.signal.aborted);
+  first.onWords('late words', true);
+  assert.equal(words.length, 2);
   assert.equal(voice.interim(voice.wordsAt), '');
 });
 
-test('grant loss discards a partial request and its words before another session starts', () => {
-  const { listener, got, pause } = setup();
-  const voice = new VoiceAsk({ listener, native: { hearAlways() {} }, storage: null });
+test('switching modes discards unfinished requests and requires a fresh press', async () => {
+  const { voice, toggle, got, mic, heard, written, pause } = voiceFixture();
   voice.allow(true);
-  voice.command('on');
-  voice.caption({ text: 'easel open the' });
-  voice.allow(false);
-  voice.caption({ text: 'easel open the door', final: true });
-  pause();
-  voice.allow(true);
-  assert.equal(voice.interim(performance.now()), '');
-  assert.deepEqual(got, ['wake']);
-  voice.command('off');
-});
-
-test('an aborted browser recogniser cannot deliver or finish speech after revocation', async () => {
-  const { listener, got, pause } = setup();
-  class Recognition { start() {} abort() { this.onend(); } }
-  globalThis.SpeechRecognition = Recognition;
-  const voice = new VoiceAsk({ listener, storage: null });
-  try {
-    voice.allow(true);
-    voice.command('cloud');
-    const old = voice.rec;
-    old.onresult({ results: [[{ transcript: 'easel turn the' }]] });
-    voice.allow(false);
-    voice.allow(true);
-    old.onresult({ results: [[{ transcript: 'easel turn the sky pink' }]] });
-    old.onend();
-    pause();
-    assert.equal(voice.interim(performance.now()), '');
-    assert.deepEqual(got, ['wake']);
-  } finally { voice.command('off'); delete globalThis.SpeechRecognition; }
-});
-
-test('captions show spoken requests without arming the listener or saving the mode', () => {
-  const { listener, got, pause } = setup();
-  const words = [], recording = [], stored = new Map();
-  const storage = { getItem: k => stored.get(k), setItem: (k, v) => stored.set(k, v), removeItem: k => stored.delete(k) };
-  const voice = new VoiceAsk({ listener, native: { hearAlways() {} }, storage,
-    onWords: w => words.push(w), onChange: (on, captions) => recording.push(on && !captions) });
-  voice.allow(true);
+  voice.command('cloud');
+  await toggle();
+  assert(heard[0].cloud);
+  mic.samples('audio');
+  assert.deepEqual(written, ['audio']);
+  heard[0].onWords('Easel make the', false);
   voice.command('captions');
-  voice.caption({text:'Aesel add rain', final:true});
-  pause();
-  assert.deepEqual(words, ['Aesel add rain']);
-  assert.deepEqual(got, []);
-  assert(!recording.some(Boolean));
-  assert(!stored.has('rax:voice'));
-  voice.command('on');
-  assert.equal(recording.at(-1), true);
-  voice.caption({text:'Aesel make the'});
-  voice.command('captions');
-  pause();
-  assert.deepEqual(got, ['wake']);
-  assert.equal(recording.at(-1), false);
-  voice.command('');
   assert.equal(voice.on, false);
+  await toggle();
+  heard[0].onWords('Easel make the sky pink', true);
+  heard[1].onWords('Aesel add rain', true);
+  pause();
+  assert.equal(heard[1].cloud, false);
+  assert.deepEqual(got, ['wake']);
+  assert.equal(voice.command('off'), 'Voice off');
 });
 
-test('an old cloud preference cannot start a remote recogniser for captions', async () => {
-  class Recognition { start() { assert.fail('cloud started'); } }
-  globalThis.SpeechRecognition = Recognition;
-  const voice = new VoiceAsk({ listener: new WakeListener(), storage: {getItem:k=>k==='rax:voice-cloud'?'1':null} });
-  try {
+test('grant loss, track loss, hiding and speech errors stop capture without resuming', async () => {
+  for (const stop of [
+    ({ voice }) => voice.allow(false),
+    ({ mic }) => mic.ended(),
+    ({ voice }) => voice.show(false),
+    ({ heard }) => heard[0].onError('denied'),
+  ]) {
+    const f = voiceFixture();
+    const { voice, toggle, got, pause, heard, calls, live } = f;
     voice.allow(true);
-    voice.command('captions');
-    await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(voice.rec,null);
-    assert.equal(voice.hint,'no local captions');
-  } finally { voice.command('off'); delete globalThis.SpeechRecognition; }
+    voice.command('on');
+    await toggle();
+    heard[0].onWords('Aesel turn the', false);
+    stop(f);
+    voice.allow(true);
+    voice.show(true);
+    heard[0].onWords('Aesel turn the sky blue', true);
+    pause();
+    assert.equal(voice.on, false);
+    assert.equal(voice.captionsOnly, true);
+    assert.deepEqual(got, ['wake']);
+    assert.deepEqual(calls, ['open', 'closed']);
+    assert.deepEqual(live(), []);
+  }
+});
+
+test('the mic stops after ten idle minutes and a fresh press defaults to captions', async () => {
+  const { voice, toggle, calls, live } = voiceFixture();
+  voice.allow(true);
+  voice.command('on');
+  await toggle();
+  assert.equal(IDLE_MS, 600000);
+  voice.heard();
+  assert.deepEqual(live().map(t => t.ms), [IDLE_MS]);
+  live()[0].fn();
+  assert.deepEqual(calls, ['open', 'closed', 'idle']);
+  assert.equal(voice.on, false);
+  await toggle();
+  assert(voice.captionsOnly);
+  assert.equal(live().length, 1);
 });

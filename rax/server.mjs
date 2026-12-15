@@ -145,7 +145,7 @@ const assets = new Map([
     'paint',
     'project',
     'presentation',
-    'mic-meter', 'voice-ask', 'voice-tape', 'ask-word',
+    'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',
     'hop-preview',
     'net', 'movement-channel',
     'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'water-motion', 'lens-water', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',

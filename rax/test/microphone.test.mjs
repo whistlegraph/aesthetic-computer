@@ -47,21 +47,54 @@ test('physical capture requires this socket’s verified Jeffrey account', async
   }
 });
 
-test('meter and native speech deny by default, revocation stops late device grants',async t=>{
-  const meter=new MicMeter(), captions=[];
-  let requested=0, ended=0, give;
-  t.mock.method(globalThis,'navigator',()=>({mediaDevices:{getUserMedia:()=>{requested++;return new Promise(r=>{give=r;});}}}),{getter:true});
-  const original=globalThis.window;
-  globalThis.window={webkit:{messageHandlers:{acCaptions:{postMessage:m=>captions.push(m.on)}}}};
+test('closing while permission is pending stops a late stream and restores playback', async t => {
+  const meter = new MicMeter(), audioSession = { type: 'playback' };
+  let give, requested = 0, ended = 0;
+  const mediaDevices = { getUserMedia() { requested++; return new Promise(r => { give = r; }); } };
+  t.mock.method(globalThis, 'navigator', () => ({ mediaDevices, audioSession }), { getter: true });
+  const original = globalThis.AudioContext;
+  globalThis.AudioContext = class { state = 'running'; async close() {} };
   try {
-    meter.setVisible(true); await meter.start(); meter.talk(true);
-    assert.equal(requested,0); assert.deepEqual(captions,[]);
-    meter.setEnabled(true); meter.talk(true);
-    assert.equal(requested,1);
-    meter.setEnabled(false); meter.talk(true);
-    give({getTracks:()=>[{stop:()=>ended++}]}); await delay(0);
-    assert.deepEqual(captions,[true,false]); assert.equal(ended,1); assert.equal(meter.session,null);
-  } finally { if(original) globalThis.window=original; else delete globalThis.window; }
+    assert.equal(requested, 0);
+    const opening = meter.open(assert.fail, assert.fail);
+    assert.equal(requested, 1);
+    assert.equal(audioSession.type, 'play-and-record');
+    meter.close();
+    give({ getTracks: () => [{ stop: () => ended++ }] });
+    await opening;
+    assert.equal(ended, 1);
+    assert.equal(meter.session, null);
+    assert.equal(audioSession.type, 'playback');
+  } finally { if (original) globalThis.AudioContext = original; else delete globalThis.AudioContext; }
+});
+
+test('one source meters real samples, ignores stale callbacks and stops on track loss', async t => {
+  const track = new EventTarget(), meter = new MicMeter();
+  let ended = 0, frames = 0;
+  track.stop = () => ended++;
+  const getTracks = () => [track];
+  const mediaDevices = { getUserMedia: async () => ({ getTracks, getAudioTracks:getTracks }) };
+  t.mock.method(globalThis, 'navigator', () => ({ mediaDevices }), { getter: true });
+  const node = { connect: () => node, disconnect() {} }, original = globalThis.AudioContext;
+  globalThis.AudioContext = class {
+    state = 'running'; sampleRate = 48000;
+    createMediaStreamSource() { return node; }
+    createScriptProcessor() { return node; }
+    async close() {}
+  };
+  try {
+    assert.equal(meter.level, null);
+    const source = await meter.open(() => frames++, () => meter.close());
+    assert.equal(source.track, track);
+    const play = value => node.onaudioprocess({ inputBuffer:{ getChannelData:() => new Float32Array(1920).fill(value) } });
+    play(0); assert.equal(meter.level, 0);
+    play(.5); assert.equal(meter.level, 8);
+    play(0); assert.equal(meter.level, 0);
+    track.dispatchEvent(new Event('ended'));
+    play(.5); assert.equal(meter.level, null);
+    assert.equal(frames, 3);
+    assert.equal(ended, 1);
+  } finally { if (original) globalThis.AudioContext = original; else delete globalThis.AudioContext; }
 });
 
 test('FF1 sends a session grant only in its Authorization header and stops its stream on revoke',async t=>{

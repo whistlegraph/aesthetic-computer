@@ -36,21 +36,6 @@ test('a WAV never carries more than full scale, nor anything not a number', () =
   assert.deepEqual([0, 1, 2, 3].map(i => wav.getInt16(44 + i * 2, true)), [32767, -32768, 0, 0]);
 });
 
-test('the tape reads the meter\'s level from what it keeps, and none while shut', () => {
-  const tape = new VoiceTape();
-  assert.equal(tape.level, null);
-  tape.session = { context: { close: async () => {} } }; // (as if open)
-  tape.write(new Float32Array(48000 / 5), 48000);
-  assert.equal(tape.level, 0);
-  const tone = new Float32Array(48000 / 5).map((_, i) => 0.5 * Math.sin(i / 10));
-  tape.write(tone, 48000);
-  assert(tape.level >= 6, `level ${tape.level}`);
-  tape.write(new Float32Array(48000 / 5), 48000);
-  assert.equal(tape.level, 0);
-  tape.close();
-  assert.equal(tape.level, null);
-});
-
 test('closing the mic erases audio that could precede the next session’s wake word', () => {
   const tape = new VoiceTape();
   tape.write(new Float32Array(48001).fill(.7), 48000);

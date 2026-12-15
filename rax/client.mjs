@@ -57,7 +57,7 @@ import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { trackMotion } from './hop-preview.mjs';
-import { MicMeter, openFF1Mic } from './mic-meter.mjs';
+import { openFF1Mic } from './mic-meter.mjs';
 import { VoiceAsk, WakeListener, LiveSpeech, connectFF1Voice } from './voice-ask.mjs';
 import { VoiceTape } from './voice-tape.mjs';
 import { Prompt } from './prompt.mjs';
@@ -2897,7 +2897,7 @@ const agentSurface = createAgentSurface({
       half: half(), edges: aloft(room) ? [] : openEdges() || [], neighbours: park?.neighbours || null,
       said: chatLog.slice(-8).map((c) => ({ at: c.at, name: c.handle ? `@${c.handle}` : c.name || 'someone', text: c.text })),
       notice,
-      voice: voiceAsk?.on && !voiceAsk.captionsOnly ? { level: voiceTape.level, words: voiceAsk.interim(performance.now()) } : null, // (the hot mic's HUD readings)
+      voice: voiceAsk?.on && !voiceAsk.captionsOnly ? { level: voiceAsk.level, words: voiceAsk.interim(performance.now()) } : null,
     };
   },
   act: {
@@ -4116,7 +4116,7 @@ function connect(adopt = null) {
   };
 }
 
-let headsetTap = null, headsetTappedAt = -Infinity;
+let headsetTap = null, headsetTappedAt = -Infinity, micTap = null;
 canvas.addEventListener('click', (e) => {
   if (sightClick) {
     sightClick = false;
@@ -4869,6 +4869,13 @@ function trackScreenFinger(e, lift = false) {
 canvas.addEventListener('pointerdown', (e) => {
   if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
   sightClick = false;
+  if (e.isTrusted && e.button === 0 && !locked() && micAvailable() && view.micHit(e.offsetX, e.offsetY)) {
+    e.preventDefault();
+    if (micTap !== null) return;
+    micTap = e.pointerId;
+    captureFinger(e.pointerId);
+    return;
+  }
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return; // Activate on click for both mouse and touch.
   const sight = e.pointerType === 'mouse' && freeSight();
   if (overSight(sight, e.offsetX, e.offsetY)) {
@@ -4997,6 +5004,12 @@ function enablePhoneLook() {
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
+  if (micTap === e.pointerId) {
+    micTap = null;
+    sightClick = true;
+    if (e.isTrusted && !locked() && view.micHit(e.offsetX, e.offsetY)) toggleMic();
+    return;
+  }
   if (releaseChalkPointer(e.pointerId)) return;
   if (sightDrag?.id === e.pointerId) {
     const tap = !sightDrag.moved && freeSight(), previous = lastSightTap;
@@ -5030,6 +5043,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
+  if (micTap === e.pointerId) { micTap = null; return; }
   if (releaseChalkPointer(e.pointerId,true)) return;
   if (e.pointerId === reelPointer) { endReelPointer('ui:cancel-interactions'); return; }
   if (headsetTap?.id === e.pointerId) headsetTap = null;
@@ -5238,13 +5252,11 @@ document.addEventListener('keydown', (e) => {
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
   if (e.key === '?' && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) cribOpen = !cribOpen; return; }
-  if (macMic?.enabled && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
-      e.code === 'KeyM' && !e.shiftKey && !e.ctrlKey && !e.metaKey && (!e.altKey || voiceAsk?.native)) {
+  if (e.code === 'KeyM' && micAvailable() && !typing() && !dock && !radial.open && !chalkMode &&
+      !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (e.defaultPrevented || e.isComposing || e.target?.isContentEditable || e.target?.matches?.('input, textarea, select')) return;
     e.preventDefault();
-    if (!e.repeat) {
-      if (e.altKey) voiceCommand(voiceAsk.on && voiceAsk.captionsOnly ? '/voice off' : '/voice captions');
-      else { micTalkAt = performance.now(); macMic.talk(true); }
-    }
+    if (e.isTrusted && !e.repeat) toggleMic();
     return;
   }
   if (watchingDeath() && e.code === 'Space' && !typing()) {
@@ -5480,12 +5492,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyX' && !e.repeat && !typing() && !chalkMode) keyXPressed = true;
   if (e.code === 'KeyC' && !e.repeat && !typing() && !chalkMode && skating()) flipQueued = true;
 });
-let micTalkAt = 0; // (when M went down, while it is held)
 document.addEventListener('keyup', (e) => {
-  if (e.code === 'KeyM' && micTalkAt) {
-    micTalkAt = 0;
-    macMic?.talk(false);
-  }
   // ⌨️ A key the piece was given goes up in the piece (wherever the eye is by then).
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
@@ -6535,12 +6542,8 @@ function takeBody() {
 // 🔋 The machine's battery, where the browser tells it (Chrome does; Safari and the Mac app's web view do not): shown on your line of the HUD.
 let battery = null;
 const volumeHud = new VolumeHud();
-const macDesktop = /\bAestheticMac\b/.test(navigator.userAgent) ||
-  (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2);
-const macMic = macDesktop && !ff1Player ? new MicMeter() : null;
 let micGrant = null, micEvents = null, micLevel = null, micPageHidden = false;
-// 🎙️ Hands-free Aesel (voice-ask.mjs): `/voice` in chat, for the keeper. "aesel …" and a pause makes an ask,
-// and its recording (voice-tape.mjs) is posted once the room grants it (`ask-tape`).
+// Private captions and hands-free requests share one explicit mic switch.
 const aeselNote = text => { chatLog = [...chatLog, { at: performance.now(), room, handle: null, name: 'Aesel', seat: -1, text }].slice(-8); };
 let voiceCaption = null, askTape = null;
 const liveSpeech = new LiveSpeech();
@@ -6566,27 +6569,28 @@ if (ff1Player && !secondPlayer) Object.defineProperty(window, 'raxFF1Voice', {
     ask: ask => submitVoiceAsk(ask),
   }),
 });
-const voiceTape = ff1Player ? null : new VoiceTape({ stream: () => macMic?.session?.stream || null });
+let voiceTape = null;
 const voiceAsk = ff1Player ? null : new VoiceAsk({
-  native: macMic && window.webkit?.messageHandlers?.acCaptions ? macMic : null,
-  onWords: showMicWords,
-  onChange: (on, captionsOnly) => {
-    if (on && !captionsOnly) void voiceTape.open();
-    else { voiceTape.close(); liveSpeech.clear(); voiceCaption = null; }
+  onWords: text => liveSpeech.hear(text),
+  onSamples: (samples, rate) => (voiceTape ??= new VoiceTape()).write(samples, rate),
+  onStop: () => {
+    voiceTape?.close(); voiceTape = null;
+    if (liveSpeech.line) announceEpisode(null);
+    liveSpeech.clear(); voiceCaption = null;
   },
-  onIdle: () => { sfx.aeselSleep(); voiceCaption = null; aeselNote('Voice off (idle)'); },
+  onIdle: () => { sfx.aeselSleep(); aeselNote('Voice off (idle)'); },
   listener: new WakeListener({
-    onWake: () => { voiceAsk.heard(); sfx.aeselHeard(); voiceTape.mark(); voiceCaption = { text: 'aesel', until: performance.now() + 8000 }; },
+    onWake: () => { voiceAsk.heard(); sfx.aeselHeard(); (voiceTape ??= new VoiceTape()).mark(); voiceCaption = { text: 'aesel', until: performance.now() + 8000 }; },
     onHeard: ask => { voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 8000 }; },
     onAsk: ask => {
       voiceAsk.heard();
       sfx.aeselTaken();
       voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 3000 };
-      const taken = voiceTape.take();
+      const taken = voiceTape?.take();
       askTape = taken && { ...taken, tape: Math.random().toString(36).slice(2, 12), until: performance.now() + 20000 };
       submitVoiceAsk(ask, askTape?.tape);
     },
-    onCancel: () => { sfx.aeselLetGo(); voiceTape.take(); voiceCaption = null; },
+    onCancel: () => { sfx.aeselLetGo(); voiceTape?.take(); voiceCaption = null; },
   }),
 });
 function postAskTape({ tape, id, grant }) {
@@ -6605,64 +6609,55 @@ function voiceCommand(text) {
   return true;
 }
 function setMicIdentity(member) {
-  // A handle can follow a player across rooms. Only the current socket's
-  // private grant enables the meter, push-to-talk, recognition and recording.
+  // A handle alone isn't proof. The private grant belongs to this connection.
   const grant = member?.signedIn === true && member.handle?.toLowerCase() === 'jeffrey'
     && typeof member.micGrant === 'string' && member.micGrant || null;
   if (micGrant === grant) return;
   micGrant = null;
-  voiceAsk?.allow(false);
+  syncMic();
   askTape = null;
-  macMic?.setEnabled(false);
-  micEvents?.close(); micEvents = null;
-  micTalkAt = 0; micLevel = null; liveSpeech.clear(); ff1Listening = false;
   micGrant = grant;
   syncMic();
-  voiceAsk?.allow(!!grant);
 }
 const micVisible = () => !!micGrant && sheetOpen && sheetShown && !document.hidden && !micPageHidden;
-// The native Rax frame may verify this session with its own server before opening the microphone.
-Object.defineProperty(window, 'raxMicrophoneGrant', {value: () => micVisible() ? micGrant : null});
+const micAvailable = () => micVisible() && !!(voiceAsk || ff1Mixer);
+const micOn = () => !!(voiceAsk?.on || micEvents);
+// The app checks this grant before allowing the page to use its audio input.
+// FF1's separately operated headset helper verifies its own session.
+Object.defineProperty(window, 'raxMicrophoneGrant', {value: () => micVisible() && (ff1Player || micOn()) ? micGrant : null});
 window.addEventListener('storage', e => {
   if (!micGrant || (e.key !== null && e.key !== 'session-aesthetic' && !e.key.startsWith('@@auth0spajs@@'))) return;
   if (e.oldValue === e.newValue && e.key !== null) return;
   setMicIdentity(null);
   ws?.close(4000, 'account changed');
 });
-function syncMic() {
-  const visible = micVisible();
-  voiceAsk?.show(visible);
-  macMic?.setVisible(visible);
-  if (macMic && macMic.enabled !== !!micGrant) macMic.setEnabled(!!micGrant);
-  if (!visible) {
-    micTalkAt = 0;
-    micEvents?.close(); micEvents = null;
-    micLevel = null; liveSpeech.clear(); ff1Listening = false;
-  } else if (ff1Mixer && !micEvents) {
-    micEvents = openFF1Mic(micGrant, level => { micLevel = level; }, acceptCaption);
+function toggleMic() {
+  if (!micAvailable()) return;
+  if (voiceAsk) return voiceAsk.toggle();
+  if (micEvents) {
+    micEvents.close(); micEvents = null;
+    micLevel = null; liveSpeech.clear();
+  } else {
+    micEvents = openFF1Mic(micGrant, level => { micLevel = level; }, ({ text }) => liveSpeech.hear(text));
   }
 }
-function showMicWords(text) {
-  if (micVisible() && typeof text === 'string' && text.trim()) liveSpeech.hear(text);
+function syncMic() {
+  const visible = micVisible();
+  voiceAsk?.allow(!!micGrant);
+  voiceAsk?.show(visible);
+  if (micAvailable()) {
+    canvas.setAttribute('aria-keyshortcuts', 'M');
+    canvas.setAttribute('aria-description', 'Press M or tap the microphone to toggle live captions.');
+  } else {
+    canvas.removeAttribute('aria-keyshortcuts');
+    canvas.removeAttribute('aria-description');
+  }
+  if (!visible) {
+    micTap = null;
+    micEvents?.close(); micEvents = null;
+    micLevel = null; liveSpeech.clear(); ff1Listening = false;
+  }
 }
-function acceptCaption(detail) {
-  if (voiceAsk?.native && voiceAsk.on) voiceAsk.caption(detail);
-  else showMicWords(detail?.text); // push-to-talk and FF1 mixer captions
-}
-window.addEventListener('ac:caption', ({detail}) => acceptCaption(detail));
-// The Mac app delivers recognition to the main web view. In the prompt
-// the game is a same-origin child, so listen on the host while shown.
-if (hosted && voiceAsk?.native) {
-  const parent = sameOriginHost();
-  const receive = ({detail}) => {
-    if (micVisible() && macMic.captionsOn) acceptCaption(detail);
-  };
-  const attach = () => parent?.addEventListener('ac:caption', receive);
-  attach();
-  window.addEventListener('pageshow', attach);
-  window.addEventListener('pagehide', () => parent?.removeEventListener('ac:caption', receive));
-}
-window.addEventListener('blur', () => { if (micTalkAt) { micTalkAt = 0; macMic?.talk(false); } });
 window.addEventListener('pagehide', () => { micPageHidden = true; syncMic(); });
 window.addEventListener('pageshow', () => { micPageHidden = false; syncMic(); });
 document.addEventListener('visibilitychange', syncMic);
@@ -8983,10 +8978,11 @@ function step(now, xr) {
     worldPosition: hudPosition(here, body ? lift : 0, sky),
     battery,
     outputVolume,
-    // (Hot: the keeper's meter shown, or /voice listening, whose tape reads the same level from what it keeps.)
-    micLevel: voiceAsk?.on ? Math.max(voiceTape.level ?? 0, micVisible() && macMic ? macMic.read(now) : 0) : !micVisible() ? null : macMic ? macMic.read(now) : micLevel,
+    micToggle: micAvailable() ? micOn() : null,
+    micLevel: micVisible() ? voiceAsk?.level ?? micLevel : null,
     micInterim: micVox || voiceCaption && now < voiceCaption.until ? null : voiceAsk?.interim(now) || null,
-    micHint: (micVisible() && ff1Listening && 'Aesel') || (micVisible() && macMic?.hint) || voiceAsk?.hint || (macMic?.talking && 'listening') || null,
+    micHint: voiceAsk?.hint,
+    micMode: ff1Listening ? 'local' : voiceAsk?.mode,
     droneBoost: manualFlight ? boostPressure : 0,
     droneChase: chaseMix,
     micCaption: !micVox && voiceCaption && now < voiceCaption.until ? voiceCaption.text : null,
@@ -9205,7 +9201,6 @@ function changeSheet(open, live = false) {
     entryView = null;
     if (wristControls()) stowDeck();
     if (dock) comeOut();
-    if (micTalkAt) { micTalkAt = 0; macMic?.talk(false); }
     chat.open = cribOpen = false;
     chalkMode = null;
     tapWalk = tapShot = null;
