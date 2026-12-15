@@ -86,6 +86,19 @@ test("apps sits immediately left of the release ticker and yields when crowded",
   assert.equal(cramped.btn.btn.disabled, true);
 });
 
+test("the apple clears the badge outline and the label, even while pressed", () => {
+  const btn = new TextButtonSmall("apps");
+  for (const state of [{}, { over: true }, { down: true }]) {
+    Object.assign(btn.btn, state);
+    const { $, claim } = paint({ macAppBtn: btn });
+    const apple = $.rects.filter(r => r.w === 1 && r.h === 1 && r.x < claim.x + 11);
+    const xs = apple.map(r => r.x - claim.x);
+    const ys = apple.map(r => r.y - claim.y);
+    assert.deepEqual([Math.min(...xs), Math.max(...xs)], [3, 8]);
+    assert.deepEqual([Math.min(...ys), Math.max(...ys)], [2, claim.h - 3]);
+  }
+});
+
 test("a mouse proves a desktop; a finger, a pencil or a wheel does not", () => {
   const seen = (device) => {
     let repaints = 0;
