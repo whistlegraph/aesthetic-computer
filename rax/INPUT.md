@@ -237,7 +237,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
 | wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
 | Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. Map shows your heading and distance to the roof edge. The $ tab restores builds. |
-| Screen (gone into) | Left stick looks around. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT step between screens. On the tabletop radio, DUP and DDOWN select a station and A or RT tunes it. |
+| Screen (gone into) | Left stick looks around. In Bell Garden it walks the character instead. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT step between screens. On the tabletop radio, DUP and DDOWN select a station and A or RT tunes it. |
 | Build ring | Right stick points. A adds a choice. B undoes. X submits the choices. |
 | Chalk mode | RT held draws. X builds. B cancels. |
 | Flat scheme (`bop`) | Left stick left and right walks. A or stick up jumps. Stick down ducks. |

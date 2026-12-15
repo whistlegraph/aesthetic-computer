@@ -212,7 +212,7 @@ const assets = new Map([
     'panel', // 🖼️ world panels, and the pieces on them
     'dock', // 🖥️ going in to a screen: its sums
     'pieces/keypad',
-    'pieces/asks', 'pieces/pool-panel',
+    'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel',
     'pieces/tower-dial',
     'ac-piece', // 🧩 real AC disks on world panels
     'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
@@ -240,6 +240,14 @@ const assets = new Map([
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
   ['/tablet-voice.mjs', ['tablet-voice.mjs','text/javascript']],
+  // The garden uses the same installed engine and sandbox as the AC player.
+  ...['format', 'engine-runtime', 'screen-fx', 'webgpu-scene'].map(name =>
+    [`/oskie/${name}.mjs`, [`../system/public/oskie/${name}.mjs`, 'text/javascript']]),
+  ['/oskie/examples/bell-garden.oskie', ['../system/public/oskie/examples/bell-garden.oskie', 'application/vnd.aesthetic.oskie+json']],
+  ...['oskiewar-engine.js','scene3d.mjs','scene3d-webgl.mjs','oskiewar-sfx.mjs'].map(name =>
+    [`/oskie/engine/${name}`, [`../xbox/live/${name}`, 'text/javascript']]),
+  ['/oskie/engine/ComicRelief-Regular.woff2', ['../system/public/papers.aesthetic.computer/foundry/fonts/ComicRelief-Regular.woff2', 'font/woff2']],
+  ['/sfx/dojo-punch.wav', ['../xbox/live/sfx/dojo-punch.wav','audio/wav']],
   ['/tape-strings.mjs', ['../system/public/aesthetic.computer/lib/pitch-string.mjs','text/javascript']],
   ['/scratch-physics.mjs', ['../system/public/aesthetic.computer/lib/scratch-physics.mjs','text/javascript']],
   ['/tape-stretch.mjs', ['../system/public/aesthetic.computer/lib/sound/tape-stretch.mjs','text/javascript']],

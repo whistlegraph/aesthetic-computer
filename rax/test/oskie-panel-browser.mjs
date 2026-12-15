@@ -1,0 +1,100 @@
+// Run directly with the installed Oskiewar product and the bare Origin bowl.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+import { STAGE } from '../world.mjs';
+import { OSKIE_PANEL } from '../bowl-walk.mjs';
+import { starterEngineGame } from '../../system/public/oskie/format.mjs';
+
+const stateDir = await mkdtemp(join(tmpdir(),'rax-oskie-'));
+const app = createRaxServer({stateDir, guests:false, listHandles:async () => []});
+let browser;
+try {
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  const base = 'http://127.0.0.1:' + app.server.address().port;
+  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
+    args:['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader']});
+  const page = await browser.newPage({viewport:{width:1080,height:720}});
+  const errors = [], files = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.text().startsWith('Oskie panel:')) errors.push(m.text()); });
+  page.on('response', r => {
+    if (r.url().includes('/oskie/')) files.push([new URL(r.url()).pathname,r.status()]);
+  });
+  const capture = (name,clip) => process.env.ART_CAPTURE && page.screenshot({path:process.env.ART_CAPTURE+'.'+name+'.png',clip});
+  await page.goto(base+'/?debug&film&gl=1&room='+STAGE);
+  await page.waitForFunction(() => window.raxDebug?.().panels.includes('oskie-panel'));
+  const {x,y,z} = OSKIE_PANEL;
+  await page.evaluate(({x,y,z}) => {
+    raxSfx.wake();
+    window.notes = [];
+    const voice = raxSfx.voice.bind(raxSfx);
+    raxSfx.voice = (hz,seconds,options) => {
+      if (options?.place?.x === x) notes.push(hz);
+      return voice(hz,seconds,options);
+    };
+    window.aim = setInterval(() => raxLook({x:x-2.3, y:y-.1, z:z+.4,yaw:90,pitch:0}),16);
+  },{x,y,z});
+  await page.waitForFunction(() => raxDebug().focus === 'panel:oskie-panel');
+  const iframe = await page.waitForSelector('iframe[title="Bell garden"]',{state:'attached'});
+  assert.equal(await iframe.getAttribute('sandbox'),'allow-scripts');
+  const game = await iframe.contentFrame();
+  await game.waitForFunction(() => document.querySelector('canvas')?.getContext('2d').getImageData(128,180,1,1).data[1]>50,
+    null,{polling:100});
+  assert.ok(files.some(([path,status]) => path.endsWith('/bell-garden.oskie') && status === 200));
+  assert.ok(files.some(([path,status]) => path.endsWith('/oskiewar-engine.js') && status === 200));
+  assert.ok(!files.some(([path]) => path.includes('fight')));
+  await capture('wall',{x:295,y:185,width:570,height:415});
+  await page.evaluate(() => clearInterval(aim));
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => raxDebug().dock?.id === 'panel:oskie-panel' && raxDebug().dock.t === 1);
+  await capture('garden');
+  const before = await page.evaluate(() => raxDebug().inside.ink);
+  await page.keyboard.down('w');
+  await page.waitForFunction(() => notes.length, null, {timeout:8000});
+  await page.keyboard.up('w');
+  await page.waitForFunction(() => !raxDebug().inside.keys.length);
+  assert.deepEqual(await page.evaluate(() => notes),[330]);
+  assert.notEqual(await page.evaluate(() => raxDebug().inside.ink),before);
+  await capture('ring');
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:695,y:330}]});
+  await game.waitForFunction(() => window.__oskiewarTouch.pointer.down &&
+    window.__oskiewarTouch.pointer.x > 540,null,{polling:50,timeout:4000});
+  await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await game.waitForFunction(() => !window.__oskiewarTouch.pointer.down,null,{polling:50,timeout:4000});
+  await touch.detach();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !raxDebug().dock);
+  assert.ok(await page.evaluate(() => !raxDebug().inside && raxDebug().sheetOpen));
+  // A second cartridge checks that rendering and input belong to the runtime.
+  await page.route('**/oskie/examples/bell-garden.oskie', route => route.fulfill({json:starterEngineGame()}));
+  await page.goto(base+'/~bell-garden?debug&film&gl=1');
+  await page.waitForFunction(() => window.raxDebug?.().dock?.t === 1 && raxDebug().inside?.id === 'oskie-panel');
+  assert.equal(await page.evaluate(() => raxDebug().room),STAGE);
+  const second = await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached'});
+  const wheel = await second.contentFrame();
+  await wheel.waitForFunction(() => document.querySelector('canvas')?.getContext('2d').getImageData(128,10,1,1).data[2]===49,
+    null,{polling:100});
+  await capture('wheel');
+  await page.keyboard.down('ArrowRight');
+  await wheel.waitForFunction(() => window.__oskiewarKeys.has('ArrowRight'),null,{polling:50});
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('[');
+  await page.waitForFunction(() => raxDebug().dock?.id === 'panel:pool-panel' && raxDebug().dock.t>.25);
+  const frozen = await wheel.evaluate(() => document.querySelector('canvas').toDataURL());
+  await page.waitForFunction(() => raxDebug().dock.t === 1);
+  assert.equal(await wheel.evaluate(() => document.querySelector('canvas').toDataURL()),frozen);
+  assert.deepEqual(errors,[]);
+  console.log('Bell Garden, spatial note, escape, direct entry, second .oskie and pause passed.');
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(stateDir,{recursive:true,force:true});
+}

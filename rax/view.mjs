@@ -22,7 +22,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { drawWalk, handrailMesh, poolFaces, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
+import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
@@ -1060,7 +1060,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // The bowl reserves +4 in raw U so elevated marble decks retain their own finish.
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
-  let tileMesh, dialFace, returnStones;
+  let tileMesh, returnStones;
+  const stoneScreens = new Map([
+    ['pool-panel', {face:'dial', hz:20}],
+    ['oskie-panel', {face:'oskie', hz:30}],
+  ]);
+  for (const stone of stoneScreens.values()) {
+    const name = 'pool-' + stone.face;
+    stone.key = keyOf('fn:' + name + ':256');
+    const paint = (pixels,w,h) => {
+      const p = stone.panel;
+      if (!p || (p.frame === stone.frame && pixels === stone.pixels)) return false;
+      stone.pixels = pixels;
+      stone.frame = p.frame;
+      if (p.cols === w && p.rows === h) pixels.set(p.pixels);
+      else carryPixels(p.pixels,p.cols,p.rows,pixels,w,h);
+    };
+    paint.hz = () => stone.hz;
+    textures.register(name, paint);
+  }
   const drawCovers = stoneCover(flagstoneMaterial);
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, handrail = true) =>
     model((whole) => {
@@ -1079,10 +1097,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           tiles.face(a,b,c);
           faces.face(a,b,c,panel);
         });
-        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace, bankInset: bowl && POOL_INSET, socket: bowl && SERVE });
+        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, socket: bowl && SERVE });
         if (tiles) {
           tileMesh = tiles.mesh();
-          dialFace = screen(model(({ tri }) => faces.dial(tri, dialKey)));
+          for (const stone of stoneScreens.values())
+            stone.mesh = screen(model(({ tri }) => faces[stone.face](tri, stone.key)));
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
@@ -2411,18 +2430,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tri(point(rings[4], i), point(rings[4], i + 1), [0, 0, -.039 + excursion], 0xb7c4c8);
     }
   }));
-  const dialKey = keyOf('fn:pool-dial:256');
-  let dialPanel, dialFrame = -1, dialPixels;
-  const paintDial = (pixels,w,h) => {
-    if (!dialPanel || (dialPanel.frame === dialFrame && pixels === dialPixels)) return false;
-    dialPixels = pixels;
-    dialFrame = dialPanel.frame;
-    const {pixels:src,cols,rows} = dialPanel;
-    if (cols === w && rows === h) pixels.set(src);
-    else carryPixels(src,cols,rows,pixels,w,h);
-  };
-  paintDial.hz = () => 20;
-  textures.register('pool-dial', paintDial);
   const poolGrille = model(({ box, small }) => {
     small('POOL', 0, 2.88, -.05, .078, 0x68efff);
     for (let i=0; i<4; i++) box(0, -2.65-i*.19, -.05, 1.57, .07, .05, 0x37455c);
@@ -4750,7 +4757,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sky = [...rgb(orbit === 1 ? PALETTES[paletteFor()].sky : today ? today.horizon : PALETTES[paletteName].sky), 1];
     targetRinged = false;
     const ringTarget = (id) => { const on = !!lensNow && !!projector.marks && !!id && focusObject?.id === id; if (on) targetRinged = true; return on; };
-    dialPanel = panels.find(p => p.id === 'pool-panel');
+    for (const [id,stone] of stoneScreens) stone.panel = panels.find(p => p.id === id);
     // The wireframe samples no textures. Keep their last frames for re-entry.
     if (!blueprint) textures.tick(performance.now());
     if (pendingGridSize) {
@@ -8044,7 +8051,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // row in the hand in use (2026-11-08).
       const mine = focusObject && focusObject.owner === owner;
       const screenHint = docked && focusObject
-        ? [named(focusObject),
+        ? focusObject.id === 'panel:oskie-panel'
+          ? [named(focusObject), input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [B] leave' : '{w}{a}{s}{d} or arrows to walk'].join('\n')
+          : [named(focusObject),
             ...(input === 'touch' ? [focusObject.panel ? 'tap: pat' : 'leave'] : [
               ...(pad ? ['[LS] look / [L3] 2x zoom'] : []),
               pad ? '[RS] point / [A] or [RT] pat' : focusObject.panel ? '{enter} or click: pat' : '',
@@ -11920,8 +11929,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const p of panels) {
       const yaw = ((p.yaw || 0) * Math.PI) / 180;
       const pitch = ((p.pitch || 0) * Math.PI) / 180;
-      const stoneRadio = p.id === 'pool-panel';
-      if (stoneRadio && poolSurface !== 'asks') {
+      const stone = stoneScreens.get(p.id);
+      if (p.id === 'pool-panel' && poolSurface !== 'asks') {
         const {x,y,z} = POOL_SPEAKER;
         const scale = .078, rise = 1.8*scale;
         draw(poolGrille, x, y, z, yaw, pitch, scale);
@@ -11930,13 +11939,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const {up} = panelAxes(p);
         draw(speakerCones[16], x+rise*up[0], y+rise*up[1], z+rise*up[2], yaw, pitch, 2.45*scale);
       }
-      if (stoneRadio) {
-        if (dialFace && textures.resolve(dialKey) >= 0) draw(dialFace,0,0,0);
+      if (stone) {
+        if (stone.mesh && textures.resolve(stone.key) >= 0) draw(stone.mesh,0,0,0);
         if (scenery) scenery.panels.push({id:p.id,x:p.x,y:p.y,z:p.z,cols:p.cols});
       } else if (!p.texturedFace) {
         let kept = panelModels.get(p.id);
         if (!kept) panelModels.set(p.id, (kept = { frame: -1 }));
-        const glass = p.id !== 'pool-panel' && (p.label || p.id === 'car-pad')
+        const glass = p.label || p.id === 'car-pad'
           ? glassAt(eye, p.x, p.y, p.z, yaw, p.w, today?.horizon ?? PALETTES[paletteName].sky, p.id, zoom) : null;
         const distance = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) / zoom;
         const tier = screenDetail(distance * SCREEN_SPAN / p.w, { level: qualityLevel, cols: kept.tier });
@@ -11953,14 +11962,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           kept.cols = cols;
           kept.face = gridModel(cols === p.cols ? p.pixels : kept.pixels, cols, rows, p.w, p.h, -p.h / 2, glass);
         }
-        if (p.id !== 'pool-panel') {
-          kept.slab ||= model(({ box }) => box(0, 0, 0.004 + p.deep / 2, p.w + 0.06, p.h + 0.06, p.deep, 0x2a2d3a, 0x22252f, 0x2a2d3a));
-          draw(kept.slab, p.x, p.y, p.z, yaw, pitch);
-        }
+        kept.slab ||= model(({ box }) => box(0, 0, 0.004 + p.deep / 2, p.w + 0.06, p.h + 0.06, p.deep, 0x2a2d3a, 0x22252f, 0x2a2d3a));
+        draw(kept.slab, p.x, p.y, p.z, yaw, pitch);
         draw(kept.face, p.x, p.y, p.z, yaw, pitch);
         if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       }
       if (p.texturedFace || !p.cursor || pointerSource === 'touch') continue;
+      if (p.id === 'oskie-panel' && (!p.contains(p.cursor.x,p.cursor.y) ||
+        (!p.cursor.down && p.cursor.x === p.cols/2 && p.cursor.y === p.rows/2))) continue;
       // The mouse: AC's one software cursor (lib/cursor-shape.mjs, the same mark a pad's stick moves on the prompt's paper), laid on the panel's own pixels a hair proud of the face: a soft dab of light, and over it a dot and four arms on their shadow; closed up and yellow while pressed.
       const cell = p.w / p.cols, row = p.h / p.rows, mx = Math.floor(p.cursor.x), my = Math.floor(p.cursor.y);
       // (Nothing here is see-through, so the glow is mixed into the panel's own pixels under it: lib/cursor-shape.mjs cursorOver. One face a pixel, a hair proud of the glass.)

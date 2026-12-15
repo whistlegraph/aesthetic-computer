@@ -10,9 +10,10 @@ export const FIGHT_FILE = "oskiewar-fight.js";
 export const engineFilesFor = (manifest = {}) =>
   manifest.mode === "overlay" && !manifest.inside?.length ? [...engineFiles, FIGHT_FILE] : engineFiles;
 const loaded = new Map();
-export async function loadEngineSources(manifest) {
-  return Object.fromEntries(await Promise.all(engineFilesFor(manifest).map(async name => {
-    if (!loaded.has(name)) loaded.set(name, fetch("/oskie/engine/" + name, {credentials: "omit"}).then(response => {
+export async function loadEngineSources(manifest, {panel = false} = {}) {
+  const files = engineFilesFor(manifest).filter(name => !panel || name !== "oskiewar-sfx.mjs");
+  return Object.fromEntries(await Promise.all(files.map(async name => {
+    if (!loaded.has(name)) loaded.set(name, fetch(new URL("./engine/" + name, import.meta.url), {credentials: "omit"}).then(response => {
       if (!response.ok) throw Error("Could not load Oskiewar engine: " + name);
       return name.endsWith(".woff2") ? response.arrayBuffer() : response.text();
     }).catch(error => { loaded.delete(name); throw error; }));
@@ -33,7 +34,12 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
     if (event.source !== parent || event.data?.type !== "start" || port || !event.ports[0]) return;
     port = event.ports[0];
     try {
-      const {bundle: game, engineSources} = event.data;
+      const {bundle: game, engineSources, panel} = event.data;
+      // A world panel is clocked by its host. Only the active screen gets
+      // controls, and its sound goes back through the world's own mixer.
+      let panelPad;
+      const sounds = [];
+      const cue = (...args) => { if (sounds.length < 32) sounds.push(args); };
       const pixelScale = event.data.pixelScale === 2 ? 2 : 1;
       // 🔑 Who is playing: a handle and its colours, or nobody. The page holds
       // the sign-in; only the name comes in here, never a token.
@@ -48,7 +54,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       // Match the face whose advances api.textWidth uses. Load before boot so
       // even the first frame has the same metrics as the original browser host.
       const font = new FontFace("Comic Relief", engineSources["ComicRelief-Regular.woff2"]);
-      const {createOskiewarSfx} = await import(blob(engineSources["oskiewar-sfx.mjs"]));
+      const {createOskiewarSfx} = panel ? {} : await import(blob(engineSources["oskiewar-sfx.mjs"]));
       await font.load();
       if (leaving) return;
       document.fonts.add(font);
@@ -56,7 +62,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none;image-rendering:pixelated";
       document.body.style.cssText = "margin:0;overflow:hidden;background:#080c16";
       document.body.append(canvas);
-      const output = canvas.getContext("2d");
+      const output = canvas.getContext("2d", {willReadFrequently: !!panel});
       let surface;
       const backdrop = new OffscreenCanvas(1, 1), ctx = backdrop.getContext("2d");
       const textSurface = new OffscreenCanvas(1, 1);
@@ -65,7 +71,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       const profile = event.data.profile === true;
       const requestedFx=game.files["screen-effect.txt"]?.text?.trim();
       const effect=["sonar","refraction","phosphor","satin"].includes(requestedFx) ? requestedFx : null;
-      if (event.data.renderer === "webgpu" || (effect && event.data.renderer !== "webgl2")) {
+      if (!panel && (event.data.renderer === "webgpu" || (effect && event.data.renderer !== "webgl2"))) {
         try {
           const {OskiewarScene3D} = await import(sceneURL);
           surface = effect ? document.createElement("canvas") : new OffscreenCanvas(1, 1);
@@ -101,22 +107,23 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         renderer.destroy(); fallback(); resize();
       });
       let view, time = 0, ticks = 0, paints = 0, audio;
-      const sfx = createOskiewarSfx({closeContext: true});
+      const sfx = panel ? null : createOskiewarSfx({closeContext: true});
       addEventListener("pagehide", () => {
         renderer.destroy();
         renderer.gl?.getExtension("WEBGL_lose_context")?.loseContext();
         for (const layer of [canvas, surface, backdrop, textSurface]) layer.width = 0;
-        sfx.destroy();
+        sfx?.destroy();
         if (audio && audio.state !== "closed") void audio.close();
       }, {once: true});
       function resize() {
-        view = {width: 1080 * innerWidth / Math.max(1, innerHeight), height: 1080};
+        const width = panel?.width || innerWidth, height = panel?.height || innerHeight;
+        view = {width: 1080 * width / Math.max(1, height), height: 1080};
         // The display's own pixels (a 1920 ceiling and CSS pixels drew a 2560
         // screen soft), within a budget of about 2560 × 1600.
         const css = Math.max(1, innerWidth) * Math.max(1, innerHeight);
-        const scale = Math.min((devicePixelRatio || 1) / pixelScale, Math.sqrt(4096000 / css));
-        canvas.width = Math.max(1, Math.round(innerWidth * scale));
-        canvas.height = Math.max(1, Math.round(innerHeight * scale));
+        const scale = panel ? 1 : Math.min((devicePixelRatio || 1) / pixelScale, Math.sqrt(4096000 / css));
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
         output.imageSmoothingEnabled = false;
         surface.width = canvas.width; surface.height = canvas.height;
         if (!direct) {
@@ -127,26 +134,29 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         textContext.setTransform(canvas.width / view.width, 0, 0, canvas.height / 1080, 0, 0);
         renderer.setLogicalSize(view.width, 1080);
       }
-      resize(); addEventListener("resize", resize);
+      resize();
+      if (!panel) addEventListener("resize", resize);
       globalThis.__oskiewarKeys = new Set();
       globalThis.__oskiewarTouch = {pointer: {x: 0, y: 0, active: false, down: false}};
-      addEventListener("keydown", event => {
-        if (concert && /^(Digit[1-3]|Key[RGH])$/.test(event.code)) {
-          if (!event.repeat) port.postMessage({type:"fx-key",code:event.code});
-          event.preventDefault(); return;
-        }
-        globalThis.__oskiewarKeys.add(event.code);
-        if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) event.preventDefault();
-      });
-      addEventListener("keyup", event => globalThis.__oskiewarKeys.delete(event.code));
-      addEventListener("blur", () => { globalThis.__oskiewarKeys.clear(); globalThis.__oskiewarTouch.pointer.down = false; });
-      for (const name of ["pointerdown", "pointerup", "pointermove", "pointercancel"]) canvas.addEventListener(name, event => {
-        const p = globalThis.__oskiewarTouch.pointer;
-        Object.assign(p, {x: event.clientX / innerHeight * 1080, y: event.clientY / innerHeight * 1080, active: true});
-        if (name !== "pointermove") p.down = name === "pointerdown";
-      });
-      const unlockAudio = () => { audio ||= new AudioContext(); void audio.resume(); void sfx.unlock(); };
-      addEventListener("pointerdown", unlockAudio); addEventListener("keydown", unlockAudio);
+      if (!panel) {
+        addEventListener("keydown", event => {
+          if (concert && /^(Digit[1-3]|Key[RGH])$/.test(event.code)) {
+            if (!event.repeat) port.postMessage({type:"fx-key",code:event.code});
+            event.preventDefault(); return;
+          }
+          globalThis.__oskiewarKeys.add(event.code);
+          if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) event.preventDefault();
+        });
+        addEventListener("keyup", event => globalThis.__oskiewarKeys.delete(event.code));
+        addEventListener("blur", () => { globalThis.__oskiewarKeys.clear(); globalThis.__oskiewarTouch.pointer.down = false; });
+        for (const name of ["pointerdown", "pointerup", "pointermove", "pointercancel"]) canvas.addEventListener(name, event => {
+          const p = globalThis.__oskiewarTouch.pointer;
+          Object.assign(p, {x: event.clientX / innerHeight * 1080, y: event.clientY / innerHeight * 1080, active: true});
+          if (name !== "pointermove") p.down = name === "pointerdown";
+        });
+        const unlockAudio = () => { audio ||= new AudioContext(); void audio.resume(); void sfx.unlock(); };
+        addEventListener("pointerdown", unlockAudio); addEventListener("keydown", unlockAudio);
+      }
       const tone = (frequency, seconds = .12, volume = .05, pan = 0) => {
         if (!audio || !Number.isFinite(frequency)) return;
         const osc = audio.createOscillator(), gain = audio.createGain(), stereo = audio.createStereoPanner();
@@ -175,7 +185,8 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       const buttons = ["A", "B", "X", "Y", "LeftShoulder", "RightShoulder", "LeftTrigger", "RightTrigger", "View", "Menu", "LeftStick", "RightStick", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
       const pad = (index = 0) => {
         let raw;
-        try { raw = navigator.getGamepads()[index]; } catch {}
+        if (panel && index === 0 && panelPad) return panelPad;
+        if (!panel) try { raw = navigator.getGamepads()[index]; } catch {}
         if (raw) return {connected: true, down: raw.buttons.flatMap((b, i) => b.pressed ? [buttons[i]] : []), leftX: raw.axes[0] || 0, leftY: -(raw.axes[1] || 0), rightX: raw.axes[2] || 0, rightY: -(raw.axes[3] || 0)};
         return {connected: index === 0, down: index ? [] : [...globalThis.__oskiewarKeys].map(k => ({KeyW:"ArrowUp",KeyA:"ArrowLeft",KeyS:"ArrowDown",KeyD:"ArrowRight",KeyJ:"X",KeyK:"A",KeyI:"Y",Space:"B",Enter:"A",Escape:"Menu",Tab:"View"})[k] || k), leftX:0,leftY:0,rightX:0,rightY:0};
       };
@@ -183,6 +194,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       // whose index is inside this list (couch versus); an empty list kept
       // every fight one player against the dummy.
       const controllers = () => {
+        if (panel) return panelPad ? [{index:0, name:"Panel", connected:true}] : [];
         try { return [...navigator.getGamepads()].filter(Boolean).map(raw => ({index: raw.index, name: raw.id, connected: true})); }
         catch { return []; }
       };
@@ -190,21 +202,40 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       const box = (x,y,w,h,r,g,b) => {if (direct) return; ctx.fillStyle=rgb(r,g,b);ctx.fillRect(x,y,w,h);};
       const write = (text,x,y,size=32,r,g,b) => {
         hasText = true;
+        // A shaped screen can bring corner text into its visible area.
+        const safe = panel?.safe;
+        if (safe) {
+          const zoom = safe.scale;
+          if (x > view.width * safe.right) x = view.width * safe.right - (view.width - x)*zoom;
+          else if (x < view.width * safe.left) x = view.width * safe.left + x*zoom;
+          if (y < 1080 * safe.top) y = 1080 * safe.top + y*zoom;
+          else if (y > 1080 * safe.bottom) y = 1080 * safe.bottom - (1080-y)*zoom;
+          size *= zoom;
+          textContext.shadowColor = "#102634";
+          textContext.shadowBlur = 2;
+          textContext.strokeStyle = "#102634";
+          textContext.lineWidth = 10;
+          textContext.lineJoin = "round";
+          textContext.shadowOffsetY = 1;
+        }
         textContext.fillStyle=rgb(r,g,b);
         textContext.font=`${size}px "Comic Relief"`;
         textContext.textBaseline="alphabetic";
         const sx=canvas.width/view.width, sy=canvas.height/1080;
         // Original host baseline and multiline spacing (font ascent: 2160/2048).
-        String(text).split("\n").forEach((line,i) => textContext.fillText(line,
-          Math.round(x*sx)/sx, Math.round((y+size*2160/2048+i*size*1.15)*sy)/sy));
+        String(text).split("\n").forEach((line,i) => {
+          const left = Math.round(x*sx)/sx, baseline = Math.round((y+size*2160/2048+i*size*1.15)*sy)/sy;
+          if (safe) textContext.strokeText(line,left,baseline);
+          textContext.fillText(line,left,baseline);
+        });
       };
       const host = {
         runtime: () => ({monotonicUs: time * 1e6, unixMs: Date.now(), simCount: ticks, paintCount: paints, renderAlpha: 1}),
         gamepad: pad, controllers, capabilities: () => ({platform:"web",inputFamily:"keyboard"}), telemetry:noOp,
-        gameSignal:sfx.signal, saveReplay:async()=>false, publishLive:noOp, analytics:noOp,
+        gameSignal:sfx?.signal || noOp, saveReplay:async()=>false, publishLive:noOp, analytics:noOp,
         ac:()=>({fighters:[],player:account ? {handle:account.handle,colors:account.colors || [],anonymous:false} : {handle:"",colors:[],anonymous:true},moodHandle:"",mood:"",source:"oskie"}),
-        drum:sfx.drum,
-        synth:tone, oscillator:noOp, oscillatorStop:noOp, skateAudio:noOp,
+        drum:panel ? (...args) => cue("drum", ...args) : sfx.drum,
+        synth:panel ? (...args) => cue("tone", ...args) : tone, oscillator:noOp, oscillatorStop:noOp, skateAudio:noOp,
         wipe:(r,g,b)=> concert ? box(0,0,view.width,1080,8+r*.13,4+g*.065,13+b*.15) : box(0,0,view.width,1080,r,g,b), box,
         line:(x,y,x2,y2,width,r,g,b)=>{if (direct) return; ctx.strokeStyle=rgb(r,g,b);ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();},
         triangle:(x,y,x2,y2,x3,y3,r,g,b)=>{if (direct) return; ctx.fillStyle=rgb(r,g,b);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineTo(x3,y3);ctx.fill();},
@@ -222,7 +253,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       piece.boot();
       if (piece.fault()) throw Error(piece.fault());
       running = true;
-      let previous = performance.now(), accumulator = 0;
+      let previous = panel ? 0 : performance.now(), accumulator = 0;
       let cued = event.data.cue === true;
       let sampleStart, sampleFrames = 0, renderMs = 0;
       let capturePending = false;
@@ -265,6 +296,11 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
             output.drawImage(surface, 0, 0);
             if (hasText) output.drawImage(textSurface, 0, 0);
           }
+          if (panel) {
+            const pixels = output.getImageData(0, 0, canvas.width, canvas.height).data;
+            port.postMessage({type:"pixels", pixels, sounds:sounds.splice(0)}, [pixels.buffer]);
+            return;
+          }
           if (capturePending) {
             capturePending = false;
             void capture();
@@ -291,6 +327,15 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         } catch (error) { report(error); }
       }
       port.onmessage = async ({data}) => {
+        if (panel) {
+          if (data.type !== "step" || !running) return;
+          globalThis.__oskiewarKeys.clear();
+          for (const key of data.keys) globalThis.__oskiewarKeys.add(key);
+          Object.assign(globalThis.__oskiewarTouch.pointer, data.pointer);
+          panelPad = data.pad;
+          frame(previous + data.elapsed);
+          return;
+        }
         if (concert && (data.type === "audio" || data.type === "play") && data.audio) {
           const a = data.audio;
           if ([a.low,a.high,a.peak,a.sampleTime,a.received,a.graphTime,a.outputAt,a.frame].every(Number.isFinite))
@@ -314,7 +359,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
           if (cued) frame(performance.now());
         } else await capture();
       };
-      requestAnimationFrame(frame);
+      if (!panel) requestAnimationFrame(frame);
       port.postMessage({type:"ready"});
     } catch (error) { report(error); }
   });

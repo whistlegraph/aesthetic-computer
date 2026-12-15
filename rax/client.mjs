@@ -43,7 +43,8 @@ import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
-import { WALK, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
+import { oskiePiece } from './pieces/oskie-panel.mjs';
+import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -160,7 +161,10 @@ const consoleMode = query.has('console') ? query.get('console') !== '0' : (windo
 // 🧊 A cube of the lattice is asked for by its numbers (rax.ac/~1,0,-2, ~2:0,0,0: lattice.mjs) and becomes its room key.
 const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a finger, not a mouse
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
-const requestedRoom = cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
+// The address lands at a screen in Origin. Keep the same room and seat.
+const gardenAddress = 'bell-garden';
+let visitGarden = askedRoom === gardenAddress;
+const requestedRoom = visitGarden ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
 try {
@@ -382,7 +386,15 @@ const pool = poolPiece({
   },
 });
 const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Panel', piece:pool, ...POOL_PANEL, crisp:true });
-poolPanel.hidden = true;
+const garden = oskiePiece({
+  url:new URL('./oskie/examples/bell-garden.oskie', import.meta.url), title:'Bell Garden',
+  face:OSKIE_PANEL, sound:() => sfx,
+  safe:{left:.23,right:.62,top:.1,bottom:.78,scale:1.75},
+});
+const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
+const bankPanels = [poolPanel,gardenPanel];
+poolPanel.hidden = gardenPanel.hidden = true;
+window.addEventListener('pagehide', () => gardenPanel.leave());
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
 // 🧩 Real AC pieces in the yard, to try them in the world: two `bleep`s side
 // by side on the lobby's front, west of the door, each under a sign that says
@@ -2299,7 +2311,7 @@ const airBefore = (face, most) => {
   const out = direction((face.yaw || 0) + 180, face.pitch || 0), side = direction((face.yaw || 0) + 90);
   // The rail stands beyond the old square room's wall. Check the actual
   // bowl and its solids on the way out from this face and on the way in.
-  const clear = face === poolPanel
+  const clear = bankPanels.includes(face)
     ? origin => surfaceHit(origin, out, most, solids(), (snapshot?.tick || 0) / HZ, half(), null, platformSlab(), fixedBoxes())?.t ?? most
     : origin => airFrom(origin, out, most);
   return Math.min(...[-0.3, 0, 0.3].map((k) => clear({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y + out.y * .12, z: face.z + out.z * 0.12 + side.z * face.w * k }))) + 0.12;
@@ -2458,7 +2470,7 @@ function carry(elapsed, now, turned) {
       x: dock.returnEye.x + player.x - dock.bodyAt.x, y: dock.returnEye.y + player.y - dock.bodyAt.y,
       z: dock.returnEye.z + player.z - dock.bodyAt.z } : dock.from;
     dock.eye = glide(from, dock.to, e);
-    const looking = dock.way > 0 && !typing() && !radial.open && !chalkMode;
+    const looking = dock.face !== gardenPanel && dock.way > 0 && !typing() && !radial.open && !chalkMode;
     const spring = 1 - Math.exp(-dt * 12);
     dock.peekX += ((looking ? gamepad.right : 0) - dock.peekX) * spring;
     dock.peekY += ((looking ? gamepad.fwd : 0) - dock.peekY) * spring;
@@ -2913,6 +2925,8 @@ function placePath() {
   return ONE_ROOM && room === PLAZA ? `/rax~${PLAZA_WORD}` : inWorld(room) ? '/rax/' : `/rax~${room}`;
 }
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false) {
+  visitGarden = to === gardenAddress;
+  if (visitGarden) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
   // 🚶 The body goes on between the two rooms (held): it keeps walking by its
@@ -3242,7 +3256,7 @@ function unseat(keepMotion = false, keepPicture = false) {
 // down from the spawn until the server supplies the first pose.
 let entryView = null;
 const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
-  !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
+  !visitGarden && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function connect(adopt = null) {
   setMicIdentity(null);
   bootMark('connect');
@@ -5258,7 +5272,8 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyZ' && (e.metaKey || e.ctrlKey || e.altKey)) return;
   // The focused piece receives the other keys. Escape leaves and Tab opens the prompt.
   const inside = keyPanel();
-  if (inside && !INSIDE_KEYS.has(e.code) && !e.metaKey && !e.ctrlKey) {
+  const cycleGarden = inside === gardenPanel && (e.code === 'BracketLeft' || e.code === 'BracketRight');
+  if (inside && !cycleGarden && !INSIDE_KEYS.has(e.code) && !e.metaKey && !e.ctrlKey) {
     e.preventDefault();
     pieceKeys.set(e.code, { panel: inside, key: e.key });
     inside.key('down', e);
@@ -8299,7 +8314,7 @@ function step(now, xr) {
     const ray = sight ? view.aimRay(sight.x, sight.y, true) : view.aimForward();
     const origin = ray ? view.aimOrigin() || aimer : aimer;
     const dir = ray || direction(yaw, pitch);
-    let nearest = !poolPanel.hidden && panelHit(poolPanel, origin, dir, 60)
+    let nearest = bankPanels.some(p => !p.hidden && panelHit(p, origin, dir, 60))
       ? surfaceHit(origin, dir, 60, [], 0, half(), null, platformSlab())?.t ?? 60
       : wallDistance(origin, dir, 60, [], 0, half());
     for (const box of objectBoxes(solids(), worldTime)) {
@@ -8644,7 +8659,18 @@ function step(now, xr) {
   carPad.y = CAR_PAD.y + lift;
   const orbit = orbitStep();
   const miniature = orbit >= 0.94;
-  poolPanel.hidden = miniature || !atPool();
+  const hideBank = miniature || !atPool();
+  if (hideBank && !gardenPanel.hidden) gardenPanel.leave();
+  poolPanel.hidden = gardenPanel.hidden = hideBank;
+  if (!hideBank && sheetOpen && !document.hidden && !down) {
+    if (visitGarden && sheetShown && connected && snapshot && !joining() && !watchOnly && !held && !typing()) {
+      selectTarget('panel:oskie-panel');
+      if (dock?.face === gardenPanel) visitGarden = false;
+    }
+    const at = displayed || freecam;
+    const near = Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
+    garden.tick(now,near,keyPanel() === gardenPanel && padFocused,gardenPanel.pen,pads.length ? gamepad : null);
+  }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
@@ -9150,6 +9176,7 @@ function changeSheet(open, live = false) {
   if (!open || opening) setFreeCursor(false);
   if (!open) {
     sheetShown = false;
+    visitGarden = false;
     addressVisit = null;
     entryView = null;
     if (wristControls()) stowDeck();

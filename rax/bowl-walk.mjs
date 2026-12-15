@@ -8,56 +8,56 @@
 // (world.mjs roofBoxes), where each thing lies (object-store.mjs) and what is
 // drawn (view.mjs buildArena).
 import { TOWER_TRAMPOLINE } from './trampoline.mjs';
+import { panelAxes } from './panel.mjs';
 import { flagstones } from './flagstones.mjs';
 import { bowlHeight, BOWL_SIDES, BOWL_COURT } from './skate-bowl.mjs';
 
 const half = TOWER_TRAMPOLINE.half; // (world.mjs STAGE_HALF: the round roof's radius)
 // `railAt`: the rail's circle, a hand in from the deck's edge. `cells` and `posts`: how many boxes the deck and the rail are (a ring cannot be one box).
 export const WALK = Object.freeze({ inner: half, outer: half + 2.4, y: bowlHeight(half, 0, half), thick: .22, rail: 1, railAt: half + 2.15, cells: 192, posts: 256 });
-// The controls sit just ahead of a whole east-bank stone. Keep the same
-// plane for pointing, the speaker, and the image under them.
-const panelWidth = .78, yaw = 87.4, pitch = 16;
-const a = yaw*Math.PI/180, tilt = pitch*Math.PI/180;
-const along = d => ({ x:13.333 - d*Math.cos(a), y:3.12, z:.62 + d*Math.sin(a) });
-export const POOL_SPEAKER = Object.freeze(along(panelWidth/2));
-export const POOL_INSET = Object.freeze({ i:11, k:0, ...along(0), depth:.012,
-  across:[Math.cos(a), 0, -Math.sin(a)],
-  up:[Math.sin(a)*Math.sin(tilt), Math.cos(tilt), Math.cos(a)*Math.sin(tilt)],
-  normal:[Math.sin(a)*Math.cos(tilt), -Math.sin(tilt), Math.cos(a)*Math.cos(tilt)] });
-// One atlas covers the whole inset. The same outline drives the controls,
-// pointer mask and the mesh, including the split edges along the bank.
-const origin = along(.06);
-const [ux,uy,uz] = POOL_INSET.up;
-export const POOL_PANEL = Object.freeze({
-  x:origin.x-.12*ux, y:origin.y-.12*uy, z:origin.z-.12*uz, yaw,pitch,
-  w:1.66, h:1.66, cols:256, rows:256, contains:poolContains,
-});
-function panelUV(p) {
-  const {x,y,z,w,h} = POOL_PANEL;
-  const dot = axis => (p[0]-x)*axis[0]+(p[1]-y)*axis[1]+(p[2]-z)*axis[2];
-  return [.5-dot(POOL_INSET.across)/w,.5-dot(POOL_INSET.up)/h];
-}
-let spans;
-export function poolSpan(y) {
-  if (!spans) {
-    const edges = [];
-    flagstones(half,(x,z)=>bowlHeight(x,z,half), {
-      court:BOWL_COURT, onlyCell:POOL_INSET, bankInset:POOL_INSET,
-      bankFace(_,b,c) { edges.push([panelUV(b),panelUV(c)]); },
-    });
-    spans = Array.from({length:256},(_,row) => {
-      const t = (row+.5)/256, xs = [];
-      for (const [[a,b],[c,d]] of edges)
-        if ((b>t)!==(d>t)) xs.push(256*(a+(c-a)*(t-b)/(d-b)));
-      return xs.length ? [Math.ceil(Math.min(...xs)),Math.floor(Math.max(...xs))] : [0,0];
-    });
+// One plane per stone. The inner triangles, texture and pointer all follow
+// the same split edges. Leave the original bevel and grout around each game.
+function stoneScreen(i, k, at, yaw, pitch, width, right = 0, rise = 0) {
+  const {across, up, through:normal} = panelAxes({yaw,pitch});
+  const inset = Object.freeze({i,k,...at,depth:.012,across,up,normal});
+  const [x,y,z] = [at.x,at.y,at.z].map((n,j) => n - right*across[j] + rise*up[j]);
+  const cols = 256, rows = 256;
+  const uv = p => {
+    const dot = axis => (p[0]-x)*axis[0]+(p[1]-y)*axis[1]+(p[2]-z)*axis[2];
+    return [.5-dot(across)/width,.5-dot(up)/width];
+  };
+  let spans;
+  function span(y) {
+    if (!spans) {
+      const edges = [];
+      flagstones(half,(x,z)=>bowlHeight(x,z,half), {
+        court:BOWL_COURT, onlyCell:inset, bankInset:inset,
+        bankFace(_,b,c) { edges.push([uv(b),uv(c)]); },
+      });
+      spans = Array.from({length:rows},(_,row) => {
+        const t = (row+.5)/rows, xs = [];
+        for (const [[a,b],[c,d]] of edges)
+          if ((b>t)!==(d>t)) xs.push(cols*(a+(c-a)*(t-b)/(d-b)));
+        return xs.length ? [Math.ceil(Math.min(...xs)),Math.floor(Math.max(...xs))] : [0,0];
+      });
+    }
+    return spans[Math.floor(y)];
   }
-  return spans[Math.floor(y)];
+  function contains(x,y) {
+    const bounds = span(y);
+    return !!bounds && x >= bounds[0] && x < bounds[1];
+  }
+  const panel = Object.freeze({x,y,z,yaw,pitch,w:width,h:width,cols,rows,contains,span});
+  return {inset,panel,uv,span};
 }
-function poolContains(x,y) {
-  const span = poolSpan(y);
-  return !!span && x >= span[0] && x < span[1];
-}
+const radio = stoneScreen(11,0,{x:13.333,y:3.12,z:.62},87.4,16,1.66,.06,-.12);
+const garden = stoneScreen(11,-1,{x:13.38,y:3.4,z:-.75},93.2,14,1.6);
+export const {inset:POOL_INSET, panel:POOL_PANEL, span:poolSpan} = radio;
+export const {inset:OSKIE_INSET, panel:OSKIE_PANEL} = garden;
+export const BANK_INSETS = Object.freeze([POOL_INSET, OSKIE_INSET]);
+export const POOL_SPEAKER = Object.freeze({
+  x:POOL_INSET.x-.39*POOL_INSET.across[0], y:POOL_INSET.y, z:POOL_INSET.z-.39*POOL_INSET.across[2],
+});
 // (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
 export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
 // What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.
@@ -214,9 +214,9 @@ export function handrailMesh(model, metal, tint) {
 // Receive the inner triangles used by bankGlass. Select by centre so a
 // picture never cuts through a stone, and leave the bevels unpainted.
 export function poolFaces() {
-  const gallery = [], radio = [];
+  const gallery = [], faces = new Map(BANK_INSETS.map(inset => [inset, []]));
   function face(a,b,c,panel) {
-    if (panel === POOL_INSET) radio.push([a,b,c]);
+    if (faces.has(panel)) faces.get(panel).push([a,b,c]);
     else if (a[2] < -11 && Math.abs(a[0]) <= 2.2 && a[1] >= .6 && a[1] <= 3.5)
       gallery.push([a,b,c]);
   }
@@ -241,14 +241,13 @@ export function poolFaces() {
       tri(...points,0xffffff,{texture,uv:corners.map(uv)});
     }
   }
-  function dial(tri, texture) {
-    const {normal} = POOL_INSET;
-    for (const corners of radio) {
-      const points = corners.map(p => p.map((v,i) => v-POOL_INSET.depth/2*normal[i]));
-      tri(...points,0xffffff,{texture,uv:corners.map(panelUV)});
+  const glass = ({inset,uv}) => (tri, texture) => {
+    for (const corners of faces.get(inset)) {
+      const points = corners.map(p => p.map((v,i) => v-inset.depth/2*inset.normal[i]));
+      tri(...points,0xffffff,{texture,uv:corners.map(uv)});
     }
-  }
-  return {face,mural,dial};
+  };
+  return {face,mural,dial:glass(radio),oskie:glass(garden)};
 }
 
 // Rectangular stencils, including the west-bank sign, also cover bevels.

@@ -62,6 +62,7 @@ export function flagstoneGroundShader(wgsl) {
 // colorAt(i, k) and bankInset address a stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
 export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset, socket, onlyCell } = {}) {
+  const insets = Array.isArray(bankInset) ? bankInset : bankInset ? [bankInset] : [];
   // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
   const N = 400, rs = [], ss = [];
   let s = 0, py = heightAt(0, 0);
@@ -148,7 +149,7 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
       continue;
     }
     const f = .84 + .26 * hash(seed.i, seed.k, 3), warm = .97 + .06 * hash(seed.i, seed.k, 4);
-    const panel = bankInset && seed.i === bankInset.i && seed.k === bankInset.k ? bankInset : null;
+    const panel = insets.find(p => seed.i === p.i && seed.k === p.k) ?? null;
     const base = shade(panel?.color ?? colorAt?.(seed.i, seed.k) ?? stone ?? mineral(seed.i, seed.k), f), middle = shade(base, 1.025), edge = shade(base, .72);
     const tinted = (c) => { const r = Math.min(255, Math.round(((c >> 16) & 255) * warm)); return (r << 16) | (c & 0xffff); };
     const mid = tinted(middle), rimInk = tinted(edge), face = tinted(base);
