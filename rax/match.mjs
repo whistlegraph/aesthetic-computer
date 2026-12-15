@@ -581,7 +581,12 @@ export class Match {
   setObjects(list = []) {
     if (this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
     this.tapeObjects = list;
-    if (this.wristMode === 'pickup') list = [...list, { id:'bowl-wrist', item:'wrist', house:true, x:4, z:4 }];
+    if (this.wristMode === 'pickup') {
+      const pads = [[4,4], [-4,4], [-4,-4], [4,-4]];
+      list = [...list, ...pads.map(([x,z], i) => ({
+        id: i ? 'bowl-wrist-' + i : 'bowl-wrist', item:'wrist', house:true, x, z,
+      }))];
+    }
     this.objects = list.filter((o) => !o.item);
     // One box around each target's parts: what a round, a poke or a throw meets.
     this.targets = list.filter((o) => o.target && !o.item).map((o) => {
@@ -644,7 +649,7 @@ export class Match {
   // 🦋 The bag on a body's back (wings.mjs): apart from the hand, so a body holds a gun and wears wings at once. 🎧 And a pair of headphones on its head (phones.mjs), one of each kind a body. (`kind`: which; none, either.)
   hasWrist(seat) {
     return !!this.seats[seat]?.player.alive && (this.wristMode === 'attached' ||
-      (this.wristMode === 'pickup' && this.items.get('bowl-wrist')?.wearer === seat));
+      (this.wristMode === 'pickup' && !!this.worn(seat, 'wrist')));
   }
   worn(seat, kind) {
     for (const it of this.items.values()) if (it.wearer === seat && seat >= 0 && (!kind || it.kind === kind)) return it;
@@ -657,7 +662,10 @@ export class Match {
       vx: -f.x * 1.5 + (p.vx || 0) * 0.5, vy: 1, vz: -f.z * 1.5 + (p.vz || 0) * 0.5, spin: 0 });
     it.cool[p.seat] = this.tick + HZ;
     if (head) { delete p.phones; delete p.loud; }
-    else if (it.kind === 'wrist') delete p.raxRadio;
+    else if (it.kind === 'wrist') {
+      delete p.raxRadio;
+      it.droppedBy = p.seat;
+    }
     else if (it.kind === 'wings') { delete p.wings; endWings(p); }
   }
   // …and shot: a round through the wings, or a blast by them, takes a hit off them. At none the bag is ruined: worn, dropped or picked up again, it neither flaps nor glides (until it goes back to its place on the roof and is mended).
@@ -1606,17 +1614,22 @@ export class Match {
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
+          // A dropped wrist can land inside its owner's reach. Step away before reclaiming it.
+          if (it.kind === 'wrist' && it.droppedBy === q.seat) {
+            if (Math.hypot(q.x-it.x, q.z-it.z) < 1.5) continue;
+            delete it.droppedBy;
+          }
           if (!q.alive || (bag ? this.worn(q.seat, it.kind) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
           // Reach floating paint and chalk from the waterline as well as from below.
           const paintTool = it.kind === 'spraypaint' || waveArt(it);
           const diving = this.slab?.ship && q.swimming && !q.seaTicks;
           if ((it.kind === 'wrist' || paintTool) && ((!q.onGround && !diving) || (q.bike && !(paintTool && canRideAndPaint(q))))) continue;
-          const swimming = diving && paintTool;
+          const swimming = diving && (paintTool || it.kind === 'wrist');
           if (swimming) {
             if (it.y < q.y - CFG.eyeHeight - PICKUP.under || it.y > q.y + PICKUP.under) continue;
           } else if ((raised || it.kind === 'wrist' || paintTool) && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
-          if (Math.hypot(q.x - it.x, q.z - it.z) < (swimming ? 1.5 : PICKUP.reach)) {
-            if (it.kind === 'wrist') it.wearer = q.seat;
+          if (Math.hypot(q.x - it.x, q.z - it.z) < (swimming || it.kind === 'wrist' ? 1.5 : PICKUP.reach)) {
+            if (it.kind === 'wrist') { it.wearer = q.seat; delete it.droppedBy; }
             else if (it.kind === 'phones') { it.wearer = q.seat; q.phones = it.tint; }
             else if (bag) { it.wearer = q.seat; q.wings = it.hp; }
             else it.holder = q.seat;

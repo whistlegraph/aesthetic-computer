@@ -20,6 +20,10 @@ npm run rax
 
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
+Walk up to one of the four [`$pax`](https://aesthetic.computer/$pax) drones in the bowl to wear it. Tab opens the screen, V switches cameras and X drops the drone with empty hands. Step away before picking it up again.
+
+Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs` to publish a revision under the original KidLisp code as a child. The bowl keeps the original tag and renders the checked-in shape.
+
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
 The server also serves the guide at `/manual.json`. At the AC prompt, type

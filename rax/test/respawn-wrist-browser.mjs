@@ -9,6 +9,7 @@ import { createRaxServer } from '../server.mjs';
 import { HZ, STAGE } from '../world.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-respawn-'));
+process.env.RAX_BOWL_WRIST='attached';
 const room = createRaxServer({ stateDir: dir, guests: true });
 await room.ready;
 room.server.listen(0, '127.0.0.1');

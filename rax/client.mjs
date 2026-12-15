@@ -711,39 +711,10 @@ let weather = null, localForecast = null, weatherSecond = -1;
 // 🛫 The idle flyover (flyover.mjs): the tour, where on it this drone is, and when anyone last touched a control.
 const IDLE_MS = 25000;
 let tour = null, touring = null, inputAt = performance.now();
-let idleEntry = null, droneIdleWeight = 0;
+let droneIdleWeight = 0;
 for (const event of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'focus', 'visibilitychange'])
   window.addEventListener(event, () => { inputAt = performance.now(); }, { passive: true, capture: true });
 
-function idlePlayerCamera(now, body) {
-  if (room === STAGE || !body?.alive || !hasWrist() || !sheetOpen || down || film || held || (idleEntry && idleEntry.room !== room)) {
-    idleEntry = null;
-    return null;
-  }
-  const idle = now - inputAt >= IDLE_MS && !document.hidden && document.hasFocus() &&
-    !(focusZoom > 1 && heldKind() === 'shoot') &&
-    !joining() && !dock && !lockOn && !typing() && !chalkMode && !rideMoving(now) && !scheme();
-  if (!idle) {
-    if (!idleEntry?.shot) return null;
-    idleEntry.exitAt ??= now;
-    const weight = idleEntry.shot.weight * (1 - smooth((now - idleEntry.exitAt) / 850));
-    if (weight > 0) return { ...idleEntry.shot, weight };
-    idleEntry = null;
-    return null;
-  }
-  idleEntry ??= { room, yaw, at: now };
-  const age = (now - idleEntry.at) / 1000;
-  // A wide tracking arc, rising and easing back in over successive sweeps.
-  const turn = idleEntry.yaw * Math.PI / 180 + age * 0.12;
-  const distance = 7 + 5 * (1 - Math.cos(age * 0.13));
-  const rise = 0.22 + 0.16 * (1 + Math.sin(age * 0.19));
-  const len = Math.hypot(1, rise);
-  const out = { x: -Math.sin(turn) / len, y: rise / len, z: -Math.cos(turn) / len };
-  const clear = Math.max(2, Math.min(distance, airFrom(body, out, distance + 0.3) - 0.3));
-  const target = {x: body.x + out.x * clear, y: body.y + out.y * clear, z: body.z + out.z * clear,
-    yaw: turn * 180 / Math.PI, pitch: -Math.atan2(out.y * clear + 0.35, clear / len) * 180 / Math.PI};
-  return (idleEntry.shot = { ...target, weight: smooth(age / 4), cinematic: true });
-}
 const roofNow = () => { try { return roofOf(towerTop) || 33; } catch { return 33; } };
 // 🔭 What is worth a look in this room now, for the tour to find: the pieces on the panels, the screens, what people built, the ball, and whoever is about (those that move are followed as they go).
 function sightsNow() {
@@ -5941,12 +5912,12 @@ async function saveReelTape(tape) {
 // 💬 RAX RADIO's DJ lines, as subtitles (server.mjs listenToCaptions): followed only while that station is heard, from the tower or the wrist, each line shown from when the audio it came beside plays.
 // 🇩🇰 r8Dio's talk comes the same way, in English (server.mjs translateSlice), about twelve seconds behind the voice.
 const captionedStations = { ac: 'rax-radio', r8dio: 'r8dio' };
-// They are followed only while the radio face can be read: the wrist raised on its radio tab and the idle camera not filming (2026-12-06, @jeffrey: "pause the
+// They are followed only while the radio face can be read: the wrist raised on its radio tab (2026-12-06, @jeffrey: "pause the
 // caption rendering when screen is not readable"), and for eight seconds after, so a glance away does not start them over. r8Dio is translated only while followed.
-let captionSource = null, captionCues = [], captionFor = null, captionReadAt = -Infinity, idleFilming = false;
+let captionSource = null, captionCues = [], captionFor = null, captionReadAt = -Infinity;
 function tendCaptions() {
   const now = performance.now();
-  if (deckOut() && wristTab === 'radio' && !idleFilming) captionReadAt = now;
+  if (deckOut() && wristTab === 'radio') captionReadAt = now;
   const heard = now - captionReadAt < 8000 ? captionedStations[radioPreview(sfx.radios, radioChannel, towerChannel)?.channel?.id] || null : null;
   if (heard !== captionFor && captionSource) {
     captionSource.close();
@@ -8438,10 +8409,8 @@ function step(now, xr) {
     sfx.motion();
     sfx.flutter(false);
   }
-  // The listener is wherever the camera is, facing where it looks. (🎥 Not while the idle camera has drawn back to film a player who has put the controls down, 2026-12-03, @jeffrey: "keep the audio as what the player would be hearing there": then it stays in the body's head, facing the body's way.)
   {
-    const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
-    const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
+    const at = view.aimOrigin() || (seat < 0 ? freecam : displayed || player);
     const ocean = platformSlab()?.ship && voyage(worldClock/1000);
     if (ocean && listeningToWorld() && !document.hidden) sfx.breaker(ocean.wash);
     sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
@@ -8478,7 +8447,7 @@ function step(now, xr) {
     tendCaptions();
     tendNowPlaying(listening ? (hasWrist() && radioChannel) || (nearTower ? towerChannel : null) : null);
     if (at) {
-      const f = (!filmingIdle && view.aimForward()) || direction(yaw, pitch);
+      const f = view.aimForward() || direction(yaw, pitch);
       const beat = beatAt(roomUTC());
       const enemies = shownHeads.filter(h=>isThreat(h[5],snapshot?.training));
       for (const d of snapshot?.drones || []) enemies.push(['bot:' + d.id, d.x, d.y, 0]);
@@ -8489,7 +8458,7 @@ function step(now, xr) {
       for (const [id, d] of drones) if (now - d.at < 1500) {
         sources.push({ key: 'rotor:' + id, x: d.x, y: d.y, z: d.z, wave: 'triangle', frequency: rotorFrequency, gain: rotorGain });
       }
-      tones.update(sources, { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z, up: filmingIdle ? [0, 1, 0] : view.cameraUp() }, worldTime, beat);
+      tones.update(sources, { x: at.x, y: at.y, z: at.z, fx: f.x, fy: f.y, fz: f.z, up: view.cameraUp() }, worldTime, beat);
       // 🌬️ The air: how fast the body goes over the ground, how fast the head turns (eased, so a flick is a gust and not a click), and how fast it rises or falls off the ground.
       {
         const nowMs = performance.now(), dt = Math.max(0.004, Math.min(0.1, (nowMs - windAt) / 1000));
@@ -8639,8 +8608,6 @@ function step(now, xr) {
   // is in the car's frame: it goes up and down with it.
   filmPlayers = shownPlayers;
   filmRide = rideNow;
-  const idleShot = hasWrist() ? idlePlayerCamera(now, displayed || player) : (idleEntry = null);
-  idleFilming = !!idleShot;
   const droneTour = seat < 0 && touring && sheetOpen && !film && !held;
   const fadeStep = Math.min(0.1, elapsed) / (droneTour ? 4 : 0.85);
   droneIdleWeight = droneTour ? Math.min(1, droneIdleWeight + fadeStep) : Math.max(0, droneIdleWeight - fadeStep);
@@ -8784,8 +8751,7 @@ function step(now, xr) {
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
-    idleCamera: useMirror || xr || feedCamera ? null : idleShot,
-    idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
+    idleEffect: seat < 0 ? smooth(droneIdleWeight) : 0,
     camera: useMirror ? null : bowlGuest ? spectatorShot : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     mirrored: useMirror,
     watchOnly,
@@ -8961,7 +8927,7 @@ function step(now, xr) {
     noSignal: signal.shown ? { since: signal.since, mild: reducedMotion.matches, hint: sheetShown, line: signalLine({ tries: connectAttempts - openedAfter + healthTries, seconds: (now - signal.since) / 1000, online: navigator.onLine !== false }) }
       : signalCut(signal, now) !== null && !reducedMotion.matches ? { cut: signalCut(signal, now) } : null,
     silence: roomDistortion(loss, now, reducedMotion.matches),
-    wristSkizz: (skizzNow = skizzOf(now, loss)), wristHeld: wristOut && down && stale === room && sheetOpen && sheetShown && !xr && !film && !idleShot, // (⌚ `bare` hides the wrist with the panels; not one that was up when the room went)
+    wristSkizz: (skizzNow = skizzOf(now, loss)), wristHeld: wristOut && down && stale === room && sheetOpen && sheetShown && !xr && !film, // (⌚ `bare` hides the wrist with the panels; not one that was up when the room went)
     asleep,
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
@@ -8979,7 +8945,7 @@ function step(now, xr) {
     pointerSource,
     handlePoint: pointer,
     freeCursor: freeCursor && pointerSource !== 'pad',
-    reticle: !watchOnly && !feedCamera && !xr && hosted && sheetOpen && !down && !idleShot,
+    reticle: !watchOnly && !feedCamera && !xr && hosted && sheetOpen && !down,
     orbit: xr ? 0 : orbit,
     cornerEntry: hosted,
     cornerScale,
@@ -9000,7 +8966,7 @@ function step(now, xr) {
     notepatVoices: notepatScreen.voices,
     poolSurface: poolPanel.hidden ? null : pool.surface,
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
-    bare: !!feedCamera || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
+    bare: !!feedCamera || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film,
     held: {
       keys: [...keys],
       pad: controller.layout !== 'standard' ? controller.held : heldPadControls,
