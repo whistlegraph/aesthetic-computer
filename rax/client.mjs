@@ -6951,9 +6951,11 @@ function frame(now, xr) {
   // Pace the world before prediction, simulation and projection. Esc keeps
   // the socket and audio live, and returning to play bypasses the pacer.
   const paced = !sheetOpen;
-  if (paced) {
-    const background = resting || document.hidden || (!TOUCH_ALONE && !windowFocused());
-    if (!livePaperDue(now, background ? BACKGROUND_PAPER_FPS : PAPER_FPS)) return;
+  const background = paced && (resting || document.hidden || (!TOUCH_ALONE && !windowFocused()));
+  const smoothPaper = paced && !background && !xr && !reducedMotion.matches;
+  if (paced && !livePaperDue(now, background ? BACKGROUND_PAPER_FPS : PAPER_FPS)) {
+    if (smoothPaper) view.refreshPaper(now);
+    return;
   }
   const fading = paced && resting; // ?lcd fades only behind a background window.
   if (!fading) lcd?.off();
@@ -6962,7 +6964,7 @@ function frame(now, xr) {
   try {
     applyPrediction();
     predicted = performance.now() - began;
-    step(now, xr);
+    step(now, xr, smoothPaper);
     if (snapshot && ws?.readyState === WebSocket.OPEN) sfx.frame();
     frames.ok();
   } catch (error) {
@@ -6995,7 +6997,7 @@ function frame(now, xr) {
     rttMs: connection.rtt, jitterMs: connection.jitter, queuedBytes: ws?.bufferedAmount || 0,
     buildIds: jobs.map((j) => j.id) });
 }
-function step(now, xr) {
+function step(now, xr, smoothPaper) {
   const heading = skating() ? player.yaw : null;
   if (heading !== null && !xr && !lockOn && !replay) {
     if (lastSkateHeading === null) { yaw = heading; boomOrbit = 0; }
@@ -8772,7 +8774,7 @@ function step(now, xr) {
   const exits = sheetOpen && !inReplay ? departures : [];
   const scene = {
     departures: exits,
-    frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
+    frameAt: now, simulationRate, blueprint: !sheetOpen && !xr, smoothPaper,
     fullscreenInsets, matPhase,
     reveal: deathView?.reveal || null, deathRise: deathShow && showPhase(deathShow, now) === 'watch' ? { left: riseLeft(deathShow, now), of: SHOW.watch } : null, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
     filmSample: sample,

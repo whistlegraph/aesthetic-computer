@@ -98,6 +98,7 @@ import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeS
 import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, idleHands, fidgetArm, stepVitals, seaPulse, vitalLift, chestPulse, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { monotoneLayers } from './outline.mjs';
+import { PaperMotion } from './idle-sleep.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
@@ -740,6 +741,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pointerLayer.style.display = 'block';
   }
   const projector = new Projector(host.scene);
+  const paperMotion = new PaperMotion();
   globalThis.raxProjector = projector; // 💬 (a film's camera page asks it where a speaker's face is in the picture: film/stage.mjs)
   const hudRuns = [];
   const screenBounds = projector.screenBounds = new Float32Array(4);
@@ -3029,7 +3031,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let readingDisplay = false, wristOpen = false, layoutWidth = 1, layoutHeight = 1;
-  let pendingGridSize = null;
+  let pendingGridSize = null, paperGrid = false;
   // 🫧 (An FF1 and a console's TV keep the chunky grid, the 60 fps theirs; so does software drawing. ?smooth=0 asks any screen for it.)
   const displayOptions = new URLSearchParams(location.search);
   const consoleDisplay = displayOptions.has('console') ? displayOptions.get('console') !== '0' : (globalThis.raxConsole ?? ff1Player);
@@ -3048,7 +3050,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // An AC host supplies the pixel grid for flight, the room and its HUD.
     // Only standalone Rax chooses a finer output resolution.
     const devicePixels = Math.round((devicePixelRatio || 1) * cssWidth / cols);
-    const autoDetail = !grid && savedDensity() === null;
+    const autoDetail = !grid && !paperGrid && savedDensity() === null;
     const most = smoothWorld && !iphoneDisplay && autoDetail ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
     const texel = map ? Math.max(1, Math.round(map.width / map.targetW)) : 1;
     let fine = Math.max(1, Math.floor(most));
@@ -4151,7 +4153,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   let episodePlate = null;
   function render({
-    blueprint = false, simulationRate = 1, frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
+    blueprint = false, smoothPaper = false, simulationRate = 1, frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
     filmSample = null,
     xr = null, headset = false, headsetControls = null,
     players = [],
@@ -4374,7 +4376,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
     const reading = wristOpen || !!(docked && !xr && !bare);
-    if (reading !== readingDisplay) { readingDisplay = reading; resize(); }
+    // Each paper pixel is repeated on HiDPI screens. Let the compositor
+    // repeat it instead of running the lens shader once per device pixel.
+    const usePaperGrid = blueprint && !grid && !stats && !host.mapRaster;
+    if (reading !== readingDisplay || usePaperGrid !== paperGrid) {
+      readingDisplay = reading;
+      paperGrid = usePaperGrid;
+      resize();
+    }
     setPadLayout(padLayout, held.analog);
     if (lost) {
       location.reload();
@@ -5461,6 +5470,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The land lies at the plaza's height (far below, seen from a floor of the tower).
     projector.ground = ground;
     projector.frame();
+    const smooth = smoothPaper && blueprint && lensNow && host.refreshPaper && !stats && !episodeCamera;
+    const paperPhase = paperMotion.sample(smooth ? projector : null, camNow, roomKey, canvas.width, canvas.height);
     // 🧱 What stays as it is goes to the card once and stays there (resident.mjs): the main view only, not in a headset, and not with ?resident=0.
     projector.resident = (!xr && globalThis.raxResident !== false && host.resident) || null;
     // 🌊 This frame's warbling air (lens-host.mjs): eased ears, and the places it is pushed from, filled in as the heads are drawn.
@@ -12380,12 +12391,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Filter the lens warp within the prompt grid, without supersampling.
     if (blueprint && lensNow) Object.assign(lensNow, {
-      blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth,
+      blueprint, paperPhase, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth,
       fovea: 0, readingDisplay: false, smooth: true,
     });
+    // Portal clipping is off on paper. Its three vectors hold the
+    // reprojection matrix for the wireframe shader instead.
+    const portal = blueprint ? (paperPhase ? paperMotion.rows : null) : projector.portalUniforms();
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
+    else if (host.present({ blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal, portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
     const presentMs = performance.now() - presentAt;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
@@ -12409,7 +12423,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
       wristDisplays, wristRange, scanning, scanStrokes, zoomStage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
-      bare, blueprint, worldGlass: host.optics?.worldGlass,
+      bare, blueprint, paperFrames: 0, worldGlass: host.optics?.worldGlass,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',
       camera: camera || null,
@@ -12490,6 +12504,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   return {
     canvas,
+    refreshPaper(now) {
+      if (!canvas.raxStats?.blueprint || gpu.queued > 2 || !paperMotion.interval) return;
+      const phase = paperMotion.phase(now);
+      if (host.refreshPaper(phase)) {
+        canvas.raxStats.paperFrames++;
+        onSubmit?.();
+      }
+      if (!phase) paperMotion.interval = 0;
+    },
     // ⏱️ Each frame's drawing is timed (eased): when it runs long the lens
     // halves edges less finely and, longer still, the shadows are left out,
     // so a heavy view is a plainer picture and never a stopped one.

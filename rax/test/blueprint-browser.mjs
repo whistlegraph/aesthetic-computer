@@ -56,19 +56,29 @@ try {
   assert.ok(treble[1] < .02*treble[0]);
   for (const [before, , after] of mix) assert.ok(Math.abs(before - after) < .001);
   await page.waitForFunction(() => window.raxDebug().orbitMix === 0);
+  const playWidth = await page.evaluate(() => document.querySelector('canvas').width);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.raxDebug().blueprint &&
     document.querySelector('canvas').raxStats.blueprint && window.raxSfx.paperDry.gain.value < .01);
-  const { draws, elapsed } = await page.evaluate(async () => {
+  const { draws, elapsed, ticks, refreshes } = await page.evaluate(async () => {
     const canvas = document.querySelector('canvas'), start = performance.now();
-    let last = canvas.raxStats, draws = 0;
+    let last = canvas.raxStats, count = last.paperFrames, draws = 0, ticks = 0, refreshes = 0;
     while (performance.now() - start < 1250) {
       await new Promise(requestAnimationFrame);
+      ticks++;
       if (canvas.raxStats !== last) { last = canvas.raxStats; draws++; }
+      else if (last.paperFrames > count) refreshes++;
+      count = last.paperFrames;
     }
-    return { draws, elapsed: performance.now() - start };
+    return { draws, ticks, refreshes, elapsed: performance.now() - start };
   });
   assert.ok(draws > 1 && draws <= Math.ceil(elapsed * PAPER_FPS / 1000) + 1, `${draws} draws in ${elapsed} ms`);
+  if (backend === 'canvas2d') assert.equal(refreshes, 0);
+  else {
+    // Leave room for the first pose and occasional stalls.
+    assert.ok(refreshes > 0 && draws + refreshes >= .8*ticks, JSON.stringify({ draws, refreshes, ticks }));
+    assert.equal(await page.evaluate(() => document.querySelector('canvas').width), 960);
+  }
   const stats = await page.evaluate(() => {
     const { backend, glass } = document.querySelector('canvas').raxStats;
     return { backend, glass, connected: window.rax.state().connected, audio: window.raxSfx.audio.state };
@@ -98,11 +108,26 @@ try {
   assert.ok(broken < image.width*image.height*.001, `${broken} split virtual pixels`);
   assert.ok(dark > image.width * image.height * .4 && lines > 300, 'visible mesh over dark blue');
   assert.ok(soft > 300 && bright < lines * .01, 'dim lines with fractional edge coverage');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const prior = await page.evaluateHandle(() => document.querySelector('canvas').raxStats);
+  await page.waitForFunction(last => document.querySelector('canvas').raxStats !== last, prior);
+  await prior.dispose();
+  const reduced = await page.evaluate(async () => {
+    const canvas = document.querySelector('canvas');
+    for (let i = 0; i < 12; i++) {
+      await new Promise(requestAnimationFrame);
+      if (canvas.raxStats.paperFrames) return false;
+    }
+    return true;
+  });
+  assert.ok(reduced, 'reduced motion disables intermediate frames');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => history.back());
   await page.waitForFunction(() => window.raxDebug().sheetOpen &&
     !document.querySelector('canvas').raxStats.blueprint && window.raxSfx.paperDry.gain.value > .99);
+  assert.equal(await page.evaluate(() => document.querySelector('canvas').width), playWidth);
   assert.deepEqual(errors, []);
-  console.log('Blueprint and full mix restored', {stats, mix, draws, elapsed, lines, soft, bright});
+  console.log('Blueprint and full mix restored', {stats, mix, draws, elapsed, ticks, refreshes, lines, soft, bright});
 } finally {
   await browser?.close();
   await app.close();

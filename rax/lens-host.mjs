@@ -126,6 +126,14 @@ ${seaWireShader(true)}
     let weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
     let fade = .26 + .74 * smoothstep(.002, .09, in.tex.z);
     out.color = vec4f(mix(layer.sky.rgb, vec3f(${blueprintInk}), line*weight*fade), 1.);
+    // Store signed motion in the existing RGBA8 mask. The high
+    // bytes are biased so a cleared pixel can mean empty sky.
+    let ray = vec4f(in.at, 1., in.tex.z);
+    let prev = vec3f(dot(layer.portalHead, ray), dot(layer.portalFoot, ray), dot(layer.portalMap, ray));
+    let d = (in.at - prev.xy / max(.001, prev.z)) * 512.;
+    if (prev.z > .1 && all(abs(d) < vec2f(127.))) {
+      out.screen = vec4f((floor(d) + 128.) / 255., fract(d));
+    }
     return out;
   }
   var wireWidth = vec3f(0.);
@@ -470,7 +478,7 @@ export class FloaterDrift {
 
 const LENS = `
 struct Floater { bounds: vec4f, info: vec4f, points: array<vec4f,${MAX_POINTS}> }
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, crossing: vec4f, pulse: vec2f, sun: f32, fibres: array<Floater,${FLOATERS.length}> }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, crossing: vec4f, pulse: vec2f, sun: f32, paperPhase: f32, fibres: array<Floater,${FLOATERS.length}> }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -822,7 +830,16 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   // The texture's picture is the screen's flat one, at u.wide times the scale.
   var ndc = flat * vec2f(u.sx, u.sy) * u.wide;
   if (u.blueprint > .5) {
-    return vec4f(look(.5 + ndc*vec2f(.5,-.5), false), 1.);
+    let uv = .5 + ndc*vec2f(.5,-.5);
+    if (u.paperPhase > 0.) {
+      let m = textureSampleLevel(farMask, shadowPoint, uv, 0.);
+      if (m.r > 0.) {
+        let shift = (m.rg*255. - 128. + m.ba) * (u.paperPhase / 512.);
+        ndc += shift;
+      }
+    }
+    let ink = look(.5 + ndc*vec2f(.5,-.5), false);
+    return vec4f(select(ink, u.haze, any(abs(ndc) > vec2f(1.))), 1.);
   }
   var drops = vec4f(0.);
   if (u.spray.y > 0.) {
@@ -1424,6 +1441,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
   present({ strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { device, scene } = this;
+    this.paper = null;
     if (!this.outputView && givingWay()) return; // 🚦 (another window of this browser is coming up: the picture stands as it is)
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -1462,7 +1480,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), 0, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
-      l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, l.paperPhase || 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
@@ -1500,6 +1518,26 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       copy.setPipeline(this.lensPipe); copy.setBindGroup(0, this.bind); copy.draw(3, 1, 0, 1); copy.end();
       this.undertow = {texture,view};
     }
+    if (l.paperPhase && !worldOnly && !this.outputView && !strokes) {
+      this.paper = { clear, stencil, hudFirst, hudCount, width: this.canvas.width, height: this.canvas.height };
+    }
+    this.presentLens(encoder, clear, stencil, hudFirst, hudCount, strokes, worldOnly);
+  }
+
+  // Only change the interpolation weight. The textures, uniforms and
+  // HUD vertices from the world draw stay resident between display ticks.
+  refreshPaper(phase) {
+    const p = this.paper;
+    if (!p || this.outputView || this.canvas.width !== p.width || this.canvas.height !== p.height || givingWay()) return false;
+    this.paperWeight ||= new Float32Array(1);
+    this.paperWeight[0] = phase;
+    this.device.queue.writeBuffer(this.uniform, LENS_BYTES - 4, this.paperWeight);
+    this.presentLens(this.device.createCommandEncoder(), p.clear, p.stencil, p.hudFirst, p.hudCount);
+    return true;
+  }
+
+  presentLens(encoder, clear, stencil, hudFirst, hudCount, strokes, worldOnly) {
+    const { device } = this;
     // 2. Through the lens to the screen, then the HUD over it, straight.
     let pass = encoder.beginRenderPass({
       colorAttachments: [{ view: this.outputView ?? this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
