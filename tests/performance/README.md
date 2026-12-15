@@ -4,18 +4,25 @@ Automated performance testing and optimization tools for aesthetic.computer.
 
 ## Runtime profiling
 
-Use Node 24 with the repository dependencies installed. To compare static import graphs against a deployed commit, read an archive so local edits stay out of the measurement.
+Use Node 24 with the repository dependencies installed. Check which bytes Chrome can receive before comparing runs. The edge probe requests public static files with and without a same-origin `Origin` header. It leaves the URLs unchanged, executes no site code and never joins Rax. It exits nonzero if a response differs from the AC revision or if that revision changes during the check.
 
 ```bash
-revision=f3830d5de520173ee984164fea41cf6f128a8f8d
+git fetch origin main
 snapshot=$(mktemp -d)
+node tests/performance/runtime-edge.mjs > "$snapshot/edge.json"
+node --test tests/performance/runtime-*.test.mjs
+```
+
+To compare static import graphs against a deployed commit, read an archive so local edits stay out of the measurement.
+
+```bash
+revision=$(node -p 'require(process.argv[1]).revision' "$snapshot/edge.json")
 git archive "$revision" 'rax/*.mjs' 'system/public/aesthetic.computer/*.mjs' \
   'system/public/aesthetic.computer/lib/*.js' 'system/public/aesthetic.computer/dep/*.js' \
   system/public/ac-radio/stream.mjs 'xbox/live/*.mjs' aesel/src/account-access.mjs \
   system/public/aesthetic.computer/lib/disk-worker-manifest.json \
   ':(exclude)system/public/aesthetic.computer/lib/disk.worker.*.mjs' | tar -xf - -C "$snapshot"
 node tests/performance/runtime-size.mjs "$snapshot" > "$snapshot/sizes.json"
-node --test tests/performance/runtime-summary.test.mjs
 ```
 
 Use `.` instead of the snapshot to measure a working tree. An optional second path writes experimental minified bundles to a fresh directory. Check the exit code before using partial results. `graphs.disk.matched.identical` checks both tree-shaken builds against the worker manifest. `graphs.disk.matched.variant` identifies the matching build. The six graphs overlap and leave dynamic imports external. Compare `min` with `minShaken` for the effect of tree shaking at fixed minification. `minFiles` minifies each file independently. All sizes are bytes, with gzip level 6 and Brotli quality 5 for every graph, plus Brotli 11 for the two tree-shaken disk builds.
