@@ -23,7 +23,7 @@ class Socket extends EventEmitter {
   last(type) { return this.all(type).at(-1); }
 }
 
-async function setup(t, stateDir, sub = 'acct') {
+async function setup(t, stateDir, sub = 'acct', codex) {
   const queue = new AeselQueue({stateDir});
   const tab = (accountId,handle) => ({accountId, handle, ws:new Socket(), signedIn:true});
   const keeper = tab(sub,'keeper'), guest = tab('B','guest'), tabs = [keeper,guest];
@@ -34,7 +34,7 @@ async function setup(t, stateDir, sub = 'acct') {
   lane.attach(worker);
   t.after(() => { worker.close(); return queue.saved; });
   const report = m => lane.fromAgent(lane.missions, JSON.stringify({type:'lane:report', ...m}));
-  await lane.fromAgent([...lane.lanes][0], JSON.stringify({type:'lane:missions',token:'ok',autoDeploy:1,machine:'testbox'}));
+  await lane.fromAgent([...lane.lanes][0], JSON.stringify({type:'lane:missions',token:'ok',autoDeploy:1,machine:'testbox',codex}));
   const ask = async (task = 'please move the garden') => {
     assert.ok(lane.mission(keeper,'aesel '+task));
     await lane.missions.runner.pending;
@@ -85,6 +85,27 @@ test('a passing report deploys the exact candidate once and only a verified rele
   await report({id:second.id,phase:'failed',reason:'tests'});
   assert.equal(second.status,'failed');
   assert.equal(board().asks[0].reason,'tests');
+});
+
+test('login and voice controls never store codes, and pending work survives sign-in on restart',async t => {
+  const dir = await mkdtemp(join(tmpdir(),'rax-login-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const a = await setup(t,dir,'acct',false);
+  for (const [text,source] of [['aesel login','voice'],['aesel login TEST-12345','chat']])
+    assert.equal(a.lane.mission(a.keeper,text,{source}),true);
+  assert.equal(a.worker.all('lane:login').length,0);
+  assert.equal(a.queue.list('all').length,0);
+  const {id} = await a.ask('please make the stones a little greener');
+  await a.report({id,phase:'failed',reason:'login'});
+  assert.equal(a.queue.get(id).status,'open');
+  a.worker.close();
+  const b = await setup(t,dir,'acct',false);
+  assert.equal(b.worker.all('lane:job').length,0);
+  assert.equal(b.board().asks[0].status,'login');
+  b.worker.close();
+  const c = await setup(t,dir,'acct',true);
+  assert.equal(c.worker.last('lane:job').id,id);
+  assert.equal(c.worker.all('lane:deploy').length,0);
 });
 
 test('a test resumes after restart and an interrupted release can only be verified',async t => {

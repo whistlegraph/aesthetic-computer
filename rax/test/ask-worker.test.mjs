@@ -54,8 +54,8 @@ async function room(t) {
     method,headers:{authorization:'Bearer keeper','content-type':'application/json'},
     body:body && JSON.stringify(body),
   });
-  function start(adapter,model) {
-    const worker = askWorker({machine:'worker',token:async () => 'keeper',adapter,model,
+  function start(adapter,model,codexAccount) {
+    const worker = askWorker({machine:'worker',token:async () => 'keeper',adapter,model,codexAccount,
       connect:() => new WebSocket('ws://'+host+'/agent')});
     const done = worker.start();
     const close = () => {worker.close();return done;};
@@ -74,6 +74,47 @@ test('only the keeper can see the active model in status, without creating an as
   assert.equal(await until(keeper.receipt),'Listening · 0 waiting · gpt-6.3-astra');
   assert.equal(guest.receipt(),undefined);
   assert.deepEqual((await (await request('')).json()).asks,[]);
+});
+
+test('Codex sign-in is private, unblocks pending asks and leaves explicit settings available',async t => {
+  const {signIn,start,request} = await room(t);
+  const keeper = await signIn('keeper'), guest = await signIn('guest');
+  const loggedIn = Promise.withResolvers();
+  let ready = false, codes = 0;
+  const released = [];
+  const codexAccount = async ({show} = {}) => {
+    if (!show) return ready;
+    codes++;
+    show('TEST-12345');
+    await loggedIn.promise;
+    return ready = true;
+  };
+  start({
+    prepare:async (_id,text) => {
+      if (!ready && text !== task) throw Object.assign(new Error(),{reason:'login'});
+      return candidate;
+    },
+    test:async () => 8, deploy:async id => released.push(id), verify:async () => rev,
+  },'gpt-6.3-astra',codexAccount);
+  await until(() => keeper.board()?.machine === 'worker');
+  guest.send({type:'say',text:'aesel login'});
+  const waiting = (await (await request('','POST',{task:'can I hear the radio a bit farther away?'})).json()).ask;
+  await keeper.receive('login');
+  const direct = (await (await request('','POST',{task})).json()).ask;
+  await until(() => released.length === 1);
+  assert.deepEqual(released,[direct.id]);
+  assert.equal(codes,0);
+  keeper.send({type:'say',text:'aesel login'});
+  assert.equal(await until(keeper.receipt),'auth.openai.com/codex/device · TEST-12345');
+  assert.equal(codes,1);
+  assert.equal(guest.receipt(),undefined);
+  assert.doesNotMatch(JSON.stringify(keeper.board()),/TEST-12345/);
+  assert.doesNotMatch(await (await request('?status=all')).text(),/TEST-12345/);
+  loggedIn.resolve();
+  await until(() => keeper.receipt() === 'Codex connected');
+  await until(async () => (await (await request('/'+waiting.id)).json()).ask.status === 'done');
+  assert.deepEqual(released,[direct.id,waiting.id]);
+  assert.equal((await (await request('?status=all')).json()).asks.length,2);
 });
 
 test('the game shows progress and release needs no game input or connected tab',async t => {

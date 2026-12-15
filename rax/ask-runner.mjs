@@ -26,8 +26,8 @@ export function offlineBoard(queue,sub,title) {
 }
 
 export class AskRunner {
-  constructor({ queue, sub, machine, title, send, board, connected, fault }) {
-    Object.assign(this, { queue, machine, title, send, board, connected, fault });
+  constructor({ queue, sub, machine, title, send, board, connected, fault, signedIn = false }) {
+    Object.assign(this, { queue, machine, title, send, board, connected, fault, signedIn });
     this.owner = ownerOf(sub);
     this.pauseFile = queue.stateDir && join(queue.stateDir,'aesel-'+this.owner+'.paused');
     this.paused = !!this.pauseFile && existsSync(this.pauseFile);
@@ -67,7 +67,7 @@ export class AskRunner {
   show() {
     const active = this.current(), open = this.queue.list('open');
     const waiting = open.filter(a => !a.run);
-    const manual = open.filter(a => a.run?.phase === 'manual' && a.run.owner === this.owner);
+    const manual = open.filter(a => ['manual','login'].includes(a.run?.phase) && a.run.owner === this.owner);
     const last = this.queue.list('all').findLast(a => a.run?.owner === this.owner &&
       a.settledAt && this.queue.now()-a.settledAt < 45*60000);
     const history = [...manual,last].filter(Boolean).sort((a,b) => (b.settledAt ?? b.at)-(a.settledAt ?? a.at));
@@ -88,7 +88,8 @@ export class AskRunner {
     let ask = this.current();
     if (this.paused && ask?.run.phase !== 'deploying') return this.show();
     if (!ask) {
-      ask = this.queue.list('open').find(a => !a.run);
+      ask = this.queue.list('open').find(a => !a.run ||
+        (this.signedIn && a.run.phase === 'login' && a.run.owner === this.owner));
       if (ask && !await this.write(ask, { owner:this.owner, phase:'working' })) return;
     }
     this.show();
@@ -99,6 +100,10 @@ export class AskRunner {
   }
 
   async step(m) {
+    if (m.type === 'signed-in') {
+      this.signedIn = true;
+      return this.offer();
+    }
     // These two messages originate only in the keeper's authenticated chat.
     // Keep the socket open so a resume never needs a separate terminal.
     if (m.type === 'pause' || m.type === 'resume') {
@@ -143,6 +148,9 @@ export class AskRunner {
       if (!await this.write(ask,{owner:this.owner,phase:'working',retries:(work.retries || 0)+1})) return;
       this.sent = null;
       return this.offer();
+    } else if (m.phase === 'failed' && m.reason === 'login' && work.phase === 'working') {
+      this.signedIn = false;
+      if (!await this.write(ask, {owner:this.owner,phase:'login'},'open')) return;
     } else if (m.phase === 'failed' && m.reason === 'scope' && work.phase === 'working') {
       // A different Aesel can still take this one via the normal queue.
       if (!await this.write(ask, {owner:this.owner,phase:'manual'},'open')) return;

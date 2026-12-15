@@ -42,7 +42,7 @@ export function aeselProposer({token, model, turn, backend = 'ac'}) {
       const choice = JSON.parse(text);
       if (choice && Object.keys(choice).sort().join(',') === 'key,to')
         return {key:choice.key,to:choice.to};
-    } catch { fail('model'); }
+    } catch (error) { fail(backend === 'codex' && error?.reason === 'login' ? 'login' : 'model'); }
   };
 }
 

@@ -5,6 +5,46 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppServer } from '../../aesel/src/app-server.mjs';
 
+const device = 'https://auth.openai.com/codex/device';
+const userCode = /^[A-Z0-9]{4,6}-[A-Z0-9]{4,6}$/;
+
+// Reuse Aesel's CLI handshake without opening a model thread. The CLI
+// owns sign-in and refresh. Only an explicit request may issue a code.
+class AccountBridge extends AppServer {
+  newThread() { return this.request('account/read',{refreshToken:false}); }
+}
+
+export async function codexAccount({show,signal = AbortSignal.timeout(15000),command,args} = {}) {
+  signal.throwIfAborted();
+  const engine = new AccountBridge({cwd:tmpdir(),command,args,dynamicTools:[]});
+  const done = Promise.withResolvers();
+  let login;
+  const stop = () => { done.resolve(false); engine.close(); };
+  engine.on('fatal',stop);
+  engine.on('request',stop);
+  engine.on('protocolError',stop);
+  engine.on('notification',({method,params}) => {
+    if (login && method === 'account/login/completed' && params.loginId === login)
+      done.resolve(params.success === true);
+  });
+  signal.addEventListener('abort',stop,{once:true});
+  try {
+    const {account} = await engine.connect();
+    if (account) return account.type === 'chatgpt';
+    if (!show) return false;
+    const reply = await engine.request('account/login/start',{type:'chatgptDeviceCode'});
+    if (reply.type !== 'chatgptDeviceCode' || reply.verificationUrl !== device || !reply.loginId ||
+        typeof reply.userCode !== 'string' || !userCode.test(reply.userCode)) return false;
+    login = reply.loginId;
+    show(reply.userCode);
+    if (!await done.promise) return false;
+    return (await engine.request('account/read',{refreshToken:false})).account?.type === 'chatgpt';
+  } finally {
+    signal.removeEventListener('abort',stop);
+    engine.close();
+  }
+}
+
 class AskBridge extends AppServer {
   request(method,params,options) {
     if (method === 'thread/start') params = {
@@ -54,7 +94,7 @@ export async function codexTurn({model,instructions,content,signal}, {command,ar
         session.sandbox?.type !== 'readOnly' || session.sandbox.networkAccess || session.approvalPolicy !== 'never')
       throw Error('Unexpected Codex thread settings');
     const {account} = await engine.request('account/read',{refreshToken:false});
-    if (account?.type !== 'chatgpt') throw Error('Codex needs a ChatGPT login');
+    if (account?.type !== 'chatgpt') throw Object.assign(Error('Codex needs a ChatGPT login'),{reason:'login'});
     await engine.startTurn(JSON.stringify(content));
     const text = await done.promise;
     if (typeof text !== 'string' || !text || text.length > 512) throw Error('No Codex decision');

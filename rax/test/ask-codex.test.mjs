@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { codexTurn } from '../bin/ask-codex.mjs';
+import { codexAccount, codexTurn } from '../bin/ask-codex.mjs';
 import { aeselProposer } from '../bin/ask-candidate.mjs';
 
 // Speak the CLI's stdio protocol through Aesel's real bridge, without an
@@ -12,6 +12,7 @@ function fixture() {
   const send = obj => process.stdout.write(JSON.stringify(obj)+'\n');
   const notify = (method,params) => send({method,params:{threadId:'ask',...params}});
   const value = {key:'radius',to:6};
+  let connected = !['off','login','bad-url'].includes(mode);
   createInterface({input:process.stdin}).on('line',line => {
     const {id,method,params:p} = JSON.parse(line);
     const reply = result => send({id,result});
@@ -36,7 +37,14 @@ function fixture() {
           thread:{id:'ask',ephemeral:p.ephemeral},approvalPolicy:p.approvalPolicy,
           sandbox:{type:'readOnly',networkAccess:mode === 'network'}});
       case 'account/read':
-        return reply({account:mode === 'off' ? null : {type:mode === 'api' ? 'apiKey' : 'chatgpt'}});
+        return reply({account:connected ? {type:mode === 'api' ? 'apiKey' : 'chatgpt'} : null});
+      case 'account/login/start':
+        assert.equal(p.type,'chatgptDeviceCode');
+        reply({type:p.type,loginId:'one',userCode:'TEST-12345',
+          verificationUrl:mode === 'bad-url' ? 'https://example.com' : 'https://auth.openai.com/codex/device'});
+        connected = true;
+        setTimeout(() => notify('account/login/completed',{loginId:'one',success:true}),20);
+        return;
       case 'turn/start':
         assert.equal(p.threadId,'ask');
         assert.deepEqual(JSON.parse(p.input[0].text),{task:'please extend the radio',options:[{key:'radius'}]});
@@ -73,9 +81,23 @@ test('Aesel takes only the final structured answer from a private Codex session'
   assert.deepEqual(await run('unsupported'),{key:null,to:null});
 });
 
+test('only explicit sign-in shows a code, and only for the official device flow',async () => {
+  const account = (mode,show) => codexAccount({show,command:process.execPath,
+    args:['--input-type=commonjs','-e','('+fixture.toString()+')()',mode]});
+  const codes = [], show = code => codes.push(code);
+  assert.equal(await account('off'),false);
+  assert.equal(await account('answer',show),true);
+  assert.equal(await account('bad-url',show),false);
+  assert.equal(await account('api',show),false);
+  assert.deepEqual(codes,[]);
+  assert.equal(await account('login',show),true);
+  assert.deepEqual(codes,['TEST-12345']);
+});
+
 test('provider mistakes, failed turns, mismatched models and tool requests cannot authorize a change',async () => {
   assert.throws(() => aeselProposer({backend:'other'}),/Unknown ask backend/);
-  for (const mode of ['off','api','fallback','network','request','reroute','failure'])
+  for (const mode of ['off','api']) await assert.rejects(run(mode),{reason:'login'},mode);
+  for (const mode of ['fallback','network','request','reroute','failure'])
     await assert.rejects(run(mode),{reason:'model'},mode);
 });
 

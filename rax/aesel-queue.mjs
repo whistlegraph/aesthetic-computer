@@ -75,7 +75,7 @@ export class AeselQueue {
       return { error: `Claimed by ${ask.by}`, code: 409 };
     if (action === 'claim' && SETTLED.has(ask.status)) return { error: `Already ${ask.status}`, code: 409 };
     const at = this.now();
-    if (ask.run?.phase === 'manual' || action === 'drop') delete ask.run;
+    if (['manual','login'].includes(ask.run?.phase) || action === 'drop') delete ask.run;
     ask.status = status;
     if (status === 'claimed') Object.assign(ask, { by: by || ask.by || 'aesel', claimedAt: at });
     else if (status === 'open') { delete ask.by; delete ask.claimedAt; delete ask.settledAt; delete ask.note; delete ask.run; }

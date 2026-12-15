@@ -12,7 +12,7 @@ const jobID = s => typeof s === 'string' && /^[a-f0-9]{16}$/.test(s);
 
 // Reuse work across a transient network loss. On process restart the
 // adapter can recover the exact commit from its private Git ref.
-export function askWorker({ machine = hostname().split('.')[0], token, adapter, model,
+export function askWorker({ machine = hostname().split('.')[0], token, adapter, model, codexAccount,
   connect = () => new WebSocket(RAX_AGENT_URL), log = () => {} }) {
   let socket, current, pulse, stopped = false;
   let pending = Promise.resolve();
@@ -65,15 +65,17 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
       if (await adapter.verify(id,current.candidate) !== rev) throw Error();
       report('live',{rev});
     } catch (error) {
-      if (['model','stale','scope','interrupted'].includes(error?.reason)) reason = error.reason;
+      if (['model','stale','scope','interrupted','login'].includes(error?.reason)) reason = error.reason;
       report('failed',{reason,rev});
     }
   }
 
-  function listen() {
+  async function listen() {
+    const codex = codexAccount ? await codexAccount().catch(() => false) : undefined;
+    if (stopped) return false;
     return new Promise(resolve => {
       const ws = socket = connect();
-      let listening = false, alive = true, retry = true;
+      let listening = false, alive = true, retry = true, login;
       pulse = setInterval(() => {
         if (!alive || !listening) { ws.close(); return; }
         alive = false;
@@ -81,6 +83,7 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
       },20000);
       ws.onclose = () => {
         clearInterval(pulse);
+        login?.abort();
         if (socket === ws) socket = null;
         resolve(!stopped && retry);
       };
@@ -90,13 +93,26 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
         let m;
         try { m = JSON.parse(data); } catch { return; }
         if (m?.type === 'lane:welcome' && !listening) {
-          try { send(ws,{type:'lane:missions',autoDeploy:1,machine,model,token:await token()}); }
+          try {
+            send(ws,{type:'lane:missions',autoDeploy:1,machine,model,codex,token:await token()});
+          }
           catch { retry = false; ws.close(); }
         } else if (m?.type === 'lane:listening') {
           if (m.autoDeploy !== 1) { retry = false; ws.close(); return; }
           listening = true;
           log('listening',machine);
         } else if (m?.type === 'lane:pong') alive = true;
+        else if (listening && m?.type === 'lane:login' && codexAccount && jobID(m.id)) {
+          // Only respond on the requesting socket. Never log the device code.
+          login?.abort();
+          const attempt = login = new AbortController();
+          const signal = AbortSignal.any([attempt.signal,AbortSignal.timeout(15*60000)]);
+          const show = code => { if (!signal.aborted) send(ws,{type:'lane:login',id:m.id,code}); };
+          const ready = await codexAccount({show,signal}).catch(() => false);
+          if (login !== attempt) return;
+          login = null;
+          send(ws,{type:'lane:login',id:m.id,ready});
+        }
         else if (m?.type === 'lane:ended') {
           retry = m.reason === 'idle';
           ws.close();
@@ -129,7 +145,8 @@ if (import.meta.main) {
     const backend = process.env.RAX_ASK_BACKEND || 'ac';
     const model = process.env.RAX_ASK_MODEL || (backend === 'codex' ? 'gpt-6.3-astra' : undefined);
     const adapter = await candidateAdapter({live:true,propose:model ? aeselProposer({backend,model,token}) : undefined});
-    const worker = askWorker({adapter,model,log:console.log,token});
+    const codexAccount = backend === 'codex' ? (await import('./ask-codex.mjs')).codexAccount : undefined;
+    const worker = askWorker({adapter,model,codexAccount,log:console.log,token});
     process.once('SIGINT',worker.close);
     process.once('SIGTERM',worker.close);
     await worker.start();

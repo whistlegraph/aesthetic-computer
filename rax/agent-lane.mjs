@@ -170,8 +170,10 @@ export class AgentLane {
         if (m.autoDeploy === 1) {
           if (typeof m.model === 'string' && /^[a-z0-9][a-z0-9./_-]{0,63}$/i.test(m.model))
             lane.model = m.model;
+          if (typeof m.codex === 'boolean') lane.codex = true;
           lane.runner = new AskRunner({
             queue:this.queue, sub:who.sub, machine:m.machine, title:askSummary,
+            signedIn:m.codex === true,
             connected:() => this.missions === lane,
             send:({type,...data}) => say(lane.ws, type, data),
             board:board => {
@@ -203,6 +205,24 @@ export class AgentLane {
       if (m.type === 'lane:ping') { this.touch(lane); return say(lane.ws, 'lane:pong'); }
       if (lane.runner) {
         if (m.type === 'lane:report') await lane.runner.receive(m);
+        if (m.type === 'lane:login' && lane.login && lane.login.id === m.id) {
+          const {member,ws} = lane.login;
+          // A reply is private to the authenticated socket that requested
+          // it. The URL is fixed here. No provider token enters Rax.
+          const note = text => {
+            if (member.ws === ws && ws.readyState === 1 && member.signedIn &&
+                member.accountId === lane.sub && this.keeps(member.handle))
+              this.sendTab(ws,{type:'said',seat:-1,name:'Aesel',text});
+          };
+          if (typeof m.ready === 'boolean') {
+            lane.login = null;
+            note(m.ready ? 'Codex connected' : 'Sign-in ended. Type aesel login to retry.');
+            if (m.ready) await lane.runner.receive({type:'signed-in'});
+          } else if (!lane.login.shown && typeof m.code === 'string' && /^[A-Z0-9]{4,6}-[A-Z0-9]{4,6}$/.test(m.code)) {
+            lane.login.shown = true;
+            note('auth.openai.com/codex/device · '+m.code);
+          }
+        }
         return;
       }
       if (m.type === 'lane:tickets') {
@@ -240,6 +260,18 @@ export class AgentLane {
     const live = lane && member.accountId === lane.sub;
     const task = match[1].trim();
     const waiting = () => this.queue ? ` · ${this.queue.list('open').length} waiting` : '';
+    if (/^(?:codex )?login(?:\s|$)/i.test(task)) {
+      if (!/^(?:codex )?login$/i.test(task)) note('Enter the code at auth.openai.com/codex/device');
+      else if (!live || !lane.codex) note('Codex worker offline');
+      else if (source !== 'chat') note('Type aesel login to sign in');
+      else if (lane.login && Date.now() - lane.login.at < 10000) note('Sign-in in progress');
+      else {
+        const id = token();
+        lane.login = {id,member,ws,at:Date.now()};
+        say(lane.ws,'lane:login',{id});
+      }
+      return true;
+    }
     if (/^(pause|resume)$/i.test(task) && (!live || lane.runner)) {
       if (!live) note('Loop off'+waiting());
       else void lane.runner.receive({type:task.toLowerCase()}).then(() => {
@@ -251,7 +283,8 @@ export class AgentLane {
       const ask = live && lane.runner?.current();
       this.syncBoard(member);
       const state = ask ? ask.id.slice(0,6) + ' ' + ask.run.phase : live ? 'Listening' : 'Loop off';
-      note((live && lane.runner?.paused ? 'Paused' : state) + waiting() + (live && lane.model ? ' · '+lane.model : ''));
+      const login = live && lane.codex && !lane.runner.signedIn ? ' · type aesel login' : '';
+      note((live && lane.runner?.paused ? 'Paused' : state) + waiting() + (live && lane.model ? ' · '+lane.model : '') + login);
       return true;
     }
     if (/^stop$/i.test(task)) {

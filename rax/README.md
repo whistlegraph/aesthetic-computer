@@ -548,11 +548,16 @@ Only one listener, including the Aesel terminal, can occupy it.
 - Direct settings commands work without inference. For natural language,
   choose the worker's backend. `aesel status` shows its configured model.
   - For Aesel TUI’s Codex bridge, install the Codex CLI on the worker’s PATH,
-    sign in to ChatGPT as the service user with `codex login --device-auth`,
-    then set `RAX_ASK_BACKEND=codex` and `RAX_ASK_MODEL=gpt-6.3-astra`.
-    Use a model available to that account. Each ask uses an ephemeral,
-    read-only thread with no workspace tools. A failed sign-in or model
-    request stops that ask. There is no fallback to hosted inference.
+    set `RAX_ASK_BACKEND=codex` and choose a model available to the account
+    with `RAX_ASK_MODEL=gpt-6.3-astra`. Type `aesel login` in the keeper’s
+    private game session. Enter the one-time code on
+    [OpenAI](https://auth.openai.com/codex/device) on your phone. Only use a
+    code you just requested. Keep it off streams and out of chat.
+    The worker’s CLI keeps the sign-in. You can also sign in from the
+    host with `codex login --device-auth` before starting the worker.
+    Asks marked **login** resume after sign-in. Each ask uses an ephemeral,
+    read-only thread with no workspace tools. A failed model request stops
+    that ask. There is no fallback to hosted inference.
   - For hosted Aesel inference, set `RAX_ASK_BACKEND=ac` and `RAX_ASK_MODEL`
     to the hosted model ID. These requests can consume braincells.
   - The model gets the ask and supported settings. The worker validates
