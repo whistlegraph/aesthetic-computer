@@ -3413,11 +3413,6 @@ void draw() {
         desc: "Shorthand for merryo (looping merry).",
         done: true,
       },
-      apps: {
-        sig: "apps",
-        desc: "Get Aesthetic Computer, Aesel and other apps.",
-        done: true,
-      },
       desktop: {
         sig: "desktop",
         desc: "Download the desktop app.",
@@ -3856,6 +3851,11 @@ void draw() {
         ],
         examples: ["clock cdefg", "clock:0.5 {square}cdefgab", "clock (ceg) (dfa)", "clock ^cdefg"],
         done: true
+      },
+      apps: {
+        sig: "apps",
+        desc: "Get Aesthetic Computer, Aesel and other apps.",
+        done: true,
       },
       changes: {
         sig: "changes",
