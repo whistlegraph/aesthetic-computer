@@ -344,7 +344,7 @@ export class WaterSynth extends BubbleBank {
   // Generate seamless, reusable turbulence. The live filters, playback
   // speed, source positions and flow envelope continue to move over it.
   bed(kind, allocate = mono) {
-    const bands = kind==='drain' ? [36,18,28,15,5,3,3] : [29,40,38,26,15,7,3];
+    const bands = kind==='drain' ? [38,20,28,16,8,6,11] : [29,40,38,26,15,7,3];
     const out = allocate(this.rate*2);
     const seam = this.rate*.1;
     const raw = new Float32Array(out.length+seam);
