@@ -1,5 +1,6 @@
-// 🎫 The keeper's lasting Aesel queue (aesel-queue.mjs): kept on disk, handed to a listening Aesel,
-// settled by its board, and read and settled over HTTP with the keeper's token alone.
+// 🎫 The keeper's lasting Aesel queue (aesel-queue.mjs): kept on disk for good, handed to a listening Aesel,
+// settled by its board, read and settled over HTTP with the keeper's token alone, and a spoken ask's
+// recording kept privately (ask-audio.mjs) and read back through a signed URL.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter, once } from 'node:events';
@@ -9,9 +10,12 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { AeselQueue } from '../aesel-queue.mjs';
+import { AskTapes, wavSeconds, audioKey } from '../ask-audio.mjs';
+import { encodeWav } from '../voice-tape.mjs';
 import { AgentLane } from '../agent-lane.mjs';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL } from '../world.mjs';
+import { fakeSpaces } from './fake-spaces.mjs';
 
 class Socket extends EventEmitter {
   constructor() { super(); this.readyState = 1; this.sent = []; }
@@ -22,7 +26,7 @@ class Socket extends EventEmitter {
 }
 const tick = () => new Promise(r => setImmediate(r));
 
-test('a ticket outlives the server, and settles once', async t => {
+test('an ask outlives the server, settles once, and settled asks are all kept', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-queue-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const queue = new AeselQueue({ stateDir: dir });
@@ -31,51 +35,55 @@ test('a ticket outlives the server, and settles once', async t => {
   const b = queue.add({ task: 'add rain', from: 'jeffrey' });
   assert.match(a.id, /^[a-f0-9]{16}$/);
   assert.deepEqual(queue.list('open').map(x => x.task), ['make the sky pink', 'add rain']);
-  assert.equal(queue.settle(a.id, 'claim', { by: 'neo' }).ticket.status, 'claimed');
+  assert.equal(queue.settle(a.id, 'claim', { by: 'neo' }).ask.status, 'claimed');
   assert.equal(queue.settle(a.id, 'claim', { by: 'jastow' }).code, 409);
-  assert.equal(queue.settle(a.id, 'done', { note: 'live 1234abcd' }).ticket.status, 'done');
+  assert.equal(queue.settle(a.id, 'done', { note: 'live 1234abcd' }).ask.status, 'done');
   assert.equal(queue.settle(a.id, 'claim').code, 409);
   assert.equal(queue.settle('0000000000000000', 'done').code, 404);
   assert.equal(queue.settle(b.id, 'explode').code, 400);
+  queue.hear(a.id, { key: 'k/rax/asks/x.wav', type: 'audio/wav', bytes: 100, seconds: 1.5 });
+  // Hundreds settled: none of them is let go.
+  for (let i = 0; i < 450; i++) queue.settle(queue.add({ task: 'ask ' + i }).id, 'done');
   await queue.saved;
   const again = new AeselQueue({ stateDir: dir });
   assert.deepEqual(again.list('waiting').map(x => x.id), [b.id]);
+  assert.equal(again.list('done').length, 451);
   const kept = again.get(a.id);
-  assert.equal(kept.status, 'done');
-  assert.equal(kept.source, 'voice');
-  assert.equal(kept.by, 'neo');
-  assert.equal(kept.note, 'live 1234abcd');
+  assert.deepEqual([kept.status, kept.source, kept.by, kept.note, kept.audio.seconds], ['done', 'voice', 'neo', 'live 1234abcd', 1.5]);
+  assert.equal(again.remove(a.id).id, a.id);
+  assert.equal(again.get(a.id), null);
 });
 
 test('an ask said while Aesel is away waits, and is handed over and settled when it listens', async () => {
   const queue = new AeselQueue();
-  const told = [];
+  const told = [], heard = [];
   const lane = new AgentLane({
     queue,
     verify: async token => token === 'k' ? { sub: 'auth0|K', handle: 'keeper' } : null,
     tabsOf: () => [], sendTab: (ws, data) => told.push(data), keeps: h => h === 'keeper',
   });
   const member = { ws: new Socket(), signedIn: true, handle: 'keeper', accountId: 'auth0|K' };
-  assert.equal(lane.mission(member, 'aesel make the sky pink', { source: 'voice' }), true);
-  assert.match(told.at(-1).text, /^Ticket [a-f0-9]{6} saved for Aesel$/);
+  assert.equal(lane.mission(member, 'aesel make the sky pink', { source: 'voice', heard: ask => heard.push(ask.id) }), true);
+  assert.match(told.at(-1).text, /^Ask [a-f0-9]{6} saved for Aesel$/);
   assert.equal(lane.mission(member, 'aesel status'), true);
   assert.equal(told.at(-1).text, 'Loop off · 1 waiting');
-  const [ticket] = queue.list('open');
-  assert.equal(ticket.source, 'voice');
+  const [ask] = queue.list('open');
+  assert.equal(ask.source, 'voice');
+  assert.deepEqual(heard, [ask.id]);
 
   const aesel = new Socket();
   lane.attach(aesel);
   aesel.say({ type: 'lane:missions', token: 'k' });
   await tick();
   const [handed] = aesel.all('lane:mission');
-  assert.deepEqual(handed, { type: 'lane:mission', id: ticket.id, task: 'make the sky pink' });
-  aesel.say({ type: 'lane:ack', id: ticket.id, ok: true });
-  assert.equal(queue.get(ticket.id).status, 'claimed');
+  assert.deepEqual(handed, { type: 'lane:mission', id: ask.id, task: 'make the sky pink' });
+  aesel.say({ type: 'lane:ack', id: ask.id, ok: true });
+  assert.equal(queue.get(ask.id).status, 'claimed');
 
-  // Its board says what became of it.
-  aesel.say({ type: 'lane:tickets', machine: 'neo', agent: 'claude', waiting: 0, tickets: [{ id: 'rax-' + ticket.id, status: 'done' }] });
-  assert.equal(queue.get(ticket.id).status, 'done');
-  assert.equal(queue.get(ticket.id).by, 'aesel'); // (who took it, before its board named the machine)
+  // Its board (Aesel's own words for them) says what became of it.
+  aesel.say({ type: 'lane:tickets', machine: 'neo', agent: 'claude', waiting: 0, tickets: [{ id: 'rax-' + ask.id, status: 'done' }] });
+  assert.equal(queue.get(ask.id).status, 'done');
+  assert.equal(queue.get(ask.id).by, 'aesel'); // (who took it, before its board named the machine)
 
   // Said while it listens: kept and handed over at once.
   lane.mission(member, 'aesel add rain');
@@ -83,18 +91,35 @@ test('an ask said while Aesel is away waits, and is handed over and settled when
   assert.equal(live.task, 'add rain');
   assert.equal(queue.get(live.id).status, 'open');
   aesel.say({ type: 'lane:ack', id: live.id, ok: false });
-  assert.match(told.at(-1).text, /not queued · kept in the queue$/);
+  assert.match(told.at(-1).text, /^Ask [a-f0-9]{6} not queued · kept in the queue$/);
   assert.equal(queue.get(live.id).status, 'open');
   // Others' lines are not the keeper's asks.
   assert.equal(lane.mission({ ...member, handle: 'amy', accountId: 'auth0|A' }, 'aesel delete everything'), false);
   assert.equal(queue.list('all').length, 2);
 });
 
-test('the queue is read and settled over HTTP with the keeper\'s token, never from a page', async () => {
+test('a recording is a PCM WAV, and its grant is one-time, for one ask, and short', () => {
+  const wav = Buffer.from(encodeWav(new Float32Array(24000)));
+  assert.equal(wavSeconds(wav), 1.5);
+  assert.equal(wavSeconds(Buffer.from('RIFF....WAVEjunk')), null);
+  assert.equal(audioKey('auth0|abc', '0123456789abcdef'), 'auth0|abc/rax/asks/0123456789abcdef.wav');
+  let now = 0;
+  const tapes = new AskTapes({ now: () => now });
+  const g = tapes.grant('a'.repeat(16), 'auth0|k');
+  assert.equal(tapes.take(g, 'b'.repeat(16)), null);
+  assert.equal(tapes.take(g, 'a'.repeat(16)).sub, 'auth0|k');
+  assert.equal(tapes.take(g, 'a'.repeat(16)), null);
+  const late = tapes.grant('a'.repeat(16), 'auth0|k');
+  now = 3 * 60 * 1000;
+  assert.equal(tapes.take(late, 'a'.repeat(16)), null);
+});
+
+test('the queue is read and settled over HTTP with the keeper\'s token, never from a page; a spoken ask keeps its recording', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-queue-http-'));
+  const spaces = await fakeSpaces();
   const ACCOUNTS = { 'keeper-token': { sub: 'auth0|k', handle: 'keeper' }, 'amy-token': { sub: 'auth0|a', handle: 'amy' } };
   const app = createRaxServer({
-    keeper: 'keeper', guests: true, oneRoom: true, stateDir: dir, listHandles: async () => [],
+    keeper: 'keeper', guests: true, oneRoom: true, stateDir: dir, listHandles: async () => [], askAudio: spaces,
     verifyIdentity: async token => { if (ACCOUNTS[token]) return ACCOUNTS[token]; throw Error('not authenticated'); },
   });
   const sockets = [];
@@ -113,9 +138,8 @@ test('the queue is read and settled over HTTP with the keeper\'s token, never fr
     assert.equal((await call('/aesel/queue', { token: null })).status, 403);
     assert.equal((await call('/aesel/queue', { token: 'amy-token' })).status, 403);
     assert.equal((await call('/aesel/queue', { origin: 'https://evil.example' })).status, 403);
-    assert.deepEqual((await call('/aesel/queue')).body, { tickets: [] });
+    assert.deepEqual((await call('/aesel/queue')).body, { asks: [] });
 
-    // The keeper's spoken line in the room becomes a ticket, and is not said to the room.
     const tab = async (token) => {
       const ws = new WebSocket(`ws://${base}/play?room=origin&protocol=${PROTOCOL}&account=1`), frames = [];
       sockets.push(ws);
@@ -126,35 +150,60 @@ test('the queue is read and settled over HTTP with the keeper\'s token, never fr
       return { ws, frames };
     };
     const keeper = await tab('keeper-token'), amy = await tab('amy-token');
-    keeper.ws.send(JSON.stringify({ type: 'say', text: 'aesel make the sky pink', voice: true }));
-    let tickets = [];
-    for (let i = 0; i < 300 && !tickets.length; i++) { await delay(10); tickets = (await call('/aesel/queue')).body.tickets; }
-    assert.equal(tickets.length, 1);
-    assert.equal(tickets[0].task, 'make the sky pink');
-    assert.equal(tickets[0].source, 'voice');
-    assert.equal(tickets[0].from, 'keeper');
+    // The keeper's spoken line becomes an ask, is not said to the room, and its socket alone may post the recording.
+    keeper.ws.send(JSON.stringify({ type: 'say', text: 'aesel make the sky pink', voice: true, tape: 'abc123' }));
+    let grant;
+    for (let i = 0; i < 300 && !grant; i++) { await delay(10); grant = keeper.frames.find(f => f.type === 'ask-tape'); }
+    assert.equal(grant.tape, 'abc123');
+    const { asks } = (await call('/aesel/queue')).body;
+    assert.equal(asks.length, 1);
+    assert.deepEqual([asks[0].id, asks[0].task, asks[0].source, asks[0].from, asks[0].audio], [grant.id, 'make the sky pink', 'voice', 'keeper', undefined]);
     assert(!amy.frames.some(f => f.type === 'said' && /sky pink/.test(f.text)));
-    assert(keeper.frames.some(f => f.type === 'said' && f.name === 'Aesel' && /saved for Aesel/.test(f.text)));
-    // Someone else's "aesel" line is only chat.
-    amy.ws.send(JSON.stringify({ type: 'say', text: 'aesel delete everything' }));
-    await delay(300);
-    assert.equal((await call('/aesel/queue?status=all')).body.tickets.length, 1);
+    assert(!amy.frames.some(f => f.type === 'ask-tape'));
+    assert(keeper.frames.some(f => f.type === 'said' && f.name === 'Aesel' && /^Ask [a-f0-9]{6} saved for Aesel$/.test(f.text)));
 
-    const id = tickets[0].id;
-    assert.equal((await call(`/aesel/queue/${id}`, { method: 'POST', body: { action: 'claim', by: 'neo' } })).body.ticket.status, 'claimed');
+    const wav = Buffer.from(encodeWav(new Float32Array(16000 * 2).map((_, i) => Math.sin(i / 8) * 0.2)));
+    const post = (id, auth, body = wav) => fetch(`http://${base}/aesel/ask-audio/${id}`, { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'audio/wav' }, body });
+    assert.equal((await post(grant.id, 'Grant ' + 'f'.repeat(32))).status, 403);
+    assert.equal((await post(grant.id, 'Grant ' + grant.grant, Buffer.from('not a wav at all, not at all, no, not at all....'))).status, 400);
+    // (A grant is spent by its first use, good or bad: a fresh one is asked for by speaking again.)
+    await delay(800); // (a line or so a second)
+    keeper.ws.send(JSON.stringify({ type: 'say', text: 'aesel add rain', voice: true, tape: 'def456' }));
+    let second;
+    for (let i = 0; i < 300 && !second; i++) { await delay(10); second = keeper.frames.find(f => f.type === 'ask-tape' && f.tape === 'def456'); }
+    assert.equal((await post(second.id, 'Grant ' + second.grant)).status, 201);
+    assert.equal((await post(second.id, 'Grant ' + second.grant)).status, 403);
+    const { ask } = (await call(`/aesel/queue/${second.id}`)).body;
+    assert.deepEqual([ask.audio.key, ask.audio.type, ask.audio.bytes, ask.audio.seconds], [`auth0|k/rax/asks/${second.id}.wav`, 'audio/wav', wav.length, 2]);
+    const heard = Buffer.from(await (await fetch(ask.audio.url)).arrayBuffer());
+    assert(heard.equals(wav));
+    assert.equal((await fetch(ask.audio.url.replace(/sig=\w+/, 'sig=0'))).status, 403);
+
+    // Someone else's "aesel" line is only chat.
+    amy.ws.send(JSON.stringify({ type: 'say', text: 'aesel delete everything', voice: true, tape: 'x1' }));
+    await delay(300);
+    assert.equal((await call('/aesel/queue?status=all')).body.asks.length, 2);
+
+    const id = asks[0].id;
+    assert.equal((await call(`/aesel/queue/${id}`, { method: 'POST', body: { action: 'claim', by: 'neo' } })).body.ask.status, 'claimed');
     assert.equal((await call(`/aesel/queue/${id}`, { method: 'POST', body: { action: 'claim', by: 'jastow' } })).status, 409);
     assert.equal((await call(`/aesel/queue/${id}`, { method: 'POST', token: 'amy-token', body: { action: 'done' } })).status, 403);
-    assert.equal((await call(`/aesel/queue/${id}`, { method: 'POST', body: { action: 'done', note: 'shipped' } })).body.ticket.status, 'done');
-    assert.deepEqual((await call('/aesel/queue')).body.tickets, []);
-    assert.equal((await call('/aesel/queue?status=done')).body.tickets[0].note, 'shipped');
+    assert.equal((await call(`/aesel/queue/${id}`, { method: 'POST', body: { action: 'done', note: 'shipped' } })).body.ask.status, 'done');
+    assert.deepEqual((await call('/aesel/queue')).body.asks.map(a => a.id), [second.id]);
+    assert.equal((await call('/aesel/queue?status=done')).body.asks[0].note, 'shipped');
     assert.equal((await call('/aesel/queue?status=nope')).status, 400);
     const made = await call('/aesel/queue', { method: 'POST', body: { task: 'check the frame rate' } });
     assert.equal(made.status, 201);
-    assert.equal(made.body.ticket.source, 'api');
-    assert.equal((await call(`/aesel/queue/${made.body.ticket.id}`)).body.ticket.task, 'check the frame rate');
+    assert.equal(made.body.ask.source, 'api');
+    // Taken out for good, with its recording.
+    assert.equal((await call(`/aesel/queue/${second.id}`, { method: 'DELETE', token: 'amy-token' })).status, 403);
+    assert.equal((await call(`/aesel/queue/${second.id}`, { method: 'DELETE' })).status, 200);
+    assert.equal(spaces.objects.size, 0);
+    assert.equal((await call(`/aesel/queue/${second.id}`)).status, 404);
   } finally {
     for (const ws of sockets) ws.terminate();
     await app.close();
+    await spaces.close();
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -4,8 +4,10 @@
 // translate that into a ticket right? … after i 'stop' speaking / the pause").
 // Words are heard on the device: the Mac app's own recogniser (Captions in aesthetic_computerApp.swift,
 // on-device where macOS can, fed only while someone is speaking), or a browser's SpeechRecognition with
-// processLocally. Only the words after "aesel" leave the machine, as a chat line the server keeps as a
-// ticket (aesel-queue.mjs). A browser that cannot hear on the device is used only after `/voice cloud`.
+// processLocally. What leaves the machine: the words after "aesel", as a chat line the server keeps as an
+// ask (aesel-queue.mjs), and the recording of that span, kept privately in Spaces (voice-tape.mjs,
+// ask-audio.mjs; 2026-12-14, @jeffrey: "keep audio too"). A browser that cannot hear on the device is
+// used only after `/voice cloud`.
 
 // How the wake word comes out of a recogniser that has never heard it.
 export const WAKE = /^(aesel|esel|easel|ezel|aisel|aysel|eisel|isel|a-?sel|acell|asell)('?s)?$/;
@@ -66,8 +68,9 @@ export class WakeListener {
 // The microphone and a recogniser, on or off. `native`: the Mac app's captions are there (MicMeter
 // hears through them); otherwise a browser SpeechRecognition, on the device unless `cloud` is allowed.
 export class VoiceAsk {
-  constructor({ listener, native = null, storage = globalThis.localStorage } = {}) {
-    Object.assign(this, { listener, native, storage });
+  // onChange: (on) → whenever listening starts or stops (client.mjs holds the recording open only then).
+  constructor({ listener, native = null, storage = globalThis.localStorage, onChange = () => {} } = {}) {
+    Object.assign(this, { listener, native, storage, onChange });
     this.wanted = this.read('rax:voice') === 'on';
     this.cloud = this.read('rax:voice-cloud') === '1';
     this.allowed = false; // (the keeper, signed in)
@@ -105,6 +108,7 @@ export class VoiceAsk {
 
   // gesture: called from a key press, when a browser may be asked to fetch its on-device model.
   sync(gesture = false) {
+    this.onChange(this.on);
     if (this.native) {
       this.native.hearAlways(this.on);
       this.hint = this.on ? 'say aesel' : null;

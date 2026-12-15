@@ -84,8 +84,8 @@ test('compact chat previews leave room for others and reopen without losing text
   }
 });
 
-test('Aesel queue receipts use the two-cell ticket stub and keep the ID and status', () => {
-  const line = { seat: -1, name: 'Aesel', text: 'Ticket 2dc89a queued' };
+test('Aesel queue receipts use the two-cell stub and keep the ID and status', () => {
+  const line = { seat: -1, name: 'Aesel', text: 'Ask 2dc89a queued' };
   for (const columns of [12, 24, 64]) {
     const { rows, indent } = chatLayout(line, columns);
     const words = rows.flat();
@@ -100,10 +100,10 @@ test('Aesel queue receipts use the two-cell ticket stub and keep the ID and stat
   assert.equal(drawChatLetters(pen, stub.letters, 4, 10, PAPER), 28);
   assert.ok(dots.some(([x, y, z, w, , ink]) => x === 4 && y === 10 && z === 0 && w === 22 && ink === 0xffd56b));
   assert.ok(dots.every(([x, , , w]) => x >= 4 && x + w <= 28));
-  assert.equal(line.text, 'Ticket 2dc89a queued');
+  assert.equal(line.text, 'Ask 2dc89a queued');
   for (const other of [{ seat: 0 }, { handle: 'guest' }, { name: 'else' }, { source: 'tiktok' },
-    { text: 'Ticket 2dc89a not queued' }, { text: 'Ticket 2dc89a delivery unknown' }]) {
+    { text: 'Ask 2dc89a not queued' }, { text: 'Ask 2dc89a delivery unknown' }]) {
     const first = chatLayout({ ...line, ...other }, 64).rows[0][0];
-    assert.equal(first.letters.map(g => g.ch).join(''), 'Ticket');
+    assert.equal(first.letters.map(g => g.ch).join(''), 'Ask');
   }
 });

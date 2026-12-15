@@ -1,5 +1,5 @@
 // 🎙️ Hands-free Aesel on a real Rax page (voice-ask.mjs): `/voice`, then words heard with no key held
-// become a ticket on the server's queue. The Mac app's captions and a browser recogniser are both faked.
+// become an ask on the server's queue, with its recording kept (a stand-in for Spaces) and read back signed. The Mac app's captions and a browser recogniser are both faked.
 // node rax/test/voice-ask-browser.mjs [screenshot folder]
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -8,15 +8,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { fakeSpaces } from './fake-spaces.mjs';
 
 const shots = process.argv[2];
 const dir = await mkdtemp(join(tmpdir(), 'rax-voice-browser-'));
-const app = createRaxServer({ guests: true, oneRoom: true, stateDir: dir, listHandles: async () => [], verifyIdentity: async token => ({ handle: token, sub: 'unit:' + token }) });
+const spaces = await fakeSpaces();
+const app = createRaxServer({ askAudio: spaces, guests: true, oneRoom: true, stateDir: dir, listHandles: async () => [], verifyIdentity: async token => ({ handle: token, sub: 'unit:' + token }) });
 let browser;
 try {
   await app.ready; app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const base = 'http://127.0.0.1:' + app.server.address().port;
-  const queue = async () => (await (await fetch(base + '/aesel/queue?status=all', { headers: { Authorization: 'Bearer jeffrey' } })).json()).tickets;
+  const queue = async () => (await (await fetch(base + '/aesel/queue?status=all', { headers: { Authorization: 'Bearer jeffrey' } })).json()).asks;
   for (const mode of ['mac app', 'browser']) {
     browser = await chromium.launch({ channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required'] }); // (one each: a second page in one Chrome has crashed on poorslice)
     const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
@@ -54,17 +56,22 @@ try {
       await page.evaluate(t => window.recogniser.hear('okay easel ' + t), task);
     }
     if (shots) await page.screenshot({ path: join(shots, `voice-${mode.replace(' ', '-')}.png`) });
-    let tickets = await queue();
-    for (let i = 0; i < 100 && tickets.length === before; i++) { await page.waitForTimeout(50); tickets = await queue(); }
-    const ticket = tickets.at(-1);
-    assert.equal(ticket?.task, task, `${mode}: no ticket (page errors: ${errors.join(' | ') || 'none'}; said: ${JSON.stringify(await page.evaluate(() => window.rax.state().said))})`);
-    assert.equal(ticket.source, 'voice');
-    await page.waitForFunction(() => window.rax.state().said.some(s => /saved for Aesel/.test(s.text)));
+    let asks = await queue();
+    for (let i = 0; i < 100 && (asks.length === before || !asks.at(-1).audio); i++) { await page.waitForTimeout(50); asks = await queue(); }
+    const ask = asks.at(-1);
+    assert.equal(ask?.task, task, `${mode}: no ask (page errors: ${errors.join(' | ') || 'none'}; said: ${JSON.stringify(await page.evaluate(() => window.rax.state().said))})`);
+    assert.equal(ask.source, 'voice');
+    assert.match(ask.audio?.key || '', /^unit_jeffrey\/rax\/asks\/[a-f0-9]{16}\.wav$/, `${mode}: no recording`);
+    const heard = Buffer.from(await (await fetch(ask.audio.url)).arrayBuffer());
+    assert.equal(heard.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(heard.length, ask.audio.bytes);
+    assert(ask.audio.seconds >= 1, `${mode}: ${ask.audio.seconds} s recorded`);
+    await page.waitForFunction(() => window.rax.state().said.some(s => /^Ask [a-f0-9]{6} saved for Aesel$/.test(s.text)));
     await page.evaluate(() => window.rax.say('/voice off'));
     if (mode === 'mac app') await page.waitForFunction(() => window.talk.at(-1) === false);
     else await page.waitForFunction(() => !window.recogniser);
     assert.deepEqual(errors, []);
-    console.log(`${mode}: /voice listened with no key held; "${task}" became ticket ${ticket.id.slice(0, 6)} (voice); /voice off stopped it.`);
+    console.log(`${mode}: /voice listened with no key held; "${task}" became ask ${ask.id.slice(0, 6)} (voice) with ${ask.audio.seconds} s of audio kept and read back signed; /voice off stopped it.`);
     await browser.close();
   }
-} finally { await browser?.close(); await app.close(); await rm(dir, { recursive: true, force: true }); }
+} finally { await browser?.close(); await app.close(); await spaces.close(); await rm(dir, { recursive: true, force: true }); }

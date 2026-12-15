@@ -58,6 +58,7 @@ import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentat
 import { trackMotion } from './hop-preview.mjs';
 import { MicMeter, openFF1Mic } from './mic-meter.mjs';
 import { VoiceAsk, WakeListener } from './voice-ask.mjs';
+import { VoiceTape } from './voice-tape.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
@@ -3350,7 +3351,8 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     const messageAt = performance.now();
     const data = e.parsed ?? JSON.parse(e.data); // (parsed: a snapshot off the datagram lane)
-    if (data.type === 'aesel-tickets') { setMissionBoard(data.board); return; }
+    if (data.type === 'aesel-board') { setMissionBoard(data.board); return; }
+    if (data.type === 'ask-tape') { postAskTape(data); return; }
     if (agentFlight.hear(data)) return;
     if (data.type === 'movement-offer') { void lane.offer(data.sdp, data.attempt); return; }
     if (data.type === 'movement-unavailable') { lane.unavailable(data.attempt, data.reason); return; }
@@ -6487,22 +6489,35 @@ const macDesktop = /\bAestheticMac\b/.test(navigator.userAgent) ||
   (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2);
 const macMic = macDesktop && !ff1Player ? new MicMeter() : null;
 let micGrant = null, micEvents = null, micLevel = null, micCaption = null, micPageHidden = false;
-// 🎙️ Hands-free Aesel (voice-ask.mjs): `/voice` in chat, for the keeper. "aesel …" and a pause makes a ticket.
+// 🎙️ Hands-free Aesel (voice-ask.mjs): `/voice` in chat, for the keeper. "aesel …" and a pause makes an ask,
+// and its recording (voice-tape.mjs) is posted once the room grants it (`ask-tape`).
 const aeselNote = text => { chatLog = [...chatLog, { at: performance.now(), room, handle: null, name: 'Aesel', seat: -1, text }].slice(-8); };
-let voiceCaption = null;
+let voiceCaption = null, askTape = null;
+const voiceTape = ff1Player ? null : new VoiceTape({ stream: () => macMic?.session?.stream || null });
 const voiceAsk = ff1Player ? null : new VoiceAsk({
   native: macMic && window.webkit?.messageHandlers?.acCaptions ? macMic : null,
+  onChange: on => { if (on) void voiceTape.open(); else voiceTape.close(); },
   listener: new WakeListener({
-    onWake: () => { sfx.aeselHeard(); voiceCaption = { text: 'aesel', until: performance.now() + 8000 }; },
+    onWake: () => { sfx.aeselHeard(); voiceTape.mark(); voiceCaption = { text: 'aesel', until: performance.now() + 8000 }; },
     onHeard: ask => { voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 8000 }; },
     onAsk: ask => {
       sfx.aeselTaken();
       voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 3000 };
-      send({ type: 'say', text: ('aesel ' + ask).slice(0, CHAT_MAX), voice: true });
+      const taken = voiceTape.take();
+      askTape = taken && { ...taken, tape: Math.random().toString(36).slice(2, 12), until: performance.now() + 20000 };
+      send({ type: 'say', text: ('aesel ' + ask).slice(0, CHAT_MAX), voice: true, ...(askTape && { tape: askTape.tape }) });
     },
-    onCancel: () => { sfx.aeselLetGo(); voiceCaption = null; },
+    onCancel: () => { sfx.aeselLetGo(); voiceTape.take(); voiceCaption = null; },
   }),
 });
+function postAskTape({ tape, id, grant }) {
+  if (!askTape || askTape.tape !== tape || performance.now() > askTape.until || !/^[a-f0-9]{16}$/.test(id)) return;
+  const { wav } = askTape;
+  askTape = null;
+  void fetch(new URL('./aesel/ask-audio/' + id, import.meta.url), {
+    method: 'POST', headers: { Authorization: 'Grant ' + grant, 'Content-Type': 'audio/wav' }, body: wav,
+  }).catch(() => {});
+}
 function voiceCommand(text) {
   const asked = /^\/voice(?:\s+(.*))?$/i.exec(text.trim());
   if (!asked || !voiceAsk) return false;

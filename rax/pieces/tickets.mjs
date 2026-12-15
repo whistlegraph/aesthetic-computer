@@ -1,4 +1,6 @@
-// The private Rax ticket feed has no deadlines. Learn a typical run from
+import { ASKS } from '../ask-word.mjs';
+
+// The private feed of Aesel asks has no deadlines. Learn a typical run from
 // this tab's last five observed starts and finishes, once per batch.
 const minute = 60000;
 const running = status => status === 'working' || status === 'retrying';
@@ -60,7 +62,7 @@ export function paint({ screen, wipe, ink, text, queue, force }) {
   ink('#15102a').write('Aesel', { x:6, y:2, size:2 });
   const count = waiting + ' queued';
   ink('#15102a').write(count, { x:w-6-text.width(count), y:6 });
-  if (!tickets.length) ink('#d4dbff').write('No tickets', { center:'xy' });
+  if (!tickets.length) ink('#d4dbff').write('No ' + ASKS, { center:'xy' });
   const stride = Math.floor((h-20)/5);
   tickets.forEach(({id,status,time,summary}, i) => {
     const y = 20+i*stride;

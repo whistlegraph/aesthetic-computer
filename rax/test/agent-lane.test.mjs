@@ -278,7 +278,7 @@ test('only the verified keeper can deliver an addressed ticket to one session', 
   const ticket = watcher.last();
   assert.equal(ticket.task, 'check the frame rate');
   watcher.say({ type: 'lane:ack', id: ticket.id, ok: true });
-  assert.equal(to(ws).at(-1).text, 'Ticket ' + ticket.id.slice(0, 6) + ' queued');
+  assert.equal(to(ws).at(-1).text, 'Ask ' + ticket.id.slice(0, 6) + ' queued');
   assert.equal(lane.mission(member, request), true);
   fire(8000);
   assert.match(to(ws).at(-1).text, /delivery unknown/);
@@ -316,7 +316,7 @@ test('queue titles survive listener and server restarts for the same verified ac
       tickets: [second, first, collision, rejected].map((id, i) => ({
         id, status: i ? 'done' : 'working', summary: 'spoofed',
       })) });
-    lane.syncTickets(member);
+    lane.syncBoard(member);
     return to(member.ws).at(-1).board.tickets.map(t => t.summary);
   }
   const titles = update(watcher);
@@ -328,7 +328,7 @@ test('queue titles survive listener and server restarts for the same verified ac
   assert.deepEqual(update(next), titles);
   next.close();
   await lane.saved;
-  const file = join(stateDir, 'ticket-titles.json');
+  const file = join(stateDir, 'ask-titles.json');
   const saved = await readFile(file, 'utf8');
   assert.equal((await stat(file)).mode & 0o077, 0);
   assert.equal(JSON.parse(saved).length, 2);

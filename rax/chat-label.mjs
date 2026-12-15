@@ -1,4 +1,5 @@
 import { handleInk, INK, PAPER, ticketFaces } from './paint.mjs';
+import { Ask } from './ask-word.mjs';
 import { symbolSquares } from './symbols.mjs';
 
 const segmenter = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -28,7 +29,7 @@ export function chatLayout(line, columns, compact = false) {
   // Keep the receipt text and speech indices intact. Only the first word
   // of Aesel's successful queue acknowledgement gets the HUD stub.
   const queued = line.seat === -1 && line.name === 'Aesel' && !line.handle && !line.source &&
-    /^Ticket [0-9a-f]{6} queued$/.test(line.text);
+    new RegExp(`^${Ask} [0-9a-f]{6} queued$`).test(line.text);
   let used = 0;
   for (const [index, word] of line.text.split(' ').entries()) {
     if (!word) continue;

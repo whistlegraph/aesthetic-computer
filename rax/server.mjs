@@ -64,6 +64,8 @@ import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { AgentLane } from './agent-lane.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
+import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
+import { ASKS } from './ask-word.mjs';
 import { voiceLine, VOICED } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
@@ -140,7 +142,7 @@ const assets = new Map([
     'paint',
     'project',
     'presentation',
-    'mic-meter', 'voice-ask',
+    'mic-meter', 'voice-ask', 'voice-tape', 'ask-word',
     'hop-preview',
     'net', 'movement-channel',
     'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
@@ -315,6 +317,8 @@ export function createRaxServer({
   resolveHandleColors = handleColors,
   // 🧹 Who keeps the ground nobody owns: the plaza and the blocks' commons.
   keeper = process.env.RAX_KEEPER || 'jeffrey',
+  // 🎙️ Where spoken asks' recordings are kept: { put(key, bytes, type), url(key), remove(key) } (ask-audio.mjs). Lith's Spaces when it has the keys.
+  askAudio = spacesStore(),
   // 🔒 A floor or pod is arranged by its owner, the roof, plaza and blocks by
   // the keeper: the first gate of papers/arxiv-gated-making (2026-11-25).
   // RAX_OPEN_BUILD=1 opens every room to everyone, as 2026-11-23 to 11-25.
@@ -1089,6 +1093,10 @@ export function createRaxServer({
   });
   // Prefer the most recently controlled tab of the verified account, newest on a tie.
   const aeselQueue = new AeselQueue({ stateDir }); // 🎫 the keeper's "aesel …" lines, kept (aesel-queue.mjs)
+  const askTapes = new AskTapes();
+  // (A recording is handed out as a signed GET that lasts minutes; the key alone opens nothing.)
+  const askOut = async (ask) => ask?.audio?.key && askAudio
+    ? { ...ask, audio: { ...ask.audio, url: await askAudio.url(ask.audio.key).catch(() => null) } } : ask;
   const agentLane = new AgentLane({
     stateDir,
     queue: aeselQueue,
@@ -1315,8 +1323,9 @@ export function createRaxServer({
       return say(200, { room: key, tick: room.match.tick, hz: HZ, made, removed, cuts: room.match.cuts, adds: room.match.adds });
     }
     // 🎫 The keeper's Aesel queue (aesel-queue.mjs), for Aesel to pull and settle. The keeper's AC token is the key and a page is refused, as on /cut.
-    // GET /aesel/queue[?status=waiting|open|claimed|done|failed|dropped|all] · GET /aesel/queue/<id>
-    // POST /aesel/queue { task } · POST /aesel/queue/<id> { action: claim|done|failed|drop|open, by?, note? }
+    // GET /aesel/queue[?status=waiting|open|claimed|done|failed|dropped|all] → { asks } · GET /aesel/queue/<id> → { ask }
+    // POST /aesel/queue { task } · POST /aesel/queue/<id> { action: claim|done|failed|drop|open, by?, note? } · DELETE /aesel/queue/<id> (and its recording)
+    // A spoken ask's `audio` carries `url`, a signed GET good for ten minutes.
     if (path === '/aesel/queue' || path.startsWith('/aesel/queue/')) {
       const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
       const token = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
@@ -1326,19 +1335,45 @@ export function createRaxServer({
       if (req.method === 'GET' && !id) {
         const status = url.searchParams.get('status') || 'waiting';
         if (!['waiting', 'all', ...QUEUE_STATUSES].includes(status)) return say(400, { error: 'status is waiting, all, ' + QUEUE_STATUSES.join(', ') });
-        return say(200, { tickets: aeselQueue.list(status) });
+        return say(200, { [ASKS]: await Promise.all(aeselQueue.list(status).map(askOut)) });
       }
-      if (req.method === 'GET') return aeselQueue.get(id) ? say(200, { ticket: aeselQueue.get(id) }) : say(404, { error: 'No such ticket' });
-      if (req.method !== 'POST') return say(405, { error: 'GET or POST' });
-      const ask = await jsonBody(req);
+      if (req.method === 'GET') return aeselQueue.get(id) ? say(200, { ask: await askOut(aeselQueue.get(id)) }) : say(404, { error: 'Not in the queue' });
+      if (req.method === 'DELETE' && id) {
+        const gone = aeselQueue.remove(id);
+        if (!gone) return say(404, { error: 'Not in the queue' });
+        if (gone.audio?.key) await askAudio?.remove(gone.audio.key).catch(() => console.warn('🎙️ Rax could not delete a recording'));
+        return say(200, { removed: id });
+      }
+      if (req.method !== 'POST') return say(405, { error: 'GET, POST or DELETE' });
+      const body = await jsonBody(req);
       if (!id) {
-        const ticket = aeselQueue.add({ task: ask?.task, from: handleOf(account), source: 'api' });
-        if (!ticket) return say(400, { error: 'Give a task of printable words, or settle some of the queue first' });
-        agentLane.offer(ticket);
-        return say(201, { ticket });
+        const ask = aeselQueue.add({ task: body?.task, from: handleOf(account), source: 'api' });
+        if (!ask) return say(400, { error: 'Give a task of printable words, or settle some of the queue first' });
+        agentLane.offer(ask);
+        return say(201, { ask });
       }
-      const { ticket, error, code } = aeselQueue.settle(id, ask?.action, { by: ask?.by, note: ask?.note });
-      return error ? say(code, { error }) : say(200, { ticket });
+      const { ask, error, code } = aeselQueue.settle(id, body?.action, { by: body?.by, note: body?.note });
+      return error ? say(code, { error }) : say(200, { ask: await askOut(ask) });
+    }
+    // 🎙️ A spoken ask's recording, posted by the page that said it with the one-time grant its socket was given (ask-audio.mjs). A 16-bit PCM WAV.
+    if (path.startsWith('/aesel/ask-audio/') && req.method === 'POST') {
+      const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+      const id = path.slice('/aesel/ask-audio/'.length);
+      const grant = askTapes.take(/^Grant ([a-f0-9]{32})$/.exec(req.headers.authorization || '')?.[1], id);
+      if (!grant || !askAudio || !aeselQueue.get(id)) { req.resume(); return say(403, { error: 'No recording is asked for' }); }
+      const parts = [];
+      let bytes = 0;
+      for await (const part of req) {
+        bytes += part.length;
+        if (bytes > ASK_AUDIO_MAX) return say(413, { error: 'Too long' });
+        parts.push(part);
+      }
+      const wav = Buffer.concat(parts), seconds = wavSeconds(wav);
+      if (seconds === null) return say(400, { error: 'A PCM WAV, please' });
+      const key = audioKey(grant.sub, id);
+      try { await askAudio.put(key, wav, 'audio/wav'); } catch { return say(502, { error: 'Could not keep the recording' }); }
+      aeselQueue.hear(id, { key, type: 'audio/wav', bytes: wav.length, seconds });
+      return say(201, { id, seconds });
     }
     if (path === '/frame-error' && req.method === 'POST') {
       if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host && req.headers.origin !== 'https://' + req.headers.host) {
@@ -2347,7 +2382,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // stands up here: going to where the handle last stood would open a new
     // socket, and the pairing is this socket's alone.
     const signIn = (account, token, paired = false) => {
-      if (member.accountId && member.accountId !== account?.sub) send(ws, { type: 'aesel-tickets', board: null });
+      if (member.accountId && member.accountId !== account?.sub) send(ws, { type: 'aesel-board', board: null });
       member.signedIn = !!account?.sub; // A verified account, with or without a handle yet.
       const handle = handleOf(account);
       const micAccount = handle?.toLowerCase() === 'jeffrey' ? account.sub : null;
@@ -2376,7 +2411,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         (member.handle === handle && member.colors) || previousColors(handle) || null;
       member.handle = handle;
       member.accountId = account.sub;
-      agentLane.syncTickets(member);
+      agentLane.syncBoard(member);
       send(ws, { type: 'pad-colour', colour: scores.padOf(handle) }); // 🎨 the colour this handle's pad is drawn in (scores.mjs setPad)
       if (member.ff1) setTimeout(shadowFF1, 0);
       // 🏢 Its floor of the tower is its home, held for good from now on.
@@ -2933,7 +2968,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         saidAt = now;
         const text = data.text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
         if (!text) return;
-        if (agentLane.mission(member, text, { source: data.voice === true ? 'voice' : 'chat', room: key })) return;
+        // 🎙️ A spoken ask with a recording on the page (`tape`): that socket alone is given a one-time grant to post it.
+        const heard = (ask) => {
+          if (data.voice === true && askAudio && typeof data.tape === 'string' && /^[a-z0-9]{1,24}$/.test(data.tape))
+            send(ws, { type: 'ask-tape', tape: data.tape, id: ask.id, grant: askTapes.grant(ask.id, member.accountId) });
+        };
+        if (agentLane.mission(member, text, { source: data.voice === true ? 'voice' : 'chat', room: key, heard })) return;
         if (member.seat < 0) return;
         void chatFilter().then((clean) => {
           if (!room.sessions.has(ws)) return;
