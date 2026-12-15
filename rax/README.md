@@ -46,7 +46,11 @@ The pink line follows the front truck and the blue line follows the rear. The wh
 The landing ring and signed crosshair readout show the projected horizontal speed change since takeoff.
 Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera look, frame timing, and network latency use real time.
 
-Microphone input is available only to the signed-in **@jeffrey** account. On Mac, entering the world can request the default input and show its level above the portrait. Hold **M** in the Mac app to transcribe speech into a bubble. Hiding or leaving Rax releases the input. Signing out or switching accounts also stops capture. Guests and other handles can play with sound without a microphone prompt.
+Only signed-in **@jeffrey** receives a microphone grant for the current connection. On Mac, entering the world can open the default input for the level meter. Hold **M** in the Mac app for private live subtitles.
+
+Use `/voice on` for hands-free Aesel requests and `/voice off` to stop them. Saying “Aesel” followed by a request and a pause saves the request and its available audio privately. Ordinary subtitles stay out of chat. The browser uses local recognition unless you opt into its speech service with `/voice cloud`. Use `/voice local` to switch back.
+
+Hiding Rax, losing the connection, signing out or switching accounts stops capture and discards unfinished requests. Guests and other handles can play with sound without a microphone prompt.
 
 Every binding and every number that defines the feel is laid down in
 [INPUT.md](INPUT.md), The Rax IO Decree; the notes here are a summary of it.

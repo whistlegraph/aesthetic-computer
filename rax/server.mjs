@@ -2964,6 +2964,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 💬 Room chat: a seated player's line goes to everyone in the room.
       // Printable ASCII (the room's font), short, filtered like AC's chat,
       // slowed to a line or so a second, and never stored.
+      // A spoken line requires the same per-socket grant as capture. Drop
+      // unauthorized speech before it can fall through to public chat.
+      if (data?.type === 'say' && data.voice === true && (!member.micGrant || !microphoneAllowed(member))) return;
       // 🙋 An emote (emotes.mjs): asked for outright, or said in chat as /wave, /cheer, /point or /clap.
       if ((data?.type === 'emote' || (data?.type === 'say' && emoteOf(data.text))) && member.seat >= 0) {
         if (now - (member.emoteAt || 0) < 300) return;

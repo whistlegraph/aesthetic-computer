@@ -75,7 +75,9 @@ export class VoiceTape {
       const context = new AudioContext(), source = context.createMediaStreamSource(stream);
       const node = context.createScriptProcessor(4096, 1, 1), mute = context.createGain();
       mute.gain.value = 0;
-      node.onaudioprocess = (e) => this.write(e.inputBuffer.getChannelData(0), context.sampleRate);
+      node.onaudioprocess = (e) => {
+        if (this.session === session) this.write(e.inputBuffer.getChannelData(0), context.sampleRate);
+      };
       source.connect(node).connect(mute).connect(context.destination);
       Object.assign(session, { own: !shared && stream, context, source, node });
       if (context.state !== 'running') await context.resume().catch(() => {});
@@ -86,7 +88,9 @@ export class VoiceTape {
     const s = this.session;
     this.session = null;
     this.from = null;
-    this.meter.level = 0;
+    this.ring.fill(0);
+    this.written = this.step = this.sum = this.count = 0;
+    this.meter = { ceiling: -30, level: 0, power: 0, count: 0 };
     s?.source?.disconnect();
     s?.node?.disconnect();
     if (s?.context) void s.context.close().catch(() => {});

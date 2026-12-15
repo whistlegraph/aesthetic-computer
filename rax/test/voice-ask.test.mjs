@@ -92,7 +92,11 @@ test('voice stays off until asked, is the keeper\'s alone, and listens through t
   assert.equal(voice.on, false);
   assert.match(voice.command(''), /keeper/);
   assert.equal(voice.on, false);
+  assert.match(voice.command('cloud'), /keeper/);
+  assert.equal(store.size, 0);
   voice.allow(true);
+  assert.equal(voice.on, false);
+  voice.command('on');
   assert.equal(voice.on, true);
   assert.equal(store.get('rax:voice'), 'on');
   assert.equal(always.at(-1), true);
@@ -184,4 +188,39 @@ test('the words being heard are kept for the HUD while fresh, tail only, and onl
   assert.equal(voice.interim(voice.wordsAt).length, WORDS_CHARS + 1);
   voice.command('off');
   assert.equal(voice.interim(voice.wordsAt), '');
+});
+
+test('grant loss discards a partial request and its words before another session starts', () => {
+  const { listener, got, pause } = setup();
+  const voice = new VoiceAsk({ listener, native: { hearAlways() {} }, storage: null });
+  voice.allow(true);
+  voice.command('on');
+  voice.caption({ text: 'easel open the' });
+  voice.allow(false);
+  voice.caption({ text: 'easel open the door', final: true });
+  pause();
+  voice.allow(true);
+  assert.equal(voice.interim(performance.now()), '');
+  assert.deepEqual(got, ['wake']);
+  voice.command('off');
+});
+
+test('an aborted browser recogniser cannot deliver or finish speech after revocation', async () => {
+  const { listener, got, pause } = setup();
+  class Recognition { start() {} abort() { this.onend(); } }
+  globalThis.SpeechRecognition = Recognition;
+  const voice = new VoiceAsk({ listener, storage: null });
+  try {
+    voice.allow(true);
+    voice.command('cloud');
+    const old = voice.rec;
+    old.onresult({ results: [[{ transcript: 'easel turn the' }]] });
+    voice.allow(false);
+    voice.allow(true);
+    old.onresult({ results: [[{ transcript: 'easel turn the sky pink' }]] });
+    old.onend();
+    pause();
+    assert.equal(voice.interim(performance.now()), '');
+    assert.deepEqual(got, ['wake']);
+  } finally { voice.command('off'); delete globalThis.SpeechRecognition; }
 });

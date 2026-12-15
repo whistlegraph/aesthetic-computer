@@ -117,9 +117,9 @@ test('a recording is a PCM WAV, and its grant is one-time, for one ask, and shor
 test('the queue is read and settled over HTTP with the keeper\'s token, never from a page; a spoken ask keeps its recording', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-queue-http-'));
   const spaces = await fakeSpaces();
-  const ACCOUNTS = { 'keeper-token': { sub: 'auth0|k', handle: 'keeper' }, 'amy-token': { sub: 'auth0|a', handle: 'amy' } };
+  const ACCOUNTS = { 'keeper-token': { sub: 'auth0|k', handle: 'jeffrey' }, 'amy-token': { sub: 'auth0|a', handle: 'amy' } };
   const app = createRaxServer({
-    keeper: 'keeper', guests: true, oneRoom: true, stateDir: dir, listHandles: async () => [], askAudio: spaces,
+    keeper: 'jeffrey', guests: true, oneRoom: true, stateDir: dir, listHandles: async () => [], askAudio: spaces,
     verifyIdentity: async token => { if (ACCOUNTS[token]) return ACCOUNTS[token]; throw Error('not authenticated'); },
   });
   const sockets = [];
@@ -157,7 +157,7 @@ test('the queue is read and settled over HTTP with the keeper\'s token, never fr
     assert.equal(grant.tape, 'abc123');
     const { asks } = (await call('/aesel/queue')).body;
     assert.equal(asks.length, 1);
-    assert.deepEqual([asks[0].id, asks[0].task, asks[0].source, asks[0].from, asks[0].audio], [grant.id, 'make the sky pink', 'voice', 'keeper', undefined]);
+    assert.deepEqual([asks[0].id, asks[0].task, asks[0].source, asks[0].from, asks[0].audio], [grant.id, 'make the sky pink', 'voice', 'jeffrey', undefined]);
     assert(!amy.frames.some(f => f.type === 'said' && /sky pink/.test(f.text)));
     assert(!amy.frames.some(f => f.type === 'ask-tape'));
     assert(keeper.frames.some(f => f.type === 'said' && f.name === 'Aesel' && /^Ask [a-f0-9]{6} saved for Aesel$/.test(f.text)));
@@ -179,10 +179,11 @@ test('the queue is read and settled over HTTP with the keeper\'s token, never fr
     assert(heard.equals(wav));
     assert.equal((await fetch(ask.audio.url.replace(/sig=\w+/, 'sig=0'))).status, 403);
 
-    // Someone else's "aesel" line is only chat.
+    // An ungranted voice message reaches neither the queue nor public chat.
     amy.ws.send(JSON.stringify({ type: 'say', text: 'aesel delete everything', voice: true, tape: 'x1' }));
     await delay(300);
     assert.equal((await call('/aesel/queue?status=all')).body.asks.length, 2);
+    assert(!keeper.frames.some(f => f.type === 'said' && /delete everything/.test(f.text)));
 
     const id = asks[0].id;
     assert.equal((await call(`/aesel/queue/${id}`, { method: 'POST', body: { action: 'claim', by: 'neo' } })).body.ask.status, 'claimed');

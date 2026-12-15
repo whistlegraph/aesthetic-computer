@@ -50,3 +50,15 @@ test('the tape reads the meter\'s level from what it keeps, and none while shut'
   tape.close();
   assert.equal(tape.level, null);
 });
+
+test('closing the mic erases audio that could precede the next session’s wake word', () => {
+  const tape = new VoiceTape();
+  tape.write(new Float32Array(48001).fill(.7), 48000);
+  tape.close();
+  assert(tape.ring.every(x => x === 0));
+  tape.mark();
+  tape.write(new Float32Array(48000), 48000);
+  const take = tape.take();
+  assert.equal(take.seconds, 1);
+  assert(take.wav.slice(44).every(x => x === 0));
+});

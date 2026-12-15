@@ -6497,6 +6497,7 @@ let voiceCaption = null, askTape = null;
 const liveSpeech = new LiveSpeech();
 let ff1Listening = false;
 function submitVoiceAsk(ask, tape) {
+  if (!micVisible()) return;
   send({ type: 'say', text: ('aesel ' + ask).slice(0, CHAT_MAX), voice: true, ...(tape && { tape }) });
 }
 if (ff1Player && !secondPlayer) Object.defineProperty(window, 'raxFF1Voice', {
@@ -6522,7 +6523,7 @@ const voiceAsk = ff1Player ? null : new VoiceAsk({
   onWords: showMicWords,
   onChange: on => {
     if (on) void voiceTape.open();
-    else { voiceTape.close(); liveSpeech.clear(); }
+    else { voiceTape.close(); liveSpeech.clear(); voiceCaption = null; }
   },
   onIdle: () => { sfx.aeselSleep(); voiceCaption = null; aeselNote('Voice off (idle)'); },
   listener: new WakeListener({
@@ -6555,28 +6556,33 @@ function voiceCommand(text) {
   return true;
 }
 function setMicIdentity(member) {
-  if (member) voiceAsk?.allow(member.handle?.toLowerCase() === 'jeffrey'); // (kept between rooms: a reconnect does not cut an ask short)
-  const grant = member?.handle?.toLowerCase() === 'jeffrey' ? member.micGrant : null;
-  if (micGrant === (grant || null)) return;
+  // A handle can follow a player across rooms. Only the current socket's
+  // private grant enables the meter, push-to-talk, recognition and recording.
+  const grant = member?.signedIn === true && member.handle?.toLowerCase() === 'jeffrey'
+    && typeof member.micGrant === 'string' && member.micGrant || null;
+  if (micGrant === grant) return;
+  micGrant = null;
+  voiceAsk?.allow(false);
+  askTape = null;
   macMic?.setEnabled(false);
   micEvents?.close(); micEvents = null;
   micTalkAt = 0; micLevel = null; liveSpeech.clear(); ff1Listening = false;
-  micGrant = grant || null;
+  micGrant = grant;
   syncMic();
+  voiceAsk?.allow(!!grant);
 }
 const micVisible = () => !!micGrant && sheetOpen && sheetShown && !document.hidden && !micPageHidden;
 // The native Rax frame may verify this session with its own server before opening the microphone.
 Object.defineProperty(window, 'raxMicrophoneGrant', {value: () => micVisible() ? micGrant : null});
 window.addEventListener('storage', e => {
-  if (e.key === null || e.key === 'session-aesthetic' || e.key.startsWith('@@auth0spajs@@')) voiceAsk?.allow(false);
   if (!micGrant || (e.key !== null && e.key !== 'session-aesthetic' && !e.key.startsWith('@@auth0spajs@@'))) return;
   if (e.oldValue === e.newValue && e.key !== null) return;
   setMicIdentity(null);
   ws?.close(4000, 'account changed');
 });
 function syncMic() {
-  voiceAsk?.show(!document.hidden && !micPageHidden);
   const visible = micVisible();
+  voiceAsk?.show(visible);
   macMic?.setVisible(visible);
   if (macMic && macMic.enabled !== !!micGrant) macMic.setEnabled(!!micGrant);
   if (!visible) {

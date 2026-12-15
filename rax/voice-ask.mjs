@@ -56,13 +56,18 @@ export class WakeListener {
     this.used = 0;
   }
 
-  done(used) {
+  // Losing the mic discards a partial request, including its pause timer.
+  discard(used = 0) {
     this.timers.clearTimeout(this.timer);
     this.timer = null;
-    const ask = this.ask;
     this.awake = false;
     this.ask = '';
     this.used = used;
+  }
+
+  done(used) {
+    const ask = this.ask;
+    this.discard(used);
     if (ask && !CANCEL.test(ask.toLowerCase().replace(/[^a-z ]/g, '').trim())) this.onAsk(ask);
     else this.onCancel();
   }
@@ -104,6 +109,7 @@ export class VoiceAsk {
 
   // `/voice`, `/voice on|off|cloud|local`. → the line to show.
   command(arg = '') {
+    if (!this.allowed) return 'Voice asks are for the keeper, signed in';
     arg = arg.trim().toLowerCase();
     if (arg === 'cloud' || arg === 'local') {
       this.cloud = arg === 'cloud';
@@ -112,7 +118,6 @@ export class VoiceAsk {
     } else this.wanted = arg === 'on' ? true : arg === 'off' ? false : !this.wanted;
     this.write('rax:voice', this.wanted ? 'on' : null);
     this.sync(true);
-    if (!this.allowed) return 'Voice asks are for the keeper, signed in';
     if (!this.wanted) return 'Voice off';
     return this.native ? 'Voice on: say "aesel" and then what you want' :
       this.cloud ? 'Voice on (your browser\'s speech service hears it): say "aesel" and then what you want' :
@@ -140,12 +145,15 @@ export class VoiceAsk {
 
   sync(gesture = false) {
     this.onChange(this.on);
-    if (!this.on) { this.timers.clearTimeout(this.idle); this.idle = null; }
-    else if (!this.idle) this.heard();
+    if (!this.on) {
+      this.timers.clearTimeout(this.idle);
+      this.idle = null;
+      this.words = '';
+      this.listener.discard();
+    } else if (!this.idle) this.heard();
     if (this.native) {
       this.native.hearAlways(this.on);
       this.hint = this.on ? 'say aesel' : null;
-      if (!this.on) this.listener.end();
       return;
     }
     if (this.on && !this.rec) void this.start(gesture);
@@ -191,13 +199,14 @@ export class VoiceAsk {
       this.listener.hear(text);
     };
     rec.onerror = (e) => {
+      if (this.rec !== rec) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.hint = 'mic denied'; this.wanted = false; }
       else if (e.error === 'language-not-supported') { this.hint = 'voice: no english'; this.wanted = false; }
     };
     rec.onend = () => {
+      if (this.rec !== rec) return;
       this.listener.end();
       this.level = 0;
-      if (this.rec !== rec) return;
       this.rec = null;
       if (!this.on) return;
       // (A recogniser stops itself after a while of quiet: begun again, more slowly if it keeps stopping at once.)
@@ -213,7 +222,6 @@ export class VoiceAsk {
     this.rec = null;
     this.level = 0;
     try { rec?.abort(); } catch {}
-    this.listener.end();
   }
 }
 
