@@ -19,7 +19,7 @@
 //   node papers/cli.mjs build --force    Rebuild everything
 //   node papers/cli.mjs publish          Full incremental pipeline
 
-import { execSync } from "child_process";
+import { execFileSync, execSync } from "child_process";
 import { texBuildCommand } from "./tex-engine.mjs";
 import {
   existsSync,
@@ -1078,7 +1078,7 @@ function genThumbnail(pdfPath, siteName) {
 // Square illustration tile straight from the paper's cover art — the index
 // is a cover-and-title gallery, so the tile is the standalone emblem/illy,
 // not the full first page. Lazy: skip if the tile is newer than the source.
-function genCoverTile(coverPath, siteName) {
+async function genCoverTile(coverPath, siteName) {
   if (!existsSync(coverPath)) return false;
   mkdirSync(THUMBS_DIR, { recursive: true });
   const out = join(THUMBS_DIR, `${siteName}.jpg`);
@@ -1086,10 +1086,17 @@ function genCoverTile(coverPath, siteName) {
     return true;
   }
   try {
-    execSync(
-      `magick "${coverPath}" -resize 520x520^ -gravity center -extent 520x520 -quality 84 "${out}"`,
-      { stdio: "pipe", timeout: 30000 },
-    );
+    // The Oven ships the repo's Sharp dependency without an ImageMagick CLI.
+    // Keep the command-line path for TeX-only installations.
+    try {
+      execFileSync("magick", [coverPath, "-resize", "520x520^", "-gravity", "center",
+        "-extent", "520x520", "-quality", "84", out], { stdio: "pipe", timeout: 30000 });
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      const { default: sharp } = await import("sharp");
+      await sharp(coverPath).resize(520, 520, {fit: "cover", position: "centre"})
+        .flatten({background: "white"}).jpeg({quality: 84}).toFile(out);
+    }
     return true;
   } catch (e) {
     console.warn(`  TILE fail ${siteName}: ${String(e.message).slice(0, 120)}`);
@@ -1110,7 +1117,7 @@ function coverTileSources() {
 // Generate thumbs for every PDF in SITE_DIR (covers PAPER_MAP papers, JOSS
 // extras, ELS, guest PDFs — anything published). Prefer the cover-art tile;
 // fall back to the PDF first page for anything without a cover.png (JOSS, etc.).
-function genAllThumbnails() {
+async function genAllThumbnails() {
   if (!existsSync(SITE_DIR)) return 0;
   generatePagePreviews(SITE_DIR);
   let count = 0;
@@ -1120,7 +1127,7 @@ function genAllThumbnails() {
     const siteName = name.slice(0, -4);
     if (siteName.endsWith("-cards")) continue;
     const ok = tiles[siteName]
-      ? genCoverTile(tiles[siteName], siteName)
+      ? await genCoverTile(tiles[siteName], siteName)
       : genThumbnail(join(SITE_DIR, name), siteName);
     if (ok) count++;
   }
@@ -1973,12 +1980,12 @@ if (cmd === "status" || !cmd) {
     deployOne(entry);
   }
   console.log("\nGenerating thumbnails...\n");
-  const thumbCount = genAllThumbnails();
+  const thumbCount = await genAllThumbnails();
   console.log(`  THUMBS ${thumbCount} JPEG previews in thumbs/.\n`);
   console.log("Done.\n");
 } else if (cmd === "thumbs") {
   console.log("\nGenerating thumbnails for every deployed PDF...\n");
-  const thumbCount = genAllThumbnails();
+  const thumbCount = await genAllThumbnails();
   console.log(`\nDone. ${thumbCount} thumbs in thumbs/.\n`);
 } else if (cmd === "publish") {
   // Full pipeline: build (incremental) → deploy → update index → verify
@@ -2022,7 +2029,7 @@ if (cmd === "status" || !cmd) {
 
   // Page-1 JPEG thumbnails for the index
   console.log("Generating thumbnails...\n");
-  const thumbCount = genAllThumbnails();
+  const thumbCount = await genAllThumbnails();
   console.log(`  THUMBS ${thumbCount} JPEG previews in thumbs/.\n`);
 
   // Update index
