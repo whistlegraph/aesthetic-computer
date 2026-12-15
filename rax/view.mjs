@@ -4245,6 +4245,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     micLevel = null,
     micHint = null,
     micCaption = null,
+    micInterim = null, // (the words /voice hears right now, faint, before "aesel")
     debugHold = null, densityHeld = false, gunLock = null,
     battery = null, // 🔋 { level 0…1, charging } where the browser says (client.mjs), else null
     tiles = {},
@@ -11242,7 +11243,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       if (stats.length) hudOverlay('profile-stats', stats, W, H);
     }
-    if (!bare && (micLevel !== null || captionText)) {
+    if (!bare && (micLevel !== null || captionText || micInterim)) {
       const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit; // (over the name, beside the portrait)
       const mesh = model(({ rect: box, small }) => {
         const rect = flip(box);
@@ -11259,6 +11260,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const hint = micHint.replace(/^mic /, '');
             shadowed(small, hint, left + (18 + smallWidth(hint) / 2) * unit, vitalsTop, unit, live);
           }
+        }
+        if (micInterim && !captionText) {
+          const y = foot + (micLevel === null ? 10 : 20) * unit;
+          shadowed(small, micInterim, left + smallWidth(micInterim) / 2 * unit, y, unit, 0x9ba6b4);
         }
         if (captionText) {
           const bottom = foot + (micLevel === null ? 1 : 11) * unit, width = (smallWidth(captionText) + 8) * unit;

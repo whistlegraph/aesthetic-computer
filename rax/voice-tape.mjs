@@ -3,7 +3,10 @@
 // as 16 kHz mono. When "aesel" is heard the place is marked (LEAD_S earlier, as the name is recognised a
 // moment after it is said); at the pause what was heard since is taken as a WAV for the room to keep
 // (ask-audio.mjs). Nothing else is kept or sent.
+import { meterStep } from './mic-meter.mjs';
+
 export const RATE = 16000, KEEP_S = 40, LEAD_S = 1;
+const METER_WINDOW = RATE * 0.04; // (the meter's 40 ms)
 
 // 16-bit PCM mono WAV of `samples` (floats, -1 to 1).
 export function encodeWav(samples, rate = RATE) {
@@ -29,6 +32,7 @@ export class VoiceTape {
     this.from = null;
     this.step = 0;
     this.session = null;
+    this.meter = { ceiling: -30, level: 0, power: 0, count: 0 }; // (the level, from the samples the tape keeps anyway)
   }
 
   // Samples at the context's rate in, kept at RATE (each kept sample the mean of those it stands for).
@@ -38,10 +42,16 @@ export class VoiceTape {
       this.sum = (this.sum || 0) + v; this.count = (this.count || 0) + 1;
       if ((this.step += 1) < ratio) continue;
       this.step -= ratio;
-      this.ring[this.written++ % this.ring.length] = this.sum / this.count;
+      const kept = this.ring[this.written++ % this.ring.length] = this.sum / this.count;
       this.sum = this.count = 0;
+      const m = this.meter;
+      m.power += kept * kept;
+      if (++m.count >= METER_WINDOW) { meterStep(m, m.power / m.count); m.power = m.count = 0; }
     }
   }
+
+  // The mic's level, 0–8 on the meter's scale (mic-meter.mjs), or null while the tape is shut.
+  get level() { return this.session?.context ? this.meter.level : null; }
 
   mark() { this.from = Math.max(0, this.written - LEAD_S * RATE, this.written - this.ring.length); }
 
@@ -76,6 +86,7 @@ export class VoiceTape {
     const s = this.session;
     this.session = null;
     this.from = null;
+    this.meter.level = 0;
     s?.source?.disconnect();
     s?.node?.disconnect();
     if (s?.context) void s.context.close().catch(() => {});

@@ -2903,6 +2903,7 @@ const agentSurface = createAgentSurface({
       half: half(), edges: aloft(room) ? [] : openEdges() || [], neighbours: park?.neighbours || null,
       said: chatLog.slice(-8).map((c) => ({ at: c.at, name: c.handle ? `@${c.handle}` : c.name || 'someone', text: c.text })),
       notice,
+      voice: voiceAsk?.on ? { level: voiceTape.level, words: voiceAsk.interim(performance.now()) } : null, // (the hot mic's HUD readings)
     };
   },
   act: {
@@ -8855,7 +8856,9 @@ function step(now, xr) {
     worldPosition: hudPosition(here, body ? lift : 0, sky),
     battery,
     outputVolume,
-    micLevel: !micVisible() ? (voiceAsk?.on && !voiceAsk.native ? voiceAsk.level : null) : macMic ? macMic.read(now) : micLevel,
+    // (Hot: the keeper's meter shown, or /voice listening, whose tape reads the same level from what it keeps.)
+    micLevel: voiceAsk?.on ? Math.max(voiceTape.level ?? 0, micVisible() && macMic ? macMic.read(now) : 0) : !micVisible() ? null : macMic ? macMic.read(now) : micLevel,
+    micInterim: voiceCaption && now < voiceCaption.until ? null : voiceAsk?.interim(now) || null,
     micHint: (micVisible() && macMic?.hint) || voiceAsk?.hint || null,
     droneBoost: manualFlight ? boostPressure : 0,
     droneChase: chaseMix,

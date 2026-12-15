@@ -80,6 +80,7 @@ export function createAgentSurface({ canvas, read, act }) {
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       nearby,
       said: w.said,
+      ...(w.voice && { voice: w.voice }), // (/voice listening: the meter's level and the words heard)
       notice: w.notice || null,
       walking: goal ? { x: goal.x, z: goal.z } : null,
     };

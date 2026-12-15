@@ -14,6 +14,14 @@ const audioSession = (type) => { try { if (navigator.audioSession) navigator.aud
 const SHARED = 'rax-mic';
 const RETRY = [1000, 2000, 4000, 8000]; // 🔁 a mic that drops or will not open is asked again, more slowly each time
 
+// One 40 ms window's mean power → the eight-segment level, against a ceiling that follows the loudest
+// lately (`state` keeps {ceiling, level}). Shared by the meter and /voice's tape (voice-tape.mjs).
+export function meterStep(state, power) {
+  const db = 10 * Math.log10(Math.max(1e-12, power));
+  state.ceiling = Math.max(-32, Math.min(-12, Math.max(db, state.ceiling - 0.04)));
+  return state.level = Math.min(8, Math.max(0, Math.ceil(8 * (db + 62) / (state.ceiling + 62))));
+}
+
 export class MicMeter {
   enabled = false;
   visible = false;
@@ -134,9 +142,7 @@ export class MicMeter {
       session.analyser.getFloatTimeDomainData(session.samples);
       let power = 0;
       for (const sample of session.samples) power += sample * sample;
-      const db = 10 * Math.log10(Math.max(1e-12, power / session.samples.length));
-      session.ceiling = Math.max(-32, Math.min(-12, Math.max(db, session.ceiling - 0.04)));
-      session.level = Math.min(8, Math.max(0, Math.ceil(8 * (db + 62) / (session.ceiling + 62))));
+      meterStep(session, power / session.samples.length);
       if (this.channel && (session.level !== session.sent || now - session.sentAt > 200)) {
         session.sent = session.level; session.sentAt = now;
         try { this.channel.postMessage({ level: session.level }); } catch {}

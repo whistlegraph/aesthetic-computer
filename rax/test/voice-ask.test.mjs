@@ -1,7 +1,7 @@
 // 🎙️ Hands-free Aesel (voice-ask.mjs): the wake word, the pause, and what becomes an ask.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WakeListener, VoiceAsk, PAUSE_MS, WAKE_WAIT_MS, IDLE_MS } from '../voice-ask.mjs';
+import { WakeListener, VoiceAsk, PAUSE_MS, WAKE_WAIT_MS, IDLE_MS, WORDS_MS, WORDS_CHARS } from '../voice-ask.mjs';
 
 function setup() {
   const timers = [], got = [];
@@ -167,4 +167,21 @@ test('listening ends by itself after IDLE_MS without the name, and /voice brings
   assert.match(voice.command(''), /^Voice on/);
   assert.equal(voice.on, true);
   assert.equal(live().length, 1);
+});
+
+test('the words being heard are kept for the HUD while fresh, tail only, and only while listening', () => {
+  const store = new Map([['rax:voice', 'on']]);
+  const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+  const voice = new VoiceAsk({ listener: new WakeListener(), native: { hearAlways() {} }, storage });
+  voice.caption({ text: 'not yet listening' });
+  assert.equal(voice.interim(performance.now()), '');
+  voice.allow(true);
+  voice.caption({ text: '  so   what about  ' });
+  const at = voice.wordsAt;
+  assert.equal(voice.interim(at), 'so what about');
+  assert.equal(voice.interim(at + WORDS_MS), '');
+  voice.caption({ text: 'word '.repeat(30) });
+  assert.equal(voice.interim(voice.wordsAt).length, WORDS_CHARS + 1);
+  voice.command('off');
+  assert.equal(voice.interim(voice.wordsAt), '');
 });

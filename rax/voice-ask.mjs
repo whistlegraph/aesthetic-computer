@@ -16,6 +16,7 @@ export const PAUSE_MS = 1400; // (still for this long after words: the ask is do
 export const WAKE_WAIT_MS = 5000; // (only "aesel" and then nothing: given up after this)
 // 💤 Listening ends by itself after this long without "aesel" (2026-12-14, @jeffrey: "spoken ends it or just an idle").
 export const IDLE_MS = 10 * 60 * 1000;
+export const WORDS_MS = 3000, WORDS_CHARS = 40; // (the words being heard fade from the HUD after this; only their tail shows)
 
 const words = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9' -]+/g, ' ').split(/\s+/).filter(Boolean);
 const tidy = (text) => String(text || '').replace(/[^\x20-\x7e]/g, ' ').replace(/^[\s,.:;!?-]+/, '').replace(/\s+/g, ' ').trim().slice(0, 130);
@@ -83,6 +84,16 @@ export class VoiceAsk {
     this.level = 0;
     this.rec = null;
     this.tries = 0;
+    this.words = ''; // (what the recogniser hears right now, for the keeper's own HUD only: never sent)
+    this.wordsAt = 0;
+  }
+
+  // The last words heard, while fresh (WORDS_MS), tail first when long; else ''.
+  interim(now) { return this.on && this.words && now - this.wordsAt < WORDS_MS ? this.words : ''; }
+  hearing(text) {
+    const words = String(text || '').trim().replace(/\s+/g, ' ');
+    this.words = words.length > WORDS_CHARS ? '…' + words.slice(-WORDS_CHARS) : words;
+    this.wordsAt = performance.now();
   }
 
   read(key) { try { return this.storage?.getItem(key); } catch { return null; } }
@@ -143,7 +154,9 @@ export class VoiceAsk {
 
   // The Mac app's guess at what is being said (an `ac:caption` event).
   caption({ text, final } = {}) {
-    if (this.native && this.on) this.listener.hear(text, !!final);
+    if (!this.native || !this.on) return;
+    this.hearing(text);
+    this.listener.hear(text, !!final);
   }
 
   async start(gesture) {
@@ -172,11 +185,9 @@ export class VoiceAsk {
     rec.onresult = (e) => {
       let text = '';
       for (const result of e.results) text += ' ' + (result[0]?.transcript || '');
-      this.level = 8;
+      this.hearing(text);
       this.listener.hear(text);
     };
-    rec.onspeechstart = () => { this.level = 3; };
-    rec.onspeechend = () => { this.level = 0; };
     rec.onerror = (e) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.hint = 'mic denied'; this.wanted = false; }
       else if (e.error === 'language-not-supported') { this.hint = 'voice: no english'; this.wanted = false; }
