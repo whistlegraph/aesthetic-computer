@@ -80,7 +80,9 @@ try {
         if (req.frame().url().includes('/keeps.html')) keepWrites++;
         return route.abort();
       }
-      if (req.method()!=='GET' || /posthog|visit-tracker|analytics/.test(req.url())) return route.abort();
+      // The AC runtime imports analytics modules even when telemetry is off.
+      // Let the modules load while blocking telemetry and all writes.
+      if (req.method()!=='GET' || (/posthog|visit-tracker|analytics/.test(req.url()) && !pathname.endsWith('.mjs'))) return route.abort();
       return route.continue();
     });
     const page = await ctx.newPage();
@@ -149,6 +151,10 @@ try {
     for (const host of ['lab.kidlisp.com','kidlisp.com']) {
       await visit(host+'/$roz');
       await page.locator('.monaco-editor .view-lines').filter({hasText:/fade:red-blue-black-blue-red/}).first().waitFor();
+      const css = await page.evaluate(() => Array.from(document.querySelectorAll('link[rel="stylesheet"][href*="/css/"]'))
+        .filter(link => new URL(link.href).origin === location.origin)
+        .map(link => [new URL(link.href).pathname, !!link.sheet]));
+      assert.ok(css.length > 0 && css.every(([path, loaded]) => loaded && path.startsWith('/css/')), JSON.stringify(css));
       await page.locator('#keep-tab').click();
       const frame = page.frameLocator('iframe[src*="keeps.html"]');
       await frame.locator('body').filter({hasText:/#2/}).waitFor();
@@ -157,10 +163,12 @@ try {
       const pane = await page.locator('#keeps-iframe').boundingBox();
       assert.ok(pane.x >= 0 && pane.x + pane.width <= width, 'Keep pane must fit the viewport');
       assert.equal(await frame.getByText('Open Keep ↗').getAttribute('href'),'https://keep.kidlisp.com/$roz');
+      await page.locator('#send-button.playing').waitFor({ timeout:30000 });
+      await page.frameLocator('#preview-iframe').locator('canvas').first().waitFor({ state:'attached' });
       assert.equal(keepWrites,0);
     }
     assert.deepEqual(errors,[]);
     await ctx.close();
-    console.log('PASS',width,'holders, listings, lock, royalty, address, byte-exact save, Back, missing code, outage and editors');
+    console.log('PASS',width,'holders, listings, lock, royalty, address, byte-exact save, Back, missing code, outage, editor styles and playback');
   }
 } finally { await browser.close(); }
