@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { move, spawn, CFG, HZ, STEP_GRIP, GRIP, gripped, strode } from '../world.mjs';
 import { pmove, newState } from '../../system/public/aesthetic.computer/lib/pmove.mjs';
-import { newRig, stepRig, stepVitals, treadOf, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
+import { newRig, stepRig, idleHands, fidgetArm, stepVitals, treadOf, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
 
 const N = (n, c) => Array.from({ length: n }, (_, i) => (typeof c === 'function' ? c(i) : c));
 const SCENES = {
@@ -200,6 +200,44 @@ test('the ground as it is: a sprint is 10 m/s in seven ticks, stops in 0.81 m, a
   assert.equal(st.slice(60).findIndex((p) => sp(p) === 0), 13);
   const hop = ticks([...N(60, { fwd: 1 }), { fwd: 1, buttons: 1 }, ...N(80, { fwd: 1 })]).slice(60), land = hop.findIndex((p, i) => i > 2 && p.onGround);
   assert.ok(Math.abs(hop[land].z - hop[0].z - 7) < 0.2, `a running jump carried ${hop[land].z - hop[0].z} m`);
+});
+
+test('empty hands rest, alternate and sometimes stretch together at any frame rate', () => {
+  const p = spawn(0), ahead = {x:0,z:1}, right = {x:1,z:0};
+  for (const fps of [30,60,144]) {
+    const g = newRig(p,0).gait, poses = [];
+    for (let i=0;i<fps*23;i++) {
+      const f = idleHands(g,p,1000*i/fps,true);
+      if (i % fps) continue;
+      const visible = [];
+      for (const side of [-1,1]) {
+        const wrist = [0,-.53,.04];
+        if (f) fidgetArm(f,side,wrist,[side,0,-1],[0,0,0],ahead,right);
+        assert.ok(Math.hypot(...wrist) < .58);
+        if (wrist[1]>0) visible.push(side);
+      }
+      poses.push(visible);
+    }
+    assert.deepEqual([0,3,4,6,11,14,20,22].map(t=>poses[t]), [[],[],[1],[],[-1],[],[-1,1],[]]);
+  }
+});
+
+test('starting a walk lowers idle hands and other actions take priority immediately', () => {
+  const p = spawn(0), g = newRig(p,0).gait;
+  idleHands(g,p,0,true);
+  const walk = {...p,vx:1};
+  assert.equal(idleHands(g,walk,3900,true).release,1);
+  assert.equal(idleHands(g,walk,4000,true).release,.5);
+  assert.equal(idleHands(g,walk,4100,true),null);
+  assert.equal(idleHands(g,p,4200,true),null);
+  for (const action of [null,{onGround:false},{swimming:true},{sitting:true},{bike:true},
+    {emote:{}},{paxPull:1},{monowheel:{}},{punchL:0},{punchR:0},{kickTick:0},{crouchT:.4}]) {
+    const gait = newRig(p,0).gait;
+    idleHands(gait,p,0,true);
+    assert.ok(idleHands(gait,p,4000,true));
+    assert.equal(idleHands(gait,{...p,...action},4010,!!action),null);
+    assert.equal(idleHands(gait,p,4020,true),null);
+  }
 });
 
 test('arming and firing raise pulse and breathing, then recover with continuous phases', () => {

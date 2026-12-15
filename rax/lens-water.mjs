@@ -1,0 +1,206 @@
+// The glass is fixed to the camera. Intersect the moving spray with the
+// moving glass once, then keep the deposit in viewport coordinates.
+const clamp = x => Math.max(0,Math.min(1,x));
+const dot = (axis,x,y,z) => axis[0]*x+axis[1]*y+axis[2]*z;
+
+export function sprayContact(p,previous,eye,camera) {
+  const {forward,right,up,sx,sy} = camera;
+  const near = .17;
+  const x = p.x-eye.x, y = p.y-eye.y, z = p.z-eye.z;
+  const end = dot(forward,x,y,z);
+  if (end>near) return;
+  const a = p.fromX-previous.x, b = p.fromY-previous.y, c = p.fromZ-previous.z;
+  const start = dot(forward,a,b,c);
+  if (!(start>near)) return;
+  const t = (start-near)/(start-end);
+  const project = axis => dot(axis,a+t*(x-a),b+t*(y-b),c+t*(z-c))/near;
+  const u = project(right), v = project(up);
+  const k = camera.squeeze(u,v);
+  const px = u*sx*k+(camera.shiftX||0), py = v*sy*k+(camera.shiftY||0);
+  if (Math.abs(px)>1 || Math.abs(py)>1) return;
+  return [(1+px)/2,(1-py)/2];
+}
+
+// A single-channel thickness map. Large impacts coat the window. A
+// receding edge sheds beads, some pinned, others heavy enough to run.
+export class LensWater {
+  constructor(random=Math.random) {
+    this.rand = random;
+    this.drops = [];
+  }
+
+  scatter(x,y,radius,count,now,run=false) {
+    const rand = this.rand;
+    for(let i=0;i<count;i++) {
+      const a = rand()*Math.PI*2, r = radius*Math.sqrt(rand());
+      const u = x+r*Math.cos(a)/this.aspect, v = y+r*Math.sin(a);
+      if (u<0 || u>1 || v<0 || v>1) continue;
+      const size = run ? .009+.019*rand() : .0025+.006*rand()**2;
+      this.drops.push({x:u,y:v,size,born:now,life:1.1+rand()*2.7,
+        delay:.09+rand()*.56,drift:rand()-.5,speed:run ? .26+rand()*.74 : rand()**6*.09});
+    }
+  }
+
+  coat(x,y,strength,now) {
+    const rand = this.rand;
+    const reach=strength*(.8+.54*strength);
+    this.sheet = {x,y,reach,born:now,phase:rand()*20};
+    // A few thicker rivulets keep running after the film has parted.
+    for(let i=0;i<42;i++) {
+      const u = rand(), v = rand();
+      if (Math.hypot(1.14*(u-x),v-y)>reach) continue;
+      this.scatter(u,v,.035,1,now+.28+v*.53,true);
+      this.scatter(u,v,.13,5,now+.24+v*.47);
+    }
+  }
+
+  // Fill from the incoming side. Gravity opens the top first. Adjacent
+  // columns empty at different rates, pooling along the scalloped lip.
+  film(now) {
+    const {width:w,height:h,pixels} = this;
+    const {x,y,born,phase} = this.sheet;
+    const age = now-born, reach = this.sheet.reach*clamp(.14+age*6);
+    const t = Math.max(0,age-.12);
+    // Vary the speed across the pane. Smooth, broad channels leave
+    // rounded tongues of water between the faster runs.
+    const {edge,bottom,normal} = this;
+    for(let i=0;i<w;i++) {
+      const u=i/w, dx=(u-x)*1.14;
+      const span=reach*reach-dx*dx;
+      if(span<=0) { edge[i]=bottom[i]=h*y; continue; }
+      const dy=Math.sqrt(span);
+      const s=u*this.aspect+phase;
+      const channels=Math.sin(12*s)+.8*Math.sin(24*s+phase)+.36*Math.sin(46*s)+.09*Math.sin(83*s);
+      const flow=1.46+.78*Math.atan(channels);
+      edge[i]=h*Math.max(y-dy,-.17+t*(.38+t*flow));
+      bottom[i]=h*Math.min(y+dy,1.1);
+    }
+    for(let i=0;i<w;i++) {
+      const slope=.5*(edge[Math.min(w-1,i+1)]-edge[Math.max(0,i-1)]);
+      normal[i]=1/Math.hypot(1,slope);
+    }
+    // Separate the horizontal and vertical phases of the ripples so
+    // the inner loop needs no trigonometry, even on a fully wet frame.
+    for(let j=0;j<h;j++) {
+      const a=j*.054-t*13, b=j*.153+t*4;
+      this.ripples[4*j]=23*Math.sin(a);
+      this.ripples[4*j+1]=23*Math.cos(a);
+      this.ripples[4*j+2]=14*Math.sin(b);
+      this.ripples[4*j+3]=14*Math.cos(b);
+    }
+    const ripples=this.ripples;
+    for(let i=0;i<w;i++) {
+      const s=i/h+phase;
+      const swell=2.2*Math.sin(32*s+t*9)+1.4*Math.sin(75*s-t*5);
+      const c=Math.cos(swell), v=Math.sin(swell), c2=Math.cos(s*64), v2=Math.sin(s*64);
+      const thick=115+37*Math.sin(17*s+t*5)+23*Math.cos(44*s-t*7);
+      const top=edge[i], low=bottom[i], weight=normal[i];
+      for(let j=Math.max(0,Math.ceil(top));j<Math.min(h,low);j++) {
+        const d=Math.min((j-top)*weight,low-j), k=4*j;
+        const ripple=c*ripples[k]+v*ripples[k+1]+c2*ripples[k+2]+v2*ripples[k+3];
+        pixels[i+j*w]=Math.min(255,(thick+ripple+93*clamp(1-d/14))*clamp(d/5));
+      }
+    }
+  }
+
+  bead(x,y,radius,volume) {
+    const {width:w,height:h,pixels} = this;
+    const r=Math.max(1.2,radius*h), cx=x*w, cy=y*h;
+    const lo=Math.max(0,Math.floor(cx-r)), hi=Math.min(w-1,Math.ceil(cx+r));
+    for(let j=Math.max(0,Math.floor(cy-r));j<=Math.min(h-1,cy+r);j++) {
+      const q=1-((j-cy)/r)**2;
+      for(let i=lo;i<=hi;i++) {
+        const cap=q-((i-cx)/r)**2;
+        if (cap>0) {
+          const k=i+j*w;
+          pixels[k]=Math.max(pixels[k],volume*Math.sqrt(cap));
+        }
+      }
+    }
+  }
+
+  draw(now) {
+    if(this.sheet && now-this.sheet.born>1.6) this.sheet=null;
+    if(!this.sheet && !this.drops.length) return;
+    const w=4*Math.round(Math.min(576,384*this.aspect)/4), h=Math.round(w/this.aspect);
+    if(this.width!==w || this.height!==h) {
+      this.width=w; this.height=h;
+      this.pixels=new Uint8Array(w*h);
+      this.texture={width:w,height:h,pixels:this.pixels};
+      this.edge=new Float32Array(w);
+      this.normal=new Float32Array(w);
+      this.bottom=new Float32Array(w);
+      this.ripples=new Float32Array(4*h);
+    } else this.pixels.fill(0);
+    if(this.sheet) this.film(now);
+    let kept=0;
+    for(const d of this.drops) {
+      const age=now-d.born;
+      if (age<0) { this.drops[kept++]=d; continue; }
+      const t=Math.max(0,age-d.delay);
+      const fall=d.speed*t*t/(.65+t);
+      const y=d.y+fall, x=d.x+d.drift*(.05*fall+.017*Math.sin(23*fall))/this.aspect;
+      if(age>d.life || y>1.12) continue;
+      this.drops[kept++]=d;
+      const wet=clamp((d.life-age)*1.5)*clamp(age*18);
+      const r=d.size*(.5+.5*wet);
+      const tail=Math.min(.126,fall,d.speed*.14);
+      for(let k=1;k<=12 && tail>r;k++) {
+        const f=k/12;
+        this.bead(x-d.drift*tail*f*.08/this.aspect,y-tail*f,r*(.6-.38*f),wet*135*(1-f));
+      }
+      this.bead(x,y,r,wet*(d.size>.009?220:155));
+    }
+    if(this.sheet || kept) return this.texture;
+  }
+
+  frame(room,now,eye,camera,level,course,wave,particles) {
+    const prev=this.eye;
+    const cut=!room || this.room!==room || !prev || now<this.now || now-this.now>.5 ||
+      Math.hypot(eye.x-prev.x,eye.y-prev.y,eye.z-prev.z)>5;
+    // Small head bobs around the waterline must not keep re-wetting the glass.
+    const under = eye.y<level+(cut ? 0 : this.under ? .02 : -.02);
+    if (cut || under) {
+      this.sheet=null;
+      this.drops.length=0;
+      this.lastWave=null;
+    }
+    this.room=room;
+    this.eye={x:eye.x,y:eye.y,z:eye.z};
+    this.now=now;
+    const emerged=!cut && this.under && !under;
+    this.under=under;
+    if (!room || this.under) return;
+    this.aspect=Math.max(.25,Math.min(4,camera.sy/camera.sx));
+    if (emerged) {
+      this.coat(.5,.65,1,now);
+      this.lastWave=wave?.[2];
+      this.flooded=true;
+    } else if (wave && wave[0]<.35) {
+      const a=course.wash.angle;
+      const side=dot(camera.right,Math.sin(a),0,Math.cos(a));
+      const ahead=dot(camera.forward,Math.sin(a),0,Math.cos(a));
+      const x=.5+.48*side, y=.62-.29*dot(camera.up,Math.sin(a),0,Math.cos(a));
+      const strength=wave[1]*clamp(1+ahead*.73);
+      if(wave[2]!==this.lastWave) {
+        this.lastWave=wave[2];
+        this.flooded=false;
+        this.scatter(x,y,.23+.33*strength,Math.ceil(260*strength),now);
+      }
+      // The leading mist and the body of the same breaker share an id.
+      if (!this.flooded && strength>.49) {
+        this.flooded=true;
+        this.coat(x,y,Math.min(1,strength*1.52),now);
+      }
+    }
+    if(!cut) for (const p of particles) {
+      if(p.air || p.life<=0 || p.fromX==null) continue;
+      const at=sprayContact(p,prev,eye,camera);
+      if (!at) continue;
+      p.life=0;
+      const energy=clamp(p.size*14+.06*Math.hypot(p.vx,p.vy,p.vz));
+      this.scatter(at[0],at[1],.045+.2*energy,Math.ceil(12+63*energy),now);
+    }
+    return this.draw(now);
+  }
+}

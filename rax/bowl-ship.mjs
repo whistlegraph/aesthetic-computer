@@ -565,32 +565,24 @@ export function oceanShader(wgsl) {
   }`;
 }
 
-// Two populations of beads on the outside of the lens. A column shares
-// a fall speed, so a running drop can cross cell boundaries intact.
-// xy bends the camera ray, z shades the rim, w catches the sky.
+// The lens texture stores water thickness, in top-left screen coordinates.
+// Its slope refracts the scene and catches a soft reflection of the sky.
 export function dropletShader(wgsl) {
   const f=wgsl?'let':'float', v=wgsl?'let':'vec2', v2=wgsl?'vec2f':'vec2', v4=wgsl?'vec4f':'vec4';
-  const head=wgsl?'fn bead(p:vec2f, s:vec4f, scale:f32) -> vec4f':
-    'vec4 bead(vec2 p, vec4 s, float scale)';
+  const head=wgsl?'fn wetGlass(p:vec2f, stepUV:vec2f) -> vec4f':'vec4 wetGlass(vec2 p, vec2 stepUV)';
+  const sample=offset=>wgsl ? `textureSampleLevel(filmMap,atmosphere,uv${offset},0.).r` : `textureLod(filmMap,uv${offset},0.).r`;
   return `${head} {
-    ${f} col=floor(p.x*scale+s.z);
-    ${f} run=fract(sin(col*43.17)*1373.43);
-    ${f} elapsed=max(0.,s.x-.32);
-    ${f} fall=elapsed*(.035+.58*run*run*run)/scale;
-    ${v} cell=(p+${v2}(0.,fall))*scale+${v2}(s.z,run*13.);
-    ${v} id=floor(cell);
-    ${f} seed=dot(id,${v2}(12.39,73.61));
-    ${v} rnd=fract(sin(${v2}(seed,seed+8.31))*4523.24);
-    ${f} size=fract(sin(seed*1.93)*5123.47);
-    ${f} life=smoothstep(0.,.12,s.x-.22*rnd.x)*(1.-smoothstep(1.+size*2.,3.+size*3.,s.x));
-    ${f} mask=life*s.y*smoothstep(.35,.66,rnd.y)*smoothstep(.11,.36,length(p));
-    ${f} radius=(.043+.145*size*size)*(.54+.46*life);
-    ${v} q=(fract(cell)-${v2}(.5)-.52*(rnd.yx-${v2}(.5)))/radius;
-    ${v} n=q*${v2}(1.+.07*clamp(q.y,-1.,1.),1.-.22*run);
-    ${f} d=length(n);
-    ${f} wet=mask*(1.-smoothstep(.81,1.08,d));
-    ${f} shine=1.-smoothstep(.04,.33,length(n-${v2}(-.31,.43)));
-    ${f} edge=smoothstep(.47,.96,d);
-    return ${v4}(-n*(1.8*radius/scale)*wet,wet*(.09+.34*edge),wet*(.86*shine+.46*edge*max(0.,-n.y)));
+    ${v} uv=p*${v2}(.5,-.5)+${v2}(.5);
+    ${f} h=${sample('')};
+    if(h<.003) { return ${v4}(0.); }
+    ${v} dx=${v2}(stepUV.x,0.);
+    ${v} dy=${v2}(0.,stepUV.y);
+    ${v} slope=${v2}(${sample('+dx')}-${sample('-dx')},${sample('-dy')}-${sample('+dy')});
+    ${f} wet=smoothstep(.0,.21,h);
+    ${f} edge=length(slope);
+    ${v} n=slope/(.34+edge);
+    ${f} glint=1.-smoothstep(.03,.23,length(n-${v2}(.26,-.41)));
+    ${f} light=.65*glint+.48*max(0.,n.y)*edge+.034*h;
+    return ${v4}(n*.094*wet,(.135*h+.36*edge)*wet,light*wet);
   }`;
 }

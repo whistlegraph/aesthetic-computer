@@ -8,7 +8,7 @@ const app = createRaxServer({guests:true});
 await app.ready;
 app.server.listen(0,'127.0.0.1');
 await once(app.server,'listening');
-const browser = await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--use-angle=gl','--ignore-gpu-blocklist']});
+const browser = await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 try {
   for (const backend of ['Canvas','WebGPU','WebGL']) {
     const page = await browser.newPage();
@@ -29,7 +29,7 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, warble, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
+      window.picture = ({bang, depth, warble, spray, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -41,7 +41,7 @@ try {
           host.scene.uvs[i+1] = paving ? 0 : -1;
           if (paving) host.scene.uvs[i-2] = Math.floor(i/24)%16 * 64/depth;
         }
-        const lens = {water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
+        const lens = {spray,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
         // Aim down at the bowl from twelve metres above its centre.
         const metal = {layer:-1, east:[1,0,0], up:[0,0,-1], seaEye:[eyeX,12,0], shift:[0,0],lamp:[0,0,-1]};
         host.present({metal,flagstoneLayer:paving ? 0 : -1,clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
@@ -85,6 +85,23 @@ try {
     }
     assert.deepEqual((await earFrame([])).data,silent.data);
     if (backend !== 'Canvas') {
+      const spray = PNG.sync.read(Buffer.from((await page.evaluate(async ()=>{
+        const {LensWater}=await import('./lens-water.mjs');
+        let seed=42;
+        const lens=new LensWater(()=> (seed=seed*16807%2147483647)/2147483647);
+        lens.aspect=4/3;
+        lens.scatter(.25,.3,.19,240,0);
+        return window.picture({depth:6,warble:[],spray:lens.draw(.2)});
+      })).split(',')[1],'base64'));
+      let touched=0;
+      for(let y=0;y<96;y++) for(let x=0;x<128;x++) {
+        const p=4*(x+y*128);
+        if (Math.abs(spray.data[p]-silent.data[p])<5) continue;
+        assert.ok(x<64 && y<51,backend+' misplaced spray at '+[x,y]);
+        touched++;
+      }
+      assert.ok(touched>20,backend+' failed to refract spray');
+      assert.deepEqual((await earFrame([])).data,silent.data);
       // Identical striped pictures. Change only the distance of one side
       // of the crossing at a time. A flat screen wipe cannot pass this.
       const cross = async (sea, sky, still = false, offset = 4, phase = .34) => PNG.sync.read(Buffer.from(

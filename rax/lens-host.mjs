@@ -310,6 +310,7 @@ struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dit
 @group(0) @binding(6) var middleMask: texture_2d<f32>;
 @group(0) @binding(7) var atmosphere: sampler;
 @group(0) @binding(8) var undertow: texture_2d<f32>;
+@group(0) @binding(9) var filmMap: texture_2d<f32>;
 // Read one stencil texel even when the world colours are supersampled.
 fn lit(t: texture_2d<f32>, at: vec2f) -> f32 {
   return textureSampleLevel(t, shadowPoint, at, 0.).a;
@@ -589,8 +590,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   var drops = vec4f(0.);
   if (u.spray.y > 0.) {
     let aspect = vec2f(u.sy/u.sx, 1.);
-    let glass = in.at * aspect;
-    drops = bead(glass,u.spray,4.3) + bead(glass,u.spray,10.7);
+    drops = wetGlass(in.at,u.spray.xy);
     ndc += drops.xy * u.wide / aspect;
   }
   if (u.water > 0. && u.crossing.z == 0.) {
@@ -969,7 +969,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS + strokeWGSL });
     const fragment = GPUShaderStage.FRAGMENT;
     const lensBindings = device.createBindGroupLayout({entries:[
-      ...[0,3,5,6,8].map(binding=>({binding,visibility:fragment,texture:{}})),
+      ...[0,3,5,6,8,9].map(binding=>({binding,visibility:fragment,texture:{}})),
       ...[1,4,7].map(binding=>({binding,visibility:fragment,sampler:{}})),
       {binding:2,visibility:fragment,buffer:{type:'uniform'}},
     ]});
@@ -1087,6 +1087,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // before the main view writes its geometry, including in split screen.
     const target = Object.create(this);
     target.isReplayTarget = true;
+    target.filmMap = null;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
     target.scene = replayScene(this.scene);
     target.lensPipe = this.replayPipeline();
@@ -1134,7 +1135,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (changed || !this.bind || this.bindSmooth !== smooth || this.boundSea !== this.undertow) this.bind = this.device.createBindGroup({ layout: this.lensPipe.getBindGroupLayout(0), entries: [
       { binding: 0, resource: this.layers[0].view }, { binding: 1, resource: smooth ? this.smooth : this.sampler }, { binding: 2, resource: { buffer: this.uniform } }, { binding: 3, resource: this.layers[1].view }, { binding: 4, resource: this.sampler },
       { binding: 5, resource: this.layers[0].maskView }, { binding: 6, resource: this.layers[1].maskView }, { binding: 7, resource: this.smooth },
-      { binding: 8, resource: this.undertow?.view || this.layers[0].view }] });
+      { binding: 8, resource: this.undertow?.view || this.layers[0].view },
+      { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view }] });
     this.boundSea = this.undertow;
     this.bindSmooth = smooth;
   }
@@ -1161,6 +1163,16 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       this.undertow.texture.destroy();
       this.undertow = this.bind = null;
     }
+    if (l.spray) {
+      const {width,height,pixels} = l.spray;
+      if (this.filmMap?.width!==width || this.filmMap.height!==height) {
+        this.filmMap?.destroy();
+        this.filmMap = device.createTexture({size:[width,height],format:'r8unorm',
+          usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING});
+        this.bind = null;
+      }
+      device.queue.writeTexture({texture:this.filmMap},pixels,{bytesPerRow:width},[width,height]);
+    }
     this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1 || !!l.smooth);
     this.worldPixels = { far: [this.layers[0].picture.width, this.layers[0].picture.height], middle: [this.layers[1].picture.width, this.layers[1].picture.height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (what the world was drawn at: view.mjs widens slivers to its pixels)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
@@ -1173,7 +1185,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
-      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), ...(l.spray || [0,0,0]), 0, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, 0, 0, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
@@ -1272,6 +1284,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.releaseLayers();
   }
   releaseLayers() {
+    this.filmMap?.destroy();
     this.undertow?.texture.destroy();
     for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }
   }

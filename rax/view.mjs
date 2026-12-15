@@ -14,6 +14,7 @@ import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-mod
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
+import { LensWater } from './lens-water.mjs';
 import { WaterMotion } from './water-motion.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
@@ -93,7 +94,7 @@ import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, vitalLift, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
+import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, idleHands, fidgetArm, stepVitals, vitalLift, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
@@ -1241,7 +1242,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let hungNow = [];
   const oceans = [];
   let washMesh, washFrame, washShaded;
-  const lensSpray = sprayLens();
+  const lensSpray = sprayLens(), lensWater = new LensWater();
   let diveBasin = null, diveCliff = null; // 🤿
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
@@ -5414,7 +5415,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       lensNow.water = submerged;
       lensNow.flow = flowTime;
       lensNow.calmSea = ship;
-      lensNow.spray = lensSpray(!xr && !orbit && !readingDisplay && !seaTransit ? course : null, eye, windSeconds, waterLevel);
+      const glass = !xr && !orbit && !readingDisplay && !seaTransit && !blueprint && !reducedMotion?.matches &&
+        (ship || Number.isFinite(waterLevel));
+      const wave = lensSpray(glass ? course : null,eye,windSeconds,waterLevel);
+      const cameraKey = glass ? roomKey + (replaying ? '/replay' : camera ? '/camera' : third ? '/third' : '/eye') : null;
+      lensNow.spray = lensWater.frame(cameraKey,windSeconds,eye,projector,
+        contactLevel(eye),course,wave,waterMotion.particles);
       if (roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: [eye.x, eye.y-waterLevel, eye.z, 1],
         poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
     }
@@ -7137,6 +7143,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const pull = watch && p.paxPull && !xr && !reducedMotion?.matches
           ? paxPullPose(p.paxPull/PAX_PULL_TICKS) : null;
         let clasp = null;
+        const fidget = !far && i === seat && idleHands(rig.gait, p, now,
+          !whole && !filmEye && !xr && !camera && !idleCamera && !orbit && !asleep && !replaying &&
+          !reducedMotion?.matches && !loose && !wall && !flail && !writing && !docked && !deviceOut &&
+          !deckIn && !wristIn && !p.filmWrist && !decks.includes(i) && !gripOf.has(i) && !items?.some(it => it.holder === i));
         let touchGlass = null;
         for (const side of [-1, 1]) {
           // (An arm swings by the stride's own count, against its own side's leg; going backwards it swings the other way round.)
@@ -7287,6 +7297,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!whole) to[1] += Math.max(0,front)*.19*(1-lookingDown)*effort;
             to[2] += ahead.z*reach + right.z*spread;
           }
+          if (fidget) fidgetArm(fidget, side, to, pole, S, ahead, right);
           // 🙋 An emote holds the arms (emotes.mjs): the hand where it says from the shoulder, the elbow its way, eased in and out; the room's clock says how far in it is.
           const emote = p.emote && !far && !flail && !wall && !p.bike ? p.emote : null;
           if (emote) {

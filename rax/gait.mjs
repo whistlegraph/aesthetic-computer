@@ -133,6 +133,63 @@ export function stepRig(r, p, now, bank = null) {
 
 export const DROWNING_BPM = 204;
 
+// Rest a few seconds before shifting an empty hand. Alternate wrists
+// and sometimes stretch both, with the second hand following the first.
+// Keep this clock on the local rig so it never changes a player's input.
+export function idleHands(g, p, now, free) {
+  if (!free || !p.onGround || p.swimming || p.sitting || p.bike || p.boat ||
+      p.balloon || p.prone || p.crouchT || p.layout || p.footTrick || p.emote || p.paxPull || p.monowheel ||
+      p.punchL != null || p.punchR != null || p.kickTick != null) {
+    g.fidget = null;
+    return null;
+  }
+  // The gait includes the apparent motion of the hips on a rolling ship.
+  const moving = Math.hypot(p.vx ?? g.vx,p.vz ?? g.vz) > .18;
+  const f = g.fidget;
+  if (moving && (!f || now < f.at)) {
+    g.fidget = null;
+    return null;
+  }
+  if (!f) {
+    const n = g.gestures || 0;
+    g.fidget = {at:now + (n ? [6400,4800,7200,5300][n%4] : 3200),
+      side:n%2 ? -1 : 1, both:n%3 === 2};
+    return null;
+  }
+  if (now < f.at) return null;
+  if (moving) f.lower ??= now;
+  f.t = (now-f.at)/1000;
+  f.release = f.lower == null ? 1 : 1-Math.min(1,(now-f.lower)/200);
+  if (f.t > (f.both ? 2.1 : 1.85) || !f.release) {
+    g.fidget = null;
+    g.gestures = (g.gestures || 0)+1;
+    return null;
+  }
+  return f;
+}
+
+// The hand rolls inward as the elbow bends, then makes a small circle
+// or stretches forward. Aim the wrist in metres from its own shoulder.
+// The same two-bone solve as walking keeps the sleeve joined to the cuff.
+export function fidgetArm(f, side, to, pole, shoulder, ahead, right) {
+  if (side !== f.side && !f.both) return;
+  const t = f.t - (side === f.side ? 0 : .25);
+  if (t <= 0 || t >= 1.85) return;
+  const ease = x => x*x*(3-2*x);
+  const w = ease(Math.min(1,t/.62,(1.85-t)/.68))*ease(f.release);
+  const phase = TAU * (t-.45)/1.06;
+  const forward = f.both ? .49-.04*Math.cos(phase) : .49+.018*Math.sin(phase);
+  const inward = f.both ? .045+.018*Math.cos(phase) : .042+.025*Math.sin(phase);
+  const rise = f.both ? .12-.036*Math.cos(phase) : .13+.036*Math.cos(phase);
+  for (let k=0;k<3;k++) {
+    const front = k===0 ? ahead.x : k===2 ? ahead.z : 0;
+    const out = side*(k===0 ? right.x : k===2 ? right.z : 0);
+    const goal = shoulder[k] + front*forward - out*inward + (k===1 ? rise : 0);
+    to[k] += (goal-to[k])*w + front*.095*Math.sin(Math.PI*w);
+    pole[k] += ((k===1 ? -1 : .28*out-.34*front)-pole[k])*w;
+  }
+}
+
 // Run both oscillators continuously so a changing pulse never jumps a breath.
 export function stepVitals(r, seat, armed, firing, health = 100, now = r.at, player = null) {
   // Pose smoothing caps its delta at 50 ms. Pulse follows elapsed time even on a slow display.

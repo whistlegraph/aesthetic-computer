@@ -139,6 +139,7 @@ export class WaterMotion {
         }
       } else {
         const deck = course && p.y>=0;
+        p.fromX = p.x; p.fromY = p.y; p.fromZ = p.z;
         p.x += p.vx*dt;
         p.z += p.vz*dt;
         p.y += (p.vy-4.905*dt)*dt;
