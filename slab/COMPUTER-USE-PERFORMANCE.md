@@ -21,6 +21,38 @@ transport and browser checks and exclude model inference, MCP overhead,
 and initial browser or SSH setup. Opening SSH for every sequence erased the
 advantage in a separate pilot. [Sample times in ms](benchmarks/puppet-sequence-2026-12-14.json).
 
+The installed MCP services completed a separate 13-run smoke test. With
+an isolated Chrome instance on the destination's fixed port, the first
+call took 173 ms and the next 12 had a median of 104 ms. A separate
+cold start took 708 ms. These timings precede the switch to managed
+Chrome discovery and exclude any user approval delay.
+
+## QUIC on a direct tailnet connection, December 14, 2026
+
+A [QUIC datagram](https://www.rfc-editor.org/rfc/rfc9221.html) makes sense
+when the next update fully replaces the last one. Keep action receipts,
+keystrokes and required image baselines on a reliable channel. A missing
+delta must trigger resynchronization before applying dependent crops.
+
+A temporary quic-go 0.66.0 echo test sent 960-byte synthetic updates at
+60 Hz over one encrypted connection between two Macs. Each trial used
+either one ordered stream or datagrams. The sender simulated loss by
+dropping every twentieth outgoing UDP packet of at least 900 bytes after
+the handshake. Four 120-update trials per mode and loss setting alternated
+order. Times include both directions. Late or missing replies count against
+the 33.3 ms deadline.
+
+| With injected loss | Delivered | Within 33.3 ms | Per-trial p95 of received replies |
+| --- | ---: | ---: | ---: |
+| Reliable stream | 480/480 | 473/480 | 13.4–28.3 ms |
+| Datagram | 456/480 | 456/480 | 7.4–8.7 ms |
+
+The lower datagram p95 excludes lost messages. A separate 240-update
+pilot saw a 330 ms datagram p95 without injected loss. Results depend
+on link conditions. This experiment covers small messages only. Frame
+capture, image encoding and model time were outside the test.
+[Trial summaries](benchmarks/quic-2026-12-14.csv).
+
 ## Decision context, October 1, 2026
 
 The browser chooser now receives observed selection state and up to three

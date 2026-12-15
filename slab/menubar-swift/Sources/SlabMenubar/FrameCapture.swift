@@ -760,13 +760,29 @@ final class FrameCapture {
     /// Find the frontmost app's topmost ordinary window. CGWindowList is in
     /// actual z-order. ScreenCaptureKit supplies the matched window's canonical
     /// global frame after this ID lookup, avoiding geometry drift between APIs.
-    private func nativeTarget() -> FrameNativeTarget? {
+    private func nativeTarget(liveRead: Bool = false) -> FrameNativeTarget? {
         guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         guard front.processIdentifier != ownPID,
               let info = CGWindowListCopyWindowInfo(
                 [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
               ) as? [[String: Any]] else { return nil }
+        // Terminal can briefly insert a small layer-zero status panel above
+        // the focused window. For read-only streaming, resolve the actual
+        // focused AX window when possible. Its PID, window ID and geometry
+        // still have to match the bound observation. Input always uses CG order.
+        var focusedID: CGWindowID?
+        if liveRead && AXIsProcessTrusted() {
+            let app = AXUIElementCreateApplication(front.processIdentifier)
+            AXUIElementSetMessagingTimeout(app, 0.1)
+            var raw: CFTypeRef?
+            var number: CGWindowID = 0
+            if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &raw) == .success,
+               let raw, CFGetTypeID(raw) == AXUIElementGetTypeID(),
+               _FrameAXUIElementGetWindow(raw as! AXUIElement, &number) == .success, number != 0 {
+                focusedID = number
+            }
+        }
         for window in info {
             guard (window[kCGWindowOwnerPID as String] as? Int32) == front.processIdentifier,
                   (window[kCGWindowLayer as String] as? Int) == 0,
@@ -774,6 +790,7 @@ final class FrameCapture {
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
                   rect.width >= 2, rect.height >= 2 else { continue }
+            if let focusedID, focusedID != number { continue }
             return FrameNativeTarget(windowID: CGWindowID(number), pid: front.processIdentifier, bounds: rect)
         }
         return nil
@@ -1503,7 +1520,7 @@ private extension FrameCapture {
         queue.asyncAfter(deadline: .now() + 0.5) { [weak self, weak live] in
             guard let self, let live, self.liveCapture === live else { return }
             if live.stopped || live.lastRead + .seconds(10) <= .now() ||
-                !self.desktopVisible() || self.nativeTarget() != live.target {
+                !self.desktopVisible() || self.nativeTarget(liveRead: true) != live.target {
                 live.stop()
                 self.liveCapture = nil
             } else { self.expireLive(live) }
@@ -1522,7 +1539,7 @@ private extension FrameCapture {
             return
         }
         guard let id = request.observationId, (0...1000).contains(request.waitMs),
-              let target = nativeTarget(), nativeBindings.validate(session: session, id: id,
+              let target = nativeTarget(liveRead: true), nativeBindings.validate(session: session, id: id,
                 current: target, available: desktopVisible()) == nil else {
             fail("Live Frame requires the current observed window on an unlocked desktop")
             return
@@ -1548,7 +1565,7 @@ private extension FrameCapture {
         let matched = old.map { request.cursor == "\(live.streamID):\($0.stamp)" } ?? false
         let wait = old == nil ? 2.0 : Double(request.waitMs) / 1000
         guard let (image, stamp) = live.read(after: matched ? (old?.stamp ?? 0) : 0, wait: wait) else {
-            if live.stopped || old == nil || !desktopVisible() || nativeTarget() != target {
+            if live.stopped || old == nil || !desktopVisible() || nativeTarget(liveRead: true) != target {
                 fail("Live stream unavailable or window changed. Capture a new frame.")
             } else {
                 nativeReply(["live": request.requestID, "status": "no-new-sample",
@@ -1580,9 +1597,11 @@ private extension FrameCapture {
             reply["region"] = [region.minX, region.minY, region.width, region.height]
             reply["status"] = matched ? "changed" : "baseline"
         } else { reply["status"] = "no-significant-change" }
-        guard !live.stopped, desktopVisible(), nativeTarget() == target,
-              let data = try? JSONSerialization.data(withJSONObject: reply) else {
-            fail("Live window changed during capture"); return
+        guard !live.stopped else { fail("Live stream ended"); return }
+        guard desktopVisible() else { fail("Desktop is unavailable"); return }
+        guard nativeTarget(liveRead: true) == target else { fail("Live window changed during capture"); return }
+        guard let data = try? JSONSerialization.data(withJSONObject: reply) else {
+            fail("Live frame metadata unavailable"); return
         }
         live.previous = (image, stamp)
         writeJPEG(bytes)
