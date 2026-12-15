@@ -72,6 +72,7 @@ export const manual = {
       id: 'world', name: 'Around Rax',
       entries: [
         { title: 'Places', text: 'Type rax in the AC prompt for the rooftop. Type rax plaza to visit the plaza. At its communal Notepat, aim and press F to play the keys. Everyone nearby hears the board.' },
+        { title: 'Leave Rax', text: 'When you close your last Rax window, players in the room see your handle linger in a rocket trail and a short message that you left. Opening the prompt on rax.ac keeps you in the room.' },
         { title: 'Butterfly wings', text: 'Walk over the wing bag on the roof to wear it alongside a gun. Jump, then press jump again in the air to flap. Hold jump to flutter and glide. Wearing the bag releases any lock on it. Dropping it makes it selectable again. Hits weaken the wings. Drop your gun first, then drop the bag.' },
         { title: 'Headphones', text: 'Walk up to the gear table east of the gun rack to put on a pair of headphones. A cord plugs them into your watch. Your wrist radio plays louder and in wide stereo. Enemy warnings come from further away and sound deeper. A loud radio shakes your head about, so it is harder to hit. Drop the gun, then the bag, then the headphones.' },
         { title: 'Bike', text: 'Tap Y beside an available cabin bike, or use D-pad left or keyboard B. Steer with your movement controls. Space or A lifts the bike, Shift or B lowers it. Press the boarding button again to jump out.' },

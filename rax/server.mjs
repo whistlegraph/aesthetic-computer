@@ -139,6 +139,7 @@ const assets = new Map([
     'pair-view',
     'client',
     'view',
+    'departure',
     'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
     'pool-view',
     'paint',
@@ -1908,6 +1909,31 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     }
     ws.send(text);
   };
+  // Only the observers who were here when the last screen left see the launch.
+  // A disconnect has a short grace period for a reload or a network handoff.
+  const departures = new Map();
+  function depart(room, member, seat, about, deliberate) {
+    const body = room.match.seats[seat]?.player;
+    if (!body) return;
+    const who = room.person(member);
+    const present = () => [...connections].some(c => c !== member && c.ready && room.person(c) === who);
+    if (present()) return;
+    clearTimeout(departures.get(who));
+    departures.delete(who);
+    const peers = [...room.sessions.values()].filter(r => r !== member && r.ready);
+    if (!peers.length) return;
+    const { x, y, z } = body;
+    const frame = JSON.stringify({ type: 'departure', room: room.key, oldSeat: seat, handle: about.handle,
+      name: about.name || 'guest ' + (seat + 1), colors: about.colors, x, y, z });
+    const announce = () => {
+      departures.delete(who);
+      if (present()) return;
+      for (const peer of peers)
+        if (peer.ready && room.sessions.get(peer.ws) === peer) sendText(peer.ws, frame);
+    };
+    if (deliberate) announce();
+    else departures.set(who, setTimeout(announce, 850).unref());
+  }
   // A handle's whole $ history: every KidLisp object it has published, from
   // any session, newest first. Read from the store for at most 30 s at a time.
   // The newest THUMBED rows carry a tiny picture (base64 RGB, TINY square).
@@ -3447,7 +3473,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         send(ws, { type: 'pong', at: data.at, epoch: Date.now(), tick:room.match.tick });
     }
     ws.on('message', raw => receive(raw));
-    ws.on('close', (code) => {
+    ws.on('close', (code, reason) => {
       ws.movementPeer?.close();
       lanes.delete(ws);
       agentLane.tabGone(ws);
@@ -3462,6 +3488,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         void geography
           .change((g) => g.rest(member.handle, { room: key, x: body.x, z: body.z, yaw: body.yaw }))
           .catch(() => {});
+      const quit = member.ready && !passing && !(leaving?.until > Date.now());
+      const deliberate = code === 1000 && reason?.toString() === 'left';
+      if (quit && member.seat >= 0) depart(room, member, member.seat, room.public(member), deliberate);
       walks.leave(member);
       pairing.drop(ws);
       letGo();
@@ -3474,7 +3503,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       room.remove(ws);
       // 🧍 The last screen of a handle is gone: its idle body goes too.
       if (member.handle && ![...connections].some((c) => c !== member && c.ready && c.handle?.toLowerCase() === member.handle.toLowerCase()))
-        for (const r of rooms.values()) if (r.unpark(member.handle.toLowerCase())) r.assign();
+        for (const r of rooms.values()) {
+          const who = member.handle.toLowerCase(), parked = r.parked.get(who);
+          if (quit && parked) depart(r, member, parked.seat, parked.about, deliberate);
+          if (r.unpark(who)) r.assign();
+        }
       if (!room.clients.size && !room.production) {
         const kept = room.match.flight();
         if (kept) flights.set(key, kept);
@@ -3970,6 +4003,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       await agentLane.saved;
       await aeselQueue.saved;
       await new Promise((resolve) => wss.close(resolve));
+      for (const timer of departures.values()) clearTimeout(timer);
+      departures.clear();
       await new Promise((resolve) => builderWss.close(resolve));
       await Promise.all([paintStore.save(),platformStore.save()]);
       await store.queue;

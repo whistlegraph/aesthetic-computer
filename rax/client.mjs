@@ -1142,6 +1142,14 @@ function openSay() {
   }
   saveSay();
 }
+let departures = [];
+function showDepartures(next) {
+  if (departures.at(-1) !== next.at(-1)) {
+    const status = document.getElementById('rax-departure'), last = next.at(-1);
+    if (status) status.textContent = last ? last.label + ' ' + last.text : '';
+  }
+  departures = next;
+}
 let chatLog = []; // { at, handle, name, colors, text, vox }
 // 🗣️ A line said aloud (2026-12-12, @jeffrey: "so what i enter is what i say"): the room sends a voiced handle's line back with its audio and word times (server.mjs `voiced`, vox-line.mjs).
 // It plays once as it arrives, from its speaker's mouth; the chip after the line in the chat plays it again (a press while it plays stops it).
@@ -3209,6 +3217,7 @@ function episodeCommand(text) {
   return true;
 }
 function dropPicture(keepMotion = false) {
+  showDepartures([]);
   showDeck.stop();
   camera.stop(Error('Left the recording room'));
   studioMonitor.setTape('');
@@ -3596,6 +3605,7 @@ function connect(adopt = null) {
     }
     if (data.type === 'presence') {
       members = data.members; roomSpectators=data.spectators || 0;
+      if (departures.length) showDepartures(departures.filter(d => !d.handle || !members.some(m => m.handle?.toLowerCase() === d.handle.toLowerCase())));
       for (const [index,frame] of wristFrames) {
         const wearer=members.find(m=>m.seat===index);
         if (!wearer || (frame.name && wearer.name && frame.name!==wearer.name)) wristFrames.delete(index);
@@ -3673,6 +3683,12 @@ function connect(adopt = null) {
       matClock.hear(data.tick,messageAt,messageAt-data.at,HZ*simulationRate,true);
     if ((data.type === 'welcome' || data.type === 'episode-screen') && data.episodeScreen) studioMonitor.setTape(data.episodeScreen);
     if (data.type === 'episode-status') episodeStatus(data.text);
+    if (data.type === 'departure' && data.room === room && sheetOpen && [data.x, data.y, data.z].every(Number.isFinite)) {
+      // The chat renderer draws this local status. It never enters the speech or message history.
+      const label = data.handle ? '@' + data.handle : data.name;
+      const line = { ...data, label, at: messageAt, seat: -1, text: 'left Rax' };
+      showDepartures([...departures, line].slice(-8));
+    }
     if (data.type === 'said' && typeof data.text === 'string' &&
         !(data.source === 'tiktok' && muteLiveComments)) {
       chatLog = [...chatLog, { at: performance.now(), room, handle: data.handle || null, name: data.name || null,
@@ -8767,7 +8783,11 @@ function step(now, xr) {
   const loss = lostOf(now);
   sfx.down(decayOf(now));
   const hearWater = listeningToWorld() && !resting && !prompt.open && !plan.replaying && !film && !document.hidden;
+  if (departures.length && (departures[0].room !== room || now - departures[0].at >= 5500))
+    showDepartures(departures.filter(d => d.room === room && now - d.at < 5500));
+  const exits = sheetOpen && !inReplay ? departures : [];
   const scene = {
+    departures: exits,
     frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
     fullscreenInsets, matPhase,
     reveal: deathView?.reveal || null, deathRise: deathShow && showPhase(deathShow, now) === 'watch' ? { left: riseLeft(deathShow, now), of: SHOW.watch } : null, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
@@ -8949,7 +8969,8 @@ function step(now, xr) {
       open: chat.open,
       text: chat.text,
       cursor: chat.cursor,
-      lines: chatLog.filter((l) => chat.open || now - l.at < CHAT_SHOWN_MS || voxLine?.line === l || captionTail?.line === l),
+      lines: (exits.length ? chatLog.concat(exits).sort((a,b) => a.at - b.at).slice(-8) : chatLog)
+        .filter(l => chat.open || now - l.at < CHAT_SHOWN_MS || voxLine?.line === l || captionTail?.line === l),
       captionTail,
       vox: voxLine ? { line: voxLine.line, word: voxLine.wordIndex, seconds: voxLine.seconds, loading: !voxLine.voice } : micVox, // 🗣️ (the line being said, and which of its words)
       lift: liftLine && chat.open,

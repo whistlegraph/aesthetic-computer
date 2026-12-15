@@ -322,7 +322,7 @@ test('rax mounts below a prefix and shares HTTP and WebSockets without taking ov
   const redirect = await fetch(`${base}/rax?room=test`, { redirect: 'manual' });
   assert.equal(redirect.status, 307);
   assert.equal(redirect.headers.get('location'), '/rax/?room=test');
-  assert.match(await (await fetch(`${base}/rax/`)).text(), /<title>rax/);
+  assert.match(await (await fetch(`${base}/rax/`)).text(), /<title>Rax/);
   assert.equal((await fetch(`${base}/rax/pmove.mjs`)).status, 200);
   for (const module of ['scene3d', 'scene3d-webgpu', 'block-font']) {
     const response = await fetch(`${base}/rax/engine/${module}.mjs`);
@@ -344,7 +344,7 @@ test('rax mounts below a prefix and shares HTTP and WebSockets without taking ov
     for (const m of text.matchAll(/(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s*['"]\.\/([^'"]+)['"]/g)) queue.push(new URL(m[1], `http://x/${file}`).pathname.slice(1));
     for (const m of text.matchAll(/import\(\s*['"]\.\/([^'"]+)['"]\s*\)/g)) queue.push(new URL(m[1], `http://x/${file}`).pathname.slice(1));
   }
-  for (const module of ['orbits', 'bike', 'bike-decor', 'handle-style', 'skin', 'textures', 'texture-loaders', 'kidlisp-wall'])
+  for (const module of ['orbits', 'bike', 'bike-decor', 'departure', 'handle-style', 'skin', 'textures', 'texture-loaders', 'kidlisp-wall'])
     assert.ok(seen.has(`${module}.mjs`), `${module}.mjs is reached from client.mjs`);
   assert.equal((await fetch(`${base}/rax/texture-demo.mjs`)).status, 200); // (the bench's, not the page's)
   assert.equal((await (await fetch(`${base}/rax/health`)).json()).protocol, PROTOCOL);

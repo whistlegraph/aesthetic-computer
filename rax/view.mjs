@@ -99,6 +99,7 @@ import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs'
 import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
+import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
 import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { movementHints, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
@@ -4175,7 +4176,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
-    members = [],
+    members = [], departures = [],
     self = null,
     connection,
     joinURL,
@@ -7686,6 +7687,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!reflectionOnly && d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: bodyY + 0.45, z: d.z, at: d, country: d.country });
     }
     filmActors = null;
+    for (const d of departures) {
+      const age = now - d.at;
+      if (age < 0 || age >= DEPARTURE_MS) continue;
+      const still = !!reducedMotion?.matches || !!xr;
+      const trail = model(({box}) => departureTrail(box, age, handleInk(d.colors, 1), still));
+      if (trail.length) draw(trail, d.x, d.y, d.z, 0, 0, 1, 0, false);
+      if (!still && age < 560)
+        draw(transportRing, d.x, d.y - 1.4 + age * .001, d.z, 0, 0, .3 + age * .0018, 0, false);
+      const label = departureLabel(d.label, age, still);
+      if (label.trim()) tags.push({ label, departure: d, x: d.x, y: d.y + .12, z: d.z });
+    }
     // 🎯 Damage numbers: up and away from where the hit landed, then gone.
     const popNow = performance.now();
     for (let i = pops.length - 1; i >= 0; i--) if (popNow - pops[i].born > POP_MS) pops.splice(i, 1);
@@ -8607,7 +8619,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (t.pop) continue;
             const point = visibleTag(t);
             if (!point) continue;
-            const member = t.label || t.spans ? null : members.find((x) => x.seat === t.seat);
+            const member = t.departure || (t.label || t.spans ? null : members.find((x) => x.seat === t.seat));
+            // A snapshot can still show the departing body after presence releases its seat.
+            if (!member && !t.label && !t.spans && departures.some(d => d.oldSeat === t.seat)) continue;
             const label = t.label || (member?.handle ? `@${member.handle}` : member?.name || `guest ${t.seat + 1}`);
             // 🏳️ Where they connect from (server.mjs, from Cloudflare): a small flag just before the name. (The US is the hand-drawn one the clock wears, symbols.mjs.)
             const country = t.spans ? null : t.country || (t.seat >= 0 ? members.find((m) => m.seat === t.seat)?.country : null);
@@ -8647,6 +8661,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (country === 'US') symbolSquares('us', PAPER, (c, r, color) => dot(c, r, color, 8));
               else flagSquares(country, (c, r, color) => dot(c, r, color, FLAG_W));
             }
+            if (t.departure && label === t.departure.label)
+              rect(-x - reach, y - 9 * unit, .000004, 2 * reach, 11 * unit, 0x151823);
             if (t.platforms) {
               t.platforms.forEach((platform,i) => {
                 const center = -x + (i-(t.platforms.length-1)/2)*14*unit;
@@ -8664,10 +8680,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               handleText(label, x, y, 0, unit, member.colors);
             } else {
               text(label, x + unit, y - unit, 0.000002, unit, INK);
-              text(label, x, y, 0, unit, t.guestEye ? 0xffdf45 : t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
+              text(label, x, y, 0, unit, t.departure ? PAPER : t.guestEye ? 0xffdf45 : t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
             }
             if (parts.length) place(small, parts, x + reach, y);
-            if (stats) meshPlate(t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', inkSince(start));
+            if (stats) meshPlate(t.departure ? 'departure-name' : t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', inkSince(start));
           }
         }, billboardInk(W, H, nearby, unit, light));
         projector.overlay(names, W, H);
