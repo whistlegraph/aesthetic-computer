@@ -21,7 +21,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { drawWalk, poolFaces, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
+import { drawWalk, handrailMesh, poolFaces, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
@@ -1057,7 +1057,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
   let tileMesh, dialFace, returnStones;
   const drawCovers = stoneCover(flagstoneMaterial);
-  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
+  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, handrail = true) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
       // (No ground beyond the walls: it was the sky's colour anyway, and a
@@ -1087,7 +1087,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           stoneSocket({quad});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
-        if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
+        if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
         if (bowl) {
           paintShip({box, quad});
           if (!BOWL_MAT) paintDrain({quad,tri});
@@ -1265,6 +1265,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let targetRinged = false;
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
+  let railMesh;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
   // 🌍 Per-block models, kept by block id ('here' is the one underfoot) and
   // rebuilt only when what they show changes.
@@ -2578,7 +2579,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const GRAIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('grain') ? Math.max(0, Math.min(0.2, Number(q.get('grain')) || 0)) : 0.04; })();
   // 🌈 How far a wide lens parts red from blue at the picture's corners, in the screen's pixels (2026-12-03, @jeffrey: "and lens effects"): nothing in the middle half. ?chroma=0 takes it away.
   const CHROMA = 1.1;
-  // 🪡 How wide, in the world picture's pixels, the thinnest thing is drawn (project.mjs `thin`): a rail or a rung far off is widened to it rather than broken into dashes as it falls between pixels. ?thin=0 turns it off (as it is on an FF1 and in software), ?thin=1.5 widens more.
+  // 🪡 How wide, in the world picture's pixels, the thinnest thing is drawn (project.mjs `thin`): a rail or a rung far off is widened to it rather than broken into dashes as it falls between pixels. ?thin=0 turns it off. The bowl rail widens at its joints even on an FF1. ?thin=1.5 widens more.
   const THIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('thin') ? Math.max(0, Math.min(3, Number(q.get('thin')) || 0)) : 1.2; })();
   let cost = 0; // milliseconds a frame's drawing takes on this machine, eased
   let plain = 0;
@@ -5748,10 +5749,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
-        const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : kind;
-        if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts));
+        const rails = bowl && BARE_STAGE && !cuts?.length && !blueprint && !xr && projector.card && THIN > 0;
+        const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : rails ? kind + ':rails' : kind;
+        if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts, false, !rails));
         tileWall = (tileView || bowl) ? arenas.get(cutKind) : null;
         draw(arenas.get(cutKind));
+        if (rails) {
+          railMesh ??= handrailMesh(model,MATERIAL.metal,tint);
+          // Cover a sample on both the wide layer and the final picture.
+          const rows = (host.worldPixels?.far[1] || layoutHeight) * projector.stretch;
+          const pixel = 2 * THIN / (projector.sy * Math.min(host.canvas.height, rows));
+          const {thin,resident} = projector;
+          // The vertices move each frame and already account for pixel size.
+          projector.thin = projector.resident = null;
+          try { draw(railMesh(eye,projector.forward,pixel)); }
+          finally { projector.thin = thin; projector.resident = resident; }
+        }
         if (bowl && BARE_STAGE) {
           const panels = balls[0]?.panels;
           const burst = reducedMotion?.matches ? -1 : (trainingTick-panels?.startedAt-SCHEME_LEAD)/HZ;

@@ -39,13 +39,28 @@ try {
       probe.drawImage(canvas,0,0);
       const image = probe.getImageData(0,0,128,80).data;
       const soft = image.filter((x,i)=>i%4===0 && x>5 && x<250).length;
-      return {soft, pixels:probe.canvas.toDataURL()};
+      const center = image.filter((x,i)=>i%4===0 && Math.abs((i/4)%128-63.5)<6 && x>5 && x<250).length;
+      return {soft, center, pixels:probe.canvas.toDataURL()};
     };
     const hudOn = draw(true), on = draw(false), before = host.worldPixels;
     host.toggleWorldGlass();
     const hudOff = draw(true), off = draw(false), after = host.worldPixels;
     host.toggleWorldGlass();
     const restored = draw(false).pixels === on.pixels;
+    // Use a flat field to isolate the changing grain from other world motion.
+    const grain = (time, still = false) => {
+      host.beginFrame();
+      host.present({ lens:{...lens, grain:.12, time, still}, clear:[.5,.5,.5,1], hudRuns:[] });
+      probe.drawImage(canvas,0,0);
+      return probe.canvas.toDataURL();
+    };
+    const seed = grain(1), held = grain(1.01), next = grain(1.11);
+    const frozen = grain(2,true) === grain(3,true);
+    host.toggleWorldGlass();
+    grain(4);
+    const released = !host.life;
+    host.toggleWorldGlass();
+    grain(5);
     host.resize(192,120);
     const resized = [host.depth.width,canvas.width];
     host.destroy();
@@ -67,11 +82,14 @@ try {
     await camera.device.queue.onSubmittedWorkDone();
     camera.destroy();
     return { before, after, hudSame:hudOff.pixels===hudOn.pixels, hudSoft:hudOn.soft,
+      center:on.center, held:seed===held, evolved:next!==seed, frozen, released,
       soft:on.soft, hard:off.soft, restored, resized, shared, splitSize };
   });
   assert.deepEqual(result.before, result.after);
   assert.ok(result.hudSame && result.restored && result.shared);
   assert.equal(result.hudSoft,0);
+  assert.equal(result.center,0);
+  assert.ok(result.held && result.evolved && result.frozen && result.released, JSON.stringify(result));
   assert.ok(result.soft>result.hard+80,JSON.stringify(result));
   assert.deepEqual(result.resized, [192,192]);
   assert.deepEqual(result.splitSize, [128,128,128]);
@@ -112,7 +130,7 @@ try {
   await page.waitForFunction(() => window.fullscreenCount === 1, undefined, {timeout:3500});
   await glass(true);
   assert.deepEqual(errors, []);
-  console.log('World glass passed world smoothing, unchanged HUD pixels, resize, split display, default on, Shift+P and View taps.',result);
+  console.log('World glass passed sharp center, cellular grain, peripheral smoothing, unchanged HUD pixels, resize, split display, default on, Shift+P and View taps.',result);
 } finally {
   await browser?.close();
   await app.close();

@@ -309,6 +309,92 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // wide: how much wider the texture's picture is than the screen's would be flat;
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
+// A cell stores life, lingering exposure, inverse-root depth and light.
+// Between exposures the cells follow Conway's B3/S23 rule. New surfaces
+// seed a fresh emulsion, and a little light wakes empty patches.
+const lifeShader = `
+@group(0) @binding(0) var scene: texture_2d<f32>;
+@group(0) @binding(1) var mask: texture_2d<f32>;
+@group(0) @binding(2) var last: texture_2d<f32>;
+@group(0) @binding(3) var next: texture_storage_2d<rgba8unorm,write>;
+@group(0) @binding(4) var<uniform> beat: vec4f;
+
+@compute @workgroup_size(8,8)
+fn develop(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(last);
+  if (any(id.xy >= size)) { return; }
+  let p = vec2i(id.xy);
+  let at = vec2i((vec2f(p)+.5) * vec2f(textureDimensions(scene)) / vec2f(size));
+  let m = textureLoad(mask, at, 0);
+  let z = m.g + m.a / 255.;
+  let light = dot(textureLoad(scene, at, 0).rgb, vec3f(.2126,.7152,.0722));
+  let old = textureLoad(last, p, 0);
+  let fresh = beat.y > .5 || abs(z-old.b) > .052 || abs(light-old.a) > .25;
+  var count = 0u;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      if (x == 0 && y == 0) { continue; }
+      let q = p + vec2i(x,y);
+      if (all(q >= vec2i(0)) && all(q < vec2i(size))) {
+        let cell = textureLoad(last, q, 0);
+        if (cell.r > .5 && abs(cell.b-z) < .052) { count++; }
+      }
+    }
+  }
+  let life = count == 3u || (old.r > .5 && count == 2u);
+  var h = fract(vec3f(vec2f(p),beat.x) * vec3f(.1031,.11369,.13787));
+  h += dot(h,h.yzx+33.33);
+  let seed = fract((h.x+h.y)*h.z);
+  let exposure = 4.*light*(1.-light) * (1.-.65*z);
+  let wake = select(.006+.025*exposure, .09+.26*exposure, fresh);
+  let live = m.r < .5 && ((!fresh && life) || (seed < wake && (fresh || (old.r < .5 && count == 0u))));
+  let alive = select(0.,1.,live);
+  let ink = select(mix(old.g,alive,.55),alive,fresh);
+  textureStore(next,p,vec4f(alive,ink,z,light));
+}`;
+
+// A low-resolution pair per camera, advanced only when the film ticks.
+// The lens samples the new generation in its existing world pass.
+class LifeGrain {
+  constructor(device, pipe, layer) {
+    const {width,height} = layer.picture;
+    const scale = Math.min(.68, 384/width, 256/height);
+    this.width = Math.max(1,Math.round(width*scale));
+    this.height = Math.max(1,Math.round(height*scale));
+    this.pipe = pipe;
+    this.beat = device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    this.cells = [0,1].map(()=>device.createTexture({
+      size:[this.width,this.height],format:'rgba8unorm',
+      usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.STORAGE_BINDING,
+    }));
+    this.views = this.cells.map(t=>t.createView());
+    this.groups = this.views.map((view,i)=>device.createBindGroup({
+      layout:pipe.getBindGroupLayout(0), entries:[
+        {binding:0,resource:layer.view}, {binding:1,resource:layer.maskView},
+        {binding:2,resource:view}, {binding:3,resource:this.views[1-i]},
+        {binding:4,resource:{buffer:this.beat}},
+      ],
+    }));
+    this.index = 0;
+  }
+  step(encoder,device,tick) {
+    if (this.tick === tick) return;
+    const reset = this.tick == null || tick < this.tick || tick - this.tick > 4;
+    this.tick = tick;
+    device.queue.writeBuffer(this.beat,0,new Float32Array([tick%4096,+reset,0,0]));
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(this.pipe);
+    pass.setBindGroup(0,this.groups[this.index]);
+    pass.dispatchWorkgroups(Math.ceil(this.width/8),Math.ceil(this.height/8));
+    pass.end();
+    this.index = 1-this.index;
+  }
+  destroy() {
+    this.beat.destroy();
+    for (const t of this.cells) t.destroy();
+  }
+}
+
 const LENS = `
 struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, crossing: vec4f, pulse: vec2f }
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -321,6 +407,7 @@ struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dit
 @group(0) @binding(7) var atmosphere: sampler;
 @group(0) @binding(8) var undertow: texture_2d<f32>;
 @group(0) @binding(9) var filmMap: texture_2d<f32>;
+@group(0) @binding(10) var cells: texture_2d<f32>;
 // Read one stencil texel even when the world colours are supersampled.
 fn lit(t: texture_2d<f32>, at: vec2f) -> f32 {
   return textureSampleLevel(t, shadowPoint, at, 0.).a;
@@ -444,8 +531,9 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   if (u.bokeh > 0.) { return mix(filmBlur(at, px, within, depth), u.haze, mist * mix(.85, .3, min(1., u.dof))); }
   let blurred = mist * 1.5;
   let peripheral = smoothstep(.42, 1.24, rim);
+  let core = 1. - smoothstep(.17, .62, rim);
   let edgeBlur = select(smoothstep(.62, 1.3, rim) * 3.2, peripheral * (3.6 + 1.6 * smoothstep(.015, .36, off)), u.worldGlass > .5);
-  let sharp = off * 5. + edgeBlur;
+  let sharp = off * 5. * select(1., 1. - .86 * core, u.worldGlass > .5) + edgeBlur;
   let coc = blurScale * min(5. + 3. * max(0., u.dof - 1.), (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
   // 🌫️ (Where the air is all of the softening, a look that lands on something nearer counts for nothing, so a far thing never takes a near one's edge: the hands and the near world keep their outlines against the distance.)
   let share = blurred / max(sharp + blurred, 1e-4);
@@ -465,7 +553,15 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
       let t = glassLook(at - dy, within);
       let bend = min(abs(l - c) + abs(r - c), abs(t - c) + abs(b - c));
       let corner = smoothstep(.06, .32, max(bend.r, max(bend.g, bend.b)));
-      c = mix(c, .25 * (l+r+b+t), .11 + .33 * corner + .32 * peripheral);
+      let avg = .25 * (l+r+b+t);
+      // Restore central contrast with the same four taps. Clamp to the
+      // neighbourhood so fine lines stay crisp without light halos.
+      let detail = dot(c-avg, vec3f(.2126,.7152,.0722));
+      let lo = min(min(l,r),min(t,b));
+      let hi = max(max(l,r),max(t,b));
+      let sharpC = clamp(c + vec3f(clamp(detail*.75,-.085,.085)), min(lo,c), max(hi,c));
+      let softC = mix(c,avg,.11 + .33 * corner + .32 * peripheral);
+      c = mix(softC,sharpC,core);
     }
   } else if (u.qualityLevel < 2. && acuity > .01 && mist < .3 && depth > .000001 && masked(at, within) < .5) {
     let tap = 1. / size;
@@ -884,11 +980,20 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     rgb = mix(rgb, vec3f(.96, .64, .29), amber);
     rgb = mix(rgb, vec3f(.38, .79, .96), blue);
   }
-  // 🎞️ Film grain over the world, not its screens (lens-host-gl.mjs, line for line). 2026-12-03, @jeffrey: "smoother, less pixelated … and more roughed up": a new speck every 24th of a second, one screen pixel each, strongest in the middle greys and faint in black and white, so the smoother world reads as film and not plastic.
+  // Keep the film off screens, HUD and the centre of attention.
   if (u.grain > 0. && masked(select(farAt, sharpAt, within), within) < .5) {
-    let tick = fract(floor(u.time * 24.) * .1307) * 512.;
-    let speck = hash(floor(in.position.xy) + vec2f(37., 17.) * tick) + hash(floor(in.position.xy) + vec2f(11., 53.) * tick + .5) - 1.;
     let value = dot(rgb, vec3f(.2126, .7152, .0722));
+    var speck: f32;
+    if (u.worldGlass > .5) {
+      let life = textureSampleLevel(cells,atmosphere,farAt,0.);
+      let rim = smoothstep(.16,1.02,length(in.at));
+      let fine = hash(floor(in.position.xy)+floor(life.g*12.)) - .5;
+      let shoulder = 1. - .52*smoothstep(.68,.98,value);
+      speck = ((life.g - .25)*1.88 + fine*.65) * (.12 + 1.12*rim) * shoulder;
+    } else {
+      let tick = fract(floor(u.time * 24.) * .1307) * 512.;
+      speck = hash(floor(in.position.xy) + vec2f(37., 17.) * tick) + hash(floor(in.position.xy) + vec2f(11., 53.) * tick + .5) - 1.;
+    }
     rgb += speck * u.grain * (.25 + 3. * value * (1. - value));
   }
   rgb=mix(rgb,floor(rgb*31.+threshold)/31.,edge*u.dither);
@@ -1022,9 +1127,11 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const primitive = { topology: 'triangle-list', cullMode: 'none' };
     const depth = { format: this.depthFormat, depthWriteEnabled: true, depthCompare: 'less-equal' };
     const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS + strokeWGSL });
+    this.lifePipe = device.createComputePipeline({layout:'auto',
+      compute:{module:device.createShaderModule({code:lifeShader}),entryPoint:'develop'}});
     const fragment = GPUShaderStage.FRAGMENT;
     const lensBindings = device.createBindGroupLayout({entries:[
-      ...[0,3,5,6,8,9].map(binding=>({binding,visibility:fragment,texture:{}})),
+      ...[0,3,5,6,8,9,10].map(binding=>({binding,visibility:fragment,texture:{}})),
       ...[1,4,7].map(binding=>({binding,visibility:fragment,sampler:{}})),
       {binding:2,visibility:fragment,buffer:{type:'uniform'}},
     ]});
@@ -1102,6 +1209,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const { device } = this;
     // Two pictures of the world: the whole of it, and its middle larger.
     this.undertow = null;
+    this.life = null;
     this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 224, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     this.bindWorldLayers();
   }
@@ -1124,7 +1232,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // Each player allocates texture IDs independently. Geometry uploads share the
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
-    for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'worldPipe', 'hudPipe',
+    for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'lifePipe', 'worldPipe', 'hudPipe',
       'lensPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
@@ -1176,7 +1284,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     };
   }
   // The textures the world is drawn into, each with its own depth: made again when a size changes.
-  room(sizes, smooth = false) {
+  room(sizes, smooth, grain) {
     const max = this.device.limits.maxTextureDimension2D;
     let changed = false;
     this.layers.forEach((layer, n) => {
@@ -1191,11 +1299,20 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       layer.view = layer.picture.createView();
       layer.depthView = layer.depth.createView();
     });
-    if (changed || !this.bind || this.bindSmooth !== smooth || this.boundSea !== this.undertow) this.bind = this.device.createBindGroup({ layout: this.lensPipe.getBindGroupLayout(0), entries: [
-      { binding: 0, resource: this.layers[0].view }, { binding: 1, resource: smooth ? this.smooth : this.sampler }, { binding: 2, resource: { buffer: this.uniform } }, { binding: 3, resource: this.layers[1].view }, { binding: 4, resource: this.sampler },
-      { binding: 5, resource: this.layers[0].maskView }, { binding: 6, resource: this.layers[1].maskView }, { binding: 7, resource: this.smooth },
-      { binding: 8, resource: this.undertow?.view || this.layers[0].view },
-      { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view }] });
+    if (changed || !!this.life !== grain) {
+      this.life?.destroy();
+      this.life = grain ? new LifeGrain(this.device,this.lifePipe,this.layers[0]) : null;
+      this.bind = null;
+    }
+    if (!this.bind || this.bindSmooth !== smooth || this.boundSea !== this.undertow) {
+      const views = this.life?.views || [this.layers[0].view];
+      this.bind = views.map(cells=>this.device.createBindGroup({ layout: this.lensPipe.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: this.layers[0].view }, { binding: 1, resource: smooth ? this.smooth : this.sampler }, { binding: 2, resource: { buffer: this.uniform } }, { binding: 3, resource: this.layers[1].view }, { binding: 4, resource: this.sampler },
+        { binding: 5, resource: this.layers[0].maskView }, { binding: 6, resource: this.layers[1].maskView }, { binding: 7, resource: this.smooth },
+        { binding: 8, resource: this.undertow?.view || this.layers[0].view },
+        { binding: 9, resource: this.filmMap?.createView() || this.layers[0].view },
+        { binding: 10, resource: cells }] }));
+    }
     this.boundSea = this.undertow;
     this.bindSmooth = smooth;
   }
@@ -1233,7 +1350,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       }
       device.queue.writeTexture({texture:this.filmMap},pixels,{bytesPerRow:width},[width,height]);
     }
-    this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1 || !!l.smooth);
+    this.room(fovea ? [wideScale * 0.5 * gridScale, detailScale * fovea] : [wideScale * gridScale, 1 / Math.max(this.canvas.width, this.canvas.height)], aa > 1 || !!l.smooth, glass && l.grain > 0);
     this.worldPixels = { far: [this.layers[0].picture.width, this.layers[0].picture.height], middle: [this.layers[1].picture.width, this.layers[1].picture.height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (what the world was drawn at: view.mjs widens slivers to its pixels)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
     const { worldCount, shadowFirst, hudFirst, hudCount } = uploadLensGeometry(scene, cast?.first ?? scene.triangleCount, hudRuns, worldOnly,
@@ -1270,6 +1387,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       }
       pass.end();
     }
+    if (this.life) this.life.step(encoder,device,l.still ? 0 : Math.floor((l.time ?? performance.now()/1000)*12));
+    const bind = this.bind[this.life?.index ?? 0];
     // Save one lensed frame before drawing any HUD. Only the crossing
     // allocates a texture. Bind it for reading on the following frame.
     if (l.saveSea && !worldOnly && !this.undertow) {
@@ -1280,7 +1399,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         colorAttachments: [{view, clearValue:clear, loadOp:'clear', storeOp:'store'}],
         depthStencilAttachment: {view:this.depthView, depthClearValue:1, depthLoadOp:'clear', depthStoreOp:'discard', ...stencil},
       });
-      copy.setPipeline(this.lensPipe); copy.setBindGroup(0, this.bind); copy.draw(3, 1, 0, 1); copy.end();
+      copy.setPipeline(this.lensPipe); copy.setBindGroup(0, bind); copy.draw(3, 1, 0, 1); copy.end();
       this.undertow = {texture,view};
     }
     // 2. Through the lens to the screen, then the HUD over it, straight.
@@ -1288,7 +1407,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       colorAttachments: [{ view: this.outputView ?? this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
     });
-    pass.setPipeline(this.lensPipe); pass.setBindGroup(0, this.bind); pass.draw(3);
+    pass.setPipeline(this.lensPipe); pass.setBindGroup(0, bind); pass.draw(3);
     if (this.splitHudView && !worldOnly && !this.isReplayTarget) {
       pass.end();
       pass = encoder.beginRenderPass({
@@ -1302,7 +1421,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         this.strokeBuffer=device.createBuffer({size:strokes.data.byteLength,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.VERTEX});
       }
       device.queue.writeBuffer(this.strokeBuffer,0,strokes.data,0,strokes.count*16);
-      pass.setPipeline(this.strokePipe); pass.setBindGroup(0,this.bind);
+      pass.setPipeline(this.strokePipe); pass.setBindGroup(0,bind);
       pass.setVertexBuffer(0,this.strokeBuffer); pass.draw(4,strokes.count);
     }
     if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
@@ -1345,6 +1464,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.releaseLayers();
   }
   releaseLayers() {
+    this.life?.destroy();
     this.filmMap?.destroy();
     this.undertow?.texture.destroy();
     for (const layer of this.layers) { layer.picture?.destroy(); layer.depth?.destroy(); layer.mask?.destroy(); layer.zoom.destroy(); }

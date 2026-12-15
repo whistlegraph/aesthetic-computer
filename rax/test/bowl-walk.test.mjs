@@ -6,7 +6,8 @@ import { flagstones } from '../flagstones.mjs';
 import { BOWL_LIP, BOWL_COURT, bowlHeight } from '../skate-bowl.mjs';
 import { PICKUP } from '../hitboxes.mjs';
 import { houseSmg, houseRox, wingsFor, phonesFor } from '../armory.mjs';
-import { drawBankArt, poolFaces, WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
+import { model, tint } from '../paint.mjs';
+import { handrailMesh, drawBankArt, poolFaces, WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
 
 // (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
 const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF, shaftInset: .6 }, roof = [slab, ...walkBoxes()];
@@ -132,4 +133,29 @@ test('the sign stencil still covers a continuous rectangle across bevels', () =>
   },77);
   assert.ok(near < -11 && far < -13.5 && near-far > 2);
   assert.ok(Math.abs(area-4.8*3.6)<.01);
+});
+
+test('the rail keeps its size up close and both bars stay joined at a distance', () => {
+  const rail = handrailMesh(model, 1, tint);
+  const view = d => rail({ x: 0, y: WALK.y + .5, z: WALK.railAt - d }, [0, 0, 1], .01);
+  const face = 6 * 6, span = 12 * face;
+  const widths = d => {
+    const mesh = view(d);
+    return [0, 4 * face].map(offset => Math.round((WALK.railAt - mesh[offset + 2]) * 2000));
+  };
+  assert.deepEqual(widths(2), [70, 50]); // millimetres
+  assert.deepEqual(widths(20), [200, 200]);
+  assert.deepEqual(widths(100), [320, 320]);
+  const mesh = view(25);
+  assert.ok(mesh.every(Number.isFinite));
+  const corner = i => mesh.subarray(i, i + 3);
+  for (let i = 0; i < mesh.length; i += span) {
+    for (let side = 0; side < 8; side++) {
+      const a = i + side * face, b = (a + span) % mesh.length;
+      assert.deepEqual(corner(a + 6), corner(b));
+      assert.deepEqual(corner(a + 12), corner(b + 30));
+    }
+    assert.ok(mesh[i + 2 * face + 1] > mesh[i + 4 * face + 1], 'gap between bars');
+  }
+  assert.deepEqual(widths(2), [70, 50]);
 });

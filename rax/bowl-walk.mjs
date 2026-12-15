@@ -120,8 +120,8 @@ export function railStop(before, next, feet, radius) {
 // Drawn with a model's own `quad` and `tri` (paint.mjs): the deck in the rim's
 // stone, brackets under it, the rail in the coping's chrome, a lit drum a pad.
 const PAD_INKS = [0xffe066, 0x65f8f9, 0xff7a1a, 0xff78c8, 0x8ef07a];
-export function drawWalk({ quad, tri }, { stone, deck, metal, tint }) {
-  const { inner, outer, y, thick, rail } = WALK, sides = BOWL_SIDES, low = y - thick;
+export function drawWalk({ quad, tri }, { stone, deck, metal, tint, handrail = true }) {
+  const { inner, outer, y, thick } = WALK, sides = BOWL_SIDES, low = y - thick;
   // Zero rotation in flagstoneGround recovers world coordinates for paint.
   const paved = corners => ({ texture: deck, uv: corners.map(([x, , z]) => [x / 1.7, z / 1.7]) });
   for (let k = 0; k < sides; k++) {
@@ -133,19 +133,7 @@ export function drawWalk({ quad, tri }, { stone, deck, metal, tint }) {
     quad([ox0, low, oz0], [ox1, low, oz1], [ox1, y, oz1], [ox0, y, oz0], tint(0x827e77, lit), { texture: stone, uv: [[k / 3, 0], [(k + 1) / 3, 0], [(k + 1) / 3, .07], [k / 3, .07]] });
     if (k % 4 === 0) tri([ix0, low, iz0], [ox0 * .985, low, oz0 * .985], [ix0, low - 1.3, iz0], tint(0x5d5a56, lit));
   }
-  const spans = 64, r = WALK.railAt + .035, chrome = shade => tint(0xe4f1ff, shade);
-  const skin = (k, v0, v1) => ({ texture: metal, uv: [[k / 2, v0], [(k + 1) / 2, v0], [(k + 1) / 2, v1], [k / 2, v1]] });
-  for (let k = 0; k < spans; k++) {
-    const a = k * TURN / spans, b = (k + 1) * TURN / spans, bar = y + rail;
-    const [x0, z0] = at(a, r), [x1, z1] = at(b, r), [p0, q0] = at(a, r - .07), [p1, q1] = at(b, r - .07);
-    quad([p0, bar, q0], [p1, bar, q1], [x1, bar, z1], [x0, bar, z0], chrome(.94), skin(k, 0, .2));
-    quad([p0, bar - .07, q0], [p1, bar - .07, q1], [p1, bar, q1], [p0, bar, q0], chrome(.62), skin(k, .2, .4));
-    quad([x0, y + .5, z0], [x1, y + .5, z1], [x1, y + .55, z1], [x0, y + .55, z0], chrome(.7), skin(k, .4, .6));
-    // A post: two blades crossed, so it has a face from any side.
-    const [cx, cz] = at(a, r - .035), [tx, tz] = [Math.cos(a) * .035, -Math.sin(a) * .035], [nx, nz] = [Math.sin(a) * .035, Math.cos(a) * .035];
-    for (const [dx, dz, shade] of [[tx, tz, .78], [nx, nz, .5]])
-      quad([cx - dx, y, cz - dz], [cx + dx, y, cz + dz], [cx + dx, bar, cz + dz], [cx - dx, bar, cz - dz], chrome(shade), skin(k, .6, 1));
-  }
+  if (handrail) drawHandrail(quad, metal, tint);
   PADS.forEach((p, n) => {
     const ink = PAD_INKS[n % PAD_INKS.length], facets = 12, R = PAD.half + .07, lip = p.y + .004;
     const ring = (k, radius) => [p.x + Math.sin(k * TURN / facets) * radius, p.z + Math.cos(k * TURN / facets) * radius];
@@ -156,6 +144,71 @@ export function drawWalk({ quad, tri }, { stone, deck, metal, tint }) {
       tri([p.x, lip, p.z], [a0, lip, c0], [a1, lip, c1], [0xffffff, ink, ink]);
     }
   });
+}
+
+// Keep the section at a joint identical for both adjacent spans. A single
+// upright sheet disappears from above, even when the lens can resolve it.
+const SPANS = 64;
+function drawHandrail(quad, metal, tint, joints) {
+  const {y,railAt,rail} = WALK;
+  const top = y + rail - .035;
+  const knots = Array.from({length:SPANS}, (_,k) => {
+    const a = k*TURN/SPANS, x = Math.sin(a), z = Math.cos(a);
+    const cx = railAt*x, cz = railAt*z, points = [];
+    if (joints) joints.push({x:cx,z:cz,points});
+    const point = (height,half,r,h,t=0) => {
+      const dx = r*x+t*z, dz = r*z-t*x;
+      const xyz = [cx+half*dx,height+half*h,cz+half*dz];
+      if (joints) points.push({xyz,height,half,dx,dy:h,dz});
+      return xyz;
+    };
+    const bar = (h,w) => [point(h,w,-1,1),point(h,w,1,1),point(h,w,1,-1),point(h,w,-1,-1)];
+    const post = h => [point(h,.035,-1,0,-1),point(h,.035,-1,0,1),point(h,.035,1,0,1),point(h,.035,1,0,-1)];
+    return {cap:bar(top,.035),mid:bar(y+.525,.025),foot:post(y),head:post(top)};
+  });
+  const wear = {texture:metal,uv:[[0,0],[.5,0],[.5,.2],[0,.2]]};
+  const tube = (from,to,shades) => {
+    for (let side=0;side<4;side++) {
+      const next = (side+1)%4;
+      quad(from[side],to[side],to[next],from[next],tint(0xd9ebff,shades[side]),wear);
+    }
+  };
+  for (let k=0;k<SPANS;k++) {
+    const a = knots[k], b = knots[(k+1)%SPANS];
+    tube(a.cap,b.cap,[.88,.42,.24,.32]);
+    tube(a.mid,b.mid,[.7,.38,.2,.28]);
+    tube(a.foot,a.head,[.48,.68,.41,.58]);
+  }
+}
+
+// Grow the whole section before projection. Changing triangles individually
+// tears the silhouette along their shared diagonal. Keep the two bars
+// separate even where the projected gap itself is smaller than a pixel.
+export function handrailMesh(model, metal, tint) {
+  const joints = [], corners = [];
+  const mesh = model(({quad})=>drawHandrail((a,b,c,d,ink,wear)=>{
+    corners.push(a,b,c,a,c,d); // paint.mjs splits a quad on a–c.
+    quad(a,b,c,d,ink,wear);
+  },metal,tint,joints));
+  return (eye,forward,pixel) => {
+    for (const j of joints) {
+      const depth = (j.x-eye.x)*forward[0]+(WALK.y+.5-eye.y)*forward[1]+(j.z-eye.z)*forward[2];
+      const radius = Math.min(.16,depth*pixel*.5);
+      for (const p of j.points) {
+        const w = Math.max(p.half,radius);
+        p.xyz[0] = j.x + p.dx*w;
+        p.xyz[1] = p.height + p.dy*w;
+        p.xyz[2] = j.z + p.dz*w;
+      }
+    }
+    for (let i=0;i<corners.length;i++) {
+      const p = corners[i];
+      mesh[i*6] = p[0];
+      mesh[i*6+1] = p[1];
+      mesh[i*6+2] = p[2];
+    }
+    return mesh;
+  };
 }
 
 // Receive the inner triangles used by bankGlass. Select by centre so a
