@@ -83,4 +83,32 @@ try {
   assert.ok(beep>.001 && gap<beep*.1);
   assert.ok(start>.001 && held>start*.8 && end<start*.1);
 
+  const dive = await page.evaluate(async () => {
+    const {Sfx} = await import('/rax/sfx.mjs');
+    const {DROWNING_BPM, seaDub} = await import('/rax/gait.mjs');
+    const rate = 48000, audio = new OfflineAudioContext(2,rate*2,rate);
+    window.AudioContext = function() { return audio; };
+    const sfx = new Sfx();
+    sfx.heal = sfx.loadScream = () => {};
+    Object.defineProperty(sfx,'ready',{value:true});
+    await sfx.wake(); await sfx.protected; sfx.frame();
+    sfx.waterAt(1);
+    const cue = (t,beat,bpm,monitor) => audio.suspend(t).then(() => {
+      sfx.frame();
+      sfx.vitals(beat,false,bpm,null,monitor,1);
+      return audio.resume();
+    });
+    cue(.3,true,DROWNING_BPM,'beep');
+    cue(.54,true,DROWNING_BPM,'beep');
+    cue(.59,false,0,'flatline'); // Interrupt the pair before its second kick.
+    cue(.84,true,190,null);
+    const samples = (await audio.startRendering()).getChannelData(0);
+    const peak = (t,s=.04) => samples.subarray(t*rate,(t+s)*rate)
+      .reduce((out,v)=>Math.max(out,Math.abs(v)),0);
+    return { kick:peak(.31), dub:peak(.31+seaDub(DROWNING_BPM)), space:peak(.48),
+      crack:peak(.59), interrupted:peak(.65), drop:peak(.85), end:peak(1.25) };
+  });
+  console.log(dive);
+  assert.ok(dive.kick>.14 && dive.dub>.08 && dive.space<.01);
+  assert.ok(dive.crack>.11 && dive.interrupted<.045 && dive.drop>.14 && dive.end<.01);
 } finally { await browser?.close(); server.close(); }

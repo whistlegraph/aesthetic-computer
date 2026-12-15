@@ -94,7 +94,7 @@ import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, idleHands, fidgetArm, stepVitals, vitalLift, chestPulse, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
+import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, idleHands, fidgetArm, stepVitals, seaPulse, vitalLift, chestPulse, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
@@ -4790,7 +4790,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const lens = deviceFlies ? deviceLens(deviceOut) : { rise: 1, glide: 1 }, deviceCam = lens.glide;
     let lensOver = null; // (🎬 where the picture meets the device over the head, device.mjs deviceOver: its flight climbs to the same place)
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
-    let ownRaise = 0;
+    const overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true) : null;
+    let ownRaise = 0, pulse = null;
     if (me) {
       // 🤸 (Hopping in to a bike, the eye goes with the body: bike.mjs hopAt. The sightline is still the seat's.)
       const hopping = me.bike ? hopAt(bikes.find((b) => b[5] === seat), me) : null;
@@ -4805,11 +4806,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (me.alive && armed && !third && !xr && !camera && !orbit && !deckIn && !wristIn && !replaying && !me.bike)
             ownRaise = aimWeight((nearZoom - 1) / 1.2);
           const firing = shotFlashes.some(f => f.seat === seat && now - f.at < 400);
-          stepVitals(pose, seat, armed, firing, me.health, now, me);
+          stepVitals(pose, seat, armed, firing, me.health, now, me, overboard);
+          const inBody = !third && !camera && !orbit;
+          if (ship && inBody && !xr && !blueprint && !asleep && !replaying && !reducedMotion?.matches)
+            pulse = seaPulse(pose, now, me.reborn && me.skyEntry);
           if (!asleep && (pose.beat || pose.inhale || pose.monitor)) {
             // The first-person sea crossing moves the camera away from the sinking chest.
-            const innerPulse = !third && !camera && !orbit && sinkPhase(me) > 0;
-            onVitals?.(pose.beat, pose.inhale, pose.bpm, innerPulse, pose.monitor);
+            const innerPulse = inBody && pose.panic > 0;
+            onVitals?.(pose.beat, pose.inhale, pose.bpm, innerPulse, pose.monitor, pose.panic);
           }
         }
         const slideWeight = !third && !xr && !camera && !wristIn && !orbit && !reducedMotion?.matches ? pose.slide : 0;
@@ -5343,13 +5347,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // The pool TV, stone lip and speaker stay rigid inside the first metre.
         innerRadius: BARE_STAGE ? 1 : 0, clock: radioClock(worldTime), origin: BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER } : null;
     radioLook = radioSeen;
-    const worldWaves = { ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
+    const worldWaves = { pulse, ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = WORLD_SCALES[qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, crossing:seaMix, scaleY:projector.sy, seaBend:motion?.bend ?? 0, form:returning ? bodyForm(me.y-CFG.eyeHeight) : rawSink ? 0 : 1, eyeY:eye.y, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, pulse, crossing:seaMix, scaleY:projector.sy, seaBend:motion?.bend ?? 0, form:returning ? bodyForm(me.y-CFG.eyeHeight) : rawSink ? 0 : 1, eyeY:eye.y, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE && !ship;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;
@@ -11024,7 +11028,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const wetCry = ship && me?.swimming && !!me.seaTicks;
     const cryDepth = face && me && !bare && (ship || (roof && !cloudStage))
-      ? (wetCry ? sinkPhase(me) : fallDepth(me, TOWER_DROP, ship)) : null;
+      ? (wetCry ? sinkPhase(me) : ship ? overboard : fallDepth(me, TOWER_DROP)) : null;
     if (face && me && !bare && cryDepth === null) {
       const { unit } = hud;
       const S = 24 * unit, x0 = portraitX, y0 = portraitY;
@@ -12197,7 +12201,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const heart = me?.alive && !xr ? rigs.get(seat) : null;
     if (heart?.bpm) {
       const ph = heart.heartPhase || 0, effort = Math.min(1, Math.max(0, (heart.bpm - 68) / 65));
-      const thump = (Math.exp(-ph * 22) + (ph > .17 ? .6 * Math.exp(-(ph - .17) * 22) : 0)) * (.22 + .5 * effort);
+      const thump = pulse ? Math.abs(pulse[0]) : (Math.exp(-ph * 22) + (ph > .17 ? .6 * Math.exp(-(ph - .17) * 22) : 0)) * (.22 + .5 * effort);
       if (thump > .03) {
         if (inPlay && !third && !idleCamera && !replaying && seat >= 0) {
           warbleSeen.push(chestPulse(projector.sy, thump));

@@ -322,7 +322,7 @@ uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focu
 uniform float water;
 uniform sampler2D undertow;
 uniform vec4 crossing;
-uniform vec4 spray;
+uniform vec2 spray, pulse;
 uniform highp sampler2D filmMap;
 ${dropletShader(false)}
 uniform vec4 poolEye, poolR, poolU, poolF, poolBounds;
@@ -839,6 +839,7 @@ void main() {
     rgb = crossSea(screen, rgb, invZ, crossing.x, crossing.y);
   }
   if (crossing.w > 0.) { rgb = seaFlow(rgb, q, crossing.w); }
+  if (pulse.x != 0. || pulse.y > 0.) { rgb = pulseGlass(rgb, screen, pulse); }
   outColor=vec4(rgb,1.);
 }`;
 
@@ -895,7 +896,7 @@ export class LensScene3DGL {
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
-      'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'filmMap', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
+      'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'pulse', 'filmMap', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.buffer = gl.createBuffer();
@@ -1208,8 +1209,9 @@ export class LensScene3DGL {
         this.filmWidth=width;
         this.filmHeight=height;
       } else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,width,height,gl.RED,gl.UNSIGNED_BYTE,pixels);
-      gl.uniform4f(u.spray,1/width,1/height,0,0);
-    } else gl.uniform4f(u.spray,0,0,0,0);
+      gl.uniform2f(u.spray,1/width,1/height);
+    } else gl.uniform2f(u.spray,0,0);
+    gl.uniform2f(u.pulse,l.pulse?.[0] || 0,l.pulse?.[1] || 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);

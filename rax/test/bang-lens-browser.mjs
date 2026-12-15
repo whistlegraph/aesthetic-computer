@@ -30,7 +30,7 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, warble, spray, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
+      window.picture = ({bang, depth, warble, spray, pulse, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, flow=0, paving=false, calmSea=false})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -42,7 +42,7 @@ try {
           host.scene.uvs[i+1] = paving ? 0 : -1;
           if (paving) host.scene.uvs[i-2] = Math.floor(i/24)%16 * 64/depth;
         }
-        const lens = {spray,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
+        const lens = {spray,pulse,water,flow,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
         // Aim down at the bowl from twelve metres above its centre.
         const metal = {layer:-1, east:[1,0,0], up:[0,0,-1], seaEye:[eyeX,12,0], shift:[0,0],lamp:[0,0,-1]};
         host.present({metal,flagstoneLayer:paving ? 0 : -1,clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
@@ -73,6 +73,18 @@ try {
     const earFrame = async warble => PNG.sync.read(Buffer.from((await page.evaluate(w =>
       window.picture({depth:6,warble:w}), warble)).split(',')[1],'base64'));
     const silent = await earFrame([]);
+    const sea = async pulse => PNG.sync.read(Buffer.from((await page.evaluate(pulse =>
+      window.picture({depth:6,pulse}),pulse)).split(',')[1],'base64')).data;
+    const kick = await sea([1,0]), crack = await sea([0,1]), open = await sea([0,.4]), drop = await sea([-.8,0]);
+    for (const [x,y] of [[2,48],[126,48],[64,2],[64,94]]) {
+      const i = 4*(128*y+x);
+      assert(kick[i]>kick[i+2]+40 && drop[i+2]>drop[i]+40,backend+' edge kicks');
+    }
+    const mid = 4*(128*48+64), above = 4*(128*31+64);
+    for (const pixels of [kick,open,drop])
+      assert.deepEqual(pixels.subarray(mid,mid+4),silent.data.subarray(mid,mid+4),backend+' clear centre');
+    assert(crack[above]>210 && crack[above+2]<50 && crack[mid+1]>60,backend+' red flash and flatline');
+    assert.deepEqual(await sea(null),silent.data,backend+' clear after landing');
     const pulse = await earFrame([chestPulse(1,1)]);
     const centerEnd = 4*128*70;
     assert.deepEqual(pulse.data.subarray(0,centerEnd),silent.data.subarray(0,centerEnd),backend+' clear center');

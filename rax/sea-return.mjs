@@ -197,8 +197,34 @@ ${wgsl ? 'fn seaWire(ink:vec3f, edge:vec3f, width:vec3f, wave:f32) -> vec3f' :
 export function returnShader(wgsl) {
   const f = wgsl ? 'let' : 'float';
   const pair = wgsl ? 'let' : 'vec2', v = wgsl ? 'vec2f' : 'vec2';
-  const c = wgsl ? 'vec3f' : 'vec3';
+  const c = wgsl ? 'vec3f' : 'vec3', color = wgsl ? 'let' : 'vec3';
   return `
+// The last live beat closes in from all four edges. At zero BPM a single
+// horizontal fracture opens onto the moving drop. Never bake it into the sea.
+${wgsl ? 'fn pulseGlass(ink:vec3f, p:vec2f, pulse:vec2f) -> vec3f' :
+  'vec3 pulseGlass(vec3 ink, vec2 p, vec2 pulse)'} {
+  ${f} x = abs(p.x);
+  if (pulse.y > 0.) {
+    ${f} t = 1.-pulse.y;
+    ${f} split = smoothstep(0.,.24,t)*(.084*(abs(fract(p.x*2.4+.08)-.5)-.25)
+      + .105*(abs(fract(p.x*5.7)-.5)-.25) + .046*(abs(fract(p.x*19.)-.5)-.25)
+      + .014*(abs(fract(p.x*61.3)-.5)-.25));
+    ${f} gap = abs(p.y-split) - (1.42-.39*x)*t*t;
+    ${f} red = smoothstep(-.035,.008,gap)*smoothstep(0.,.87,pulse.y);
+    ${f} scar = (1.-smoothstep(.004,.021,abs(gap)))*pulse.y;
+    return mix(ink,${c}(.94,.012,.04) + .12*ink,.93*red) + scar*${c}(1.,.88,.59);
+  }
+  ${f} beat = abs(pulse.x);
+  ${f} y = abs(p.y);
+  ${f} corner = max(0.,1.-abs(x-y)/.38);
+  ${f} edge = max(x,y) + .10*min(x*x,y*y) + .076*corner*corner;
+  ${f} front = .98-.17*beat;
+  ${f} weight = smoothstep(front-.12,front+.14,edge);
+  ${f} rim = 1.-smoothstep(.0,.047,abs(edge-front));
+  ${color} tint = mix(${c}(.96,.032,.09),${c}(.08,.86,1.),step(pulse.x,0.));
+  return mix(ink,tint*(1.-.64*weight),beat*weight) + tint*(.29*beat*rim);
+}
+
 // Three sheets pass the eye at different depths. The cells reset only
 // while invisible. Only the bubbles move, never the pixels behind them.
 ${wgsl ? 'fn seaFoam(ray:vec2f, cycle:f32) -> f32' : 'float seaFoam(vec2 ray, float cycle)'} {

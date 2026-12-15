@@ -273,9 +273,45 @@ export class CanvasScene {
     if (daylight) this.drawDaylight(darkOutline);
     if (spatial) this.warpWorld(waves);
     if (lens) this.gradeReplay(lens, clear);
+    if (waves?.pulse) this.drawPulse(...waves.pulse);
     if (lens?.flight > 0 || flight > 0) this.drawFlight(lens?.flight || flight, lens?.time);
     overlay?.(this.image);
     this.context.putImageData(this.image, 0, 0);
+  }
+
+  // Software fallback for pulseGlass. Keep the HUD clear on the CPU too.
+  drawPulse(kick, crack) {
+    const {width, height, data} = this.image;
+    const beat = Math.abs(kick), front = .98 - .17 * beat;
+    const tint = kick < 0 ? [20,219,255] : [245,8,23];
+    const opening = (1-crack)**2, red = .93*smoothstep(0, .87, crack);
+    const tooth = v => Math.abs(v - Math.floor(v) - .5) - .25;
+    for (let x=0; x<width; x++) {
+      const u = (2*x+1)/width-1, ax = Math.abs(u);
+      const split = crack ? smoothstep(0,.24,1-crack)*(.084*tooth(u*2.4+.08)
+        +.105*tooth(u*5.7)+.046*tooth(u*19)+.014*tooth(u*61.3)) : 0;
+      for (let y=0; y<height; y++) {
+        const i = y*width+x;
+        if (this.depth[i] < -.5) continue;
+        const v = 1-(2*y+1)/height, p = i*4;
+        if (crack) {
+          const gap = Math.abs(v-split)-(1.42-.39*ax)*opening;
+          const wash = red*smoothstep(-.035,.008,gap);
+          const scar = (1-smoothstep(.004,.021,Math.abs(gap)))*crack;
+          data[p] += (240-.88*data[p])*wash + 255*scar;
+          data[p+1] += (3-.88*data[p+1])*wash + 224*scar;
+          data[p+2] += (10-.88*data[p+2])*wash + 150*scar;
+        } else {
+          const corner = Math.max(0,1-Math.abs(ax-Math.abs(v))/.38);
+          const edge = Math.max(ax,Math.abs(v))+.1*Math.min(u*u,v*v)+.076*corner*corner;
+          if (edge < front-.12) continue;
+          const w = smoothstep(front-.12,front+.14,edge);
+          const rim = 1-smoothstep(0,.047,Math.abs(edge-front));
+          for (let k=0; k<3; k++)
+            data[p+k] += beat*((tint[k]*(1-.64*w)-data[p+k])*w + tint[k]*.29*rim);
+        }
+      }
+    }
   }
 
   drawDaylight(dark) {

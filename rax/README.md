@@ -22,6 +22,8 @@ Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
+Clearing the bowl’s outer rail speeds up your heartbeat. In first person the edges pulse red as you sink, flash once at flatline, then pulse cyan as you drop back in. Turn on Reduce Motion on your device to keep the sound without the pulses or flash.
+
 Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs` to publish a revision under the original KidLisp code as a child. The bowl keeps the original tag and renders the checked-in shape.
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)

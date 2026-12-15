@@ -1,17 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HZ, move, slabOf, spawn, STAGE_HALF, SWIM_TICKS, SINK_TICKS, sinkPhase, skyEntry } from '../world.mjs';
+import { CFG, HZ, move, slabOf, spawn, STAGE_HALF, SWIM_TICKS, SINK_TICKS, sinkPhase, skyEntry } from '../world.mjs';
 import { WALK, walkBoxes } from '../bowl-walk.mjs';
 import { shipBoxes } from '../bowl-ship.mjs';
 import { command, reconcile } from '../net.mjs';
 import { Match } from '../match.mjs';
-import { stepVitals } from '../gait.mjs';
+import { DROWNING_BPM, seaPulse, stepVitals } from '../gait.mjs';
 import { fallDepth } from '../sfx.mjs';
 
 const walls = [{ ...slabOf(STAGE_HALF), round: STAGE_HALF, ship: true }, ...shipBoxes, ...walkBoxes()];
 const swimmer = () => ({ ...spawn(0), x:WALK.outer+5, z:0, y:-1, onGround:false });
 const input = (seq, extra) => ({seq, yaw:0, pitch:15, fwd:0, right:0, buttons:0, ...extra});
 const step = (p, cmd) => move(p, cmd, [], cmd.seq/HZ, walls, false, null, STAGE_HALF);
+
+test('the first kick lands on the rising jump beyond the rail, with no reset at splashdown', () => {
+  const r = {dt:1/HZ,vf:0,vs:0};
+  let p = {...spawn(0), x:0, z:WALK.inner+.8, y:WALK.y+CFG.eyeHeight, vz:7, onGround:true};
+  let first;
+  for (let n=0; n<2*HZ; n++) {
+    p = step(p,input(n,{fwd:1,buttons:+!n,jumpPressed:!n}));
+    const at = n*1000/HZ;
+    const depth = fallDepth(p,100,true);
+    const phase = r.heartPhase;
+    stepVitals(r,0,false,false,100,at,p,depth);
+    if (p.swimming) {
+      assert.ok(r.bpm >= 184 && r.panic > 0);
+      assert.ok(Math.abs(r.heartPhase - (phase + r.bpm/60/HZ)%1)<1e-6);
+      return;
+    }
+    if (depth == null) {
+      assert.equal(seaPulse(r,at,false),null);
+    } else if (!first) {
+      first = p;
+      assert.ok(p.vy>0 && r.beat && r.bpm>=150);
+      assert.equal(depth,0);
+      const edge = ms => seaPulse(r,at+ms,false)[0];
+      assert.ok(edge(0)>.5 && edge(169)>edge(150)*3);
+    } else assert.ok(r.bpm>=150);
+  }
+  assert.fail('did not reach the sea');
+});
+
+test('a skipped death frame cracks once, then the return kicks resume', () => {
+  const r = {dt:1/HZ,vf:0,vs:0};
+  const dive = {...swimmer(),life:1,seaTicks:SWIM_TICKS+SINK_TICKS-1};
+  const back = skyEntry(spawn(0,2,STAGE_HALF),true);
+  stepVitals(r,0,false,false,100,0,dive);
+  stepVitals(r,0,false,false,100,300,back);
+  assert.equal(r.monitor,'flatline');
+  assert.ok(!r.beat);
+  assert.deepEqual(seaPulse(r,300,true),[0,1]);
+  stepVitals(r,0,false,false,100,400,back);
+  assert.ok(!r.monitor && !r.beat);
+  stepVitals(r,0,false,false,100,500,back);
+  assert.ok(r.beat && !r.monitor);
+  assert.deepEqual(seaPulse(r,500,true),[-.8,0]);
+});
 
 test('a fast fall flows through splashdown and the last surface stroke', () => {
   let p = {...swimmer(), y:8, vy:0, pitch:15};
@@ -82,14 +126,17 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
   const seat = match.join(), s = match.seats[seat];
   s.player = {...swimmer(), score:13};
   const rig = {dt:1/HZ, vf:0, vs:0};
-  let peak = 0, beatsUnderwater = 0;
+  let peak = 0, beatsUnderwater = 0, cracks = 0;
   const tick = () => {
     match.input(seat,[input(match.tick+1)]);
     match.step();
     const p = s.player;
     stepVitals(rig, seat, false, false, p.health, match.tick*1000/HZ, p);
-    if (p.seaTicks <= SWIM_TICKS) assert.equal(rig.bpm, 66);
-    if (p.seaTicks === SWIM_TICKS + Math.round(.4*HZ)) assert.ok(rig.bpm > 170);
+    if (p.seaTicks <= SWIM_TICKS) assert.ok(rig.bpm >= 184 && rig.bpm <= 204);
+    if (rig.monitor === 'flatline') {
+      cracks++;
+      assert.deepEqual(seaPulse(rig,rig.vitalsAt,false),[0,1]);
+    }
     if (p.alive && sinkPhase(p)) {
       peak = Math.max(peak, rig.bpm);
       if (rig.beat) { assert.equal(rig.monitor,'beep'); beatsUnderwater++; }
@@ -102,9 +149,10 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
   assert.equal(p.seaTicks, SWIM_TICKS + SINK_TICKS);
   assert.equal(s.deaths,1);
   assert.equal(fallDepth(p, 100, true), null);
-  assert.ok(peak >= 200 && beatsUnderwater >= 3);
+  assert.ok(Math.round(peak) === DROWNING_BPM && beatsUnderwater >= 4);
   while (match.tick < p.respawnAt) tick();
-  assert.equal(Math.round(rig.bpm), 66);
+  assert.equal(cracks,1);
+  assert.ok(rig.beat && rig.bpm > 185 && seaPulse(rig,rig.vitalsAt,true)[0] < -.7);
   assert.ok(s.player.alive && s.player.skyEntry && s.player.reborn && !s.player.seaTicks);
   assert.equal(s.player.life,p.life+1);
   assert.equal(s.player.score,13);
@@ -120,6 +168,8 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
   }
   assert.ok(match.tick-start < 1.4*HZ);
   assert.ok(s.player.onGround && !s.player.reborn && !s.player.skyEntry);
+  assert.ok(rig.bpm < 115 && !rig.panic);
+  assert.equal(seaPulse(rig,rig.vitalsAt,false),null);
   assert.equal(s.deaths,1);
 });
 

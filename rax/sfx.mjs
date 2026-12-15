@@ -2,7 +2,7 @@ import { takeoffCards, hzOf } from './device.mjs';
 import { WaterSynth } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { SHIP_SEA, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface } from './bowl-ship.mjs';
-import { DROWNING_BPM } from './gait.mjs';
+import { seaDub, SINK_BPM } from './gait.mjs';
 import { CFG, sinkPhase, slabEdge } from './world.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
@@ -359,6 +359,8 @@ export class Sfx {
         this.pulseMusic.connect(this.monitor);
         this.pulseAir = a.createGain();
         this.pulseAir.connect(this.output);
+        this.pulseHeart = a.createGain();
+        this.pulseHeart.connect(this.output);
         this.mix = a.createGain();
         this.mix.gain.value = 0;
         this.wetFilter = a.createBiquadFilter();
@@ -498,7 +500,7 @@ export class Sfx {
     return this.audio?.state === 'running' && this.audible();
   }
   // (`pan`: -1 the left ear, 1 the right.)
-  voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, sweep = duration, attack = .008, pan = 0, place = null, hold = 0 } = {}) {
+  voice(frequency, duration, { volume = 0.04, type = 'triangle', at = 0, slide = 0, sweep = duration, attack = .008, pan = 0, place = null, hold = 0, bus } = {}) {
     if (!this.ready) return;
     // 🐌 (`rate`: a replay's slow motion, client.mjs replaySounds. A sound made while it is under 1 is that much lower, longer and later, as a tape played slow.)
     const slow = this.rate || 1;
@@ -515,7 +517,7 @@ export class Sfx {
     g.gain.exponentialRampToValueAtTime(volume, t + attack);
     if (hold) g.gain.setValueAtTime(volume, t + hold / slow);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    const output = this.positionedOutput(place);
+    const output = this.positionedOutput(place, 2, bus);
     if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); o.connect(g).connect(p).connect(output); }
     else o.connect(g).connect(output);
     o.start(t);
@@ -2400,13 +2402,31 @@ export class Sfx {
     this.voice(note(2), 0.12, { volume: 0.03, at: 0.05 });
   }
   // `body`: where the chest is ({ x, y, z }); heard from the ear (SpatialTones keeps where it is), heartHeard. None: in the middle of the head, as before.
-  vitals(beat, inhale, bpm, body = null, monitor = null) {
+  vitals(beat, inhale, bpm, body = null, monitor = null, panic = 0) {
     if (!this.ready) return;
+    const now = this.audio.currentTime;
+    const bus = panic ? this.pulseHeart : undefined;
     // Local HUD tones stay audible even when the camera leaves the body.
     if (monitor === 'flatline') {
+      if (panic) {
+        // Cut even a queued second stroke. The snap sits above the water
+        // filter while the same submerged breath opens into the drop.
+        bus.gain.setTargetAtTime(0, now, .002);
+        this.duckEnvironment();
+        const hum = this.screams?.get('own');
+        if (hum?.tones) {
+          const gain = hum.gain.gain;
+          holdGain(gain, now);
+          gain.linearRampToValueAtTime(.009 * MASTER, now + .012);
+          gain.linearRampToValueAtTime(.073 * MASTER, now + .26);
+        }
+        this.wet(this.monitor, now, .083, {type:'lowpass', from:8800, to:540, attack:.001, volume:.235});
+        this.thump(this.monitor, now, .15, 315, 42, .16, 'triangle');
+      }
       this.voice(880, .29, {type:'sine', attack:.006, hold:.225, volume:.026});
+      return;
     } else if (monitor === 'beep' && beat && bpm > 0) {
-      this.voice(880, .084, {type:'sine', attack:.004, hold:.044, volume:.023});
+      this.voice(880, .084, {type:'sine', attack:.004, hold:.044, volume:.023 - .011 * panic, bus});
     }
     if (bpm <= 0) return;
     const effort = unit((fin(bpm, 68) - 68) / 65);
@@ -2415,23 +2435,28 @@ export class Sfx {
     if (fade < 0.01) return; // (too far off to hear)
     if (beat) {
       // At rest the sine rings low. As the beat quickens, its attack and pitch drop tighten.
-      const drive = unit((fin(bpm, 68) - 68) / (DROWNING_BPM - 68));
-      const now = this.audio.currentTime, dub = .14 - .075 * drive;
+      const drive = unit((fin(bpm, 68) - 68) / (SINK_BPM - 68));
+      const dub = panic ? seaDub(bpm) : .14 - .075 * drive;
       const hz = 78 + 102 * drive, floor = 49 + 9 * drive;
       const attack = .021 - .018 * drive, tail = .24 - .15 * drive;
       const sweep = .14 - .117 * drive;
-      for (const [bus, full] of [[this.pulseMusic, .18 + .10 * effort], [this.pulseAir, .09 + .05 * effort]]) {
-        const depth = full * near;
-        const gain = bus.gain;
+      for (const [channel, full] of [[this.pulseMusic, .18 + .10 * effort], [this.pulseAir, .09 + .05 * effort]]) {
+        const depth = full * (1 + panic) * near;
+        const gain = channel.gain;
         holdGain(gain, now);
         gain.linearRampToValueAtTime(1 - depth, now + .012);
         gain.linearRampToValueAtTime(1 - depth * .28, now + dub - .01);
         gain.linearRampToValueAtTime(1 - depth * .65, now + dub + .012);
         gain.linearRampToValueAtTime(1, now + dub + .13);
       }
-      this.voice(hz, tail, {type:'sine', slide:floor/hz, sweep, attack, volume:(.068 + .04 * drive) * fade, place});
-      this.voice(hz * 1.5, .065 - .039 * drive, {type:'triangle', slide:.55, attack, volume:(.009 + .028 * drive) * fade, place});
-      this.voice(hz * .84, tail * .8, {type:'sine', slide:floor/hz, sweep:sweep * .8, attack, volume:(.044 + .028 * drive) * fade, at:dub, place});
+      // Hold the low note long enough to hear it after the pitch dive.
+      // The shorter answer fits between kicks even at the peak tempo.
+      if (bus) bus.gain.setValueAtTime(1, now);
+      const level = fade * (1 + .95 * panic);
+      const sustain = seconds => panic ? attack + seconds * panic : 0;
+      this.voice(hz, tail, {type:'sine', slide:floor/hz, sweep, attack, hold:sustain(.041), volume:(.068 + .04 * drive) * level, place, bus});
+      this.voice(hz * 1.5, .065 - .039 * drive, {type:'triangle', slide:.55, attack, hold:sustain(.008), volume:(.009 + .028 * drive) * level, place, bus});
+      this.voice(hz * .84, tail * .8, {type:'sine', slide:floor/hz, sweep:sweep * .8, attack, hold:sustain(.031), volume:(.044 + .028 * drive) * level, at:dub, place, bus});
     }
     if (inhale && effort > 0.15) this.wet(this.positionedOutput(place), this.audio.currentTime, 0.48, { from: 760, to: 1280, q: 0.6, volume: 0.018 * effort * fade, attack: 0.14 });
   }

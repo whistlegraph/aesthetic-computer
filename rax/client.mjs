@@ -1554,7 +1554,7 @@ const playFootfall = (strike,wetStep) => {
   if (canSpray()) sfx.canRattle(strike.travel);
   if (!wetStep) sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
 };
-const playVitals = (beat, inhale, bpm, innerPulse, monitor) => sfx.vitals(beat, inhale, bpm, player && !innerPulse ? { x: player.x, y: player.y - .55, z: player.z } : null, monitor);
+const playVitals = (beat, inhale, bpm, innerPulse, monitor, panic) => sfx.vitals(beat, inhale, bpm, player && !innerPulse ? { x: player.x, y: player.y - .55, z: player.z } : null, monitor, panic);
 // 🪟 One window sounds (2026-12-05, @jeffrey: "resource sharing across multiple windows"): with four of the Mac app's open on one room, each ran the whole of the room's sound and the room was heard four times over. The windows of one origin share a lock (Web Locks); the one last focused takes it from whichever has it, and the rest are quiet with their sound's clock stopped. One that closes hands it to the next in line. (`?sound=all` or no Web Locks: every window sounds, as before.)
 let soundsHere = true, soundTurn = 0, soundQueued = null;
 function soundLost() {
@@ -8710,7 +8710,7 @@ function step(now, xr) {
   matSoundPhase=soundMat(matSoundPhase, contact, seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampolineBeat : null, sfx);
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   const spinTurn = seat >= 0 && player?.alive && !player.bike && shown === null && !plan.replaying ? (player.spinTurn || 0) + (player.spinRate ? (1 - clamp(debt / DT, 0, 1)) * player.spinSide * player.spinRate * DT : 0) : 0; // 🌀 (between two steps the turn is carried on, so the eye does not step: spin.mjs)
-  const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && hasWrist() /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+  const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false && !player.drowned }) && hasWrist() /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
   const loss = lostOf(now);
   sfx.down(decayOf(now));
   const hearWater = listeningToWorld() && !resting && !prompt.open && !plan.replaying && !film && !document.hidden;

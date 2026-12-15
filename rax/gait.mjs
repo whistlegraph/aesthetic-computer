@@ -2,7 +2,7 @@
 //
 // A foot that is down is a place on the ground, kept until it is lifted: the body goes over it, the leg is run from the hip to it (two bones and a knee), and so it cannot slide. Which foot is down is counted by the ground covered, not the clock: a step is so many metres long at a speed (stepOf), a foot stands for so many of them (stanceOf), and the two feet are half a stride apart. Under about 2 m/s each foot stands for more than half the stride and there are always one or two down (a walk); over it less than half, and between two footfalls there is neither (a run). A foot in the air is carried from where it left the ground to where it next comes down, ahead of its hip along the way the body is truly going: so a strafe steps sideways and a walk backwards steps back, with no cycle of their own. A body that stops keeps its feet where they are, then brings them under it one at a time; one that turns where it stands steps round.
 import { bowlHeight, footing } from './skate-bowl.mjs';
-import { direction, KICK, sinkPhase } from './world.mjs';
+import { CFG, direction, KICK, SWIM_TICKS, sinkPhase } from './world.mjs';
 
 export const LEG = [0.37, 0.37], HIP_HIGH = 0.74, HIP_WIDE = 0.125, ANKLE = 0.075; // (thigh and shin; how high on the trunk a hip is and how far to a side; an ankle over the sole)
 // Lift the knee first, extend the lower leg at contact, then fold it back into the gait.
@@ -131,7 +131,20 @@ export function stepRig(r, p, now, bank = null) {
   return r;
 }
 
-export const DROWNING_BPM = 204;
+export const SINK_BPM = 204, DROWNING_BPM = 252;
+
+// Time the second stroke from the actual kick, even while the tempo is changing.
+export const seaDub = bpm => .42 * 60 / bpm;
+export function seaPulse(r, now, returning) {
+  if (!r.panic || !r.bpm || r.kickAt == null) {
+    const crack = 1 - (now - r.crackAt) / 245;
+    return crack > 0 ? [0, crack] : null;
+  }
+  const age = (now - r.kickAt) / 1000;
+  const stroke = t => t < 0 ? 0 : Math.exp(-16 * t);
+  const beat = Math.min(1, stroke(age) + .64 * stroke(age - r.dub));
+  return [(returning ? -1 : 1) * beat * r.panic, 0];
+}
 
 // Rest a few seconds before shifting an empty hand. Alternate wrists
 // and sometimes stretch both, with the second hand following the first.
@@ -191,7 +204,7 @@ export function fidgetArm(f, side, to, pole, shoulder, ahead, right) {
 }
 
 // Run both oscillators continuously so a changing pulse never jumps a breath.
-export function stepVitals(r, seat, armed, firing, health = 100, now = r.at, player = null) {
+export function stepVitals(r, seat, armed, firing, health = 100, now = r.at, player = null, overboard = null) {
   // Pose smoothing caps its delta at 50 ms. Pulse follows elapsed time even on a slow display.
   const dt = Number.isFinite(now) && Number.isFinite(r.vitalsAt) ? Math.max(0, Math.min(.4, (now - r.vitalsAt) / 1000)) : r.dt;
   r.vitalsAt = now;
@@ -201,14 +214,22 @@ export function stepVitals(r, seat, armed, firing, health = 100, now = r.at, pla
     if (r.bpm > 0) {
       r.monitor = 'flatline';
       r.pulseChanged = now;
+      if (player.drowned) r.crackAt = now;
     }
+    r.panic = player.drowned ? 1 : 0;
+    r.kickAt = null;
     r.bpm = r.heartPhase = r.breathPhase = r.excitement = 0;
     r.beat = r.inhale = false;
     return;
   }
   const missed = player?.reborn && player.life !== r.vitalsLife && r.bpm > 0;
-  if (r.bpm === 0 || missed) {
-    if (missed) r.monitor = 'flatline';
+  const restart = r.bpm === 0;
+  if (restart || missed) {
+    if (missed) {
+      r.monitor = 'flatline';
+      r.crackAt = now;
+      r.kickAt = null;
+    }
     r.pulseChanged = now;
     // The dead snapshot can fall between two rendered frames.
     r.bpm = rest;
@@ -224,12 +245,35 @@ export function stepVitals(r, seat, armed, firing, health = 100, now = r.at, pla
   const effort = Math.min(1, (speed+2*climb) / 7);
   const target = rest + (armed ? 12 : 0) + 38 * effort + 30 * r.excitement + 14 * (1 - health / 100);
   r.bpm += (target - r.bpm) * (1 - Math.exp(-dt / (target > r.bpm ? 1.15 : 5.5)));
-  // Follow the plunge itself, including when a snapshot skips part of it.
+  // Zero is already over the rail, even on the way up. Carry the same
+  // rhythm across splashdown and the last stroke at the surface.
   const sink = sinkPhase(player);
-  if (sink > 0) r.bpm = Math.max(r.bpm, rest + (DROWNING_BPM - rest) * (1 - (1 - sink) ** 4));
-  r.heartPhase += dt * r.bpm / 60;
+  const returning = player?.reborn && player.skyEntry;
+  const wasRacing = r.panic;
+  r.panic = 0;
+  if (returning) {
+    const height = Math.min(1, Math.max(0, ((player.y ?? CFG.eyeHeight+30) - CFG.eyeHeight) / 30));
+    r.bpm = Math.max(target, 102 + 90 * height);
+    r.panic = .8 * height;
+  } else if (player?.seaTicks) {
+    const stroke = Math.min(1, player.seaTicks / SWIM_TICKS);
+    r.bpm = 184 + (SINK_BPM - 184) * stroke + (DROWNING_BPM - SINK_BPM) * (1 - (1 - sink) ** 2);
+    r.panic = .76 + .24 * sink;
+  } else if (overboard !== null) {
+    r.bpm = 150 + 34 * overboard;
+    r.panic = .55 + .21 * overboard;
+  }
+  // If the whole dead interval fell between frames, leave room to hear
+  // the crack before restarting. Otherwise kick on the first live frame.
+  if (missed) r.heartPhase = .45;
+  else if (r.panic && (!wasRacing || restart)) r.heartPhase = 1;
+  else r.heartPhase += dt * r.bpm / 60;
   r.breathPhase += dt * (13 + (r.bpm - rest) * 0.29) / 60;
   r.beat = r.heartPhase >= 1;
+  if (r.beat && r.panic) {
+    r.kickAt = now;
+    r.dub = seaDub(r.bpm);
+  }
   if (r.beat && (sink > 0 || health <= 25)) r.monitor = 'beep';
   r.pulses = (r.pulses || 0) + Math.floor(r.heartPhase);
   r.inhale = r.breathPhase >= 1;

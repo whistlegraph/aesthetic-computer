@@ -10,20 +10,21 @@ import { HZ, SWIM_TICKS, SINK_TICKS } from '../world.mjs';
 
 const out = process.argv[2] || new URL('../../tmp/rax/', import.meta.url).pathname;
 await mkdir(out, { recursive: true });
-const app = createRaxServer({ guests: true, debugClock: !!process.env.RAX_WGPU, prefix: '/rax' });
+const slowShots = !!(process.env.RAX_WGPU || process.env.RAX_GL) && !process.env.RAX_PACING;
+const app = createRaxServer({ guests: true, debugClock: slowShots, prefix: '/rax' });
 app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
-const browser = await chromium.launch({ headless: process.env.RAX_HEADLESS === '1', ...(process.env.RAX_CHROME ? { executablePath: process.env.RAX_CHROME } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-webgpu', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ headless: process.env.RAX_HEADLESS === '1', ...(process.env.RAX_CHROME ? { executablePath: process.env.RAX_CHROME } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-webgpu', ...(process.platform==='darwin' ? [] : ['--use-angle=gl']), '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 const errors = [];
 let snap = null, failed = false, approach = null;
 try {
-  const page = await (await browser.newContext({ viewport: { width: 480, height: 300 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 480, height: 300 }, reducedMotion:'no-preference' })).newPage();
   // Exercise the same WebGPU passes on software-only test machines.
   if (process.env.RAX_WGPU) await page.route('**/lens-host.mjs*', async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace(/if \(info\.isFallbackAdapter .*\) \{/, 'if (false) {');
     await route.fulfill({ response, body });
   });
-  if (process.env.RAX_WGPU) await page.addInitScript(() => {
+  if (slowShots) await page.addInitScript(() => {
     localStorage.setItem('rax-stats', '1');
   });
   page.on('console', msg => {
@@ -42,8 +43,8 @@ try {
   await delay(3000);
   await page.locator('canvas#game').click();
   const room = [...app.rooms.values()].find((r) => r.match.seats.some((s) => s?.player));
-  // Leave enough frames for screenshots on software WebGPU.
-  if (process.env.RAX_WGPU && !process.env.RAX_PACING) {
+  // Leave enough frames for screenshots on software renderers.
+  if (slowShots) {
     for (let i=0; i<2; i++) {
       await page.keyboard.press('Shift+Backslash');
       await delay(600);
@@ -65,7 +66,13 @@ try {
     return colors;
   };
   await page.evaluate(() => {
-    const sfx = window.raxSfx, boom = sfx.landingBoom;
+    const sfx = window.raxSfx, boom = sfx.landingBoom, vitals = sfx.vitals;
+    const heart = window.heart = { kicks:[], cracks:0, red:false, split:false, blue:false };
+    sfx.vitals = function(beat, inhale, bpm, body, monitor, panic) {
+      if (panic && beat && this.ready) heart.kicks.push(Math.round(bpm));
+      if (monitor === 'flatline') heart.cracks++;
+      return vitals.apply(this, arguments);
+    };
     window.booms = 0;
     const sweep = window.sweep = { min:Infinity, max:0, continuous:true, bend:0 };
     let voice, previous;
@@ -73,6 +80,10 @@ try {
     function observe() {
       const lens = window.raxLens, now = sfx.screams?.get('own');
       if (lens) {
+        const [edge, split] = lens.pulse || [0,0];
+        if (edge > .5 && !heart.cracks) heart.red = true;
+        if (split > 0 && heart.cracks) heart.split = true;
+        if (edge < -.3 && heart.split) heart.blue = true;
         if (lens !== previous && (lens.seaBend > 0 || window.framesSeen.length)) {
           window.framesSeen.push([performance.now(), lens.crossing, lens.scaleY, lens.seaBend, lens.form, lens.eyeY]);
         }
@@ -179,6 +190,11 @@ try {
     assert.equal(sweep.bend, 1);
     assert.equal(sweep.settled, 0);
   }
+  const heart = await page.evaluate(() => ({...window.heart, settled:window.raxLens.pulse}));
+  console.log('heart', heart);
+  assert.ok(heart.kicks[0]>=150 && Math.max(...heart.kicks)>=240);
+  assert.equal(heart.cracks,1);
+  assert.ok(heart.red && heart.split && heart.blue && !heart.settled);
 } catch (e) { failed = true; console.error(e); }
 finally { await browser.close(); app.server.close(); }
 console.log(errors.length ? 'page errors:\n' + [...new Set(errors)].join('\n') : 'no page errors');
