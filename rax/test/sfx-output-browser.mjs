@@ -58,6 +58,34 @@ try {
   assert(coast.slow > 0 && coast.slow < coast.right * .5);
   assert.equal(coast.stopped, 0);
   console.log('skateboard dismount', coast);
+  const bubbles = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const { BubbleBank } = await import('/water-sfx.mjs');
+    const rate = 44100;
+    // No recording loaded. Each cloud should reach the listener from its own position.
+    async function burst(kind,x) {
+      const audio = new OfflineAudioContext(2, .5*rate, rate);
+      const sfx = new Sfx();
+      sfx.audio = audio;
+      sfx.pulseAir = audio.destination;
+      sfx.ear = {x:0,y:0,z:0};
+      let seed = 718;
+      sfx.bubbleBank = new BubbleBank(rate,()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32);
+      Object.defineProperty(sfx, 'ready', {value:true});
+      sfx.bubbles({kind,x,y:0,z:0,power:.9,depth:.4,density:.8});
+      const buffer = await audio.startRendering();
+      return [0,1].map(c=>Math.sqrt(buffer.getChannelData(c)
+        .reduce((sum,v)=>sum+v*v,0)/buffer.length));
+    }
+    return [await burst('wade',2),await burst('drops',-2),await burst('drain',0),await burst('step',22)];
+  });
+  const [shin, spray, grate, far] = bubbles;
+  assert(shin[1]>.00005 && shin[1]>shin[0]*1.4, JSON.stringify(bubbles));
+  assert(spray[0]>.00005 && spray[0]>spray[1]*1.4, JSON.stringify(bubbles));
+  assert(grate[0]>.00005 && grate[0]===grate[1]);
+  assert.deepEqual(far,[0,0]);
+  console.log('water bubbles', bubbles);
+
   const contacts = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
     const rate = 44100, audio = new OfflineAudioContext(2, 7*rate, rate);

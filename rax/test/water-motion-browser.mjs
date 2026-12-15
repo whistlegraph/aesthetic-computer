@@ -46,8 +46,8 @@ window.waterShot=async mode=>{
     {x:1.5,y:1.64,z:-3.1,yaw:-26,pitch:1};
   let p={...spawn(0),x:0,z:-.5,y:CFG.eyeHeight,seat:0,vx:0,vy:0,vz:0,onGround:true,alive:true,
     yaw:0,lookYaw:0,pitch:0,lookPitch:0,respawnTick:-1000};
-  const hits=[];
-  for(let i=0;i<(mode==='jump'?12:walking?60:3);i++) {
+  const hits=[], bubbles=[];
+  for(let i=0;i<(mode==='jump'?12:walking?60:mode==='drain'?12:3);i++) {
     now+=DT*1000;
     const seconds=Date.UTC(2026,11,13)/1000+age+i*DT;
     p=move(p,{seq:i,yaw:0,pitch:0,fwd:+walking,right:0,buttons:+(mode==='jump'&&i===2),jumpPressed:mode==='jump'&&i===2},
@@ -55,7 +55,7 @@ window.waterShot=async mode=>{
     view.render({windSeconds:seconds,roomKey:STAGE,half:STAGE_HALF,seat:mode==='first'?0:-1,camera:mode==='first'?null:camera,
       me:mode==='first'?{...p,pitch:-54,lookPitch:-54}:null,shotSlab:slab,
       players:mode==='jump'||walking?[p]:[],roof:true,bare:true,stageScheme:'practice',items:[],shadows:false,
-      sunAt:.43,onSplash:hit=>hits.push(hit.kind),
+      sunAt:.43,onSplash:hit=>hits.push(hit.kind),onBubbles:hit=>bubbles.push(hit.kind),
       onFootfall:(_,wet)=>hits.push(wet?'wet':'dry')});
     await new Promise(requestAnimationFrame);
   }
@@ -69,7 +69,7 @@ window.waterShot=async mode=>{
     const buffer=await audio.startRendering();
     if(!buffer.getChannelData(0).some(x=>Math.abs(x)>.0001)) throw Error('silent step');
   }
-  return hits;
+  return {hits,bubbles};
 };
 `;
 let browser;
@@ -84,9 +84,14 @@ try{
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/?grain=0&lens=0&fovea=0'+(process.env.RAX_BOWL_GL?'&gl':''));
   await page.waitForFunction(()=>window.waterShot).catch(e=>{throw Error(JSON.stringify(errors),{cause:e});});
   for(const mode of ['drain','dive','jump','wade','first']) {
-    const hits=await page.evaluate(m=>waterShot(m),mode);
+    const {hits,bubbles}=await page.evaluate(m=>waterShot(m),mode);
     if(process.env.RAX_WATER_CAPTURE) await page.screenshot({path:join(process.env.RAX_WATER_CAPTURE,mode+'.png')});
-    if(mode==='wade'||mode==='first') assert.ok(hits.includes('step'),'the planted shoe splashes during a stride');
+    if(mode==='drain') assert.ok(bubbles.includes('drain'),'air reaches the grate');
+    if(mode==='wade'||mode==='first') {
+      assert.ok(hits.includes('step'),'the planted shoe splashes during a stride');
+      assert.ok(bubbles.includes('wade'),'submerged legs sweep through the water');
+      assert.ok(bubbles.includes('drops'),'spray falls back in the water');
+    }
     if(mode==='first') {
       assert.ok(hits.includes('wet'),'water replaces the dry step in first person');
       assert.ok(!hits.includes('dry'));

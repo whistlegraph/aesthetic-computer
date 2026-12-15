@@ -8659,6 +8659,7 @@ function step(now, xr) {
   const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && hasWrist() /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
   const loss = lostOf(now);
   sfx.down(decayOf(now));
+  const hearWater = listeningToWorld() && !resting && !prompt.open && !plan.replaying && !film && !document.hidden;
   const scene = {
     frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
     fullscreenInsets, matPhase,
@@ -8697,8 +8698,8 @@ function step(now, xr) {
     droneBody: !crashed && !archived && seat < 0 ? ownBodySeat() : -1,
     droneLocation: freecam,
     onDevice: (cue,delay) => sfx.device(cue, view.deviceAt?.(),delay), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
-    onSplash: listeningToWorld() && !resting && !prompt.open && !plan.replaying && !film && !document.hidden
-      ? hit => sfx.splash(hit) : null,
+    onSplash: hearWater ? hit => sfx.splash(hit) : null,
+    onBubbles: hearWater ? hit => sfx.bubbles(hit) : null,
     onFootfall: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !film && !document.hidden ? playFootfall : null,
     onVitals: (blueprint || (sheetOpen && sheetShown)) && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,

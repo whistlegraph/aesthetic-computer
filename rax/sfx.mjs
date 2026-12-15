@@ -1,4 +1,5 @@
 import { takeoffCards, hzOf } from './device.mjs';
+import { BubbleBank } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { SHIP_SEA, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface } from './bowl-ship.mjs';
 import { DROWNING_BPM } from './gait.mjs';
@@ -1322,7 +1323,7 @@ export class Sfx {
         this.stopRadio(speaker);
       });
   }
-  positionedOutput(at, refDistance = 2, output = this.output) {
+  positionedOutput(at, refDistance = 2, output = this.output, panningModel = 'HRTF') {
     const a = this.audio;
     if (!at) return output;
     if (!validPoint(at)) return (this.silent ||= a.createGain());
@@ -1333,7 +1334,7 @@ export class Sfx {
     if (Math.hypot(at.x - lx, at.y - ly, at.z - lz) < 0.05) return output;
     const p = a.createPanner();
     // (HRTF, as the room's held tones are (SpatialTones): a sound is heard before, behind, over or under, not only to a side.)
-    Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance, maxDistance: 60, rolloffFactor: 1.4 });
+    Object.assign(p, { panningModel, distanceModel: 'inverse', refDistance, maxDistance: 60, rolloffFactor: 1.4 });
     if (p.positionX) { p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; }
     else p.setPosition?.(at.x, at.y, at.z);
     p.connect(output);
@@ -1627,11 +1628,32 @@ export class Sfx {
       .catch(() => { this.waterRetry = performance.now() + 10000; })
       .finally(() => { this.waterLoading = null; });
   }
+  bubbles(hit) {
+    if (!this.ready || !(hit.power>0) || !validPoint(hit)) return;
+    const ear = this.ear;
+    const distance = ear ? Math.hypot(hit.x-ear.x,hit.y-ear.y,hit.z-ear.z) : 0;
+    // Nearby detail fades into the recorded splash at a distance.
+    const near = unit((18-distance)/10);
+    if (!near) return;
+    const a = this.audio;
+    const bank = this.bubbleBank ??= new BubbleBank(a.sampleRate);
+    let buffer;
+    bank.render(hit, size => {
+      buffer = a.createBuffer(1,size,a.sampleRate);
+      return buffer.getChannelData(0);
+    });
+    // Keep the recorded contact binaural. Its many short echoes in the
+    // spray need just distance and stereo direction, no extra convolution.
+    if (buffer) this.playWater(buffer,0,buffer.duration,near,1,hit,'equalpower');
+  }
   waterSound(offset, length, volume, rate = 1, at = null) {
+    this.playWater(this.waterBuffer,offset,length,volume,rate,at);
+  }
+  playWater(buffer, offset, length, volume, rate, at, panningModel) {
     const a = this.audio, t = a.currentTime;
-    const bus = this.environmentOutput(), out = this.positionedOutput(at, 2, bus);
+    const bus = this.environmentOutput(), out = this.positionedOutput(at, 2, bus, panningModel);
     const source = a.createBufferSource(), gain = a.createGain();
-    source.buffer = this.waterBuffer;
+    source.buffer = buffer;
     source.playbackRate.value = rate;
     gain.gain.setValueAtTime(0,t);
     gain.gain.linearRampToValueAtTime(volume * MASTER,t + (at ? .004 : .09));
@@ -1651,11 +1673,12 @@ export class Sfx {
   }
   splash(hit) {
     if (!this.ready || !(hit.power > 0)) return;
-    if (!this.waterBuffer) return this.prepareWater();
     let kind = hit.kind;
     // Stepping off the bank is a small displacement, even at a sprint.
     if (kind === 'entry' && hit.fall < 1) kind = 'step';
     if (kind === 'entry' && hit.power < .34) kind = 'jump';
+    this.bubbles({...hit,kind});
+    if (!this.waterBuffer) return this.prepareWater();
     if (kind === 'step' && hit.depth > .21) kind = 'wade';
     const set = WATER_HITS[kind];
     if (!set) return;

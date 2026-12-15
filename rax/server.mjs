@@ -164,6 +164,7 @@ const assets = new Map([
     'gyro',
     'immersive',
     'sfx',
+    'water-sfx',
     'mouse-sound', // 🖱️ the mouse heard (client.mjs)
     'highlight',
     'caller', // 📞 the speaker's picture and words, top left, while a line is said (view.mjs)

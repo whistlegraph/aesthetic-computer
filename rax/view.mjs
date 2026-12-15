@@ -4254,7 +4254,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onFootfall = null, onSplash = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
+    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onFootfall = null, onSplash = null, onBubbles = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentFlying = false, agentWorking = false, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -4368,7 +4368,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const start = performance.now(),
       now = start;
     bowlDye.advance(now,course?.wash.age ?? 0);
-    waterMotion.advance(now,roomKey,course,contactLevel,onSplash);
+    waterMotion.advance(now,roomKey,course,contactLevel,onSplash,onBubbles);
     if (course || Number.isFinite(waterLevelIn(roomKey))) {
       for (const [index,p] of players.entries()) waterMotion.body(index,index===seat && me ? me : p);
     }
@@ -7020,6 +7020,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           base -= writing.sink;
         }
         const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY, tread);
+        if (!far && !asleep && p.alive && onBubbles) waterMotion.wade(i,stand.legs);
         if (!far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
           rig.gait.heardAt=now;
           const strike = rig.gait.strike;

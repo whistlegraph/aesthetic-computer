@@ -3,6 +3,7 @@
 import { deckWaterLevel, waterSurface, bowlLevel, bowlSurface, drainCurrent, drainStrength, washRadius, WASH_AT, WASH_END } from './bowl-ship.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { ANKLE } from './gait.mjs';
 import { eyeHeightOf } from './world.mjs';
 import { waterLevelIn } from './dive.mjs';
 
@@ -76,6 +77,7 @@ export class WaterMotion {
     this.random = random;
     this.bodies = new Map();
     this.particles = [];
+    this.impacts = new Map();
     this.births = 0;
   }
 
@@ -103,12 +105,14 @@ export class WaterMotion {
     }
   }
 
-  advance(now,room,course,waterAt,onSplash) {
+  advance(now,room,course,waterAt,onSplash,onBubbles) {
     let dt = (now-this.now)/1000;
     const age = course?.wash.age;
     if (room!==this.room || !(dt>=0 && dt<.4) || Math.abs(age-this.age)>.6) {
       this.particles.length = 0;
       this.wake = null;
+      this.impacts.clear();
+      this.batchTime = 0;
       this.bodies.clear();
       this.births = 0;
       dt = 0;
@@ -123,10 +127,15 @@ export class WaterMotion {
     this.age = age;
     this.waterAt = waterAt;
     this.onSplash = onSplash;
+    if (this.onBubbles && !onBubbles) {
+      this.impacts.clear();
+      this.batchTime = 0;
+    }
+    this.onBubbles = onBubbles;
     for (const [key,b] of this.bodies) if (now-b.at>300) this.bodies.delete(key);
 
     const flow = course ? drainStrength(age) : 0, drag = Math.exp(-5*dt);
-    let live = 0;
+    let live = 0, air = 0;
     for (const p of this.particles) {
       p.life -= dt;
       if (p.life<=0) continue;
@@ -143,6 +152,7 @@ export class WaterMotion {
         if (deck && r<WALK.inner && p.y<bowlHeight(p.x,p.z,WALK.inner)) continue;
         const level = waterAt(p);
         if (!Number.isFinite(level)) continue;
+        if (current && r<1.8) air += (1-r/1.8)*unit(p.size/.03);
         if (p.y >= level-p.size*.3) {
           // A few beads break through, drift on the meniscus and pop.
           p.y = level;
@@ -158,6 +168,7 @@ export class WaterMotion {
         const level = waterAt(p);
         if (deck && p.y<0 && Math.hypot(p.x,p.z)<WALK.inner) continue;
         if (p.vy<0 && p.y<=level) {
+          if (onBubbles) this.reentry(p,level);
           p.air = true;
           p.y = level-p.size;
           p.vy = .32;
@@ -167,6 +178,18 @@ export class WaterMotion {
       this.particles[live++] = p;
     }
     this.particles.length = live;
+    if (onBubbles && (this.batchTime+=dt)>=.05) {
+      const duration = Math.min(this.batchTime,.12);
+      this.batchTime = 0;
+      for (const {x,y,z,energy} of this.impacts.values()) {
+        onBubbles({kind:'drops',x:x/energy,y:y/energy,z:z/energy,power:energy/(2+energy)});
+      }
+      this.impacts.clear();
+      if (air>0 && flow>0) {
+        const density = air/(air+8);
+        onBubbles({kind:'drain',x:0,y:.02,z:0,power:flow*density,density,duration});
+      }
+    }
     if (course && age>WASH_AT-1 && age<WASH_END) {
       this.births += dt*(135+100*flow);
       while (this.births>=1) {
@@ -174,6 +197,20 @@ export class WaterMotion {
         this.seed(age);
       }
     }
+  }
+
+  // Batch returning spray over 50 ms and two metres. Weight each source
+  // position by the droplets' kinetic energy normal to the water.
+  reentry(p,level) {
+    const energy = (p.size/.03)**3 * (p.vy/4)**2;
+    if (energy<.01) return;
+    const key = Math.round(p.x/2)+','+Math.round(p.z/2);
+    let cell = this.impacts.get(key);
+    if (!cell) this.impacts.set(key,cell={x:0,y:0,z:0,energy:0});
+    cell.x += p.x*energy;
+    cell.y += level*energy;
+    cell.z += p.z*energy;
+    cell.energy += energy;
   }
 
   splash(kind,x,y,z,p,power,{depth,fall,audible=true}={}) {
@@ -216,6 +253,8 @@ export class WaterMotion {
     const dt = Math.max(.008,(now-prev.at)/1000);
     const distance = Math.hypot(p.x-prev.x,p.z-prev.z);
     if (distance>Math.max(.9,24*dt) || Math.abs(p.y-prev.y)>Math.max(1.5,55*dt)) return;
+    b.wading = this.onBubbles && wet && p.onGround && !p.swimming && !p.sitting && !p.prone;
+    if (b.wading) b.shins = prev.shins;
     const speed = Math.max(Math.hypot(p.vx||0,p.vz||0),distance/dt);
     const rise = (p.y-prev.y)/dt;
     const fall = Math.max(-prev.vy,-rise,-b.vy);
@@ -277,6 +316,39 @@ export class WaterMotion {
       if (p.air && d<size*72) {
         tri(point(-.62,.36),point(-.22,.72),point(-.08,.46),0xffffff);
       }
+    }
+  }
+
+  // The moving part of a submerged shin runs from the sole to either
+  // the waterline or the knee. Track its midpoint between poses.
+  wade(key,legs) {
+    const b = this.bodies.get(key);
+    if (!legs || !b?.wading) return;
+    const prev = b.shins;
+    if (prev?.at===this.now) return;
+    const state = b.shins = {legs,at:this.now,time:0,energy:0};
+    if (!prev || this.now-prev.at>120) return;
+    const dt = (this.now-prev.at)/1000;
+    let power = 0;
+    for (const [i,{ankle,knee}] of legs.entries()) {
+      const old = prev.legs[i];
+      const level = this.waterAt({x:ankle[0],y:ankle[1],z:ankle[2]});
+      const sole = ankle[1]-ANKLE;
+      const wet = unit((level-sole)/Math.max(.1,knee[1]-sole));
+      if (!wet) continue;
+      let d2 = 0;
+      for (let j=0;j<3;j++) {
+        const foot = ankle[j]-old.ankle[j], joint = knee[j]-old.knee[j];
+        d2 += (foot+(joint-foot)*wet*.5)**2;
+      }
+      power += unit((Math.sqrt(d2)/dt-.18)/5)*Math.sqrt(wet);
+    }
+    state.time = prev.time+dt;
+    state.energy = prev.energy+unit(power)*dt;
+    if (state.time>=.05) {
+      if (state.energy>0) this.onBubbles({kind:'wade',x:b.x,y:b.level,z:b.z,depth:b.depth,
+        power:state.energy/state.time,duration:state.time});
+      state.time = state.energy = 0;
     }
   }
 
