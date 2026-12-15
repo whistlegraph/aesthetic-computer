@@ -78,6 +78,14 @@ function fakeStore() {
     remove: async (keys) => { store.removed.push(...keys); for (const key of keys) store.objects.delete(key); },
     readUrl: async (key, name, inline) => `https://storage.test/${key}?as=${inline ? "inline" : "attachment"}&name=${encodeURIComponent(name)}`,
     read: async (key) => (async function* () { yield store.objects.get(key); })(),
+    open: async (key, range) => {
+      const all = store.objects.get(key);
+      const [, a, b] = /bytes=(\d*)-(\d*)/.exec(range || "") || [];
+      const first = range ? Number(a || 0) : 0, last = range && b ? Number(b) : all.length - 1;
+      const part = all.subarray(first, last + 1);
+      return { body: new Blob([part]).stream(), length: part.length,
+        range: range ? `bytes ${first}-${last}/${all.length}` : undefined };
+    },
   };
   return store;
 }
@@ -92,8 +100,8 @@ function rig({ handle = "elias" } = {}) {
     handleFor: async (sub) => sub === "auth0|nohandle" ? null : handle,
     newCode: async () => "sk" + ++n,
   });
-  const call = async (method, { as, query, body } = {}) => {
-    const res = await handler({ httpMethod: method, headers: as ? { authorization: "Bearer " + as } : {},
+  const call = async (method, { as, query, body, headers = {} } = {}) => {
+    const res = await handler({ httpMethod: method, headers: { ...headers, ...(as ? { authorization: "Bearer " + as } : {}) },
       queryStringParameters: query || {}, body: body ? JSON.stringify(body) : null });
     return { status: res.statusCode, headers: res.headers, raw: res.body,
       json: typeof res.body === "string" && res.body ? JSON.parse(res.body) : null };
@@ -165,9 +173,25 @@ test("a drop becomes a sack anyone can open, download from and zip", async () =>
   assert.equal(sack.files[1].inline, undefined, "html never runs from storage");
   assert.equal(JSON.stringify(sack).includes(ME), false, "no account id leaves");
 
+  // Files live at short addresses on this origin, never a storage URL.
+  assert.equal(sack.files[0].inline, `/media/sack/sk1/${wav.id}/GG4m4l4n.wav`);
+  assert.equal(sack.files[1].download, `/media/sack/sk1/${note.id}/note.html?download=1`);
   const file = await call("GET", { query: { code: "sk1", file: note.id, inline: "1" } });
-  assert.equal(file.status, 302);
-  assert.match(file.headers.Location, /as=attachment/);
+  assert.equal(file.status, 302, "old ?file= links move to the /media address");
+  assert.equal(file.headers.Location, `/media/sack/sk1/${note.id}/note.html?download=1`);
+
+  const page = await call("GET", { query: { code: "sk1", file: note.id, stream: "1" } });
+  assert.equal(page.status, 200);
+  assert.equal(page.headers["Content-Type"], "application/octet-stream", "html never renders here");
+  assert.match(page.headers["Content-Disposition"], /^attachment/);
+  assert.equal(await new Response(page.raw).text(), "<b>hi</b>");
+
+  const sound = await call("GET", { query: { code: "sk1", file: wav.id, stream: "1" }, headers: { range: "bytes=4-7" } });
+  assert.equal(sound.status, 206, "audio and video can seek");
+  assert.equal(sound.headers["Content-Type"], "audio/wav");
+  assert.equal(sound.headers["Content-Range"], "bytes 4-7/8");
+  assert.match(sound.headers["Content-Disposition"], /^inline/);
+  assert.equal(await new Response(sound.raw).text(), "fake");
 
   const zip = await call("GET", { query: { code: "sk1", zip: "1" } });
   assert.equal(zip.headers["Content-Type"], "application/zip");

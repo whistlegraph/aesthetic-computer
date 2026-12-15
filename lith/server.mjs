@@ -1315,6 +1315,29 @@ app.all("/media/*rest", async (req, res) => {
     };
   }
 
+  // /media/sack/CODE/FILE[/name][?download=1] → the sack function streams the
+  // file from storage itself (Range-aware), so the address stays on this origin.
+  if (parts[0] === "sack" && parts[1] && parts[2]) {
+    try {
+      const sack = await freshHandler("sack");
+      const query = { code: decodeURIComponent(parts[1]), file: decodeURIComponent(parts[2]), stream: "1",
+        ...(req.query.download !== undefined ? { download: "1" } : {}) };
+      const result = await sack(mediaEvent("/api/sack", query), {});
+      res.status(result.statusCode || 200);
+      if (result.headers) res.set(result.headers);
+      const body = result.body;
+      if (body && typeof body.getReader === "function") {
+        if (req.method === "HEAD") { body.cancel?.().catch?.(() => {}); return res.end(); }
+        return sendStream(res, body).catch((err) => { if (!res.destroyed) res.destroy(err); });
+      }
+      return res.send(body);
+    } catch (err) {
+      console.error("media/sack error:", err);
+      res.set("Cache-Control", "no-store");
+      return res.status(502).send("Sack file unavailable");
+    }
+  }
+
   // /media/tapes/CODE → get-tape function → redirect to DO Spaces.
   // The backing store is .mp4 for video-based tapes (kind "mp4") and .zip for
   // frame-based recordings (kind "zip", the default for legacy tapes). An

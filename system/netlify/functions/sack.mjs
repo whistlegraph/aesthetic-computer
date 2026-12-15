@@ -88,19 +88,28 @@ function storage() {
       Key, Range: `bytes=${first}-${last}`,
     })).Body.transformToByteArray()),
     read: async (Key) => (await send(GetObjectCommand, { Key })).Body,
+    // One object, or one byte range of it, as a web stream: what /media/sack serves.
+    open: async (Key, Range) => {
+      const got = await send(GetObjectCommand, { Key, ...(Range ? { Range } : {}) });
+      return { body: got.Body.transformToWebStream(), length: got.ContentLength, range: got.ContentRange };
+    },
   };
 }
 
 const fileId = () => randomBytes(6).toString("hex");
 
 // What anyone holding the code may see.
+// A file's own address on aesthetic.computer: short, same-origin, named.
+export const mediaPath = (code, file) =>
+  `/media/sack/${encodeURIComponent(code)}/${encodeURIComponent(file.id)}/${encodeURIComponent(file.name)}`;
+
 function present(sack, handle) {
   const link = `/api/sack?code=${encodeURIComponent(sack.code)}`;
   const files = (sack.files || []).filter((file) => file.done).map((file) => ({
     id: file.id, name: file.name, type: file.type, bytes: file.bytes,
     ...(/\.wav$/i.test(file.name) ? { waveform: file.peaks ?? `${link}&file=${file.id}&waveform=1` } : {}),
-    download: `${link}&file=${file.id}`,
-    ...(showsInline(file.type) ? { inline: `${link}&file=${file.id}&inline=1` } : {}),
+    download: `${mediaPath(sack.code, file)}?download=1`,
+    ...(showsInline(file.type) ? { inline: mediaPath(sack.code, file) } : {}),
   }));
   return {
     code: sack.code, name: sack.name, handle, when: sack.when, updated: sack.updated,
@@ -240,8 +249,34 @@ export function createHandler({
     return reply(200, { sack: present(updated, await handleOf(user.sub)) });
   }
 
+  // Stream a file from storage through aesthetic.computer, one Range at a time so
+  // video can seek. Only pictures, audio and video show in the page; anything
+  // else is a sandboxed download, so an uploaded page never runs on this origin.
+  async function serve(store, file, inline, range) {
+    const one = /^bytes=\d*-\d*$/.test(range || "") ? range : undefined;
+    let got;
+    try { got = await store.open(file.key, one); }
+    catch (error) {
+      if (error?.$metadata?.httpStatusCode === 416 || error?.name === "InvalidRange")
+        return { statusCode: 416, body: "", headers: { "Content-Range": `bytes */${file.bytes}` } };
+      throw error;
+    }
+    const name = file.name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+    return { statusCode: one && got.range ? 206 : 200, body: got.body, headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": inline ? file.type : "application/octet-stream",
+      "Content-Length": String(got.length),
+      ...(one && got.range ? { "Content-Range": got.range } : {}),
+      "Accept-Ranges": "bytes",
+      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      "X-Content-Type-Options": "nosniff",
+      ...(inline ? {} : { "Content-Security-Policy": "sandbox; default-src 'none'" }),
+      "Cache-Control": "private, max-age=3600",
+    } };
+  }
+
   // Everything reachable by code alone.
-  async function open(store, db, params) {
+  async function open(store, db, params, headers = {}) {
     const sack = await db.collection(SACKS).findOne({ code: String(params.code), nuked: { $ne: true } });
     if (!sack) return reply(404, { error: "No such sack." });
     const done = sack.files.filter((file) => file.done);
@@ -255,9 +290,11 @@ export function createHandler({
           { $set: { "files.$.peaks": peaks } });
         return reply(200, { peaks });
       }
-      const inline = params.inline === "1" && showsInline(file.type);
-      return { statusCode: 302, body: "", headers: { ...CORS, "Access-Control-Allow-Origin": "*",
-        "Cache-Control": "no-store", Location: await store.readUrl(file.key, file.name, inline) } };
+      const inline = params.download !== "1" && (params.stream === "1" || params.inline === "1") && showsInline(file.type);
+      // Old ?file= links move to the file's /media/sack address.
+      if (params.stream !== "1") return { statusCode: 302, body: "", headers: { ...CORS, "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store", Location: mediaPath(sack.code, file) + (inline ? "" : "?download=1") } };
+      return serve(store, file, inline, headers.range || headers.Range);
     }
     if (params.zip === "1") {
       if (!done.length) return reply(404, { error: "This sack is empty." });
@@ -284,7 +321,7 @@ export function createHandler({
     try {
       database = await connectDatabase();
       const db = database.db;
-      if (event.httpMethod === "GET" && params.code) return await open(store, db, params);
+      if (event.httpMethod === "GET" && params.code) return await open(store, db, params, event.headers || {});
 
       const user = await authorize(event.headers);
       if (!user?.sub) return reply(401, { error: "Log in to keep a sack." });
