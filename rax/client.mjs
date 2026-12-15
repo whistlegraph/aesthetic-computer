@@ -5152,16 +5152,41 @@ document.addEventListener('mousemove', (e) => {
 });
 // Prefer the host's device hint. Otherwise use the most recent scroll gesture.
 const TRACKPAD_GAIN = 1.125;
-function trackpadActive() {
-  const native = window.raxPointerKind;
-  return (native === 'mouse' || native === 'trackpad' ? native : pointerKind) === 'trackpad';
+function pointerHint() {
+  const kind = window.raxPointerKind;
+  return kind === 'mouse' || kind === 'trackpad' ? kind : null;
 }
-let pointerKind = 'mouse', lookWas = 0;
+function trackpadActive() {
+  return (pointerHint() ?? pointerKind) === 'trackpad';
+}
+// Pixel deltas can grow from a few pixels to a full wheel notch and
+// shrink again in one swipe. Switching devices halfway reverses the cable.
+const WHEEL_GAP_MS = 180, MIN_WHEEL_NOTCH_PX = 48;
+let pointerKind = 'mouse', lookWas = 0, lastPixelWheel = -Infinity;
 const notePointerKind = (e) => {
-  if (e.type !== 'wheel') { pointerKind = 'trackpad'; return; } // (a gesture: Safari and the Mac app)
-  if (e.deltaMode !== 0) { pointerKind = 'mouse'; return; }
-  const fine = !Number.isInteger(e.deltaY) || !Number.isInteger(e.deltaX) || (e.deltaX !== 0 && !e.shiftKey) || (e.deltaY !== 0 && Math.abs(e.deltaY) < 20);
-  if (fine) pointerKind = 'trackpad'; else if (Math.abs(e.deltaY) >= 50 && e.deltaX === 0) pointerKind = 'mouse';
+  const hint = pointerHint();
+  if (hint) {
+    pointerKind = hint;
+    lastPixelWheel = -Infinity;
+    return;
+  }
+  if (e.type !== 'wheel') {
+    pointerKind = 'trackpad';
+    lastPixelWheel = e.timeStamp;
+    return;
+  }
+  if (e.deltaMode !== 0) {
+    pointerKind = 'mouse';
+    lastPixelWheel = -Infinity;
+    return;
+  }
+  if (!e.deltaX && !e.deltaY) return;
+  const continuing = e.timeStamp - lastPixelWheel <= WHEEL_GAP_MS;
+  lastPixelWheel = e.timeStamp;
+  if (continuing) return;
+  const fine = !Number.isInteger(e.deltaY) || !Number.isInteger(e.deltaX)
+    || (e.deltaX !== 0 && !e.shiftKey) || (e.deltaY !== 0 && Math.abs(e.deltaY) < MIN_WHEEL_NOTCH_PX);
+  pointerKind = fine ? 'trackpad' : 'mouse';
 };
 addEventListener('wheel', notePointerKind, { passive: true, capture: true });
 addEventListener('gesturestart', notePointerKind, { passive: true, capture: true });
@@ -5171,7 +5196,7 @@ function lookGain(e) {
   const speed = Math.hypot(e.movementX, e.movementY) / dt; // counts a millisecond
   return TRACKPAD_GAIN * 0.14 * (1 + 0.9 * smooth(speed / 2.5));
 }
-if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
+if (raxDebug) window.raxPointer = () => pointerHint() ?? pointerKind;
 // One step here means larger pixels, matching the AC View menu.
 function changeDensity(step) {
   if (hosted) {
@@ -5624,7 +5649,7 @@ function bodyCameraPosition() {
   return out ? -out * WRIST_SCROLL - boom : (focusZoom - 1) / (MAX_FOCUS_ZOOM - 1) * ADS_SCROLL;
 }
 function wheelNotches(e, pixels) {
-  if (e.ctrlKey || (e.deltaMode === 0 && (trackpadActive() || Math.abs(pixels) < 50))) return 0;
+  if (e.ctrlKey || (e.deltaMode === 0 && (trackpadActive() || Math.abs(pixels) < MIN_WHEEL_NOTCH_PX))) return 0;
   return Math.sign(pixels) * clamp(Math.round(Math.abs(pixels) / 100), 1, 4);
 }
 function oweBodyCamera(notches) {
@@ -6722,15 +6747,14 @@ addEventListener('wheel', (e) => {
     return;
   }
   wheelCamera = null;
-  // (One push of the fingers is one gesture: its events come less than 150 ms apart, a trackpad's coasting among them.)
   const drone = seat < 0;
   const reading = wristControls();
   // In flight, wheel up moves closer, like Ctrl+wheel and trackpad pinch.
   const flightWheel = drone && !dock && !reading;
   const at = performance.now(), push = clamp(flightWheel && !e.ctrlKey ? -lines : lines, -120, 120);
-  if (at - wheelLast > 180) { wheelPast = 0; wheelLatched = false; }
+  if (at - wheelLast > WHEEL_GAP_MS) { wheelPast = 0; wheelLatched = false; }
   // 🖱️ How fast the hand goes, eased over the gesture: a flick catches in the eye's notch and stops there; a slow scroll goes through it (2026-11-30, @jeffrey: "snap in then quick scroll out … slow wouldnt really catch the notch so much as fast").
-  wheelSpeed = at - wheelLast > 180 ? Math.abs(push) : wheelSpeed * 0.6 + Math.abs(push) * 0.4;
+  wheelSpeed = at - wheelLast > WHEEL_GAP_MS ? Math.abs(push) : wheelSpeed * 0.6 + Math.abs(push) * 0.4;
   const flick = wheelSpeed >= 24;
   wheelLast = at;
   if (reading) {
