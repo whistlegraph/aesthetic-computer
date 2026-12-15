@@ -5,7 +5,7 @@
   <link rel="alternate" type="text/html" href="https://papers.aesthetic.computer/"/>
   <link rel="self" type="application/atom+xml" href="https://papers.aesthetic.computer/feed.xml"/>
   <id>https://papers.aesthetic.computer/</id>
-  <updated>2026-12-15T20:02:58.025Z</updated>
+  <updated>2026-12-15T20:11:45.726Z</updated>
   <author>
     <name>@jeffrey</name>
     <uri>https://prompt.ac/@jeffrey</uri>
@@ -13,20 +13,10 @@
   <icon>https://papers.aesthetic.computer/papers-og.jpg</icon>
   <rights>CC BY 4.0 unless noted otherwise.</rights>
   <entry>
-    <title>One Program in Many Places</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/many-places-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/many-places-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:02:58.025Z</updated>
-    <published>2026-12-15T00:00:00.000Z</published>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-    <summary type="text">Collecting KidLisp on Tezos · arXiv — Eight months after $roz became Keep 2 on Tezos, it ran on a wall in the RAX plaza. What can a collector still run with the network off?</summary>
-  </entry>
-  <entry>
     <title>Whistlegraph</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:02:58.025Z</updated>
+    <updated>2026-12-15T20:11:45.726Z</updated>
     <published>2026-03-21T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
@@ -36,7 +26,7 @@
     <title>Pick the Type First</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:02:58.025Z</updated>
+    <updated>2026-12-15T20:11:45.726Z</updated>
     <published>2026-10-30T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
@@ -45,7 +35,7 @@
     <title>Taking Turf</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:02:57.933Z</updated>
+    <updated>2026-12-15T20:11:45.618Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -53,7 +43,7 @@
     <title>Aesthetic Network Traffic Report</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:02:57.932Z</updated>
+    <updated>2026-12-15T20:11:45.617Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -61,7 +51,7 @@
     <title>iOS So Far</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:02:57.928Z</updated>
+    <updated>2026-12-15T20:11:45.614Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -69,7 +59,7 @@
     <title>No Paint 3.0: The Full Shape</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf"/>
     <id>https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf</id>
-    <updated>2026-12-15T20:02:57.891Z</updated>
+    <updated>2026-12-15T20:11:45.564Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -77,7 +67,7 @@
     <title>Close of August &apos;26</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/close-of-august-26-essay.pdf"/>
     <id>https://papers.aesthetic.computer/close-of-august-26-essay.pdf</id>
-    <updated>2026-12-15T20:02:57.888Z</updated>
+    <updated>2026-12-15T20:11:45.561Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -85,9 +75,19 @@
     <title>Paying for Strangers</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
-    <updated>2026-12-15T20:02:57.561Z</updated>
+    <updated>2026-12-15T20:11:45.179Z</updated>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>One Program in Many Places</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/many-places-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/many-places-26-arxiv.pdf</id>
+    <updated>2026-12-15T20:02:58.025Z</updated>
+    <published>2026-12-15T00:00:00.000Z</published>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+    <summary type="text">Collecting KidLisp on Tezos · arXiv — Eight months after $roz became Keep 2 on Tezos, it ran on a wall in the RAX plaza. What can a collector still run with the network off?</summary>
   </entry>
   <entry>
     <title>Free Versus Nonfree</title>
