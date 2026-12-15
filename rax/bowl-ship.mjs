@@ -386,7 +386,7 @@ export function oceanGrid(blueprint = false, level = 0) {
   const rings = blueprint ? oceanRadii.filter((_, i) => i % 2 === 0 || i === oceanRadii.length - 1) : oceanRadii;
   const count=spokes*(rings.length-1)*2;
   const vertices=new Float32Array(count*18), skin=new Float32Array(count*7);
-  const rows=new Float32Array(spokes*rings.length*8), sample={};
+  const rows=new Float32Array(spokes*rings.length*8);
   // Cache the polar grid and per-ring wave filters. The rotating deck
   // changes phases and directions, but never wavelengths or amplitudes.
   const directions=Array.from({length:spokes},(_,i)=>at(i*TURN/spokes,1));
@@ -414,24 +414,62 @@ export function oceanGrid(blueprint = false, level = 0) {
     offsets[atCorner++]=b*8;
   }
   for(let i=0;i<skin.length;i+=7) skin[i]=OCEAN_SURFACE;
+  // Opposite spokes see the same wave at centre phase ± delta. Evaluate the
+  // sine and cosine of delta once for the pair, including the analytic slopes.
+  // Keep a ring of [height, dx, dz, crest] in the original spoke order.
+  const half=spokes/2, surface=new Float64Array(4*spokes);
+  const centreCos=new Float64Array(swells.length), centreSin=new Float64Array(swells.length);
+  function sampleRing(course,ring,cx,cz) {
+    const {up,waves}=course;
+    for(let i=0;i<half;i++) {
+      const x=ring.x[i], z=ring.z[i];
+      let y=seaLevel(course,cx+x,cz+z), oppositeY=seaLevel(course,cx-x,cz-z);
+      let dx=-up[0]/up[1], dz=-up[2]/up[1], crest=0;
+      let oppositeDx=dx, oppositeDz=dz, oppositeCrest=0;
+      for(let j=0;j<waves.length;j++) {
+        const h=ring.heights[j];
+        if(!h) continue;
+        const w=waves[j], delta=x*w.kx+z*w.kz;
+        const c=Math.cos(delta), s=Math.sin(delta), a=centreCos[j], b=centreSin[j];
+        const cosPlus=a*c-b*s, cosMinus=a*c+b*s;
+        y+=h*(cosPlus+w.sharp*(cosPlus*cosPlus-.5));
+        oppositeY+=h*(cosMinus+w.sharp*(cosMinus*cosMinus-.5));
+        const slope=-h*(b*c+a*s)*(1+2*w.sharp*cosPlus);
+        const oppositeSlope=-h*(b*c-a*s)*(1+2*w.sharp*cosMinus);
+        dx+=w.kx*slope; dz+=w.kz*slope; crest+=h*w.k*cosPlus;
+        oppositeDx+=w.kx*oppositeSlope; oppositeDz+=w.kz*oppositeSlope; oppositeCrest+=h*w.k*cosMinus;
+      }
+      const p=i*4, q=(i+half)*4;
+      surface[p]=y; surface[p+1]=dx; surface[p+2]=dz; surface[p+3]=crest;
+      surface[q]=oppositeY; surface[q+1]=oppositeDx; surface[q+2]=oppositeDz; surface[q+3]=oppositeCrest;
+    }
+  }
   function update(course,eye,shaded=true) {
     const offshore=Math.hypot(eye.x,eye.z)>40;
     const cx=offshore?Math.round(eye.x/4)*4:0, cz=offshore?Math.round(eye.z/4)*4:0;
     const c=Math.cos(course.spin*RAD),s=Math.sin(course.spin*RAD);
+    if(!blueprint) for(let j=0;j<course.waves.length;j++) {
+      const w=course.waves[j], phase=w.phase+cx*w.kx+cz*w.kz;
+      centreCos[j]=Math.cos(phase);
+      centreSin[j]=Math.sin(phase);
+    }
     let index=0;
     for(const ring of grid) {
+      if(!blueprint) sampleRing(course,ring,cx,cz);
       for(let i=0;i<spokes;i++) {
         const x=cx+ring.x[i],z=cz+ring.z[i], a=c*x+s*z,b=c*z-s*x;
         const radius=offshore ? Math.hypot(x,z) : ring.r;
         // Displaced water cannot poke through the dry court. Keep the
         // hidden part of the sheet inside the tub, below the stone.
-        const y=Math.min(waveHeight(course,x,z,blueprint ? null : sample,0,ring.heights),-.35+Math.max(0,radius-11.8)*1.7);
+        const offset=i*4;
+        const height=blueprint ? waveHeight(course,x,z,null,0,ring.heights) : surface[offset];
+        const y=Math.min(height,-.35+Math.max(0,radius-11.8)*1.7);
         if (blueprint) {
           rows[index]=x; rows[index+1]=y; rows[index+2]=z;
           index+=8;
           continue;
         }
-        const {dx,dz,crest}=sample;
+        const dx=surface[offset+1], dz=surface[offset+2], crest=surface[offset+3];
         // The bow parts the water. Two trails spread astern and disperse.
         const rim=radius<21 ? Math.abs(radius-hullRadius(y)) : Infinity;
         const runup=smooth(.5+.36*(y-SHIP_SEA.level));

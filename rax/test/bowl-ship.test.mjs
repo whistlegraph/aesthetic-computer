@@ -518,6 +518,33 @@ test('ocean detail reduces triangles without changing buoyancy or breaking the s
   assert.equal(oceanGrid(true, 4).vertices.length, oceanGrid(true).vertices.length);
 });
 
+test('opposite spokes match the scalar waves at every detail level and grid centre', () => {
+  for (const [level, spokes] of [[0,112],[2,84],[3,56]]) {
+    const mesh=oceanGrid(false,level);
+    for (const [cx,cz,time] of [[0,0,2.4],[60,-80,34.6],[-104,32,53.2]]) {
+      const course=voyage(start+time), v=mesh.update(course,{x:cx,z:cz});
+      // Each spoke starts with two triangles per ring. The second vertex
+      // is on the next ring, whose filter uses the larger grid spacing.
+      const stride=v.length/spokes;
+      for(let i=0;i<spokes;i++) {
+        let last=0;
+        for(let k=i*stride+6;k<(i+1)*stride;k+=36) {
+          const x=v[k], z=v[k+2], r=Math.hypot(x-cx,z-cz);
+          const spacing=Math.max(2*Math.PI*r/spokes,r-last);
+          last=r;
+          const slope={};
+          const height=openWater(course,x,z,slope,spacing);
+          const ceiling=-.35+Math.max(0,Math.hypot(x,z)-11.8)*1.7;
+          // The GPU buffer rounds world positions and normals to float32.
+          assert.ok(Math.abs(v[k+1]-Math.min(height,ceiling))<.0001);
+          assert.ok(Math.abs(2*v[k+3]-1-slope.dx)<.0001);
+          assert.ok(Math.abs(2*v[k+4]-1-slope.dz)<.0001);
+        }
+      }
+    }
+  }
+});
+
 test('spray entering the flooded bowl mixes, spreads, and leaves with the water', () => {
   const dye = new BowlDye();
   dye.advance(0, 15);
