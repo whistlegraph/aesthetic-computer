@@ -11256,7 +11256,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const label = String(Math.round(vitals.bpm));
           line(9 + smallWidth(label), (left, top) => {
             if (vitals.bpm === 0) icon(['#####'], left, top - 2, 0xad525f);
-            else icon(['..#..', '.###.', '#####', '#####', '.#.#.'], left, top, vitals.heartPhase < 0.2 ? 0xff797e : 0xad525f);
+            else icon(['.#.#.', '#####', '#####', '.###.', '..#..'], left, top, vitals.heartPhase < 0.2 ? 0xff797e : 0xad525f);
             word(label, left + 8, top, 0xf4bcc2);
           });
         }
