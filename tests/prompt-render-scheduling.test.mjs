@@ -15,7 +15,7 @@ function harness(extra = {}) {
     keyboard: {}, gamepad: {}, performance: { now: () => 42 },
     requestFrame(...args) {
       frames.push(args);
-      vm.runInContext('promptRenderPending = false; frameAlreadyRequested = true;', context);
+      vm.runInContext('inputRenderPending = false; frameAlreadyRequested = true;', context);
     }, ...extra,
   });
   vm.runInContext(source, context);
@@ -32,7 +32,7 @@ test('edits coalesce behind an in-flight frame and resume once it returns', () =
   const h = harness();
   h.run('frameAlreadyRequested = true; requestPromptRender(); requestPromptRender();');
   assert.equal(h.frames.length, 0);
-  h.run('frameAlreadyRequested = false; flushPromptRender(); flushPromptRender();');
+  h.run('frameAlreadyRequested = false; flushInputRender(); flushInputRender();');
   assert.deepEqual(h.frames, [[true, 0, 42]]);
 });
 

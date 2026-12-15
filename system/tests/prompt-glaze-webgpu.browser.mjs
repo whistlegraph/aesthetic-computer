@@ -45,6 +45,17 @@ try {
           return read.getImageData(0,0,144,96).data;
         };
         const day=get(true), night=get(false);
+        // BIOS passes ImageData directly for ordinary prompt frames, keeping
+        // the canvas path for layers, capture and the WebGPU variant.
+        if (type === 'prompt') {
+          glaze.update(ink.getImageData(0,0,source.width,source.height));
+          for (const [light, reference] of [[true,day], [false,night]]) {
+            const pixels=get(light);
+            if (!pixels.every((value,i)=>value===reference[i])) {
+              throw new Error('Direct prompt upload differs from the canvas texture');
+            }
+          }
+        }
         const frozen=glaze.freeze(read);
         const again=read.getImageData(0,0,144,96).data;
         const alpha=(x,y)=>day[(144*y+x)*4+3];

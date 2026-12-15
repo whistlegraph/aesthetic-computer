@@ -22589,6 +22589,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       ) {
         // 🚀 OPTIMIZATION: Async bitmap rendering with safety checks
         let skipImmediateOverlays = false; // Flag to skip immediate overlay painting for async rendering
+        let blittedPixels = null;
         const isRecording =
           mediaRecorder?.state === "recording" &&
           mediaRecorderStartTime !== undefined;
@@ -22663,7 +22664,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             if (gpuFrameCanvas.style.display !== "none") gpuFrameCanvas.style.display = "none";
             }
             if (canShowCanvas) {
-              webglBlitter.render(imageData);
+              const rendered = webglBlitter.render(imageData);
+              if (rendered && !forceSynchronousRendering && !bumperOffset) blittedPixels = imageData;
             }
             skipImmediateOverlays = false;
           } else if (underlayFrame) {
@@ -23168,13 +23170,24 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         }
 
         if (glaze.on && glazeReady && !awaitingReframePixels) {
-          // Start from clear: drawing a see-through frame over the last one
-          // would pile its pixels up into an opaque, trailing smear.
-          glazeCompositeCtx.clearRect(0, 0, glazeComposite.width, glazeComposite.height);
-          ThreeD?.pasteTo(glazeCompositeCtx);
-          const glazeSource = webglCompositeActive ? webglCompositeCanvas : canvas;
-          glazeCompositeCtx.drawImage(glazeSource, 0, 0);
-          Glaze.update(glazeComposite);
+          // The plain prompt already has the full texture in CPU memory.
+          // Avoid reading its WebGL blit back through a 2D canvas every frame.
+          if (
+            blittedPixels && glaze.type === "prompt" &&
+            currentPiece?.endsWith("/disks/prompt") &&
+            !ThreeD?.status?.alive && !window.acRaxSheet?.up && !window.acMimeSheet?.up &&
+            blittedPixels.width === glazeComposite.width &&
+            blittedPixels.height === glazeComposite.height
+          ) {
+            Glaze.update(blittedPixels);
+          } else {
+            // Start from clear so a see-through frame cannot leave a trail.
+            glazeCompositeCtx.clearRect(0, 0, glazeComposite.width, glazeComposite.height);
+            ThreeD?.pasteTo(glazeCompositeCtx);
+            const glazeSource = webglCompositeActive ? webglCompositeCanvas : canvas;
+            glazeCompositeCtx.drawImage(glazeSource, 0, 0);
+            Glaze.update(glazeComposite);
+          }
         }
       }
 

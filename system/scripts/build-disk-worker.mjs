@@ -35,6 +35,7 @@ const result = await build({
   platform: "browser",
   target: ["es2022"],
   treeShaking: true,
+  minify: true,
   legalComments: "none",
   metafile: true,
   write: false,

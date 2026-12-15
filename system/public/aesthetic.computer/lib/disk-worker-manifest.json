@@ -1,7 +1,7 @@
 {
-  "filename": "disk.worker.e20401d78266.mjs",
-  "sha256": "e20401d7826603deb499be57abec7637a334e87f5be63164613ac148aca8598a",
-  "bytes": 2149140,
+  "filename": "disk.worker.15f1fdd1587a.mjs",
+  "sha256": "15f1fdd1587a8846206035e7b62b9ae90127ce1803c50ea2ae82dcb838125a00",
+  "bytes": 1034699,
   "sourceSha256": "727fc3ecbcac6b79ce0ad1431d96312fdb47c19068db217607cbddc48146d72c",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",

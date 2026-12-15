@@ -78,9 +78,7 @@ const NETWORK_FIRST_TIMEOUT_MS = 3000;
 // Content-hashed bundles: the hash in the filename is the version (bios.mjs
 // reads the current one from disk-worker-manifest.json, fetched no-cache), so
 // a cached copy never goes stale — serve it without touching the network.
-const IMMUTABLE_PATTERNS = [
-  /\/aesthetic\.computer\/lib\/disk\.worker\.[a-f0-9]+\.mjs$/,
-];
+const WORKER_BUNDLE = /^\/aesthetic\.computer\/lib\/disk\.worker\.[a-f0-9]{12}\.mjs$/;
 
 // Revalidations in flight, by URL. Network-first keeps every module one round
 // trip to lith, and a worker's import graph is several waves deep (the prompt's
@@ -147,6 +145,8 @@ self.addEventListener('fetch', (event) => {
   
   // Skip non-GET requests
   if (event.request.method !== 'GET') return;
+  const isImmutable = WORKER_BUNDLE.test(url.pathname);
+  if (isImmutable && (url.origin !== self.location.origin || event.request.headers.has('range'))) return;
 
   // A deployed build answers from its own cache first (see BUILD below).
   // The curated bag index changes independently of an open player's code.
@@ -201,7 +201,6 @@ self.addEventListener('fetch', (event) => {
   // For core modules, create a clean cache key without query params
   // This ensures disk.mjs?session-aesthetic=... matches cached /aesthetic.computer/lib/disk.mjs
   const isCoreModule = PRECACHE_MODULES.some((m) => url.pathname === m);
-  const isImmutable = IMMUTABLE_PATTERNS.some((pattern) => pattern.test(url.pathname));
   const cacheKey = isCoreModule || isImmutable ? new Request(url.origin + url.pathname) : event.request;
 
   if (isImmutable) {
@@ -212,7 +211,9 @@ self.addEventListener('fetch', (event) => {
       caches.open(CACHE_NAME).then(async (cache) => {
         const cachedResponse = await cache.match(cacheKey);
         if (cachedResponse) return workerResponse(event.request, cachedResponse);
-        const networkResponse = await fetch(event.request);
+        // The shell can warm the HTTP cache before this service worker takes
+        // control. Reuse those bytes even when a reel adds its own query.
+        const networkResponse = await fetch(cacheKey);
         if (networkResponse.ok && networkResponse.status === 200) {
           const store = (async () => {
             try {
@@ -224,7 +225,7 @@ self.addEventListener('fetch', (event) => {
               await Promise.all(
                 keys
                   .filter((key) => key.url !== cacheKey.url)
-                  .filter((key) => IMMUTABLE_PATTERNS.some((pattern) => pattern.test(new URL(key.url).pathname)))
+                  .filter((key) => WORKER_BUNDLE.test(new URL(key.url).pathname))
                   .map((key) => cache.delete(key)),
               );
             } catch (e) {
@@ -233,7 +234,7 @@ self.addEventListener('fetch', (event) => {
           })();
           event.waitUntil(store);
         }
-        return networkResponse;
+        return workerResponse(event.request, networkResponse);
       })
     );
     return;
@@ -483,7 +484,6 @@ const BUILD_CORE = [
   '/aesthetic.computer/style.css',
   '/aesthetic.computer/lib/disk-worker-manifest.json',
 ];
-const WORKER_BUNDLE = /^\/aesthetic\.computer\/lib\/disk\.worker\.[a-f0-9]+\.mjs$/;
 const SHELLS_KEPT = 12; // visited pages carried into the next build, besides '/'
 const BUILD_MAX_BYTES = 8 * 1024 * 1024;
 const BUILD_CHECK_MS = 20 * 1000;
@@ -586,7 +586,10 @@ async function serveFromBuild(event, url) {
   await buildLoaded;
   const build = buildForClient(event.clientId);
   const hash = build?.files[filePath(url)];
-  if (!hash) return fetch(event.request);
+  // A request can arrive before buildLoaded resolves. Use the same immutable
+  // path here as on a normal cache miss. buildHandles restores the worker URL.
+  const immutable = WORKER_BUNDLE.test(url.pathname);
+  if (!hash) return fetch(immutable ? url.origin + url.pathname : event.request);
   const cache = await caches.open(BUILD_PREFIX + build.commit);
   const key = self.location.origin + url.pathname;
   const cached = await cache.match(key);
@@ -596,7 +599,7 @@ async function serveFromBuild(event, url) {
   const id = build.commit + url.pathname;
   let pending = buildMisses.get(id);
   if (!pending) {
-    pending = fetch(key, { cache: 'no-cache' }).then(async (response) => {
+    pending = fetch(key, { cache: immutable ? 'default' : 'no-cache' }).then(async (response) => {
       if (response.status === 200 && !response.redirected) {
         const body = await response.clone().arrayBuffer();
         if (body.byteLength <= BUILD_MAX_BYTES && (await blobMatches(body, hash, build.hashChars))) {
