@@ -31,6 +31,7 @@ The title owns the controller. A or Enter opens login. B or Backspace returns fr
 | Pull camera back | Wheel down past 1× | Y + left stick down | Pinch together |
 | Bring camera in | Wheel up | Y + left stick up | Spread fingers |
 | Drop equipment | X | X | No dedicated gesture |
+| Serve RAX BALL at the R stone | O or / | RT | No dedicated gesture |
 | Change between body and free drone when eligible | Q or hold Y | Hold Y for 0.7 s and release | No dedicated gesture |
 
 A player who pulls the camera back still controls the body. A free drone moves independently.
@@ -94,8 +95,12 @@ In the water, hold X to pull yourself onto the walkway.
 Another tab mirrors
 the same view until you click or move there.
 
-In the practice bowl, stand by the R stone in the west wall and press
-**/**, **O** or **RT**. Run into the ball to kick it. The first player to kick it back through the hatch wins.
+In the practice bowl, approach the R stone in the west wall.
+When the hatch is ready, the HUD shows **O** or **/** on a keyboard.
+On a controller, it shows **RT** or the equivalent button (**C** on an M30).
+
+Press the indicated button to serve. The hint disappears when the countdown starts or you leave the stone.
+Run into the ball to kick it. The first player to kick it back through the hatch wins.
 RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. After the result, the stone stays shut until someone serves again.
 
 In modes with skateboards, walk onto a board to ride it.
@@ -128,7 +133,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap: watch on or off (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | Punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
+| RT | 7 | rt | analog | Serve RAX BALL at the ready R stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomClick | press | Jump, as A. It no longer latches the sprint, steps the camera distance, or zooms and orbits with the right stick (2026-12-06). |
@@ -223,6 +228,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 
 | Context | Difference from the body on foot |
 | --- | --- |
+| RAX BALL | At the R stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | A enlarges the login QR code. B returns to the title or hides it to watch. Tap Y to cycle views of live players, like V on keys. |
 | Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Hold Y and push the left stick up or down to zoom the drone lens. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
@@ -245,7 +251,9 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| M (Mac app) | hold | Speak into an avatar caption while signed in as @jeffrey. Release to stop speech recognition. |
+| O or / | press | Serve RAX BALL beside the ready R stone. In chat, these keys type text. |
+| M (Mac app) | hold | As @jeffrey, hold M for live captions. Release to stop. |
+| Option + M (Mac app) | press | As @jeffrey, toggle continuous captions without Aesel requests. |
 | Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |

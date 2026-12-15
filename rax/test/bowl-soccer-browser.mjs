@@ -18,7 +18,7 @@ try {
   const errors = [];
   async function join(extra) {
     const page = await browser.newPage({viewport:process.env.SOCCER_CAPTURE && extra ? {width:720,height:480} : {width:320,height:200}, reducedMotion:'reduce'});
-    if (!extra) await page.addInitScript(()=>{ window.acTOKEN='tester'; });
+    if (!extra) await page.addInitScript(()=>{ window.acTOKEN='tester'; localStorage.setItem('ac:fps-hud','1'); });
     page.on('pageerror', e=>{errors.push(e.message); console.error(e.message);});
     await page.goto(base+extra);
     await page.waitForFunction(()=>window.raxDebug?.().tick > 5);
@@ -41,6 +41,8 @@ try {
   const here = () => match.seats[seat].player;
   match.now = () => 0; // dry court throughout the test
   await actor.mouse.click(160,100);
+  const hint = () => !!document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='serve-hint');
+  assert.equal(await actor.evaluate(hint),false);
   await actor.keyboard.press('KeyO');
   await actor.waitForTimeout(300);
   assert.equal(room.bowlBall.panels.phase,'ready');
@@ -52,9 +54,12 @@ try {
       const {player,soccer} = raxDebug();
       return soccer?.phase==='ready' && Math.hypot(player.x-x, player.z-z)<3.2 && player.y<2;
     }, SERVE);
+    await actor.waitForFunction(hint, null, { timeout: 5000 });
+    if (process.env.SERVE_CAPTURE) await actor.screenshot({path:process.env.SERVE_CAPTURE});
     console.log(key, here().x, here().y, here().z);
     await actor.keyboard.press(key);
     await actor.waitForFunction(()=>raxDebug().soccer?.phase==='countdown');
+    await actor.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='serve-hint'), null, { timeout: 2000 });
     if (process.env.COUNT_CAPTURE) await actor.screenshot({path:process.env.COUNT_CAPTURE});
     await viewer.waitForFunction(()=>cues.includes('pop'), null, {timeout:15000});
     await actor.waitForFunction(()=>raxDebug().soccer?.phase==='play');

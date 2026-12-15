@@ -317,10 +317,12 @@ let held = null;
 let crossing = null, crossedFrom = null, crossedAt = -Infinity;
 // ⚽ The park's ball as last heard, in this room's metres, and when.
 let balls = [];
+function canServeBall() {
+  return seat >= 0 && practiceHere() && atServe(player) && balls[0]?.panels?.phase === 'ready'
+    && !typing() && !dock && !deckOut() && !radial.open && !chalkMode && !down && !replay && !deathShow;
+}
 function pressSoccerPanel() {
-  if (seat < 0 || !practiceHere() || !atServe(player) || balls[0]?.panels?.phase !== 'ready' ||
-      typing() || dock || deckOut() || radial.open || chalkMode || down || replay || deathShow) return false;
-  return send({type:'soccer-open', in:room});
+  return canServeBall() && send({type:'soccer-open', in:room});
 }
 let sentSeq = 0; // The newest command handed to the socket.
 // 🏢 The tower as the server tells it here ({ count, top, here, yours }), the
@@ -2616,7 +2618,7 @@ const engaged = () => locked() || keyboardMode;
 const CONTROL_KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ControlLeft', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'KeyC', 'KeyV', 'KeyX', 'KeyY',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'KeyB', 'KeyE', 'KeyF', 'KeyQ', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
+  'KeyB', 'KeyE', 'KeyF', 'KeyQ', 'KeyZ', 'KeyO', 'Slash', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
 ];
 let lastStamp, stampAt = -Infinity;
 // The renderer samples its own ink at most eight times a second. Send only changes.
@@ -7074,7 +7076,7 @@ function step(now, xr) {
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!(focusObject?.panel || focusObject?.screen), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
-    soccer: practiceHere() && atServe(player) && balls[0]?.panels?.phase === 'ready',
+    soccer: canServeBall(),
     spray: canSpray(), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),

@@ -103,7 +103,7 @@ import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { movementHints, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
@@ -142,6 +142,7 @@ export const LEGEND = {
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
     [['caps', 'CapsLock'], ' watch'],
+    [['O', 'KeyO'], ' or ', ['/', 'Slash'], ' serve at R stone'],
     [['g', 'KeyG'], ' build'],
     ['hold ', ['r', 'KeyR'], ' wrist'],
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
@@ -155,6 +156,7 @@ export const LEGEND = {
     '[LS] move / [RS] look',
     '[LT] zoom',
     'empty: [RT] punch',
+    '[RT] serve at R stone',
     '[A] or [L3] jump',
     '[Y] ride or camera',
     'behind: [BACK] distance',
@@ -283,6 +285,7 @@ const sticklessLegend = (p) => [
   '[D+] move / [L] [R] strafe',
   'hold [L][R]: [D+] look',
   `[A] jump / [${p.use}] use`,
+  `[${p.use}] serve at R stone`,
   '[Y] ride or camera',
   `[${p.lock}] lock or go in`,
   '[B] let go / hold [B] remove',
@@ -4770,6 +4773,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     let shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
+    let serveOffer = null;
     let through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -8115,7 +8119,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : deckIn || wristPreview || !me || (scheme && !moded) ? null : hint;
       // (In at a screen, chalk and the lift are modes: their keys at the foot. Locked on, a thing to remove, a thing aimed at with the mouse free: under the crosshair.)
       const footHint = targetHint && (docked || targetHint === drawing || (car && targetHint !== objectHint)) ? targetHint : null;
-      crossRows = sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
+      // This is a proximity action. It works without a target lock or mouse capture.
+      serveOffer = held.context?.soccer && me?.alive && !watchOnly && !spectator && !bare && !crib &&
+        !replaying && !saying && !prompt.open && !radial && !deckIn && !wristPreview && !gate
+        ? serveHint(input === 'touch' && freeCursor ? 'keys' : input) : null;
+      crossRows = serveOffer ? modeLines(serveOffer, false)
+        : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
       if (me?.alive && !watchOnly && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
           !radial && !docked && !deckIn && !wristPreview && !car && !gate && !scheme?.flat &&
@@ -12030,7 +12039,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, at);
         return hudPack.claim(id, at);
       }
-      if (targetHintMesh?.length) placeHint('target-hint', targetHintMesh, hudBounds(targetHintMesh, W, H), hintOpacity);
+      if (targetHintMesh?.length) placeHint(serveOffer ? 'serve-hint' : 'target-hint', targetHintMesh, hudBounds(targetHintMesh, W, H), hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';

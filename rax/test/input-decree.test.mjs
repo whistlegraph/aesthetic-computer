@@ -179,3 +179,16 @@ test('the IO decree separates body camera, spectator and free flight controls', 
   assert.match(manual, /Scroll down to pull back, up to return/);
   assert.match(client, /rax-local-idle[^{]+\{\s*if \(room === STAGE\) return;/);
 });
+
+test('RAX BALL shows the serve keys before use and names the active controller button', async () => {
+  const { serveHint } = await import('../hud.mjs');
+  const { padHint } = await import('../controller.mjs');
+  assert.equal(serveHint('keys'), '{O} or {/} serve RAX BALL');
+  assert.equal(serveHint('pad'), '[RT] serve RAX BALL');
+  assert.equal(padHint(serveHint('pad'), 'm30'), '[C] serve RAX BALL');
+  assert.equal(serveHint('touch'), null);
+  assert.deepEqual(table('### Player controls').find(r => r[0].includes('RAX BALL')).slice(1,3), ['O or /', 'RT']);
+  assert.match(table('### 5.3').find(r => r[0] === 'RAX BALL')[1], /RT/);
+  assert.match(table('## 6. Keys').find(r => r[0] === 'O or /')[2], /RAX BALL/);
+  assert.match(readFileSync(here('index.html'),'utf8'), /O or slash to serve RAX BALL/);
+});
