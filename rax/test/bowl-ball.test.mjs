@@ -157,7 +157,9 @@ test('each serve starts a new race and only the final kick wins', () => {
   assert.ok(firstPrint.artist.startsWith('@'));
   for(let i=1;i<3*HZ;i++) {
     game.step();
-    assert.ok(['countdown','open'].includes(game.panels.phase));
+    assert.equal(game.panels.phase,'countdown');
+    if (i===1) assert.equal(game.panels.cue,'open');
+    if (i>=HZ/4) assert.equal(game.panels.serve,1);
     assert.equal(game.panels.scheme,'soccer');
   }
   game.step();
@@ -215,5 +217,16 @@ test('bright rubber and painting highlights never encode a transparency flag', a
     assert.ok(skinOf(mesh).includes(12));
     if (surface===print) assert.ok(skinOf(mesh).includes(15));
     assert.ok(mesh.every((v,i)=>i%6<3 || v>=0 && v<1.5));
+  }
+});
+
+test('both hemispheres and every equatorial strip carry the painting', async () => {
+  const {raxBall} = await import('../soccer-panels.mjs');
+  const {skinOf,SKIN_FLOATS} = await import('../skin.mjs');
+  const mesh = raxBall(12,15), skin = skinOf(mesh);
+  for (let n=0,o=0;n<mesh.length;n+=18,o+=SKIN_FLOATS) {
+    if (Math.hypot(mesh[n],mesh[n+1],mesh[n+2]) > BALL.r+.0001) continue;
+    assert.equal(skin[o],15);
+    for (let j=1;j<7;j++) assert.ok(skin[o+j]>=-64 && skin[o+j]<=-63);
   }
 });

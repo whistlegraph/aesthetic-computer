@@ -76,6 +76,8 @@ function drawBadgeFace(rect, span, left, bottom, width, height, unit, z, step) {
   const name = span.badge, trigger = name === 'LT' || name === 'RT';
   const { fill, ink } = span.lit && !trigger ? LIT : inks(name);
   rect(left, bottom, z + step, width, height, fill);
+  if (name === 'START' && span.progress > 0)
+    rect(left, bottom, z + step / 2, Math.round(width * span.progress), height, 0x087e77);
   if (stickSpace(name)) {
     const [x, y] = badgeTravel(name) || [0, 0];
     const cx = left + 4 * unit, cy = bottom + Math.floor(height / unit / 2) * unit;

@@ -94,7 +94,7 @@ import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, idleHands, fidgetArm, stepVitals, vitalLift, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
+import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, idleHands, fidgetArm, stepVitals, vitalLift, chestPulse, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
@@ -473,7 +473,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HORIZON, HZ, PAX_PULL_TICKS, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HORIZON, HZ, SCHEME_LEAD, PAX_PULL_TICKS, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion, waveRadius, stoneSeeds, stoneShards } from './sea-return.mjs';
@@ -4261,6 +4261,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
     throwHint = null, // 🤾 the throw's other button, while fire is held with a thing in hand ('[X]')
+    startProgress = 0,
     hold = null, // ⏳ { label, progress 0 to 1 }: a button being held toward its action, drawn as a meter under the crosshair
     sticks = null, // 🎮 { move: [x, y], look: [x, y], buttons: [bool] } from -1 to 1: a controller's two sticks and what is pressed, shown while looking on
     place = null, // 📍 { x, z }: this room's place in the world; your position is shown from the plaza's middle
@@ -5743,7 +5744,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts));
         tileWall = (tileView || bowl) ? arenas.get(cutKind) : null;
         draw(arenas.get(cutKind));
-        if (bowl && BARE_STAGE) drawCovers(draw, balls[0]?.panels);
+        if (bowl && BARE_STAGE) {
+          const panels = balls[0]?.panels;
+          const burst = reducedMotion?.matches ? -1 : (trainingTick-panels?.startedAt-SCHEME_LEAD)/HZ;
+          drawCovers(draw, panels, burst);
+        }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
         for (const c of cutsComing || []) {
@@ -8238,13 +8243,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const handleY = -layoutHeight / 2 + footInset + (paperHud ? 9 : 10) * hud.unit - splitFoot;
     // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
     const nameRise = !bare && !xr ? 14 * hud.unit : 0;
-    let besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
+    const besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
     const ownEye = watchOnly && !!profileMember && !profileMember.handle && !bare && !xr;
     const eyeSpace = ownEye ? (eyeAvatarWidth + 3) * hud.unit : 0;
     const handleX = !bare && !xr ? identityLeft + eyeSpace : profileLeft;
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
     const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + footInset + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
+    // Both rows start at the portrait. Fit Aesel after the longer of the two.
+    const micWidth = 15 + (micHint ? smallWidth(micHint.replace(/^mic /, '')) + 3 : 0);
+    let readingColumns = !bare && micLevel !== null ? micWidth + 3 : 0;
+    const readings = face && !bare && profileReadings();
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
     if (!episodeCamera && !xr && (profileMember || connection || cells)) {
@@ -8262,13 +8271,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const modeX = handleX+nameWidth+5*unit;
       const agentX = modeX+(profileIcon ? 13*unit : 0);
       const pose = agentFlying && guidePose(agentWorking, reducedMotion?.matches, now);
-      const donkeyX = Math.max(agentX, besideX);
+      const donkeyX = Math.max(agentX, besideX + readingColumns * unit);
       const rowEnd = agents && !agentFlying ? agentX+7*unit : profileIcon ? modeX+9*unit : handleX+nameWidth;
       if (labels.length) {
         const bounds = { x:width/2+handleX-eyeSpace-4*unit,y:height/2-handleY-4*unit,w:rowEnd-handleX+eyeSpace+8*unit,h:20*unit };
         if (agentFlying) {
-          // Keep the handle's hit target on its letters. Meters and peers start past the guide.
-          besideX = donkeyX + donkeySpace;
           hudPack.claim('aesel', {
             x: width/2+donkeyX, y: height-footInset-(donkeyHeight+1)*unit,
             w: (donkeyWidth+1)*unit, h: (donkeyHeight+1)*unit,
@@ -8284,7 +8291,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hoverY >= handleRect.y && hoverY < handleRect.y + handleRect.h);
       if (labels.length && !bare)
         ownTag = {
-          x: agentFlying ? besideX : rowEnd + 4 * unit,
+          x: agentFlying ? donkeyX + donkeySpace : rowEnd + 4 * unit,
           baseline: handleY,
           y: handleY - 2 * unit, // (the small letters' middle on the handle's own letters' middle: they stood two rows high)
         };
@@ -9137,7 +9144,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats) textPlate('clock', clockInk);
         labelOverlay(m, W, H);
       }
-      if (haveJoinPatch) {
+      if (haveJoinPatch && inviteMesh.frames) {
+        const frames = inviteMesh.frames;
+        projector.overlay(frames[Math.floor(now/165)%frames.length],W,H);
+      } else if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
         if (!daylight) projector.overlay(fuzz[Math.floor(now / 110) % fuzz.length],W,H);
         projector.overlay(inviteMesh.mesh,W,H);
@@ -9150,8 +9160,41 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const matrix = login || inviteCode;
         const unit = hud.unit;
         const scan = login && titleMode === 'scan';
-        const scale = scan ? Math.max(unit,Math.floor(Math.min(W*.62,H*.53)/(matrix.length+6))) : unit;
-        const metrics = joinPatchQr(matrix, scale);
+        if (scan && pair.address) {
+          const label = 'https://rax.ac/' + pair.address;
+          const pitch = Math.max(1,Math.floor(Math.min(W*.78,H*.56)/(matrix.length+8)));
+          const size = pitch*(matrix.length+8);
+          const font = Math.max(1,Math.floor(Math.min((W-8*unit)/(smallWidth(label)+4),H/99)));
+          const w = Math.max(size+4*unit,(smallWidth(label)+4)*font), h = size+4*unit+12*font;
+          const at = {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h};
+          pairAt = {rect:at};
+          hudPack.claim('pair',at);
+          const count = reducedMotion?.matches ? 1 : 6;
+          const key = [pair.url,label,W,H,unit,count,'scan'].join(':');
+          if (inviteMesh?.key !== key) {
+            const light = [0xffffff,0xfffaca,0xffecfd,0xf4edff,0xe0fffe,0xffffff];
+            const dark = [0x09051b,0x201041,0x441551,0x291453,0x0d2040,0x09051b];
+            const neon = [0xff67bb,0xffbe62,0xffed65,0x5affde,0x8ca4ff,0xc480ff];
+            const top = H/2-at.y, left = Math.round((W-size)/2)-W/2;
+            const frames = Array.from({length:count},(_,frame)=>model(({rect,small})=>{
+              const paint = flip(rect);
+              for (let i=2;i>0;i--) {
+                const pad = i*unit;
+                paint(left-pad,top-size-2*unit-pad,.000003+i*.000001,size+2*pad,size+2*pad,neon[(frame+i*2)%6]);
+              }
+              paint(left,top-size-2*unit,.000003,size,size,0xffffff);
+              matrix.forEach((row,y)=>row.forEach((bit,x)=>{
+                const phase = (frame+Math.floor((x+2*y)/4))%6;
+                paint(left+(x+4)*pitch,top-2*unit-(y+5)*pitch,.000002,pitch,pitch,(bit?dark:light)[phase]);
+              }));
+              paint(at.x-W/2,top-h,.000003,w,12*font,0x1b0d35);
+              small(label,0,top-h+10*font,.000001,font,0x75ffe6);
+            }));
+            inviteMesh = {key,frames};
+          }
+          return true;
+        }
+        const metrics = joinPatchQr(matrix, unit);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const addressRow = login && pair.address ? '/' + pair.address : '';
         const check = login && !pair.userCode && ((pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null)); // (a scanned code's letters are shown big in the middle, not here: `pair.userCode` below)
@@ -9559,7 +9602,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const padTag = seats && tv?.raxPadTags?.[side];
       if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
       if (worldPosition) label.push(...placeSpans(worldPosition, AXIS, THEME.dim, H > W && !seats));
-      const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : docked ? '{esc} leave screen' : '{esc} to prompt', THEME.dim);
+      const hint = !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : docked ? '{esc} leave screen' : '{esc} to prompt', THEME.dim);
+      for (const span of hint) if (span.badge === 'START') span.progress = startProgress;
       const hintW = smallSpanWidth(hint, unit);
       // (Where the place and its hint stand is the top strip's own: hud-strips.mjs topLeft, which uni's cockpit reads too.)
       const strip = topLeft({ unit, width: W, height: H, safeX, safeY, label: { wide: spanWidthOf(label, unit), small: smallSpanWidth(label, unit) },
@@ -11111,8 +11155,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       hudOverlay('drone-status', m, W, H, false);
     }
-    // Four short meter bars and the microphone share the vitals baseline.
-    const micWidth = 15 + (micHint ? smallWidth(micHint.replace(/^mic /, '')) + 3 : 0);
     if (face && !bare) {
       // A face cam, bottom left above your handle: its frame, health bar and lines. The picture in it is the camera on your own head (📷 above); only with no body in the world is it the pixel portrait drawn here, in the player's own look.
       const { unit } = hud;
@@ -11193,15 +11235,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
 
       });
       hudOverlay('avatar', m, W, H, false);
-      // The readings share the prompt handle’s left edge.
-      const stats = model(({ rect: worldRect, small }) => {
+      if (readings.length) hudOverlay('profile-stats', readings, W, H);
+    }
+    function profileReadings() {
+      const { unit } = hud;
+      return model(({ rect: worldRect, small }) => {
         const x0 = besideX, y0 = vitalsTop; // (over the name, beside the portrait)
         const rect = flip(worldRect);
         const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
-        let nextX = micLevel === null ? 0 : micWidth + 3;
         const line = (width, draw) => {
-          draw(nextX, 0);
-          nextX += Math.ceil(width) + 4;
+          draw(readingColumns, 0);
+          readingColumns += Math.ceil(width) + 4;
         };
         const word = (t, left, top, color) => {
           const cx = x0 + (left + smallWidth(t) / 2) * unit, cy = y0 + top * unit;
@@ -11257,7 +11301,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const vitals = (me?.alive || me?.drowned || me?.health === 0) && rigs.get(face.seat);
         if (Number.isFinite(vitals?.bpm)) {
           const label = String(Math.round(vitals.bpm));
-          line(9 + smallWidth(label), (left, top) => {
+          // Hold space for three digits so the guide stays still across 99–100 BPM.
+          line(9 + smallWidth('888'), (left, top) => {
             const dead = vitals.bpm === 0, heart = ['.#.#.', '#####', '#####', '.###.', '..#..'];
             const age = now - (vitals.pulseChanged ?? -Infinity);
             const t = reducedMotion?.matches ? 1 : Math.min(1,age/(dead ? 205 : 420));
@@ -11279,7 +11324,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           });
         }
       });
-      if (stats.length) hudOverlay('profile-stats', stats, W, H);
     }
     if (!bare && (micLevel !== null || captionText || micInterim)) {
       const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit; // (over the name, beside the portrait)
@@ -11300,11 +11344,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         if (micInterim && !captionText) {
-          const y = foot + (micLevel === null ? 10 : 20) * unit;
+          const y = foot + (agentFlying ? 24 : micLevel === null ? 10 : 20) * unit;
           shadowed(small, micInterim, left + smallWidth(micInterim) / 2 * unit, y, unit, 0x9ba6b4);
         }
         if (captionText) {
-          const bottom = foot + (micLevel === null ? 1 : 11) * unit, width = (smallWidth(captionText) + 8) * unit;
+          const bottom = foot + (agentFlying ? 16 : micLevel === null ? 1 : 11) * unit, width = (smallWidth(captionText) + 8) * unit;
           rect(left - unit, bottom - unit, 0.000004, width + 2 * unit, 13 * unit, INK);
           rect(left, bottom, 0.000002, width, 11 * unit, 0xe1fbf7);
           for (let i = 0; i < 3; i++) rect(left + (6+i)*unit, bottom - (i+1)*unit, 0, (5-i)*unit, unit, 0xe1fbf7);
@@ -12152,14 +12196,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const thump = (Math.exp(-ph * 22) + (ph > .17 ? .6 * Math.exp(-(ph - .17) * 22) : 0)) * (.22 + .5 * effort);
       if (thump > .03) {
         if (inPlay && !third && !idleCamera && !replaying && seat >= 0) {
-          // Inside the body, pulse across the view even when looking away from the chest.
-          const reach = 1.5 * Math.hypot(1 / projector.sx, 1 / projector.sy);
-          warbleSeen.push([0, 0, reach, thump * .55]);
+          warbleSeen.push(chestPulse(projector.sy, thump));
         } else {
           const a = (me.yaw || 0) * Math.PI / 180;
           const at = projector.project(me.x + Math.sin(a) * .22, me.y - .42, me.z + Math.cos(a) * .22, .05);
-          if (at && Math.abs(at.x) < 1.6 && at.y > -2.6 && at.y < 1.6)
-            warbleSeen.push([at.x, Math.max(at.y, -1.9), Math.min(1.1, .5 / Math.max(at.depth, .1)), thump]);
+          if (at && Math.abs(at.x) < 1.6 && at.y > -2.6 && at.y < 1.6) {
+            const y = Math.max(at.y, -1.9);
+            const safe = (Math.hypot(at.x,y)-.32)/Math.max(Math.abs(projector.sx),Math.abs(projector.sy));
+            if (safe > 0) warbleSeen.push([at.x,y,Math.min(safe,1.1,.5/Math.max(at.depth,.1)),thump]);
+          }
         }
       }
     }

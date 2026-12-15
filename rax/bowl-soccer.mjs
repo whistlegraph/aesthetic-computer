@@ -73,11 +73,9 @@ export function createBowlSoccer(match) {
       if (phase === 'ready') return false;
       age++;
       if (phase === 'countdown') {
-        if (age >= SCHEME_LEAD - ticks(.4)) change('open');
-      } else if (phase === 'open') {
         if (age === 1) cue = 'open';
-        opening = ease(age / ticks(.4));
-        if (opening === 1) { change('pop'); cue = 'pop'; }
+        opening = ease(Math.min(1,age / ticks(.22)));
+        if (age >= SCHEME_LEAD) { change('pop'); cue = 'pop'; }
       } else if (phase === 'pop') {
         const d = depth + 9 * age * DT;
         ball.x = x+s*d;

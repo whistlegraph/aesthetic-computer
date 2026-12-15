@@ -12,7 +12,7 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   browser = await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined,
-    args:['--enable-unsafe-swiftshader']});
+    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   const page = await browser.newPage({viewport:{width:640,height:360}});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -37,6 +37,26 @@ try {
     if(process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+mode+'.png'});
     assert.equal(await page.evaluate(()=>raxDebug().seat),-1);
   }
+  await page.route('**/prompt*',route=>route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
+  await page.evaluate(()=>{
+    window.dings=0;
+    window.pans=[];
+    const pan=AudioContext.prototype.createStereoPanner;
+    AudioContext.prototype.createStereoPanner=function(){
+      const node=pan.call(this);
+      pans.push(node);
+      return node;
+    };
+    const ding=raxSfx.promptDing.bind(raxSfx);
+    raxSfx.promptDing=()=>{ dings++; ding(); };
+    Object.assign(pad.buttons[9],{pressed:true,value:1});
+  });
+  await page.waitForFunction(()=>raxDebug().startProgress>.18 && raxDebug().startProgress<1);
+  if(process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+'hold.png'});
+  await page.waitForFunction(()=>history.state?.raxPrompt);
+  assert.equal(await page.evaluate(()=>dings),1);
+  assert.ok(await page.evaluate(()=>pans.some(node=>node.pan.value<-.8)));
+  await page.evaluate(()=>Object.assign(pad.buttons[9],{pressed:false,value:0}));
   assert.deepEqual(errors,[]);
   console.log('Golden eye title, scan, back, watch and reopen passed.');
 } finally {

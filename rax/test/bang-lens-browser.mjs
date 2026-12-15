@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
+import { chestPulse } from '../gait.mjs';
 import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 const app = createRaxServer({guests:true});
@@ -72,6 +73,10 @@ try {
     const earFrame = async warble => PNG.sync.read(Buffer.from((await page.evaluate(w =>
       window.picture({depth:6,warble:w}), warble)).split(',')[1],'base64'));
     const silent = await earFrame([]);
+    const pulse = await earFrame([chestPulse(1,1)]);
+    const centerEnd = 4*128*70;
+    assert.deepEqual(pulse.data.subarray(0,centerEnd),silent.data.subarray(0,centerEnd),backend+' clear center');
+    assert(!pulse.data.subarray(centerEnd).equals(silent.data.subarray(centerEnd)),backend+' chest pulse');
     for (const side of [-1,1]) {
       const loud = await earFrame([[side*.8,0,.7,1]]);
       let moved=0;

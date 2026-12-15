@@ -1916,6 +1916,29 @@ let gate = null;
 // 📱 Signed out and looking on, a phone can sign this tab in (pair-desk.mjs).
 const pairDesk = createPairDesk();
 let gamepad;
+// FF1 can lose persistent storage during a refresh. Keep the two halves
+// together in the current seat's tab. Never combine two different owners.
+function tvProfile() {
+  let owner, grant;
+  try {
+    owner = localStorage.getItem('rax-owner');
+    grant = localStorage.getItem('rax:tv-grant');
+  } catch {}
+  if (owner && grant) return {owner, grant};
+  if (ff1Player) try {
+    const saved = JSON.parse(sessionStorage.getItem('rax:tv-profile'));
+    if (saved?.owner && (!owner || owner === saved.owner)) return saved;
+  } catch {}
+  return {owner, grant};
+}
+function keepTV(owner,grant) {
+  if (!owner || !/^[a-f0-9]{64}$/.test(grant || '')) return;
+  try { sessionStorage.setItem('rax:tv-profile',JSON.stringify({owner,grant})); } catch {}
+  try {
+    localStorage.setItem('rax-owner',owner);
+    localStorage.setItem('rax:tv-grant',grant);
+  } catch {}
+}
 let guestLogin = 'title', guestPair = null;
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
 let members = [], roomSpectators = 0;
@@ -2774,7 +2797,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
-    ghostOf, guestMode, guestLogin, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    ghostOf, guestMode, guestLogin, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -3038,8 +3061,7 @@ function warmUp(to) {
     if (type === 'welcome') {
       // Say who is at the door now, so the step in has nothing to wait for.
       entry.ready = true;
-      let token;
-      try { token = localStorage.getItem('rax-owner'); } catch {}
+      const token = tvProfile().owner;
       if (token) entry.socket.send(JSON.stringify({ type: 'identity', token, ...(ff1Player && { surface: 'ff1', where: secondPlayer ? 'pad' : window.top !== window ? 'framed' : 'top' }) }));
       if (accountExpected()) void accountToken().then((accessToken) => {
         if (accessToken && warm.get(to) === entry && entry.socket.readyState === WebSocket.OPEN) entry.socket.send(JSON.stringify({ type: 'account', accessToken }));
@@ -3450,10 +3472,7 @@ function connect(adopt = null) {
       configureDiagnostics(data.diagnostics === true);
       logNet(seat >= 0 ? `joined as player ${seat + 1}` : account ? 'signing in' : 'joined as a spectator', { good: true });
       if (data.joinURL) joinURL = data.joinURL;
-      let token;
-      try {
-        token = localStorage.getItem('rax-owner');
-      } catch {}
+      const token = tvProfile().owner;
       send({ type: 'identity', token, ...(ff1Player && { surface: 'ff1', where: secondPlayer ? 'pad' : window.top !== window ? 'framed' : 'top' }) });
       void (async () => {
         let accessToken = await (account || accountToken());
@@ -3674,16 +3693,21 @@ function connect(adopt = null) {
     const tvSocket = ff1Player && socket === ws && socket.url.startsWith('wss://') &&
       ['rax.ac', 'aesthetic.computer'].includes(new URL(socket.url).hostname.replace(/^p[2-4]\.rax\.ac$/, 'rax.ac')); // (🧵 a view apart is at p2, p3 or p4.rax.ac)
     if (tvSocket && data.type === 'remember-tv' && /^[a-f0-9]{64}$/.test(data.grant))
-      try { localStorage.setItem('rax:tv-grant', data.grant); } catch {}
+      keepTV(socket.tvOwner, data.grant);
     if (tvSocket && data.type === 'forget-tv') {
       try { localStorage.removeItem('rax:tv-grant'); } catch {}
+      try { sessionStorage.removeItem('rax:tv-profile'); } catch {}
       if (data.reload) location.reload();
     }
     if (data.type === 'identity') {
-      if (tvSocket) try {
-        const grant = localStorage.getItem('rax:tv-grant');
-        if (grant) send({ type: 'resume-tv', grant });
-      } catch {}
+      if (tvSocket) {
+        socket.tvOwner = data.token;
+        const profile = tvProfile();
+        if (profile.owner === data.token && profile.grant) {
+          keepTV(data.token,profile.grant);
+          send({ type: 'resume-tv', grant:profile.grant });
+        }
+      }
       socket.audienceIdentified = true;
       owner = data.owner;
       prompt.busy = seat >= 0 && jobs.filter((j) => j.owner === owner).length >= 3;
@@ -4295,7 +4319,7 @@ function submitPrompt(gesture = true) {
   // 🎨 `pad blue`, `pad robot white`, `pad off`: the colour of the pad in this view's hand, said once and kept (pad-colour.mjs; 2026-12-06, @jeffrey: a pad does not say its own).
   { const colour = controller.id ? padCommand(prompt.text) : null; if (colour) { if (selfMember?.handle && ws?.readyState === WebSocket.OPEN) { ownPadColour = colourOf(colour.said); send({ type: 'pad-colour', colour: ownPadColour }); } else setPadColour({ id: controller.id, index: controller.index }, colour.said); prompt.text = ''; sfx.ringPick(3); return true; } }
   if (ff1Player && prompt.text.trim().toLowerCase() === 'forget tv') {
-    const grant = localStorage.getItem('rax:tv-grant');
+    const grant = tvProfile().grant;
     if (grant && ws?.readyState === WebSocket.OPEN && ['rax.ac', 'aesthetic.computer'].includes(new URL(ws.url).hostname.replace(/^p[2-4]\.rax\.ac$/, 'rax.ac'))) {
       send({ type: 'forget-tv', grant });
       prompt.text = '';
@@ -6383,7 +6407,7 @@ const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares acros
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
 let billboardAsked = false;
 let screamStep = -1; // 😱 the last sixteenth a falling body's scream sounded on
-let holdMeter = null, holdStep = -1, throwHint = null;
+let startProgress = 0, holdMeter = null, holdStep = -1, throwHint = null;
 // 🧱 The build prompt, from the keys (G): for a thing of yours that is aimed at, or for a new one.
 function beginBuild() {
   if (!buildBodyReady()) return;
@@ -7070,7 +7094,7 @@ function step(now, xr) {
     }
   }
   const sticksNow = sheetOpen && !!(gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY);
-  if ((!sfx.ready && sticksNow && !sticksMoving) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
+  if ((!sfx.ready && ((sticksNow && !sticksMoving) || (gamepad.startHeld && holds.start.since == null))) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
   sticksMoving = sticksNow;
   if (!guestInBowl() || !controller.id || !sheetOpen) guestLogin = 'title';
   else if (guestPair && !guestPair.userCode && !typing() && !radial.open && !down && !xr && !film) {
@@ -7085,8 +7109,12 @@ function step(now, xr) {
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
   // Tapping Start opens wrist history. Holding it leaves for the prompt.
   {
-    const h = padHold('to prompt', holds.start, gamepad.startHeld, HOLD_MS.leave);
-    if (h.fired) leave();
+    const h = holdTap(holds.start, gamepad.startHeld, now, HOLD_MS.leave);
+    startProgress = h.since == null ? +h.fired : (now-h.since)/HOLD_MS.leave;
+    if (h.fired) {
+      if (sheetOpen && !blueprint) sfx.promptDing();
+      leave();
+    }
     else if (gamepad.start && h.tap && !dock && !prompt.open && !radial.open) { toggleWristPage('history'); }
   }
   const riding = seat >= 0 && hasCar() && inCar(player);
@@ -8791,6 +8819,7 @@ function step(now, xr) {
     wristPreview: wristEntry ? clamp((now - wristEntry.at) / HOLD_MS.wrist, 0.02, 1) : 0,
     decks: watches.seats(now),
     replayPass: replayPass ? replayPass.n : 0,
+    startProgress,
     hold: prompt.open ? null : holdMeter,
     throwHint: prompt.open ? null : throwHint,
     debugHold, densityHeld: gamepad.densityHeld,

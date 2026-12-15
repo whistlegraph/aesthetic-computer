@@ -15,14 +15,15 @@ const grin = [
   '..#######..',
   '....###....',
 ];
-function mark(quad, project, ink, rows = letter) {
+function mark(quad, project, ink, rows = letter, outline = 0) {
   const at = (x,y) => {
     const v = rows.length/2-y;
     return project(x-rows[0].length/2+(rows===letter ? .15*v : 0),v);
   };
   rows.forEach((row,y) => {
     for (let x=0; x<row.length; x++) if (row[x]!=='.')
-      quad(at(x,y),at(x+1,y),at(x+1,y+1),at(x,y+1),row[x]==='o' ? mint : ink);
+      quad(at(x-outline,y-outline),at(x+1+outline,y-outline),
+        at(x+1+outline,y+1+outline),at(x-outline,y+1+outline),outline ? plum : row[x]==='o' ? mint : ink);
   });
 }
 
@@ -68,33 +69,37 @@ export function raxBall(shellKey,paintingKey) {
       };
       for (let q=0; q<4; q++) for (let j=0; j<inks.length; j++) {
         const u=q+cuts[j], v=q+cuts[j+1];
-        const print = side<0 && paintingKey!=null;
+        const print = paintingKey!=null;
         tri(at(0,u),at(rings[1],u),at(rings[1],v),print ? 0xffffff : plum);
         for (let k=1; k<rings.length-1; k++) {
           const a=rings[k], b=rings[k+1];
-          quad(at(a,u),at(b,u),at(b,v),at(a,v),print && k<4 ? 0xffffff : cap[k] ?? inks[j]);
+          quad(at(a,u),at(b,u),at(b,v),at(a,v),print ? 0xffffff : cap[k] ?? inks[j]);
         }
       }
       // The smile faces into the bowl when the hatch opens.
       if (side<0 && paintingKey!=null) continue;
       const pixel = side>0 ? .083 : .098;
-      mark(quad,(h,v) => {
+      const project = lift => (h,v) => {
         const y=v*pixel, z=-side*h*pixel;
-        return [side*r*Math.sqrt(1.015-y*y-z*z),r*y,r*z];
-      },citrus,side>0 ? grin : letter);
+        return [side*r*Math.sqrt(lift-y*y-z*z),r*y,r*z];
+      };
+      if (paintingKey!=null) mark(quad,project(1.011),plum,grin,.22);
+      mark(quad,project(paintingKey!=null ? 1.023 : 1.015),citrus,side>0 ? grin : letter);
     }
   });
   if (shellKey!=null) {
     const skin = new Float32Array(mesh.length/18*SKIN_FLOATS);
     for (let n=0,o=0;n<mesh.length;n+=18,o+=SKIN_FLOATS) {
-      const print = paintingKey!=null && Math.max(mesh[n],mesh[n+6],mesh[n+12]) < -.84*r;
+      const print = paintingKey!=null && mesh[n+3]===1 && mesh[n+4]===1 && mesh[n+5]===1;
       skin[o] = print ? paintingKey : shellKey;
       // -64 identifies rubber in both lenses. The integer offset drops
       // out of the repeating texture lookup and its screen derivatives.
       for (let j=0;j<3;j++) {
         const i=n+6*j, y=mesh[i+1]/r, z=mesh[i+2]/r;
         const angle=Math.acos(Math.min(1,Math.abs(mesh[i])/r));
-        const scale=print ? .49/Math.sin(.56) : Math.max(.91,angle/(Math.max(.00001,Math.hypot(y,z))*1.1));
+        // Mirror the painting at the equator so every shared edge samples
+        // the same pixels, including where the two hemispheres meet.
+        const scale=print ? .498*angle/(half*Math.max(.00001,Math.hypot(y,z))) : Math.max(.91,angle/(Math.max(.00001,Math.hypot(y,z))*1.1));
         skin[o+1+2*j] = -64+.5+z*scale;
         skin[o+2+2*j] = -64+.5-y*scale;
       }
@@ -166,26 +171,59 @@ export function stoneSocket({quad}) {
 }
 
 export function stoneCover(texture) {
-  const lid = model(({quad,tri}) => {
+  const lid = model(({quad}) => {
     band(quad,rim(.951,-.073),rim(.89,-.015),0x766960,texture);
     band(quad,rim(.89,-.015),rim(.56,face,true),[0x948b82,0x948b82,0xaaa08e,0xaaa08e],texture);
-    band(quad,rim(.56,face,true),rim(0,face,true),0xaaa08e,texture);
-    // Set the same smiling shell into the stone as a shallow relief.
-    // Turn it slightly to show the swept bands beside the face.
-    const shell = rollingBall(raxBall())({x:0,y:0,z:0,vx:1},.35*BALL.r,
-      {x:1,y:0,z:0},{x:.6,y:.8,z:0},1);
-    const point = n => wallPoint(center-shell[n+1]*1.25,face+.005+shell[n]*.12,shell[n+2]*1.25);
-    const ink = n => {
-      const byte = k => Math.min(255,Math.round(shell[n+k]*255));
-      return (byte(3)<<16) | (byte(4)<<8) | byte(5);
+    // Cut a V into the cap. The lip stays flush with the stone, including
+    // the mouth and two eye cuts inside the ring.
+    const outer = rim(.56,face,true);
+    const rays = [];
+    outer.forEach((p,i)=>{
+      const next = outer[(i+1)%outer.length];
+      const steps = Math.ceil(Math.hypot(...p.map((v,j)=>v-next[j]))/.045);
+      for (let k=0;k<steps;k++) {
+        const pt = p.map((v,j)=>v+(next[j]-v)*k/steps);
+        const u = (pt[0]-x)*c-(pt[1]-y)*s-center;
+        rays.push({pt,a:Math.atan2(pt[2]-z,u)});
+      }
+    });
+    const ring = (r,cut=()=>0)=>rays.map(({a})=>
+      wallPoint(center+r*Math.cos(a),face-cut(a),r*Math.sin(a)));
+    const stone=0xaaa08e, dark=0x40342d;
+    const bevel = (a,b,base) => {
+      for (let i=0;i<a.length;i++) {
+        const j=(i+1)%a.length;
+        const depth=p=>face-((p[0]-x)*s+(p[1]-y)*c);
+        const shade=p=>depth(p)>.005 ? dark : base;
+        const pts=[a[i],a[j],b[j],b[i]];
+        quad(...pts,pts.map(shade),texture==null ? null : {texture,uv:pts.map(([,y,z])=>[y/1.7,z/1.7])});
+      }
     };
-    for (let n=0; n<shell.length; n+=18) {
-      if (Math.max(shell[n],shell[n+6],shell[n+12])<=0) continue;
-      tri(point(n),point(n+6),point(n+12),[ink(n),ink(n+6),ink(n+12)]);
+    const seams = shift=>a=>Math.abs(Math.cos(2*a+shift))<.16 ? .028 : 0;
+    const smile = a=>Math.abs(a)<1.13 ? .039 : 0;
+    const eyes = a=>Math.abs(Math.abs(a)-2.31)<.18 ? .04 : 0;
+    let prev = rays.map(r=>r.pt);
+    for (const [r,cut,ink=stone] of [[.414],[.385,()=>.043,0xd5c4a3],[.364,()=>.043],[.34,seams(0),0x827365],[.311,seams(.14)],[.29,seams(.31)],
+      [.265],[.237,smile],[.212,smile],[.19],[.163,eyes],[.11,eyes],[.084],[0]]) {
+      const next = ring(r,cut);
+      bevel(prev,next,ink);
+      prev=next;
     }
   });
   const ends=edge.map(p=>p[2]), travel=Math.max(...ends)-Math.min(...ends)+.05;
-  return (draw,panels) => {
+  return (draw,panels,t) => {
+    if (t>=0 && t<.76 && ['pop','play'].includes(panels?.phase)) {
+      const scraps = model(({quad})=>{
+        for (let i=0;i<36;i++) {
+          const a=i*2.39996, reach=.32+(1+i%5*.59)*t;
+          const d=t*(3+i%7*.75), u=center+reach*Math.cos(a)-t*2+4.9*t*t, v=reach*Math.sin(a);
+          const width=.044*(1-t/.76), spin=a+t*(10+i%9);
+          const point=(h,k)=>wallPoint(u+h*width*Math.cos(spin),d+h*width*Math.sin(spin),v+k*width*.59);
+          quad(point(-1,-1),point(1,-1),point(1,1),point(-1,1),[mint,citrus,flame,0xff7dbf,0xffffff][i%5]);
+        }
+      });
+      draw(scraps,0,0,0);
+    }
     const open=panels?.serve || 0;
     if (open<1) {
       const recess=Math.min(1,open*4)*.98;

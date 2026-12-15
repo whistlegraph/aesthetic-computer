@@ -58,7 +58,7 @@ try {
   });
   const checkGuide = ({box, handle, vitals}) => {
     assert.ok(handle && box.x >= handle.x + handle.w, 'the donkey clears the right edge of the handle');
-    if (vitals) assert.ok(vitals.x >= box.x + box.w, 'the vitals clear the ears');
+    if (vitals) assert.ok(vitals.x + vitals.w <= box.x, 'braincells and pulse sit left of the guide');
   };
   const linked = await wait(badge);
   checkGuide(linked);

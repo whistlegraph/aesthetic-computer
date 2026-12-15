@@ -453,7 +453,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
   - Pad: the left stick moves, the right stick looks, LT aims, RT fires, A jumps.
   - Keys: W A S D moves, Space jumps, hold Alt to walk or C to duck, Escape goes back.
   - Mouse: the mouse looks, the left button fires, the right button aims.
-- R2. X drops once per press. Removing an object with B or leaving with START requires a hold with a meter.
+- R2. X drops once per press. Holding B to remove an object fills the central meter. Holding START fills its upper-left badge and plays a left-panned ding when the prompt opens.
 - R3. Each binding that a legend shows MUST be read by code. Each binding that code reads MUST be in this file.
 - R4. An analog control MUST stay analog. LT gives a zoom in proportion. The left stick gives a pace in proportion.
 - R5. A tap and a hold of one button MUST NOT have opposite results. The hold is the stronger form of the tap, or the tap does nothing.

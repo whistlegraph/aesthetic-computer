@@ -2223,10 +2223,15 @@ export class Sfx {
       this.voice(370, .085, {place, volume:.025 + .04*hit, slide:.56});
       this.voice(1250, .032, {place, volume:.015 + .035*hit, slide:.28});
     } else if (cue === 'open') {
-      this.voice(110, .36, {place, volume:.05, slide:2.3});
+      this.noise(.24,{place,volume:.085,from:680,to:140});
+      this.voice(105,.29,{place,volume:.13,slide:.48,type:'sine'});
     } else if (cue === 'pop') {
-      this.voice(106, .17, {place, volume:.14, slide:.52, type:'sine'});
-      this.voice(190, .21, {place, volume:.12, slide:3.8, type:'sine'});
+      // Air, a low brass swell and the slower decay of the struck rim.
+      this.noise(.38,{place,volume:.11,from:3600,to:330});
+      this.voice(136,.19,{place,volume:.17,slide:.42,type:'sine'});
+      this.voice(73.42,1.25,{place,volume:.14,attack:.055,hold:.16,type:'triangle'});
+      for (const [hz,volume,duration] of [[146.8,.09,1.7],[220.3,.054,1.32],[343,.041,1.85],[557,.027,.92]])
+        this.voice(hz,duration,{place,volume,slide:.983,type:'sine',attack:.009});
     } else if (cue === 'net') {
       this.voice(450, .28, {place, volume:.095, slide:.16});
     } else if (cue === 'goal') {
@@ -2422,6 +2427,10 @@ export class Sfx {
       this.voice(hz * .84, tail * .8, {type:'sine', slide:floor/hz, sweep:sweep * .8, attack, volume:(.044 + .028 * drive) * fade, at:dub, place});
     }
     if (inhale && effort > 0.15) this.wet(this.positionedOutput(place), this.audio.currentTime, 0.48, { from: 760, to: 1280, q: 0.6, volume: 0.018 * effort * fade, attack: 0.14 });
+  }
+  promptDing() {
+    this.voice(784,.32,{pan:-.85,volume:.055,type:'sine',attack:.004,hold:.035});
+    this.voice(1568,.19,{pan:-.85,volume:.022,type:'sine',at:.015});
   }
   ringMove(slot) {
     this.voice(note(slot), 0.035, { volume: 0.012, type: 'sine' });

@@ -453,3 +453,9 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base, 
   });
   return { base, legs };
 }
+
+// Lens distance divides each axis by its projection scale. This keeps the
+// chest pulse below y=-.48 at every aspect ratio and zoom.
+export function chestPulse(sy, strength) {
+  return [0, -1.02, .54 / Math.abs(sy), strength * .62];
+}
