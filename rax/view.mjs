@@ -3008,6 +3008,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let aspect = 1,
     pixelScale = 1,
     paperLeft = 0, paperRight = 0, paperTop = 0, paperBottom = 0,
+    paperRightCells = 0, paperBottomCells = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
   let guestTitleMesh;
@@ -3082,9 +3083,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         rows = Math.ceil((innerHeight - top) / p);
       paperTop = Math.round((grid.top - top) / p);
       paperLeft = Math.round((grid.left - left) / p);
-      paperRight = Number.isFinite(grid.width) ? cols - paperLeft - Math.round(grid.width * paperPixel / p) : 0;
-      paperBottom = Number.isFinite(grid.height)
-        ? rows - paperTop - Math.round(grid.height * paperPixel / p) : 0;
+      paperRight = Math.round(paperRightCells * paperPixel / p);
+      paperBottom = Math.round(paperBottomCells * paperPixel / p);
       Object.assign(canvas.style, {
         position: 'absolute',
         left: `${left}px`,
@@ -12513,7 +12513,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (JSON.stringify(next) === JSON.stringify(grid)) return;
       if (grid && next && next.pixel !== grid.pixel && !paperParked) showDensity();
       grid = next;
-      if (!grid) canvas.style.cssText = '';
+      if (grid) {
+        // Prompt pauses during play. Measure its margins once so resizing the
+        // window doesn't turn the change in viewport size into HUD padding.
+        const margin = (extent, start, cells) => Number.isFinite(cells)
+          ? Math.ceil((extent - start) / grid.pixel) - cells : 0;
+        paperRightCells = margin(innerWidth, grid.left, grid.width);
+        paperBottomCells = margin(innerHeight, grid.top, grid.height);
+      } else canvas.style.cssText = '';
       resize();
     },
     // The camera's eye and the unit ray through a CSS point on the canvas,

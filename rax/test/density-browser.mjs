@@ -119,6 +119,22 @@ try {
   await zoom(frame);
   assert.deepEqual(await page.evaluate(() => steps), [1, -1, -1, 0, 0]);
   await check(frame, 240, false);
+  // Slab retiles the live game while the prompt is paused. No new grid
+  // arrives until the prompt wakes or the player changes density.
+  const margins = () => frame.evaluate(() => {
+    const { grid, hudInset, hudRegions } = document.querySelector('#game').raxStats;
+    const portrait = hudRegions.find(r => r.id === 'portrait');
+    return { right: hudInset.x, bottom: grid.height - portrait.y - portrait.h };
+  });
+  const initial = await margins();
+  for (const [width, height] of [[702, 388], [465, 388], [465, 267], [480, 300]]) {
+    await page.setViewportSize({ width, height });
+    await frame.waitForFunction(([cols, rows]) => {
+      const grid = document.querySelector('#game').raxStats.grid;
+      return grid.width === cols && grid.height === rows;
+    }, [Math.ceil(width / 2), Math.ceil(height / 2)]);
+    assert.deepEqual(await margins(), initial, `HUD follows the ${width} × ${height} tile`);
+  }
   await page.evaluate(() => { pixel = 3; grid(); });
   await check(frame, 160);
   assert.deepEqual(errors, []);
@@ -153,13 +169,19 @@ try {
       say('ready', laid(density));
     </script>` }));
   const width = w => own.waitForFunction(w => document.querySelector('#game')?.raxStats?.grid.width === w, w);
+  const openPrompt = async () => {
+    await own.keyboard.press('Escape');
+    // The iframe can be visible before its document has loaded after a reload.
+    await own.waitForFunction(() => {
+      const frame = document.querySelector('iframe[name=rax-prompt]');
+      return frame?.style.visibility === 'visible' && frame.contentWindow?.words?.length > 0;
+    });
+    return own.frame({ name: 'rax-prompt' });
+  };
   await own.goto(base + '/rax/?debug&smooth=0');
   await width(240);
   await own.waitForFunction(() => window.raxDebug?.().alive);
-  await own.keyboard.press('Escape');
-  await own.waitForFunction(() => document.querySelector('iframe[name=rax-prompt]')?.style.visibility === 'visible');
-  const over = own.frame({ name: 'rax-prompt' });
-  await over.waitForFunction(() => window.words?.length > 0);
+  const over = await openPrompt();
   assert.equal(await over.evaluate(() => loadedAt), 2, 'the prompt loads at rax\'s density');
   await width(240);
   await over.evaluate(() => change(3));
@@ -178,10 +200,7 @@ try {
   await own.reload();
   await width(120);
   await own.waitForFunction(() => window.raxDebug?.().alive);
-  await own.keyboard.press('Escape');
-  await own.waitForFunction(() => document.querySelector('iframe[name=rax-prompt]')?.style.visibility === 'visible');
-  const again = own.frame({ name: 'rax-prompt' });
-  await again.waitForFunction(() => window.words?.length > 0);
+  const again = await openPrompt();
   assert.equal(await again.evaluate(() => loadedAt), 4, 'a reload keeps the one density');
   await width(120);
   assert.deepEqual(ownErrors, []);
