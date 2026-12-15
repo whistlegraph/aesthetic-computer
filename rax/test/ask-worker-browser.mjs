@@ -73,7 +73,7 @@ try {
   await page.addInitScript(({token,usePad}) => {
     if (window !== top || location.protocol !== 'http:') return;
     window.acTOKEN = token;
-    localStorage.setItem('ac-density','2');
+    sessionStorage.setItem('ac-density','2');
     if (!usePad) return;
     window.pad = {id:'Xbox Wireless Controller',mapping:'standard',connected:true,index:0,
       axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};

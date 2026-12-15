@@ -23,7 +23,7 @@ try {
   const page = await browser.newPage({viewport:{width:1080,height:720}});
   // Use the Linux app's normal pixel size on software-rendered test hosts.
   if (process.platform === 'linux') await page.addInitScript(() => {
-    if (window === top) localStorage.setItem('ac-density','2');
+    if (window === top) sessionStorage.setItem('ac-density','2');
   });
   const errors = [], files = [];
   page.on('pageerror', e => errors.push(e.message));

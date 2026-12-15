@@ -128,7 +128,7 @@ try {
   assert.deepEqual(result.splitSize, [128,128,128]);
   await page.unroute('**/client.mjs*');
   await page.addInitScript(() => {
-    localStorage.setItem('ac-density', '3');
+    sessionStorage.setItem('ac-density', '3');
     window.pad = { id:'Xbox test pad', index:0, connected:true, mapping:'standard', axes:[0,0,0,0],
       buttons:Array.from({length:17}, () => ({pressed:false,value:0})) };
     Object.defineProperty(navigator, 'getGamepads', {value: () => [window.pad]});

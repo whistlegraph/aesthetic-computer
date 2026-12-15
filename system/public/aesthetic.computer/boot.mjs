@@ -1,4 +1,5 @@
 import { createBootDiagnostics } from "./lib/boot-diagnostics.mjs";
+import { savedPixelDensity, savePixelDensity } from "./lib/pixel-density.mjs";
 import { createSignupCanvas } from "./lib/signup-canvas.mjs";
 import { createOnboardingAudio } from "./lib/onboarding-audio.mjs";
 import { createSignupFlow } from "./lib/signup-flow.mjs";
@@ -1449,26 +1450,14 @@ const desktop = urlQuery.desktop === true;
 // FF1/display device mode - auto-enables audio, combines tv+nogap+noauth
 const deviceMode = urlQuery.device === true;
 
-// Check for density parameter with localStorage persistence
-// In device mode, DON'T persist to localStorage (device has its own density setting)
-const densityParam = params.get("density");
+// A URL override lasts for this tab. Device mode has its own setting.
+const densityParam = parseFloat(params.get("density"));
 let density;
-
-if (densityParam) {
-  // URL parameter provided - use it
-  density = parseFloat(densityParam);
-  // Only persist to localStorage if NOT in device mode
-  if (!deviceMode) {
-    try { sessionStorage.setItem("ac-density", density.toString()); } catch {}
-  }
-} else {
-  // Density is per window: a reload keeps it, a new window starts at the
-  // platform default (localStorage carried one window's ⌘± into every other).
-  if (!deviceMode) {
-    let savedDensity = null;
-    try { savedDensity = sessionStorage.getItem("ac-density"); } catch {}
-    density = savedDensity ? parseFloat(savedDensity) : undefined;
-  }
+if (Number.isFinite(densityParam) && densityParam > 0) {
+  density = densityParam;
+  if (!deviceMode) savePixelDensity(density);
+} else if (!deviceMode) {
+  density = savedPixelDensity() ?? undefined;
 }
 
 // Check for zoom parameter (device/navigator zoom level) with localStorage persistence

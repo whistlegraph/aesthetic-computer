@@ -44,7 +44,7 @@ try {
   const page = await browser.newPage({deviceScaleFactor:2});
   const errors = [];
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
-  await page.addInitScript(() => localStorage.setItem('ac-density','2'));
+  await page.addInitScript(() => sessionStorage.setItem('ac-density','2'));
   await page.route('**/client.mjs*', r => r.fulfill({contentType:'application/javascript', body:probe}));
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/?invite&grain=0');
   await page.waitForFunction(() => window.frame);

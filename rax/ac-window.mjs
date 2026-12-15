@@ -52,21 +52,11 @@ function canRead() {
 }
 const addressOf = (piece) => globalThis.raxWindowURL?.(piece) || `/${piece}`;
 
-// The frame's size on the page: so many CSS pixels that AC, at the density it
-// will choose (bios.mjs: the one saved, or 1 at a desk and 2 in a hand),
-// makes a canvas of the panel's own grid, and its letters come over whole.
-function density() {
-  let saved = 0;
-  try { saved = parseFloat(localStorage.getItem('ac-density')); } catch {}
-  const ua = navigator.userAgent, handheld = /Mobi|Android|iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  return saved > 0 ? saved : handheld ? 2 : 1;
-}
-
 // 🖼️ The page in a frame, behind everything and clear, taking no pointer. It
 // is laid out and painted (a frame that is not is put to sleep by the
 // browser), so its loop runs and it can hold the keyboard.
-function openFrame(def) {
-  const k = density(), frame = document.createElement('iframe');
+function openFrame(def, k) {
+  const frame = document.createElement('iframe');
   frame.dataset.raxWindow = def.id; // 🔁 lib/rax-sheet.mjs reads this: a page in a window opens no world of its own
   frame.title = def.piece;
   frame.tabIndex = -1;
@@ -90,7 +80,7 @@ const isRax = (path) => /^\/(rax|botbop)([/~?]|$)/.test(path);
 // when it was left out (@jeffrey: "lets remove that and do a standard 'glass
 // mirror'"). The glass in the bowl is drawn on the card instead: glass.mjs.)
 
-function createWindow(def, { leave }) {
+function createWindow(def, { leave, density }) {
   const pen = new OffscreenCanvas(def.cols, def.rows).getContext('2d', { willReadFrequently: true });
   let frame = null, shotAt = -Infinity, seen = false, said = [], saidUntil = 0, inside = false, tookKeys = null;
   const down = new Set();
@@ -114,7 +104,7 @@ function createWindow(def, { leave }) {
 
   function open() {
     if (frame) return;
-    frame = openFrame(def);
+    frame = openFrame(def, density());
     frame.inert = !inside; // (a page takes the keyboard for itself as it loads, the prompt for one: not until it is stepped in to)
     frame.addEventListener('load', () => { listen(); if (inside) hold(); });
     seen = false;
@@ -241,9 +231,9 @@ function createWindow(def, { leave }) {
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // 🪟 The page's windows, on its panels. `leave` is called when Escape is pressed in a window's page: the eye comes out. Each frame the page says where it is: `tick({ room, at, inside, now })`, `at` the body or the drone, `inside` the id of what the eye has gone in to (`panel:…`) or null.
-export function acWindows(panels, { leave = () => {} } = {}) {
+export function acWindows(panels, { leave = () => {}, density = () => 1 } = {}) {
   const all = AC_WINDOWS.map((def) => {
-    const win = createWindow(def, { leave });
+    const win = createWindow(def, { leave, density });
     win.panel = panels.mount({ ...def, label: def.piece, piece: win.piece, deep: 0.08 });
     win.panel.hidden = true;
     win.nearAt = -Infinity;

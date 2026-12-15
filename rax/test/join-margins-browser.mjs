@@ -39,7 +39,7 @@ try {
   for(const [name,width,height,dpr,density,host] of [
     ['retina',1404,390,2,2.5,false],['laptop',1280,800,1,2,false],['embedded',1152,680,2,2,true],['touch',720,560,1,1,false]]) {
     const page=await browser.newPage({ viewport:{width,height},deviceScaleFactor:dpr,hasTouch:name==='touch' });
-    await page.addInitScript(v=>localStorage.setItem('ac-density',String(v)),density);
+    await page.addInitScript(v=>sessionStorage.setItem('ac-density',String(v)),density);
     await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:fixture}));
     await page.goto('http://127.0.0.1:'+app.server.address().port+'/?invite&grain=0&lens=0');
     await page.waitForFunction(()=>window.frame);

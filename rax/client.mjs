@@ -340,7 +340,7 @@ let dial = { text: '', at: 0 };
 // PAD_MS after one of those (or goes at once on `go`).
 const PAD_MS = 5000;
 const panels = createPanels();
-const acWin = acWindows(panels, { leave: () => comeOut() }); // 🪟 ac-window.mjs: its own frames, told to nobody
+const acWin = acWindows(panels, { leave: () => comeOut(), density: view.densityNow }); // 🪟 ac-window.mjs: its own frames, told to nobody
 const carPad = panels.mount({
   id: 'car-pad', label: 'elevator keypad', piece: keypad, ...CAR_PAD,
   host: {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
@@ -8,13 +9,17 @@ await app.ready;
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
 const base = 'http://127.0.0.1:' + app.server.address().port;
-const browser = await chromium.launch({ args: process.env.RAX_GPU ? ['--enable-unsafe-webgpu'] : ['--disable-webgl'] });
+const browser = await chromium.launch({
+  ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}),
+  args: process.env.RAX_GPU ? ['--enable-unsafe-webgpu'] : ['--disable-webgl'],
+});
 try {
   const page = await browser.newPage({ viewport: { width: 480, height: 300 } });
   const errors = [];
   page.setDefaultTimeout(20000);
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   await page.addInitScript(gpu => {
+    if (window !== top && !location.search.includes('embed=prompt')) return;
     localStorage.setItem('ac:fps-hud', '1');
     if (!gpu) Object.defineProperty(navigator, 'gpu', { value: undefined });
     window.acTOKEN = 'density-test';
@@ -25,7 +30,7 @@ try {
     return stats?.grid.width === width && stats.hudRegions?.some(r => r.id === 'density') === visible;
   }, [width, visible]);
   const zoom = async frame => {
-    await frame.waitForFunction(() => window.raxDebug?.().alive && window.raxDebug().orbitMix === 0);
+    await frame.waitForFunction(() => window.raxDebug?.().alive && window.raxDebug().sheetOpen && window.raxDebug().orbitMix === 0 && document.hasFocus());
     console.log('Renderer', await frame.evaluate(() => document.querySelector('#game').raxStats.backend));
     await page.keyboard.down('w');
     await page.keyboard.down('Control');
@@ -87,7 +92,7 @@ try {
   await check(page, 160);
   await prompt.evaluate(() => sheet('show'));
   await check(page, 160);
-  assert.equal(await page.evaluate(() => localStorage.getItem('ac-density')), '3', 'the app keeps the prompt\'s change');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('ac-density')), '3', 'the app keeps the prompt\'s change');
   await page.evaluate(() => window.acChangeDensity(0));
   await check(page, 240);
   await prompt.waitForFunction(() => words.at(-1) === 2);
@@ -115,7 +120,7 @@ try {
   await page.goto(base + '/host');
   const frame = page.frames().find(f => f.url().includes('embed=prompt'));
   await check(frame, 240, false);
-  await frame.evaluate(() => window.focus());
+  await frame.locator('#game').focus();
   await zoom(frame);
   assert.deepEqual(await page.evaluate(() => steps), [1, -1, -1, 0, 0]);
   await check(frame, 240, false);
@@ -150,7 +155,7 @@ try {
   await own.addInitScript(gpu => {
     if (!gpu) Object.defineProperty(navigator, 'gpu', { value: undefined });
     window.acTOKEN = 'density-test';
-    if (window === top && !sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('ac-density', '2'); }
+    if (window === top && !sessionStorage.getItem('ac-density')) sessionStorage.setItem('ac-density', '2');
   }, !!process.env.RAX_GPU);
   await own.route(new RegExp('^' + base + '/prompt(\\?.*)?$'), route => route.fulfill({ contentType: 'text/html', body: `
     <script>
@@ -186,7 +191,7 @@ try {
   await width(240);
   await over.evaluate(() => change(3));
   await width(160);
-  assert.equal(await own.evaluate(() => localStorage.getItem('ac-density')), '3', 'a change on the prompt is kept by rax');
+  assert.equal(await own.evaluate(() => sessionStorage.getItem('ac-density')), '3', 'a change on the prompt is kept by rax');
   await over.evaluate(() => stale(2));
   await own.waitForTimeout(300);
   await width(160);
@@ -196,7 +201,7 @@ try {
   await own.keyboard.press('BracketLeft'); // (larger pixels, standing alone)
   await width(120);
   await over.waitForFunction(() => words.at(-1) === 4);
-  assert.equal(await own.evaluate(() => localStorage.getItem('ac-density')), '4');
+  assert.equal(await own.evaluate(() => sessionStorage.getItem('ac-density')), '4');
   await own.reload();
   await width(120);
   await own.waitForFunction(() => window.raxDebug?.().alive);

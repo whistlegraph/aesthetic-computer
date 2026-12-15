@@ -40,7 +40,9 @@ import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, trampolineShadow
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
-import { iphoneDisplay, iphonePixelSize } from './ac/lib/iphone-display.mjs';
+import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
+import { defaultPixelDensity, savedPixelDensity, savePixelDensity } from './ac/lib/pixel-density.mjs';
+import { projectPixelFrame } from './ac/lib/pixel-frame.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
@@ -2599,13 +2601,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let plain = 0;
   const quality = new FrameQuality();
   let lensFull = 0; // how full of triangles the last frame was, 0 to 1: the lens halves edges less finely when it runs high
-  // 🔬 Standing alone, a rax pixel is as many CSS pixels as an AC pixel: the
-  // AC page's own density (`ac-density`, the prompt's ⌘± and the Mac app's),
-  // else its default, 2 in the Linux app or on a handheld and 1 elsewhere
-  // (bios.mjs). Under the prompt the page lays the grid itself.
+  // Standalone Rax uses the prompt's default. Split TV views follow the first seat.
+  const defaultDensity = defaultPixelDensity();
   const savedDensity = () => {
-    let saved;
-    try { saved = parseFloat(apart ? tvWindow().acDensity : localStorage.getItem('ac-density')); } catch {} // (🧵 a view apart takes the first view's: its own address has its own storage)
+    if (!apart) return savedPixelDensity(ff1Player);
+    const saved = parseFloat(tvWindow().acDensity);
     return Number.isFinite(saved) && saved > 0 ? saved : null;
   };
   const acDensity = () => {
@@ -2615,9 +2615,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const tv = tvWindow();
       return Math.max(0.5, Math.min(8, Math.min(tv.innerWidth, tv.innerHeight) / 360));
     }
-    if (iphoneDisplay) return iphonePixelSize;
-    if (window.acElectron?.platform === 'linux') return 2;
-    return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1;
+    return defaultDensity;
   };
   const frameChart = createFrameChart();
   let playChart = null;
@@ -3036,7 +3034,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const STRIP_DEBUG = new URLSearchParams(location.search).has('debug'); // (🎮 the FF1 strip's pads in full: maker, wire, charge)
   const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !new URLSearchParams(location.search).has('invite'); // (?invite: show it anyway, to look at) // 🏠 a rax being worked on, from this machine
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
-  const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null, paperGrid = false;
   // 🫧 (An FF1 and a console's TV keep the chunky grid, the 60 fps theirs; so does software drawing. ?smooth=0 asks any screen for it.)
@@ -3111,8 +3108,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       dpr = devicePixelRatio || 1;
     // (Standing alone, a controller's L4 and R4 make it chunkier or sharper: setDensity below.)
     const asked = Math.max(0.5, softwareScale(width, height), Math.min(8, acDensity()));
-    const screenPixels = Math.max(1, Math.round(asked * dpr)), scale = screenPixels / dpr;
-    const cols = Math.ceil(width / scale), rows = Math.ceil(height / scale);
+    const { width: cols, height: rows, subdivisions: scale } = projectPixelFrame(width, height, dpr, asked, 0);
     if (ff1Player) {
       // Keep the pane percentages live as controllers join and leave. Round the far edge
       // to a whole grid pixel just as the standalone canvas does.
@@ -3135,10 +3131,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const dpr = devicePixelRatio || 1;
     const pixels = Math.round(acDensity() * dpr);
     const next = by === 0 ? null : Math.max(.5, Math.min(8, Math.max(1, pixels - Math.sign(by)) / dpr));
-    try {
-      if (next === null) localStorage.removeItem('ac-density');
-      else localStorage.setItem('ac-density', String(next));
-    } catch {}
+    savePixelDensity(next, ff1Player);
     resize();
     showDensity();
     return acDensity();
@@ -3147,15 +3140,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   function densityTo(value) {
     if (value !== null && !(value > 0)) return acDensity();
     const before = acDensity();
-    try {
-      if (value === null) localStorage.removeItem('ac-density');
-      else localStorage.setItem('ac-density', String(Math.max(.5, Math.min(8, value))));
-    } catch {}
+    savePixelDensity(value === null ? null : Math.max(.5, Math.min(8, value)), ff1Player);
     if (acDensity() !== before) { resize(); showDensity(); }
     return acDensity();
   }
-  // An AC page in another tab or window changed it: follow.
-  addEventListener('storage', (e) => { if (e.key === 'ac-density' && grid === null) resize(); });
+  addEventListener('storage', (e) => {
+    if (e.key === 'ac-density' && grid === null && e.storageArea === (ff1Player ? localStorage : sessionStorage)) resize();
+  });
   observer.observe(canvas);
   if (canvas.parentElement) observer.observe(canvas.parentElement);
   addEventListener('resize', resize);

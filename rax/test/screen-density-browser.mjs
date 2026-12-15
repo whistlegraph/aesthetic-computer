@@ -30,7 +30,7 @@ try {
       if (/validation error|invalid shader|invalid render|Oskie panel:/i.test(m.text())) errors.push(m.text());
     });
     await page.addInitScript(value => {
-      if (self === top && value) localStorage.setItem('ac-density',value);
+      if (self === top && value) sessionStorage.setItem('ac-density',value);
     },density);
     await page.goto(base + '/~bell-garden?debug' + (gpu ? '' : '&gl=1'));
     const measure = async id => {
@@ -40,7 +40,7 @@ try {
         const {dock} = raxDebug();
         if (id ? dock?.id !== id || dock.t !== 1 || !stats.screenPass : dock || stats.screenPass) return false;
         return {backend:stats.backend, grid:stats.grid, width:canvas.width, height:canvas.height,
-          density:localStorage.getItem('ac-density'), pass:stats.screenPass};
+          density:sessionStorage.getItem('ac-density'), pass:stats.screenPass};
       },id);
       const {backend,pass,...presentation} = await frame.jsonValue();
       assert.equal(backend,gpu ? 'webgpu':'webgl2');

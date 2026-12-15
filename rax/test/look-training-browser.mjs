@@ -29,7 +29,7 @@ try {
   const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: Number(process.env.LOOK_DPR || 1) })).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 400)); });
-  await page.addInitScript((density) => { window.acTOKEN = 'jeffrey'; if (density) localStorage.setItem('ac-density', density); }, process.env.LOOK_DENSITY || '');
+  await page.addInitScript((density) => { window.acTOKEN = 'jeffrey'; if (density) (new URLSearchParams(location.search).get('console') === 'ff1' ? localStorage : sessionStorage).setItem('ac-density', density); }, process.env.LOOK_DENSITY || '');
   await page.goto(`http://127.0.0.1:${app.server.address().port}/?room=${STAGE}&debug${process.env.LOOK_QUERY || ''}`);
   const state = () => page.evaluate(() => window.rax?.state());
   for (const end = Date.now() + 20000; Date.now() < end; await delay(100)) { const s = await state(); if (s?.connected && s.you.seated && s.you.x !== null) break; }

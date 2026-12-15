@@ -49,7 +49,7 @@ try {
     await context.addInitScript(density => {
       try {
         localStorage.setItem('rax:glaze', 'off');
-        localStorage.setItem('ac-density', String(density));
+        sessionStorage.setItem('ac-density', String(density));
       } catch {}
     }, pixelDensity);
     if (fallback)

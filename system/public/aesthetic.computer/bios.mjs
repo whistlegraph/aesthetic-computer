@@ -14,7 +14,8 @@ import * as Decay from "./lib/decay.mjs";
 // 📦 All Imports
 import * as Loop from "./lib/loop.mjs";
 import * as perf from "./lib/perf.mjs";
-import { iphoneDisplay, iphonePixelSize } from "./lib/iphone-display.mjs";
+import { iphoneDisplay } from "./lib/iphone-display.mjs";
+import { defaultPixelDensity, savePixelDensity } from "./lib/pixel-density.mjs";
 import { projectPixelFrame, stepPixelDensity } from "./lib/pixel-frame.mjs";
 import { Pen } from "./lib/pen.mjs";
 import { Box } from "./lib/geo.mjs";
@@ -2470,11 +2471,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const REFRAME_DELAY = 0; // Instant reframe (was 80ms)
   let curReframeDelay = REFRAME_DELAY;
   let lastGap = undefined;
-  // Touch iPads can advertise a Macintosh user agent. Keep their handheld density.
-  const ipadAsMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
-  const desktopDensity = window.acElectron?.platform === "linux" ? 2 : 1;
-  const defaultDensity = iphoneDisplay ? iphonePixelSize
-    : window.acElectron || (Platform.Desktop && !ipadAsMac) ? desktopDensity : 2;
+  const defaultDensity = defaultPixelDensity();
   // 🖥️ In the Mac app a pixel is a whole number of the screen's own pixels,
   // never under one CSS pixel: whole sizes on a 1× screen, and halves too on
   // a Retina one (1.5, 2.5…), each a step of ⌘+ ⌘− (2026-12-10, @jeffrey:
@@ -5271,9 +5268,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     window.acAutoDensityOverride = true;
 
     // Remember it for this window only
-    try {
-      sessionStorage.setItem("ac-density", newDensity.toString()); // per window (see boot.mjs)
-    } catch {}
+    savePixelDensity(newDensity);
     // 🔬 Over a game on its own page (rax.ac) the game keeps the one density both are drawn at: say so (lib/rax-sheet.mjs). A reset is the game's own default.
     window.acRaxSheet?.densityChanged?.(direction === 0 ? null : newDensity);
 
@@ -5332,9 +5327,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     density = next;
     window.acPACK_DENSITY = next;
     window.acAutoDensityOverride = true;
-    try {
-      sessionStorage.setItem("ac-density", next.toString()); // per window (see boot.mjs)
-    } catch {}
+    savePixelDensity(next);
     window.acMimeSheet?.resize();
     frame();
     return density;
@@ -5580,9 +5573,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (newDensity !== density) {
         density = newDensity;
         window.acPACK_DENSITY = newDensity;
-        try {
-          sessionStorage.setItem("ac-density", newDensity.toString()); // per window (see boot.mjs)
-        } catch {}
+        savePixelDensity(newDensity);
         frame();
         // console.log(`🎯 Auto-density applied: ${newDensity}`);
       }
@@ -15787,7 +15778,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         const form = document.createElement("form");
         form.id = "software-keyboard-input-form";
         form.style.opacity = 0;
-        const touchKeyboard = iOS || AestheticIOSApp || ipadAsMac;
+        const touchKeyboard = iOS || AestheticIOSApp || Platform.iPadAsMac;
         if (touchKeyboard) {
           // A textarea after the canvas can make WebKit scroll the whole stage
           // to its insertion point as the native keyboard comes up.

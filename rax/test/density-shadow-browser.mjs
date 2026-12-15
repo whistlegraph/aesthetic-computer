@@ -24,7 +24,7 @@ try {
       window.acTOKEN = 'density-test';
       window.acElectron = { platform: 'linux', isElectron: true };
       localStorage.setItem('ac:fps-hud', '1');
-      localStorage.setItem('ac-density', '2');
+      sessionStorage.setItem('ac-density', '2');
     });
     await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug&sun=0.42&smooth=0' + (backend === 'webgl2' ? '&gl' : ''));
     await page.waitForFunction(() => window.raxDebug?.().alive && window.raxDebug().orbitMix === 0);

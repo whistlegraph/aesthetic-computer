@@ -21,7 +21,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
     Object.defineProperty(navigator,'webdriver',{value:false});
-    localStorage.setItem('ac-density','2.5');
+    sessionStorage.setItem('ac-density','2.5');
     const pad = window.pad = {id:'8BitDo Ultimate 2 Wireless (Vendor: 2dc8 Product: 6012)',mapping:'',connected:true,index:0,
       axes:Array(8).fill(0), buttons:Array.from({length:24},()=>({pressed:false,value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});

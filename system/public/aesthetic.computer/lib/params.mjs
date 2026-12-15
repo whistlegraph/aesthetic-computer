@@ -40,7 +40,7 @@ export const PARAMS = Object.freeze({
   heat: p("flag", "view", ["boot", "bios", "disk"], "Change heatmap: the worker sends only the screen patches that changed since the last frame, bios tints each as it lands, and the fps HUD shows changed area, paint time and how frames went out. Lasts the window's life; not carried between pieces."),
   nosource: p("flag", "view", ["boot", "bios", "disk"], "Label KidLisp by name, not source. A $code does this by default; source typed on the prompt shows itself.", { carry: BOTH }),
   autoreload: p("flag", "view", ["boot", "bios", "disk"], "Take piece updates automatically instead of showing the badge.", { carry: BAR }),
-  density: p("number", "view", ["boot", "bios"], "Rendering density; remembered in localStorage outside device mode.", { carry: BAR }),
+  density: p("number", "view", ["boot", "bios"], "Rendering density remembered in this tab outside device mode.", { carry: BAR }),
   zoom: p("number", "view", ["boot"], "Navigator zoom level; stored in localStorage and handed to bios, not applied.", { carry: BAR }),
   duration: p("number", "view", ["boot", "disk"], "Seconds for a timed piece's progress bar.", { carry: BAR }),
   daw: p("string", "view", ["bios", "piece:notepat", "piece:metronome", "piece:pedal"], "`daw=1`: hosted by Max/Ableton; pedal effects and Live sync come up.", { carry: BAR }),
