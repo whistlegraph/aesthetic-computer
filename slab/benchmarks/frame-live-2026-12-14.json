@@ -1,0 +1,62 @@
+{
+  "lan": {
+    "firstLiveMs": 700,
+    "previousFull": {
+      "count": 20,
+      "medianMs": 278.3,
+      "p95Ms": 371.8,
+      "meanBytes": 50764,
+      "images": 20,
+      "samples": 20,
+      "skipped": 0
+    },
+    "relayFull": {
+      "count": 20,
+      "medianMs": 39.5,
+      "p95Ms": 72.5,
+      "meanBytes": 50764,
+      "images": 20,
+      "samples": 20,
+      "skipped": 0
+    },
+    "incremental": {
+      "count": 60,
+      "medianMs": 34.3,
+      "p95Ms": 55,
+      "meanBytes": 1504,
+      "images": 19,
+      "samples": 60,
+      "skipped": 7
+    }
+  },
+  "tailnetJump": {
+    "firstLiveMs": 1080,
+    "previousFull": {
+      "count": 20,
+      "medianMs": 315.2,
+      "p95Ms": 359.5,
+      "meanBytes": 50764,
+      "images": 20,
+      "samples": 20,
+      "skipped": 0
+    },
+    "relayFull": {
+      "count": 20,
+      "medianMs": 86.7,
+      "p95Ms": 117.3,
+      "meanBytes": 50761,
+      "images": 20,
+      "samples": 20,
+      "skipped": 0
+    },
+    "incremental": {
+      "count": 60,
+      "medianMs": 63.1,
+      "p95Ms": 96.6,
+      "meanBytes": 2248,
+      "images": 22,
+      "samples": 60,
+      "skipped": 42
+    }
+  }
+}
