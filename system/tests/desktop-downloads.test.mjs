@@ -38,6 +38,7 @@ function visit(userAgent, release) {
     const screen = { width: 480, height: 320 };
     const $ = { wipe() {}, cursor() {}, line() {}, box() {}, screen, ui: { TextButton }, ink: () => pen, write: pen.write, num: { wave: () => 0 } };
     const disk = await import(piece);
+    if (disk.system?.startsWith("nopaint")) throw new Error("Downloads must open without a saved painting");
     await disk.boot($);
     await new Promise((done) => setTimeout(done, 5));
     disk.paint($);

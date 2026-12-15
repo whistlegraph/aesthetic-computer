@@ -105,6 +105,7 @@ const pieceHints = {
   laklok: "to chat",
   notepat: "to play music",
   changes: "to see recent edits",
+  apps: "to find a download",
   desktop: "to get the Mac app",
   mime: "to browse media",
   give: "to support AC",

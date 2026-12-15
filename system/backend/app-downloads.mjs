@@ -14,3 +14,17 @@ export function resolveAppDownload(app, file) {
   }
   return null;
 }
+
+// Resolve at click time. The public manifests name files, never redirect URLs.
+export async function latestAeselFile(platform, request = fetch) {
+  if (platform !== 'mac' && platform !== 'windows') return null;
+  const base = 'https://releases.aesthetic.computer/aesel/' + platform + '/';
+  const response = await request(base + 'latest.json', {signal: AbortSignal.timeout(5000)});
+  if (!response.ok) throw new Error('Release manifest unavailable');
+  const manifest = await response.json();
+  const file = platform === 'mac' ? manifest.dmg : manifest.file;
+  const release = resolveAppDownload('aesel', file);
+  if (!release || release.location !== base + file || release.version !== manifest.version)
+    throw new Error('Invalid release manifest');
+  return file;
+}

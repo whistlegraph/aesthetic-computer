@@ -3413,6 +3413,11 @@ void draw() {
         desc: "Shorthand for merryo (looping merry).",
         done: true,
       },
+      apps: {
+        sig: "apps",
+        desc: "Get Aesthetic Computer, Aesel and other apps.",
+        done: true,
+      },
       desktop: {
         sig: "desktop",
         desc: "Download the desktop app.",

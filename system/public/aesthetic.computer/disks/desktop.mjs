@@ -308,5 +308,4 @@ function sim() {
 }
 
 export { boot, paint, act, sim };
-export const system = "nopaint";
 export const nohud = true;

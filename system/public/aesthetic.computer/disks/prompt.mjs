@@ -105,7 +105,7 @@ import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=2535eb5c28e1";
 import * as decemberBaby from "../lib/december-baby.mjs?v=1ef6863c7008";
-import * as aeselGuide from "../lib/aesel-guide.mjs?v=674223ccdab5";
+import * as aeselGuide from "../lib/aesel-guide.mjs?v=942764cd4085";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
@@ -236,7 +236,7 @@ let login, // A login button in the center of the display.
   notepatBtn; // 🎹 Notepat button (to the right of the commit button)
 
 // The apps link sits left of the release ticker, for Mac browsers
-// only (macOS is the one desktop build there is to offer). An iPad calls
+// only. An iPad calls
 // itself a Mac and a worker cannot count its touch points, so the link waits
 // for a mouse to move: only that proves a desktop. Taken once, it stays away.
 let macAppBtn, mouseSeen = false, macAppTaken = false;
@@ -7229,17 +7229,17 @@ function paint($) {
     }
 
     if (MacOS && Website && mouseSeen && !macAppTaken && showLoginCurtain && flairEnabled && !net.iframe) {
-      macAppBtn ||= new $.ui.TextButtonSmall("apps");
+      macAppBtn ||= new $.ui.TextButtonSmall("get apps");
       const mBox = macAppBtn.btn.box;
       const badge = commitBtn?.btn.box;
-      mBox.w = 30;
+      mBox.w = badgeWidth(macAppBtn.txt) + 10;
       mBox.x = (badge ? badge.x - 3 : screen.width - 6) - mBox.w;
       mBox.y = badge ? badge.y : 6 + safeTop;
       // The ticker has priority. Never float the link into another row.
       const slot = placeMarker(screen.width, screen.height, mBox, curtain?.taken || []);
       macAppBtn.btn.disabled = !slot || slot.x !== mBox.x || slot.y !== mBox.y;
       if (!macAppBtn.btn.disabled) {
-        curtain?.claim("mac-app", mBox, ["this runs as\na mac app too", "want me in your dock?"], "desktop");
+        curtain?.claim("mac-app", mBox, ["get the apps", "want me in your dock?"], "apps");
         const { x, y, w, h } = mBox;
         const hot = macAppBtn.btn.over || macAppBtn.btn.down;
         const paper = hot ? [255, 170, 215] : darkPaper ? [66, 32, 67] : [255, 219, 238];
@@ -9100,7 +9100,7 @@ function act({
     });
   }
 
-  // 🖥️ Mac app link - the download page.
+  // 🖥️ Apps directory.
   if (macAppBtn && !macAppBtn.btn.disabled) {
     macAppBtn.btn.act(e, {
       down: () => downSound(),
@@ -9109,7 +9109,7 @@ function act({
         macAppTaken = true;
         store["prompt:mac-app"] = true;
         store.persist("prompt:mac-app");
-        jump("desktop");
+        jump("apps");
       },
       cancel: () => cancelSound(),
     });

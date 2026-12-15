@@ -13,7 +13,7 @@ import { connect } from "../../backend/database.mjs";
 import { createHmac } from "node:crypto";
 import { respond } from "../../backend/http.mjs";
 import { automatedVisit } from "../../public/aesthetic.computer/lib/visit-model.mjs";
-import { resolveAppDownload } from "../../backend/app-downloads.mjs";
+import { latestAeselFile, resolveAppDownload } from "../../backend/app-downloads.mjs";
 
 export const DOWNLOAD_COLLECTION = "downloads";
 
@@ -51,7 +51,15 @@ export async function handler(event) {
 
   if (query.whoami !== undefined) return respond(200, { hash: addressHash(event) }, headers);
 
-  const download = resolveAppDownload(query.app, query.file);
+  let file = query.file;
+  if (query.app === "aesel" && query.latest !== undefined && !file) {
+    try {
+      file = await latestAeselFile(query.latest);
+    } catch {
+      return respond(503, { error: "Aesel release unavailable" }, headers);
+    }
+  }
+  const download = resolveAppDownload(query.app, file);
   if (!download) return respond(404, { error: "Unknown download" }, headers);
 
   const { location, version } = download;
@@ -59,7 +67,7 @@ export async function handler(event) {
     const agent = event.headers?.["user-agent"] || "";
     const at = new Date();
     const row = {
-      app: query.app, version, file: query.file, at, day: at.toISOString().slice(0, 10),
+      app: query.app, version, file, at, day: at.toISOString().slice(0, 10),
       hash: addressHash(event), country: event.headers?.["cf-ipcountry"] || null,
       platform: platform(agent), automated: automatedVisit({ userAgent: agent }),
       from: typeof query.from === "string" ? query.from.slice(0, 32) : null,

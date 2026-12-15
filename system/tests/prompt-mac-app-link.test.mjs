@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { createPack, placeMarker } from "../public/aesthetic.computer/lib/hud-pack.mjs";
 import { glyphs as badgeGlyphs } from "../public/aesthetic.computer/lib/chunky-font.mjs";
-import { badgeHeight } from "../public/aesthetic.computer/lib/release-badge.mjs";
+import { badgeHeight, badgeWidth } from "../public/aesthetic.computer/lib/release-badge.mjs";
 import * as aesel from "../public/aesthetic.computer/lib/aesel-guide.mjs";
 
 const prompt = readFileSync(new URL("../public/aesthetic.computer/disks/prompt.mjs", import.meta.url), "utf8");
@@ -32,17 +32,17 @@ function paint({ width = 640, height = 400, claims = [], ...over } = {}) {
   const context = vm.createContext({
     MacOS: true, Website: true, mouseSeen: true, macAppTaken: false, showLoginCurtain: true, flairEnabled: true,
     net: {}, screen: { width, height }, safeTop: 0, darkPaper: true, macAppBtn: undefined, commitBtn: null,
-    placeMarker, curtain, badgeGlyphs, $, ...over,
+    placeMarker, curtain, badgeGlyphs, badgeWidth, $, ...over,
   });
   vm.runInContext(paintSource, context);
   return { $, curtain, btn: context.macAppBtn, claim: curtain.taken.find(r => r.id === "mac-app") };
 }
 
-test("only a Mac browser with a mouse, on the idle curtain, is offered the Mac app", () => {
+test("only a Mac browser with a mouse, on the idle curtain, shows the apps link", () => {
   const shown = paint();
   assert.ok(shown.claim && shown.$.rects);
-  assert.equal(shown.btn.txt, "apps");
-  assert.equal(shown.claim.piece, "desktop");
+  assert.equal(shown.btn.txt, "get apps");
+  assert.equal(shown.claim.piece, "apps");
   for (const off of [{ MacOS: false }, { Website: false }, { mouseSeen: false }, { macAppTaken: true },
     { showLoginCurtain: false }, { flairEnabled: false }, { net: { iframe: true } }]) {
     const hidden = paint(off);
@@ -56,7 +56,7 @@ test("only a Mac browser with a mouse, on the idle curtain, is offered the Mac a
 });
 
 test("apps sits immediately left of the release ticker and yields when crowded", () => {
-  for (const [width, height] of [[200, 160], [320, 200], [640, 400], [1440, 900]]) {
+  for (const [width, height] of [[150, 125], [200, 160], [320, 200], [640, 400], [1440, 900]]) {
     const badge = { x: width - 46, y: 6, w: 40, h: badgeHeight };
     const claims = [["commit", badge], ["rax", { x: width - 32, y: height - 32, w: 32, h: 32 }],
       ["login", { x: width / 2 - 20, y: height / 2 - 8, w: 40, h: 16 }]];
@@ -65,7 +65,7 @@ test("apps sits immediately left of the release ticker and yields when crowded",
     assert.deepEqual([claim.x + claim.w, claim.y], [badge.x - 3, badge.y], `${width}x${height}`);
     assert.deepEqual(curtain.overlaps(), []);
     assert.equal(claim.h, badge.h);
-    assert.ok($.rects.some(r => r.x >= claim.x + 24), "letters extend to the end of the label");
+    assert.ok($.rects.some(r => r.x >= claim.x + claim.w - 6), "letters extend to the end of the label");
     for (const r of $.rects) {
       assert.ok(r.x >= claim.x && r.y >= claim.y && r.x+r.w <= claim.x+claim.w && r.y+r.h <= claim.y+claim.h);
     }
@@ -87,7 +87,7 @@ test("apps sits immediately left of the release ticker and yields when crowded",
 });
 
 test("the apple clears the badge outline and the label, even while pressed", () => {
-  const btn = new TextButtonSmall("apps");
+  const btn = new TextButtonSmall("get apps");
   for (const state of [{}, { over: true }, { down: true }]) {
     Object.assign(btn.btn, state);
     const { $, claim } = paint({ macAppBtn: btn });
@@ -118,19 +118,19 @@ test("taking the link opens the download page and puts the link away for good", 
     macAppBtn: { btn: { disabled: false, act: (e, { push }) => push() } },
   });
   vm.runInContext(pushSource, context);
-  assert.deepEqual(jumps, ["desktop"]);
+  assert.deepEqual(jumps, ["apps"]);
   assert.deepEqual(persisted, ["prompt:mac-app"]);
   assert.equal(store["prompt:mac-app"], true);
   assert.equal(context.macAppTaken, true);
   assert.match(prompt, /store\.retrieve\?\.\("prompt:mac-app"\)\.then\(\(taken\) => \{ macAppTaken = !!taken; \}\)/);
 });
 
-test("Aesel names the desktop piece at the link", t => {
+test("Aesel names the apps piece at the link", t => {
   let now = 0;
   t.mock.method(performance, "now", () => now);
   const width = 320, height = 200, home = { x: 6, y: 18, w: 7, h: 9 };
   const pack = createPack(width, height);
-  pack.claim("mac-app", { x: width - 79, y: 6, w: 30, h: 11 }, "want me in your dock?", "desktop");
+  pack.claim("mac-app", { x: width - 93, y: 6, w: 44, h: 11 }, "want me in your dock?", "apps");
   let text = "", colored = "", ink;
   const pen = { box() { return pen; }, write(ch) { text += ch; if (ink === "140,230,110") colored += ch; return pen; } };
   const api = { screen: { width, height }, box() {}, send() {}, paste() {}, text: { box: () => ({ box: { width: 4 } }) },
@@ -141,8 +141,8 @@ test("Aesel names the desktop piece at the link", t => {
   for (let step = 0; step < 80 && !landed; step++) { now += 50; landed = frame() === "mac-app"; }
   assert.ok(landed, "it reaches the link");
   for (let step = 0; step < 40; step++) { now += 50; frame(); }
-  assert.equal(text, [..."desktoptogettheMacapp."].map(ch => ch + ch).join(""));
-  assert.equal(colored, "desktop");
+  assert.equal(text, [..."appstofindadownload."].map(ch => ch + ch).join(""));
+  assert.equal(colored, "apps");
   aesel.rest(api);
 });
 
