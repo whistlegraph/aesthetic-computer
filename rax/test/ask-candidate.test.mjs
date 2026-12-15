@@ -21,7 +21,13 @@ async function fixture(t) {
   await mkdir(join(root,'rax'));
   for (const file of new Set([...settings.values()].map(s => s.file))) {
     const original = await readFile(new URL('../'+file,import.meta.url),'utf8');
-    await writeFile(join(root,'rax',file),original.replace(/^const garden = .*$/m,garden));
+    // Keep these examples repeatable after a real ask changes the live defaults.
+    let source = original.replace(/^const garden = .*$/m,garden);
+    for (const [key,value] of [['radius',5.5],['stone2','#848d91'],['speed',21]]) {
+      if (settings.get(key).file === file && currentSetting(source,key) !== value)
+        source = editSetting(source,key,value).source;
+    }
+    await writeFile(join(root,'rax',file),source);
   }
   git('add','rax');
   git('commit','-qm','Initial world');
@@ -180,11 +186,12 @@ test('release requires the tested ref, unchanged upstream, matching health and e
     if (process.argv[3] === '--push') execFileSync('git',['-c','core.hooksPath=/dev/null','push','origin','refs/heads/main']);
     else if (process.argv[3] !== '--verify') process.exit(1);
   `);
-  let health = base, bytes = 'old';
+  let pageRevision = base, bytes = 'old';
   t.mock.method(globalThis,'fetch',async url => {
     assert.equal(new URL(url).origin,'https://aesthetic.computer');
     if (url.endsWith('/.commit-ref')) return new Response(base);
-    if (url.endsWith('/rax/health')) return Response.json({revision:health});
+    // Site-wide revision stays put as a Rax-only release goes live.
+    if (url.endsWith('/rax/health')) return Response.json({revision:base,pageRevision});
     if (url.endsWith('/rax/')) return new Response('<script type="importmap">{"imports":{"./bowl-walk.mjs":"./bowl-walk.mjs?v=2"}}</script>');
     assert.ok(url.endsWith('/rax/bowl-walk.mjs?v=2'));
     return new Response(bytes);
@@ -194,17 +201,20 @@ test('release requires the tested ref, unchanged upstream, matching health and e
   await assert.rejects(adapter.deploy(id,proposal),scope);
   assert.equal(head(),base);
   await adapter.test(id,proposal);
-  health = '0'.repeat(40);
+  pageRevision = '0'.repeat(40);
   await assert.rejects(adapter.deploy(id,proposal),{reason:'stale'});
   assert.equal(head(),base);
-  health = base;
+  pageRevision = base;
   await adapter.deploy(id,proposal);
   assert.equal(head(),proposal.rev);
   assert.equal(git('branch','--list','main'),'');
   await assert.rejects(adapter.deploy(id,proposal),{reason:'stale'});
   await assert.rejects(adapter.verify(id,proposal),{reason:'verify'});
-  health = proposal.rev;
+  pageRevision = proposal.rev;
   await assert.rejects(adapter.verify(id,proposal),{reason:'verify'});
   bytes = execFileSync('git',['-C',root,'show',proposal.rev+':rax/bowl-walk.mjs']);
+  pageRevision = proposal.rev.slice(0,10);
+  await assert.rejects(adapter.verify(id,proposal),{reason:'verify'});
+  pageRevision = proposal.rev;
   assert.equal(await adapter.verify(id,proposal),proposal.rev);
 });

@@ -1263,7 +1263,8 @@ export function createRaxServer({
             persistent: !!stateDir, // false means the room dies with the process
             protocol: PROTOCOL,
             revision: revision.trim(),
-            version, pageBuild: build, lifecycle: { ...lifecycle }, epoch: Date.now(), commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
+            // A Rax-only deploy can precede the full site's revision.
+            version, pageRevision: sha, pageBuild: build, lifecycle: { ...lifecycle }, epoch: Date.now(), commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
           }),
         );
       return;

@@ -147,7 +147,9 @@ export async function candidateAdapter({
     return res;
   };
   async function served() {
-    return (await (await site('/rax/health')).json()).revision;
+    // A Rax-only release updates the page before the site-wide revision.
+    // The short version shown in the game isn't a full commit identifier.
+    return (await (await site('/rax/health')).json()).pageRevision;
   }
   const release = flag => command(process.execPath,['slab/bin/ac-deploy','rax',flag],{timeout:240000});
   async function deploy(id,candidate) {

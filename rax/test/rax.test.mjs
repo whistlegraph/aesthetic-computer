@@ -347,7 +347,9 @@ test('rax mounts below a prefix and shares HTTP and WebSockets without taking ov
   for (const module of ['orbits', 'bike', 'bike-decor', 'departure', 'handle-style', 'skin', 'textures', 'texture-loaders', 'kidlisp-wall'])
     assert.ok(seen.has(`${module}.mjs`), `${module}.mjs is reached from client.mjs`);
   assert.equal((await fetch(`${base}/rax/texture-demo.mjs`)).status, 200); // (the bench's, not the page's)
-  assert.equal((await (await fetch(`${base}/rax/health`)).json()).protocol, PROTOCOL);
+  const health = await (await fetch(`${base}/rax/health`)).json();
+  assert.equal(health.protocol, PROTOCOL);
+  assert.equal(health.version, health.pageRevision.slice(0,10));
   assert.equal(await (await fetch(base)).text(), 'host application');
   const wsBase = base.replace('http', 'ws');
   const player = new WebSocket(`${wsBase}/rax/play?room=mount&protocol=${PROTOCOL}`, { origin: base });
