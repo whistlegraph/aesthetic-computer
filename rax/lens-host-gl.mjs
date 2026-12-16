@@ -266,6 +266,7 @@ void main() {
     }
     if (bowl || at == flagstone) {
       vec2 ground = bowl ? uv * 15. : flagstoneGround(uv);
+      c = poolPatina(ground,c);
       vec2 coord = clamp(ground/${BOWL_SPAN}+.5,.5/${BOWL_SIZE}.,1.-.5/${BOWL_SIZE}.) * vec2(1.,.5);
       vec4 paint = textureLod(bowlPigment,coord,0.);
       if (washMix > 0. && paint.a > 0.) {

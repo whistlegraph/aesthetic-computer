@@ -100,3 +100,13 @@ test('splash droplets keep the pigment at their origin as they fly', () => {
   assert.notEqual(splash(10.3).ink,pink.ink);
   assert.ok((pink.ink>>16)>180);
 });
+
+test('waterlines retain the last pool across a new cycle and joiners see the same tints',()=>{
+  const pixels=(cycle,age)=>new BowlDye().picture({cycle,age}).pixels.slice(0,24);
+  const dry=pixels(7,WASH_END), next=pixels(8,0);
+  assert.equal(dry[6],255);
+  assert.equal(next[6],0);
+  assert.deepEqual(dry.slice(8,20),next.slice(12,24));
+  assert.deepEqual(dry.slice(6),pixels(7,120).slice(6));
+  assert.notDeepEqual(dry.slice(8),pixels(19,WASH_END).slice(8));
+});

@@ -280,6 +280,7 @@ ${seaWireShader(true)}
     }
     if (bowl || at == i32(layer.flagstone)) {
       let ground = select(flagstoneGround(uv), uv * 15., bowl);
+      c = poolPatina(ground,c);
       let coord = clamp(ground/${BOWL_SPAN}+.5,vec2f(.5/${BOWL_SIZE}.),vec2f(1.-.5/${BOWL_SIZE}.)) * vec2f(1.,.5);
       var paint = textureSampleLevel(bowlPigment,pixel,coord,0.);
       if (layer.washMix > 0. && paint.a > 0.) {

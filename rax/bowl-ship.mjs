@@ -532,6 +532,31 @@ export function oceanShader(wgsl) {
     ${wgsl?'let':'vec4'} h=fract(sin(k.xzxz*13.37+k.yyww*83.19)*4375.91);
     return mix(mix(h.x,h.y,u.x),mix(h.z,h.w,u.x),u.y)-.5;
   }
+  // The draining water leaves a broad stain and finer broken edges.
+  ${wgsl?'fn tideMark(r:f32, ink:vec4f, grain:f32) -> vec4f':'vec4 tideMark(float r, vec4 ink, float grain)'} {
+    ${f} phase=ink.a*6.283185;
+    ${f} d=abs(fract(r*(.29+.21*ink.a)+.12*sin(r*1.3+phase)+ink.a+.5)-.5);
+    ${f} edge=1.-smoothstep(.008,.046,d);
+    ${f} band=1.-smoothstep(.03,.22,d);
+    ${f} rim=1.-smoothstep(.025,.19,abs(r-13.18+.16*ink.a));
+    ${f} amount=.13+(.34*edge+.17*band+.42*rim)*(.78+.44*grain);
+    return ${v4}(ink.rgb*amount,amount);
+  }
+  ${wgsl?'fn poolPatina(p:vec2f, stone:vec3f) -> vec3f':'vec3 poolPatina(vec2 p, vec3 stone)'} {
+    ${wgsl?'let':'ivec2'} base=${wgsl?'vec2i':'ivec2'}(0,0);
+    ${wgsl?'let':'vec4'} state=${sample(1,0)};
+    ${f} radius=length(p);
+    if (state.a<.5 || radius>13.48) { return stone; }
+    ${f} grain=seaNoise(p,94.);
+    ${f} r=radius+.32*seaNoise(p,12.)+.06*grain;
+    ${f} t=state.b;
+    ${wgsl?'let':'vec4'} stain=t*tideMark(r,${sample(2,0)},grain)
+      + (1.-.52*t)*tideMark(r,${sample(3,0)},grain)
+      + (.48-.28*t)*tideMark(r,${sample(4,0)},grain)
+      + .2*(1.-t)*tideMark(r,${sample(5,0)},grain);
+    ${f} strength=min(.68,stain.a)*(1.-smoothstep(13.29,13.48,radius));
+    return mix(stone,stain.rgb/max(stain.a,.001)*(${v3}(.26)+.74*stone),strength);
+  }
   // Two texels in the unused border carry the cycle's CSS ink and the
   // shared clock. Domain warping folds the leading edge into thin wisps.
   ${wgsl?'fn pipePlume(p:vec2f) -> vec4f':'vec4 pipePlume(vec2 p)'} {

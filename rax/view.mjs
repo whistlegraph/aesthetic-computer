@@ -1282,7 +1282,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
   const oceans = [];
-  let washMesh, washFrame, washShaded;
+  let washMesh, washFrame, washShaded, dryCycle;
   const lensSpray = sprayLens(), lensWater = new LensWater();
   let diveBasin = null, diveCliff = null; // 🤿
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
@@ -5589,6 +5589,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       draw(dyePipe);
       if (!blueprint && age < WASH_END) {
+        dryCycle = undefined;
         if (clockAge !== Math.floor(age)) {
           clockAge = Math.floor(age);
           poolClock = model(mesh => paintPoolClock(mesh, clockAge, ink));
@@ -5614,7 +5615,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           washMist(course,mist);
         }
       } else {
-        if (washShaded && bowlDye.painted) host.texture(DYE_LAYER,bowlDye.picture());
+        if (projector.card && dryCycle !== cycle && !blueprint) {
+          host.texture(DYE_LAYER,bowlDye.picture(course.wash));
+          dryCycle = cycle;
+        }
         washMesh = washFrame = null;
       }
     }

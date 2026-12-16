@@ -188,7 +188,14 @@ export class BowlDye {
     // including the bilinear filter footprint. Encode seconds as Q8.8.
     if (wash) {
       const color=poolInk(wash.cycle)[1], clock=Math.floor(wash.age*256);
-      this.pixels.set([color>>16, color>>8, color, 255, clock>>8, clock, 0, 0]);
+      // Corner texels outside the pool keep the last three washes on the
+      // stone. Derive them from the room clock so a late join sees the same rings.
+      const drain = Math.round(255*smooth((wash.age-DRAIN_AT)/(WASH_END-DRAIN_AT)));
+      this.pixels.set([color>>16, color>>8, color, 255, clock>>8, clock, drain, 255]);
+      for (let i=0; i<4; i++) {
+        const cycle=wash.cycle-i, rgb=poolInk(cycle)[1];
+        this.pixels.set([rgb>>16,rgb>>8,rgb,(cycle*97)&255],4*(2+i));
+      }
     }
     return this;
   }
