@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, HOME_ROOM } from '../world.mjs';
-import { SEA_PERIOD, WASH_AT } from '../bowl-ship.mjs';
+import { tide, SEA_PERIOD, WASH_AT } from '../bowl-ship.mjs';
 import { LocalBowlPaint, PAINT_TILE } from '../bowl-paint.mjs';
 
 async function until(check) {
@@ -62,7 +62,7 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     const match = app.rooms.get(HOME_ROOM).match, map = match.bowlPaint;
     // Exercise the launch bowl with a controlled tide, even when the test
     // runtime defaults to the full stage.
-    const nextWash = (Math.floor(Date.now()/1000/SEA_PERIOD)+1)*SEA_PERIOD + WASH_AT;
+    const now = Date.now()/1000, nextWash = now - tide(now).age + SEA_PERIOD + WASH_AT;
     let seconds = nextWash - 1;
     match.now = () => seconds*1000;
 
@@ -185,6 +185,62 @@ test('live strokes pass an unacknowledged bulk tile and legacy viewers still con
     assert.equal(legacy.strokes.length, 0);
     for (const [id,t] of map.tiles) for (const peer of [view,legacy])
       assert.deepEqual(peer.paint.tiles.get(id).bytes, t.bytes);
+  } finally {
+    for (const ws of sockets) ws.terminate();
+    await app.close();
+  }
+});
+
+test('bare clients skip platform paint, keep live bowl edits and can request the full stage again', async () => {
+  const app = createRaxServer({ guests:true, listHandles:async () => [] });
+  const sockets = [];
+  try {
+    await app.ready;
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    function watch(platform) {
+      const url = new URL('ws://127.0.0.1:' + app.server.address().port + '/play');
+      url.search = new URLSearchParams({room:HOME_ROOM, protocol:PROTOCOL, watch:'1'});
+      const ws = new WebSocket(url);
+      sockets.push(ws);
+      const view = { bowl:0, platform:0, resets:0, ticks:0, tiles:new Map(), strokes:0 };
+      view.configure = enabled => {
+        ws.send(JSON.stringify({type:'bowl-wash-ready', strokes:true, platform:enabled}));
+        ws.ping('ready');
+      };
+      ws.on('pong', () => { view.ready = true; });
+      ws.on('message', raw => {
+        const m = JSON.parse(raw);
+        if (m.type === 'snapshot') view.ticks++;
+        if (m.type === 'bowl-paint') {
+          if (m.reset && platform !== undefined) view.configure(platform);
+          view.bowl += m.tiles.length;
+        }
+        if (m.type === 'platform-paint') {
+          if (m.reset) { view.resets++; view.tiles.clear(); }
+          view.platform += m.tiles.length;
+          for (const [id,rev] of m.tiles) view.tiles.set(id,rev);
+        }
+        if (m.type === 'paint-stroke' && m.platform) view.strokes++;
+      });
+      return view;
+    }
+    const bare = watch(false), legacy = watch(), full = watch(true);
+    await until(() => bare.ready && full.ready && legacy.resets);
+    const {bowlPaint, platformPaint} = app.rooms.get(HOME_ROOM).match;
+    const before = bare.resets, tick = bare.ticks;
+    for (let i=0; i<16; i++) platformPaint.pixel(i*PAINT_TILE, 0, 0x112233, 255);
+    platformPaint.finish();
+    bowlPaint.pixel(512,512,0xffffff,255);
+    bowlPaint.finish();
+    await until(() => bare.bowl && bare.ticks>tick && full.tiles.size===16 && legacy.tiles.size===16);
+    platformPaint.spray(null, {x:0,z:0,pressure:.7}, 0xff3300, 12, 3);
+    await until(() => full.strokes && legacy.tiles.size>16);
+    assert.equal(bare.platform,0);
+    assert.equal(bare.strokes,0);
+    bare.configure(true);
+    await until(() => bare.resets>before && bare.tiles.size===platformPaint.tiles.size);
+    for (const [id,tile] of platformPaint.tiles) assert.equal(bare.tiles.get(id),tile.rev);
   } finally {
     for (const ws of sockets) ws.terminate();
     await app.close();

@@ -13,6 +13,7 @@ import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
+import { voiceAhead, decodeVoice } from './vox-fetch.mjs';
 import { SPEECH_HOLD } from './hud.mjs';
 import { voxTokenize, voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
@@ -64,7 +65,7 @@ import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
-import { movementChannel } from './movement-channel.mjs';
+import { compactCommand, movementChannel } from './movement-channel.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
 import { wristVideo } from './reel-player.mjs';
@@ -1156,13 +1157,13 @@ const liveComments = commentVoice(window);
 let muteLiveComments = false;
 document.addEventListener('visibilitychange', () => { if (document.hidden) liveComments.stop(); });
 const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
-let captionTail = null;
+let captionTail = null, voiceTiming = null;
 function voxStop() { voxLine?.voice?.stop(); voxLine = captionTail = null; }
 const voxMouth = (at) => {
   const p = at === seat ? player : snapshot?.players?.[at];
   return p ? { x: p.x, y: p.y - 0.12, z: p.z } : null; // (the mouth, under the eyes)
 };
-async function voxPlay(line) {
+async function voxPlay(line, saidAt = null) {
   liveComments.stop();
   if (!line?.vox) return;
   if (voxLine?.line === line) return voxStop();
@@ -1175,18 +1176,22 @@ async function voxPlay(line) {
   try {
     if (!sfx.ready) throw new Error('no sound yet');
     if (!voxBuffers.has(key)) {
-      voxBuffers.set(key, fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('voice ' + r.status)))
-        .then(b => sfx.audio.decodeAudioData(b)).then(buffer => {
-          if (harmonize) for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate);
-          return buffer;
-        }));
+      voxBuffers.set(key, decodeVoice(sfx.audio, url, line.ahead).then(buffer => {
+        if (harmonize) for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate);
+        return buffer;
+      }));
       if (voxBuffers.size > 12) voxBuffers.delete(voxBuffers.keys().next().value);
     }
+    line.ahead = null;
     const buffer = await voxBuffers.get(key);
     if (voxLine !== my) return;
     my.duration = buffer.duration;
     my.voice = sfx.speech(buffer, voxMouth(my.seat));
     if (!my.voice) voxLine = null;
+    else if (saidAt != null) voiceTiming = {
+      waitForWordsMs: Math.round(line.at - saidAt),
+      prepareAudioMs: Math.round(performance.now() - line.at),
+    };
   } catch (error) {
     voxBuffers.delete(key);
     if (voxLine === my) voxLine = null;
@@ -2808,7 +2813,7 @@ if (query.has('debug'))
     wristBounds: view.wristBounds(), wristButtons: deckOut() ? wristMenuPiece.buttons : [], wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
-    rtt: connection.rtt,
+    rtt: connection.rtt, voiceTiming,
     ghostOf, guestMode, guestLogin, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
@@ -3652,7 +3657,7 @@ function connect(adopt = null) {
         for (const row of data.tiles) if (Array.isArray(row)) platformPaint.apply(row);
       } else {
         if (!bowlPaint || data.reset) bowlPaint = new LocalBowlPaint();
-        if (data.reset && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'bowl-wash-ready',strokes:true}));
+        if (data.reset && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'bowl-wash-ready', strokes:true, platform:!BARE_STAGE}));
         if (data.wash) bowlPaint.applyWash(data.wash);
         for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row, data.ack);
         if (data.reset && data.snapshot) restoreBowl(socket, bowlPaint, data.snapshot);
@@ -3691,6 +3696,7 @@ function connect(adopt = null) {
     if (data.type === 'said' && typeof data.text === 'string' &&
         !(data.source === 'tiktok' && muteLiveComments)) {
       chatLog = [...chatLog, { at: performance.now(), room, handle: data.handle || null, name: data.name || null,
+        voiceId: data.voiceId, ahead: sfx.ready && data.voiceId ? voiceAhead(socket.url, data.voiceId) : null,
         source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
       if (data.source === 'tiktok' && seat >= 0 && selfMember?.handle === 'jeffrey' && sfx.ready && !voxLine)
         liveComments.say(data, sfx.masterVolume?.gain.value);
@@ -3703,12 +3709,18 @@ function connect(adopt = null) {
       }
     }
     if (data.type === 'voiced' && typeof data.text === 'string' && typeof data.audio === 'string' && /^https:\/\/[a-z0-9.-]+\.aesthetic\.computer\//.test(data.audio) && Array.isArray(data.words)) {
-      const line = chatLog.findLast(l => l.seat === data.seat && l.text === data.text.slice(0, CHAT_MAX) && !l.vox);
+      const line = chatLog.findLast(l => l.seat === data.seat && l.text === data.text.slice(0, CHAT_MAX) &&
+        l.voiceId === data.voiceId && !l.vox);
       const words = data.words.filter(w => Number.isFinite(w?.s) && Number.isFinite(w?.e)).slice(0, 80);
       if (line && words.length) {
         line.vox = { audio: data.audio, words };
-        line.at = performance.now(); // (shown for as long again, now that it is said)
-        void voxPlay(line);
+        // Slow synthesis of an earlier line must not cut off a newer one.
+        // Keep its speaker chip available for a manual replay.
+        if (!chatLog.slice(chatLog.indexOf(line) + 1).some(l => l.seat === line.seat && l.vox)) {
+          const saidAt = line.at;
+          line.at = performance.now(); // (shown for as long again, now that it is said)
+          void voxPlay(line, saidAt);
+        }
       }
     }
     const tvSocket = ff1Player && socket === ws && socket.url.startsWith('wss://') &&
@@ -8110,6 +8122,9 @@ function step(now, xr) {
   if (chalkTrail.points.length && (!playing || !third || !freeCursor || manualMove || !canMarkBowl())) chalkTrail.clear();
   const freeWalk = third && (unarmedWalk || chalkTrail.points.length>0);
   const firstSequence = seq;
+  // The first command starts the seat's input clock. A slow first paint can
+  // otherwise queue six ticks of pre-join time ahead of every real input.
+  if (!seq && player && seat >= 0 && !held && debt >= 2*DT) debt = DT + debt % DT;
   while (debt >= DT) {
     debt -= DT;
     // 🏃 The body answers its own keys at once, whatever the link is doing:
@@ -8274,7 +8289,7 @@ function step(now, xr) {
   if (seat >= 0 && player && pending.length && pending.at(-1).seq > sentSeq) {
     const due = pending.filter((c) => c.seq > sentSeq);
     for (let i = 0; i < due.length; i += 12) {
-      const part = due.slice(i, i + 12);
+      const part = due.slice(i, i + 12).map(compactCommand);
       if (!send({ type: 'input', commands: part, ...(movementEpoch && { epoch: movementEpoch }) })) break;
       if (movementEpoch) movement?.input(movementEpoch, room, part, snapshot?.tick);
       if (part.some(c => commandActive(wireCommand(c)))) seatActiveAt = Date.now();

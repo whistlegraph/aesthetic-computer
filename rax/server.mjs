@@ -66,7 +66,7 @@ import { AgentLane } from './agent-lane.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
 import { ASKS } from './ask-word.mjs';
-import { voiceLine, VOICED } from './vox-line.mjs';
+import { voiceLine, voiceRequested, VOICED } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
 import { createCommunalNotepat } from './communal-notepat.mjs';
@@ -234,7 +234,7 @@ const assets = new Map([
     'sights', // 🎯 a gun held by its own sights (view.mjs)
     'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
     'rumble', // 🫨 a controller's motors, on a hit, a death and your own shot (the Mac app plays the trigger motors)
-    'voice', 'vox-arp', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
+    'voice', 'vox-arp', 'vox-fetch', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
     'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
     'hud-strokes', 'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
@@ -721,6 +721,11 @@ export function createRaxServer({
   }
   const bodyPose = ({ x, y, z, yaw, pitch }) => ({ x, y, z, yaw, pitch });
   const diagnostics = createDiagnostics({ enabled: diagnosticsEnabled, write: diagnosticWrite });
+  // One short-lived ticket per voiced chat line. The room can wait for it on
+  // HTTP while synthesis runs, without queuing MP3s ahead of game snapshots.
+  const speech = new Map();
+  // Elapsed time to the timed MP3, including storage. No line or session data.
+  const voiceService = { requests:0, failures:0, totalMs:0, maxMs:0 };
   // AC's profanity filter, loaded on first use (a static import of a module
   // with its own dependencies has taken lith down before); without it the
   // line passes as typed.
@@ -997,7 +1002,8 @@ export function createRaxServer({
     const cursors = paintCursors.get(ws);
     if (!cursors) return;
     const bowl = sendPaint(ws, match.bowlPaint, cursors, match.seats[seat]?.ack);
-    const platform = sendPaint(ws, match.platformPaint, cursors);
+    // The bare bowl has no raised decks. Older clients still get both maps.
+    const platform = cursors.get(match.bowlPaint)?.platform !== false && sendPaint(ws, match.platformPaint, cursors);
     if (bowl || platform) {
       // A writable server socket can still have seconds of paint queued downstream.
       // The browser answers this ping after the preceding batch reaches it.
@@ -1173,6 +1179,13 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    if (req.method === 'GET' && path.startsWith('/vox/')) {
+      const bytes = await speech.get(path.slice(5));
+      if (!bytes?.length) return void res.writeHead(404, { 'Cache-Control':'no-store' }).end();
+      res.writeHead(200, { 'Content-Type':'audio/mpeg', 'Content-Length':bytes.length,
+        'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff' }).end(bytes);
+      return;
+    }
     if (req.method === 'GET' && path.startsWith(paintPath()) && /^\d+$/.test(path.slice(paintPath().length))) {
       const { revision, bytes } = paintStore.snapshot();
       // Painting may have continued between the invitation and this request.
@@ -1432,7 +1445,7 @@ export function createRaxServer({
     if (path === '/stalls' && req.method === 'GET') {
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, framePace, loop: loopStalls, frameErrors, wire: wirePace }));
+        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, framePace, loop: loopStalls, frameErrors, wire: wirePace, voiceService }));
       return;
     }
     // 📡 How each page's lanes brought the room lately (wire.mjs): its rows, a
@@ -2739,10 +2752,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       if (data?.type === 'bowl-wash-ready') {
-        const cursor = paintCursors.get(ws)?.get(room.match.bowlPaint);
+        const cursors = paintCursors.get(ws), cursor = cursors?.get(room.match.bowlPaint);
         if (cursor) {
           cursor.washReady = true;
           cursor.strokes = data.strokes === true;
+          cursor.platform = data.platform !== false;
+          // No base means no incremental strokes either. Re-enabling starts
+          // from a fresh map instead of assuming skipped edits were seen.
+          if (!cursor.platform) cursors.delete(room.match.platformPaint);
         }
         return;
       }
@@ -3057,14 +3074,30 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         void chatFilter().then((clean) => {
           if (!room.sessions.has(ws)) return;
           const who = room.public(member);
+          const speaks = VOICED.has(String(who.handle || '').toLowerCase());
           const message = { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text: clean(text) };
+          if (speaks && !voiceRequested(message.text)) message.voiceId = randomUUID();
           for (const client of room.clients.keys()) send(client, message);
-          // 🗣️ What @jeffrey enters is what @jeffrey says (2026-12-12): the line comes back a moment later in the voice, with its word times, for every screen in the room to play from the body's mouth.
-          if (VOICED.has(String(who.handle || '').toLowerCase())) void voiceLine(message.text).then((voice) => {
-            if (!voice || !room.sessions.has(ws)) return;
-            const voiced = { type: 'voiced', seat: who.seat, text: message.text, ...voice };
+          if (!speaks) return;
+          const { voiceId } = message, requested = performance.now();
+          let bytes;
+          const ready = voiceLine(message.text, fetch, b => { bytes = b; }).then(voice => {
+            if (voiceId) {
+              const ms = Math.round(performance.now() - requested);
+              voiceService.requests++;
+              if (!voice) voiceService.failures++;
+              voiceService.totalMs += ms;
+              voiceService.maxMs = Math.max(voiceService.maxMs, ms);
+            }
+            if (!voice || !room.sessions.has(ws) || member.seat !== who.seat || member.handle !== who.handle) return null;
+            const voiced = { type: 'voiced', seat: who.seat, text: message.text, voiceId, ...voice };
             for (const client of room.clients.keys()) send(client, voiced);
+            return bytes;
           });
+          if (voiceId) {
+            speech.set(voiceId, ready);
+            setTimeout(() => speech.delete(voiceId), 30000).unref();
+          }
         });
         return;
       }

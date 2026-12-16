@@ -1,8 +1,20 @@
 // The ordered socket carries every command throughout negotiation and recovery.
 // Each request has its own generation so late offers and callbacks die with it.
 const RETRY_MS = [3000, 8000, 20000, 60000];
+// Omit only defaults that the server restores in net.mjs command().
+// An explicit jumpPressed:false and zero volume both carry information.
+export function compactCommand({ buttons, use, drop, duck, bike, fire, chalk, ...c }) {
+  if (buttons) c.buttons = buttons;
+  if (use) c.use = use;
+  if (drop) c.drop = drop;
+  if (duck) c.duck = duck;
+  if (bike) c.bike = bike;
+  if (fire) c.fire = fire;
+  if (chalk) c.chalk = chalk;
+  return c;
+}
 export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnection) {
-  let peer, channel, timer, disconnected, previous, previousEpoch;
+  let peer, channel, timer, disconnected, previous, previousEpoch, previousRoom;
   let state = 'idle', reason, attempt = 0, failures = 0, opens = 0, seated = false;
   const counts = { sent: 0, received: 0 };
   function release() {
@@ -10,7 +22,7 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
     clearTimeout(disconnected);
     timer = disconnected = undefined;
     const old = peer;
-    peer = channel = previous = previousEpoch = null;
+    peer = channel = previous = previousEpoch = previousRoom = null;
     old?.close();
   }
   function close() {
@@ -110,15 +122,31 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
       } catch { if (!pc || peer === pc) fail('negotiation'); }
     },
     input(epoch, room, commands, seen) {
-      if (channel?.readyState !== 'open' || channel.bufferedAmount > 4096) return;
-      const pack = batch => JSON.stringify({ type: 'input', epoch, in: room, seen, commands: batch });
-      let text = pack(commands);
-      if (previousEpoch === epoch && previous?.seq === commands[0].seq - 1 && commands.length < 12) {
-        const redundant = pack([previous, ...commands]);
-        if (redundant.length <= 1200) text = redundant;
+      const contiguous = previousEpoch === epoch && previousRoom === room && previous?.at(-1)?.seq === commands[0].seq - 1;
+      if (channel?.readyState !== 'open') {
+        // While ICE connects, some ordered commands are still in flight.
+        // Let the first datagram bridge that gap without advancing time.
+        if (state === 'requesting' || state === 'negotiating') {
+          previous = contiguous ? previous.concat(commands).slice(-11) : commands;
+          previousRoom = room;
+          previousEpoch = epoch;
+        }
+        return;
       }
-      previous = commands.at(-1);
+      if (channel.bufferedAmount > 4096) return;
+      const pack = batch => JSON.stringify({ type: 'input', epoch, in: room, seen, commands: batch });
+      // A 30 FPS client typically sends two ticks together. Repeat the
+      // previous packet's commands so one lost datagram leaves no gap.
+      let text;
+      if (contiguous && commands.length < 12) {
+        const last = previous.length + commands.length <= 12 ? previous : previous.slice(commands.length - 12);
+        text = pack(last.concat(commands));
+        if (text.length > 1200 && last.length > 1) text = pack([last.at(-1), ...commands]);
+      }
+      previous = commands;
+      previousRoom = room;
       previousEpoch = epoch;
+      if (!text || text.length > 1200) text = pack(commands);
       if (text.length > 1200) return;
       try { channel.send(text); counts.sent++; } catch { fail('send'); }
     },

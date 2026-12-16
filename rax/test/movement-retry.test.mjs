@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { movementChannel } from '../movement-channel.mjs';
+import { compactCommand, movementChannel } from '../movement-channel.mjs';
+import { command } from '../net.mjs';
 import { WireWatch, wireRow, wireSummary } from '../wire.mjs';
 
 function setup(t) {
@@ -129,4 +130,58 @@ test('wire diagnostics allow only known states and reasons, and keep the last fa
   assert.equal(wire.tick(5000).rtcState, undefined);
   const bad = wireRow({ ms: 5000, rtcState: 'unknown', rtcReason: 'private', rtcAttempts: -1, rtcOpens: 'text', sdp: 'private' });
   assert.deepEqual(Object.keys(bad), ['at', 'session', 'revision', 'ms']);
+});
+
+test('compact inputs preserve explicit releases and paint on both paths', () => {
+  const base = {seq:1, fwd:1, right:0, yaw:5, pitch:0, buttons:0, use:false, drop:false, duck:false, bike:false, fire:false, chalk:null};
+  for (const extra of [{}, {buttons:1,jumpPressed:false,loud:0,raxRadio:0}, {bike:true,duck:true},
+    {drop:true, use:true, chalk:{x:0,y:1,z:2,pressure:0}}, {outside:true,focusZoom:2}]) {
+    const input = {...base, ...extra};
+    const packed = JSON.stringify(compactCommand(input));
+    assert.deepEqual(command(JSON.parse(packed)), command(input));
+    assert.ok(packed.length < JSON.stringify(input).length);
+  }
+});
+
+test('recover a whole lost 30 FPS packet without crossing a new seat, room or packet limit', async t => {
+  const {lane, peers} = setup(t);
+  lane.start(true);
+  await lane.offer('one', 1);
+  const dc = peers[0].connect(), packets = [];
+  dc.send = text => {
+    assert.ok(Buffer.byteLength(text) <= 1200);
+    const {commands} = JSON.parse(text);
+    assert.ok(commands.length <= 12);
+    packets.push(commands.map(c => c.seq));
+  };
+  const batch = (from, n, pad=0) => Array.from({length:n}, (_,i) =>
+    ({seq:from+i, fwd:1, right:0, yaw:0, pitch:0, ...(pad && {extra:'x'.repeat(pad)})}));
+  lane.input(1, 'a', batch(1,2), 0);
+  lane.input(1, 'a', batch(3,2), 1);
+  lane.input(1, 'a', batch(5,2), 2);
+  assert.deepEqual(packets[2], [3,4,5,6]);
+  lane.input(2, 'a', batch(7,2), 3);
+  assert.deepEqual(packets.at(-1), [7,8]);
+  lane.input(2, 'b', batch(9,2), 4);
+  assert.deepEqual(packets.at(-1), [9,10]);
+  lane.input(2, 'b', batch(11,8), 5);
+  lane.input(2, 'b', batch(19,8), 6);
+  assert.deepEqual(packets.at(-1), Array.from({length:12}, (_,i) => 15+i));
+  lane.input(2, 'b', batch(27,2,390), 7);
+  lane.input(2, 'b', batch(29,2,390), 8);
+  assert.deepEqual(packets.at(-1), [29,30]);
+});
+
+test('the first datagram includes bounded, contiguous commands from negotiation', async t => {
+  const {lane, peers} = setup(t);
+  lane.start(true);
+  const send = seq => lane.input(1, 'a', [{seq, fwd:1, right:0, yaw:0, pitch:0}], 0);
+  for (let i=1; i<=15; i++) send(i);
+  await lane.offer('one', 1);
+  send(16);
+  const dc = peers[0].connect(), packets = [];
+  dc.send = text => packets.push(JSON.parse(text).commands.map(c=>c.seq));
+  send(17);
+  send(18);
+  assert.deepEqual(packets, [Array.from({length:12}, (_,i)=>i+6), [17,18]]);
 });

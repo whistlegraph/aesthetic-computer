@@ -1,7 +1,7 @@
 // 🪞 The glass by the mat (glass.mjs): its cut, its camera, and its surface on the card.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
+import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
 import { aboveDeck, acrossPlane } from '../platform-material.mjs';
 import { mirrorCamera } from '../marble-mirror.mjs';
 import { Projector } from '../project.mjs';
@@ -181,4 +181,19 @@ test('the second drawing covers only the glass\'s part of the picture, and the s
   const [wx, wy] = at(whole, point), [qx, qy] = at(part, point);
   assert.ok(Math.abs(qx - (wx - cx) / hx) < 1e-9 && Math.abs(qy - (wy - cy) / hy) < 1e-9);
   assert.deepEqual(glassCrop({ ...v, eye: { x: 0, y: 1.7, z: 8 } }), FULL, 'with the glass behind the eye: the whole picture');
+});
+
+test('only a small, stable bank reflection reuses the last picture under load', () => {
+  const crop = [0, 0, .2, .15];
+  assert.ok(refreshBankGlass(4, 1, null, crop));
+  assert.ok(refreshBankGlass(0, 1, crop, crop));
+  assert.ok(refreshBankGlass(1, 1, crop, crop));
+  for (const [level, ms] of [[2,33], [3,50], [4,80]]) {
+    assert.equal(refreshBankGlass(level, ms-1, crop, [.003, .001, .2, .15]), false);
+    assert.ok(refreshBankGlass(level, ms, crop, crop));
+    assert.ok(refreshBankGlass(level, 1, crop, [0, .08, .2, .15]));
+    assert.ok(refreshBankGlass(level, 1, crop, [0, 0, .25, .15]));
+    assert.ok(refreshBankGlass(level, 1, FULL, FULL));
+    assert.ok(refreshBankGlass(level, -1, crop, crop));
+  }
 });

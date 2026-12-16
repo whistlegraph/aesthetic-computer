@@ -10,6 +10,7 @@
 // A shape becomes resident when it has been drawn the same (the same array,
 // its numbers unchanged, a sample of them read each time) for a few frames
 // running; one that changes goes back to the page until it is still again.
+// WebGPU also streams the animated bodies and the versioned water grid.
 // Only the main view's projector keeps any (project.mjs `resident`), on the
 // WebGPU host (lens-host.mjs: Resident) and the WebGL 2 one (lens-host-gl.mjs:
 // ResidentGL, the same shapes kept in textures), and only where the flat path would have
@@ -97,13 +98,28 @@ export class Resident {
   add(shape, m, lift, blue, p, skin = null, worn = null, sky = 0, ocean = 0) {
     if (!this.ready || shape.length < RESIDENT_LEAST * 18) return false;
     let k = this.kept.get(shape);
-    const print = ocean || (skin ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark : fingerprint(shape));
+    // A posed body has a fixed topology and cloth UVs. Its positions and
+    // colours change every frame, so sampling them for stillness wastes work.
+    const pose = !!(shape.posed && this.device && skin && worn);
+    const print = ocean || (pose ? worn.mark : skin
+      ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark
+      : fingerprint(shape));
     if (!k) {
       k = { print, since: this.frameNo, buffer: null, group: null, tris: Math.floor(shape.length / 18), bytes: 0, used: 0, skin, skinned: false };
       this.kept.set(shape, k);
-      if (!ocean) return false;
+      if (!ocean && !pose) return false;
     }
-    if (ocean) {
+    if (pose) {
+      // A second pose in one pass must not overwrite the queued first draw.
+      if (k.buffer && k.used === this.frameNo) return false;
+      if (k.buffer) {
+        this.device.queue.writeBuffer(k.buffer, 0, shape);
+        if (k.print !== print || k.skin !== skin)
+          this.device.queue.writeBuffer(k.buffer, shape.byteLength, wornSkin(k.tris, skin, worn));
+      }
+      k.skin = skin;
+      k.print = print;
+    } else if (ocean) {
       // Keep one storage buffer. Only the camera transform changes between samples.
       if (k.buffer && k.print !== ocean) {
         this.device.queue.writeBuffer(k.buffer, 0, shape);

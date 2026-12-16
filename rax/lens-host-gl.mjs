@@ -268,8 +268,8 @@ void main() {
       vec2 ground = bowl ? uv * 15. : flagstoneGround(uv);
       c = poolPatina(ground,c);
       vec2 coord = clamp(ground/${BOWL_SPAN}+.5,.5/${BOWL_SIZE}.,1.-.5/${BOWL_SIZE}.) * vec2(1.,.5);
-      vec4 paint = textureLod(bowlPigment,coord,0.);
-      if (washMix > 0. && paint.a > 0.) {
+      vec4 paint = textureLod(bowlPigment,coord+vec2(0.,washMix == 1. ? .5 : 0.),0.);
+      if (washMix > 0. && washMix < 1. && paint.a > 0.) {
         paint = mix(paint,textureLod(bowlPigment,coord+vec2(0.,.5),0.),washMix);
       }
       c=mix(c,paint.rgb,paint.a);
@@ -960,7 +960,14 @@ export class LensScene3DGL {
     this.deckTexture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);
     gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,PAINT_SIZE,PAINT_SIZE);
-    this.bowlUploads=new BowlUploads(true);
+    this.bowlUploads=new BowlUploads(true, () => {
+      const frame = gl.createFramebuffer(), previous = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame);
+      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.bowlTexture, 0);
+      gl.clearBufferfv(gl.COLOR, 0, new Float32Array(4));
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previous);
+      gl.deleteFramebuffer(frame);
+    });
     this.bowlTexture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
     gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,BOWL_SIZE,2*BOWL_SIZE);

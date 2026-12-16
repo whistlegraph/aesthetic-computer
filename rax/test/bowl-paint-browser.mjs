@@ -8,7 +8,7 @@ const app = createRaxServer({ guests: true, listHandles: async () => [] });
 let browser;
 const fixture = `import {createView} from './view.mjs';
 import {STAGE,STAGE_HALF} from './world.mjs';
-import {BowlPaint} from './bowl-paint.mjs';
+import {BowlPaint, LocalBowlPaint, PAINT_TILE} from './bowl-paint.mjs';
 // Exercise the WebGPU paint pipeline on headless software adapters too.
 if (!location.search) {
   const {LensScene3D}=await import('./lens-host.mjs');
@@ -21,16 +21,29 @@ if (!location.search) {
 }
 const view=await createView(document.querySelector('#game'));let paint=new BowlPaint();
 window.draw=async(mode)=>{
-  if(mode===1) {
+  if(mode===5) {
+    const local = new LocalBowlPaint();
+    for(let id=0;id<1114;id++) local.install(id,{rev:1,bytes:new Uint8Array(PAINT_TILE*PAINT_TILE*4)});
+    for(const [id,tile] of paint.tiles) local.install(id,tile);
+    paint=local;
+  }
+  if(mode===6) paint.applyWash({revision:paint.revision+1,ids:[...paint.tiles.keys()]},performance.now()+5000);
+  if(mode===7) {
+    paint.fade.start=performance.now()-2500;
+    const rev=paint.revision+1;
+    for(const [id,tile] of paint.tiles) if(tile.bytes.some(Boolean))
+      paint.install(id,{rev,bytes:new Uint8Array(tile.bytes.length)});
+  }
+  if(mode===1 || mode===8) {
     paint.line({x:-.7,z:11.8},{x:.7,z:11.8},.26,0xff00ff,255);
     paint.line({x:0,z:11.1},{x:0,z:12.4},.26,0xff00ff,255);
   }
   if(mode===2) paint=new BowlPaint();
   if(mode===3) paint.spray({x:-15.2,z:-.7},{x:-15.2,z:.7},0xff00ff,71,1.7);
   // Hold the tide between waves so foam never covers the test mark.
-  const camera=mode>=3 ? {x:-15.2,y:6.1,z:-.65,yaw:0,pitch:-72} : {x:0,y:4.6,z:8.1,yaw:0,pitch:-41};
+  const camera=(mode===3||mode===4) ? {x:-15.2,y:6.1,z:-.65,yaw:0,pitch:-72} : {x:0,y:4.6,z:8.1,yaw:0,pitch:-41};
   for(let i=0;i<6;i++){
-    view.render({players:[],seat:-1,me:null,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,windSeconds:Date.UTC(2026,11,13)/1000+44,worldTime:10,bare:true,shadows:false,bowlPaint:paint});
+    view.render({players:[],seat:-1,me:null,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,windSeconds:Date.UTC(2026,11,13)/1000+72,worldTime:10,bare:true,shadows:false,bowlPaint:paint});
     await new Promise(requestAnimationFrame);
   }
   return document.querySelector('#game').raxStats.backend;
@@ -39,7 +52,7 @@ try {
   await app.ready;
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu','--use-angle=gl','--ignore-gpu-blocklist'] });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu',...(process.platform==='darwin' ? [] : ['--use-angle=gl']),'--ignore-gpu-blocklist'] });
   for (const backend of ['webgpu', 'webgl2', 'canvas2d']) {
     const page = await browser.newPage({ viewport: { width: 640, height: 360 } }),
       errors = [];
@@ -85,9 +98,14 @@ try {
         if (data[i] > 170 && data[i + 1] < 90 && data[i + 2] > 170) n++;
       return n;
     };
-    const clean = await count(0),
-      painted = await count(1),
-      reset = await count(2),
+    const clean = await count(0), painted = await count(1);
+    if (backend !== 'canvas2d') {
+      assert(await count(5) > clean+50, backend+' restores the dense bowl');
+      assert(await count(6) > clean+50, backend+' keeps the pre-wave image');
+      assert(await count(7) <= clean+5, backend+' switches to the washed image');
+      assert(await count(8) > clean+50, backend+' paints into the switched image');
+    }
+    const reset = await count(2),
       deck = await count(4),
       sprayed = await count(3);
     console.log(backend, { clean, painted, reset, deck, sprayed });

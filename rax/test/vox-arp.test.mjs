@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPEECH_HOLD } from '../hud.mjs';
 import { voxArp } from '../vox-arp.mjs';
+import { decodeVoice } from '../vox-fetch.mjs';
 
 function level(samples, rate, hz) {
   const amp = f => samples.reduce((sum, x, i) => sum + x * f(i * 2 * Math.PI * hz / rate), 0);
@@ -47,13 +48,13 @@ test('only seated host playback gets the harmony, exactly once across replays', 
   const playback = runInNewContext(source + '\nvoxPlay', {
     window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
     seat: -1, player: null, snapshot: null, voxTokenize: () => [],
-    fetch: () => Promise.resolve({ok:true, arrayBuffer: () => new ArrayBuffer(1)}),
+    decodeVoice,
     sfx: { ready: true, audio: { decodeAudioData: () => Promise.resolve({
       numberOfChannels: 1, sampleRate: 48000, getChannelData: () => new Float32Array(1000),
     }) }, speech: () => { plays++; return { stop() {} }; } },
     voxArp: () => passes++,
   });
-  const line = { handle: 'jeffrey', seat: 0, vox: { audio: 'same-url', words: [] }, text: 'hello' };
+  const line = { handle: 'jeffrey', seat: 0, vox: { audio: 'data:audio/mpeg;base64,AA==', words: [] }, text: 'hello' };
   await playback({ ...line, seat: -1 });
   await playback({ ...line, handle: 'viewer' });
   assert.equal(passes, 0);
@@ -66,13 +67,13 @@ test('only seated host playback gets the harmony, exactly once across replays', 
 test('only natural completion leaves a brief caption, with no playing voice', async () => {
   const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
   const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('const SEAT_NOTICE_MS'));
-  const line = { seat: 0, text: 'hey', vox: { audio: 'test', words: [{ w: 'hey', s: 0, e: .5 }] } };
+  const line = { seat: 0, text: 'hey', vox: { audio: 'data:audio/mpeg;base64,AA==', words: [{ w: 'hey', s: 0, e: .5 }] } };
   let seconds = .4;
   const player = runInNewContext(source + '\n({ voxPlay, voxFrame, tail: () => captionTail, voice: () => voxLine })', {
     window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
     seat: -1, player: null, snapshot: null, voxTokenize: () => [], chatLog: [line],
     voxWordAt: () => 0, SPEECH_HOLD,
-    fetch: async () => ({ ok: true, arrayBuffer: () => new ArrayBuffer(1) }),
+    decodeVoice,
     sfx: { ready: true, audio: { decodeAudioData: async () => ({ duration: .6 }) },
       speech: () => ({ time: () => seconds, stop() {} }) },
   });
@@ -92,4 +93,21 @@ test('only natural completion leaves a brief caption, with no playing voice', as
   await player.voxPlay(line);
   assert.equal(player.voice(), null);
   assert.equal(player.tail(), null);
+});
+
+test('out-of-order speech leaves replay available without interrupting a newer line', () => {
+  const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
+  const source = client.slice(client.indexOf("if (data.type === 'voiced'"), client.indexOf('const tvSocket ='));
+  const chatLog = ['first', 'second'].map(voiceId => ({seat:0, text:'line', voiceId}));
+  const plays = [];
+  const deliver = runInNewContext('(data) => { ' + source + ' }', {
+    CHAT_MAX:140, chatLog, performance, voxPlay:line => plays.push(line.voiceId),
+  });
+  for (const voiceId of ['second', 'first']) deliver({
+    type:'voiced', seat:0, text:'line', voiceId,
+    audio:'https://art.aesthetic.computer/tts-cache/' + voiceId, words:[{w:'line',s:0,e:.5}],
+  });
+  assert.deepEqual(plays, ['second']);
+  assert.ok(chatLog[0].vox.audio.endsWith('/first'));
+  assert.ok(chatLog[1].vox.audio.endsWith('/second'));
 });

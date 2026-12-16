@@ -10,7 +10,7 @@ import { createRaxServer } from '../server.mjs';
 
 const probe = `
 import { createView } from './view.mjs';
-import { spawn } from './world.mjs';
+import { spawn, STAGE, STAGE_HALF } from './world.mjs';
 const canvas = document.querySelector('#game'), view = await createView(canvas);
 const me = {...spawn(0), alive:true, wrist:true, onGround:true, x:-2, y:2.1, z:-11.3, yaw:0, pitch:0};
 const self = {seat:0, handle:'jeffrey', owner:'local'};
@@ -32,6 +32,16 @@ window.frame = async ({stats, peer, extra}) => {
     return !!r && !!view[method]((r.x+r.w/2)*canvas.clientWidth/grid.width,(r.y+r.h/2)*canvas.clientHeight/grid.height);
   };
   return {grid, hudRegions, zoomStage, scanStrokes, handle:hit('handle','handleHit'), prompt:hit('prompt-button','cornerHit')};
+};
+// A view over four overlapping players, from the bowl and its outer walk.
+window.crowd = async outside => {
+  const me = {...spawn(0), alive:true, x:outside ? STAGE_HALF+.4 : STAGE_HALF-.1,
+    y:5.8, z:4, yaw:237, pitch:-8};
+  const players = [me, ...[[8,-1],[-4,0],[4,0],[5,2]].map(([x,z],i) =>
+    ({...spawn(i+1),x,y:1.7,z,alive:true,onGround:true}))];
+  const members = ['local','violet','marigold','olive','periwinkle'].map((handle,seat)=>({seat,handle,country:'US'}));
+  return frame({stats:false, extra:{roomKey:STAGE, stageScheme:'practice', half:STAGE_HALF, roof:true,
+    third:false, me, players, members, self:members[0], worldPosition:me}});
 };`;
 const dir = await mkdtemp(join(tmpdir(),'rax-hud-layout-'));
 const app = createRaxServer({stateDir:dir, guests:true, listHandles:async()=>[]});
@@ -98,6 +108,17 @@ try {
           assert(r.x>=s.x+s.w || s.x>=r.x+r.w || r.y>=s.y+s.h || s.y>=r.y+r.h,JSON.stringify({grid,r,s}));
         }
       }
+    }
+  }
+  await page.setViewportSize({width:600,height:360});
+  for (const outside of [false,true]) {
+    const {hudRegions,grid} = await page.evaluate(outside => crowd(outside),outside);
+    const tags = hudRegions.filter(r => r.id==='player-name');
+    assert.equal(tags.length, 4, 'every visible player keeps a name, including from outside the bowl');
+    for (const t of tags) {
+      assert(t.x>=0 && t.y>=0 && t.x+t.w<=grid.width && t.y+t.h<=grid.height);
+      for (const r of hudRegions) if (r!==t && !r.parent)
+        assert(t.x>=r.x+r.w || r.x>=t.x+t.w || t.y>=r.y+r.h || r.y>=t.y+t.h, JSON.stringify({t,r}));
     }
   }
   assert.deepEqual(errors,[]);

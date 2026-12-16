@@ -541,7 +541,7 @@ export class Projector {
     bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y);
     bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y);
   }
-  emit(ax, ay, z0, bx, by, z1, cx, cy, z2, k0, k1, k2, shade = 1, A = this.attr) {
+  emit(ax, ay, z0, bx, by, z1, cx, cy, z2, k0, k1, k2, shade = 1, A = this.attr, skin = null, s = 0) {
     // Over budget: drop the rest of this frame's geometry, never throw
     // (a throw here stops the frame loop and freezes the game).
     if (this.scene.triangleCount >= this.scene.maxTriangles) {
@@ -657,21 +657,19 @@ export class Projector {
     v[at] = ax; v[at + 1] = ay; v[at + 2] = d0; v[at + 3] = r0; v[at + 4] = g0 + lift; v[at + 5] = b0 + blue;
     v[at + 6] = bx; v[at + 7] = by; v[at + 8] = d1; v[at + 9] = r1; v[at + 10] = g1 + lift; v[at + 11] = b1 + blue;
     v[at + 12] = cx; v[at + 13] = cy; v[at + 14] = d2; v[at + 15] = r2; v[at + 16] = g2 + lift; v[at + 17] = b2 + blue;
-    const uvs = tex && this.scene.uvs;
+    const uvs = this.scene.uvs;
     if (uvs) {
+      // Every face carries inverse depth. A clipped corner's UV comes from
+      // the interpolation pool, an intact corner's straight from the skin.
       const u = tri * 12, L = this.layer, w0 = 1 / Math.max(1e-4, z0), w1 = 1 / Math.max(1e-4, z1), w2 = 1 / Math.max(1e-4, z2);
-      uvs[u] = A[k0 + 3] * w0; uvs[u + 1] = A[k0 + 4] * w0; uvs[u + 2] = w0; uvs[u + 3] = L;
-      uvs[u + 4] = A[k1 + 3] * w1; uvs[u + 5] = A[k1 + 4] * w1; uvs[u + 6] = w1; uvs[u + 7] = L;
-      uvs[u + 8] = A[k2 + 3] * w2; uvs[u + 9] = A[k2 + 4] * w2; uvs[u + 10] = w2; uvs[u + 11] = L;
-    } else if (this.scene.uvs) {
-      // 🌫️ (Every shape says how far off its corners are, textured or not: 1/z, which the card writes beside the screens' mask for the lens's depth of field. lens-host.mjs.)
-      const far = this.scene.uvs, u = tri * 12, L = this.layer, w0 = 1 / Math.max(1e-4, z0), w1 = 1 / Math.max(1e-4, z1), w2 = 1 / Math.max(1e-4, z2);
-      far[u + 3] = far[u + 7] = far[u + 11] = isObjectSurface(L) || L === GLASS_SURFACE || L === OCEAN_SURFACE ? L : -1;
-      far[u + 2] = w0; far[u + 6] = w1; far[u + 10] = w2;
-      // 🪞 (The glass's u, v go over their distance as a texture's do, so the card has them true to the perspective: glass.mjs.)
-      if (L === GLASS_SURFACE || L === OCEAN_SURFACE) {
-        far[u] = A[k0 + 3] * w0; far[u + 1] = A[k0 + 4] * w0; far[u + 4] = A[k1 + 3] * w1;
-        far[u + 5] = A[k1 + 4] * w1; far[u + 8] = A[k2 + 3] * w2; far[u + 9] = A[k2 + 4] * w2;
+      const mapped = tex || L === GLASS_SURFACE || L === OCEAN_SURFACE;
+      uvs[u + 3] = uvs[u + 7] = uvs[u + 11] = mapped || isObjectSurface(L) ? L : -1;
+      uvs[u + 2] = w0; uvs[u + 6] = w1; uvs[u + 10] = w2;
+      if (mapped) {
+        const uv = skin || A, a = skin ? s + 1 : k0 + 3, b = skin ? s + 3 : k1 + 3, c = skin ? s + 5 : k2 + 3;
+        uvs[u] = uv[a] * w0; uvs[u + 1] = uv[a + 1] * w0;
+        uvs[u + 4] = uv[b] * w1; uvs[u + 5] = uv[b + 1] * w1;
+        uvs[u + 8] = uv[c] * w2; uvs[u + 9] = uv[c + 1] * w2;
       }
     }
   }
@@ -756,13 +754,13 @@ export class Projector {
       m[k + 2] = (ahead * cp - axis[1] * sp) * scale;
       m[k + 3] = dx * axis[0] + dy * axis[1] + dz * axis[2];
     }
-    // For a flat, untextured mesh the input already holds the three colours.
+    // Intact faces already have all three colours and UVs in their source arrays.
     // The perspective divide goes directly to the output when no edge needs clipping.
     const still = !halvings && !this.decay && (this.card || !this.lens) && vertices instanceof Float32Array;
     const flat = still && !(skin && this.textures);
     // 🧱 A shape that stays as it is, where the flat path would draw it, is the card's to draw (resident.mjs): only where it stands goes over.
     // 🖼️ (One that wears textures goes too, its skin beside it: 2026-12-05. `raxResidentSkins = false` keeps those in the page.)
-    // Only the versioned grid can stream. Foam, spray and the WebGL
+    // Only the versioned water grid can stream its UVs. Foam, spray and the WebGL
     // renderer keep the CPU path, even when they share the ocean material.
     const ocean = this.ocean?.vertices === vertices && this.resident?.device && this.textures && skin === this.ocean.skin ? this.ocean.revision : 0;
     const dressed = skin && skin[0] !== GLASS_SURFACE && (skin[0] !== OCEAN_SURFACE || ocean) && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS;
@@ -794,7 +792,8 @@ export class Projector {
     // a field pass can replace the whole run, including within a mixed model.
     const volumes = vertices.volumes && this.scene.goo && this.card && !this.immersive &&
       !this.warpStrength && !this.reflect && !(lift & 4) && !(this.planet && this.bends) ? vertices.volumes : null;
-    let volume = 0;
+    const direct = still && !this.warpStrength && (this.card || this.scene.fragmentPortal || !this.cut);
+    let volume = 0, previousKey = NaN;
     for (let i = 0; i < vertices.length; i += 18) {
       if (volumes && volumes[volume]?.start === i) {
         const field = volumes[volume++];
@@ -807,12 +806,39 @@ export class Projector {
         const out = outside(pieces, i / (CHUNK * 18) * 4, m, pr, scaleX, scaleY, shiftX, shiftY, near);
         if (out) { i += CHUNK * 18 - 18; continue; }
       }
-      for (let j = 0; j < 3; j++) {
-        const k = i + j * 6, lx = vertices[k], ly = vertices[k + 1], lz = vertices[k + 2];
-        a[j * 3] = lx * m[0] + ly * m[1] + lz * m[2] + m[3];
-        a[j * 3 + 1] = lx * m[4] + ly * m[5] + lz * m[6] + m[7];
-        a[j * 3 + 2] = lx * m[8] + ly * m[9] + lz * m[10] + m[11];
+      // Check depth first. Only fill the scratch polygon for clipping,
+      // warps, portal cuts and the curved projection.
+      const x0 = vertices[i], y0 = vertices[i + 1], z0 = vertices[i + 2];
+      const x1 = vertices[i + 6], y1 = vertices[i + 7], z1 = vertices[i + 8];
+      const x2 = vertices[i + 12], y2 = vertices[i + 13], z2 = vertices[i + 14];
+      const d0 = x0 * m[8] + y0 * m[9] + z0 * m[10] + m[11];
+      const d1 = x1 * m[8] + y1 * m[9] + z1 * m[10] + m[11];
+      const d2 = x2 * m[8] + y2 * m[9] + z2 * m[10] + m[11];
+      if (!whole && !this.warpStrength && d0 < near && d1 < near && d2 < near) continue;
+      const vx0 = x0 * m[0] + y0 * m[1] + z0 * m[2] + m[3], vy0 = x0 * m[4] + y0 * m[5] + z0 * m[6] + m[7];
+      const vx1 = x1 * m[0] + y1 * m[1] + z1 * m[2] + m[3], vy1 = x1 * m[4] + y1 * m[5] + z1 * m[6] + m[7];
+      const vx2 = x2 * m[0] + y2 * m[1] + z2 * m[2] + m[3], vy2 = x2 * m[4] + y2 * m[5] + z2 * m[6] + m[7];
+      const s = skin ? (i / 18) * SKIN_FLOATS : -1;
+      // Adjacent triangles usually share a material. Resolve it once per
+      // run, including in the mirror where every face is projected here.
+      if (skin && skin[s] !== previousKey) {
+        const key = previousKey = skin[s];
+        this.layer = isObjectSurface(key) ? key : (key === GLASS_SURFACE || key === OCEAN_SURFACE)
+          ? (this.textures ? key : -1) : this.textures && key >= 0 ? this.textures(key) : -1;
       }
+      if (direct && d0 >= near && d1 >= near && d2 >= near) {
+        const px = vx0 * scaleX / d0 + shiftX, py = vy0 * scaleY / d0 + shiftY;
+        const qx = vx1 * scaleX / d1 + shiftX, qy = vy1 * scaleY / d1 + shiftY;
+        const rx = vx2 * scaleX / d2 + shiftX, ry = vy2 * scaleY / d2 + shiftY;
+        if ((px < -1 && qx < -1 && rx < -1) || (px > 1 && qx > 1 && rx > 1) ||
+            (py < -1 && qy < -1 && ry < -1) || (py > 1 && qy > 1 && ry > 1)) continue;
+        if (this.scene.triangleCount >= this.scene.maxTriangles) { this.overflow = true; return; }
+        this.emit(px, py, d0, qx, qy, d1, rx, ry, d2, i + 3, i + 9, i + 15, 1, vertices, skin, s);
+        continue;
+      }
+      a[0] = vx0; a[1] = vy0; a[2] = d0;
+      a[3] = vx1; a[4] = vy1; a[5] = d1;
+      a[6] = vx2; a[7] = vy2; a[8] = d2;
       if (this.warpStrength) {
         // Each real face separates around its own centroid and streams along the view ray.
         const cx = (a[0] + a[3] + a[6]) / 3, cy = (a[1] + a[4] + a[7]) / 3, cz = (a[2] + a[5] + a[8]) / 3;
@@ -824,28 +850,7 @@ export class Projector {
         }
       }
       if (!this.card && !this.scene.fragmentPortal && this.cut && this.veils(a)) continue;
-      const z0 = a[2], z1 = a[5], z2 = a[8];
-      if (!whole && z0 < near && z1 < near && z2 < near) continue;
-      const s = skin ? (i / 18) * SKIN_FLOATS : -1;
-      if (skin) this.layer = isObjectSurface(skin[s]) ? skin[s] : (skin[s] === GLASS_SURFACE || skin[s] === OCEAN_SURFACE) ? (this.textures ? skin[s] : -1) : this.textures && skin[s] >= 0 ? this.textures(skin[s]) : -1; // (🪞 the glass is glass where textures are worn: where it is the card's, not passed over flat)
-      // The GPU bends textured faces in the same pass as plain ones.
-      // Reject offscreen faces before gathering colours and UVs. Only a
-      // clipped face needs interpolated attributes on this path.
-      if (still && z0 >= near && z1 >= near && z2 >= near) {
-        const ax = a[0] * scaleX / z0 + shiftX, ay = a[1] * scaleY / z0 + shiftY;
-        const bx = a[3] * scaleX / z1 + shiftX, by = a[4] * scaleY / z1 + shiftY;
-        const cx = a[6] * scaleX / z2 + shiftX, cy = a[7] * scaleY / z2 + shiftY;
-        if ((ax < -1 && bx < -1 && cx < -1) || (ax > 1 && bx > 1 && cx > 1) ||
-            (ay < -1 && by < -1 && cy < -1) || (ay > 1 && by > 1 && cy > 1)) continue;
-        if (this.scene.triangleCount >= this.scene.maxTriangles) { this.overflow = true; return; }
-        if (flat) {
-          this.emit(ax, ay, z0, bx, by, z1, cx, cy, z2, i + 3, i + 9, i + 15, 1, vertices);
-        } else {
-          readCorners(A, vertices, i, skin, s, this.layer);
-          this.emit(ax, ay, z0, bx, by, z1, cx, cy, z2, 0, ATTR, 2 * ATTR);
-        }
-        continue;
-      }
+      if (!whole && a[2] < near && a[5] < near && a[8] < near) continue;
       // The triangle's three corners: records 0, 5 and 10 (their colours, and their places on its texture if it wears one).
       readCorners(A, vertices, i, skin, s, this.layer);
       this.top = 3 * ATTR;

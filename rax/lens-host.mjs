@@ -282,8 +282,8 @@ ${seaWireShader(true)}
       let ground = select(flagstoneGround(uv), uv * 15., bowl);
       c = poolPatina(ground,c);
       let coord = clamp(ground/${BOWL_SPAN}+.5,vec2f(.5/${BOWL_SIZE}.),vec2f(1.-.5/${BOWL_SIZE}.)) * vec2f(1.,.5);
-      var paint = textureSampleLevel(bowlPigment,pixel,coord,0.);
-      if (layer.washMix > 0. && paint.a > 0.) {
+      var paint = textureSampleLevel(bowlPigment,pixel,coord+vec2f(0.,select(0.,.5,layer.washMix == 1.)),0.);
+      if (layer.washMix > 0. && layer.washMix < 1. && paint.a > 0.) {
         paint = mix(paint,textureSampleLevel(bowlPigment,pixel,coord+vec2f(0.,.5),0.),layer.washMix);
       }
       c=mix(c,paint.rgb,paint.a);
@@ -1328,8 +1328,12 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const { device } = this;
     this.pictures = device.createTexture({ size: [TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_LAYERS], format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-    this.bowlUploads=new BowlUploads(true);
-    this.bowlTexture=device.createTexture({size:[BOWL_SIZE,2*BOWL_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+    this.bowlUploads=new BowlUploads(true, () => {
+      const encoder = device.createCommandEncoder();
+      encoder.beginRenderPass({colorAttachments:[{view:this.bowlView, loadOp:'clear', storeOp:'store', clearValue:[0,0,0,0]}]}).end();
+      device.queue.submit([encoder.finish()]);
+    });
+    this.bowlTexture=device.createTexture({size:[BOWL_SIZE,2*BOWL_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT});
     this.bowlView=this.bowlTexture.createView();
     this.deckUploads=new BowlUploads();
     this.deckTexture=device.createTexture({size:[PAINT_SIZE,PAINT_SIZE],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});

@@ -9,6 +9,7 @@ export const VOICED = new Set(['jeffrey']);
 const SAY = process.env.RAX_SAY_URL || 'https://aesthetic.computer/api/say';
 const KEPT = 64;
 const said = new Map(); // text → Promise<{ audio, words, duration } | null>
+export const voiceRequested = text => said.has(text);
 
 // What /api/say sent back, as the room tells it: null when it cannot be played.
 export function voiceFrom(reply) {
@@ -32,7 +33,7 @@ export function voiceFrom(reply) {
   return { audio, words, duration: words.at(-1).e };
 }
 
-export function voiceLine(text, ask = fetch) {
+export function voiceLine(text, ask = fetch, receive = null) {
   if (said.has(text)) return said.get(text);
   const line = (async () => {
     const res = await ask(SAY, {
@@ -41,7 +42,13 @@ export function voiceLine(text, ask = fetch) {
       signal: AbortSignal.timeout(25000),
     });
     if (!res.ok) throw new Error(`say ${res.status}`);
-    return voiceFrom(await res.json());
+    const reply = await res.json(), voice = voiceFrom(reply);
+    if (!voice) return null;
+    // /api/say already returns the exact MP3 used for these timestamps.
+    // Hand it to this request only. Replays keep using the cached URL.
+    if (typeof reply.audio === 'string' && reply.audio.length <= 512 * 1024)
+      receive?.(Buffer.from(reply.audio, 'base64'));
+    return voice;
   })().catch((error) => { console.warn('🗣️ voice:', error?.message || error); said.delete(text); return null; });
   said.set(text, line);
   if (said.size > KEPT) said.delete(said.keys().next().value);

@@ -17,7 +17,7 @@ function setup(maxTriangles = 4096) {
 }
 const RGB = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 
-test('only the versioned ocean streams, with one upload per water sample', () => {
+test('only the versioned ocean grid streams its UVs, with one upload per water sample', () => {
   const { scene, p } = setup(100);
   const vertices = new Float32Array(48 * 18), skin = new Float32Array(48 * 7);
   for (let i = 0; i < 48; i++) {
@@ -58,6 +58,79 @@ test('only the versioned ocean streams, with one upload per water sample', () =>
   resident.device = null;
   frame();
   assert.equal(scene.triangleCount, 48, 'WebGL retains CPU ocean projection');
+});
+
+test('WebGPU streams posed body colours and positions, reusing cloth until its layer moves', () => {
+  const { scene, p } = setup(200);
+  const mesh = new Float32Array(48 * 18), skin = new Float32Array(48 * SKIN_FLOATS);
+  for (let i = 0; i < 48; i++) {
+    mesh.set(corners([[-1, 0, 2], [0, 1, 4], [0, 0, 2]], RGB), i * 18);
+    skin.set([7, 0, 0, 1, 0, 1, 1], i * SKIN_FLOATS);
+  }
+  mesh.posed = true;
+  setSkin(mesh, skin);
+  const resident = new Resident(null, scene), writes = [];
+  let layer = 2, allocations = 0;
+  resident.ready = true;
+  resident.device = { queue: { writeBuffer(buffer, offset, src) {
+    writes.push(offset);
+    buffer.data.set(src, offset / 4);
+  } } };
+  resident.store = (record, shape, uv, bytes) => {
+    allocations++;
+    const data = new Float32Array(bytes / 4);
+    data.set(shape);
+    data.set(uv, shape.length);
+    record.buffer = { data, destroy() {} };
+  };
+  Object.assign(p, { resident, card: true, textures: () => layer });
+  function frame() { scene.beginFrame(); p.resident.begin(); p.draw(mesh); }
+  frame();
+  assert.equal(resident.faces, 48);
+  assert.equal(scene.triangleCount, 0);
+  const data = resident.last.buffer.data;
+  assert.equal(data[mesh.length], 2);
+  mesh[1] = .25;
+  mesh[3] = .5;
+  frame();
+  assert.equal(data[1], .25);
+  assert.equal(data[3], .5);
+  assert.deepEqual(writes, [0]);
+  mesh[1] = .75;
+  p.draw(mesh);
+  assert.equal(scene.triangleCount, 48, 'a second pose uses the CPU and preserves the first draw');
+  assert.equal(data[1], .25);
+  layer = 4;
+  frame();
+  assert.equal(data[1], .75);
+  assert.equal(data[mesh.length], 4);
+  assert.deepEqual(writes, [0, 0, mesh.byteLength]);
+  assert.equal(allocations, 1);
+  resident.drop(resident.last);
+  frame();
+  assert.equal(allocations, 2);
+  assert.equal(resident.last.buffer.data[1], .75);
+  p.resident = new ResidentGL({}, scene);
+  frame();
+  assert.equal(scene.triangleCount, 48, 'the WebGL path never streams storage buffers');
+});
+
+test('intact and clipped faces share texture lookups only within one run of one draw', () => {
+  const { scene, p } = setup();
+  const face = corners([[-1, 0, 2], [0, 1, 4], [0, 0, 2]], RGB);
+  const clipped = corners([[-.01, 0, -1], [.01, .01, 1], [.01, -.01, 1]], RGB);
+  const mesh = new Float32Array([...face, ...clipped, ...face, ...face, ...face]);
+  const keys = [7, 7, 5, 5, 7], resolved = [];
+  setSkin(mesh, new Float32Array(keys.flatMap((key, i) => [key, i / 8, 0, 1, 0, 1, 1])));
+  for (const offset of [0, 10]) {
+    p.textures = key => { resolved.push(key); return key + offset; };
+    scene.beginFrame();
+    p.draw(mesh);
+    assert.equal(scene.triangleCount, 6);
+    assert.deepEqual(resolved.splice(0), [7, 5, 7]);
+    assert.deepEqual([0, 1, 2, 3, 4, 5].map(i => scene.uvs[i * 12 + 3] - offset), [7, 7, 7, 5, 5, 7]);
+    assert.equal(scene.uvs[4 * 12], (3 / 8) / 2, 'each face keeps its own UV');
+  }
 });
 
 test('direct GPU projection matches the general path for textured, clipped and offscreen faces', () => {

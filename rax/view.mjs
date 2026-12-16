@@ -25,7 +25,7 @@ import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, poolInk, SPRAY_END, paintPoolClock, paintDyePipe, paintJet, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
-import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
+import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -475,7 +475,7 @@ import {
   CFG,
   direction,
   muzzleOf, muzzleAt,
-  wallDistance, rayBox, roofBoxes,
+  wallsOf, rayBox, roofBoxes,
   along,
   clamp,
   PLATFORM_DEPTH,
@@ -3837,6 +3837,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🪞 The glass by the mat (glass.mjs) has the floor's second drawing when it is in sight: `glassDrawing`, this frame's is the glass's; `glassHold`, the shape at hand stays out of it; `glassSide`, +1 with the eye north of the glass and -1 south; `glassShown`, when it last was.
   // 🐢 A device whose picture has been made as small as it goes and is slow still (the lowest step, once reached) gives up the glass's second drawing for the rest of the visit: about a quarter of a frame's drawing where the glass is in sight (2026-12-12, fixa, a small Android phone at 25 fps). The glass is then drawn plain, as it is where there is no card.
   let slowDevice = false;
+  let tileSample = null;
   let tileWall = null, tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
   const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
     const wall = tileView && made === tileWall;
@@ -5536,7 +5537,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       !cuts?.some(cutsBankGlass) &&
       !xr && projector.card && orbit===0 && globalThis.raxGlass!==false &&
       bankGlassVisible(projector,tileMesh,STAGE_HALF));
-    glassDrawing ||= tileView;
+    if (tileView) {
+      glassFrame = glassCrop(projector, true);
+      glassDrawing = refreshBankGlass(qualityLevel, now-glassShown, tileSample, glassFrame);
+    } else tileSample = null;
     if (glassDrawing) {
       if (!mirrorSurface) {
         mirrorSurface = host.replayTarget({ mirror: true });
@@ -5544,7 +5548,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         mirrorView.textures = key => textures.resolve(key);
       }
       mirrorSurface.scene.beginFrame();
-      glassFrame = glassCrop(projector,tileView); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
+      if (!tileView) glassFrame = glassCrop(projector); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
       glassCamera(mirrorView, projector, glassFrame,tileView);
       if (roomSky) mirrorView.replaySky(roomSky);
     }
@@ -5907,7 +5911,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (deathScenery) { deathScenery.sky = sky.slice(); deathScenery.dome = roomSky; deathScenery = null; }
     roomRec = null;
     // 🪞 The floor's live reflection drew the whole world a second time (~46 fps where it was ~58 without, 2026-12-04, @jeffrey: "can we get the fps to 60 … maybe we should simplify the floor underneath"): off; the floor keeps its gloss of the sky. ?mirror (or raxMirror = true) brings it back.
-    const mirrorVisible = !blueprint && !glassDrawing && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
+    const mirrorVisible = !blueprint && !glassDrawing && !tileView && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
       backend !== 'canvas2d' && eye.y > 0 && eye.y < 75 && Math.hypot(eye.x, eye.z) < half + 45;
     bankDrawing = !blueprint && globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
       eye.y > 0 && eye.y < 75 && Math.hypot(eye.x,eye.z)<half+45));
@@ -7936,6 +7940,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (glassDrawing) {
       glassDrawing = false;
       mirrorSurface.present({ tiles: tileView, clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
+      if (tileView) tileSample = glassFrame;
       glassShown = now;
     }
     filmActors = null;
@@ -8680,11 +8685,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         return left;
       };
+      // The bowl's rim is open. Only indoor arenas have four boundary
+      // walls. Resolve the solid objects once for all the labels.
+      let tagCover;
       const visibleTag = t => {
         const s = projector.project(t.x, t.y, t.z);
         if (!s || Math.abs(s.x) > 1.1 || Math.abs(s.y) > 1.1) return null;
         const dx = t.x - eye.x, dy = t.y - eye.y, dz = t.z - eye.z, d = Math.hypot(dx, dy, dz);
-        if (d < 0.001 || wallDistance(eye, { x: dx / d, y: dy / d, z: dz / d }, d, solidObjects, worldTime, half) < d - 0.3) return null;
+        if (d < .001) return null;
+        const dir = { x: dx / d, y: dy / d, z: dz / d };
+        if (dir.y < 0 && eye.y >= 0 && -eye.y / dir.y < d - .3) return null;
+        tagCover ??= ship ? objectBoxes(solidObjects, worldTime)
+          : [...wallsOf(half), ...objectBoxes(solidObjects, worldTime)];
+        for (const box of tagCover) if (rayBox(eye, dir, box, d) < d - .3) return null;
         const x = Math.round(s.x * W / 2), y = Math.round(s.y * H / 2);
         if (t.guestEye) {
           const radius = Math.ceil(EYE_RADIUS * projector.sx * W / (2 * s.depth));
@@ -8831,7 +8844,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const nearby = [];
         const names = model(({ rect, text, handleText, small, inkOffset, inkSince }) => {
           const occupied = [...blocks, ...nameBounds];
-          tags.sort((p, q) => Math.hypot(p.x - eye.x, p.z - eye.z) - Math.hypot(q.x - eye.x, q.z - eye.z));
+          for (const t of tags) t.distance2 = (t.x - eye.x) ** 2 + (t.z - eye.z) ** 2;
+          tags.sort((p, q) => p.distance2 - q.distance2);
           for (const t of tags) {
             if (t.pop) continue;
             const point = visibleTag(t);
@@ -8846,22 +8860,40 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const flagWidth = country ? 12*unit : 0;
             let parts = t.at && !plainTags ? details(t.at, bops[t.seat] || 0) : [];
             const left = Math.floor(W/2 + point.x - reach - flagWidth), top = Math.floor(H/2 - point.y - 2*unit);
+            const playerName = !t.departure && member && t.seat >= 0;
             const fit = () => {
               const extra = parts.reduce((w,[text]) => w + (smallWidth(text)+6)*unit, 0);
               const box = { x:left, y:top, w:Math.ceil(2*reach+flagWidth+extra), h:14*unit };
               if (box.w > W-2*hud.safeX) return null;
               box.x = clamp(left,hud.safeX,W-hud.safeX-box.w);
               if (Math.abs(box.x-left)>12*unit) return null;
+              const overlaps = r => box.x < r.x+r.w+2*unit && r.x < box.x+box.w+2*unit &&
+                box.y < r.y+r.h+2*unit && r.y < box.y+box.h+2*unit;
+              if (playerName) {
+                // Stack upward from each head, flush against the closest
+                // obstruction. Fixed row jumps waste the gaps between names.
+                box.y = Math.min(top,H-hud.safeY-box.h);
+                while (box.y >= Math.max(hud.safeY,top-48*unit)) {
+                  const hit = occupied.find(overlaps);
+                  if (!hit) return box;
+                  box.y = Math.floor(hit.y-box.h-2*unit);
+                }
+                return null;
+              }
               for (const offset of [0,-1,1,-2,2]) {
                 box.y = top + offset*(box.h+2*unit);
                 if (box.y < hud.safeY || box.y+box.h > H-hud.safeY) continue;
-                if (!occupied.some(r => box.x < r.x+r.w+2*unit && r.x < box.x+box.w+2*unit &&
-                    box.y < r.y+r.h+2*unit && r.y < box.y+box.h+2*unit)) return box;
+                if (!occupied.some(overlaps)) return box;
               }
               return null;
             };
             let at = fit();
             if (!at && parts.length) { parts=[]; at=fit(); }
+            // Near the screen edge, allow a small sideways adjustment.
+            if (!at && playerName) {
+              const near = placeMarker(W, H, { x:left, y:top, w:Math.ceil(2*reach+flagWidth), h:14*unit }, occupied, 2*unit, hud);
+              if (near && Math.abs(near.x-left) <= reach && Math.abs(near.y-top) <= 48*unit) at = near;
+            }
             if (!at) continue;
             const x = point.x + at.x-left, y = point.y - (at.y-top);
             occupied.push(at);

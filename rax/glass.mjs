@@ -154,6 +154,15 @@ export function cutsBankGlass(c) {
 export function bankGlassVisible(projector, mesh, half) {
   return projector.eye.z < half && !projector.unseen(mesh,0,0,0,0,0,1,0);
 }
+// A small reflection can keep its last picture for a few frames when the
+// main camera is struggling. Reproject its crop each frame and redraw on
+// a turn, a close-up or a change in scale. Never hold a full-screen pass.
+export function refreshBankGlass(level, age, previous, crop) {
+  if (level < 2 || !previous || age < 0 || age >= (level === 2 ? 33 : level === 3 ? 50 : 80)) return true;
+  const [x, y, w, h] = crop;
+  return w*h > .16 || Math.abs(x-previous[0]) > .12*w || Math.abs(y-previous[1]) > .12*h ||
+    Math.abs(w-previous[2]) > .1*w || Math.abs(h-previous[3]) > .1*h;
+}
 export function bankGlass() {
   const vertices=[], skin=[];
   function face(a,b,c) {
