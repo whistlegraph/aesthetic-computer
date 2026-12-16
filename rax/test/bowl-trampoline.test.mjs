@@ -170,7 +170,7 @@ test('the practice court stays solid at the drain even after resuming an old mat
   assert.ok(BARE_STAGE && !BOWL_MAT);
   assert.equal(trampolineGeometry('practice', BARE_STAGE), null);
   const m = new Match();
-  m.now = () => 0;
+  m.now = () => Date.UTC(2026,11,13);
   m.half = H;
   m.setStageScheme('practice');
   m.setWalls(roof);
@@ -423,7 +423,7 @@ test('the centre mat releases swimmers and springs again after the pool drains',
   let p = body(0,0), tick = 0;
   function step(seconds, buttons=0) {
     const cmd = {seq:++tick, yaw:0, pitch:0, fwd:0, right:0, buttons};
-    p = move(p,cmd,[],tick/HZ,roof,false,null,H,undefined,bed,seconds);
+    p = move(p,cmd,[],tick/HZ,roof,false,null,H,undefined,bed,Date.UTC(2026,11,13)/1000+seconds);
     bed.step([p],1/HZ);
   }
   for (let i=0;i<HZ;i++) step(9+i/HZ);

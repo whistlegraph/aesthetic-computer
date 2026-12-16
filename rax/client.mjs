@@ -4147,6 +4147,7 @@ canvas.addEventListener('click', (e) => {
     if (!titleControls() && !touchy(e) && !typing() && !radial.open) nextGuestShot();
     return;
   }
+  if (!locked() && !touchy(e) && e.button === 0 && pressSoccerPanel()) return;
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
     tapOrder(e.offsetX, e.offsetY, performance.now(), true);
@@ -4919,6 +4920,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.cornerHit(e.offsetX, e.offsetY)) return leaveScreen() || leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
+  if (!view.chatVoxAt(e.offsetX,e.offsetY) && pressSoccerPanel()) { sightClick = true; return; }
   if (guestInBowl() && !typing() && !radial.open) {
     captureFinger(e.pointerId);
     touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
@@ -5528,6 +5530,7 @@ document.addEventListener('mousedown', (e) => {
     e.preventDefault();
     return;
   }
+  if (locked() && e.button === 0 && pressSoccerPanel()) { e.preventDefault(); return; }
   if (seat >= 0 && locked() && e.button === 0 && (holding() || room === STAGE)) {
     e.preventDefault();
     if (officeFists()) { punchQueued |= 2; return; }

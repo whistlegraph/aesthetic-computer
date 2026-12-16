@@ -335,7 +335,7 @@ const KEY_CONTROLS = {
 // Show the action before the first press. hintSpans maps RT to a stickless pad's use button.
 export function serveHint(input) {
   if (input === 'pad') return '[RT] serve RAX BALL';
-  if (input === 'keys') return '{F}, {O} or {/} serve RAX BALL';
+  if (input === 'keys') return 'Click or {F} serve RAX BALL';
   return null;
 }
 

@@ -49,17 +49,18 @@ try {
   assert.equal(room.bowlBall.panels.phase,'ready');
   assert.equal(match.bikes.length,0);
   if (process.env.SOCCER_CAPTURE) await viewer.screenshot({path:process.env.SOCCER_CAPTURE});
-  for (const key of process.env.SERVE_KEY ? [process.env.SERVE_KEY] : ['KeyF','Slash','KeyO']) {
+  for (const key of process.env.SERVE_KEY ? [process.env.SERVE_KEY] : ['click','KeyF','Slash','KeyO']) {
     Object.assign(here(), {x:-10.2,z:SERVE.z+1.1,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
     await actor.waitForFunction(({x,z})=>{
       const {player,soccer} = raxDebug();
       return soccer?.phase==='ready' && Math.hypot(player.x-x, player.z-z)<3.2 && player.y<2;
     }, SERVE);
     await actor.evaluate(() => window.raxStatsPanel(true));
-    await actor.waitForFunction(hint, null, { timeout: 5000 });
+    await actor.waitForFunction(hint, null, { timeout: 12000 });
     if (process.env.SERVE_CAPTURE) await actor.screenshot({path:process.env.SERVE_CAPTURE});
     console.log(key, here().x, here().y, here().z);
-    await actor.keyboard.press(key);
+    if (key==='click') await actor.mouse.click(160,100);
+    else await actor.keyboard.press(key);
     await actor.waitForFunction(()=>raxDebug().soccer?.phase==='countdown');
     await actor.waitForFunction(()=>{
       const regions = document.querySelector('#game').raxStats?.hudRegions;

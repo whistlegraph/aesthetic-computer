@@ -41,7 +41,7 @@ import { command, commandActive, deviceBox, waveArt } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
-import { RACK_RETURN_SECONDS, chalkFor, waveSprays } from './armory.mjs';
+import { RACK_RETURN_SECONDS, chalkFor, waveSprays, rackFor } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
@@ -439,15 +439,24 @@ export class Match {
     const angle = Math.PI + voyage(seconds).wash.angle + .35*Math.sin(cycle*2.4);
     const drops = [];
     // Replace loose decks each wave. Riders keep theirs.
-    this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
-    {
+    if (this.soccer || chalk) this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
+    if (this.soccer || (chalk && !this.count)) {
       const bearing = chalk ? angle : angle + Math.PI;
       const id = `skateboard-wave-${cycle}`, radius = 4.5 + 1.2*Math.sin(cycle);
       const home = {x:Math.sin(bearing)*radius, z:Math.cos(bearing)*radius, y:CFG.eyeHeight, yaw:bearing*180/Math.PI + 90};
       this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999, washed:true});
       drops.push({id, a:bearing, radius, lane:0, board:true});
     }
-    if (this.soccer && !this.onWaveItems) { this.backwash = drops; return; }
+    if (this.soccer) {
+      const rack = rackFor(STAGE);
+      const pickup = rack[((cycle % rack.length) + rack.length) % rack.length];
+      const id = 'house-surf-' + cycle, a = angle + Math.PI/2, radius = 5;
+      const held = (this.waveItems || []).filter(o => this.items.get(o.id)?.holder >= 0);
+      this.waveItems = [...held, {...pickup, id, shelf:0, x:Math.sin(a)*radius, z:Math.cos(a)*radius}];
+      this.backwash = [...drops, {id, a, radius, lane:1}];
+      this.onWaveItems?.(this.waveItems);
+      return;
+    }
     const batch = chalk ? chalkFor(STAGE) : waveSprays(cycle, cargo);
     const start = chalk ? (cycle / 2 * 3) % batch.length : 0;
     for (const lane of [-1, 0, 1]) {
@@ -1839,6 +1848,7 @@ export class Match {
     if (this.soccer && this.stageScheme === 'practice') return;
     if (!BARE_STAGE || !PLAIN_ROOF || (this.stageScheme !== 'practice' && this.stageScheme !== TRAINING)) return;
     if (this.bikes.some(b => b.bowlSeat === seat)) return;
+    this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
     const {x, z, yaw} = spawnPoint(seat, this.half);
     const f = direction(yaw);
     const home = {x:x + 2.55*f.x + .85*f.z, z:z + 2.55*f.z - .85*f.x, y:CFG.eyeHeight, yaw};

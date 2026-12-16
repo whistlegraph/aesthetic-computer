@@ -58,7 +58,7 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     assert.ok(b.y < SERVE.y);
     const {match} = app.rooms.get(STAGE);
     assert.equal(match.bikes.length,0);
-    assert.equal(match.onWaveItems,undefined);
+    assert.equal(typeof match.onWaveItems,"function");
     const court = [...match.items.values()].filter(o => Math.hypot(o.x,o.z) <= STAGE_HALF);
     assert.equal(court.length, 0);
     let clock=dry+9900;
@@ -68,7 +68,10 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     clock+=200;
     match.step();
     assert.ok(match.bikes.some(b=>b.id==='skateboard-wave-0'));
-    assert.equal(match.waveItems,undefined);
+    const pickup=match.items.get('house-surf-0');
+    assert.equal(pickup.kind,'shoot');
+    assert.ok(pickup.drifting);
+    assert.equal(match.waveItems.length,1);
     clock=dry+60000;
     match.step();
     const board=match.bikes.find(b=>b.washed);
@@ -78,6 +81,16 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     match.step();
     assert.equal(board.rider,seat);
     assert.equal(match.seats[seat].player.monowheel?.type,'skateboard');
+    const {SEA_PERIOD}=await import('../bowl-ship.mjs');
+    pickup.holder=seat;
+    clock+=SEA_PERIOD*1000;
+    match.step();
+    assert.equal(match.items.get(pickup.id),pickup);
+    assert.ok(match.items.get('house-surf-1')?.auto);
+    clock+=SEA_PERIOD*1000;
+    match.step();
+    assert.ok(!match.items.has('house-surf-1'));
+    assert.ok(match.items.get('house-surf-2')?.scatter);
   } finally {
     ws?.close();
     await app.close();

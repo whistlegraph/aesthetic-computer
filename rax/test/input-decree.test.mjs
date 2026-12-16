@@ -183,7 +183,7 @@ test('the IO decree separates body camera, spectator and free flight controls', 
 test('RAX BALL shows the serve keys before use and names the active controller button', async () => {
   const { serveHint } = await import('../hud.mjs');
   const { padHint } = await import('../controller.mjs');
-  assert.equal(serveHint('keys'), '{F}, {O} or {/} serve RAX BALL');
+  assert.equal(serveHint('keys'), 'Click or {F} serve RAX BALL');
   assert.equal(serveHint('pad'), '[RT] serve RAX BALL');
   assert.equal(padHint(serveHint('pad'), 'm30'), '[C] serve RAX BALL');
   assert.equal(serveHint('touch'), null);

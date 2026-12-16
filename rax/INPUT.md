@@ -31,7 +31,7 @@ The title owns the controller. A or Enter opens login. B or Backspace returns fr
 | Pull camera back | Wheel down past 1× | Y + left stick down | Pinch together |
 | Bring camera in | Wheel up | Y + left stick up | Spread fingers |
 | Drop equipment | X | X | No dedicated gesture |
-| Serve RAX BALL at the R stone | F, O or / | RT | No dedicated gesture |
+| Serve RAX BALL at the R stone | F, O or / | RT | Click or tap |
 | Change between body and free drone when eligible | Q or hold Y | Hold Y for 0.7 s and release | No dedicated gesture |
 
 A player who pulls the camera back still controls the body. A free drone moves independently.

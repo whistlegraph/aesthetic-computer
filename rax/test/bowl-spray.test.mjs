@@ -133,6 +133,7 @@ test('walk on, paint only reachable marble, release, wash and drop',()=>{
 
 test('every wave brings a skateboard to occupied bowls and preserves riders',()=>{
   const m=new Match();
+  m.soccer=true;
   const seat=m.join();
   m.washAshore(1,SEA_PERIOD);
   const deck=m.bikes.find(b=>b.washed);

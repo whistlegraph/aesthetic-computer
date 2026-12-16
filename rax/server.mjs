@@ -2144,6 +2144,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (BARE_STAGE && PLAIN_ROOF) {
           opened.bowlBall = createBowlSoccer(opened.match);
           opened.match.soccer = true;
+          store.waveItems = [];
+          opened.match.onWaveItems = items => {
+            store.waveItems = items;
+            builders.broadcast(STAGE);
+          };
           const mode = process.env.RAX_BOWL_WRIST;
           opened.match.wristMode = mode === 'attached' || mode === 'off' ? mode : 'pickup';
           opened.match.setObjects(store.objects(key));
