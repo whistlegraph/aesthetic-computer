@@ -389,7 +389,7 @@ const pool = poolPiece({
 const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Panel', piece:pool, ...POOL_PANEL, crisp:true });
 const garden = oskiePiece({
   url:new URL('./oskie/examples/bell-garden.oskie', import.meta.url), title:'Bell Garden',
-  face:OSKIE_PANEL, sound:() => sfx,
+  face:OSKIE_PANEL, sound:() => sfx, renderer:canvas.dataset.engine,
   send:data => room === STAGE && send({...data,in:room}),
   status:gardenStatus,
   safe:{left:.23,right:.62,top:.1,bottom:.78,scale:1.75},

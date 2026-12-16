@@ -2,7 +2,7 @@
 // in the AC player's opaque sandbox. Only pixels and sound cues come back.
 import { FRAME_MS, HOLD_MS, packPicture, readPicture, soundCues } from '../oskie-stream.mjs';
 
-export function oskiePiece({url, title, face, safe, sound, send, status}) {
+export function oskiePiece({url, title, face, safe, sound, send, status, renderer}) {
   const keys = new Set();
   let cartridge, remote, sharing=false, last=-Infinity, queued=[];
   let lastPicture, lastSent;
@@ -135,7 +135,19 @@ export function oskiePiece({url, title, face, safe, sound, send, status}) {
     } else {
       loadDrums(s);
       const engine = await loadModule('../oskie/engine-runtime.mjs');
-      sandbox = engine.engineSandboxDocument;
+      sandbox = nonce => {
+        const html = engine.engineSandboxDocument(nonce);
+        if (renderer !== 'webgpu') return html;
+        // The installed player gates WebGPU and direct-to-display effects
+        // together. A stone needs its offscreen path so text, backdrop and
+        // triangles reach the same pixel buffer. Adapt only the known host
+        // template, before any cartridge data enters the sandbox.
+        const effects = 'const requestedFx=game.files';
+        const gate = '!panel && (event.data.renderer';
+        if (!html.includes(effects) || !html.includes(gate)) return html;
+        return html.replace(effects, 'const requestedFx=!panel && game.files')
+          .replace(gate, '(event.data.renderer');
+      };
       engineSources = await engine.loadEngineSources(bundle.manifest,{panel:true});
     }
     if (session !== s) return;
@@ -184,7 +196,7 @@ export function oskiePiece({url, title, face, safe, sound, send, status}) {
     frame.title = bundle.manifest.title;
     frame.srcdoc = sandbox(crypto.getRandomValues(new Uint32Array(4)).join(''));
     frame.addEventListener('load', () => {
-      if (session === s) frame.contentWindow.postMessage({type:'start', bundle, engineSources,
+      if (session === s) frame.contentWindow.postMessage({type:'start', bundle, engineSources, renderer,
         panel:{width,height,safe}}, '*', [port2]);
     }, {once:true});
     document.body.append(frame);
