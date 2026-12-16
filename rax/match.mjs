@@ -11,7 +11,7 @@ import { cameraLenses, sprayEye } from './flyover.mjs';
 import { wetSpray } from './bowl-paint.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, voyage, WASH_AT, bowlLevel, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
+import { tide, voyage, oilContact, WASH_AT, bowlLevel, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -2087,6 +2087,7 @@ export class Match {
     this.tick++;
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
+    const front = seaSeconds == null ? null : voyage(seaSeconds).wash;
     if (seaSeconds != null && this.bowlPaint) {
       // Weather the marble once under the foam, never on reconnect.
       const {cycle: wash, age} = tide(seaSeconds-WASH_AT);
@@ -2339,6 +2340,9 @@ export class Match {
       }
       if (breath && !commands.length) p = { ...p, seaTicks:breath + 1 };
       s.player = p;
+      // The crest moves on the room clock even while input is stalled.
+      if (front && p.alive && p.onGround && !p.swimming && !p.boat && oilContact(front, p.x, p.z))
+        this.damage(p.seat, p.health, -1);
       if (s.autoFire?.pending.length) this.stepAutoFire(s);
       if (
         fire &&

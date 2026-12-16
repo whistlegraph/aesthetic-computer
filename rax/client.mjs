@@ -9172,6 +9172,7 @@ function step(now, xr) {
       !document.hidden && !film && !xr && !feedCamera && !inReplay && !(streakNote && now < streakNote.until))
       ?? (sheetOpen && !down && streakNote && now < streakNote.until ? streakNote : null),
     cursor: sight || sightGlide,
+    gazePointer: pointerSource === 'mouse' && !locked() ? mouseAt : null,
     cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, punch: officeFists(), dragging: !!sightDrag } : null,
     pointerSource,
     handlePoint: pointer,

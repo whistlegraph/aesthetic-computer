@@ -473,12 +473,14 @@ test('the drain gathers floating gear around the grate and leaves it on the dry 
   assert.equal(can.holder,seat);
   assert.ok(loose.every(o=>!o.spin), 'settling cans do not start spinning');
   drain(1,DRAIN_AT+4,WASH_END);
-  drain(1,WASH_END,SEA_PERIOD+WASH_AT-1); // last dry second before the next breaker
+  drain(1,WASH_END,SEA_PERIOD+4); // The next burning front reaches the rim after 4.7 s.
   assert.ok(loose.every(o=>radius(o)>.4 && radius(o)<.55 && o.y>=0 && o.y<.05));
   assert.equal(can.holder,seat);
   const ids = [can,...loose].map(o=>o.id);
   assert.deepEqual(cargo(store.objects(STAGE)).map(o=>o.id),ids);
   assert.deepEqual(cargo(m.snapshot().items).map(o=>o.id),ids);
+  drain(1,SEA_PERIOD+4,SEA_PERIOD+WASH_AT-1);
+  assert.equal(can.holder,-1, 'the burning front makes the carrier drop the can');
 });
 
 test('a swimmer can take a floating can while it is still drifting in', async () => {

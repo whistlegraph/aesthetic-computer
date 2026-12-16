@@ -251,24 +251,36 @@ test('the foghorn precedes the same offshore crest that crosses the rim',()=>{
   }
 });
 
-test('jump the oil front or get swept along, ordinary water stays safe',()=>{
-  const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
-  const cross=(cycle,jump)=>{
-    let p={...spawn(0),x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true};
-    let hits=0;
+test('the burning front kills once, a jump clears it and ordinary water stays safe',()=>{
+  const cross=(cycle,jump,stall=false)=>{
+    const m=new Match();
+    m.half=STAGE_HALF;
+    m.setStageScheme('practice');
+    m.setWalls([{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}]);
+    const time=start+cycle*SEA_PERIOD+4.97+WALK.outer/6.1-.45;
+    m.now=()=>time*1000+m.tick*1000/HZ;
+    const seat=m.join(), s=m.seats[seat];
+    Object.assign(s.player,{x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true});
     for(let i=0;i<HZ;i++) {
-      const t=4.97+WALK.outer/6.1+i/HZ-.45;
-      const up=jump && i===10;
-      p=move(p,{seq:i,yaw:0,pitch:0,fwd:0,right:0,buttons:+up,jumpPressed:up},[],
-        t,walls,false,null,STAGE_HALF,null,null,start+cycle*SEA_PERIOD+t);
-      if(p.vy===7 && Math.hypot(p.vx,p.vz)>8) hits++;
+      if (!stall || i<17) m.input(seat,[{seq:i+1,yaw:0,pitch:0,fwd:0,right:0,buttons:+(jump && i===10)}]);
+      m.step();
     }
-    return hits;
+    return {m,s,seat};
   };
   assert.ok(Math.abs(oilFront(4.97+WALK.outer/6.1))<1e-5);
-  assert.equal(cross(1,false),0);
-  assert.equal(cross(2,false),1);
-  assert.equal(cross(2,true),0);
+  assert.ok(cross(1,false).s.player.alive);
+  assert.ok(cross(2,true).s.player.alive);
+  for (const stall of [false,true]) {
+    const {m,s,seat}=cross(2,false,stall);
+    assert.equal(s.player.health,0);
+    assert.equal(s.player.alive,false);
+    assert.equal(s.deaths,1);
+    assert.deepEqual(m.deaths,[{seat,attacker:-1}]);
+    const life=s.player.life;
+    for (let i=0;i<HZ;i++) m.step();
+    assert.ok(s.player.alive && s.player.life===life+1);
+    assert.equal(s.deaths,1);
+  }
 });
 
 test('breakers sweep the rim and the same side rises, sprays and lifts swimmers',()=>{

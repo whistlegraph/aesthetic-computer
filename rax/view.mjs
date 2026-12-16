@@ -2547,7 +2547,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         for (const left of [-.14, .05]) {
           rect(left, bottom, .19, .09, h, INK);
           if (h > .012) {
-            const size = Math.min(.032, h - .008);
+            const size = Math.min(.022, h - .008);
             const x = left + (.09 - size) / 2 + xStep / 3 * ((.09 - size) / 2 - .004);
             const y = bottom + (h - size) / 2 + yStep / 3 * ((h - size) / 2 - .004);
             rect(x, y, .192, size, size, 0xffffff);
@@ -2585,14 +2585,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return b.yaw;
   }
   const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
-  let eyeAim = null; // (where the free mouse's brackets are on the picture, -1 to 1 across and up, or null: render sets it)
+  let eyeAim = null; // Normalized pointer position, positive right and up in the portrait.
   function eyeFor(p, i, now, faceState) {
     const pitched = ((p.lookPitch ?? p.pitch ?? 0) + headNod(p) * 180 / Math.PI) / 40;
-    // 👀 With the mouse free your own pupils follow the brackets (2026-12-12, @jeffrey: "when moving cursors in cursor drag mode can ur avatars pupils move … according to that position"): seen in a mirror, on the glass and in the corner's face.
     const own = faceState && i === faceState.seat, aim = own && eyeAim;
-    const dy = pitched + (aim ? aim.y : 0);
+    const dy = aim ? aim.y : pitched;
     const turn = wrapRad(((p.lookYaw ?? p.yaw) - p.yaw) * Math.PI / 180);
-    const dx = aim ? -aim.x : turn / (Math.PI / 4) - (own ? (faceState.turn || 0) * 1.4 : 0);
+    const dx = aim ? aim.x : turn / (Math.PI / 4) - (own ? (faceState.turn || 0) * 1.4 : 0);
     const hurt = faceState && i === faceState.seat && (now - faceState.hurtAt) < 600;
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
     return eyes(dx, dy, h, p.episodeRole ? (p.mouth || 0) : -1);
@@ -4345,7 +4344,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     focusObject, peerWarpAmount = 1,
     builder = false,
     builderNames = [],
-    cursor = null, // The mouse, in CSS pixels, when it (not the lock) is the aim.
+    cursor = null, // The draggable reticle, in CSS pixels.
+    gazePointer = null, // The unlocked mouse can move independently of the reticle.
     cursorHover = null, // 🎯 the mouse over that sight (or dragging it): { gun, dragging }
     freeCursor = false,
     reticle = false, // Draw the reticle even while bare: the paper is moving.
@@ -4767,7 +4767,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
     mouseLookRect = micRect = null;
     if (!chat?.lines?.length) chatVoxBoxes = [];
-    eyeAim = freeCursor && cursor && canvas.clientWidth ? { x: Math.max(-1, Math.min(1, cursor.x / canvas.clientWidth * 2 - 1)), y: Math.max(-1, Math.min(1, 1 - cursor.y / canvas.clientHeight * 2)) } : null;
+    const gazePoint = gazePointer || (freeCursor && cursor);
+    eyeAim = gazePoint && canvas.clientWidth && canvas.clientHeight ? {
+      x: clamp(gazePoint.x / canvas.clientWidth * 2 - 1, -1, 1),
+      y: clamp(1 - gazePoint.y / canvas.clientHeight * 2, -1, 1),
+    } : null;
     if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
     tapControlsVisible = showMouseLookShortcut;
     const promptX = paperHud ? Math.max(0, paperLeft + Math.round(6 * paperUnit)) : hud.safeX, promptY = hud.safeY;

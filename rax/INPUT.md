@@ -109,7 +109,7 @@ Walk over a spray can to pick it up. Drag on the marble with
 a mouse or finger. In mouse-look, hold the left button and turn. F, E or
 RT also spray. The pink ring shows where the paint will land. Move closer
 for a thin line. Hold still to build up color in the drifting mist.
-Press X to drop the can. Listen for a foghorn and look offshore. Two blasts warn of burning oil every fourth wave. Jump the flaming edge to avoid being swept along.
+Press X to drop the can. Listen for a foghorn and look offshore. Two blasts warn of burning oil every fourth wave. Jump the flaming edge. Touching it kills you.
 
 Walking and running put two steps on each heartbeat. The second foot plays
 the snare. A slow shuffle takes one step per beat.
