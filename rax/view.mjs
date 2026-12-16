@@ -5597,7 +5597,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       // Below the coping the opaque bowl hides the entire open sea.
       // The breaker still overtops it, so always draw that pass.
-      if (eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
+      if (course.surge || eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
         // Keep separate buffers and revisions across quality transitions.
         const slot = blueprint ? 1 : Math.min(3, qualityLevel < 2 ? 0 : qualityLevel);
         let oceanMesh = oceans[slot];
@@ -5629,7 +5629,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         dyePipe = model(mesh => paintDyePipe(mesh, ink));
       }
       draw(dyePipe);
-      if (!blueprint && incomingWave(course.wash).age < WASH_END) {
+      if (!blueprint && (course.surge || incomingWave(course.wash).age < WASH_END)) {
         dryCycle = undefined;
         if (age < WASH_END && clockAge !== Math.floor(age)) {
           clockAge = Math.floor(age);
@@ -5644,7 +5644,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           washFrame = frame;
           washShaded = projector.card;
           const dye = bowlDye.grid.size ? bowlDye : null;
-          if (washShaded) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
+          if (washShaded && !course.surge) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
           washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake));
           // Canvas uses the same quarter-opacity marker as the ocean shader.
           if (!washShaded && age >= 8 && age < WASH_END)

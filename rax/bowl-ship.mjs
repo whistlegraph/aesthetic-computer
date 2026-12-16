@@ -33,6 +33,47 @@ export function incomingWave(wash) {
   if (wash.age < SEA_PERIOD - APPROACH) return wash;
   return {age:wash.age-SEA_PERIOD, cycle:wash.cycle+1, angle:wash.angle+bearingStep};
 }
+// The last, largest meteor launches a pair of rings. Keep its landing
+// on the voyage clock so physics, playback and the sky use one origin.
+const showerInterval = (SEA_PERIOD - APPROACH - WASH_END) / 4;
+function meteorPass({cycle,age}) {
+  if (age < WASH_END || age >= SEA_PERIOD - APPROACH) return;
+  const slot = Math.floor((age - WASH_END) / showerInterval);
+  const id = cycle * 4 + slot;
+  const t = age - WASH_END - slot * showerInterval - 12 - 5 * Math.sin(id * 3.83);
+  const dt = t - 3.35;
+  if (t < -3 || dt >= 8.5) return;
+  const bearing = -id * bearingStep, dx = Math.sin(bearing), dz = Math.cos(bearing);
+  return {id,t,dx,dz,dt,x:29*dx+4*dz,z:29*dz-4*dx};
+}
+
+// Two compact crests, 1.4 seconds apart. The derivative drives the
+// ocean normals and the downhill acceleration of a board on the water.
+const impactHeight=7, ringSpacing=10.5, ringWidth=4.5;
+function impactWave(surge,x,z,out) {
+  const u=x-surge.x, v=z-surge.z, r=Math.sqrt(u*u+v*v);
+  let d=r-surge.dt*7.5, gain=1;
+  if (d < -ringSpacing/2) { d+=ringSpacing; gain=.52; }
+  if (Math.abs(d)>=ringWidth) return 0;
+  const band=1-d*d/(ringWidth*ringWidth);
+  const scale=gain*smooth(surge.dt/.75)*smooth((8.5-surge.dt)/1.4);
+  if (out && r>0) {
+    const slope=-4*impactHeight*d*scale*band/(ringWidth*ringWidth*r);
+    out.dx+=u*slope;
+    out.dz+=v*slope;
+    out.crest+=.88*band*band*scale;
+  }
+  return scale*band*band;
+}
+
+// The rail breaks the swell into a short, shallow wash across the marble.
+export function impactDepth(surge,x,z) {
+  const wave=impactWave(surge,x,z);
+  if (!wave) return 0;
+  const near=(x*surge.x+z*surge.z)/(WALK.outer*Math.hypot(surge.x,surge.z));
+  return wave*(.88+2.1*Math.max(0,near)**4);
+}
+
 export const DYE_AT = FULL_AT + .15, DYE_X = 10.3;
 const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 // Once the front has crossed the court, hold a pool until the drain catches up.
@@ -77,6 +118,13 @@ export function frontHeight(t, along, h, fill) {
 
 export function deckWaterLevel(course,x,z) {
   const {age,angle} = course.wash;
+  if (course.surge) {
+    const r=Math.hypot(x,z);
+    if (r>=WALK.outer) return -Infinity;
+    const depth=impactDepth(course.surge,x,z);
+    if (!depth) return -Infinity;
+    return (r>WALK.inner ? WALK.y : bowlHeight(x,z,WALK.inner))+depth;
+  }
   const fill = bowlSurface(age,x,z);
   if (age < 4 || age >= 13) return fill;
   const r = Math.hypot(x,z);
@@ -233,7 +281,9 @@ function adrift(t) {
   const sway=[dx*ca-dz*sa,dz*ca+dx*sa];
   const rx=a.vx+f*(b.vx-a.vx), rz=a.vz+f*(b.vz-a.vz);
   const rates=[rx*ca-rz*sa,a.vy+f*(b.vy-a.vy),rz*ca+rx*sa];
-  return {spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,
+  const meteor=meteorPass(wash);
+  const surge=meteor && meteor.dt>=0 ? meteor : undefined;
+  return {meteor,surge,spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
 }
 
@@ -299,6 +349,7 @@ function waveHeight(course,x,z,out,spacing,filtered) {
     }
   }
   if (out) { out.dx=dx; out.dz=dz; out.crest=crest; }
+  if (course.surge) y+=impactHeight*impactWave(course.surge,x,z,out);
   return y;
 }
 // Hear the swell against the closest part of the hull, then the
@@ -306,9 +357,12 @@ function waveHeight(course,x,z,out,spacing,filtered) {
 export function surfAt(course,{x,y,z}) {
   const r=Math.hypot(x,z);
   const u=r<16 ? x*16/Math.max(3,r) : x, v=r<16 ? z*16/Math.max(3,r) : z;
-  const height=openWater(course,u,v)-seaLevel(course,u,v);
+  // Above the deck, hear each crest as it reaches the listener's feet.
+  const onDeck=course.surge && y>=0 && r<WALK.outer;
+  const height=openWater(onDeck ? {...course,surge:undefined} : course,u,v)-seaLevel(course,u,v);
   const exposure=(.28+.72*smooth(r/16))*(1-smooth((y-5)/38));
-  return exposure*(.18+.82*smooth(.5+height*.26));
+  const surf=exposure*(.18+.82*smooth(.5+height*.26));
+  return onDeck ? Math.max(surf,impactWave(course.surge,x,z)*(1-smooth((y-5)/12))) : surf;
 }
 // The solver uses deck coordinates. Water slips aft past the moving
 // vessel, with less relative flow in the shelter of the hull.
@@ -319,7 +373,7 @@ export function seaCurrent(course,x,z) {
 }
 export function waterSurface(course,x,z,y=0) {
   const r=Math.hypot(x,z);
-  if(y>=0 && r<WALK.inner) {
+  if(y>=0 && r<(course.surge ? WALK.outer : WALK.inner)) {
     const level=deckWaterLevel(course,x,z);
     if(Number.isFinite(level)) return level;
   }
@@ -467,6 +521,7 @@ export function oceanGrid(blueprint = false, level = 0) {
       centreCos[j]=Math.cos(phase);
       centreSin[j]=Math.sin(phase);
     }
+    const slope={dx:0,dz:0,crest:0};
     let index=0;
     for(const ring of grid) {
       if(!blueprint) sampleRing(course,ring,cx,cz);
@@ -476,6 +531,13 @@ export function oceanGrid(blueprint = false, level = 0) {
         // Displaced water cannot poke through the dry court. Keep the
         // hidden part of the sheet inside the tub, below the stone.
         const offset=i*4;
+        if (course.surge && !blueprint && radius<110) {
+          slope.dx=slope.dz=slope.crest=0;
+          surface[offset]+=impactHeight*impactWave(course.surge,x,z,slope);
+          surface[offset+1]+=slope.dx;
+          surface[offset+2]+=slope.dz;
+          surface[offset+3]+=slope.crest;
+        }
         const height=blueprint ? waveHeight(course,x,z,null,0,ring.heights) : surface[offset];
         const y=Math.min(height,-.35+Math.max(0,radius-11.8)*1.7);
         if (blueprint) {

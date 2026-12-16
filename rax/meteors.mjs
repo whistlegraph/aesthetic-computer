@@ -1,24 +1,18 @@
 // The same clock as the breakers. Joining halfway through a shower needs
 // no history, and the rocks never enter the bowl's collision simulation.
-import { APPROACH, SEA_PERIOD, WASH_END, openWater } from './bowl-ship.mjs';
+import { openWater } from './bowl-ship.mjs';
 import { model } from './paint.mjs';
 
-const interval = (SEA_PERIOD - APPROACH - WASH_END) / 4;
 const rocks = [
   // Seconds after the first strike, lateral offset, distance offshore, radius.
   [0, -14, 47, .58], [.46, 9, 55, .42], [1.38, 19, 36, .8],
-  [2.64, -9, 38, .54], [3.35, 4, 29, 1.65],
+  [2.64, -9, 38, .54],
 ];
 const turn = Math.PI * (3 - Math.sqrt(5));
 
 export function shower(course) {
-  const {cycle, age} = course.wash;
-  if (age < WASH_END || age >= SEA_PERIOD - APPROACH) return;
-  const slot = Math.floor((age - WASH_END) / interval);
-  const id = cycle * 4 + slot;
-  const t = age - WASH_END - slot * interval - 12 - 5 * Math.sin(id * 3.83);
-  if (t < -3 || t > 6) return;
-  const bearing = id * turn, dx = Math.sin(bearing), dz = Math.cos(bearing);
+  if (!course.meteor || course.meteor.dt>=2.5) return;
+  const {id,t,dx,dz,x,z,dt} = course.meteor;
   const falling = [];
   for (const [delay, side, distance, radius] of rocks) {
     const dt = t - delay;
@@ -26,6 +20,7 @@ export function shower(course) {
     const x = distance * dx + side * dz, z = distance * dz - side * dx;
     falling.push({dt,x,y:openWater(course,x,z),z,radius});
   }
+  if (dt > -3) falling.push({dt,x,y:openWater(course,x,z),z,radius:1.65});
   return {id,dx,dz,falling};
 }
 

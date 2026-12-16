@@ -7,7 +7,7 @@ import { SprayCloud, sprayPeriod } from './spray-particles.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { tint } from './paint.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { incomingWave, oilWave, oilFront } from './bowl-ship.mjs';
+import { impactDepth, incomingWave, oilWave, oilFront } from './bowl-ship.mjs';
 
 const turn=2*Math.PI;
 function smooth(t) {
@@ -356,7 +356,7 @@ export function spindrift(course,emit) {
 
 export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   const {age:t, angle:front, cycle}=incomingWave(course.wash);
-  if(t>=WASH_END) return;
+  if(t>=WASH_END && !course.surge) return;
   const burning=oilWave(cycle);
   // Two layers of flame over a dark strip. Keep them out of the water
   // shader so the oil reads the same on the horizon and on the court.
@@ -411,6 +411,13 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
     for(let j=0;j<court.length;j++) {
       const r=court[j],h=heights[j],u=x*r,v=z*r;
       const ripples=Math.sin(1.3*u+v+4*t)+Math.sin(1.7*v-u-3*t+.9*Math.cos(v+.6*t));
+      if(course.surge) {
+        const depth=impactDepth(course.surge,u,v);
+        const foam=smooth(depth/.95)*(.76+.12*ripples);
+        const y=depth ? h+depth : h-.04;
+        row.push({p:[u,y,v],ink:shade(2+7*foam),foam,dry:!depth});
+        continue;
+      }
       const along=r*Math.cos(a), age=t-arrival(along);
       const edge=t<13 ? Math.exp(-((age-.42)**2)/.13) : 0;
       const retreat=smooth((radius+.5-r)/.65);
