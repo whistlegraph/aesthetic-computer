@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { move, spawn, CFG, HZ, STEP_GRIP, GRIP, gripped, strode } from '../world.mjs';
+import { WALK } from '../bowl-walk.mjs';
+import { BOWL_LIP } from '../skate-bowl.mjs';
+import { edgeIdle, edgeArm } from '../gait.mjs';
 import { pmove, newState } from '../../system/public/aesthetic.computer/lib/pmove.mjs';
 import { newRig, stepRig, idleHands, fidgetArm, stepVitals, treadOf, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
 
@@ -220,6 +223,56 @@ test('empty hands rest, alternate and sometimes stretch together at any frame ra
     }
     assert.deepEqual([0,3,4,6,11,14,20,22].map(t=>poses[t]), [[],[],[1],[],[-1],[],[-1,1],[]]);
   }
+});
+
+const lip = {...spawn(0), x:0, y:WALK.y+CFG.eyeHeight, z:BOWL_LIP+.35, yaw:0, onGround:true};
+function atEdge(p, seconds=2, hz=60, reduced=false) {
+  const g = {};
+  for(let i=0;i<hz*2;i++) edgeIdle(g,p,i/hz*1000,i/hz,1,true,reduced);
+  return edgeIdle(g,p,2000,seconds,1,true,reduced);
+}
+function wrist(e, shoulder, side=1) {
+  const to = [0,0,0];
+  edgeArm(e,side,to,[0,0,-1],shoulder,{x:0,z:1},{x:-1,z:0},true);
+  assert.ok(Math.hypot(...to.map((v,i)=>v-shoulder[i])) < .58);
+  return to;
+}
+
+test('the lip has a lookout, a low brace and a prone chin prop on the room clock', () => {
+  const crouch = {...lip,crouchT:1,y:WALK.y+CFG.crouchEyeHeight};
+  const prone = {...lip,layout:true,prone:true,proneT:1,y:WALK.y+.43};
+  const high = atEdge(lip), low = atEdge(crouch), flat = atEdge(prone);
+  for(const p of [lip,crouch,prone]) {
+    assert.deepEqual(atEdge(p,2,30),atEdge(p,2,144));
+    assert.notEqual(atEdge(p,2).nod,atEdge(p,4).nod);
+    assert.deepEqual(atEdge(p,2,60,true),atEdge(p,4,60,true));
+  }
+  assert.ok(low.lean>high.lean && flat.nod<0);
+  assert.ok(wrist(high,[0,0,0])[1]>.2);
+  assert.ok(wrist(low,[0,0,0],-1)[1]<-.35);
+  assert.ok(wrist(flat,[0,0,0],-1)[2]<.1);
+});
+
+test('both hands find the rail, then one drops to the middle bar when ducking', () => {
+  for(const crouchT of [0,1]) for(const side of [-1,1]) {
+    const p = {...lip,z:WALK.railAt-.4,crouchT,y:lip.y-crouchT*.5};
+    const [x,y,z] = wrist(atEdge(p),[-side*.27,p.y-.43,p.z+.12],side);
+    assert.ok(Math.abs(Math.hypot(x,z)-WALK.railAt)<1e-6);
+    const height = crouchT && side<0 ? .525 : WALK.rail;
+    assert.ok(Math.abs(y-WALK.y-height-.047)<1e-6);
+  }
+});
+
+test('no edge idle in motion, on the bank, or during another action', () => {
+  for(const action of [{z:0},{z:BOWL_LIP-.5},{z:WALK.inner+1},{vx:.6},{onGround:false},
+      {swimming:true},{emote:{}},{monowheel:{}},{footTrick:'slide'},{limp:true},{tabFit:1}])
+    assert.equal(atEdge({...lip,...action}),null);
+  const g={};
+  for(let i=0;i<15;i++) edgeIdle(g,lip,i*100,0,1,true);
+  assert.ok(edgeIdle(g,lip,1500,0,1,true));
+  assert.ok(edgeIdle(g,{...lip,vz:.5},1550,0,1,true).w<1);
+  assert.equal(edgeIdle(g,{...lip,vz:.5},1650,0,1,true),null);
+  assert.equal(edgeIdle(g,lip,1700,0,1,false),null);
 });
 
 test('starting a walk lowers idle hands and other actions take priority immediately', () => {

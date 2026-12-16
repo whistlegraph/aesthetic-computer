@@ -1,8 +1,9 @@
 // 🦶 How a body walks (2026-11-29, @jeffrey: "steps on ground actually produce the momentum … so we dont ever get weird 'slidey' issues"). The sums of a body's rig and of its legs, with no drawing in them, so the page (view.mjs) and a test (test/gait.test.mjs) run the same ones.
 //
 // A foot that is down is a place on the ground, kept until it is lifted: the body goes over it, the leg is run from the hip to it (two bones and a knee), and so it cannot slide. Which foot is down is counted by the ground covered, not the clock: a step is so many metres long at a speed (stepOf), a foot stands for so many of them (stanceOf), and the two feet are half a stride apart. Under about 2 m/s each foot stands for more than half the stride and there are always one or two down (a walk); over it less than half, and between two footfalls there is neither (a run). A foot in the air is carried from where it left the ground to where it next comes down, ahead of its hip along the way the body is truly going: so a strafe steps sideways and a walk backwards steps back, with no cycle of their own. A body that stops keeps its feet where they are, then brings them under it one at a time; one that turns where it stands steps round.
-import { bowlHeight, footing } from './skate-bowl.mjs';
-import { CFG, direction, KICK, SWIM_TICKS, sinkPhase } from './world.mjs';
+import { BOWL_LIP, bowlHeight, footing } from './skate-bowl.mjs';
+import { WALK } from './bowl-walk.mjs';
+import { CFG, direction, eyeHeightOf, KICK, SWIM_TICKS, sinkPhase } from './world.mjs';
 
 export const LEG = [0.37, 0.37], HIP_HIGH = 0.74, HIP_WIDE = 0.125, ANKLE = 0.075; // (thigh and shin; how high on the trunk a hip is and how far to a side; an ankle over the sole)
 // Lift the knee first, extend the lower leg at contact, then fold it back into the gait.
@@ -144,6 +145,72 @@ export function seaPulse(r, now, returning) {
   const stroke = t => t < 0 ? 0 : Math.exp(-16 * t);
   const beat = Math.min(1, stroke(age) + .64 * stroke(age - r.dub));
   return [(returning ? -1 : 1) * beat * r.panic, 0];
+}
+
+// Pause at either edge of the walkway. Only the transition is viewer-local. The
+// weight shifts and glances follow room time, with a different beat per seat.
+export function edgeIdle(g, p, now, seconds, seat, free, reduced = false) {
+  if (!free || !p.onGround || p.bike || p.boat || p.sitting || p.balloon || p.monowheel ||
+      p.footTrick || p.swimming || p.emote || p.paxPull || p.tabFit || p.limp || p.spinTurn ||
+      Number.isFinite(p.climbYaw) || p.punchL != null || p.punchR != null || p.kickTick != null) {
+    g.edge = null;
+    return null;
+  }
+  const radius = Math.hypot(p.x,p.z), height = p.y-eyeHeightOf(p)-WALK.y;
+  const rail = radius >= WALK.railAt-.82 && radius <= WALK.outer;
+  const above = rail && Math.abs(height-WALK.rail) < .1;
+  const near = rail || (radius >= BOWL_LIP-.045 && radius <= BOWL_LIP+.76);
+  if (!near || (!above && Math.abs(height) > .12)) {
+    g.edge = null;
+    return null;
+  }
+  const still = Math.hypot(p.vx ?? g.vx ?? 0,p.vz ?? g.vz ?? 0) < .18;
+  const e = g.edge ??= {since:now, at:now, weight:0};
+  if (!still) e.since = now;
+  const dt = Math.min(.1, Math.max(0,now-e.at)/1000);
+  e.at = now;
+  e.weight = Math.max(0,Math.min(1,e.weight + dt*(still && now-e.since>440 ? 2 : -7)));
+  if (!e.weight) return null;
+  const w = e.weight*e.weight*(3-2*e.weight);
+  const prone = p.proneT || 0, low = (p.crouchT || 0)*(1-prone), up = 1-low-prone;
+  const t = reduced ? 0 : seconds*1.35 + seat*2.4;
+  const sway = Math.sin(t), scan = Math.sin(.63*t);
+  return {w, rail:rail && !above, up, low, prone, sway, scan,
+    lean:w*(up*(.094+.026*sway) + low*(.16-.035*sway) - prone*(.09+.016*sway)),
+    tilt:w*(.03*scan + .028*low),
+    nod:w*(up*.12 + low*.22 - prone*.96 + .055*sway),
+    glance:w*.19*scan};
+}
+
+// Shield the eyes, brace a knee, then prop the chin on a palm. A reachable
+// handrail takes the wrists instead. In a layout the renderer turns the whole
+// rig about the hips, so forward here becomes down onto the deck.
+export function edgeArm(e, side, to, pole, shoulder, ahead, right, whole) {
+  const {w,rail,up,low,prone,sway,scan} = e;
+  const lead = side === 1;
+  const forward = (lead ? .32 : .09)*up + (lead ? .36 : .20)*low + (lead ? .23 : .07)*prone;
+  const rise = (lead ? .30 : -.46)*up + (lead ? -.17 : -.41)*low +
+    (lead ? .32 + .052*sway : .18)*prone;
+  const outside = (lead ? -.19+.05*scan : .09)*up + (lead ? .04 : -.10)*low + (lead ? .07 : -.16)*prone;
+  const r = Math.hypot(shoulder[0],shoulder[2]);
+  const distance = Math.abs(WALK.railAt-r);
+  const contact = rail ? Math.max(0,Math.min(1,(.49-distance)/.12))*(1-prone) : 0;
+  for (let k=0;k<3;k++) {
+    const front = k===0 ? ahead.x : k===2 ? ahead.z : 0;
+    const out = side*(k===0 ? right.x : k===2 ? right.z : 0);
+    let target = shoulder[k] + front*forward + out*outside + (k===1 ? rise : 0);
+    if (contact) {
+      // One hand slides to the lower bar when the knees fold.
+      const bar = lead ? WALK.rail : WALK.rail + (.525-WALK.rail)*low;
+      const grip = k===1 ? WALK.y+bar+.047 : shoulder[k]*WALK.railAt/r;
+      target += (grip-target)*contact;
+    }
+    // For a prone first-person camera the body isn't rotated with the layout.
+    if (!whole && prone) target += prone*(front*(.47-forward) + (k===1 ? -.29-rise : 0));
+    const elbow = .54*out + (whole ? prone*.92*front : 0) - (k===1 ? 1-prone*.75 : 0);
+    to[k] += (target-to[k])*w;
+    pole[k] += (elbow-pole[k])*w;
+  }
 }
 
 // Rest a few seconds before shifting an empty hand. Alternate wrists

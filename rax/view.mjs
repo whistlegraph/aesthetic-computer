@@ -97,7 +97,7 @@ import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, idleHands, fidgetArm, stepVitals, seaPulse, vitalLift, chestPulse, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
+import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, edgeIdle, edgeArm, idleHands, fidgetArm, stepVitals, seaPulse, vitalLift, chestPulse, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
@@ -7107,6 +7107,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const nx = -f.x * (lay.along * .45 + back) - x.x * lay.across * .45, nz = -f.z * (lay.along * .45 + back) - x.z * lay.across * .45;
           rig = { ...rig, lean: rig.lean - .13 * (p.monowheel.lean || 0) + Math.atan(nx * a.x + nz * a.z), tilt: (rig.tilt || 0) + Math.atan(nx * r.x + nz * r.z) };
         }
+        const writing = !far && writingHands.get(i);
+        const edge = edgeIdle(rig.gait, p, now, worldTime, i,
+          ship && !far && !loose && !writing && !xr && !p.filmWrist && !decks.includes(i) &&
+          (i !== seat || !(docked || deviceOut || wristIn || deckIn || asleep)) &&
+          !gripOf.has(i) && !items?.some(it => it.holder === i), reducedMotion?.matches);
+        if (edge) rig = {...rig, lean:rig.lean+edge.lean, tilt:rig.tilt+edge.tilt};
         const still = 1 - rig.amp, floorY = base + CFG.eyeHeight - eyeHeightOf(p); // (the ground under it: the feet stand there whatever the body's bob)
         // 👁️ Through its own eye the body is drawn where its head's eyes are the eye (2026-11-29): its eyes are 20 cm ahead of its neck, and its head goes forward and to a side as it leans, so the body is set back and aside by that much. Looking down, the chest is under the chin and the legs stride out in front. (The body stood with its middle on the eye: looking down was looking into the top of its own chest.)
         const eyeAt = [p.x, p.y, p.z]; // ⌚ (where this body's own eye is: its wrist's screen is turned to it)
@@ -7122,7 +7128,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
-        const writing = !far && writingHands.get(i);
         if (writing) {
           rig = {...rig, lean:rig.lean + writing.lean, tilt:rig.tilt + writing.tilt};
           base -= writing.sink;
@@ -7195,6 +7200,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         // Hips stay across the deck. Look over the leading shoulder into the landing.
         let headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
+        if (edge) {
+          headLean += edge.nod;
+          headYaw += edge.glance;
+        }
         // 🦒 The head turns about the top of the neck, not about the feet (gait.mjs headOnNeck): leaned less than the trunk, it stays on it.
         const [nx, nb, nz] = headOnNeck(p.x, base, p.z, { yaw: trunkYaw, lean: rig.lean, tilt: rig.tilt }, { yaw: headYaw, lean: headLean, tilt: headTilt });
         let hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
@@ -7247,7 +7256,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : null;
         let clasp = null;
         const fidget = !far && i === seat && idleHands(rig.gait, p, now,
-          !whole && !filmEye && !xr && !camera && !idleCamera && !orbit && !asleep && !replaying &&
+          !edge && !whole && !filmEye && !xr && !camera && !idleCamera && !orbit && !asleep && !replaying &&
           !reducedMotion?.matches && !loose && !wall && !flail && !writing && !docked && !deviceOut &&
           !p.tabFit && !p.paxPull && !deckIn && !wristIn && !p.filmWrist && !decks.includes(i) && !gripOf.has(i) && !items?.some(it => it.holder === i));
         let touchGlass = null;
@@ -7401,6 +7410,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             to[2] += ahead.z*reach + right.z*spread;
           }
           if (fidget) fidgetArm(fidget, side, to, pole, S, ahead, right);
+          if (edge && !up) edgeArm(edge, side, to, pole, S, ahead, right, whole);
           // 🙋 An emote holds the arms (emotes.mjs): the hand where it says from the shoulder, the elbow its way, eased in and out; the room's clock says how far in it is.
           const emote = p.emote && !far && !flail && !wall && !p.bike ? p.emote : null;
           if (emote) {
