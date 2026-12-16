@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { codeFiles, gameplay, regression } from '../ask-code.mjs';
 
-const reject = () => { throw Object.assign(Error('Unsupported gameplay change'),{reason:'scope'}); };
+const reject = repair => { throw Object.assign(Error('Unsupported gameplay change'),{reason:'scope',repair}); };
 
 // Read blobs together from the fetched tree. No worktree, filters, or links.
 export function readGame(root,base) {
@@ -27,9 +27,25 @@ export function readGame(root,base) {
 export async function proposeGame(coder,root,base,task,reference) {
   const sources = readGame(root,base);
   const writable = [...sources.keys()].filter(f=>gameplay.has(f));
+  // Give the coder one opportunity to repair an inexact hunk before
+  // spending a review on it. Scope failures never become repair prompts.
+  const validate = edits => {
+    try { applyEdits(edits,sources); }
+    catch (error) {
+      if (error.repair) return error.repair;
+      throw error;
+    }
+  };
   let edits;
-  try { edits = await coder({task,reference,sources,writable}); }
-  catch (error) { throw Object.assign(Error('Code proposal failed'),{reason:error?.reason === 'login' ? 'login' : 'model'}); }
+  try { edits = await coder({task,reference,sources,writable,validate}); }
+  catch (error) {
+    if (error?.reason === 'scope') throw error;
+    throw Object.assign(Error('Code proposal failed'),{reason:error?.reason === 'login' ? 'login' : 'model'});
+  }
+  return applyEdits(edits,sources);
+}
+
+function applyEdits(edits,sources) {
   if (!Array.isArray(edits) || edits.length > 40 || JSON.stringify(edits).length > 48000) reject();
   const changed = new Map();
   for (const edit of edits) {
@@ -46,7 +62,8 @@ export async function proposeGame(coder,root,base,task,reference) {
       if (!gameplay.has(file) || !before || !sources.has(file)) reject();
       const source = changed.get(file) ?? sources.get(file);
       const at = source.indexOf(before);
-      if (at < 0 || source.lastIndexOf(before) !== at) reject();
+      if (at < 0 || source.lastIndexOf(before) !== at)
+        reject('Read '+file+' again. The before text for edit '+(edits.indexOf(edit)+1)+' is missing or ambiguous.');
       changed.set(file,source.slice(0,at)+after+source.slice(at+before.length));
     }
   }

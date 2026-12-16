@@ -67,6 +67,7 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
       report('live',{rev});
     } catch (error) {
       if (['model','stale','scope','interrupted','login'].includes(error?.reason)) reason = error.reason;
+      log(id.slice(0,6),reason);
       report('failed',{reason,rev});
     }
   }
@@ -148,7 +149,7 @@ if (import.meta.main) {
     const code = process.env.RAX_ASK_CODE === '1';
     if (code && backend !== 'codex') throw Error('Rax coding needs Codex');
     const coder = code ? (await import('../../aesel/src/libaesel.mjs')).raxCoder({
-      model,turn:(await import('./ask-codex.mjs')).codexTurn,
+      model,turn:(await import('./ask-codex.mjs')).codexTurn,progress:console.log,
     }) : undefined;
     const adapter = await candidateAdapter({live:true,coder,propose:model ? aeselProposer({backend,model,token}) : undefined});
     const codexAccount = backend === 'codex' ? (await import('./ask-codex.mjs')).codexAccount : undefined;

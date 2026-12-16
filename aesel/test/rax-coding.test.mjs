@@ -22,3 +22,19 @@ test("a fresh review must approve the final edits and tools see only supplied so
   assert.deepEqual(await invoke(false),[]);
   assert.equal((await invoke(true))[0].after,"3");
 });
+
+test("one inexact edit can be repaired before review without granting more reviews", async () => {
+  const progress = [];
+  let calls = 0;
+  const coder = raxCoder({model:"test",progress:m=>progress.push(m),turn:async ({content}) => {
+    calls++;
+    if (calls===2) assert.equal(content.revision.reason,"reread file");
+    if (content.patch) return {text:JSON.stringify({approve:false,reason:"needs changes"})};
+    return {text:JSON.stringify({edits:[{file:"world.mjs",before:String(calls),after:"replacement"}]})};
+  }});
+  const result = await coder({task:"change",sources:new Map(),writable:[],
+    validate:patch=>patch[0].before==="1" ? "reread file" : undefined});
+  assert.deepEqual(result,[]);
+  assert.equal(calls,5);
+  assert.deepEqual(progress,["inexact edit","review declined","review declined"]);
+});

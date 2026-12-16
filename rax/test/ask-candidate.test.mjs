@@ -252,3 +252,35 @@ test('game changes require a code grant, exact edits and a new test, even after 
     await assert.rejects(bad.prepare('1122334455667788',ask,code),scope);
   }
 });
+
+test('a mismatched edit goes back to libaesel once and only the repaired patch reaches review',async t => {
+  const {raxCoder} = await import('../../aesel/src/libaesel.mjs');
+  const {git,options} = await fixture(t);
+  const file = 'radio-field.mjs';
+  const before = 'export const RADIO_RADIUS = 5.5;';
+  const edits = [
+    {file,before:'missing',after:before+'\nexport const fade = x => x*x;'},
+    {file:'test/radio-fade.test.mjs',before:'',after:"import test from 'node:test';\ntest('fade',()=>{});\n"},
+  ];
+  const progress = [];
+  let reviewed = 0;
+  const coder = raxCoder({model:'fixture',progress:m=>progress.push(m),turn:async ({content})=>{
+    if (content.patch) {
+      reviewed++;
+      assert.equal(content.patch[0].before,before);
+      return {text:'{"approve":true,"reason":"ok"}'};
+    }
+    if (content.revision) {
+      assert.match(content.revision.reason,/radio-field.mjs.*edit 1/);
+      edits[0].before = before;
+    }
+    return {text:JSON.stringify({edits})};
+  }});
+  const adapter = await candidateAdapter({...options,coder});
+  const c = await adapter.prepare(id,'radio fade',{code:true});
+  assert.match(git('show',c.rev+':rax/'+file),/export const fade/);
+  edits[0].file = 'server.mjs';
+  await assert.rejects(adapter.prepare('1111111111111111','unrelated',{code:true}),scope);
+  assert.equal(reviewed,1);
+  assert.deepEqual(progress,['inexact edit']);
+});
