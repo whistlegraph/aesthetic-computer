@@ -147,10 +147,11 @@ export function cornerCard({ unit = 1, height, safeX, safeY, rise = 14 }) {
 
 // One line per request. A compact HUD shows only the current request and
 // separate queued and active counts. Waiting already includes off-board requests.
+export const ASK_ICON_W = 10;
 export function askRows(board, available, measure) {
   if (!board?.asks?.length || available <= 0) return [];
   const { asks, waiting = 0 } = board;
-  const ink = { working: 0x60e7ff, testing: 0x60e7ff, deploying: 0x60e7ff, live: 0x69edac, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
+  const ink = { working: 0xffa9d8, testing: 0xffa9d8, deploying: 0xffa9d8, live: 0x69edac, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
   const active = asks.filter(t => ['working', 'retrying', 'testing', 'deploying'].includes(t.status)).length;
   const count = active === 5 ? '5+' : String(active);
   const compact = available < 200;
@@ -159,38 +160,38 @@ export function askRows(board, available, measure) {
     const parts = [];
     let wide = 0;
     const room = () => available - wide - (parts.length ? 5 : 0);
-    const add = (t, c = 0xe1d5ff, spinner = false) => {
-      const w = (spinner ? 10 : 0) + (t ? measure(t) : 0);
+    const add = (t, c = 0xe1d5ff, donkey = null) => {
+      const w = (donkey ? ASK_ICON_W : 0) + (t ? measure(t) : 0);
       if (w > room()) return;
       wide += (parts.length ? 5 : 0) + w;
-      parts.push({ t, c, w, spinner });
+      parts.push({ t, c, w, donkey });
     };
     const first = !rows.length;
     if (first && (waiting || active || ['paused', 'approval'].includes(ask.status))) {
       const queued = ASK_MARK + ' ' + waiting;
-      const named = measure(queued + ' queued') + 15 + measure(count + ' active') <= available;
-      if (measure(queued) + 15 + measure(count) > available) {
-        add(waiting + '/' + count, 0xffd56b);
+      const named = measure(queued + ' queued') + 5 + ASK_ICON_W + measure(count + ' active') <= available;
+      if (measure(queued) + 5 + ASK_ICON_W + measure(count) > available) {
+        add(waiting + '/' + count, 0xd6b6ff);
         if (parts.length) rows.push({ wide, parts });
         break;
       }
-      add(named ? queued + ' queued' : queued, 0xffd56b);
-      add(named ? count + ' active' : count, active ? ink.working : 0x9ca2ab, true);
+      add(named ? queued + ' queued' : queued, 0xd6b6ff);
+      add(named ? count + ' active' : count, active ? 0xffa9d8 : 0xc1aecf, active ? 'busy' : 'idle');
     }
-    const color = ink[ask.status] || 0xffd56b;
+    const color = ink[ask.status] || 0xd6b6ff;
     const working = ask.status === 'working';
     const status = working || (first && waiting && ask.status === 'queued') ? '' : ask.status;
-    const spin = working && !first;
-    const statusWidth = spin ? 10 : status ? measure(status) : 0;
+    const showDonkey = working && !first ? 'busy' : null;
+    const statusWidth = showDonkey ? ASK_ICON_W : status ? measure(status) : 0;
     const showId = !compact || !ask.summary || !parts.length ||
       measure(ask.id) + statusWidth + 10 + measure(ask.summary.slice(0, 12)) <= room();
     if ((showId ? measure(ask.id) : 0) + (statusWidth ? 5 + statusWidth : 0) > room()) {
-      if (status || spin) add(status, color, spin);
+      if (status || showDonkey) add(status, color, showDonkey);
       if (parts.length) rows.push({ wide, parts });
       break;
     }
     if (showId) add(ask.id, 0xffffff);
-    if (status || spin) add(status, color, spin);
+    if (status || showDonkey) add(status, color, showDonkey);
 
     if (!compact) {
       if (ask.checks) add(ask.checks + ' passed', 0x69edac);

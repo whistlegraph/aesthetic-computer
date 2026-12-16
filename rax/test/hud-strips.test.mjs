@@ -1,7 +1,7 @@
 // 🧭 The top and the foot of the screen (hud-strips.mjs), which rax's view and uni's cockpit both stand their HUD by.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROW, placeSpans, topLeft, footRows, askRows } from '../hud-strips.mjs';
+import { ROW, ASK_ICON_W, placeSpans, topLeft, footRows, askRows } from '../hud-strips.mjs';
 
 test('a place is x,y,z in its axes\' colours with dim commas, to a tenth, or whole on a tall screen', () => {
   const inks = { x: 'red', y: 'green', z: 'blue' };
@@ -274,7 +274,7 @@ test('compact asks use one line, without machine, model, worker or helper detail
     assert.doesNotMatch(text, /aesel|testbox|codex|worker|helper|sub|\$/);
     for (const row of rows) {
       assert(row.wide <= width);
-      assert.equal(row.wide, row.parts.reduce((w, p) => w + 5 + measure(p.t) + (p.spinner ? 10 : 0), -5));
+      assert.equal(row.wide, row.parts.reduce((w, p) => w + 5 + measure(p.t) + (p.donkey ? ASK_ICON_W : 0), -5));
     }
     assert(!text.includes('working'));
     if (width >= 110) assert.match(text, /^🗣 1 queued 1 active/);
@@ -321,7 +321,7 @@ test('queue depth and active work stay separate, even when the board is full', a
       const suffix = width === 55 ? ['', ''] : [' queued', ' active'];
       assert.equal(row.parts[0].t, '🗣 ' + waiting + suffix[0]);
       assert.equal(row.parts[1].t, active + suffix[1]);
-      assert(row.parts[1].spinner);
+      assert.equal(row.parts[1].donkey, active === '0' ? 'idle' : 'busy');
       assert(row.wide <= width);
     }
   }

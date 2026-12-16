@@ -109,7 +109,7 @@ import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './
 import { movementHints, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
-import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
+import { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
 import { unifontLine } from './unifont.mjs';
@@ -513,7 +513,28 @@ const identitySprite = name => {
   symbolSquares(name, 0x7fd4ff, (x, y, ink) => pixels.push([x, y, 1, 1, ink]));
   return pixels;
 };
+// The queue fits a nine-pixel portrait of Aesel between its counts.
+function askDonkey(flick) {
+  const inks = { v: 0xb794e5, p: 0xfb89aa, d: 0x402a58, m: 0xfbe0c4, e: 0x070716 };
+  const rows = [
+    flick ? '.......vv' : '.vv...vv.',
+    flick ? 'vv....vpv' : '.vpv.vpv.',
+    flick ? 'vpvv.vpv.' : '.vpv.vpv.',
+    '..vvvvd..',
+    '.vvvvvvv.',
+    '.vevvvev.',
+    '.vvmmmvv.',
+    '..memem..',
+    '..mmmmm..',
+  ];
+  const pixels = [];
+  rows.forEach((row, y) => [...row].forEach((key, x) => {
+    if (inks[key]) pixels.push([x, y, 1, 1, inks[key]]);
+  }));
+  return pixels;
+}
 const identityIcons = {
+  askIdle: askDonkey(false), askFlick: askDonkey(true),
   ...Object.fromEntries(['idle','blink','happy','point','run0','run1','run2','run3'].map(name =>
     [name, guideFrame(name, name === 'point' || name.startsWith('run'))])),
   cinematic: identitySprite('camera'),
@@ -9587,19 +9608,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           askLines.forEach(({ parts, wide }, i) => {
             let x = right - wide * unit;
             const y = top - (badgeHeight + 5 + i * askPitch) * unit;
-            for (const { t, w, c, spinner } of parts) {
-              if (spinner) {
-                const phase = reducedMotion?.matches || c !== 0x60e7ff ? 0 : Math.floor(now / 140) % 8;
-                const dot = flip(painter.rect);
-                const ring = [[3,0],[5,1],[6,3],[5,5],[3,6],[1,5],[0,3],[1,1]];
-                for (let k = 0; k < 7; k++) {
-                  const [dx, dy] = ring[(phase + k) % 8];
-                  dot(x + (dx+1)*unit, y - (dy+2)*unit, .000002, 2*unit, 2*unit, INK);
-                  dot(x + dx*unit, y - (dy+1)*unit, 0, 2*unit, 2*unit, k < 3 ? 0x487486 : c);
-                }
+            for (const { t, w, c, donkey } of parts) {
+              if (donkey) {
+                const flick = donkey === 'busy' && !reducedMotion?.matches && now % 1600 < 210;
+                drawIdentityIcon(flip(painter.rect), flick ? 'askFlick' : 'askIdle', x - unit, y + 2*unit, unit);
               }
               if (t) {
-                const cx = x + (w + (spinner ? 10 : 0)) * unit / 2;
+                const cx = x + (w + (donkey ? ASK_ICON_W : 0)) * unit / 2;
                 painter.small(t, cx + unit, y - unit, .000002, unit, INK);
                 painter.small(t, cx, y, 0, unit, c);
               }
