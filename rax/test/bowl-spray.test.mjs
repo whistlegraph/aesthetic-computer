@@ -294,8 +294,11 @@ test('the room accepts spray on the visible walkway within reach',()=>{
   assert.equal(m.bowlChalk(p,{...dest,x:16.35}),null,'behind rail');
   assert.equal(m.bowlChalk(p,{...dest,x:17}),null,'outside walkway');
   Object.assign(p,{x:0,z:14});
+  // Origin's item pads are gone. Add a real obstruction for this check.
   const padSite={...dest,x:0,z:15.2};
-  assert.deepEqual(m.bowlChalk(p,{...padSite,x:1}),{...padSite,x:1});
+  assert.deepEqual(m.bowlChalk(p,padSite),padSite);
+  m.setWalls([slab,...walkBoxes(),{type:'box',walk:'pad',stair:true,
+    xMin:-.45,xMax:.45,yMin:WALK.y,yMax:WALK.y+.12,zMin:14.75,zMax:15.65}]);
   assert.equal(m.bowlChalk(p,padSite),null,'under pad');
   assert.equal(m.bowlChalk(p,dest),null,'out of reach');
   Object.assign(p,{x:14.5,z:0});

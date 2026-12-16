@@ -199,15 +199,13 @@ test('the court is open where the mat is: no stone inside the pad, none lost out
   assert.ok(Math.abs(area(near(stones)) - area(near(cut)) - 20 * r * r * Math.sin(Math.PI / 20)) < 1e-6);
 });
 
-test('Origin keeps the camera game on one north pad outside the wave drops', () => {
+test('Origin leaves the walkway clear of wings, SMG and pickup pads', () => {
   const store = new ObjectStore();
   store.stageScheme = 'practice';
   const ids = store.objects(STAGE).map(o => o.id);
   assert.ok(!ids.includes('house-wings-stage'));
-  assert.ok(ids.includes('house-smg-stage'));
-  const pad = store.objects(STAGE).find(o=>o.id==='house-smg-stage');
-  assert.ok(pad.z>H && pad.x===0 && pad.shelf>0);
-  assert.ok(roof.some(box => box.walk === 'pad'));
+  assert.ok(!ids.includes('house-smg-stage'));
+  assert.ok(!roof.some(box => box.walk === 'pad'));
 });
 
 // Count just the wave cargo.
