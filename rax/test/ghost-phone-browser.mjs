@@ -101,6 +101,23 @@ try {
     if (r>165 && r>g+90 && b>g+35) pink++;
   }
   assert.ok(pink>500,'pink splatter on the guest camera');
+  const lens = guestShot('chase',match.seats[before.ghostOf].player,match.now()/1000,match.half);
+  match.railShot({...lens,y:lens.y+1},{x:0,y:-1,z:0},before.ghostOf);
+  // Keep the outage visible while software-rendered Chrome reads the pixels.
+  // camera-hit.test checks the exact duration on the simulation clock.
+  const key = 'chase' + before.ghostOf;
+  assert.ok(match.offlineEyes.get(key) > match.tick);
+  match.offlineEyes.set(key,Infinity);
+  await page.waitForFunction(()=>document.querySelector('#game').raxStats.lostLens,null,{timeout:5000});
+  const cut = PNG.sync.read(await page.screenshot({path:process.env.RAX_STATIC_CAPTURE}));
+  let dark = 0;
+  for (let i=0;i<cut.data.length;i+=4)
+    if (cut.data[i]<65 && cut.data[i+1]<95 && cut.data[i+2]<125) dark++;
+  assert.ok(dark>cut.width*cut.height*.8,'the guest sees static instead of the bowl');
+  match.offlineEyes.set(key,match.tick+1);
+  await page.waitForFunction(()=>!document.querySelector('#game').raxStats.lostLens,null,{timeout:5000});
+  assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.lensPaint),false);
+  await checkShot('chase');
   second = new WebSocket(peer.url);
   await once(second, 'open');
   second.send(JSON.stringify({ type: 'identity' }));

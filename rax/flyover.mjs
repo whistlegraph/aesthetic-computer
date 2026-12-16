@@ -199,20 +199,34 @@ export function guestShot(mode, body, seconds, half, subject = 0) {
 export const guestEyeKey = ({mode,subject}) => mode === 'overview' ? mode : mode + subject;
 
 // A shared shot has one lens, even when several guests are looking through it.
+export function* guestLenses(guests, playerAt, seconds, half, offline) {
+  const seen = new Set();
+  for (const m of guests) {
+    if (!m.guestView || m.seat >= 0 || m.handle) continue;
+    const key = guestEyeKey(m.guestView);
+    if (seen.has(key) || offline?.has(key)) continue;
+    seen.add(key);
+    const {mode,subject} = m.guestView, body = playerAt(subject);
+    const {x,y,z,yaw,pitch} = guestShot(mode,body?.alive ? body : null,seconds,half,subject);
+    yield {key,x,y,z,yaw,pitch,r:EYE_RADIUS};
+  }
+}
+
+export function cameraLenses(guests, playerAt, seconds, half, offline, tv) {
+  const lenses = [...guestLenses(guests, playerAt, seconds, half, offline)];
+  if (tv && !offline?.has('live')) lenses.push({key:'live',x:tv.x,y:tv.y,z:tv.z,r:EYE_RADIUS});
+  return lenses;
+}
+
 // Resolve the first contact in the spray cone and keep the mark in eye space.
-export function sprayEye(origin, end, guests, playerAt, seconds, half) {
+export function sprayEye(origin, end, guests, playerAt, seconds, half, offline) {
   const dx=end.x-origin.x, dy=end.y-origin.y, dz=end.z-origin.z;
   const length=Math.hypot(dx,dy,dz);
   if (length < .01) return null;
-  const ux=dx/length, uy=dy/length, uz=dz/length, seen=new Set();
+  const ux=dx/length, uy=dy/length, uz=dz/length;
   let first=null;
-  for (const m of guests) {
-    if (!m.guestView || m.seat>=0 || m.handle) continue;
-    const key=guestEyeKey(m.guestView);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const {mode,subject}=m.guestView, body=playerAt(subject);
-    const shot=guestShot(mode,body?.alive ? body : null,seconds,half,subject);
+  for (const shot of guestLenses(guests,playerAt,seconds,half,offline)) {
+    const {key}=shot;
     const x=shot.x-origin.x, y=shot.y-origin.y, z=shot.z-origin.z;
     const t=x*ux+y*uy+z*uz;
     if (t<=0 || t-EYE_RADIUS>length || t>=(first?.t ?? Infinity)) continue;

@@ -3180,6 +3180,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let fallCloudMeshes, fallWash = 0, fallWashAt = 0;
   const eyePaint = new Map();
   const lensLife = 6000;
+  let lensStatic;
+  function lostPicture(W,H,now) {
+    if (lensStatic?.w !== W || lensStatic.h !== H) {
+      const frames = Array.from({length:4}, (_,i) => model(({rect}) => {
+        rect(-W/2,-H/2,0,W,H,0x0a101b);
+        for (let row=0;row<64;row++) {
+          const hash = Math.sin(row*21+i*13)*43758;
+          const t = hash-Math.floor(hash);
+          rect((t-.5)*W,-H/2+row*H/64,0,(1-t)*W,Math.max(1,H/130),
+            row%7 ? 0x18283a : 0x375464);
+        }
+      }));
+      lensStatic = {w:W,h:H,frames};
+    }
+    projector.overlay(lensStatic.frames[reducedMotion?.matches ? 0 : Math.floor(now/105)%4],W,H);
+  }
   function effect(e) {
     if (e.type === 'eye-paint') {
       eyePaint.set(e.key,{normal:e.normal, ink:e.ink ?? SPRAY_INK, born:performance.now(), meshes:[]});
@@ -4312,7 +4328,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     devices = null, devicesDown = null, // 🛸 Map seat → { x, y, z, yaw, pitch }: the others' devices out behind them; Map seat → ms: whose was shot down and how long until it has rebuilt (this page's own too)
     filmingEye = null,
     eyes = [], // 🚁 whoever looks on, each a small drone where their eye is: { name, x, y, z, yaw, vx, vz }
-    tvEye = null,
+    tvEye = null, offlineEyes = null,
     beyond = [], // 👀 the people in the rooms around this one, in this room's metres: { name, seat, x, y, z, yaw, pitch, vx, vz }
     hung = [], // 🪐 the planets hung over home, in this room's metres (orbits.mjs hungFor): { id, x, y, z, r, ink, dark }
     windSeconds = Date.now() / 1000,
@@ -7701,15 +7717,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (glassSelf && me && me.alive !== false) tapeBody(glassOnly, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'glass', gripOf.get(seat));
     section(5);
     for (const [key, mark] of eyePaint) if (now-mark.born >= lensLife) eyePaint.delete(key);
+    if (offlineEyes) for (const key of offlineEyes) eyePaint.delete(key);
+    const lostLens = roomKey===STAGE && watchOnly && !blueprint && !replaying &&
+      offlineEyes?.has(globalThis.liveQR ? 'live' : self?.guestView && guestEyeKey(self.guestView));
     const lensMark = roomKey===STAGE && watchOnly && self?.guestView && !blueprint && !replaying &&
       eyePaint.get(guestEyeKey(self.guestView));
-    if (tvEye && roomKey === STAGE && !replaying && !episodeCamera &&
+    if (tvEye && !offlineEyes?.has('live') && roomKey === STAGE && !replaying && !episodeCamera &&
         drawGoldEye(tvEye, eye, windSeconds)) {
       if (tvEye.platforms?.length !== 0) tags.push({ guestEye: true, platforms: tvEye.platforms ?? ['tiktok'], label: 'Live', x: tvEye.x, y: tvEye.y, z: tvEye.z });
     }
     // The broadcast omits its own network echo. Reflect the actual lens pose
     // without putting a sphere, glint or name in front of the camera.
-    const liveReflection = liveCamera && roomKey === STAGE && !replaying &&
+    const liveReflection = liveCamera && !offlineEyes?.has('live') && roomKey === STAGE && !replaying &&
       (glassDrawing || mirrorDrawing || bankDrawing || deckReceiver);
     if (liveReflection) {
       reflect(goldEyeMesh(20), eye.x, eye.y, eye.z, Math.atan2(f[0], f[2]),
@@ -7723,6 +7742,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!m.guestView || m.seat >= 0 || m.handle) continue;
         const { mode, subject } = m.guestView;
         const key = guestEyeKey(m.guestView);
+        if (offlineEyes?.has(key)) continue;
         if (!shown.has(key)) {
           const body = subject === seat ? me : players[subject];
           const shot = guestShot(mode, body?.alive ? body : null, windSeconds, half, subject);
@@ -12307,7 +12327,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       filmActors = null;
       smokeShown.length = 0;
     }
-    if (lensMark) {
+    if (lostLens && !xr) lostPicture(W,H,now);
+    else if (lensMark) {
       const age = Math.max(0,(now-lensMark.born)/lensLife);
       const spots = model(pen => lensSpots(pen,lensMark.normal,Math.min(W,H),age,lensMark.ink));
       projector.overlay(spots,W,H,true,.76*Math.min(1,2*(1-age)));
@@ -12542,7 +12563,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
-      reflectedMist, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
+      reflectedMist, lostLens:!!lostLens, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)

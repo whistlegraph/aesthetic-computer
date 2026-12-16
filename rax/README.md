@@ -4,9 +4,9 @@ Aesthetic Computer's shared world, developed in `rax/`.
 The [park and pod geography](GEOGRAPHY.md) separates personal pod identities from
 their park placements. Walk the public paths and enter tagged pods. Pod interiors are public to visit and only
 their owners can arrange them.
-On the origin roof, choose a pistol, SMG, shotgun or railgun from the south rack. Squeeze
-RT or press E to reach for it. Walk across its slot for a quick grab. Across the
-roof, a dispenser inflates balloons and scissors cut them loose. Shoot one to
+In Origin the north walkway has a single SMG pad. A hit knocks a gold guest or live camera out for two seconds. Everyone on that camera sees static until the picture returns.
+
+On the balloon stage a dispenser inflates balloons and scissors cut them loose. Shoot one to
 pop it, or jump onto its string to climb. A rider can pull a loose balloon down. Land on its crown or duck there to squash it, and jump into its underside to bat it back up. A slow drone pass nudges it. Boost into it with RT, or fly forward holding E on the keyboard, to pop it.
 
 The free edge of the flag near the middle of the roof points downwind, showing where loose balloons will drift.

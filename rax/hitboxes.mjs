@@ -13,6 +13,7 @@ import { CFG, HZ, SIDES, along, bodyBox, rayBox, surfaceHit, wallsOf, cityBoxes 
 import { objectBoxes } from './objects.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES } from './enemies.mjs';
+import { rayBalloon } from './balloons.mjs';
 import { headWarp } from './phones.mjs';
 
 // 🤏 Run over a thing to take it up: the body's middle within `reach` of it on the ground, the thing lower than `under` and slower than `slow` (m/s).
@@ -94,7 +95,7 @@ export function shotContact(origin, dir, { objects, time, half, open, slab, acto
   };
   for (const actor of actors) {
     if (actor.id.startsWith('bot:')) continue;
-    const hit = actorRay(origin,dir,actor,distance);
+    const hit = actor.lens ? rayBalloon(origin,dir,actor.lens,distance) : actorRay(origin,dir,actor,distance);
     if (hit < distance) { distance = hit; actorId = actor.id; }
   }
   for (const object of objects) if (object.target) clip(targetBox(object));

@@ -7,7 +7,7 @@ import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
-import { sprayEye } from './flyover.mjs';
+import { cameraLenses, sprayEye } from './flyover.mjs';
 import { wetSpray } from './bowl-paint.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
@@ -16,7 +16,7 @@ import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
-  HZ, SCHEME_LEAD, PAX_PULL_TICKS,
+  HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS,
   DT,
   FRAG_LIMIT, KICK,
   MAX_PLAYERS,
@@ -170,6 +170,7 @@ export class Match {
     // 🚁 Those looking on from their drones, [{ eye, x, y, z }], set each
     // tick by the server: a round that meets one blows it up.
     this.watchers = [];
+    this.offlineEyes = new Map();
     // 🛸 The devices out behind their bodies, [{ seat, x, y, z }], set each tick by the server (net.mjs devicePose): a round from anyone but its own body breaks one. Nothing else here reads them.
     this.devices = [];
     this.nearOpponent = false;
@@ -312,7 +313,7 @@ export class Match {
     if (!point || point.platform) { delete can.sprayTip; return; }
     const ink = sprayInk(can.sprayColor, seq);
     const hit = this.guestSessions && sprayEye(p,point,this.guestSessions(),
-      i=>this.seats[i]?.player,this.now()/1000,this.half);
+      i=>this.seats[i]?.player,this.now()/1000,this.half,this.offlineEyes);
     if (hit) {
       point=hit.tip;
       if (can.lastLens!==hit.key || this.tick-can.lensAt>=HZ/5) {
@@ -1062,7 +1063,29 @@ export class Match {
     if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
   }
 
+  // Resolve each shared lens once per tick, even when several rounds cross it.
+  lensContact(from, dir, limit) {
+    if (!this.guestSessions) return null;
+    if (this.lensTick !== this.tick) {
+      this.lenses = cameraLenses(this.guestSessions(), i=>this.seats[i]?.player,
+        this.now()/1000, this.half, this.offlineEyes, this.liveLens?.());
+      this.lensTick = this.tick;
+    }
+    let hit = null;
+    for (const lens of this.lenses) {
+      if (this.offlineEyes.has(lens.key)) continue;
+      const distance = rayBalloon(from,dir,lens,limit);
+      if (distance < limit) {
+        limit = distance;
+        hit = {lens,distance};
+      }
+    }
+    return hit;
+  }
+
   aimFrom(p, f, h) {
+    const hit = this.lensContact(p,f,160);
+    if (hit) return sightDirection(along(p,f,hit.distance),h) || f;
     if (this.balloons) {
       let nearest = Infinity;
       for (const b of this.balloons.balls) nearest = Math.min(nearest, rayBalloon(p, f, b, nearest));
@@ -1278,8 +1301,13 @@ export class Match {
       const d = rayBox(from, dir, deviceBox(v), at);
       if (d < at) { at = d; device = v; body = target = watcher = zombie = wing = tore = balloon = null; }
     }
+    const camera = bulletsOnly && this.lensContact(from,dir,at);
+    if (camera) {
+      at = camera.distance;
+      body = target = watcher = zombie = wing = tore = balloon = device = null;
+    }
     const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.roundSolids(from));
-    return { body, target, watcher, zombie, wing, tore, balloon, device, surface, at, fan };
+    return { body, target, watcher, zombie, wing, tore, balloon, device, lens:camera?.lens, surface, at, fan };
   }
   // 🛸 How far along a ray the room's first solid is, as a round finds it, or Infinity (net.mjs deviceStop).
   firstSurface(from, dir, max) {
@@ -1700,7 +1728,14 @@ export class Match {
     return end;
   }
 
-  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore, balloon, device, fan=-1 }) {
+  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore, balloon, device, lens, fan=-1 }) {
+    if (lens) {
+      const {key,x,y,z} = lens;
+      this.offlineEyes.set(key,this.tick + Math.ceil(DRONE_RESPAWN_MS*HZ/1000));
+      this.emit('downed',{eye:'lens:'+key,attacker:b.owner,at:{x,y,z}});
+      b.dead = true;
+      return;
+    }
     // 🛸 A body's device a round meets comes apart as a drone does, in one (it is a hand across: no fan of it is picked out), and its body is told (server.mjs deviceDown). `device`: whose it was; no score is kept of it.
     if (device) {
       const at = { x: device.x, y: device.y, z: device.z };
@@ -2050,6 +2085,7 @@ export class Match {
     if (this.cuts.length && cutsDone(this.cuts, this.tick).length !== this.cutsNow.length) this.cutsNow = cutsDone(this.cuts, this.tick);
     if (this.adds.length && cutsDone(this.adds, this.tick).length !== this.addsNow.length) this.addsNow = cutsDone(this.adds, this.tick);
     this.tick++;
+    for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     if (seaSeconds != null && this.bowlPaint) {
       // Weather the marble once under the foam, never on reconnect.
@@ -3032,6 +3068,7 @@ export class Match {
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
+      ...(this.offlineEyes.size && {offlineEyes:[...this.offlineEyes.keys()]}),
       gunSafe: this.gunSafe,
       ...(this.glassBox && this.glassBrokenAt == null ? { glassSafeOff: this.seats.flatMap((s, i) => this.aimsAtGlass(s?.player) ? [i] : []) } : {}), // 🪞 (the seats with the glass in their sights: their safety is off)
       ...(this.seats.some(s=>s?.sideDroneStowed) && {stowedDrones:this.seats.flatMap(s=>s?.sideDroneStowed?[s.player.seat]:[])}),

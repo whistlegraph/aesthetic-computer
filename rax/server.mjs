@@ -2166,6 +2166,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (key === STAGE) {
         opened.match.bowlPaint = paintStore.map;
         opened.match.guestSessions = () => opened.sessions.values();
+        opened.match.liveLens = () => {
+          const tv = opened.tvEye;
+          if (!tv || tv.ws.readyState !== WebSocket.OPEN || Date.now()-tv.at > 1200) return null;
+          const [x,y,z] = tv.pose;
+          return {x,y,z};
+        };
         opened.match.platformPaint = platformStore.map;
         for (const map of [paintStore.map, platformStore.map])
           map.onStroke = (...args) => sendStroke(opened, map, ...args);

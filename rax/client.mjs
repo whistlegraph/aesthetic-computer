@@ -29,7 +29,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover, guestShot, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
+import { actionShot, cameraLenses, flyover, guestShot, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -7731,7 +7731,13 @@ function step(now, xr) {
     }
   } else soldierSteps.clear();
   updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol);
+  const offlineEyes = snapshot?.offlineEyes && new Set(snapshot.offlineEyes);
   const shotActors = gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle && !a.body) : [];
+  if (gunHeld && room === STAGE) {
+    const tv = tvEye && now-tvEye.at<1200 ? droneAt(tvEye,now) : null;
+    for (const lens of cameraLenses(members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes,tv))
+      shotActors.push({id:'lens:'+lens.key,lens});
+  }
   tendPagePointer();
   sightGlide = null;
   if (lockGlide) {
@@ -8217,7 +8223,7 @@ function step(now, xr) {
         const at = trailStep ? trailStep.mark : chalkPoint();
         const can = at && heldItem();
         if (can?.kind==='spraypaint') {
-          const hit=sprayEye(player,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half());
+          const hit=sprayEye(player,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes);
           const tip=hit?.tip ?? at;
           if (!tip.air) {
             const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
@@ -8895,6 +8901,7 @@ function step(now, xr) {
     half: half(),
     seam: { crossingFrom: crossing?.from ?? (now - crossedAt < 400 ? crossedFrom : null), shown: query.get('seams') !== '0' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=0 hides them
     weather, windSeconds: worldClock / 1000,
+    offlineEyes: then ? null : offlineEyes,
     filmingEye: feedCamera?.id,
     tvEye: sheetOpen && tvEye && now - tvEye.at < 1200 && !archived ? droneAt(tvEye, now) : null,
     eyes: [...(crew?.cameras || []),
