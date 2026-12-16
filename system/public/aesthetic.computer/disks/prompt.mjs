@@ -112,7 +112,7 @@ import { parse } from "../lib/parse.mjs";
 import { signed as shop } from "../lib/shop.mjs";
 import { ordfish } from "./ordfish.mjs";
 import { whistlegraphs as legacyWhistlegraphs } from "./whistlegraphs.mjs";
-import { createHandleAutocomplete } from "../lib/autocomplete.mjs?v=11a8535fbc3e";
+import { createHandleAutocomplete } from "../lib/autocomplete.mjs?v=ed3aa672f7e1";
 import { emojiDraftLayout, emojiMetrics, hasEmoji } from "./common/laklok-emoji.mjs";
 import {
   isPromptInKidlispMode,
@@ -309,7 +309,8 @@ let startupSfx, keyboardSfx;
 
 // 🔍 @handle autocomplete (plus $ # ! sigil media triggers)
 let handleAutocomplete;
-let nativeEditor = false, lastControls = "", dismissedDraft, lastDraft, paintedActions = new Set();
+let singleLineEditor = false, lastControls = "", dismissedDraft, lastDraft;
+let focusedAction, suggestionBox, paintedActions = new Set();
 const rowKeys = new WeakMap();
 let nextRowKey = 0;
 function keyForRow(row) {
@@ -318,12 +319,13 @@ function keyForRow(row) {
 }
 
 // The existing curtain pack owns all bounds, including the spots it chose to omit.
-function publishControls($, curtain, dark) {
+function publishControls($, curtain) {
   if ($.system?.shellhtml || theme !== "default") {
     if (lastControls) $.send({ type: "prompt:controls", content: null });
     lastControls = "";
     paintedActions.clear();
-    nativeEditor = false;
+    focusedAction = undefined;
+    singleLineEditor = false;
     return;
   }
   const input = $.system.prompt.input;
@@ -338,21 +340,28 @@ function publishControls($, curtain, dark) {
   for (const [id, label] of Object.entries(labels)) {
     const box = label && areas.find(item => item.id === id);
     if (!box) continue;
-    const {x, y, w, h} = box;
-    buttons.push({ id, label, x, y, w, h });
+    buttons.push({ id, label });
+    // Focus follows the game's current layout, even while the curtain animates.
+    if (id === focusedAction) {
+      const { x, y, w, h } = box;
+      $.layer(3);
+      $.ink(0).box(x - 2, y - 2, w + 4, h + 4, "outline");
+      $.ink(255).box(x - 1, y - 1, w + 2, h + 2, "outline");
+      $.layer(0);
+    }
   }
-  const open = nativeEditor && input.canType && ac?.visible && inFilterMode($);
+  const open = singleLineEditor && input.canType && ac?.visible && inFilterMode($);
   const rows = open ? ac.items.map(row => ({
     key: keyForRow(row), label: row.title || row.display || row.text,
     kind: row.kind || (ac.activeTrigger === "@" ? "handle" : ""),
     description: row.desc || "", isMessage: row.action === "message",
   })) : [];
-  const caret = input.prompt?.pos?.(undefined, true);
-  const content = {buttons, width: $.screen.width, height: $.screen.height,
-    top: (caret?.y ?? 6) + (tooltipLineShown ? 22 : 14),
-    left: input.prompt?.left ?? 6, rows, dark, searching: !!open,
+  // Send semantics only. All geometry, paint and hit testing stay on the disk.
+  const content = {
+    buttons, rows, searching: !!open,
     waiting: !!(open && (ac.loading || ac.streaming)),
-    selection: open && ac.navigated && ac.selected ? keyForRow(ac.selected) : null};
+    selection: open && ac.navigated && ac.selected ? keyForRow(ac.selected) : null,
+  };
   const signature = JSON.stringify(content);
   if (lastControls === signature) return;
   lastControls = signature;
@@ -1330,8 +1339,8 @@ async function boot({
   promptNeedsPaint = needsPaint;
   promptVisit += 1;
   lastControls = "";
-  nativeEditor = false;
-  dismissedDraft = lastDraft = undefined;
+  singleLineEditor = false;
+  suggestionBox = focusedAction = dismissedDraft = lastDraft = undefined;
   paintedActions.clear();
   promptAway = false;
   making = null;
@@ -6038,7 +6047,7 @@ function paint($) {
       if (lastDraft !== currentInputText) {
         lastDraft = currentInputText;
         dismissedDraft = undefined;
-        if (nativeEditor) handleAutocomplete.hide();
+        if (singleLineEditor) handleAutocomplete.hide();
       }
       if (dismissedDraft !== currentInputText)
         handleAutocomplete.update(currentInputText, cursorCharPos);
@@ -7917,18 +7926,19 @@ function paint($) {
   // 🏷️ Dev Mode indicator - TEMPORARILY DISABLED for debugging
   // TODO: Re-enable once black box source is identified
 
+  let nextSuggestionBox;
   // 🔍 Paint the inline suggestion list directly under what's typed — only in
   // filter mode (a partial query). In history mode the arrows scrub history and
   // no list is shown.
   if (
-    !nativeEditor && handleAutocomplete?.visible &&
+    handleAutocomplete?.visible &&
     $.system.prompt.input?.canType &&
     inFilterMode($)
   ) {
     const prompt = $.system.prompt.input?.prompt;
     const caret = prompt?.pos?.(undefined, true); // current caret (for y/line)
     const lineStart = prompt?.pos?.({ x: 0, y: 0 }); // left edge of the text
-    handleAutocomplete.paint(
+    nextSuggestionBox = handleAutocomplete.paint(
       {
         ink,
         write: (t, opts, ...rest) => ink().write(t, opts, ...rest),
@@ -7944,6 +7954,18 @@ function paint($) {
         paintSelectedIcon: fairyEnabled && !guide().isAway() ? guide().paintSelection : undefined,
       },
     );
+  }
+
+  // Keep the browser keyboard up when pressing a game row. Publish only the
+  // game's bounds through the same nonvisual hitbox channel as the Rax button.
+  if (nextSuggestionBox && singleLineEditor) {
+    if (!suggestionBox || ["x", "y", "w", "h"].some(k => suggestionBox[k] !== nextSuggestionBox[k])) {
+      suggestionBox = nextSuggestionBox;
+      $.send({ type: "button:hitbox:add", content: { label: "prompt-suggestions", box: suggestionBox } });
+    }
+  } else if (suggestionBox) {
+    suggestionBox = undefined;
+    $.send({ type: "button:hitbox:remove", content: "prompt-suggestions" });
   }
 
   // 🧹 "Blank" button (fixed top-right, below char count, at 32+ chars)
@@ -8047,7 +8069,7 @@ function paint($) {
   if ($.system.prompt?.thinking) paintThinkingGuy($);
 
   $.layer(0); // Return to the bottom layer.
-  publishControls($, curtain, darkPaper);
+  publishControls($, curtain);
   return false;
 }
 
@@ -9274,10 +9296,15 @@ function act({
 
   // A native action carries the identity of the painted control, never a command string.
   if (e.is("signal")) {
-    for (const msg of e.signal) if (msg.type === "prompt:editor") {
-      nativeEditor = msg.single === true;
-      lastControls = "";
-      needsPaint();
+    for (const msg of e.signal) {
+      if (msg.type === "prompt:editor") {
+        singleLineEditor = msg.single === true;
+        lastControls = "";
+        needsPaint();
+      } else if (msg.type === "prompt:focus") {
+        focusedAction = paintedActions.has(msg.key) ? msg.key : undefined;
+        needsPaint();
+      }
     }
   }
   const native = e.is("signal") && e.signal.find(message => message.type === "prompt:action");
@@ -9324,7 +9351,7 @@ function act({
       return; // Consume event
     }
     if (e.is("keyboard:down:arrowdown")) {
-      handleAutocomplete.selectedIndex = !nativeEditor || handleAutocomplete.navigated
+      handleAutocomplete.selectedIndex = !singleLineEditor || handleAutocomplete.navigated
         ? (handleAutocomplete.selectedIndex + 1) % handleAutocomplete.items.length : 0;
       handleAutocomplete.navigated = true;
       needsPaint();
@@ -9351,12 +9378,16 @@ function act({
       const cursorPos = system.prompt.input.prompt?.textPos?.() ?? system.prompt.input.text.length;
       const newText = handleAutocomplete.getCompletedText(system.prompt.input.text, cursorPos);
       // ⏎ Return always goes: it completes the highlighted row and runs it in
-      // one stroke. Complete and the legacy Tab shortcut stay here, with
+      // one stroke. Tab completes in place, with
       // a trailing space after @handles so a piece can follow.
       const going = native?.action === "choose" || e.is("keyboard:down:enter");
       const trail = !going && handleAutocomplete.activeTrigger === "@" ? " " : "";
       system.prompt.input.text = newText + trail;
-      if (nativeEditor) system.prompt.input.addUserText(system.prompt.input.text);
+      if (singleLineEditor) {
+        system.prompt.input.addUserText(system.prompt.input.text);
+        // A second Tab can leave the field after completion.
+        if (!going) lastDraft = dismissedDraft = system.prompt.input.text;
+      }
       system.prompt.input.snap();
       send({ type: "keyboard:text:replace", content: { text: system.prompt.input.text } });
       handleAutocomplete.hide();
@@ -9378,8 +9409,9 @@ function act({
     handleAutocomplete?.visible &&
     handleAutocomplete.items.length > 0
   ) {
-    const result = nativeEditor ? {} : handleAutocomplete.handlePointer(e);
+    const result = handleAutocomplete.handlePointer(e);
     if (result.clicked) {
+      if (singleLineEditor && e.is("touch")) system.prompt.input.backdropTouchOff = true;
       // Message rows (chat/mood) open full screen instead of completing text.
       if (openMessageFromSelection(api, result.clicked)) {
         needsPaint();
@@ -9392,6 +9424,10 @@ function act({
       // sigil codes ($cow / #pic / !tape) stay bare so Enter runs them.
       const trail = handleAutocomplete.activeTrigger === "@" ? " " : "";
       system.prompt.input.text = newText + trail;
+      if (singleLineEditor) {
+        system.prompt.input.addUserText(system.prompt.input.text);
+        lastDraft = dismissedDraft = system.prompt.input.text;
+      }
       system.prompt.input.snap();
       send({ type: "keyboard:text:replace", content: { text: system.prompt.input.text } });
       handleAutocomplete.hide();

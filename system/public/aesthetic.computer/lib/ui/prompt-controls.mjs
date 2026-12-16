@@ -4,14 +4,15 @@ export function promptControls(form, multiline) {
     events = { signal: owner.signal };
   const root = document.createElement("main");
   root.id = "ac-prompt-controls";
-  root.dataset.nativeControls = "";
+  // Never cover the game, even when focused, zoomed or in forced colors.
+  // display:none or aria-hidden would remove the controls from assistive tech.
+  root.style.cssText =
+    "position:fixed;top:0;left:0;width:1px;height:1px;overflow:clip;clip-path:inset(50%);opacity:0;pointer-events:none";
   root.setAttribute("aria-label", "Aesthetic Computer");
   root.innerHTML =
-    '<div class="actions"></div><ul id="ac-suggestions" role="listbox" aria-label="Suggestions" hidden></ul><span id="ac-command-help">Type a piece or command. Arrow keys choose a suggestion. Enter runs it. Escape closes suggestions. Control Space completes without running.</span><span role="status" aria-atomic="true"></span>';
+    '<div class="actions"></div><ul id="ac-suggestions" role="listbox" aria-label="Suggestions" hidden></ul><span id="ac-command-help">Type a piece or command. Arrow keys choose a suggestion. Enter runs it. Escape closes suggestions. Tab completes a command without running it.</span><span role="status" aria-atomic="true"></span>';
   const actions = root.querySelector(".actions");
   const list = root.querySelector("ul");
-  // Keep long, scrollable result sets out of sequential focus. Arrow keys
-  // move the active descendant while DOM focus stays on the combobox.
   list.tabIndex = -1;
   const status = root.querySelector('[role="status"]');
   const command = document.createElement("input");
@@ -27,19 +28,9 @@ export function promptControls(form, multiline) {
   command.setAttribute("aria-autocomplete", "list");
   command.setAttribute("aria-controls", list.id);
   command.setAttribute("aria-expanded", "false");
-  const style = document.createElement("style");
-  style.textContent = promptStyle;
-  root.prepend(style);
-  const panel = document.createElement("div");
-  panel.id = "ac-prompt-panel";
-  panel.hidden = true;
-  const complete = document.createElement("button");
-  complete.type = "button";
-  complete.textContent = "Complete";
-  panel.append(list, complete);
+  command.style.cssText = "font-size:16px;width:1px;height:1px;padding:0;border:0";
   form.before(root);
-  root.insertBefore(form, actions.nextSibling);
-  form.append(panel);
+  root.insertBefore(form, list);
   const oldLabel = multiline.getAttribute("aria-label");
   multiline.setAttribute("aria-label", "AC multiline prompt");
   const actionNodes = new Map(),
@@ -52,7 +43,7 @@ export function promptControls(form, multiline) {
   function hide(message = "") {
     command.removeAttribute("aria-activedescendant");
     command.setAttribute("aria-expanded", "false");
-    panel.hidden = list.hidden = true;
+    list.hidden = true;
     options.clear();
     list.replaceChildren();
     if (status.textContent !== message) status.textContent = message;
@@ -64,21 +55,9 @@ export function promptControls(form, multiline) {
     act("dismiss");
     return true;
   }
-  for (const event of [
-    "keydown",
-    "keyup",
-    "keypress",
-    "pointerdown",
-    "pointerup",
-    "pointermove",
-    "mousedown",
-    "mouseup",
-    "touchstart",
-    "touchend",
-    "wheel",
-    "click",
-    "dblclick",
-  ]) {
+  // Only non-editor events from assistive technology and keyboard activation
+  // need isolation. Ordinary taps, hover, swipes and wheel go straight to AC.
+  for (const event of ["keydown", "keyup", "keypress", "click"]) {
     root.addEventListener(
       event,
       (e) => {
@@ -87,14 +66,26 @@ export function promptControls(form, multiline) {
       events,
     );
   }
+  const focus = (key) => window.signal({ type: "prompt:focus", key });
+  actions.addEventListener("focusin", (e) => focus(e.target.dataset.action), events);
+  actions.addEventListener(
+    "focusout",
+    (e) => {
+      if (!actions.contains(e.relatedTarget)) focus(null);
+    },
+    events,
+  );
+  let completion;
   command.addEventListener(
     "keydown",
     (e) => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (!list.hidden && e.ctrlKey && e.code === "Space") {
+      const tab = e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (!list.hidden && completion && (tab || (e.ctrlKey && e.code === "Space"))) {
         e.stopPropagation();
         e.preventDefault();
-        act("complete");
+        if (!e.repeat) act("complete", completion);
+        return;
       }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") e.preventDefault();
     },
@@ -102,31 +93,12 @@ export function promptControls(form, multiline) {
   );
   command.addEventListener(
     "input",
-    (event) => {
-      pending = !event.isComposing && !!command.value.trim();
+    (e) => {
+      pending = !e.isComposing && !!command.value.trim();
       hide();
     },
     events,
   );
-  complete.addEventListener(
-    "click",
-    () => {
-      command.focus({ preventScroll: true });
-      act("complete", Number(complete.dataset.key));
-    },
-    events,
-  );
-  complete.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.key === "Escape") {
-        command.focus({ preventScroll: true });
-        dismiss();
-      }
-    },
-    events,
-  );
-  list.addEventListener("mousedown", (e) => e.preventDefault(), events);
   list.addEventListener(
     "click",
     (e) => {
@@ -135,25 +107,14 @@ export function promptControls(form, multiline) {
     },
     events,
   );
-  function update({
-    buttons,
-    width,
-    height,
-    rows,
-    selection,
-    searching,
-    waiting,
-    top,
-    left,
-    dark,
-  }) {
+  function update({ buttons, rows, selection, searching, waiting }) {
     const visible = new Set(buttons.map((b) => b.id));
     for (const [key, node] of actionNodes)
       if (!visible.has(key)) {
         node.remove();
         actionNodes.delete(key);
       }
-    buttons.forEach(({ id, label, x, y, w, h }, index) => {
+    buttons.forEach(({ id, label }, index) => {
       let button = actionNodes.get(id);
       if (!button) {
         button = document.createElement("button");
@@ -165,17 +126,7 @@ export function promptControls(form, multiline) {
       if (actions.children[index] !== button)
         actions.insertBefore(button, actions.children[index] || null);
       if (button.textContent !== label) button.textContent = label;
-      Object.assign(button.style, {
-        left: (x / width) * 100 + "%",
-        top: (y / height) * 100 + "%",
-        width: (w / width) * 100 + "%",
-        height: (h / height) * 100 + "%",
-      });
     });
-    root.classList.toggle("dark", dark);
-    form.toggleAttribute("data-ac-command", command.isConnected);
-    root.style.setProperty("--x", (left / width) * 100 + "%");
-    root.style.setProperty("--y", (top / height) * 100 + "%");
     root.querySelector("#ac-command-help").hidden = !command.isConnected;
     const focused = command.isConnected && form.contains(document.activeElement);
     pending = focused && waiting;
@@ -198,28 +149,18 @@ export function promptControls(form, multiline) {
         li.id = "ac-result-" + key;
         li.dataset.key = key;
         options.set(key, li);
-        li.append(document.createElement("b"), document.createElement("span"));
       }
       if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null);
-      const details = [kind, description].filter(Boolean).join(" · ");
-      if (li.firstChild.textContent !== label) li.firstChild.textContent = label;
-      if (li.lastChild.textContent !== details) li.lastChild.textContent = details;
+      const name = [label, kind, description].filter(Boolean).join(" ");
+      if (li.textContent !== name) li.textContent = name;
       li.setAttribute("aria-selected", String(key === selection));
     });
     const suggestion = rows.find((row) => row.key === selection) || rows[0];
-    complete.dataset.key = suggestion.key;
-    const label = suggestion.isMessage ? "Open message" : "Complete";
-    if (complete.textContent !== label) complete.textContent = label;
-    complete.setAttribute("aria-label", label + " " + suggestion.label);
-    panel.hidden = list.hidden = false;
+    completion = suggestion.isMessage ? null : suggestion.key;
+    list.hidden = false;
     command.setAttribute("aria-expanded", "true");
     const selected = options.get(selection);
-    if (selected) {
-      command.setAttribute("aria-activedescendant", selected.id);
-      if (selected.offsetTop < list.scrollTop) list.scrollTop = selected.offsetTop;
-      else if (selected.offsetTop + selected.offsetHeight > list.scrollTop + list.clientHeight)
-        list.scrollTop = selected.offsetTop + selected.offsetHeight - list.clientHeight;
-    }
+    if (selected) command.setAttribute("aria-activedescendant", selected.id);
     const message = waiting
       ? ""
       : rows.length + (rows.length === 1 ? " suggestion" : " suggestions");
@@ -231,37 +172,11 @@ export function promptControls(form, multiline) {
     update,
     dispose() {
       owner.abort();
-      panel.remove();
       root.before(form);
       root.remove();
       if (title) title.hidden = wasHidden;
-      form.removeAttribute("data-ac-command");
       if (oldLabel === null) multiline.removeAttribute("aria-label");
       else multiline.setAttribute("aria-label", oldLabel);
     },
   };
 }
-
-const promptStyle = [
-  "body:has(#ac-prompt-controls){touch-action:auto}",
-  "#ac-prompt-controls{position:absolute;inset:0;z-index:22;pointer-events:none;font:1rem/1.4 ui-monospace,monospace;--fg:#191832;--bg:#fffdf9;--pick:#252257;--ink:#fff}",
-  "#ac-prompt-controls.dark{--fg:#fdf6f9;--bg:#191832;--pick:#bcf5f4;--ink:#171628}",
-  "#ac-command-help,#ac-prompt-controls [role=status]{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}",
-  "#ac-prompt-controls .actions button{position:absolute;pointer-events:none;opacity:0;box-sizing:border-box;font:inherit;border:0;padding:0}",
-  "#ac-prompt-controls .actions button:focus-visible{opacity:1;z-index:1;min-width:max-content;height:auto!important;min-height:2rem;background:var(--pick);color:var(--ink);outline:3px solid white;box-shadow:0 0 0 6px black}",
-  "#ac-prompt-controls button[data-action=rax]:focus-visible,#ac-prompt-controls button[data-action=commit]:focus-visible{left:auto!important;right:.5rem}",
-  "#ac-prompt-controls button[data-action=mimes]:focus-visible{left:50%!important;transform:translateX(-50%);bottom:.5rem;top:auto!important}",
-  "#software-keyboard-input-form[data-ac-command]{position:absolute!important;top:0!important;left:0!important;opacity:1!important;width:100%;height:100%;z-index:21;margin:0;pointer-events:none}",
-  "#software-keyboard-input-form[data-ac-command] input{position:absolute;left:4px;top:4px;width:min(43rem,100% - 8px);height:max(1.8rem,26px);box-sizing:border-box;opacity:0;pointer-events:none;font-size:1rem}",
-  "#software-keyboard-input-form[data-ac-command] input:focus-visible{opacity:1;background:transparent;color:transparent;caret-color:transparent;outline:2px solid white;box-shadow:0 0 0 4px black;border:none;outline-offset:0}",
-  "#ac-prompt-panel:not([hidden]){display:flex;flex-direction:column;position:absolute;top:max(2.5rem,var(--y));left:var(--x);width:min(41rem,100% - var(--x) - .35rem);max-height:min(60dvh,100% - max(2.5rem,var(--y)) - .5rem);color:var(--fg);background:var(--bg);border:2px solid currentColor;pointer-events:auto;touch-action:pan-y pinch-zoom;box-sizing:border-box}",
-  "#ac-suggestions{position:relative;overflow:auto;overscroll-behavior:contain;list-style:none;margin:0;padding:0;cursor:pointer}",
-  "#ac-prompt-panel button{flex:none;background:var(--bg);color:var(--fg);font:inherit;font-weight:bold;text-align:start;min-height:44px;border:0;border-block-start:2px solid currentColor;cursor:pointer;padding-inline:1.5rem}",
-  "#ac-prompt-panel button:focus-visible{background:var(--pick);color:var(--ink);outline:3px solid currentColor;outline-offset:-6px}",
-  "#ac-suggestions li{position:relative;box-sizing:border-box;display:flex;flex-wrap:wrap;gap:.25rem .85rem;overflow-wrap:anywhere;min-height:44px;padding:.6rem .6rem .6rem 1.5rem;align-items:baseline}",
-  "#ac-suggestions li:hover{text-decoration:underline}",
-  "#ac-suggestions li[aria-selected=true]{color:var(--ink);background:var(--pick)}",
-  "#ac-suggestions li[aria-selected=true]::before{content:'';position:absolute;left:.48rem;top:1rem;border:.32rem solid transparent;border-left:.55rem solid currentColor}",
-  "@media(forced-colors:active),(max-width:22rem){#software-keyboard-input-form[data-ac-command] input:focus{font:1rem/1.4 ui-monospace,monospace;background:var(--bg);color:var(--fg);caret-color:auto;padding:0 .35rem}}",
-  "@media(forced-colors:active){#ac-suggestions li[aria-selected=true],#ac-prompt-controls button:focus-visible{outline:3px solid Highlight;outline-offset:-3px}}",
-].join("\n");

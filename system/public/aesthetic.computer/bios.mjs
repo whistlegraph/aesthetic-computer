@@ -15863,7 +15863,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           if (focused) input.focus({ preventScroll: true });
           input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
           if (keyboard.promptControls) {
-            form.toggleAttribute("data-ac-command", input !== multiline);
             send({ type: "signal", content: { type: "prompt:editor", single: input !== multiline } });
           }
           swapping = false;
@@ -16143,8 +16142,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           input.blur();
         });
 
-        let keyboardPress;
+        let keyboardPress, suggestionPress;
         window.addEventListener("pointerdown", (e) => {
+          if (e.isPrimary) {
+            // The worker may already have completed the row by pointerup.
+            suggestionPress = keyboard.promptControls && hitboxes["prompt-suggestions"]?.contains(e)
+              ? e.pointerId : undefined;
+          }
           if (touchKeyboard && e.isPrimary) keyboardPress = { id: e.pointerId, open: keyboardOpen };
           if (currentPieceHasKeyboard) {
             e.preventDefault();
@@ -16176,6 +16180,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           if (currentPieceHasKeyboard) e.preventDefault();
           // The Rax reticle owns this lift before the worker can send keyboard:lock.
           if (hitboxes["rax-entry"]?.contains(e)) return;
+          if (suggestionPress === e.pointerId && keyboard.promptControls) {
+            suggestionPress = undefined;
+            return;
+          }
 
           if (
             currentPieceHasKeyboard &&

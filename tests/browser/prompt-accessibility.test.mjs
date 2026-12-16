@@ -156,7 +156,24 @@ async function journey({ p, field, wait, log, axe, engine }) {
   const focused = (locator) => locator.evaluate((el) => el === document.activeElement);
   const list = p.getByRole("listbox", { name: "Suggestions" });
   const first = p.getByRole("option", { name: /^notepat / });
-  const complete = p.getByRole("button", { name: "Complete notepat" });
+  const semantics = p.locator("#ac-prompt-controls");
+  const canvasOnly = async () => {
+    assert.deepEqual(
+      await semantics.evaluate((root) => {
+        const css = getComputedStyle(root);
+        return [
+          css.opacity,
+          css.pointerEvents,
+          root.offsetWidth,
+          root.offsetHeight,
+          !!root.querySelector("#ac-prompt-panel"),
+          !!document.elementFromPoint(24, 52)?.closest("#ac-prompt-controls"),
+        ];
+      }),
+      ["0", "none", 1, 1, false, false],
+      "All visible prompt controls belong to the game",
+    );
+  };
   const editor = p.locator("#software-keyboard-input");
   const waitText = async (value) =>
     p.waitForFunction(
@@ -165,7 +182,9 @@ async function journey({ p, field, wait, log, axe, engine }) {
     );
   const selected = async () => {
     await key("ArrowDown");
-    await p.getByRole("option", { name: /^notepat /, selected: true }).waitFor();
+    await p
+      .getByRole("option", { name: /^notepat /, selected: true })
+      .waitFor({ state: "attached" });
     const id = await first.getAttribute("id");
     assert.ok(id);
     assert.equal(await field.getAttribute("aria-activedescendant"), id);
@@ -182,14 +201,15 @@ async function journey({ p, field, wait, log, axe, engine }) {
     assert.equal(await editor.count(), 1);
     assert.equal(await p.getByRole("main").count(), 1);
   };
-  await p.getByRole("button", { name: "Log in" }).waitFor();
+  await p.getByRole("button", { name: "Log in" }).waitFor({ state: "attached" });
   await p.waitForFunction(() => document.querySelectorAll("iframe").length === 2);
   assert.equal(await p.locator("iframe:not([inert])").count(), 0);
   assert.deepEqual(await axe(), []);
   for (const name of ["Log in", "I'm new", "Open Rax", "Browse media"]) {
     const button = p.getByRole("button", { name, exact: true });
-    await button.waitFor();
+    await button.waitFor({ state: "attached" });
     await tab();
+    await canvasOnly();
     assert.ok(await focused(button), "Expected keyboard focus on " + name);
   }
   for (const [id, title] of [
@@ -216,24 +236,20 @@ async function journey({ p, field, wait, log, axe, engine }) {
   log(engine, "PASS main buttons, guest frames, focus return, initial axe scan");
   await field.focus();
   await p.keyboard.type("not", { delay: 70 });
-  await first.waitFor();
+  await first.waitFor({ state: "attached" });
   assert.equal(await p.getByRole("option").count(), 4);
   const id = await selected();
-  await p.getByRole("option", { name: /Notable/ }).waitFor();
+  await p.getByRole("option", { name: /Notable/ }).waitFor({ state: "attached" });
   assert.equal(await field.getAttribute("aria-activedescendant"), id);
   await p.getByRole("status").filter({ hasText: "5 suggestions" }).waitFor({ state: "attached" });
-  await tab();
-  assert.ok(await focused(complete));
-  await key("Enter");
+  await canvasOnly();
+  await key("Tab");
   await waitText("notepat");
   assert.ok(await focused(field));
   assert.equal(new URL(p.url()).pathname, "/prompt");
-  log(
-    engine,
-    "PASS four options, selected result survives delayed fifth, Complete stays in prompt",
-  );
+  log(engine, "PASS four options, selected result survives delayed fifth, Tab completes in place");
   await field.fill("not");
-  await first.waitFor();
+  await first.waitFor({ state: "attached" });
   await key("Escape");
   await list.waitFor({ state: "hidden" });
   await wait(1500); // The injected remote result must not reopen a dismissed list.
@@ -241,7 +257,7 @@ async function journey({ p, field, wait, log, axe, engine }) {
   assert.equal(await field.getAttribute("aria-expanded"), "false");
   assert.equal(await field.getAttribute("aria-activedescendant"), null);
   await key("ArrowDown");
-  await first.waitFor();
+  await first.waitFor({ state: "attached" });
   await selected();
   await key("Shift+Enter");
   await p.getByRole("textbox", { name: "AC multiline prompt" }).waitFor({ state: "attached" });
@@ -249,7 +265,7 @@ async function journey({ p, field, wait, log, axe, engine }) {
   await p.keyboard.type("abc", { delay: 50 });
   await waitText("not\nabc");
   await editor.fill("not");
-  await first.waitFor();
+  await first.waitFor({ state: "attached" });
   await selected();
   await key("Enter");
   await back("notepat");
@@ -257,6 +273,16 @@ async function journey({ p, field, wait, log, axe, engine }) {
     engine,
     "PASS Escape keeps draft, Shift+Enter keeps the highlighted draft, Notepat opens and returns",
   );
+  // The first pixel row starts at (6, 20) in AC's 2x game viewport.
+  // Press the game itself. The semantic options have no hittable DOM area.
+  await field.fill("not");
+  await first.waitFor({ state: "attached" });
+  await wait(500);
+  await p.touchscreen.tap(46, 52);
+  await waitText("notepat");
+  assert.ok(await focused(field), "Tapping a game row retains input focus");
+  assert.equal(new URL(p.url()).pathname, "/prompt");
+  log(engine, "PASS in-game suggestion tap fills the draft");
   await field.fill("line");
   await wait(500);
   await key("Enter");
@@ -271,25 +297,17 @@ async function journey({ p, field, wait, log, axe, engine }) {
       ":root{font-size:200%!important}#ac-suggestions *{line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important}",
   });
   await field.fill("not");
-  await first.waitFor();
+  await first.waitFor({ state: "attached" });
   await selected();
-  assert.ok(await list.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-  assert.ok(
-    await complete.evaluate(
-      (el) =>
-        el.getBoundingClientRect().bottom <= innerHeight &&
-        el.getBoundingClientRect().right <= innerWidth,
-    ),
-  );
+  await canvasOnly();
   assert.deepEqual(await axe(), []);
-  assert.ok(await list.evaluate(el => el.scrollHeight > el.clientHeight), "Results overflow vertically");
-  await tab();
-  assert.ok(await focused(complete), "Tab skips the scrolling listbox");
-  await key(engine === "webkit" && process.platform === "darwin" ? "Alt+Shift+Tab" : "Shift+Tab");
-  assert.ok(await focused(field), "Back-tab returns focus to the combobox");
-  await first.tap();
-  await back("notepat");
-  log(engine, "PASS 320 CSS pixels, doubled root font, spacing, expanded axe scan and tap");
+  await key("Tab");
+  await waitText("notepat");
+  assert.ok(await focused(field));
+  await list.waitFor({ state: "hidden" });
+  await key("Tab");
+  assert.ok(!(await focused(field)), "Tab can leave a completed command");
+  log(engine, "PASS no DOM overlay, 320 CSS pixels, expanded axe scan, Tab exits after completion");
   assert.equal(await editor.count(), 1);
 }
 

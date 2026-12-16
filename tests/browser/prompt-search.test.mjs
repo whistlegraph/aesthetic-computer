@@ -67,24 +67,19 @@ try {
       expect(st.ac.navigated === true, "ArrowDown set navigated=true");
     }
     await ac.shot("04-universal-navigated");
-    // Tab moves focus. Activating Complete fills the input without running it.
+    // The disk completes a command with Tab, without opening a separate button.
     await ac.press("Tab");
-    const complete = await ac.page.evaluate(() =>
-      document.activeElement?.matches("#ac-prompt-panel button"),
-    );
-    expect(complete, "Tab reached Complete");
-    if (complete) {
-      await ac.press("Enter");
-      expect(await ac.page.evaluate(() =>
-        document.activeElement?.matches("#ac-prompt-controls [role=combobox]"),
-      ), "Complete returned focus to the prompt");
-    }
     await ac.settleSearch(600);
+    expect(await ac.page.evaluate(() =>
+      document.activeElement?.matches("#ac-prompt-controls [role=combobox]") &&
+      document.activeElement.value.length > 0 &&
+      document.activeElement.getAttribute("aria-expanded") === "false"
+    ), "Tab completed in the game and kept prompt focus");
     const st2 = await ac.state();
     if (st2) {
       expect(
         typeof st2.input === "string" && st2.input.length > 0,
-        `Complete filled the input (got ${JSON.stringify(st2.input)})`,
+        `Tab filled the input (got ${JSON.stringify(st2.input)})`,
       );
     }
     await ac.shot("05-after-tab-complete");

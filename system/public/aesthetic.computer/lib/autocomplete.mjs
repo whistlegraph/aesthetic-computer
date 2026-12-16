@@ -383,9 +383,9 @@ class Autocomplete {
     }
 
     const bounds = this.#dropdownBounds;
-    const pointer = event.pointer || event;
-    const px = pointer.x;
-    const py = pointer.y;
+    // AC can supply the pointer ID separately from its game coordinates.
+    const px = event.pointer?.x ?? event.x;
+    const py = event.pointer?.y ?? event.y;
 
     // Check if pointer is within dropdown bounds
     const inBounds = px >= bounds.x && px <= bounds.x + bounds.width &&
@@ -667,6 +667,8 @@ class Autocomplete {
         ink(80).write(`↑↓/click · tab/enter`, { x: dropX, y: hintY });
       }
     }
+    // Report only painted options, excluding the streaming indicator.
+    if (inline) return { x: dropX, y: dropY, w: maxWidth, h: this.items.length * itemHeight };
   }
 
   // Clear cache (useful when data changes)
