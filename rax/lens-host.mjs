@@ -18,7 +18,7 @@ import { strokeWGSL } from './hud-strokes.mjs';
 export { unlens, lensWide } from './planet.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
-import { BowlUploads } from './bowl-texture.mjs';
+import { BowlUploads, sprayShader } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
@@ -40,7 +40,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32 }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -109,6 +109,7 @@ ${flagstoneLightShader(true)}
 ${flagstoneGroundShader(true)}
 ${ballRubberShader(true)}
 ${marbleNormalShader(true)}
+${sprayShader(true)}
 ${finishShader(true)}
 fn throughPortal(at: vec2f, invZ: f32) -> bool {
   let ray = at * layer.portalMap.xy + layer.portalMap.zw;
@@ -283,8 +284,12 @@ ${seaWireShader(true)}
       c = poolPatina(ground,c);
       let coord = clamp(ground/${BOWL_SPAN}+.5,vec2f(.5/${BOWL_SIZE}.),vec2f(1.-.5/${BOWL_SIZE}.)) * vec2f(1.,.5);
       var paint = textureSampleLevel(bowlPigment,pixel,coord+vec2f(0.,select(0.,.5,layer.washMix == 1.)),0.);
+      let flakes = (i32(round(paint.a*255.)) & 1)==1;
       if (layer.washMix > 0. && layer.washMix < 1. && paint.a > 0.) {
         paint = mix(paint,textureSampleLevel(bowlPigment,pixel,coord+vec2f(0.,.5),0.),layer.washMix);
+      }
+      if (flakes && paint.a > .01) {
+        paint = vec4f(lacquer(paint.rgb,ground,eyePoint,cross(stoneDX,stoneDY),layer.lamp,layer.flakeTime),paint.a);
       }
       c=mix(c,paint.rgb,paint.a);
     }
@@ -1351,7 +1356,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // Two pictures of the world: the whole of it, and its middle larger.
     this.undertow = null;
     this.drift = new FloaterDrift();
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 224, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 240, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers);
     this.bindWorldLayers();
   }
@@ -1497,9 +1502,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
     if ((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
+    const flakeTime = (l.time ?? performance.now()/1000) % 1000;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, l.paperCorner?.[2] || 0, l.paperCorner?.[0] || 0, l.paperCorner?.[1] || 0]));
-    if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, l.paperCorner?.[2] || 0, l.paperCorner?.[0] || 0, l.paperCorner?.[1] || 0, flakeTime]));
+    if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, 0, 0, 0, flakeTime]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();
     const residents = !worldOnly && !!this.resident?.flush();
@@ -1583,7 +1589,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.deckUploads.update(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.deckTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));
   }
   setBowlPaint(source) {
-    this.bowlUploads.update(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.bowlTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));
+    this.bowlUploads.updateMetal(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.bowlTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));
   }
   releaseCamera() {
     this.strokeBuffer?.destroy();

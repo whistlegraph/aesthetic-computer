@@ -5,7 +5,7 @@ import { BANK_LAYER } from './bank-reflection.mjs';
 import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { flagstoneGround } from './flagstones.mjs';
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
-import { washWeight } from './bowl-texture.mjs';
+import { washWeight, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
 import { unlens } from './planet.mjs';
@@ -108,6 +108,7 @@ export class CanvasScene {
 
   present({ clear, blueprint = false, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
+    const flakeTime = lens?.time ?? performance.now()/1000;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
     const wireR = blueprintInk[0]*255 - red, wireG = blueprintInk[1]*255 - green, wireB = blueprintInk[2]*255 - blue;
@@ -264,7 +265,17 @@ export class CanvasScene {
                   bl+=(b[k+2]+(old[k+2]-b[k+2])*m-bl)*a;
                 } else {
                   const a=b[k+3]/255;
-                  r+=(b[k]-r)*a; g+=(b[k+1]-g)*a; bl+=(b[k+2]-bl)*a;
+                  if (!onStone && a && isSprayInk(b[k]<<16 | b[k+1]<<8 | b[k+2])) {
+                    const seed = ((x*173+y*997+x*y*29)&255)/255;
+                    const band = .5+.5*Math.sin(.113*x+.183*y);
+                    const tint = .66+.3*band+.22*seed;
+                    const shine = 44*band**3 + (seed>.91 ? 235*Math.max(0,Math.sin(flakeTime*4.1+seed*154))**8 : 0);
+                    r+=(b[k]*tint+shine-r)*a;
+                    g+=(b[k+1]*tint+shine-g)*a;
+                    bl+=(b[k+2]*tint+shine-bl)*a;
+                  } else {
+                    r+=(b[k]-r)*a; g+=(b[k+1]-g)*a; bl+=(b[k+2]-bl)*a;
+                  }
                 }
               }
             }

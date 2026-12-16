@@ -1,5 +1,4 @@
-import { cssColors } from '../system/public/aesthetic.computer/lib/num.mjs';
-import { RAINBOW, RAINBOW_CAN } from './skate-bowl.mjs';
+import { RAINBOW, RAINBOW_CAN, sprayColors } from './skate-bowl.mjs';
 import { CHALK_COLORS } from './bowl-chalk.mjs';
 import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX, GEAR_TABLE, gearSlotX } from './stage-furniture.mjs';
 import { PHONE_INKS } from './phones.mjs';
@@ -289,21 +288,6 @@ export function nadesFor(room) {
 }
 
 // Upright aerosol can. The last band is the crimp, above it the nozzle.
-// Contrasting trios. Leave enough colors for every seat plus a fresh wave.
-const sprayColors = [
-  'deeppink', 'turquoise', 'gold',
-  'blueviolet', 'lawngreen', 'orangered',
-  'black', 'white', 'silver',
-  'dodgerblue', 'hotpink', 'seagreen',
-  'darkorange', 'magenta', 'lightskyblue',
-  'teal', 'red', 'yellow',
-  'navy', 'peachpuff', 'springgreen',
-  'mediumvioletred', 'deepskyblue', 'ivory',
-].map(name => {
-  const [r, g, b] = cssColors[name]; // Same named palette as AC's colors.mjs.
-  return (r << 16) | (g << 8) | b;
-});
-sprayColors.splice(10, 0, RAINBOW_CAN);
 export function waveSprays(cycle, held) {
   const used = new Set(held.map(can => can.sprayColor));
   const start = Math.floor(cycle / 2) * 3 % sprayColors.length;
@@ -319,16 +303,22 @@ function sprayCan(sprayColor) {
   const stripes = rainbow ? RAINBOW.map((c,i) => {
     const lo = (.02 + i*.035).toFixed(3), hi = (.055 + i*.035).toFixed(3);
     return `(ink ${channels(c).join(' ')}) (slab -.071 ${lo} -.071 .071 ${hi} .071)`;
-  }).join(' ') : '(ink 255 218 157) (quad -.033 .17 .079 .033 .15 .079 .033 .18 .079 -.033 .20 .079)';
-  const shade = rgb.map(c => `(+ ${Math.floor(c*.72)} (* ${(c*.04).toFixed(2)} i))`).join(' ');
+  }).join(' ') : '';
+  const shade = rgb.map(c => `(+ ${Math.floor(c*.50)} (* ${(c*.07).toFixed(2)} i))`).join(' ');
+  const shine = rgb.map(c => Math.round(c*.46+135)).join(' ');
   if (!sprayModels.has(sprayColor)) sprayModels.set(sprayColor, sourceGeometry({name:'Spray paint',source:`
     (repeat 8 i (rotate y (* i .785398)
       (ink ${shade})
       (quad -.033 0 .078 .033 0 .078 .033 .282 .078 -.033 .282 .078)
-      ${rainbow ? '' : stripes}
       (ink 205 222 229)
       (tri -.033 .282 .078 .033 .282 .078 0 .349 0)))
-    ${rainbow ? stripes : ''}
+    ${stripes}
+    (repeat 2 j (rotate y (* j 3.141593)
+      (ink ${shine})
+      (quad -.021 .016 .081 -.011 .016 .081 -.006 .272 .081 -.016 .272 .081)
+      (ink 255 255 250)
+      (quad .014 .202 .082 .018 .227 .082 .014 .252 .082 .010 .227 .082)
+      (quad -.003 .227 .082 .014 .223 .082 .031 .227 .082 .014 .231 .082)))
     (ink 48 48 62) (slab -.025 .319 -.025 .025 .339 .025)
     (ink ${rgb.join(" ")}) (slab -.021 .333 -.021 .021 .372 .021)
     (ink 36 27 53) (slab -.01 .344 .021 .01 .361 .03)`}));

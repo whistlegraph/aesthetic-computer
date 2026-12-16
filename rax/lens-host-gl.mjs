@@ -20,7 +20,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 //     over for the grain and the lines, which are counted from the top.
 import { DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
-import { BowlUploads } from './bowl-texture.mjs';
+import { BowlUploads, sprayShader } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
@@ -77,7 +77,7 @@ uniform bool mirrorReady;
 uniform vec4 glassCrop; // 🪞 (glass.mjs glassCrop)
 uniform sampler2D mirrorPicture;
 uniform sampler2D bowlPigment;
-uniform float washMix;
+uniform float washMix, flakeTime;
 uniform sampler2D deckPigment;
 uniform int stone;
 uniform highp int flagstone;
@@ -116,6 +116,7 @@ ${flagstoneLightShader(false)}
 ${flagstoneGroundShader(false)}
 ${ballRubberShader(false)}
 ${marbleNormalShader(false)}
+${sprayShader(false)}
 ${finishShader(false)}
 ${glassShader(false)}
 ${cloudShader(false)}
@@ -269,8 +270,12 @@ void main() {
       c = poolPatina(ground,c);
       vec2 coord = clamp(ground/${BOWL_SPAN}+.5,.5/${BOWL_SIZE}.,1.-.5/${BOWL_SIZE}.) * vec2(1.,.5);
       vec4 paint = textureLod(bowlPigment,coord+vec2(0.,washMix == 1. ? .5 : 0.),0.);
+      bool flakes = (int(round(paint.a*255.)) & 1)==1;
       if (washMix > 0. && washMix < 1. && paint.a > 0.) {
         paint = mix(paint,textureLod(bowlPigment,coord+vec2(0.,.5),0.),washMix);
+      }
+      if (flakes && paint.a > .01) {
+        paint = vec4(lacquer(paint.rgb,ground,eyePoint,cross(stoneDX,stoneDY),lamp,flakeTime),paint.a);
       }
       c=mix(c,paint.rgb,paint.a);
     }
@@ -857,7 +862,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','washMix','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','flakeTime','washMix','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1107,6 +1112,7 @@ export class LensScene3DGL {
       gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
       gl.bindSampler(2,this.sampler);
       gl.uniform1i(P.at.bowlPigment,2);
+      gl.uniform1f(P.at.flakeTime,(l.time ?? performance.now()/1000) % 1000);
       gl.uniform1f(P.at.washMix,this.bowlUploads.washMix);
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
       gl.uniform1i(P.at.deckPigment,3);
@@ -1336,7 +1342,7 @@ export class LensScene3DGL {
   }
   setBowlPaint(source) {
     const {gl}=this;
-    this.bowlUploads.update(source,(x,y,bytes)=>{
+    this.bowlUploads.updateMetal(source,(x,y,bytes)=>{
       gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
       gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,PAINT_TILE,PAINT_TILE,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
     });

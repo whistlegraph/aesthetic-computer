@@ -7,7 +7,7 @@ import {Match} from '../match.mjs';
 import {BowlPaint,LocalBowlPaint,PAINT_SIZE,PAINT_TILE,keyOf} from '../bowl-paint.mjs';
 import {WALK,walkBoxes} from '../bowl-walk.mjs';
 import {sprayGrip,gripPoint} from '../sights.mjs';
-import {cssColors} from '../../system/public/aesthetic.computer/lib/num.mjs';
+import { isSprayInk, flakeTile } from '../bowl-texture.mjs';
 import {sprayFor,waveSprays} from '../armory.mjs';
 import {sourceFrame} from '../object-language.mjs';
 import {CFG, HZ, MAX_PLAYERS, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
@@ -260,13 +260,21 @@ test('air spray stops at solids, coats the shared eye and breaks a wet stroke',(
   assert.equal(from,null);
 });
 
-test('wave rotation includes black, white, silver and one striped rainbow can', () => {
-  const palette = new Set(Object.values(cssColors).map(([r,g,b]) => (r << 16) | (g << 8) | b));
-  const colors = Array.from({length:9}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
-  assert.equal(new Set(colors).size, 25);
-  for (const color of [0,0xffffff,0xc0c0c0,RAINBOW_CAN]) assert.ok(colors.includes(color));
-  for (const color of colors) if (color!==RAINBOW_CAN) assert.ok(palette.has(color));
+test('all 34 cans, including every rainbow step, share the metallic finish', () => {
+  const colors = Array.from({length:12}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
+  assert.equal(new Set(colors).size, 34);
+  for (const color of [0,0xffffff,0xc0c0c0,0xff976b,0x00cdfb,0xba78ff,RAINBOW_CAN]) assert.ok(colors.includes(color));
+  for (const color of colors) assert.ok(isSprayInk(sprayInk(color)));
+  for (let i=0;i<70;i++) assert.ok(isSprayInk(sprayInk(RAINBOW_CAN,i)));
   assert.equal(sprayFor(STAGE)[0].sprayColor, colors[0]);
+});
+
+test('only the uploaded copy carries the flake flag and clear pixels stay clear',()=>{
+  const tile = new Uint8Array([255,20,147,244, 0,0,0,0, 94,83,79,213]);
+  const saved=tile.slice();
+  const gpu=flakeTile(tile);
+  assert.deepEqual(tile,saved);
+  assert.deepEqual([...gpu],[255,20,147,245, 0,0,0,0, 94,83,79,212]);
 });
 
 test('the room accepts spray on the visible walkway within reach',()=>{

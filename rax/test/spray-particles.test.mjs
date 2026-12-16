@@ -63,6 +63,16 @@ test('overspray rebounds above the curved bank and drifts with the wind', () => 
   assert.ok(splash({...still,x:4})>splash(still));
 });
 
+test('large flakes catch light in flight and return to their own ink', () => {
+  const cloud = new SprayCloud(()=>.98);
+  cloud.emit(0,'a',[0,2,0],{x:0,y:0,z:0},0,red,still,half);
+  const first=cloud.grains[0];
+  const at = t=>sample(cloud,first.born+t*first.flight*1000)[0];
+  assert.equal(at(.1)[6],red.color);
+  assert.deepEqual(at(.25).slice(6),[0xfff9e4,red.side,0xffffff]);
+  assert.equal(at(.8)[6],red.color);
+});
+
 test('a paused renderer resumes without a backlog and room changes clear the cloud', () => {
   const cloud = new SprayCloud(()=>.4);
   const frame = now => {

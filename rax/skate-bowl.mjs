@@ -129,6 +129,21 @@ export const BOWL_CHALK_REACH = 4.5;
 export const SPRAY_REACH = 10;
 export const SPRAY_INK = 0xff167d;
 export const RAINBOW_CAN = -1; // Outside the packed RGB range.
+// The can, the room and the paint renderer share the same swatches.
+export const sprayColors = [
+  0xff1493, 0x40e0d0, 0xffd700,
+  0x8a2be2, 0x7cfc00, 0xff4500,
+  0x000000, 0xffffff, 0xc0c0c0,
+  0x1e90ff, RAINBOW_CAN, 0xff69b4,
+  0xff976b, 0x4133f5, 0x00ebaa, // copper, cobalt, malachite
+  0x2e8b57, 0xff8c00, 0xff00ff,
+  0x87cefa, 0x008080, 0xff0000,
+  0xff4979, 0x00cdfb, 0xd9ff48, // rose chrome, blue topaz, peridot
+  0xffff00, 0x000080, 0xffdab9,
+  0x00ff7f, 0xc71585, 0x00bfff,
+  0xba78ff, 0xffbf44, 0x41ffe2, // amethyst, amber, sea glass
+  0xfffff0,
+];
 export const RAINBOW = [0xff2048, 0xff8700, 0xffdf00, 0x36e740, 0x00dfff, 0x315cff, 0xbf3dff];
 export function sprayInk(color = SPRAY_INK, seq = 0) {
   if (color !== RAINBOW_CAN) return color;

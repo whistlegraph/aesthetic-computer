@@ -90,7 +90,11 @@ export class SprayCloud {
         y += 2.4*g.flight*g.flight*t*(1-t);
       }
       this.grains[live++] = g;
-      box(x, y, z, size, size, size, g.ink.color, g.ink.side, g.ink.top);
+      // The coarsest flakes flash once as they turn on the way down.
+      // Keep a coloured side and the same path in both eyes.
+      const glint = g.size > .019 && Math.abs(t - (.25 + .5*Math.sin(g.dx*47+g.dz*23)**2)) < .09;
+      if (glint) size *= 1.32;
+      box(x, y, z, size, size, size, glint ? 0xfff9e4 : g.ink.color, g.ink.side, glint ? 0xffffff : g.ink.top);
     }
     this.grains.length = live;
     return live;
