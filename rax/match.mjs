@@ -8,6 +8,7 @@ import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, tram
 import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { sprayEye } from './flyover.mjs';
+import { wetSpray } from './bowl-paint.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, WASH_AT, bowlLevel, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
@@ -328,7 +329,8 @@ export class Match {
     can.tipAt = this.tick;
     if (join && gap < .035 && this.tick-can.paintAt < HZ/18) return;
     const range = Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z);
-    if (!point.air) this.bowlPaint.spray(join ? last : null,point,ink,this.tick+p.seat,range);
+    if (!point.air) this.bowlPaint.spray(join ? last : null,point,ink,this.tick+p.seat,range,
+      wetSpray(can,point,this.tick/HZ,join));
     can.painter = p.seat;
     can.sprayTip = {...point, ink};
     can.paintAt = this.tick;

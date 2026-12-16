@@ -10,7 +10,7 @@ import {sprayGrip,gripPoint} from '../sights.mjs';
 import {cssColors} from '../../system/public/aesthetic.computer/lib/num.mjs';
 import {sprayFor,waveSprays} from '../armory.mjs';
 import {sourceFrame} from '../object-language.mjs';
-import {CFG, MAX_PLAYERS, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
+import {CFG, HZ, MAX_PLAYERS, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
 import {SPRAY_INK, SPRAY_REACH, bowlHeight, RAINBOW_CAN, sprayInk} from '../skate-bowl.mjs';
 import {SEA_PERIOD, WASH_AT, breaker} from '../bowl-ship.mjs';
 
@@ -78,6 +78,53 @@ test('distance widens a pass, pressure and repeat dabs build opacity',()=>{
   assert.ok(near.pixels>0 && dab(6,1).pixels>near.pixels*2);
   assert.ok(dab(2,.5).opacity<near.opacity);
   assert.ok(dab(2,1,3).opacity>near.opacity);
+});
+
+test('wet paint runs downhill in the preview, room and replay, stopping on release or motion',()=>{
+  const m=new Match(), can={sprayColor:SPRAY_INK}, preview=new LocalBowlPaint(), replay=new BowlPaint();
+  m.bowlPaint=new BowlPaint();
+  const point={x:12,y:bowlHeight(12,0,STAGE_HALF),z:0}, p={seat:0,x:11,y:point.y+1,z:0};
+  const sample=(map,x,z)=>{
+    const u=Math.floor((x+14)*PAINT_SIZE/28),v=Math.floor((z+14)*PAINT_SIZE/28);
+    return map.tiles.get(keyOf(u,v))?.bytes[((v%PAINT_TILE)*PAINT_TILE+u%PAINT_TILE)*4+3] || 0;
+  };
+  let runs=0;
+  m.bowlPaint.onStroke=(stroke,before,revision)=>{
+    if (stroke[6]) runs++;
+    replay.applyStroke({stroke:JSON.parse(JSON.stringify(stroke)),ids:before.map(([id])=>id),revision});
+  };
+  for(let i=0;i<=2*HZ;i+=4) {
+    m.tick=i;
+    m.spray(can,p,point,i);
+    preview.preview(i*1000/HZ,point,SPRAY_INK,i,Math.SQRT2,i);
+    if (i<=HZ/2) assert.equal(runs,0);
+  }
+  assert.ok(runs>0);
+  for(const map of [m.bowlPaint,preview,replay]) {
+    assert.ok(sample(map,11.41,0)>0);
+    assert.equal(sample(map,12.59,0),0);
+  }
+  for (const [id,tile] of m.bowlPaint.tiles) assert.deepEqual(replay.tiles.get(id).bytes,tile.bytes);
+  const count=runs;
+  m.spray(can,p,null);
+  for(let i=0;i<=HZ;i+=4) {
+    m.tick+=4;
+    m.spray(can,p,{...point,z:i*.012});
+  }
+  assert.equal(runs,count);
+});
+
+test('a distant fan leaves separated specks beyond the old reach',()=>{
+  const map=new BowlPaint();
+  assert.ok(SPRAY_REACH>=9);
+  map.spray(null,{x:0,z:0},SPRAY_INK,42,9);
+  let outer=0, empty=0;
+  for(let x=512+22;x<512+28;x++) for(let y=507;y<517;y++) {
+    const tile=map.tiles.get(keyOf(x,y));
+    if (tile?.bytes[((y%32)*32+x%32)*4+3]) outer++;
+    else empty++;
+  }
+  assert.ok(outer>0 && empty>outer);
 });
 
 test('walk on, paint only reachable marble, release, wash and drop',()=>{

@@ -95,7 +95,23 @@ function decode(text) {
   return pos === pixels && at === raw.length ? out : null;
 }
 
-export const sprayRadius = (distance,pressure=1) => (.082+.056*distance)*(.65+.35*pressure);
+export const sprayRadius = (distance,pressure=1) =>
+  (.082+.056*distance+.045*Math.max(0,distance-3))*(.65+.35*pressure);
+
+// Use the first contact as the anchor so a slow sweep can't build a run.
+// Both the local preview and the room measure elapsed seconds, not frame count.
+export function wetSpray(owner, point, time, continuous) {
+  let wet = owner.wetSpot;
+  if (!continuous || !wet || time-wet.time > .35 || time < wet.time ||
+      Math.hypot(point.x-wet.x,point.z-wet.z) > .085) {
+    owner.wetSpot = {x:point.x,z:point.z,time,dose:0};
+    return;
+  }
+  const before = wet.dose;
+  wet.dose = Math.min(3,before+(time-wet.time)*(point.pressure ?? 1));
+  wet.time = time;
+  if (wet.dose > .55 && wet.dose > before) return [wet.x,wet.z,before,wet.dose];
+}
 
 function weatherTile(id, b) {
   let changed = false;
@@ -249,20 +265,43 @@ export class BowlPaint {
       return Math.round(opacity*edge*(.58+.42*hash(u,v,seed)));
     });
   }
-  spray(from, to, color, seed, distance) {
+  drip([x,z,before,dose], color) {
+    // Run down the bank toward the court. On level ground the wet spot
+    // spreads into shorter fingers. Stamp only the new length and its bead.
+    const r = Math.hypot(x,z), bank = !this.square && r > BOWL_COURT && r <= PAINT_HALF;
+    const dx = r > .1 ? -x/r : 0, dz = r > .1 ? -z/r : 1;
+    for (const [offset, delay, speed] of [[0,.55,.64],[-.092,.94,.4],[.108,1.36,.51]]) {
+      if (dose <= delay) continue;
+      const length = t => Math.max(0,t-delay)*speed*(bank ? 1 : .52);
+      const a = length(before), b = length(dose);
+      const steps = Math.ceil((b-a)/.018);
+      for (let i=1;i<=steps;i++) {
+        const d = a+(b-a)*i/steps;
+        const side = offset*(1+d*.5)+.014*Math.sin(12*d+offset*35);
+        const width = i===steps ? .047 : .028;
+        this.brush(x+d*dx+side*dz,z+d*dz-side*dx,width,
+          (u,v,s,h)=>Math.round(198*Math.max(0,1-(s*s+h*h)/(width*width))),
+          (u,v,amount)=>this.pixel(u,v,color,amount,'normal'),undefined,!this.square);
+      }
+    }
+  }
+  spray(from, to, color, seed, distance, run) {
     // A close pass lays a solid line. Pull away for a diffuse fan of droplets.
     const pressure = to.pressure ?? 1;
     const radius = sprayRadius(distance,pressure);
+    const density = 1/(1+.25*Math.max(0,distance-3));
+    // Finish with the main stroke so the room replicates both in one revision.
+    if (run) this.drip(run,color);
     this.segmentPixels(from || to,to,radius,color,'normal',(u,v,d)=>{
       const t = d/radius;
       if (t>=1) return;
       const grain = hash(u,v,seed);
       const mist = (1-t*t)**1.5;
-      if (grain > .15+1.12*mist) return;
+      if (grain > (.15+1.12*mist)*density) return;
       // A wet center on contact, with room in the feathered edge for
       // successive passes to build both coverage and opacity.
       return Math.round((38+176*mist)*pressure*(.84+.32*grain));
-    }, ['spray', from, to, color, seed, distance]);
+    }, run ? ['spray',from,to,color,seed,distance,run] : ['spray',from,to,color,seed,distance]);
   }
   chalk(from, to, swatch, seat, speed = 2, pressure = 1, previousPressure = pressure) {
     const red = Math.round((swatch >> 16) * 0.64 + 255 * 0.36);
@@ -443,7 +482,7 @@ export class LocalBowlPaint extends BowlPaint {
     this.last = point;
     this.lastAt = at;
     this.lastSeq = seq;
-    this.spray(join ? last : null,point,color,seed,distance);
+    this.spray(join ? last : null,point,color,seed,distance,wetSpray(this,point,at/1000,join));
   }
   pixel(x,y,...ink) {
     const id=keyOf(x,y);

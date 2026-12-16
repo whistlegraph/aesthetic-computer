@@ -126,7 +126,7 @@ export function bowlRay(o, d, max, half) {
 
 
 export const BOWL_CHALK_REACH = 4.5;
-export const SPRAY_REACH = 7;
+export const SPRAY_REACH = 10;
 export const SPRAY_INK = 0xff167d;
 export const RAINBOW_CAN = -1; // Outside the packed RGB range.
 export const RAINBOW = [0xff2048, 0xff8700, 0xffdf00, 0x36e740, 0x00dfff, 0x315cff, 0xbf3dff];
