@@ -4336,7 +4336,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     home = null,
     floorAim = null,
     chalk = [], bowlPaint = null, platformPaint=null,
-    chalkLocal = [], sprayAim = null, mirrored = false, watchOnly = false,
+    chalkLocal = [], sprayAim = null, spraySight = null, mirrored = false, watchOnly = false,
     chalkLocalContinues = false,
     chalkMode = null,
     face = null,
@@ -4669,7 +4669,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const profileIcon = !xr && profileMember ? modeIcon : null;
     const donkeySpace = agentFlying && profileMember && !xr ? (donkeyWidth + 5) * hud.unit : 0;
     const modeBox = modeIcon && !profileIcon && bare && !xr ? hudPack.reserve(modeIcon, 'bl', 11*hud.unit,9*hud.unit) : null;
-    const spraying = seat>=0 && items?.some(it=>it.holder===seat && it.kind==='spraypaint');
+    const sprayCan = seat >= 0 && items?.find(it=>it.holder===seat && it.kind==='spraypaint');
+    const spraying = !!sprayCan;
     const heldChalk = seat >= 0 && items?.find(it=>it.holder===seat && it.kind==='chalk');
     const showCardKeys = trigger && !trigger.scan && !bare && !radial && !xr && input !== 'touch';
     const zoomClicked = zoomClickAge < 330;
@@ -10731,7 +10732,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const stamp = gunEquipped && shareReticle ? [] : null;
     let sheetAim = null;
     const sheetFlying = sheetCursor?.traveling;
-    if ((freeCursor || gunEquipped) && cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
+    const paintSight = spraySight && sprayCan && me?.alive && !bare && !mirrored && !watchOnly &&
+      !xr && !replaying && !radial && !sheetFlying && !onPanel && scheme?.hud?.reticle !== false;
+    if (paintSight) {
+      // Snap the pointer (or shifted forward ray) in the HUD grid, including
+      // the half-pixel offset of odd canvases. The ring still lives on the floor.
+      const {pointer} = spraySight, u = hud.unit;
+      const x = Math.round(pointer ? pointer.x * W / canvas.clientWidth : (1 + projector.shiftX) * W / 2) - W / 2;
+      const y = H / 2 - Math.round(pointer ? pointer.y * H / canvas.clientHeight : (1 - projector.shiftY) * H / 2);
+      const ink = chalkLocal.at(-1)?.ink ?? sprayInk(sprayCan.sprayColor, waveTick);
+      const edge = ink === 0 ? 0xffffff : INK;
+      const cross = model(({rect: worldRect}) => {
+        const rect = flip(worldRect);
+        // A one-pixel keyline keeps both black and white paint visible.
+        for (const pad of [1, 0]) {
+          const bar = (dx, dy, w, h, color) => rect(x + (dx-pad)*u, y + (dy-pad)*u,
+            pad * .000002, (w+2*pad)*u, (h+2*pad)*u, pad ? edge : color);
+          for (const side of [-8, 4]) {
+            bar(side, -1, 4, 2, ink);
+            bar(-1, side, 2, 4, ink);
+          }
+          bar(-1, -1, 2, 2, ink === 0 ? 0 : 0xffffff);
+        }
+      });
+      markerObstacles.push({id:'spray-reticle', ...hudBounds(cross, W, H)});
+      projector.overlay(cross, W, H);
+    } else if ((freeCursor || gunEquipped) && cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
       const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
       const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);
       const u = hud.unit;
@@ -10787,7 +10813,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
 
     // (With no gun in hand too, the crosshair is there over anything that can be chosen: 2026-12-12, @jeffrey: "it shoudl still like reticle over stuff like not hide what ur selecting".)
     const contextualAim = lockedOn || !!focusObject || screenCursor || objectHintSpans || flight?.forecast?.landingGain != null;
-    if ((gunEquipped || contextualAim) && !freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
+    if (!paintSight && (gunEquipped || contextualAim) && !freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).

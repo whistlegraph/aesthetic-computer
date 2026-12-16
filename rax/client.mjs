@@ -202,10 +202,10 @@ tellApp('cursor:hidden', true);
 window.addEventListener('pageshow', e => { if (e.persisted) tellApp('cursor:hidden', true); });
 window.addEventListener('pagehide', () => tellApp('cursor:hidden', false));
 let pointerAt = null, pagePointerOn = false;
-function tendPagePointer() {
+function tendPagePointer(painting = false) {
   const badge = !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
-  const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
-  const cursor = badge ? 'pointer' : on ? 'none' : '';
+  const on = !painting && sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
+  const cursor = badge ? 'pointer' : on || painting ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
   if (on === pagePointerOn) return;
   pagePointerOn = on;
@@ -7738,7 +7738,6 @@ function step(now, xr) {
     for (const lens of cameraLenses(members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes,tv))
       shotActors.push({id:'lens:'+lens.key,lens});
   }
-  tendPagePointer();
   sightGlide = null;
   if (lockGlide) {
     const t = Math.min(1, (now - lockGlide.at) / 280), e = 1 - (1 - t) ** 3, turn = ((lockGlide.y1 - lockGlide.y0 + 540) % 360) - 180;
@@ -8886,6 +8885,9 @@ function step(now, xr) {
   if (departures.length && (departures[0].room !== room || now - departures[0].at >= 5500))
     showDepartures(departures.filter(d => d.room === room && now - d.at < 5500));
   const exits = sheetOpen && !inReplay ? departures : [];
+  // A null pointer aims along the camera's forward ray. Keep the same
+  // screen position while the surface preview gives way to live paint.
+  const spraySight = canSpray() ? { pointer: chalkPointer || sprayPointer() } : null;
   const scene = {
     departures: exits,
     frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
@@ -9146,7 +9148,8 @@ function step(now, xr) {
     bowlPaint: room === STAGE ? bowlPaint : null,
     platformPaint: room === STAGE ? platformPaint : null,
     chalkLocal,
-    sprayAim: canSpray() && !chalkLocal.length ? markOnBowl(chalkPointer || sprayPointer()) : null,
+    spraySight,
+    sprayAim: spraySight && !chalkLocal.length ? markOnBowl(spraySight.pointer) : null,
     chalkMode,
     // (Between two rooms the body is `held`: the face stays up over the hop, where it used to blink out when the car's pad was pressed.)
     face: seat >= 0 && (player || held) && scheme()?.hud?.face !== false ? { ...face, health: (player || held).health, alive: (player || held).alive, seat, pitch, turn: gamepad.lookX + (keys.has('KeyA') || keys.has('ArrowLeft') ? -0.5 : 0) + (keys.has('KeyD') || keys.has('ArrowRight') ? 0.5 : 0) } : null,
@@ -9209,6 +9212,7 @@ function step(now, xr) {
     },
   };
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
+  tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror);
   view.render(scene);
   if (bootCover && ((connected && snapshot) || signal.shown)) {
     bootCover = false;
