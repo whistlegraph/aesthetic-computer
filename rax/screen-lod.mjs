@@ -6,6 +6,24 @@
 //
 // The tiers are for a screen SCREEN_SPAN metres wide. `within` is metres
 // from the eye to the screen's middle.
+// Only simplify small remote figures after frame quality has stepped down.
+// Hysteresis keeps a walking figure from flickering at the threshold.
+export function coarseLimbs(distance, level, previous = false) {
+  if (level < 2) return false;
+  const threshold = level >= 4 ? 6 : level === 3 ? 9 : 14;
+  return distance > threshold - (previous ? 1 : 0);
+}
+
+// Preserve the caps and every joint, using alternate vertices on each ring.
+export function limbRows(start, rings, sides, coarse) {
+  const step = coarse ? 2 : 1;
+  const rows = [[start]];
+  for (let r = 0; r < rings; r++)
+    rows.push(Array.from({ length: sides / step }, (_, j) => start + 1 + r * sides + j * step));
+  rows.push([start + 1 + rings * sides]);
+  return rows;
+}
+
 export const MAX_FOCUS_ZOOM = 2.5;
 export const OBJECT_PROXY_DISTANCE = 64;
 // Measure the active client's presentation clock separately from the room's

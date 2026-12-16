@@ -53,7 +53,7 @@ import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { BARE_STAGE, HZ, DT, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
-import { WireWatch } from './wire.mjs';
+import { WireWatch, browserFamily } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { trackMotion } from './hop-preview.mjs';
@@ -6825,9 +6825,7 @@ function orbitStep() {
 // 🧊 Stalls (stalls.mjs): gaps in the picture and what filled them, reported
 // as numbers to /rax/stalls and shown beside the fps readout.
 const AGENT = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit?.messageHandlers?.iOSApp ? 'app'
-  : /firefox/i.test(navigator.userAgent) ? 'firefox'
-  : /chrome|chromium|crios/i.test(navigator.userAgent) ? 'chrome'
-  : /safari/i.test(navigator.userAgent) ? 'safari' : 'other';
+  : browserFamily(navigator.userAgent);
 // 🎞️ The last few seconds of frames, summed (stalls.mjs frames): for measuring from outside, as a test or an agent does. Reading it costs only the call.
 window.raxFrames = (n, slow) => stalls.frames(n, slow);
 // 🔭 What decides whether a frame is watched at all (the test in frame(), said apart), and the ` panel put up or away from outside: for the agent's perf and stats (agent.mjs).

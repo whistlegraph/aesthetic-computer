@@ -411,7 +411,15 @@ export function createRaxServer({
       lifecycle.stopAt = Date.now() + (wss.clients.size ? noticeMs : 0);
       broadcastLifecycle('restart');
     }
-    return new Promise(resolve => setTimeout(resolve, Math.max(0, lifecycle.stopAt - Date.now())));
+    // A timer can fire just before the wall-clock deadline sent to players.
+    return new Promise(resolve => {
+      function finish() {
+        const remaining = lifecycle.stopAt - Date.now();
+        if (remaining > 0) setTimeout(finish, remaining);
+        else resolve();
+      }
+      finish();
+    });
   }
   const satellite = Array.isArray(onlyRooms) && onlyRooms.length > 0;
   // Where a room is kept, when not here (null: here).
@@ -1672,7 +1680,12 @@ export function createRaxServer({
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 8192,
-    perMessageDeflate: false,
+    // Keep 60 Hz snapshots from filling a slow downlink. Small messages
+    // bypass zlib and each frame starts with an independent dictionary.
+    perMessageDeflate: {
+      serverNoContextTakeover: true, clientNoContextTakeover: true,
+      threshold: 512, zlibDeflateOptions: { level: 1, memLevel: 7 },
+    },
   });
   const builderWss = new WebSocketServer({
     noServer: true,

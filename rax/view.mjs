@@ -53,7 +53,7 @@ import { BOP, DRONE, ducked } from './bop.mjs';
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
 import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREEN_Z, STOREY, ATRIUM, SLAB, LEG, storeyOf, storeyAt, heightOf, LOBBY_FRONT, DOOR, DOOR_HEIGHT, PLANTERS, PLANTER, roofSolids, standsOn } from './elevator.mjs';
 import { RENDER_SECTIONS as SECTIONS } from './stalls.mjs';
-import { objectProxyScale, WORLD_SCALES, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
+import { coarseLimbs, limbRows, objectProxyScale, WORLD_SCALES, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
@@ -2024,8 +2024,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ...newSpine() };
     let at = TRUNK_COUNT * 3;
     for (const form of FLESH_LIMBS) { fl.limbAt.push(at); at += form.count * 3; }
-    const rows = TRUNK_ROWS.map((row) => row.slice());
-    const limbRows = FLESH_LIMBS.map((form, k) => { const b = fl.limbAt[k] / 3, out = [[b]]; for (let r = 0; r < form.rings.length; r++) out.push(Array.from({ length: FLESH_SIDES }, (_, j) => b + 1 + r * FLESH_SIDES + j)); out.push([b + form.count - 1]); return out; });
     // (The rest pose the cloth is laid on: arms hanging, legs standing.)
     fleshPose(fl, 0, 0, 0, 0, 0, 0);
     for (const s of [1, -1]) { fleshLimb(fl, s === 1 ? 1 : 0, [0.27 * s, 1.27, 0], [0.29 * s, 0.97, -0.03], [0.3 * s, 0.69, 0.02]); fleshLimb(fl, s === 1 ? 3 : 2, [0.125 * s, 0.74, 0], [0.125 * s, 0.4, 0.07], [0.125 * s, 0.075, 0]); }
@@ -2034,12 +2032,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
       fl.inks = new Float32Array(fl.P.length);
       for (let i = 0; i < fl.P.length; i += 3) fl.inks.set(rgb(torsoInk(fl.P.subarray(i, i + 3))), i);
     }
+    fleshRest ??= fl.P.slice();
+    makeFleshMesh(fl, fl.limbAt, color, printed, false);
+    if (fleshes.size >= 48) fleshes.delete(fleshes.keys().next().value); // (people beyond the room come and go)
+    fleshes.set(key, fl);
+    return fl;
+  };
+  // The rest pose supplies fixed cloth UVs for either topology. Only the
+  // triangle buffers differ. Both use the same breathing and joint history.
+  let fleshRest;
+  function makeFleshMesh(fl, offsets, color, printed, coarse) {
+    const rest = fleshRest;
+    const limbs = FLESH_LIMBS.map((form, k) => limbRows(offsets[k] / 3, form.rings.length, FLESH_SIDES, coarse));
     const ids = [];
-    const corner = (id) => [fl.P[id * 3], fl.P[id * 3 + 1], fl.P[id * 3 + 2]];
+    const corner = (id) => [rest[id * 3], rest[id * 3 + 1], rest[id * 3 + 2]];
     fl.made = model(({ tri, hull }) => {
       for (const far of [[-0.95, -0.25, -0.95], [0.95, 2.25, 0.95]]) { tri(far, far, far, color); ids.push(-1, -1, -1); }
       const put = (a, b, c) => { tri(corner(a), corner(b), corner(c), color); ids.push(a, b, c); };
-      for (const skin of [rows, ...limbRows])
+      for (const skin of [TRUNK_ROWS, ...limbs])
         for (let r = 0; r + 1 < skin.length; r++) {
           const A = skin[r], B = skin[r + 1], n = Math.max(A.length, B.length);
           for (let j = 0; j < n; j++) {
@@ -2075,10 +2085,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
-    if (fleshes.size >= 48) fleshes.delete(fleshes.keys().next().value); // (people beyond the room come and go)
-    fleshes.set(key, fl);
     return fl;
-  };
+  }
   // (Where the body stands and how its trunk is turned, leaned and rolled this frame: as the torso was drawn. Every limb is put away until it is given its joints.)
   function fleshPose(fl, x, y, z, yaw, lean, tilt) {
     fl.ox = x; fl.oy = y; fl.oz = z; fl.yaw = yaw; fl.cy = Math.cos(yaw); fl.sy = Math.sin(yaw); fl.cp = Math.cos(lean); fl.sp = Math.sin(lean); fl.cr = Math.cos(tilt); fl.sr = Math.sin(tilt);
@@ -2111,17 +2119,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   }
   // (The skin as it is drawn this frame: every corner set from its point. Drawn at where the body stands, turned as the trunk is.)
-  const fleshMade = (fl, form = 1) => {
+  const fleshMade = (fl, form = 1, target = fl) => {
     fleshWrite(fl);
     if (form < 1) materialize(fl.P, fl.C, form);
-    const out = fl.made, map = fl.map, P = fl.P, C = fl.C;
+    const out = target.made, map = target.map, P = fl.P, C = fl.C;
     for (let v = 0, o = 0; v < map.length; v++, o += 6) {
       const id = map[v] * 3;
       if (id < 0) continue;
       out[o] = P[id]; out[o + 1] = P[id + 1]; out[o + 2] = P[id + 2]; out[o + 3] = C[id]; out[o + 4] = C[id + 1]; out[o + 5] = C[id + 2];
     }
-    if (fl.print && textures.resolve(shirtKey) >= 0) {
-      for (const at of fl.print) out[at] = out[at+1] = out[at+2] = 1;
+    if (target.print && textures.resolve(shirtKey) >= 0) {
+      for (const at of target.print) out[at] = out[at+1] = out[at+2] = 1;
     }
     return out;
   };
@@ -7588,7 +7596,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (mine && !raised) { const c = wristCorners(pose).map(point => projector.project(...point, EYE_NEAR)); wornSpots = c.every(Boolean) ? c : null; }
           }
         }
-        const mesh = fleshMade(flesh, form);
+        // Keep pose and device updates above even when the skin is hidden.
+        // Secondary cameras and transformed draws can see outside this view.
+        const remote = far || i !== seat;
+        if (remote && !parts && !filmActors && !roomRec && !bodyFlip && !revealing &&
+            !glassDrawing && !mirrorDrawing && !bankDrawing && !deckReceiver && !hungNow.length &&
+            projector.unseen(flesh.made, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0)) continue;
+        flesh.coarse = !!remote && !filmActors && !replaying && !xr && !camera?.focalLength &&
+          qualityLevel >= 2 && coarseLimbs(Math.hypot(p.x-eye.x, base+1-eye.y, p.z-eye.z) / zoom, qualityLevel, flesh.coarse);
+        const target = flesh.coarse
+          ? (flesh.low ??= makeFleshMesh({}, flesh.limbAt, f.color, printed, true)) : flesh;
+        const mesh = fleshMade(flesh, form, target);
         if (parts) {
           const skin = (start, end) => castPart(flesh.P, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, start, end);
           skin(0, TRUNK_COUNT * 3);

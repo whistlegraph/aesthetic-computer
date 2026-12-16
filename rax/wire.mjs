@@ -152,7 +152,13 @@ export class WireWatch {
 export const WIRE_NUMBERS = ['ms', 'frames', 'long', 'ws', 'late50', 'late95', 'lateMax', 'clump', 'quiet', 'own', 'wire',
   'rtcAttempts', 'rtcOpens', 'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'snapsIn', 'first', 'wsFirst', 'lead', 'stale',
   'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'srvSent', 'srvDropped', 'srvQueued'];
-const AGENTS = ['app', 'safari', 'chrome', 'firefox', 'other'];
+const AGENTS = ['app', 'safari', 'chrome', 'firefox', 'opera', 'other'];
+export function browserFamily(ua) {
+  if (/\b(?:OPR|OPiOS|Opera)(?:\/| )/i.test(ua)) return 'opera';
+  if (/firefox/i.test(ua)) return 'firefox';
+  if (/chrome|chromium|crios/i.test(ua)) return 'chrome';
+  return /safari/i.test(ua) ? 'safari' : 'other';
+}
 const RTC_STATES = new Set(['idle', 'unsupported', 'requesting', 'negotiating', 'open', 'retry', 'fallback', 'closed']);
 const RTC_REASONS = new Set(['ineligible', 'capacity', 'not-ready', 'cooldown', 'server', 'no-offer',
   'signaling', 'negotiation', 'answer', 'timeout', 'ice-failed', 'disconnected', 'peer-closed',

@@ -224,7 +224,7 @@ export class Stalls {
 // The server's side: a bounded, anonymous ring of what clients reported.
 const NUMBERS = ['ago', 'gap', 'work', 'render', 'predict', 'message', 'late', 'building', 'objects', 'pending', 'rtt', 'queued', 'missed'];
 const CAUSE = /^(render|step|starved|net|gpu|draw|socket:[a-z-]{1,20})$/;
-const ENUMS = { backend: ['webgpu', 'webgl2'], agent: ['app', 'safari', 'chrome', 'firefox', 'other'] };
+const ENUMS = { backend: ['webgpu', 'webgl2'], agent: ['app', 'safari', 'chrome', 'firefox', 'opera', 'other'] };
 function validQuality(level) {
   return Number.isInteger(level) && level >= 0 && level <= 4;
 }
