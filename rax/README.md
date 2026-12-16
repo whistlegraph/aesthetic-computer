@@ -930,9 +930,10 @@ Only one listener, including the Aesel terminal, can occupy it.
   - For Aesel TUI’s Codex bridge, install the Codex CLI on the worker’s PATH,
     set `RAX_ASK_BACKEND=codex` and choose a model available to the account
     with `RAX_ASK_MODEL=gpt-6.3-astra`. Type `aesel login` in the keeper’s
-    private game session. Enter the one-time code on
-    [OpenAI](https://auth.openai.com/codex/device) on your phone. Only use a
-    code you just requested. Keep it off streams and out of chat.
+    private game session. Rax tries to open [OpenAI](https://auth.openai.com/codex/device)
+    in a new tab. If the tab is blocked, use the link or scan the QR code.
+    Copy the one-time code into OpenAI. Only use a code you just requested.
+    Keep it off streams and out of chat.
     The worker’s CLI keeps the sign-in. You can also sign in from the
     host with `codex login --device-auth` before starting the worker.
     Asks marked **login** resume after sign-in. Each ask uses an ephemeral,
@@ -953,6 +954,7 @@ Only one listener, including the Aesel terminal, can occupy it.
   base, runs `ac-deploy rax --push` and checks the served revision and module
   bytes. Reconnecting mid-release only verifies.
 
+Run `node rax/test/ask-login-browser.mjs` to check sign-in with a fake code.
 Run `node rax/test/ask-worker-browser.mjs` for a loopback test with simulated
 publishing. Set `RAX_CHROME_CHANNEL=chrome` for system Chrome,
 `RAX_ASK_TEST_PAD=1` for controller input and `RAX_ASK_TEST_BASE` to a full

@@ -20,7 +20,7 @@ import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceURL, voiceAhead, decodeVoice } from './vox-fetch.mjs';
-import { SPEECH_HOLD, guestViewHint, mirrorViewHint } from './hud.mjs';
+import { SPEECH_HOLD, joinCode, guestViewHint, mirrorViewHint } from './hud.mjs';
 import { voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -325,7 +325,60 @@ function leaveScreen() {
   }
   return true;
 }
+// Keep the device code off the world canvas, replays, agent API and chat log.
+const loginDialog = document.querySelector('#codex-login');
+let loginGesture = 0, loginExpiry;
+function clearLogin() {
+  loginGesture = 0;
+  clearTimeout(loginExpiry);
+  if (!loginDialog?.open) return;
+  loginDialog.querySelector('code').textContent = '';
+  loginDialog.close();
+}
+function showLogin(code) {
+  if (!loginDialog || !sheetOpen) return;
+  const auto = loginGesture > performance.now() && navigator.userActivation?.isActive;
+  clearLogin();
+  const url = loginDialog.querySelector('a').href;
+  const label = loginDialog.querySelector('code');
+  const [copy, close] = loginDialog.querySelectorAll('button');
+  label.textContent = code;
+  copy.textContent = 'Copy code';
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(label.textContent);
+      copy.textContent = 'Copied';
+    } catch {
+      window.getSelection()?.selectAllChildren(label);
+      copy.textContent = 'Select & copy';
+    }
+  };
+  close.onclick = clearLogin;
+  const qr = loginDialog.querySelector('canvas'), cells = joinCode(url);
+  if (cells) {
+    qr.width = qr.height = (cells.length + 8) * 4;
+    const ctx = qr.getContext('2d');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, qr.width, qr.height);
+    ctx.fillStyle = 'black';
+    cells.forEach((row, y) => row.forEach((dark, x) => {
+      if (dark) ctx.fillRect(16 + x * 4, 16 + y * 4, 4, 4);
+    }));
+  } else qr.style.display = 'none';
+  releaseInput();
+  if (locked()) document.exitPointerLock();
+  loginDialog.showModal();
+  loginExpiry = setTimeout(clearLogin, 15 * 60000);
+  if (auto) window.open(url, '_blank', 'noopener,noreferrer');
+}
+loginDialog?.addEventListener('cancel', clearLogin);
+window.addEventListener('pagehide', clearLogin);
 window.addEventListener('keydown', e => {
+  if (loginDialog?.open) {
+    e.stopImmediatePropagation();
+    if (e.key === 'Escape') { e.preventDefault(); clearLogin(); }
+    return;
+  }
   if (gibShop.key(e)) return;
   if ((e.target === steamLink || e.target === steamSwitch) &&
       (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) {
@@ -3244,6 +3297,7 @@ const agentSurface = createAgentSurface({
 // The room pairs a signed-in agent with this account's tab.
 let missionBoard = null;
 function setMissionBoard(board) {
+  if (!board) clearLogin();
   missionBoard = board;
   pool.receive(board, performance.now());
 }
@@ -4153,6 +4207,11 @@ function connect(adopt = null) {
     }
     if (data.type === 'said' && typeof data.text === 'string' &&
         !(data.source === 'tiktok' && muteLiveComments)) {
+      if (data.name === 'Aesel' && data.seat === -1 && !data.source && !data.handle) {
+        const login = /^auth\.openai\.com\/codex\/device · ([A-Z0-9]{4,6}-[A-Z0-9]{4,6})$/.exec(data.text);
+        if (login) { showLogin(login[1]); return; }
+        if (/^(Codex connected|Sign-in ended\.|Codex worker offline)/.test(data.text)) clearLogin();
+      }
       scrollback.push({ at: performance.now(), room, handle: data.handle || null, name: data.name || null,
         lineId: data.lineId, voiceId: data.voiceId, ahead: sfx.ready && data.voiceId ? voiceAhead(socket.url, data.voiceId) : null,
         source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }, true);
@@ -5765,7 +5824,7 @@ document.addEventListener('pointerlockchange', () => {
   const screenAtUnlock = dock;
   // Ignore intentional unlocks for text entry, a tab switch, XR or an outage.
   unlockCheck = setTimeout(() => {
-    if (sheetOpen && ws?.readyState === WebSocket.OPEN && !locked() && !freeCursor && !typing() && !radial.open && !inHeadset &&
+    if (sheetOpen && ws?.readyState === WebSocket.OPEN && !locked() && !freeCursor && !typing() && !loginDialog?.open && !radial.open && !inHeadset &&
         !down && document.hasFocus() && !document.hidden && dock === screenAtUnlock) {
       if (!leaveScreen()) leave();
     }
@@ -5958,7 +6017,11 @@ document.addEventListener('keydown', (e) => {
       const text = chat.text.trim();
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
-      else if (text && !episodeCommand(text) && !voiceCommand(text)) send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
+      else if (text && !episodeCommand(text) && !voiceCommand(text)) {
+        const sent = send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
+        if (sent && !liftLine && /^aesel\s+(?:codex\s+)?login$/i.test(text) && navigator.userActivation?.isActive)
+          loginGesture = performance.now() + 5000;
+      }
       chat.text = '';
       chat.cursor = 0;
       chat.open = false;
@@ -7300,6 +7363,7 @@ function voiceCommand(text) {
   return true;
 }
 function setMicIdentity(member) {
+  if (!member?.signedIn || member.handle !== selfMember?.handle) clearLogin();
   // A handle alone isn't proof. The private grant belongs to this connection.
   const grant = member?.signedIn === true && member.handle?.toLowerCase() === 'jeffrey'
     && typeof member.micGrant === 'string' && member.micGrant || null;
@@ -10217,6 +10281,7 @@ function changeSheet(open, live = false) {
   if (!open || opening) setFreeCursor(false);
   if (!open) {
     sheetShown = false;
+    clearLogin();
     visitGarden = visitRack = false;
     addressVisit = null;
     entryView = null;

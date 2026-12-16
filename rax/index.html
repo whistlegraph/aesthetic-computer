@@ -62,6 +62,20 @@
   @media (prefers-reduced-motion: reduce) { html.rax-boot::after { transition:none } }
   /* The world draws its own pointers. The Mac app sets AC's pointer on every element, as important: its rule is put in after this page's own, so this one is the more exact of the two (:root) and says none, as important. */
   html:root, html:root body, html:root body * { cursor: none !important; }
+  #codex-login { box-sizing:border-box; width:min(92vw, 23rem); padding:20px; border:2px solid #a9dfff;
+    background:#15192b; color:#fff; text-align:center; font:16px/1.4 system-ui,sans-serif; touch-action:pan-y }
+  #codex-login::backdrop { background:#060719b8 }
+  #codex-login, #codex-login * { cursor:auto !important }
+  #codex-login h2 { margin:0; font:700 21px/1.3 monospace }
+  #codex-login p { margin:8px 0 14px; color:#d2d9f7 }
+  #codex-login canvas { width:auto; height:auto; margin:0 auto 12px }
+  #codex-login code { display:block; font:bold clamp(18px,6vw,26px) monospace; color:#ffbdea; user-select:all; -webkit-user-select:all; cursor:text !important }
+  #codex-login a, #codex-login button { display:inline-block; padding:12px; font:bold 16px/1.25 monospace; border:0; cursor:pointer !important }
+  #codex-login a { color:#a9eaff; margin:4px 0 10px; padding-inline:0; font-size:clamp(12px,4vw,16px); overflow-wrap:anywhere }
+  #codex-login button { background:#303750; color:white }
+  #codex-login button:first-of-type { background:#a9eaff; color:#13172d }
+  #codex-login :focus-visible { outline:2px solid white; outline-offset:3px }
+  @media (max-height:480px) { #codex-login canvas { display:none } }
   canvas { display: block; width: 100%; height: 100%; outline: none; image-rendering: pixelated; touch-action: none; cursor: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #steam-link, #steam-switch {
     position:fixed; box-sizing:border-box; z-index:5; margin:0; padding:0; border:0;
@@ -130,6 +144,14 @@
 <a id="steam-link" href="https://rax.ac/steam" target="_blank" rel="noopener noreferrer" aria-label="raX on Steam (opens in a new tab)" hidden></a>
 <button id="steam-switch" type="button" hidden aria-label="Show the raX Steam QR code"></button>
 <div id="rax-departure" class="visually-hidden" role="status" aria-atomic="true"></div>
+<dialog id="codex-login" aria-labelledby="codex-title">
+  <h2 id="codex-title">Connect Codex to Aesel</h2>
+  <p>Scan or open the link, then enter this private code.</p>
+  <canvas aria-hidden="true"></canvas>
+  <code></code>
+  <a href="https://auth.openai.com/codex/device" target="_blank" rel="noopener noreferrer">auth.openai.com/codex/device</a>
+  <div><button type="button" autofocus>Copy code</button> <button type="button">Close</button></div>
+</dialog>
 <noscript>
   <style>
     html:root, html:root body, html:root body * { cursor:auto !important; touch-action:auto; user-select:text; }
