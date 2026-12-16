@@ -2338,7 +2338,9 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   const status = state.voiceAvailable === false || scored.includes("voice") ? scored : [...scored, "voice"];
   // Mail and Laer share the space before the meter, down to two icons.
   const showButtons = state.chatStatus !== undefined || messagesOnStatus(state);
-  const buttonSpace = showButtons ? textWidth(mailAndChat.at(-1).join("  ")) + 2 : 0;
+  const live = state.liveChannel ? "LIVE" : "";
+  const liveSpace = live ? textWidth(live) + 2 : 0;
+  const buttonSpace = liveSpace + (showButtons ? textWidth(mailAndChat.at(-1).join("  ")) + 2 : 0);
   const printer = state.canPrinter ? "🖨️" : "";
   // RAX: the cockpit for flying your drone in rax (rax-cockpit.mjs), a tag
   // flush right beside the printer, there whenever the floor is free.
@@ -2397,6 +2399,14 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     if (measure() <= width - 1) break;
     keep.delete(name);
   }
+  // On a narrow live terminal, give up whole cells before cutting a
+  // control in half. The cost can still move out of the way below.
+  if (live) {
+    for (const name of ["voice", "handle", "media", "activity"]) {
+      if (measure() - (spend ? textWidth(spend) + 3 : 0) <= width - 1) break;
+      keep.delete(name);
+    }
+  }
   const spans = [];
   let line = " ";
   let x = 1;
@@ -2436,14 +2446,28 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // provider billed them.
   const meterEnd = width - 1 - printerSpace - releaseSpace;
   const spendFits = spend && x + 3 + buttonSpace + textWidth(spend) <= meterEnd;
-  if (showButtons) {
-    const end = spendFits ? meterEnd - textWidth(spend) - 2 : meterEnd;
-    const buttons = messageButtons(state, x + 2, end, useColor);
-    if (buttons) {
-      line += " ".repeat(buttons.spans[0].x - x) + buttons.line;
-      spans.push(...buttons.spans);
-      x = end;
-    }
+  const buttonsEnd = spendFits ? meterEnd - textWidth(spend) - 2 : meterEnd;
+  // Keep LIVE visible even if a long activity or media name fills the row.
+  if (live && x + liveSpace > buttonsEnd) {
+    x = Math.max(0, buttonsEnd - liveSpace);
+    line = fit(line, x);
+    while (spans.length && spans.at(-1).x + spans.at(-1).width > x) spans.pop();
+  }
+  const buttons = showButtons && messageButtons(state, x + 2 + liveSpace, buttonsEnd, useColor);
+  if (live) {
+    const at = (buttons ? buttons.spans[0].x - 2 : buttonsEnd) - textWidth(live);
+    const red = [210, 16, 54], white = [255, 255, 255];
+    const over = state.hover === "broadcast";
+    const badge = useColor ? bg(over ? white : red) + exact(over ? red : white)
+      + "\x1b[1m" + live + color.reset + color.ground : live;
+    line += " ".repeat(at - x) + badge;
+    spans.push({ name: "broadcast", x: at, width: textWidth(live) });
+    x = at + textWidth(live);
+  }
+  if (buttons) {
+    line += " ".repeat(buttons.spans[0].x - x) + buttons.line;
+    spans.push(...buttons.spans);
+    x = buttonsEnd;
   }
   if (spendFits) {
     line += " ".repeat(meterEnd - x - textWidth(spend));
@@ -2533,7 +2557,7 @@ export function transcriptLineCount(state, columns = 80, rows = 24, useColor = t
 // What a press on the status bar's row reaches: the handle opens the profile,
 // the model its settings, the engine the provider menu, the meter the wallet.
 function statusAction(state, columns, x, shape) {
-  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["voice", "update", "printer", "rax", "amail", "messages", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
+  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["voice", "update", "printer", "rax", "broadcast", "amail", "messages", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
   return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name) : "";
 }
 

@@ -5,6 +5,7 @@ import {requireAccountEntry} from "./account-entry.mjs";
 import {isOffline} from "./account-access.mjs";
 import {PIECE_VISUAL,PIECE_RESPONSIVE,PIECE_CLOCK,PIECE_SOUND,PIECE_PERFORMANCE,PIECE_REPLY} from './piece-prompt.mjs';
 import {createSettingsController,serveSettings,isHarnessRequest,isLiveSurfaceRequest,HARNESS_INSTRUCTIONS,PIECE_INSTRUCTIONS} from './harness-settings.mjs';
+import { liveChannel } from "./broadcast.mjs";
 import {createSurfaceControls} from './surface-controls.mjs';
 import {notebookBindings,bindingRequest,editNotebookBinding} from './notebook-bindings.mjs';
 import {writeFileSync as writeBindingFile,renameSync as renameBindingFile,statSync as statBindingFile} from 'node:fs';
@@ -4619,6 +4620,10 @@ function decodeKeys(buffer) {
           }
           continue;
         }
+        if (mouse.click && action === "broadcast" && state.liveChannel) {
+          openOutside("https://www.tiktok.com/@" + state.liveChannel + "/live", "TikTok LIVE");
+          continue;
+        }
         if (mouse.click && action === "amail") { void openAmail(); continue; }
         if (mouse.click && action === "messages") { toggleMessages(); continue; }
         if (mouse.click && action.startsWith("room:") && action.slice(5) !== state.chat.room) { state.chat.show(action.slice(5)); continue; }
@@ -4967,6 +4972,17 @@ if (pro) {
 // Listening for peer messages can start alongside the provider handshake;
 // binding its socket need not hold up opening and editing the prompt.
 void registerThread();
+// One local broadcaster checks the public stream for all terminals.
+const broadcastFile = path.join(homedir(), ".cache", "rax-tv", "tiktok-live");
+function refreshBroadcast() {
+  const channel = liveChannel(broadcastFile);
+  if (state.liveChannel === channel) return;
+  state.liveChannel = channel;
+  if (!channel && state.hover === "broadcast") state.hover = "";
+  redraw();
+}
+refreshBroadcast();
+setInterval(refreshBroadcast, 3000).unref();
 const releasePath=releaseFile(slabSession.sessionId);
 function refreshRelease(){
   try{

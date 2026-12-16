@@ -849,3 +849,26 @@ test("ticketRows lists the running batch, its helpers and the waiting tickets", 
   assert.ok(rows.length <= 5);
   assert.deepEqual(ticketRows(null, 80, 5, false), []);
 });
+
+test("LIVE stays beside Mail and has its own four pointer cells", () => {
+  const state = {
+    profile: { name: "pro" }, account: "@tester", eggName: "finch", chat: { open: false },
+    layout: { bottom: ["status", "bar"] }, entries: [], input: "", busy: true,
+    spend: { tokens: 8200 }, canPrinter: true, canRax: true, buildCommit: "aaaaaaa",
+  };
+  assert.doesNotMatch(proStatus(state, 80, false).line, /LIVE/);
+  state.liveChannel = "tester";
+  for (const width of [32, 48, 60, 80, 120]) {
+    const status = renderFrame(state, width, 16, false).split("\n")[14];
+    assert.match(status, /LIVE  📬.*💬/);
+    assert.equal(textWidth(status), width);
+    const x = textWidth(status.slice(0, status.indexOf("LIVE"))) + 1;
+    for (let col = x; col < x + 4; col++) assert.equal(headerAction(state, width, 16, col, 15), "broadcast");
+    for (const col of [x - 1, x + 4]) assert.notEqual(headerAction(state, width, 16, col, 15), "broadcast");
+    assert.equal(headerAction(state, width, 16, x + 6, 15), "amail");
+    const normal = proStatus(state, width, true);
+    const hovered = proStatus({ ...state, hover: "broadcast" }, width, true);
+    assert.notEqual(normal.line, hovered.line);
+    assert.deepEqual(normal.spans, hovered.spans);
+  }
+});
