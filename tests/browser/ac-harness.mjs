@@ -10,11 +10,8 @@
 //   AC_SLOWMO     ms slow-mo between input ops (default 0)
 //   AC_SHOT_DIR   screenshot output dir (default tests/browser/__screens__)
 //
-// The AC prompt renders to <canvas>, so DOM queries don't work — assertions
-// read window.__acPromptTest() (present only when the page was booted with
-// window.acDEBUG, which this harness sets before navigation). When the hook
-// is absent (e.g. current production, before this branch ships) scenarios
-// degrade to screenshot-only smoke and `state()` returns null.
+// The default prompt exposes native controls. Tests of worker internals
+// can also use the optional window.__acPromptTest hook via state().
 
 import puppeteer from "puppeteer";
 import { mkdirSync, readdirSync } from "node:fs";
@@ -150,6 +147,10 @@ export class ACSession {
   // AC captures keys globally, but a tap focuses/activates the keyboard
   // (mobile-style). Click low-center where the prompt input sits.
   async focusPrompt() {
+    // A second canvas click would dismiss an already focused prompt.
+    if (await this.page.evaluate(() =>
+      document.activeElement?.matches("#ac-prompt-controls #software-keyboard-input"),
+    )) return this;
     const vp = this.page.viewport();
     await this.page.mouse.click(vp.width / 2, Math.round(vp.height * 0.82));
     await this.wait(400);
@@ -168,10 +169,20 @@ export class ACSession {
   }
 
   async clearInput() {
-    // Select-all + delete works whether or not text is present.
-    await this.page.keyboard.down("Meta");
-    await this.page.keyboard.press("KeyA");
-    await this.page.keyboard.up("Meta");
+    // CDP does not reliably dispatch the OS Select All command. Select in
+    // the native field, then use a real Backspace so AC receives the edit.
+    const selected = await this.page.evaluate(() => {
+      const input = document.querySelector("#ac-prompt-controls #software-keyboard-input");
+      if (!input) return false;
+      input.focus({ preventScroll: true });
+      input.select();
+      return true;
+    });
+    if (!selected) {
+      await this.page.keyboard.down("Meta");
+      await this.page.keyboard.press("KeyA");
+      await this.page.keyboard.up("Meta");
+    }
     await this.page.keyboard.press("Backspace");
     await this.wait(150);
     return this;

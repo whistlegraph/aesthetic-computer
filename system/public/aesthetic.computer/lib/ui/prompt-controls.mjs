@@ -10,6 +10,9 @@ export function promptControls(form, multiline) {
     '<div class="actions"></div><ul id="ac-suggestions" role="listbox" aria-label="Suggestions" hidden></ul><span id="ac-command-help">Type a piece or command. Arrow keys choose a suggestion. Enter runs it. Escape closes suggestions. Control Space completes without running.</span><span role="status" aria-atomic="true"></span>';
   const actions = root.querySelector(".actions");
   const list = root.querySelector("ul");
+  // Keep long, scrollable result sets out of sequential focus. Arrow keys
+  // move the active descendant while DOM focus stays on the combobox.
+  list.tabIndex = -1;
   const status = root.querySelector('[role="status"]');
   const command = document.createElement("input");
   command.id = multiline.id;

@@ -7,9 +7,8 @@
 //   AC_TEST_URL=https://localhost:8888 npm run test:browser   # local branch
 //   AC_HEADED=1 AC_SLOWMO=60 npm run test:browser             # watch it
 //
-// Assertions that need internals use window.__acPromptTest (present only
-// when the target was built from the universal-search branch). Against a
-// target without it, those checks soft-skip and screenshots still capture.
+// Check the native controls on every run. Inspect worker state as well
+// when the target exposes the optional window.__acPromptTest hook.
 
 import { ACSession, scenario, report } from "./ac-harness.mjs";
 
@@ -22,14 +21,9 @@ try {
     await ac.shot("01-boot");
     const st = await ac.state();
     hookSeen = st !== null;
-    if (!hookSeen) {
-      console.log(
-        "  ℹ️  no __acPromptTest on this target — screenshot-only mode " +
-          "(deploy the universal-search branch or point AC_TEST_URL at a " +
-          "local `npm run site` to get state assertions).",
-      );
-    }
-    expect(true, "page booted without throwing");
+    if (!hookSeen) console.log("  Worker debug hook unavailable. Checking native controls.");
+    await ac.page.waitForSelector("#ac-prompt-controls [role=combobox]");
+    expect(true, "Command field mounted");
   });
 
   await scenario("sigil autocomplete: $", async (expect) => {
@@ -51,6 +45,8 @@ try {
     await ac.focusPrompt();
     await ac.clearInput();
     await ac.type("line");
+    const query = await ac.page.$eval("#software-keyboard-input", field => field.value);
+    expect(query === "line", "Bare query replaced the sigil");
     await ac.settleSearch(1800);
     await ac.shot("03-universal-line");
     const st = await ac.state();
@@ -77,7 +73,12 @@ try {
       document.activeElement?.matches("#ac-prompt-panel button"),
     );
     expect(complete, "Tab reached Complete");
-    if (complete) await ac.press("Enter");
+    if (complete) {
+      await ac.press("Enter");
+      expect(await ac.page.evaluate(() =>
+        document.activeElement?.matches("#ac-prompt-controls [role=combobox]"),
+      ), "Complete returned focus to the prompt");
+    }
     await ac.settleSearch(600);
     const st2 = await ac.state();
     if (st2) {

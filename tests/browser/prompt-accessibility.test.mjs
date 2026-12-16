@@ -282,6 +282,11 @@ async function journey({ p, field, wait, log, axe, engine }) {
     ),
   );
   assert.deepEqual(await axe(), []);
+  assert.ok(await list.evaluate(el => el.scrollHeight > el.clientHeight), "Results overflow vertically");
+  await tab();
+  assert.ok(await focused(complete), "Tab skips the scrolling listbox");
+  await key(engine === "webkit" && process.platform === "darwin" ? "Alt+Shift+Tab" : "Shift+Tab");
+  assert.ok(await focused(field), "Back-tab returns focus to the combobox");
   await first.tap();
   await back("notepat");
   log(engine, "PASS 320 CSS pixels, doubled root font, spacing, expanded axe scan and tap");
