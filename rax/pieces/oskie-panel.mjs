@@ -1,7 +1,25 @@
 // Clock one local .oskie game from the room. The engine and game modules run
 // in the AC player's opaque sandbox. Only pixels and sound cues come back.
-export function oskiePiece({url, title, face, safe, sound}) {
+import { FRAME_MS, HOLD_MS, packPicture, readPicture, soundCues } from '../oskie-stream.mjs';
+
+export function oskiePiece({url, title, face, safe, sound, send, status}) {
   const keys = new Set();
+  let cartridge, remote, sharing=false, last=-Infinity, queued=[];
+  let lastPicture, lastSent;
+  function stop() {
+    if (sharing) send({type:'oskie-end'});
+    sharing=false;
+    last=-Infinity;
+    lastPicture=null;
+    queued.length=0;
+  }
+  function endRemote() {
+    if (!remote) return;
+    remote.drums?.destroy();
+    remote=null;
+    keys.clear();
+    dirty=true;
+  }
   let session, picture, dirty = true, playing = false;
   let failures = 0, retryAt = 0;
   const {cols:width, rows:height} = face;
@@ -29,6 +47,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
   }
 
   function close() {
+    stop();
     keys.clear();
     playing = false;
     failures = retryAt = 0;
@@ -45,6 +64,11 @@ export function oskiePiece({url, title, face, safe, sound}) {
     console.warn('Oskie panel:', error);
     const attempt = failures + 1, active = playing;
     close();
+    if (cartridge) {
+      cartridge=null;
+      status?.('Game stopped. Returning to Bell Garden.');
+      return;
+    }
     playing = active;
     // A lost frame or a long outage must not require leaving the stone.
     failures = attempt;
@@ -56,7 +80,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
   }
   function play(s, sounds) {
     const mix = sound();
-    if (!playing || !mix.ready) return;
+    if (!mix.ready) return;
     for (const [kind, value, amount, pan] of sounds) {
       if (kind === 'tone' && Number.isFinite(value) && Number.isFinite(amount))
         mix.voice(Math.max(20,Math.min(20000,value)), Math.max(.01,Math.min(2,amount)),
@@ -85,25 +109,35 @@ export function oskiePiece({url, title, face, safe, sound}) {
     });
   }
 
+  function loadDrums(s) {
+    void loadModule('../oskie/engine/oskiewar-sfx.mjs').then(m => {
+      if (session === s || remote === s) s.createDrums = m.createOskiewarSfx;
+    }).catch(error => console.warn('Oskie drums:', error));
+  }
   async function open(s) {
     // The cartridge, engine and frame start in sequence. Each completed
     // stage gives the next one its own timeout on a slow connection.
     watchStartup(s);
-    const [{validateGame}, {loadEngineSources, engineSandboxDocument}, response] = await Promise.all([
-      loadModule('../oskie/format.mjs'), loadModule('../oskie/engine-runtime.mjs'),
-      fetch(url,{credentials:'omit',cache:failures ? 'reload' : 'default'}),
-    ]);
-    if (!response.ok) throw Error('Game unavailable');
-    const bundle = validateGame(await response.json());
+    let bundle = cartridge;
+    if (!bundle) {
+      const [{validateGame}, response] = await Promise.all([
+        loadModule('../oskie/format.mjs'),
+        fetch(url,{credentials:'omit',cache:failures ? 'reload' : 'default'}),
+      ]);
+      if (!response.ok) throw Error('Game unavailable');
+      bundle = validateGame(await response.json());
+    }
     if (session !== s) return;
-    if (bundle.manifest.runtime !== 'oskiewar-1' || bundle.manifest.mode !== 'own')
-      throw Error('This panel plays own-mode oskiewar-1 games');
     watchStartup(s);
-    // Drum samples are optional. A missing audio module must not stop the game.
-    void loadModule('../oskie/engine/oskiewar-sfx.mjs').then(m => {
-      if (session === s) s.createDrums = m.createOskiewarSfx;
-    }).catch(error => console.warn('Oskie drums:', error));
-    const engineSources = await loadEngineSources(bundle.manifest,{panel:true});
+    let sandbox, engineSources;
+    if (bundle.manifest.runtime === 'ac-game-1') {
+      sandbox = (await loadModule('./oskie-worker.mjs')).workerDocument;
+    } else {
+      loadDrums(s);
+      const engine = await loadModule('../oskie/engine-runtime.mjs');
+      sandbox = engine.engineSandboxDocument;
+      engineSources = await engine.loadEngineSources(bundle.manifest,{panel:true});
+    }
     if (session !== s) return;
     watchStartup(s);
     const {port1, port2} = new MessageChannel();
@@ -122,14 +156,33 @@ export function oskiePiece({url, title, face, safe, sound}) {
       picture = data.pixels;
       failures = retryAt = 0;
       dirty = true;
-      if (data.sounds?.length) play(s,data.sounds);
+      if (!playing || remote) return;
+      const cues = soundCues(data.sounds);
+      if (cues.length) {
+        play(s,cues);
+        queued.push(...cues.slice(0,8-queued.length));
+      }
+      const now = performance.now();
+      if (send && now-last >= FRAME_MS) {
+        last=now;
+        const packed=packPicture(picture);
+        // A still image needs only occasional refreshes for late arrivals.
+        if (packed!==lastPicture || queued.length || now-lastSent>600) {
+          if (send({type:'oskie-frame',picture:packed,sounds:queued})) {
+            sharing=true;
+            lastSent=now;
+            lastPicture=packed;
+          }
+        }
+        queued=[];
+      }
     };
     const frame = s.frame = document.createElement('iframe');
     frame.hidden = true;
     frame.sandbox = 'allow-scripts';
     frame.referrerPolicy = 'no-referrer';
     frame.title = bundle.manifest.title;
-    frame.srcdoc = engineSandboxDocument(crypto.getRandomValues(new Uint32Array(4)).join(''));
+    frame.srcdoc = sandbox(crypto.getRandomValues(new Uint32Array(4)).join(''));
     frame.addEventListener('load', () => {
       if (session === s) frame.contentWindow.postMessage({type:'start', bundle, engineSources,
         panel:{width,height,safe}}, '*', [port2]);
@@ -139,16 +192,45 @@ export function oskiePiece({url, title, face, safe, sound}) {
 
   return {
     title, keys:true,
+    async load(file) {
+      const {validateGame,MAX_BYTES}=await loadModule('../oskie/format.mjs');
+      if (file.size>MAX_BYTES*2) throw Error('File too large');
+      const game=validateGame(JSON.parse(await file.text()));
+      if (game.manifest.mode==='overlay' && !game.manifest.inside?.length)
+        throw Error('This overlay needs the standalone player');
+      if (remote) throw Error('Someone is playing. Try again when they finish.');
+      close();
+      cartridge=game;
+      return game.manifest.title;
+    },
+    receive(data) {
+      if (data.type==='oskie-end') return endRemote();
+      const viewer=remote || {pixels:new Uint8ClampedArray(width*height*4)};
+      if (!readPicture(data.picture,viewer.pixels)) return;
+      if (!remote) {
+        stop();
+        playing=false;
+        keys.clear();
+        remote=viewer;
+        loadDrums(viewer);
+      }
+      viewer.until=performance.now()+HOLD_MS;
+      dirty=true;
+      if (data.sounds?.length) play(viewer,soundCues(data.sounds));
+    },
     act({event}) {
       if (event.is('keyboard:down')) keys.add(event.code);
       if (event.is('keyboard:up')) keys.delete(event.code);
     },
     tick(now, near, focused, pen, pad) {
+      if (remote && performance.now()<remote.until) return;
+      endRemote();
       if (!focused) keys.clear();
       const active = pen.x>=0 && pen.y>=0 && pen.x<width && pen.y<height && (!face.contains || face.contains(pen.x,pen.y));
       const down = pen.down && active;
       if (!playing && (focused || down)) retryAt = 0;
       playing = focused || down;
+      if (!playing && last!==-Infinity) stop();
       if (!near && !playing) failures = retryAt = 0;
       if (!session && (near || playing) && now >= retryAt) {
         const s = session = {};
@@ -176,7 +258,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
     paint({screen,wipe,ink,write,plot}) {
       if (!dirty) return false;
       dirty = false;
-      if (picture) screen.pixels.set(picture);
+      if (remote || picture) screen.pixels.set(remote?.pixels || picture);
       else {
         wipe('#102635');
         ink('#ffda61');
@@ -184,6 +266,6 @@ export function oskiePiece({url, title, face, safe, sound}) {
       }
       trim(ink,plot);
     },
-    leave:close,
+    leave() { endRemote(); close(); cartridge=null; },
   };
 }

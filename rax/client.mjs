@@ -390,9 +390,50 @@ const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Panel', piece:pool
 const garden = oskiePiece({
   url:new URL('./oskie/examples/bell-garden.oskie', import.meta.url), title:'Bell Garden',
   face:OSKIE_PANEL, sound:() => sfx,
+  send:data => room === STAGE && send({...data,in:room}),
+  status:gardenStatus,
   safe:{left:.23,right:.62,top:.1,bottom:.78,scale:1.75},
 });
 const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
+function gardenStatus(text) {
+  chatLog = [...chatLog,{at:performance.now(),seat:-1,name:'Oskie',text}].slice(-8);
+}
+async function openGame(file) {
+  if (!file || keyPanel() !== gardenPanel) return;
+  try {
+    const name = await garden.load(file);
+    gardenStatus('Playing '+name);
+  } catch (error) {
+    gardenStatus(error instanceof SyntaxError ? 'Invalid .oskie file' : error.message.slice(0,90));
+  }
+}
+window.addEventListener('keydown', e => {
+  if (keyPanel() === gardenPanel && e.code === 'KeyO' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) {
+      const picker=document.createElement('input');
+      picker.type='file';
+      picker.accept='.oskie';
+      picker.hidden=true;
+      document.body.append(picker);
+      picker.oncancel=()=>picker.remove();
+      picker.onchange=()=>{ void openGame(picker.files[0]); picker.remove(); };
+      picker.showPicker ? picker.showPicker() : picker.click();
+    }
+    return;
+  }
+}, true);
+window.addEventListener('dragover', e => {
+  if (keyPanel() === gardenPanel && e.dataTransfer?.types.includes('Files')) e.preventDefault();
+});
+window.addEventListener('drop', e => {
+  const file=e.dataTransfer?.files[0];
+  if (keyPanel() !== gardenPanel || !file) return;
+  e.preventDefault();
+  if (/\.oskie$/i.test(file.name)) void openGame(file);
+  else gardenStatus('Choose an .oskie file');
+});
 const bankPanels = [poolPanel,gardenPanel];
 poolPanel.hidden = gardenPanel.hidden = true;
 window.addEventListener('pagehide', () => gardenPanel.leave());
@@ -3512,6 +3553,10 @@ function connect(adopt = null) {
       return;
     }
     // 👥 Someone else's hand on a kiosk: its piece hears their pointer, numbered by their seat.
+    if (data.type === 'oskie-frame' || data.type === 'oskie-end') {
+      if (room === STAGE && !gardenPanel.hidden && !document.hidden) garden.receive(data);
+      return;
+    }
     if (data.type === 'notepat-sound' || data.type === 'notepat-frame') {
       if (room === 'lobby') notepatScreen.receive(data);
       return;
@@ -4082,6 +4127,7 @@ function connect(adopt = null) {
     lane.close();
     if (socket !== ws) return;
     setMissionBoard(null);
+    garden.receive({type:'oskie-end'});
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
     if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; sentAway = true; return; } // (🚪 sent away by the keeper: no coming back on its own)

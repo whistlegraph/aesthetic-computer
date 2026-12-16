@@ -30,7 +30,9 @@ The wrist and tabletop radio share a muted, six-frame-per-second rendering of @j
 
 **Bell Garden** sits high on the southwest wall of the Origin bowl, about 23 metres from the radio. Enter `rax bell-garden` at the prompt, open [the local panel](http://127.0.0.1:8787/~bell-garden), or aim at the stone and press F. Walk with WASD, the arrows, the left stick, or a held pointer. Ring all eight bells to hear the chord and start another round. Escape steps away and pauses your game.
 
-The panel loads [Aesel’s .oskie example](../system/public/oskie/examples/bell-garden.oskie) into the AC player’s sandbox. Play and sound are local to each visitor. The host accepts `oskiewar-1` games in `own` mode and needs the [installed engine](../docs/private-products.md#local-work). Run `node rax/test/oskie-panel-browser.mjs` to test the game, switch cartridges and check that the radio still takes focus.
+At the stone, drop a local `.oskie` file or press Ctrl+O (Cmd+O on Mac). The panel starts with [Bell Garden](../system/public/oskie/examples/bell-garden.oskie). Signed-in players share the panel in Origin. Escape releases it for the next player. The file stays in the player's sandbox. Other browsers receive sampled pictures and spatial sound cues together, up to ten times per second. They never run the game code.
+
+The panel plays `ac-game-1` and self-contained `oskiewar-1` games. Oskiewar games need the [installed engine](../docs/private-products.md#local-work). Overlays that depend on the external fight script need the standalone player. Run `node rax/test/oskie-panel-browser.mjs` for the default game and `node rax/test/oskie-share-browser.mjs` for two-browser playback.
 
 The server also serves the guide at `/manual.json`. At the AC prompt, type
 `raxdocs` for the guide alongside the live map and tape archive.

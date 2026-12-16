@@ -8115,7 +8115,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const mine = focusObject && focusObject.owner === owner;
       const screenHint = docked && focusObject
         ? focusObject.id === 'panel:oskie-panel'
-          ? [named(focusObject), input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [B] leave' : '{w}{a}{s}{d} or arrows to walk'].join('\n')
+          ? [named(focusObject), input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [B] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O'].join('\n')
           : [named(focusObject),
             ...(input === 'touch' ? [focusObject.panel ? 'tap: pat' : 'leave'] : [
               ...(pad ? ['[LS] look / [L3] 2x zoom'] : []),

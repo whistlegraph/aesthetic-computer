@@ -6,7 +6,8 @@ import { MovementInput } from './movement-input.mjs';
 import { movementPeer } from '../lith/rax-movement-peer.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
-import { POOL_PANEL } from './bowl-walk.mjs';
+import { POOL_PANEL, OSKIE_PANEL } from './bowl-walk.mjs';
+import { oskieRelay } from './oskie-stream.mjs';
 import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
@@ -213,7 +214,7 @@ const assets = new Map([
     'panel', // 🖼️ world panels, and the pieces on them
     'dock', // 🖥️ going in to a screen: its sums
     'pieces/keypad',
-    'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel',
+    'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker',
     'pieces/tower-dial',
     'ac-piece', // 🧩 real AC disks on world panels
     'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
@@ -242,7 +243,7 @@ const assets = new Map([
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
   ['/tablet-voice.mjs', ['tablet-voice.mjs','text/javascript']],
   // The garden uses the same installed engine and sandbox as the AC player.
-  ...['format', 'engine-runtime', 'screen-fx', 'webgpu-scene'].map(name =>
+  ...['format', 'runtime', 'engine-runtime', 'screen-fx', 'webgpu-scene'].map(name =>
     [`/oskie/${name}.mjs`, [`../system/public/oskie/${name}.mjs`, 'text/javascript']]),
   ['/oskie/examples/bell-garden.oskie', ['../system/public/oskie/examples/bell-garden.oskie', 'application/vnd.aesthetic.oskie+json']],
   ...['oskiewar-engine.js','scene3d.mjs','scene3d-webgl.mjs','oskiewar-sfx.mjs'].map(name =>
@@ -2374,6 +2375,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     };
 
     const letGo = () => {
+      garden.leave(ws);
       notepat.leave(ws);
       for (const [finger, {id, actor}] of pressing) {
         const word = JSON.stringify({ type: 'panel', id, seat: member.seat, actor, finger, name: 'lift', x: -1, y: -1 });
@@ -3156,6 +3158,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         for (const other of room.clients.keys()) if (other !== ws) sendText(other, word);
         return;
       }
+      if (data?.type === 'oskie-end') return garden.leave(ws);
+      if (data?.type === 'oskie-frame') {
+        if (key === STAGE && data.in === key && BARE_STAGE && !waiting &&
+            (member.ready || watching) && (member.signedIn || guests) &&
+            (member.seat >= 0 || droneAtPanel(OSKIE_PANEL)))
+          garden.frame(ws,data,room.clients,now);
+        return;
+      }
       if (data?.type === 'notepat-watch' || data?.type === 'notepat-key') {
         if (key !== 'lobby') return;
         if (data.type === 'notepat-watch') notepat.watch(ws);
@@ -3617,6 +3627,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   // rest, every few seconds while it rolls, and when the server closes.
   const kiosks = createKiosks({ directory: stateDir }); // 🧩 what has been done to the pieces on the panels
   const notepat = createCommunalNotepat({ kiosks, send, sendText });
+  const garden = oskieRelay(sendText);
   const ballFile = stateDir && resolve(stateDir, 'ball.json');
   let ballSaved = Promise.resolve(), ballRolling = false, ballKeptAt = 0, ballLinkTick = 0;
   const keepBall = () => {
