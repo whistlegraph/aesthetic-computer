@@ -43,6 +43,7 @@ Backquote shows the physics overlay. With the overlay up, Shift+backslash also c
 Everyone connected to that server shares the speed. Physics still advances in 1/60-second steps.
 On foot, the chart shows ground contact, horizontal and vertical speed, ticks since takeoff through landing,
 and horizontal speed gained over the hop. The last hop stays up until the next takeoff.
+Press B or D-pad left while swimming at the surface to skim across the flooded bowl. Hold B as you jump over the rail to catch the swell outside. Press again to swim, or jump off with Space.
 Walk or run onto a free skateboard. Hold S or pull back to brake, then roll backward. Press Space to jump off with your momentum, or B or Y to step aside.
 To ollie, tap S twice or flick W then S or S then W within 0.25 seconds. The same flicks work on the stick. Controller A also ollies.
 For hops and skating, blue traces the last second of travel. The forecast shows half a second of rolling or up to one second of flight with your current input. Crossbars mark 0.2 seconds.

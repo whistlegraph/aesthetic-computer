@@ -5,7 +5,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, deckWaterLevel, bowlSurface, drainCurrent, boardWaterline, oilContact } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, drainCurrent, boardWaterline, oilContact } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -755,6 +755,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // and on the ground the head is lower (bop.mjs).
   const duck = flat && !!cmd.duck;
   const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat);
+  // On the ship the watercraft is a skimboard. Leave parked rides alone.
+  const skimToggle = sea && !poolRoom && afloat && cmd.bike && !player.bike && !player.balloon;
+  if (skimToggle) cmd = {...cmd, bike:false};
   const solid = fixed.some((b) => b.platform || b.stair || b.ceiling) ? fixed.filter((b) => !b.platform && !b.stair && !b.ceiling && !b.water) : fixed,
     ledges = duck ? [] : fixed.filter((b) => b.platform || b.stair);
   // 🛵 The cabin bike (bike.mjs): B gets on and off; on it the body flies,
@@ -886,6 +889,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
     groundY: support?.yMax ?? dome ?? ((slab?.shaftInset && feet < 0 || slab?.ship && feet < slab.yMin && !inPit(player)) ? ABYSS : floorHere),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
+    ...(sea && player.boat ? {runSpeed:8.6, walkSpeed:4, hVelDecay:.97} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
     obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid).filter((b) => !b.added || b.yMax > feet + step) /* (🧱 a box put in, cuts.mjs, is a wall only to a body below its top, as a built thing is) */, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
@@ -915,6 +919,15 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     // Its velocity lerp multiplies the incoming velocity by hVelDecay.
     const inside = body.y >= 0 && Math.hypot(body.x,body.z) < half;
     const current = inside ? drainCurrent(sea.wash.age,body.x,body.z) : seaCurrent(sea,body.x,body.z);
+    if (player.boat && !inside) {
+      // Carve downhill on the swell. The breaking front carries the rider inward.
+      const slope = {};
+      const height = openWater(sea,body.x,body.z,slope);
+      const lift = waterSurface(sea,body.x,body.z,body.y)-height;
+      const pull = 6*clamp(lift/5,0,1)/Math.max(1,Math.hypot(body.x,body.z));
+      current.x -= body.x*pull + 4*clamp(slope.dx,-1,1);
+      current.z -= body.z*pull + 4*clamp(slope.dz,-1,1);
+    }
     if (current) {
       const drag = (1/cfg.hVelDecay-1)*(inside ? .5 : 1);
       body.vx += current.x*drag;
@@ -1103,7 +1116,18 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   const surface = inBowl ? {level, bottom:bed} :
     outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z,next.y)} : SHIP_SEA;
-  if (poolRoom || ((outside || inBowl) && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
+  if (sea && !poolRoom && (inBowl || outside) && !riding && !next.balloon &&
+      (player.boat || (skimToggle && player.swimming && player.y >= surface.level - .6))) {
+    const pressed = !!(cmd.buttons & 1);
+    const leap = player.boat && pressed && !player.poolJump;
+    next.poolJump = pressed;
+    next.onGround = false;
+    next.boat = !(player.boat && skimToggle) && !leap;
+    next.swimming = !next.boat && !leap;
+    next.y = surface.level + (next.swimming ? .48 : CFG.eyeHeight + .085);
+    next.vy = leap ? 7 : 0;
+    if (leap) next.leapt = true;
+  } else if (poolRoom || ((outside || inBowl) && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
   if (swimTurns && (next.boat || next.onGround || outside)) clearFootwork(next);
   if (washedOff || (skating && next.swimming)) {

@@ -493,7 +493,7 @@ test('a swimmer can take a floating can while it is still drifting in', async ()
   assert.equal(can.drifting,false);
 });
 
-test('swimmers pass floating skateboards without mounting them', async () => {
+test('B brings out a skimboard without taking a floating skateboard', async () => {
   const {mountTarget} = await import('../bike.mjs');
   const {m,advance} = await waveMatch();
   const seat = m.join(), board = m.bikes[0];
@@ -505,6 +505,10 @@ test('swimmers pass floating skateboards without mounting them', async () => {
   assert.equal(mountTarget(m.bikes,swimmer,null,m.tick),null);
   m.input(seat,[{seq:1,yaw:0,pitch:0,buttons:0,fwd:1,right:0,bike:true}]);
   advance(0,9+1/HZ);
+  assert.equal(board.rider,-1);
+  assert.ok(m.seats[seat].player.boat && !m.seats[seat].player.bike);
+  m.input(seat,[{seq:2,yaw:0,pitch:0,buttons:0,fwd:1,right:0,bike:true}]);
+  advance(0,9+2/HZ);
   assert.equal(board.rider,-1);
   assert.ok(m.seats[seat].player.swimming && !m.seats[seat].player.bike);
 });

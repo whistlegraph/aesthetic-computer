@@ -1258,6 +1258,7 @@ function vehicleAction() {
   if (seat < 0 || !player?.alive || player.balloon) return null;
   if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
   if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
+  if (atPool() && (player.swimming || player.boat)) return player.boat ? 'leave skimboard' : 'ride skimboard';
   const bike = boardable(snapshot?.bikes, player, mayBoardBike);
   if (!bike || !canBike()) return null;
   const type = boardType(bike);
@@ -8232,7 +8233,11 @@ function step(now, xr) {
     }
     if (nadeGrip) nadeGrip.released = false;
     punchQueued = 0;
-    jumpQueued = useQueued = dropQueued = throwQueued = bikeQueued = flipQueued = false;
+    // Keep one held press through a jump over the rail. The first stroke
+    // after splashdown can then catch the wave before the swimmer sinks.
+    bikeQueued = bikeQueued && !c.bike && keys.has('KeyB') && atPool() &&
+      !player.onGround && !player.boat && !player.bike && !player.swimming;
+    jumpQueued = useQueued = dropQueued = throwQueued = flipQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }

@@ -143,6 +143,40 @@ test('a swimmer leaps out of the sea on jump, and with wings on flaps up past th
 });
 
 const start = Date.UTC(2026,11,13)/1000;
+
+test('the first stroke after clearing the rail can catch the swell', () => {
+  const walls = [{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true},...shipBoxes,...walkBoxes()];
+  let p = {...spawn(0),x:0,z:WALK.inner+.8,y:WALK.y+CFG.eyeHeight,vx:0,vz:7,onGround:true,wrist:false};
+  for (let tick=0;tick<3*HZ;tick++) {
+    p = move(p,{seq:tick,yaw:0,pitch:0,fwd:1,right:0,buttons:+!tick,jumpPressed:!tick,bike:!!p.swimming},
+      [],tick/HZ,walls,false,null,STAGE_HALF,null,null,start+80+tick/HZ);
+  }
+  assert.ok(p.boat && !p.swimming && !p.seaTicks && p.z > WALK.outer);
+});
+
+test('skim across the pool, leap off, and catch a moving breaker offshore', () => {
+  const walls = [{...slabOf(STAGE_HALF), round:STAGE_HALF, ship:true}];
+  const swim = (x,y,z) => ({...spawn(0), x,y,z, vx:0,vy:0,vz:0, swimming:true, onGround:false});
+  const step = (p,t,keys={}) => move(p,{seq:1,yaw:0,pitch:0,buttons:0,fwd:1,right:0,...keys},
+    [],t-start,walls,false,null,STAGE_HALF,null,null,t);
+  let p = step(swim(0,3.03,0),start+20,{bike:true});
+  assert.ok(p.boat && !p.swimming);
+  for (let i=1;i<=HZ;i++) p = step(p,start+20+i/HZ);
+  assert.ok(p.boat && p.vz > 5 && p.z > 2);
+  const off = step(p,start+21+1/HZ,{buttons:1});
+  assert.ok(off.leapt && off.vy > 0 && !off.boat && !off.swimming);
+  const t = start+SEA_PERIOD-5, course = voyage(t);
+  const {age,angle} = incomingWave(course.wash), {crest} = breaker(age,0);
+  const x = crest*Math.sin(angle), z = crest*Math.cos(angle);
+  p = step(swim(x,waterSurface(course,x,z)+.48,z),t,{bike:true,fwd:0});
+  for (let i=1;i<=HZ/2;i++) {
+    const time = t+i/HZ;
+    p = step(p,time,{fwd:0});
+    assert.ok(p.boat && !p.seaTicks);
+    assert.ok(Math.abs(p.y-CFG.eyeHeight-waterSurface(voyage(time),p.x,p.z)-.085)<.001);
+  }
+  assert.ok(Math.hypot(p.vx,p.vz)>.5);
+});
 test('the knees absorb local deck rise while the soles stay on the court',()=>{
   const p={...spawn(0),x:0,z:7,y:CFG.eyeHeight,onGround:true,yaw:0};
   const rig=newRig(p,0), bases=[];

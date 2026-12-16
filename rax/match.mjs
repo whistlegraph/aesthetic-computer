@@ -2144,7 +2144,7 @@ export class Match {
         if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
         // 🛵 On foot, get on a free ride. Riding, leave it to move on its own.
         let board = null;
-        if (input.bike && !p.bike && !this.walls.some((b) => b.water)) {
+        if (input.bike && !p.bike && !(this.slab?.ship && (p.swimming || p.boat)) && !this.walls.some((b) => b.water)) {
           board = mountTarget(this.bikes, p, k => !k.owner || this.mayBoard?.(p.seat, k.owner), this.tick);
           if (!board) input = { ...input, bike: false };
         }

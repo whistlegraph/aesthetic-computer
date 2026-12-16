@@ -10,7 +10,7 @@ import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, skateTip, DECK_UP, skateFoot, surfaceBank } from './skateboard-model.mjs';
-import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
+import {cabinGeometry,HINGE,rideSource,skimboardGeometry} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
@@ -3411,6 +3411,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (boardLays.size > 48) for (const [name, l] of boardLays) if (now - l.at > 2000) boardLays.delete(name);
     return lay;
   }
+  let skimboard;
   const boardShoulderYaw = p => p.yaw + (p.monowheel.type === 'skateboard' ? 26 : 82);
   const boardDeckHeight = ride => ride.type === 'skateboard' ? DECK_UP + .014 + (ride.flip ? .16 * Math.sin(Math.PI * ride.flip) : 0) : .367;
   function drawBike(p, i, base, now, handle, since = -1, renderBike = draw) {
@@ -7020,6 +7021,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lay = boardLayNow = p.monowheel?.type === 'skateboard' ? boardLay(p, far ? 'far:' + (far.name || i) : i, now) : null;
       if (p.monowheel?.type === 'skateboard') base = p.y - eyeHeightOf(p);
       const boardGround = base;
+      if (ship && p.boat) {
+        const yaw = p.yaw*Math.PI/180, x = Math.sin(yaw), z = Math.cos(yaw);
+        const height = d => waterSurface(course,p.x+d*x,p.z+d*z,p.y);
+        const pitch = Math.atan(height(-.5)-height(.5));
+        const lean = (p.vx*z-p.vz*x)*.025;
+        draw(skimboard ??= model(skimboardGeometry),p.x,base,p.z,yaw,
+          Math.max(-.45,Math.min(.45,pitch || 0)),1,Math.max(-.2,Math.min(.2,lean)));
+      }
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       boardLayNow = null;
       const watch = (i === seat && !far) ? equipped : p.wrist !== false;
