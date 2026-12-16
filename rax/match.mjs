@@ -42,7 +42,7 @@ import { command, commandActive, deviceBox, waveArt } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
-import { RACK_RETURN_SECONDS, chalkFor, waveSprays, rackFor } from './armory.mjs';
+import { RACK_RETURN_SECONDS, chalkFor, waveSprays } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
@@ -106,7 +106,7 @@ function coastingBoard(b, rider) {
   };
 }
 
-const floatDepth = item => item.kind === 'chalk' ? .04 : .21;
+const floatDepth = item => item.kind === 'skimboard' ? 0 : item.kind === 'chalk' ? .04 : .21;
 
 function bikeRow(b, tick) {
   // A slow current can move a loose deck just a few mm per tick.
@@ -452,10 +452,10 @@ export class Match {
       drops.push({id, a:bearing, radius, lane:0, board:true});
     }
     if (this.soccer) {
-      const rack = rackFor(STAGE);
-      const pickup = rack[((cycle % rack.length) + rack.length) % rack.length];
-      const id = 'house-surf-' + cycle, a = angle + Math.PI/2, radius = 5;
-      cargo.push({...pickup, id, shelf:0, x:Math.sin(a)*radius, z:Math.cos(a)*radius});
+      // The skimboard rides the water until a swimmer takes it or the bowl drains.
+      const id = 'skimboard-wave-' + cycle, a = angle + Math.PI/2, radius = 5;
+      this.skim = {id, kind:'skimboard', holder:-1, x:Math.sin(a)*radius, z:Math.cos(a)*radius,
+        y:0, vx:0, vz:0, spin:0};
       drops.push({id, a, radius, lane:1});
     }
     const batch = chalk ? chalkFor(STAGE) : waveSprays(this.soccer ? 2*cycle : cycle, cargo);
@@ -490,7 +490,7 @@ export class Match {
   driftAshore(age) {
     if (!this.backwash) return;
     for (const {id, a, radius, lane, board} of this.backwash) {
-      const item = board ? this.bikes.find(b => b.id === id) : this.items.get(id);
+      const item = board ? this.bikes.find(b => b.id === id) : this.skim?.id === id ? this.skim : this.items.get(id);
       if (!item || item.drifting === false) continue;
       if (item.rider >= 0 || item.holder >= 0 || item.wearer >= 0) { item.drifting = false; continue; }
       const t = clamp(age / (7 + lane*.45), 0, 1);
@@ -514,7 +514,7 @@ export class Match {
   // at the grate so the decks settle just outside the paint and chalk.
   drainDrops(age) {
     const level = bowlLevel(age);
-    if (!level) return;
+    if (!level) { this.skim = null; return; }
     const flow = drainStrength(age);
     const sweep = (item, board) => {
       // The incoming wave already sets the height as cargo clears the bank.
@@ -547,6 +547,7 @@ export class Match {
     for (const b of this.bikes) {
       if ((b.washed || b.bowlSeat != null) && b.rider < 0) sweep(b,true);
     }
+    if (this.skim) sweep(this.skim,false);
     const wrist=this.items.get('bowl-wrist');
     if (wrist?.wearer < 0) sweep(wrist,false);
     for (const {id} of this.waveItems || []) {
@@ -813,6 +814,7 @@ export class Match {
     this.trampoline = mode === 'flying-heads' || !mat ? null : new Trampoline([],mat); // 🤸 (on the bare roof it is the mat sunk in the bowl's court: trampoline.mjs BOWL_TRAMPOLINE)
     this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
+    if (mode !== 'practice') this.skim = null;
     if (mode !== TRAINING && (mode !== 'practice' || this.soccer)) this.bikes = this.bikes.filter(b => !isRideBoard(b));
     this.waveChangedAt = this.tick;
     for (const s of this.seats.filter(Boolean)) {
@@ -2145,6 +2147,9 @@ export class Match {
         let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, freeWalk: s.last.freeWalk, buttons: 0, noInput: true };
         if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
         // 🛵 On foot, get on a free ride. Riding, leave it to move on its own.
+        const takeSkim = this.skim && p.swimming && !p.boat && p.alive &&
+          Math.abs(p.y-this.skim.y)<.9 && Math.hypot(p.x-this.skim.x,p.z-this.skim.z)<.85;
+        if (takeSkim) input = { ...input, bike:true };
         let board = null;
         if (input.bike && !p.bike && !(this.slab?.ship && (p.swimming || p.boat)) && !this.walls.some((b) => b.water)) {
           board = mountTarget(this.bikes, p, k => !k.owner || this.mayBoard?.(p.seat, k.owner), this.tick);
@@ -2165,6 +2170,7 @@ export class Match {
             // Each stroke in a batch starts with the same remaining breath.
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
             p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
+            if (takeSkim && p.boat) this.skim = null;
             if ((this.stageScheme === 'practice' || this.stageScheme === TRAINING) && this.bowlPaint && p.alive && p.onGround && !before.onGround &&
                 !before.skyEntry && !p.bike && !p.balloon && before.vy < 0 &&
                 Math.abs(p.y - eyeHeightOf(p) - CLEAN_PAD.height) < .025 &&
@@ -3051,7 +3057,7 @@ export class Match {
       combos: this.seats.map((s) => (s?.combo ? [s.combo, s.pending] : 0)),
       drones: this.drones.filter((d) => d.alive).map((d) => ({ id: d.id, x: Math.round(d.x * 1000) / 1000, y: d.y, dir: d.dir })),
       rockets: this.rockets.map((r) => ({ ...r })),
-      items: [...this.items.values()].map((it) => ({
+      items: [...this.items.values(), ...(this.skim ? [this.skim] : [])].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' && (it.spent || it.thrownBy >= 0) ? {inFlight:true} : {}), ...(it.awayUntil ? { away: true } : {}),
         ...(it.kind === 'spraypaint' ? {sprayColor:it.sprayColor} : {}),
         ...(it.kind === 'spraypaint' && it.holder>=0 && it.sprayTip && this.tick-it.tipAt<10 ? {sprayTip:it.sprayTip} : {}),

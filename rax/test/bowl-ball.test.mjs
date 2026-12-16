@@ -64,19 +64,32 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     let clock=dry+9900;
     match.now=()=>clock;
     match.lastWash=null;
+    match.random=()=>0; // include the occasional wrist
     match.step();
     clock+=200;
     match.step();
     assert.ok(match.bikes.some(b=>b.id==='skateboard-wave-0'));
-    const pickup=match.items.get('house-surf-0');
-    assert.equal(pickup.kind,'shoot');
-    assert.ok(pickup.drifting);
+    const skim = () => match.snapshot().items.find(o=>o.kind==='skimboard');
+    assert.equal(skim().id,'skimboard-wave-0');
+    assert.ok(match.items.get('bowl-wrist')?.drifting);
+    assert.ok(match.waveItems.every(o=>o.item==='spraypaint'));
     const cans = () => [...match.items.values()].filter(o=>o.kind==='spraypaint');
     assert.equal(cans().length,3);
     assert.equal(new Set(cans().map(o=>o.sprayColor)).size,3);
     assert.ok(cans().every(o=>o.drifting));
     const [saved, loose] = cans();
+    clock=dry+19000;
+    match.step();
+    const rider=match.join(), deck=skim();
+    assert.ok(deck.y > 2.5);
+    Object.assign(match.seats[rider].player,{x:deck.x,y:deck.y+.48,z:deck.z,swimming:true,
+      onGround:false,skyEntry:false,vx:0,vy:0,vz:0});
+    match.step();
+    assert.ok(match.seats[rider].player.boat);
+    assert.equal(skim(),undefined);
+    match.leave(rider);
     clock=dry+60000;
+    for(let i=0;i<HZ;i++) match.step(); // let the floating deck settle after the time jump
     match.step();
     const board=match.bikes.find(b=>b.washed);
     const seat=match.join();
@@ -87,19 +100,17 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     assert.equal(match.seats[seat].player.monowheel?.type,'skateboard');
     const {SEA_PERIOD}=await import('../bowl-ship.mjs');
     saved.holder=match.join();
-    pickup.holder=seat;
     clock+=SEA_PERIOD*1000;
     match.step();
     assert.equal(match.items.get(saved.id),saved);
     assert.ok(!match.items.has(loose.id));
     assert.equal(cans().length,4);
     assert.equal(new Set(cans().map(o=>o.sprayColor)).size,4);
-    assert.equal(match.items.get(pickup.id),pickup);
-    assert.ok(match.items.get('house-surf-1')?.auto);
-    clock+=SEA_PERIOD*1000;
+    assert.equal(skim(),undefined,'unclaimed skimboard washes out with the water');
+    clock+=SEA_PERIOD*1000-41000;
     match.step();
-    assert.ok(!match.items.has('house-surf-1'));
-    assert.ok(match.items.get('house-surf-2')?.scatter);
+    assert.equal(skim().id,'skimboard-wave-2');
+    assert.ok(match.waveItems.every(o=>o.item==='spraypaint'));
   } finally {
     ws?.close();
     await app.close();
