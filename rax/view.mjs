@@ -63,6 +63,7 @@ import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
+import { drawMeteors } from './meteors.mjs';
 import { skyDome } from './sky-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
@@ -5620,6 +5621,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         glassHold = false;
         if (!blueprint && projector.card) seaMist(course,mist);
       }
+      if (!blueprint) drawMeteors(course,draw);
       const {age, cycle} = course.wash;
       const ink = poolInk(cycle)[1];
       if (pipeInk !== ink) {

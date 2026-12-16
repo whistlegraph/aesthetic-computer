@@ -1,6 +1,7 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { WaterSynth, ringDrain } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { shower } from './meteors.mjs';
 import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface, incomingWave, oilWave } from './bowl-ship.mjs';
 import { seaDub, SINK_BPM } from './gait.mjs';
 import { CFG, sinkPhase, slabEdge } from './world.mjs';
@@ -1671,6 +1672,27 @@ export class Sfx {
       return buffer.getChannelData(0);
     });
     return beds[kind];
+  }
+  meteors(course) {
+    if (!this.ready) return;
+    const event = shower(course);
+    if (!event) return;
+    // The largest stone whistles on approach and booms at the waterline.
+    const rock = event.falling.find(r=>r.radius>1);
+    if (!rock) return;
+    const {dt,x,y,z} = rock;
+    if (dt>=-1.6 && dt< -1.3 && this.flybyId!==event.id) {
+      this.flybyId=event.id;
+      const bus=this.positionedOutput({x:x-20*event.dz,y:y+13,z:z+20*event.dx},30,this.environmentOutput(),'equalpower');
+      this.wet(bus,this.audio.currentTime,1.6,{from:3400,to:400,volume:.09,attack:.9});
+      this.voice(650,1.6,{bus,volume:.026,slide:.23,attack:.8});
+    }
+    if (dt>=0 && dt<.3 && this.splashId!==event.id) {
+      this.splashId=event.id;
+      const bus=this.positionedOutput({x,y,z},26,this.environmentOutput(),'equalpower');
+      this.voice(135,.94,{bus,volume:.16,slide:.25,sweep:.3});
+      this.noise(1.42,{bus,volume:.14,from:1750,to:120});
+    }
   }
   breaker(wash) {
     if (!this.ready) return;
