@@ -11,7 +11,7 @@ import { cameraLenses, sprayEye } from './flyover.mjs';
 import { wetSpray } from './bowl-paint.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, voyage, oilContact, WASH_AT, bowlLevel, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
+import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -151,6 +151,8 @@ export class Match {
     this.eventId = 0;
     // Items: transient pose and physics for objects that can be picked up.
     this.items = new Map();
+    this.looseSkims = [];
+    this.nextSkim = 0;
     this.wristMode = 'attached';
     this.bullets = [];
     // Chalk: strokes of points in the air, per seat; sent when they change.
@@ -511,6 +513,34 @@ export class Match {
     if (age >= 7.45) this.backwash = null;
   }
 
+  // Released decks coast on the water independently of incoming wave cargo.
+  stepLooseSkims(course) {
+    const age = course.wash.age;
+    this.looseSkims = this.looseSkims.filter(it => {
+      if (it.offshore ? this.tick >= it.expires : !bowlLevel(age)) return false;
+      const x = it.x + it.vx*DT, z = it.z + it.vz*DT;
+      if (it.offshore) {
+        if (Math.hypot(x,z) > this.half || it.y < 0) {
+          it.x = x;
+          it.z = z;
+        }
+        it.y = waterSurface(course,it.x,it.z,it.y);
+        it.vx *= .90;
+        it.vz *= .90;
+      } else {
+        if (Number.isFinite(bowlSurface(age,x,z))) {
+          it.x = x;
+          it.z = z;
+        } else {
+          it.vx = it.vz = 0;
+        }
+        const level = bowlSurface(age,it.x,it.z);
+        if (Number.isFinite(level)) it.y = level;
+      }
+      return true;
+    });
+  }
+
   // Resolve pickups and mounts first. Float the rest, then slow the spiral
   // at the grate so the decks settle just outside the paint and chalk.
   drainDrops(age) {
@@ -549,6 +579,7 @@ export class Match {
       if ((b.washed || b.bowlSeat != null) && b.rider < 0) sweep(b,true);
     }
     if (this.skim) sweep(this.skim,false);
+    for (const skim of this.looseSkims) if (!skim.offshore) sweep(skim,false);
     const wrist=this.items.get('bowl-wrist');
     if (wrist?.wearer < 0) sweep(wrist,false);
     for (const {id} of this.waveItems || []) {
@@ -815,7 +846,14 @@ export class Match {
     this.trampoline = mode === 'flying-heads' || !mat ? null : new Trampoline([],mat); // 🤸 (on the bare roof it is the mat sunk in the bowl's court: trampoline.mjs BOWL_TRAMPOLINE)
     this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
-    if (mode !== 'practice') this.skim = null;
+    if (mode !== 'practice') {
+      this.skim = null;
+      this.looseSkims.length = 0;
+      for (const s of this.seats) if (s) {
+        delete s.skimId;
+        delete s.skimCooldown;
+      }
+    }
     if (mode !== TRAINING && (mode !== 'practice' || this.soccer)) this.bikes = this.bikes.filter(b => !isRideBoard(b));
     this.waveChangedAt = this.tick;
     for (const s of this.seats.filter(Boolean)) {
@@ -2087,7 +2125,10 @@ export class Match {
     this.tick++;
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
-    const front = seaSeconds == null ? null : voyage(seaSeconds).wash;
+    const course = seaSeconds == null ? null : voyage(seaSeconds);
+    const front = course?.wash;
+    if (!course) this.looseSkims.length = 0;
+    else if (this.looseSkims.length) this.stepLooseSkims(course);
     if (seaSeconds != null && this.bowlPaint) {
       // Weather the marble once under the foam, never on reconnect.
       const {cycle: wash, age} = tide(seaSeconds-WASH_AT);
@@ -2164,6 +2205,8 @@ export class Match {
       }
       // Breath follows the room clock. A slow screen may send several strokes
       // at once, or none. Once sinking, only acknowledge the latest input.
+      if (s.skimCooldown && (!course || this.tick >= s.skimCooldown.until)) delete s.skimCooldown;
+      if (!course || !p.alive || !p.boat) delete s.skimId;
       const breath = this.slab?.ship && p.alive ? p.seaTicks || 0 : 0;
       if (breath >= SWIM_TICKS) commands = [commands.at(-1) || null];
       p.cooldown = Math.max(0, p.cooldown - 1);
@@ -2184,9 +2227,13 @@ export class Match {
         let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, freeWalk: s.last.freeWalk, buttons: 0, noInput: true };
         if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
         // 🛵 On foot, get on a free ride. Riding, leave it to move on its own.
-        const takeSkim = this.skim && p.swimming && !p.boat && p.alive &&
-          Math.abs(p.y-this.skim.y)<.9 && Math.hypot(p.x-this.skim.x,p.z-this.skim.z)<.85;
-        if (takeSkim) input = { ...input, bike:true };
+        let takeSkim;
+        if (course && p.swimming && !p.boat && p.alive) {
+          const nearby = it => (input.bike || s.skimCooldown?.id !== it.id) &&
+            Math.abs(p.y-it.y)<.9 && Math.hypot(p.x-it.x,p.z-it.z)<.85;
+          takeSkim = this.looseSkims.find(nearby) || (this.skim && nearby(this.skim) ? this.skim : null);
+          if (takeSkim) input = { ...input, bike:true };
+        }
         let board = null;
         if (input.bike && !p.bike && !(this.slab?.ship && (p.swimming || p.boat)) && !this.walls.some((b) => b.water)) {
           board = mountTarget(this.bikes, p, k => !k.owner || this.mayBoard?.(p.seat, k.owner), this.tick);
@@ -2207,7 +2254,27 @@ export class Match {
             // Each stroke in a batch starts with the same remaining breath.
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
             p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
-            if (takeSkim && p.boat) this.skim = null;
+            if (course && !before.boat && p.boat) {
+              // B can launch a fresh board. Only a nearby pickup consumes a loose one.
+              s.skimId = takeSkim?.id ?? `skimboard-ride-${++this.nextSkim}`;
+              if (takeSkim) {
+                if (takeSkim === this.skim) this.skim = null;
+                else this.looseSkims.splice(this.looseSkims.indexOf(takeSkim),1);
+              }
+            } else if (course && before.boat && !p.boat) {
+              if (p.alive && (p.leapt || p.swimming)) {
+                const id = s.skimId ?? `skimboard-ride-${++this.nextSkim}`;
+                const y = p.y - (p.swimming ? .48 : CFG.eyeHeight + .085);
+                const offshore = y < 0 || Math.hypot(p.x,p.z) > this.half;
+                // Keep the pickup delay on this connection, never on a reusable seat number.
+                s.skimCooldown = {id, until:this.tick + HZ};
+                if (this.looseSkims.length >= 2*MAX_PLAYERS) this.looseSkims.shift();
+                this.looseSkims.push({id, kind:'skimboard', holder:-1, spin:0,
+                  x:p.x, y, z:p.z, vx:p.vx, vz:p.vz, offshore,
+                  expires:this.tick + 30*HZ});
+              }
+              delete s.skimId;
+            }
             if ((this.stageScheme === 'practice' || this.stageScheme === TRAINING) && this.bowlPaint && p.alive && p.onGround && !before.onGround &&
                 !before.skyEntry && !p.bike && !p.balloon && before.vy < 0 &&
                 Math.abs(p.y - eyeHeightOf(p) - CLEAN_PAD.height) < .025 &&
@@ -3098,7 +3165,7 @@ export class Match {
       combos: this.seats.map((s) => (s?.combo ? [s.combo, s.pending] : 0)),
       drones: this.drones.filter((d) => d.alive).map((d) => ({ id: d.id, x: Math.round(d.x * 1000) / 1000, y: d.y, dir: d.dir })),
       rockets: this.rockets.map((r) => ({ ...r })),
-      items: [...this.items.values(), ...(this.skim ? [this.skim] : [])].map((it) => ({
+      items: [...this.items.values(), ...(this.skim ? [this.skim] : []), ...this.looseSkims].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' && (it.spent || it.thrownBy >= 0) ? {inFlight:true} : {}), ...(it.awayUntil ? { away: true } : {}),
         ...(it.kind === 'spraypaint' ? {sprayColor:it.sprayColor} : {}),
         ...(it.kind === 'spraypaint' && it.holder>=0 && it.sprayTip && this.tick-it.tipAt<10 ? {sprayTip:it.sprayTip} : {}),

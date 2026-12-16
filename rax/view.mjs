@@ -6251,9 +6251,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       sliceAt = -Infinity;
     }
     filmActors = filmSample?.actors;
-    const looseSkim = items?.find(it => it.kind === 'skimboard');
-    if (looseSkim) draw(skimboard ??= model(skimboardGeometry), looseSkim.x, looseSkim.y + .065,
-      looseSkim.z, Math.atan2(looseSkim.x,looseSkim.z) + Math.PI);
+    for (const looseSkim of items || []) if (looseSkim.kind === 'skimboard') {
+      draw(skimboard ??= model(skimboardGeometry), looseSkim.x, looseSkim.y + .065,
+        looseSkim.z, Math.atan2(looseSkim.x,looseSkim.z) + Math.PI);
+    }
     for (const it of items || []) if (it.kind === 'wrist' && it.wearer < 0 && !it.away) {
       const y = it.y + .18 + (reducedMotion?.matches ? 0 : .045 * Math.sin(worldTime * 3 + it.x));
       draw(foldedWrist, it.x, y, it.z, Math.atan2(eye.x-it.x, eye.z-it.z) + Math.PI);
