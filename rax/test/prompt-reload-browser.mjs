@@ -37,8 +37,9 @@ try {
   assert.equal(reloaded.status(), 200, 'rax.ac/prompt is the game with its prompt up');
   await up();
   assert.equal(new URL(page.url()).pathname, '/prompt');
-  await page.frame({ name: 'rax-prompt' }).waitForFunction(() => typeof window.back === 'function');
-  await page.frame({ name: 'rax-prompt' }).evaluate(() => back());
+  const prompt = await (await page.waitForSelector('iframe[name=rax-prompt]')).contentFrame();
+  await prompt.waitForFunction(() => typeof window.back === 'function');
+  await prompt.evaluate(() => back());
   await down();
   assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/?debug&smooth=0', 'leaving the prompt goes to the game\'s own address');
 

@@ -55,7 +55,11 @@ try {
   assert.ok(treble[1] < .02*treble[0]);
   for (const [before, , after] of mix) assert.ok(Math.abs(before - after) < .001);
   await page.waitForFunction(() => window.raxDebug().orbitMix === 0);
-  const playWidth = await page.evaluate(() => document.querySelector('#game').width);
+  const [playWidth, arenaMeshes] = await page.evaluate(() => {
+    const canvas = document.querySelector('#game');
+    return [canvas.width, canvas.raxStats.arenaMeshes];
+  });
+  assert.ok(arenaMeshes > 0);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.raxDebug().blueprint &&
     document.querySelector('canvas').raxStats.blueprint && window.raxSfx.paperDry.gain.value < .01);
@@ -70,11 +74,16 @@ try {
     return { draws, ticks, elapsed: performance.now() - start };
   });
   assert.ok(draws > 1 && draws >= ticks - 1, JSON.stringify({ draws, ticks, elapsed }));
-  if (backend !== 'canvas2d') assert.equal(await page.evaluate(() => document.querySelector('#game').width), 960);
+  if (backend !== 'canvas2d') {
+    const density = await page.evaluate(() => Number(new URL(document.querySelector('iframe[name=rax-prompt]').src).searchParams.get('density')));
+    assert.ok(density > 0);
+    assert.equal(await page.evaluate(() => document.querySelector('#game').width), Math.ceil(page.viewportSize().width / density));
+  }
   const stats = await page.evaluate(() => {
-    const { backend, glass } = document.querySelector('canvas').raxStats;
-    return { backend, glass, connected: window.rax.state().connected, audio: window.raxSfx.audio.state };
+    const { backend, glass, arenaMeshes } = document.querySelector('canvas').raxStats;
+    return { backend, glass, arenaMeshes, connected: window.rax.state().connected, audio: window.raxSfx.audio.state };
   });
+  assert.equal(stats.arenaMeshes, arenaMeshes, 'Esc should reuse the bowl built for play');
   assert.equal(stats.backend, backend);
   assert.equal(stats.connected, true);
   assert.equal(stats.audio, 'running');

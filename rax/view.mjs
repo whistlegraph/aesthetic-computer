@@ -1291,7 +1291,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let targetRinged = false;
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
-  let railMesh;
+  let railMesh, paperRail;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
   // 🌍 Per-block models, kept by block id ('here' is the one underfoot) and
   // rebuilt only when what they show changes.
@@ -5786,12 +5786,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
-        const rails = bowl && BARE_STAGE && !cuts?.length && !blueprint && !xr && projector.card && THIN > 0;
+        // Share the stonework across Escape. Only the rail changes width.
+        const rails = bowl && BARE_STAGE && !cuts?.length && !xr && projector.card && THIN > 0;
         const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : rails ? kind + ':rails' : kind;
         if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts, false, !rails));
         tileWall = (tileView || bowl) ? arenas.get(cutKind) : null;
         draw(arenas.get(cutKind));
-        if (rails) {
+        if (rails && blueprint) {
+          // Zero minimum pixel width keeps the original section. This mesh
+          // stays fixed so the projector can reuse it like the bowl.
+          paperRail ??= handrailMesh(model,MATERIAL.metal,tint)(eye,projector.forward,0);
+          draw(paperRail);
+        } else if (rails) {
           railMesh ??= handrailMesh(model,MATERIAL.metal,tint);
           // Cover a sample on both the wide layer and the final picture.
           const rows = (host.worldPixels?.far[1] || layoutHeight) * projector.stretch;
@@ -12489,6 +12495,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           return { id: o.id, x: p.x, z: p.z, boxes: p.geometry.boxes };
         }),
       frameGeometry: stats ? host.frameGeometry : undefined, triangles: host.scene.triangleCount, residentFaces: host.resident?.faces || 0, residentShapes: host.resident?.count || 0,
+      arenaMeshes: inspectScenery ? arenas.size : undefined,
       drawCalls: 1,
       qualityLevel, worldScale, screenPass: readingDisplay ? host.worldPixels : undefined,
       cpuMs: (section(-1), performance.now() - start), sectionMs: sectionNow, presentMs,
