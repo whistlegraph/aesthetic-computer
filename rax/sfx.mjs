@@ -910,6 +910,23 @@ export class Sfx {
       this.voice(hz, 1.65 + i*.15, { place, type:'sine', volume:.095/(1+i), at:.024 + i*.012 });
     }
   }
+  midlifeChime() {
+    if (!this.ready) return;
+    const a = this.audio, bus = this.environmentOutput();
+    // A short mechanical double strike and the longer brass overtone.
+    for (const [delay,hz,level,tail] of [[0,380,.09,.06],[.02,760,.045,.08],[.125,1245,.1,.55],[.125,1867,.04,.35]]) {
+      const note = a.createOscillator(), env = a.createGain(), t = a.currentTime+delay;
+      note.frequency.value = hz;
+      env.gain.setValueAtTime(0,t);
+      env.gain.linearRampToValueAtTime(level*MASTER,t+.006);
+      env.gain.exponentialRampToValueAtTime(.00001,t+tail);
+      note.connect(env).connect(bus);
+      note.onended = () => env.disconnect();
+      note.start(t);
+      note.stop(t+tail);
+    }
+  }
+
   waterCry(key, p) {
     if (p?.alive && p.reborn && p.skyEntry && this.ready)
       return this.seaHum(key, key === 'own' ? null : p, 1, p.y - CFG.eyeHeight, p);

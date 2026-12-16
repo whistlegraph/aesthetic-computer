@@ -1,3 +1,4 @@
+import { descent, drop as sinkSeconds, swim } from './midlife.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
 import { CUT, cutBox, addBox, cutsDone, rebuilt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
@@ -2208,7 +2209,13 @@ export class Match {
       if (s.skimCooldown && (!course || this.tick >= s.skimCooldown.until)) delete s.skimCooldown;
       if (!course || !p.alive || !p.boat) delete s.skimId;
       const breath = this.slab?.ship && p.alive ? p.seaTicks || 0 : 0;
-      if (breath >= SWIM_TICKS) commands = [commands.at(-1) || null];
+      if (p.midlife) {
+        const midlife = swim(p.midlife, commands.at(-1), 1/HZ);
+        const left = midlife.phase === 'sink' ? Math.ceil((sinkSeconds + midlife.y)*HZ - 1e-6)
+          : midlife.phase === 'return' ? 0 : 2;
+        p = { ...p, midlife, respawnAt:this.tick + Math.max(1,left) };
+      }
+      if (p.midlife || breath >= SWIM_TICKS) commands = [commands.at(-1) || null];
       p.cooldown = Math.max(0, p.cooldown - 1);
       let fire = false;
       // The football runs once per world tick. Keep the actual foot positions
@@ -2364,7 +2371,7 @@ export class Match {
           if (p.alive && this.slab?.ship && sinkPhase(p) >= 1) {
             // Count the fall without a street impact, replay or roof transfer.
             p = { ...p, fell:true, drowned:true, health:0, alive:false, vx:0, vy:0, vz:0,
-              respawnAt:this.tick + Math.round(.25 * HZ) };
+              midlife:descent(), respawnAt:this.tick + Math.round(sinkSeconds * HZ) };
             this.deaths.push({ seat:p.seat, attacker:-1, fell:true });
             s.deaths = (s.deaths || 0) + 1;
             s.last = {};

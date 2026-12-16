@@ -54,7 +54,7 @@ try {
     await page.keyboard.press('Backquote');
   }
   // Keep an overtopping wave out of this run.
-  const calm = Date.UTC(2026, 11, 13) + 45000;
+  const calm = Date.UTC(2026, 11, 13);
   room.match.now = () => calm;
   const portrait = async name => {
     const {width, height, data} = PNG.sync.read(await page.screenshot({path: `${out}/${name}.png`}));

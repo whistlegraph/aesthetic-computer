@@ -1,3 +1,4 @@
+import { drawMidlife } from './midlife-view.mjs';
 import { guestShot, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
@@ -5110,7 +5111,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // sinking, look down from above the spawn the room will give it.
     const crossing = ship && !blueprint && !xr && !orbit && !replaying && !camera &&
       !third && seat >= 0 && backend !== 'canvas2d' && me;
-    const rawSink = crossing ? sinkPhase(me) : 0;
+    const rawSink = crossing && !me.midlife ? sinkPhase(me) : 0;
     const returning = crossing && me.reborn && me.skyEntry;
     // Keep the wake moving even while the saved water frame dissolves.
     const flowing = crossing && (me.seaTicks || me.drowned || returning) && !reducedMotion?.matches;
@@ -5383,6 +5384,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
         contactLevel(eye),course,wave,waterMotion.particles);
       if (roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: [eye.x, eye.y-waterLevel, eye.z, 1],
         poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
+    }
+    // Dissolve the last ocean frame into the submerged concourse.
+    const depth = seat >= 0 && !xr && !replaying && !camera && me?.midlife;
+    if (depth || (seaMix && !returning && !me.drowned)) {
+      if (depth) seaLife = seaTime = null;
+      projector.frame();
+      host.resident?.begin();
+      drawMidlife(projector, depth || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches);
+      if (lensNow) Object.assign(lensNow, {
+        sx:projector.sx, sy:projector.sy, water:0, dof:0, blur:null,
+        flow:0, spray:null, crossing:depth ? 0 : seaMix,
+      });
+      if (host.present({clear:[.012,.082,.16,1],lens:lensNow,hudRuns:projector.hudRuns}) !== false) onSubmit?.();
+      return;
     }
     if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
     grade = blueprint ? '' : grade.trim();

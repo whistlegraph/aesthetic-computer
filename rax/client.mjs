@@ -1,3 +1,4 @@
+import { warning as swimWarning } from './midlife.mjs';
 import { commentVoice } from './comment-voice.mjs';
 import { promptLayer, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -204,7 +205,7 @@ window.addEventListener('pagehide', () => tellApp('cursor:hidden', false));
 let pointerAt = null, pagePointerOn = false;
 function tendPagePointer(painting = false) {
   const badge = !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
-  const on = !painting && sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
+  const on = !player?.midlife && !painting && sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
   const cursor = badge ? 'pointer' : on || painting ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
   if (on === pagePointerOn) return;
@@ -1610,6 +1611,7 @@ const playFootfall = (strike,wetStep) => {
   if (canSpray()) sfx.canRattle(strike.travel);
   if (!wetStep) sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
 };
+let swimChimed = false;
 const playVitals = (beat, inhale, bpm, innerPulse, monitor, panic) => sfx.vitals(beat, inhale, bpm, player && !innerPulse ? { x: player.x, y: player.y - .55, z: player.z } : null, monitor, panic);
 // 🪟 One window sounds (2026-12-05, @jeffrey: "resource sharing across multiple windows"): with four of the Mac app's open on one room, each ran the whole of the room's sound and the room was heard four times over. The windows of one origin share a lock (Web Locks); the one last focused takes it from whichever has it, and the rest are quiet with their sound's clock stopped. One that closes hands it to the next in line. (`?sound=all` or no Web Locks: every window sounds, as before.)
 let soundsHere = true, soundTurn = 0, soundQueued = null;
@@ -7570,6 +7572,12 @@ function step(now, xr) {
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     if (!sfx.fallScream(depth, 'own', null, -player.vy, !!player.swimming) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
+  const swim = seat >= 0 && player?.midlife;
+  if (!swim) swimChimed = false;
+  if (swim?.phase === 'sink' && swim.y <= -swimWarning && !swimChimed) {
+    swimChimed = true;
+    sfx.midlifeChime();
+  }
   sfx.otherFalls(sheetOpen && fallsHere ? snapshot?.players : null, seat, TOWER_DROP, fallSlab?.ship);
   sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
   voxFrame(now);
@@ -8293,6 +8301,13 @@ function step(now, xr) {
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
+    if (player?.midlife) {
+      // Only direct strokes count here. In particular, discard any tap path
+      // or chalk trail still heading across the bowl.
+      const steering = !typing() && !dock && !xr && sheetOpen && !document.hidden;
+      c.fwd = steering ? clamp(keyFwd + Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')) + gamepad.fwd + pad.fwd,-1,1) : 0;
+      c.right = steering ? clamp(keyRight + Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + gamepad.right + pad.right,-1,1) : 0;
+    }
     pending.push(c);
     if (carrying) {
       held = { ...move(held, c, solids(), 0, fixedBoxes(), flat(), openEdges(), half()), walk: held.walk, until: held.until };

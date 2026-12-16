@@ -120,7 +120,7 @@ test('the sea pulls an idle player straight under without crouching', () => {
 test('one drowning, a short hold in the light, then a new life above the bowl', () => {
   const match = new Match();
   // Keep an overtopping wave from turning the landing into a swim.
-  match.now = () => Date.UTC(2026, 11, 13) + 45000;
+  match.now = () => Date.UTC(2026, 11, 13);
   match.half = STAGE_HALF;
   match.setWalls(walls);
   const seat = match.join(), s = match.seats[seat];
@@ -175,7 +175,7 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
 
 test('the plunge stays on time with stalled and batched input', () => {
   const match = new Match();
-  match.now = () => Date.UTC(2026, 11, 13) + 45000;
+  match.now = () => Date.UTC(2026, 11, 13);
   match.half = STAGE_HALF;
   match.setWalls(walls);
   const seat = match.join(), s = match.seats[seat];
