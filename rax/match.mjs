@@ -431,11 +431,11 @@ export class Match {
     });
   }
 
-  // Alternate chalk and spray paint. Only replace loose gear of the incoming kind.
+  // Raxball gets fresh cans every wave. Other courts alternate chalk and paint.
   washAshore(cycle, seconds) {
-    const chalk = cycle % 2 === 0;
+    const chalk = !this.soccer && cycle % 2 === 0;
     const kind = chalk ? 'chalk' : 'spraypaint';
-    const cargo = (this.waveItems || []).filter(o => o.item !== kind || this.items.get(o.id)?.holder >= 0);
+    const cargo = (this.waveItems || []).filter(o => (!this.soccer && o.item !== kind) || this.items.get(o.id)?.holder >= 0);
     const angle = Math.PI + voyage(seconds).wash.angle + .35*Math.sin(cycle*2.4);
     const drops = [];
     // Replace loose decks each wave. Riders keep theirs.
@@ -451,13 +451,10 @@ export class Match {
       const rack = rackFor(STAGE);
       const pickup = rack[((cycle % rack.length) + rack.length) % rack.length];
       const id = 'house-surf-' + cycle, a = angle + Math.PI/2, radius = 5;
-      const held = (this.waveItems || []).filter(o => this.items.get(o.id)?.holder >= 0);
-      this.waveItems = [...held, {...pickup, id, shelf:0, x:Math.sin(a)*radius, z:Math.cos(a)*radius}];
-      this.backwash = [...drops, {id, a, radius, lane:1}];
-      this.onWaveItems?.(this.waveItems);
-      return;
+      cargo.push({...pickup, id, shelf:0, x:Math.sin(a)*radius, z:Math.cos(a)*radius});
+      drops.push({id, a, radius, lane:1});
     }
-    const batch = chalk ? chalkFor(STAGE) : waveSprays(cycle, cargo);
+    const batch = chalk ? chalkFor(STAGE) : waveSprays(this.soccer ? 2*cycle : cycle, cargo);
     const start = chalk ? (cycle / 2 * 3) % batch.length : 0;
     for (const lane of [-1, 0, 1]) {
       const a = angle + lane*.62 + (chalk ? Math.PI : 0);

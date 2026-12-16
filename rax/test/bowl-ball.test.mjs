@@ -71,7 +71,11 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     const pickup=match.items.get('house-surf-0');
     assert.equal(pickup.kind,'shoot');
     assert.ok(pickup.drifting);
-    assert.equal(match.waveItems.length,1);
+    const cans = () => [...match.items.values()].filter(o=>o.kind==='spraypaint');
+    assert.equal(cans().length,3);
+    assert.equal(new Set(cans().map(o=>o.sprayColor)).size,3);
+    assert.ok(cans().every(o=>o.drifting));
+    const [saved, loose] = cans();
     clock=dry+60000;
     match.step();
     const board=match.bikes.find(b=>b.washed);
@@ -82,9 +86,14 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     assert.equal(board.rider,seat);
     assert.equal(match.seats[seat].player.monowheel?.type,'skateboard');
     const {SEA_PERIOD}=await import('../bowl-ship.mjs');
+    saved.holder=match.join();
     pickup.holder=seat;
     clock+=SEA_PERIOD*1000;
     match.step();
+    assert.equal(match.items.get(saved.id),saved);
+    assert.ok(!match.items.has(loose.id));
+    assert.equal(cans().length,4);
+    assert.equal(new Set(cans().map(o=>o.sprayColor)).size,4);
     assert.equal(match.items.get(pickup.id),pickup);
     assert.ok(match.items.get('house-surf-1')?.auto);
     clock+=SEA_PERIOD*1000;
