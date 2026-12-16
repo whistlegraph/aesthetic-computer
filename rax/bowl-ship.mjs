@@ -18,17 +18,18 @@ export function voyage(seconds) {
     offset:distance%(20*Math.PI), crestOffset:distance%32, ...adrift(seconds-epoch)};
 }
 const RAD=Math.PI/180;
-export const SEA_PERIOD = 60;
+const FLOOD_AT = 9;
 // Successive breakers sweep the whole compass, independently of the
 // route. Keep each front fixed in sea space while the tub turns under it.
-const bearingStep = Math.PI*(3-Math.sqrt(5));
+const bearingStep = -Math.PI*(3-Math.sqrt(5));
 const incoming = cycle => (cycle*bearingStep)%(2*Math.PI);
 export const WASH_AT = 10;
 export const FULL_AT = 12, DRAIN_AT = FULL_AT + 30, WASH_END = 58;
+export const SEA_PERIOD = WASH_END + 150 - FLOOD_AT;
 export const DYE_AT = FULL_AT + .15, DYE_X = 10.3;
 const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 // Once the front has crossed the court, hold a pool until the drain catches up.
-export const bowlLevel = age => 2.55*smooth((age-9)/(FULL_AT-9))*retained(age);
+export const bowlLevel = age => 2.55*smooth((age-FLOOD_AT)/(FULL_AT-FLOOD_AT))*retained(age);
 export const washRadius = age => WALK.outer * Math.min(1,Math.max(0,(WASH_END-age)/8))**.78;
 export const drainStrength = age => smooth((age-DRAIN_AT)/5)*smooth((WASH_END-age)/2);
 // A finite vortex core. Radial force balance gives v²/r = g dh/dr,

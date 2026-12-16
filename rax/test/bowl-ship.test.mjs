@@ -60,7 +60,7 @@ test('the ship sails on a shared great circle and floats a swimmer alongside', (
 });
 
 test('the bowl is its own raft: it turns, drifts and heaves by the clock alone, and the sea and sky turn the other way', () => {
-  const t = Date.UTC(2026, 11, 14) / 1000, a = voyage(t), b = voyage(t + 60);
+  const t = Date.UTC(2026, 11, 13) / 1000 + SEA_PERIOD, a = voyage(t), b = voyage(t + SEA_PERIOD);
   assert.deepEqual(voyage(t), a, 'two eyes at one moment see one raft');
   assert.notEqual(a.spin, b.spin); assert.notDeepEqual(a.drift, b.drift);
   assert.ok(Math.abs(a.heave) < 1 && bowBearing(a) >= 0 && bowBearing(a) < 360);

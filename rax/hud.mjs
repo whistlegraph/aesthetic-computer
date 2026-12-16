@@ -335,13 +335,13 @@ const KEY_CONTROLS = {
 // Show the action before the first press. hintSpans maps RT to a stickless pad's use button.
 export function serveHint(input) {
   if (input === 'pad') return '[RT] serve RAX BALL';
-  if (input === 'keys') return '{O} or {/} serve RAX BALL';
+  if (input === 'keys') return '{F}, {O} or {/} serve RAX BALL';
   return null;
 }
 
 function controlAction(key, c) {
   if (c.disabled) return null;
-  if (c.soccer && !c.docked && !c.panel && (key === 'o' || key === '/' || key === 'RT')) return 'serve';
+  if (c.soccer && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT')) return 'serve';
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';

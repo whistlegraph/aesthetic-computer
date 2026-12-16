@@ -31,7 +31,7 @@ The title owns the controller. A or Enter opens login. B or Backspace returns fr
 | Pull camera back | Wheel down past 1× | Y + left stick down | Pinch together |
 | Bring camera in | Wheel up | Y + left stick up | Spread fingers |
 | Drop equipment | X | X | No dedicated gesture |
-| Serve RAX BALL at the R stone | O or / | RT | No dedicated gesture |
+| Serve RAX BALL at the R stone | F, O or / | RT | No dedicated gesture |
 | Change between body and free drone when eligible | Q or hold Y | Hold Y for 0.7 s and release | No dedicated gesture |
 
 A player who pulls the camera back still controls the body. A free drone moves independently.
@@ -251,7 +251,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| O or / | press | Serve RAX BALL beside the ready R stone. In chat, these keys type text. |
+| F, O or / | press | Serve RAX BALL beside the ready R stone. In chat, these keys type text. |
 | M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
 | Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |

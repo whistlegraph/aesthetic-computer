@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 
+const dry = Date.UTC(2026,11,13);
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { createBowlSoccer, SERVE, GOAL, insideSocket, atServe } = await import('../bowl-soccer.mjs');
@@ -15,7 +16,7 @@ if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
 test('a kick climbs the bank, rolls back and floats through a wash', () => {
   let time = 0, players = [{x:2.5,y:CFG.eyeHeight,z:-4,vx:9,vz:0}];
-  const sim = createBowlBall({now:()=>time, ballBodies:()=>players});
+  const sim = createBowlBall({now:()=>dry+time, ballBodies:()=>players});
   const b = sim.ball;
   sim.step();
   assert.ok(sim.kicked && b.vy > 0);
@@ -60,6 +61,23 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     assert.equal(match.onWaveItems,undefined);
     const court = [...match.items.values()].filter(o => Math.hypot(o.x,o.z) <= STAGE_HALF);
     assert.equal(court.length, 0);
+    let clock=dry+9900;
+    match.now=()=>clock;
+    match.lastWash=null;
+    match.step();
+    clock+=200;
+    match.step();
+    assert.ok(match.bikes.some(b=>b.id==='skateboard-wave-0'));
+    assert.equal(match.waveItems,undefined);
+    clock=dry+60000;
+    match.step();
+    const board=match.bikes.find(b=>b.washed);
+    const seat=match.join();
+    Object.assign(match.seats[seat].player,{x:board.x,y:CFG.eyeHeight,z:board.z,vx:1,vy:0,vz:0,onGround:true,skyEntry:false,swimming:false});
+    match.input(seat,[{seq:1,yaw:0,pitch:0,fwd:1,right:0,bike:true,buttons:0}]);
+    match.step();
+    assert.equal(board.rider,seat);
+    assert.equal(match.seats[seat].player.monowheel?.type,'skateboard');
   } finally {
     ws?.close();
     await app.close();
@@ -68,7 +86,7 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
 
 test('a nearby player releases one ball, a kick up the wall scores and the same stone returns it', () => {
   let bodies = [];
-  const game = createBowlSoccer({now:()=>0, ballBodies:()=>bodies});
+  const game = createBowlSoccer({now:()=>dry, ballBodies:()=>bodies});
   const player = {x:-10.2,z:SERVE.z,y:CFG.eyeHeight,alive:true};
   const b = game.ball;
   assert.equal(game.open({...player,alive:false}),false);
@@ -137,7 +155,7 @@ test('a nearby player releases one ball, a kick up the wall scores and the same 
 
 test('each serve starts a new race and only the final kick wins', () => {
   let bodies = [];
-  const game = createBowlSoccer({now:()=>0, ballBodies:()=>bodies});
+  const game = createBowlSoccer({now:()=>dry, ballBodies:()=>bodies});
   const advance = phase => {
     for (let i=0; i<360 && game.panels.phase !== phase; i++) game.step();
     assert.equal(game.panels.phase, phase);

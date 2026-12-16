@@ -438,14 +438,16 @@ export class Match {
     const cargo = (this.waveItems || []).filter(o => o.item !== kind || this.items.get(o.id)?.holder >= 0);
     const angle = Math.PI + voyage(seconds).wash.angle + .35*Math.sin(cycle*2.4);
     const drops = [];
-    // Keep the spectator deck on its own path, opposite the chalk.
-    if (chalk) this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
-    if (chalk && !this.count) {
+    // Replace loose decks each wave. Riders keep theirs.
+    this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
+    {
+      const bearing = chalk ? angle : angle + Math.PI;
       const id = `skateboard-wave-${cycle}`, radius = 4.5 + 1.2*Math.sin(cycle);
-      const home = {x:Math.sin(angle)*radius, z:Math.cos(angle)*radius, y:CFG.eyeHeight, yaw:angle*180/Math.PI + 90};
+      const home = {x:Math.sin(bearing)*radius, z:Math.cos(bearing)*radius, y:CFG.eyeHeight, yaw:bearing*180/Math.PI + 90};
       this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999, washed:true});
-      drops.push({id, a:angle, radius, lane:0, board:true});
+      drops.push({id, a:bearing, radius, lane:0, board:true});
     }
+    if (this.soccer && !this.onWaveItems) { this.backwash = drops; return; }
     const batch = chalk ? chalkFor(STAGE) : waveSprays(cycle, cargo);
     const start = chalk ? (cycle / 2 * 3) % batch.length : 0;
     for (const lane of [-1, 0, 1]) {
@@ -1837,7 +1839,6 @@ export class Match {
     if (this.soccer && this.stageScheme === 'practice') return;
     if (!BARE_STAGE || !PLAIN_ROOF || (this.stageScheme !== 'practice' && this.stageScheme !== TRAINING)) return;
     if (this.bikes.some(b => b.bowlSeat === seat)) return;
-    this.bikes = this.bikes.filter(b => !b.washed);
     const {x, z, yaw} = spawnPoint(seat, this.half);
     const f = direction(yaw);
     const home = {x:x + 2.55*f.x + .85*f.z, z:z + 2.55*f.z - .85*f.x, y:CFG.eyeHeight, yaw};
@@ -2043,7 +2044,7 @@ export class Match {
       if (this.lastWash != null && wash > this.lastWash) {
         this.cleanBowl({ wave: true });
         if (this.stageScheme === 'practice') {
-          if (this.onWaveItems) this.washAshore(wash, seaSeconds-age);
+          if (this.soccer || this.onWaveItems) this.washAshore(wash, seaSeconds-age);
           this.washWrist(seaSeconds-age);
         }
       }

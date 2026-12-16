@@ -5391,7 +5391,7 @@ document.addEventListener('keydown', (e) => {
     if (!radial.open && !chalkMode) openSay();
     return;
   }
-  if ((e.key === '/' || e.code === 'KeyO') && !e.repeat && !e.altKey && !e.metaKey &&
+  if ((e.key === '/' || e.code === 'KeyO' || e.code === 'KeyF') && !e.repeat && !e.altKey && !e.metaKey &&
       !e.ctrlKey && !e.isComposing && pressSoccerPanel()) { e.preventDefault(); return; }
   if (prompt.open && radial.open && e.key.length === 1) radial.close();
   if (prompt.key(e)) {

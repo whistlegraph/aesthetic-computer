@@ -9,8 +9,10 @@ import { model } from '../paint.mjs';
 import { drainBell } from '../water-sfx.mjs';
 import { Sfx } from '../sfx.mjs';
 
-test('a minute brings one new CSS ink and thirty seconds of full depth', () => {
-  assert.equal(SEA_PERIOD,60);
+test('each wave brings one new CSS ink and thirty seconds of full depth', () => {
+  assert.equal(bowlLevel(WASH_END),0);
+  assert.equal(bowlLevel(WASH_END+150-SEA_PERIOD),0);
+  assert.ok(bowlLevel(WASH_END+150.01-SEA_PERIOD)>0);
   assert.equal(DRAIN_AT-FULL_AT,30);
   assert.equal(new Set(poolInks.map(([name])=>name)).size,12);
   const t = Date.UTC(2026,11,13)/1000;

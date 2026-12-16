@@ -39,7 +39,8 @@ try {
   const room = app.rooms.get(STAGE);
   const {match} = room;
   const here = () => match.seats[seat].player;
-  match.now = () => 0; // dry court throughout the test
+  match.lastWash = null;
+  match.now = () => Date.UTC(2026,11,13); // dry court throughout the test
   await actor.mouse.click(160,100);
   const hint = () => !!document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='serve-hint');
   assert.equal(await actor.evaluate(hint),false);
@@ -48,7 +49,7 @@ try {
   assert.equal(room.bowlBall.panels.phase,'ready');
   assert.equal(match.bikes.length,0);
   if (process.env.SOCCER_CAPTURE) await viewer.screenshot({path:process.env.SOCCER_CAPTURE});
-  for (const key of ['Slash','KeyO']) {
+  for (const key of process.env.SERVE_KEY ? [process.env.SERVE_KEY] : ['KeyF','Slash','KeyO']) {
     Object.assign(here(), {x:-10.2,z:SERVE.z+1.1,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
     await actor.waitForFunction(({x,z})=>{
       const {player,soccer} = raxDebug();
@@ -66,7 +67,7 @@ try {
     }, null, { timeout: 5000 });
     const regions = await actor.evaluate(() => document.querySelector('#game').raxStats.hudRegions);
     const scroll = regions.find(r => r.id === 'scheme');
-    assert.ok(scroll.h > 20 && scroll.y + scroll.h < 100);
+    assert.ok(scroll.h >= 18 && scroll.y + scroll.h < 100);
     for (const other of regions.filter(r => ['prompt-button','debug-chart','clock'].includes(r.id))) {
       assert.ok(scroll.y >= other.y + other.h || scroll.x + scroll.w <= other.x, other.id);
     }

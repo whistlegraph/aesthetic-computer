@@ -131,8 +131,20 @@ test('walk on, paint only reachable marble, release, wash and drop',()=>{
   assert.ok(!can.sprayTip);
 });
 
-test('once a minute the incoming crest towers above the lip',()=>{
-  assert.equal(SEA_PERIOD,60);
+test('every wave brings a skateboard to occupied bowls and preserves riders',()=>{
+  const m=new Match();
+  const seat=m.join();
+  m.washAshore(1,SEA_PERIOD);
+  const deck=m.bikes.find(b=>b.washed);
+  assert.ok(deck);
+  deck.rider=seat;
+  m.washAshore(2,2*SEA_PERIOD);
+  m.washAshore(3,3*SEA_PERIOD);
+  assert.deepEqual(m.bikes.filter(b=>b.washed).map(b=>b.id),[deck.id,'skateboard-wave-3']);
+  assert.equal(deck.rider,seat);
+});
+
+test('the incoming crest towers above the lip',()=>{
   assert.ok(breaker(4,0).height>13);
 });
 
