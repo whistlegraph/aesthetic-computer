@@ -17,13 +17,15 @@ const eyes = [12, 20, 32].map(n => model(pen => drawGuestEye(pen, n)));
 const draw = Projector.prototype.draw;
 let calls, shirt;
 const shirtKey = keyOf('fn:shirtqr:225');
+const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', location.href));
 Projector.prototype.draw = function (mesh, x, y, z, yaw, pitch, ...rest) {
   if (mesh.posed && skinOf(mesh)) {
-    const skin = skinOf(mesh), uv = [];
+    const skin = skinOf(mesh), uv = [], front = [];
     for (let i = 0; i < skin.length; i += SKIN_FLOATS) {
+      if (skin[i] === butterflyKey) front.push(...skin.subarray(i + 1, i + SKIN_FLOATS));
       if (skin[i] === shirtKey) uv.push(...skin.subarray(i + 1, i + SKIN_FLOATS));
     }
-    shirt = { faces: mesh.length / 18, uv };
+    shirt = { faces: mesh.length / 18, uv, front };
   }
   if (eyes.some(eye => eye.length === mesh.length && eye.every((v,i) => v === mesh[i])))
     calls.push({ x, y, z, yaw, pitch, viewerZ: this.eye.z });
@@ -132,11 +134,12 @@ try {
   }), [], 'no extra eyes when reflections are off');
 
   const printed = await page.evaluate(() => shirtSample('jeffrey', 0, false));
+  assert.ok(printed.front.length && printed.front.every(n => n >= 0 && n <= 1));
   assert.ok(printed.uv.length && printed.uv.every(n => n >= 0 && n <= 1));
   assert.deepEqual(await page.evaluate(() => shirtSample('jeffrey', -54, true)), printed,
     'LIVE keeps the same QR mapping when the host looks down');
-  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, true)), { faces: printed.faces, uv: [] });
-  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, false)), { faces: printed.faces, uv: [] },
+  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, true)), { faces: printed.faces, uv: [], front: [] });
+  assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, false)), { faces: printed.faces, uv: [], front: [] },
     'same geometry, no print for a matching display name, seat and palette');
   const [first, third, other, pause] = await page.evaluate(() =>
     [captionSample(true), captionSample(false), captionSample(true, 1), captionSample(true, 0, .5)]);

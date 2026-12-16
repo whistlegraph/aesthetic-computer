@@ -125,6 +125,7 @@ const assets = new Map([
   ['/robots.txt', ['meta/robots.txt', 'text/plain; charset=utf-8']],
   ['/sitemap.xml', ['meta/sitemap.xml', 'application/xml']],
   ['/llms.txt', ['meta/llms.txt', 'text/plain; charset=utf-8']],
+  ['/whistlegraph-butterfly.png', ['whistlegraph-butterfly.png', 'image/png']],
   ['/favicon.png', ['meta/favicon.png', 'image/png']],
   ['/favicon.ico', ['meta/favicon.png', 'image/png']],
   ['/apple-touch-icon.png', ['meta/apple-touch-icon.png', 'image/png']],

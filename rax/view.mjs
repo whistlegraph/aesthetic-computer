@@ -749,6 +749,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: DYE_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const shirtKey = keyOf('fn:shirtqr:225');
+  // Jeffrey's Butterfly Cosplayer drawing, from pop/hellsine/assets/whistlegraph-butterfly.png.
+  const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', import.meta.url));
   if (inviteCode) textures.register('shirtqr', shirtCode(inviteCode));
   let backPatchInk;
   // Older broadcast clients inject a second surface for the same code.
@@ -2065,23 +2067,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
     fl.made.posed = true; // (🎞️ written over each frame: a recorder weighs it again every draw, export/recorder.mjs)
     wearAll(fl.made, MATERIAL.cloth, 0.5);
     if (printed) {
-      // Set UVs once, before posing. Only rear trunk faces between the
-      // hips and shoulders change material. They keep their exact joints.
+      // Bind both prints to the rest pose so they follow the same cloth through a bend.
       const skin = skinOf(fl.made);
       fl.print = [];
-      const back = id => id >= 0 && id < TRUNK_COUNT && TRUNK_REST[3*id+2] <= 1e-5 &&
+      const onShirt = id => id >= 0 && id < TRUNK_COUNT &&
         Math.abs(TRUNK_REST[3*id+1] - SHIRT.center) <= SHIRT.width / 2;
       for (let i = 0; i < ids.length; i += 3) {
-        if (!back(ids[i]) || !back(ids[i+1]) || !back(ids[i+2])) continue;
+        if (!onShirt(ids[i]) || !onShirt(ids[i+1]) || !onShirt(ids[i+2])) continue;
+        const a = TRUNK_REST[3*ids[i]+2], b = TRUNK_REST[3*ids[i+1]+2], c = TRUNK_REST[3*ids[i+2]+2];
+        const front = Math.min(a, b, c) >= -1e-5;
+        if (!front && Math.max(a, b, c) > 1e-5) continue;
         const s = i / 3 * SKIN_FLOATS;
-        skin[s] = shirtKey;
+        skin[s] = front ? butterflyKey : shirtKey;
         for (let k = 0; k < 3; k++) {
           const j = 3 * ids[i+k];
           // The shoulders can extend beyond the print. Keep the fabric
           // colour at the edge instead of wrapping the texture.
-          skin[s+1+2*k] = clamp(.5 - TRUNK_REST[j] / SHIRT.width, 0, 1);
+          skin[s+1+2*k] = clamp(.5 + (front ? 1 : -1) * TRUNK_REST[j] / SHIRT.width, 0, 1);
           skin[s+2+2*k] = .5 + (SHIRT.center - TRUNK_REST[j+1]) / SHIRT.width;
-          fl.print.push((i+k)*6 + 3);
+          if (!front) fl.print.push((i+k)*6 + 3);
         }
       }
     }
@@ -2530,17 +2534,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🎯 Damage numbers off a struck target: they rise and fade (match.mjs strike).
   const pops = [];
   const POP_MS = 900;
-  // Eyes: two dark patches on the face, shifted by where the player looks
-  // (dx, dy in metres) and squeezed shut to h. Cached by quantized state.
+  // Keep the sockets fixed on the face. Cache pupil positions in seven steps per axis.
   const eyeModels = new Map();
   function eyes(dx, dy, h, mouth) {
-    const key = `${Math.round(dx * 100)}|${Math.round(dy * 100)}|${Math.round(h * 100)}|${mouth}`;
+    const xStep = Math.round(clamp(dx, -1, 1) * 3), yStep = Math.round(clamp(dy, -1, 1) * 3);
+    const key = `${xStep}|${yStep}|${h}|${mouth}`;
     let m = eyeModels.get(key);
     if (!m) {
       if (eyeModels.size > 200) eyeModels.clear();
       m = model(({ rect }) => {
-        rect(-0.14 + dx, 1.59 + dy + (0.07 - h) / 2, 0.19, 0.09, h, INK);
-        rect(0.05 + dx, 1.59 + dy + (0.07 - h) / 2, 0.19, 0.09, h, INK);
+        const bottom = 1.59 + (.07 - h) / 2;
+        for (const left of [-.14, .05]) {
+          rect(left, bottom, .19, .09, h, INK);
+          if (h > .012) {
+            const size = Math.min(.032, h - .008);
+            const x = left + (.09 - size) / 2 + xStep / 3 * ((.09 - size) / 2 - .004);
+            const y = bottom + (h - size) / 2 + yStep / 3 * ((h - size) / 2 - .004);
+            rect(x, y, .192, size, size, 0xffffff);
+          }
+        }
         if (mouth >= 0) {
           const gape = .014 + .019 * mouth, width = .124 - .007 * mouth;
           rect(-width/2, 1.537-gape, .19, width, gape, 0x321d30);
@@ -2575,14 +2587,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
   let eyeAim = null; // (where the free mouse's brackets are on the picture, -1 to 1 across and up, or null: render sets it)
   function eyeFor(p, i, now, faceState) {
-    const pitched = ((p.pitch || 0) + headNod(p) * 180 / Math.PI) / 60;
+    const pitched = ((p.lookPitch ?? p.pitch ?? 0) + headNod(p) * 180 / Math.PI) / 40;
     // 👀 With the mouse free your own pupils follow the brackets (2026-12-12, @jeffrey: "when moving cursors in cursor drag mode can ur avatars pupils move … according to that position"): seen in a mirror, on the glass and in the corner's face.
     const own = faceState && i === faceState.seat, aim = own && eyeAim;
-    const dy = Math.max(-1, Math.min(1, pitched + (aim ? aim.y : 0))) * 0.045;
-    const dx = aim ? aim.x * 0.035 : own ? Math.max(-1, Math.min(1, (faceState.turn || 0) * 1.4)) * 0.035 : 0;
+    const dy = pitched + (aim ? aim.y : 0);
+    const turn = wrapRad(((p.lookYaw ?? p.yaw) - p.yaw) * Math.PI / 180);
+    const dx = aim ? -aim.x : turn / (Math.PI / 4) - (own ? (faceState.turn || 0) * 1.4 : 0);
     const hurt = faceState && i === faceState.seat && (now - faceState.hurtAt) < 600;
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
-    return eyes(-dx, dy, h, p.episodeRole ? (p.mouth || 0) : -1);
+    return eyes(dx, dy, h, p.episodeRole ? (p.mouth || 0) : -1);
   }
   const metalSkins = new WeakMap();
   const objectModels = new WeakMap(),
