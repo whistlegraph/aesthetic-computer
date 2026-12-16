@@ -85,6 +85,7 @@ test('the gold eye and guest camera agree on the player, rim and empty bowl', ()
   }
   assert.ok(guestShot('chase', { ...player, z: -10 }, 0, half).y > 5);
   const overview = guestShot('overview', player, 0, half);
+  assert.deepEqual(guestShot('overview', null, 0, half), overview, 'overview works with no players');
   // Project every point on the rim into the camera's narrower field.
   const pitch = overview.pitch * Math.PI / 180;
   for (let i = 0; i < 96; i++) {

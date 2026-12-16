@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { smallWidth } from '../paint.mjs';
+import { guestViewHint } from '../hud.mjs';
 
 const probe = `
 import { createView } from './view.mjs';
@@ -34,14 +36,16 @@ window.frame = async ({stats, peer, extra}) => {
   return {grid, hudRegions, zoomStage, scanStrokes, handle:hit('handle','handleHit'), prompt:hit('prompt-button','cornerHit')};
 };
 // A view over four overlapping players, from the bowl and its outer walk.
-window.crowd = async outside => {
+window.crowd = async (outside, paper = false) => {
   const me = {...spawn(0), alive:true, x:outside ? STAGE_HALF+.4 : STAGE_HALF-.1,
     y:5.8, z:4, yaw:237, pitch:-8};
   const players = [me, ...[[8,-1],[-4,0],[4,0],[5,2]].map(([x,z],i) =>
     ({...spawn(i+1),x,y:1.7,z,alive:true,onGround:true}))];
   const members = ['local','violet','marigold','olive','periwinkle'].map((handle,seat)=>({seat,handle,country:'US'}));
   return frame({stats:false, extra:{roomKey:STAGE, stageScheme:'practice', half:STAGE_HALF, roof:true,
-    third:false, me, players, members, self:members[0], worldPosition:me}});
+    third:false, me, players, members, self:members[0], worldPosition:me,
+    ...(paper && { bare:true, blueprint:true, self:null, members:[],
+      tagMembers:[members[0],members[1],{seat:2,name:"guest_2"},members[4]] })}});
 };`;
 const dir = await mkdtemp(join(tmpdir(),'rax-hud-layout-'));
 const app = createRaxServer({stateDir:dir, guests:true, listHandles:async()=>[]});
@@ -60,6 +64,15 @@ try {
   await page.waitForFunction(() => window.frame);
   for (const [width,height] of [[465,388],[320,520],[880,460],[392,300]]) {
     await page.setViewportSize({width,height});
+    for (const input of ['keys', 'touch', 'pad']) {
+      const { grid, hudRegions } = await page.evaluate(extra => frame({ stats:false, extra }), {
+        watchOnly:true, guestHint:guestViewHint(input), input, me:null, seat:-1, face:null,
+        self:{seat:-1, name:'eye'}, members:[], third:false, legend:false,
+      });
+      const hint = hudRegions.find(r => r.id === 'guest-view');
+      assert.ok(hint && hint.x >= 0 && hint.y >= 0 && hint.x + hint.w <= grid.width &&
+        hint.y + hint.h <= grid.height, JSON.stringify({ width, height, input, hint }));
+    }
     // Measure the whole reserved line, including the cursor's overhang.
     const reconnect = async outageAge => {
       const {hudRegions} = await page.evaluate(state => frame(state), {
@@ -131,6 +144,12 @@ try {
         assert(t.x>=r.x+r.w || r.x>=t.x+t.w || t.y>=r.y+r.h || r.y>=t.y+t.h, JSON.stringify({t,r}));
     }
   }
+  const paper = await page.evaluate(() => crowd(false,true));
+  const tags = paper.hudRegions.filter(r=>r.id==='player-name');
+  assert.deepEqual(tags.map(t=>t.w).sort(), ['@violet','@periwinkle'].map(h=>smallWidth(h)+2).sort());
+  assert.ok(tags.every(t=>t.h===11));
+  assert.ok(!paper.hudRegions.some(r=>r.id==='handle'));
+  if (process.env.RAX_HUD_CAPTURE) await page.screenshot({path:process.env.RAX_HUD_CAPTURE+'-wire.png'});
   assert.deepEqual(errors,[]);
   console.log('Rax HUD stays clear across resize, peer, distance, caption, debug and touch changes.');
 } finally {

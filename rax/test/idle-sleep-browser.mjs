@@ -58,6 +58,40 @@ try {
   await page.waitForTimeout(6000);
   assert.equal(await frame.evaluate(() => window.raxSleep.slept), false, 'an open world never sleeps');
   assert.ok(await draws(1000) >= 2, 'and keeps drawing');
+  // In a desktop split, keyboard focus may belong to another app even
+  // though the entire prompt is visible. Test both the preview and Esc.
+  await page.addInitScript(() => { if (window === top) window.acElectron = { isElectron:true }; });
+  await page.goto(base + '/host');
+  await page.waitForFunction(() => window.hello >= 1);
+  const embedded = page.frames().find(f => f.url().includes('embed=prompt'));
+  const checkApp = async () => {
+    await page.evaluate(() => acRaxSheet.windowFocus(false));
+    await embedded.waitForFunction(() => raxWatch().resting && !raxWatch().hidden && !raxWatch().sheetOpen);
+    const pace = await embedded.evaluate(async () => {
+      const game = document.querySelector('#game'), start = performance.now();
+      let seen = game.raxStats, ticks = 0, frames = 0;
+      do {
+        await new Promise(requestAnimationFrame);
+        ticks++;
+        if (seen !== game.raxStats) { frames++; seen = game.raxStats; }
+      } while (performance.now() - start < 1200);
+      return { ticks, frames, ms:performance.now()-start, slept:raxSleep.slept };
+    });
+    assert.equal(pace.slept,false);
+    assert.ok(pace.frames >= .8*Math.min(pace.ticks,pace.ms*.06),JSON.stringify(pace));
+  };
+  await page.waitForTimeout(5000);
+  await checkApp();
+  await page.evaluate(() => sheet({ action:'show' }));
+  await embedded.waitForFunction(() => raxWatch().sheetShown);
+  await page.evaluate(() => sheet({ action:'hide' }));
+  await page.waitForFunction(() => !acRaxSheet.up);
+  await checkApp();
+  await page.evaluate(() => acRaxSheet.offstage(true));
+  await embedded.waitForFunction(() => raxWatch().away, null, {polling:100});
+  await embedded.evaluate(() => { window.lastPicture = document.querySelector('#game').raxStats; });
+  await page.waitForTimeout(350);
+  assert.ok(await embedded.evaluate(() => lastPicture === document.querySelector('#game').raxStats));
   assert.deepEqual(errors, []);
   console.log('idle sleep browser ok');
 } finally {

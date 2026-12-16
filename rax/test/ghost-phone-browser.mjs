@@ -39,14 +39,32 @@ try {
   await page.goto('http://' + host + '/?debug&room=' + STAGE);
   const orbit = async () => {
     await page.waitForFunction(() => window.raxDebug?.().watchOnly && raxDebug().ghostOf < 0);
+    await page.waitForFunction(() => raxDebug().guestMode === 'orbit' && raxDebug().eye.y > 3);
     const start = await page.evaluate(() => raxDebug().eye);
+    const cursor = page.locator('img[src="./precise.svg"]');
+    assert.deepEqual(await cursor.boundingBox(), { x: 183, y: 410, width: 24, height: 24 });
+    await page.touchscreen.tap(195, 422);
+    await page.waitForFunction(() => raxDebug().guestMode === 'overview' && raxDebug().eye.y > 20);
     await page.touchscreen.tap(195, 422);
     await page.waitForFunction(from => {
       const { eye, focus, lock, watchOnly, ghostOf } = raxDebug();
-      return watchOnly && ghostOf < 0 && !focus && !lock && eye.y > 3 && Math.hypot(eye.x - from.x, eye.z - from.z) > .5;
+      return watchOnly && ghostOf < 0 && !focus && !lock && raxDebug().guestMode === 'orbit' &&
+        eye.y > 3 && Math.hypot(eye.x - from.x, eye.z - from.z) > .5;
     }, start);
   };
   await orbit();
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...xs) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: xs.map((x, id) => ({ x, y: 422, id })),
+  });
+  for (const gesture of ['drag', 'pinch', 'cancel']) {
+    await touch('touchStart', 150);
+    if (gesture === 'drag') await touch('touchMove', 245);
+    if (gesture === 'pinch') await touch('touchStart', 150, 245);
+    await touch(gesture === 'cancel' ? 'touchCancel' : 'touchEnd');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(() => raxDebug().guestMode), 'orbit', gesture + ' does not change view');
+  }
   peer = new WebSocket('ws://' + host + '/play?room=' + STAGE + '&protocol=' + PROTOCOL + '&stay=1&account=1');
   let shared;
   peer.on('message', raw => {
@@ -72,6 +90,7 @@ try {
     assert.deepEqual(await state(), { ghostOf: subject, focus: null, lock: null });
   };
   await checkShot('orbit');
+  if (process.env.RAX_EYE_CAPTURE) await page.screenshot({ path: process.env.RAX_EYE_CAPTURE + '-touch.png' });
   await page.touchscreen.tap(195, 422);
   await checkShot('chase');
 

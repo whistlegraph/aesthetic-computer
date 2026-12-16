@@ -140,7 +140,9 @@ export class CanvasScene {
       // Barycentric coordinates times the triangle altitudes give edge
       // distances in pixels, as in the GPU blueprint shaders.
       let hu, hv, hw, weight;
-      if (blueprint) {
+      // Screen text is a separate pass on the GPU. Keep its ink here too.
+      const wire = blueprint && vertices[a + 2] >= -.5;
+      if (wire) {
         const twiceArea = Math.abs(area);
         hu = twiceArea / Math.hypot(by - cy, cx - bx);
         hv = twiceArea / Math.hypot(cy - ay, ax - cx);
@@ -178,7 +180,7 @@ export class CanvasScene {
           const z = Math.fround(u * vertices[a + 2] + v * vertices[b + 2] + w * vertices[c + 2]);
           if (z > this.depth[index]) continue;
           if (cut && portalNear[index] && u*uvs[uv+2]+v*uvs[uv+6]+w*uvs[uv+10] > portalNear[index]) continue;
-          if (blueprint) {
+          if (wire) {
             this.depth[index] = z;
             const at = index * 4;
             const edge = Math.min(u*hu, v*hv, w*hw);

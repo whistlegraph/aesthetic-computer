@@ -15,7 +15,7 @@ import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceAhead, decodeVoice } from './vox-fetch.mjs';
-import { SPEECH_HOLD } from './hud.mjs';
+import { SPEECH_HOLD, guestViewHint } from './hud.mjs';
 import { voxTokenize, voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -79,7 +79,7 @@ import { Stalls } from './stalls.mjs';
 import { profile } from './profiler.mjs';
 import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
-import { idleSleep, livePaperPacer, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
+import { idleSleep, livePaperPacer, APP_PAPER_FPS, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
@@ -92,7 +92,7 @@ import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
-import { TouchPad, TOUCH_LOOK_GAIN, updateLookLine, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, TAP_PX, TOUCH_LOOK_GAIN, updateLookLine, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
@@ -181,6 +181,7 @@ try {
 // its HUD. A cold preview is silent. Returning keeps the seat and sound.
 const hosted = query.get('embed') === 'prompt' && window.parent !== window;
 const nativePane = !!(window.acElectron || query.has('desktop') || window.webkit?.messageHandlers || /\bElectron\//.test(navigator.userAgent));
+const appPaper = nativePane || (hosted && !!(sameOriginHost()?.acElectron || sameOriginHost()?.webkit?.messageHandlers?.iOSApp));
 // 🫥 Under the prompt's paper the world is not shown until the prompt has said where its pixels are. Before that it does not know it lies under a paper, and its first frame was the open world from orbit, brighter than the parked one: a flash over the whole prompt as it loaded (2026-11-29). The canvas comes up two frames after the grid, or after three seconds if no grid comes.
 let gridAwaited = hosted;
 const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
@@ -196,28 +197,40 @@ let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightT
 // 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there").
 // Draw the unlocked pointer on the page so macOS key repeats cannot hide a stationary cursor.
 const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
+const playLabel = canvas.getAttribute('aria-label');
+const guestLabels = {
+  title: 'Rax gold eye. Press B or Backspace to watch. Press A or Enter to log in.',
+  scan: 'Rax login. Scan the code to log in. Press B or Backspace to return to the title.',
+  watch: 'Rax gold eye. Tap or click the world, press V, or tap Y on a controller to change view. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
+};
 pagePointer.setAttribute('aria-hidden', 'true');
 Object.assign(pagePointer.style, { position: 'fixed', left: '0', top: '0', width: '24px', height: '24px', pointerEvents: 'none', zIndex: '4', display: 'none' });
 document.body.appendChild(pagePointer);
 tellApp('cursor:hidden', true);
 window.addEventListener('pageshow', e => { if (e.persisted) tellApp('cursor:hidden', true); });
 window.addEventListener('pagehide', () => tellApp('cursor:hidden', false));
-let pointerAt = null, pagePointerOn = false;
-function tendPagePointer(painting = false) {
-  const badge = !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
-  const on = !player?.midlife && !painting && sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
+let pointerAt = null, pagePointerOn = false, pointerCentered = false, guestClick = null;
+function tendPagePointer(painting = false, watching = false) {
+  const badge = !watching && !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
+  const mouse = pointerSource === 'mouse' && !!pointerAt;
+  const centered = watching && !mouse;
+  const on = !player?.midlife && !painting && sheetOpen && !locked() && !document.hidden && (mouse || centered) && !badge;
   const cursor = badge ? 'pointer' : on || painting ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
-  if (on === pagePointerOn) return;
+  if (on === pagePointerOn && centered === pointerCentered) return;
   pagePointerOn = on;
+  pointerCentered = centered;
   if (on) positionPagePointer();
   pagePointer.style.display = on ? 'block' : 'none';
 }
 function positionPagePointer() {
-  pagePointer.style.transform = `translate(${pointerAt.x - 12}px, ${pointerAt.y - 12}px)`;
+  pagePointer.style.transform = pointerCentered
+    ? 'translate(calc(50vw - 12px), calc(50vh - 12px))'
+    : `translate(${pointerAt.x - 12}px, ${pointerAt.y - 12}px)`;
 }
 canvas.addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') return;
+  if (guestClick && Math.hypot(e.clientX - guestClick.x, e.clientY - guestClick.y) > TAP_PX) guestClick = null;
   if (!pointerAt || pointerAt.x !== e.clientX || pointerAt.y !== e.clientY || e.movementX || e.movementY) useControls('mouse');
   pointerAt = { x: e.clientX, y: e.clientY };
   if (pagePointerOn) positionPagePointer();
@@ -226,7 +239,7 @@ function overSight(sight, x, y) {
   return sight && Math.hypot(x - sight.x, y - sight.y) <= 15;
 }
 function freeSight() {
-  if (pointerSource === 'pad' || !freeCursor || canSpray() || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
+  if (watchOnly || pointerSource === 'pad' || !freeCursor || canSpray() || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
       deckOut() || dock || replay || fixedCamera() || !snapshot || !canvas.clientWidth) return null;
   return { x: sightX * canvas.clientWidth, y: sightY * canvas.clientHeight };
 }
@@ -1839,9 +1852,11 @@ let ghostOf = -1, watchOnly = false;
 let guestMode = 'orbit', guestViewAt = -Infinity;
 const liveSubject = m => m.seat >= 0 && !m.idle && snapshot?.players[m.seat]?.alive;
 const guestInBowl = () => watchOnly && room === STAGE && !selfMember?.handle;
+const guestControls = () => guestInBowl() && sheetOpen && sheetShown && !blueprint && !globalThis.liveSubjectSeat &&
+  !titleControls() && !typing() && !radial.open && !down && !deckOut() && !dock && !guestPair?.checking && !guestPair?.userCode;
 function nextGuestShot() {
-  if (ghostOf < 0) return;
-  if (guestMode === 'orbit') guestMode = 'chase';
+  if (!guestControls()) return;
+  if (guestMode === 'orbit') guestMode = ghostOf < 0 ? 'overview' : 'chase';
   else if (guestMode === 'chase') {
     const active = members.filter(liveSubject);
     const next = active[active.findIndex(m => m.seat === ghostOf) + 1];
@@ -2784,7 +2799,7 @@ async function capture(fromTapButton = false) {
   if (locked()) return;
   const resumeAudio = sfx.wake();
   if (!ws || ws.readyState === WebSocket.CLOSED) connect();
-  if (touch.active && !fromTapButton) {
+  if (guestInBowl() || (touch.active && !fromTapButton)) {
     await resumeAudio.catch(() => {});
     notice = '';
     return;
@@ -4206,7 +4221,8 @@ canvas.addEventListener('click', (e) => {
   const link = !locked() && view.linkAt(e.offsetX, e.offsetY);
   if (link) return void window.open(link, '_blank', 'noopener');
   if (guestInBowl()) {
-    if (!titleControls() && !touchy(e) && !typing() && !radial.open) nextGuestShot();
+    if (!touchy(e) && (guestClick || e.detail === 0)) nextGuestShot();
+    guestClick = null;
     return;
   }
   if (!locked() && !touchy(e) && e.button === 0 && pressSoccerPanel()) return;
@@ -4930,6 +4946,12 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
+  const watching = guestControls();
+  guestClick = watching && e.pointerType === 'mouse' && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+  if (watching && !e.isPrimary) {
+    touch.reset();
+    return;
+  }
   if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
   sightClick = false;
   if (e.isTrusted && e.button === 0 && !locked() && micAvailable() && view.micHit(e.offsetX, e.offsetY)) {
@@ -4983,9 +5005,11 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   if (!view.chatVoxAt(e.offsetX,e.offsetY) && pressSoccerPanel()) { sightClick = true; return; }
-  if (guestInBowl() && !typing() && !radial.open) {
-    captureFinger(e.pointerId);
-    touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+  if (guestInBowl()) {
+    if (watching && !view.chatVoxAt(e.offsetX,e.offsetY)) {
+      captureFinger(e.pointerId);
+      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+    }
     return;
   }
   // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
@@ -5107,6 +5131,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
+  guestClick = null;
   if (micTap === e.pointerId) { micTap = null; return; }
   if (releaseChalkPointer(e.pointerId,true)) return;
   if (e.pointerId === reelPointer) { endReelPointer('ui:cancel-interactions'); return; }
@@ -5121,6 +5146,7 @@ canvas.addEventListener('pointercancel', (e) => {
 });
 canvas.addEventListener('lostpointercapture', e => { if (touch.look?.flight && touch.look.id === e.pointerId) touch.cancel(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  guestClick = null;
   wheelCamera = null;
   if (touch.look?.flight) touch.cancel({ pointerId: touch.look.id });
   pendingScheme = null;
@@ -5157,6 +5183,12 @@ const appHoldsMouse = /\bAestheticMac\b/.test(navigator.userAgent);
 
 document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
+  // The sheet can request capture before the server tells us we are a guest.
+  // Releasing it for the gold eye is not an Escape back to Prompt.
+  if (guestInBowl()) {
+    if (locked()) document.exitPointerLock();
+    return;
+  }
   if (locked()) {
     if (freeCursor) resumeKeyboard();
     mouseTakenAt = performance.now(); firstLockedMove = true;
@@ -5517,7 +5549,7 @@ document.addEventListener('keydown', (e) => {
     queueJump();
     if (!player?.trampolineBeat) sfx.jump();
   }
-  if (guestInBowl() && e.code === 'KeyV' && !e.repeat) nextGuestShot();
+  if (guestInBowl() && e.code === 'KeyV' && !e.repeat && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) nextGuestShot();
   if (e.code === 'KeyY' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !dock) keyY.down = keyY.pressed = true;
   // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and B warps.
   if (seat < 0 && e.code === 'KeyF' && !e.repeat && !typing()) { if (dock || (focusObject && faceOf(focusObject.id))) pressLock(); else fullScreen(); }
@@ -7037,19 +7069,18 @@ function frame(now, xr) {
   wireFrameAt = wireWatched ? now : null;
   if (away && !sheetOpen) return; // Unseen under another piece: no step, no draw.
   if (sentAway) return; // Sent away: no step, no draw.
-  // 🌙 Under a prompt nobody has touched for a few seconds the room holds its
-  // last picture (idle-sleep.mjs). The host still hears that the room is
-  // there, so its page does not wear away (lib/decay.mjs).
+  // A visible app preview keeps moving even before the first visit.
+  // Hidden windows and browser previews retain their idle power savings.
+  const visibleApp = appPaper && !document.hidden;
   if (objects.length !== sleepObjects) { sleepObjects = objects.length; sleep.wake(now); }
-  if (sleep.asleep(now, { parked: hosted && !sheetOpen && !blueprint, busy: gridAwaited || jobs.length > 0 })) {
+  if (sleep.asleep(now, { parked: hosted && !sheetOpen && !blueprint && !visibleApp, busy: gridAwaited || jobs.length > 0 })) {
     if (now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
     return;
   }
-  // Draw the visible room on every display tick, including actors and water.
-  // Only a background prompt skips simulation and projection between draws.
+  // Keyboard focus still controls sound and input independently of drawing.
   const background = !sheetOpen && (resting || document.hidden || (!TOUCH_ALONE && !windowFocused()));
-  if (background && !livePaperDue(now, BACKGROUND_PAPER_FPS)) return;
-  const fading = !sheetOpen && resting; // ?lcd fades only behind a background window.
+  if (background && !livePaperDue(now, visibleApp ? APP_PAPER_FPS : BACKGROUND_PAPER_FPS)) return;
+  const fading = !sheetOpen && resting && !visibleApp; // ?lcd bridges the slow frames only.
   if (!fading) lcd?.off();
   const began = performance.now(), previousDraw = canvas.raxStats;
   let predicted = 0;
@@ -7812,8 +7843,9 @@ function step(now, xr) {
     ghostOf = members.find(liveSubject)?.seat ?? -1;
   }
   const bowlGuest = ghost && room === STAGE;
+  if (bowlGuest && locked()) document.exitPointerLock();
   if (bowlGuest && (lockOn || dock)) selectTarget(null);
-  if (!bowlGuest || ghostOf < 0) guestMode = 'orbit';
+  if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
@@ -9010,6 +9042,7 @@ function step(now, xr) {
     gate: seat < 0 ? gate : null,
     pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
     guestLogin: bowlGuest && !globalThis.liveSubjectSeat && controller.id ? guestLogin : null,
+    guestHint: guestControls() ? guestViewHint(pointerSource) : null,
     controller: controller.id,
     padLayout: controller.layout,
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
@@ -9065,6 +9098,8 @@ function step(now, xr) {
     holding: seat >= 0 ? objects.find((o) => snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)) || null : null,
     status: sheetOpen ? status : '',
     members: crew ? [...(episodePicture.playback ? episodePicture.frame.members || [] : members), ...crew.cast.map(p=>({seat:p.seat,name:p.episodeRole}))] : sheetOpen ? members : [],
+    // Only the overhead labels need live presence under the paper.
+    tagMembers: !sheetOpen && !xr ? members : undefined,
     self: sheetOpen ? selfMember : null,
     joinURL,
     connection: link,
@@ -9230,7 +9265,10 @@ function step(now, xr) {
     },
   };
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
-  tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror);
+  const watching = !scene.bare && !!scene.guestHint;
+  const label = !scene.bare && guestLabels[watching ? 'watch' : scene.guestLogin] || playLabel;
+  if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
+  tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror, watching);
   view.render(scene);
   if (bootCover && ((connected && snapshot) || signal.shown)) {
     bootCover = false;
@@ -9326,7 +9364,7 @@ function changeSheet(open, live = false) {
   if (!(seat >= 0 && player)) shownAt = performance.now();
   canvas.focus();
   void sfx.wake();
-  if (!freeCursor && !touch.active && !headset.supported) {
+  if (!guestInBowl() && !freeCursor && !touch.active && !headset.supported) {
     try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
   }
 }

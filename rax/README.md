@@ -64,6 +64,8 @@ For hands-free Aesel requests, enter `/voice on` or `/voice local`, then start t
 Every binding and every number that defines the feel is laid down in
 [INPUT.md](INPUT.md), The Rax IO Decree; the notes here are a summary of it.
 
+**[Gold eye](INPUT.md#gold-eye-spectator-controls).** Tap or click the world, press V, or tap Y on a controller to change view. Cycle through orbit, each player's view from behind, and an overview of the bowl. Press B on the controller title to start watching.
+
 Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Guns rise on the center deck. The surrounding platforms change height with each wave. Step off a platform to land and fight on the roof below. Going over the building edge into the clouds costs one life. You drop back into the same wave from above, looking down at the deck. A team defeated in combat returns to balloon practice.
 
 WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to duck and release to stand. Hold C with WASD in the air or while swimming to flip. Keep holding to link turns. The mouse aims, the left button

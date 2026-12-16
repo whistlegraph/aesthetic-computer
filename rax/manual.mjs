@@ -33,6 +33,7 @@ export const manual = {
       id: 'controls', name: 'Controls',
       columns: ['Action', 'Keyboard and mouse', 'Standard controller'],
       rows: [
+        ['Change view as a gold eye', 'Click the world or press V', 'Tap Y'],
         ['Move and look', 'WASD and mouse', 'Left and right sticks'],
         ['Serve RAX BALL at the R stone', 'F, O or /', 'RT (C on an M30)'],
         ['Punch empty-handed', '—', 'RT punches. It takes a pickup or presses a switch when aimed at it within reach.'],
@@ -55,6 +56,7 @@ export const manual = {
         ['Open wrist radio', 'Tab or hold R', 'Hold LB'],
       ],
       entries: [
+        { title: 'Gold eye', text: 'Tap or click the world, press V or tap Y on a controller. Each press changes the view from orbit to a follow camera for each player, then to the whole bowl. An empty bowl has orbit and overhead views. Press Escape, hold Start or tap the upper-left corner to return to Prompt.' },
         { title: 'Watch Origin from AC OS', text: 'In Aesel, enter /rax for the overhead map or /rax 3d for the rooftop camera. Use WASD to fly and the arrow keys to look. Look up or down while flying forward to change height. The colored X, Y and Z coordinates track the camera. Esc returns to Aesel. The WebGPU spectator at /rax/spectate uses the same controls and watches the same room.' },
         { title: 'Microphone', text: 'As @jeffrey, press M or tap the mic beside your portrait to start private live captions. Press or tap again to stop. The mic starts off and turns off when you hide Rax or sign out.' },
         { title: 'Walk empty-handed', text: 'A $tab drone can wash ashore. Walk or swim up to wear it. With empty hands, press X to pull it off. Scroll down or tap controller Y away from vehicles to move the camera behind you. Walking and idle time keep your view. Use WASD or the left stick to move relative to the camera. Press S or pull the stick back to turn and run toward the camera. Release the controls to keep facing that direction while you look around. If a wall comes between the camera and your character, a small opening follows your body. Scroll up or tap controller Y again for first person. The crosshair appears when you equip a gun. Picking up a weapon brings back aimed movement.' },

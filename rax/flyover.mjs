@@ -157,7 +157,7 @@ export function wristDirector() {
 // Only a change of shot or subject needs to cross the network.
 export function guestShot(mode, body, seconds, half, subject = 0) {
   let x, y, z, lx = 0, ly = 1.2, lz = 0, focalLength = 12;
-  if (!body) {
+  if (!body && mode !== 'overview') {
     const a = seconds / 9;
     x = half * .72 * Math.sin(a);
     y = 5 + 1.6 * Math.cos(2 * a);

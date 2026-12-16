@@ -3061,7 +3061,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperRightCells = 0, paperBottomCells = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
-  let guestTitleMesh;
+  let guestTitleMesh, guestHintMesh;
   const titleBrand = raxMark({word:'RAX',glitch:0});
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const addressInkAt = (i,day=false) => day
@@ -4218,7 +4218,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    guestLogin = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
+    guestLogin = null, guestHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
@@ -4236,7 +4236,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
-    members = [], departures = [],
+    members = [], tagMembers = members, departures = [],
     self = null,
     connection,
     joinURL,
@@ -9032,20 +9032,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (t.pop) continue;
             const point = visibleTag(t);
             if (!point) continue;
-            const member = t.departure || (t.label || t.spans ? null : members.find((x) => x.seat === t.seat));
+            const playerTag = !t.departure && !t.label && !t.spans && t.seat >= 0;
+            const member = t.departure || (playerTag ? tagMembers.find(m => m.seat === t.seat) : null);
+            const paperHandle = blueprint && playerTag;
+            if (paperHandle && !member?.handle) continue;
             // A snapshot can still show the departing body after presence releases its seat.
             if (!member && !t.label && !t.spans && departures.some(d => d.oldSeat === t.seat)) continue;
             const label = t.label || (member?.handle ? `@${member.handle}` : member?.name || `guest ${t.seat + 1}`);
             // 🏳️ Where they connect from (server.mjs, from Cloudflare): a small flag just before the name. (The US is the hand-drawn one the clock wears, symbols.mjs.)
-            const country = t.spans ? null : t.country || (t.seat >= 0 ? members.find((m) => m.seat === t.seat)?.country : null);
-            const reach = t.platforms ? 7*t.platforms.length*unit : (t.spans ? spanWidthOf(t.spans, unit) : label.length*6*unit)/2 + 3*unit;
+            const country = t.spans || paperHandle ? null : t.country || (t.seat >= 0 ? members.find((m) => m.seat === t.seat)?.country : null);
+            const reach = paperHandle ? (smallWidth(label)/2 + 1)*unit :
+              t.platforms ? 7*t.platforms.length*unit : (t.spans ? spanWidthOf(t.spans, unit) : label.length*6*unit)/2 + 3*unit;
             const flagWidth = country ? 12*unit : 0;
-            let parts = t.at && !plainTags ? details(t.at, bops[t.seat] || 0) : [];
+            let parts = t.at && !plainTags && !paperHandle ? details(t.at, bops[t.seat] || 0) : [];
             const left = Math.floor(W/2 + point.x - reach - flagWidth), top = Math.floor(H/2 - point.y - 2*unit);
-            const playerName = !t.departure && member && t.seat >= 0;
+            const playerName = playerTag && member;
+            const height = (paperHandle ? 11 : 14)*unit;
             const fit = () => {
               const extra = parts.reduce((w,[text]) => w + (smallWidth(text)+6)*unit, 0);
-              const box = { x:left, y:top, w:Math.ceil(2*reach+flagWidth+extra), h:14*unit };
+              const box = { x:left, y:top, w:Math.ceil(2*reach+flagWidth+extra), h:height };
               if (box.w > W-2*hud.safeX) return null;
               box.x = clamp(left,hud.safeX,W-hud.safeX-box.w);
               if (Math.abs(box.x-left)>12*unit) return null;
@@ -9073,7 +9078,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!at && parts.length) { parts=[]; at=fit(); }
             // Near the screen edge, allow a small sideways adjustment.
             if (!at && playerName) {
-              const near = placeMarker(W, H, { x:left, y:top, w:Math.ceil(2*reach+flagWidth), h:14*unit }, occupied, 2*unit, hud);
+              const near = placeMarker(W, H, { x:left, y:top, w:Math.ceil(2*reach+flagWidth), h:height }, occupied, 2*unit, hud);
               if (near && Math.abs(near.x-left) <= reach && Math.abs(near.y-top) <= 48*unit) at = near;
             }
             if (!at) continue;
@@ -9106,6 +9111,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             } else if (t.spans) {
               rect(-x - reach, y - 8 * unit, 0.000004, 2 * reach, 11 * unit, 0x151823);
               drawSpans({ text }, t.spans, x, y, unit, { shadow: INK });
+            } else if (paperHandle) {
+              // MatrixChunky8, pixel-aligned with a one-cell soft edge.
+              const center = at.x + at.w/2 - W/2;
+              small(label, center - unit, y, .000002, unit, 0x16365a);
+              small(label, center + unit, y, .000002, unit, 0x16365a);
+              small(label, center, y, 0, unit, 0x6ba9cf);
             } else if (member?.handle) {
               handleText(label, x + unit, y - unit, 0.000002, unit, shadowInk(label));
               handleText(label, x, y, 0, unit, member.colors);
@@ -12330,7 +12341,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const phase = full && !reducedMotion?.matches ? Math.floor(now/80)%32/32 : null;
       const x = full ? 0 : Math.round(box.x+box.w/2-W/2);
       const y = full ? -Math.round(H*.08) : Math.round(H/2-box.y-box.h-5*hud.unit);
-      const action = scan ? '[B] back' : '[A] log in';
+      const action = scan ? '[B] back' : watch ? '[A] log in' : '[A] log in   [B] watch';
       const spans = hintSpans(action,0xfff6df);
       const scale = full || scan ? u : hud.unit;
       const width = smallSpanWidth(spans,scale)+5*scale;
@@ -12352,6 +12363,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         drawSpans({rect:paint,text,small},spans,x,y-3*scale,scale,{tiny:true,shadow:INK});
       })};
       hudOverlay('guest-title', guestTitleMesh.mesh, W, H, false, { avoid: nameBounds });
+    }
+    if (guestHint && !bare && !blueprint && !replaying) {
+      const u = hud.unit, y = -H / 2 + hud.safeY + 28 * u;
+      const key = [guestHint, padLayout, u, y].join('/');
+      if (guestHintMesh?.key !== key) {
+        const spans = hintSpans(guestHint, 0xffdf45);
+        guestHintMesh = { key, mesh: model(({ rect, small, text }) => {
+          const paint = flip(rect), width = smallSpanWidth(spans, u) + 8 * u;
+          paint(-Math.round(width / 2), y - 12 * u, .000005, width, 15 * u, 0x180c2e);
+          drawSpans({ rect: paint, text, small }, spans, 0, y, u, { tiny: true, shadow: INK });
+        }) };
+      }
+      hudOverlay('guest-view', guestHintMesh.mesh, W, H, false, { avoid: nameBounds });
     }
     const hostSeat = liveCamera && !xr && !replaying && roomKey === STAGE ? speaker : -1;
     const markAlpha = streamMark(hostSeat, hostSeat >= 0 ? players[hostSeat] : null, frameAt ?? now);

@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { idleSleep, livePaperPacer, BACKGROUND_PAPER_FPS } from '../idle-sleep.mjs';
+import { idleSleep, livePaperPacer, APP_PAPER_FPS, BACKGROUND_PAPER_FPS } from '../idle-sleep.mjs';
 
-test('only the background pacer caps the room at six frames per second', () => {
-  for (const hz of [30, 60, 90, 120, 144, 165, 240]) {
-    const due = livePaperPacer();
-    let count = 0;
-    for (let tick = 0; tick < hz * 10; tick++) if (due(tick * 1000 / hz, BACKGROUND_PAPER_FPS)) count++;
-    assert.equal(count, 60, hz + ' Hz');
+test('an unfocused visible app targets 60 fps, hidden and browser backgrounds keep six', () => {
+  for (const [cap,expected] of [[APP_PAPER_FPS,60],[BACKGROUND_PAPER_FPS,6]]) {
+    for (const hz of [30, 60, 90, 120, 144, 165, 240]) {
+      const due = livePaperPacer();
+      let count = 0;
+      for (let tick = 0; tick < hz * 10; tick++) if (due(tick * 1000 / hz, cap)) count++;
+      assert.equal(count, Math.min(hz,expected)*10, hz + ' Hz');
+    }
   }
 });
 

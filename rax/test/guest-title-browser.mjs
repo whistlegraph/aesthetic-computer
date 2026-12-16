@@ -18,6 +18,7 @@ try {
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
+    if (window !== top) return;
     localStorage.setItem('rax:pad-lock','on');
     window.pad={connected:true,id:'Xbox Wireless Controller',index:0,mapping:'standard',
       axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
@@ -80,7 +81,7 @@ try {
       const {lock,dock,guestLogin}=raxDebug();
       const regions=document.querySelector('#game').raxStats.hudRegions;
       return [guestLogin,lock,dock,localStorage.getItem('rax:pad-lock'),
-        regions.filter(r=>['target-hint','target-navigation','controls'].includes(r.id)).length];
+        regions.filter(r=>['target-hint','target-navigation','controls','guest-view'].includes(r.id)).length];
     });
     assert.deepEqual(state,[mode,null,null,'on',0]);
     await page.evaluate(()=>raxStatsPanel(false));
@@ -94,6 +95,18 @@ try {
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     }
     if (mode!=='watch') await checkTitle(mode);
+    else {
+      await page.evaluate(()=>raxStatsPanel(true));
+      await page.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='guest-view'));
+      await page.evaluate(()=>raxStatsPanel(false));
+      await page.evaluate(async()=>{
+        for (const pressed of [true,false]) {
+          Object.assign(pad.buttons[3],{pressed,value:Number(pressed)});
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        }
+      });
+      await page.waitForFunction(()=>raxDebug().guestMode==='overview' && !raxDebug().locked);
+    }
     if(process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+mode+'.png'});
     assert.equal(await page.evaluate(()=>raxDebug().seat),-1);
   }

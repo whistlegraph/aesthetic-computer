@@ -19,8 +19,9 @@ export function idleSleep({ quiet = 4000 } = {}) {
   };
 }
 
-// Only a background window needs a ceiling. The visible room follows
-// the display clock and the cold preview still sleeps once quiet.
+// AC can sit in a visible split while another window has the keyboard.
+// Keep the display rate in focus and target 60 fps alongside other apps.
+export const APP_PAPER_FPS = 60;
 export const BACKGROUND_PAPER_FPS = 6;
 
 // Carry fractional display frames across draws. After a stall, start

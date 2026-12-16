@@ -180,6 +180,18 @@ test('the IO decree separates body camera, spectator and free flight controls', 
   assert.match(client, /rax-local-idle[^{]+\{\s*if \(room === STAGE\) return;/);
 });
 
+test('gold eye gives the active device a change-view hint and its own controls', async () => {
+  const { guestViewHint } = await import('../hud.mjs');
+  assert.deepEqual(table('### Gold eye spectator controls'), [
+    ['Change view', 'Click the world or press V', 'Tap Y', 'Tap the world'],
+    ['Return to Prompt', 'Press Escape or click the upper-left corner', 'Hold START', 'Tap the upper-left corner'],
+  ]);
+  assert.equal(guestViewHint('touch'), 'Tap to change view');
+  assert.equal(guestViewHint('mouse'), 'Click or {V} to change view');
+  assert.equal(guestViewHint('pad'), '[Y] change view');
+  assert.match(readFileSync(here('manual.mjs'), 'utf8'), /Change view as a gold eye/);
+});
+
 test('RAX BALL shows the serve keys before use and names the active controller button', async () => {
   const { serveHint } = await import('../hud.mjs');
   const { padHint } = await import('../controller.mjs');

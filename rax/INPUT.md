@@ -21,6 +21,21 @@ An action MUST use the same equipment checks and produce the same result across 
 
 The title owns the controller. A or Enter opens login. B or Backspace returns from the code to the title, then to watching. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
+### Gold eye spectator controls
+
+In Origin, a guest with a gold eye can watch the bowl without a seat. On the controller title, press B or Backspace to watch.
+
+| Action | Keyboard and mouse | Standard controller | Touch |
+| --- | --- | --- | --- |
+| Change view | Click the world or press V | Tap Y | Tap the world |
+| Return to Prompt | Press Escape or click the upper-left corner | Hold START | Tap the upper-left corner |
+
+Each press advances one view. Orbit the first player, follow each active player in turn, then see the bowl from above. The next press returns to orbit. In an empty bowl, alternate between orbit and the view from above.
+
+The SVG crosshair follows the free mouse. It stays at the center for touch and controller input. Show the change-view hint for the current device. The gold eye MUST leave the mouse free. It MUST NOT take a seat, steer a drone or select a target.
+
+The title, login code, chat, wrist, menus and Prompt take priority. A tap on a link or another control MUST only activate that control. A drag, a second finger or a canceled touch MUST NOT change the view.
+
 ### Player controls
 
 | Action | Keyboard and mouse | Standard controller | Touch |

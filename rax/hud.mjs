@@ -339,6 +339,12 @@ export function serveHint(input) {
   return null;
 }
 
+export function guestViewHint(source) {
+  if (source === 'pad') return '[Y] change view';
+  if (source === 'touch') return 'Tap to change view';
+  return 'Click or {V} to change view';
+}
+
 function controlAction(key, c) {
   if (c.disabled) return null;
   if (c.soccer && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT')) return 'serve';
