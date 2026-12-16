@@ -61,12 +61,12 @@ class AskBridge extends AppServer {
   }
 }
 
-export async function codexTurn({model,instructions,content,signal}, {command,args} = {}) {
+export async function codexTurn({model,instructions,content,signal,schema,tools = [],call,limit = 512}, {command,args} = {}) {
   signal.throwIfAborted();
   const cwd = await mkdtemp(join(tmpdir(),'rax-ask-'));
-  const engine = new AskBridge({cwd,command,args,model,effort:'medium',dynamicTools:[],
-    developerInstructions:instructions+' Use {"key":null,"to":null} for unsupported requests. Use no tools.'});
-  engine.schema = {
+  const engine = new AskBridge({cwd,command,args,model,effort:'medium',dynamicTools:tools,
+    developerInstructions:schema ? instructions : instructions+' Use {"key":null,"to":null} for unsupported requests. Use no tools.'});
+  engine.schema = schema ?? {
     type:'object',additionalProperties:false,required:['key','to'],
     properties:{
       key:{type:['string','null'],enum:[...content.options.map(o=>o.key),null]},
@@ -78,7 +78,13 @@ export async function codexTurn({model,instructions,content,signal}, {command,ar
   let answer;
   engine.on('fatal',stop);
   engine.on('protocolError',stop);
-  engine.on('request',stop);
+  engine.on('request',({method,id,params:p}) => {
+    if (!call || method !== 'item/tool/call' || !engine.threadId || p?.threadId !== engine.threadId) return stop();
+    try {
+      const text = call(p.tool,p.arguments);
+      engine.respond(id,{success:true,contentItems:[{type:'inputText',text}]});
+    } catch { stop(); }
+  });
   engine.on('notification',({method,params:p}) => {
     if (method === 'model/rerouted') return stop();
     if (!p || !engine.threadId || p.threadId !== engine.threadId) return;
@@ -97,7 +103,7 @@ export async function codexTurn({model,instructions,content,signal}, {command,ar
     if (account?.type !== 'chatgpt') throw Object.assign(Error('Codex needs a ChatGPT login'),{reason:'login'});
     await engine.startTurn(JSON.stringify(content));
     const text = await done.promise;
-    if (typeof text !== 'string' || !text || text.length > 512) throw Error('No Codex decision');
+    if (typeof text !== 'string' || !text || text.length > limit) throw Error('No Codex decision');
     return {text};
   } finally {
     signal.removeEventListener('abort',stop);

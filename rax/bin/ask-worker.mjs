@@ -12,7 +12,7 @@ const jobID = s => typeof s === 'string' && /^[a-f0-9]{16}$/.test(s);
 
 // Reuse work across a transient network loss. On process restart the
 // adapter can recover the exact commit from its private Git ref.
-export function askWorker({ machine = hostname().split('.')[0], token, adapter, model, codexAccount,
+export function askWorker({ machine = hostname().split('.')[0], token, adapter, model, codexAccount, code = false,
   connect = () => new WebSocket(RAX_AGENT_URL), log = () => {} }) {
   let socket, current, pulse, stopped = false;
   let pending = Promise.resolve();
@@ -37,7 +37,8 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
         if (current?.id !== id) current = {id};
         if (m.phase === 'working') {
           if (typeof m.task !== 'string' || !/^[ -~]{1,140}$/.test(m.task)) return;
-          const candidate = current.candidate = await adapter.prepare(id,m.task);
+          const candidate = current.candidate = await adapter.prepare(id,m.task,code && m.code === true ?
+            {code:true,reference:m.reference} : undefined);
           rev = candidate.rev;
           if (!valid(rev) || !valid(candidate.base) || candidate.base === rev ||
               !describeChange(candidate.change,candidate.files)) throw Error();
@@ -94,7 +95,7 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
         try { m = JSON.parse(data); } catch { return; }
         if (m?.type === 'lane:welcome' && !listening) {
           try {
-            send(ws,{type:'lane:missions',autoDeploy:1,machine,model,codex,token:await token()});
+            send(ws,{type:'lane:missions',autoDeploy:1,machine,model,codex,...(code && {code}),token:await token()});
           }
           catch { retry = false; ws.close(); }
         } else if (m?.type === 'lane:listening') {
@@ -144,9 +145,14 @@ if (import.meta.main) {
     };
     const backend = process.env.RAX_ASK_BACKEND || 'ac';
     const model = process.env.RAX_ASK_MODEL || (backend === 'codex' ? 'gpt-6.3-astra' : undefined);
-    const adapter = await candidateAdapter({live:true,propose:model ? aeselProposer({backend,model,token}) : undefined});
+    const code = process.env.RAX_ASK_CODE === '1';
+    if (code && backend !== 'codex') throw Error('Rax coding needs Codex');
+    const coder = code ? (await import('../../aesel/src/libaesel.mjs')).raxCoder({
+      model,turn:(await import('./ask-codex.mjs')).codexTurn,
+    }) : undefined;
+    const adapter = await candidateAdapter({live:true,coder,propose:model ? aeselProposer({backend,model,token}) : undefined});
     const codexAccount = backend === 'codex' ? (await import('./ask-codex.mjs')).codexAccount : undefined;
-    const worker = askWorker({adapter,model,codexAccount,log:console.log,token});
+    const worker = askWorker({adapter,model,codexAccount,code,log:console.log,token});
     process.once('SIGINT',worker.close);
     process.once('SIGTERM',worker.close);
     await worker.start();

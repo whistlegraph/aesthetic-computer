@@ -1,4 +1,6 @@
-// The worker proposes one setting. Only this code supplies source text.
+import { codeFiles } from './ask-code.mjs';
+
+// A single setting can be applied deterministically.
 // The server and the worker use the same ranges and units.
 const seats = new Map([
   [23.12, 'const garden = stoneScreen(-6,-11,{x:-6.176,y:3.413,z:-11.792},-152.3,20.5,1.67);'],
@@ -55,6 +57,10 @@ function valid(setting,n) {
 }
 
 export function describeChange(change,files) {
+  if (change?.key === 'code') {
+    if (codeFiles(files)) return {name:'Gameplay code',values:(files.length-1)+' module'+(files.length === 2 ? '' : 's')+' + test'};
+    return;
+  }
   const setting = settings.get(change?.key);
   if (!setting || files.length !== 1 || files[0] !== setting.file ||
       !valid(setting,change.from) || !valid(setting,change.to) || change.from === change.to) return;

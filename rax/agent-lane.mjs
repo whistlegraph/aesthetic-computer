@@ -173,7 +173,7 @@ export class AgentLane {
           if (typeof m.codex === 'boolean') lane.codex = true;
           lane.runner = new AskRunner({
             queue:this.queue, sub:who.sub, machine:m.machine, title:askSummary,
-            signedIn:m.codex === true,
+            signedIn:m.codex === true, codeHandle:m.code === true ? who.handle : undefined,
             connected:() => this.missions === lane,
             send:({type,...data}) => say(lane.ws, type, data),
             board:board => {
@@ -283,8 +283,9 @@ export class AgentLane {
       const ask = live && lane.runner?.current();
       this.syncBoard(member);
       const state = ask ? ask.id.slice(0,6) + ' ' + ask.run.phase : live ? 'Listening' : 'Loop off';
+      const coding = live && lane.runner?.codeHandle ? ' · code' : '';
       const login = live && lane.codex && !lane.runner.signedIn ? ' · type aesel login' : '';
-      note((live && lane.runner?.paused ? 'Paused' : state) + waiting() + (live && lane.model ? ' · '+lane.model : '') + login);
+      note((live && lane.runner?.paused ? 'Paused' : state) + waiting() + (live && lane.model ? ' · '+lane.model : '') + coding + login);
       return true;
     }
     if (/^stop$/i.test(task)) {

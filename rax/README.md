@@ -524,6 +524,22 @@ be closed. Check the HUD, the pool radio’s **Aesel** tab or `aesel status`.
 A failed test or a stale build blocks the release. A verification failure
 can mean a push already happened.
 
+With gameplay coding enabled, describe a change in plain language, such as
+`aesel keep the board floating after I jump off`. Include a previous ask's
+six-character ID to refer to it. The worker reads one unambiguous match by
+the same handle. A separate Codex thread reviews the edits. An ask that
+doesn't pass review after one revision stays **manual**.
+
+From Node, use the same private queue with the signed-in AC session.
+Rax verifies the bearer and requires the keeper for submission and lookup.
+
+```js
+import { raxCoding } from './aesel/src/libaesel.mjs';
+const rax = raxCoding();
+const {id} = await rax.submit('Keep the board floating after I jump off');
+const ask = await rax.status(id);
+```
+
 The worker takes one ask at a time. The [settings](ask-settings.mjs) cover
 the garden gap, radio radius, chalk, spray, skateboard and monowheel handling
 and individual colors for the stones, chalk, rainbow and water. For example,
@@ -565,8 +581,15 @@ Only one listener, including the Aesel terminal, can occupy it.
     that ask. There is no fallback to hosted inference.
   - For hosted Aesel inference, set `RAX_ASK_BACKEND=ac` and `RAX_ASK_MODEL`
     to the hosted model ID. These requests can consume braincells.
-  - The model gets the ask and supported settings. The worker validates
-    the selected setting and value before generating a change.
+  - By default the model chooses a supported setting. Enable gameplay
+    patches with `RAX_ASK_CODE=1` on the Codex worker. Sparse clones need
+    `aesel/src/` and `aesel/media/picture/`. The listener and server must
+    both enable coding for that authenticated handle. The model can search
+    and read committed [game modules](ask-code.mjs) and tests. It proposes
+    exact edits to up to eight modules and one new regression test. The
+    worker builds a private commit, then runs the regression, fixed suite
+    and browser check in isolation. Treat this as production code access.
+    Automated review and isolated tests cannot guarantee safe live code.
 - After tests, the worker checks upstream and production against the tested
   base, runs `ac-deploy rax --push` and checks the served revision and module
   bytes. Reconnecting mid-release only verifies.

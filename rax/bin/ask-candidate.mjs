@@ -1,5 +1,8 @@
 // Trusted side of the worker. No checkout or execution of the proposed tree
 // here. Only the fixed test harness mounts it, in a private network namespace.
+import { createHash } from 'node:crypto';
+import { codeFiles, regression } from '../ask-code.mjs';
+import { proposeGame } from './ask-code.mjs';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -47,7 +50,7 @@ export function aeselProposer({token, model, turn, backend = 'ac'}) {
 }
 
 export async function candidateAdapter({
-  root = resolve(import.meta.dirname,'../..'), live = false, baseOf, propose,
+  root = resolve(import.meta.dirname,'../..'), live = false, baseOf, propose, coder,
   peer = process.env.RAX_ASK_PEER, check,
 } = {}) {
   const command = async (cmd,args,options) => (await run(cmd,args,{
@@ -78,6 +81,18 @@ export async function candidateAdapter({
     const base = await git('show','-s','--format=%P',rev);
     if (!hash(base) || (expected && base !== expected.base)) fail('scope');
     const message = await git('show','-s','--format=%s',rev);
+    if (message === 'Rax: update gameplay and regression coverage') {
+      if (!coder) fail('scope');
+      const rows = (await git('diff','--raw','--no-renames',base,rev)).split('\n');
+      const files = rows.map(row => {
+        const [,old,mode,status,file] = /^:(\d{6}) (\d{6}) [a-f0-9]+ [a-f0-9]+ ([AM])\trax\/(.+)$/.exec(row) ?? [];
+        if (mode !== '100644' || (regression(file) ? old !== '000000' || status !== 'A'
+          : old !== '100644' || status !== 'M')) fail('scope');
+        return file;
+      });
+      if (!codeFiles(files)) fail('scope');
+      return {base,rev,files,change:{key:'code'}};
+    }
     const [,key,value] = /^Rax: set ([a-zA-Z0-9]+) to (#[0-9a-f]{6}|\d+(?:\.\d+)?)$/.exec(message) || [];
     const file = settings.get(key)?.file;
     if (!file || await git('diff','--no-renames','--name-only',base,rev) !== 'rax/'+file ||
@@ -87,16 +102,18 @@ export async function candidateAdapter({
     return {base,rev,files:[file],change:edit.change};
   }
 
-  async function prepare(id,task) {
+  async function prepare(id,task,{code = false,reference} = {}) {
     const {branch} = refs(id);
     const prior = await ref(branch) ? await inspect(id) : null;
     const base = await current();
     if (!hash(base)) fail('stale');
+    const coding = code && coder;
+    if (prior?.change.key === 'code' && !coding) fail('scope');
     if (prior?.base === base) return prior;
     // Preserve the proposed value on a new base. A concurrent change to
     // that setting calls for a fresh ask, never a silent overwrite.
     let proposal = prior?.change ?? directProposal(task);
-    if (!proposal && propose) {
+    if (!proposal && propose && !coding) {
       const options = [], modules = new Map();
       for (const [key,{name,file,unit,min,max,choices}] of settings) {
         if (!modules.has(file)) modules.set(file,await source(base,file));
@@ -106,20 +123,30 @@ export async function candidateAdapter({
       proposal = await propose(task,options);
     }
     const {key,to} = proposal ?? {}, file = settings.get(key)?.file;
-    if (!file) fail('scope');
-    const edit = editSetting(await source(base,file),key,to);
-    if (prior && edit?.change.from !== prior.change.from) fail('stale');
-    if (!edit) fail('scope');
+    let changes, message;
+    if (file) {
+      const edit = editSetting(await source(base,file),key,to);
+      if (prior && edit?.change.from !== prior.change.from) fail('stale');
+      if (!edit) fail('scope');
+      changes = new Map([[file,edit.source]]);
+      message = 'Rax: set '+key+' to '+to;
+    } else {
+      if (!coding || (reference !== undefined && (typeof reference !== 'string' || !/^[ -~]{1,140}$/.test(reference)))) fail('scope');
+      changes = await proposeGame(coder,root,base,task,reference);
+      message = 'Rax: update gameplay and regression coverage';
+    }
     const tmp = await mkdtemp(join(root,'.git/ask-index-'));
     try {
       const index = {env:{...process.env,GIT_INDEX_FILE:join(tmp,'index')}};
-      await writeFile(join(tmp,'file'),edit.source,{mode:0o600});
-      const blob = await git('hash-object','-w',join(tmp,'file'));
       await command('git',['read-tree',base],index);
-      await command('git',['update-index','--cacheinfo','100644,'+blob+',rax/'+file],index);
+      for (const [path,text] of changes) {
+        await writeFile(join(tmp,'file'),text,{mode:0o600});
+        const blob = await git('hash-object','-w',join(tmp,'file'));
+        await command('git',['update-index','--add','--cacheinfo','100644,'+blob+',rax/'+path],index);
+      }
       const tree = (await command('git',['write-tree'],index)).trim();
       const rev = await git('-c','user.name=Aesel','-c','user.email=aesel@localhost',
-        'commit-tree',tree,'-p',base,'-m','Rax: set '+key+' to '+to);
+        'commit-tree',tree,'-p',base,'-m',message);
       await git('update-ref',branch,rev,prior?.rev ?? zero);
       return inspect(id,{rev,base});
     } finally { await rm(tmp,{recursive:true,force:true}); }
@@ -170,13 +197,25 @@ export async function candidateAdapter({
   }
   async function verify(id,candidate) {
     await dedicated();
-    const {rev,files} = await inspect(id,candidate,true);
+    const {rev,files,change} = await inspect(id,candidate,true);
     // A process exit between push and cleanup can leave only our own
     // temporary branch. Remove it with a compare-and-swap.
     if (await ref('refs/heads/main') === rev) await git('update-ref','-d','refs/heads/main',rev);
     if (await fetchBase() !== rev) fail('stale');
     await release('--verify');
     if (await served() !== rev) fail('verify');
+    // Some game modules and tests have no public URL. ac-deploy checks
+    // public bytes on both hosts. Check every code blob on Lith as well.
+    if (change.key === 'code') {
+      const paths = files.map(file=>'/opt/ac/rax/'+file);
+      const digests = await command('ssh',['-i',join(root,'aesthetic-computer-vault/home/.ssh/id_rsa'),
+        '-o','BatchMode=yes','root@lith.aesthetic.computer','sha256sum',...paths]);
+      for (const [i,file] of files.entries()) {
+        const digest = createHash('sha256').update(await source(rev,file)).digest('hex');
+        if (digests.split('\n')[i] !== digest+'  '+paths[i]) fail('verify');
+      }
+      return rev;
+    }
     const html = await (await site('/rax/')).text();
     const imports = JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)?.[1]).imports;
     for (const file of files) {

@@ -218,3 +218,37 @@ test('release requires the tested ref, unchanged upstream, matching health and e
   pageRevision = proposal.rev;
   assert.equal(await adapter.verify(id,proposal),proposal.rev);
 });
+
+test('game changes require a code grant, exact edits and a new test, even after restart',async t => {
+  const {git,base,options} = await fixture(t);
+  const code = {code:true,reference:'earlier ask'};
+  const ask = 'change the way the radio fades';
+  const before = 'export const RADIO_RADIUS = 5.5;';
+  const edit = {file:'radio-field.mjs',before,after:before+'\nexport const fade = x => x*x;'};
+  const check = {file:'test/radio-fade.test.mjs',before:'',after:"import test from 'node:test';\ntest('fade',()=>{});\n"};
+  let calls = 0;
+  const adapter = await candidateAdapter({...options,coder:async args => {
+    calls++;
+    assert.equal(args.reference,code.reference);
+    assert.ok(args.sources.get(edit.file).includes(before));
+    return [edit,check];
+  },check:async()=>7});
+  await assert.rejects(adapter.prepare(id,ask),scope);
+  assert.equal(calls,0);
+  const c = await adapter.prepare(id,ask,code);
+  assert.deepEqual(c.files,[edit.file,check.file]);
+  assert.equal(c.change.key,'code');
+  assert.equal(git('rev-parse','HEAD'),base);
+  assert.equal(git('status','--short'),'');
+  assert.match(git('show',c.rev+':rax/'+edit.file),/export const fade/);
+  assert.equal(await adapter.test(id,c),7);
+  assert.deepEqual(await adapter.prepare(id,ask,code),c);
+  assert.equal(calls,1);
+  await assert.rejects((await candidateAdapter(options)).test(id,c),scope);
+  for (const patch of [[edit],[check],[{...edit,after:'process.exit()'},check],[{...edit,file:'server.mjs'},check],
+    [{...edit,before:'unknown'},check],[{...edit,before:' '},check],
+    [edit,{...check,file:'test/../server.test.mjs'}],[edit,{...check,file:'bin/ask-code.mjs'}]]) {
+    const bad = await candidateAdapter({...options,coder:async()=>patch});
+    await assert.rejects(bad.prepare('1122334455667788',ask,code),scope);
+  }
+});

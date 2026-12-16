@@ -18,6 +18,7 @@ import { planMime, postMime } from "./mime.mjs";
 
 export * from "./harness-factory.mjs";
 export { ACSession } from "./ac-session.mjs";
+export { raxCoding, raxCoder } from "./rax-coding.mjs";
 export { createSurfaceControls } from "./surface-controls.mjs";
 export { printer, printerOutput } from "./printer.mjs";
 export * as utilitext from "./utilitext.mjs";

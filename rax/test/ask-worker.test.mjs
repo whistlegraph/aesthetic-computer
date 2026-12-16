@@ -54,8 +54,8 @@ async function room(t) {
     method,headers:{authorization:'Bearer keeper','content-type':'application/json'},
     body:body && JSON.stringify(body),
   });
-  function start(adapter,model,codexAccount) {
-    const worker = askWorker({machine:'worker',token:async () => 'keeper',adapter,model,codexAccount,
+  function start(adapter,model,codexAccount,code) {
+    const worker = askWorker({machine:'worker',token:async () => 'keeper',adapter,model,codexAccount,code,
       connect:() => new WebSocket('ws://'+host+'/agent')});
     const done = worker.start();
     const close = () => {worker.close();return done;};
@@ -163,4 +163,36 @@ test('unsupported asks stay open and a release serving the wrong revision fails 
   assert.equal(releases,1);
   assert.equal((await (await request('/'+next.id)).json()).ask.status,'failed');
   assert.equal((await (await request('/'+unsupported.id)).json()).ask.status,'open');
+});
+
+test('libaesel uses the signed-in handle and a same-author reference through release',async t => {
+  const {raxCoding} = await import('../../aesel/src/libaesel.mjs');
+  const {signIn,request,start} = await room(t);
+  const keeper = await signIn('keeper');
+  const api = name => raxCoding({session:{token:async()=>name},fetchImpl:(url,init)=>{
+    assert.equal(init.redirect,'error');
+    const host = new URL(url);
+    assert.equal(host.origin,'https://aesthetic.computer');
+    if (init.body) assert.deepEqual(Object.keys(JSON.parse(init.body)),['task']);
+    return fetch('http://'+roomHost+host.pathname.slice(4),init);
+  }});
+  const roomHost = new URL((await request('')).url).host;
+  const own = api('keeper'), guest = api('guest');
+  await assert.rejects(guest.submit('try'),/403/);
+  await assert.rejects(own.status('../all'),/Invalid/);
+  const old = await own.submit('keep the board');
+  await request('/'+old.id,'POST',{action:'failed'});
+  await assert.rejects(guest.status(old.id),/403/);
+  const next = await own.submit('please fix '+old.id.slice(0,6));
+  const game = {...candidate,change:{key:'code'},files:['match.mjs','view.mjs','test/board.test.mjs']};
+  const calls = [];
+  start({
+    prepare:async (id,text,grant)=>{calls.push(grant);return game;},
+    test:async()=>9,deploy:async id=>calls.push(id),verify:async()=>rev,
+  },'astra',async()=>true,true);
+  const live = await keeper.receive('live');
+  assert.deepEqual(calls,[{code:true,reference:old.task},next.id]);
+  assert.equal(live.change.name,'Gameplay code');
+  assert.equal((await own.status(next.id)).status,'done');
+  assert.equal((await own.status(old.id)).status,'failed');
 });

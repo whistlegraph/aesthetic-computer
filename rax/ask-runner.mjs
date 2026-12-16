@@ -26,8 +26,8 @@ export function offlineBoard(queue,sub,title) {
 }
 
 export class AskRunner {
-  constructor({ queue, sub, machine, title, send, board, connected, fault, signedIn = false }) {
-    Object.assign(this, { queue, machine, title, send, board, connected, fault, signedIn });
+  constructor({ queue, sub, machine, title, send, board, connected, fault, codeHandle, signedIn = false }) {
+    Object.assign(this, { queue, machine, title, send, board, connected, fault, codeHandle, signedIn });
     this.owner = ownerOf(sub);
     this.pauseFile = queue.stateDir && join(queue.stateDir,'aesel-'+this.owner+'.paused');
     this.paused = !!this.pauseFile && existsSync(this.pauseFile);
@@ -84,6 +84,20 @@ export class AskRunner {
     }) });
   }
 
+  canCode(ask) {
+    return !!this.codeHandle && ask.from?.toLowerCase() === this.codeHandle.toLowerCase();
+  }
+
+  // Only an explicit, unambiguous ID from this handle can add context.
+  reference(ask) {
+    const ids = ask.task.toLowerCase().match(/(?<![#\w])(?:[a-f0-9]{16}|[a-f0-9]{6})\b/g);
+    if (ids?.length !== 1) return;
+    const [id] = ids;
+    const hits = this.queue.list('all').filter(a => a !== ask && a.at <= ask.at &&
+      this.canCode(a) && a.id.startsWith(id));
+    if (hits.length === 1) return hits[0].task;
+  }
+
   async offer() {
     let ask = this.current();
     if (this.paused && ask?.run.phase !== 'deploying') return this.show();
@@ -96,7 +110,8 @@ export class AskRunner {
     if (!ask || this.sent === ask.id) return;
     this.sent = ask.id;
     const {phase, rev, base} = ask.run;
-    this.send({ type:'lane:job', id:ask.id, phase, task:ask.task, rev, base });
+    this.send({ type:'lane:job', id:ask.id, phase, task:ask.task, rev, base,
+      ...(this.canCode(ask) && {code:true,reference:this.reference(ask)}) });
   }
 
   async step(m) {
@@ -124,7 +139,7 @@ export class AskRunner {
     const work = ask.run;
     if (m.type !== 'lane:report') return;
     if (m.phase === 'testing' && work.phase === 'working' && revision(m.base) && revision(m.rev) &&
-        m.base !== m.rev && Array.isArray(m.files) && describeChange(m.change,m.files)) {
+        (m.change?.key !== 'code' || this.canCode(ask)) && m.base !== m.rev && Array.isArray(m.files) && describeChange(m.change,m.files)) {
       const {key,from,to} = m.change;
       if (await this.write(ask, { ...work, phase:'testing', base:m.base, rev:m.rev,
         files:m.files, change:{key,from,to} })) this.show();
@@ -133,6 +148,7 @@ export class AskRunner {
     if (m.phase === 'tested' && work.phase === 'testing' && work.rev === m.rev &&
         Number.isSafeInteger(m.checks) && m.checks > 0 && m.checks < 100000) {
       // A completed test held across a pause must run again on resume.
+      if (work.change?.key === 'code' && !this.canCode(ask)) return;
       if (this.paused) { this.sent = null; return; }
       if (!await this.write(ask, { ...work, phase:'deploying', checks:m.checks })) return;
       this.show();
