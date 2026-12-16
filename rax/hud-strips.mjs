@@ -20,15 +20,15 @@ export function placeSpans(at, inks, dim, whole = false) {
 //   label   how wide the place is in the world's own type, { wide, small }: the small is taken when `compact` asks,
 //           or on a wide screen when the full one does not fit
 //   hint    how wide the hint is (0: none)
-//   clock   a thing standing in the top right, { x, h }: the place goes under it when it cannot go beside it
+//   clock   Uni can supply an existing clock. Rax places the prompt first.
 //   press   the least a finger needs, measured from the screen's corner (0: a mouse)
-export function topLeft({ unit = 1, width, height, safeX, safeY, label, hint = 0, clock = null, compact = false, press = 0 }) {
-  const available = (clock?.x ?? width - safeX) - safeX - 2 * unit;
+export function topLeft({ unit = 1, width, height, safeX, safeY, safeRight = safeX, label, hint = 0, clock = null, compact = false, press = 0 }) {
+  const available = (clock?.x ?? width - safeRight) - safeX - 2 * unit;
   compact = compact || (height <= width && label.wide > available);
   const labelW = compact ? label.small : label.wide;
   const belowClock = labelW > available && clock ? clock.h + 2 * unit : 0;
   const hintOffset = labelW ? labelW + 4 * unit : 0;
-  const sameLine = hintOffset + hint <= (belowClock ? width - 2 * safeX : available);
+  const sameLine = hintOffset + hint <= (belowClock ? width - safeX - safeRight : available);
   const wrapGap = hint && !sameLine ? 3 * unit : 0; // (the hint on a row of its own stands clear of the place's numbers)
   const h = (hint && !sameLine ? 2 : 1) * ROW * unit + wrapGap;
   const buttonW = sameLine && hint ? hintOffset + hint : Math.max(labelW, hint);
@@ -66,16 +66,31 @@ export function clockSpans(date) {
   return spans;
 }
 
-// The top right's line, fitted: all of it when it fits in `available`, else the version and the time, else the
-// version alone. `widthOf(parts)` measures in type pixels; `available` is in HUD pixels. Returns { line, wide }.
+// Fit the remaining space beside the prompt. Keep the two graphs as a pair
+// when dropping their numbers, then shorten them before dropping other fields.
 export function fitTopRight(line, clock, available, widthOf, unit = 1) {
+  const fit = parts => {
+    const wide = widthOf(parts);
+    return wide * unit <= available ? { line: parts, wide } : null;
+  };
   const wide = widthOf(line);
-  if (line[0]?.badge && wide * unit > available) {
-    const compact = [line[0], ...clock];
-    if (widthOf(compact) * unit > available) return { line: [line[0]], wide: line[0].w };
-    return { line: compact, wide: widthOf(compact) };
+  if (wide * unit <= available) return { line, wide };
+  // Other cockpits have no optional readouts and keep their existing fallback.
+  if (!line.some(part => part.readout)) {
+    if (!line[0]?.badge) return { line, wide };
+    return fit([line[0], ...clock]) || { line: [line[0]], wide: line[0].w };
   }
-  return { line, wide };
+  const graph = part => part.miniChart || part.link;
+  const withoutNumbers = line.filter(part => !part.readout).map(part => graph(part) ? { ...part, gap: 4 } : part);
+  const icons = fit(withoutNumbers);
+  if (icons) return icons;
+  const short = withoutNumbers.map(part => graph(part) ? { ...part, w: part.miniChart ? 8 : 6, gap: 3 } : part);
+  const small = fit(short);
+  if (small) return small;
+  const badge = short.filter(part => part.badge);
+  const meters = short.filter(graph);
+  return fit([...badge, ...meters, ...clock]) || fit([...badge, ...clock]) ||
+    fit([...badge, ...meters]) || (badge.length && fit(badge)) || fit(meters) || { line: [], wide: 0 };
 }
 
 // Each action has its own colour, shared by its words and its key caps, so the eye finds a control by colour
@@ -130,97 +145,72 @@ export function cornerCard({ unit = 1, height, safeX, safeY, rise = 14 }) {
     name: { x: safeX, y: height - safeY - ROW * unit } };
 }
 
-// 🗣️ Aesel's asks (its board, agent-lane.mjs). Keep request titles beside their IDs. On a phone give the title its own
-// line if needed, and cycle the worker details in groups that fit.
-export function askRows(board, available, measure, second) {
-  if (!board?.asks?.length) return [];
-  const { asks, machine, waiting } = board;
-  const ask = asks[0];
+// One line per request. A compact HUD shows only the current request and
+// separate queued and active counts. Waiting already includes off-board requests.
+export function askRows(board, available, measure) {
+  if (!board?.asks?.length || available <= 0) return [];
+  const { asks, waiting = 0 } = board;
   const ink = { working: 0x60e7ff, testing: 0x60e7ff, deploying: 0x60e7ff, live: 0x69edac, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
-  const part = (t, c = 0xe1d5ff) => ({ t, c, w: measure(t) });
-  const groups = parts => {
-    const lines = [];
-    for (const p of parts) {
-      if (p.w > available) continue;
-      let line = lines.at(-1);
-      if (!line || line.wide + 5 + p.w > available) {
-        line = { wide: 0, parts: [] };
-        lines.push(line);
+  const active = asks.filter(t => ['working', 'retrying', 'testing', 'deploying'].includes(t.status)).length;
+  const count = active === 5 ? '5+' : String(active);
+  const compact = available < 200;
+  const rows = [];
+  for (const ask of compact ? asks.slice(0, 1) : asks) {
+    const parts = [];
+    let wide = 0;
+    const room = () => available - wide - (parts.length ? 5 : 0);
+    const add = (t, c = 0xe1d5ff, spinner = false) => {
+      const w = (spinner ? 10 : 0) + (t ? measure(t) : 0);
+      if (w > room()) return;
+      wide += (parts.length ? 5 : 0) + w;
+      parts.push({ t, c, w, spinner });
+    };
+    const first = !rows.length;
+    if (first && (waiting || active || ['paused', 'approval'].includes(ask.status))) {
+      const queued = ASK_MARK + ' ' + waiting;
+      const named = measure(queued + ' queued') + 15 + measure(count + ' active') <= available;
+      if (measure(queued) + 15 + measure(count) > available) {
+        add(waiting + '/' + count, 0xffd56b);
+        if (parts.length) rows.push({ wide, parts });
+        break;
       }
-      line.wide += (line.wide ? 5 : 0) + p.w;
-      line.parts.push(p);
+      add(named ? queued + ' queued' : queued, 0xffd56b);
+      add(named ? count + ' active' : count, active ? ink.working : 0x9ca2ab, true);
     }
-    return lines;
-  };
-  const agent = part(ask.agent || board.agent, 0xffabed);
-  const host = part(machine, 0xb5caff);
-  const tag = part('aesel', 0xffabed);
-  function addTitle(lines, title) {
-    if (!title || !lines.length) return;
-    let line = lines.at(-1);
-    const room = available - line.wide - 5;
-    if (measure(title) > room && room < measure(title.slice(0, 18))) {
-      line = { wide: 0, parts: [] };
+    const color = ink[ask.status] || 0xffd56b;
+    const working = ask.status === 'working';
+    const status = working || (first && waiting && ask.status === 'queued') ? '' : ask.status;
+    const spin = working && !first;
+    const statusWidth = spin ? 10 : status ? measure(status) : 0;
+    const showId = !compact || !ask.summary || !parts.length ||
+      measure(ask.id) + statusWidth + 10 + measure(ask.summary.slice(0, 12)) <= room();
+    if ((showId ? measure(ask.id) : 0) + (statusWidth ? 5 + statusWidth : 0) > room()) {
+      if (status || spin) add(status, color, spin);
+      if (parts.length) rows.push({ wide, parts });
+      break;
     }
-    const gap = line.wide ? 5 : 0;
-    const limit = available - line.wide - gap;
-    if (measure(title) > limit) {
-      let end = title.length - 1;
-      while (end && measure(title.slice(0, end) + '...') > limit) end--;
-      if (!end) return;
-      const space = title.lastIndexOf(' ', end);
-      title = title.slice(0, space >= end / 2 ? space : end) + '...';
+    if (showId) add(ask.id, 0xffffff);
+    if (status || spin) add(status, color, spin);
+
+    if (!compact) {
+      if (ask.checks) add(ask.checks + ' passed', 0x69edac);
+      if (ask.reason || ask.revision) add(ask.reason || ask.revision, color);
     }
-    const label = part(title, 0xe1d5ff);
-    if (!line.wide) lines.push(line);
-    line.parts.push(label);
-    line.wide += gap + label.w;
-  }
-  const id = part(ask.id, 0xffffff);
-  const state = part(ask.status, ink[ask.status] || 0xffd56b);
-  // waiting includes queued rows beyond the five on the board. A full
-  // five-row active batch can itself be longer than the board reports.
-  const active = asks.filter(t => ['working', 'approval', 'retrying', 'paused', 'testing', 'deploying'].includes(t.status)).length;
-  const open = waiting + active;
-  const badge = part(ASK_MARK + ' ' + open + (active === 5 ? '+' : ''), 0xffd56b);
-  const status = groups(open ? [badge, id, state] : [id, state]);
-  if (!status.length) return [];
-  if (status[0].wide + tag.w + 5 <= available) {
-    status[0].parts.unshift(tag);
-    status[0].wide += tag.w + 5;
-  }
-  addTitle(status, ask.summary);
-  const details = [agent, host];
-  if (ask.checks) details.unshift(part(ask.checks+' passed', 0x69edac));
-  if (ask.reason || ask.revision) details.push(part(ask.reason || ask.revision, ink[ask.status]));
-  if (ask.helpers) details.push(part('+' + ask.helpers + ' sub', 0x98e5ff));
-  for (const name of ask.names || []) details.push(part(name, 0x98e5ff));
-  if (ask.tokens != null) details.push(part(ask.tokens.toLocaleString('en-US') + ' tok', 0x67f1cd));
-  if (ask.usd != null) details.push(part('$' + ask.usd.toFixed(ask.usd < .01 ? 4 : 2), 0x94efac));
-  if (waiting > asks.filter(t => t.status === 'queued').length) details.push(part(waiting + ' queued', 0xffd56b));
-  for (const p of details) {
-    if (!status[0].parts.includes(state) || status[0].wide + 5 + p.w > available) break;
-    status[0].parts.push(p);
-    status[0].wide += 5 + p.w;
-  }
-  const more = groups(details.filter(p => !status[0].parts.includes(p)));
-  const rows = [...status];
-  if (more.length) rows.push(more[Math.floor(second / 3) % more.length]);
-  const others = asks.slice(1).map(t => {
-    const brief = t.id + ' ' + t.status;
-    const spent = t.tokens == null ? '' : ' ' + t.tokens.toLocaleString('en-US') + ' tok';
-    return part(measure(brief + spent) <= available ? brief + spent : brief, ink[t.status] || 0xffd56b);
-  });
-  if (asks.slice(1).some(t => t.summary)) {
-    others.forEach((brief, i) => {
-      const t = asks[i + 1];
-      const lines = groups(brief.w <= available ? [brief] : [part(t.id), part(t.status, brief.c)]);
-      addTitle(lines, t.summary);
-      rows.push(...lines);
-    });
-  } else {
-    const lines = groups(others);
-    if (lines.length) rows.push(lines[Math.floor(second / 3) % lines.length]);
+    if (ask.summary) {
+      const title = ask.summary;
+      if (measure(title) <= room()) add(title);
+      else {
+        let end = title.length - 1;
+        while (end > 0 && measure(title.slice(0, end) + '...') > room()) end--;
+        const space = title.lastIndexOf(' ', end);
+        if (end >= 3) add(title.slice(0, space >= end / 2 ? space : end) + '...');
+      }
+    }
+    if (!compact) {
+      if (ask.tokens != null) add(ask.tokens.toLocaleString('en-US') + ' tok', 0x67f1cd);
+      if (ask.usd != null) add('$' + ask.usd.toFixed(ask.usd < .01 ? 4 : 2), 0x94efac);
+    }
+    rows.push({ wide, parts });
   }
   return rows;
 }

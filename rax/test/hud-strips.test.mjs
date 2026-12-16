@@ -1,7 +1,7 @@
 // 🧭 The top and the foot of the screen (hud-strips.mjs), which rax's view and uni's cockpit both stand their HUD by.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROW, placeSpans, topLeft, footRows } from '../hud-strips.mjs';
+import { ROW, placeSpans, topLeft, footRows, askRows } from '../hud-strips.mjs';
 
 test('a place is x,y,z in its axes\' colours with dim commas, to a tenth, or whole on a tall screen', () => {
   const inks = { x: 'red', y: 'green', z: 'blue' };
@@ -211,13 +211,47 @@ test('the clock is rax\'s, every second of a day', () => {
   }
 });
 
-test('the top right fits as rax fitted it', () => {
+test('a strip without optional readouts keeps the original clock fallback', () => {
   const widthOf = (parts) => parts.reduce((w, p, n) => w + (p.t ? p.t.length * 4 : p.w) + (n < parts.length - 1 ? p.gap : 0), 0);
   const clock = clockSpans(new Date(2026, 11, 13, 21, 5, 9));
   const badge = { badge: 'd29cd3c', w: 32, gap: 6 }, rest = [{ miniChart: true, w: 16, gap: 2 }, { t: '60fps', c: 1, gap: 5 }];
   for (const line of [[badge, ...rest, ...clock], [...rest, ...clock]])
     for (const unit of [1, 2, 3]) for (let available = 0; available < 400; available += 3)
       assert.deepEqual(fitTopRight(line, clock, available, widthOf, unit), OLD.fit(line, clock, !!line[0].badge, available, widthOf, unit));
+});
+
+test('Rax keeps the prompt fixed, then drops numbers and shortens both graphs to fit', () => {
+  const widthOf = parts => parts.reduce((w, p, i) => w + (p.t ? p.t.length * 4 : p.w) + (i ? parts[i-1].gap : 0), 0);
+  const clock = [{ t: '12:12:12', gap: 0 }];
+  const badge = { badge: 'd29cd3c', w: 32, gap: 6 };
+  const rest = [
+    { miniChart: true, w: 16, gap: 2 }, { t: '60fps', gap: 5, readout: true },
+    { link: {}, w: 12, gap: 2 }, { t: '145ms', gap: 6, readout: true },
+    { t: 'CA', gap: 6 }, ...clock,
+  ];
+  for (const line of [[badge, ...rest], rest]) {
+    for (const unit of [1, 2, 3]) {
+      const fit = w => fitTopRight(line, clock, w * unit, widthOf, unit);
+      assert.deepEqual(fit(widthOf(line)), { line, wide: widthOf(line) });
+      const icons = fit(widthOf(line) - 1);
+      assert(!icons.line.some(p => p.readout));
+      const graphs = parts => parts.filter(p => p.miniChart || p.link).map(p => p.w);
+      assert.deepEqual(graphs(icons.line), [16, 12]);
+      assert.deepEqual(graphs(fit(icons.wide - 1).line), [8, 6]);
+      assert.deepEqual(fit(0), { line: [], wide: 0 });
+      for (let w = 0; w < 220; w++) {
+        const shown = fit(w);
+        assert(shown.wide <= w);
+        assert.equal(shown.wide, widthOf(shown.line));
+      }
+    }
+  }
+  const prompt = topLeft({ width: 307, height: 219, safeX: 14, safeY: 6, safeRight: 6,
+    label: { wide: 72, small: 38 }, hint: 54 });
+  assert.deepEqual(prompt.label, { x: 14, y: 6 });
+  assert.equal(prompt.hint.y, 6);
+  const room = 307 - 6 - prompt.rect.x - prompt.rect.w - 2;
+  assert(fitTopRight([badge, ...rest], clock, room, widthOf).wide <= room);
 });
 
 test('the bottom left stands the portrait over the name, both on the corner\'s margins', () => {
@@ -228,70 +262,69 @@ test('the bottom left stands the portrait over the name, both on the corner\'s m
   assert.ok(card.portrait.y + card.portrait.h < card.name.y);
 });
 
-test('the ask strip keeps its ID visible, fits a narrow screen and reports only measured spend', async () => {
-  const { askRows } = await import('../hud-strips.mjs');
+test('compact asks use one line, without machine, model, worker or helper details at any width', () => {
   const board = { agent: 'codex', machine: 'testbox', waiting: 1, asks: [
-    { id: 'a12345', status: 'working', helpers: 2, tokens: 35432 }, { id: 'bbbbbb', status: 'queued' },
+    { id: 'a12345', status: 'working', summary: 'move the guide to the top left', agent: 'worker', helpers: 2, names: ['helper'], tokens: 35432 },
+    { id: 'bbbbbb', status: 'queued', summary: 'change the lights' },
   ] };
-  for (const width of [96, 210, 400]) {
-    const shown = new Set();
-    for (let sec = 0; sec < 24; sec += 3) {
-      const rows = askRows(board, width, s => s.length * 5, sec);
-      assert(rows.length <= 3 && rows.every(r => r.wide <= width));
-      assert(rows[0].parts.some(p => p.t === 'a12345'));
-      for (const row of rows) for (const p of row.parts) shown.add(p.t);
-    }
-    for (const text of ['working', 'codex', 'testbox', '+2 sub', '35,432 tok', 'bbbbbb queued']) assert(shown.has(text), text);
-    assert(![...shown].some(s => s.startsWith('$')));
-  }
-  assert.deepEqual(askRows(null), []);
-  assert.deepEqual(askRows({ ...board, asks: [], waiting: 0 }, 400, s => s.length * 5, 0), []);
-});
-
-test('queue summaries stay readable with their status and measured spend', async () => {
-  const { askRows } = await import('../hud-strips.mjs');
-  const board = { agent: 'codex', machine: 'desk', waiting: 1, asks: [
-    { id: '100001', status: 'working', summary: 'show summaries in the queue', tokens: 456 },
-    { id: '100002', status: 'queued', summary: 'move the guide' },
-    { id: '100003', status: 'done', summary: 'fix layout', tokens: 100 },
-    { id: '100004', status: 'failed' },
-  ] };
-  for (const width of [80, 96, 210, 400]) {
-    const rows = askRows(board, width, s => s.length * 5, 0);
+  const measure = s => s.length * 5;
+  for (let width = 0; width <= 480; width++) {
+    const rows = askRows(board, width, measure);
+    const text = rows.flatMap(r => r.parts.map(p => p.t)).join(' ');
+    assert.doesNotMatch(text, /aesel|testbox|codex|worker|helper|sub|\$/);
     for (const row of rows) {
       assert(row.wide <= width);
-      assert.equal(row.wide, row.parts.map(p => p.t).join(' ').length * 5);
+      assert.equal(row.wide, row.parts.reduce((w, p) => w + 5 + measure(p.t) + (p.spinner ? 10 : 0), -5));
     }
-    const text = rows.flatMap(r => r.parts.map(p => p.t)).join(' ');
-    assert.match(text, /100001 working.*show.*100002 queued.*move.*100003 done.*fix layout.*100004 failed/);
+    assert(!text.includes('working'));
+    if (width >= 110) assert.match(text, /^🗣 1 queued 1 active/);
+    if (width === 155) {
+      assert.equal(rows.length, 1);
+      assert.match(text, /move.*\.\.\.$/);
+    }
     if (width === 400) {
-      assert(text.includes('show summaries in the queue'));
-      assert(text.includes('456 tok') && text.includes('100 tok'));
+      assert.equal(rows.length, 2);
+      assert.match(text, /move the guide to the top left 35,432 tok bbbbbb queued change the lights/);
     }
   }
+  assert.deepEqual(askRows(null), []);
+  assert.deepEqual(askRows({ ...board, asks: [] }, 400, measure), []);
 });
 
-test('the ask badge counts the whole queue once and stays beside the first ID', async () => {
-  const { askRows } = await import('../hud-strips.mjs');
+test('each visible request keeps its ID, status and title together on one line', () => {
+  const board = { waiting: 1, asks: [
+    { id: '100001', status: 'testing', summary: 'show summaries in the queue', checks: 4 },
+    { id: '100002', status: 'queued', summary: 'move the guide' },
+    { id: '100003', status: 'done', summary: 'fix layout', tokens: 100, usd: 0.23 },
+    { id: '100004', status: 'failed', reason: 'tests' },
+  ] };
+  const rows = askRows(board, 400, s => s.length * 5);
+  assert.deepEqual(rows.map(r => r.parts.map(p => p.t).join(' ')), [
+    '🗣 1 queued 1 active 100001 testing 4 passed show summaries in the queue',
+    '100002 queued move the guide', '100003 done fix layout 100 tok $0.23', '100004 failed tests',
+  ]);
+});
+
+test('queue depth and active work stay separate, even when the board is full', async () => {
   const { smallWidth } = await import('../paint.mjs');
-  assert.equal(smallWidth('🗣'), 11, 'the HUD has the ask mark');
-  const rows = (waiting, ...states) => {
-    const asks = states.map((status, i) => ({ id: 'abcde' + i, status }));
-    return askRows({ agent: 'codex', machine: 'desk', waiting, asks }, 96, smallWidth, 0);
-  };
-  for (const [label, lines] of [
-    ['🗣 1', rows(1, 'queued', 'done', 'failed', 'stopped')],
-    ['🗣 2', rows(0, 'working', 'working')],
-    ['🗣 12', rows(10, 'working', 'working', 'queued', 'queued', 'queued')],
-    ['🗣 3', rows(0, 'approval', 'retrying', 'paused')],
-    ['🗣 5+', rows(0, 'working', 'working', 'working', 'working', 'working')],
+  for (const [waiting, states, active] of [
+    [1, ['queued', 'done', 'failed', 'stopped'], '0'],
+    [0, ['working', 'working'], '2'],
+    [10, ['working', 'working', 'queued', 'queued', 'queued'], '2'],
+    [0, ['approval', 'retrying', 'paused'], '1'],
+    [0, ['testing', 'deploying'], '2'],
+    [0, Array(5).fill('working'), '5+'],
   ]) {
-    const first = lines[0].parts.map(p => p.t);
-    assert.equal(first[first.indexOf('abcde0') - 1], label);
-    for (const { wide, parts } of lines) {
-      assert(wide <= 96);
-      assert.equal(wide, parts.reduce((w, p) => w + 5 + smallWidth(p.t), -5));
+    const asks = states.map((status, i) => ({ id: 'abcde' + i, status }));
+    for (const width of [55, 96, 400]) {
+      const [row] = askRows({ waiting, asks }, width, smallWidth);
+      const suffix = width === 55 ? ['', ''] : [' queued', ' active'];
+      assert.equal(row.parts[0].t, '🗣 ' + waiting + suffix[0]);
+      assert.equal(row.parts[1].t, active + suffix[1]);
+      assert(row.parts[1].spinner);
+      assert(row.wide <= width);
     }
   }
-  assert(!rows(0, 'done', 'failed', 'stopped').some(r => r.parts.some(p => p.t.startsWith('🗣'))));
+  const [done] = askRows({ waiting: 0, asks: [{ id: 'abc123', status: 'done' }] }, 96, smallWidth);
+  assert.deepEqual(done.parts.map(p => p.t), ['abc123', 'done']);
 });

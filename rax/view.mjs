@@ -4493,6 +4493,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const wristFoot = Math.min(layoutHeight * 0.30, 33 * hud.unit);
     const wristFrame = { x: 0, y: (wristFoot - wristTop) / layoutHeight,
       w: 2 - 4 * wristSide / layoutWidth, h: 2 - 2 * (wristFoot + wristTop) / layoutHeight };
+    const promptX = paperHud ? Math.max(0, paperLeft + Math.round(6 * paperUnit)) : hud.safeX, promptY = hud.safeY;
     const flashAge = flash ? (now - flash.at) / 360 : 1;
     const bump = flashAge >= 0 && flashAge < 1 ? Math.round(7 * (1 - flashAge) ** 2) * hud.unit : 0;
     hud.safeX += bump;
@@ -4531,135 +4532,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const flip = (worldRect) => (x, y, z, w, h, color) =>
       worldRect(-x - w, y, z, w, h, color);
-    // The FF1 owns one physical display. Its seat cameras each project their portion of the same strip.
-    const tv = ff1Player ? tvWindow() : null;
-    const statusWidth = tv ? Math.ceil(tv.innerWidth / pixelScale) : 0;
-    // 📐 One margin in a split (2026-12-06, @jeffrey: "hud elements align properly … vertically align too … have equal margins"): the strip stood in from the television's edge by the whole screen's margin, a row lower and further in than each view's own line and corner, which stand in by the view's. In a split it takes the view's margin too, so the strip, the lines and the corners are on one row and one edge.
-    const tvHud = tv ? hudLayout(seats ? marginW : statusWidth, seats ? marginH : Math.ceil(tv.innerHeight / pixelScale), null, pixelScale, 0, fullscreenInsets) : null;
-    const clockFace = (() => {
-      const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
-      const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
-      // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
-      // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
-      const phase = debug && (phaseSynced ? deployPhase : hostUpdate?.phase || deployPhase);
-      const text = phase ? updateLabel(phase, phase === hostUpdate?.phase ? hostUpdate.label : undefined) : version;
-      const line = [
-        ...(text ? [{ badge: text, hash: hostUpdate?.hash || version, commit: phase ? null : commit, w: badgeWidth(text), gap: 6 }] : []),
-        // 🎮 The pad in the hand and its charge, up here with the machine's own (2026-12-03, @jeffrey: "the xbox controller icon and percentage should be in top bar").
-        ...(padSaid && input === 'pad' && !seats ? (() => { const art = tintArt(padArt(padSaid.id, padSaid.layout, held.pad || []), padSaid.colour !== undefined ? padSaid.colour : padColour(padSaid)), b = padSaid.battery; /* 🎨 (in the shell colour its player chose: pad-colour.mjs) */ return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
-        ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
-        ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
-        // 📶 Headphones on: the Bluetooth rune in blue while they hear the watch, and cut through in red, blinking, while the link is dropped (client.mjs phonesLink).
-        ...(phonesLink ? [{ symbol: phonesLink.linked ? 'bluetooth' : 'bluetooth-lost', c: phonesLink.linked ? 0x5aa9ff : Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, w: phonesLink.linked ? 6 : 8, gap: 6 }] : []),
-        { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
-        ...(ping ? [{ link: topConnection, w: 12, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
-        ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
-        ...clockTime,
-      ];
-      const widthOf = parts => parts.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < parts.length - 1 ? part.gap : 0), 0);
-      const available = tvHud ? statusWidth - 2 * tvHud.safeX : layoutWidth - 2 * hud.safeX;
-      return fitTopRight(line, clockTime, available, widthOf, hud.unit); // (hud-strips.mjs)
-    })();
-    if (tv && !secondPlayer && (now - statusPaintAt >= 120 || tv.raxStatusStrip?.width !== statusWidth)) {
-      statusPaintAt = now;
-      const slots = window.raxLocalSlots || [];
-      const pads = readGamepads(navigator);
-      const parts = slots.map(seat => {
-        const index = preferredPad(seat), pad = pads.find(p => p?.index === index);
-        const level = window.raxPadLevels?.[index];
-        // 🎮 Short (2026-12-06, @jeffrey: "the controller p1 xbox bluetooth p2 xbox bluetooth things are weird / too long / esp on split screen"): P1 and P2 beside the small pad when the screen is split, and with one view the pad and its charge, which the clock's line already draws once a pad is in the hand (so nothing is written here then). Its maker is still said to a reader of the page, and ?debug writes maker, wire and charge as before (controller.mjs `padLabel`).
-        const t = padLabel(seat, { split: slots.length > 1, level, id: pad?.id, debug: STRIP_DEBUG });
-        const inClock = slots.length === 1 && padSaid && input === 'pad' && !STRIP_DEBUG;
-        const told = window.raxPadTints?.[seat], tint = told !== undefined ? told : padColour({ id: pad?.id, index }); // 🎨 (a signed-in player's own colour, told by their view; else the one kept for the pad)
-        return { seat, icon: !inClock, t: inClock ? '' : t, say: 'P' + (seat + 1) + ' ' + padName(pad?.id).slice(0, 22), ink: markInk(tint), c: Number.isFinite(level) && level <= PAD_LOW ? 0xff6b6b : markInk(tint, PAPER) }; // 🎨 (the small pad and its P1 / P2 in the colour chosen for that pad: pad-colour.mjs)
-      });
-      if (!slots.length) {
-        const policy = document.permissionsPolicy || document.featurePolicy;
-        const blocked = !navigator.getGamepads || policy?.allowsFeature('gamepad') === false;
-        parts.push({ t: blocked ? 'Gamepad input unavailable' : 'connect a pad to join', c: PAPER });
-      } else if (slots.length < 3) {
-        // (Written with one view only: beside two it ran over the second view's own corner. Still said to a reader of the page.)
-        parts.push({ t: slots.length > 1 ? '' : 'connect pad to splitscreen', say: 'connect pad to splitscreen', c: THEME.dim });
-      }
-      const label = parts.map(p => p.say || p.t).join('  ');
-      const right = statusWidth - tvHud.safeX;
-      const pen = Math.max(2, right - clockFace.wide);
-      // 🪟 In a split each view says whose it is, at its own top left before where it stands (2026-12-06, @jeffrey: "i dislike the status bar on top interfering with the coordinates … a better split screen design where hud elements align"): the pads' P1 to P4 are left out of the strip, which is then short enough to stand beside the top right view's own line and not over it.
-      tv.raxPadTags = slots.length > 1 ? Object.fromEntries(parts.filter(p => p.seat !== undefined).map(p => [p.seat, { t: 'P' + (p.seat + 1), c: p.c }])) : null;
-      const shown = parts.filter(p => (p.icon || p.t) && !(tv.raxPadTags && p.seat !== undefined));
-      const labelWidth = shown.reduce((w, p) => w + smallWidth(p.t) + (p.icon ? (p.t ? 11 : 9) : 0), (shown.length - 1) * 5);
-      const ownRow = pen - 10 - labelWidth < 6;
-      const end = ownRow ? right : pen - 10;
-      const clockTop = -tvHud.safeY, labelTop = clockTop - 3 - (ownRow ? badgeHeight + 2 : 0);
-      const rects = [];
-      model(painter => {
-        let at = Math.max(6, end - labelWidth);
-        for (const {t, c, icon, ink} of shown) {
-          if (icon) {
-            drawSymbol(flip(painter.rect), 'pad', at, labelTop + 2, 1, ink ?? 0x79dfc4, true);
-            at += t ? 11 : 9;
-          }
-          if (!t) { at += 5; continue; }
-          const middle = at + smallWidth(t) / 2;
-          painter.small(t, middle + 1, labelTop - 1, .000002, 1, INK, 5, end + 2);
-          painter.small(t, middle, labelTop, 0, 1, c, 4, end + 1);
-          at += smallWidth(t) + 5;
-        }
-        paintClock(painter, pen, clockTop);
-      }, () => (x, y, z, w, h, color) => rects.push([-x - w, -y - h, z, w, h, color]));
-      const description = [label, ...clockFace.line.map(p => p.t || p.label || p.badge || '')].filter(Boolean).join(' ');
-      tv.raxStatusStrip = { width: statusWidth, pixelScale, rects, description };
-      if (!statusDescription) {
-        statusDescription = document.createElement('span');
-        statusDescription.id = 'rax-tv-status-description';
-        statusDescription.className = 'visually-hidden';
-        document.body.append(statusDescription);
-        canvas.setAttribute('aria-describedby', statusDescription.id);
-      }
-      if (statusDescription.textContent !== description) statusDescription.textContent = description;
-    }
-    const strip = tv?.raxStatusStrip;
-    if (strip) {
-      const { left, top } = secondPlayer ? paneOffset() : { left: 0, top: 0 };
-      const key = [left, top, layoutWidth, layoutHeight, pixelScale].join(',');
-      if (statusPane?.strip !== strip || statusPane.key !== key) {
-        let xMin = layoutWidth, yMin = layoutHeight, xMax = 0, yMax = 0;
-        const mesh = model(({rect}) => {
-          for (const [x, y, z, w, h, color] of strip.rects) {
-            const x0 = Math.max(0, Math.round((x * strip.pixelScale - left) / pixelScale));
-            const y0 = Math.max(0, Math.round((y * strip.pixelScale - top) / pixelScale));
-            const x1 = Math.min(layoutWidth, Math.round(((x + w) * strip.pixelScale - left) / pixelScale));
-            const y1 = Math.min(layoutHeight, Math.round(((y + h) * strip.pixelScale - top) / pixelScale));
-            if (x1 <= x0 || y1 <= y0) continue;
-            rect(layoutWidth / 2 - x1, layoutHeight / 2 - y1, z, x1 - x0, y1 - y0, color);
-            xMin = Math.min(xMin, x0); yMin = Math.min(yMin, y0);
-            xMax = Math.max(xMax, x1); yMax = Math.max(yMax, y1);
-          }
-        });
-        const bounds = xMax > xMin ? {x: xMin, y: yMin, w: xMax - xMin, h: yMax - yMin} : null;
-        statusPane = { strip, key, mesh, bounds };
-      }
-      hudPack.claim('ff1-status', statusPane.bounds);
-    }
-    const showClock = !ff1Player && !seats && (!bare || idleCamera);
-    const askWidth = Math.floor((layoutWidth - 2 * hud.safeX) / hud.unit);
-    if (!missionBoard || !showClock || xr) askCache = null;
-    else if (askCache?.board !== missionBoard || askCache.width !== askWidth || askCache.second !== second) {
-      askCache = { board: missionBoard, width: askWidth, second,
-        rows: askRows(missionBoard, askWidth, smallWidth, second) };
-    }
-    const askLines = askCache?.rows || [];
-    const clockWidth = Math.max(clockFace.wide, ...askLines.map(row => row.wide));
-    const clockBox = showClock ? hudPack.reserve('clock', 'tr', clockWidth * hud.unit,
-      (badgeHeight + 1 + askLines.length * 10) * hud.unit) : null;
-    let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
-
-    if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
-    const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
-    const titleMode = showPair && !pair.userCode && !pair.checking && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
-    inviteRect = null;
-    pairAt = null;
-    const haveJoinPatch = (!bare || idleCamera) && !xr && !radial && layoutJoinPatch(layoutWidth,layoutHeight);
     let captionText = (micCaption || '').trim().replace(/\s+/g, ' ').slice(-180);
     const captionLimit = Math.min(180, Math.floor((layoutWidth * 0.55) / hud.unit));
     while (smallWidth(captionText) > captionLimit && captionText.includes(' ')) {
@@ -4776,10 +4648,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     } : null;
     if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
     tapControlsVisible = showMouseLookShortcut;
-    const promptX = paperHud ? Math.max(0, paperLeft + Math.round(6 * paperUnit)) : hud.safeX, promptY = hud.safeY;
     const columns = Math.max(1, Math.floor((layoutWidth - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
-    let promptRows = 0;
+    let promptRows = 0, promptRight = 0, typing = false;
     // 🌞 In the world the room follows the world's own day (sky.mjs), the
     // same for everyone; behind the prompt's curtain it keeps the page's
     // theme, and a game arena its own.
@@ -8398,7 +8269,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (seats && !prompt.open && !saying) visible = [...visible.filter(r => !r.sticks), ...visible.filter(r => r.sticks)];
       promptRows = prompt.open || saying ? visible.length : 0;
       // A phone has send and cancel as caps; the key hints are for keys.
-      const typing = (saying || (prompt.open && !radial && !prompt.busy)) && input !== 'touch';
+      typing = (saying || (prompt.open && !radial && !prompt.busy)) && input !== 'touch';
       const enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
       // Prepare the corner rows at their preferred position. Pack them after the target and HUD.
       const legendWidth = Math.ceil(Math.max(0, ...visible.map(row => smallSpanWidth(row, unit))));
@@ -8414,7 +8285,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const travel = visible.flatMap(row => row.filter(s => s.badge && held.analog?.[s.badge] != null).map(s => badgeTravel(s.badge)));
-      const key = JSON.stringify([visible, rowPitch, travel, chordFill, width, height, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
+      const key = JSON.stringify([visible, rowPitch, travel, chordFill, width, height, promptX, promptY, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
       if (key !== promptKey) {
         promptKey = key;
         promptModel = model(({ rect: worldRect, text, small }) => {
@@ -8461,18 +8332,230 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Typing takes precedence over the lower-priority action rows.
       if (!promptModel) { /* nothing made yet */ }
       else if (legendAt) cornerHint = { mesh: promptModel, box: legendAt };
-      else hudOverlay('controls', promptModel, width, height);
-      // Ask rows can change without a keystroke. Place cancel independently of the cached text.
-      if (typing) {
-        const hint = hintSpans('{esc} cancel', THEME.dim);
-        const w = smallSpanWidth(hint, unit);
-        const cancel = model(({ rect, text, small }) => {
-          drawSpans({ rect: flip(rect), text, small }, hint, width/2 - safeX - w/2,
-            height/2 - chartTop - 3*unit, unit, { shadow: INK, tiny: true });
-        });
-        const slot = hudOverlay('cancel-hint', cancel, width, height);
-        if (slot) chartTop = Math.max(chartTop, slot.at.y + slot.at.h + 2*unit);
+      else {
+        const slot = hudOverlay('controls', promptModel, width, height, true, { bounds: { safeX: promptX, safeY: promptY } });
+        if (slot) promptRight = slot.at.x + slot.at.w;
       }
+    }
+
+    if (buildLines.length) {
+      const { unit } = hud;
+      const top = promptY + promptRows * 10 * unit;
+      const m = model(({ rect: worldRect, text }) => {
+        const rect = flip(worldRect);
+        buildLines.forEach((spans, i) => {
+          const y = H / 2 - top - (2 + i * 10) * unit;
+          drawSpans({ rect, text }, spans, -W / 2 + promptX + spanWidthOf(spans, unit) / 2, y, unit, { shadow: INK });
+        });
+      });
+      const slot = hudOverlay('builds', m, W, H, false);
+      if (slot) promptRight = Math.max(promptRight, slot.at.x + slot.at.w);
+    }
+
+    // The FF1 owns one physical display. Its seat cameras each project their portion of the same strip.
+    const tv = ff1Player ? tvWindow() : null;
+    const statusWidth = tv ? Math.ceil(tv.innerWidth / pixelScale) : 0;
+    // 📐 One margin in a split (2026-12-06, @jeffrey: "hud elements align properly … vertically align too … have equal margins"): the strip stood in from the television's edge by the whole screen's margin, a row lower and further in than each view's own line and corner, which stand in by the view's. In a split it takes the view's margin too, so the strip, the lines and the corners are on one row and one edge.
+    const tvHud = tv ? hudLayout(seats ? marginW : statusWidth, seats ? marginH : Math.ceil(tv.innerHeight / pixelScale), null, pixelScale, 0, fullscreenInsets) : null;
+    cornerRect = null;
+    let cornerRows = 0, cornerCompact = false; // (📟 the wire's line under it takes its face: below)
+    if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
+      const { unit } = hud;
+      const caret = paperHud ? Math.round(6 * paperUnit) : 0;
+      const safeX = promptX + (caret ? caret + 2 * unit : 0), safeY = promptY;
+      const label = [];
+      // (Where you are is said here, in every pane, on every screen: an FF1's strip along the top no longer says it too.)
+      const padTag = seats && tv?.raxPadTags?.[side];
+      if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
+      if (worldPosition) label.push(...placeSpans(worldPosition, AXIS, THEME.dim, H > W && !seats));
+      const hint = !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : docked ? '{esc} leave screen' : '{esc} to prompt', THEME.dim);
+      for (const span of hint) if (span.badge === 'START') span.progress = startProgress;
+      const hintW = smallSpanWidth(hint, unit);
+      const wide = spanWidthOf(label, unit);
+      const strip = topLeft({
+        unit, width: W, height: H, safeX, safeY, safeRight: hud.safeX,
+        label: { wide, small: smallSpanWidth(label, unit) }, hint: hintW,
+        compact: !!seats || wide > W - safeX - hud.safeX, press: input === 'touch' ? 44 * pixel : 0,
+      });
+      const { compact, labelW } = strip, across = (at, w) => at.x - W / 2 + w / 2, down = (at) => H / 2 - at.y - 2 * unit;
+      cornerCompact = compact;
+      cornerRows = strip.rows;
+      cornerRect = strip.rect;
+      if (caret) {
+        cornerRect.w += cornerRect.x - promptX;
+        cornerRect.x = promptX;
+      }
+      const m = model(({ rect: worldRect, text, small }) => {
+        const rect = flip(worldRect);
+        if (caret) {
+          const h = Math.round(10 * paperUnit);
+          rect(promptX - W / 2, H / 2 - promptY - h, 0, caret, h, 0x00ffff);
+        }
+        drawSpans({ rect, text, small }, label, across(strip.label, labelW), down(strip.label), unit, { shadow: INK, tiny: compact });
+        if (hintW) drawSpans({ rect, text, small }, hint, across(strip.hint, hintW), down(strip.hint), unit, { shadow: INK, tiny: true });
+      });
+      // The hit target and the ink share one fixed origin, including the caret.
+      if (m.length) {
+        const ink = hudBounds(m, W, H);
+        cornerRect.w = Math.max(cornerRect.w, ink.x + ink.w - promptX);
+        cornerRect.h = Math.max(cornerRect.h, ink.y + ink.h - promptY);
+        textPlate('prompt-button', ink);
+        labelOverlay(m, W, H);
+      }
+      cornerRect = hudPack.claim('prompt-button', cornerRect);
+      if (cornerRect) promptRight = cornerRect.x + cornerRect.w;
+    }
+
+    // The prompt owns its corner. Both status and asks get only the remaining width.
+    const statusLeft = promptRight ? promptRight + 2 * hud.unit : hud.safeX;
+    let available = (tvHud ? statusWidth - tvHud.safeX : W - hud.safeX) - statusLeft;
+    if (seats) {
+      // The shared TV strip ends in the top-right pane. Exchange its inset in CSS pixels.
+      if (seats[side]) seats[side].statusLeft = statusLeft * pixelScale;
+      const rightSeat = seats[tv.raxLocalSlots[1]];
+      const inset = rightSeat?.statusLeft ?? statusLeft * pixelScale;
+      available = Math.floor(statusWidth / 2) - tvHud.safeX - Math.ceil(inset / pixelScale);
+    }
+    const clockFace = (() => {
+      const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
+      const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
+      // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
+      // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
+      const phase = debug && (phaseSynced ? deployPhase : hostUpdate?.phase || deployPhase);
+      const text = phase ? updateLabel(phase, phase === hostUpdate?.phase ? hostUpdate.label : undefined) : version;
+      const line = [
+        ...(text ? [{ badge: text, hash: hostUpdate?.hash || version, commit: phase ? null : commit, w: badgeWidth(text), gap: 6 }] : []),
+        // 🎮 The pad in the hand and its charge, up here with the machine's own (2026-12-03, @jeffrey: "the xbox controller icon and percentage should be in top bar").
+        ...(padSaid && input === 'pad' && !seats ? (() => { const art = tintArt(padArt(padSaid.id, padSaid.layout, held.pad || []), padSaid.colour !== undefined ? padSaid.colour : padColour(padSaid)), b = padSaid.battery; /* 🎨 (in the shell colour its player chose: pad-colour.mjs) */ return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
+        ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
+        ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
+        // 📶 Headphones on: the Bluetooth rune in blue while they hear the watch, and cut through in red, blinking, while the link is dropped (client.mjs phonesLink).
+        ...(phonesLink ? [{ symbol: phonesLink.linked ? 'bluetooth' : 'bluetooth-lost', c: phonesLink.linked ? 0x5aa9ff : Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, w: phonesLink.linked ? 6 : 8, gap: 6 }] : []),
+        { miniChart: true, w: 16, gap: 2 }, { readout: true, t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
+        ...(ping ? [{ link: topConnection, w: 12, gap: 2 }, { readout: true, t: ping, c: ink, gap: 6 }] : []),
+        ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
+        ...clockTime,
+      ];
+      const widthOf = parts => parts.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < parts.length - 1 ? part.gap : 0), 0);
+      return fitTopRight(line, clockTime, available, widthOf, hud.unit); // (hud-strips.mjs)
+    })();
+    if (tv && !secondPlayer && (now - statusPaintAt >= 120 || tv.raxStatusStrip?.width !== statusWidth || tv.raxStatusStrip?.available !== available)) {
+      statusPaintAt = now;
+      const slots = window.raxLocalSlots || [];
+      const pads = readGamepads(navigator);
+      const parts = slots.map(seat => {
+        const index = preferredPad(seat), pad = pads.find(p => p?.index === index);
+        const level = window.raxPadLevels?.[index];
+        // 🎮 Short (2026-12-06, @jeffrey: "the controller p1 xbox bluetooth p2 xbox bluetooth things are weird / too long / esp on split screen"): P1 and P2 beside the small pad when the screen is split, and with one view the pad and its charge, which the clock's line already draws once a pad is in the hand (so nothing is written here then). Its maker is still said to a reader of the page, and ?debug writes maker, wire and charge as before (controller.mjs `padLabel`).
+        const t = padLabel(seat, { split: slots.length > 1, level, id: pad?.id, debug: STRIP_DEBUG });
+        const inClock = slots.length === 1 && padSaid && input === 'pad' && !STRIP_DEBUG;
+        const told = window.raxPadTints?.[seat], tint = told !== undefined ? told : padColour({ id: pad?.id, index }); // 🎨 (a signed-in player's own colour, told by their view; else the one kept for the pad)
+        return { seat, icon: !inClock, t: inClock ? '' : t, say: 'P' + (seat + 1) + ' ' + padName(pad?.id).slice(0, 22), ink: markInk(tint), c: Number.isFinite(level) && level <= PAD_LOW ? 0xff6b6b : markInk(tint, PAPER) }; // 🎨 (the small pad and its P1 / P2 in the colour chosen for that pad: pad-colour.mjs)
+      });
+      if (!slots.length) {
+        const policy = document.permissionsPolicy || document.featurePolicy;
+        const blocked = !navigator.getGamepads || policy?.allowsFeature('gamepad') === false;
+        parts.push({ t: blocked ? 'Gamepad input unavailable' : 'connect a pad to join', c: PAPER });
+      } else if (slots.length < 3) {
+        // (Written with one view only: beside two it ran over the second view's own corner. Still said to a reader of the page.)
+        parts.push({ t: slots.length > 1 ? '' : 'connect pad to splitscreen', say: 'connect pad to splitscreen', c: THEME.dim });
+      }
+      const label = parts.map(p => p.say || p.t).join('  ');
+      const right = statusWidth - tvHud.safeX;
+      const pen = Math.max(2, right - clockFace.wide);
+      // 🪟 In a split each view says whose it is, at its own top left before where it stands (2026-12-06, @jeffrey: "i dislike the status bar on top interfering with the coordinates … a better split screen design where hud elements align"): the pads' P1 to P4 are left out of the strip, which is then short enough to stand beside the top right view's own line and not over it.
+      tv.raxPadTags = slots.length > 1 ? Object.fromEntries(parts.filter(p => p.seat !== undefined).map(p => [p.seat, { t: 'P' + (p.seat + 1), c: p.c }])) : null;
+      const shown = parts.filter(p => (p.icon || p.t) && !(tv.raxPadTags && p.seat !== undefined));
+      const labelWidth = shown.reduce((w, p) => w + smallWidth(p.t) + (p.icon ? (p.t ? 11 : 9) : 0), (shown.length - 1) * 5);
+      const end = pen - 10;
+      if (labelWidth + 10 + clockFace.wide > available) shown.length = 0;
+      const clockTop = -tvHud.safeY, labelTop = clockTop - 3;
+      const rects = [];
+      model(painter => {
+        let at = Math.max(6, end - labelWidth);
+        for (const {t, c, icon, ink} of shown) {
+          if (icon) {
+            drawSymbol(flip(painter.rect), 'pad', at, labelTop + 2, 1, ink ?? 0x79dfc4, true);
+            at += t ? 11 : 9;
+          }
+          if (!t) { at += 5; continue; }
+          const middle = at + smallWidth(t) / 2;
+          painter.small(t, middle + 1, labelTop - 1, .000002, 1, INK, 5, end + 2);
+          painter.small(t, middle, labelTop, 0, 1, c, 4, end + 1);
+          at += smallWidth(t) + 5;
+        }
+        paintClock(painter, pen, clockTop);
+      }, () => (x, y, z, w, h, color) => rects.push([-x - w, -y - h, z, w, h, color]));
+      const description = [label, ...clockFace.line.map(p => p.t || p.label || p.badge || '')].filter(Boolean).join(' ');
+      tv.raxStatusStrip = { width: statusWidth, available, pixelScale, rects, description };
+      if (!statusDescription) {
+        statusDescription = document.createElement('span');
+        statusDescription.id = 'rax-tv-status-description';
+        statusDescription.className = 'visually-hidden';
+        document.body.append(statusDescription);
+        canvas.setAttribute('aria-describedby', statusDescription.id);
+      }
+      if (statusDescription.textContent !== description) statusDescription.textContent = description;
+    }
+    const strip = tv?.raxStatusStrip;
+    if (strip) {
+      const { left, top } = secondPlayer ? paneOffset() : { left: 0, top: 0 };
+      const key = [left, top, layoutWidth, layoutHeight, pixelScale].join(',');
+      if (statusPane?.strip !== strip || statusPane.key !== key) {
+        let xMin = layoutWidth, yMin = layoutHeight, xMax = 0, yMax = 0;
+        const mesh = model(({rect}) => {
+          for (const [x, y, z, w, h, color] of strip.rects) {
+            const x0 = Math.max(0, Math.round((x * strip.pixelScale - left) / pixelScale));
+            const y0 = Math.max(0, Math.round((y * strip.pixelScale - top) / pixelScale));
+            const x1 = Math.min(layoutWidth, Math.round(((x + w) * strip.pixelScale - left) / pixelScale));
+            const y1 = Math.min(layoutHeight, Math.round(((y + h) * strip.pixelScale - top) / pixelScale));
+            if (x1 <= x0 || y1 <= y0) continue;
+            rect(layoutWidth / 2 - x1, layoutHeight / 2 - y1, z, x1 - x0, y1 - y0, color);
+            xMin = Math.min(xMin, x0); yMin = Math.min(yMin, y0);
+            xMax = Math.max(xMax, x1); yMax = Math.max(yMax, y1);
+          }
+        });
+        const bounds = xMax > xMin ? {x: xMin, y: yMin, w: xMax - xMin, h: yMax - yMin} : null;
+        statusPane = { strip, key, mesh, bounds };
+      }
+      // A remote pane can receive a strip measured before its latest resize.
+      if (statusPane.bounds && statusPane.bounds.x < statusLeft) statusPane = null;
+      else hudPack.claim('ff1-status', statusPane.bounds);
+    }
+    const showClock = !ff1Player && !seats && (!bare || idleCamera);
+    const askWidth = Math.floor(available / hud.unit);
+    // On a short, wide window keep the whole strip within the top fifth where possible.
+    const askPitch = 13;
+    const askLimit = Math.max(1, Math.floor((H / (5 * hud.unit) - badgeHeight - 1) / askPitch));
+    if (!missionBoard || !showClock || xr) askCache = null;
+    else if (askCache?.board !== missionBoard || askCache.width !== askWidth || askCache.limit !== askLimit) {
+      askCache = { board: missionBoard, width: askWidth, limit: askLimit,
+        rows: askRows(missionBoard, askWidth, smallWidth).slice(0, askLimit) };
+    }
+    const askLines = askCache?.rows || [];
+    const clockWidth = Math.max(clockFace.wide, ...askLines.map(row => row.wide));
+    const clockBox = showClock && clockWidth ? hudPack.reserve('clock', 'tr', clockWidth * hud.unit,
+      (badgeHeight + 1 + askLines.length * askPitch) * hud.unit) : null;
+    let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
+
+    if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
+    const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
+    const titleMode = showPair && !pair.userCode && !pair.checking && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
+    inviteRect = null;
+    pairAt = null;
+    const haveJoinPatch = (!bare || idleCamera) && !xr && !radial && layoutJoinPatch(layoutWidth,layoutHeight);
+
+    // Ask rows can change without a keystroke. Place cancel independently of the cached text.
+    if (typing) {
+      const { unit, safeX } = hud;
+      const hint = hintSpans('{esc} cancel', THEME.dim);
+      const w = smallSpanWidth(hint, unit);
+      const cancel = model(({ rect, text, small }) => {
+        drawSpans({ rect: flip(rect), text, small }, hint, W/2 - safeX - w/2,
+          H/2 - chartTop - 3*unit, unit, { shadow: INK, tiny: true });
+      });
+      const slot = hudOverlay('cancel-hint', cancel, W, H);
+      if (slot) chartTop = Math.max(chartTop, slot.at.y + slot.at.h + 2*unit);
     }
     section(7);
     // Measure the same identity row for layout, rendering and pointer input.
@@ -9252,20 +9335,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const drawTagQr = !!tagSlot;
     if (!tagSlot && codeLabel) tagSlot = freeTag(labelWidth, tagHeight);
     const codeAt = tagSlot;
-    if (buildLines.length) {
-      const { unit } = hud;
-      const top = promptY + promptRows * 10 * unit;
-      const m = model(({ rect: worldRect, text }) => {
-        const rect = flip(worldRect);
-        buildLines.forEach((spans, i) => {
-          const y = H / 2 - top - (2 + i * 10) * unit;
-          drawSpans({ rect, text }, spans, -W / 2 + promptX + spanWidthOf(spans, unit) / 2, y, unit, { shadow: INK });
-        });
-      });
-      hudOverlay('builds', m, W, H, false);
-    }
-    // 🎯 The goal: beside the corner block at the top left, in place of what Escape does (below); over the crosshair, large, only where there is no corner block to stand it by.
-    const cornerShown = corner && !wristK && input !== 'touch' && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length;
     // (A $code in a goal is said as code is: the sigil dim, the name in the green of things made.)
     const goalSpans = (g) => [{ text: g.text, color: g.color }, ...(g.code ? (g.code[0] === '$' ? [{ text: ' $', color: 0x5fd0d6 }, { text: g.code.slice(1), color: 0x7dff7a }] : [{ text: ' ' + g.code, color: 0x7dff7a }]) : []),
       ...(g.count ? [{ text: '  ' + g.count, color: 0xffffff }] : []), ...(g.sub ? [{ text: '  ' + g.sub, color: THEME.dim }] : [])];
@@ -9517,11 +9586,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
           paintClock(painter, right - clockFace.wide * unit, top);
           askLines.forEach(({ parts, wide }, i) => {
             let x = right - wide * unit;
-            const y = top - (badgeHeight + 3 + i * 10) * unit;
-            for (const { t, w, c } of parts) {
-              const cx = x + w * unit / 2;
-              painter.small(t, cx + unit, y - unit, .000002, unit, INK);
-              painter.small(t, cx, y, 0, unit, c);
+            const y = top - (badgeHeight + 5 + i * askPitch) * unit;
+            for (const { t, w, c, spinner } of parts) {
+              if (spinner) {
+                const phase = reducedMotion?.matches || c !== 0x60e7ff ? 0 : Math.floor(now / 140) % 8;
+                const dot = flip(painter.rect);
+                const ring = [[3,0],[5,1],[6,3],[5,5],[3,6],[1,5],[0,3],[1,1]];
+                for (let k = 0; k < 7; k++) {
+                  const [dx, dy] = ring[(phase + k) % 8];
+                  dot(x + (dx+1)*unit, y - (dy+2)*unit, .000002, 2*unit, 2*unit, INK);
+                  dot(x + dx*unit, y - (dy+1)*unit, 0, 2*unit, 2*unit, k < 3 ? 0x487486 : c);
+                }
+              }
+              if (t) {
+                const cx = x + (w + (spinner ? 10 : 0)) * unit / 2;
+                painter.small(t, cx + unit, y - unit, .000002, unit, INK);
+                painter.small(t, cx, y, 0, unit, c);
+              }
               x += (w + 5) * unit;
             }
           });
@@ -9985,45 +10066,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         box(2 * u, 12 * u, w - 4 * u, 3 * u, 0x0b1418, 0.000003);
         box(2 * u, 12 * u, Math.round((w - 4 * u) * k / u) * u, 3 * u, deathRise.left < 3000 ? 0xff6a5a : 0x74dfac, 0.000002);
       }), W, H);
-    }
-    cornerRect = null;
-    let cornerRows = 0, cornerCompact = false; // (📟 the wire's line under it takes its face: below)
-    if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
-      const { unit } = hud;
-      const caret = paperHud ? Math.round(6 * paperUnit) : 0;
-      const safeX = promptX + (caret ? caret + 2 * unit : 0), safeY = promptY;
-      const label = [];
-      // (Where you are is said here, in every pane, on every screen: an FF1's strip along the top no longer says it too.)
-      const padTag = seats && tv?.raxPadTags?.[side];
-      if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
-      if (worldPosition) label.push(...placeSpans(worldPosition, AXIS, THEME.dim, H > W && !seats));
-      const hint = !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : docked ? '{esc} leave screen' : '{esc} to prompt', THEME.dim);
-      for (const span of hint) if (span.badge === 'START') span.progress = startProgress;
-      const hintW = smallSpanWidth(hint, unit);
-      // (Where the place and its hint stand is the top strip's own: hud-strips.mjs topLeft, which uni's cockpit reads too.)
-      const strip = topLeft({ unit, width: W, height: H, safeX, safeY, label: { wide: spanWidthOf(label, unit), small: smallSpanWidth(label, unit) },
-        hint: hintW, clock: clockBox ?? statusPane?.bounds, compact: !!seats, press: input === 'touch' ? 44 * pixel : 0 });
-      const { compact, labelW } = strip, across = (at, w) => at.x - W / 2 + w / 2, down = (at) => H / 2 - at.y - 2 * unit;
-      cornerCompact = compact;
-      cornerRows = strip.rows;
-      cornerRect = strip.rect;
-      if (caret) {
-        cornerRect.w += cornerRect.x - promptX;
-        cornerRect.x = promptX;
-        cornerRect.h += cornerRect.y - promptY;
-        cornerRect.y = promptY;
-      }
-      const m = model(({ rect: worldRect, text, small }) => {
-        const rect = flip(worldRect);
-        if (caret) {
-          const h = Math.round(10 * paperUnit);
-          rect(promptX - W / 2, H / 2 - promptY - h, 0, caret, h, 0x00ffff);
-        }
-        drawSpans({ rect, text, small }, label, across(strip.label, labelW), down(strip.label), unit, { shadow: INK, tiny: compact });
-        if (hintW) drawSpans({ rect, text, small }, hint, across(strip.hint, hintW), down(strip.hint), unit, { shadow: INK, tiny: true });
-      });
-      const slot = hudOverlay('prompt-button', m, W, H, true, { hit: cornerRect, bounds: { safeX: promptX, safeY: promptY } });
-      cornerRect = slot?.at ?? null;
     }
     // Reserve the rows immediately after the coordinates, before placing any notices.
     const activeDrill = training && (training.seat===seat || pilotOwnsScheme) && training.phase!=='victory';
