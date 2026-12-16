@@ -1445,6 +1445,7 @@ async function pollRelease() {
       if (health.pageBuild === release.build) {
         servedVersion = health.version?.slice(0, 7);
         servedCommit = health.commit;
+        release.arrive(health);
       }
       deployPhase = health.phase || 0;
       stageSince = deployPhase && Number.isFinite(health.stageAgeMs) ? performance.now() - health.stageAgeMs : null;
@@ -9160,7 +9161,9 @@ function step(now, xr) {
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
     radio,
-    wire: sheetOpen && !down && streakNote && now < streakNote.until ? streakNote : null,
+    wire: release.note(now, sheetOpen && sheetShown && !down && snapshot && !bootCover && !prompt.open &&
+      !document.hidden && !film && !xr && !feedCamera && !inReplay && !(streakNote && now < streakNote.until))
+      ?? (sheetOpen && !down && streakNote && now < streakNote.until ? streakNote : null),
     cursor: sight || sightGlide,
     cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, punch: officeFists(), dragging: !!sightDrag } : null,
     pointerSource,

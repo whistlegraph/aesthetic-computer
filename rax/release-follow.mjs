@@ -2,16 +2,28 @@
 // so a stale page cannot keep reloading itself or ring the arrival cue on an ordinary launch.
 const key = 'rax:page-reload';
 
-// /health carries the public subject of the served commit. Only read Rax
+// /health carries the public subjects of the served release. Only read Rax
 // subjects, without the ticket number, and prefer a complete short clause.
-export function releaseLine(message) {
+export function releaseSubject(message) {
   const note = typeof message === 'string' && message.match(/^rax(?:\s+[a-f0-9]{6})?:\s*(.+)/i)?.[1];
   if (!note) return '';
   let text = note.split(/[.!?;](?:\s|$)|\s+[—–]\s+/)[0].trim().replace(/\s+/g, ' ');
   const brief = s => s.length <= 90 && s.split(' ').length <= 16;
   if (!brief(text)) text = text.split(/, | and /)[0];
-  if (!text || !brief(text) || /https?:\/\//i.test(text)) return '';
-  return 'New in Rax. ' + text + '.';
+  if (!text || !brief(text) || /https?:\/\/|[\p{C}<>]/iu.test(text)) return '';
+  return text;
+}
+
+export function releaseLine(message) {
+  const text = releaseSubject(message);
+  return text ? 'New in Rax. ' + text + '.' : '';
+}
+
+// Older deployers only wrote the final commit. A batch can carry several
+// changes. Keep the newest four distinct, short, player-facing Rax lines.
+export function releaseLines(commit) {
+  const subjects = Array.isArray(commit?.changes) && commit.changes.length ? commit.changes : [commit?.message];
+  return [...new Set(subjects.map(releaseLine).filter(Boolean))].slice(0, 4);
 }
 
 export class ReleaseFollower {
@@ -36,6 +48,26 @@ export class ReleaseFollower {
     this.target = target;
     this.pendingSince = this.now();
     this.baseline = this.quietSince = null;
+  }
+
+  // The new document may precede /health. Never announce a different
+  // document's notes, or restart the sequence with every health poll.
+  arrive(health) {
+    if (!this.updated || this.notes || health?.pageBuild !== this.build) return;
+    const lines = releaseLines(health.commit);
+    if (lines.length) this.notes = lines.map(text => ({ text, color: 0x8fffd4 }));
+  }
+
+  note(now, visible) {
+    if (!this.notes?.length) return null;
+    if (!visible) { this.lastVisible = null; return null; }
+    this.readMs = (this.readMs ?? 0) + Math.max(0, now - (this.lastVisible ?? now));
+    this.lastVisible = now;
+    if (this.readMs >= 7000) {
+      this.notes.shift();
+      this.readMs = 0;
+    }
+    return this.notes[0] ?? null;
   }
 
   canReload(play, playing) {

@@ -99,11 +99,11 @@ async function servedPage() {
   const [site, rax, index, stamps] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null), stat(resolve(here, 'index.html')), moduleStamps()]);
   const revision = site ? (await readFile(full, 'utf8').catch(() => 'local')).trim() : 'local';
   const record = rax && (!site || rax.mtimeMs > site.mtimeMs) ? await readFile(pages, 'utf8').catch(() => revision) : revision;
-  const [sha, date, author, message] = record.trim().split('\n');
+  const [sha, date, author, message, ...changes] = record.trim().split('\n');
   const version = /^[a-f0-9]{7,40}$/i.test(sha) ? sha.slice(0, 10) : 'local';
   // A full-site marker can advance without changing anything this page loads.
   const build = createHash('sha256').update(JSON.stringify([index.mtimeMs, index.size, stamps])).digest('hex').slice(0, 20);
-  return { revision, version, build, stamps, sha, date, author, message };
+  return { revision, version, build, stamps, sha, date, author, message, changes };
 }
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -1271,9 +1271,9 @@ export function createRaxServer({
       return;
     }
     if (path === '/health' && req.method === 'GET') {
-      const { revision, version, build, sha, date, author, message } = await servedPage();
+      const { revision, version, build, sha, date, author, message, changes } = await servedPage();
       observeBuild(build);
-      const commit = message ? { hash: sha.slice(0, 7), date, author, message } : await commitInfo(here, sha);
+      const commit = message ? { hash: sha.slice(0, 7), date, author, message, changes } : await commitInfo(here, sha);
       res
         .writeHead(200, {
           'Content-Type': 'application/json',

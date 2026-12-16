@@ -1,14 +1,41 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ReleaseFollower, releaseLine } from '../release-follow.mjs';
+import { ReleaseFollower, releaseLine, releaseLines } from '../release-follow.mjs';
+import { releaseRecord } from '../release-record.mjs';
 
-test('the voice reads a short Rax change without ticket IDs or extra sentences', () => {
+test('the notice gives a short Rax change without ticket IDs or extra sentences', () => {
   assert.equal(releaseLine('Rax 8ded25: a voice now announces updates. Deploy details.'), 'New in Rax. a voice now announces updates.');
   assert.equal(releaseLine('Rax: the water is clearer and ' + 'other details '.repeat(9)), 'New in Rax. the water is clearer.');
   assert.equal(releaseLine('Rax: lift the banks, coping and outer rail into three crests during the return'),
     'New in Rax. lift the banks, coping and outer rail into three crests during the return.');
   for (const message of [null, '', 'Aesel: new version', 'Rax: https://example.com', 'Rax: ' + 'word '.repeat(25)])
     assert.equal(releaseLine(message), '');
+});
+
+test('the deployment record adds only public Rax changes since the installed release', () => {
+  const a = 'a'.repeat(40), b = 'b'.repeat(40);
+  const tip = b + '\n2026-12-16\nAC\nRax 854210: show changes after a reset';
+  const git = (command, ...args) => {
+    if (command === 'show') return tip;
+    if (command === 'merge-base') { assert.deepEqual(args, ['--is-ancestor', a, b]); return ''; }
+    assert.equal(command, 'log');
+    assert.deepEqual(args.slice(-3), [a + '..' + b, '--', 'rax/']);
+    return [
+      'Rax 854210: show changes after a reset',
+      'Aesel: package an update',
+      'Rax da17ff: add nine can colors and metallic spray with sparkling flakes. Deploy details.',
+      'Rax: https://example.com',
+      'Rax: show changes after a reset',
+    ].join('\n');
+  };
+  const record = releaseRecord(git, a, b);
+  assert.equal(record, tip + '\nRax: show changes after a reset\nRax: add nine can colors and metallic spray with sparkling flakes');
+  assert.equal(releaseRecord(git, 'local', b), tip);
+  assert.equal(releaseRecord((cmd) => { if (cmd === 'show') return tip; throw Error(); }, a, b), tip);
+  assert.deepEqual(releaseLines({message: tip.split('\n')[3], changes: record.split('\n').slice(4)}), [
+    'New in Rax. show changes after a reset.',
+    'New in Rax. add nine can colors and metallic spray with sparkling flakes.',
+  ]);
 });
 
 const storage = () => {
@@ -32,6 +59,30 @@ test('only a changed loaded page rings on arrival, once per pane, even with a st
   const fresh = new ReleaseFollower('b', tab, at);
   assert.equal(fresh.updated, true);
   assert.equal(new ReleaseFollower('b', tab, at).updated, false);
+});
+
+test('notes wait for the correct build and advance only while visible, once per update', () => {
+  const tab = storage(), old = new ReleaseFollower('a', tab);
+  old.observe('b');
+  old.take();
+  const fresh = new ReleaseFollower('b', tab);
+  const health = { pageBuild:'b', commit:{ changes:['Rax: new paint','Rax: new rail poses'] } };
+  fresh.arrive({ ...health, pageBuild:'c' });
+  assert.equal(fresh.note(0, true), null);
+  fresh.arrive(health);
+  assert.equal(fresh.note(1, false), null);
+  assert.equal(fresh.note(10000, true).text, 'New in Rax. new paint.');
+  assert.equal(fresh.note(13000, true).text, 'New in Rax. new paint.');
+  assert.equal(fresh.note(13010, false), null);
+  assert.equal(fresh.note(30000, true).text, 'New in Rax. new paint.');
+  assert.equal(fresh.note(34000, true).text, 'New in Rax. new rail poses.');
+  fresh.arrive(health);
+  assert.equal(fresh.note(41000, true), null);
+  fresh.arrive(health);
+  assert.equal(fresh.note(42000, true), null);
+  const ordinary = new ReleaseFollower('b', tab);
+  ordinary.arrive(health);
+  assert.equal(ordinary.note(0, true), null);
 });
 
 test('reload waits for a quiet reset or ten quiet seconds; active play and rollbacks cancel it', () => {

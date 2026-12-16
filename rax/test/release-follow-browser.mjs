@@ -41,7 +41,8 @@ try {
     await route.fulfill({ response, body });
   });
   await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4,
-    commit: { message: 'Rax 123abc: ' + (scene === 'a' ? 'old news' : 'the banks now rise') },
+    commit: { message: 'Rax 123abc: ' + (scene === 'a' ? 'old news' : 'the banks now rise'),
+      changes: scene === 'b' ? ['Rax: metallic spray with sparkling flakes', 'Rax: skaters lean on the rail'] : [] },
     lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
@@ -72,7 +73,7 @@ try {
   reloadAt = Date.now() + 2200;
   await page.waitForFunction(() => document.querySelector('meta[name="rax-build"]').content === 'b');
   await joined();
-  assert.doesNotMatch(await page.evaluate(()=>releaseShown.wire || ''),/update|online/);
+  await page.waitForFunction(() => releaseShown.wire === 'New in Rax. metallic spray with sparkling flakes.');
   await page.keyboard.press('Shift');
   await page.waitForTimeout(500);
   assert.deepEqual(await spoken(), []);
@@ -81,6 +82,7 @@ try {
   await joined();
   await page.keyboard.press('Shift');
   await page.waitForFunction(() => window.raxDebug().audible);
+  assert.doesNotMatch(await page.evaluate(()=>releaseShown.wire || ''), /New in Rax/);
   assert.deepEqual(await spoken(), []);
   assert.equal(await page.evaluate(() => rax.state().lifecycle.updateAt), updateAt);
   // The restarted process has a new document. Reload directly from the outage.
@@ -90,11 +92,12 @@ try {
   [...latest.clients.keys()][0].terminate();
   await page.waitForFunction(()=>document.querySelector('meta[name="rax-build"]').content==='c');
   await joined();
+  await page.waitForFunction(() => releaseShown.wire === 'New in Rax. the banks now rise.');
   await page.waitForTimeout(1300);
   assert.equal(loads,4,'one additional navigation for the combined release');
   assert.deepEqual(await spoken(),[]);
   assert.deepEqual(errors, []);
-  console.log('FF1 reconnect, shared release deadline, quiet update and ordinary reload passed');
+  console.log('FF1 reconnect, shared release deadline, change notices and ordinary reload passed');
 } finally {
   await browser?.close();
   await app.close();

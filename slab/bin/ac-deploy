@@ -534,11 +534,13 @@ async function releaseRax(sha) {
   const sshOptions = ["-i", key, "-o", "BatchMode=yes", "-o", "ControlMaster=auto", "-o", `ControlPath=${socket}`, "-o", "ControlPersist=20", `root@${host}`];
   const ssh = (script, input) => spawnSync("ssh", [...sshOptions, script], { input, maxBuffer: 256 << 20, stdio: ["pipe", "pipe", "inherit"] });
   try {
-    const readCore = runAsync("ssh", [...sshOptions, "git -C /opt/ac rev-parse HEAD"]);
+    // A Rax-only release advances .served without moving Lith's checkout.
+    // Use the same marker precedence as servedPage in rax/server.mjs.
+    const readCore = runAsync("ssh", [...sshOptions, "cd /opt/ac && git rev-parse HEAD && if [ rax/.served -nt system/public/.commit-ref ]; then head -n 1 rax/.served; fi"]);
     const [coreResult, pushResult] = await Promise.allSettled([readCore, pushMain ? pushReleaseMain(sha) : null]);
     if (pushResult.status === "rejected") throw pushResult.reason;
     if (coreResult.status === "rejected") throw coreResult.reason;
-    const core = coreResult.value.stdout.trim();
+    const [core, previous = core] = coreResult.value.stdout.trim().split("\n");
     if (!/^[0-9a-f]{40}$/.test(core)) fail("could not read the commit lith is running");
     try { git("cat-file", "-e", `${core}^{commit}`); } catch { fail(`lith runs ${core.slice(0, 10)}, which this checkout does not have — run a full ac-deploy`); }
     let changed = git("diff", "--name-status", "--no-renames", core, sha).split("\n").filter(Boolean).map((line) => line.split("\t"));
@@ -557,7 +559,8 @@ async function releaseRax(sha) {
     if (!files.length) { say("·", `no rax pages changed since ${core.slice(0, 10)}`); return []; }
     const tar = execFileSync("git", ["-C", ROOT, "--literal-pathspecs", "archive", "--format=tar", "--prefix=rax/", `${sha}:rax`, "--", ...files.map(file => file.slice(4))], { maxBuffer: 256 << 20 });
     // (…and its commit, for the page to say which build it is: rax/server.mjs /health `version`.)
-    const record = Buffer.from(git("show", "-s", "--format=%H%n%cI%n%an%n%s", sha)).toString("base64");
+    const { releaseRecord } = await import(join(ROOT, "rax/release-record.mjs"));
+    const record = Buffer.from(releaseRecord(git, previous, sha)).toString("base64");
     // `--wait-round`: first wait for a fresh round reset with nobody in (an empty world never makes one, so it is asked for, not assumed; 2026-12-03, @jeffrey: "i like dropping everyone").
     if (!there && process.argv.includes("--wait-round")) await runAsync(process.execPath, [join(ROOT, "rax/bin/wait-for-round.mjs"), `https://${host}/rax/`]);
     const card = "/root/.local/share/rax/process-8786.json";
