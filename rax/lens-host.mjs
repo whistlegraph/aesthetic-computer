@@ -40,7 +40,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32 }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -130,19 +130,6 @@ ${seaWireShader(true)}
   var c = in.color;
   var out: Painted;
   out.screen = vec4f(0.);
-  if (layer.blueprint > .5) {
-    // Perpendicular distance keeps diagonals as thin as axial edges.
-    // Two adjacent faces share a single pixel of coverage.
-    let dx = dpdx(in.edge);
-    let dy = dpdy(in.edge);
-    let span = inverseSqrt(max(dx*dx + dy*dy, vec3f(1e-8)));
-    let edge = in.edge * span;
-    let line = 1. - smoothstep(0., 1., min(edge.x, min(edge.y, edge.z)));
-    let weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
-    let fade = .26 + .74 * smoothstep(.002, .09, in.tex.z);
-    out.color = vec4f(mix(layer.sky.rgb, vec3f(${blueprintInk}), line*weight*fade), 1.);
-    return out;
-  }
   var wireWidth = vec3f(0.);
   if (layer.seaBend > 0.) { wireWidth = fwidth(in.edge); }
   let slope = vec2f(dpdx(in.tex.z), dpdy(in.tex.z)) / vec2f(dpdx(in.at.x), dpdy(in.at.y)); // ✨ (how 1/z runs across the picture: metallic's, taken here because a slope may not be asked for inside a branch)
@@ -161,6 +148,25 @@ ${seaWireShader(true)}
     let facing = (.45 * dx[i] + .55 * dy[i]) / width[i];
     bevel = facing * (1. - smoothstep(.12, 1.35, edge[i])) * smoothstep(4., 12., 1. / width[i]);
     if (in.tex.w < -1.5) { bevel = 0.; } // Smooth material shares its normal across this edge.
+  }
+  if (layer.blueprint > .5) {
+    // Perpendicular distance keeps diagonals as thin as axial edges.
+    // Two adjacent faces share a single pixel of coverage.
+    let dx = dpdx(in.edge);
+    let dy = dpdy(in.edge);
+    let span = inverseSqrt(max(dx*dx + dy*dy, vec3f(1e-8)));
+    let edge = in.edge * span;
+    let line = 1. - smoothstep(0., 1., min(edge.x, min(edge.y, edge.z)));
+    let weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
+    let fade = .26 + .74 * smoothstep(.002, .09, in.tex.z);
+    // Only the piece of the world under the lifted corner keeps its
+    // materials. Apply the forward lens here so the crease stays straight.
+    let ray = in.at / layer.scale;
+    let warp = mix(1., 2. / (1. + sqrt(1. + dot(ray,ray))), layer.paperLens);
+    if (dot(in.at,layer.paperEdge) * warp < 1.) {
+      out.color = vec4f(mix(layer.sky.rgb, vec3f(${blueprintInk}), line*weight*fade), 1.);
+      return out;
+    }
   }
   if (c.g > 7.5) {
     c.g -= 8.;
@@ -1484,10 +1490,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), 0, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
       l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
-    if (!l.blueprint && deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
+    if ((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, l.paperCorner?.[2] || 0, l.paperCorner?.[0] || 0, l.paperCorner?.[1] || 0]));
     if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();

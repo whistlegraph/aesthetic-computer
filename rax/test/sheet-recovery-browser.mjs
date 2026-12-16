@@ -143,7 +143,7 @@ try {
   await page.waitForFunction(()=>!document.getElementById('aesthetic-computer').style.clipPath);
   assert.equal(await frame.evaluate(chart),undefined);
   assert.ok(live.length && live.every(ws=>app.rooms.get(STAGE).clients.has(ws)),'no socket closed on Escape');
-  await page.route(/\/prompt(\?[^/]*)?$/,route=>route.fulfill({contentType:'text/html',body:`<!doctype html>
+  await page.route(/\/prompt:noglaze(\?[^/]*)?$/,route=>route.fulfill({contentType:'text/html',body:`<!doctype html>
     <input><script type="module">
     import {raxSheet} from '/rax/sheet.mjs';
     window.sheet=raxSheet;
@@ -182,7 +182,9 @@ try {
   assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.grid.height),195);
   await page.waitForTimeout(650);
   assert.equal(await page.evaluate(()=>window.raxDebug().audible && window.rax.state().connected),true);
-  assert.equal(page.frames().length,2,'no recursive world');
+  // A nearby Bell Garden can also have its sandbox open beside Prompt.
+  const cartridges = await page.locator('iframe[sandbox="allow-scripts"][srcdoc][title="Bell garden"]').count();
+  assert.equal(page.frames().length, 2 + cartridges, 'no recursive world');
   await prompt.locator('input').evaluate(el=>el.ownerDocument.defaultView.sheet({action:'show'}));
   await page.waitForFunction(()=>window.raxDebug().sheetOpen && !window.raxDebug().blueprint);
   assert.equal(await page.locator('iframe[title="Prompt"]').evaluate(f=>f.contentWindow.innerWidth),465,'paused Prompt keeps its viewport');

@@ -32,7 +32,9 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
     frame.style.visibility = 'hidden';
     frame.inert = true;
     const at = density();
-    frame.src = origin + '/prompt' + (at > 0 ? '?density=' + at : '');
+    // The moving world already fills the screen. Skip the second full-screen
+    // composite and texture upload while the paper is over play.
+    frame.src = origin + '/prompt:noglaze' + (at > 0 ? '?density=' + at : '');
     Object.assign(frame.style,{position:'fixed',inset:'0',width:'100%',height:'100%',border:'0',zIndex:'10000'});
     document.body.append(frame);
   };

@@ -50,7 +50,10 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   const headingWidth = lineWidth(header,regular), actionWidth = lineWidth([label],regular);
   const creditWidth = note ? lineWidth([note],regular) : 0;
   // Leave enough paper for the full instruction when a short result replaces it.
+  // Keep the ball score close to the HUD's own type. Larger paper,
+  // seals and digits would cover the playfield on wide displays.
   for (const [head,body,frame] of sizes) {
+    if (name === 'RAX BALL' && (head > 2 || body > 1 || frame > 1)) continue;
     const u = frame*unit, inset = 38*u;
     const letters = Math.max(headingWidth*head, Math.max(76,actionWidth)*body, creditWidth*frame);
     const w = inset + (Math.ceil(letters/frame)+9)*u;

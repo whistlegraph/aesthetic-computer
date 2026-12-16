@@ -19,7 +19,7 @@ try {
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   await page.addInitScript(() => { if (window === top) Object.defineProperty(navigator, 'gpu', { value: undefined }); });
   // The prompt's own page (aesthetic.computer/prompt in production) inside the frame; the game's address at the top.
-  await page.route(/\/prompt(\?[^/]*)?$/, route => route.request().frame() === page.mainFrame() ? route.continue() : route.fulfill({ contentType: 'text/html', body: `
+  await page.route(/\/prompt:noglaze(\?[^/]*)?$/, route => route.request().frame() === page.mainFrame() ? route.continue() : route.fulfill({ contentType: 'text/html', body: `
     <script>
       const say = (action, value) => parent.postMessage({ type: 'rax:prompt', action, value }, location.origin);
       window.back = () => say('show', null);

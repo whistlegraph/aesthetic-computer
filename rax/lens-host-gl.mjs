@@ -69,6 +69,7 @@ in vec2 vAt;
 in vec3 vEdge;
 in float vWave;
 uniform bool asleep, daylight, blueprint;
+uniform vec3 paperCorner;
 uniform float seaBend;
 uniform vec4 portalHead, portalFoot, portalMap;
 uniform int roof;
@@ -123,17 +124,6 @@ ${seaWireShader(false)}
 void main() {
   vec3 wireWidth = vec3(0.);
   if (seaBend > 0.) wireWidth = fwidth(vEdge);
-  if (blueprint) {
-    vec3 dx = dFdx(vEdge), dy = dFdy(vEdge);
-    vec3 span = inversesqrt(max(dx*dx + dy*dy, vec3(1e-8)));
-    vec3 edge = vEdge * span;
-    float line = 1. - smoothstep(0., 1., min(edge.x, min(edge.y, edge.z)));
-    float weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
-    float fade = .26 + .74 * smoothstep(.002, .09, vTex.z);
-    outColor = vec4(mix(sky.rgb, vec3(${blueprintInk}), line*weight*fade), 1.);
-    outScreen = vec4(0.);
-    return;
-  }
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
   float bevel = 0.;
   if (asleep) {
@@ -153,6 +143,21 @@ void main() {
   vec3 eyePoint = vec3((vAt-shift)/scale,1.)/invZ;
   vec3 stoneDX = dFdx(eyePoint), stoneDY = dFdy(eyePoint);
   vec2 uvDX = dFdx(vTex.xy/invZ), uvDY = dFdy(vTex.xy/invZ);
+  if (blueprint) {
+    vec3 dx = dFdx(vEdge), dy = dFdy(vEdge);
+    vec3 span = inversesqrt(max(dx*dx + dy*dy, vec3(1e-8)));
+    vec3 edge = vEdge * span;
+    float line = 1. - smoothstep(0., 1., min(edge.x, min(edge.y, edge.z)));
+    float weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
+    float fade = .26 + .74 * smoothstep(.002, .09, vTex.z);
+    vec2 ray = vAt / scale;
+    float warp = mix(1., 2. / (1. + sqrt(1. + dot(ray,ray))), paperCorner.z);
+    if (dot(vAt,paperCorner.xy) * warp < 1.) {
+      outColor = vec4(mix(sky.rgb, vec3(${blueprintInk}), line*weight*fade), 1.);
+      outScreen = vec4(0.);
+      return;
+    }
+  }
   if (c.g > 7.5) {
     c.g -= 8.;
     if (c.r >= 0. && c.r <= 1.5 && c.g < 3.5 && portalHead.w > 0.) {
@@ -851,7 +856,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','washMix','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','washMix','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1099,7 +1104,7 @@ export class LensScene3DGL {
       gl.uniform1i(P.at.deckPigment,3);
       gl.uniform1i(P.at.stone,stoneLayer);
       gl.uniform1i(P.at.flagstone,flagstoneLayer);
-      if(!l.blueprint && deckRows && stoneLayer>=0)gl.uniform4fv(P.at['deckRows[0]'],deckRows);
+      if((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0)gl.uniform4fv(P.at['deckRows[0]'],deckRows);
       gl.activeTexture(gl.TEXTURE0);
       if (this.scalesDirty || P !== this.worldProgram) gl.uniform2fv(P.at.scales, this.scaleData); // (the kept shapes' program is told each frame it draws: it may not have drawn when they last changed)
       // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
@@ -1114,6 +1119,7 @@ export class LensScene3DGL {
         gl.uniform4fv(w.portalFoot,portal,4,4);
         gl.uniform4fv(w.portalMap,portal,8,4);
       } else gl.uniform4f(w.portalHead,0,0,0,0);
+      gl.uniform3fv(w.paperCorner, l.paperCorner || [0,0,0]);
       gl.uniform1i(w.blueprint, l.blueprint ? 1 : 0);
       gl.uniform1i(w.daylight, l.daylight ? 1 : 0);
       gl.uniform1i(w.asleep, l.asleep ? 1 : 0);

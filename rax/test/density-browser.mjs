@@ -64,7 +64,7 @@ try {
   await check(page, 240);
   if (process.env.AC_SHOT_DIR) await page.screenshot({ path: process.env.AC_SHOT_DIR + '/rax-density.png', clip: { x: 0, y: 0, width: 480, height: 110 } });
   // The prompt over the app's game is drawn at the game's density, not its own (2026-12-14, @jeffrey: "keep it"): it loads at it, follows it, and says its own change back.
-  await page.route(new RegExp('^' + base + '/prompt(\\?.*)?$'), route => route.fulfill({ contentType: 'text/html', body: `
+  await page.route(new RegExp('^' + base + '/prompt:noglaze(\\?.*)?$'), route => route.fulfill({ contentType: 'text/html', body: `
     <script>
       let density = Number(new URLSearchParams(location.search).get('density')) || 1;
       window.loadedAt = density; window.words = [];
@@ -157,7 +157,7 @@ try {
     window.acTOKEN = 'density-test';
     if (window === top && !sessionStorage.getItem('ac-density')) sessionStorage.setItem('ac-density', '2');
   }, !!process.env.RAX_GPU);
-  await own.route(new RegExp('^' + base + '/prompt(\\?.*)?$'), route => route.fulfill({ contentType: 'text/html', body: `
+  await own.route(new RegExp('^' + base + '/prompt:noglaze(\\?.*)?$'), route => route.fulfill({ contentType: 'text/html', body: `
     <script>
       let density = Number(new URLSearchParams(location.search).get('density')) || 1;
       window.loadedAt = density; window.words = [];

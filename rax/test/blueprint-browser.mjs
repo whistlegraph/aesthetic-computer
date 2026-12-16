@@ -21,9 +21,20 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: !linux || backend !== 'webgpu', args });
   const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 960, height: 540 } });
   const errors = [];
+  // Match the two CSS pixels per cell reported by the mock below.
+  await page.addInitScript(() => {
+    if (window === top) sessionStorage.setItem('ac-density', '2');
+  });
   page.on('pageerror', error => errors.push(error.message));
   // Match the parent's colour scheme so Chrome leaves the empty frame transparent.
-  await page.route(/\/prompt(\?[^/]*)?$/, route => route.fulfill({contentType:'text/html', body:'<meta name="color-scheme" content="dark"><body><script>onpointerdown=()=>parent.postMessage({type:"rax:prompt",action:"show"},location.origin)</script></body>'}));
+  await page.route(/\/prompt:noglaze(\?[^/]*)?$/, route => route.fulfill({
+    contentType: 'text/html', body: `
+      <meta name="color-scheme" content="dark"><body><script>
+        const value = {pixel:2, width:480, height:270, raxCornerSize:32};
+        parent.postMessage({type:"rax:prompt", action:"ready", value}, location.origin);
+        onpointerdown = () => parent.postMessage({type:"rax:prompt", action:"show"}, location.origin);
+      </script></body>`,
+  }));
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + (backend === 'webgpu' ? '' : '&gl'));
   await page.waitForFunction(() => window.raxDebug?.().player && document.querySelector('canvas').raxStats);
   await page.mouse.click(480, 270);
@@ -109,6 +120,18 @@ try {
   assert.ok(broken < image.width*image.height*.001, `${broken} split virtual pixels`);
   assert.ok(dark > image.width * image.height * .4 && lines > 300, 'visible mesh over dark blue');
   assert.ok(soft > 300 && bright < lines * .01, 'dim lines with fractional edge coverage');
+  if (backend !== 'canvas2d') {
+    // The 32-cell triangle uses the same four device pixels per cell
+    // as the rest of this 2x-density, 2x-device-scale page.
+    let colored = 0, spill = 0;
+    for (let y=0;y<160;y++) for (let x=0;x<160;x++) {
+      const i=((image.height-1-y)*image.width+image.width-1-x)*4;
+      if (image.data[i] <= 55) continue;
+      if (x+y < 124) colored++;
+      if (x+y > 136) spill++;
+    }
+    assert.ok(colored>100 && !spill, JSON.stringify({colored,spill}));
+  }
   // Press the paper, reverse the turn partway with Escape, and verify
   // reduced motion and Back leave no overlay above the resumed game.
   const overlay = 'iframe[name=rax-prompt]';

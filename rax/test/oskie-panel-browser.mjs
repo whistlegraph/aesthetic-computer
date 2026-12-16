@@ -28,6 +28,10 @@ try {
   const errors = [], files = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.text().startsWith('Oskie panel:')) errors.push(m.text()); });
+  // Lose the first download. The stone must recover without walking away.
+  let attempts = 0;
+  await page.route('**/oskie/examples/bell-garden.oskie', route => ++attempts === 1
+    ? route.fulfill({status:503,body:'Unavailable'}) : route.continue());
   page.on('response', r => {
     if (r.url().includes('/oskie/')) files.push([new URL(r.url()).pathname,r.status()]);
   });
@@ -53,6 +57,8 @@ try {
   const game = await iframe.contentFrame();
   await game.waitForFunction(() => document.querySelector('canvas')?.getContext('2d').getImageData(128,180,1,1).data[1]>50,
     null,{polling:100});
+  assert.equal(attempts,2);
+  assert.match(errors.shift(),/^Oskie panel: Error: Game unavailable/);
   assert.ok(files.some(([path,status]) => path.endsWith('/bell-garden.oskie') && status === 200));
   assert.ok(files.some(([path,status]) => path.endsWith('/oskiewar-engine.js') && status === 200));
   assert.ok(!files.some(([path]) => path.includes('fight')));

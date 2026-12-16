@@ -12,12 +12,13 @@ const activities = [
   [{name:'WAVE',progress:'3',action:'8 left',count:0}, 'marquee'],
 ];
 
-test('each activity has its own material, enlarged type and a steady score through launch', () => {
+test('each activity has its own material, readable type and a steady score through launch', () => {
   for (const [activity,paper] of activities) {
     const layout = ticks => schemeDisplay({...activity,elapsedTicks:ticks,width:208,height:63,unit:1});
     const card = layout(SCHEME_LEAD);
     assert.equal(card.theme.paper,paper);
-    assert.ok(card.title.unit>=2 && card.task.unit>=2);
+    assert.ok(card.title.unit>=2);
+    assert.ok(card.task.unit>=(activity===ball ? 1 : 2));
     assert.equal(card.task.spans[0].text,activity.action);
     assert.equal(card.title.spans[1].text,activity.progress);
     if (activity===ball) assert.equal(card.caption.spans[0].text,ball.credit);
@@ -29,6 +30,15 @@ test('each activity has its own material, enlarged type and a steady score throu
         assert.equal(now.title.spans.length,2);
       } else assert.equal(now.digit,null);
     }
+  }
+});
+
+test('RAX BALL stays compact on wide screens at either HUD density',()=>{
+  for (const unit of [1,2]) {
+    const card = schemeDisplay({...ball,width:960*unit,height:320*unit,unit,elapsedTicks:0});
+    assert.deepEqual([card.frame,card.title.unit,card.task.unit,card.caption.unit],[unit,2*unit,unit,unit]);
+    assert.ok(card.width<=240*unit && card.height<=55*unit);
+    assert.equal(card.digit.unit,3*unit);
   }
 });
 

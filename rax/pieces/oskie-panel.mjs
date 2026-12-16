@@ -2,7 +2,8 @@
 // in the AC player's opaque sandbox. Only pixels and sound cues come back.
 export function oskiePiece({url, title, face, safe, sound}) {
   const keys = new Set();
-  let session, picture, dirty = true, failed = false, playing = false;
+  let session, picture, dirty = true, playing = false;
+  let failures = 0, retryAt = 0;
   const {cols:width, rows:height} = face;
   // Trace the same dark lip as the radio, inside the glass. Cache the edge
   // pixels so painting a frame never involves scanning the whole mask.
@@ -30,7 +31,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
   function close() {
     keys.clear();
     playing = false;
-    failed = false;
+    failures = retryAt = 0;
     dirty = true;
     if (!session) return;
     clearTimeout(session.timer);
@@ -42,8 +43,16 @@ export function oskiePiece({url, title, face, safe, sound}) {
   function fail(s, error) {
     if (session !== s) return;
     console.warn('Oskie panel:', error);
+    const attempt = picture ? 3 : failures + 1;
     close();
-    failed = true;
+    // A missed download used to strand everyone standing by the glass.
+    // Retry twice while nearby. Leave a broken cartridge alone after that.
+    failures = attempt;
+    retryAt = attempt > 2 ? Infinity : performance.now() + (attempt === 1 ? 1000 : 5000);
+  }
+  function watchStartup(s) {
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => fail(s,'Game start timed out'),15000);
   }
   function play(s, sounds) {
     const mix = sound();
@@ -63,6 +72,9 @@ export function oskiePiece({url, title, face, safe, sound}) {
   }
 
   async function open(s) {
+    // The cartridge, engine and frame start in sequence. Each completed
+    // stage gives the next one its own timeout on a slow connection.
+    watchStartup(s);
     const [{validateGame}, {loadEngineSources, engineSandboxDocument}, response] = await Promise.all([
       import('../oskie/format.mjs'), import('../oskie/engine-runtime.mjs'),
       fetch(url,{credentials:'omit'}),
@@ -72,10 +84,12 @@ export function oskiePiece({url, title, face, safe, sound}) {
     if (session !== s) return;
     if (bundle.manifest.runtime !== 'oskiewar-1' || bundle.manifest.mode !== 'own')
       throw Error('This panel plays own-mode oskiewar-1 games');
+    watchStartup(s);
     const [engineSources, {createOskiewarSfx}] = await Promise.all([
       loadEngineSources(bundle.manifest,{panel:true}), import('../oskie/engine/oskiewar-sfx.mjs'),
     ]);
     if (session !== s) return;
+    watchStartup(s);
     s.createDrums = createOskiewarSfx;
     const {port1, port2} = new MessageChannel();
     s.port = port1;
@@ -91,6 +105,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
       if (!(data.pixels instanceof Uint8ClampedArray) || data.pixels.length !== width*height*4)
         return fail(s,'Unexpected frame size');
       picture = data.pixels;
+      failures = retryAt = 0;
       dirty = true;
       if (data.sounds?.length) play(s,data.sounds);
     };
@@ -118,10 +133,10 @@ export function oskiePiece({url, title, face, safe, sound}) {
       const active = pen.x>=0 && pen.y>=0 && pen.x<width && pen.y<height && (!face.contains || face.contains(pen.x,pen.y));
       const down = pen.down && active;
       playing = focused || down;
-      if (!near && !playing) failed = false;
-      if (!session && (near || playing) && !failed) {
+      if (!near && !playing) failures = retryAt = 0;
+      if (!session && (near || playing) && now >= retryAt) {
         const s = session = {};
-        s.timer = setTimeout(() => fail(s,'Game start timed out'),15000);
+        dirty = true;
         open(s).catch(error => fail(s,error));
       }
       const s = session;
@@ -145,7 +160,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
       else {
         wipe('#102635');
         ink('#ffda61');
-        write(failed ? 'Offline' : title, {center:'xy',size:3});
+        write(!session && failures ? (retryAt === Infinity ? 'Offline' : 'Retrying') : title, {center:'xy',size:3});
       }
       trim(ink,plot);
     },

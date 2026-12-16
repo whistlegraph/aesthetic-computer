@@ -12422,10 +12422,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (lensNow?.ring) lensNow.ring.fill(darkOutline ? 1 : 0, 0, 3);
     }
     // Filter the lens warp within the prompt grid, without supersampling.
-    if (blueprint && lensNow) Object.assign(lensNow, {
-      blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth,
-      fovea: 0, readingDisplay: false, smooth: true,
-    });
+    if (blueprint && lensNow) {
+      // The exposed paper triangle is x + y >= width + height - side.
+      // Express its diagonal in the wide world pass, before lens distortion.
+      const side = grid?.raxCornerSize ? Math.max(0, grid.raxCornerSize + paperRight + paperBottom) : 0;
+      const span = (layoutWidth + layoutHeight - 2 * side) * lensNow.wide;
+      Object.assign(lensNow, {
+        blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth,
+        fovea: 0, readingDisplay: false, smooth: true,
+        paperCorner: side && span > 0 ? [layoutWidth / span, -layoutHeight / span, lensNow.lens] : null,
+      });
+    }
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else if (host.present({ blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
@@ -12613,7 +12620,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (grid) resize();
     },
     grid(g) {
-      const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height, safeTop: g.safeTop || 0, safeRight: g.safeRight || 0, safeBottom: g.safeBottom || 0 } : null;
+      const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height, raxCornerSize: g.raxCornerSize, safeTop: g.safeTop || 0, safeRight: g.safeRight || 0, safeBottom: g.safeBottom || 0 } : null;
       if (JSON.stringify(next) === JSON.stringify(grid)) return;
       if (grid && next && next.pixel !== grid.pixel && !paperParked) showDensity();
       grid = next;
