@@ -309,6 +309,57 @@ let startupSfx, keyboardSfx;
 
 // 🔍 @handle autocomplete (plus $ # ! sigil media triggers)
 let handleAutocomplete;
+let nativeEditor = false, lastControls = "", dismissedDraft, lastDraft, paintedActions = new Set();
+const rowKeys = new WeakMap();
+let nextRowKey = 0;
+function keyForRow(row) {
+  if (!rowKeys.has(row)) rowKeys.set(row, ++nextRowKey);
+  return rowKeys.get(row);
+}
+
+// The existing curtain pack owns all bounds, including the spots it chose to omit.
+function publishControls($, curtain, dark) {
+  if ($.system?.shellhtml || theme !== "default") {
+    if (lastControls) $.send({ type: "prompt:controls", content: null });
+    lastControls = "";
+    paintedActions.clear();
+    nativeEditor = false;
+    return;
+  }
+  const input = $.system.prompt.input;
+  const ac = handleAutocomplete;
+  const labels = {
+    login: login?.txt, signup: signup?.txt, profile: $.handle() || profile?.txt,
+    "mac-app": "Get the apps", commit: commitBtn?.btn.disabled ? null : "Changes " + commitBtn?.txt,
+    rax: "Open Rax", mimes: "Browse media", wallet: "Wallet", mail: "Mail", give: "Give"
+  };
+  const areas = curtain?.taken || [];
+  const buttons = [];
+  for (const [id, label] of Object.entries(labels)) {
+    const box = label && areas.find(item => item.id === id);
+    if (!box) continue;
+    const {x, y, w, h} = box;
+    buttons.push({ id, label, x, y, w, h });
+  }
+  const open = nativeEditor && input.canType && ac?.visible && inFilterMode($);
+  const rows = open ? ac.items.map(row => ({
+    key: keyForRow(row), label: row.title || row.display || row.text,
+    kind: row.kind || (ac.activeTrigger === "@" ? "handle" : ""),
+    description: row.desc || "", isMessage: row.action === "message",
+  })) : [];
+  const caret = input.prompt?.pos?.(undefined, true);
+  const content = {buttons, width: $.screen.width, height: $.screen.height,
+    top: (caret?.y ?? 6) + (tooltipLineShown ? 22 : 14),
+    left: input.prompt?.left ?? 6, rows, dark, searching: !!open,
+    waiting: !!(open && (ac.loading || ac.streaming)),
+    selection: open && ac.navigated && ac.selected ? keyForRow(ac.selected) : null};
+  const signature = JSON.stringify(content);
+  if (lastControls === signature) return;
+  lastControls = signature;
+  paintedActions = new Set(buttons.map(b => b.id));
+  $.send({ type: "prompt:controls", content });
+}
+
 
 // 🎞️ Rolodex history scrub gesture state (vertical drag on the prompt).
 let histScrub = null;
@@ -1278,6 +1329,10 @@ async function boot({
   promptSend = send;
   promptNeedsPaint = needsPaint;
   promptVisit += 1;
+  lastControls = "";
+  nativeEditor = false;
+  dismissedDraft = lastDraft = undefined;
+  paintedActions.clear();
   promptAway = false;
   making = null;
   makingFace = null; // a new input, with its own face
@@ -5980,7 +6035,13 @@ function paint($) {
 
     // 🔍 Update @handle autocomplete
     if (handleAutocomplete) {
-      handleAutocomplete.update(currentInputText, cursorCharPos);
+      if (lastDraft !== currentInputText) {
+        lastDraft = currentInputText;
+        dismissedDraft = undefined;
+        if (nativeEditor) handleAutocomplete.hide();
+      }
+      if (dismissedDraft !== currentInputText)
+        handleAutocomplete.update(currentInputText, cursorCharPos);
     }
 
     // 🤖 Check if we're in kidlisp mode (for syntax highlighting)
@@ -7860,7 +7921,7 @@ function paint($) {
   // filter mode (a partial query). In history mode the arrows scrub history and
   // no list is shown.
   if (
-    handleAutocomplete?.visible &&
+    !nativeEditor && handleAutocomplete?.visible &&
     $.system.prompt.input?.canType &&
     inFilterMode($)
   ) {
@@ -7986,6 +8047,7 @@ function paint($) {
   if ($.system.prompt?.thinking) paintThinkingGuy($);
 
   $.layer(0); // Return to the bottom layer.
+  publishControls($, curtain, darkPaper);
   return false;
 }
 
@@ -9210,6 +9272,39 @@ function act({
     }
   }
 
+  // A native action carries the identity of the painted control, never a command string.
+  if (e.is("signal")) {
+    for (const msg of e.signal) if (msg.type === "prompt:editor") {
+      nativeEditor = msg.single === true;
+      lastControls = "";
+      needsPaint();
+    }
+  }
+  const native = e.is("signal") && e.signal.find(message => message.type === "prompt:action");
+  if (native?.action === "press" && paintedActions.has(native.key)) {
+    if (native.key === "mimes") send({ type: "mime:sheet", content: { action: "show" } });
+    else {
+      const button = { login, signup, profile, wallet: walletBtn, mail: mailBtn, give: subscribersBtn,
+        commit: commitBtn, "mac-app": macAppBtn, rax: raxBtn }[native.key];
+      const target = button?.btn || button;
+      if (target && !target.disabled) target.actions?.push?.();
+    }
+    needsPaint();
+    return;
+  }
+  if (native?.action === "dismiss") {
+    dismissedDraft = system.prompt.input.text;
+    handleAutocomplete?.hide();
+    needsPaint();
+    return;
+  }
+  if (dismissedDraft === system.prompt.input.text &&
+      (e.is("keyboard:down:arrowup") || e.is("keyboard:down:arrowdown"))) {
+    dismissedDraft = undefined;
+    needsPaint();
+    return;
+  }
+
   // 🔍 @handle autocomplete keyboard handling — only when the filter list owns
   // the arrows (partial query). In history mode the arrows fall through to the
   // TextInput's history scrub instead.
@@ -9229,15 +9324,22 @@ function act({
       return; // Consume event
     }
     if (e.is("keyboard:down:arrowdown")) {
-      handleAutocomplete.selectedIndex = (handleAutocomplete.selectedIndex + 1) % handleAutocomplete.items.length;
+      handleAutocomplete.selectedIndex = !nativeEditor || handleAutocomplete.navigated
+        ? (handleAutocomplete.selectedIndex + 1) % handleAutocomplete.items.length : 0;
       handleAutocomplete.navigated = true;
       needsPaint();
       return; // Consume event
     }
-    // Tab completes the top result. Enter only completes a row the user
-    // arrowed into; otherwise it falls through and RUNS exactly what's typed,
+    if (native?.action === "choose" || (native?.action === "complete" && native.key)) {
+      const at = handleAutocomplete.items.findIndex(row => keyForRow(row) === native.key);
+      if (at < 0) return;
+      handleAutocomplete.selectedIndex = at;
+      handleAutocomplete.navigated = true;
+    }
+    // Enter runs the selected row after arrow navigation, or the typed command,
     // so short commands and prefixes ($co, @je, pai) never get autofilled.
     const completeKey =
+      native?.action === "choose" || native?.action === "complete" ||
       e.is("keyboard:down:tab") ||
       (e.is("keyboard:down:enter") && handleAutocomplete.navigated);
     if (completeKey && handleAutocomplete.selected) {
@@ -9249,11 +9351,12 @@ function act({
       const cursorPos = system.prompt.input.prompt?.textPos?.() ?? system.prompt.input.text.length;
       const newText = handleAutocomplete.getCompletedText(system.prompt.input.text, cursorPos);
       // ⏎ Return always goes: it completes the highlighted row and runs it in
-      // one stroke, never just closing the list. Tab completes and stays, with
+      // one stroke. Complete and the legacy Tab shortcut stay here, with
       // a trailing space after @handles so a piece can follow.
-      const going = e.is("keyboard:down:enter");
+      const going = native?.action === "choose" || e.is("keyboard:down:enter");
       const trail = !going && handleAutocomplete.activeTrigger === "@" ? " " : "";
       system.prompt.input.text = newText + trail;
+      if (nativeEditor) system.prompt.input.addUserText(system.prompt.input.text);
       system.prompt.input.snap();
       send({ type: "keyboard:text:replace", content: { text: system.prompt.input.text } });
       handleAutocomplete.hide();
@@ -9275,7 +9378,7 @@ function act({
     handleAutocomplete?.visible &&
     handleAutocomplete.items.length > 0
   ) {
-    const result = handleAutocomplete.handlePointer(e);
+    const result = nativeEditor ? {} : handleAutocomplete.handlePointer(e);
     if (result.clicked) {
       // Message rows (chat/mood) open full screen instead of completing text.
       if (openMessageFromSelection(api, result.clicked)) {

@@ -71,14 +71,19 @@ try {
       expect(st.ac.navigated === true, "ArrowDown set navigated=true");
     }
     await ac.shot("04-universal-navigated");
-    // Tab completes the selected result wholesale (universal getCompletedText).
+    // Tab moves focus. Activating Complete fills the input without running it.
     await ac.press("Tab");
+    const complete = await ac.page.evaluate(() =>
+      document.activeElement?.matches("#ac-prompt-panel button"),
+    );
+    expect(complete, "Tab reached Complete");
+    if (complete) await ac.press("Enter");
     await ac.settleSearch(600);
     const st2 = await ac.state();
     if (st2) {
       expect(
         typeof st2.input === "string" && st2.input.length > 0,
-        `Tab completed the input (got ${JSON.stringify(st2.input)})`,
+        `Complete filled the input (got ${JSON.stringify(st2.input)})`,
       );
     }
     await ac.shot("05-after-tab-complete");

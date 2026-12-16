@@ -20,6 +20,7 @@ import { projectPixelFrame, stepPixelDensity } from "./lib/pixel-frame.mjs";
 import { Pen } from "./lib/pen.mjs";
 import { Box } from "./lib/geo.mjs";
 import { Keyboard } from "./lib/keyboard.mjs";
+import { promptControls } from "./lib/ui/prompt-controls.mjs";
 import { notepatHasEditor, focusNotepatSurface } from "./lib/notepat-focus.mjs";
 import { fastNotepatKey } from "./lib/notepat-latency.mjs";
 import { Gamepad } from "./lib/gamepad.mjs";
@@ -15774,7 +15775,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
          */
         let keyboardOpen = false;
         let keyboardOpenMethod;
-        const input = document.createElement("textarea");
+        const multiline = document.createElement("textarea");
+        let input = multiline;
         const form = document.createElement("form");
         form.id = "software-keyboard-input-form";
         form.style.opacity = 0;
@@ -15820,6 +15822,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
         keyboard.focusHandler = function (e) {
           if (!currentPieceHasKeyboard) return;
+          if (keyboard.promptControls && (e.metaKey || e.ctrlKey || e.altKey || e.isComposing ||
+            ["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key))) return;
           if (keyboardFocusLock || keyboardSoftLock) return;
           if (
             document.activeElement !== input &&
@@ -15845,6 +15849,61 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         };
 
         keyboard.input = input;
+        let swapping = false;
+        // One editor at a time. Both use the existing text, selection and IME path.
+        function useEditor(next) {
+          if (input === next) return;
+          const focused = document.activeElement === input;
+          const { value, selectionStart, selectionEnd, selectionDirection } = input;
+          swapping = true;
+          input.replaceWith(next);
+          next.value = value;
+          input.value = "";
+          keyboard.input = input = next;
+          if (focused) input.focus({ preventScroll: true });
+          input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+          if (keyboard.promptControls) {
+            form.toggleAttribute("data-ac-command", input !== multiline);
+            send({ type: "signal", content: { type: "prompt:editor", single: input !== multiline } });
+          }
+          swapping = false;
+        }
+        keyboard.endPrompt = () => {
+          if (!keyboard.promptControls) return;
+          swapping = true;
+          keyboard.promptControls.dispose();
+          keyboard.promptControls = undefined;
+          swapping = false;
+          useEditor(multiline);
+        };
+        keyboard.updatePrompt = state => {
+          if (!state) return keyboard.endPrompt();
+          if (!keyboard.promptControls) {
+            const restore = document.activeElement === input;
+            swapping = true;
+            keyboard.promptControls = promptControls(form, multiline);
+            swapping = false;
+            if (!/[\r\n]/.test(input.value)) useEditor(keyboard.promptControls.command);
+            if (restore && document.activeElement !== input) input.focus({ preventScroll: true });
+          }
+          keyboard.promptControls.update(state);
+        };
+        keyboard.commandText = text => useEditor(
+          /[\r\n]/.test(text) ? multiline : keyboard.promptControls.command
+        );
+        // Handle a newline as an edit before the worker can run a highlighted row.
+        function insertMultiline(event, text) {
+          event.preventDefault();
+          event.stopPropagation();
+          useEditor(multiline);
+          input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+          handleInput({ target: input });
+        }
+        form.addEventListener("paste", event => {
+          if (input === multiline || keyboardFocusLock) return;
+          const text = event.clipboardData?.getData("text/plain");
+          if (text && /[\r\n]/.test(text)) insertMultiline(event, text);
+        });
 
         // Generate an "Enter" keyboard event if the form was submitted.
         // - Don't use the submit event if we are sandboxed though!
@@ -15864,6 +15923,18 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         });
 
         form.addEventListener("keydown", (e) => {
+          if (e.target !== input) return;
+          if (keyboard.promptControls) {
+            if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
+            if (e.key === "Tab" || e.key === "Home") return;
+            if (e.key === "Escape" && keyboard.promptControls.dismiss()) {
+              e.preventDefault();
+              e.stopPropagation();
+              return;
+            }
+            if (e.key === "Enter" && e.shiftKey && !keyboardFocusLock)
+              return insertMultiline(e, "\n");
+          }
           if (e.key === "Enter") {
             e.preventDefault();
 
@@ -15925,7 +15996,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }*/
         });
 
-        input.addEventListener("beforeinput", (e) => {
+        form.addEventListener("beforeinput", (e) => {
           // console.log("Input Type:", e.inputType, input, e);
 
           const pressedKeys = [];
@@ -15964,7 +16035,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         });
 
         function handleInput(e) {
-          input.removeEventListener("input", handleInput);
+          if (e.target !== input || (keyboard.promptControls && e.isComposing)) return;
 
           let text = e.target.value;
 
@@ -15979,6 +16050,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
 
           e.target.value = text;
+          if (keyboard.promptControls && input === multiline && !/[\r\n]/.test(text)) {
+            useEditor(keyboard.promptControls.command);
+          }
 
           send({
             type: "prompt:text:replace",
@@ -15988,13 +16062,17 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             },
           });
 
-          input.addEventListener("input", handleInput);
           requestPromptRender();
         }
 
-        input.addEventListener("input", handleInput);
+        form.addEventListener("input", handleInput);
+        form.addEventListener("compositionend", e => {
+          if (keyboard.promptControls) handleInput(e);
+        });
 
-        input.addEventListener("keydown", (e) => {
+        form.addEventListener("keydown", (e) => {
+          if (e.target !== input || (keyboard.promptControls &&
+              (e.key === "Tab" || e.isComposing || e.keyCode === 229))) return;
           if (keyboardFocusLock) {
             e.preventDefault();
             return;
@@ -16125,16 +16203,17 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
         });
 
-        input.addEventListener("focus", () => {
-          if (keyboardOpen) return;
+        form.addEventListener("focusin", () => {
+          if (swapping || keyboardOpen) return;
           keyboardOpen = true;
           keyboard.events.push({ name: "keyboard:open", method: keyboardOpenMethod });
           keyboardOpenMethod = undefined;
           requestPromptRender();
         });
 
-        input.addEventListener("blur", () => {
-          if (!keyboardOpen) return;
+        form.addEventListener("focusout", e => {
+          if (swapping || !keyboardOpen || form.contains(e.relatedTarget)) return;
+          keyboard.promptControls?.dismiss();
           keyboardOpen = false;
           keyboard.events.push({ name: "keyboard:close", method: touchKeyboard ? "software" : undefined });
           requestPromptRender();
@@ -16490,6 +16569,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       notepatGMAnalyser?.disconnect(); notepatGMAnalyser = null; notepatGMAmplitude = 0;
       pendingImmediateSounds.clear();
       if (safeFrame && !!currentPiece?.endsWith("/disks/prompt") !== !!content.path?.endsWith("/disks/prompt")) needsReframe = true;
+      keyboard?.endPrompt?.();
       currentPiece = content.path;
       keyboardMaxChars = 256; // Reset to default on each piece load
 
@@ -16861,6 +16941,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
 
+    if (type === "prompt:controls") {
+      if (currentPiece?.endsWith("/disks/prompt")) keyboard?.updatePrompt?.(content);
+      return;
+    }
+
     if (type === "keyboard:enabled") {
       currentPieceHasKeyboard = true;
       keyboardFocusLock = false;
@@ -17014,6 +17099,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "keyboard:text:replace") {
+      if (keyboard.promptControls) keyboard.commandText(content.text);
       const input = keyboard.input;
       input.value = content.text;
       if (content.cursor && document.activeElement === keyboard.input)

@@ -21,6 +21,7 @@ export class Keyboard {
     const routeNotepat=createNotepatKeyRoute();
     const musicalFocus=()=>isNotepat()&&!notepatHasEditor(document.activeElement,this.input);
     window.addEventListener("keydown", (e) => {
+      if (this.promptControls && (e.key === "Tab" || e.isComposing)) return;
       if(routeNotepat(e,true,musicalFocus(),emit))return;
       // console.log("⌨️ Key event:", e);
 
@@ -136,6 +137,7 @@ export class Keyboard {
     });
 
     window.addEventListener("keyup", (e) => {
+      if (this.promptControls && (e.key === "Tab" || e.isComposing)) return;
       if(routeNotepat(e,false,musicalFocus(),emit))return;
       this.#held.delete(e.key);
       emit({

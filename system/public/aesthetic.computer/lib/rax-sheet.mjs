@@ -306,6 +306,7 @@ function aim(pose) {
 function ensure() {
   if (frame) return frame;
   frame = document.createElement("iframe");
+  frame.inert = true;
   frame.src = GUEST;
   frame.title = "rax";
   frame.allow = "autoplay; fullscreen; pointer-lock; xr-spatial-tracking; gamepad; clipboard-write; accelerometer; gyroscope";
@@ -605,6 +606,9 @@ function opened() {
   // An underlay sits beneath the body for hit testing, so the open world
   // comes forward to take clicks; the stage is off screen anyway.
   frame.style.zIndex = "1000";
+  frame.inert = false;
+  const prompt = document.getElementById("ac-prompt-controls");
+  if (prompt) prompt.inert = true;
   frame.style.pointerEvents = "auto";
   // No host cursor over the world: the guest hides its own, and the mouse
   // is usually captured, so nothing is left to flicker at the frame's edge.
@@ -631,6 +635,9 @@ function meterGuest() {
 let meterGeneration = 0;
 
 function home() {
+  frame.inert = true;
+  const prompt = document.getElementById("ac-prompt-controls");
+  if (prompt) prompt.inert = false;
   state = "parked";
   y = goal = 0;
   frame.style.pointerEvents = "none";
@@ -646,6 +653,7 @@ function home() {
   post({ type: "rax:sheet", open: false, blueprint });
   leaveHistory();
   window.focus();
+  prompt?.querySelector('[data-action="rax"]')?.focus({ preventScroll: true });
   if (visiting) { visiting = false; offstage(true); } // The stage is the piece's own again.
 }
 

@@ -72,6 +72,7 @@ const stage = () => document.getElementById("aesthetic-computer");
 function ensure() {
   if (frame) return frame;
   frame = document.createElement("iframe");
+  frame.inert = true;
   frame.src = GUEST;
   frame.title = "mime";
   frame.allow = "autoplay; fullscreen; clipboard-write";
@@ -260,6 +261,9 @@ function opened() {
   const gz = document.querySelector('canvas[data-type="glaze"]');
   if (gz) gz.style.visibility = "hidden";
   meterGuest();
+  frame.inert = false;
+  const prompt = document.getElementById("ac-prompt-controls");
+  if (prompt) prompt.inert = true;
   frame.style.pointerEvents = "auto";
   frame.contentWindow?.focus();
 }
@@ -280,6 +284,9 @@ function meterGuest() {
 }
 
 function home() {
+  frame.inert = true;
+  const prompt = document.getElementById("ac-prompt-controls");
+  if (prompt) prompt.inert = false;
   if (promptTitle !== null) document.title = promptTitle;
   const gz = document.querySelector('canvas[data-type="glaze"]');
   if (gz) gz.style.visibility = "";
@@ -299,6 +306,7 @@ function home() {
   sheet({ open: false }); // Park the guest on its slot.
   leaveHistory();
   window.focus();
+  prompt?.querySelector('[data-action="mimes"]')?.focus({ preventScroll: true });
 }
 
 // Release: past the halfway line the trip finishes, short of it the sheet
