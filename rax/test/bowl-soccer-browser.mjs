@@ -49,6 +49,7 @@ try {
   assert.equal(room.bowlBall.panels.phase,'ready');
   assert.equal(match.bikes.length,0);
   if (process.env.SOCCER_CAPTURE) await viewer.screenshot({path:process.env.SOCCER_CAPTURE});
+  let goals=0;
   for (const key of process.env.SERVE_KEY ? [process.env.SERVE_KEY] : ['click','KeyF','Slash','KeyO']) {
     Object.assign(here(), {x:-10.2,z:SERVE.z+1.1,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
     await actor.waitForFunction(({x,z})=>{
@@ -79,10 +80,18 @@ try {
     if (process.env.PLAY_CAPTURE) await actor.screenshot({path:process.env.PLAY_CAPTURE});
     for (let i=0; i<60 && room.bowlBall.ball.x<SERVE.x+2; i++) await actor.waitForTimeout(50);
     assert.ok(room.bowlBall.ball.x >= SERVE.x+2, 'ball shot clear of the stone');
-    Object.assign(room.bowlBall.ball,{x:-9,y:BALL.r,z:GOAL.z,vx:-10,vy:2,vz:0});
+    // Supply a single deterministic contact, then let the server score the shot.
+    Object.assign(room.bowlBall.ball,{x:-9,y:BALL.r,z:GOAL.z,vx:0,vy:0,vz:0});
+    const bodies=match.ballBodies;
+    match.ballBodies=()=>{
+      match.ballBodies=bodies;
+      return [{seat,x:-8.45,y:CFG.eyeHeight,z:GOAL.z,vx:-6,vz:0}];
+    };
+    goals++;
     await viewer.waitForFunction(()=>raxDebug().soccer?.phase==='ready' && cues.includes('goal'),null,{timeout:15000});
     for (const page of [actor,viewer]) {
       await page.waitForFunction(()=>raxDebug().soccer?.phase==='ready' && cues.includes('goal'));
+      assert.deepEqual(await page.evaluate(()=>raxDebug().soccer.scores),[[seat,goals]]);
       const cues = await page.evaluate(()=>window.cues.splice(0));
       assert.deepEqual(cues.filter(c=>c!=='kick'),['open','pop','net','goal']);
     }

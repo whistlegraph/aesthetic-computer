@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { schemeDisplay } from '../scheme-line.mjs';
+import { ballObjective, schemeDisplay } from '../scheme-line.mjs';
 import { drawSchemeCard } from '../scheme-scroll.mjs';
 import { model } from '../paint.mjs';
 import { HZ, SCHEME_LEAD } from '../world.mjs';
@@ -31,6 +31,35 @@ test('each activity has its own material, readable type and a steady score throu
       } else assert.equal(now.digit,null);
     }
   }
+});
+
+test('ball players share standings, with tied ranks and the local seat visible',()=>{
+  const members=[0,1,2,3,4,5].map(seat=>({seat,handle:'player'+seat}));
+  members.push({seat:-1});
+  const state={phase:'play',startedAt:25,scores:[[2,3],[1,3],[3,2]],lastTouch:0};
+  const score=ballObjective(state,members,5,25+SCHEME_LEAD+2*HZ);
+  assert.equal(score.action,'Last kick  @player0');
+  assert.deepEqual(score.leaders.map(p=>p.rank),[1,1,3,4,4,4]);
+  assert.equal(score.leaders[0].seat,1);
+  for(const [width,height,unit] of [[208,64,1],[160,40,1],[640,200,2]]) {
+    const card=schemeDisplay({...score,width,height,unit,credit:ball.credit});
+    assert.ok(card.width<=width && card.height<=height);
+    assert.ok(card.rows.length>=2);
+    assert.equal(card.rows[0].spans[2].text.trim(),'3 goals');
+    assert.equal(card.rows.at(-1).spans[1].text,'@player5');
+    assert.ok(card.title.spans.some(s=>s.text.includes('0:02')));
+    if(card.frame) {
+      const mesh=model(({rect})=>drawSchemeCard(rect,card,0,0));
+      for(let i=0;i<mesh.length;i+=6)
+        assert.ok(mesh[i]>=0 && mesh[i]<=card.width && mesh[i+1]<=0 && mesh[i+1]>=-card.height);
+    }
+  }
+  const ready=ballObjective({phase:'ready',scores:state.scores},members,5,1000);
+  assert.equal(ready.count,0);
+  assert.equal(ready.elapsedTicks,null);
+  const tiny=schemeDisplay({...score,width:106,height:20,unit:1});
+  assert.ok(tiny.width<=106 && tiny.height<=20);
+  assert.ok(tiny.title.spans.some(s=>s.text.includes('1. @player1 3')));
 });
 
 test('RAX BALL stays compact on wide screens at either HUD density',()=>{

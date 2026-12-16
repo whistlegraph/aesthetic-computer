@@ -21,6 +21,26 @@ export function schemeHeadline(run, result, heldGun) {
   return {phase,action:(needsGun?'Pick up':verb)+' '+object,color,icon};
 }
 
+export function ballObjective(panel,members,seat,tick) {
+  const {winner,phase,lastTouch,startedAt,endedAt,scores}=panel;
+  const ready=phase==='ready', done=['drop','close','scored'].includes(phase);
+  const totals=new Map(scores);
+  const leaders=members.filter(m=>m.seat>=0).map(m=>({
+    seat:m.seat, name:m.handle ? '@'+m.handle : 'P'+(m.seat+1),
+    own:m.seat===seat, goals:totals.get(m.seat) || 0,
+  })).sort((a,b)=>b.goals-a.goals || a.seat-b.seat);
+  leaders.forEach((p,i)=>{
+    const prior=leaders[i-1];
+    p.rank=prior?.goals===p.goals ? prior.rank : i+1;
+  });
+  const who=id=>id===seat ? 'You' : leaders.find(p=>p.seat===id)?.name || 'P'+(id+1);
+  const action=done ? (winner==null ? 'No goal' : who(winner)+' scored!') :
+    lastTouch!=null ? 'Last kick  '+who(lastTouch) : 'Kick back into stone';
+  return {name:'RAX BALL',progress:ready?'Ready':winner==null?'0/1':'1/1',result:done,
+    count:ready?0:undefined,elapsedTicks:ready?null:(endedAt ?? tick)-startedAt,
+    won:done && winner!=null,action,leaders};
+}
+
 // One reading order, with a different material and ink for each activity.
 const themes = {
   'RAX BALL': {paper:'parchment', icon:'soccer', title:0x392033, score:0x8e2943, time:0x245454, ink:0x392a28, shade:0xe3b677},
@@ -33,7 +53,7 @@ const sizes = [[6,5,3],[4,4,2],[4,3,2],[3,3,1],[3,2,1],[2,2,1],[2,1,1],[1,1,1]];
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
-export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won}) {
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[]}) {
   const elapsed = Math.max(0, elapsedTicks || 0);
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
@@ -47,6 +67,21 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   if (elapsedTicks != null) header.push(span('  '+timer,theme.time));
   const label = span(action,result ? (won ? 0x006642 : 0x912142) : theme.ink);
   const note = credit && span(credit,0x68452e);
+  // Keep the top places and the local player's actual rank on short screens.
+  const standings=(limit,room,bare=false)=>{
+    const visible=leaders.slice(0,Math.min(4,Math.max(0,limit)));
+    const mine=leaders.find(p=>p.own);
+    if(visible.length>1 && mine && !visible.includes(mine)) visible[visible.length-1]=mine;
+    return visible.map(p=>{
+      const rank=span(p.rank+'. ',bare?THEME.number:theme.score);
+      const player=span(p.name,bare?(p.own?THEME.string:THEME.head):(p.own?0x006642:theme.ink));
+      const goals=span('  '+p.goals+(p.goals===1?' goal':' goals'),bare?THEME.number:theme.time);
+      const line=()=>row([rank,player,goals],unit);
+      if (line().width>room) goals.text='  '+p.goals;
+      while (player.text && line().width>room) player.text=player.text.slice(0,-1);
+      return line();
+    }).filter(r=>r.width<=room);
+  };
   const headingWidth = lineWidth(header,regular), actionWidth = lineWidth([label],regular);
   const creditWidth = note ? lineWidth([note],regular) : 0;
   // Leave enough paper for the full instruction when a short result replaces it.
@@ -56,20 +91,35 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
     if (name === 'RAX BALL' && (head > 2 || body > 1 || frame > 1)) continue;
     const u = frame*unit, inset = 38*u;
     const letters = Math.max(headingWidth*head, Math.max(76,actionWidth)*body, creditWidth*frame);
-    const w = inset + (Math.ceil(letters/frame)+9)*u;
-    const h = Math.max(42,17 + Math.ceil(9*(head+body)/frame) + (note ? 9 : 0))*u;
+    const base=17 + Math.ceil(9*(head+body)/frame) + (note ? 9 : 0);
+    const rows=standings(Math.floor((height/u-base)/9),width-inset-9*u);
+    if (rows.length<Math.min(2,leaders.length)) continue;
+    const w = inset + Math.max(Math.ceil(letters/frame)*u,...rows.map(r=>r.width))+9*u;
+    const h = Math.max(42,base+rows.length*9)*u;
     if (w>width || h>height) continue;
     const digit = remaining > 0 ? centeredNumber(remaining, 3*u, 0xfff4bc) : null;
     if (digit) digit.offset = Math.round(digit.offset/unit)*unit;
     const title = row(digit ? header.slice(0,2) : header, head*unit);
     const task = row([label],body*unit), caption = note && row([note],u);
-    return {title,task,caption,digit,inset,width:w,height:h,frame:u,theme,pulse,won};
+    return {title,task,caption,rows,digit,inset,width:w,height:h,frame:u,theme,pulse,won};
   }
   // A narrow split may only have room for two lines. Keep the count first.
   const digit = remaining > 0 && width>=40*unit ? centeredNumber(remaining,2*unit,0xffd485) : null;
   const inset = digit ? 16*unit : 0, room = width-inset;
   if (digit || row(header,unit).width>room) header.splice(2);
   if (row(header,unit).width>room) header.shift();
+  let bareTitle=header.map(s=>span(s.text,s===score ? THEME.number : s===header[2] ? THEME.dim : THEME.head));
+  // On a half-resolution split the portrait leaves room for just two lines.
+  // Put the leader and goal count beside the clock instead of losing the board.
+  if (leaders.length && height<30*unit) {
+    const first=leaders[0];
+    const leader=span('  1. '+(first.own?'You':first.name)+' '+first.goals,THEME.number);
+    const compact=[span('BALL',THEME.head)];
+    if (!digit && elapsedTicks!=null) compact.push(span(' '+timer,THEME.dim));
+    compact.push(leader);
+    if(row(compact,unit).width>room) leader.text='  1. P'+(first.seat+1)+' '+first.goals;
+    if(row(compact,unit).width<=room) bareTitle=compact;
+  }
   const fit = (s,color) => {
     let text = s.text;
     if (row([s],unit).width>room) {
@@ -78,9 +128,10 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
     }
     return span(text,color);
   };
-  const title = row(header.map(s=>fit(s,s===score ? THEME.number : s===header[2] ? THEME.dim : THEME.head)),unit);
+  const title = row(bareTitle.map(s=>fit(s,s.color)),unit);
   const task = row([fit(label,result ? 0xffd485 : THEME.string)],unit);
-  return {title,task,digit,inset,width:inset+Math.max(title.width,task.width),height:20*unit};
+  const rows=standings(Math.floor((height/unit-20)/10),room,true);
+  return {title,task,rows,digit,inset,width:inset+Math.max(title.width,task.width,...rows.map(r=>r.width)),height:(20+rows.length*10)*unit};
 }
 
 // Centre the visible strokes, including the narrow 1, independent of font bearings.

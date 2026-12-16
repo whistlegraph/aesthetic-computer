@@ -52,15 +52,27 @@ export function createBowlSoccer(match) {
   park();
   let phase = 'ready', age = 0, opening = 0, cue, entry, cleared = false;
   let startedAt = 0;
-  let lastTouch = null, winner = null;
+  // A visit survives respawns. A replacement in the same seat starts fresh.
+  const goals = new WeakMap();
+  let lastTouch = null, kicker, winner = null;
+  const touch = () => match.seats && match.seats[lastTouch] !== kicker ? null : lastTouch;
   const change = next => { phase = next; age = 0; };
   return {
     ball,
     get kicked() { return cue === 'kick'; },
-    get panels() { return { phase, serve:opening, goal:opening,
-      ...(phase !== 'ready' && {scheme:'soccer', winner, startedAt, painting:ballGallery[painting],
-        ...(phase === 'scored' || phase === 'close' || phase === 'drop' ? {endedAt:entry.tick} : {})}),
-      ...(cue && {cue}) }; },
+    get panels() {
+      const scores = [];
+      match.seats?.forEach((visit,seat) => {
+        if (goals.has(visit)) scores.push([seat,goals.get(visit)]);
+      });
+      const current=touch();
+      return { phase, serve:opening, goal:opening,
+        ...(scores.length && {scores}),
+        ...(phase !== 'ready' && {scheme:'soccer', lastTouch:current,
+          winner:current===winner ? winner : null, startedAt, painting:ballGallery[painting],
+          ...(entry && {endedAt:entry.tick})}),
+        ...(cue && {cue}) };
+    },
     open(p) {
       if (phase !== 'ready' || !atServe(p)) return false;
       painting = (painting+1)%ballGallery.length;
@@ -88,6 +100,7 @@ export function createBowlSoccer(match) {
         const moving = physics.step();
         if (physics.kicked) {
           lastTouch = physics.kicker ?? null;
+          kicker = match.seats?.[lastTouch];
           cue = 'kick';
         }
         // The launch must leave the stone before a return can score.
@@ -98,7 +111,8 @@ export function createBowlSoccer(match) {
             insideSocket(downhill,ball.z-z,BALL.r)) {
           entry = { tick:match.tick, x: ball.x, y: ball.y, z: ball.z };
           Object.assign(ball, {vx:0, vy:0, vz:0});
-          winner = lastTouch;
+          winner = touch();
+          if (winner != null && kicker) goals.set(kicker,(goals.get(kicker) || 0)+1);
           change('drop');
           cue = 'net';
         }
@@ -114,6 +128,7 @@ export function createBowlSoccer(match) {
         if (!opening) { change('scored'); cue = 'goal'; }
       } else if (phase === 'scored' && age >= ticks(winner === null ? .55 : 2.4)) {
         lastTouch = winner = null;
+        kicker = undefined;
         cleared = false;
         park();
         entry = null;

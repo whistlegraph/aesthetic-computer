@@ -101,7 +101,7 @@ On a controller, it shows **RT** or the equivalent button (**C** on an M30).
 
 Press the indicated button to serve. The hint disappears when the countdown starts or you leave the stone.
 Run into the ball to kick it. The first player to kick it back through the hatch wins.
-RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. After the result, the stone stays shut until someone serves again.
+RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. In RAX BALL, kick the ball back into the same stone. The last player to kick it scores. The corner shows the clock, last kick and standings. Goals carry across serves until you leave. Return to the stone to see the standings and serve again.
 
 In modes with skateboards, walk onto a board to ride it.
 
@@ -109,7 +109,7 @@ Walk over a spray can to pick it up. Drag on the marble with
 a mouse or finger. In mouse-look, hold the left button and turn. F, E or
 RT also spray. The pink ring shows where the paint will land. Move closer
 for a thin line. Hold still to build up color in the drifting mist.
-Press X to drop the can. A wave washes the bowl each minute.
+Press X to drop the can. Listen for a foghorn and look offshore. Two blasts warn of burning oil every fourth wave. Jump the flaming edge to avoid being swept along.
 
 Walking and running put two steps on each heartbeat. The second foot plays
 the snare. A slow shuffle takes one step per beat.

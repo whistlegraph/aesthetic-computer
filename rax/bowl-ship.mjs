@@ -26,6 +26,13 @@ const incoming = cycle => (cycle*bearingStep)%(2*Math.PI);
 export const WASH_AT = 10;
 export const FULL_AT = 12, DRAIN_AT = FULL_AT + 30, WASH_END = 58;
 export const SEA_PERIOD = WASH_END + 150 - FLOOD_AT;
+// The next crest is already offshore while the deck clock is still dry.
+export const APPROACH = 10;
+export const oilWave = cycle => (cycle % 4 + 4) % 4 === 2;
+export function incomingWave(wash) {
+  if (wash.age < SEA_PERIOD - APPROACH) return wash;
+  return {age:wash.age-SEA_PERIOD, cycle:wash.cycle+1, angle:wash.angle+bearingStep};
+}
 export const DYE_AT = FULL_AT + .15, DYE_X = 10.3;
 const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 // Once the front has crossed the court, hold a pool until the drain catches up.
@@ -53,6 +60,12 @@ export function bowlSurface(age, x, z) {
 // Before the basin fills, a shallow sheet travels down the bank. Use
 // the same leading edge for feet and the visible wash.
 export const arrival = along => 4.55 + (WALK.outer-along)/6.1;
+// Burning oil rides only the lip. The water behind it is safe.
+export const oilFront = t => WALK.outer - (t - 4.97)*6.1;
+export function oilContact({age,angle,cycle},x,z) {
+  if (age<4.7 || age>10.7 || !oilWave(cycle) || Math.hypot(x,z)>WALK.outer) return false;
+  return Math.abs(x*Math.sin(angle)+z*Math.cos(angle)-oilFront(age)) < .85;
+}
 export function frontHeight(t, along, h, fill) {
   const age = t-arrival(along);
   const wet = smooth(age/.48);
@@ -258,7 +271,7 @@ const smooth = x => {
 // Polar cross section shared by the wave mesh and swimmer buoyancy.
 export function breaker(t,a) {
   const crest=WALK.outer+(5-t)*6+3*(1-Math.cos(a))+.45*Math.sin(7*a+t);
-  const height=(14.8+.85*Math.cos(19*a+3*t))*(.42+.58*Math.cos(a)**2)*smooth((1.48-Math.abs(a))/.45)*smooth(t/2)*smooth((8-t)/2);
+  const height=(14.8+.85*Math.cos(19*a+3*t))*(.42+.58*Math.cos(a)**2)*smooth((1.48-Math.abs(a))/.45)*smooth((t+APPROACH)/4)*smooth((8-t)/2);
   return {crest,height};
 }
 export function breakerRise({crest,height},r) {
@@ -311,9 +324,9 @@ export function waterSurface(course,x,z,y=0) {
     if(Number.isFinite(level)) return level;
   }
   if(r<13) return seaLevel(course,x,z);
-  const level=openWater(course,x,z), t=course.wash.age;
+  const level=openWater(course,x,z), {age:t,angle}=incomingWave(course.wash);
   if(t>=8 || r<WALK.outer) return level;
-  const a=Math.atan2(x,z)-course.wash.angle;
+  const a=Math.atan2(x,z)-angle;
   const wave=breaker(t,Math.atan2(Math.sin(a),Math.cos(a)));
   return level+Math.max(0,breakerRise(wave,r));
 }

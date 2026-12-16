@@ -4,7 +4,7 @@ import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-mo
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { drawSchemeCard } from './scheme-scroll.mjs';
-import { schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
+import { ballObjective, schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
@@ -24,7 +24,7 @@ import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soc
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, poolInk, SPRAY_END, paintPoolClock, paintDyePipe, paintJet, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { DYE_LAYER, FULL_AT, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize } from './bowl-ship.mjs';
+import { DYE_LAYER, FULL_AT, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -5588,13 +5588,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         dyePipe = model(mesh => paintDyePipe(mesh, ink));
       }
       draw(dyePipe);
-      if (!blueprint && age < WASH_END) {
+      if (!blueprint && incomingWave(course.wash).age < WASH_END) {
         dryCycle = undefined;
-        if (clockAge !== Math.floor(age)) {
+        if (age < WASH_END && clockAge !== Math.floor(age)) {
           clockAge = Math.floor(age);
           poolClock = model(mesh => paintPoolClock(mesh, clockAge, ink));
         }
-        if (poolClock.length) draw(poolClock);
+        if (age < WASH_END && poolClock.length) draw(poolClock);
         if (age >= FULL_AT && age <= SPRAY_END)
           draw(model(mesh => paintJet(mesh, age, ink)));
         // Reuse one sheet between eyes and high refresh frames.
@@ -5606,7 +5606,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (washShaded) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
           washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake));
           // Canvas uses the same quarter-opacity marker as the ocean shader.
-          if (!washShaded && course.wash.age >= 8)
+          if (!washShaded && age >= 8 && age < WASH_END)
             for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=6;
         }
         waterSheet = washMesh;
@@ -9940,14 +9940,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const soccer=balls[0]?.panels;
     let objective;
-    if (soccer?.scheme==='soccer' && !offline) {
-      const {winner,phase,startedAt,endedAt}=soccer;
-      const done=['drop','close','scored'].includes(phase);
-      const handle=members.find(m=>m.seat===winner)?.handle;
-      const who=handle ? '@'+handle : 'P'+(winner+1);
-      objective={name:'RAX BALL',progress:winner==null?'0/1':'1/1',result:done,
-        elapsedTicks:(endedAt ?? trainingTick)-startedAt, won:done && winner!=null,
-        action:!done?'Kick it back in first':winner==null?'No goal':winner===seat?'You win!':who+' wins!'};
+    if (!offline && (soccer?.scheme==='soccer' || (serveOffer && soccer?.scores?.length))) {
+      objective=ballObjective(soccer,members,seat,trainingTick);
     } else if (activeDrill || (result && now-drillResultAt<6000)) {
       const run=activeDrill?training:trainingResult;
       const heldGun=items?.some(it=>it.holder===training?.seat && it.kind==='shoot');
@@ -9973,7 +9967,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);
       // Rebuild the mesh only when the visible second, task or layout changes.
       const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
-        objective.progress,objective.count,objective.result,objective.won,objective.pulse,
+        objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
         Math.floor((objective.elapsedTicks || 0)/HZ)]);
       if (schemeInk?.key!==key) {
         const card=schemeDisplay({...objective,credit,width,height,unit:u});
@@ -9983,11 +9977,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (card.digit) drawSchemeLine(paint,card.digit,left+7*u+card.digit.offset,top,INK);
           drawSchemeLine(paint,card.title,left+card.inset,top,INK);
           drawSchemeLine(paint,card.task,left+card.inset,top-10*u,INK);
+          card.rows.forEach((row,i)=>drawSchemeLine(paint,row,left+card.inset,top-(20+10*i)*u,INK));
         });
         schemeInk={key,card,mesh};
       }
       const {card,mesh}=schemeInk;
-      hudOverlay('scheme',mesh,W,H,!card.frame);
+      hudOverlay('scheme',mesh,W,H,!card.frame,card.frame ? undefined : {spacing:0});
       cornerRows+=Math.ceil((card.height+3*u)/(10*u));
     }
     if (gauge && Number.isFinite(gauge.rpm) && !bare) {

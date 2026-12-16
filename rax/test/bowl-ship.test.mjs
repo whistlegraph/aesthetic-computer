@@ -11,6 +11,7 @@ import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
 import { WALK, walkBoxes } from '../bowl-walk.mjs';
 import { fallDepth, Sfx } from '../sfx.mjs';
+import { incomingWave, breaker, oilFront } from '../bowl-ship.mjs';
 
 test('a jump over the rail starts one cry before splashdown, while hops and swimming stay quiet', () => {
   const walls = [{ ...slabOf(STAGE_HALF), round: STAGE_HALF, ship: true }, ...shipBoxes, ...walkBoxes()];
@@ -183,6 +184,43 @@ test('open sea normals follow the physical water and the mesh meets a swimmer',(
   assert.equal(mesh.update(voyage(start+36),{x:0,z:15}),vertices);
 });
 
+test('the foghorn precedes the same offshore crest that crosses the rim',()=>{
+  for(let i=1;i<=4;i++) {
+    const at=t=>voyage(start+i*SEA_PERIOD+t);
+    const c=at(-6.9), {angle,age,cycle}=incomingWave(c.wash);
+    assert.equal(cycle,i);
+    const impact=at(0);
+    assert.ok(Math.cos(angle-impact.wash.angle+(c.spin-impact.spin)*Math.PI/180)>.99999);
+    const {crest}=breaker(age,0), u=crest*Math.sin(angle), v=crest*Math.cos(angle);
+    assert.ok(crest>80 && waterSurface(c,u,v)-openWater(c,u,v)>11);
+    for(const t of [-6.9,7.5]) {
+      let flames=0;
+      paintWash({quad(a,b,c,d,ink){ if(ink===0xff5014) flames++; },tri(){}},at(t),true);
+      assert.equal(flames>0,i===2);
+    }
+  }
+});
+
+test('jump the oil front or get swept along, ordinary water stays safe',()=>{
+  const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
+  const cross=(cycle,jump)=>{
+    let p={...spawn(0),x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true};
+    let hits=0;
+    for(let i=0;i<HZ;i++) {
+      const t=4.97+WALK.outer/6.1+i/HZ-.45;
+      const up=jump && i===10;
+      p=move(p,{seq:i,yaw:0,pitch:0,fwd:0,right:0,buttons:+up,jumpPressed:up},[],
+        t,walls,false,null,STAGE_HALF,null,null,start+cycle*SEA_PERIOD+t);
+      if(p.vy===7 && Math.hypot(p.vx,p.vz)>8) hits++;
+    }
+    return hits;
+  };
+  assert.ok(Math.abs(oilFront(4.97+WALK.outer/6.1))<1e-5);
+  assert.equal(cross(1,false),0);
+  assert.equal(cross(2,false),1);
+  assert.equal(cross(2,true),0);
+});
+
 test('breakers sweep the rim and the same side rises, sprays and lifts swimmers',()=>{
   const quadrants=new Set();
   for(let i=0;i<8;i++) {
@@ -194,6 +232,7 @@ test('breakers sweep the rim and the same side rises, sprays and lifts swimmers'
     assert.equal(waterSurface(c,-25*x,-25*z),openWater(c,-25*x,-25*z));
     let top=-Infinity, dot, surface;
     paintWash({quad:(...args)=>{
+      if([0xff5014,0xffd242,0x211625].includes(args[4])) return;
       for(const [u,y,v] of args.slice(0,4)) if(y>top) {
         top=y;
         dot=(u*x+v*z)/Math.hypot(u,v);

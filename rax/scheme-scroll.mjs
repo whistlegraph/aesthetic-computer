@@ -104,7 +104,12 @@ export function drawSchemeCard(rect, card, left, top, open = 1) {
   const ink = (line,y) => drawSchemeLine(clipped,line,left+inset,y,theme.shade,u);
   ink(title,titleTop);
   ink(task,taskTop);
-  if (caption) ink(caption,taskTop-task.height);
+  let y=taskTop-task.height;
+  for(const row of card.rows) {
+    ink(row,y);
+    y-=row.height;
+  }
+  if (caption) ink(caption,y);
 }
 
 // Keep the former drill API for clients draining across a release.

@@ -177,7 +177,8 @@ test('a nearby player releases one ball, a kick up the wall scores and the same 
 
 test('each serve starts a new race and only the final kick wins', () => {
   let bodies = [];
-  const game = createBowlSoccer({now:()=>dry, ballBodies:()=>bodies});
+  const seats=[{},{}];
+  const game = createBowlSoccer({seats,now:()=>dry, ballBodies:()=>bodies});
   const advance = phase => {
     for (let i=0; i<360 && game.panels.phase !== phase; i++) game.step();
     assert.equal(game.panels.phase, phase);
@@ -207,13 +208,16 @@ test('each serve starts a new race and only the final kick wins', () => {
   assert.equal(game.panels.scheme, 'soccer');
   advance('play');
   kick(1);
+  assert.equal(game.panels.lastTouch,1);
   kick(0);
+  assert.equal(game.panels.lastTouch,0);
   advance('drop');
   assert.deepEqual(game.panels.painting,firstPrint);
   assert.equal(game.panels.winner, 0);
   advance('scored');
   assert.equal(game.panels.winner, 0);
   advance('ready');
+  assert.deepEqual(game.panels.scores,[[0,1]]);
   assert.ok(game.open({alive:true,x:-10.2,y:CFG.eyeHeight,z:SERVE.z}));
   advance('pop');
   assert.notEqual(game.panels.painting.code,firstPrint.code);
@@ -223,6 +227,17 @@ test('each serve starts a new race and only the final kick wins', () => {
   Object.assign(game.ball,{vx:-10,vy:2});
   advance('scored');
   assert.equal(game.panels.winner, null);
+  assert.deepEqual(game.panels.scores,[[0,1]]);
+  for(const replace of [false,true]) {
+    advance('ready');
+    assert.ok(game.open({alive:true,x:-10.2,y:CFG.eyeHeight,z:SERVE.z}));
+    advance('play');
+    kick(0);
+    if (replace) seats[0]={};
+    advance('scored');
+    assert.equal(game.panels.winner,replace ? null : 0);
+    assert.deepEqual(game.panels.scores,replace ? undefined : [[0,2]]);
+  }
 });
 
 test('RAX BALL holds its roll at rest and stays visible in moonlight', async () => {

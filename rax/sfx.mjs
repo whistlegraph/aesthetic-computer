@@ -1,7 +1,7 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { WaterSynth, ringDrain } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { SHIP_SEA, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface } from './bowl-ship.mjs';
+import { SHIP_SEA, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface, incomingWave, oilWave } from './bowl-ship.mjs';
 import { seaDub, SINK_BPM } from './gait.mjs';
 import { CFG, sinkPhase, slabEdge } from './world.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
@@ -1484,7 +1484,7 @@ export class Sfx {
       this.noise(0.018, { from: 3600, to: 1400, volume: .062 });
     }
   }
-  noise(duration, { volume = 0.03, at = 0, from = 1800, to = 300, place = null } = {}) {
+  noise(duration, { volume = 0.03, at = 0, from = 1800, to = 300, place = null, bus } = {}) {
     if (!this.ready) return;
     const slow = this.rate || 1;
     if (slow !== 1) { duration /= slow; at /= slow; from *= slow; to *= slow; }
@@ -1504,7 +1504,7 @@ export class Sfx {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(Math.max(0.0001, volume), t + Math.min(0.002, duration / 4));
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    src.connect(filter).connect(g).connect(this.positionedOutput(place));
+    src.connect(filter).connect(g).connect(this.positionedOutput(place,2,bus));
     src.start(t);
   }
 
@@ -1672,8 +1672,22 @@ export class Sfx {
     });
     return beds[kind];
   }
-  breaker({age,angle=0,cycle}) {
-    if (!this.ready || !(age>1 && age<12)) return;
+  breaker(wash) {
+    if (!this.ready) return;
+    const {age,angle=0,cycle}=incomingWave(wash);
+    // One low call offshore. Two shorter calls signal burning oil.
+    if (age>=-7 && age< -6.4 && this.hornCycle!==cycle) {
+      this.hornCycle=cycle;
+      const bus=this.positionedOutput({x:32*Math.sin(angle),y:5,z:32*Math.cos(angle)},24,this.environmentOutput(),'equalpower');
+      const oil=oilWave(cycle), duration=oil ? 1.12 : 2.55;
+      for (const at of oil ? [0,1.4] : [0]) {
+        const call={at,bus,attack:.15,hold:duration*.62,slide:.94};
+        this.voice(91,duration,{...call,volume:.095,type:'sawtooth'});
+        this.voice(137,duration,{...call,volume:.072,type:'triangle'});
+        this.noise(.62,{at,bus,volume:.035,from:900,to:160});
+      }
+    }
+    if (!(age>1 && age<12)) return;
     const a = this.audio, t = a.currentTime;
     let wave = this.breaking;
     if (wave && wave.cycle===cycle && t-wave.updated<.05) return;

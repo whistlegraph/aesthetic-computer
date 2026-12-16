@@ -7,6 +7,7 @@ import { SprayCloud, sprayPeriod } from './spray-particles.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { tint } from './paint.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { incomingWave, oilWave, oilFront } from './bowl-ship.mjs';
 
 const turn=2*Math.PI;
 function smooth(t) {
@@ -354,8 +355,23 @@ export function spindrift(course,emit) {
 }
 
 export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
-  const t=course.wash.age, front=course.wash.angle;
+  const {age:t, angle:front, cycle}=incomingWave(course.wash);
   if(t>=WASH_END) return;
+  const burning=oilWave(cycle);
+  // Two layers of flame over a dark strip. Keep them out of the water
+  // shader so the oil reads the same on the horizon and on the court.
+  function flame(x,y,z,a,w,h,i) {
+    const dx=Math.cos(a), dz=-Math.sin(a);
+    const p=(u,v,d)=>[x+dx*u-dz*d,y+v,z+dz*u+dx*d];
+    const flicker=.78+.22*Math.sin(i*21+13*t), lean=.43*w*Math.cos(4*i+7*t);
+    quad(p(-w,0,-w),p(-w,0,w),p(w,0,w),p(w,0,-w),0x211625);
+    const b=w*.87, top=h*flicker;
+    quad(p(-b,0,0),p(lean-b*.18,top,0),p(lean+b*.18,top*.8,0),p(b,0,0),0xff5014);
+    for(const side of [-1,1]) {
+      quad(p(-b*.64,0,side*.06),p(lean*.4,top*.64,side*.06),
+        p(b*.28,top*.3,side*.06),p(b*.7,0,side*.06),0xffd242);
+    }
+  }
   // Steepen the approaching face as it reaches the rim. Its base disappears
   // below the sea plane on both sides. Whitecaps follow the broken ridge.
   if(t<8) {
@@ -363,6 +379,10 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
     for(let i=-56;i<=56;i++) {
       const a=i/56*1.48, angle=front+a, x=Math.sin(angle),z=Math.cos(angle);
       const wave=breaker(t,a), {crest,height}=wave;
+      if(burning && height>2 && crest>WALK.outer) {
+        const y=openWater(course,x*crest,z*crest)+height-.34;
+        flame(x*crest,y,z*crest,angle,crest*.018, .31*height,i);
+      }
       const row=[];
       for(const d of [-9,-6,-4,-2.5,-1.2,-.5,0,.65,1.7,3,5,8,12,17,23]) {
         const r=Math.max(WALK.outer-.12,crest+d);
@@ -413,7 +433,17 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   }
   // Lace on the advancing front. Each fleck runs with the water rather
   // than staying attached to a particular stone.
-  if(t<11) for(let i=0;i<245;i++) {
+  if(burning && t<11) {
+    const s=Math.sin(front), c=Math.cos(front), along=oilFront(t);
+    for(let i=-32;i<=32;i++) {
+      const x=i*.52, r=Math.hypot(x,along);
+      if(r>WALK.outer) continue;
+      const u=c*x+s*along,v=c*along-s*x;
+      const bed=r>WALK.inner?WALK.y:bowlHeight(u,v,WALK.inner);
+      flame(u,frontHeight(t,along,bed,level)+.06,v,front,.44,1.05+.28*Math.sin(i*7+t),i);
+    }
+  }
+  if(!burning && t<11) for(let i=0;i<245;i++) {
     const x=16*Math.sin(i*17.34), z=WALK.outer-(t-5)*6.1+.72*Math.cos(i*31+t*2);
     const r=Math.hypot(x,z);
     if(r>WALK.outer) continue;

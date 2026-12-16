@@ -125,6 +125,29 @@ try {
   assert(contacts.tail > .0001 && contacts.gap < .00001 && contacts.peak < .8, JSON.stringify(contacts));
   console.log('water contacts', contacts);
 
+  const horns = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const { SEA_PERIOD } = await import('/bowl-ship.mjs');
+    const levels=[];
+    for (const cycle of [0,1]) {
+      const rate=24000, audio=new OfflineAudioContext(2,3*rate,rate);
+      const sfx=new Sfx();
+      sfx.audio=audio;
+      sfx.pulseAir=audio.destination;
+      Object.defineProperty(sfx,'ready',{get:()=>true});
+      const bearing=Math.PI*(3-Math.sqrt(5))+Math.PI/2;
+      for(let i=0;i<20;i++) sfx.breaker({age:SEA_PERIOD-7+i/60,angle:bearing,cycle});
+      const signal=(await audio.startRendering()).getChannelData(1);
+      levels.push([.25,1.2,1.7,2.75].map(t=>Math.sqrt(signal.subarray(t*rate,(t+.1)*rate)
+        .reduce((sum,x)=>sum+x*x,0)/(.1*rate))));
+    }
+    return levels;
+  });
+  console.log('offshore calls',horns);
+  for(const [first,gap,second,tail] of horns)
+    assert(first>.001 && first<.15 && second>.001 && tail<.0001);
+  assert(horns[0][1]>.001 && horns[1][1]<.0001);
+
   const breaker = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(2, 2 * rate, rate);
@@ -181,11 +204,13 @@ try {
     sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', {value:true});
     audio.createPanner().panningModel = 'HRTF';
-    sfx.drain({age:29});
+    const { DRAIN_AT } = await import('/bowl-ship.mjs');
+    const age=DRAIN_AT+5;
+    sfx.drain({age});
     const original = sfx.drainVoice.source;
     const updates = Array.from({length:14}, (_,i) => audio.suspend((i+1)/10).then(()=>{
       audio.listener.positionX.value = -1.5;
-      sfx.drain({age:29+audio.currentTime});
+      sfx.drain({age:age+audio.currentTime});
       if (sfx.drainVoice.source !== original) throw Error('restarted the drain');
       return audio.resume();
     }));
@@ -205,7 +230,8 @@ try {
     Object.defineProperty(sfx, 'ready', { get: () => true });
     audio.createPanner().panningModel = 'HRTF';
     // Start at the same point in the turbulence to isolate direction and distance.
-    function gulp() { sfx.drain({age:30}); }
+    const { DRAIN_AT } = await import('/bowl-ship.mjs');
+    function gulp() { sfx.drain({age:DRAIN_AT+6}); }
     // Join while the listener is still at the origin, then walk across the
     // grate. Allow one gulp per stop for the HRTF filter to settle.
     gulp();
