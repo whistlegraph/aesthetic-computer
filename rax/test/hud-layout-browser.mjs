@@ -60,6 +60,16 @@ try {
   await page.waitForFunction(() => window.frame);
   for (const [width,height] of [[465,388],[320,520],[880,460],[392,300]]) {
     await page.setViewportSize({width,height});
+    // Measure the whole reserved line, including the cursor's overhang.
+    const reconnect = async outageAge => {
+      const {hudRegions} = await page.evaluate(state => frame(state), {
+        stats:false, peer:'lila', extra:{offline:true, corner:false, outageAge},
+      });
+      const box = hudRegions.find(r => r.id === 'network');
+      assert.ok(box, 'reconnecting should be visible');
+      return box;
+    };
+    assert.deepEqual(await reconnect(500), await reconnect(100), 'the cursor blink must not move the reconnecting line');
     for (const [stats,peer,extra] of [
       [false,'lila',{}],
       [false,'someone-with-a-long-name',{nearZoom:2.5, micLevel:4, micCaption:'hello there', subtitle:'hello', hold:{label:'watch',progress:.4}}],

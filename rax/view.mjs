@@ -2604,7 +2604,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const trickNotice = {};
   let presenceKey, presenceModel;
   let clockSecond, clockText, clockTime, clockDate, askCache;
-  let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
+  let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel, netText;
   let netSince = null; // When the connection went down, for the log's typing.
   // 🔭 The lens: how much of it (1: straight lines near the edge bow a good deal), and how much larger the middle is drawn under all of it. It is done to the finished picture on the card (lens-host.mjs): corner by corner it could not keep two things that lie on one another in order, and holes opened in them.
   let lensNow = null, radioLook = null; // what the card is told of the lens this frame
@@ -10431,20 +10431,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
         budget -= l.text.length + 6;
       }
       const blink = (outageAge ?? now) % 600 < 400;
-      const key = JSON.stringify([shown, blink, W, H, safeX, safeY, occupiedRows, unit]);
+      const key = JSON.stringify([shown, W, H, safeX, safeY, occupiedRows, unit]);
       if (key !== netKey) {
         netKey = key;
-        netModel = model(({ rect: worldRect, text }) => {
+        const lineModel = (cursor) => model(({ rect: worldRect, text }) => {
           const rect = flip(worldRect);
           shown.forEach((l, i) => {
             const last = i === shown.length - 1;
-            const spans = [{ text: l.text, color: l.color }, ...(last && (blink || !l.done) ? [{ block: true }] : [])];
+            const spans = [{ text: l.text, color: l.color }, ...(last && cursor ? [{ block: true }] : [])];
             const y = H / 2 - safeY - 2 * unit - (i + occupiedRows) * 10 * unit - (occupiedRows ? 3 * unit : 0); // (three clear rows under the corner's own line, as the prompt's rows keep)
             drawSpans({ rect, text }, spans, -W / 2 + safeX + spanWidthOf(spans, unit) / 2, y, unit, { shadow: INK });
           });
         });
+        netModel = lineModel(true);
+        netText = shown.at(-1)?.done ? lineModel(false) : netModel;
       }
-      hudOverlay('network', netModel, W, H);
+      // Pack the full cursor and its shadow even between blinks. Otherwise
+      // the shorter text mesh shifts against the top inset or a nearby row.
+      hudOverlay('network', blink ? netModel : netText, W, H, true, { hit: hudBounds(netModel, W, H) });
     }
     // 📞 A line is being said: the speaker's picture comes up at the top left, under the corner's own line, with the words beside it, and stays a moment after the last word (caller.mjs). Always with its words: a line heard is a line read.
     if (call) callShown = { text: call, until: now + 450, since: callShown && now < callShown.until ? callShown.since : now };
