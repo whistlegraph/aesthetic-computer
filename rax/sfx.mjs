@@ -1,7 +1,7 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { WaterSynth, ringDrain } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { SHIP_SEA, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface, incomingWave, oilWave } from './bowl-ship.mjs';
+import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface, incomingWave, oilWave } from './bowl-ship.mjs';
 import { seaDub, SINK_BPM } from './gait.mjs';
 import { CFG, sinkPhase, slabEdge } from './world.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
@@ -1687,14 +1687,14 @@ export class Sfx {
         this.noise(.62,{at,bus,volume:.035,from:900,to:160});
       }
     }
-    if (!(age>1 && age<12)) return;
+    if (!(age> -APPROACH && age<12)) return;
     const a = this.audio, t = a.currentTime;
     let wave = this.breaking;
     if (wave && wave.cycle===cycle && t-wave.updated<.05) return;
     const x = Math.sin(angle), z = Math.cos(angle);
     const position = side => {
       const {crest,height} = breaker(age,side*.4);
-      const along = Math.max(-WALK.outer,crest), across = side*6;
+      const along = Math.max(-WALK.outer,crest), across = side*(6+.24*Math.max(0,crest-44));
       return {x:x*along+z*across,y:1.3+.31*height,z:z*along-x*across,height};
     };
     if (!wave || wave.cycle!==cycle || t-wave.updated>.32) {
@@ -1705,31 +1705,50 @@ export class Sfx {
       for (const side of [-1,1]) {
         const source = a.createBufferSource(), filter = a.createBiquadFilter(), gain = a.createGain();
         const pan = this.positionedOutput(position(side),14,bus,'equalpower');
+        const tone = a.createOscillator(), swell = a.createGain();
+        tone.type = 'sine';
+        tone.frequency.value = side<0 ? 82 : 123;
+        swell.gain.value = 0;
+        tone.connect(swell).connect(pan);
         source.buffer = buffer;
         source.loop = true;
         gain.gain.value = 0;
         filter.Q.value = .3;
         source.connect(filter).connect(gain).connect(pan);
         source.onended = () => {
+          tone.disconnect();
+          swell.disconnect();
           source.disconnect();
           filter.disconnect();
           gain.disconnect();
           if (pan!==bus) pan.disconnect();
           if (this.breaking===wave) this.breaking = null;
         };
-        source.start(t,(age+.52*side)%buffer.duration);
-        wave.sides.push({side,source,pan,filter,gain});
+        const offset = (age+.52*side)%buffer.duration;
+        source.start(t,offset<0 ? offset+buffer.duration : offset);
+        tone.start(t);
+        wave.sides.push({side,source,pan,filter,gain,tone,swell});
       }
     }
     wave.updated = t;
-    const strength = unit((age-1)/2.4)*unit((12-age)/5);
-    for (const {side,source,pan,filter,gain} of wave.sides) {
+    // The two ends breathe a fifth apart. Hand the low roll over to
+    // the crash at the rim, leaving space for the warning calls.
+    const offshore = unit((age+APPROACH)/4)*unit((3-age)/4);
+    const strength = (.42*offshore+unit((age-1)/2.4))*unit((12-age)/5);
+    for (const {side,source,pan,filter,gain,tone,swell} of wave.sides) {
       const pos = position(side);
       if (pan.positionX) {
         pan.positionX.setTargetAtTime(pos.x,t,.035);
         pan.positionY.setTargetAtTime(pos.y,t,.035);
         pan.positionZ.setTargetAtTime(pos.z,t,.035);
       } else pan.setPosition?.(pos.x,pos.y,pos.z);
+      const roll = .5+.5*Math.sin(age*1.16+side*.84);
+      const duck = unit((age+7.6)/.6)*unit((-age-3.4)/.8);
+      tone.frequency.setTargetAtTime((side<0?82:123)*(.965+.07*roll),t,.12);
+      holdGain(swell.gain,t);
+      swell.gain.setTargetAtTime(.065*MASTER*BREAKER_GAIN*offshore*(.24+.76*roll)*(1-.72*duck),t,.085);
+      swell.gain.setTargetAtTime(0,t+.19,.045);
+      tone.stop(t+.48);
       const foam = unit((age-3.8)/1.8)*unit((10-age)/3);
       source.playbackRate.setTargetAtTime(.84+.043*side+.14*foam+.009*pos.height,t,.14);
       filter.frequency.setTargetAtTime(1900+6500*foam,t,.12);

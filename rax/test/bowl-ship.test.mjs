@@ -184,6 +184,22 @@ test('open sea normals follow the physical water and the mesh meets a swimmer',(
   assert.equal(mesh.update(voyage(start+36),{x:0,z:15}),vertices);
 });
 
+test('the distant ridge is drawn at the same height a swimmer feels',()=>{
+  const c=voyage(start+SEA_PERIOD-19);
+  const {age,angle}=incomingWave(c.wash);
+  assert.equal(age,-19);
+  const {crest}=breaker(age,0);
+  assert.ok(crest>150);
+  const x=crest*Math.sin(angle), z=crest*Math.cos(angle), y=waterSurface(c,x,z);
+  assert.ok(y-openWater(c,x,z)>13);
+  let found=false;
+  paintWash({quad(...args){
+    for(const [u,h,v] of args.slice(0,4))
+      if(Math.hypot(u-x,h-y,v-z)<1e-5) found=true;
+  },tri(){}},c,true);
+  assert.ok(found);
+});
+
 test('the foghorn precedes the same offshore crest that crosses the rim',()=>{
   for(let i=1;i<=4;i++) {
     const at=t=>voyage(start+i*SEA_PERIOD+t);

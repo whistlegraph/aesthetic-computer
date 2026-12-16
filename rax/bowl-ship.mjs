@@ -27,7 +27,7 @@ export const WASH_AT = 10;
 export const FULL_AT = 12, DRAIN_AT = FULL_AT + 30, WASH_END = 58;
 export const SEA_PERIOD = WASH_END + 150 - FLOOD_AT;
 // The next crest is already offshore while the deck clock is still dry.
-export const APPROACH = 10;
+export const APPROACH = 24;
 export const oilWave = cycle => (cycle % 4 + 4) % 4 === 2;
 export function incomingWave(wash) {
   if (wash.age < SEA_PERIOD - APPROACH) return wash;

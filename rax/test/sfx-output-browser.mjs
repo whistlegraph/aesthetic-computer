@@ -125,6 +125,33 @@ try {
   assert(contacts.tail > .0001 && contacts.gap < .00001 && contacts.peak < .8, JSON.stringify(contacts));
   console.log('water contacts', contacts);
 
+  const approach = await page.evaluate(async () => {
+    const {Sfx} = await import('/sfx.mjs');
+    const {SEA_PERIOD} = await import('/bowl-ship.mjs');
+    const rate=24000, audio=new OfflineAudioContext(2,rate*7,rate);
+    const sfx=new Sfx();
+    sfx.audio=audio;
+    sfx.pulseAir=audio.destination;
+    Object.defineProperty(sfx,'ready',{value:true});
+    const frame=()=>sfx.breaker({age:SEA_PERIOD-19+audio.currentTime,
+      angle:Math.PI*(3-Math.sqrt(5))+Math.PI/2,cycle:0});
+    frame();
+    const updates=Array.from({length:60},(_,i)=>audio.suspend((i+1)/10).then(()=>{
+      frame();
+      return audio.resume();
+    }));
+    const [buffer]=await Promise.all([audio.startRendering(),...updates]);
+    function rms(channel,t) {
+      const samples=buffer.getChannelData(channel).subarray(t*rate,(t+.25)*rate);
+      return Math.sqrt(samples.reduce((sum,x)=>sum+x*x,0)/samples.length);
+    }
+    const levels=Array.from({length:22},(_,i)=>rms(1,.25+i*.25));
+    return {near:Math.max(...levels),low:Math.min(...levels),opposite:rms(0,1),tail:rms(1,6.7)};
+  });
+  console.log('distant swell',approach);
+  assert(approach.near>.001 && approach.near<.015 && approach.near>1.6*approach.low);
+  assert(approach.opposite<.0002 && approach.tail<.00001);
+
   const horns = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
     const { SEA_PERIOD } = await import('/bowl-ship.mjs');
