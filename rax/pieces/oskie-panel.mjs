@@ -43,12 +43,12 @@ export function oskiePiece({url, title, face, safe, sound}) {
   function fail(s, error) {
     if (session !== s) return;
     console.warn('Oskie panel:', error);
-    const attempt = picture ? 3 : failures + 1;
+    const attempt = failures + 1, active = playing;
     close();
-    // A missed download used to strand everyone standing by the glass.
-    // Retry twice while nearby. Leave a broken cartridge alone after that.
+    playing = active;
+    // A lost frame or a long outage must not require leaving the stone.
     failures = attempt;
-    retryAt = attempt > 2 ? Infinity : performance.now() + (attempt === 1 ? 1000 : 5000);
+    retryAt = performance.now() + ([1000, 3000, 6000][attempt-1] ?? 30000);
   }
   function watchStartup(s) {
     clearTimeout(s.timer);
@@ -61,7 +61,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
       if (kind === 'tone' && Number.isFinite(value) && Number.isFinite(amount))
         mix.voice(Math.max(20,Math.min(20000,value)), Math.max(.01,Math.min(2,amount)),
           {type:'sine', volume:.06, place:face});
-      if (kind === 'drum' && typeof value === 'string') {
+      if (kind === 'drum' && s.createDrums && typeof value === 'string') {
         if (!s.drums) {
           s.drums = s.createDrums({context:mix.audio, destination:mix.positionedOutput(face), spatial:false});
           void s.drums.unlock();
@@ -71,13 +71,27 @@ export function oskiePiece({url, title, face, safe, sound}) {
     }
   }
 
+  // Cache successful modules, but give rejected imports a fresh URL even
+  // after the player walks out of range and returns.
+  const modules = new Map();
+  function loadModule(path) {
+    if (!modules.has(path)) modules.set(path, import(path));
+    const cached = modules.get(path);
+    if (!cached) modules.set(path, import(path+'?retry='+Date.now()));
+    const task = modules.get(path);
+    return task.catch(error => {
+      if (modules.get(path) === task) modules.set(path,null);
+      throw error;
+    });
+  }
+
   async function open(s) {
     // The cartridge, engine and frame start in sequence. Each completed
     // stage gives the next one its own timeout on a slow connection.
     watchStartup(s);
     const [{validateGame}, {loadEngineSources, engineSandboxDocument}, response] = await Promise.all([
-      import('../oskie/format.mjs'), import('../oskie/engine-runtime.mjs'),
-      fetch(url,{credentials:'omit'}),
+      loadModule('../oskie/format.mjs'), loadModule('../oskie/engine-runtime.mjs'),
+      fetch(url,{credentials:'omit',cache:failures ? 'reload' : 'default'}),
     ]);
     if (!response.ok) throw Error('Game unavailable');
     const bundle = validateGame(await response.json());
@@ -85,12 +99,13 @@ export function oskiePiece({url, title, face, safe, sound}) {
     if (bundle.manifest.runtime !== 'oskiewar-1' || bundle.manifest.mode !== 'own')
       throw Error('This panel plays own-mode oskiewar-1 games');
     watchStartup(s);
-    const [engineSources, {createOskiewarSfx}] = await Promise.all([
-      loadEngineSources(bundle.manifest,{panel:true}), import('../oskie/engine/oskiewar-sfx.mjs'),
-    ]);
+    // Drum samples are optional. A missing audio module must not stop the game.
+    void loadModule('../oskie/engine/oskiewar-sfx.mjs').then(m => {
+      if (session === s) s.createDrums = m.createOskiewarSfx;
+    }).catch(error => console.warn('Oskie drums:', error));
+    const engineSources = await loadEngineSources(bundle.manifest,{panel:true});
     if (session !== s) return;
     watchStartup(s);
-    s.createDrums = createOskiewarSfx;
     const {port1, port2} = new MessageChannel();
     s.port = port1;
     port1.onmessage = ({data}) => {
@@ -132,6 +147,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
       if (!focused) keys.clear();
       const active = pen.x>=0 && pen.y>=0 && pen.x<width && pen.y<height && (!face.contains || face.contains(pen.x,pen.y));
       const down = pen.down && active;
+      if (!playing && (focused || down)) retryAt = 0;
       playing = focused || down;
       if (!near && !playing) failures = retryAt = 0;
       if (!session && (near || playing) && now >= retryAt) {
@@ -141,6 +157,9 @@ export function oskiePiece({url, title, face, safe, sound}) {
       }
       const s = session;
       if (!s?.ready) return;
+      if (!s.frame.isConnected || (s.pending && now-s.sentAt > 6000)) {
+        return fail(s,'Game frame stopped responding');
+      }
       // Show one opening frame on approach. When left alone the stone keeps
       // its last picture without running another simulation or render loop.
       if (!playing) s.last = null;
@@ -148,6 +167,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
       // The engine latches the panel's aspect ratio on its first sim tick.
       const elapsed = !picture ? 1000/60 : s.last == null ? 0 : Math.min(100,now-s.last);
       s.last = playing ? now : null;
+      s.sentAt = now;
       s.pending = true;
       s.port.postMessage({type:'step', elapsed, keys:[...keys],
         pointer:{active,down,x:pen.x*1080/height,y:pen.y*1080/height},
@@ -160,7 +180,7 @@ export function oskiePiece({url, title, face, safe, sound}) {
       else {
         wipe('#102635');
         ink('#ffda61');
-        write(!session && failures ? (retryAt === Infinity ? 'Offline' : 'Retrying') : title, {center:'xy',size:3});
+        write(!session && failures ? 'Retrying' : title, {center:'xy',size:3});
       }
       trim(ink,plot);
     },

@@ -28,9 +28,9 @@ try {
   const errors = [], files = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.text().startsWith('Oskie panel:')) errors.push(m.text()); });
-  // Lose the first download. The stone must recover without walking away.
+  // Outlast the old three-attempt limit. The stone must recover without walking away.
   let attempts = 0;
-  await page.route('**/oskie/examples/bell-garden.oskie', route => ++attempts === 1
+  await page.route('**/oskie/examples/bell-garden.oskie', route => ++attempts <= 3
     ? route.fulfill({status:503,body:'Unavailable'}) : route.continue());
   page.on('response', r => {
     if (r.url().includes('/oskie/')) files.push([new URL(r.url()).pathname,r.status()]);
@@ -57,8 +57,8 @@ try {
   const game = await iframe.contentFrame();
   await game.waitForFunction(() => document.querySelector('canvas')?.getContext('2d').getImageData(128,180,1,1).data[1]>50,
     null,{polling:100});
-  assert.equal(attempts,2);
-  assert.match(errors.shift(),/^Oskie panel: Error: Game unavailable/);
+  assert.equal(attempts,4);
+  for(let i=0;i<3;i++) assert.match(errors.shift(),/^Oskie panel: Error: Game unavailable/);
   assert.ok(files.some(([path,status]) => path.endsWith('/bell-garden.oskie') && status === 200));
   assert.ok(files.some(([path,status]) => path.endsWith('/oskiewar-engine.js') && status === 200));
   assert.ok(!files.some(([path]) => path.includes('fight')));
@@ -89,6 +89,14 @@ try {
   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await game.waitForFunction(() => !window.__oskiewarTouch.pointer.down,null,{polling:50,timeout:4000});
   await touch.detach();
+  // Simulate a hung sandbox while the player is still inside the stone.
+  await game.evaluate(() => { MessagePort.prototype.postMessage = () => {}; });
+  await page.waitForFunction(el=>!el.isConnected,iframe,{timeout:15000});
+  const replacement = await page.waitForSelector('iframe[title="Bell garden"]',{state:'attached'});
+  await (await replacement.contentFrame()).waitForFunction(() =>
+    document.querySelector('canvas')?.getContext('2d').getImageData(128,180,1,1).data[1]>50,null,{polling:100});
+  assert.match(errors.shift(),/Game frame stopped responding/);
+  assert.equal(attempts,5);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !raxDebug().dock);
   assert.ok(await page.evaluate(() => !raxDebug().inside && raxDebug().sheetOpen));
