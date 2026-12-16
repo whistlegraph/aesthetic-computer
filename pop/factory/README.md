@@ -1,12 +1,189 @@
-# pop / factory — "whistlegraph factory --- remix"
+# factory cookie cutter personality
+
+Whistlegraph Dot Org · v6 working mix · 1:46 · 82 BPM
+
+[Vocal](out/factory-pop-v6.mp3) · [24-bit FLAC](out/factory-pop-v6.flac) ·
+[Orchestra](out/v6/orchestra.mp3) · [Mini piano](out/v6/miniature.mp3) ·
+[Original → instruments → both](out/v6/line.mp3) · [Lyrics](out/factory-pop-v6.lrc)
+
+The [2021 trio](https://whistlegraph.org/post/6925546179275099397) sings
+**D–C♯–D** on “factory.” The voices spread apart on “personalities.”
+The score follows the upper turn through G–F♯ and comes down to B♭ on
+“bird.” You can hear the trio breathe before “spinning.”
+
+| Time | Part |
+| --- | --- |
+| 0:00 | The original group sings with clarinet, harp and cello. The three recorded voices stay together through the tempo change. |
+| 0:24 | Charlie's counterline and rising whistle come forward on track 16 of [Music 2 Whistlegraph 2](https://distrokid.com/hyperfollow/whistlegraph/music-2-whistlegraph-2). The studio file is “Dmin 164bpm no drums synth ballad.” Two beats of the original make one here. |
+| 0:30 | The [May 29 solo](https://whistlegraph.org/post/7645446044792261919) sings the tune an octave up. The [May 9 falsetto](https://whistlegraph.org/post/7637680702124805407) joins it. |
+| 0:53 | Viola and clarinet take the words. The flute echoes the first three notes one beat later. |
+| 1:11 | The trio returns with the two solo recordings in harmony. |
+| 1:34 | One last “I hear a bird.” The synth and the [2021 whistle](https://whistlegraph.org/post/7030651123325308165) answer. |
+
+The 23-second mini-piano study uses track 09's “mini piano student butterfly”
+and “synth pluc” at 85 BPM. The [instrumental](out/v6/orchestra.mp3) gives
+the melody extra level wherever the vocal would have been.
+
+### Play the score
+
+[Melody MIDI](out/v6/factory-line.mid) starts on beat one, with a lyric
+on every note. [Chamber MIDI](out/v6/chamber.mid) keeps the 400 ms lead-in
+of the recording. It contains the eight acoustic parts. The original
+synth recordings, sub bass, voices and room returns are audio.
+[Note and source positions](out/v6/score.json) · [Export checks](out/v6/proof.json)
+· [Level measurements](out/v6/audit.tsv)
+
+The eleven stereo FLACs in the render's `v6/stems/` sum at unity to the
+premaster. `melody` contains every instrumental doubling. `strings`,
+`pizzicato` and `harp` carry the other parts, including glockenspiel on
+`harp`. `winds` holds the recorded bird calls. Mute `voices`, `harmony`
+and `vocal-hall` for the instrumental balance with its own room return.
+
+### Render v6
+
+Set `FACTORY_MUSIC` to the private album cache containing the unpacked
+track 16 session in `Unpacked/` and the 170 BPM C minor session in
+`Second Round/`. The render expects the original stereo WAVs. Use the
+v4 dependencies plus Mido. [VS Chamber Orchestra Community Edition](https://github.com/sgossner/VSCO-2-CE)
+was recorded by Sam Gossner and Simon Dalzell, with sample cutting by Elan
+Hickler / Soundemote. The [fetcher](bin/factory_instruments.py) checks the
+CC0 samples against their Git objects.
+
+```sh
+d=pop/factory/out/v6
+pop/.venv/bin/python pop/factory/bin/factory_voices.py
+pop/.venv/bin/python pop/factory/bin/factory_reprise.py
+node pop/bin/render-composition-beds.mjs --input "$d/settings.json" --out "$d/beds"
+node pop/bin/render-composition-beds.mjs --input "$d/settings.json" --out "$d/beds" --elect 16
+pop/.venv/bin/python pop/factory/bin/factory_instruments.py
+pop/.venv/bin/python pop/factory/bin/factory_phrasing.py
+pop/.venv/bin/python pop/factory/bin/factory_chamber.py
+pop/.venv/bin/python pop/factory/bin/factory_chamber_check.py
+ffmpeg -i pop/factory/out/factory-pop-v6.wav -c:a flac pop/factory/out/factory-pop-v6.flac
+```
+
+## v5
+
+Whistlegraph Dot Org · v5 working mix · 1:57 · D major
+
+[MP3](out/factory-pop-v5.mp3) · [24-bit WAV](out/factory-pop-v5.wav) ·
+[Timed lyrics](out/factory-pop-v5.lrc) · [Seven stems](out/v5/stems/) ·
+[Score](out/v5/score.json) · [Butterfly study](BUTTERFLY.md)
+
+**Fac · toe · reeee** goes up F♯–A–D. The singers count three at
+86.25 BPM against four at 115. The first downbeat is 350 ms into the file.
+
+| Time | Recording |
+| --- | --- |
+| 0:00 | The [May 29 solo](https://whistlegraph.org/post/7645446044792261919) over the upright piano from Butterfly. The [fountain pen](https://whistlegraph.org/post/7427774349865700639) sings the low part on “we.” |
+| 0:25 | The high line and organ from Charlie's “511 bpmd amj,” track 02 of [Music 2 Whistlegraph 2](https://distrokid.com/hyperfollow/whistlegraph/music-2-whistlegraph-2). |
+| 0:34 | The [May 9 falsetto](https://whistlegraph.org/post/7637680702124805407) takes the lead. |
+| 0:59 | Eight bars from the stereo recording. The [red-marker lesson](https://whistlegraph.org/post/7079083421674343722) enters at 1:01.89. [“Tweet, tweet”](https://whistlegraph.org/post/7069640281490033962) answers at 1:11.52. |
+| 1:15 | Five sung lines over the organ. The title returns at 1:40. |
+| 1:49 | Four voices hold the last “ree” until the [two whistles](https://whistlegraph.org/post/7030651123325308165). |
+
+Start all seven stereo FLACs at zero and sum at unity for the premaster.
+`lead` includes the lesson voice. `harmony` carries the other singers.
+`m2w2` includes the complete beat during the lesson. `drums` carries the
+new pattern. `air` contains reflections, echoes and the two whistles.
+`piano` and `bass` are dry. [Export measurements](out/v5/audit.txt)
+and [pitch, alignment and stem checks](out/v5/proof.json).
+
+### Finding the lesson
+
+The repeated “a bird” in v4 was cut from 22.035–30.100 seconds in the
+lesson. Of 23 album tracks, only 02 returned the same offset in seven of
+eight four-second searches. In the 48 kHz studio recording the first
+frame of the lesson lands about **31.158 seconds** in. At “I hear a bird”
+the offset is 1,495,577 samples. A short filter fitted to the backing
+reduces its double in the lesson before the stereo recording comes in.
+
+The continuous Ableton mix has 23 stereo clips on one track. The source
+for this edit is Charlie's 24-bit stereo bounce. [Parts](bin/factory_parts.py)
+matches exposed drum hits across the recording, uses the first eight bars
+to pick out the high melody and keeps the remainder. These estimates can
+have spill. Their sum matches the original sample for sample. The four
+stereo WAVs in `lesson-115/` reproduce bars 25–32 at unity.
+
+### Render v5
+
+Use the v4 Python dependencies below, Node, FFmpeg and
+[Meta Piano](../imab/bin/fetch-upright.sh). Set `M2W2` to the local
+24-bit WAV and `M2W2_PARTS` to a private directory for the estimates.
+`META_PIANO` can point to a local copy of the 352 CC0 samples.
+
+```sh
+d=pop/factory/out/v5
+pop/.venv/bin/python pop/factory/bin/factory_voices.py
+pop/.venv/bin/python pop/factory/bin/factory_parts.py
+pop/.venv/bin/python pop/factory/bin/factory_harmony.py
+node pop/bin/render-composition-beds.mjs --input "$d/settings.json" --out "$d/beds"
+node pop/bin/render-composition-beds.mjs --input "$d/settings.json" --out "$d/beds" --elect 01
+pop/.venv/bin/python pop/factory/bin/factory_choir.py
+pop/.venv/bin/python pop/factory/bin/factory_angel.py
+pop/.venv/bin/python pop/factory/bin/factory_check.py
+```
+
+[Choir](bin/factory_choir.py) sets thirty vowel entries per take. The
+[Aesthetivox](../study/aesthetivox/README.md) lines share the syllable
+clock. Each has its own notes, slides and vibrato. The lead keeps the
+recorded consonants. [Arrangement](bin/factory_angel.py) prints the buses,
+applies a single gain to their sum and checks the master at 48 kHz.
+
+## v4
+
+Whistlegraph Dot Org · v4 working mix · 2:00 · 100 BPM
+
+[MP3](out/factory-pop-v4.mp3) · [24-bit WAV](out/factory-pop-v4.wav) ·
+[Timed lyrics](out/factory-pop-v4.lrc) ·
+[Voices](out/v4/voices.flac) · [Band](out/v4/band.flac) ·
+[Butterfly study and source films](BUTTERFLY.md)
+
+Four readings cross eight [Factory](https://whistlegraph.org/fact) posts.
+Listen at 1:26.4 for the fountain pen. The trio takes over at “we.”
+
+## Render v4
+
+From the repository root, use Node, curl, FFmpeg, and a Python environment
+with NumPy, SciPy, SoundFile and PyWORLD. The first run fetches the eight
+movies from the Whistlegraph archive and checks their hashes.
+
+```sh
+d=pop/factory/out/v4
+pop/.venv/bin/python pop/factory/bin/factory_score.py
+node pop/bin/render-composition-beds.mjs --input "$d/candidates.json" --out "$d/beds"
+node pop/bin/render-composition-beds.mjs --input "$d/candidates.json" --out "$d/beds" --elect 02
+pop/.venv/bin/python pop/factory/bin/factory_voices.py
+pop/.venv/bin/python pop/factory/bin/factory_pop.py
+pop/.venv/bin/python pop/factory/bin/factory_study.py
+```
+
+The [score](bin/factory_score.py) reads v3's chart and tuning.
+[Voices](bin/factory_voices.py) aligns the original films.
+[Drawing](bin/factory_drawing.py) turns pen positions into three parts.
+The [arrangement](bin/factory_pop.py) writes a 48 kHz stereo master,
+320 kbps MP3, seven float buses in `out/v4/stems/` and two 24-bit FLAC
+stems. Start both FLACs at zero, sum and multiply by two (+6.02 dB) to
+recover the premaster. The band includes a click and the instrument built
+from a vowel. The voices retain the sounds recorded behind the singers.
+
+[Study](bin/factory_study.py) verifies the score, stems and levels, reads the
+Butterfly edit and makes the [comparison](out/v4/compare.mp3) and
+[transition](out/v4/segue.mp3). With the old count-in, chant and v3 lead
+on disk it also makes the [first-syllable check](out/v4/pickup.mp3).
+The [AC xylophone](../imab/samples/kit/kit.json) and
+[CC0 drum recordings](../imab/samples/real/kit-real.json) come from the
+Butterfly instrument bank. Renders and fetched recordings stay out of Git.
+
+## Earlier mixes
 
 A remix of **`fact` — "factory 🏭 cookie-cutter🎄personalities"**
 (Whistlegraph, 2021-02-04, 50.8M views). The whistlegraph index tags
-**twenty-one** posts with the `fact` work; three feed this lane:
+**twenty-one** posts with the `fact` work. The first remix used three.
 
 | take | post | what it is |
 | ---- | ---- | ---------- |
-| a | `6925546179275099397` | the original, 50.8M views — and the only take with the count-in ("a one, two, ready, and…") |
+| a | `6925546179275099397` | the original trio, with the count-in ("a one, two, ready, and…") |
 | b | `6928682624529485062` | 2021-02-13 — darker and slower; "cutter" lands on B2, the bird runs long and low on G#2 |
 | c | `7030651123325308165` | 2021-11-15 — brighter and quicker; "factory" on C#4 |
 
@@ -51,13 +228,11 @@ probes. **Those word timestamps are not word timestamps** — see v3's
 alignment audit below, which is the first thing in this lane to check
 them against the audio.
 
-There are three versions in `out/`. **v3 is the current one.**
-
 | cut | file | what it is |
 | --- | ---- | ---------- |
 | v1 | `out/factory-remix-v1.mp3` | 3:34 at 100 BPM. Raw stamps on principle. Kept for reference. |
 | v2 | `out/factory-remix-v2.mp3` | 3:58 at 90. Every vocal machine-pressed through the aesthetivox; six dies; the stamps breathe. |
-| **v3** | **`out/factory-remix-v3.mp3`** | **2:40 at 100 BPM in D minor, engine written in C. The words are ON THE BEAT — every boundary pinned to a measured sung event, and the machine plays only the melody she sang.** |
+| v3 | `out/factory-remix-v3.mp3` | 2:40 at 100 BPM in D minor. The C engine and the vocal read one chart. |
 
 ---
 
@@ -67,10 +242,10 @@ v1 stamped raw slices and v2 pressed them through the aesthetivox, but
 neither one ever put a word on a **beat**: each line went down as one
 die-block at the take's own internal word offsets, in seconds. That is an
 approximation, and the title is an instruction — a cookie cutter does not
-approximate. v3 warps every word of the unbroken chant onto a 100 BPM
-chart derived from the take's own rhythm, snaps its pitch to D natural
-minor in her own frame, and hands the C engine a generated header so the
-press, the belt and the pluck all read the same melody she does.
+approximate. v3 warps the harvested chant onto a 100 BPM chart derived
+from the take's rhythm, snaps its pitch to D natural minor in the trio's
+frame, and hands the C engine a generated header so the press, the belt
+and the pluck read the same melody.
 
 The lane's first C-native score (`c/factoryremix.c`, fleet single-file
 convention, renders 2:40 in 2.4 s). `MINIMAL=1` renders the press+vocals
@@ -93,22 +268,22 @@ sub-word tokens, and the proof was sitting in this lane's own
 
 "Spinning", split at its /n/. Worse, `CUTS` in `harvest.py` was built on
 those numbers, so `samples/line3.wav` and `samples/spinning.wav` are cut
-at **13.85 — 0.66 s after she starts singing the word.** The take is
+at **13.85 — 0.66 s after the trio starts singing the word.** The take is
 silent from 12.37 to 13.19 and "spinning" begins at 13.19; both slices
 are missing their first syllable, which is why line3 measures the word on
 G3 while the whole take measures it on E3.
 
-**OpenAI whisper-1 hears real words and still gets the edges wrong.**
-`bin/align.py` re-transcribed ten slices with word timestamps. On the
-unbroken take it returned 21 units for 20 words: it could not segment the
-35 ms /f/ of **"factory" and gave it back as two words, "to read."**
-Running its raw spans through the audit produced **19 contamination
-flags**, of which the two that matter are:
+**Correction from the [source comparison](BUTTERFLY.md#the-lost-syllable).**
+`bin/align.py` returned “to read” at the head of the chant. The old
+explanation blamed a 35 ms /f/. The file actually starts inside “factory,”
+at 3.178 s in the post. The count-in has the missing syllable. The v3
+measurements below describe that cropped take. The audit of the raw
+transcript flagged 19 boundaries, including these two.
 
 | flag | what it is |
 | ---- | ---------- |
-| `we're: SLICES event 23 (0.42 s in, 0.17 s left outside)` · `in: no event` | **"we're" swallows "in" whole.** She sings *that · we're · in* as a descending A3–G3–F3; whisper-1 gave "we're" 0.68 s covering both notes and started "in" 0.43 s late, on silence. This is the same failure as the loner lane's "for" swallowing "time". |
-| `bird: SLICES event 33 (0.39 s in, 0.55 s left outside)` | whisper-1 ends "bird" at 15.26 while she sings it until 15.805 — **half a second cut off the poem's last word**, the one the whole record walks toward. Only starts come from a transcript, because every other word's end is its neighbour's start; the final word has no neighbour, so it keeps whatever the transcriber said. It needed its own pin. |
+| `we're: SLICES event 23 (0.42 s in, 0.17 s left outside)` · `in: no event` | The chart descends A3–G3–F3 on *that · we're · in*. Whisper gave "we're" 0.68 s covering both notes and started "in" 0.43 s late, on silence. |
+| `bird: SLICES event 33 (0.39 s in, 0.55 s left outside)` | Whisper ends "bird" at 15.26 while the trio holds it until 15.805. The final word has no following attack to mark its end, so it needed its own pin. |
 
 **Counting is what catches it.** The audit segments the take into sung
 events — loud AND voiced runs, cut again wherever the de-spiked pitch
@@ -121,22 +296,15 @@ steps a whole tone or more and the new plateau HOLDS — and compares:
 | sung events detected | **34** |
 | octave-class tracking errors folded before counting | 10 |
 
-The four events above the syllable count are not detector noise; they are
-**the whistlegraph**. She flips an octave inside a single syllable
-constantly: *factory* ends on D4, *cookie* on C4, *from* drops D4→Bb2,
-*a* and *bird* both flip Bb3→Bb2. A first pass without the plateau-hold
-test and the merge-back returned 39–40 events, because vibrato reads as a
-note change; requiring the new pitch to settle, then merging any two
-neighbours within a semitone, brought it to 34, and every one of those 34
-maps onto a syllable or a flip.
+The first pass returned 39–40 events. Requiring the detected pitch to
+settle and merging neighbours within a semitone brought it to 34. On a
+group recording the tracker can switch octaves between voices. The v3
+chart uses those switches as notes, including D4 at the end of *factory*
+and C4 at the end of *cookie*.
 
-So all 20 starts and the last end are **pinned from the events**, and the
-manifest records where each number came from — `whisper.cpp`,
-`whisper-1`, `whisper-1+merged`, or `pinned (event; whisper-1 was
-+425 ms)`. After pinning, the audit on the final source spans reports
-**✓ no contamination: every unit holds whole events only**, and it runs as
-part of every build so a bad boundary announces itself instead of waiting
-to be heard.
+The manifest records 20 starts and the final end. The build checks each
+boundary against the detected events in the input file. V4 also checks
+the source film before that first boundary.
 
 The largest drifts it corrected:
 
@@ -146,7 +314,7 @@ The largest drifts it corrected:
 | `bird` (end) | 545 ms early | the last word, truncated |
 | `we` | 300 ms early | started inside "personalitie**s**" |
 | `a` | 300 ms early | started in the gap before it |
-| `cook` | 110 ms late | opened after her vowel |
+| `cook` | 110 ms late | opened after the vowel began |
 
 ### The two ways loner shipped a bad boundary, checked here
 
@@ -187,28 +355,24 @@ spending an API call — which matters, because re-transcribing would hand
 back slightly different times and quietly invalidate every boundary the
 chart has pinned against these ones.
 
-## Her D is 148.73 Hz, not 147
+## Tuning the trio
 
 `harvest.json` records `chant_root_hz` 147.0 and the notes above round it
 to equal-tempered D3. Both are medians over **every** voiced frame of the
 take — glides, octave-tracking errors and the octave-up words included.
 Converging a ±60 ¢ window onto the **sustained** frames only (pitch flat
-within 0.45 st across 90 ms, 202 frames) puts her D at **148.73 Hz, 22
-cents above ET D3**, and with that as the frame her stable pitch classes
-come out **D 38% · Bb 22% · C 17% · F 9%** — exactly the D-minor spine
-described above — at 25 ¢ median deviation from the grid. The tonic is
-hers, not the piano's, the way the loner lane used Camille's 237 Hz
-rather than A#3.
+within 0.45 st across 90 ms, 202 frames) puts the trio's D at **148.73 Hz,
+22 cents above ET D3**. With that tuning the stable pitch classes come
+out **D 38% · Bb 22% · C 17% · F 9%**, at 25 ¢ median deviation.
 
 ## The chart
 
-Her syllables are eighths at 100 (median IOI 0.299 s), so the poem gets a
-machine grid and each line gets its bars:
+The trio's syllables are eighths at 100 (median IOI 0.299 s).
 
 | bar | what happens |
 | --- | ------------ |
 | **0** | `fac`(0) `to`(0.5) `ry`(1) · `cook`(1.5) `ie`(2) · `cut`(2.5) `ter`(3) · `personalities`(3.5) — seven syllables, seven eighths, exactly the measured 0 · 1.5 · 2.5 · 3.5 word grid |
-| **1** | the `personalities` drone holds to 6.5, then her breath |
+| **1** | the `personalities` drone holds to 6.5, then a breath |
 | **2** | `we`(8) `must`(9) `break`(10.5) `free`(11.5) |
 | **3** | `from`(12.5) `the`(13.5) `states`(14) `that`(15) `we're`(15.5) |
 | **4** | **`in`** — the line lands held on the downbeat (16–18), then the gap |
@@ -233,12 +397,10 @@ bar 6   A3————  D4——
 bar 7   A#3——   A#2————
 ```
 
-No accidentals: D · E · F · G · A · Bb · C. She touches C# three times and
-F# once, and the chart snaps those **in cents, not by rounding
-semitones** — "fac" measures 138.6 Hz, which rounds to C#3 but is 79 ¢
-from C3 and 114 ¢ from D3, so it goes to C. And the note of a unit is the
-note of the event it RESTS on, its longest — which puts the lane's own
-documented fact back on the page: **`bird` measures Bb2.**
+The chart uses D · E · F · G · A · Bb · C. The first event, labelled
+`fac` in the cropped file, measures 138.6 Hz. That is 79 ¢ from C3 and
+114 ¢ from D3 in this tuning, so the machine plays C. The longest event
+in each unit sets the note. **`bird` measures Bb2.**
 
 ## Stretch, per unit
 
@@ -257,7 +419,7 @@ across 1.2 s).
 | away 1.10 | i 1.22 | hear 0.98 | a 1.55 | **bird 1.34** |
 
 Range 0.82–1.55×, so THE HOLD (flatten past 1.8× to a grid tone with
-vibrato) never fires — every word in the study is her actual voice.
+vibrato) never fires. The study uses the recorded voices throughout.
 
 ## What sounded wrong, and the measured cause
 
