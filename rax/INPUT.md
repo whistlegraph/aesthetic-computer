@@ -414,6 +414,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 - A jump is a press. A held button MUST NOT jump again when the body lands.
 - After a jump off the home roof, steer into the building wall to catch it. Keep pressing inward to climb and pull over the rim. Add sideways movement to traverse. Release or steer away to drop.
 - A held jump counts in the air, where it climbs a ledge, and on a bike.
+- Outside the Botbop arena, hold jump as you land on a head to bounce high enough to bop it again. Release for a normal bounce or steer away to land and bank the combo.
 - NOTE: the height of one jump is 10² / (2 x 28) = 1.79 m. This value is calculated, not measured.
 
 ### 8.5 Lens and trigger

@@ -237,7 +237,7 @@ export class Match {
   // 🍄 Whoever `s` is coming down on is bopped: the stomper bounces and
   // counts it. In the arena the bopped body is gone for a second; anywhere
   // else it only feels it.
-  bop(s) {
+  bop(s, input) {
     const a = s.player;
     // 🔗 Touching down ends the chain and banks what it earned; a body that
     // is bopped out of the air loses it.
@@ -264,7 +264,9 @@ export class Match {
     for (const o of this.seats) {
       if (!o || o === s || this.tick < (o.bopRest || 0) || !lands(a, o.player)) continue;
       const q = o.player;
-      a.vy = BOP.bounce;
+      // Outside the arena the head stays put. Hold jump for a higher
+      // arc that clears its rest, then aim the next landing as usual.
+      a.vy = !this.arena && (input.buttons & 1) ? BOP.multiBounce : BOP.bounce;
       a.onGround = false;
       this.chain(s);
       o.bopRest = this.tick + BOP.rest;
@@ -2269,7 +2271,7 @@ export class Match {
         }
         s.player = p;
         // Checked after every command, so a late burst cannot fall through a head.
-        if (this.phase === 'playing' || this.phase === 'waiting') this.bop(s);
+        if (this.phase === 'playing' || this.phase === 'waiting') this.bop(s, input);
         if (c && c.nadePull) {
           const held = this.held(p.seat);
           if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};

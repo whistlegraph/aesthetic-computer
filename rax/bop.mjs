@@ -17,6 +17,7 @@ export const BOP = Object.freeze({
   low: 1.2, // the stomper's feet above the other's feet, at least
   high: 2.0, // and at most
   bounce: 9, // the stomper leaves at this speed, upward
+  multiBounce: 12, // about 0.86 s back to the crown, long enough for it to recover
   rest: Math.round(HZ * 0.75), // ticks before the same head can be bopped again
   duck: 0.45, // how far a ducking head drops
 });

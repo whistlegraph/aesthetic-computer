@@ -412,6 +412,28 @@ test('botbop: coming down on a head bops it, bounces the stomper and counts', ()
   assert.equal(m.snapshot().combos[0], 0);
   assert.equal(m.events.find((x) => x.type === 'bank').points, 1);
 });
+test('botbop: hold jump to multibop the same head, release to bank', () => {
+  const m = playing();
+  const [s, target] = m.seats;
+  Object.assign(s.player, { x: target.player.x, z: target.player.z });
+  const contacts = [];
+  for (let i = 0; i < HZ * 4 && !s.bops; i++) {
+    const held = contacts.length < 2;
+    m.input(0, [cmd(s.ack + 1, { buttons: held ? 1 : 0, jumpPressed: i === 0 })]);
+    idle(m, 1);
+    m.step();
+    if (s.combo > contacts.length) {
+      contacts.push(m.tick);
+      assert.ok(s.player.vy > 0);
+      assert.equal(s.bops || 0, 0);
+    }
+  }
+  assert.deepEqual(m.events.filter(e => e.type === 'bop').map(e => [e.seat, e.combo, e.points]),
+    [[1, 1, 1], [1, 2, 3], [1, 3, 6]]);
+  assert.ok(contacts[1] - contacts[0] >= BOP.rest && contacts[2] - contacts[1] >= BOP.rest);
+  assert.deepEqual([s.bops, s.best, s.combo, s.pending], [6, 3, 0, 0]);
+  assert.equal(m.events.filter(e => e.type === 'bank').length, 1);
+});
 test('botbop: no bop from the side, from below, or while the head rests', () => {
   const m = playing();
   const [a, q] = [m.seats[0].player, m.seats[1].player];
