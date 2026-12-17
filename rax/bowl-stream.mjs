@@ -329,16 +329,51 @@ async function loadPreview(url, revision, signal) {
   }, 3000);
 }
 
+async function matchesRegion(tiles, page, expected) {
+  try {
+    const raw = regionBytes(tiles, page);
+    if (!raw) return false;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
+    return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('') === expected;
+  } catch { return false; }
+}
+
+// Choose the smallest offered update whose cutoff still exists in our
+// copy. Its unchanged tiles are just candidates until the whole page
+// matches the current server, even if no revision number changed on boot.
+function olderPatch(source, [index, version, count], options, digest) {
+  if (!source || !digest || !globalThis.crypto?.subtle) return;
+  const tiles = new Map(), stamps = new Set();
+  for (const id of pageTiles[index]) {
+    const tile = source.get(id);
+    if (!(tile?.rev > 0)) continue;
+    if (tile.rev >= version) return;
+    stamps.add(tile.rev);
+    tiles.set(id, tile);
+  }
+  for (const [since, changed] of options) {
+    if (stamps.has(since) && tiles.size + changed >= count)
+      return {tiles, since, changed, digest};
+  }
+}
+
 // A sparse revision names a complete cached region plus the tiles
 // changed since it. A reconnect can already have that base in memory.
 // Validate both parts before publishing either. If the server has moved
 // on, fetch a self-contained page from the ordinary address.
-async function readRegion(url, page, paint, signal) {
+async function readRegion(url, page, paint, signal, older) {
   const [index, version, count, since, oldCount, changed] = page;
   const request = (path, revision, n, after = 0) =>
     readPart(new URL('page/' + index + '/' + path, url), PAGE_TILES * RECORD_BYTES, signal,
       data => unpackPage(data, [index, revision, n], after));
-  if (since) {
+  if (older) {
+    const patch = await request('since/' + older.since + '/' + version, version, older.changed, older.since);
+    if (patch && !signal.aborted) {
+      for (const [id, tile] of patch) older.tiles.set(id, tile);
+      if (await headStart(matchesRegion(older.tiles, page, older.digest), 150)) return older.tiles;
+    }
+    if (signal.aborted) return;
+  } else if (since) {
     const retained = paint.regions[index] >= since || paint.restoredThrough >= since;
     const base = retained ? null : await request(since, since, oldCount);
     if (base?.size >= count && [...base.values()].some(tile => tile.rev >= version)) return base;
@@ -423,12 +458,9 @@ async function verifyRegions(pages, digests, previous, cache, base, washes, sign
       if (!source || !expected) continue;
       try {
         for (const tiles of candidateRegions(source, entry, washes)) {
-          const raw = regionBytes(tiles, entry);
-          if (!raw) break;
-          const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
+          const matches = await matchesRegion(tiles, entry, expected);
           if (!checking || signal.aborted) return;
-          const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-          if (hex !== expected) continue;
+          if (!matches) continue;
           verified.set(index, {version:entry[1], tiles});
           return;
         }
@@ -442,7 +474,7 @@ async function verifyRegions(pages, digests, previous, cache, base, washes, sign
   return verified;
 }
 
-export async function loadBowl(socket, paint, {snapshot, pages, digests, washes}, signal, platform = true, prepared) {
+export async function loadBowl(socket, paint, {snapshot, pages, digests, washes, patches}, signal, platform = true, prepared) {
   if (signal.aborted) return;
   const send = message => {
     if (!signal.aborted && socket.readyState === 1) socket.send(JSON.stringify(message));
@@ -535,8 +567,11 @@ export async function loadBowl(socket, paint, {snapshot, pages, digests, washes}
   }
 
   async function fetchRegion() {
-    const page = nextRegion(queue, paint.focus), [index, version] = page;
-    const part = await readRegion(url, page, paint, signal);
+    const page = nextRegion(queue, paint.focus), [index, version, , since] = page;
+    const hasBase = since && (paint.regions[index] >= since || paint.restoredThrough >= since);
+    const older = !hasBase && patches?.[index] &&
+      olderPatch(source || cache?.candidate?.(base, page), page, patches[index], digests?.[index]);
+    const part = await readRegion(url, page, paint, signal, older);
     if (!part) { failures++; return; }
     if (signal.aborted) return;
     // A wave temporarily needs the other texture half. Resume sharpening

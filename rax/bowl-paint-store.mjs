@@ -61,27 +61,62 @@ export class BowlPaintStore {
   digests() {
     const pages = this.manifest();
     if (this.plan.digests) return this.plan.digests;
-    this.hashes ??= [];
+    this.pageInfo ??= [];
     const digests = [];
     for (const page of pages) {
       const [index, revision] = page;
-      let cached = this.hashes[index];
+      let cached = this.pageInfo[index];
       if (cached?.revision !== revision || cached.epoch !== this.map.epoch) {
         const raw = regionBytes(this.map.tiles, page);
         if (!raw) continue;
         const hash = createHash('sha256').update(raw).digest('hex');
-        cached = this.hashes[index] = {revision, epoch:this.map.epoch, hash};
+        cached = this.pageInfo[index] = {revision, epoch:this.map.epoch, hash};
       }
       digests[index] = cached.hash;
     }
     return this.plan.digests = digests;
   }
-  // Keep at most one compressed base and one cumulative patch per
-  // region. Old clients can still request a self-contained current page.
+  // An older browser copy can predate even the checkpoint. Offer a few
+  // cutoffs from the current tile stamps, without keeping past paintings.
+  // Each choice at least doubles the number of tiles. Even if every option
+  // is requested, together they cover less than two full pages of data.
+  offer() {
+    const pages = this.manifest(), digests = this.digests();
+    if (this.plan.offer) return this.plan.offer;
+    const patches = [];
+    for (const [index] of pages) {
+      if (!digests?.[index]) continue;
+      const cached = this.pageInfo[index];
+      if (!cached.options) {
+        const versions = pageTiles[index].map(id => this.map.tiles.get(id)?.rev)
+          .filter(Boolean).sort((a,b) => b-a);
+        cached.options = [];
+        cached.bases = new Map();
+        // Keep equal revisions together. Fall back to the whole region
+        // when fewer than a tenth of its tiles could be reused.
+        for (let n=1; n*10 <= versions.length*9;) {
+          const since = versions[n];
+          if (since === versions[n-1]) { n++; continue; }
+          cached.options.push([since, n]);
+          cached.bases.set(since, {count:n});
+          n *= 2;
+        }
+      }
+      if (cached.options.length) patches[index] = cached.options;
+    }
+    return this.plan.offer = {pages, digests, patches, washes:this.map.wash?.recent};
+  }
+  // The wire format is identical for the usual base and the older
+  // cutoffs. The latter are accepted only if the server offered them.
   page(index, requested, since = 0) {
     const base = this.pages.get(index), epoch = this.map.epoch;
     const offeredBase = this.plan?.groups[index]?.[3];
-    if (since && (base?.epoch !== epoch || base.revision !== since)) return null;
+    let source = base;
+    if (since && (base?.epoch !== epoch || base.revision !== since)) {
+      const cached = this.pageInfo?.[index];
+      source = cached?.epoch === epoch && cached.bases?.get(since);
+      if (!source) return null;
+    }
     if (!since && offeredBase && offeredBase === requested && base?.epoch === epoch &&
         base.revision === requested && base.bytes) return base;
     const tiles = [];
@@ -94,10 +129,14 @@ export class BowlPaintStore {
       }
     }
     if (!tiles.length) return null;
-    const cached = since ? base.patch : base?.full || base;
+    const cached = since ? source.patch : base?.full || base;
     if (cached?.revision === revision && cached.epoch === epoch && cached.bytes) return cached;
     const page = { revision, epoch, count:tiles.length, bytes:zip(packPage(tiles), { level: 3 }) };
-    if (since) base.patch = page;
+    if (since) {
+      // An edit during a transfer can enlarge a particular patch. Keep
+      // only the advertised sizes in the cache for older clients.
+      if (source === base || source.count === tiles.length) source.patch = page;
+    }
     // A cold visitor needs the complete current page. Keep the checkpoint
     // available to simultaneous returners who can use the smaller patch.
     else if (offeredBase && base?.digest && !base.bytes) base.full = page;
@@ -107,7 +146,7 @@ export class BowlPaintStore {
       this.pages.set(index, page);
     }
     page.bytes.catch(() => {
-      if (since && base.patch === page) base.patch = null;
+      if (since && source.patch === page) source.patch = null;
       if (base?.full === page) base.full = null;
       if (this.pages.get(index) === page) {
         this.pages.delete(index);

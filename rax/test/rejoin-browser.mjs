@@ -142,11 +142,21 @@ try {
   await page.reload();
   await verify('two missed waves');
   assert.ok(restored[5]?.endsWith('/4'));
+  // The server still holds the pre-wave checkpoint. A later visitor
+  // with the weathered version can fetch a patch against revision four.
+  match().bowlPaint.pixel(512,512,0x33bb99,255);
+  match().bowlPaint.finish();
+  await page.reload();
+  await stable();
+  assert.equal(requests.length,1);
+  assert.match(requests.pop(),/\/since\/4\/5$/);
+  await verify('one edit after the waves');
+  assert.ok(restored[6]?.endsWith('/5'));
   if (wrist) {
     await raised();
     console.log('Wrist view stayed on the XYZ tab');
   }
-  console.log('No paint downloads on reload, reconnect or missed waves, one patch for the next edit');
+  console.log('No paint downloads on reload, reconnect or missed waves, one patch per edit');
 } finally {
   await browser?.close();
   await app?.close();

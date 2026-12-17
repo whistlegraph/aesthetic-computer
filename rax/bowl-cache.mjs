@@ -39,7 +39,7 @@ export function regionCache(saved, save) {
       if (saved.base !== base && !differentBoot(saved.base, base)) return;
       const row = saved.pages.get(index);
       if (row?.version > version || (saved.base === base && row?.version === version)) return;
-      if (row?.tiles instanceof Map && row.tiles.size === count) return row.tiles;
+      if (row?.tiles instanceof Map && row.tiles.size <= count) return row.tiles;
     },
     read(base, [index, version, count, since, oldCount]) {
       if (saved?.base !== base || !(saved.expires > Date.now()) || !(saved.pages instanceof Map)) return;

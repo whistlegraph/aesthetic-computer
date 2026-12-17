@@ -1043,11 +1043,10 @@ export function createRaxServer({
       cursor.offered = map.revision;
       cursor.snapshot = paintPath() + map.revision;
     }
-    const pages = cursor.reset && cursor.snapshot && ws.paintPages ? paintStore.manifest() : undefined;
+    const offer = cursor.reset && cursor.snapshot && ws.paintPages ? paintStore.offer() : undefined;
     send(ws, { type: map.square ? 'platform-paint' : 'bowl-paint', reset: cursor.reset,
       snapshot: cursor.reset ? cursor.snapshot : undefined,
-      pages, digests: pages ? paintStore.digests() : undefined,
-      washes: pages ? map.wash?.recent : undefined, wash, ack, tiles: rows });
+      ...offer, wash, ack, tiles: rows });
     cursor.reset = false;
     return true;
   }

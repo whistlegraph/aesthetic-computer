@@ -399,3 +399,81 @@ test('replay verified waves across reload and restart, downloading only the regi
   room.clear();
   assert.equal(room.wash,null);
 });
+
+test('a copy older than the checkpoint needs just one verified patch, including newly painted tiles', async t => {
+  const store = new BowlPaintStore(), room = store.map;
+  const spot = n => [448 + (n%3)*32,448 + Math.floor(n/3)*32];
+  for (let i=0; i<8; i++) room.pixel(...spot(i),0x2266ee,255);
+  room.finish();
+  const old = structuredClone(room.tiles);
+  let saved;
+  const disk = regionCache(null, record=>{saved=structuredClone(record);});
+  disk.write([index,1,8],old);
+  disk.commit(base);
+  for (const i of [1,2,8]) room.pixel(...spot(i),0xff88ee,255);
+  room.finish();
+  room.pixel(...spot(3),0x888888,255);
+  room.finish();
+  room.pixel(...spot(4),0xffff11,255);
+  room.finish();
+  const offered = store.offer();
+  assert.equal(store.offer(),offered);
+  assert.deepEqual(offered.pages,[[index,4,9]]);
+  assert.deepEqual(offered.patches[index],[[3,1],[2,2],[1,5]]);
+  assert.equal(store.page(index,4,42),null);
+  for (const [since,changed] of offered.patches[index]) {
+    const part = store.page(index,4,since);
+    assert.equal(part.count,changed);
+    assert.equal(store.page(index,4,since),part);
+  }
+  const requests = [], messages = [];
+  const socket = {readyState:1,url:'wss://example.org/rax/play',send:raw=>messages.push(JSON.parse(raw))};
+  let damaged, active;
+  t.mock.method(globalThis,'fetch',async url=>{
+    const path = url.href.split('/page/')[1];
+    const [,address,since] = path.split('/');
+    requests.push(path);
+    const part = store.page(index,4,+(since || 0));
+    const bytes = gunzipSync(await part.bytes);
+    if (address==='since' && damaged) bytes[bytes.length-1] ^= 1;
+    if (active) assert.equal(active.tiles.size,0,'unchecked pixels cannot appear before the full fallback');
+    return new Response(bytes);
+  });
+  async function join(boot, {memory=false, corrupt=false, damage=false, expectFull=false}={}) {
+    requests.length = messages.length = 0;
+    damaged = damage;
+    const record = structuredClone(saved);
+    if (corrupt) record.pages.get(index).tiles.get(keyOf(...spot(0))).bytes[0] ^= 1;
+    const previous = memory && openBowl(null,snapshot+'1');
+    if (previous) previous.mergeTiles(structuredClone(old));
+    const offer = {...offered,snapshot:'/bowl-paint/'+boot+'/1/4'};
+    const paint = openBowl(previous || null,offer.snapshot);
+    active = paint;
+    let savedAgain;
+    const cache = memory ? undefined : regionCache(record,row=>{savedAgain=row;});
+    await loadBowl(socket,paint,offer,new AbortController().signal,false,cache);
+    assert.equal(messages.at(-1).type,'bowl-restored');
+    assert.equal(paint.tiles.size,9);
+    for (const [id,tile] of room.tiles) {
+      assert.deepEqual(paint.tiles.get(id).bytes,tile.bytes);
+      assert.equal(paint.tiles.get(id).rev,tile.rev);
+      if (cache) assert.deepEqual(savedAgain.pages.get(index).tiles.get(id).bytes,tile.bytes);
+    }
+    if (previous) assert.deepEqual(previous.tiles,old);
+    const patch = index+'/since/1/4';
+    assert.deepEqual(requests,damage || corrupt || expectFull ? [patch,index+'/4'] : [patch]);
+  }
+  await join('boot');
+  await join('new',{memory:true});
+  await join('new');
+  await join('new',{damage:true});
+  await join('new',{corrupt:true});
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const delayed = t.mock.method(crypto.subtle,'digest',(...args) =>
+    requests.length ? new Promise(()=>{}) : digest(...args));
+  // The base check completes, but a stuck patch check needs a full page.
+  await join('new',{expectFull:true});
+  delayed.mock.restore();
+  room.clear();
+  assert.equal(store.page(index,4,1),null,'a scrub retires every optional patch');
+});

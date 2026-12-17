@@ -407,7 +407,7 @@ The browser downloads exact RGBA regions of up to 6 × 6 tiles, starting
 near the sight and the player's feet. Turning or aiming a brush changes
 the next request. Each region has its own cache address and sharpens into
 its neighbours. When up to a quarter of a region changes, a single patch
-updates the cached pixels. Larger edits replace the whole region.
+updates the cached pixels.
 The socket carries live edits, waves and missing tiles. The server's
 disk checkpoint remains `bowl-paint-v1.json.gz`.
 
@@ -422,8 +422,14 @@ After a server restart, revisions alone cannot identify a painting.
 The browser checks each region in memory or on disk against the new
 server's SHA-256 digest of its tile IDs, revisions and RGBA bytes. The
 checkpoint can also supply the base for a patch, so the first small edit
-after a restart can travel alone. Unmatched regions load over HTTP.
-An open tab can recheck its pixels even with storage disabled.
+after a restart can travel alone. An open tab can recheck its pixels
+even with storage disabled.
+
+For older copies, the server offers a few more patches based on current
+tile revisions. Each one covers at least twice as many tiles as the
+previous one. The browser requests the smallest patch it can use, then
+checks the rebuilt region against the same digest. If that check fails
+or no patch fits, it downloads the full region.
 
 The server includes up to five recent wave revisions with the region
 list. A returning browser can replay missed waves on a copy of its
