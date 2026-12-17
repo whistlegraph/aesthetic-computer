@@ -54,3 +54,18 @@ export function voiceLine(text, ask = fetch, receive = null) {
   if (said.size > KEPT) said.delete(said.keys().next().value);
   return line;
 }
+
+// All screens arriving together share one take, even on a voice outage.
+// Keep the small MP3 alongside its word boundaries to save a second fetch.
+export function releaseRecording(ask = fetch) {
+  let last, pending;
+  return text => {
+    if (text !== last) {
+      last = text;
+      let mp3;
+      pending = voiceLine(text, ask, bytes => { mp3 = bytes.toString('base64'); })
+        .then(voice => voice && { text, audio: voice.audio, mp3, starts: voice.words.map(word => word.s) });
+    }
+    return pending;
+  };
+}

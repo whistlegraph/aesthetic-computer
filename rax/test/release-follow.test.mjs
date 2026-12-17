@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ReleaseFollower, releaseLine, releaseLines } from '../release-follow.mjs';
+import { ReleaseFollower, releaseLine, releaseLines, releaseSpeech } from '../release-follow.mjs';
 import { releaseRecord } from '../release-record.mjs';
 
 test('the notice gives a short Rax change without ticket IDs or extra sentences', () => {
@@ -18,6 +18,21 @@ test('release notes use characters shared by both HUD fonts', () => {
   assert.equal(releaseLine('Rax: 🎮'), '');
   assert.equal(releaseLine('Rax: hidden\u200btext'), '');
   assert.deepEqual(releaseLines({ changes: ['Rax: “pad”', 'Rax: "pad"'] }), ['New in Rax. "pad".']);
+});
+
+test('one spoken sentence infers player actions or describes what the world does now', () => {
+  const say = (...changes) => releaseSpeech({ changes });
+  assert.equal(say('Rax 123abc: let players jump off boards', 'Rax: add gold paint', 'Rax: fly'),
+    'Now you can jump off boards and use gold paint.');
+  assert.equal(say('Rax: the banks now rise', 'Rax: skaters lean on the rail'),
+    'Now the banks rise and skaters lean on the rail.');
+  assert.equal(say('Rax: align both names on TV'), 'Now Rax aligns both names on TV.');
+  assert.equal(say('Rax: improved TV pairing'), 'Now Rax improves TV pairing.');
+  assert.equal(say('Rax: Now you can hear what’s new when Rax updates.'), "Now you can hear what's new when Rax updates.");
+  assert.equal(say('Rax: show Play here on phones, hide mic hints'), 'Now you can see Play here on phones.');
+  assert.equal(say('Rax: ride the rail and hop the bank', 'Rax: flip and skate and jump'),
+    'Now you can ride the rail and hop the bank.');
+  assert.equal(say('Aesel: unrelated', 'Rax: [shouts] hello', 'Rax: test the jump', 'Rax: https://example.com'), '');
 });
 
 test('the deployment record adds only public Rax changes since the installed release', () => {
@@ -75,9 +90,10 @@ test('notes wait for the correct build and advance only while visible, once per 
   old.take();
   const fresh = new ReleaseFollower('b', tab);
   const health = { pageBuild:'b', commit:{ changes:['Rax: new paint','Rax: new rail poses'] } };
-  fresh.arrive({ ...health, pageBuild:'c' });
+  assert.equal(fresh.arrive({ ...health, pageBuild:'c' }), undefined);
   assert.equal(fresh.note(0, true), null);
-  fresh.arrive(health);
+  assert.equal(fresh.arrive(health), 'Now you can try new paint and try new rail poses.');
+  assert.equal(fresh.arrive(health), undefined);
   assert.equal(fresh.note(1, false), null);
   assert.equal(fresh.note(10000, true).text, 'New in Rax. new paint.');
   assert.equal(fresh.note(13000, true).text, 'New in Rax. new paint.');
@@ -89,7 +105,7 @@ test('notes wait for the correct build and advance only while visible, once per 
   fresh.arrive(health);
   assert.equal(fresh.note(42000, true), null);
   const ordinary = new ReleaseFollower('b', tab);
-  ordinary.arrive(health);
+  assert.equal(ordinary.arrive(health), undefined);
   assert.equal(ordinary.note(0, true), null);
 });
 

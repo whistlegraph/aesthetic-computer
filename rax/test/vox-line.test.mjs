@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { voiceFrom, voiceLine } from '../vox-line.mjs';
+import { voiceFrom, voiceLine, releaseRecording } from '../vox-line.mjs';
 import { voxWordAt, voxTokenize, voxWords } from '../../system/public/aesthetic.computer/lib/vox.mjs';
 import { episodeInk } from '../episode-hud.mjs';
 import { glyphRows } from '../handle-font.mjs';
@@ -95,4 +95,22 @@ test('spoken text paints the handle font in its native bit order', () => {
     rows[row] |= ((1 << (w / 2)) - 1) << ((x - 314) / 2);
   });
   assert.deepEqual(rows, glyphRows.f);
+});
+
+test('arriving screens share one timed release recording, including a failed request', async () => {
+  let calls = 0;
+  const text = 'Now you can hear the news.';
+  const record = releaseRecording(async (_, init) => {
+    calls++;
+    if (calls > 1) return Response.json({});
+    assert.deepEqual(JSON.parse(init.body), { from:text, provider:'jeffrey', withTimestamps:true });
+    return Response.json({ ...reply, audio:'YWJj' });
+  });
+  const [a, b] = await Promise.all([record(text), record(text)]);
+  assert.deepEqual(a, { text, audio:reply.url, mp3:'YWJj', starts:[0,.6,1.2] });
+  assert.equal(a, b);
+  assert.equal(calls, 1);
+  assert.equal(await record('Now you can jump.'), null);
+  assert.equal(await record('Now you can jump.'), null);
+  assert.equal(calls, 2);
 });

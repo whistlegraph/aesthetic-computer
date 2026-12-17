@@ -68,7 +68,8 @@ import { AgentLane } from './agent-lane.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
 import { ASKS } from './ask-word.mjs';
-import { voiceLine, voiceRequested, VOICED } from './vox-line.mjs';
+import { releaseSpeech } from './release-follow.mjs';
+import { voiceLine, voiceRequested, VOICED, releaseRecording } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
 import { gibTKey, issueGibT } from './gib-t-ticket.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
@@ -106,6 +107,9 @@ async function servedPage() {
   // A full-site marker can advance without changing anything this page loads.
   const build = createHash('sha256').update(JSON.stringify([index.mtimeMs, index.size, stamps])).digest('hex').slice(0, 20);
   return { revision, version, build, stamps, sha, date, author, message, changes };
+}
+function servedCommit({ sha, date, author, message, changes }) {
+  return message ? { hash: sha.slice(0, 7), date, author, message, changes } : commitInfo(here, sha);
 }
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -238,7 +242,7 @@ const assets = new Map([
     'sights', // 🎯 a gun held by its own sights (view.mjs)
     'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
     'rumble', // 🫨 a controller's motors, on a hit, a death and your own shot (the Mac app plays the trigger motors)
-    'voice', 'vox-arp', 'vox-fetch', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
+    'voice', 'vox-arp', 'vox-fetch', 'release-voice', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
     'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
     'hud-strokes', 'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
@@ -729,6 +733,7 @@ export function createRaxServer({
   // One short-lived ticket per voiced chat line. The room can wait for it on
   // HTTP while synthesis runs, without queuing MP3s ahead of game snapshots.
   const speech = new Map();
+  const recording = releaseRecording();
   // Elapsed time to the timed MP3, including storage. No line or session data.
   const voiceService = { requests:0, failures:0, totalMs:0, maxMs:0 };
   // AC's profanity filter, loaded on first use (a static import of a module
@@ -1184,6 +1189,15 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    if (req.method === 'GET' && path.startsWith('/release-voice/')) {
+      // Only the installed release can choose the words spoken in this voice.
+      const page = await servedPage();
+      const text = path === '/release-voice/' + page.build && releaseSpeech(await servedCommit(page));
+      const clip = text && await recording(text);
+      res.writeHead(clip ? 200 : 404, { 'Content-Type':'application/json', 'Cache-Control':'no-store' })
+        .end(JSON.stringify(clip || null));
+      return;
+    }
     if (req.method === 'GET' && path.startsWith('/vox/')) {
       const bytes = await speech.get(path.slice(5));
       if (!bytes?.length) return void res.writeHead(404, { 'Cache-Control':'no-store' }).end();
@@ -1279,9 +1293,10 @@ export function createRaxServer({
       return;
     }
     if (path === '/health' && req.method === 'GET') {
-      const { revision, version, build, sha, date, author, message, changes } = await servedPage();
+      const page = await servedPage();
+      const { revision, version, build, sha } = page;
       observeBuild(build);
-      const commit = message ? { hash: sha.slice(0, 7), date, author, message, changes } : await commitInfo(here, sha);
+      const commit = await servedCommit(page);
       res
         .writeHead(200, {
           'Content-Type': 'application/json',

@@ -1,7 +1,7 @@
 // node rax/test/release-follow-browser.mjs
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,14 +17,39 @@ try {
   await once(app.server, 'listening');
   const base = 'http://127.0.0.1:' + app.server.address().port;
   const initial = await (await fetch(base + '/health')).json();
+  assert.equal((await fetch(base + '/release-voice/uninstalled?text=ignore')).status, 404);
   const html = await (await fetch(base)).text();
   assert.ok(html.includes(`name="rax-build" content="${initial.pageBuild}"`), 'real document and health agree');
   browser = await chromium.launch(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {});
-  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
-  page.setDefaultTimeout(12000);
+  const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
+  page.setDefaultTimeout(30000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
+    // Leave the CPU free for the voice worker on machines without a GPU.
+    Object.defineProperty(navigator, 'gpu', { value: undefined });
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (name, ...args) {
+      return name === 'webgl2' ? null : get.call(this, name, ...args);
+    };
+    window.sung = [];
+    // Other 24 kHz sounds (including title audio) can play at the same time.
+    const clips = new WeakSet();
+    const decode = OfflineAudioContext.prototype.decodeAudioData;
+    OfflineAudioContext.prototype.decodeAudioData = async function (...args) {
+      const audio = await decode.apply(this, args);
+      clips.add(audio);
+      return audio;
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (clips.has(this.buffer) && this.buffer.sampleRate === 24000) {
+        const samples = this.buffer.getChannelData(0);
+        window.sung.push(samples.every(Number.isFinite) && samples.some(n => Math.abs(n) > .05));
+      }
+      return start.apply(this, args);
+    };
+    window.SpeechSynthesisUtterance ??= class { constructor(text) { this.text = text; } };
     Object.defineProperty(window, 'speechSynthesis', { value: {
       speak(line) {
         sessionStorage.spoken = JSON.stringify([...JSON.parse(sessionStorage.spoken || '[]'), line.text]);
@@ -44,6 +69,13 @@ try {
     commit: { message: 'Rax 123abc: ' + (scene === 'a' ? 'old news' : 'the banks now rise'),
       changes: scene === 'b' ? ['Rax: say “add a pad to splitscreen”', 'Rax: skaters lean on the rail'] : [] },
     lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
+  const requests = [];
+  const mp3 = readFileSync(new URL('../voice/clips/back-in-a-moment-d0b656c6.mp3', import.meta.url)).toString('base64');
+  await page.route('**/release-voice/*', route => {
+    requests.push(scene);
+    if (scene !== 'c') return route.fulfill({ status:503 });
+    return route.fulfill({ json:{ text:'Now the banks rise.', mp3, starts:[0,.25,.5,.75] } });
+  });
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
     const response = await route.fetch();
@@ -75,17 +107,22 @@ try {
   await joined();
   await page.waitForFunction(() => releaseShown.wire === 'New in Rax. say "add a pad to splitscreen".');
   await page.keyboard.press('Shift');
-  await page.waitForTimeout(500);
-  assert.deepEqual(await spoken(), []);
+  await page.waitForFunction(() => window.raxDebug().audible);
+  await page.waitForFunction(() => sessionStorage.spoken);
+  const expected = ['Now you can say "add a pad to splitscreen" and skaters lean on the rail.'];
+  assert.deepEqual(await spoken(), expected);
+  assert.deepEqual(requests, ['b']);
   assert.equal(loads, 2);
   await page.reload();
   await joined();
-  await page.keyboard.press('Shift');
+  await page.evaluate(() => window.AC.startAudio());
   await page.waitForFunction(() => window.raxDebug().audible);
   assert.doesNotMatch(await page.evaluate(()=>releaseShown.wire || ''), /New in Rax/);
-  assert.deepEqual(await spoken(), []);
+  assert.deepEqual(await spoken(), expected);
+  assert.deepEqual(requests, ['b']);
   assert.equal(await page.evaluate(() => rax.state().lifecycle.updateAt), updateAt);
   // The restarted process has a new document. Reload directly from the outage.
+  await page.evaluate(() => localStorage.setItem('ac-volume', '0'));
   scene='c';
   reloadAt=Date.now()+60000;
   const latest=[...app.rooms.values()].find(r=>r.clients.size);
@@ -93,11 +130,19 @@ try {
   await page.waitForFunction(()=>document.querySelector('meta[name="rax-build"]').content==='c');
   await joined();
   await page.waitForFunction(() => releaseShown.wire === 'New in Rax. the banks now rise.');
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.raxDebug().audible);
+  await page.waitForTimeout(1400);
+  assert.deepEqual(await page.evaluate(() => window.sung), []);
+  await page.evaluate(() => window.postMessage({ type:'ac:volume', value:1 }, location.origin));
+  await page.waitForFunction(() => window.sung.length);
   await page.waitForTimeout(1300);
+  assert.deepEqual(await page.evaluate(() => window.sung), [true]);
+  assert.deepEqual(requests, ['b','c']);
   assert.equal(loads,4,'one additional navigation for the combined release');
-  assert.deepEqual(await spoken(),[]);
+  assert.deepEqual(await spoken(), expected);
   assert.deepEqual(errors, []);
-  console.log('FF1 reconnect, shared release deadline, change notices and ordinary reload passed');
+  console.log('FF1 reconnect, release deadline, spoken changes, mute and ordinary reload passed');
 } finally {
   await browser?.close();
   await app.close();

@@ -101,6 +101,7 @@ import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
+import { prepareReleaseVoice } from './release-voice.mjs';
 import { ReleaseFollower, WorldCues } from './release-follow.mjs';
 import { signalStrength, SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
 import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
@@ -1377,6 +1378,7 @@ function logNet(text, flags = {}) {
 const loadedPage = document.querySelector('meta[name="rax-build"]');
 const bootRevision = loadedPage?.dataset.version || null;
 const release = new ReleaseFollower(loadedPage?.content, sessionStorage);
+let announcement = null;
 let worldCues = new WorldCues(), cueHost = null;
 function receiveTimeline(state) {
   if (state) worldCues.observe(state);
@@ -1474,7 +1476,8 @@ async function pollRelease() {
       if (health.pageBuild === release.build) {
         servedVersion = health.version?.slice(0, 7);
         servedCommit = health.commit;
-        release.arrive(health);
+        const news = release.arrive(health);
+        if (news && !secondPlayer) announcement = prepareReleaseVoice(release.build, news);
       }
       deployPhase = health.phase || 0;
       stageSince = deployPhase && Number.isFinite(health.stageAgeMs) ? performance.now() - health.stageAgeMs : null;
@@ -5381,6 +5384,7 @@ if (hosted || nativePane) window.addEventListener('keydown', e => {
 document.addEventListener('keydown', (e) => {
   const glassShortcut = view.toggleWorldGlass && e.code === 'KeyP' && e.shiftKey;
   if (!glassShortcut && titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
+    if (announcement && !sfx.ready) void sfx.wake();
     e.preventDefault();
     return;
   }
@@ -9019,6 +9023,14 @@ function step(now, xr) {
   // A null pointer aims along the camera's forward ray. Keep the same
   // screen position while the surface preview gives way to live paint.
   const spraySight = canSpray() ? { pointer: chalkPointer || sprayPointer() } : null;
+  const releaseNote = release.note(now, sheetOpen && sheetShown && !down && snapshot && !bootCover && !prompt.open &&
+    !document.hidden && !film && !xr && !feedCamera && !inReplay && !(streakNote && now < streakNote.until));
+  if (announcement && !release.notes.length) announcement = null;
+  if (announcement && releaseNote && !release.target && !voxLine) {
+    // A TV can land back on the title without another input after a reset.
+    if (!sfx.audio && sfx.audible()) void sfx.wake();
+    if (sfx.ready && sfx.masterVolume.gain.value > 0 && announcement(sfx)) announcement = null;
+  }
   const scene = {
     departures: exits,
     frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
@@ -9310,8 +9322,7 @@ function step(now, xr) {
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
     radio,
-    wire: release.note(now, sheetOpen && sheetShown && !down && snapshot && !bootCover && !prompt.open &&
-      !document.hidden && !film && !xr && !feedCamera && !inReplay && !(streakNote && now < streakNote.until))
+    wire: releaseNote
       ?? (sheetOpen && !down && streakNote && now < streakNote.until ? streakNote : null),
     cursor: sight || sightGlide,
     gazePointer: pointerSource === 'mouse' && !locked() ? mouseAt : null,
