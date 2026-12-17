@@ -16,12 +16,12 @@ try {
   await page.route('**/hair-test', route=>route.fulfill({contentType:'text/html', body:'<body></body>'}));
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/hair-test');
   const result = await page.evaluate(async () => {
-    const {PalHair} = await import('./hair.mjs');
+    const {PalHair,hairStyle} = await import('./hair.mjs');
     const adapter = await navigator.gpu.requestAdapter();
     const device = await adapter.requestDevice();
     const errors = [];
     device.onuncapturederror = e => errors.push(e.error.message);
-    const h = new PalHair(device);
+    const h = new PalHair(device, hairStyle('Lenko'));
     await h.ready;
     if (!h.gpu) throw Error('Hair compute pipeline unavailable');
     const p = {x:0,y:1.7,z:0};

@@ -367,7 +367,7 @@ import { padArt } from './pad-art.mjs';
 import { sightOpen, sightMarks, sightSources, sightHover, sightName, KINDS as SIGHT_KINDS } from './sound-sight.mjs';
 import { padColour, tintArt, markInk } from './pad-colour.mjs';
 
-import { PalHair, restingHair, wearsHair } from './hair.mjs';
+import { PalHair, hairStyle } from './hair.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
 import { WRIST_CODE, WRIST_SOURCE } from './wrist-pickup.mjs';
@@ -1845,7 +1845,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const headInk = (p) => (p[1] < 1.77 ? PAPER : Math.abs(p[0]) < 0.02 && p[1] > 1.8 ? tint(BRAIN, 0.55) : p[1] > 1.86 ? 0xc58cff : BRAIN);
   // (Two bones and their joint, from a hip to a foot or a shoulder to a hand: gait.mjs jointOf.)
   // Hair belongs to the handle. Several players can share a palette.
-  let palHair;
+  const hairByStyle = new Map();
   const bodiesByPalette = new Map();
   function fighterFor(seat, colors) {
     const inks = colors?.length ? colors.map(c => typeof c === 'number' ? c : (c.r << 16) | (c.g << 8) | c.b) : null;
@@ -4062,7 +4062,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const p = i === live.as && !corpse ? follow : q;
       if (p?.alive && Number.isFinite(p.x)) {
         const member = live.members?.find(m => m.seat === i);
-        tapeBody(fd, p, i, now, fighterFor(i, member?.colors), rigPrefix, null, wearsHair(member) && restingHair());
+        tapeBody(fd, p, i, now, fighterFor(i, member?.colors), rigPrefix, null, hairStyle(member?.handle)?.mesh);
       }
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
@@ -5474,9 +5474,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ((speaker === talker && speech) || overheadChat(chat, roomKey, members.find(m => m.seat === talker)))
       ? speechMouth(vox.line.vox.words[vox.word], vox.seconds) : null;
     function liveHair(member, p, yaw, pitch, roll) {
-      if (!wearsHair(member)) return null;
-      if (reducedMotion?.matches || replaying || backend === 'canvas2d') return restingHair();
-      palHair ??= new PalHair(backend === 'webgpu' ? host.device : null);
+      const style = hairStyle(member?.handle);
+      if (!style) return null;
+      if (reducedMotion?.matches || replaying || backend === 'canvas2d') return style.mesh;
+      let palHair = hairByStyle.get(style);
+      if (!palHair) {
+        palHair = new PalHair(backend === 'webgpu' ? host.device : null, style);
+        hairByStyle.set(style, palHair);
+      }
       const wind = weather && !p.swimming && airAt(weather, p.x+(place?.x || 0), p.y, p.z+(place?.z || 0),
         windSeconds, {day:sun(phase())});
       return palHair.pose(now, `${roomKey}:${member.seat}:${p.life}`, p, yaw, pitch, roll, wind);
@@ -7142,7 +7147,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           glassHold = hold;
           bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
-        const hair = far ? (far.name?.toLowerCase() === '@jeffrey' && restingHair())
+        const hair = far ? (far.name?.startsWith('@') && hairStyle(far.name.slice(1))?.mesh)
           : liveHair(member, p, aimYaw * Math.PI / 180, headNod(p), rig.tilt);
         if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed) {
           // The head mesh is rooted at the feet. Tilt it about the neck and lean
@@ -13026,7 +13031,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       deckSurface?.destroy();
       mirrorSurface?.destroy();
       replaySurface?.destroy();
-      palHair?.destroy();
+      for (const hair of hairByStyle.values()) hair.destroy();
       host.destroy();
     },
   };

@@ -1,16 +1,18 @@
-// @jeffrey's parted bob uses the three browns from his caller portrait.
+// A parted bob in @jeffrey's caller portrait browns or @Lenko's black.
 // A fixed crown covers the scalp. Each moving lock has a pinned root,
 // a darker underlayer and a narrow highlight sharing one guide curve.
 import { CALLER_INK } from './caller.mjs';
 import { model, tint } from './paint.mjs';
 
-export const wearsHair = member => member?.handle?.toLowerCase() === 'jeffrey';
-const { H: shadow, h: brown, l: shine } = CALLER_INK;
+const palettes = new Map([
+  ['jeffrey', CALLER_INK],
+  ['lenko', { H: 0x060609, h: 0x131318, l: 0x303039 }],
+]);
 const LOCKS = 24, POINTS = 7, SIZE = LOCKS * POINTS * 4;
 const {sin, cos, PI} = Math;
 const clamp = (x, limit) => Math.max(-limit, Math.min(limit, x));
 
-function crown(quad) {
+function crown(quad, base, shine) {
   // Sweep outwards from an off-centre part. Round the temples back
   // above the eyes and let the lower rim overlap the pinned roots.
   const point = (a, t) => {
@@ -36,9 +38,9 @@ function crown(quad) {
         const a=k/9, b=(k+1)/9;
         const glint = Math.max(0, 1 - Math.abs(a-.46+.14*t)*4);
         quad(lock(a,t,0),lock(a,mid,1),lock(b,mid,1),lock(b,t,0),
-          tint(brown,.72 + .19*t + .16*glint));
+          tint(base,.72 + .19*t + .16*glint));
         quad(lock(a,mid,1),lock(a,u,0),lock(b,u,0),lock(b,mid,1),
-          tint(j%3 === 1 ? shine : brown,.84 + .12*t + .39*glint));
+          tint(j%3 === 1 ? shine : base,.84 + .12*t + .39*glint));
       }
     }
   }
@@ -47,16 +49,16 @@ function crown(quad) {
     const strand = .91 + .08 * cos(k*13.7);
     for (let j = 0; j < 6; j++) {
       const t = j/6, u = (j+1)/6;
-      const ink = tint(j === 2 && k%4 !== 1 ? shine : brown, strand * (1.12 - .26*t));
+      const ink = tint(j === 2 && k%4 !== 1 ? shine : base, strand * (1.12 - .26*t));
       quad(point(a,t), point(b,t), point(b,u), point(a,u), ink);
     }
   }
 }
 
-function cut() {
+function cut({ H: shadow, h: base, l: shine }) {
   const rest = new Float32Array(SIZE), bindings = [];
   const mesh = model(({quad}) => {
-    crown(quad);
+    crown(quad, base, shine);
     const step = (2*PI - 1.83) / LOCKS;
     for (let i = 0; i < LOCKS; i++) {
       const angle = .915 + (i+.5)*step, side = sin(angle);
@@ -76,7 +78,7 @@ function cut() {
         });
         if (j) {
           const last = rows[j-1], shade = 1 - .34*t;
-          const inks = [tint(brown, shade), tint(shine, shade * (.86+.13*sin(i*9))), tint(shadow, 1.15*shade)];
+          const inks = [tint(base, shade), tint(shine, shade * (.86+.13*sin(i*9))), tint(shadow, 1.15*shade)];
           for (let k = 0; k < 3; k++) {
             quad(last[k], last[k+1], row[k+1], row[k], inks[k]);
             bindings.push(id-1,id-1,id, id-1,id,id);
@@ -185,17 +187,21 @@ async function compute(device, rest) {
   };
 }
 
-let style;
-export function restingHair() {
-  style ??= cut();
-  return style.mesh;
+const styles = new Map();
+export function hairStyle(handle) {
+  const id = handle?.toLowerCase();
+  const palette = palettes.get(id);
+  if (!palette) return null;
+  if (!styles.has(id)) styles.set(id, cut(palette));
+  return styles.get(id);
 }
 
-// One simulation per view, shared by every camera that sees the player.
+// One simulation per wearer in a view, shared by every camera that sees them.
 // No GPU work or geometry allocation until the handle is actually present.
 export class PalHair {
-  constructor(device) {
-    this.mesh = restingHair().slice();
+  constructor(device, style) {
+    this.style = style;
+    this.mesh = style.mesh.slice();
     this.offsets = new Float32Array(SIZE);
     this.frame = new Float32Array(8);
     this.ready = device && compute(device, style.rest).then(gpu => {
@@ -218,6 +224,7 @@ export class PalHair {
 
   pose(now, key, p, yaw, pitch, roll, air) {
     if (this.at === now && this.key === key) return this.mesh;
+    const style = this.style;
     const elapsed = (now-this.at)/1000;
     const restart = key !== this.key || !(elapsed > 0 && elapsed < 1) ||
       Math.hypot(p.x-this.x, p.y-this.y, p.z-this.z) > 3;
