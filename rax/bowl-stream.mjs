@@ -362,9 +362,9 @@ async function headStart(request, ms) {
   } finally { clearTimeout(timer); }
 }
 
-// Replay missed waves on private copies. Even a checkpoint without wave
-// history can be one breaker ahead. Only an exact digest can accept it.
-function candidateRegion(source, [index, version, count], washes) {
+// Replay missed waves on private copies. Only an exact digest can accept
+// a candidate, including the revision at which each tile settled.
+function* candidateRegions(source, [index, version, count], washes) {
   const tiles = new Map();
   let latest = 0;
   for (const id of pageTiles[index]) {
@@ -376,25 +376,45 @@ function candidateRegion(source, [index, version, count], washes) {
     latest = Math.max(latest, tile.rev);
   }
   if (tiles.size !== count) return;
-  if (latest === version) return tiles;
+  if (latest === version) {
+    yield tiles;
+    return;
+  }
   const pass = new BowlPaint();
   for (const [id, {rev, bytes}] of tiles) pass.tiles.set(id, {rev, bytes:new Uint8Array(bytes)});
-  const steps = washes.includes(version) ? washes.filter(rev => rev > latest && rev <= version) : [version];
-  for (const rev of steps) {
-    pass.revision = rev - 1;
-    pass.weather();
-    if (pass.revision !== rev) return;
+  if (washes.includes(version)) {
+    for (const rev of washes) {
+      if (rev <= latest || rev > version) continue;
+      pass.revision = rev - 1;
+      pass.weather();
+      if (pass.revision !== rev) return;
+    }
+    yield pass.tiles;
+    return;
   }
-  return pass.tiles;
+  // A checkpoint has pixels but no history. On an idle roof the last
+  // changes can be consecutive waves. Each extra pass moves the earlier
+  // washes back one revision, leaving the original dry tiles alone.
+  for (let n = 1; n <= Math.min(5, version - latest); n++) {
+    if (n > 1) {
+      for (const tile of pass.tiles.values()) if (tile.rev > latest) tile.rev--;
+    }
+    pass.revision = version - 1;
+    pass.weather();
+    if (pass.revision !== version) return;
+    yield pass.tiles;
+  }
 }
 
 // Keep old pixels off the surface until the server vouches for the
 // entire region. A missing digest, damaged record or older browser simply
 // leaves that region to the normal loader.
-async function verifyRegions(pages, digests, previous, cache, base, washes) {
+async function verifyRegions(pages, digests, previous, cache, base, washes, signal) {
   if (!Array.isArray(digests) || !globalThis.crypto?.subtle) return;
   const verified = new Map();
-  await Promise.all(pages.map(async page => {
+  let checking = true;
+  const work = pages.map(async page => {
+    if (signal.aborted) return;
     const [index, , , since, oldCount, , baseDigest] = page;
     const candidates = [[page, digests[index]]];
     if (baseDigest) candidates.push([[index,since,oldCount],baseDigest]);
@@ -402,18 +422,23 @@ async function verifyRegions(pages, digests, previous, cache, base, washes) {
       const source = previous || cache?.candidate?.(base, entry);
       if (!source || !expected) continue;
       try {
-        const tiles = candidateRegion(source, entry, washes);
-        if (!tiles) continue;
-        const raw = regionBytes(tiles, entry);
-        if (!raw) continue;
-        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
-        const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-        if (hex !== expected) continue;
-        verified.set(index, {version:entry[1], tiles});
-        return;
+        for (const tiles of candidateRegions(source, entry, washes)) {
+          const raw = regionBytes(tiles, entry);
+          if (!raw) break;
+          const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
+          if (!checking || signal.aborted) return;
+          const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+          if (hex !== expected) continue;
+          verified.set(index, {version:entry[1], tiles});
+          return;
+        }
       } catch { /* The server can still send this region. */ }
     }
-  }));
+  });
+  // A busy browser can finish most of its checks within the budget.
+  // Only the outstanding regions need to fall back to the network.
+  await headStart(Promise.all(work), 150);
+  checking = false;
   return verified;
 }
 
@@ -456,7 +481,7 @@ export async function loadBowl(socket, paint, {snapshot, pages, digests, washes}
   const check = previous || cache?.restarting?.(base) ? pages : pages.filter(([index, version]) =>
     recent.includes(version) && version > (paint.restoredThrough || 0) && version > (paint.regions?.[index] || 0));
   const verified = check.length && (source || cache)
-    ? await headStart(verifyRegions(check, digests, source, cache, base, recent), 150) : null;
+    ? await verifyRegions(check, digests, source, cache, base, recent, signal) : null;
   if (signal.aborted) return;
   // A dropped connection can interrupt the transfer between any two
   // regions. Keep the confirmed pixels as long as the epoch matches.

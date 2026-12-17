@@ -242,6 +242,35 @@ test('live ink beats an asynchronous restart check and an aborted check cannot p
   }
 });
 
+test('one stalled digest only fetches the outstanding region, keeping every completed check', async t => {
+  const store = new BowlPaintStore(), room = store.map;
+  for (let x=0; x<1024; x+=32) room.pixel(x,512,0x1122ff,255);
+  room.finish();
+  const original = openBowl(null,snapshot+'1');
+  original.mergeTiles(structuredClone(room.tiles));
+  const offer = {snapshot:'/bowl-paint/again/1/1',pages:store.manifest(),digests:store.digests()};
+  const paint = openBowl(original,offer.snapshot);
+  const calls = [], messages = [];
+  const socket = {readyState:1,url:'ws://localhost/play',send:raw=>messages.push(JSON.parse(raw))};
+  let release;
+  const blocked = new Promise(resolve=>{release=resolve;});
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  t.mock.method(crypto.subtle,'digest',async (algorithm, data)=>{
+    if (pageOf(new DataView(data.buffer).getUint16(0))===index) await blocked;
+    return digest(algorithm,data);
+  });
+  t.mock.method(globalThis,'fetch',async url=>{
+    calls.push(url.pathname);
+    return new Response(gunzipSync(await store.page(index,1).bytes));
+  });
+  try {
+    await loadBowl(socket,paint,offer,new AbortController().signal);
+    assert.deepEqual(calls,['/bowl-paint/again/1/page/'+index+'/1']);
+    assert.equal(messages.at(-1).type,'bowl-restored');
+    for (const [id,tile] of room.tiles) assert.deepEqual(paint.tiles.get(id).bytes,tile.bytes);
+  } finally {release();}
+});
+
 test('a cold visitor and a returning one can share the first edit after a restart', async t => {
   const dir = await mkdtemp(join(tmpdir(),'rax-first-patch-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -350,6 +379,8 @@ test('replay verified waves across reload and restart, downloading only the regi
   room.weather();
   await join('boot');
   await join('new',{previous:original});
+  await join('new',{washes:[]});
+  await join('new',{previous:original,washes:[]});
   // A genuine brush edit between two breakers cannot be guessed.
   room.pixel(512,512,0x33ccff,255);
   room.finish();
