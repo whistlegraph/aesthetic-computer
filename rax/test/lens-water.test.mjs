@@ -153,3 +153,67 @@ test('rotating a wet screen keeps the film and round drops at the same scale',()
   assert.ok(bead>0);
   assert.equal(coverage(frame(.78,1.2,9/16)),bead);
 });
+
+// Turn toward screen right for positive yaw, and look up for positive pitch.
+function turnLens(aspect=1.6) {
+  const lens=water(), camera=aimed(aspect);
+  const frame=(t,yaw=0,pitch=0,room='eye')=>{
+    camera.camera(eye,{x:-Math.sin(yaw)*Math.cos(pitch),y:2+Math.sin(pitch),z:Math.cos(yaw)*Math.cos(pitch)},aspect);
+    return lens.frame(room,t,{...eye,y:t<0?.7:1.2},camera,1,null,null,[]);
+  };
+  frame(-.05);
+  frame(0);
+  frame(.15);
+  return {lens,frame};
+}
+
+test('flicks throw water opposite the turn and uncover the leading edge',()=>{
+  for(const aspect of [9/16,16/9]) {
+    for(const [yaw,pitch] of [[.55,0],[-.55,0],[0,.55],[0,-.55]]) {
+      const {lens,frame}=turnLens(aspect);
+      const before=lens.drops.length;
+      frame(.21,yaw,pitch);
+      const {width:w,height:h,pixels}=frame(.32,yaw,pitch);
+      const wet=(x,y)=>pixels[Math.floor(y*h)*w+Math.floor(x*w)];
+      assert.ok(!wet(.5+.45*Math.sign(yaw),.5-.45*Math.sign(pitch)));
+      assert.ok(wet(.5-.45*Math.sign(yaw),.5+.45*Math.sign(pitch)));
+      assert.ok(lens.drops.length<before);
+    }
+  }
+});
+
+test('slow head motion leaves water alone, a quick reversal cannot recover shed drops',()=>{
+  const steady=turnLens(),slow=turnLens();
+  for(let i=1;i<=10;i++) {
+    const t=.15+.04*i;
+    assert.deepEqual(slow.frame(t,.025*i).pixels,steady.frame(t).pixels);
+  }
+  const {lens,frame}=turnLens();
+  const count=lens.drops.length;
+  frame(.21,.55);
+  frame(.31,.55);
+  const first=lens.drops.length;
+  const remaining=new Set(lens.drops);
+  frame(.41,-.4);
+  frame(.52,-.4);
+  assert.ok(lens.drops.every(d=>remaining.has(d)));
+  assert.ok(first<count && lens.drops.length<first);
+  assert.equal(frame(.53,0,0,'cut'),undefined);
+  assert.equal(lens.drops.length,0);
+});
+
+test('beads keep sliding after a flick, with the same throw at 30 and 120 fps',()=>{
+  function throwAt(fps) {
+    const {lens,frame}=turnLens();
+    lens.sheet=null;
+    lens.drops.length=0;
+    lens.scatter(.7,.55,0,1,0,true);
+    const bead=lens.drops[0];
+    for(let i=1;i<=fps/10;i++) frame(.15+i/fps,4*i/fps);
+    const atStop=bead.x;
+    for(let i=1;i<=fps/5;i++) frame(.25+i/fps,.4);
+    assert.ok(atStop<.68 && bead.x<atStop-.015);
+    return bead.x;
+  }
+  assert.ok(Math.abs(throwAt(30)-throwAt(120))<.001);
+});
