@@ -5,7 +5,7 @@ import { encodeBodyPacket } from '../body-packet.mjs';
 import { command } from '../net.mjs';
 import { WireWatch, wireRow, wireSummary } from '../wire.mjs';
 
-function setup(t, onState = () => true) {
+function setup(t, onState = () => true, options) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const sent = [], peers = [];
   const socket = { readyState: 1, send: s => sent.push(JSON.parse(s)) };
@@ -22,7 +22,7 @@ function setup(t, onState = () => true) {
       return dc;
     }
   }
-  const lane = movementChannel(socket, onState, Peer);
+  const lane = movementChannel(socket, onState, Peer, options);
   t.after(() => lane.close());
   return { lane, peers, socket, sent, tick: ms => t.mock.timers.tick(ms) };
 }
@@ -80,6 +80,38 @@ test('a spectator denial waits for a seat, unsupported browsers never signal', t
   unsupported.start(true);
   assert.equal(unsupported.status().rtcState, 'unsupported');
   assert.equal(sent.length, 2);
+});
+
+test('an artwork with no UDP path stops after the first ICE timeout', async t => {
+  const { lane, sent, tick, peers } = setup(t, undefined, { singleProbe: true });
+  lane.start(true);
+  await lane.offer('one', 1);
+  tick(15000);
+  lane.waitForSeat();
+  lane.start(true);
+  lane.networkChanged();
+  tick(180000);
+  assert.equal(lane.status().rtcState, 'fallback');
+  assert.equal(lane.status().rtcReason, 'timeout');
+  assert.equal(peers[0].closed, true);
+  assert.equal(sent.filter(m => m.type === 'movement-open').length, 1);
+});
+
+test('an artwork retries signaling and recovers a previously working UDP path', async t => {
+  const { lane, peers, tick } = setup(t, undefined, { singleProbe: true });
+  lane.start(false);
+  lane.unavailable(1, 'not-ready');
+  lane.start(true);
+  await lane.offer('two', 2);
+  peers[0].connect();
+  assert.equal(lane.status().rtcReason, undefined);
+  peers[0].iceConnectionState = 'failed';
+  peers[0].oniceconnectionstatechange();
+  tick(3000);
+  await lane.offer('three', 3);
+  peers[1].connect();
+  assert.equal(lane.status().rtcOpens, 2);
+  assert.equal(lane.status().rtcReason, 'ice-failed');
 });
 
 test('late signaling and callbacks cannot affect the replacement peer', async t => {

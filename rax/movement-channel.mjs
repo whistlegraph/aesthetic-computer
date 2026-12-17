@@ -19,10 +19,13 @@ export function compactCommand({ buttons, use, drop, duck, bike, fire, chalk, ..
   if (chalk) c.chalk = chalk;
   return c;
 }
-export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnection, Socket = globalThis.WebSocket) {
+export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnection, { Socket = globalThis.WebSocket, singleProbe = false } = {}) {
   let peer, channel, timer, disconnected, previous, previousEpoch, previousRoom;
   let state = 'idle', reason, attempt = 0, failures = 0, opens = 0, seated = false;
   const counts = { sent: 0, received: 0, repairs: 0, backupSent: 0, backupReceived: 0, packedIn: 0 };
+  // A proxied artwork may have no UDP route. A seat change on the same
+  // socket cannot fix that. Retry signaling errors and previously open paths.
+  const unreachable = () => singleProbe && !opens && (reason === 'timeout' || reason === 'ice-failed');
   const standby = movementStandby(socket, (packet, ws) => {
     if (packet.movementAck !== undefined) receipt(packet, ws);
     else if (onState(packet, 'backup')) counts.backupReceived++;
@@ -48,7 +51,7 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
   // negotiation when a network returns, even after the timed retries ran out.
   function networkChanged() {
     const now = performance.now();
-    if (!seated || !Peer || !['retry', 'fallback'].includes(state) ||
+    if (unreachable() || !seated || !Peer || !['retry', 'fallback'].includes(state) ||
         now - lastTry < 3000 || now - lastChange < 60000) return;
     lastChange = now;
     failures = 0;
@@ -79,7 +82,7 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
     reason = why;
     standby.start(recoveryEpoch, true);
     if (socket.readyState !== 1) return close();
-    if (why === 'ineligible' || failures >= RETRY_MS.length) {
+    if (unreachable() || why === 'ineligible' || failures >= RETRY_MS.length) {
       state = 'fallback';
       return;
     }
@@ -98,6 +101,14 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
   return {
     ticket: standby.ticket,
     networkChanged,
+    waitForSeat() {
+      if (state === 'closed') return;
+      seated = false;
+      recoveryEpoch = 0;
+      standby.start(0);
+      release();
+      state = 'idle';
+    },
     start(isSeated, epoch = 0) {
       if (state === 'closed') return;
       recoveryEpoch = isSeated ? epoch : 0;
@@ -105,6 +116,7 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
       resetPath();
       const promoted = isSeated && !seated;
       seated = isSeated;
+      if (unreachable()) { state = 'fallback'; return; }
       if (state === 'idle' || (promoted && (state === 'fallback' || state === 'retry'))) {
         clearTimeout(timer);
         failures = 0;
@@ -149,7 +161,8 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
             if (channel !== dc || state === 'open') return;
             clearTimeout(timer);
             state = 'open';
-            if (reason === 'ineligible') reason = undefined; // (refused before the seat came, not a failure of the lane; a real one, why it last dropped, stays)
+            // Readiness can race sign-in. Keep only actual channel failures.
+            if (reason === 'ineligible' || reason === 'not-ready') reason = undefined;
             opens++;
             // A flapping connection must not reset its own retry budget.
             timer = setTimeout(() => { failures = 0; }, 30000);

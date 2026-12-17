@@ -18,9 +18,9 @@ try {
     const path = url.pathname;
     if (path === '/seed') return route.fulfill({contentType:'text/html', body:'<title>Entry fixture</title>'});
     if (path === '/client.mjs') return route.fulfill({contentType:'text/javascript', body:`
-      import { ff1Player } from './pair-desk.mjs';
+      import { ff1Player, ff1Artwork } from './pair-desk.mjs';
       import './account.mjs';
-      window.result = { ff1Player, entry: window.initialEntry, callback: window.checked };
+      window.result = { ff1Player, ff1Artwork, entry: window.initialEntry, callback: window.checked };
     `});
     if (path === '/auth0.js') return route.fulfill({contentType:'text/javascript', body:`
       window.auth0 = { Auth0Client: class {
@@ -52,6 +52,7 @@ try {
     await page.waitForFunction(() => window.result);
     const result = await page.evaluate(() => window.result);
     assert.equal(result.ff1Player, true);
+    assert.equal(result.ff1Artwork, true);
     const entry = new URL(result.entry, origin);
     assert.equal(entry.searchParams.get('console'), 'ff1');
     assert(entry.searchParams.has('gl'));
@@ -77,6 +78,7 @@ try {
     const prompt = page.locator('iframe[name=rax-prompt]');
     if (warm) await prompt.waitFor({state:'attached'});
     assert.equal(await prompt.count(), Number(warm), path);
+    assert.equal(await page.evaluate(() => window.result.ff1Artwork), false, path);
   }
   await page.addInitScript(() => { window.raxSteam = true; });
   await page.goto(origin + '/');

@@ -21,7 +21,7 @@ async function connect(t, Socket = null) {
     async setLocalDescription(data) { this.localDescription = data; }
     close() {}
   }
-  const lane = movementChannel(socket, p => states.push(p), Peer, Socket);
+  const lane = movementChannel(socket, p => states.push(p), Peer, { Socket });
   t.after(() => lane.close());
   lane.start(true, 1);
   await lane.offer('test', 1);

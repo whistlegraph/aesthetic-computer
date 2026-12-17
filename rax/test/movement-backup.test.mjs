@@ -165,7 +165,7 @@ test('standby strips private URLs, waits for a matching ticket, and cancels stal
 test('disabled or older servers and spectators never request a standby', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const primary = { readyState: 1, send: () => assert.fail('unexpected signaling') };
-  const lane = movementChannel(primary, () => false, null, WebSocket);
+  const lane = movementChannel(primary, () => false, null, { Socket: WebSocket });
   lane.start(true);
   t.mock.timers.tick(60000);
   lane.start(false, 1);

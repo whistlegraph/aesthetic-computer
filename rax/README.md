@@ -669,6 +669,10 @@ The browser retries after 3, 8, 20 and 60 seconds. An online or connection
 change can restart negotiation after the retries run out. Thirty seconds of
 stable service restores the retry budget. Each attempt has its own number so
 late offers and answers cannot reopen a peer.
+The browser waits for a seat or a signed-in drone before asking for a
+channel. FF1 artwork tries ICE once on a new socket if UDP is unreachable
+through its proxy. Native FF1 Chromium and channels that have previously
+opened keep the normal retries.
 
 The game socket and UDP send sequence-numbered commands independently.
 Datagrams repeat the preceding batch when it fits within 1,200 bytes and
@@ -699,6 +703,7 @@ bytes. Two other players in `origin` take 87 bytes before transport overhead.
 Older peers use JSON. If any field falls outside the binary format, that
 tick uses JSON too. Inputs, corrections and snapshots keep their JSON format.
 
+Run `node rax/test/movement-eligibility-browser.mjs` to check sign-in, drone access and FF1 fallback.
 Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link
 playtest or `node rax/test/movement-backup-browser.mjs` to stall both
 directions of the game socket with UDP unavailable. Set

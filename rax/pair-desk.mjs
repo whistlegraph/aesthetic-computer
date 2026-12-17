@@ -48,9 +48,10 @@ export function createPairDesk() {
 // Standalone FF1 Chromium identifies its kiosk in the UA on every navigation,
 // including sign-in returns and split-screen frames. Older artwork runs embedded.
 const consoleFlag = new URLSearchParams(globalThis.location?.search).get('console');
-export const ff1Player = consoleFlag !== '0' && (consoleFlag === 'ff1'
-  || /\bRaxFF1\/\d+\b/.test(globalThis.navigator?.userAgent || '')
+const nativeFF1 = /\bRaxFF1\/\d+\b/.test(globalThis.navigator?.userAgent || '');
+export const ff1Player = consoleFlag !== '0' && (consoleFlag === 'ff1' || nativeFF1
   || Array.from(globalThis.location?.ancestorOrigins || []).includes('http://127.0.0.1:8080'));
+export const ff1Artwork = ff1Player && !nativeFF1;
 const secondFrame = ff1Player ? window.frameElement?.closest('iframe[data-rax-second-pad]') : null;
 // 🧵 A view in a process of its own (2026-12-06, @jeffrey: "we can keep 4 player splitscreen at 144fps"). Views that share an address share one thread, and take turns on it: four of them drew 58 frames a second on a machine where each alone drew 143. A view loaded from an address of its own (p2.rax.ac, p3, p4: `viewOrigin`) is given its own process by the browser, and so its own thread; measured, four such drew 136 each. It cannot read the first view's window, so what the views share (`tvWindow`) is said between them in messages (`shared`, below), and it draws its own canvas where the first view used to draw for it.
 const viewQuery = new URLSearchParams(globalThis.location?.search);

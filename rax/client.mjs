@@ -117,7 +117,7 @@ import { prepareReleaseVoice } from './release-voice.mjs';
 import { ReleaseFollower, RejoinStatus, WorldCues } from './release-follow.mjs';
 import { releaseNotice as initialNotice } from './release-notice.mjs';
 import { signalStrength, SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
-import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
+import { createPairDesk, ff1Player, ff1Artwork, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -3771,7 +3771,7 @@ function connect(adopt = null) {
     predictionLane = source;
     if (source === 'udp') wire.datagram('fix', state.tick);
     return true;
-  });
+  }, globalThis.RTCPeerConnection, { singleProbe: ff1Artwork });
   socket.onclose = socket.onerror = null;
   // The door was open: hear what the room said while it waited, then hand
   // in the passage (after this function has set the socket's ears).
@@ -3801,7 +3801,8 @@ function connect(adopt = null) {
       predictionTick = -1;
       bowlCorrection = null;
       prediction = null;
-      lane.start(data.seat >= 0, data.movementRecovery === 1 ? movementEpoch : 0);
+      if (data.seat >= 0) lane.start(true, data.movementRecovery === 1 ? movementEpoch : 0);
+      else lane.waitForSeat();
     }
     if (data.type==='training-reply') {
       if (data.message === 'Training started' && wristTab === 'train') stowDeck();
@@ -4119,6 +4120,9 @@ function connect(adopt = null) {
       setMicIdentity(data.self);
       selfMember = data.self ? {...data.self} : null;
       if (selfMember) delete selfMember.micGrant;
+      // Only a ready member gets self. A signed-in drone can use movement
+      // without a seat. Anonymous watchers and the TV camera never need it.
+      if (movementEpoch && selfMember?.seat < 0 && selfMember.handle) lane.start(false);
       if (seat >= 0 && selfMember?.handle) arrive(selfMember.handle);
       if (selfMember?.canTakeBody) joiningUntil = 0; // 🪞 its body walks on another screen: this one looks on, it is not waiting for a seat (so a drone brought to the next room flies on at once)
     }
