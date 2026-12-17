@@ -49,9 +49,19 @@ try {
   presenting = false;
   await page.waitForFunction(id => raxDebug().lock === id, gun.id);
   assert.equal(gun.rackAt,null);
+  // Keep the two targets stationary while the browser steps through the HUD.
+  match.stepHeads = () => {};
   const head = {...match.skyArrival(), x:gun.x, y:rider.y+.4, z:gun.z+6,
     speed:0, pace:0, born:match.tick-120, yaw:180, kind:'head'};
   match.heads.push(head);
+  await page.waitForFunction(id => raxDebug().lock === id,'head:'+head.id);
+  const second = {...head, id:match.skyArrival().id, x:head.x+2};
+  match.heads.push(second);
+  await page.evaluate(() => window.raxStatsPanel(true));
+  await page.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions?.some(r => r.id === 'target-navigation'));
+  await page.keyboard.press(']');
+  await page.waitForFunction(id => raxDebug().lock === id,'head:'+second.id);
+  await page.keyboard.press('[');
   await page.waitForFunction(id => raxDebug().lock === id,'head:'+head.id);
   gun.holder = seat;
   gun.ammo = 0;

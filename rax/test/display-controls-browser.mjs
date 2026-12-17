@@ -56,6 +56,10 @@ try {
   await aim();
   await press(5);
   await docked();
+  await press(15);
+  await page.keyboard.press('[');
+  assert.equal(await page.evaluate(() => raxDebug().dock?.id), 'panel:car-pad');
+  assert.equal(await page.evaluate(() => raxDebug().lock), null);
   await press(10);
   await zoom(2);
   await press(10);

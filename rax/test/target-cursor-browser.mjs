@@ -8,7 +8,7 @@ import { CAR_PAD, CAR_Z } from '../elevator.mjs';
 import { kioskPlan } from '../kiosks-plan.mjs';
 
 const token = 'b'.repeat(64);
-const app = createRaxServer({ guests: true, builderToken: token, listHandles: async () => [] });
+const app = createRaxServer({ oneRoom:false, guests: true, builderToken: token, listHandles: async () => [] });
 await app.ready;
 await app.store.commit({ room: 'lobby', objectId: 'poker', item: 'poke', owner: 'fixture', baseVersion: -1, x: 6, z: -2 },
   { name: 'poker', boxes: [{ x: 0, y: 0.2, z: 0, w: 0.2, h: 0.4, d: 0.2, color: 0xff44dd }] });
@@ -96,6 +96,9 @@ try {
   await button(5);
   await page.waitForFunction(id => raxDebug().dock?.id === id && raxDebug().dock.t === 1, 'panel:' + kiosk.id);
   assert.equal((await sample()).lock, null);
+  await button(15);
+  await page.keyboard.press('[');
+  assert.equal((await sample()).dock.id, 'panel:' + kiosk.id, 'display focus stays put');
   await exerciseCursor(true);
   await touch('touchStart', [left]);
   await touch('touchStart', [left, right]);
@@ -154,12 +157,9 @@ try {
   const cube = app.store.get('lobby', 'cube');
   await aim('cube', cube.x, cube.z + 2.5, 180);
   await button(5);
-  await page.waitForFunction(() => raxDebug().lock === 'cube');
-  await exerciseCursor(false, { x: 1, y: 1 });
-  for (let n = 0; n < 12 && !(await sample()).dock; n++) await button(15);
-  await page.waitForFunction(() => !!raxDebug().dock && !raxDebug().lock);
-  await button(5);
-  await page.waitForFunction(() => !raxDebug().dock && !raxDebug().lock);
+  await page.keyboard.press(']');
+  assert.equal((await sample()).lock, null, 'a cube has no combat lock');
+  assert.ok(!(await sample()).dock, 'cycling cannot enter a screen');
 
   await aim('screen:lobby-bop', -5, 4.6, 270);
   await button(5);

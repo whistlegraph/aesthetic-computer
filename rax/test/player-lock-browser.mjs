@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import WebSocket from 'ws';
+import { houseSmg } from '../armory.mjs';
 import { createRaxServer } from '../server.mjs';
 import { bowlMirror, GLASS_STANDS } from '../glass.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
@@ -68,6 +69,7 @@ try {
     const msg = JSON.parse(payload);
     if (msg.type === 'welcome') peerSeat = msg.seat;
   });
+  peer.on('open', () => peer.send(JSON.stringify({type:'identity'})));
   while (peerSeat === undefined) await once(peer, 'message');
   assert(peerSeat >= 0 && peerSeat !== localSeat);
   const body = match.seats[localSeat].player, other = match.seats[peerSeat].player;
@@ -75,11 +77,20 @@ try {
   Object.assign(other, { x: body.x + Math.sin(rad) * 2, z: body.z + Math.cos(rad) * 2, y: body.y, vx: 0, vz: 0 });
   const id = 'seat:' + peerSeat;
   await caps(true);
-  // The nearest-thing lock may start on a nearer object; ] steps round to the body.
-  for (let i = 0; i < 40 && await page.evaluate(() => raxDebug().lock) !== id; i++) {
-    await page.keyboard.press(']');
-    await page.waitForTimeout(60);
-  }
+  await page.waitForFunction(i=>window.wingSnapshot?.players[i]?.alive, peerSeat);
+  assert.equal(await page.evaluate(() => raxDebug().lock), null, 'empty hands cannot hunt a player');
+  // The default bare bowl has no rack.
+  match.setObjects([...match.tapeObjects, houseSmg({id:'test-gun',x:8,z:8})]);
+  const gun = match.items.get('test-gun');
+  gun.holder = localSeat;
+  await page.waitForFunction(id => raxDebug().lock === id, id);
+  await page.keyboard.press(']');
+  assert.equal(await page.evaluate(() => raxDebug().lock), id, 'ordinary objects are outside the cycle');
+  Object.assign(gun, {holder:-1,x:8,y:1,z:8});
+  gun.cool[localSeat] = match.tick+600;
+  await page.waitForFunction(() => !raxDebug().holding && !raxDebug().lock);
+  gun.holder = localSeat;
+  await page.waitForFunction(id => raxDebug().lock === id, id);
   assert.equal(await page.evaluate(() => raxDebug().lock), id);
   assert.notEqual(await page.evaluate(() => raxDebug().lock), 'seat:' + localSeat);
   peer.close();

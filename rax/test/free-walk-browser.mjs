@@ -131,12 +131,12 @@ try {
   await tap(3);
   await page.waitForFunction(() => raxDebug().third);
 
-  // An empty-handed lock keeps third-person free movement while the camera follows the target.
+  // A nearby bag cannot take over the camera while walking empty-handed.
   await stand(4, -6);
   await tap(5);
-  await page.waitForFunction(() => raxDebug().lock === 'house-wings-stage');
+  assert.equal(await page.evaluate(()=>raxDebug().lock), null);
   assert.equal(await page.evaluate(() => raxDebug().third), true);
-  await move(.75, 0, -90, true, true);
+  await move(.75, 0, -90, true);
   await tap(5);
   await page.waitForFunction(() => !raxDebug().lock);
 

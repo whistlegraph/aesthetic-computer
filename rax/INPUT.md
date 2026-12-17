@@ -127,7 +127,7 @@ Claim format: `Rax IO Decree '26: Pad + Keys + Glass + Feel`.
 
 - A body is a player on foot.
 - A drone is the eye of a person who has no body in the room.
-- A lock holds the eye on one object.
+- A lock tracks a combat target. Focus a screen directly to use it. Screens and ordinary objects stay outside the target cycle.
 - The lens is the zoom. A closed lens is the largest zoom.
 - A tap is a press that ends before the hold time.
 - A hold is a press that continues for the hold time. A meter shows its progress.
@@ -184,11 +184,11 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
+| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. Tap B to release a lock. With empty hands, aim at your build, hold RB and hold B for 600 ms to remove it. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
 | X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
-| RB | 5 | focus | press | Tap to enter an aimed display in a body or to leave a display. Otherwise toggle watch (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
+| RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Serve RAX BALL at the ready R stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
@@ -198,7 +198,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | DUP | 12 | dup | press | Opens Train in drone mode over the bowl. |
 | DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
 | DLEFT | 14 | dleft | press | With a lock, select the previous target. Otherwise board a nearby vehicle or step off. |
-| DRIGHT | 15 | dright | press | Open the wrist’s `$` tab. With a lock: next object. |
+| DRIGHT | 15 | dright | press | Open the wrist’s `$` tab. With a lock, select the next combat target. |
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 
 Sticks:
@@ -287,7 +287,6 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | X, carrying gear or riding a board | drop once | no repeat | — |
 | B, on foot without a lock | toggle duck | sit while still | 550 ms |
 | B, on a skateboard | — | duck until release | — |
-| B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
 | RB | enter or leave a display, otherwise toggle auto-lock | lock on to the nearest enemy | 180 ms |
 | START, standalone | toggle wrist history | go to the prompt | `HOLD_MS.leave` |
 | Y | ride a nearby vehicle, step off, or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
@@ -303,14 +302,14 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
 | RAX BALL | At the R stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | The TV title stays open for sign-in. |
-| Drone | X enters an aimed display. Outside a display tap RB for auto-lock or hold RB to target an enemy. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Hold Y and push the left stick up or down to zoom the drone lens. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
+| Drone | Press X to enter or leave a display. Point at a nearby drone and press B to warp to it. From open space, B takes you home. RT boosts forward. Boost into a balloon to pop it. Hold Y and push the left stick to zoom. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Duck on the crown to hang underneath again. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. Tap Y or DLEFT to get off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
 | wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
 | Wrist | Left stick points. Right stick walks. LT zooms at the pointer. A or RT pushes. B leaves. Map shows your heading and distance to the roof edge. The $ tab restores builds. |
-| Screen (gone into) | Left stick looks around. In Bell Garden it walks the character instead. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. DLEFT and DRIGHT step between screens. On the tabletop radio, DUP and DDOWN select a station and A or RT tunes it. |
+| Screen (gone into) | Left stick looks around. In Bell Garden it walks the character instead. Right stick moves the pointer. RT or A presses. L3 is a 2x zoom. B or RB leaves. On the tabletop radio, DUP and DDOWN select a station and A or RT tunes it. |
 | Build ring | Right stick points. A adds a choice. B undoes. X submits the choices. |
 | Chalk mode | RT held draws. X builds. B cancels. |
 | Flat scheme (`bop`) | Left stick left and right walks. A or stick up jumps. Stick down ducks. |
@@ -341,14 +340,14 @@ returns to swimming. Only Checkout uploads the frame.
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump off a skateboard or jump on foot. Held in the air: climb a ledge. On a bike: go up. |
-| Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. Only a drone can left-click to watch the nearest target. Click again to release. |
+| Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. |
 | Middle mouse button | press | Toggle tracking as a drone or with a gun. Empty-handed clicks leave tracking unchanged. It does not fire. |
 | Free mouse look control | Drag or double-click | Drag the mint brackets (the crosshair with a gun) to choose a spot. Double-click anywhere in the world to face that spot and resume mouse-look. |
 | Right mouse button | hold | Close the lens. |
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |
 | Wheel, third person | analog | Move the camera in and out. |
-| Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. Drone pilots can also use either the left or middle mouse button. The HUD calls it a watch with no gun in hand and a hunt with one. With the mouse free, a click off a target releases the lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
+| Caps Lock | on / off | Track the nearest eligible combat target. With a gun, you can target enemies and other players. In Flying Heads, you can also track enemies with empty hands or find your raised gun between waves. Office fights and drone training allow their active enemies. Turn Caps Lock off to release. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | X, item in hand | press | Drop the item. Hold Use and press X to throw it. |
 | X, riding with empty hands | press | Drop the board. |
@@ -364,8 +363,8 @@ returns to swimming. Only Checkout uploads the frame.
 | T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
 | /wave, /cheer, /point, /clap, /tap | chat | An emote: the body does it with its arms, and everyone in the room sees it. /point points where you look; /tap taps the shoulder of someone just in front of you. Nothing is said in chat. |
 | Tab, `$` | press | With a lock on, Tab releases it and stops tracking. With a gun in hand and no lock, Tab hunts: it tracks the nearest target. Otherwise Tab raises or lowers the wrist on its last page (R always does). `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
-| Delete, Backspace | press | Remove the object that the lock or the aim is on. |
-| `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
+| Delete, Backspace | press | Aim at a build and press twice to remove it. |
+| `[`, `]` | press | Standalone: change the density. With a lock, select the previous or next combat target. |
 | `?` (Shift + `/`) | press | Show or hide the full list of keys. |
 | Backquote | press | Toggle the debug layer. |
 | Shift+P | press | Toggle world glass on WebGPU. It starts on, smoothing jagged edges and softening peripheral detail. The HUD stays sharp. |
@@ -378,7 +377,7 @@ returns to swimming. Only Checkout uploads the frame.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - On foot, scroll back from 2.5× aim through 1× to raise your watch. Pull slowly to hold a takeoff drawing on the watch face. Keep pulling to launch, or scroll forward through docking into aim. Pause near 1× to settle in first person. Pause at the midpoint of the wrist flight and it eases the rest of the way in the direction you scrolled. Elsewhere it holds its pose, with the propellers idling once unfolded. The meter reads wrist distance to the left and zoom to the right. The wristband’s blip points toward the drone, with an up or down chevron for elevation. The drawings sound a rising chord on takeoff and the same chord in reverse on return.
 - As a free drone, scroll in to scan and out to widen the lens.
-- As a drone: E is fast, Caps Lock targets, F enters a screen or fills the window, B warps to the drone under the reticle or goes home from open space.
+- As a drone: E is fast, F enters a screen or fills the window, B warps to the drone under the reticle or goes home from open space.
 - After a death the body respawns automatically. The wrist then plays the last few seconds with game audio and a close-up of the impact. Tap the film to pause or play, drag to scratch, or seek on the bottom rail. Escape closes the wrist.
 - NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
 
@@ -423,7 +422,7 @@ The bowl starts in first person without a wrist. On the home stage, the camera e
 | One finger, drag | analog | Turn and tilt, including while reading the wrist. |
 | Tap on the ground | tap | Walk to that place. |
 | Tap on a loose gun or a free bike | tap | Walk to it and take it. |
-| Tap on a drone or enemy | tap | Lock on and follow it. An equipped gun fires once. |
+| Tap an eligible combat target | tap | Lock on and follow it. An equipped gun fires once. |
 | Tap in the air or far off, gun in hand | tap | Turn to that place and fire. |
 | One finger, hold still | hold (`HOLD_MS`) | Run toward the ground under the finger. Slide the finger to steer. Release to stop. |
 | Two fingers, pinch | analog | Apart: move the camera nearer. At the nearest, go into first person. Together: move the camera back out. In first person, apart closes the lens. |
@@ -444,7 +443,7 @@ The bowl starts in first person without a wrist. On the home stage, the camera e
 | Finger on the gun card | press, hold | Fire. |
 | Tap on the ground | tap | Walk to that place. |
 | Tap on a loose gun | tap | Walk to it and take it. |
-| Tap on a drone or enemy | tap | Lock on and follow it. An equipped gun fires once. |
+| Tap an eligible combat target | tap | Lock on and follow it. An equipped gun fires once. |
 | Finger on a screen | hold | Touch that screen. |
 | Device motion | analog | Turn the eye (gyro). |
 | Lower right | press, hold | Use the iPhone and iPad controls above. |
@@ -487,7 +486,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 - The pitch has no boost.
 - These rates are one table, `LOOK` in controller.mjs. Uni's cockpit reads the same table, so the ship and the body turn alike.
 - Rax has no invert-Y and no sensitivity setting (section 11).
-- Rax has no `aim assist` (section 11). A lock is a different thing: it holds the eye on an object.
+- Rax has no `aim assist` (section 11). A lock tracks a selected combat target.
 
 ### 8.3 Pace
 
@@ -549,7 +548,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
 | Hold R or LB to open the wrist | 520 ms | controller.mjs | `wrist: 520` |
-| Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
+| RB + hold B to remove | 600 ms | controller.mjs | `remove: 600` |
 | Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
 | Hold Y for a drone | 700 ms | controller.mjs | `drone: 700` |
 | VIEW double-tap window | 300 ms | controller.mjs | `VIEW_DOUBLE_MS = 300` |
@@ -578,7 +577,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
   - Pad: the left stick moves, the right stick looks, LT aims, RT fires, A jumps.
   - Keys: W A S D moves, Space jumps, hold Alt to walk or C to duck, Escape goes back.
   - Mouse: the mouse looks, the left button fires, the right button aims.
-- R2. X drops once per press. Holding B to remove an object fills the central meter. Holding START fills its upper-left badge and plays a left-panned ding when the prompt opens.
+- R2. X drops once per press. Holding RB and B to remove your build fills the central meter. Holding START fills its upper-left badge and plays a left-panned ding when the prompt opens.
 - R3. Each binding that a legend shows MUST be read by code. Each binding that code reads MUST be in this file.
 - R4. An analog control MUST stay analog. LT gives a zoom in proportion. The left stick gives a pace in proportion.
 - R5. A tap and a hold of one button MUST NOT have opposite results. The hold is the stronger form of the tap, or the tap does nothing.

@@ -832,7 +832,7 @@ function droneBack(mix) {
   return { x: freecam.x - d.x * boom + off('x'), y: freecam.y < 0 ? Math.min(-0.2, y) : Math.max(0.2, y), z: freecam.z - d.z * boom + off('z') };
 }
 function droneAt(d, now) {
-  const k = Math.min(1, (now - d.at) / 110), f = d.from;
+  const k = clamp((now - d.at) / 110, 0, 1), f = d.from;
   if (!f) return d;
   let turn = d.yaw - f.yaw;
   turn -= Math.round(turn / 360) * 360;
@@ -1931,12 +1931,14 @@ function stepWarp(now) {
     let to = DRONE_HOME;
     if (warp.peerId) {
       const peer = drones.get(warp.peerId.slice(4));
-      if (!peer || peer.room !== room || now - peer.at >= 1500 || padTargetDistance(warp.peerId) === null) {
+      if (!peer || peer.room !== room || now - peer.at >= 1500 || reachableActorDistance(warp.peerId, peer) === null) {
         warpMessage('Drone is no longer in reach.');
         warp = null;
         return 0;
       }
-      const pose = droneAt(peer, now);
+      // Check and land at the same reported pose. Visual interpolation
+      // can trail the peer by several frames during the warp.
+      const pose = peer;
       const obstacles = [...droneObstacles(), ...(snapshot?.players || []).filter(p => p?.alive).map(bodyBox),
         ...[...drones.values()].filter(d => d.id !== peer.id && now - d.at < 1500).map(d => watcherBox(droneAt(d, now)))];
       to = peerWarpPose(pose, obstacles, DRONE_R);
@@ -2146,7 +2148,7 @@ let padLockMode = false, lockFought = false; // (lockFought: this lock mode has 
 try { padLockMode = localStorage.getItem('rax:pad-lock') === 'on'; } catch {}
 let clickLockMode = false; // 🖱️ (clickTrack, below: Caps Lock's mode, turned on by a click)
 const keyTracking = () => keyboardLockEnabled || clickLockMode;
-const autoLocking = () => !guestInBowl() && ((keyTracking() && !padRemembered && pointerSource !== 'touch') || (padLockMode && padRemembered));
+const autoLocking = () => canHunt() && ((keyTracking() && !padRemembered && pointerSource !== 'touch') || (padLockMode && padRemembered));
 try { keyboardLockEnabled = localStorage.getItem('rax:caps-lock') === 'on'; } catch {}
 function readCapsLock(event) {
   if (guestInBowl()) return;
@@ -2164,7 +2166,7 @@ function readCapsLock(event) {
   if (!enabled) clickLockMode = false;
   if (!enabled && lockOn?.keyboard) selectTarget(null);
   // ⇪ Turned on, it snaps at once to the nearest, whatever was locked by hand before (2026-12-03, @jeffrey: "caps lock when u enter lock on mode should snap to nearest lock on / and always be available").
-  if (enabled && event.code === 'CapsLock' && !typing() && !keyPanel()) {
+  if (enabled && !dock && event.code === 'CapsLock' && !typing() && !keyPanel()) {
     capsHeldUntil = 0;
     const nearest = nearestSelectable();
     if (!nearest && lockOn) selectTarget(null);
@@ -2172,8 +2174,9 @@ function readCapsLock(event) {
   }
 }
 for (const type of ['keydown', 'keyup']) window.addEventListener(type, readCapsLock, true);
-// Drone clicks toggle tracking without changing the keyboard's saved state.
+// Gun tracking leaves the keyboard’s saved state alone.
 function clickTrack() {
+  if (!canHunt() && !keyTracking()) return;
   useControls('mouse');
   capsHeldUntil = 0;
   if (keyTracking()) return void stopTracking();
@@ -2229,7 +2232,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   });
   if (bowlMirrorHere()) add(bowlMirror.id, bowlMirror.name, bowlMirror, bowlMirror.box);
   // 🧍 Every other body in the room, to a drone and to a body alike (2026-12-12, @jeffrey: "make sure players can be locked on by other players").
-  // A drone's nearest-thing lock prefers them (peer); a body's ranks them by distance with the rest (body).
+  // Keep hit detection independent of whether the local player can lock on.
   {
     const own = seat < 0 ? ownBodySeat() : seat;
     (snapshot?.players || []).forEach((body, i) => {
@@ -2265,7 +2268,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
     const at={x,y,z,kind, ...creatures.motion(id), ...(kind==='practice-drone' && {droneScale:1.4,yaw,lostFans}), ...(collider && {collider})};
     add('head:'+id,name || kind || 'head',at,collider?.box || actorBox(at,headRadius(kind,stage)));
   }
-  // 🤖 The lab's bays (world.mjs LAB_BAYS), from in the lab: locked on to, they say whose they are and, to its builders, how to build there.
+  // Lab bays keep their building prompts when aimed at.
   if (room === HOME_ROOM && platformSlab() && player && inLab(player)) for (const b of LAB_BAYS) {
     const box = { xMin: b.x - b.w / 2, xMax: b.x + b.w / 2, yMin: LAB.floor, yMax: LAB.floor + 0.5, zMin: b.z - b.d / 2, zMax: b.z + b.d / 2 };
     aimTargets.set('bay:' + b.k, { id: 'bay:' + b.k, aimTarget: true, bay: b.k, bayOwner: b.owner, geometry: { name: `bay ${b.k + 1}${b.owner ? ` · @${b.owner}` : ''}` }, x: b.x, y: LAB.floor + 0.25, z: b.z, box });
@@ -2350,13 +2353,34 @@ const panelBox = (p) => {
 const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, version: 0, owner: null, geometry: { name: p.label }, box: panelBox(p) });
 // 🔭 Things that stand in the rooms around (another block, a floor of the tower): where each is in this room's metres, as last aimed at.
 const farThings = new Map();
+// Looking at something never makes it a combat target. In Flying Heads
+// the elevator offers your gun before the first enemy arrives.
+function canHunt() {
+  return seat >= 0 && player?.alive && (heldKind() === 'shoot' ||
+    snapshot?.stageScheme === 'flying-heads' || snapshot?.training?.seat === seat || officeFists());
+}
+function canTarget(id) {
+  if (!id || !canHunt()) return false;
+  const actor = aimTargets.get(id);
+  if (actor) return enemyTarget(id) || (!!actor.body && heldKind() === 'shoot');
+  if (snapshot?.stageScheme !== 'flying-heads' || holding() || combatLockPending()) return false;
+  const item = snapshot.items?.find(it => it.id === id);
+  return item?.kind === 'shoot' && item.stageSlot === seat && pickupAvailable(item);
+}
 function selectables() {
-  return [...aimTargets.keys(), ...objects.map((o) => o.id), ...walls.map((w) => `wall:${w.code}`), ...screens.map((s) => `screen:${s.id}`), ...panels.list.filter((p) => !p.hidden && p.label).map((p) => `panel:${p.id}`)];
+  if (!canHunt()) return [];
+  const ids = [...aimTargets.keys()].filter(canTarget);
+  if (!ids.length && snapshot?.stageScheme === 'flying-heads' && !holding()) {
+    const gun = snapshot.items?.find(it => it.stageSlot === seat && canTarget(it.id));
+    if (gun) ids.push(gun.id);
+  }
+  return ids;
 }
 function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
   if (id && (guestInBowl() || crashed || wornTarget(id))) return;
-  if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
   const face = id && !trackOnly && faceOf(id);
+  if (id && !face && !canTarget(id)) return;
+  if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
   if (id || lockOn) wheelCamera = null;
   if (face && !goIn(id, face)) return;
   if (!face) dock = null;
@@ -2467,17 +2491,15 @@ function pointScreen(name) {
 let combatHoldAt = null, combatHeld = false, rbReturn = null;
 const RB_DOUBLE_TAP_MS = 150;
 function enemyTarget(id) {
-  return /^(head|bot|zombie|balloon|soldier):/.test(id) && isThreat(aimTargets.get(id)?.kind,snapshot?.training);
+  return /^(head|bot|zombie|soldier):/.test(id) && isThreat(aimTargets.get(id)?.kind,snapshot?.training);
 }
-const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
-function padTargetDistance(id) {
-  const from = seat < 0 ? freecam : player, point = spotOf(id);
-  if (!from || !point || (seat < 0 && id.startsWith('eye:') && !point.peer)) return null;
-  const aerialReach = point.peer || point.body || id.startsWith('eye:') || isSchemeDrone(point.kind);
-  if (combatRoom() && !aerialReach && !enemyTarget(id)) return null;
+function reachableActorDistance(id, point = aimTargets.get(id)) {
+  const from = seat < 0 ? freecam : player;
+  if (!from || !point) return null;
+  const aerialReach = id.startsWith('eye:') || point.body || isSchemeDrone(point.kind);
   const dx = point.x - from.x, dy = point.y - from.y, dz = point.z - from.z;
   const distance = Math.hypot(dx, dy, dz);
-  if (!distance || (!id.startsWith('balloon:') && (distance > (aerialReach ? 30 : 18) || (!aerialReach && Math.abs(dy) > 4)))) return null;
+  if (!distance || distance > (aerialReach ? 30 : 18) || (!aerialReach && Math.abs(dy) > 4)) return null;
   const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
   const slab = platformSlab();
   const obstruction = surfaceHit(from, dir, distance, solids().filter(o => o.id !== id),
@@ -2490,20 +2512,20 @@ function padTargetDistance(id) {
   if (slab && cityBoxes(half()).some(b => rayBox(from, dir, b, distance) < distance - 0.02)) return null;
   return distance;
 }
-// (🚁 With no enemy about, a drone looking on: RB locks on to it from a body as well, 2026-12-03, @jeffrey: "can rb also lock on drones … as a person".)
-function nearestEnemy(drones = false) {
-  let best = null, nearest = Infinity, drone = null, droneNear = Infinity;
-  for (const t of aimTargets.values()) {
-    const enemy = enemyTarget(t.id);
-    if (!enemy && !(drones && (t.peer || t.body || t.id.startsWith('eye:') || isSchemeDrone(t.kind)))) continue;
-    const d = enemy ? lockScore(t.id, padTargetDistance(t.id)) : padTargetDistance(t.id);
+function nearestEnemy(includePlayers = false) {
+  let best = null, nearest = Infinity, peer = null, peerDistance = Infinity;
+  for (const target of aimTargets.values()) {
+    if (!canTarget(target.id)) continue;
+    const d = lockScore(target.id, reachableActorDistance(target.id));
     if (d === null) continue;
-    if (enemy && d < nearest) { best = t; nearest = d; }
-    if (!enemy && d < droneNear) { drone = t; droneNear = d; }
+    if (enemyTarget(target.id)) {
+      if (d < nearest) { best = target; nearest = d; }
+    } else if (includePlayers && target.body && d < peerDistance) {
+      peer = target;
+      peerDistance = d;
+    }
   }
-  // A deliberate hold beside a peer still enables warp on the balloon range.
-  if (drones && drone && best?.id.startsWith('balloon:') && (drone.peer || droneNear < nearest)) return drone;
-  return best || drone;
+  return best || peer;
 }
 const aimedDisplay = () => !lockOn && focusObject && faceOf(focusObject.id);
 function pressLock() {
@@ -2593,7 +2615,7 @@ function carry(elapsed, now, turned) {
 const CAPS_SWITCH = 0.75, CAPS_HOLD_MS = 4000;
 let capsHeldUntil = 0;
 function autoLockDistance(id) {
-  if (id.startsWith('soldier:') || (seat < 0 && id.startsWith('eye:')) || aimTargets.get(id)?.peer || aimTargets.get(id)?.body) return padTargetDistance(id);
+  if (id.startsWith('soldier:') || aimTargets.get(id)?.body) return reachableActorDistance(id);
   const from = seat < 0 ? freecam : player, point = from && spotOf(id);
   if (!point) return null;
   return Math.hypot(point.x - from.x, point.y - from.y, point.z - from.z);
@@ -2623,45 +2645,25 @@ function combatLockPending() {
     (snapshot?.stageScheme === 'flying-heads' && snapshot.heads?.length > 0)
   );
 }
-function lockThreat(id) {
-  return enemyTarget(id) && !id.startsWith('balloon:');
-}
 function nearestSelectable() {
-  let best = null, peer = null, enemy = null, threatPresent = false;
-  const pending = combatLockPending();
+  let enemy = null, other = null;
   for (const id of selectables()) {
-    const target = aimTargets.get(id);
-    // Balloons are range targets. A scheme waits for its drone through every handoff and rebuild.
-    const threat = lockThreat(id);
-    if (threat) threatPresent = true;
-    if ((id.startsWith('eye:') && !target?.peer) || (!threat && (pending || isSchemeDrone(target?.kind)))) continue;
     const d = autoLockDistance(id);
     if (!Number.isFinite(d)) continue;
-    if (threat) {
+    if (enemyTarget(id)) {
       if (!enemy || d < enemy.d) enemy = { id, d };
-    } else if (target?.peer) {
-      if (!peer || d < peer.d) peer = { id, d };
-    } else if (!best || d < best.d) best = { id, d };
+    } else if (!other || d < other.d) other = { id, d };
   }
-  return enemy || (threatPresent ? null : peer || best);
+  return enemy || other;
 }
-// Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
+function cycleTargets(fromPad) {
+  const automatic = autoLocking();
+  return selectables().filter(id =>
+    !(aimTargets.get(id)?.body || (fromPad && !automatic)) || reachableActorDistance(id) !== null);
+}
 function cycleLock(dir, keyboard = false) {
-  if ((keyboard && keyTracking()) || (padLockMode && padRemembered)) capsHeldUntil = performance.now() + CAPS_HOLD_MS; // (a step by hand is kept a while before the nearest takes it back)
-  const from = player || (seat < 0 ? freecam : null);
-  const current = dock || lockOn;
-  if (!from || !current || dock?.way < 0) return;
-  // Keep a stable screen order while docked. Flying to the next face moves
-  // the eye, so its bearing order could otherwise change on the return press.
-  if (dock) {
-    const faces = selectables().filter(id => faceOf(id));
-    const at = faces.indexOf(dock.id);
-    if (at >= 0 && faces.length > 1) {
-      selectTarget(faces[(at + dir + faces.length) % faces.length], keyboard);
-      sfx.ringMove(at);
-    }
-    return;
-  }
+  if (!player || !lockOn || dock) return;
+  const from = player;
   const head = yaw;
   const bearing = (id) => {
     const p = spotOf(id);
@@ -2669,19 +2671,13 @@ function cycleLock(dir, keyboard = false) {
   };
   const fromPad = !keyboard && seat >= 0;
   const automatic = autoLocking();
-  const combatCycle = automatic && (combatLockPending() || [...aimTargets.keys()].some(lockThreat));
-  const list = selectables()
-    .filter(id => !combatCycle || lockThreat(id))
-    .filter(id => {
-      if (aimTargets.get(id)?.peer || aimTargets.get(id)?.body) return padTargetDistance(id) !== null;
-      if (automatic) return !id.startsWith('eye:') || current.id === id;
-      return !fromPad || padTargetDistance(id) !== null;
-    })
+  const list = cycleTargets(fromPad)
     .map((id) => ({ id, b: bearing(id) }))
     .filter((x) => x.b !== null)
     .sort((a, b) => a.b - b.b);
-  const at = list.findIndex((x) => x.id === current.id);
+  const at = list.findIndex((x) => x.id === lockOn.id);
   if (list.length < 2 || at < 0) return;
+  if (automatic) capsHeldUntil = performance.now() + CAPS_HOLD_MS;
   selectTarget(list[(at - dir + list.length) % list.length].id, automatic || keyboard, fromPad, automatic);
   sfx.ringMove(at);
 }
@@ -4641,7 +4637,7 @@ function railTarget() {
   if (lockOn) return lockOn.aimTarget ? aimTargets.get(lockOn.id) : null;
   let best = null, distance = Infinity;
   for (const target of aimTargets.values()) {
-    if (!enemyTarget(target.id) || target.id.startsWith('bot:')) continue;
+    if (!enemyTarget(target.id) || !canTarget(target.id) || target.id.startsWith('bot:')) continue;
     const d = Math.hypot(target.x - player.x, target.y - player.y, target.z - player.z);
     const score = target.id === railFocus ? d * 0.75 : d;
     if (score < distance) { best = target; distance = score; }
@@ -4671,7 +4667,7 @@ function tapOrder(x, y, now, pickupOnly = false) {
   tapShot = null;
   const throwable = heldKind() === 'throw';
   const actor = !pickupOnly && aimedActor(from, ray, 60, 0.992)?.target;
-  if (actor && (!actor.vehicle || seat < 0)) {
+  if (actor && canTarget(actor.id)) {
     if (actor.id.startsWith('soldier:') && officeFists()) {
       const facing = tapAngles(player, actor, 0, 0);
       yaw = (facing.yaw + 360) % 360;
@@ -5458,8 +5454,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyZ' && (e.metaKey || e.ctrlKey || e.altKey)) return;
   // The focused piece receives the other keys. Escape leaves and Tab opens the prompt.
   const inside = keyPanel();
-  const cycleGarden = inside === gardenPanel && (e.code === 'BracketLeft' || e.code === 'BracketRight');
-  if (inside && !cycleGarden && !INSIDE_KEYS.has(e.code) && !e.metaKey && !e.ctrlKey) {
+  if (inside && !INSIDE_KEYS.has(e.code) && !e.metaKey && !e.ctrlKey) {
     e.preventDefault();
     pieceKeys.set(e.code, { panel: inside, key: e.key });
     inside.key('down', e);
@@ -5624,18 +5619,12 @@ document.addEventListener('keydown', (e) => {
   }
   // 🛵 B: on or off your cabin bike (bike.mjs). Space lifts it, shift lets it sink.
   if (seat >= 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) bikeQueued = true;
-  // Locked on (F, as the pad's RB: 2026-11-08), [ and ] change it like the
-  // d-pad, and delete removes the locked object at once (the lock is the
-  // confirmation, as B on the pad).
-  // (the arrows step it too: a lock holds the eye, so they have no turning to do; gone in to a screen they move its mouse)
-  // (In at a screen the arrows are its mouse; the brackets still step.)
-  if ((lockOn || dock) && !deckOut() && !e.repeat && !typing() && (dock ? ['BracketLeft', 'BracketRight'] : ['BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight']).includes(e.code)) cycleLock(e.code === 'BracketRight' || e.code === 'ArrowRight' ? 1 : -1, true);
+  // Focused screens keep their own navigation. Only a combat lock cycles.
+  if (lockOn && !deckOut() && !e.repeat && !typing() &&
+      ['BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight'].includes(e.code))
+    cycleLock(e.code === 'BracketRight' || e.code === 'ArrowRight' ? 1 : -1, true);
   if (seat >= 0 && (e.code === 'Delete' || e.code === 'Backspace') && !e.repeat) {
-    if (lockOn && !lockOn.aimTarget && !lockOn.wall) {
-      send({ type: 'remove', objectId: lockOn.id });
-      selectTarget(null);
-      sfx.ringBack();
-    } else if (focusObject && !focusObject.wall) removeAimed();
+    if (!lockOn && focusObject && !focusObject.wall) removeAimed();
   }
   if (e.code === 'KeyX' && !e.repeat && !typing() && !chalkMode) keyXPressed = true;
   if (e.code === 'KeyC' && !e.repeat && !typing() && !chalkMode && skating()) flipQueued = true;
@@ -5685,12 +5674,11 @@ document.addEventListener('mousedown', (e) => {
     else useQueued = true;
     return;
   }
-  if (seat < 0 && locked() && e.button === 0 && clickTrackFree()) { e.preventDefault(); clickTrack(); }
 });
 document.addEventListener('mousedown', (e) => {
   if (e.button !== 1 || !(locked() || freeCursor) || wristControls() || !clickTrackFree()) return;
   e.preventDefault(); // (no autoscroll)
-  if (seat < 0 || heldKind() === 'shoot') clickTrack();
+  if (heldKind() === 'shoot') clickTrack();
 });
 document.addEventListener('mouseup', (e) => {
   if (e.button === 0 && reelPointer === 'mouse') { endReelPointer(); return; }
@@ -7551,7 +7539,21 @@ function step(now, xr) {
   // 🚶 (With the wrist up the sticks are swapped where they are read: the right walks, the left is the wrist's pointer.)
   const canLock = !guestInBowl() && !typing() && !radial.open && !wristControls();
   const lockEye = seat < 0 ? freecam : player?.alive ? player : null;
-  if (lockEye && canLock && padFocused && controller.id && !down && sheetOpen) {
+  // Start the deliberate remove chord over your own build. Looking away
+  // cancels it, even if the reticle lands on a different build.
+  const ownBuild = canLock && seat >= 0 && player?.alive && padFocused && sheetOpen &&
+    !down && !dock && !lockOn && !prompt.open && !prompt.busy && !chalkMode &&
+    !player.bike && !player.monowheel && !holding() && owner && focusObject?.owner === owner &&
+    !focusObject.wall && !focusObject.aimTarget && !focusObject.item ? focusObject.id : null;
+  const removeChord = gamepad.backHeld && gamepad.focusHeld;
+  if (removeChord && gamepad.cancel && ownBuild) {
+    holds.remove.id = ownBuild;
+    gamepad.cancel = false;
+  }
+  if (!removeChord || holds.remove.id !== ownBuild) holds.remove.id = null;
+  const removing = padHold('remove', holds.remove, !!holds.remove.id, HOLD_MS.remove);
+  if (removing.fired) send({ type: 'remove', objectId: holds.remove.id });
+  if (lockEye && canLock && padFocused && controller.id && !down && sheetOpen && !holds.remove.id) {
     if (gamepad.focus) { combatHoldAt = now; combatHeld = false; }
     if (gamepad.focusHeld && combatHoldAt !== null && now - combatHoldAt >= 180 && !dock) {
       const target = nearestEnemy(true);
@@ -7567,7 +7569,7 @@ function step(now, xr) {
       if (!combatHeld && padFocused) {
         // Aimed displays take the tap. Hold still targets an enemy. A drone uses X.
         if (dock || (seat >= 0 && aimedDisplay())) pressLock();
-        else {
+        else if (canHunt() || padLockMode) {
           padLockMode = !padLockMode;
           try { localStorage.setItem('rax:pad-lock', padLockMode ? 'on' : 'off'); } catch {}
           sfx.capsLock(padLockMode);
@@ -7599,14 +7601,12 @@ function step(now, xr) {
     if (dock) comeOut();
     else if (focusObject && faceOf(focusObject.id)) selectTarget(focusObject.id);
   }
-  if ((lockOn || dock) && (gamepad.dright || gamepad.dleft)) cycleLock(gamepad.dright ? 1 : -1); // (in at a screen too: the d-pad steps on to the next)
-  // 🅱️ Locked on, in a body: B tapped lets the lock go, and B held for HOLD_MS.remove, with the meter, removes the thing (2026-11-29: a bare press removed it, and B is crouch under most thumbs). So B acts here as it is let go. On a bike B held is the way down, so there a press lets the lock go at once and nothing is removed; nor is a wall, which is never removed. (A build of yours being made is cancelled first, below.)
+  if (lockOn && (gamepad.dright || gamepad.dleft)) cycleLock(gamepad.dright ? 1 : -1);
   {
-    const lockedOn = !!lockOn && seat >= 0 && !prompt.open && !radial.open && !prompt.busy, removable = lockedOn && !lockOn.aimTarget && !lockOn.wall && !player?.bike;
-    const h = padHold('remove', holds.remove, gamepad.backHeld && removable, HOLD_MS.remove);
-    if (lockedOn) {
-      if (removable && h.fired) send({ type: 'remove', objectId: lockOn.id });
-      if (removable ? h.fired || h.tap : gamepad.cancel) { selectTarget(null); sfx.ringBack(); }
+    const lockedOn = !!lockOn && seat >= 0 && !prompt.open && !radial.open && !prompt.busy;
+    if (lockedOn && gamepad.cancel) {
+      selectTarget(null);
+      sfx.ringBack();
       gamepad.cancel = false;
     }
   }
@@ -7876,7 +7876,14 @@ function step(now, xr) {
     }
   }
   const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:'));
-  if (lockOn?.pad && !lockOn.keyboard && padTargetDistance(lockOn.id) === null) selectTarget(null);
+  if (lockOn && (!canTarget(lockOn.id) || (lockOn.pad && !lockOn.keyboard && reachableActorDistance(lockOn.id) === null))) {
+    if (lockOn.lastSpot && !aimTargets.has(lockOn.id)) {
+      lockFell = { ...lockOn.lastSpot, at: now };
+      capsHeldUntil = 0;
+    }
+    const next = lockOn.lastSpot && !autoLocking() && nearestEnemy();
+    selectTarget(next?.id || null, false, true);
+  }
   if (lockOn && (player || seat < 0)) {
     const target = spotOf(lockOn.id), from = player || freecam; // (a drone turns its eye to it)
     if (!target) selectTarget(null);
@@ -8634,36 +8641,29 @@ function step(now, xr) {
     if (lockOn && enemyTarget(lockOn.id)) {
       const t = aimTargets.get(lockOn.id);
       if (t) lockOn.lastSpot = { x: t.x, z: t.z };
-      else if (lockOn.lastSpot && !lockOn.fell) {
-        lockOn.fell = true; lockFell = { ...lockOn.lastSpot, at: performance.now() }; capsHeldUntil = 0;
-        // (Locked on by hand, the lock goes on to the next enemy all the same, or lets go.)
-        if (!autoLocking() && seat >= 0 && player?.alive) { const next = nearestEnemy(); selectTarget(next?.id || null, false, true); }
-      }
     }
-    // ⇪ Caps lock on, the lock is always on the nearest thing (2026-12-02, @jeffrey: "when caps lock is on it should always lock to the closest object"). It moves on only when another is clearly nearer (by CAPS_SWITCH metres), so two at about the same distance do not trade it back and forth; a step with [ or ] holds where it was put for CAPS_HOLD_MS.
+    // Keep the nearest eligible target. It moves on only when another is clearly nearer (by CAPS_SWITCH metres), so two at about the same distance do not trade it back and forth; a step with [ or ] holds where it was put for CAPS_HOLD_MS.
     if (autoLocking() && sheetOpen && // (with the mouse free too: caps is always lock on)
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
-        !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell || combatLockPending())) {
+        !chalkMode && !dock && (!lockOn || lockOn.keyboard || combatLockPending())) {
       const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
       // 🔓 Lock mode that was on an enemy lets go of itself when the last of them is gone, and does not go on to the things standing round (2026-12-06, @jeffrey: "when a scheme ends if ur in lock mode and all enemies go away lock mode should quit rather than hopping to local objects"). Caps Lock or RB turns it on again.
-      if (lockOn && lockThreat(lockOn.id)) lockFought = true;
-      if (lockFought && !combatLockPending() && !(nearest && lockThreat(nearest.id)) && !(lockOn && lockThreat(lockOn.id) && aimTargets.has(lockOn.id))) {
+      if (lockOn && enemyTarget(lockOn.id)) lockFought = true;
+      if (lockFought && !combatLockPending() && !(nearest && enemyTarget(nearest.id)) && !(lockOn && enemyTarget(lockOn.id) && aimTargets.has(lockOn.id))) {
         lockFought = false;
         if (padLockMode && padRemembered) { padLockMode = false; try { localStorage.setItem('rax:pad-lock', 'off'); } catch {} }
         else { waitForCapsOff ||= keyboardLockEnabled; keyboardLockEnabled = clickLockMode = false; try { localStorage.setItem('rax:caps-lock', 'off'); } catch {} } // (the key's own light may stay on: it counts again once it has been turned off and on)
         sfx.capsLock(false);
         selectTarget(null);
       } else {
-      const hostileWins = nearest && lockThreat(nearest.id) && !lockThreat(lockOn?.id);
-      const peerWins = nearest && aimTargets.get(nearest.id)?.peer && !aimTargets.get(lockOn?.id)?.peer;
-      const nowFriendly = lockOn && isSchemeDrone(aimTargets.get(lockOn.id)?.kind) && !enemyTarget(lockOn.id);
-      if (!nearest && lockOn) selectTarget(null);
-      if (nearest && nearest.id !== lockOn?.id && (hostileWins || nowFriendly || (performance.now() > capsHeldUntil &&
-          (peerWins || current == null || nearest.d < current - CAPS_SWITCH)))) {
-        const was = !!lockOn;
-        selectTarget(nearest.id, true, padRemembered, true);
-        if (was) sfx.ringMove(0); else sfx.ringOpen();
-      }
+        const hostileWins = nearest && enemyTarget(nearest.id) && !enemyTarget(lockOn?.id);
+        if (!nearest && lockOn) selectTarget(null);
+        if (nearest && nearest.id !== lockOn?.id &&
+            (current == null || (now >= capsHeldUntil && (hostileWins || nearest.d < current - CAPS_SWITCH)))) {
+          const was = !!lockOn;
+          selectTarget(nearest.id, true, padRemembered, true);
+          if (was) sfx.ringMove(0); else sfx.ringOpen();
+        }
       }
     }
     if (dock || lockOn) {
@@ -9268,6 +9268,9 @@ function step(now, xr) {
     cube: miniature ? [] : cube,
     clickTrack: clickLockMode && !keyboardLockEnabled,
     lockSearching: autoLocking() && !lockOn && !dock && seat >= 0 && player?.alive,
+    removableBuild: ownBuild,
+    focusTargetable: !!focusObject && !!canTarget(focusObject.id),
+    canCycleTargets: !!lockOn && cycleTargets(pointerSource === 'pad').length > 1,
     lockedOn: !!lockOn, lockEnemy: !!lockOn && enemyTarget(lockOn.id),
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import WebSocket from 'ws';
+import { houseSmg } from '../armory.mjs';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
 
@@ -55,6 +56,7 @@ try {
     const msg = JSON.parse(payload);
     if (msg.type === 'welcome') peerSeat = msg.seat;
   });
+  peer.on('open', () => peer.send(JSON.stringify({type:'identity'})));
   while (peerSeat === undefined) await once(peer, 'message');
   assert(peerSeat >= 0 && peerSeat !== localSeat);
   const body = match.seats[localSeat].player, other = match.seats[peerSeat].player;
@@ -72,10 +74,23 @@ try {
   await middle();
   assert.deepEqual(await state(), { lock: null, click: false, caps: false });
   await caps(true);
-  assert.ok((await state()).lock);
+  assert.equal((await state()).lock, null);
   await middle();
   assert.equal((await state()).caps, true);
   await caps(false);
+
+  // Middle click and Tab can track the other player once armed.
+  // The default bare bowl has no rack.
+  match.setObjects([...match.tapeObjects, houseSmg({id:'test-gun',x:8,z:8})]);
+  const gun = match.items.get('test-gun');
+  gun.holder = localSeat;
+  await page.waitForFunction(id=>raxDebug().holding===id,gun.id);
+  await middle();
+  await page.waitForFunction(id=>raxDebug().lock===id,'seat:'+peerSeat);
+  assert.equal((await state()).click,true);
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(()=>!raxDebug().lock && !raxDebug().clickLockMode);
+  gun.holder = -1;
 
   // Expire the seat so the server doesn't give the drone an idle body to mirror.
   const room = app.rooms.get(STAGE);
@@ -84,33 +99,11 @@ try {
   room.assign();
   await page.waitForFunction(() => raxDebug().seat < 0 && !raxDebug().watchOnly);
   await page.mouse.click(320, 200);
-  assert.equal((await state()).click, true);
-  await page.mouse.click(320, 200);
-  assert.equal((await state()).click, false);
-  // The middle button also turns tracking on for a drone.
+  assert.equal((await state()).click,false);
   await middle();
-  let now = await state();
-  assert.equal(now.click, true); assert.equal(now.caps, false); assert.ok(now.lock, 'a lock was taken');
-  // Again, and it lets go and stays let go.
-  await middle();
-  await page.waitForTimeout(300);
-  now = await state();
-  assert.equal(now.click, false); assert.equal(now.lock, null);
-  // Tab lets a lock go, and that press does not raise the wrist.
-  await middle();
-  assert.ok((await state()).lock);
-  await page.keyboard.press('Tab');
-  await page.waitForTimeout(300);
-  now = await state();
-  assert.equal(now.click, false); assert.equal(now.lock, null);
-  // Caps Lock on, a click turns the mode off though the key's light stays on.
-  await caps(true);
-  await middle();
-  await page.waitForTimeout(300);
-  now = await state();
-  assert.equal(now.caps, false); assert.equal(now.click, false); assert.equal(now.lock, null);
+  assert.deepEqual(await state(), {lock:null, click:false, caps:false});
   assert.deepEqual(errors, []);
-  console.log('Empty-handed clicks leave tracking alone. Drones can still click to watch and release.');
+  console.log('Only an armed player can click to track another player.');
 } finally {
   peer?.terminate();
   await browser?.close();

@@ -66,8 +66,9 @@ try {
   const awayYaw = Math.atan2(player.x - balloon.x, player.z - balloon.z) * 180 / Math.PI;
   await page.evaluate(yaw => { raxLook({ yaw, pitch: 0 }); window.testCaps = true; }, awayYaw);
   await page.keyboard.press('CapsLock');
-  await page.waitForFunction(() => raxDebug().lock?.startsWith('balloon:'));
-  assert.equal(gun.ammo, rounds, 'acquiring an enemy never fires');
+  await page.waitForFunction(()=>raxDebug().keyboardLockEnabled);
+  assert.equal(await page.evaluate(()=>raxDebug().lock), null);
+  assert.equal(gun.ammo, rounds, 'switching on tracking never fires');
   await page.evaluate(() => { window.testCaps = false; });
   await page.keyboard.press('CapsLock');
   await page.waitForFunction(() => !raxDebug().lock);
@@ -77,19 +78,19 @@ try {
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
     setRB(0);
   }, awayYaw);
-  await page.waitForFunction(() => raxDebug().lock?.startsWith('balloon:'));
-  const lock = await page.evaluate(() => raxDebug().lock);
-  const target = match.balloons.balls.find(b => 'balloon:' + b.id === lock);
-  assert(target);
-  await page.waitForFunction(({x,z}) => {
-    const {player: p, yaw: degrees} = raxDebug(), yaw = degrees * Math.PI / 180;
-    return ((x-p.x)*Math.sin(yaw) + (z-p.z)*Math.cos(yaw)) / Math.hypot(x-p.x,z-p.z) > .95;
-  }, target);
+  await page.waitForFunction(t=>raxDebug().tick>t,match.tick+5);
+  assert.equal(await page.evaluate(()=>raxDebug().lock),null);
+  // Aim at the balloon by hand instead of relying on automatic tracking.
+  await page.evaluate(({x,y,z})=>{
+    const from=raxDebug().origin;
+    raxLook({yaw:Math.atan2(x-from.x,z-from.z)*180/Math.PI,
+      pitch:Math.atan2(y-from.y,Math.hypot(x-from.x,z-from.z))*180/Math.PI});
+  },balloon);
   await page.evaluate(() => setRT(1));
   await page.waitForFunction(t => raxDebug().tick > t, match.tick + 18);
   assert(gun.ammo < rounds, 'the next RT squeeze fires');
-  await page.waitForFunction(id => raxDebug().lock !== id, lock);
-  assert(!match.balloons.balls.includes(target), 'a locked SMG burst pops the target');
+  assert.equal(await page.evaluate(()=>raxDebug().lock),null);
+  assert(!match.balloons.balls.includes(balloon), 'a manually aimed burst can pop a balloon');
   assert.deepEqual(errors, []);
   console.log('RT selected the SMG, reached, and fired on the next squeeze.');
 } finally {

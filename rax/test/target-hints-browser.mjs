@@ -12,8 +12,9 @@ const app = createRaxServer({ oneRoom: false, guests: true, stateDir: dir, listH
 let browser;
 try {
   await app.ready;
+  const { owner, token } = await app.store.identity();
   const id = 'coded-cube', room = 'studio';
-  await app.store.commit({ room, objectId: id, owner: 'fixture', baseVersion: -1, x: 0, z: -6 },
+  await app.store.commit({ room, objectId: id, owner, baseVersion: -1, x: 0, z: -6 },
     { name: 'coded cube', boxes: [{ x: 0, y: 1, z: 0, w: 1, h: 2, d: 1, color: 0x2299ff }] });
   await app.store.setCode(room, id, app.store.get(room, id).version, 'testcube');
   await app.store.commit({room, objectId:'other-cube', owner:'fixture', baseVersion:-1, x:2.5, z:-5},
@@ -22,6 +23,7 @@ try {
   await once(app.server, 'listening');
   browser = await chromium.launch(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {});
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  await page.addInitScript(token => localStorage.setItem('rax-owner',token), token);
   await page.addInitScript(() => {
     localStorage.setItem('rax-stats', '1');
     const pad = { connected: true, mapping: 'standard', index: 0, id: 'Xbox Controller',
@@ -47,16 +49,18 @@ try {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     testPad.buttons[5] = { value: 0, pressed: false };
   });
-  await page.waitForFunction(id => raxDebug().lock === id, id);
-  await page.evaluate(() => { testPad.axes[2] = .65; });
+  assert.equal(await page.evaluate(()=>raxDebug().lock),null);
+  await page.evaluate(()=>raxStatsPanel(true));
   for (const viewport of [{ width: 800, height: 600 }, { width: 480, height: 640 }]) {
     await page.setViewportSize(viewport);
     await page.waitForFunction(() => {
       const regions = document.querySelector('#game').raxStats?.hudRegions || [];
-      return ['target-bracket', 'target-hint', 'target-navigation', 'controls', 'code', 'debug-chart'].every(id => regions.some(r => r.id === id));
+      return ['target-hint', 'debug-chart'].every(id => regions.some(r => r.id === id));
     }, null, { timeout: 22000 });
+    assert.equal(await page.evaluate(()=>raxDebug().focus),id);
     const regions = await page.evaluate(() => document.querySelector('#game').raxStats.hudRegions);
-    for (const id of ['controls', 'target-hint', 'target-navigation']) {
+    assert.ok(!regions.some(r=>r.id === 'target-navigation'));
+    for (const id of ['target-hint']) {
       const hint = regions.find(r => r.id === id);
       for (const r of regions.filter(r => r.id !== id))
         assert(hint.x + hint.w <= r.x || r.x + r.w <= hint.x || hint.y + hint.h <= r.y || r.y + r.h <= hint.y,
@@ -64,16 +68,30 @@ try {
     }
   }
   async function tapPad(button) {
-    await page.evaluate(button=>{testPad.buttons[button]={value:1,pressed:true};},button);
-    await page.waitForTimeout(100);
-    await page.evaluate(button=>{testPad.buttons[button]={value:0,pressed:false};},button);
+    await page.evaluate(async button => {
+      testPad.buttons[button] = { value:1, pressed:true };
+      await new Promise(requestAnimationFrame);
+      testPad.buttons[button] = { value:0, pressed:false };
+      await new Promise(requestAnimationFrame);
+    }, button);
   }
   await tapPad(15);
-  await page.waitForFunction(id=>raxDebug().lock && raxDebug().lock!==id,id);
   await tapPad(14);
-  await page.waitForFunction(id=>raxDebug().lock===id,id);
+  assert.equal(await page.evaluate(()=>raxDebug().lock),null);
+  // Right can open History when there is no combat target.
+  if (await page.evaluate(()=>raxDebug().wristOpen)) await tapPad(1);
+  await page.waitForFunction(id=>!raxDebug().wristOpen && raxDebug().focus===id, id);
+  // Holding B with RB removes only the build under the reticle.
+  await page.evaluate(async () => {
+    testPad.buttons[5] = {value:1, pressed:true};
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    testPad.buttons[1] = {value:1, pressed:true};
+  });
+  await page.waitForFunction(id => raxDebug().focus !== id, id);
+  assert.ok(!app.store.get(room,id));
+  assert.ok(app.store.get(room,'other-cube'));
   assert.deepEqual(errors, []);
-  console.log('Locked target bracket, $code, mapped action, held stick and other HUD regions remain disjoint at both viewport sizes.');
+  console.log('A focused build keeps its hint without combat navigation.');
 } finally {
   await browser?.close();
   await app.close();

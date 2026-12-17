@@ -92,7 +92,7 @@ try {
     const regions = document.querySelector('#game').raxStats.hudRegions;
     return document.querySelector('#game').raxStats.input === 'keys' && !regions.some(r => r.id === 'tap-controls');
   });
-  // A remote drone enters the sights, moves while locked, then leaves the room.
+  // A remote drone can enter the sights without becoming a combat target.
   const observer = [...room.rooms.get(STAGE).clients.keys()][0];
   const aim = await page.evaluate(() => {
     const { origin: eye, forward: ray } = raxDebug();
@@ -116,8 +116,8 @@ try {
       };
     });
     await page.keyboard.press('CapsLock');
-    await page.waitForFunction(() => raxDebug().keyboardLockEnabled && !!raxDebug().lock);
-    assert(!String(await page.evaluate(() => raxDebug().lock)).startsWith('eye:'), 'automatic tracking leaves peer drones for deliberate selection');
+    await page.waitForFunction(() => raxDebug().keyboardLockEnabled && !raxDebug().lock);
+    assert(!String(await page.evaluate(() => raxDebug().lock)).startsWith('eye:'), 'automatic tracking skips peer drones');
     await page.evaluate(() => { window.testCaps = false; });
     await page.keyboard.press('CapsLock');
     await page.waitForFunction(() => !raxDebug().keyboardLockEnabled);
@@ -131,12 +131,12 @@ try {
     });
     await page.waitForTimeout(100);
     await page.evaluate(() => holdTarget(true));
-    await page.waitForFunction(() => raxDebug().lock === 'eye:test-eye');
+    await page.waitForTimeout(300);
     await page.evaluate(() => holdTarget(false));
-    await page.waitForTimeout(250);
-    const before = await page.evaluate(() => raxDebug().pitch);
+    assert.equal(await page.evaluate(()=>raxDebug().lock),null);
     drone[3] += 1.2;
-    await page.waitForFunction(pitch => raxDebug().pitch > pitch + 4, before);
+    await page.waitForTimeout(250);
+    assert.equal(await page.evaluate(()=>raxDebug().lock),null);
   } finally { clearInterval(broadcast); }
   observer.send(JSON.stringify({ type: 'beyond', people: [], drones: [] }));
   await page.waitForFunction(() => raxDebug().lock !== 'eye:test-eye');

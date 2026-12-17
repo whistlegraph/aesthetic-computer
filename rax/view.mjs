@@ -177,7 +177,7 @@ export const LEGEND = {
     '[B] toggle duck / hold to sit',
     'locked: [D<][D>] switch',
     'locked: tap [B] release',
-    'locked: hold [B] remove',
+    'your build: [RB] + hold [B] remove',
     'hold [LB] wrist',
     ...START_ROWS,
     ...(PLAIN_ROOF ? [] : ['[D<] bike: [A] up / hold [B] down']),
@@ -277,19 +277,19 @@ const DRONE_LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move'],
     [['e', 'KeyE'], ' fast / wheel: zoom'],
-    [['caps', 'CapsLock'], ' lock / ', ['f', 'KeyF'], ' full screen / ', ['b', 'KeyB'], ' warp'],
+    [['f', 'KeyF'], ' focus / full screen / ', ['b', 'KeyB'], ' warp'],
   ],
   pad: [
     '[LS] move / [RS] look',
     '[LT] zoom / [RT] boost',
-    '[RB] watch / [B] warp',
+    '[X] focus / [B] warp',
   ],
   touch: [],
 };
 const CONSOLE_DRONE_LEGEND = {
   ...DRONE_LEGEND,
-  keys: [...DRONE_LEGEND.keys.slice(0, 2), [['caps', 'CapsLock'], ' watch / ', ['b', 'KeyB'], ' warp']],
-  pad: [...DRONE_LEGEND.pad.slice(0, 2), '[RB] watch / [B] warp'],
+  keys: [...DRONE_LEGEND.keys.slice(0, 2), [['f', 'KeyF'], ' focus / ', ['b', 'KeyB'], ' warp']],
+  pad: [...DRONE_LEGEND.pad.slice(0, 2), '[X] focus / [B] warp'],
 };
 // 🎮 A pad with no sticks (controller.mjs PROFILES) has rows of its own, in the buttons it has and no others: the d-pad walks and turns, L and R step aside, and X held is the other half.
 const sticklessLegend = (p) => [
@@ -299,7 +299,7 @@ const sticklessLegend = (p) => [
   `[${p.use}] serve at R stone`,
   '[Y] ride or camera',
   `[${p.lock}] lock or go in`,
-  '[B] let go / hold [B] remove',
+  '[B] release',
   '[X] drop',
   ...START_ROWS.map((row) => row.replace(' / [D>] $ wrist', '').replace('[D>] ', '')),
   'hold [X]: [L] wrist / [R] zoom',
@@ -308,7 +308,7 @@ const sticklessLegend = (p) => [
 const sticklessDrone = (p) => [
   '[D+] move / [L] [R] strafe',
   'hold [L][R]: [D+] look',
-  `[${p.lock}] watch / [B] warp`,
+  '[B] warp',
 ];
 // Each action has its own colour, shared by its words and its key caps (2026-11-08): the colours, and the rows they
 // colour, are hud-strips.mjs's now, where uni's cockpit says its controls in them too.
@@ -4213,7 +4213,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     cube: cubeFaces = [],
     removeArmed = null,
     lockedOn = false,
-    lockSearching = false,
+    lockSearching = false, focusTargetable = false, removableBuild = null, canCycleTargets = false,
     clickTrack = false,
     lockEnemy = false, // 🎯 the lock holds an enemy (client.mjs)
     lockCursor = null,
@@ -7991,22 +7991,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : null;
       // 🤖 A lab bay says what can be done there, to whoever is looking: its builders are told how to prompt, anyone else whose it is.
       const bayOffer = (o) => holding?.item === 'shoot' ? 'drop gun to build' : labBuilder(myHandle)
-        ? input === 'touch' ? 'tap the ring to build here' : pad ? '[RB] watch / then build' : '{g} build a bot here'
+        ? input === 'touch' ? 'tap the ring to build here' : pad ? 'aim here to build' : '{g} build a bot here'
         : `only @${LAB_BUILDERS.join(' and @')} build here`;
       const touchTargeting = input === 'touch' && pointerSource !== 'mouse';
       const lockVerb = holding?.item === 'shoot' ? 'hunt' : 'watch', padLock = '[RB] ' + lockVerb;
-      const trackHint = holding?.item === 'shoot' ? '{tab} hunt nearest' : spectator ? 'click: watch nearest' : '{caps} watch nearest';
+      const trackHint = holding?.item === 'shoot' ? '{tab} hunt nearest' : '{caps} watch nearest';
       const whose = (o) =>
-        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint : o.panel || o.screen || (o.wall && !o.far)
+        o.bay !== undefined ? bayOffer(o) : o.panel || o.screen || (o.wall && !o.far)
           ? touchTargeting ? 'focus' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
-        : o.wall ? pad ? padLock : trackHint
-          : spectator ? pad ? padLock : trackHint : o.owner === owner && holding?.item !== 'shoot'
-            ? pad ? padLock : '{g} change / ' + trackHint
-            : pad ? padLock : trackHint;
+          : focusTargetable ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint
+          : pad && o.id === removableBuild ? '[RB] + hold [B] remove'
+          : !o.aimTarget && !o.wall && owner && o.owner === owner && !pad && !touchTargeting && holding?.item !== 'shoot' ? '{g} change' : '';
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
       // Locked on, the top-right controls become the lock's own, row for
       // row in the hand in use (2026-11-08).
-      const mine = focusObject && focusObject.owner === owner;
       const screenHint = docked && focusObject
         ? focusObject.id === 'panel:oskie-panel'
           ? [named(focusObject), input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O'].join('\n')
@@ -8014,7 +8012,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             ...(touchTargeting ? [focusObject.panel ? 'tap: pat' : ''] : [
               ...(pad ? ['[LS] look / [L3] 2x zoom'] : []),
               pad ? '[RS] point / [A] or [RT] pat' : focusObject.panel ? '{enter} or click: pat' : '',
-              pad ? '[DH] next / [B] leave' : '{[} {]} next / {esc} leave',
+              pad ? '[B] leave' : '{esc} leave',
             ])].filter(Boolean).join('\n')
         : null;
       const warpOffer = spectator && focusObject?.peerWarp && input !== 'touch'
@@ -8022,14 +8020,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lockHint = lockedOn && focusObject
         ? [
             `${lockVerb}ing ${named(focusObject)}`,
-            ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), touchTargeting ? 'tap ground to release' : pad ? '[RB] release' : '{tab} release']
-              : focusObject.aimTarget ? [touchTargeting ? 'tap ground to release' : pad ? '[RB] release' : '{tab} release'] : pad
-              ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [B] release'] : focusObject.wall
-                ? ['[RS] cursor / [RB] release']
-                : ['hold [B] remove', '[RS] cursor / [DH] next', capsMode ? '[RB] release' : '[B] [RB] release']
-              : focusObject.wall
-                ? ['{tab} release']
-                : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / {tab} release']),
+            touchTargeting ? 'tap ground to release' : pad ? '[RB] release' : '{tab} release',
             ...(warpOffer ? [warpOffer] : []),
           ].join('\n')
         : null;
@@ -12328,7 +12319,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.worldOnly = worldOnly;
     }
     // Controls yield to the current frame's target, names, interaction panels and HUD.
-    const showTargetNav = (lockedOn || docked) && !bare && !radial && !xr && !prompt?.open &&
+    const showTargetNav = canCycleTargets && lockedOn && !docked && !bare && !radial && !xr && !prompt?.open &&
       !replaying && wristIn < .3 && (input !== 'touch' || pointerSource === 'mouse');
     if (!guestLogin && (cornerHint || targetHintMesh?.length || showTargetNav)) {
       const blocked = [...markerObstacles, ...nameBounds];

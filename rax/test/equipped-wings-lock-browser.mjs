@@ -50,13 +50,16 @@ try {
     await page.keyboard.press('CapsLock');
     await page.waitForFunction(value => raxDebug().keyboardLockEnabled === value, enabled);
   };
-  const waitForLock = () => page.waitForFunction(id => raxDebug().lock === id, id);
+  const checkBag = async () => {
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    assert.notEqual(await page.evaluate(()=>raxDebug().lock),id);
+  };
   async function seeWorn(wearer) {
     await expectSnapshot(wearer);
     await page.waitForFunction(id => raxDebug().lock !== id, id);
     await caps(false);
     await caps(true);
-    await page.waitForFunction(id => raxDebug().lock && raxDebug().lock !== id, id);
+    await checkBag();
     assert.equal(bag.wearer, wearer);
   }
   async function expectSnapshot(wearer) {
@@ -73,9 +76,9 @@ try {
   }
   await standNearBag();
   await caps(true);
-  await waitForLock();
+  await checkBag();
 
-  // A second seat walks over the very bag already selected by this browser.
+  // A second seat walks over the loose bag.
   peer = new WebSocket('ws://' + host + '/play?protocol=' + PROTOCOL + '&room=' + STAGE);
   let peerSeat;
   peer.on('message', payload => {
@@ -95,18 +98,18 @@ try {
   await standNearBag();
   await caps(false);
   await caps(true);
-  await waitForLock();
+  await checkBag();
   await page.evaluate(() => raxLook({ yaw: 0, pitch: 0 }));
 
-  // Walk into the loose pack using ordinary local input, then drop it with Q.
+  // Walk into the loose pack using ordinary local input, then drop it with X.
   await page.keyboard.down('w');
   try { await expectSnapshot(localSeat); } finally { await page.keyboard.up('w'); }
   await seeWorn(localSeat);
-  await page.keyboard.press('q');
+  await page.keyboard.press('x');
   await expectSnapshot(-1);
-  await waitForLock();
+  await checkBag();
   assert.deepEqual(errors, []);
-  console.log('Loose wings lock, equipping clears and prevents lock for either wearer, and dropping restores lock.');
+  console.log('Wings stay outside combat targeting when loose, worn or dropped.');
 } finally {
   peer?.terminate();
   await browser?.close();

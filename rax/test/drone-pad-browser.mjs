@@ -39,51 +39,27 @@ try {
   await set(5, true);
   assert.equal(await page.evaluate(() => localStorage.getItem('rax:pad-lock')), null);
   await set(5, false);
-  await page.waitForFunction(() => localStorage.getItem('rax:pad-lock') === 'on' && window.raxDebug().lock);
-  assert(await page.evaluate(() => !raxDebug().nearing && !raxDebug().dock && raxDebug().eye.z < -55), 'tracking a distant target leaves the drone in place');
-  const locked = await page.evaluate(() => window.raxDebug().lock);
-  await set(2, true);
-  await set(2, false);
-  assert.equal(await page.evaluate(() => window.raxDebug().lock), locked);
-  await set(5, true);
-  await set(5, false);
-  await page.waitForFunction(() => localStorage.getItem('rax:pad-lock') === 'off' && !window.raxDebug().lock);
-  // Another spectator hovers beside the first. A deliberate hold can select
-  // its drone even with auto-lock off, and the release keeps that manual lock.
+  assert.equal(await page.evaluate(()=>raxDebug().lock),null);
+  // A peer is still a warp destination, never an auto-lock target.
   visitor = new WebSocket(`ws://127.0.0.1:${app.server.address().port}/play?room=${STAGE}&protocol=${PROTOCOL}&watch=1`);
   await once(visitor, 'open');
   const eye = await page.evaluate(() => window.raxDebug().eye);
   const position = JSON.stringify({type: 'look', ...eye, y: eye.y + 1.4, yaw: 0});
   beacon = setInterval(() => visitor.send(position), 120);
   await set(5, true);
-  await page.waitForFunction(() => window.raxDebug().lock?.startsWith('eye:'));
-  await set(5, false);
-  assert.equal(await page.evaluate(() => localStorage.getItem('rax:pad-lock')), 'off');
-  assert.match(await page.evaluate(() => window.raxDebug().lock), /^eye:/);
-  await set(5, true);
-  await set(5, false);
-  await page.waitForFunction(() => localStorage.getItem('rax:pad-lock') === 'on' && raxDebug().lock?.startsWith('eye:'));
+  await page.waitForTimeout(350);
+  await set(5,false);
+  assert.equal(await page.evaluate(()=>raxDebug().lock),null);
   clearInterval(beacon);
   visitor.terminate();
-  await page.waitForFunction(() => raxDebug().lock && !raxDebug().lock.startsWith('eye:'));
-  await set(5, true);
-  await set(5, false);
-  await page.waitForFunction(() => !window.raxDebug().lock);
-
-  // A live player takes priority over the board directly underneath the drone.
-  const board = match.snapshot().bikes.find(row => row[5] < 0);
-  const [boardId, bx, by, bz] = board;
-  await page.evaluate(p => raxLook(p), { x: bx, y: by + 2, z: bz, yaw: 0, pitch: 0 });
-  await set(5, true);
-  await set(5, false);
-  await page.waitForFunction(id => raxDebug().lock === id, boardId);
+  const [,bx,by,bz] = match.snapshot().bikes.find(row => row[5]<0);
+  await page.evaluate(p => raxLook(p), {x:bx,y:by+2,z:bz,yaw:0,pitch:0});
   const other = match.join();
-  Object.assign(match.seats[other].player, { x: bx + 5, y: by + 2, z: bz });
-  await page.waitForFunction(i => raxDebug().lock === 'seat:' + i, other);
+  Object.assign(match.seats[other].player,{x:bx+5,y:by+2,z:bz});
+  await set(5,true);
+  await set(5,false);
+  assert.equal(await page.evaluate(()=>raxDebug().lock),null);
   match.leave(other);
-  await page.waitForFunction(id => raxDebug().lock === id, boardId);
-  await set(5, true);
-  await set(5, false);
 
   // Give the pilot a clear approach. From this point the physical RT samples
   // drive the ordinary flight simulation, look packets and server collision.
@@ -99,7 +75,7 @@ try {
   await set(7, false);
   assert(match.events.some(e => e.type === 'balloonpop' && e.balloon === target.id),
     'the flying browser drone pops its target with RT');
-  console.log('Drone RB acquired and released a stage target, held another drone, and RT popped the balloon on contact.');
+  console.log('A drone stays unlocked near peers and boards. RT still pops a balloon on contact.');
 } finally {
   clearInterval(beacon);
   visitor?.terminate();
