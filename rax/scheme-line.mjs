@@ -2,6 +2,7 @@ import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
 import { HZ, SCHEME_LEAD } from './world.mjs';
+import { atObby, obbyStep, STONES } from './obby.mjs';
 
 const phases = {
   approach: ['approach', 'Meet', 0x83c6ff, 'drone'],
@@ -19,6 +20,16 @@ export function schemeHeadline(run, result, heldGun) {
   const needsGun=run.phase==='attack' && !heldGun;
   const object=needsGun || ['giving','resupply'].includes(run.phase) ? run.weapon : run.name;
   return {phase,action:(needsGun?'Pick up':verb)+' '+object,color,icon};
+}
+
+// The stones are shared, but the score follows the person doing the jump.
+export function obbyObjective(run,seat,player) {
+  if (!run || seat < 0 || !player?.alive) return null;
+  const n = obbyStep(run,seat);
+  if (!n && !atObby(player)) return null;
+  const won = n === STONES.length;
+  return {name:'OBBY', progress:n+'/'+STONES.length, count:0, won,
+    action:won ? 'Summit' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
 export function ballObjective(panel,members,seat,tick,combos=[]) {
@@ -44,6 +55,7 @@ export function ballObjective(panel,members,seat,tick,combos=[]) {
 
 // One reading order, with a different material and ink for each activity.
 const themes = {
+  OBBY: {paper:'scoreboard', icon:'spiral', title:0xffedba, score:0xffcb55, time:0x79f6d5, ink:0xf4ead6, shade:0x17142a},
   'RAX BALL': {paper:'scoreboard', icon:'soccer', title:0xfff4d4, score:0xffce64, time:0x69f3df, ink:0xe6f0ff, shade:0x101329},
   TRAIN: {paper:'notebook', icon:'drone', title:0x162f70, score:0xb72f54, time:0x1d5681, ink:0x153761, shade:0xb8d4e6},
   WAVE: {paper:'marquee', icon:'head', title:0xffcd46, score:0xff85be, time:0x82edff, ink:0x8bfff6, shade:0x602481},
@@ -104,7 +116,7 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   // Keep the ball score close to the HUD's own type. Larger paper,
   // seals and digits would cover the playfield on wide displays.
   for (const [head,body,frame] of sizes) {
-    if (name === 'RAX BALL' && (head > 2 || body > 1 || frame > 1)) continue;
+    if (board && (head > 2 || body > 1 || frame > 1)) continue;
     const u = frame*unit, inset = 38*u;
     const letters = Math.max(headingWidth*head, Math.max(76,actionWidth)*body, creditWidth*frame);
     const base=17 + Math.ceil(9*(head+body)/frame) + (note ? 9 : 0);

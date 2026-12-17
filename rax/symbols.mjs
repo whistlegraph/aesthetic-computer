@@ -31,6 +31,7 @@ export const SYMBOLS = {
   rocket: ['............', 'kk########kk', 'kk##rr####kk', '..##...##...', '..##...##...', '.##.........', '............', '............'], // 🚀 (a rox: one fat tube, flared at both ends, its band, two grips)
   railgun: ['............', 'gg######gggg', '##cccccccccc', '..######gggg', '..##........', '.##.........', '............', '............'],
   shotgun: ['............', 'ww########gg', 'www#######..', '.www..ww....', '..ww..ww....', '...w........', '............', '............'],
+  spiral: ['..yyyyy..', '.y.....y.', 'y..###..y', 'y.#...#.y', 'y.#.y.#.y', 'y.#.###.y', 'y..#....y', '.y..yyyy.', '..yy.....'],
   soccer: ['...kkk...', '.ooogooo.', '.oogkgoo.', 'kogkkkgok', 'kogkkkgok', 'kookkkook', '.ogooogo.', '.kgooogk.', '...ggg...'],
   trophy: ['.yyyyyyy.', 'yyoyyygyy', 'y.yyyyg.y', 'yyoyyygyy', '..yyyyg..', '....y....', '...yyy...', '..yyyyy..'],
   // Twin rotors, camera light and landing feet, seen from the front.

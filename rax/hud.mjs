@@ -333,6 +333,12 @@ const KEY_CONTROLS = {
 };
 
 // Show the action before the first press. hintSpans maps RT to a stickless pad's use button.
+export function obbyHint(input) {
+  if (input === 'pad') return '[RT] raise OBBY';
+  if (input === 'keys') return 'Click or {F} raise OBBY';
+  return 'Tap to raise OBBY';
+}
+
 export function serveHint(input) {
   if (input === 'pad') return '[RT] serve RAX BALL';
   if (input === 'keys') return 'Click or {F} serve RAX BALL';
@@ -348,7 +354,7 @@ export function guestViewHint(source) {
 function controlAction(key, c) {
   if (key === 'R3') key = 'A';
   if (c.disabled) return null;
-  if (c.soccer && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT')) return 'serve';
+  if ((c.soccer || c.obby) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT')) return c.obby ? 'raise' : 'serve';
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';
@@ -415,7 +421,7 @@ function controlAction(key, c) {
 }
 
 export function heldControlHints(memory, now, input, controls, context) {
-  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}`;
+  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}:${!!context.obby}`;
   if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
   if (!scope) return [];
   const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);

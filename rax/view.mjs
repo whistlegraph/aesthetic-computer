@@ -8,7 +8,7 @@ import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-mo
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { drawSchemeCard } from './scheme-scroll.mjs';
-import { ballObjective, schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
+import { ballObjective, obbyObjective, schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
@@ -24,6 +24,8 @@ import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
+import { OBBY_BUTTON } from './obby.mjs';
+import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import * as initialMarquee from './laklok-marquee.mjs';
@@ -115,7 +117,7 @@ import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import * as initialStrips from './hud-strips.mjs';
 let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = initialStrips;
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -1128,6 +1130,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     textures.register(name, paint);
   }
   const drawCovers = stoneCover(flagstoneMaterial);
+  const drawObby = obbyStones(flagstoneMaterial);
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true } = {}) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -1145,7 +1148,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           tiles.face(a,b,c);
           faces.face(a,b,c,panel);
         });
-        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, socket: bowl && SERVE, bevel });
+        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
+          court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS,
+          socket: bowl && [SERVE, OBBY_BUTTON], bevel,
+        });
         if (tiles) {
           tileMesh = tiles.mesh();
           for (const stone of stoneScreens.values())
@@ -1157,6 +1163,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (bowl) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
           stoneSocket({quad});
+          obbySocket({quad,tri});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -4198,7 +4205,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null,
     self = null,
@@ -4678,7 +4685,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     let shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
-    let serveOffer = null;
+    let serveOffer = null, obbyOffer = null;
     let through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -5831,6 +5838,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const panels = balls[0]?.panels;
           const burst = reducedMotion?.matches ? -1 : (trainingTick-panels?.startedAt-SCHEME_LEAD)/HZ;
           drawCovers(draw, panels, burst);
+          drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches);
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
@@ -8296,10 +8304,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (In at a screen, chalk and the lift are modes: their keys at the foot. Locked on, a thing to remove, a thing aimed at with the mouse free: under the crosshair.)
       const footHint = targetHint && (docked || targetHint === drawing || (car && targetHint !== objectHint)) ? targetHint : null;
       // This is a proximity action. It works without a target lock or mouse capture.
-      serveOffer = held.context?.soccer && me?.alive && !watchOnly && !spectator && !bare && !crib &&
-        !replaying && !saying && !prompt.open && !radial && !deckIn && !wristPreview && !gate
-        ? serveHint(input === 'touch' && freeCursor ? 'keys' : input) : null;
-      crossRows = serveOffer ? modeLines(serveOffer, false)
+      if (me?.alive && !watchOnly && !spectator && !bare && !crib &&
+          !replaying && !saying && !prompt.open && !radial && !deckIn && !wristPreview && !gate) {
+        const device = input === 'touch' && freeCursor ? 'keys' : input;
+        if (held.context?.soccer) serveOffer = serveHint(device);
+        if (held.context?.obby) obbyOffer = obbyHint(device);
+      }
+      crossRows = serveOffer || obbyOffer ? modeLines(serveOffer || obbyOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
       if (me?.alive && !watchOnly && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
@@ -10228,7 +10239,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const soccer=balls[0]?.panels;
     let objective;
-    if (!offline && (soccer?.scheme==='soccer' || (serveOffer && (soccer?.scores?.length || soccer?.bops?.length)))) {
+    const climb = !offline && obby && obbyObjective(obby,seat,me);
+    if (climb) {
+      objective = climb;
+    } else if (!offline && (soccer?.scheme==='soccer' || (serveOffer && (soccer?.scores?.length || soccer?.bops?.length)))) {
       objective=ballObjective(soccer,members,seat,trainingTick,combos);
     } else if (activeDrill || (result && now-drillResultAt<6000)) {
       const run=activeDrill?training:trainingResult;
@@ -10241,7 +10255,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       objective={name:'WAVE',progress:waveGoal.sub?.replace(/^wave /,'') || (waveGoal.tag==='clock'?'1':waveGoal.count+' HP'),action:waveGoal.tag==='clock'?'Get ready':waveGoal.sub?waveGoal.count:waveGoal.text,
         count:waveGoal.tag==='clock'?Number(waveGoal.count):0};
     }
-    const nextScheme = objective && (objective.name + ':' + (objective.name==='RAX BALL' ? soccer.startedAt : activeDrill ? training.startedAt : ''));
+    const nextScheme = objective && (objective.name + ':' + (objective.name==='RAX BALL' ? soccer.startedAt : objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));
     if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
     if (objective && !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial) {
       const u=hud.unit, gap=objective.name==='RAX BALL' ? 6 : 0;
@@ -12485,7 +12499,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, slot.at);
         return slot;
       }
-      if (targetHintMesh?.length) placeHint(serveOffer ? 'serve-hint' : 'target-hint', targetHintMesh, hintOpacity);
+      if (targetHintMesh?.length) placeHint(serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : 'target-hint', targetHintMesh, hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';

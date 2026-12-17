@@ -14,6 +14,7 @@ import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, 
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
+import { Obby, atObby, obbyWalls } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
@@ -607,7 +608,10 @@ export class Match {
   // Solid objects collide; items are carried, thrown and run over instead.
   // The place's own solid boxes: a block's house walls.
   // ✂️ The walls are read with the cuts that have happened taken out of them (cuts.mjs carve), whoever set them.
-  get walls() { return this.cutsNow.length || this.addsNow.length ? rebuilt(this.wallsWhole, this.addsNow, this.cutsNow) : this.wallsWhole; }
+  get walls() {
+    const walls = this.cutsNow.length || this.addsNow.length ? rebuilt(this.wallsWhole, this.addsNow, this.cutsNow) : this.wallsWhole;
+    return this.obby ? obbyWalls(walls,this.obby,this.tick) : walls;
+  }
   set walls(boxes) { this.wallsWhole = boxes; }
   // The keeper's agent cordons a box off (`raw`: its middle and size, or its six sides): the room is warned for `warn` seconds, then it is cut. null when it is no fair box, or there are too many.
   cut(raw, warn = CUT.warn) {
@@ -841,6 +845,7 @@ export class Match {
   setStageScheme(mode) {
     if (!stageModes.includes(mode) || this.stageScheme === mode) return;
     this.stageScheme = mode;
+    this.obby = null;
     this.practiceDrone = null;
     this.nextPracticeDrone = 0;
     this.trainingSpawn = null;
@@ -893,6 +898,12 @@ export class Match {
       this.seats.forEach((s, seat) => { if (s) this.parkBowlBoard(seat); });
       this.parkBikes();
     }
+  }
+  pressObby(seat) {
+    if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
+        !atObby(this.seats[seat]?.player)) return false;
+    this.obby = new Obby(this.tick);
+    return true;
   }
   useItem(s, c) {
     const p = s.player,
@@ -2076,6 +2087,7 @@ export class Match {
   }
 
   reset() {
+    this.obby = null;
     this.officePatrol.reset();
     this.clearDecals();
     this.phase = 'countdown';
@@ -2134,6 +2146,10 @@ export class Match {
     if (this.cuts.length && cutsDone(this.cuts, this.tick).length !== this.cutsNow.length) this.cutsNow = cutsDone(this.cuts, this.tick);
     if (this.adds.length && cutsDone(this.adds, this.tick).length !== this.addsNow.length) this.addsNow = cutsDone(this.adds, this.tick);
     this.tick++;
+    if (this.obby) {
+      if (this.tick >= this.obby.until) this.obby = null;
+      else this.obby.step(this);
+    }
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     const course = seaSeconds == null ? null : voyage(seaSeconds);
@@ -3152,6 +3168,7 @@ export class Match {
       ...(this.nadeEffects.length ? { nadeEffects: this.nadeEffects.slice() } : {}),
       ...(this.stageScheme ? { stageScheme: this.stageScheme, ...(this.waves ? { waveChangedAt: this.waveChangedAt } : {}), ...(this.openingWaveAt !== null ? { schemeStartTick: this.openingWaveAt } : {}) } : {}),
       ...(this.officePatrol.phase ? {officePatrol:this.officePatrol.snapshot()} : {}),
+      ...(this.obby ? {obby:this.obby.snapshot(this.seats)} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)

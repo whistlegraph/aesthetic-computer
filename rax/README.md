@@ -127,6 +127,10 @@ The renderer follows canvas resizes, adapts portrait camera framing and draws
 without antialiasing. Solid triangle faces, geometric bitmap letters and pixelated canvas
 scaling keep the pixel edges sharp. Resizing is supported.
 
+In Origin, walk north to the stone with a gold spiral. Click, tap, press F or squeeze RT.
+The stone slides into the wall and 25 steps rise in two turns. Jump to your right
+and follow the arrows to the crystal 34 metres above the bowl.
+
 Walk up to the RAX BALL dispenser in the courtyard to roll out a ball. Step away
 and return for another. Everyone nearby can kick the balls across park boundaries.
 

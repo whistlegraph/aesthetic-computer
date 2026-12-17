@@ -172,6 +172,7 @@ const assets = new Map([
     'kidlisp-wall', 'roz-wallpaper',
     'screen-lod',
     'ball', 'bowl-soccer', 'soccer-panels',
+    'obby', 'obby-stones',
     'bang-nade',
     'balloons', 'balloon-props', 'stage-flag',
     'weather',
@@ -2838,10 +2839,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
-      if (data?.type === 'soccer-open') {
+      if (data?.type === 'soccer-open' || data?.type === 'obby-open') {
         if (member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
             room.match.stageScheme === 'practice') {
-          room.bowlBall?.open(room.match.seats[member.seat]?.player);
+          if (data.type === 'obby-open') room.match.pressObby(member.seat);
+          else room.bowlBall?.open(room.match.seats[member.seat]?.player);
         }
         return;
       }

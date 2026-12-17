@@ -738,7 +738,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   } else if (slab) {
     // 🛤️ (Of the bowl's walkway, bowl-walk.mjs, only the cells within a stride of the body: there are hundreds round the ring.)
     const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0) * DT;
-    fixed = fixed.filter((b) => !b.slab && (!(b.walk || b.ship) ||
+    fixed = fixed.filter((b) => !b.slab && !(b.obby && player.skyEntry) && (!(b.walk || b.ship || b.obby) ||
       (b.xMax >= player.x - reach && b.xMin <= player.x + reach && b.zMax >= player.z - reach && b.zMin <= player.z + reach)));
   }
   // 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): to a body on foot the floor under it is a pit, so the cloth is what the feet meet. A wheel, a bike and a body dropped in from the sky find the court's own floor there.

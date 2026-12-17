@@ -82,6 +82,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Drop held item | Tap X | Tap X | Drop | Drop |
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the R stone | RT | F, O or / | Tap the stone | Tap the stone |
+| Raise OBBY at the spiral stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
 | Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
 | Return to Prompt | Hold Start | Escape | Tap upper left | Tap upper left |
@@ -164,6 +165,10 @@ Press the indicated button to serve. The hint disappears when the countdown star
 Run into the ball to kick it. The first player to kick it back through the hatch wins.
 RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. In RAX BALL, kick the ball back into the same stone. The last player to kick it scores. The corner shows the clock, last kick and standings. Land on another player to bop them. During play you bounce high enough to chain bops automatically. Steer away to land. The scoreboard counts each hit once and shows the current chain beside it. Bops break ties on goals. Both totals carry across serves until you leave. Return to the stone to see the standings and serve again.
 
+In Origin, press the raised spiral stone in the north wall. The first step rises on your right.
+Jump along the arrows to the gold stone. Everyone shares the 25 steps. Your count shows the last stone you landed on.
+The spiral stays up while anyone is climbing, then sinks back into the bowl.
+
 Walk onto a skateboard or a pair of roller skates to ride.
 Waves scatter pickups around the rim. Look for the pink and mint
 boots there. Skates turn tighter than a board. Press B to step off.
@@ -199,7 +204,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | Serve RAX BALL at the ready R stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
+| RT | 7 | rt | analog | Raise OBBY at the spiral stone or serve RAX BALL at the ready R stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomClick | press | Inspect the Gib T print. Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |

@@ -2373,6 +2373,21 @@ export class Sfx {
     this.voice(1200, 0.06, { volume: 0.04, type: 'square' });
     this.voice(600, 0.25, { slide: 0.5, volume: 0.04, at: 0.04 });
   }
+  obby(cue, place, step) {
+    if (cue === 'press') {
+      this.noise(.29,{place,volume:.093,from:1250,to:155});
+      this.voice(112,.26,{place,type:'sine',volume:.14,slide:.42});
+    } else if (cue === 'summit') {
+      [392,494,587,784,1175].forEach((hz,i) =>
+        this.voice(hz,.7,{at:.09*i,type:'sine',volume:.065,attack:.006}));
+    } else {
+      const rise = cue === 'rise', i = step-1;
+      const note = [0,2,4,7,9][i%5] + 12*(rise ? Math.floor(i/10) : Math.floor(i/5)%2);
+      this.noise(.09,{place,volume:rise ? .031 : .056,from:760,to:135});
+      this.voice((rise?98:392)*2**(note/12),rise ? .23 : .38,
+        {place,type:'sine',volume:rise ? .058 : .087,slide:.99});
+    }
+  }
   soccer(cue, {x, y = .2, z, vx = 0, vy = 0, vz = 0, panels}) {
     const place = {x, y, z};
     if (cue === 'kick') {

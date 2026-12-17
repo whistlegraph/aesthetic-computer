@@ -123,6 +123,7 @@ import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
+import { atObby, obbyWalls, obbyStep, OBBY_BUTTON, STONES, settledStones } from './obby.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
@@ -345,12 +346,16 @@ let held = null;
 let crossing = null, crossedFrom = null, crossedAt = -Infinity;
 // ⚽ The park's ball as last heard, in this room's metres, and when.
 let balls = [];
-function canServeBall() {
-  return seat >= 0 && practiceHere() && atServe(player) && balls[0]?.panels?.phase === 'ready'
-    && !typing() && !dock && !deckOut() && !radial.open && !chalkMode && !down && !replay && !deathShow;
+function wallStone() {
+  if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
+      radial.open || chalkMode || down || replay || deathShow) return null;
+  if (BARE_STAGE && snapshot?.stageScheme === 'practice' && !snapshot.obby && atObby(player)) return 'obby';
+  if (balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
+  return null;
 }
-function pressSoccerPanel() {
-  return canServeBall() && send({type:'soccer-open', in:room});
+function pressWallStone() {
+  const stone = wallStone();
+  return !!stone && send({type:stone+'-open', in:room});
 }
 let sentSeq = 0; // The newest command handed to the socket.
 // 🏢 The tower as the server tells it here ({ count, top, here, yours }), the
@@ -978,7 +983,8 @@ function fixedBoxes(worldTick = snapshot?.tick) {
       slabFor = roof; slabRoom = room; slabGlassGone = glassGone; slabKept = [...hungHere(), ...(glassGone ? roof.filter((b) => !b.glass) : roof)];
     }
     // ✂️🧱 (Boxes cut out and put in while the room runs, cuts.mjs: as on the server, match.mjs walls.)
-    return snapshot?.cuts?.length || snapshot?.adds?.length ? rebuilt(slabKept, cutsDone(snapshot.adds, worldTick), cutsDone(snapshot.cuts, worldTick)) : slabKept;
+    const fixed = snapshot?.cuts?.length || snapshot?.adds?.length ? rebuilt(slabKept, cutsDone(snapshot.adds, worldTick), cutsDone(snapshot.cuts, worldTick)) : slabKept;
+    return snapshot?.obby ? obbyWalls(fixed, snapshot.obby, worldTick) : fixed;
   }
   if (!hasCar()) return hungHere();
   // (Rebuilt when the room changes: only the plaza has the lobby, only the roof its parapet.)
@@ -2946,7 +2952,7 @@ if (query.has('debug'))
     holding: snapshot?.items?.find(it => it.holder === seat && seat >= 0)?.id,
     seat,
     builds: builds.rows(),
-    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels,
+    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
@@ -4052,6 +4058,16 @@ function connect(adopt = null) {
         e.type === 'frag' && e.seat === i && data.tick - e.tick <= 15 && e.id > eventId)) continue;
       view.effect({type:'frag', seat:i, cloudFall:true, at:p});
     }
+    if (data.obby && snapshot && !replay && !deathShow) {
+      const run = data.obby, last = snapshot.obby;
+      if (run.startedAt !== last?.startedAt) {
+        if (data.tick-run.startedAt < HZ/2) sfx.obby('press', OBBY_BUTTON);
+      } else {
+        const n = settledStones(run,data.tick), step = obbyStep(run,seat);
+        if (n > settledStones(last,snapshot.tick)) sfx.obby('rise', STONES[n-1], n);
+        if (step && step !== obbyStep(last,seat)) sfx.obby(step === STONES.length ? 'summit' : 'land', STONES[step-1], step);
+      }
+    }
     snapshot = data;
     if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
     if (room === STAGE && !practiceHere()) {
@@ -4327,7 +4343,7 @@ canvas.addEventListener('click', (e) => {
     guestClick = null;
     return;
   }
-  if (!locked() && !touchy(e) && e.button === 0 && pressSoccerPanel()) return;
+  if (!locked() && !touchy(e) && e.button === 0 && pressWallStone()) return;
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
     tapOrder(e.offsetX, e.offsetY, performance.now(), true);
@@ -5136,7 +5152,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.cornerHit(e.offsetX, e.offsetY)) return leaveScreen() || leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
-  if (!view.chatVoxAt(e.offsetX,e.offsetY) && pressSoccerPanel()) { sightClick = true; return; }
+  if (!view.chatVoxAt(e.offsetX,e.offsetY) && pressWallStone()) { sightClick = true; return; }
   if (guestInBowl()) {
     if (watching && !view.chatVoxAt(e.offsetX,e.offsetY)) {
       captureFinger(e.pointerId);
@@ -5624,7 +5640,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if ((e.key === '/' || e.code === 'KeyO' || e.code === 'KeyF') && !e.repeat && !e.altKey && !e.metaKey &&
-      !e.ctrlKey && !e.isComposing && pressSoccerPanel()) { e.preventDefault(); return; }
+      !e.ctrlKey && !e.isComposing && pressWallStone()) { e.preventDefault(); return; }
   if (prompt.open && radial.open && e.key.length === 1) radial.close();
   if (prompt.key(e)) {
     if (!prompt.open) radial.close();
@@ -5753,7 +5769,7 @@ document.addEventListener('mousedown', (e) => {
     e.preventDefault();
     return;
   }
-  if (locked() && e.button === 0 && pressSoccerPanel()) { e.preventDefault(); return; }
+  if (locked() && e.button === 0 && pressWallStone()) { e.preventDefault(); return; }
   if (seat >= 0 && locked() && e.button === 0 && (holding() || room === STAGE)) {
     e.preventDefault();
     if (officeFists()) { punchQueued |= 2; return; }
@@ -7373,10 +7389,11 @@ function step(now, xr) {
 
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
+  const stone = wallStone();
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
-    soccer: canServeBall(),
+    soccer: stone === 'soccer', obby: stone === 'obby',
     spray: canSpray(), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
@@ -7575,7 +7592,7 @@ function step(now, xr) {
     const panel = panelOf(dock.id);
     if (panel) panels.point({panel,...dock.cursor,t:dock.to.back});
   }
-  if (gamepad.use && pressSoccerPanel()) gamepad = { ...gamepad, use: false };
+  if (gamepad.use && pressWallStone()) gamepad = { ...gamepad, use: false };
   // A and RT both hold a panel at its cursor until the last button lifts.
   if (!radial.open && !typing() && !chalkMode && panels.hot && (gamepad.select || gamepad.use)) {
     if (!padHolds) padHolds = panels.press();
@@ -9313,7 +9330,7 @@ function step(now, xr) {
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
-    stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training,
+    stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: (then || snapshot)?.obby,
     trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
     pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,
     trainingResult:(then || snapshot)?.trainingResults?.[seat],
