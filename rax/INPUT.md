@@ -163,8 +163,8 @@ Spray deliveries alternate between rainbow and zebra cans. Rainbow fades through
 
 Walk over a spray can to pick it up. Drag on the marble with
 a mouse or finger. In mouse-look, hold the left button and turn. F, E or
-RT also spray. The crosshair shows the can’s color. The ring on the ground
-shows where the paint will land. Move closer
+RT also spray. A circle on your screen shows the can’s color and opens
+as you spray. Move closer
 for a thin line. Hold still to build up color in the drifting mist.
 Press X to drop the can. Listen for a foghorn and look offshore. Two blasts warn of burning oil every fourth wave. Jump the flaming edge. Touching it kills you.
 

@@ -34,7 +34,10 @@ try {
     Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
     const post = MessagePort.prototype.postMessage;
     MessagePort.prototype.postMessage = function(data,...rest) {
-      if (data?.type==='step') window.gameInput = data.pad;
+      if (data?.type==='step') {
+        window.gameInput = data.pad;
+        window.gameSteps = (window.gameSteps || 0) + 1;
+      }
       return post.call(this,data,...rest);
     };
     if (density) sessionStorage.setItem('ac-density',density);
@@ -138,16 +141,21 @@ try {
   await page.keyboard.down('ArrowRight');
   await wheel.waitForFunction(() => window.__oskiewarKeys.has('ArrowRight'),null,{polling:50});
   await page.keyboard.up('ArrowRight');
-  await page.keyboard.press('[');
-  await page.waitForFunction(() => raxDebug().dock?.id === 'panel:pool-panel' && raxDebug().dock.t>.25);
-  const frozen = await wheel.evaluate(() => document.querySelector('canvas').toDataURL());
-  await page.waitForFunction(() => raxDebug().dock.t === 1);
-  assert.equal(await wheel.evaluate(() => document.querySelector('canvas').toDataURL()),frozen);
-  await page.keyboard.press(']');
-  await page.waitForFunction(() => raxDebug().inside?.id === 'oskie-panel' && raxDebug().dock?.t === 1);
+  // Focused cartridges own the brackets. Escape leaves the stone and
+  // pauses its simulation while the surrounding room keeps advancing.
+  await page.keyboard.down('[');
+  await wheel.waitForFunction(() => window.__oskiewarKeys.has('BracketLeft'),null,{polling:50});
+  await page.keyboard.up('[');
+  assert.equal(await page.evaluate(() => raxDebug().dock?.id),'panel:oskie-panel');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !raxDebug().dock);
   assert.ok(await page.evaluate(() => !raxDebug().inside && raxDebug().sheetOpen));
+  const {tick, steps} = await page.evaluate(() => ({tick:raxDebug().tick, steps:window.gameSteps}));
+  assert.ok(steps > 0);
+  const frozen = await wheel.evaluate(() => document.querySelector('canvas').toDataURL());
+  await page.waitForFunction(t => raxDebug().tick > t + 20,tick);
+  assert.equal(await page.evaluate(() => window.gameSteps),steps);
+  assert.equal(await wheel.evaluate(() => document.querySelector('canvas').toDataURL()),frozen);
   assert.deepEqual(errors,[]);
   console.log('Bell Garden, spatial note, controller input, View and Escape exits, direct entry, second .oskie and pause passed.');
 } finally {

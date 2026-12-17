@@ -226,7 +226,7 @@ const assets = new Map([
     'pieces/tower-dial',
     'ac-piece', // 🧩 real AC disks on world panels
     'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
-    'partitions', 'partition-chat', 'chat-label', 'comment-voice', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
+    'partitions', 'partition-chat', 'laklok-marquee', 'chat-label', 'comment-voice', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
     'dive', // 🤿 the cliff over deep water: its measurements and drawing
     'solids',
     'sky',

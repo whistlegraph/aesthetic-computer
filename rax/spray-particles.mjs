@@ -3,19 +3,25 @@ import { bowlHeight } from './skate-bowl.mjs';
 
 export const sprayPeriod = pressure => 1000 / (180 + 320 * pressure);
 
-// Keep the center fixed while the one-pixel arms open with the nozzle.
-export function drawSprayReticle(rect, x, y, ink, edge, tip, now, reducedMotion = false) {
+function sprayReticleRadius(tip, now, reducedMotion) {
   const pressure = tip ? Math.max(0, Math.min(1, tip.pressure ?? 1)) : 0;
   const pulse = reducedMotion ? 0 : Math.sin(now * Math.PI / 250);
-  const gap = 4 + Math.round(pressure * (3 + pulse));
-  for (const sign of [-1, 1]) {
-    const start = sign < 0 ? -gap - 3 : gap;
-    const end = sign * (gap + 4);
-    rect(x + start, y, 0, 4, 1, ink);
-    rect(x, y + start, 0, 1, 4, ink);
-    // Contrasting end caps stay on the same pixel line as the paint.
-    rect(x + end, y, 0, 1, 1, edge);
-    rect(x, y + end, 0, 1, 1, edge);
+  return 8 + Math.round(pressure * (3 + pulse));
+}
+
+// A one-pixel circle on the local HUD grid, independent of surface and range.
+export function drawSprayReticle(rect, x, y, ink, edge, tip, now, reducedMotion = false) {
+  const radius = sprayReticleRadius(tip, now, reducedMotion);
+  for (let dx = 0; dx <= radius; dx++) {
+    const dy = Math.round(Math.sqrt(radius * radius - dx * dx));
+    if (dy < dx) break;
+    const color = dx === 0 ? edge : ink;
+    for (const sign of [-1, 1]) {
+      for (const side of dx === 0 ? [1] : [-1, 1]) {
+        rect(x + side * dx, y + sign * dy, 0, 1, 1, color);
+        if (dx !== dy) rect(x + sign * dy, y + side * dx, 0, 1, 1, color);
+      }
+    }
   }
   rect(x, y, 0, 1, 1, ink === 0 ? 0 : 0xffffff);
 }

@@ -50,25 +50,21 @@ try {
     };
     const color=can.sprayColor, point=color===0 ? 0 : 0xffffff;
     const directions=[[1,0],[-1,0],[0,1],[0,-1]];
-    // The arms move, but the four strokes must stay symmetric about the
-    // exact HUD pixel under the pointer, including on odd-sized canvases.
-    const gap=[4,5,6,7,8].find(d=>directions.every(([dx,dy])=>
-      [0,1,2,3].every(i=>pixel(dx*(d+i),dy*(d+i))===color)));
-    if (!visible) return assert.equal(gap,undefined,'drop removes the sight');
-    assert.ok(gap,name+' has four symmetric strokes');
+    // Sample eight arcs independently of the draw routine, leaving the
+    // four contrasting compass points out of the paint-colour check.
+    const radius=[8,9,10,11,12].find(r=>directions.every(([dx,dy])=>
+      [-1,1].every(side=>[1,2,3,4].every(i=>{
+        const j=Math.round(Math.sqrt(r*r-i*i));
+        return pixel(dx*j+dy*i*side,dy*j+dx*i*side)===color;
+      }))));
+    if (!visible) return assert.equal(radius,undefined,'drop removes the sight');
+    assert.ok(radius,name+' has a circular outline');
     assert.equal(pixel(0,0),point,'aim point');
-    for (const [dx,dy] of directions) {
-      assert.notEqual(pixel(dx,dy),point,'one-pixel centre');
-      // A single background pixel can be the same colour (e.g. the floor
-      // ring). A second full stripe alongside the arm must never be drawn.
-      for (const side of [-1,1])
-        assert.ok([0,1,2,3].some(i=>pixel(dx*(gap+i)+dy*side,dy*(gap+i)+dx*side)!==color),'one-pixel arm');
-    }
-    return gap;
+    return radius;
   };
   await page.evaluate(()=>rax.look({yaw:0,pitch:60}));
   const idle=await check('ready');
-  assert.equal(idle,4);
+  assert.equal(idle,8);
   await page.keyboard.down('KeyF');
   await page.waitForFunction(()=>document.querySelector('#game').raxStats.aerosol>0);
   assert.ok(await check('air')>idle,'spraying opens the sight');

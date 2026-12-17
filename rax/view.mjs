@@ -25,6 +25,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
+import { buildMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, poolInk, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
@@ -1320,7 +1321,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let targetRinged = false;
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
-  let railMesh, paperRail;
+  let railMesh, paperRail, marqueeLine, marqueeMesh;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
   // 🌍 Per-block models, kept by block id ('here' is the one underfoot) and
   // rebuilt only when what they show changes.
@@ -4301,7 +4302,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     hung = [], // 🪐 the planets hung over home, in this room's metres (orbits.mjs hungFor): { id, x, y, z, r, ink, dark }
     windSeconds = Date.now() / 1000,
     weather = null, // 🌧️ { rain, snow, cloud, wind }: what falls over Los Angeles (weather.mjs)
-    balls = [], courtyard = null,
+    balls = [], courtyard = null, marquee = null,
     home = null,
     floorAim = null,
     chalk = [], bowlPaint = null, platformPaint=null,
@@ -5755,6 +5756,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
           finally { projector.thin = thin; projector.resident = resident; }
         }
         if (bowl && BARE_STAGE) {
+          if (marquee !== marqueeLine) {
+            marqueeLine = marquee;
+            marqueeMesh = marquee && buildMarquee(marquee);
+          }
+          if (marqueeMesh && !blueprint) {
+            const turn = reducedMotion?.matches ? 0 : worldTime * 1.55 / WALK.railAt;
+            draw(marqueeMesh, 0, 0, 0, turn, 0, 1, 0, false);
+          }
           const panels = balls[0]?.panels;
           const burst = reducedMotion?.matches ? -1 : (trainingTick-panels?.startedAt-SCHEME_LEAD)/HZ;
           drawCovers(draw, panels, burst);
@@ -6245,18 +6254,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
             at={x,y,z};
           }
           draw(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll);
-          if (it.holder===seat && holder && sprayAim && !sprayAim.air && !tip) {
-            const range=Math.hypot(sprayAim.x-holder.x,sprayAim.y-holder.y,sprayAim.z-holder.z);
-            const size=sprayRadius(range)*.68;
-            const ring=model(({quad})=>{
-              const edge=(i,r)=>{
-                const a=i*Math.PI/8, x=sprayAim.x+Math.cos(a)*size*r, z=sprayAim.z+Math.sin(a)*size*r;
-                return [x,bowlHeight(x,z,sprayHalf)+.018,z];
-              };
-              for (let i=0;i<16;i++) quad(edge(i,1),edge(i,.74),edge(i+1,.74),edge(i+1,1),ink);
-            });
-            draw(ring,0,0,0,0,0,1,0,false);
-          }
           if (tip && !blueprint) {
             const start=gripPoint({...at,yaw,pitch,roll},[0,.353,.032]);
             const radius=sprayRadius(Math.hypot(tip.x-holder.x,tip.y-holder.y,tip.z-holder.z),tip.pressure);
@@ -10847,11 +10844,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const tip = chalkLocal.at(-1);
       const ink = tip?.ink ?? sprayInk(sprayCan.sprayColor, waveTick);
       const edge = ink === 0 ? 0xffffff : INK;
-      const cross = model(({rect: worldRect}) => {
+      const ring = model(({rect: worldRect}) => {
         drawSprayReticle(flip(worldRect), x, y, ink, edge, tip, now, reducedMotion?.matches);
       });
-      markerObstacles.push({id:'spray-reticle', ...hudBounds(cross, W, H)});
-      projector.overlay(cross, W, H);
+      markerObstacles.push({id:'spray-reticle', ...hudBounds(ring, W, H)});
+      projector.overlay(ring, W, H);
     } else if ((freeCursor || gunEquipped) && cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
       const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
       const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);

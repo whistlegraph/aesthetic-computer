@@ -120,6 +120,7 @@ import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
+import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
@@ -1309,6 +1310,7 @@ function voxFrame(now) {
 const SEAT_NOTICE_MS = 12000; let seatIdleAt = null, seatIdleForced = false; // 🪑 when the room last let this screen's idle seat go
 let seatActiveAt = null; // 🪑 the wall time of the last thing sent that the room counts as a hand on this seat (net.mjs SEAT_IDLE_MS): the FF1's countdown runs to the room's own moment (2026-12-06, @jeffrey: "it should follow the server idle rules")
 // 💬 partition-chat (partition-chat.mjs): in a partition with a chat, AC's room is heard in this buffer, and this page's own lines are said there too, as its own handle.
+const laklok = laklokFeed();
 const partChat = partitionChat({ token: () => (accountExpected() ? accountToken() : null),
   heard: (line) => { chatLog = [...chatLog, { at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text: line.text.slice(0, CHAT_MAX) }].slice(-8); sfx.ringMove(8); } });
 if (new URLSearchParams(location.search).has('debug')) window.raxPartitionChat = partChat;
@@ -8931,6 +8933,7 @@ function step(now, xr) {
     else releaseXRContacts();
   } else if (xr) releaseXRContacts();
   acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
+  laklok.tick(connected && room === STAGE && BARE_STAGE && PLAIN_ROOF && !archived);
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
@@ -9369,6 +9372,7 @@ function step(now, xr) {
     flyTo: seat < 0 && hosted && sheetOpen && room !== STAGE ? gate ? { ...freecam, yaw } : lastBody?.room === room ? { ...lastBody } : spawn(lastSeat >= 0 ? lastSeat : 0, 1, half()) : null,
     jobs,
     builds: sheetOpen ? buildRows() : [],
+    marquee: archived ? null : laklok.line,
     worldTime: archived ? episodePicture.tick / HZ : worldTime,
     locked: locked(),
     flash: escFlash,

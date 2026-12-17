@@ -11,27 +11,33 @@ function sample(tip, now = 0, reducedMotion = false, ink = 0xff3300) {
 
 const spread = bars => Math.max(...bars.map(([x, y]) => Math.max(Math.abs(x - 10.5), Math.abs(y + 4.5))));
 
-test('spray reticle keeps one-pixel strokes and a fixed center on the HUD grid', () => {
-  for (const tip of [null, {pressure: .25}, {pressure: 1}]) {
-    const bars = sample(tip, 125);
-    assert.equal(bars.length, 9);
-    assert.deepEqual(bars.at(-1), [10.5, -4.5, 0, 1, 1, 0xffffff]);
-    const pixels = new Set();
-    for (const [x, y, , w, h] of bars) {
-      assert.equal(Math.min(w, h), 1);
-      assert.ok(Number.isInteger(x - 10.5) && Number.isInteger(y + 4.5));
-      for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) {
-        const dx = x + i - 10.5, dy = y + j + 4.5;
-        assert.ok(dx === 0 || dy === 0);
-        pixels.add(`${dx},${dy}`);
-      }
+test('spray HUD draws a circular outline around a fixed aim pixel', () => {
+  for (const [tip, radius] of [[null, 8], [{pressure: 1}, 11]]) {
+    const pixels = sample(tip).map(([x, y, z, w, h, color]) => {
+      assert.deepEqual([z, w, h], [0, 1, 1]);
+      return [x - 10.5, y + 4.5, color];
+    });
+    assert.deepEqual(pixels.pop(), [0, 0, 0xffffff]);
+    const points = new Set(pixels.map(([x, y]) => `${x},${y}`));
+    assert.equal(points.size, pixels.length);
+    assert.equal(pixels.filter(([, , ink]) => ink === 0x101010).length, 4);
+    for (const [x, y] of pixels) {
+      assert.ok(Math.abs(Math.hypot(x, y) - radius) <= .5);
+      assert.ok(points.has(`${-y},${x}`));
     }
-    assert.equal(pixels.size, 21);
-    for (const pixel of pixels) {
-      const [dx, dy] = pixel.split(',').map(Number);
-      assert.ok(pixels.has(`${-dx},${-dy}`));
+    for (let x = -radius; x <= radius; x++) {
+      assert.ok(pixels.some(([dx, dy]) => dx === x && dy >= 0));
     }
   }
+});
+
+test('spray ring ignores world position and respects reduced motion', () => {
+  const near = {x: 1, y: 0, z: 2, pressure: 1};
+  const far = {x: -9, y: 5, z: 8, air: true, pressure: 1};
+  assert.deepEqual(sample(near), sample(far));
+  assert.deepEqual(sample(null, 125), sample(null, 375));
+  assert.notDeepEqual(sample(near, 125), sample(near, 375));
+  assert.deepEqual(sample(near, 125, true), sample(far, 375, true));
 });
 
 test('spray pressure opens the reticle and only active spray pulses', () => {
@@ -51,5 +57,5 @@ test('black paint keeps contrasting tips without a thick outline', () => {
   const bars = sample(null, 0, false, 0);
   assert.equal(bars.filter(bar => bar[5] === 0xffffff).length, 4);
   assert.equal(bars.at(-1)[5], 0);
-  assert.ok(bars.filter(bar => bar[3] > 1 || bar[4] > 1).every(bar => bar[5] === 0));
+  assert.ok(bars.every(bar => bar[3] === 1 && bar[4] === 1));
 });
