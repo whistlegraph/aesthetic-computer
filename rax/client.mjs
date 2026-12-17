@@ -93,7 +93,7 @@ import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
-import { TouchPad, TAP_PX, TOUCH_LOOK_GAIN, updateLookLine, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
@@ -1595,11 +1595,6 @@ const controller = new Controller({ doubleView: !!view.toggleWorldGlass });
 const tvMode = () => !!(consoleMode || controller.id);
 const radial = new Radial();
 const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
-const lookLine = document.createElement('span');
-lookLine.id = 'rax-touch-look';
-lookLine.hidden = true;
-lookLine.setAttribute('aria-hidden', 'true');
-document.body.append(lookLine);
 // Use the touch HUD before the first gesture on a phone.
 const touchDefault = iphoneDisplay || (COARSE && !window.matchMedia?.('(any-pointer: fine)').matches);
 touch.active = touchDefault;
@@ -7491,7 +7486,6 @@ function step(now, xr) {
     padFloorRepeat = now + (gamepad.dup || gamepad.ddown ? 300 : 140);
   } else if (!gamepad.floorDirection || !riding) padFloorRepeat = 0;
   const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now, !deckOut());
-  updateLookLine(lookLine, touch.fingerInput && !prompt.open && sheetOpen && !away && !down ? touch.look : null);
   if (touch.look?.flight && (seat < 0 || player?.midlife) && sheetOpen && !down && !away && !resting && !document.hidden && !typing() && !radial.open && !dock && !deckOut()) pad.fwd = 1;
   if (pad.run && !radial.open) runToward(pad.run.x, pad.run.y, now);
   if (!touch.pinch) pinchCaught = false;

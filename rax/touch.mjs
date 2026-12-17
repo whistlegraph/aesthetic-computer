@@ -60,15 +60,6 @@ export function touchButtons(mode, width, height, { context = [], inset = 0 } = 
 export const HOLD_MS = 320;
 export const TOUCH_LOOK_GAIN = LOOK.finger; // degrees per CSS pixel (controller.mjs LOOK)
 
-export function updateLookLine(line, look) {
-  const dx = look ? look.x - look.sx : 0;
-  const dy = look ? look.y - look.sy : 0;
-  const length = Math.hypot(dx, dy);
-  line.hidden = length < 3;
-  if (line.hidden) return;
-  line.style.width = length + 'px';
-  line.style.transform = `translate(${look.sx}px, ${look.sy}px) rotate(${Math.atan2(dy, dx)}rad)`;
-}
 // 📱 Two schemes. 'tap' (the default, 2026-12-01, @jeffrey: "its all just tap to do everything"): one finger dragged turns the eye, a tap is an order (go there, take that, shoot that, press that), a finger held still runs the body toward it and steers it as it slides, and two fingers pinch the camera in and out of third person. 'sticks' (?sticks): the first finger walks, the second looks.
 export class TouchPad {
   constructor(scheme = 'tap') {

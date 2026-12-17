@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { Radial, THINGS, CATEGORIES, CHANGES, radialSlots } from '../radial.mjs';
 import { devEntries, redact } from '../dev-log.mjs';
-import { TouchPad, touchButtons, HOLD_MS, TOUCH_LOOK_GAIN, updateLookLine } from '../touch.mjs';
+import { TouchPad, touchButtons, HOLD_MS, TOUCH_LOOK_GAIN } from '../touch.mjs';
 import { compactQr, drawQr, hudLayout, joinCode } from '../hud.mjs';
 
 test('the ring composes a new object from a thing and its traits', () => {
@@ -208,20 +208,18 @@ test('the stick a tap holds walks a body straight to the place, whichever way it
   }
 });
 
-test('a 200 CSS pixel look swipe turns 90 degrees and stretches from its first contact', () => {
-  const pad = new TouchPad(), line = { style: {} };
+test('a 200 CSS pixel swipe turns 90 degrees, then stops without a tap or a run', () => {
+  const pad = new TouchPad();
   const pointer = x => ({ pointerType: 'touch', pointerId: 1, clientX: x, clientY: 70 });
   pad.down(pointer(20), 390, 844, 0);
   pad.move(pointer(220), 390, 844);
   assert.equal(pad.sample(390, 844, 100).dx * TOUCH_LOOK_GAIN, 90);
-  updateLookLine(line, pad.look);
-  assert.equal(line.hidden, false);
-  assert.equal(line.style.width, '200px');
-  assert.equal(line.style.transform, 'translate(20px, 70px) rotate(0rad)');
-  pad.move(pointer(50), 390, 844);
-  updateLookLine(line, pad.look);
-  assert.equal(line.style.width, '30px');
-  pad.up(pointer(50), 150);
-  updateLookLine(line, pad.look);
-  assert.equal(line.hidden, true);
+  const still = pad.sample(390, 844, HOLD_MS + 10);
+  assert.equal(still.dx, 0);
+  assert.equal(still.run, null);
+  pad.move(pointer(20), 390, 844);
+  assert.equal(pad.sample(390, 844, HOLD_MS + 20).dx * TOUCH_LOOK_GAIN, -90);
+  pad.up(pointer(20), HOLD_MS + 30);
+  assert.equal(pad.state().look, null);
+  assert.deepEqual(pad.sample(390, 844, HOLD_MS + 40).events, []);
 });

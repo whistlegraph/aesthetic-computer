@@ -73,6 +73,13 @@ try {
   assert.equal(await game.evaluate(()=>raxDebug().seat),seat);
   assert.ok(await game.evaluate(()=>raxDebug().touchButtons.some(b=>b.name==='duck')));
   await capture('playing');
+  const yaw = await game.evaluate(()=>raxDebug().yaw);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:90,y:400}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:290,y:400}]});
+  await game.waitForFunction(start=>Math.abs((raxDebug().yaw-start+540)%360-180)>60,yaw,{timeout:5000});
+  assert.equal(await game.locator('#rax-touch-look').count(),0);
+  await capture('looking');
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   assert.deepEqual(errors,[]);
   console.log('The iPhone mirror showed Play here and returned the same player with Jump and Duck.');
 } finally {
