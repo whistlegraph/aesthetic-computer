@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cssColors } from '../../system/public/aesthetic.computer/lib/num.mjs';
 import { FULL_AT, DYE_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DYE_SIZE, bowlLevel, drainStrength, voyage } from '../bowl-ship.mjs';
-import { BowlDye, poolInk, poolInks, secondsLeft, paintPoolClock, paintJet, paintDyePipe } from '../bowl-wash.mjs';
+import { BowlDye, poolInk, poolInks, secondsLeft, paintPoolClock, paintJet, paintDyePipe, poolShade, dyePort } from '../bowl-wash.mjs';
 import { WALK } from '../bowl-walk.mjs';
 import { WaterMotion } from '../water-motion.mjs';
 import { model } from '../paint.mjs';
@@ -66,6 +66,40 @@ test('side nozzle sprays at full depth and the clock clears after zero', () => {
   assert.ok(mesh(paintPoolClock,FULL_AT-.1).length);
   assert.ok(mesh(paintPoolClock,DRAIN_AT).length);
   assert.equal(mesh(paintPoolClock,DRAIN_AT+1.1).length,0);
+});
+
+test('the pipe, water jet, CPU splashes and GPU plume visit the same eight ports',()=>{
+  const seen=new Set(), age=DYE_AT+.48, dye=new BowlDye();
+  for (let cycle=0;cycle<8;cycle++) {
+    const port=dyePort(cycle), ink=poolInk(cycle)[1];
+    seen.add(port);
+    assert.equal(port,dyePort(cycle-8));
+    const pipe=model(m=>paintDyePipe(m,ink,cycle));
+    for(let i=0;i<pipe.length;i+=6) {
+      assert.ok(pipe[i]*port.x+pipe[i+2]*port.z>13.17);
+      assert.ok(Math.abs(pipe[i]*port.z-pipe[i+2]*port.x)<.16);
+    }
+    const grains=[];
+    paintJet({box:(x,y,z)=>grains.push([x,z])},age,ink,cycle);
+    assert.ok(grains.length>20 && grains.every(([x,z])=>x*port.x+z*port.z>9));
+    const wash={age,cycle}, {pixels}=dye.picture(wash);
+    assert.ok(Math.abs((pixels[24]-128)/127-port.x)<.004);
+    assert.ok(Math.abs((pixels[25]-128)/127-port.z)<.004);
+    assert.ok(dye.pigment(wash,10.3*port.x,2,10.3*port.z));
+    assert.equal(dye.pigment(wash,-10.3*port.x,2,-10.3*port.z),0);
+  }
+  assert.equal(seen.size,8);
+});
+
+test('the last color stays across the dry interval and fades into the next wash',()=>{
+  for(let cycle=-3;cycle<12;cycle++) {
+    const dry=poolShade({cycle,age:WASH_END});
+    assert.deepEqual(dry,poolShade({cycle:cycle+1,age:DYE_AT}));
+    assert.equal(dry.ink,poolInk(cycle)[1]);
+    const full=poolShade({cycle,age:DRAIN_AT});
+    assert.equal(full.ink,dry.ink);
+    assert.ok(full.opacity>dry.opacity && dry.opacity>0);
+  }
 });
 
 test('one bell at the start of each drain with a decaying tail', () => {

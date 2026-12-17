@@ -33,12 +33,32 @@ export const poolInks = [
 export const poolInk = cycle => poolInks[((cycle % poolInks.length) + poolInks.length) % poolInks.length];
 export const secondsLeft = age => Math.max(0, Math.ceil(DRAIN_AT - Math.max(FULL_AT, age)));
 
+// Walk three eighths of a turn around the rim each wave. All cameras
+// derive the pipe, spray and plume from the same room clock.
+const ports=Array.from({length:8},(_,i)=>{
+  const a=i*turn*3/8;
+  return {x:Math.cos(a),z:Math.sin(a)};
+});
+export const dyePort = cycle => ports[(cycle%8+8)%8];
+
+// Leave the last ink on the dry bowl. Change hue only after the new
+// nozzle starts, then back off as the water drains.
+export function poolShade({cycle,age}) {
+  const previous=poolInk(cycle-1)[1], next=poolInk(cycle)[1];
+  const k=smooth((age-DYE_AT)/3);
+  const ink=[16,8,0].reduce((rgb,n)=>rgb | Math.round(((previous>>n)&255)*(1-k)+((next>>n)&255)*k)<<n,0);
+  return {ink,opacity:.125*(1+k*(1-smooth((age-DRAIN_AT)/(WASH_END-DRAIN_AT))))};
+}
+
 // Seat a short nozzle in the steep inner bank, above the full waterline.
 // The back of the mounting flange intersects the stone below the coping.
 const mouth = [13.18, 3.29, 0];
-export function paintDyePipe({quad,tri}, ink) {
+export function paintDyePipe({quad,tri}, ink, cycle=0) {
+  const port=dyePort(cycle);
   const [x,y] = mouth;
-  const ring = (a,dx,r) => [x+dx,y+r*Math.sin(a),r*Math.cos(a)];
+  const turnPoint=(x,y,z)=>[x*port.x-z*port.z,y,x*port.z+z*port.x];
+  const center=turnPoint(...mouth);
+  const ring = (a,dx,r) => turnPoint(x+dx,y+r*Math.sin(a),r*Math.cos(a));
   const profile = [[.39,.15],[.235,.15],[.235,.079],[.12,.079],[.12,.094],[.053,.094],[.053,.072],[0,.072],[0,.046]];
   for (let i=0;i<16;i++) {
     const a=turn*i/16,b=turn*(i+1)/16;
@@ -47,7 +67,7 @@ export function paintDyePipe({quad,tri}, ink) {
       const v=(angle,k)=>ring(angle,...profile[k]);
       quad(v(a,j-1),v(b,j-1),v(b,j),v(a,j),j===5 || j===6 ? ink : j===2 ? 0x344253 : steel);
     }
-    tri(mouth,ring(a,0,.046),ring(b,0,.046),0x152137);
+    tri(center,ring(a,0,.046),ring(b,0,.046),0x152137);
   }
 }
 
@@ -71,16 +91,16 @@ function nozzleBirths() {
   return emitter.grains.filter(g=>g.born>=0);
 }
 
-export function paintJet({box}, age, ink) {
+export function paintJet({box}, age, ink, cycle=0) {
   const ms=(age-FULL_AT)*1000;
   if (ms<0 || age>SPRAY_END) return;
   births ??= nozzleBirths();
   const first=Math.max(0,Math.floor((ms-600)/interval));
   nozzle.grains=births.slice(first,Math.floor(ms/interval)+1);
-  const side=tint(ink,.76), top=tint(ink,1.26);
+  const port=dyePort(cycle), side=tint(ink,.76), top=tint(ink,1.26);
   nozzle.draw(ms,WALK.inner,(x,y,z,w)=>{
     const size=w*1.45;
-    box(x,y,z,size,size,size,ink,side,top);
+    box(x*port.x-z*port.z,y,x*port.z+z*port.x,size,size,size,ink,side,top);
   });
 }
 
@@ -90,7 +110,9 @@ function pipeInk(wash,x,z,base) {
   const t=wash.age-DYE_AT;
   if (!(t>0) || wash.age>=WASH_END) return base;
   const r=Math.hypot(x,z), spin=Math.max(wash.age-DRAIN_AT,0)*9/(3+r*r);
-  const u=Math.cos(spin)*x+Math.sin(spin)*z-DYE_X, v=Math.cos(spin)*z-Math.sin(spin)*x;
+  const port=dyePort(wash.cycle);
+  const u=Math.cos(spin)*x+Math.sin(spin)*z-DYE_X*port.x;
+  const v=Math.cos(spin)*z-Math.sin(spin)*x-DYE_X*port.z;
   const k=.88*smooth(t/.35)*smooth((t*1.55-Math.hypot(u,v)+1)/2)*smooth((WASH_END-wash.age)/5);
   const color=poolInk(wash.cycle)[1];
   const channel=n=>Math.round(((base>>n)&255)*(1-k)+((color>>n)&255)*k);
@@ -194,6 +216,9 @@ export class BowlDye {
       // stone. Derive them from the room clock so a late join sees the same rings.
       const drain = Math.round(255*smooth((wash.age-DRAIN_AT)/(WASH_END-DRAIN_AT)));
       this.pixels.set([color>>16, color>>8, color, 255, clock>>8, clock, drain, 255]);
+      // The seventh border texel carries the nozzle direction as signed bytes.
+      const port=dyePort(wash.cycle);
+      this.pixels.set([128+Math.round(port.x*127),128+Math.round(port.z*127),0,255],24);
       for (let i=0; i<4; i++) {
         const cycle=wash.cycle-i, rgb=poolInk(cycle)[1];
         this.pixels.set([rgb>>16,rgb>>8,rgb,(cycle*97)&255],4*(2+i));

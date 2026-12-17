@@ -37,7 +37,7 @@ import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soc
 import { flagstones, holed } from './flagstones.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
-import { BowlDye, poolInk, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -2409,7 +2409,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => smokeModel(c, n));
   const sprayCloud = new SprayCloud();
   const bowlDye = new BowlDye();
-  let dyePipe, pipeInk;
+  let dyePipe, pipeCycle, washFilter, filterInk;
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
@@ -5722,15 +5722,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!blueprint) drawMeteors(course,draw);
       const {age, cycle} = course.wash;
       const ink = poolInk(cycle)[1];
-      if (pipeInk !== ink) {
-        pipeInk = ink;
-        dyePipe = model(mesh => paintDyePipe(mesh, ink));
+      if (pipeCycle !== cycle) {
+        pipeCycle = cycle;
+        dyePipe = model(mesh => paintDyePipe(mesh, ink, cycle));
       }
       draw(dyePipe);
       if (!blueprint && (course.surge || incomingWave(course.wash).age < WASH_END)) {
         dryCycle = undefined;
         if (age >= FULL_AT && age <= SPRAY_END)
-          draw(model(mesh => paintJet(mesh, age, ink)));
+          draw(model(mesh => paintJet(mesh, age, ink, cycle)));
         // Reuse one sheet between eyes and high refresh frames.
         const frame = Math.floor(windSeconds*30);
         if (frame !== washFrame || washShaded !== projector.card) {
@@ -6295,7 +6295,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const open = matOpening(age) === 1;
       const mat = bowlTrampolineMat(open ? trampoline ?? [] : []);
       draw(mat,0,0,0,0,0,1,0,false);
-      const cover = poolCover(age, pipeInk ?? 0x80fff0);
+      const cover = poolCover(age, course ? poolInk(course.wash.cycle)[1] : 0x80fff0);
       if (cover) draw(cover);
       if (gibWorld) { gibWorld.mat=mat; gibWorld.cover=cover; }
     }
@@ -8242,6 +8242,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       wornHitBox = { x: cx - hw, y: cy - hh, w: 2 * hw, h: 2 * hh };
     }
     wornSpots = null;
+    // Carry the pool color across the whole view before the HUD. Leave
+    // controls, text, the blueprint and the Gib Room in their own colors.
+    if (course && !blueprint && !daylight) {
+      const {ink,opacity} = poolShade(course.wash);
+      if (ink!==filterInk) {
+        filterInk=ink;
+        washFilter=model(({rect})=>rect(-1,-1,.00009,2,2,ink));
+      }
+      projector.overlay(washFilter,2,2,true,opacity);
+    }
     if (wristRect) hudPack.claim('wrist', wristRect);
     if (radial) {
       const { unit } = hud;

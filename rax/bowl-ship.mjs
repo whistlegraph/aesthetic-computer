@@ -625,7 +625,7 @@ export function oceanShader(wgsl) {
     ${f} edge=1.-smoothstep(.008,.046,d);
     ${f} band=1.-smoothstep(.03,.22,d);
     ${f} rim=1.-smoothstep(.025,.19,abs(r-13.18+.16*ink.a));
-    ${f} amount=.13+(.34*edge+.17*band+.42*rim)*(.78+.44*grain);
+    ${f} amount=.24+(.38*edge+.19*band+.45*rim)*(.78+.44*grain);
     return ${v4}(ink.rgb*amount,amount);
   }
   ${wgsl?'fn poolPatina(p:vec2f, stone:vec3f) -> vec3f':'vec3 poolPatina(vec2 p, vec3 stone)'} {
@@ -640,7 +640,7 @@ export function oceanShader(wgsl) {
       + (1.-.52*t)*tideMark(r,${sample(3,0)},grain)
       + (.48-.28*t)*tideMark(r,${sample(4,0)},grain)
       + .2*(1.-t)*tideMark(r,${sample(5,0)},grain);
-    ${f} strength=min(.68,stain.a)*(1.-smoothstep(13.29,13.48,radius));
+    ${f} strength=min(.89,stain.a)*(1.-smoothstep(13.29,13.48,radius));
     return mix(stone,stain.rgb/max(stain.a,.001)*(${v3}(.26)+.74*stone),strength);
   }
   // Two texels in the unused border carry the cycle's CSS ink and the
@@ -656,7 +656,8 @@ export function oceanShader(wgsl) {
     ${f} r=length(p);
     ${f} spin=max(age-${DRAIN_AT}.,0.)*9./(3.+r*r);
     ${wgsl?'let':'vec2'} q=${v2}(cos(spin)*p.x+sin(spin)*p.y,cos(spin)*p.y-sin(spin)*p.x);
-    ${wgsl?'let':'vec2'} v=q-${v2}(${DYE_X},0.);
+    ${wgsl?'let':'vec2'} port=(${sample(6,0)}.rg*255.-${v2}(128.))/127.;
+    ${wgsl?'let':'vec2'} v=q-port*${DYE_X};
     ${f} spread=max(t,0.)*1.55;
     ${f} u=seaNoise(v+${v2}(t*.34,t*.14),13.);
     ${f} w=seaNoise(v.yx+${v2}(-t*.23,t*.18),16.);
