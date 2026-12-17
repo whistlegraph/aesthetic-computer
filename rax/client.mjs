@@ -8,6 +8,7 @@ import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
+import { preloadBowl } from './bowl-cache.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
@@ -140,6 +141,7 @@ const boot = {};
 const bootMark = (name) => { if (!(name in boot)) boot[name] = Math.round(performance.now()); };
 try { window.raxBoot = boot; } catch {}
 bootMark('module');
+let cachedBowl = preloadBowl();
 // 🍎 Standing alone in AC's native app (no prompt page around it), rax says it
 // is alive and then that it is there, as AC's own boot does. The app watches
 // every page it loads for that word and loads the page again if 25 seconds
@@ -3861,7 +3863,10 @@ function connect(adopt = null) {
         bowlPaint ??= new LocalBowlPaint();
         if (data.wash) bowlPaint.applyWash(data.wash);
         for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row, data.ack);
-        if (data.reset) void loadBowl(socket, bowlPaint, data, bowlTransfer.signal, !BARE_STAGE);
+        if (data.reset) {
+          void loadBowl(socket, bowlPaint, data, bowlTransfer.signal, !BARE_STAGE, cachedBowl);
+          cachedBowl = null;
+        }
       }
     }
     if (data.type === 'chalk-ops' && Array.isArray(data.ops)) {

@@ -257,7 +257,8 @@ export class BowlUploads {
     // include exact regions, so recover their soft pixels for the back layer.
     // On a wave the previous layer is still resident. Upload just the
     // washed side, then repair any edits that missed the preceding frame.
-    const full = this.walkway && (replace || preview || start) && source?.tiles.size > BULK_TILES;
+    const restored = source?.regions && source.tiles.size - this.seen.size > BULK_TILES;
+    const full = this.walkway && (replace || preview || start || restored) && source?.tiles.size > BULK_TILES;
     if (full) {
       const atlas = bowlAtlas(source);
       write(0,this.upper ? size : 0,atlas,size);

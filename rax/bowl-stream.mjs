@@ -315,11 +315,11 @@ async function readRegion(url, page, paint, signal) {
 async function headStart(request, ms) {
   let timer;
   try {
-    await Promise.race([request, new Promise(resolve => { timer = setTimeout(resolve, ms); })]);
+    return await Promise.race([request, new Promise(resolve => { timer = setTimeout(resolve, ms); })]);
   } finally { clearTimeout(timer); }
 }
 
-export async function loadBowl(socket, paint, {snapshot, pages}, signal, platform = true) {
+export async function loadBowl(socket, paint, {snapshot, pages}, signal, platform = true, prepared) {
   if (signal.aborted) return;
   const send = message => {
     if (!signal.aborted && socket.readyState === 1) socket.send(JSON.stringify(message));
@@ -345,12 +345,25 @@ export async function loadBowl(socket, paint, {snapshot, pages}, signal, platfor
   }
 
   const revision = Number(snapshot.slice(snapshot.lastIndexOf('/') + 1));
-  const loaded = [], queue = [];
+  const loaded = [], queue = [], bases = new Map();
+  const base = new URL('.', url).href;
+  // This read starts before the connection. Never let blocked storage
+  // hold up a cold join or let a late read replace a new room's paint.
+  const cache = prepared && await headStart(prepared, 120);
+  if (signal.aborted) return;
   // A dropped connection can interrupt the transfer between any two
   // regions. Keep the confirmed pixels as long as the epoch matches.
   paint.regions ??= new Float64Array(PAGE_COUNT);
   for (const page of pages) {
-    if (page[1] <= paint.restoredThrough || page[1] <= paint.regions[page[0]]) loaded.push(page[0]);
+    const [index, version] = page;
+    const retained = version <= paint.restoredThrough || version <= paint.regions[index];
+    const cached = !retained && cache?.read(base, page);
+    if (cached && cached.version > paint.regions[index]) {
+      paint.mergeTiles(cached.tiles);
+      paint.regions[index] = cached.version;
+      if (cached.version < version) bases.set(index, cached.tiles);
+    }
+    if (retained || cached?.version === version) loaded.push(index);
     else queue.push(page);
   }
   let failures = 0, confirmed = 0, lastReady = performance.now(), lanes = 4;
@@ -372,7 +385,7 @@ export async function loadBowl(socket, paint, {snapshot, pages}, signal, platfor
     for (const index of loaded) arrived[index] = -Infinity;
     paint.detail = {arrived, tiles:new Map()};
   }
-  if (pages.length > 1 && !paint.restoredThrough && queue.length) {
+  if (pages.length > 1 && !paint.restoredThrough && queue.length > bases.size) {
     if (paint.previewed) startDetail();
     else {
       // A stalled preview mustn't delay the area under the brush.
@@ -394,6 +407,13 @@ export async function loadBowl(socket, paint, {snapshot, pages}, signal, platfor
     // later arrivals as soon as the water has finished with it.
     if (paint.previewed && !paint.detail && !paint.restoredThrough) startDetail();
     mergeRegion(paint, index, part);
+    if (cache) {
+      // Cache HTTP pixels alone, never the composited local preview.
+      const prior = bases.get(index);
+      if (prior) for (const [id, tile] of part)
+        if ((prior.get(id)?.rev || 0) < tile.rev) prior.set(id, tile);
+      cache.write(page, prior || part);
+    }
     paint.regions[index] = version;
     loaded.push(index);
     // Confirm the focal patch immediately. The room can replay live
@@ -422,6 +442,7 @@ export async function loadBowl(socket, paint, {snapshot, pages}, signal, platfor
   if (signal.aborted) return;
   signal.removeEventListener('abort', finish);
   finish();
+  cache?.commit(base);
   if (loaded.length === pages.length) {
     paint.restoredThrough = revision;
     send({type: 'bowl-restored', snapshot, revision});

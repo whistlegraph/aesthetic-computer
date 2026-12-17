@@ -382,9 +382,16 @@ near the sight and the player's feet. Turning or aiming a brush changes
 the next request. Each region has its own cache address and sharpens into
 its neighbours. When up to a quarter of a region changes, a single patch
 updates the cached pixels. Larger edits replace the whole region.
-The socket carries live edits, waves and missing tiles. Reconnecting keeps
-verified regions until a scrub or server restart invalidates them. The
+The socket carries live edits, waves and missing tiles. The server's
 disk checkpoint remains `bowl-paint-v1.json.gz`.
+
+On reload, `bowl-cache.mjs` reads the last painting from IndexedDB while
+the view starts. It verifies each local checksum, then matches the revision
+and tile count to the server's region or patch base. A matching
+painting needs no HTTP reads. Only confirmed pixels enter the single
+cache record, bounded by the atlas size. After 24 hours, a scrub or a
+server restart, the browser fetches fresh paint. If storage is unavailable,
+the ordinary HTTP loader still works.
 
 During a sky entry or respawn dive, paint lands grain by grain from the
 rim to the player's landing spot. The effect is local to the falling view
@@ -477,8 +484,8 @@ The server also sends the other bodies over UDP on every tick, or on every secon
 
 Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playtest. Run `node rax/test/netcode-watch.mjs` to compare how evenly a remote body is drawn on simulated links, with and without the datagrams. `window.raxMovement()` in the Rax frame reports channel state, packets sent, and newer corrections accepted.
 
-Run `node rax/test/bowl-stream-browser.mjs` to check WebP, preview fallback
-and cache reuse. Run `node rax/test/bowl-paint-browser.mjs` to check paint
+Run `node rax/test/bowl-stream-browser.mjs` to check WebP, fallback, immediate
+reloads, sparse patches and blocked storage. Run `node rax/test/bowl-paint-browser.mjs` to check paint
 uploads, clearing, regional detail, sky drops and reduced motion on WebGPU,
 WebGL 2 and Canvas 2D.
 

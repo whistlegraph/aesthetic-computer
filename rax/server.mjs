@@ -147,7 +147,7 @@ const assets = new Map([
     'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
     'pool-view',
     'paint',
-    'bowl-stream', 'bowl-drop',
+    'bowl-stream', 'bowl-drop', 'bowl-cache',
     'project',
     'presentation',
     'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',

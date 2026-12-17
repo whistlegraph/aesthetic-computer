@@ -11,7 +11,7 @@ import { pageOf } from '../bowl-stream.mjs';
 import { PAINT_TILE, keyOf } from '../bowl-paint.mjs';
 
 const app = createRaxServer({prefix:'/rax', guests:true, listHandles:async () => []});
-const pages = [], held = [], errors = [], replies = [], patches = [];
+const pages = [], held = [], errors = [], replies = [], patches = [], requests = [];
 let browser, watcher, hold = true, previews = 0, webp = 0, corrupt = false;
 try {
   await app.ready;
@@ -51,6 +51,10 @@ try {
   browser = await chromium.launch({args:['--disable-webgl']});
   const page = await browser.newPage({viewport:{width:640, height:400}});
   await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', {value:undefined}));
+  // Count calls into the HTTP cache as well as trips to the server.
+  page.on('request', request => {
+    if (request.url().includes('/bowl-paint/')) requests.push(request.url());
+  });
   page.on('pageerror', error => errors.push(error.message));
   page.on('websocket', socket => socket.on('framesent', ({payload}) => {
     if (typeof payload !== 'string' || !payload.includes('"bowl-')) return;
@@ -76,18 +80,29 @@ try {
   assert.deepEqual(new Set(pages), groups);
   assert.equal(pages.length, groups.size);
 
-  pages.length = previews = 0;
+  requests.length = pages.length = previews = 0;
   await page.reload({waitUntil:'domcontentloaded'});
   await restored();
-  assert.deepEqual([previews, ...pages], [0], 'the unchanged roof is served from the browser cache');
+  assert.deepEqual(requests, [], 'a warm join skips both the preview and the individual HTTP cache reads');
+  assert.deepEqual([previews, ...pages], [0]);
 
   paint.pixel(512, 512, 0xaabbcc, 235);
   paint.finish();
   await page.reload({waitUntil:'domcontentloaded'});
   await restored();
-  assert.deepEqual([previews, ...pages], [1, pageOf(keyOf(512,512))]);
+  assert.deepEqual([previews, ...pages], [0, pageOf(keyOf(512,512))]);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /\/since\/1\/2$/);
   assert.deepEqual(patches,['1/2'],'the original region stayed in the cache');
-  pages.length = previews = webp = 0;
+  requests.length = pages.length = previews = webp = 0;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await restored();
+  assert.deepEqual(requests, [], 'the cumulative patch became part of the saved region');
+
+  // Denied storage falls back to ordinary immutable HTTP entries.
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', {
+    get() { throw new DOMException('Storage disabled', 'SecurityError'); },
+  }));
   corrupt = hold = true;
   held.length = 0;
   paint.pixel(512, 512, 0xff55ee, 235);
@@ -100,7 +115,8 @@ try {
   await restored();
   assert.deepEqual(pages, [pageOf(keyOf(512,512))]);
   assert.deepEqual(patches,['1/2','1/3'],'the updated patch still has a single base');
-  console.log('WebP preview, exact regions, cached reload, one changed region and raw fallback passed in Chromium.');
+  assert.ok(requests.length >= groups.size + 2, 'a cache miss still uses the ordinary HTTP loader');
+  console.log('WebP preview, exact regions, warm restore, patch, denied storage and raw fallback passed in Chromium.');
 } finally {
   watcher?.terminate();
   await browser?.close();
