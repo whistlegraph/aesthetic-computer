@@ -16,7 +16,8 @@ import { spawn, STAGE, STAGE_HALF } from './world.mjs';
 const canvas = document.querySelector('#game'), view = await createView(canvas);
 const me = {...spawn(0), alive:true, wrist:true, onGround:true, x:-2, y:2.1, z:-11.3, yaw:0, pitch:0};
 const self = {seat:0, handle:'jeffrey', owner:'local'};
-window.frame = async ({stats, peer, extra}) => {
+window.frame = async ({stats, peer, extra, paper = null}) => {
+  view.grid(paper);
   const state = {
     inspectHud:true, stats, me, players:[me], seat:0, self, owner:'local',
     members:[self, {seat:-1, name:peer, owner:'visitor', guestView:true}],
@@ -64,19 +65,22 @@ try {
   await page.waitForFunction(() => window.frame);
   for (const [width,height] of [[465,388],[320,520],[880,460],[392,300]]) {
     await page.setViewportSize({width,height});
-    for (const [local, other] of [['nofo', 'jeffrey'], ['jeffrey', 'nofo']]) {
-      const self = {seat:0, handle:local, owner:'local'};
-      const {hudRegions} = await page.evaluate(extra => frame({stats:false, extra}), {
-        self, members:[self, {seat:1, handle:other, owner:'visitor'}], battery:null,
-      });
-      const handle = hudRegions.find(r => r.id === 'handle');
-      const peers = hudRegions.find(r => r.id === 'peers');
-      if (process.env.RAX_HUD_CAPTURE && width === 880)
-        await page.screenshot({path:process.env.RAX_HUD_CAPTURE+'-'+local+'.png', clip:{x:0,y:height-72,width:360,height:72}});
-      // Both names have an f reaching row zero. The handle hit box starts
-      // four units above the origin and the top of that row is one unit up.
-      const unit = hudRegions.find(r => r.id === 'portrait').w / 28;
-      assert.equal(peers.y, handle.y + 3*unit, JSON.stringify({width,local,handle,peers}));
+    // The AC host can have a taller inset above the grid than below it.
+    for (const paper of [null, {pixel:2, safeTop:5, safeBottom:0}]) {
+      for (const [local, other] of [['nofo', 'jeffrey'], ['jeffrey', 'nofo']]) {
+        const self = {seat:0, handle:local, owner:'local'};
+        const {hudRegions} = await page.evaluate(state => frame(state), {paper, extra:{
+          self, members:[self, {seat:1, handle:other, owner:'visitor'}], battery:null,
+        }});
+        const handle = hudRegions.find(r => r.id === 'handle');
+        const peers = hudRegions.find(r => r.id === 'peers');
+        if (process.env.RAX_HUD_CAPTURE && width === 880)
+          await page.screenshot({path:process.env.RAX_HUD_CAPTURE+'-'+local+(paper ? '-inset' : '')+'.png', clip:{x:0,y:height-72,width:360,height:72}});
+        // Both names have an f reaching row zero. The handle hit box starts
+        // four units above the origin and the top of that row is one unit up.
+        const unit = hudRegions.find(r => r.id === 'portrait').w / 28;
+        assert.equal(peers.y, handle.y + 3*unit, JSON.stringify({width,local,paper,handle,peers}));
+      }
     }
     for (const input of ['keys', 'touch', 'pad']) {
       const { grid, hudRegions } = await page.evaluate(extra => frame({ stats:false, extra }), {

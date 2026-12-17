@@ -8885,8 +8885,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           place(small, details(null, me ? bops[seat] || 0 : 0, system), left, ownTag.y);
         }
       });
-      // The handle hit area has four pixels of padding on the right.
-      hudOverlay('peers', peerRow, W, H, true, { spacing: 0 });
+      // The top inset can be larger than the footer's. Let the peer share
+      // the handle's bottom margin, including one row for a descender's shadow.
+      const peerInset = Math.max(0, Math.min(hud.safeY, footInset - splitFoot - unit));
+      hudOverlay('peers', peerRow, W, H, true, {
+        spacing: 0, bounds: { safeX: hud.safeX, safeY: peerInset },
+      });
       if (scheme && seat >= 0) {
         const score = model(({ text, small }) => {
           // A chain counts up into the score when the player lands.
