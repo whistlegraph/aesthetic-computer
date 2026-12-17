@@ -204,7 +204,8 @@ stroke in pink on the stone and in your score badge. The last three add the eyes
 Jump over the lip to land on the moss. The sides and underside follow the moving petals and star points.
 Release movement to brake. Each stone lights up underneath and holds a note while you stand on it.
 Stand on different stones together to play chords. The flower pads give way to smaller,
-faster shards. Walk off an edge or run into the side of a stone to catch it with both hands.
+faster shards. You catch the rim with both hands when you walk off a stone, run into its
+side or fall within 60 cm of its edge. Hold Duck to fall past it.
 You have 2.2 seconds to pull up. Hold Jump for 0.45 seconds to fill the bar or press Duck to drop.
 A long fall starts with a yelp. A lower pad can catch you. Fall onto the red spikes on the
 pool bottom and you gib. People walking below can watch the lights safely.

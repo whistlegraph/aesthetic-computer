@@ -459,6 +459,62 @@ test('an airborne approach catches every rim at body height, Duck and passive co
   }
 });
 
+test('a missed landing can catch every stone from above without steering into its side',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  for(const b of match.walls.filter(b=>b.obby)) {
+    const [x,z]=b.outline.reduce((a,b)=>Math.hypot(...a)>Math.hypot(...b)?a:b);
+    const fall=(gap,buttons=0,vy=-10)=>{
+      const scale=1+gap/Math.hypot(x,z);
+      const p={...visitor.player,x:b.x+x*scale,z:b.z+z*scale,y:b.yMax+CFG.eyeHeight+.04,
+        onGround:false,vx:0,vz:0,vy};
+      // Isolate the outline so a neighbouring stone can't push us closer.
+      return move(p,{...idle,buttons},[],0,[b],false,null,STAGE_HALF);
+    };
+    for(const gap of [.06,.52]) {
+      const caught=fall(gap);
+      assert.equal(caught.obbyGrip?.n,b.obby,'miss by '+gap+' at stone '+b.obby);
+      assert.ok(!caught.onGround && !caught.obbyRide && caught.y<b.yMax+CFG.eyeHeight);
+      assert.equal(caught.vy,0);
+      assert.ok(caught.obbyGrip.start);
+    }
+    assert.equal(fall(-.10).obbyRide?.[0],b.obby);
+    assert.ok(!fall(.62).obbyGrip);
+    assert.ok(!fall(.52,2).obbyGrip);
+    assert.ok(!fall(.52,0,5).obbyGrip);
+  }
+});
+
+test('a fast fall catches the moving rim in prediction and in the room, then Duck lets go',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const walls=obbyWalls(match.wallsWhole,match.obby,match.tick+1);
+  const b=walls.find(b=>b.obby===17);
+  const [x,z]=b.outline.reduce((a,b)=>Math.hypot(...a)>Math.hypot(...b)?a:b);
+  const scale=1+.47/Math.hypot(x,z);
+  Object.assign(visitor.player,{x:b.x+x*scale,z:b.z+z*scale,y:b.yMax+CFG.eyeHeight+.21,
+    onGround:false,vx:0,vz:0,vy:-24});
+  const guess=move(visitor.player,idle,[],match.tick/HZ,walls,false,null,STAGE_HALF,null,null,dry/1000);
+  const step=(seq,buttons=0)=>{
+    match.input(seat,[{...idle,seq,buttons}]);
+    match.step();
+    return visitor.player;
+  };
+  const caught=step(1);
+  assert.equal(caught.obbyGrip?.n,b.obby);
+  assert.deepEqual(caught.obbyGrip,guess.obbyGrip);
+  assert.deepEqual(match.snapshot().players[seat].obbyGrip,caught.obbyGrip);
+  assert.deepEqual(match.snapshot().obby.steps,[]);
+  assert.ok(!step(2,2).obbyGrip);
+  for(let i=3;i<=HZ/2;i++) {
+    const p=step(i);
+    assert.notEqual(p.obbyGrip?.n,b.obby);
+    assert.ok(p.vy<0);
+  }
+});
+
 function approachFlower(match,visitor) {
   const first=STONES[0], at=stoneAt(first,match.obby,match.tick);
   const radial=([x,z])=>x*first.nx+z*first.nz;

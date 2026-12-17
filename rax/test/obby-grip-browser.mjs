@@ -113,6 +113,23 @@ try {
   await page.waitForFunction(i=>raxDebug().obby?.steps.some(([s,n])=>s===i && n===1),index);
   assert.deepEqual(await page.evaluate(()=>cues.splice(0)),['catchRim','hop']);
   console.log('Bumped the underside, caught the flower sideways and pulled up for the first step');
+  // Miss a moving shard from above without steering into it. The room
+  // supplies the fall, the player sees the grip and pulls up with Jump.
+  const shard=STONES[16], edge=stoneAt(shard,match.obby,match.tick+1);
+  const [dx,dz]=shard.outline.reduce((a,b)=>Math.hypot(...a)>Math.hypot(...b)?a:b);
+  const offset=1+.47/Math.hypot(dx,dz);
+  Object.assign(seat.player,{x:edge.x+dx*offset,z:edge.z+dz*offset,y:edge.y+CFG.eyeHeight+.1,
+    vx:0,vy:-12,vz:0,onGround:false,obbyRide:undefined,obbyGrip:undefined});
+  await until(p=>p.obbyGrip?.n===shard.n && p.obbyGrip.age>=14,'catch a missed landing');
+  await page.waitForFunction(meter,true);
+  await page.waitForFunction(y=>Math.abs(raxDebug().player.y-y)<.15,seat.player.y);
+  await shot('fall-hang');
+  await page.keyboard.down('Space');
+  await until(p=>p.onGround && p.obbyRide?.[0]===shard.n,'recover from a missed landing');
+  await page.keyboard.up('Space');
+  await page.waitForFunction(meter,false);
+  await page.waitForFunction(([i,n])=>raxDebug().obby?.steps.some(([s,k])=>s===i && k===n),[index,shard.n]);
+  console.log('Caught a moving shard while falling straight down and climbed back up');
   const place=n=>{
     const {x,y,z}=stoneAt(STONES[n-1],match.obby,match.tick);
     Object.assign(seat.player,{x,z,y:y+CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,

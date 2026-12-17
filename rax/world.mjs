@@ -1087,8 +1087,16 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     }
   }
   // Top contact still requires a landing from above, including on solid stones.
-  for (const b of ledges)
-    if (under(b, next) && feet + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.02) >= b.yMax && nextFeet <= b.yMax + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, b.yMax);
+  let missedRim;
+  for (const b of ledges) {
+    if (under(b, next)) {
+      if (feet + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.02) >= b.yMax && nextFeet <= b.yMax + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, b.yMax);
+    } else if (b.obby && !grounded && feet >= b.yMax && nextFeet < b.yMax &&
+               padContact(b, next, CFG.playerRadius + .2)) {
+      // Reach a hand past the shoulders only as the feet cross the actual rim.
+      missedRim = b;
+    }
+  }
   // A grounded stride follows the bank downhill even when its vertical drop
   // exceeds stair tolerance. A jump or a step past the coping leaves the surface.
   const followsBank = slab?.round && grounded && !support && dome === null && next.vy <= 0 &&
@@ -1236,10 +1244,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     if (!b || next.y+.2<=b.yMin || next.y-eyeHeightOf(next)>=b.yMax ||
         !padContact(b,next,CFG.playerRadius+.25)) delete next.obbyDrop;
   }
-  // Walk off the top or run into its side. Leave rising jumps free to
-  // clear the lip, and keep Duck available to slip past without grabbing.
+  // Walk off, hit the side or just miss a landing. A solid landing wins.
+  // Leave rising jumps free to clear the lip and Duck free to slip past.
   const walkedOff = support?.obby && grounded && !next.onGround && !under(support,next);
-  const rim = walkedOff ? support : side;
+  const rim = walkedOff ? support : side || (!next.onGround && missedRim);
   if (rim && rim.obby!==next.obbyDrop && footwork && !riding && next.vy<=0 &&
       !(cmd.buttons&2) && !cmd.rag && !next.limp && !next.prone && !next.layout &&
       !next.balloon && !next.wings && !next.skyEntry && !next.trampoline) {
