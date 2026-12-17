@@ -22,7 +22,8 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const url = 'http://127.0.0.1:' + app.server.address().port + '/?debug&grain=0&lens=0' + (process.env.FLOWER_GL ? '&gl=1&fovea=0' : '');
-  const args = process.env.FLOWER_GL ? ['--enable-unsafe-swiftshader'] : ['--disable-webgl'];
+  const args = !process.env.FLOWER_GL ? ['--disable-webgl'] : process.platform === 'linux'
+    ? ['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist'] : [];
   browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,args});
   if (capture) await mkdir(capture, {recursive:true});
   async function enter(name) {
@@ -34,6 +35,21 @@ try {
     await page.goto(url);
     await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player?.x != null);
     await page.evaluate(() => document.querySelector('#game').setAttribute('data-inspect-hud',''));
+    if (process.env.FLOWER_GL)
+      await page.waitForFunction(() => document.querySelector('#game').raxStats?.backend === 'webgl2');
+    await page.evaluate(() => {
+      let last;
+      window.dodges=0;
+      setInterval(() => {
+        const {dodgeAt,you}=rax.state();
+        if (dodgeAt == null || dodgeAt===last) return;
+        last=dodgeAt;
+        window.dodges++;
+        // Keep the two players on opposite sides of the stone.
+        const lane=raxDebug().seat===0 ? -1.6 : 1.6;
+        rax.move({right:you.x>lane ? 1 : -1, fwd:you.z < -10.5 ? .35 : 0, seconds:.23});
+      },75);
+    });
     return page;
   }
   const a = await enter('petal'), m = app.rooms.get(STAGE).match;
@@ -82,10 +98,14 @@ try {
   const breakPart = async (page,id) => {
     const part = (await parts(page)).find(p => p.id === id);
     assert.ok(part?.exposed, id);
-    for (let n=part.hp; n>0; n--) {
-      await fire(page,id);
-      await waitFor(page,id,n-1);
+    // Reacquire the moving ribbon as we strafe. Let the final rounds
+    // travel before moving on to the next part.
+    for (let n=0;n<part.hp*5;n++) {
+      if (!(await parts(page)).some(p => p.id===id)) return;
+      await page.evaluate(id => { if (rax.look(id).ok) rax.use(); },id);
+      await delay(125);
     }
+    await waitFor(page,id,0);
   };
   const loans = () => [...m.items.values()].filter(it=>isFlowerGun(it.id));
   assert.ok(!m.flower);
@@ -100,7 +120,9 @@ try {
   await fire(a,'flower:face');
   for (let i=0; i<400 && !m.events.some(e => e.type === 'ricochet'); i++) await delay(20);
   assert.ok(m.events.some(e => e.type === 'ricochet'));
-  assert.equal(m.flower.hp[3], 5);
+  assert.equal(m.flower.hp[3], FLOWER_HP[3]);
+  await a.waitForFunction(() => !!raxDebug().flower?.ball,null,{timeout:5000});
+  await snap('fireball');
   await breakPart(a,'flower:right');
   const b = await enter('leaf');
   assert.equal(loans().length,1);
@@ -127,7 +149,8 @@ try {
   assert.equal(loans().length,0);
   await Promise.all([a,b].map(page => page.waitForFunction(() => !raxDebug().flower,null,{timeout:18000})));
   assert.ok(!m.flower);
-  await a.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='flower-hint'));
+  for (const page of [a,b]) assert.ok(await page.evaluate(() => window.dodges>0));
+  await approach(a,0);
   await press(a,'use');
   assert.deepEqual(m.flower.hp,FLOWER_HP);
   // A solo player can also finish by tracking only the exposed parts.
@@ -136,8 +159,9 @@ try {
   await a.waitForFunction(() => raxDebug().flower?.hp.every(n=>n===0),null,{timeout:25000});
   await a.keyboard.up('KeyF');
   assert.equal(m.seats[0].kills,2);
+  assert.ok(m.seats[0].player.health>0);
   assert.deepEqual(errors, []);
-  console.log('FF 80 •',input,'• stone, turn, two players, all five breaks, stone rearmed, solo tracking');
+  console.log('FF 80 •',input,'• stone, turn, two players, aimed fireballs, dodges, all five breaks, stone rearmed, solo tracking');
 } catch (error) {
   const match = app.rooms.get(STAGE)?.match;
   console.error('Recent events', match?.events.slice(-10).map(e=>[e.tick,e.type,e.target]));

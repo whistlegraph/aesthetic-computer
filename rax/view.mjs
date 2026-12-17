@@ -77,6 +77,7 @@ import { gainInk, motionLines } from './hop-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
 import { flowerSocket, flowerStone } from './stone-plug.mjs';
+import { drawFlowerFire } from './flower-fire.mjs';
 import { FLOWER_HP, FLOWER_KIND, drawFlower, flowerStage, isFlowerGun, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
@@ -3209,6 +3210,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!flashPulse || now - flashPulse.born >= 1400) flashPulse = { born: now, at: e.at, peak: null };
     }
     if (e.type === 'ballooncut') lastBalloonCut = performance.now();
+    if (e.type === 'flowerpop' && e.at) burstColor(e.at.x,e.at.y,e.at.z,16,flameChips);
     if (e.type === 'balloonpop' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, balloonScraps(e.balloon));
     // Spending braincells: a purple puff from the brain.
     if (e.type === 'think' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 18, BRAIN_SPARK);
@@ -4041,7 +4043,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       return;
     }
-    if (live.flower) drawFlower(fd, live.flower, worldTime);
+    if (live.flower) drawFlowerFire(fd,live.flower,worldTime,drawFlower(fd,live.flower,worldTime));
     (live.players || []).forEach((q, i) => {
       if (live.forward && i === live.as) return;
       const corpse = !q?.alive && live.parts?.some(g => g.seat === i);
@@ -6929,12 +6931,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     };
     if (flower) {
       const parts = casting ? [] : null;
-      drawFlower((mesh,x,y,z,yaw,pitch,scale,roll) => {
+      const mouth = drawFlower((mesh,x,y,z,yaw,pitch,scale,roll) => {
         draw(mesh,x,y,z,yaw,pitch,scale,roll,false);
         if (!parts) return;
         const points = shadowPoints(mesh);
         parts.push({points, start:0, end:points.length, x,y,z,yaw,pitch,scale,roll});
       }, flower, worldTime);
+      drawFlowerFire(draw,flower,worldTime,mouth);
       if (parts?.length) playerCasters.push({distance:Math.hypot(eye.x,eye.z), parts});
     }
     if (roomKey === STAGE && eye.y < 0) for (const soldier of officePatrol?.soldiers || []) {
@@ -9918,15 +9921,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!at) return;
         const x = at.x+at.w/2-W/2, y = H/2-at.y-u;
         const ink = stage === 'petals' ? 0x64ffdf : stage === 'face' ? 0xff8fce : 0xffde6d;
+        const dodge = flower.charge?.seat === seat;
         const panel = model(({small,rect:raw}) => {
-          shadowed(small,label,x,y,u,ink);
+          shadowed(small,dodge ? 'dodge!' : label,x,y,u,dodge ? 0xff8826 : ink);
           const rect = flip(raw);
           for (const i of groups) {
-            const n = FLOWER_HP[i], aimed = focusObject?.flowerPart === i;
-            const start = x + (groups.length === 1 ? 0 : (i-1)*17*u) - 2*n*u;
-            rect(start-u,y-14*u,.000002,(n*4+1)*u,5*u,INK);
-            for (let j=0; j<n; j++)
-              rect(start+j*4*u,y-13*u,0,3*u,3*u,j < flower.hp[i] ? aimed ? PAPER : ink : 0x454155);
+            const aimed = focusObject?.flowerPart === i;
+            const width = (groups.length === 1 ? 36 : 12)*u;
+            const start = x + (groups.length === 1 ? 0 : (i-1)*17*u) - width/2;
+            rect(start-u,y-14*u,.000002,width+2*u,5*u,INK);
+            rect(start,y-13*u,.000001,width,3*u,0x454155);
+            if (flower.hp[i]) rect(start,y-13*u,0,width*flower.hp[i]/FLOWER_HP[i],3*u,aimed ? PAPER : ink);
           }
         });
         meshPlate('flower', panel);

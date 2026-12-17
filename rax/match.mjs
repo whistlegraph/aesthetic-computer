@@ -47,7 +47,8 @@ import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS, chalkFor, houseSmg, waveSprays } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
-import { FLOWER_GUN, FLOWER_KIND, flowerFoot, flowerSize, flowerStage, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, plantFlower, resetAt, strikeFlower } from './freaky-flower.mjs';
+import { FIRE_DAMAGE, FIRE_RADIUS, FIRE_SPEED, FLOWER_GUN, FLOWER_KIND, fireballAt, flowerFoot, flowerFrame, flowerSize,
+  flowerStage, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, plantFlower, resetAt, strikeFlower, trackFlower } from './freaky-flower.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
 import { EMOTES, EMOTE_MOST } from './emotes.mjs';
@@ -1006,6 +1007,49 @@ export class Match {
     this.flower = this.flowerPose = null;
     this.bullets = this.bullets.filter(b => !isFlowerGun(b.weaponId));
     if (this.flowerGuns?.length) this.setFlowerGuns([]);
+  }
+  stepFlower() {
+    if (flowerStage(this.flower) === 'down') return;
+    const now = this.tick/HZ;
+    // Only the stone's borrowers participate. A skater can pass through
+    // either line of fire without stopping a shot or taking damage.
+    const players = [];
+    this.seats.forEach((s,seat) => {
+      const p = s?.player;
+      if (p?.alive && !p.skyEntry && !p.seaTicks && !p.frozen &&
+          this.items.get(FLOWER_GUN+seat)?.holder === seat) players.push(p);
+    });
+    const last = this.flower;
+    this.flower = trackFlower(last,players,now,DT);
+    const {charge,ball} = this.flower;
+    if (charge && charge !== last.charge) this.emit('flowercharge', {seat:charge.seat});
+    if (!ball) return;
+    if (ball !== last.ball) {
+      this.emit('flowerspit', {seat:ball.seat,at:fireballAt(ball,now)});
+      return;
+    }
+    const from = fireballAt(ball,now-DT), dir = ball.dir, step = FIRE_SPEED*DT;
+    const surface = surfaceHit(from,dir,step,this.objects,now,this.half,this.open,this.slab,this.roundSolids(from));
+    let distance = surface?.t ?? Infinity, victim;
+    for (const p of players) {
+      const box = bodyBox(p);
+      for (const axis of ['x','y','z']) {
+        box[axis+'Min'] -= FIRE_RADIUS;
+        box[axis+'Max'] += FIRE_RADIUS;
+      }
+      const d = rayBox(from,dir,box,step);
+      if (d < distance) { distance=d; victim=p; }
+    }
+    if (!Number.isFinite(distance) && now-ball.at < 2.35) return;
+    this.flower = {...this.flower};
+    delete this.flower.ball;
+    this.emit('flowerpop', {at:along(from,dir,Math.min(distance,step))});
+    if (!victim) return;
+    this.hit(victim,-1,FIRE_DAMAGE,dir,3.5,FLOWER_KIND);
+    if (!victim.alive) {
+      this.returnFlowerGun(this.items.get(FLOWER_GUN+victim.seat));
+      if (players.length === 1) this.clearFlower();
+    }
   }
   pressObby(seat) {
     if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
@@ -2654,6 +2698,7 @@ export class Match {
       this.stepItems();
       if (this.waves) this.aimHeads();
       this.stepPracticeDrone();
+      if (this.flower) this.stepFlower();
       this.stepBullets();
       this.stepBikes(seaSeconds);
       if (seaSeconds != null && this.stageScheme === 'practice')
@@ -3362,7 +3407,7 @@ export class Match {
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
-      ...(this.flower && {flower:this.flower}),
+      ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,

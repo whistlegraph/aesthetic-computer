@@ -162,7 +162,10 @@ In Origin, walk up to the pink-rimmed flower stone on the south wall with your h
 Click, tap, press F or squeeze RT to grow [Freaky Flower 80, *Low Poly*](https://aesthetic.computer/ff~80).
 The stone turns you toward the flower and lends you an SMG that only hits the flower.
 Shoot the three petals in any order, then the face, then the stem. Tab tracks exposed parts.
-Friends can press the same stone to join. It rearms 12 seconds after the stem breaks.
+When its mouth lights up, sidestep. Each fireball flies at the spot where you stood
+when the glow began. A hit costs 36 health. Breaking the face stops new shots.
+Friends can press the same stone to join. Only players holding a loaned gun can get hit.
+The stone resets on a solo knockout or 12 seconds after the stem breaks.
 If nobody lands a hit for a minute, the flower and its loaned guns disappear.
 
 In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.

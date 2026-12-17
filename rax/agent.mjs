@@ -8,6 +8,7 @@
 //     use(), drop(), jump(), say(), stop(), and rax.help.
 // Everything here reads the client's own state and writes the client's own
 // inputs (a held stick, a yaw, a queued press): the server sees a player.
+import { isFlowerGun } from './freaky-flower.mjs';
 const deg = (rad) => (rad * 180) / Math.PI;
 const round = (n, to = 10) => Math.round(n * to) / to;
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -81,6 +82,7 @@ export function createAgentSurface({ canvas, read, act }) {
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
+      ...(w.flower?.charge && w.flower.charge.seat === w.seat && {dodgeAt:w.flower.charge.at}),
       nearby,
       said: w.said,
       ...(w.voice && { voice: w.voice }), // (/voice listening: the meter's level and the words heard)
@@ -93,6 +95,7 @@ export function createAgentSurface({ canvas, read, act }) {
   function describe(s = state()) {
     const lines = [];
     lines.push(`${s.place}. ${s.connected ? '' : 'Not connected. '}You are ${s.you.name || 'a guest'}${s.you.seated ? '' : ', looking on'}, facing ${s.you.facing}.`);
+    if (s.dodgeAt != null) lines.push('Fireball! Sidestep now.');
     if (s.notice) lines.push(s.notice);
     const by = (kind) => s.nearby.filter((t) => t.kind === kind);
     const list = (label, items, most = 6) => items.length && lines.push(`${label}: ${items.slice(0, most).map(sentence).join('; ')}${items.length > most ? `; and ${items.length - most} more` : ''}.`);
@@ -249,6 +252,9 @@ export function createAgentSurface({ canvas, read, act }) {
   };
   const told = (said) => { live.textContent = ''; live.textContent = said; };
   button('Use', () => api.use());
+  const left = button('Step left', () => api.move({right:-1,seconds:.25}));
+  const right = button('Step right', () => api.move({right:1,seconds:.25}));
+  left.hidden = right.hidden = true;
   button('Drop', () => api.drop());
   button('Jump', () => api.jump());
   button('Stop walking', () => api.stop());
@@ -268,13 +274,14 @@ export function createAgentSurface({ canvas, read, act }) {
   for (const type of ['keydown', 'keyup', 'keypress']) mirror.addEventListener(type, (e) => e.stopPropagation());
   mirror.append(style, words, live, reach, actions, form);
 
-  let shown = '', reachKey = '', lastPlace = '', lastNotice = '', lastSaid = 0;
+  let lastDodge, shown = '', reachKey = '', lastPlace = '', lastNotice = '', lastSaid = 0;
   function refresh() {
     let s;
     try { s = state(); } catch { return; }
     const text = describe(s);
     if (text !== shown) words.textContent = shown = text;
     signIn.hidden = s.you.signedIn;
+    left.hidden = right.hidden = !isFlowerGun(s.you.holding);
     // The buttons are rebuilt only when what is in reach changes, so focus holds.
     // (every way out, and the ten nearest things within forty metres)
     const inReach = [...s.nearby.filter((t) => t.kind !== 'way' && t.distance <= 40).slice(0, 10), ...s.nearby.filter((t) => t.kind === 'way')];
@@ -292,9 +299,11 @@ export function createAgentSurface({ canvas, read, act }) {
         if (b.dataset.key === focused) b.focus();
       }
     }
-    if (s.place !== lastPlace) { lastPlace = s.place; told(`${s.place}.`); }
+    if (s.dodgeAt != null && s.dodgeAt !== lastDodge) told('Fireball! Sidestep now.');
+    else if (s.place !== lastPlace) { lastPlace = s.place; told(`${s.place}.`); }
     else if (s.notice && s.notice !== lastNotice) told(s.notice);
     else if (s.said.length && s.said.at(-1).at !== lastSaid) told(`${s.said.at(-1).name}: ${s.said.at(-1).text}`);
+    lastDodge = s.dodgeAt;
     lastNotice = s.notice || '';
     lastSaid = s.said.at(-1)?.at ?? lastSaid;
   }

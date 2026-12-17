@@ -172,9 +172,12 @@ The board shows the chain beside your bops. Goals come first and bops break ties
 Both totals carry across serves until you leave. Return to the stone to check the standings and serve again.
 
 Approach the pink flower stone on the south wall empty-handed. Press it to face the flower and borrow a gun.
-Fire at the three petals, the face, then the stem. The gun only hits the flower. Press X to return it early.
+Fire at the three petals, the face, then the stem. Tab tracks exposed parts.
+When you hear the rising note or see the mouth glow, step sideways to dodge the fireball.
+Breaking the face stops new shots. Press X to return the gun early.
 Anyone can press the same stone to help. The stone resets 12 seconds after the stem breaks.
 With the accessible controls, walk to **flower stone**, then choose **Use**.
+Choose **Step left** or **Step right** when you hear the warning.
 
 In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
 Watch the wall draw the butterfly or jump right in. Each step draws one stroke at your pace.

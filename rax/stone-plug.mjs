@@ -1,6 +1,7 @@
 import { model, tint } from './paint.mjs';
 import { FLOWER_BUTTON } from './bank-stone.mjs';
-import { drawFlower, plantFlower, resetAt } from './freaky-flower.mjs';
+import { flowerRelief } from './flower-rig.mjs';
+import { resetAt } from './freaky-flower.mjs';
 
 export function band(quad, a, b, ink) {
   for (let i=0; i<a.length; i++) {
@@ -54,13 +55,13 @@ export function flowerStone(texture) {
   // Compress the same painted triangles into a shallow relief. Preserve
   // their front-to-back order, especially the eyes, teeth and motion marks.
   const relief = south.plug(texture, ({tri,face}) => {
-    drawFlower(mesh => {
+    flowerRelief(mesh => {
       const point = i => face(.16*mesh[i]+.11,.16*mesh[i+1]-.64,.82+(8-mesh[i+2])*.013);
       for (let i=0;i<mesh.length;i+=18) {
         const rgb = k => Math.round(mesh[i+k]*255);
         tri(point(i),point(i+6),point(i+12),rgb(3)<<16 | rgb(4)<<8 | rgb(5));
       }
-    }, plantFlower(-1), 0);
+    });
   });
   return (draw,flower,time) => {
     const t = flower ? Math.max(0, Math.min(1,(time-flower.startedAt)*6,(resetAt(flower)-time)*4)) : 0;

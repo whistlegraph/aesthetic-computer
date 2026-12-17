@@ -2326,6 +2326,18 @@ export class Sfx {
     this.voice(mine ? 120 : 180, 0.16, { slide: 0.6, volume: 0.05, type: 'square' });
     this.noise(0.1, { volume: 0.04, from: 1200, to: 200 });
   }
+  flowerInhale() {
+    this.noise(.75, {volume:.026, from:380, to:2450});
+    this.voice(165,.73,{type:'triangle',slide:3,volume:.047,attack:.42,hold:.13});
+  }
+  flowerSpit(place) {
+    this.voice(235,.26,{type:'sine',slide:.24,volume:.074,place});
+    this.noise(.4,{volume:.072,from:2700,to:310,place});
+  }
+  flowerPop(place) {
+    this.noise(.16,{volume:.055,from:2100,to:170,place});
+    this.voice(125,.21,{slide:.45,volume:.052,place});
+  }
   creatureDink(e, place = e.at) {
     if (!this.ready) return;
     // Pellets striking the same surface in one instant excite one resonance.

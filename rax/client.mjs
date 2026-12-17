@@ -4341,6 +4341,9 @@ function connect(adopt = null) {
       if (event.type === 'soldierHit') sfx.creatureDink({...event, target:'soldier:'+event.soldier,material:'iron'});
       if (event.type === 'soldierStrike' && event.at) sfx.headBump(event.at);
       if (event.type === 'soldierStrike' && event.seat === seat) face.hurtAt = performance.now();
+      if (event.type === 'flowercharge' && event.seat === seat) sfx.flowerInhale();
+      if (event.type === 'flowerspit') sfx.flowerSpit(event.at);
+      if (event.type === 'flowerpop') sfx.flowerPop(event.at);
       if (event.type === 'bosshit' && event.hp > 0) sfx.creatureDink(event);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
