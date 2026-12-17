@@ -1809,6 +1809,9 @@ function handedUser(account) {
 // Call this function at the desired point in your application
 // 🚀 Only load Auth0 if user likely has an auth session (or is doing OAuth callback)
 if (!sandboxed && !skipAuth) {
+  // Still in the synchronous boot task, before the first worker frame.
+  const uncover = !previewOrIcon && authQuery.state && authQuery.code
+    ? window.acSignup?.coverReturn?.() : undefined;
   // 🛡️ Track whether session:started was sent in the auth flow
   // Hoisted so .catch() can use it as a fallback
   let _authSessionSent = false;
@@ -1884,6 +1887,7 @@ if (!sandboxed && !skipAuth) {
       bootLog(`auth0 script loaded (${Math.round(window.acAuthTiming.auth0ScriptLoadEnd - window.acAuthTiming.auth0ScriptLoadStart)}ms)`);
       if (!sandboxed && window.auth0 && !previewOrIcon) {
       const auth0Client = await setupAuth0Client();
+      let onboarding;
 
       const callback = parseQuery(location.search);
       if (
@@ -2123,7 +2127,7 @@ if (!sandboxed && !skipAuth) {
 
         // Continue this tab's onboarding only; ordinary restored sessions stay put.
         if (window.name !== "ac-login-popup") {
-          window.acSignup?.resume(auth0Client, userProfile);
+          onboarding = window.acSignup?.resume(auth0Client, userProfile);
         }
 
         // Background: fetch handle from /user and refresh token if needed.
@@ -2182,6 +2186,9 @@ if (!sandboxed && !skipAuth) {
       bootLog(`auth0 complete (${Math.round(totalAuthTime)}ms total auth time)`);
       // Log full summary to console for debugging
       console.log(window.acAuthTiming.summary());
+      // Leave handle enrichment running in parallel, but keep the backdrop
+      // until the next card has been mounted.
+      return onboarding;
     } else {
       // 🛡️ Auth block was skipped (window.auth0 missing, sandboxed, or previewOrIcon)
       // Still need to send session:started so disk.mjs can proceed
@@ -2204,7 +2211,8 @@ if (!sandboxed && !skipAuth) {
         content: { user: null },
       });
     }
-  });
+  })
+  .finally(uncover);
 }
 // #endregion
 

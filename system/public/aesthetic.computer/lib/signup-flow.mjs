@@ -60,6 +60,30 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
       referrerHost: visitReferrer(doc.referrer), returnTo };
     track("started");
   }
+  // The worker can paint noise16 long before Auth0 and the handle lookup
+  // finish. Only cover a redirect that this tab started, never a restore.
+  function coverReturn() {
+    if (!supported() || win.name === "ac-login-popup") return;
+    const current = read();
+    if (!current || current.mode === "handle" || !current.stages.includes("started") || current.stages.includes("completed")) return;
+    const cover = doc.createElement("dialog");
+    if (!cover.showModal) return;
+    cover.className = "ac-signup-return";
+    cover.dataset.acNoTrack = "";
+    cover.setAttribute("aria-labelledby", "ac-return-status");
+    cover.innerHTML = `<style>
+      .ac-signup-return::backdrop{background:#50465a url(https://oven.aesthetic.computer/kidlisp-backdrop.webp) center/cover}
+      .ac-signup-return{margin:auto;padding:12px 20px;border:none;outline:none;border-radius:16px;background:#27192e;color:white;
+        font:20px/1.3 YWFTProcessing-Bold,system-ui,sans-serif;cursor:progress;animation:ac-return-show 0s 1s backwards}
+      @keyframes ac-return-show{from{opacity:0}}
+    </style><span id="ac-return-status" role="status">Signing in…</span>`;
+    doc.body.append(cover);
+    cover.showModal();
+    // A stalled network or script must never leave the piece inaccessible.
+    const remove = () => { win.clearTimeout(timeout); cover.remove(); };
+    const timeout = win.setTimeout(remove, 120000);
+    return remove;
+  }
   function close() {
     generation++;
     win.clearInterval(timer);
@@ -115,11 +139,11 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
           persist();
           win.location.assign(url);
         },
+        onOfferShown: () => track("support_shown"),
         subscribe: () => track("support_clicked"),
       });
       doc.body.append(dialog);
       dialog.showModal();
-      if (!afterCheckout && !supporter) track("support_shown");
     } catch {
       // A billing or display failure must never strand a new account.
       if (mine === generation) finish();
@@ -521,7 +545,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
   }
 
   return {
-    start, track, resume, complete, checkoutPending, pending: () => !!read(), close, open, shouldAsk,
+    start, track, resume, complete, checkoutPending, pending: () => !!read(), close, open, shouldAsk, coverReturn,
     remember(path) { const safe = signupReturnPath(path, win.location.origin); if (safe) previousPiece = safe; },
     failed() {
       track("auth_failed", "auth");
