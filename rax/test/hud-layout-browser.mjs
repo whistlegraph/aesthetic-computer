@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { finishRenderPage } from './render-fixture.mjs';
 import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 import { smallWidth } from '../paint.mjs';
@@ -100,7 +101,8 @@ try {
     assert.equal(eyeTop + eyeBottom, plusTop + plusBottom, 'eye centered on plus');
     assert.equal(handleTop, 7, 'same name row from either seat');
   }
-  await tv.close();
+  await finishRenderPage(tv);
+  await page.bringToFront();
   for (const [width,height] of [[465,388],[320,520],[880,460],[392,300]]) {
     await page.setViewportSize({width,height});
     // The AC host can have a taller inset above the grid than below it.
