@@ -1,5 +1,6 @@
 // Delay only ball packets by default. RAX_TEST_RTT=200 adds 100 ms on
 // both directions of the socket, including movement input and pings.
+// Add RAX_TEST_SPIKE=1 to shoot before the new ping has been measured.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -11,6 +12,7 @@ import { BALL } from '../ball.mjs';
 const movementRTC = process.env.RAX_RTC === '1';
 const dropKick = process.env.RAX_TEST_DROP_KICK === '1';
 const roundTrip = Number(process.env.RAX_TEST_RTT) || 0;
+const spike = process.env.RAX_TEST_SPIKE === '1';
 const app = createRaxServer({guests:true, movementRTC, listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 let browser;
@@ -93,7 +95,7 @@ try {
       },delay);
     };
   }
-  if (roundTrip) await page.waitForTimeout(2300); // allow a full ping cycle at this delay
+  if (roundTrip && !spike) await page.waitForTimeout(2300); // allow a full ping cycle at this delay
   await page.evaluate(async()=>{
     window.trace = [];
     window.sounds = [];
@@ -118,7 +120,7 @@ try {
   assert.ok(sounds[0]<echo,'the strike sounded before confirmation');
   for (let i=1;i<hits.length;i++) assert.ok(hits[i].z>=hits[i-1].z-.04,'no rewind on confirmation');
   assert.deepEqual(errors,[]);
-  console.log(roundTrip ? 'Socket RTT' : 'Ordered ball delay',roundTrip || delay,'ms. First contact shown',Math.round(echo-hits[0].at),
+  console.log(roundTrip ? (spike ? 'Sudden socket RTT' : 'Socket RTT') : 'Ordered ball delay',roundTrip || delay,'ms. First contact shown',Math.round(echo-hits[0].at),
     'ms before echo. Sound lead',Math.round(echo-sounds[0]),'ms.');
 } finally {
   await browser?.close();

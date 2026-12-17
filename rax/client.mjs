@@ -7123,6 +7123,7 @@ function applyPrediction() {
   if (!prediction) return;
   const began = performance.now(), data = prediction, own = data.players[seat];
   prediction = null;
+  bowlPlayback.acknowledge(data.acks[seat],data.tick);
   const carried = !player && !!held;
   const changedLife = !player || own.life !== player.life;
   const wasSwimming = !!player?.midlife;
@@ -8608,7 +8609,7 @@ function step(now, xr) {
         // Catch a sudden increase in ping before the running average settles.
         const trip = Math.max(connection.rtt || 0, connection.timeSamples.at(-1)?.trip || 0);
         const shot = bowlPlayback.touch(balls[0], player, seat, simNow, matClock.tick(now) ?? snapshot.tick,
-          trip * simulationRate);
+          trip * simulationRate,c.seq);
         if (shot) sfx.soccer('kick', shot);
       }
       if (player.midlife && !before.midlife) {
