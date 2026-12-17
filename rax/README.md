@@ -1238,6 +1238,23 @@ The embedded Prompt paints once while transparent, then pauses until opened.
 Rax handles sign-in and returns to `/prompt`. Run
 `node rax/test/prompt-account-browser.mjs` to check both paths in Chrome.
 
+## Public links and tab icon
+
+Rax serves the game, [how to play](https://rax.ac/about), the
+[manual](https://rax.ac/manual) and [controls](https://rax.ac/io) from
+the same release. Keep the canonical pages in `meta/sitemap.xml`,
+`meta/llms.txt` and the Rax entry in `shared/public-products.mjs` together.
+The AC directory advertises Rax’s own `/llms.txt`.
+
+`node rax/bin/bake-favicon.mjs` draws both PNGs from the resting frame of
+`favicon.mjs`. Keep the PNG address stable. The animation runs only in a
+visible browser tab with motion enabled.
+
+```sh
+node --test rax/test/discovery.test.mjs rax/test/manual.test.mjs utilities/public-discovery.test.mjs
+node rax/test/favicon-browser.mjs
+```
+
 ## Origin and debug regions
 
 Origin is a skate bowl afloat: the bowl is its own raft, a round tub in the sea. A swimmer jumps to leap out of the water, and with the butterfly wings on flaps up to the walkway. Its course follows the shared clock, and so do its slow spin, its drift off the course and its heave; the sea and the sky turn round the deck to match. `rax.state().voyage` reports latitude, longitude, heading and speed in metres per second, with `spin` (degrees from the course), `drift` (metres) and `heave` (metres).

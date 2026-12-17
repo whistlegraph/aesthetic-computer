@@ -8,6 +8,7 @@ export const liveModules = [
 ];
 
 export const browserModules = [
+  'favicon',
   'pair',
   'pair-number',
   'nade-throw',

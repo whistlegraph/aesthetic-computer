@@ -40,6 +40,7 @@ import { objectBoxes, distantBoxes } from './objects.mjs';
 import { livePages } from './live-pages.mjs';
 import { raxMarkSVG } from './rax-mark.mjs';
 import { renderDecree } from './io-decree.mjs';
+import { guideHead } from './meta/guide.mjs';
 import { steamAvailability, steamStore } from './steam-store.mjs';
 import { WEATHER_URL, CLEAR, weatherAt, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
@@ -1184,6 +1185,12 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    // A relative redirect keeps both the standalone and /rax/ links on their
+    // original mount, even when the proxy has added its own prefix.
+    if (['GET', 'HEAD'].includes(req.method) && ['/about/', '/manual/', '/io/'].includes(path)) {
+      res.writeHead(308, { Location: '..' + path.slice(0, -1) }).end();
+      return;
+    }
     if ((req.method === 'GET' || req.method === 'HEAD') && (path === '/steam' || path === '/steam/')) {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Referrer-Policy', 'no-referrer');
@@ -1251,7 +1258,7 @@ export function createRaxServer({
       res.writeHead(allowed ? 204 : 403, {'Cache-Control':'no-store'}).end();
       return;
     }
-    if (req.method === 'GET' && path === '/io') {
+    if ((req.method === 'GET' || req.method === 'HEAD') && path === '/io') {
       const page = renderDecree(await readFile(resolve(here, 'INPUT.md'), 'utf8'));
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(page);
       return;
@@ -1268,10 +1275,18 @@ export function createRaxServer({
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ active: active.size }));
       return;
     }
-    if (req.method === 'GET' && path === '/manual') {
+    if ((req.method === 'GET' || req.method === 'HEAD') && path === '/manual') {
       const body = await pages.manual(({manual, renderManual}) => {
         const nav = manual.sections.map(s => `<a href="#${s.id}">${s.name}</a>`).join(' ');
-        return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax player’s manual</title><link rel="canonical" href="https://rax.ac/manual"><meta name="description" content="Controls and activities in Rax, a free multiplayer virtual world in your browser. Learn to ride a skateboard, draw in chalk and play with friends."><link rel="stylesheet" href="./manual.css"><body><header><h1 aria-label="raxdocs">${raxMarkSVG({ em: true })}docs</h1><nav aria-label="Manual"><a href="./">Play Rax</a> <a href="./about">How to join</a> <a href="./io">IO decree</a> ${nav}</nav></header><main id="manual">${renderManual()}</main><footer><a href="./manual.json">Manual data</a></footer></body></html>`;
+        const head = guideHead('manual', 'Rax player’s manual · Skating, Raxball and Obby',
+          'Learn how to ollie, score through the Raxball hatch, play chords on the Obby and draw on the marble with friends.');
+        return `${head}
+        <body><header>
+          <h1 aria-label="Rax player’s manual">${raxMarkSVG({ em: true })} manual</h1>
+          <nav aria-label="Manual"><a href="./">Play Rax</a> <a href="./about">How to play</a> <a href="./io">Device layouts</a> ${nav}</nav>
+        </header>
+        <main id="manual">${renderManual()}</main>
+        <footer><a href="./manual.json">Manual data</a></footer></body></html>`;
       });
       return sendPage(res, body, 'text/html; charset=utf-8', false, 'no-cache');
     }

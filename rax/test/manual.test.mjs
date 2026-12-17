@@ -39,7 +39,7 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.match(html, /Hold C, Shift or Left Ctrl to duck/);
   assert.doesNotMatch(JSON.stringify(sections), /\bcrouch(?:es|ed|ing)?\b/i);
   const roof = sections.filter(s => s.room === 'origin');
-  assert.deepEqual(roof.map(s => [s.id, s.status]), [['balloons', 'current'], ['flying-heads', 'retired']]);
+  assert.deepEqual(roof.map(s => [s.id, s.status]), [['bowl', 'current'], ['balloons', 'current'], ['flying-heads', 'retired']]);
   for (const s of sections) {
     assert.ok(html.includes(`href="#${s.id}"`));
     assert.ok(html.includes(`<section id="${s.id}"><h2>${s.name}</h2>`));

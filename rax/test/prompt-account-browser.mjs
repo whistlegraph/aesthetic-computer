@@ -59,7 +59,7 @@ try {
           window.attached = true;
         `);
       }
-      if (['/account.mjs', '/prompt-layer.mjs'].includes(path)) return js(await readFile(new URL('rax' + path, root)));
+      if (['/account.mjs', '/prompt-layer.mjs', '/favicon.mjs'].includes(path)) return js(await readFile(new URL('rax' + path, root)));
       return route.abort();
     }
     if (url.origin === ac) {

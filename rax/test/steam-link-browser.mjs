@@ -13,9 +13,10 @@ try {
   await once(app.server,'listening');
   const origin = 'http://127.0.0.1:'+app.server.address().port;
   for (const [mode,width,height] of [['web',1024,640],['touch',390,844],['launcher',960,540]]) {
-    browser = await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined,
-      args:['--enable-unsafe-webgpu','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+    browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || (existsSync('/Applications/Google Chrome.app')?'chrome':undefined),
+      args:[process.env.RAX_CANVAS ? '--disable-webgl' : '--enable-unsafe-webgpu','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
     const page = await browser.newPage({viewport:{width,height},hasTouch:mode==='touch',isMobile:mode==='touch'});
+    if (process.env.RAX_CANVAS) await page.addInitScript(() => Object.defineProperty(navigator,'gpu',{value:undefined}));
     const ctx = page.context();
     const errors = [];
     page.on('pageerror',e=>errors.push(e.message));

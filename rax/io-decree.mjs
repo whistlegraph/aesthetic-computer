@@ -1,4 +1,5 @@
 import { raxMarkSVG } from './rax-mark.mjs';
+import { guideHead } from './meta/guide.mjs';
 import { touchArt } from './touch-art.mjs';
 import { playButtons, touchButtons } from './touch.mjs';
 
@@ -119,11 +120,11 @@ export function renderDecree(source) {
   const figures = ['Xbox','iPhone','iPad'].map((name,i) =>
     `<figure><figcaption>${name}</figcaption>${modes.map(mode =>
       `<div class="device ${mode[0]}">${i ? glass(mode,i===2) : controller(mode)}</div>`).join('')}</figure>`);
-  return `<!doctype html><html lang="en"><meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax IO Decree</title>
-  <link rel="stylesheet" href="./manual.css"><style>${css}</style>
+  const headTags = guideHead('io', 'Rax controls · Keyboard, controller and touch',
+    'See the Rax controls for keyboard and mouse, Xbox controller, iPhone and iPad. Switch layouts for walking, skateboarding and using displays.');
+  return `${headTags}<style>${css}</style>
   <body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...touchArt].map(([name,runs])=>symbol(name,runs)).join('')}</defs></svg>
-  <header><h1>${raxMarkSVG({em:true})} IO Decree</h1><nav><a href="./">Play Rax</a><a href="./manual">Manual</a><a href="#full">Full decree</a></nav></header>
+  <header><h1 aria-label="Rax controls">${raxMarkSVG({em:true})} Controls</h1><nav><a href="./">Play Rax</a><a href="./about">How to play</a><a href="./manual">Manual</a><a href="#full">Rax IO Decree</a></nav></header>
   <main>${modes.map(([id],i)=>`<input type="radio" name="scene" id="${id}" ${i?'':'checked'}>`).join('')}
   <div class="choices">${modes.map(([id,name])=>`<label for="${id}">${name}</label>`).join('')}</div>
   <div class="layouts">${figures.join('')}</div>

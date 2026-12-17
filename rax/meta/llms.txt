@@ -1,10 +1,11 @@
 # Rax (Random Access XYZ)
 
-> Rax is a free multiplayer 3D virtual world by Aesthetic Computer. It runs in a web browser without a download. Guests can fly a drone without an account. Sign in with an Aesthetic Computer handle to walk and play on the rooftop.
+> Rax is a game by Aesthetic Computer. Friends share a floating marble skate bowl called Origin. Guests can switch camera views with the gold eye. Sign in with an Aesthetic Computer handle to skate, play Raxball and climb the musical Obby.
 
 ## Visiting Rax
 
-- [Play Rax](https://rax.ac/): Open the shared world. Send the same link to a friend to meet there.
-- [How to join](https://rax.ac/about): Guest access, accounts, devices and a 40-second trailer.
-- [Player’s manual](https://rax.ac/manual): Controls, skateboarding, chalk drawing, balloons, radio and other shared activities.
+- [Play Rax](https://rax.ac/): Meet a friend in Origin. Press Escape or tap the top left corner for Prompt and Log in.
+- [How to play Rax](https://rax.ac/about): Watch the gameplay trailer and find the first three things to try.
+- [Player’s manual](https://rax.ac/manual): Skateboarding, the Raxball hatch, singing stones, chalk and spray paint.
+- [Controls](https://rax.ac/io): Keyboard, Xbox controller, iPhone and iPad layouts.
 - [Aesthetic Computer](https://aesthetic.computer/): The creative computing platform behind Rax.

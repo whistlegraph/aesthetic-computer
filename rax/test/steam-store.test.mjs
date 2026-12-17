@@ -81,7 +81,8 @@ test('GET and HEAD serve a public preview until the same short link can open raX
     else {
       assert.match(body,/<video controls playsinline/);
       assert.match(body,/raX is coming to Steam/);
-      assert.match(body,/href="https:\/\/rax\.ac\/">Play free in your browser/);
+      assert.match(body,/href="https:\/\/rax\.ac\/">Play Rax/);
+      assert.doesNotMatch(body,/play free|free multiplayer/i);
       assert.doesNotMatch(body,/wishlist|partner\.steamgames|review kit/i);
     }
   }
