@@ -4,7 +4,7 @@ import { WALK } from '../bowl-walk.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover, guestShot, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, wristDirector, zoomDirector } from '../flyover.mjs';
+import { actionShot, flyover, guestShot, guestHop, GUEST_HOP_MS, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, wristDirector, zoomDirector } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -347,4 +347,20 @@ test('LIVE follows a death when the operator goes to standby but releases a vaca
   assert.equal(take(8100,-1,host),null);
   assert.equal(take(8200,0,host).locked,false);
   assert.equal(take(8250,0,null),null);
+});
+
+test('a spectator hop rises, takes the short turn and can be redirected in flight', () => {
+  const start = guestShot('orbit', null, 0, 14);
+  const end = guestShot('overview', null, 0, 14);
+  assert.equal(guestHop(start, end, 0), start);
+  const mid = guestHop(start, end, GUEST_HOP_MS/2);
+  assert.ok(mid.y > (start.y + end.y)/2 && mid.y < end.y);
+  const bearing = Math.atan2(mid.lx-mid.x, mid.lz-mid.z)*180/Math.PI;
+  assert.ok(Math.abs(bearing-mid.yaw) < 1e-6, 'the center of the bowl stays in frame');
+  assert.ok(mid.focalLength > start.focalLength && mid.focalLength < end.focalLength);
+  const next = guestShot('orbit', null, 1, 14);
+  assert.equal(guestHop(mid, next, 0), mid);
+  assert.equal(guestHop(mid, next, GUEST_HOP_MS), next);
+  const turn = guestHop({...start, yaw:179}, {...next, yaw:-179}, GUEST_HOP_MS/2);
+  assert.equal(turn.yaw, 180);
 });

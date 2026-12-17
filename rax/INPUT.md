@@ -35,10 +35,10 @@ In Origin, a guest with a gold eye can watch the bowl without a seat. The view c
 
 | Action | Keyboard and mouse | Standard controller | Touch |
 | --- | --- | --- | --- |
-| Change view | Click the world or press V | Tap Y | Tap the world |
+| Change view | Click the world or press V | Tap Y | Tap the gold eye or the world |
 | Return to Prompt | Press Escape or click the upper-left corner | Hold START | Tap the upper-left corner |
 
-Each press advances one view. Orbit the first player, follow each active player in turn, then see the bowl from above. The next press returns to orbit. In an empty bowl, alternate between orbit and the view from above.
+Each press hops to the next view. Turn on Reduce Motion to skip the hop animation. Orbit the first player, follow each active player in turn, then see the bowl from above. The next press returns to orbit. In an empty bowl, alternate between orbit and the view from above.
 
 The SVG crosshair follows a mouse or trackpad. Keep the center clear on touchscreens. On other screens, center the crosshair until the mouse moves.
 

@@ -186,7 +186,7 @@ test('the IO decree separates body camera, spectator and free flight controls', 
 test('gold eye gives the active device a change-view hint and its own controls', async () => {
   const { guestViewHint } = await import('../hud.mjs');
   assert.deepEqual(table('### Gold eye spectator controls'), [
-    ['Change view', 'Click the world or press V', 'Tap Y', 'Tap the world'],
+    ['Change view', 'Click the world or press V', 'Tap Y', 'Tap the gold eye or the world'],
     ['Return to Prompt', 'Press Escape or click the upper-left corner', 'Hold START', 'Tap the upper-left corner'],
   ]);
   assert.equal(guestViewHint('touch'), 'Tap to change view');
@@ -222,6 +222,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   }
   const names = state => playButtons(state).map(b => b.name);
   assert.deepEqual(names({body:false}), []);
+  assert.deepEqual(names({guest:true}), ['hop']);
   assert.deepEqual(names({mirror:true}), ['play here']);
   assert.deepEqual(names({body:true,held:true}), ['jump','duck','drop']);
   assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus']);
@@ -230,7 +231,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
 });
 
 test('each play action has its own pixel drawing inside the button', () => {
-  const states = [{mirror:true}, {body:true,held:true}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
+  const states = [{guest:true}, {mirror:true}, {body:true,held:true}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
   const names = new Set(states.flatMap(playButtons).map(b => b.name));
   assert.deepEqual(new Set(touchArt.keys()), names);
   assert.equal(new Set([...touchArt.values()].map(runs => JSON.stringify(runs))).size, names.size);
@@ -311,4 +312,20 @@ test('a connected FF1 voice session reserves long R3 holds and lets taps choose'
   set(BUTTON.R3); set(BUTTON.L3); at(1500);
   set(BUTTON.L3,0); at(1520);
   set(BUTTON.R3,0); assert.equal(at(1540).jump,false);
+});
+
+test('only a tap on Hop changes the spectator view', () => {
+  const pad = new TouchPad();
+  const caps = touchButtons('play',390,844,{context:playButtons({guest:true})});
+  const finger = x => ({pointerId:1, pointerType:'touch', clientX:x, clientY:800});
+  const press = () => pad.down(finger(350),390,844,0,false,caps);
+  assert.equal(press().name,'hop');
+  pad.move(finger(305),390,844);
+  assert.equal(pad.up(finger(350),100),undefined);
+  press();
+  pad.cancel(finger(350));
+  assert.equal(pad.up(finger(350),100),undefined);
+  press();
+  assert.equal(pad.up(finger(350),100).act,'hop');
+  assert.deepEqual(pad.sample(390,844,120).events,[]);
 });

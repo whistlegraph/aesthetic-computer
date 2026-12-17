@@ -196,6 +196,30 @@ export function guestShot(mode, body, seconds, half, subject = 0) {
   return { x, y, z, lx, ly, lz, yaw, pitch, focalLength };
 }
 
+// Take off from the last rendered pose, even if another tap interrupts a hop.
+// Track the live destination so landing on a moving player stays continuous.
+export const GUEST_HOP_MS = 480;
+export function guestHop(from, to, elapsed, previousYaw = from.yaw) {
+  if (elapsed <= 0) return from;
+  if (elapsed >= GUEST_HOP_MS) return to;
+  const t = elapsed / GUEST_HOP_MS, u = t*t*(3 - 2*t);
+  const mix = key => from[key] + (to[key] - from[key])*u;
+  const distance = Math.hypot(to.x-from.x, to.z-from.z);
+  const lift = 4*t*(1-t) * Math.min(3, .8 + .18*distance);
+  // Swing around the subject so even opposite cameras keep it in frame.
+  // Follow the previous heading through north if the destination moves.
+  const targetYaw = previousYaw + ((to.yaw - previousYaw) % 360 + 540) % 360 - 180;
+  const yaw = from.yaw + (targetYaw - from.yaw)*u, ahead = direction(yaw);
+  const range = p => Math.hypot(p.lx - p.x, p.lz - p.z);
+  const radius = range(from)*(1-u) + range(to)*u;
+  const lx = mix('lx'), ly = mix('ly'), lz = mix('lz'), y = mix('y') + lift;
+  return {
+    x: lx - ahead.x*radius, y, z: lz - ahead.z*radius,
+    lx, ly, lz, yaw, pitch: Math.atan2(ly-y, radius)*180/Math.PI,
+    focalLength: mix('focalLength'),
+  };
+}
+
 export const guestEyeKey = ({mode,subject}) => mode === 'overview' ? mode : mode + subject;
 
 // A shared shot has one lens, even when several guests are looking through it.

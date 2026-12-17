@@ -31,7 +31,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, cameraLenses, flyover, guestShot, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
+import { actionShot, cameraLenses, flyover, guestHop, guestShot, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -204,7 +204,7 @@ const pagePointer = Object.assign(document.createElement('img'), { src: './preci
 const playLabel = canvas.getAttribute('aria-label');
 const guestLabels = {
   title: 'Rax gold eye. Scan the code under raX to log in.',
-  watch: 'Rax gold eye. Tap or click the world, press V, or tap Y on a controller to change view. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
+  watch: 'Rax gold eye. Tap the Hop eye, tap or click the world, press V, or tap Y on a controller to change view. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
 };
 pagePointer.setAttribute('aria-hidden', 'true');
 Object.assign(pagePointer.style, { position: 'fixed', left: '0', top: '0', width: '24px', height: '24px', pointerEvents: 'none', zIndex: '4', display: 'none' });
@@ -1863,6 +1863,7 @@ let freecam = { ...DRONE_HOME };
 // Passive cameras never publish a drone. A guest stays with one live player until they leave.
 let ghostOf = -1, watchOnly = false;
 let guestMode = 'orbit', guestViewAt = -Infinity;
+let guestPose = null, hopping = null;
 const liveSubject = m => m.seat >= 0 && !m.idle && snapshot?.players[m.seat]?.alive;
 // A missing roster is normal while opening or reconnecting. Never infer
 // permission to pilot a drone from the absence of a player or a handle.
@@ -1874,6 +1875,7 @@ const guestControls = () => guestInBowl() && sheetOpen && sheetShown && !bluepri
   !titleControls() && !typing() && !radial.open && !down && !deckOut() && !dock && !guestPair?.checking && !guestPair?.userCode;
 function nextGuestShot() {
   if (!guestControls()) return;
+  hopping = guestPose && !reducedMotion.matches ? { from: guestPose, at: performance.now() } : null;
   if (guestMode === 'orbit') guestMode = ghostOf < 0 ? 'overview' : 'chase';
   else if (guestMode === 'chase') {
     const active = members.filter(liveSubject);
@@ -2893,7 +2895,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
-    ghostOf, guestMode, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    ghostOf, guestMode, guestHopping: !!hopping, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -4800,7 +4802,8 @@ const ringCap = { name: 'ring', color: 0x9be7a0, act: () => { softKeys.blur(); o
 const activeTouchMode = () => touch.active && (touchMode() || (freeCursor ? 'play' : null));
 const showMouseLookShortcut = () => false; // (no 'click to look' button: the sight is double-clicked to lock in, 2026-12-03, @jeffrey: "the whole click to look on bottom right we can disable now")
 function playCaps() {
-  if (pointerSource !== 'touch' || !sheetOpen || guestInBowl() || down || radial.open || deckOut() || fixedCamera() || inHeadset) return [];
+  if (pointerSource !== 'touch' || !sheetOpen || down || radial.open || deckOut() || fixedCamera() || inHeadset) return [];
+  if (guestInBowl()) return guestControls() ? playButtons({ guest:true }) : [];
   if (watchingOwnBody() && !dock) return playButtons({ mirror:true });
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
@@ -4858,6 +4861,7 @@ function touchButton(button, isDown) {
   if (typeof button.act === 'string') {
     if (isDown || !playCaps().some(b => b.act === button.act)) return;
     // A touch in the app's iframe need not have keyboard focus.
+    if (button.act === 'hop') nextGuestShot();
     if (button.act === 'play-here' && !away && !document.hidden) takeBody();
     if (button.act === 'leave') comeOut();
     if (button.act === 'zoom') dock.extended = !dock.extended;
@@ -7907,6 +7911,7 @@ function step(now, xr) {
   }
   // Keep the initial sky camera until the room resolves a cold entry.
   const bowlGuest = ghost && room === STAGE && (!entryView || !!gate || (connected && selfMember && !joining()));
+  if (!bowlGuest || globalThis.liveSubjectSeat) guestPose = hopping = null;
   if (bowlGuest && locked()) document.exitPointerLock();
   if (bowlGuest && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
@@ -7968,7 +7973,10 @@ function step(now, xr) {
     }
   } else if (bowlGuest) {
     const subject = ghostOf >= 0 ? shownBody(ghostOf, tick, now).p : null;
-    spectatorShot = wristShot ?? groupShot ?? (guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf));
+    const target = wristShot ?? groupShot ?? guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf);
+    spectatorShot = hopping && !reducedMotion.matches ? guestHop(hopping.from, target, now - hopping.at, guestPose.yaw) : target;
+    if (spectatorShot === target) hopping = null;
+    if (!globalThis.liveSubjectSeat) guestPose = spectatorShot;
     ({ yaw, pitch } = spectatorShot);
     Object.assign(freecam, { x: spectatorShot.x, y: spectatorShot.y, z: spectatorShot.z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
     const shared = selfMember?.guestView;
@@ -8490,11 +8498,9 @@ function step(now, xr) {
   const seconds = snapshot
     ? Math.max(1, Math.ceil((snapshot.until - snapshot.tick) / HZ))
     : 0;
-  const status = !connected
+  const status = !connected || now - latestAt > 1000
     ? notice
-    : now - latestAt > 1000
-      ? 'CONNECTION STALLED'
-      : notice ||
+    : notice ||
         (snapshot.phase === 'countdown'
           ? `${seconds}`
           : snapshot.phase === 'finished'

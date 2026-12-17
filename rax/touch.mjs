@@ -7,8 +7,9 @@ const buttons = {
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
   play: [],
 };
-export function playButtons({ body, skate, held, face, docked, extended, mirror }) {
+export function playButtons({ body, skate, held, face, docked, extended, mirror, guest }) {
   const action = (name, color, act) => ({ name, color, act });
+  if (guest) return [action('hop', 0xbda8ff, 'hop')];
   if (mirror) return [{ ...action('play here', 0x90ef9c, 'play-here'), label: 'Play here' }];
   if (docked) return [
     action('back', 0xff9078, 'leave'),
@@ -93,7 +94,7 @@ export class TouchPad {
     this.lastButton = null;
     const hit = this.buttonAt(buttons, x, y);
     if (hit) {
-      this.pressed.set(id, hit);
+      this.pressed.set(id, hit.act === 'hop' ? { ...hit, sx: x, sy: y } : hit);
       return hit;
     }
     if (menu) return void this.menu.set(id, { x, y });
@@ -114,6 +115,8 @@ export class TouchPad {
       this.look = { id, x, y, sx: x, sy: y, at: now, far: 0 };
   }
   move({ pointerId: id, clientX: x, clientY: y }, width, height) {
+    const held = this.pressed.get(id);
+    if (held?.act === 'hop' && Math.hypot(x - held.sx, y - held.sy) > TAP_PX) this.pressed.delete(id);
     if (this.pinch) {
       const p = this.pinch, f = p.a.id === id ? p.a : p.b.id === id ? p.b : null;
       if (!f) return;
@@ -155,6 +158,7 @@ export class TouchPad {
     const held = this.pressed.get(id);
     if (held) {
       this.pressed.delete(id);
+      if (held.act === 'hop' && Math.hypot(x - held.sx, y - held.sy) > TAP_PX) return;
       this.lastButton = { name: held.name, at: now };
       return held;
     }

@@ -100,7 +100,7 @@ test('rax\'s foot rows stand exactly where view.mjs put them before', () => {
 
 // 🎨 The actions' colours, the legend's rows and the top right's clock and fit moved here from rax's view (2026-12-13);
 // the old code is kept below as it was, and the moved code must say the same.
-import { clockSpans, fitTopRight, colourRow, legendSpanRows, cornerCard, ACTION_COLORS } from '../hud-strips.mjs';
+import { clockSpans, connectionStrip, fitTopRight, colourRow, legendSpanRows, cornerCard, ACTION_COLORS } from '../hud-strips.mjs';
 import { hintSpans, THEME } from '../highlight.mjs';
 const OLD = (() => {
 const OLD_COLORS = {
@@ -327,4 +327,13 @@ test('queue depth and active work stay separate, even when the board is full', a
   }
   const [done] = askRows({ waiting: 0, asks: [{ id: 'abc123', status: 'done' }] }, 96, smallWidth);
   assert.deepEqual(done.parts.map(p => p.t), ['abc123', 'done']);
+});
+
+test('a stalled link puts an X in the graph and drops its readout', () => {
+  const link = {label:'STALLED', bars:0, stalled:true};
+  const parts = connectionStrip(link);
+  assert.equal(parts.length,1);
+  assert.ok(parts[0].crossed && parts[0].link === link);
+  assert.equal(connectionStrip({...link,label:'OFFLINE'})[1].t,'offline');
+  assert.equal(connectionStrip({label:'42 MS',bars:4})[1].t,'42 ms');
 });

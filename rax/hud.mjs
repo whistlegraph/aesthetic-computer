@@ -452,9 +452,9 @@ export function heldControlHints(memory, now, input, controls, context) {
 }
 
 // A guest's gold eye is a small inline avatar. Its dark edge reads over sky.
-const eyeInks = { k: 0x251428, b: 0x934007, g: 0xffa60a, y: 0xffdf45, h: 0xfff3a0,
+export const eyeInks = { k: 0x251428, b: 0x934007, g: 0xffa60a, y: 0xffdf45, h: 0xfff3a0,
   w: 0xffffff, t: 0x31f1e2, a: 0x00849e, p: 0x0a0920 };
-const eyeRows = [
+export const eyeRows = [
   '...wkkkkk....',
   '..kwyhhyykk..',
   '.kwwwyyyyygk.',

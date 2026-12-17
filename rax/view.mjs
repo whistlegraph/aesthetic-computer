@@ -114,7 +114,7 @@ import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './
 import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
-import { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
+import { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
 import { unifontLine } from './unifont.mjs';
@@ -8403,7 +8403,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       available = Math.floor(statusWidth / 2) - tvHud.safeX - Math.ceil(inset / pixelScale);
     }
     const clockFace = (() => {
-      const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
@@ -8418,7 +8417,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 📶 Headphones on: the Bluetooth rune in blue while they hear the watch, and cut through in red, blinking, while the link is dropped (client.mjs phonesLink).
         ...(phonesLink ? [{ symbol: phonesLink.linked ? 'bluetooth' : 'bluetooth-lost', c: phonesLink.linked ? 0x5aa9ff : Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, w: phonesLink.linked ? 6 : 8, gap: 6 }] : []),
         { miniChart: true, w: 16, gap: 2 }, { readout: true, t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
-        ...(ping ? [{ link: topConnection, w: 12, gap: 2 }, { readout: true, t: ping, c: ink, gap: 6 }] : []),
+        ...connectionStrip(topConnection),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...clockTime,
       ];
@@ -9251,8 +9250,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // Keep the art on the HUD grid even when a safe inset lands between pixels.
           const labelWidth = b.label ? smallWidth(b.label) + 4 : 0;
-          const fit = Math.min(w / (22 + labelWidth), h / 16), u = Math.floor(fit) || fit;
-          const left = Math.round(x + (w - (20 + labelWidth) * u) / 2) + sink;
+          const fit = Math.min(w / (b.name === 'hop' ? 16 : 22 + labelWidth), h / 16), u = Math.floor(fit) || fit;
+          const left = Math.round(x + (w - (b.name === 'hop' ? 19 : 20 + labelWidth) * u) / 2) + sink;
           const upper = Math.round(top - (h - 14 * u) / 2) - sink;
           const cap = (dx, z, color) => {
             rect(x + dx + u, top - h - dx, z, w - 2*u, h, color);
@@ -9567,7 +9566,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const link = part.link, foot = centeredTop(6)-6*unit;
           if (shadow) rect(pen + unit, foot - unit, .000004, part.w * unit, 6 * unit, INK);
           rect(pen, foot, 0.000003, part.w * unit, 6 * unit, INK);
-          for (const [row, impairment] of [link.delay, link.uneven].entries()) {
+          if (part.crossed) {
+            for (const row of [1, 4]) rect(pen, foot + row*unit, .000002, part.w*unit, 2*unit, 0x343943);
+            for (let i = 0; i < 6; i++) {
+              const x = pen + ((part.w - 6)/2 + i)*unit;
+              for (const y of [i, 5-i]) rect(x, foot + y*unit, 0, unit, unit, 0xff6b6b);
+            }
+          } else for (const [row, impairment] of [link.delay, link.uneven].entries()) {
             const count = link.measured ? Math.round((1 - impairment) * part.w) : 0;
             const y = foot + (4 - row * 3) * unit;
             rect(pen, y, 0.000002, part.w * unit, 2 * unit, 0x343943);

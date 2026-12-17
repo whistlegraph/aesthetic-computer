@@ -1,3 +1,5 @@
+import { eyeRows, eyeInks } from './hud.mjs';
+
 // The Rax pal in a violet cap and red shirt. The play HUD and IO diagrams
 // share the same poses, measured in whole sprite pixels.
 const ink = { '#':0x221332, v:0x753acb, l:0xc397ff, p:0xff91ab, r:0xf63d46,
@@ -23,6 +25,7 @@ const up = ['..#', '.###', '#####', '..#', '..#', '..#'];
 const down = [...up].reverse();
 const board = ['#...........#', '.###########', '..#r#....#r#'];
 const poses = {
+  hop: [[3,1,eyeRows]],
   'play here': [[0,5,leap], [2,0,pal], [14,2,[
     '#', '##', '####', '#####', '######', '#####', '####', '##', '#',
   ]]],
@@ -122,6 +125,12 @@ const tuck = [
   '.####..####',
 ];
 const pressed = {
+  hop: [[3,0,eyeRows], [4,4,[
+    'hyyyyyyyygg',
+    'yykkkkkkkgg',
+    'gkkkkkkkkkb',
+    'bgaatttagbb',
+  ]], [5,12,['k.......k','k.......k']]],
   'play here': [[2,6,tuck], [4,1,pal], [15,3,['#','##','####','#####','####','##','#']]],
   jump: [[1,5,tuck], [3,0,pal], [14,0,up], [2,10,['#...........#','..#..#.#..#','.#........#','....####']]],
   'jump off': [[8,5,tuck], [10,0,pal], [2,0,['...####','....###','...####','..##..#','.##','##']], [0,11,board],
@@ -185,7 +194,7 @@ for (const zoom of ['1x','2x']) {
 }
 
 // Composite once, then batch adjacent pixels of each colour into a single face.
-function sprite(layers) {
+function sprite(layers, palette) {
   const grid = Array.from({length:14}, () => Array(20).fill('.'));
   for (const [left,top,rows] of layers) rows.forEach((row,y) => {
     for (let x=0; x<row.length; x++) if (row[x] !== '.') grid[y+top][x+left] = row[x];
@@ -195,11 +204,11 @@ function sprite(layers) {
     for (let x=0; x<row.length;) {
       const start = x, key = row[x++];
       while (row[x] === key) x++;
-      if (key !== '.') runs.push({x:start, y, w:x-start, color:ink[key]});
+      if (key !== '.') runs.push({x:start, y, w:x-start, color:palette[key]});
     }
   });
   return runs;
 }
-const drawings = source => new Map(Object.entries(source).map(([name,layers]) => [name,sprite(layers)]));
+const drawings = source => new Map(Object.entries(source).map(([name,layers]) => [name,sprite(layers,name === 'hop' ? eyeInks : ink)]));
 export const touchArt = drawings(poses);
 export const pressedArt = drawings(pressed);

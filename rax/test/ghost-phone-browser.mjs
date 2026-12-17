@@ -38,17 +38,23 @@ try {
   }));
   await page.goto('http://' + host + '/?debug&room=' + STAGE);
   const cursor = page.locator('img[src="./precise.svg"]');
+  const tapEye = async () => {
+    const [eye] = await page.evaluate(()=>raxDebug().touchButtons);
+    assert.equal(eye.name, 'hop');
+    await page.touchscreen.tap(eye.x + eye.w/2, eye.y + eye.h/2);
+  };
   const orbit = async () => {
     await page.waitForFunction(() => window.raxDebug?.().watchOnly && raxDebug().ghostOf < 0);
     await page.waitForFunction(() => raxDebug().guestMode === 'orbit' && raxDebug().eye.y > 3);
     const start = await page.evaluate(() => raxDebug().eye);
     assert.equal(await cursor.boundingBox(), null, 'no centered spectator cursor on touch');
+    // A keyboard shortcut may have hidden the touch controls. Touch the scene to return.
     await page.touchscreen.tap(195, 422);
-    await page.waitForFunction(() => raxDebug().guestMode === 'overview' && raxDebug().eye.y > 20);
-    await page.touchscreen.tap(195, 422);
+    await page.waitForFunction(() => raxDebug().guestMode === 'overview' && !raxDebug().guestHopping && raxDebug().eye.y > 20);
+    await tapEye();
     await page.waitForFunction(from => {
       const { eye, focus, lock, watchOnly, ghostOf } = raxDebug();
-      return watchOnly && ghostOf < 0 && !focus && !lock && raxDebug().guestMode === 'orbit' &&
+      return !raxDebug().guestHopping && watchOnly && ghostOf < 0 && !focus && !lock && raxDebug().guestMode === 'orbit' &&
         eye.y > 3 && Math.hypot(eye.x - from.x, eye.z - from.z) > .5;
     }, start);
   };
@@ -63,8 +69,8 @@ try {
   await page.waitForFunction(()=>raxDebug().guestMode==='overview');
   await cursor.waitFor({state:'hidden'});
   if (process.env.RAX_EYE_CAPTURE) await page.screenshot({path:process.env.RAX_EYE_CAPTURE+'-tablet.png'});
-  await page.touchscreen.tap(512,384);
-  await page.waitForFunction(()=>raxDebug().guestMode==='orbit');
+  await tapEye();
+  await page.waitForFunction(()=>raxDebug().guestMode==='orbit' && !raxDebug().guestHopping);
   await page.setViewportSize({width:390,height:844});
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, ...xs) => cdp.send('Input.dispatchTouchEvent', {
@@ -96,7 +102,7 @@ try {
   const before = await state();
   assert.equal(before.focus, null, 'the camera should not offer to watch its own subject');
   const checkShot = async (mode, subject = before.ghostOf) => {
-    await page.waitForFunction(mode => raxDebug().guestMode === mode, mode, { timeout: 5000 });
+    await page.waitForFunction(([mode,subject]) => raxDebug().guestMode === mode && raxDebug().ghostOf === subject && !raxDebug().guestHopping, [mode,subject], { timeout: 5000 });
     for (let i = 0; i < 100 && (shared?.mode !== mode || shared?.subject !== subject); i++)
       await page.waitForTimeout(50);
     assert.equal(await cursor.boundingBox(), null, mode+' stays clear on touch');
@@ -105,7 +111,7 @@ try {
   };
   await checkShot('orbit');
   if (process.env.RAX_EYE_CAPTURE) await page.screenshot({ path: process.env.RAX_EYE_CAPTURE + '-touch.png' });
-  await page.touchscreen.tap(195, 422);
+  await tapEye();
   await checkShot('chase');
 
   // Read the name strip left to right. The neutral "+ " must not shift the saved colors.
@@ -157,10 +163,10 @@ try {
   second.send(JSON.stringify({ type: 'account', accessToken: 'testpeer' }));
   await page.waitForFunction(() => window.raxOthersShown?.filter(Boolean).length === 2);
   const next = await page.evaluate(current => raxOthersShown.findIndex((p, i) => p && i !== current), before.ghostOf);
-  await page.touchscreen.tap(195, 422);
+  await tapEye();
   await checkShot('chase', next);
   await page.waitForFunction(()=>!document.querySelector('#game').raxStats.lensPaint);
-  await page.touchscreen.tap(195, 422);
+  await tapEye();
   await checkShot('overview', next);
   assert.ok((await page.evaluate(() => raxDebug().eye.y)) > 20);
   await page.keyboard.press('v');

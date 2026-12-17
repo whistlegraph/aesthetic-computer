@@ -66,6 +66,13 @@ export function clockSpans(date) {
   return spans;
 }
 
+export function connectionStrip(link) {
+  if (!link?.label) return [];
+  if (link.label === 'STALLED') return [{ link, w: 12, gap: 6, crossed: true }];
+  const c = link.bars >= 3 ? 0x3fb950 : link.bars >= 2 ? 0xffe066 : 0xff6b6b;
+  return [{ link, w: 12, gap: 2 }, { readout: true, t: link.label.toLowerCase(), c, gap: 6 }];
+}
+
 // Fit the remaining space beside the prompt. Keep the two graphs as a pair
 // when dropping their numbers, then shorten them before dropping other fields.
 export function fitTopRight(line, clock, available, widthOf, unit = 1) {
