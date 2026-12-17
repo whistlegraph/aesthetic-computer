@@ -5470,8 +5470,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const talking = talker >= 0 && activeSpeechWord(vox) &&
       ((speaker === talker && speech) || overheadChat(chat, roomKey, members.find(m => m.seat === talker)))
       ? speechMouth(vox.line.vox.words[vox.word], vox.seconds) : null;
-    function liveHair(member, p, yaw, pitch, roll) {
-      const style = hairStyle(member?.handle);
+    function liveHair(member, p, yaw, pitch, roll, style = hairStyle(member?.handle)) {
       if (!style) return null;
       if (reducedMotion?.matches || replaying || backend === 'canvas2d') return style.mesh;
       let palHair = hairByStyle.get(style);
@@ -7145,8 +7144,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           glassHold = hold;
           bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
-        const hair = far ? (far.name?.startsWith('@') && hairStyle(far.name.slice(1))?.mesh)
-          : liveHair(member, p, aimYaw * Math.PI / 180, headNod(p), rig.tilt);
+        const style = far ? (far.name?.startsWith('@') && hairStyle(far.name.slice(1))) : hairStyle(member?.handle);
+        const hair = far ? style?.mesh : liveHair(member, p, aimYaw * Math.PI / 180, headNod(p), rig.tilt, style);
         if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed) {
           // The head mesh is rooted at the feet. Tilt it about the neck and lean
           // over the polished surface so the eyes can be seen past the chest.
@@ -7221,9 +7220,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // Name tags are screen text drawn after the world (see below), so
         // they stay crisp and never fight the scene for depth.
+        const tagY = base + 2.15 + (style?.lift ?? 0);
         if (!whole) { /* no tag over your own eye */ }
-        else if (far) { if (far.name) tags.push({ label: far.name, seat: i, x: p.x, y: base + 2.15, z: p.z, at: p }); }
-        else if (i !== seat) tags.push({ seat: i, x: p.x, y: base + 2.15, z: p.z, at: p });
+        else if (far) { if (far.name) tags.push({ label: far.name, seat: i, x: p.x, y: tagY, z: p.z, at: p }); }
+        else if (i !== seat) tags.push({ seat: i, x: p.x, y: tagY, z: p.z, at: p });
         const stride = p.bike ? 0 : rig.amp * (1 - rig.slide),
           right = direction(p.yaw - 90), ahead = direction(p.yaw);
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
@@ -11569,22 +11569,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const ahead = direction(me.yaw, 0);
       const neck = { x: me.x + ahead.x * NECK * Math.sin(lean), y: base + NECK * Math.cos(lean), z: me.z + ahead.z * NECK * Math.sin(lean) };
       const headAt = [neck.x - ahead.x * NECK * Math.sin(nod), neck.y - NECK * Math.cos(nod), neck.z - ahead.z * NECK * Math.sin(nod)]; // (where the head's feet would be, so it turns about its neck)
-      const middle = { x: neck.x + ahead.x * 0.2 * Math.sin(nod), y: neck.y + 0.18, z: neck.z + ahead.z * 0.2 * Math.sin(nod) };
+      const sitter = members.find(m => m.seat === face.seat);
+      const style = hairStyle(sitter?.handle), lift = style?.lift ?? 0;
+      const middle = { x: neck.x + ahead.x * 0.2 * Math.sin(nod), y: neck.y + 0.18 + lift, z: neck.z + ahead.z * 0.2 * Math.sin(nod) };
       const hurtFor = (now - face.hurtAt) / 1000, shake = hurtFor < 0.4 ? (1 - hurtFor / 0.4) * 0.05 : 0;
       const off = direction(camYaw + 22, 0), jolt = () => (Math.random() - 0.5) * 2 * shake;
       const camAt = { x: middle.x + off.x * 1.05 + jolt(), y: middle.y + 0.24 + jolt(), z: middle.z + off.z * 1.05 + jolt() };
       const start = host.scene.triangleCount;
       facecam.camera(camAt, { x: middle.x, y: middle.y - 0.02, z: middle.z }, 1);
       // A long lens: about eighty centimetres top to bottom at the head, the brain's top to the shoulders, so the head is two thirds of the frame's height.
-      facecam.sx *= 2.7;
-      facecam.sy *= 2.7;
+      const zoom = 2.7 / (1 + 2*lift);
+      facecam.sx *= zoom;
+      facecam.sy *= zoom;
       const fd = (...a) => facecam.draw(...a);
       // 🌍 Behind the head, the world itself (2026-12-06, @jeffrey: "render the avatar camera background as an actual camera view in the world … not this more abstract thing"): this frame's sky and the room as it was drawn (`roomParts`, the tape's own record), from this camera. With no sky dome, the sky's colour fills the frame.
       // 🩸 What it feels, in the picture's own colours: a red flash as it is hit, a slow red pulse as its health runs low, and grey when it is dead.
       const flash = hurtFor < 0.35 ? (1 - hurtFor / 0.35) * 0.55 : 0, hp = face.health ?? 100;
       const redden = Math.max(flash, hp < 35 ? (0.5 + 0.5 * Math.sin(now / 160)) * 0.25 * (1 - hp / 35) : 0), grey = face.alive === false ? 0.75 : 0;
       // ⏱️ The room behind the head is turned and cut ten times a second and kept between (2026-12-06, on the FF1 in split screen it was a tenth of the whole frame's work, every frame, for a picture the size of a thumb); the body in front is drawn every frame.
-      const lay = [S / W, S / H, (2 * (W / 2 + x0) + S) / W - 1, (2 * y0 + S) / H, projector.under || 0].join();
+      const lay = [lift, S / W, S / H, (2 * (W / 2 + x0) + S) / W - 1, (2 * y0 + S) / H, projector.under || 0].join();
       const kept = !redden && !grey && camRoom && camRoom.lay === lay && now >= camRoom.at && now - camRoom.at < 100 ? camRoom : null;
       // ⏱️ In a split the whole portrait, head and all, is drawn fifteen times a second and laid down again as it was between (2026-12-06: with four views it was a seventh of the main thread: the body's soft parts turned, cut to the square and scaled every frame in each view, for a picture the size of a thumb). A hit or a death is still drawn the frame it happens.
       const whole = seats && !redden && !grey && camWhole && camWhole.lay === lay && now >= camWhole.at && now - camWhole.at < 66 ? camWhole : null;
@@ -11608,9 +11611,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (Not the KidLisp walls: a billboard forty metres off is thousands of faces, and every one of them was turned, cut to the cam's little square and thrown away, each frame, to be a few pixels behind a head.)
       for (const o of objects)
         if (!o.item && o.geometry.format === OBJECT_FORMAT) fd(sourceFrame(o.geometry, worldTime).vertices, o.x, 0, o.z);
-      const sitter = members.find(m => m.seat === face.seat);
       const fs = fighterFor(face.seat, sitter?.colors);
-      const hair = liveHair(sitter, me, yawR, nod, rig?.tilt || 0);
+      const hair = liveHair(sitter, me, yawR, nod, rig?.tilt || 0, style);
       fd(fs.torso, me.x, base, me.z, yawR, lean);
       // (Its shoulders: the tops of its two upper arms, hanging from where the world hangs them.)
       for (const s of [-1, 1]) fd(fs.upperArm, me.x + ahead.z * 0.27 * s + ahead.x * NECK * Math.sin(lean) * 0.92, base + 1.27 * Math.cos(lean), me.z - ahead.x * 0.27 * s + ahead.z * NECK * Math.sin(lean) * 0.92, yawR, Math.PI / 2);

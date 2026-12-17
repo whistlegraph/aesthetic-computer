@@ -46,3 +46,30 @@ test('WebGL bends the tips, leaves the crown fixed and shares one pose across ca
   assert.deepEqual(hair.pose(1580,'origin:2',p,-2,0,0),base);
   hair.destroy();
 });
+
+test("Fifi's yellow afro stays round and clear of the eyes through a turn", () => {
+  const style = hairStyle('fifi');
+  assert.equal(hairStyle('FiFi'),style);
+  assert.equal(hairStyle('fifi2'),null);
+  assert.notEqual(style,hairStyle('lenko'));
+  const hair = new PalHair(null,style);
+  const p = {x:0,y:1.7,z:0};
+  hair.pose(10,1,p,0,0,0);
+  const turned = hair.pose(40,1,p,1,.3,.1);
+  assert.notDeepEqual(turned,style.mesh);
+  for (const mesh of [style.mesh,turned]) {
+    let left=0, right=0, top=0, yellow=0;
+    for (let i=0; i<mesh.length; i+=6) {
+      const x=mesh[i], y=mesh[i+1], z=mesh[i+2];
+      left=Math.min(left,x);
+      right=Math.max(right,x);
+      top=Math.max(top,y);
+      assert.ok(z<.19 || y>1.66 || Math.abs(x)>.14);
+      if (mesh[i+3]>.85 && mesh[i+4]>.75 && mesh[i+5]<.5) yellow++;
+    }
+    assert.ok(left<-.36 && right>.36 && top>2.1 && top<2.15+style.lift);
+    assert.ok(yellow>mesh.length/12);
+  }
+  assert.deepEqual(hair.pose(60,2,p,0,0,0),style.mesh);
+  hair.destroy();
+});

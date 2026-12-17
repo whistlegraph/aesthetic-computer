@@ -1,12 +1,11 @@
-// A parted bob in @jeffrey's caller portrait browns or @Lenko's black.
-// A fixed crown covers the scalp. Each moving lock has a pinned root,
-// a darker underlayer and a narrow highlight sharing one guide curve.
+// Handles select a cut. The visible hair follows spring guides pinned to the scalp.
 import { CALLER_INK } from './caller.mjs';
 import { model, tint } from './paint.mjs';
 
-const palettes = new Map([
-  ['jeffrey', CALLER_INK],
-  ['lenko', { H: 0x060609, h: 0x131318, l: 0x303039 }],
+const cuts = new Map([
+  ['jeffrey', () => bob(CALLER_INK)],
+  ['lenko', () => bob({ H: 0x060609, h: 0x131318, l: 0x303039 })],
+  ['fifi', afro],
 ]);
 const LOCKS = 24, POINTS = 7, SIZE = LOCKS * POINTS * 4;
 const {sin, cos, PI} = Math;
@@ -55,7 +54,7 @@ function crown(quad, base, shine) {
   }
 }
 
-function cut({ H: shadow, h: base, l: shine }) {
+function bob({ H: shadow, h: base, l: shine }) {
   const rest = new Float32Array(SIZE), bindings = [];
   const mesh = model(({quad}) => {
     crown(quad, base, shine);
@@ -89,6 +88,67 @@ function cut({ H: shadow, h: base, l: shine }) {
     }
   });
   return {rest, mesh, bindings:new Uint16Array(bindings)};
+}
+
+// Fifi's afro. Overlapping curls follow short spring guides around the
+// crown. The lower rows wrap behind the temples to keep the face clear.
+function afro() {
+  const rest = new Float32Array(SIZE), bindings = [];
+  for (let i=0; i<LOCKS; i++) {
+    const a = 2*PI*i/LOCKS;
+    for (let j=0; j<POINTS; j++) {
+      const t = j/(POINTS-1), radius = .15 + .115*t;
+      rest.set([radius*sin(a), 1.79+.19*t, radius*cos(a)-.04, .68*t], (i*POINTS+j)*4);
+    }
+  }
+  const mesh = model(({tri}) => {
+    // Stagger the pentagons like an icosahedron, shading from gold
+    // underneath to lemon on the rounded tips.
+    function curl(x,y,z,r,phase,guide) {
+      const tilt = .78*sin(phase);
+      const point = (a,h) => {
+        const w = r*Math.sqrt(1-h*h), u = w*sin(a), v = h*r;
+        return [x+u*cos(tilt)-v*sin(tilt),y+u*sin(tilt)+v*cos(tilt),z+w*cos(a)];
+      };
+      const top = point(0,1), bottom = point(0,-1);
+      const upper = [], lower = [];
+      for (let i=0;i<5;i++) {
+        const a = phase + i*2*PI/5;
+        upper.push(point(a,.45));
+        lower.push(point(a+PI/5,-.45));
+      }
+      const light = Math.min(1,.94+.06*sin(phase*7)+.12*(y-1.8));
+      const gold = tint(0xffc408,light), yellow = tint(0xffec0c,light);
+      for (let i=0;i<5;i++) {
+        const k = (i+1)%5;
+        tri(top,upper[i],upper[k],[0xfffa78,yellow,yellow]);
+        tri(upper[i],lower[i],upper[k],[yellow,gold,yellow]);
+        tri(lower[i],lower[k],upper[k],[gold,gold,yellow]);
+        tri(bottom,lower[k],lower[i],[0xbb6905,gold,gold]);
+        for (let n=0;n<12;n++) bindings.push(guide);
+      }
+    }
+    // A tighter row pins the hairline above the eyebrows.
+    for (let i=-4;i<=4;i++) {
+      const a=i*.254;
+      curl(.217*sin(a),1.767-.04*(1-cos(a)),.195*cos(a),.066,2.4*i,0);
+    }
+    const rows = [1,7,13,18,21,22,16,15,13,10,6,1];
+    for (const [j,count] of rows.entries()) {
+      const theta = j*PI/(rows.length-1), width = sin(theta);
+      const gap = j<6 ? 0 : 1.04;
+      for (let i=0;i<count;i++) {
+        const phase = (i+17*j)*2.39996;
+        const a = gap + (i+(j%2 ? .52 : .18))*(2*PI-2*gap)/count + .036*sin(phase);
+        const x = .317*width*sin(a), z = -.054+.29*width*cos(a);
+        const y = 1.809+.29*cos(theta)+.015*sin(phase*4);
+        const lock = Math.round(a*LOCKS/(2*PI))%LOCKS;
+        const guide = lock*POINTS + (j<5 ? 6 : j===5 ? 5 : 4);
+        curl(x,y,z,.082+.009*cos(phase*3),phase,guide);
+      }
+    }
+  });
+  return {rest, mesh, bindings:new Uint16Array(bindings), lift:.16};
 }
 
 // One invocation per guide. Work in head space so a delayed frame can
@@ -141,7 +201,9 @@ fn solve(@builtin(local_invocation_index) strand: u32) {
         if (length(q)<1.) { p[j] = center + normalize(q)*radii; }
         let delta = p[j]-r.xyz;
         p[j] = r.xyz + delta*min(1.,.126*r.w/max(.00001,length(delta)));
-        if (p[j].z > .08) {
+        // Keep hanging locks clear of the eyes. Crown guides can
+        // extend across the forehead above the temples.
+        if (r.y < 1.76 && p[j].z > .08) {
           p[j].x = sign(r.x)*max(abs(p[j].x), .177);
           p[j].z = min(.156,p[j].z);
         }
@@ -190,9 +252,9 @@ async function compute(device, rest) {
 const styles = new Map();
 export function hairStyle(handle) {
   const id = handle?.toLowerCase();
-  const palette = palettes.get(id);
-  if (!palette) return null;
-  if (!styles.has(id)) styles.set(id, cut(palette));
+  const cut = cuts.get(id);
+  if (!cut) return null;
+  if (!styles.has(id)) styles.set(id, cut());
   return styles.get(id);
 }
 
