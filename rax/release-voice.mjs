@@ -87,7 +87,8 @@ async function recording(build, text, signal) {
   if (!response.ok) throw Error('No release voice');
   const clip = await response.json();
   if (clip.text !== text) throw Error('Release changed');
-  return voiceBuffer(clip, signal);
+  const audio = await voiceBuffer(clip, signal);
+  return { audio, words: clip.starts.map(s => ({ s })) };
 }
 
 export async function voiceBuffer(clip, signal, { melody, fallback, onDecoded } = {}) {
@@ -128,20 +129,32 @@ function level(audio) {
 
 // Prepare while the world loads. The caller consumes this once, on a
 // visible frame with sound unlocked, even if the notice has faded.
-export function prepareReleaseVoice(build, text) {
-  let audio, ready = false;
-  const signal = AbortSignal.timeout(15000);
-  recording(build, text, signal).then(buffer => { audio = buffer; }, () => {}).finally(() => { ready = true; });
+export function prepareReleaseVoice(build, text, onStart) {
+  let clip, ready = false;
+  const signal = AbortSignal.timeout(30000);
+  recording(build, text, signal).then(take => { clip = take; }, () => {}).finally(() => { ready = true; });
   return sfx => {
     if (!ready && !signal.aborted) return false;
     try {
-      if (audio) return !!sfx.speech(audio, null, { spatial:false });
+      if (clip) {
+        const voice = sfx.speech(clip.audio, null, { spatial:false });
+        if (!voice) return false;
+        onStart?.({ text, words:clip.words, began:voice.began, duration:clip.audio.duration });
+        return true;
+      }
       const synth = globalThis.speechSynthesis;
       if (!synth || !globalThis.SpeechSynthesisUtterance) return true;
       if (synth.speaking || synth.pending) return false;
       const line = new SpeechSynthesisUtterance(text);
       line.lang = 'en-US';
       line.volume = .65 * Math.min(1, sfx.masterVolume.gain.value);
+      // Native speech has its own clock. Use word events where available.
+      const native = { text, word:-1, ended:false };
+      line.onstart = () => onStart?.(native);
+      line.onboundary = event => {
+        if (event.name !== 'sentence') native.word = text.slice(0, event.charIndex).split(/\s+/).length - 1;
+      };
+      line.onend = line.onerror = () => { native.ended = true; };
       synth.speak(line);
     } catch { /* The text notice still works on devices without speech. */ }
     return true;

@@ -963,6 +963,8 @@ The keeper's agent can cut a box out of a running room with `node rax/bin/cut.mj
 
 Rax announces planned shutdowns, startups and page updates in UTC. Connected clients schedule the cues against the room clock. A page joining late picks up the current animation phase. Eligible pages reload together after the room goes quiet.
 
+After an update, @jeffrey sings a short change from the release in AesthetiVox. The words light up in time with the recording, as in Laklok chat. A muted screen waits for sound. Opening Rax normally skips the announcement. Use a short player-facing commit subject starting with `Rax:`, `Raxball:` or `Obby:` to include a change.
+
 Start a local server with `RAX_DEBUG_REGIONS=cliffs npm run rax` to open the Dive cliffs at `/~dive`. The server sends its enabled regions to the page so room addresses, flight crossings and visible landmarks agree. The default world opens in the bowl.
 
 ## Toward unirax

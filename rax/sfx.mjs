@@ -1416,6 +1416,7 @@ export class Sfx {
       else gain.connect(out);
     }
     const voice = {
+      began,
       at: place,
       time: () => over ? -1 : Math.max(0, a.currentTime - began),
       stop: () => {

@@ -1428,7 +1428,20 @@ const loadedPage = document.querySelector('meta[name="rax-build"]');
 const bootRevision = loadedPage?.dataset.version || null;
 const release = new ReleaseFollower(loadedPage?.content, sessionStorage);
 try { release.live = JSON.parse(loadedPage.dataset.live); } catch {}
-let announcement = null, speakAfter = 0;
+let announcement = null, updateVoice = null, speakAfter = 0;
+function updateCaption(now) {
+  const v = updateVoice;
+  if (!v) return null;
+  // The source can finish before the limiter and output device have drained.
+  const elapsed = v.words ? sfx.speakerTime(now) - v.began : 0;
+  if (v.ended || (v.words && elapsed >= v.duration)) {
+    updateVoice = null;
+    return null;
+  }
+  if (elapsed < 0) return null;
+  return { release:true, text:v.text, speaker:v.words ? '@jeffrey' : 'Rax',
+    said:v.words ? voxWordAt(v.words, elapsed) : v.word };
+}
 let dingPending = release.updated || performance.getEntriesByType('navigation')[0]?.type === 'reload';
 let serverStart = 0;
 function installVisuals(modules) {
@@ -1546,7 +1559,7 @@ async function pollRelease() {
         servedVersion = health.version?.slice(0, 7);
         servedCommit = health.commit;
         const news = release.arrive(health);
-        if (news && !secondPlayer) announcement = prepareReleaseVoice(release.build, news);
+        if (news && !secondPlayer) announcement = prepareReleaseVoice(release.build, news, voice => { updateVoice = voice; });
       }
       deployPhase = health.phase || 0;
       stageSince = deployPhase && Number.isFinite(health.stageAgeMs) ? performance.now() - health.stageAgeMs : null;
@@ -8874,8 +8887,11 @@ function step(now, xr) {
   const micVox = micVisible() && !voxLine && !captionsVisible && !xr && !down
     ? liveSpeech.frame(now, room, seat, selfMember?.handle) : null;
   const speaking = voxLine?.voice ? { line: voxLine.line, word: voxLine.wordIndex } : micVox;
+  const update = updateCaption(now);
   const episodeHud = captionsVisible ? episodeGraphics(crew, episodePicture.tick, HZ, feedCamera ? crew.filmedAt : undefined)
-    : speaking && !xr && sheetOpen && sheetShown && !down ? { text: speaking.line.text, speaker: speaking.line.handle ? '@' + speaking.line.handle : 'someone', said: speaking.word } : null;
+    : xr || !sheetOpen || !sheetShown || down ? null
+    : speaking ? { text: speaking.line.text, speaker: speaking.line.handle ? '@' + speaking.line.handle : 'someone', said: speaking.word }
+    : !prompt.open && !film && !replay ? update : null;
   announceEpisode(episodeHud);
   currentTake = feedCamera ? crew?.take : null;
   // 🛹 The wheels stay with the board when its rider jumps off.
@@ -9218,7 +9234,8 @@ function step(now, xr) {
         dingPending = false;
         speakAfter = sfx.audio.currentTime + .32;
       }
-      if (announcement && !voxLine && sfx.audio.currentTime >= speakAfter && announcement(sfx)) {
+      if (announcement && !updateVoice && !voxLine && !micVox && !xr && !crew &&
+          sfx.audio.currentTime >= speakAfter && announcement(sfx)) {
         release.spoken();
         announcement = null;
       }
@@ -9521,7 +9538,7 @@ function step(now, xr) {
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
     radio,
-    wire: releaseNote
+    wire: (episodeHud?.release ? null : releaseNote)
       ?? (sheetOpen && !down && streakNote && now < streakNote.until ? streakNote : null),
     cursor: sight || sightGlide,
     gazePointer: pointerSource === 'mouse' && !locked() ? mouseAt : null,

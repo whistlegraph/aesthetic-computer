@@ -53,6 +53,7 @@ try {
       return startTone.apply(this, args);
     };
     window.sung = [];
+    window.lit = [];
     window.notes = [];
     const words = [];
     const post = Worker.prototype.postMessage;
@@ -83,6 +84,9 @@ try {
     Object.defineProperty(window, 'speechSynthesis', { value: {
       speak(line) {
         sessionStorage.spoken = JSON.stringify([...JSON.parse(sessionStorage.spoken || '[]'), line.text]);
+        line.onstart?.();
+        line.onboundary?.({ name:'word', charIndex:line.text.indexOf('say') });
+        window.finishLine = () => line.onend?.();
       },
     } });
   });
@@ -121,7 +125,11 @@ try {
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
     const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()).replace('canvas.raxStats = {', 'window.releaseShown = {wire:wire?.text,goal:goal?.text}; canvas.raxStats = {') });
+    await route.fulfill({ response, body: (await response.text()).replace('canvas.raxStats = {', `{
+      const caption = episodeHud?.release ? episodeHud : null;
+      window.releaseShown = {wire:wire?.text,goal:goal?.text,caption};
+      if (caption && window.lit.at(-1)?.said !== caption.said) window.lit.push(caption);
+    } canvas.raxStats = {`) });
   });
   await page.goto(base + '/?console=ff1&debug', {waitUntil: 'domcontentloaded'});
   const joined = () => page.waitForFunction(() => window.rax?.state().connected && window.raxDebug?.().tick > 4 && !!window.releaseShown);
@@ -166,6 +174,10 @@ try {
   await page.waitForFunction(() => sessionStorage.spoken);
   const expected = ['Now you can say "add a pad to splitscreen" and skaters lean on the rail.'];
   assert.deepEqual(await spoken(), expected);
+  await page.waitForFunction(() => releaseShown.caption?.said === 3);
+  assert.equal(await page.evaluate(() => releaseShown.caption.text), expected[0]);
+  await page.evaluate(() => window.finishLine());
+  await page.waitForFunction(() => !releaseShown.caption);
   assert.deepEqual(requests, ['b']);
   assert.equal(await page.evaluate(() => window.dings), 1);
   assert.equal(loads, 2);
@@ -202,10 +214,13 @@ try {
   await page.waitForFunction(() => !releaseShown.wire?.startsWith('New in Rax.'));
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => window.sung), []);
+  assert.deepEqual(await page.evaluate(() => window.lit), []);
   assert.equal(await page.evaluate(() => window.dings), 0);
   await page.evaluate(() => window.postMessage({ type:'ac:volume', value:1 }, location.origin));
   await page.waitForFunction(() => window.sung.length);
-  await page.waitForTimeout(1300);
+  await page.waitForFunction(() => window.lit.length && !releaseShown.caption);
+  assert.deepEqual(await page.evaluate(() => window.lit), starts.map((_, said) =>
+    ({ release:true, text:'Now the banks rise.', speaker:'@jeffrey', said })));
   assert.deepEqual(await page.evaluate(async starts => {
     const { vowelSpan } = await import('/release-voice.mjs');
     const rms = a => Math.sqrt(a.reduce((sum, v) => sum + v*v, 0) / a.length);

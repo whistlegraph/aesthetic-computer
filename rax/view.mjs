@@ -12627,7 +12627,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (let v = host.scene.vertices, i = from * 18 + 3, end = host.scene.triangleCount * 18; i < end; i += 6) v[i] += 2;
     }
     // Keep the lower caption as a fallback when the spoken word can't fit overhead.
-    if (episodeHud && !xr && (!Number.isInteger(episodeHud.said) ||
+    if (episodeHud && !xr && (episodeHud.release || !Number.isInteger(episodeHud.said) ||
         (!speechPlaced && activeSpeechWord(chat?.vox)))) {
       const key = JSON.stringify([W,H,episodeHud]);
       if (episodePlate?.key !== key) {

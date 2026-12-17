@@ -51,6 +51,18 @@ test('one spoken sentence infers player actions or describes what the world does
   assert.equal(say('Aesel: unrelated', 'Rax: [shouts] hello', 'Rax: test the jump', 'Rax: https://example.com'), '');
 });
 
+test('the announcer recognizes Rax games and the site name while still rejecting links', () => {
+  const say = message => releaseSpeech({ message });
+  assert.equal(say('Raxball: keep forward motion when the measured room clock shifts'),
+    'Now Rax keeps forward motion when the measured room clock shifts.');
+  assert.equal(say('Obby: sing Butterfly Cosplayer from moving speakers at the strength of each landing'),
+    'Now you can sing Butterfly Cosplayer from moving speakers at the strength of each landing.');
+  assert.equal(say('Rax: prepare Prompt before Escape and use the rax.ac login'),
+    'Now you can prepare Prompt before Escape and use the Rax login.');
+  for (const message of ['XObby: jump', 'Raxball: visit https://rax.ac', 'Obby: see rax.ac/secret',
+    'Rax: try x.rax.ac', 'Rax: use other.com', 'Rax: use rax.ac?from=home']) assert.equal(say(message), '');
+});
+
 test('the deployment record adds only public Rax changes since the installed release', () => {
   const a = 'a'.repeat(40), b = 'b'.repeat(40);
   const tip = b + '\n2026-12-16\nAC\nRax 854210: show changes after a reset';

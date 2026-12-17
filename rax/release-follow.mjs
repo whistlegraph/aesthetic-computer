@@ -7,7 +7,7 @@ const recentMs = 120000;
 // /health carries the public subjects of the served release. Only read Rax
 // subjects, without the ticket number, and prefer a complete short clause.
 export function releaseSubject(message) {
-  const note = typeof message === 'string' && message.match(/^rax(?:\s+[a-f0-9]{6})?:\s*(.+)/i)?.[1];
+  const note = typeof message === 'string' && message.match(/^(?:rax(?:ball)?|obby)(?:\s+[a-f0-9]{6})?:\s*(.+)/i)?.[1];
   if (!note) return '';
   // Both HUD fonts share printable ASCII. Fold punctuation before measuring
   // the notice, including old commit subjects read directly from /health.
@@ -43,6 +43,8 @@ export function releaseLines(commit) {
 // Say what a player can do or see, never a ticket, a delivery direction,
 // or a list of instructions to the developer.
 function spokenChange(subject) {
+  // Speak the standalone product name. Keep links, paths and other hosts out.
+  subject = subject.replace(/(^|\s)rax\.ac(?=\s|$)/gi, '$1Rax');
   if (/\b(?:regression coverage|Codex|unit tests?|test suite)\b/i.test(subject)) return '';
   if (!/[a-z]/i.test(subject) || /[\[\]{}<>\\]|www\.|\w+\.\w{2,}/i.test(subject)) return '';
   let text = subject.replace(/^now /i, '').replace(/\s+now\b/i, '')
