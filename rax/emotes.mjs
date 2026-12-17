@@ -35,3 +35,30 @@ export function emoteArm(name, side, t, look = [1, 0, 0]) {
   if (name === 'clap') { const open = Math.abs(Math.sin(Math.PI * 2.4 * t)); return { hand: [0.32, -0.25 + 0.12 * open, -0.12], pole: [-0.2, 1, -0.6] }; } // (the hands meet before the chest, a little over twice a second)
   return null;
 }
+
+// Face poses use the same room clock as the arms. The short hit and pickup
+// reactions are timed from receipt, like the portrait's camera shake.
+export function mouthPose(p, now, reaction, tick, speech) {
+  if (p.episodeRole) return p.mouth || 0;
+  if (p.alive === false) return 'flat';
+  if (now - reaction?.hurtAt < 600) return 'wince';
+  if (speech) return speech;
+  const emote = p.emote;
+  if (emote && tick >= emote.at && tick < emote.until) {
+    if (emote.name === 'cheer') return 'cheer';
+    if (emote.name === 'wave' || emote.name === 'clap') return 'grin';
+  }
+  if (now - reaction?.grinAt < 1200) return 'grin';
+  if (p.onGround === false && !p.swimming && !p.bike && (p.vy > 3 || p.vy < -6)) return 'gasp';
+  if (p.health < 35) return 'frown';
+  return 'smile';
+}
+
+// One opening per short word, with another beat for longer words.
+export function speechMouth(word, seconds) {
+  if (!word || !(seconds >= word.s && seconds < word.e)) return null;
+  const duration = word.e - word.s;
+  const beats = Math.max(1, Math.round(duration / .21));
+  const phase = ((seconds - word.s) / duration * beats) % 1;
+  return phase < .16 || phase > .84 ? 'flat' : phase < .33 || phase > .67 ? 'talk' : 'gasp';
+}
