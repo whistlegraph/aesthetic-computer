@@ -1,7 +1,7 @@
 import { exitTarget } from './prompt-layer.mjs';
 import { pullSeconds } from './midlife.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
-import { renderImpact } from './gib-print.mjs';
+import { renderImpact, seaImpact } from './gib-print.mjs';
 import { makeGuestTitle, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
 import { guestLenses, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
@@ -793,7 +793,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: DYE_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const gib = gibDisplay(textures);
-  let impactRecord = null;
+  let impactRecord = null, gibWorld = null;
   const shirtKey = keyOf('fn:shirtqr:225');
   // Jeffrey's Butterfly Cosplayer drawing, from pop/hellsine/assets/whistlegraph-butterfly.png.
   const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', import.meta.url));
@@ -3228,6 +3228,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         vz:-(e.dir?.z || 0), spin:0, born:performance.now(), life:95, model:impactGlint});
     }
     if (e.at && e.type === 'hit') burst(e.at.x, e.at.y + 0.6, e.at.z, 10, 0.7);
+    // Several socket snapshots can arrive before the next animation frame.
+    if (e.type==='gib' && e.at && !e.zombie && gibWorld && e.seat===gibWorld.seat) gibWorld.hit=e;
     if (e.kind === 'landing' && e.type === 'gib') { if (e.mirror && e.at) { burstColor(e.at.x, e.at.y + 1, e.at.z, 90, splashModels); burstColor(e.at.x, e.at.y + 0.3, e.at.z, 40, splashModels); } gore.land(e); return; } // 🩸 (through the glass: blood thrown wide, glass.mjs)
     if (e.at && e.type === 'gib') {
       // 🏙️ Off the roof and on to the street: a big one. Blood thrown out wide round where it struck, and a mark left on the street that stays (the last sixteen), to be looked down at from the roof.
@@ -4684,7 +4686,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pendingGridSize = null;
     }
     host.beginFrame();
-    let cameraFace;
     hudRuns.length = 0;
     hudStrokes.count = 0;
     projector.hudRuns = !xr && backend !== 'canvas2d' ? hudRuns : null;
@@ -5120,7 +5121,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         gib.frame.room !== roomKey || (!me.midlife && !me.seaTicks) ||
         (gib.frame.kind==='air') !== (me.midlife?.kind==='air'))) gib.clear();
     if (impactRecord && (impactRecord.life!==me?.life || impactRecord.seat!==seat ||
-        impactRecord.room!==roomKey || me?.midlife?.kind!=='air')) impactRecord=null;
+        impactRecord.room!==roomKey || !me?.midlife || impactRecord.tick!==me.midlife.tick)) impactRecord=null;
     const rawSink = crossing && me.alive ? sinkPhase(me) : 0;
     const returning = crossing && me.reborn && me.skyEntry;
     // Keep the wake moving even while the saved water frame dissolves.
@@ -5426,43 +5427,46 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Dissolve the last ocean frame into the submerged concourse.
     const depth = seat >= 0 && !xr && !replaying && !camera && me?.midlife;
-    // A slow software frame can skip from before .22 to beyond .35. Paint
-    // the sea once for the print before the concourse takes over the camera.
-    const captureSea = !gib.frame && ship && seat >= 0 && me?.alive && !replaying && !camera &&
-      (saveSea && rawSink || !crossing && sinkPhase(me) >= .22);
-    if (depth && !captureSea && (!me.alive || seaMix || (!crossing && (gib.frame || sinkPhase(me) > .35)))) {
+    if (depth && !gib.frame && (depth.kind==='air' || ship)) {
+      // Keep the world that belongs to this life through both dissolves.
+      // Only copy the mesh list once. The next live view reuses roomParts.
+      if (!impactRecord && gibWorld?.seat===seat && gibWorld.room===roomKey && gibWorld.life===me.life) {
+        const air=depth.kind==='air';
+        const was=lastPose.get(seat);
+        const body=air && was && performance.now()-was.at<1500 ? was : {
+          yaw:me.yaw,pitch:air?me.pitch:0,vx:me.vx,vy:air?me.vy:0,vz:me.vz,
+        };
+        let event;
+        if (!air) event=seaImpact(gibWorld.splash || me,gibWorld.course,seat,Math.round(worldTime*HZ)-me.seaTicks);
+        else if (gibWorld.hit?.tick===depth.tick) event=gibWorld.hit;
+        else if (me.landingDeath?.tick===depth.tick) event={...me.landingDeath,seat,kind:'landing'};
+        else event={
+          tick:depth.tick,seat,kind:'impact',at:{x:me.x,y:me.y-.8,z:me.z},
+          dir:{x:me.vx,y:me.vy,z:me.vz},
+        };
+        const world={...gibWorld,parts:gibWorld.parts.slice(),solids:goreSolids(solidObjects)};
+        for (const surface of [world.mat,world.cover,world.decks])
+          if (surface) world.parts.push([surface]);
+        impactRecord={body,event,world,seat,tick:depth.tick,room:roomKey,life:me.life};
+      }
+      if (impactRecord && gibEvent && gibEvent.tick===depth.tick && gibEvent.seat===seat)
+        impactRecord.event=gibEvent;
+    }
+    if (depth && (!me.alive || seaMix || (!crossing && sinkPhase(me) > .35))) {
       // The software ocean tint belongs to the previous frame.
       if (canvas.style.filter) canvas.style.filter = '';
       projector.frame();
       host.resident?.begin();
-      if (depth.kind==='air' && !gib.frame) {
-        // Keep the last pose with its impact, even after the short-lived
-        // socket event disappears. Do the full print pass only on entry.
-        if (!impactRecord || impactRecord.tick!==depth.tick ||
-            (gibEvent && !impactRecord.drawn && impactRecord.event.kind==='impact')) {
-          const was=lastPose.get(seat);
-          const body=was && performance.now()-was.at<1500 ? was : {
-            x:me.x,base:me.y-CFG.eyeHeight,z:me.z,yaw:me.yaw,pitch:me.pitch,
-            vx:me.vx,vy:me.vy,vz:me.vz,
-          };
-          const hit=gibEvent ?? me.landingDeath;
-          const event=hit ? {...hit,seat,kind:hit.kind||'landing'} : {
-            tick:depth.tick,seat,kind:'impact',at:{x:me.x,y:me.y-.8,z:me.z},
-            dir:{x:me.vx,y:me.vy,z:me.vz},
-          };
-          impactRecord={body,event,seat,tick:depth.tick,room:roomKey,life:me.life};
-        }
-        if (depth.phase==='hall' && !impactRecord.drawn) {
-          impactRecord.drawn=true;
-          const figure=fighterFor(seat,members.find(m=>m.seat===seat)?.colors);
-          try {
-            renderImpact(host,gib,impactRecord.event,impactRecord.body,figure,goreModels,me.life,roomKey);
-          } catch (error) {
-            console.warn('Gib T impact unavailable',error?.name);
-          } finally {
-            host.beginFrame();
-            hudRuns.length=0;
-          }
+      if (depth.phase==='hall' && W>1 && H>1 && impactRecord && !impactRecord.drawn && !gib.frame) {
+        impactRecord.drawn=true;
+        const figure=fighterFor(seat,members.find(m=>m.seat===seat)?.colors);
+        try {
+          renderImpact(host,gib,impactRecord,figure,goreModels,textures,backend!=='canvas2d');
+        } catch (error) {
+          console.warn('Gib T impact unavailable',error?.name);
+        } finally {
+          host.beginFrame();
+          hudRuns.length=0;
         }
       }
       // Draw the live stroke through both dissolves. The first visible
@@ -5834,7 +5838,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 📼 (What the room is made of is kept while a tape is to be drawn on the wrist this frame: the tape is of this room.)
     roomParts.length = 0;
-    roomRec = deathScenery?.parts || ((wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) || (face && me && !bare) ? roomParts : null); // (📷 … and while the portrait's camera is on your head: its background is this room)
+    const keepWorld = seat>=0 && me?.alive && !me.midlife && !xr && !camera && !replaying && !blueprint && !orbit;
+    roomRec = deathScenery?.parts || (keepWorld || (wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) || (face && me && !bare) ? roomParts : null);
     if (realPlace) { for (const key of realPlace.keys) textures.hint(key, 0); draw(realPlace.model); } // (its pictures are the ground under the eye: always at their sharpest)
     else if (basement) draw(cellar);
     else if (ledges) draw(ledgesFor(ledges));
@@ -5979,6 +5984,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (deathScenery) { deathScenery.sky = sky.slice(); deathScenery.dome = roomSky; deathScenery = null; }
+    // Keep the point of entry while the swimmer drifts under the surface.
+    const splash=keepWorld && course && me.seaTicks ?
+      (gibWorld?.seat===seat && gibWorld.room===roomKey && gibWorld.life===me.life && gibWorld.splash) ||
+      {x:me.x,z:me.z} : null;
+    gibWorld=keepWorld ? {parts:roomRec,sky,dome:roomSky,course,time:windSeconds,half,splash,
+      slab:scheme?null:slabOf(half),room:roomKey,life:me.life,seat} : null;
     roomRec = null;
     // 🪞 The floor's live reflection drew the whole world a second time (~46 fps where it was ~58 without, 2026-12-04, @jeffrey: "can we get the fps to 60 … maybe we should simplify the floor underneath"): off; the floor keeps its gloss of the sky. ?mirror (or raxMirror = true) brings it back.
     const mirrorVisible = !blueprint && !glassDrawing && !tileView && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
@@ -6207,9 +6218,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
       const age = course && stageScheme === 'practice' ? course.wash.age : FULL_AT;
       const open = matOpening(age) === 1;
-      draw(bowlTrampolineMat(open ? trampoline ?? [] : []),0,0,0,0,0,1,0,false);
+      const mat = bowlTrampolineMat(open ? trampoline ?? [] : []);
+      draw(mat,0,0,0,0,0,1,0,false);
       const cover = poolCover(age, pipeInk ?? 0x80fff0);
       if (cover) draw(cover);
+      if (gibWorld) { gibWorld.mat=mat; gibWorld.cover=cover; }
     }
     if (!(roomKey === STAGE && BARE_STAGE) && towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
@@ -6230,7 +6243,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if(boards!==stoneBoards){for(const b of boards)stoneCoordinates(b,deckRows);stoneBoards=boards;}
         const receiver=deckReceiver;
         deckReceiver=null; // A stone surface never samples its own reflection.
-        draw(waveDecks(boards),0,0,0);
+        const decks=waveDecks(boards);
+        draw(decks,0,0,0);
+        if (gibWorld) gibWorld.decks=decks;
         deckReceiver=receiver;
         if (scenery) scenery.wavePlatforms = boards;
       }
@@ -7249,10 +7264,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           deckReceiver=null;
           bankDrawing = false; mirrorDrawing = false; // The camera-space chin is only for the direct first-person view.
           const hold = glassHold; glassHold = true;
-          const first=host.scene.triangleCount;
           draw(f.lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
             eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible * growth(form,.66) / projector.sy);
-          if (first<host.scene.triangleCount) cameraFace=[first,host.scene.triangleCount];
           glassHold = hold;
           bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
@@ -12967,9 +12980,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball);
       const sceneFrame = { lights, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return;
-      if (captureSea) {
-        gib.capture(host,{...sceneFrame,cameraFace},seat,me.life,roomKey,{waterTime:me.seaTicks/HZ});
-      }
     }
     const presentMs = performance.now() - presentAt;
     onSubmit?.();
@@ -13091,7 +13101,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     },
     effect,
-    clearGore: () => { eyePaint.clear(); flashPulse = null; gore.clear(); lastPose.clear(); displayedGuns.clear(); }, // 🩸 (a room left: what fell there stays there)
+    clearGore: () => { eyePaint.clear(); flashPulse = null; gore.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures,

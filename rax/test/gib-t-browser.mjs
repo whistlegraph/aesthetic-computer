@@ -178,7 +178,13 @@ async function exercise() {
     }
   };
   const closed=()=>dialog.waitFor({state:'hidden',timeout:4500});
-  await delay(1500);
+  // Wait for the bowl to be in view. A cold GPU can still be rendering
+  // the initial sky drop after a fixed delay, especially on a split TV.
+  await page.waitForFunction(()=>raxDebug().player?.y<2 && !raxDebug().orbitMix);
+  await wait(()=>seat.player.onGround);
+  // Start sound as it would be for a player already in control. Creating
+  // the first AudioContext can otherwise consume the whole respawn window.
+  await page.evaluate(()=>raxSfx.wake());
   assert.equal(await page.locator('#game').getAttribute('data-engine'),ff1?'webgpu':software?'canvas2d':'webgl2');
   assert.equal(feeds,0,'the bowl no longer opens the Laklok feed');
   assert.ok(await offer.isHidden());
@@ -371,7 +377,18 @@ async function exercise() {
     for(let v=0;v<15;v++) for(let u=0;u<15;u++) assert.equal(alpha(x+u,y+v),alpha(x,y));
   }
   assert.equal(frozen.data[(900*1800+900)*4+3],255,'solid center');
-  assert.ok(frozen.data.some((v,i)=>i%4===2 && v>95),'the player camera supplied pixels');
+  // This seat wears red. Sample inside the cotton fade and away from the
+  // badge. The old burst backdrop had no flagstones and the sinking eye
+  // saw only the blue ocean, even though both produced valid PNGs.
+  let red=0,stone=0,sea=0;
+  for(let y=360;y<1440;y+=12) for(let x=360;x<1440;x+=12) {
+    const i=4*(y*frozen.width+x), r=frozen.data[i], g=frozen.data[i+1], b=frozen.data[i+2];
+    if(r>110 && r>1.7*g && r>1.7*b) red++;
+    if(Math.max(r,g,b)-Math.min(r,g,b)<49 && Math.min(r,g,b)>57 && Math.max(r,g,b)<195) stone++;
+    if(b>1.27*r && b>58 && b>g) sea++;
+  }
+  assert.ok(red>125,'the local gib is visible');
+  assert.ok(air ? stone>600 : sea>200,'the bowl or the sea is visible');
   await page.keyboard.press('Escape');
   if(!steam) {
     await open();

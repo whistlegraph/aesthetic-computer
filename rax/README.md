@@ -45,9 +45,11 @@ Drop through the hole in the floor to return. Miss the entrance to respawn
 as usual. In both rooms, recent posts from [laklok.com](https://laklok.com)
 scroll along the wall beneath the shirts.
 
-**Gib T** turns your gib pic into a square 1800 × 1800 print without the HUD. Water shots
-use the center of your view. Land shots reconstruct the impact from your
-last pose, hit and flying parts. A dithered edge of square pixels fades into the fabric.
+**Gib T** frames your impact in the room where it happened. A separate
+camera reconstructs the hit and flying parts from your last pose. For a
+drowning, the print stages a burst at the waterline. The camera only keeps
+a shot if both the body and the world are visible. The 1800 × 1800 print
+leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
 Three shirts float together. Click or tap one, or use left and right on
 the D-pad, keyboard or screen to browse shirts and gear. F, E or controller

@@ -146,27 +146,13 @@ export function drawMidlife(p, state, aspect, time, still, look = state, display
   for(let i=0;i<120;i++) p.draw(mote,17*Math.sin(i*17),((i*3.73+t*.17)%18)-9,(i*7.13%46)-19);
 }
 
-// Reuse only the world and projection from the last ocean frame. Print
-// every part at the full raster size, independent of the live quality tier.
-export function printScene(frame,width,waterTime=0) {
-  const {sx,sy}=frame.worldWaves||{};
-  // The nose and chin are a first-person camera aid made of world
-  // triangles. Exclude them only on the print, keeping the live pass intact.
-  let {hudRuns}=frame;
-  if (frame.cameraFace) {
-    hudRuns=Array.from(hudRuns||[]);
-    const i=hudRuns.findIndex((start,index)=>index%2===0 && start>frame.cameraFace[0]);
-    hudRuns.splice(i<0?hudRuns.length:i,0,...frame.cameraFace);
-  }
-  return { ...frame, hudRuns, worldOnly:true, strokes:null, overlay:null, flight:0,
-    worldWaves:null, stillWater:waterTime && !frame.lens ? {sx,sy,time:waterTime} : null,
-    lens:frame.lens && { ...frame.lens, baseWidth:width, hudWidth:width,
-      aa:1, over:1, worldScale:1, fovea:0, smooth:true, qualityLevel:0,
-      saveSea:false, crossing:0, spray:null, pulse:null, lost:null, ring:null, flight:0,
-      flow:frame.lens.flow||waterTime,
-      blur:null, dof:0, bokeh:0, scan:0, idle:0, chroma:0, grain:0, dither:0,
-      squint:0, readingDisplay:false, paperCorner:null,
-    },
+// Only the dedicated square camera can supply the print. Keep the live
+// lens, dissolves, overlays and saved ocean out of its render pass.
+export function printScene({clear,lens},width) {
+  return {clear,worldOnly:true,hudRuns:[],
+    lens:{sx:lens.sx,sy:lens.sy,range:lens.range,time:lens.time,wide:1,lens:0,
+      baseWidth:width,hudWidth:width,aa:1,over:1,worldScale:1,smooth:true,qualityLevel:0,
+      mist:0,dof:0,flow:0,crossing:0,saveSea:false},
   };
 }
 
@@ -307,13 +293,12 @@ export function gibDisplay(textures) {
     },
     // Render before beginFrame reuses the scene. Never fall back to a
     // screenshot, which could expose HUD text or another player's view.
-    capture(host, scene, seat, life, room, {kind='water',area,waterTime}={}) {
+    capture(host, scene, seat, life, room, kind) {
       if (!host.canvas.width || !host.canvas.height) return;
-      const patch = area ?? placement(host.canvas.width,host.canvas.height);
-      const {width,height} = patch;
+      const width=gibT.width, height=width;
       let canvas, art;
       try {
-        const source = host.renderPrint(printScene(scene,width,waterTime),width,height);
+        const source = host.renderPrint(printScene(scene,width),width,height);
         if (source?.width!==width || source.height!==height) return;
         art=deathPrint(source);
         canvas=shirtPrint(art);

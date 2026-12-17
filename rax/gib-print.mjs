@@ -1,87 +1,132 @@
-// Reconstruct one local impact. No decals, text, other seats or game canvas
-// participate. A fixed timestep makes the pose independent of display FPS.
+// The shop gets its own square camera. Only the room, sky, sea and the
+// local player's impact are drawn into it. No pixels come from the game UI.
 import { Gore } from './gore.mjs';
 import { Projector } from './project.mjs';
-import { model } from './paint.mjs';
-import { gibT, placement } from './gib-t-product.mjs';
+import { oceanGrid, waterSurface } from './bowl-ship.mjs';
+import { WALK } from './bowl-walk.mjs';
+import { setSkin } from './skin.mjs';
 
-const patch = placement(gibT.width,gibT.width);
-const aspect = patch.width/patch.height;
-const sum = (a,b,k=1) => ({x:a.x+b.x*k, y:a.y+b.y*k, z:a.z+b.z*k});
-const point = (a,axis,r) => [a.x+axis[0]*r,a.y+axis[1]*r,a.z+axis[2]*r];
-
-export function impactParts(event, body) {
-  // Put the impact in free space. Preserve velocity, orientation and hit
-  // location relative to the body, including a hit below the tower.
+export function impactParts(event, body, {solids=[],half,slab}={}) {
+  // The event fixes the impact in room metres, even when the last rendered
+  // pose was several ticks behind. The same death always has the same pose.
   let seed = Math.imul(event.tick+1,2654435761) ^ Math.imul(event.seat+1,1597334677);
   const random = () => ((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
   const gore=new Gore({random});
-  const offset={x:-body.x, y:5-body.base, z:-body.z};
-  const at=sum(event.at,offset);
+  const {at}=event;
   const dir=event.fell ? {x:0,y:1,z:0} : event.dir || {x:0,y:0,z:1};
   if (event.kind==='landing') {
-    gore.land({...event,at,support:undefined});
+    gore.land(event);
   } else {
-    gore.gib({...event,at,dir,hit:event.hit && sum(event.hit,offset)},
-      {...body,x:0,base:5,z:0,vy:event.fell?0:body.vy});
+    const spike=event.item==='spike';
+    gore.gib({...event,dir},{...body,x:at.x,base:at.y-(spike ? .9 : .8),z:at.z,
+      vy:event.fell||spike ? 0 : body.vy});
   }
   if (event.kind!=='blast') {
     const length=Math.hypot(dir.x,dir.y,dir.z)||1;
     gore.firework(at,{dir:{x:dir.x/length,y:dir.y/length,z:dir.z/length},
       seat:event.seat,count:9,blood:18,speed:7,parts:event.mirror?['glass']:['meat'],sound:0});
   }
-  const first=gore.draws();
-  for (let i=0;i<(event.kind==='blast'?5:8);i++) gore.step(1/60,[],256);
-  return {first,parts:gore.draws()};
+  // A fast-moving ragdoll can leave the hit behind in a few ticks.
+  const speed=Math.hypot(body.vx || 0,body.vy || 0,body.vz || 0);
+  let ticks=event.kind==='blast' ? 5 : 8;
+  if (gore.dolls.length && event.kind!=='landing' && speed>0)
+    ticks=Math.max(1,Math.min(ticks,Math.floor(35/speed)));
+  for (let i=0;i<ticks;i++) gore.step(1/60,solids,half,slab);
+  // Doll meshes pivot at the feet. Frame the actual joints and any
+  // detached limbs, leaving the smaller fragments free to fly out of shot.
+  const points=gore.dolls.flatMap(d=>Object.values(d.points).map(p=>p.at));
+  for (const g of gore.gibs) if (g.kind!=='meat' && g.kind!=='bit') points.push(g.at);
+  return {points,parts:gore.draws()};
 }
 
-// A field of light behind the fragments. Each streak runs along a
-// simulated part's displacement from the hit to the exposure.
-function exposure(p,center,span,first,parts) {
-  const origin=point(center,p.forward,span*1.6);
-  const far=(angle,r)=>origin.map((v,i)=>v+r*span*(p.right[i]*Math.cos(angle)+p.up[i]*Math.sin(angle)));
-  const bands=[[0,0xfff3b2],[.52,0xffb746],[.85,0xff5339],[.98,0xf3214f],
-    [1.08,0x811339],[1.14,0xff6552],[1.16,0xff9568],[1.18,0x621339],
-    [1.53,0x290e35],[1.92,0x130b20],[3,0x070713]];
-  return model(({quad,tri})=>{
-    for (let i=0;i<112;i++) {
-      const a=2*Math.PI*i/112,b=2*Math.PI*(i+1)/112;
-      for(let k=1;k<bands.length;k++) {
-        const [r,c]=bands[k-1], [s,d]=bands[k];
-        quad(far(a,r),far(b,r),far(b,s),far(a,s),[c,c,d,d]);
-      }
-    }
-    for(let i=0;i<parts.length;i++) {
-      const b=parts[i], a=first[i];
-      if (!a || b.part!==a.part || !b.part.startsWith('gib-')) continue;
-      const edge=span*(b.part==='gib-meat'?.014:.022);
-      tri(point(a,p.up,0),point(b,p.up,edge),point(b,p.up,-edge),
-        [0xff983d,0xffefe2,0xff8566]);
-    }
-  });
+// Drowning has no server gib. Stage the print's burst at the surface over
+// the swimmer, before the descent changes the view or the control axes.
+export function seaImpact(player,course,seat,tick) {
+  const {x,z}=player;
+  const y=waterSurface(course,x,z,-1);
+  return {kind:'blast',water:true,seat,tick,at:{x,y:y+.72,z},
+    hit:{x,y,z},dir:{x:0,y:1,z:0}};
 }
 
-export function renderImpact(host, gib, event, body, figure, models, life, room) {
-  const {first,parts}=impactParts(event,body);
-  const subject=parts.filter(g=>g.part!=='drop'&&g.part!=='gib-meat');
-  if (!subject.length) return;
-  const bounds=key=>[Math.min(...subject.map(g=>g[key])),Math.max(...subject.map(g=>g[key]))];
-  const [xmin,xmax]=bounds('x'),[ymin,ymax]=bounds('y'),[zmin,zmax]=bounds('z');
-  const center={x:(xmax+xmin)/2,y:(ymax+ymin)/2,z:(zmax+zmin)/2};
-  const span=Math.max(1.15,(ymax-ymin)*.55+.37,Math.hypot(xmax-xmin,zmax-zmin)*.57+.4);
-  const yaw=body.yaw*Math.PI/180+.32;
-  const eye=sum(center,{x:Math.sin(yaw),y:.25,z:Math.cos(yaw)},span*2.8);
+function frameImpact(p,points,yaw,lift) {
+  const bounds=k=>[Math.min(...points.map(v=>v[k])),Math.max(...points.map(v=>v[k]))];
+  const [x0,x1]=bounds('x'),[y0,y1]=bounds('y'),[z0,z1]=bounds('z');
+  const aim={x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2};
+  const span=Math.max(1.15,(y1-y0)*.56+.29,Math.hypot(x1-x0,z1-z0)*.53+.28);
+  const distance=span*3/Math.hypot(1,lift);
+  p.camera({x:aim.x+Math.sin(yaw)*distance,y:aim.y+lift*distance,z:aim.z+Math.cos(yaw)*distance},
+    aim,1,-.1,43);
+  p.frame();
+}
+
+// A small depth test before the expensive print pass. Count the visible
+// body and solid scenery separately. Sky, blood drops and UI don't count.
+export function visibleImpact({vertices:v,triangleCount},bodyEnd) {
+  if (!bodyEnd || bodyEnd>=triangleCount) return false;
+  const n=32, depth=new Float32Array(n*n).fill(Infinity), front=new Uint8Array(n*n);
+  for(let i=0;i<triangleCount;i++) {
+    const a=i*18,b=a+6,c=b+6;
+    const ax=(1+v[a])*n/2-.5, ay=(1+v[a+1])*n/2-.5;
+    const bx=(1+v[b])*n/2-.5, by=(1+v[b+1])*n/2-.5;
+    const cx=(1+v[c])*n/2-.5, cy=(1+v[c+1])*n/2-.5;
+    const area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+    if(!area) continue;
+    const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx))), x1=Math.min(n-1,Math.max(ax,bx,cx));
+    const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy))), y1=Math.min(n-1,Math.max(ay,by,cy));
+    for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) {
+      const u=((by-cy)*(x-cx)+(cx-bx)*(y-cy))/area;
+      const w=((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/area;
+      if(u<0 || w<0 || u+w>1) continue;
+      const z=u*v[a+2]+w*v[b+2]+(1-u-w)*v[c+2], k=y*n+x;
+      if(z<depth[k]) { depth[k]=z; front[k]=i<bodyEnd?1:2; }
+    }
+  }
+  let body=0,room=0;
+  for(let y=4;y<n-4;y++) for(let x=4;x<n-4;x++) {
+    const hit=front[y*n+x];
+    if(hit===1) body++;
+    if(hit===2) room++;
+  }
+  return body>=12 && room>=60;
+}
+
+export function renderImpact(host,gib,{event,body,world,life,room,seat},figure,models,textures,gpu) {
+  if (!world?.parts.length || world.life!==life || world.room!==room || world.seat!==seat ||
+      event.seat!==seat) return;
+  const {points,parts}=impactParts(event,body,world);
+  if(!points.length || !points.every(p=>Number.isFinite(p.x+p.y+p.z))) return;
   const p=new Projector(host.scene);
   p.planet=p.lens=0;
+  p.worldOnly=true;
   p.stretch=1;
-  p.camera(eye,center,aspect,-.215,43);
-  p.frame();
-  p.draw(exposure(p,center,span,first,parts));
-  for(const part of parts) {
-    const m=figure[part.part] || models[part.part];
-    if (m) p.draw(m,part.x,part.y,part.z,part.yaw,part.pitch,part.scale,part.roll);
+  p.card=gpu;
+  p.textures=key=>textures.resolve(key);
+  const draw=g=>{
+    const m=figure[g.part] || models[g.part];
+    if(m) p.draw(m,g.x,g.y,g.z,g.yaw,g.pitch,g.scale,g.roll);
+  };
+  const debris=g=>g.part==='drop' || g.part.startsWith('splat') || g.part==='gib-meat' || g.part==='gib-glass';
+  // Look along the rim from the sea, and back down at the bowl from a fall.
+  const {x,y,z}=event.at;
+  const high=world.course && y>7;
+  const yaw=event.water ? Math.atan2(x,z)+Math.asin(Math.min(.97,WALK.outer/Math.hypot(x,z))) :
+    high ? Math.atan2(x,z) : (body.yaw || 0)*Math.PI/180+.32;
+  const lift=event.water ? .14 : high ? Math.min(5,y/7) : .34;
+  const sea=world.course && oceanGrid();
+  if(sea) setSkin(sea.vertices,sea.skin);
+  for(const [turn,angle] of [[0,lift],[1.8,.55],[-1.8,.85],[Math.PI,2]]) {
+    host.beginFrame();
+    host.resident?.begin();
+    frameImpact(p,points,yaw+turn,angle);
+    for(const g of parts) if(!debris(g)) draw(g);
+    const bodyEnd=host.scene.triangleCount;
+    for(const part of world.parts) p.draw(...part);
+    if(sea) p.draw(sea.update(world.course,p.eye,gpu));
+    if(!visibleImpact(host.scene,bodyEnd)) continue;
+    for(const g of parts) if(debris(g)) draw(g);
+    p.replaySky(world.dome);
+    gib.capture(host,{clear:world.sky,lens:{sx:p.sx,sy:p.sy,range:p.range,time:world.time}},
+      seat,life,room,event.water?'water':'air');
+    return;
   }
-  gib.capture(host,{clear:[.024,.02,.06,1],hudRuns:[],
-    lens:{sx:p.sx,sy:p.sy,wide:1,lens:0,range:p.range,mist:0,time:event.tick/60}},
-    event.seat,life,room,{kind:'air',area:patch});
 }

@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { falling, shaft, swim } from '../midlife.mjs';
 import { gibDisplay, printScene } from '../midlife-view.mjs';
-import { impactParts } from '../gib-print.mjs';
-import { HZ } from '../world.mjs';
+import { impactParts, renderImpact, seaImpact, visibleImpact } from '../gib-print.mjs';
+import { voyage, waterSurface } from '../bowl-ship.mjs';
+import { HZ, slabOf, STAGE_HALF } from '../world.mjs';
+import { model } from '../paint.mjs';
+import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 import { Match } from '../match.mjs';
 import { reconcile } from '../net.mjs';
 
@@ -121,34 +124,92 @@ test('missing the entrance respects the original respawn timer and a handover cl
   assert.ok(s.player.alive);
 });
 
-test('prints reconstruct the event in local coordinates with reproducible simulated motion',()=>{
-  const body=Object.freeze({x:14,base:-85,z:10,yaw:76,pitch:-13,vx:2,vy:-12,vz:1});
+test('prints reconstruct the hit in world metres even if the last pose was far away',()=>{
+  const body=Object.freeze({x:3,base:1,z:-9,yaw:76,pitch:-13,vx:2,vy:-12,vz:1});
+  const world={half:8,slab:slabOf(8)};
   const event={tick:129,seat:1,at:{x:14,y:-84,z:10},hit:{x:14.1,y:-84.6,z:10},dir:{x:1,y:.1,z:0}};
   for(const cause of [{kind:'shot',zone:'leg-left'},{kind:'blast'}, {kind:'blast',fell:1},
       {kind:'landing',up:-.8,heading:2,yaw:76,mph:52,mirror:true},{kind:'impact'}]){
     const hit=Object.freeze({...event,...cause});
-    const print=impactParts(hit,body);
-    assert.deepEqual(impactParts(hit,body),print);
-    assert.notDeepEqual(impactParts({...hit,tick:130},body).parts,print.parts);
+    const print=impactParts(hit,body,world);
+    assert.deepEqual(impactParts(hit,body,world),print);
+    assert.notDeepEqual(impactParts({...hit,tick:130},body,world).parts,print.parts);
     assert.ok(print.parts.some(p=>p.part.startsWith('gib-')));
     assert.ok(print.parts.every(p=>Number.isFinite(p.x+p.y+p.z)));
-    assert.ok(print.parts.some(p=>p.y>1 && p.y<10));
-    assert.notDeepEqual(print.parts,print.first);
+    assert.ok(print.points.length>=8);
+    assert.ok(print.points.every(p=>Math.hypot(p.x-14,p.y+84,p.z-10)<5));
   }
 });
 
-test('a print keeps camera and HUD boundaries but strips all overlays and never reads the screen',()=>{
+test('a drowning bursts above the actual swell, independent of the swimmer’s sinking view',()=>{
+  const course=voyage(1797304502), x=3, z=-21;
+  const swimmer={x,y:-49,z,life:13,midlife:{phase:'hall',x:1,y:-4,z:25}};
+  const event=seaImpact(swimmer,course,2,126);
+  assert.deepEqual(event.hit,{x,y:waterSurface(course,x,z,-1),z});
+  assert.deepEqual(seaImpact({...swimmer,y:-2,midlife:null},course,2,126),event);
+  const {parts}=impactParts(event,{yaw:0},{half:STAGE_HALF,slab:slabOf(STAGE_HALF)});
+  for (const name of ['gib-torso','gib-head','gib-limb'])
+    assert.ok(parts.some(g=>g.part===name && g.y>event.hit.y));
+});
+
+test('a print needs visible body and world geometry together, with the body in front',()=>{
+  const tri=(r,d)=>[-r,-r,d,1,0,0,r,-r,d,1,0,0,0,r,d,1,0,0];
+  const view=(...faces)=>({vertices:Float32Array.from(faces.flat()),triangleCount:faces.length});
+  const body=tri(.45,.3), back=tri(3,.9);
+  assert.ok(visibleImpact(view(body,back),1));
+  assert.ok(!visibleImpact(view(body,tri(3,.2)),1),'a wall in front');
+  assert.ok(!visibleImpact(view(body),1),'empty sky behind a body');
+  assert.ok(!visibleImpact(view(back),0),'empty room');
+  assert.ok(!visibleImpact(view(tri(.02,.3),back),1),'distant speck');
+});
+
+test('a different room, seat or life cannot supply scenery for a new print',()=>{
+  const world={parts:[[]],room:'origin',life:3,seat:0};
+  const record={world,room:'origin',life:3,seat:0,event:{seat:0}};
+  const host={beginFrame(){assert.fail('stale world reached the camera')}};
+  for(const wrong of [{room:'arena'},{life:2},{seat:1},{parts:[]}])
+    renderImpact(host,null,{...record,world:{...world,...wrong}});
+  renderImpact(host,null,{...record,event:{seat:2}});
+});
+
+test('the camera can turn past a wall, but never substitutes a prior scene or a sky-only shot',()=>{
+  const scene=new OskiewarScene3D();
+  scene.uvs=new Float32Array(scene.maxTriangles*12);
+  let attempts=0, captures=0;
+  const host={scene,beginFrame(){scene.beginFrame();attempts++;}};
+  const solid=(x,y,z,w,h,d,ink)=>model(({box})=>box(x,y,z,w,h,d,ink,ink,ink));
+  const floor=solid(0,-.1,0,24,.2,24,0x989997);
+  const wall=solid(0,2,1.9,6,4,.15,0x445566);
+  const part=solid(0,0,0,.29,.29,.29,0xff3333);
+  const figure={'gib-head':part,'gib-hand':part,'gib-limb':part,'gib-torso':part};
+  const source={seat:1,room:'origin',life:1};
+  const event={at:{x:0,y:.8,z:0},kind:'blast',seat:1,tick:29};
+  const shoot=parts=>{
+    attempts=captures=0;
+    // Leave a full-screen triangle in the scene as if the hall were still up.
+    scene.triangle(0,0,-1,1920,0,-1,0,1080,-1);
+    const gib={capture(){
+      captures++;
+      for(let i=2;i<scene.triangleCount*18;i+=6) assert.ok(scene.vertices[i]>=0);
+    }};
+    renderImpact(host,gib,{...source,body:{yaw:0},world:{...source,parts,half:8},event},
+      figure,{}, {resolve:()=>-1},false);
+    return captures;
+  };
+  assert.equal(shoot([[floor]]),1);
+  assert.equal(attempts,1);
+  assert.equal(shoot([[floor],[wall]]),1);
+  assert.ok(attempts>1);
+  assert.equal(shoot([[new Float32Array(0)]]),0);
+});
+
+test('a fresh square camera excludes overlays, the old ocean frame and all Midlife lens effects',()=>{
   const frame={strokes:{},overlay:{},hudRuns:[4,5],flight:1,worldWaves:{pulse:[.9,1],sx:.75,sy:1},
     lens:{time:53,sx:1,sy:.75,grain:1,ring:1,pulse:1,saveSea:true,dof:5,spray:{},lost:1}};
   const print=printScene(frame,1800);
   assert.ok(print.worldOnly && !print.strokes && !print.overlay && !print.flight);
-  assert.equal(print.worldWaves,null);
-  const fallback=printScene({...frame,lens:null},1800,.62);
-  assert.equal(fallback.worldWaves,null);
-  assert.deepEqual(fallback.stillWater,{sx:.75,sy:1,time:.62});
-  assert.deepEqual(print.hudRuns,frame.hudRuns);
-  assert.deepEqual(printScene({...frame,cameraFace:[1,4]},1800).hudRuns,[1,4,4,5]);
-  assert.deepEqual(printScene({...frame,cameraFace:[9,14]},1800).hudRuns,[4,5,9,14]);
+  assert.ok(!print.worldWaves && !print.stillWater);
+  assert.deepEqual(print.hudRuns,[]);
   assert.deepEqual(frame.hudRuns,[4,5]);
   assert.equal(print.lens.time,53);
   assert.equal(print.lens.sy,.75);
@@ -157,8 +218,8 @@ test('a print keeps camera and HUD boundaries but strips all overlays and never 
     assert.ok(!print.lens[effect] && frame.lens[effect],effect);
   const display=gibDisplay({register(){}});
   let request;
-  display.capture({canvas:{width:320,height:180},renderPrint:(...args)=>{request=args;return null;}},frame,0,1,'origin');
+  display.capture({canvas:{width:320,height:180},renderPrint:(...args)=>{request=args;return null;}},frame,0,1,'origin','water');
   assert.equal(request[0].worldOnly,true);
-  assert.deepEqual(request.slice(1),[1800,1013]);
+  assert.deepEqual(request.slice(1),[1800,1800]);
   assert.equal(display.frame,null);
 });
