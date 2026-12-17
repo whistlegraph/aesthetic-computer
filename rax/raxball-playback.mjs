@@ -75,8 +75,10 @@ export class BowlPlayback {
       const age = ageOf(b,now,tick), here = bowlAt(b,age);
       const speed2 = here.vx**2+here.vz**2;
       const ahead = (seen.x-here.x)*here.vx + (seen.z-here.z)*here.vz;
-      if (speed2 > 1 && ahead > 0 && here.vx*seen.vx+here.vz*seen.vz>0) {
-        this.lead = {at:now,tick,roomTick:b.roomTick,seconds:Math.min(.18,.25-age,ahead/speed2)};
+      // Even a confirmation that starts ahead can lose ground on the
+      // next ping when the clock adjusts. Track it with zero extra time.
+      if (speed2 > 1 && here.vx*seen.vx+here.vz*seen.vz>0) {
+        this.lead = {at:now,tick,roomTick:b.roomTick,seconds:Math.min(.18,.25-age,Math.max(0,ahead/speed2))};
       }
     }
     // Over a long stall the foot can still be approaching after the room

@@ -77,6 +77,23 @@ test('two-way delay slows a confirmed shot briefly without reversing it or keepi
   assert.ok(Math.abs(x-bowlAt(prior,6/HZ).x)<.001,'back on the room clock');
 });
 
+test('a new ping cannot pull back a confirmation that started ahead of the preview', () => {
+  const view=new BowlPlayback(), b=sample();
+  view.receive(null,b,0,300,0);
+  const hit=view.touch(b,{...runner,vx:10},0,0,300,360,25);
+  view.frame(b,275,316.5);
+  const echo=sample({...bowlAt(hit,1/HZ),at:265,roomTick:306},{cue:'kick',lastTouch:0});
+  assert.equal(view.receive(b,echo,300,318,0),false);
+  const first=view.frame(echo,300,318);
+  // A new estimate puts the room clock six ticks further back. The kick
+  // still has the same velocity and no new contact has occurred.
+  const next=view.frame(echo,317,313);
+  assert.ok(next.x>=first.x);
+  const moving=sample({...bowlAt(echo,.2),at:465,roomTick:318},{lastTouch:0});
+  view.receive(echo,moving,500,324,0);
+  assert.ok(view.frame(moving,500,324).x>next.x);
+});
+
 test('losing the fast kick holds the preview at the physics limit until the ordered echo', () => {
   const view=new BowlPlayback(), b=sample({at:-175,roomTick:294});
   view.receive(null,b,0,300,0);
