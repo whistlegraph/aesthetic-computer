@@ -19,6 +19,8 @@ async function visit(expected, tune) {
     if (tune === 'r8dio') await app.store.transact(data => { data[other] = 'kpbj'; });
     const url = `ws://127.0.0.1:${app.server.address().port}/play?room=${STAGE}&protocol=${PROTOCOL}`;
     async function joinRoom(station, change) {
+      // The client can close before the server has removed its last member.
+      const disconnected = once(app.server, 'upgrade').then(([,socket]) => once(socket,'close'));
       const ws = new WebSocket(url);
       const signal = AbortSignal.timeout(5000);
       ws.on('open', () => ws.send(JSON.stringify({type:'identity'})));
@@ -43,7 +45,7 @@ async function visit(expected, tune) {
         }
       } finally {
         ws.close();
-        await once(ws,'close');
+        await disconnected;
       }
     }
     await joinRoom(expected,tune);
