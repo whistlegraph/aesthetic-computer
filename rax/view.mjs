@@ -1,4 +1,5 @@
 import { drawMidlife } from './midlife-view.mjs';
+import { makeGuestTitle, titleLayout } from './guest-title.mjs';
 import { guestShot, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
@@ -369,7 +370,7 @@ import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_ME
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { chatLayout, chatColors, drawChatLabel, drawChatLetters } from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
-import { broadcastMark, raxMark, raxMarkTiny } from './rax-mark.mjs';
+import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
@@ -2717,7 +2718,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const veiled = []; // this frame's half-clear rain and snow, laid over the world at its end (after the smoke)
   let inviteRect = null, qrRect = null, qrURL = null; // The aimed object's code tag, a button.
   let triggerAt = null; // 🔫 where the gun's card was last drawn, in the picture's pixels
-  let pairAt = null; // 📱 The sign-in code in the top-right corner ({ rect }), a button too.
+  let pairAt = null; // 📱 Hit area of the current sign-in code and its address.
   let inviteMesh = null;
   let qrModel = null; // Retain the tag until its code or pixel dimensions change.
   // One frame fits every four-metre standing screen, including those whose
@@ -3061,8 +3062,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperRightCells = 0, paperBottomCells = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
-  let guestTitleMesh, guestHintMesh;
-  const titleBrand = raxMark({word:'RAX',glitch:0});
+  let guestTitleMesh, guestHintMesh, guestSign;
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const addressInkAt = (i,day=false) => day
     ? (i===0 ? 0xd4267f : i<=2 ? 0x0c8f6c : 0x2c6fd6)
@@ -8576,10 +8576,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
     const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
-    const titleMode = showPair && !pair.userCode && !pair.checking && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
+    const titleMode = showPair && !pair.userCode && !pair.checking && !pair.needsHandle && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
     inviteRect = null;
     pairAt = null;
+    let titleSign;
     const haveJoinPatch = (!bare || idleCamera) && !xr && !radial && layoutJoinPatch(layoutWidth,layoutHeight);
+    if (!titleSign) guestSign = null;
 
     // Ask rows can change without a keystroke. Place cancel independently of the cached text.
     if (typing) {
@@ -9652,7 +9654,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats) textPlate('clock', clockInk);
         labelOverlay(m, W, H);
       }
-      if (haveJoinPatch && inviteMesh.frames) {
+      if (titleSign) titleSign(projector, now, reducedMotion?.matches);
+      else if (haveJoinPatch && inviteMesh.frames) {
         const frames = inviteMesh.frames;
         projector.overlay(frames[Math.floor(now/165)%frames.length],W,H);
       } else if (haveJoinPatch) {
@@ -9668,6 +9671,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (login || (self && !scheme && !SERVED_HERE && !seats)) { // (🏠 never the invite on a rax served from this machine: 2026-12-04, @jeffrey)
         const matrix = login || inviteCode;
         const unit = hud.unit;
+        if (login && titleMode === 'title' && !bare) {
+          const layout = titleLayout(hudPack, W, H, matrix, hud);
+          if (layout) {
+            pairAt = { rect: layout.rect };
+            if (stats || inspectHud) hudParts.push({id:'pair', parent:'guest-title', ...layout.qr});
+            const { x, y, w, h } = layout.at;
+            const key = [pair.url, pair.address, pair.number, W, H, x, y, w, h].join(':');
+            if (guestSign?.key !== key) guestSign = {key, draw:makeGuestTitle(W, H, layout, matrix, pair)};
+            titleSign = guestSign.draw;
+            return true;
+          }
+        }
         const scan = login && titleMode === 'scan';
         if (scan && pair.address) {
           const code = String(pair.address);
@@ -9676,7 +9691,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             {text:code.slice(0,2),color:addressInkAt(1)},{text:code.slice(2),color:addressInkAt(3)}];
           const columns = url.reduce((n,part)=>n+1+(part.mark?.w ?? smallWidth(part.text)),-1);
           const margin = 2;
-          const pitch = Math.max(1,Math.floor(Math.min(W*.78,H*.56)/(matrix.length+2*margin)));
+          const pitch = Math.max(1,Math.floor(Math.min(W*.82,H*.65)/(matrix.length+2*margin)));
           const size = pitch*(matrix.length+2*margin);
           const font = Math.max(1,Math.floor(Math.min((W-8*unit)/(columns+4),H/99)));
           const w = Math.max(size+4*unit,(columns+4)*font), h = size+4*unit+12*font;
@@ -12332,37 +12347,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawObjectLabels?.(blocked);
       drawWorldNames?.(blocked);
     }
-    if (titleMode && pairAt && !bare) {
+    if (titleMode && pairAt && !bare && !titleSign) {
       const {rect:box} = pairAt;
-      const scan = titleMode==='scan', watch = titleMode==='watch';
-      const u = Math.max(1,Math.floor(Math.min(H/128,W/180)));
-      const size = Math.floor(Math.min(H*.23/titleBrand.h,(W-2*(box.w+hud.safeX+5))/titleBrand.w));
-      const full = !scan && !watch && size>=2;
-      const phase = full && !reducedMotion?.matches ? Math.floor(now/80)%32/32 : null;
-      const x = full ? 0 : Math.round(box.x+box.w/2-W/2);
-      const y = full ? -Math.round(H*.08) : Math.round(H/2-box.y-box.h-5*hud.unit);
-      const action = scan ? '[B] back' : watch ? '[A] log in' : '[A] log in   [B] watch';
-      const spans = hintSpans(action,0xfff6df);
-      const scale = full || scan ? u : hud.unit;
-      const width = smallSpanWidth(spans,scale)+5*scale;
-      const key = [JSON.stringify(spans),x,y,full,size,scale,phase].join('/');
+      const scan = titleMode === 'scan';
+      const scale = scan ? Math.max(1,Math.floor(Math.min(H/128,W/180))) : hud.unit;
+      const x = Math.round(box.x+box.w/2-W/2);
+      const y = Math.round(H/2-box.y-box.h-5*hud.unit);
+      const spans = hintSpans(scan ? '[B] back' : '[A] log in', 0xfff6df);
+      if (!scan && !reducedMotion?.matches && now % 1200 < 360) spans[0].lit = true;
+      const key = [JSON.stringify(spans),x,y,scale].join('/');
       if (guestTitleMesh?.key!==key) guestTitleMesh = {key, mesh:model(({rect,small,text})=>{
-        const paint = flip(rect);
-        if (full) {
-          const left = -Math.round(titleBrand.w*size/2), top = y+titleBrand.h*size+6*u;
-          for (const p of titleBrand.pixels) {
-            const lift = phase==null ? 0 : Math.round(size*.45*Math.sin(2*Math.PI*phase-p.x*.28));
-            const px = left+p.x*size, py = top-(p.y+1)*size+lift;
-            paint(px+1,py-2,.000002,size,size,0x180c2e);
-            paint(px,py,0,size,size,logoInk(p,phase));
-          }
-        }
-        if (y-15*scale < -H/2) return;
-        const l = x-Math.round(width/2);
-        paint(l,y-15*scale,.000005,width,15*scale,0x180c2e);
-        drawSpans({rect:paint,text,small},spans,x,y-3*scale,scale,{tiny:true,shadow:INK});
+        drawSpans({rect:flip(rect),text,small},spans,x,y-3*scale,scale,{tiny:true,shadow:INK});
       })};
-      hudOverlay('guest-title', guestTitleMesh.mesh, W, H, false, { avoid: nameBounds });
+      hudOverlay('guest-title-hint', guestTitleMesh.mesh, W, H, false, { avoid: nameBounds });
     }
     if (guestHint && !bare && !blueprint && !replaying) {
       const u = hud.unit, y = -H / 2 + hud.safeY + 28 * u;

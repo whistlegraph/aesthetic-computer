@@ -4,6 +4,9 @@ import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
+import { joinCode } from '../hud.mjs';
+import { ErrorCorrectLevel } from '../qr.mjs';
+import { PAIR_URL } from '../pair-desk.mjs';
 import { createRaxServer } from '../server.mjs';
 
 const app = createRaxServer({guests:false,oneRoom:true,listHandles:async()=>[]});
@@ -16,6 +19,12 @@ try {
     args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   const page = await browser.newPage({viewport:{width:640,height:360}});
   const errors=[];
+  let cells;
+  page.on('websocket', socket => socket.on('framereceived', ({payload}) => {
+    if (typeof payload !== 'string' || !payload.includes('"pair"')) return;
+    const message = JSON.parse(payload);
+    if (message.type === 'pair' && message.code) cells = joinCode(PAIR_URL + message.code, ErrorCorrectLevel.L);
+  }));
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
     if (window !== top) return;
@@ -65,6 +74,35 @@ try {
     await glass(true);
     await waitFor('title');
   }
+  const checkCode = async mode => {
+    const {grid, hudRegions} = await page.evaluate(() => {
+      const {grid, hudRegions} = document.querySelector('#game').raxStats;
+      return {grid, hudRegions};
+    });
+    const codes = hudRegions.filter(r=>r.id === 'pair');
+    assert.equal(codes.length,1, 'one sign-in code per view');
+    const sign = hudRegions.find(r=>r.id === 'guest-title');
+    assert.equal(!!sign,mode==='title');
+    if (mode !== 'title') return;
+    assert.match(await page.locator('#game').getAttribute('aria-label'), /Scan the code under RAX.*A or Enter to enlarge/);
+    const qr = codes[0];
+    assert.equal(qr.parent,sign.id);
+    assert.ok(qr.y > sign.y + sign.h*.2 && qr.y + qr.h < sign.y + sign.h);
+    assert.ok(Math.abs(qr.x+qr.w/2-grid.width/2)<=1 && qr.w===qr.h && qr.w>grid.height/3);
+    assert.ok(!hudRegions.some(r=>r.id==='guest-title-hint' || r.id==='invite'));
+    assert.ok(cells, 'the local room sent the code being drawn');
+    const pitch = qr.w / (cells.length + 8);
+    assert.ok(Number.isInteger(pitch));
+    const box = await page.locator('#game').boundingBox();
+    const shot = PNG.sync.read(await page.screenshot());
+    for (let row=-4;row<cells.length+4;row++) for (let col=-4;col<cells.length+4;col++) {
+      const x = Math.floor(box.x+(qr.x+(col+4.5)*pitch)*box.width/grid.width);
+      const y = Math.floor(box.y+(qr.y+(row+4.5)*pitch)*box.height/grid.height);
+      const i = 4*(y*shot.width+x);
+      const light = (shot.data[i]+shot.data[i+1]+shot.data[i+2])/3;
+      assert.ok(cells[row]?.[col] ? light<40 : light>215, 'fixed QR or quiet zone at '+[col,row]);
+    }
+  };
   const checkTitle = async mode=>{
     await page.evaluate(async()=>{
       raxStatsPanel(true);
@@ -84,6 +122,7 @@ try {
         regions.filter(r=>['target-hint','target-navigation','controls','guest-view'].includes(r.id)).length];
     });
     assert.deepEqual(state,[mode,null,null,'on',0]);
+    await checkCode(mode);
     await page.evaluate(()=>raxStatsPanel(false));
     await page.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions);
   };

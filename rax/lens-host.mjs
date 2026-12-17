@@ -1281,6 +1281,11 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'gooVertex' },
         fragment: { module: worldModule, entryPoint: 'gooFragment', targets: [{ format }, { format: MASK }] },
         primitive, depthStencil: depth }),
+      device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: worldModule, entryPoint: 'gooVertex' },
+        fragment: { module: worldModule, entryPoint: 'gooHudFragment', targets: [{ format, blend: {
+          color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+        } }] }, primitive, depthStencil: { ...depth, depthWriteEnabled: false, depthCompare: 'always' } }),
     ];
     if (this.shadows) {
       // The shadows' solids, counted as the shared host counts them, drawn at each picture's own size.
@@ -1299,8 +1304,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.uniform = device.createBuffer({ size: LENS_BYTES + FLOATERS.length*STRAND_FLOATS*4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
-    this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, gooPipe, solidPipe, markPipe]) => {
-      this.gooPipe = gooPipe;
+    this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, gooPipe, gooHudPipe, solidPipe, markPipe]) => {
+      this.gooPipe = gooPipe; this.gooHudPipe = gooHudPipe;
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
       this.strokePipe = device.createRenderPipeline({
         layout: lensLayout,
@@ -1357,7 +1362,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.undertow = null;
     this.drift = new FloaterDrift();
     this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 240, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
-    if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers);
+    if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers, this.gooHudPipe);
     this.bindWorldLayers();
   }
   bindWorldLayers() {
@@ -1380,7 +1385,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
     for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'worldPipe', 'hudPipe',
-      'lensPipe', 'gooPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
+      'lensPipe', 'gooPipe', 'gooHudPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
     camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
@@ -1561,6 +1566,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       pass.setPipeline(this.strokePipe); pass.setBindGroup(0,this.bind);
       pass.setVertexBuffer(0,this.strokeBuffer); pass.draw(4,strokes.count);
     }
+    if (!worldOnly) scene.goo?.encodeHud(pass);
     if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
     pass.end();
     device.queue.submit([encoder.finish()]);

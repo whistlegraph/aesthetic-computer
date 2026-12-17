@@ -1,0 +1,170 @@
+// A single sign for the guest's live pairing address. Only its lights and
+// KidLisp volumes move. The code is a fixed grid with four clear modules.
+import { model, smallWidth, tint } from './paint.mjs';
+import { raxMark, raxMarkTiny } from './rax-mark.mjs';
+import { drawQr } from './hud.mjs';
+import { parseSource, sourceFrame } from './object-language.mjs';
+import { overlayGoo } from './goo.mjs';
+
+const word = raxMark({ word: 'RAX', glitch: 0, shadow: false });
+const domain = raxMarkTiny({ suffix: '.ac' });
+const addressWidth = domain.w + 1 + smallWidth('/0000');
+const margin = 4;
+const ink = 0x210c22;
+const lamps = [0xff4679, 0xffad37, 0xffeb61, 0x45ffde, 0x5dadff, 0xf579ff];
+
+// A pair of lava lamps, in the same units and object dialect as Raxbox.
+// Each droplet can separate from the column and merge back into it.
+const lava = `
+; Twin lights
+(let t (* tau (/ time 6)))
+(material gloss)
+(goo .55
+  (ink 255 44 114) (orb -3.15 4.08 .1 .79 6)
+  (ink 255 125 24) (move (* .20 (sin t)) (* .32 (cos t)) .06 (orb -3.44 5.04 0 .61 6))
+  (ink 255 223 46) (move (* .29 (cos t)) (* .65 (sin t)) (* .44 (cos t)) (orb -3.6 6.29 0 .38))
+  (ink 255 42 171) (move .12 (* .37 (sin t)) .15 (orb -3.28 3.03 0 .52 6))
+  (ink 213 69 255) (move (* .34 (cos t)) (* .54 (cos t)) -.22 (orb -3.41 1.94 0 .36))
+  (ink 255 177 65) (move .16 (* .35 (sin t)) .2 (orb -4.45 4.36 0 .24))
+  (ink 255 106 158) (move (* .32 (cos t)) (* .54 (sin t)) 0 (orb -4.06 2.69 0 .17)))
+(goo .55
+  (ink 31 161 255) (orb 3.19 4.17 .12 .81 6)
+  (ink 47 255 203) (move (* .23 (sin t)) (* .27 (sin t)) .1 (orb 3.45 5.2 0 .59 6))
+  (ink 123 255 54) (move (* .2 (cos t)) (* .65 (cos t)) (* .38 (sin t)) (orb 3.57 6.42 0 .36))
+  (ink 90 77 255) (move .1 (* .4 (cos t)) .21 (orb 3.25 3.04 0 .61 6))
+  (ink 208 63 255) (move (* .35 (cos t)) (* .53 (sin t)) -.19 (orb 3.56 1.81 0 .39))
+  (ink 56 255 234) (move -.2 (* .52 (cos t)) 0 (orb 4.56 4.46 0 .25))
+  (ink 255 89 203) (move (* .22 (cos t)) (* .54 (sin t)) .2 (orb 4.06 2.8 0 .16)))`;
+let shape;
+
+// Reserve the title and its lamps together before placing any world labels.
+// A narrow split view drops the wings before shrinking the QR.
+export function titleLayout(pack, W, H, cells, hud) {
+  const across = W - 2 * hud.safeX, tall = H - 2 * hud.safeY;
+  const n = cells.length + 2 * margin;
+  for (let pitch = Math.floor(Math.min(across * .84, H * .47) / n); pitch >= 1; pitch--) {
+    const size = pitch * n, rim = Math.max(3, Math.round(.052 * size));
+    const scale = Math.max(1, Math.floor((size + 2 * rim) / word.w));
+    const font = Math.max(1, Math.floor(size / addressWidth));
+    const gap = Math.max(3, Math.round(size * .052));
+    const rise = Math.max(1, Math.round(scale * .83));
+    const brandH = rise * word.h + scale;
+    const h = brandH + gap + size + 2 * rim + gap + 9 * font;
+    if (h > tall) continue;
+    const wings = Math.ceil(1.86 * size);
+    const labelW = addressWidth * font;
+    const compact = Math.max(size + 2 * rim, labelW) + 4;
+    for (const w of [wings, compact]) {
+      if (w > across) continue;
+      const at = pack.place('guest-title', {x: Math.round((W-w)/2), y: Math.round((H-h)/2), w, h});
+      if (!at) continue;
+      const cx = at.x + Math.floor(w/2);
+      const qr = { x: cx - Math.floor(size/2), y: at.y + brandH + gap + rim, w: size, h: size };
+      // At one pixel per module the address extends past the frame.
+      const labelX = cx - Math.round(labelW/2);
+      const x = Math.min(qr.x-rim, labelX), right = Math.max(qr.x+size+rim, labelX+labelW);
+      const rect = { x, y: qr.y-rim, w: right-x, h: at.y+h-qr.y+rim };
+      return { at, cx, qr, rect, rim, pitch, scale, rise, font, wings: w === wings };
+    }
+  }
+  return null;
+}
+
+function paintCode(W, H, layout, cells, pair) {
+  const { qr, pitch, font, cx } = layout;
+  return model(({ rect, small }) => {
+    const paint = (x,y,z,w,h,c) => rect(-x-w,y,z,w,h,c);
+    drawQr(paint, cells, qr.x-W/2, H/2-qr.y, { module:pitch, size:qr.w, margin });
+    const suffix = pair.address ? '/' + pair.address : String(pair.number ?? '');
+    const left = cx - W/2 - Math.round(((pair.address ? domain.w+1 : 0) + smallWidth(suffix))*font/2);
+    const top = H/2 - layout.at.y - layout.at.h + 8*font;
+    const label = (dx,dy,z,shade) => {
+      let pen = left+dx;
+      if (pair.address) {
+        for (const p of domain.pixels)
+          paint(pen+p.x*font,top+dy-p.y*font,z,font,font,shade ?? parseInt(p.color.slice(1),16));
+        pen += (domain.w+1)*font;
+      }
+      for (let i=0; i<suffix.length; i++) {
+        const width = smallWidth(suffix[i])*font;
+        const color = suffix[i] === '/' ? 0xff87cd : i <= 2 ? 0x80ffe0 : 0xbde9ff;
+        small(suffix[i], pen+width/2, top+dy, z, font, shade ?? color);
+        pen += width + font;
+      }
+    };
+    const edge = Math.max(1,Math.round(font*.45));
+    for (const [dx,dy] of [[-edge,0],[edge,0],[0,edge],[0,-edge],[edge,-2*edge]]) label(dx,dy,.000003,ink);
+    label(0,0,0);
+  });
+}
+
+function lights(W, H, layout, frame) {
+  const { at, cx, qr, rim, scale, rise, wings } = layout;
+  const phase = frame / 32;
+  return model(({rect, quad}) => {
+    // Screen pixels, top down. Cast an extruded edge behind each logo pixel.
+    const fill = (x,y,w,h,c,z=0) => rect(W/2-x-w,H/2-y-h,z,w,h,c);
+    const depth = Math.max(1,Math.floor(scale*.58));
+    const reach = Math.round(depth*Math.cos(2*Math.PI*phase));
+    const left = cx - Math.round((word.w*scale + reach) / 2);
+    for (const p of word.pixels) {
+      const col = parseInt(p.color.slice(1), 16);
+      const x = left + p.x*scale, y = at.y + 1 + p.y*rise;
+      const glint = Math.max(0, 1-Math.abs(p.x + p.y*.44 - 34*phase + 4)/3);
+      const point = (dx,dy,back) => [W/2-x-dx-back*reach,H/2-y-dy-back*depth,.000001 + back*.000003];
+      fill(x-1+Math.min(0,reach),y-1,scale+Math.abs(reach)+2,rise+depth+2,ink,.000005);
+      const side = reach > 0 ? scale : 0;
+      if (reach) quad(point(side,0,0),point(side,rise,0),point(side,rise,1),point(side,0,1),tint(col,.54));
+      quad(point(0,rise,0),point(scale,rise,0),point(scale,rise,1),point(0,rise,1),tint(col,.31));
+      fill(x,y,scale,rise,0xffffff ^ tint(0xffffff ^ col,1-.9*glint));
+    }
+    const x = qr.x-rim, y = qr.y-rim, a = qr.w+2*rim;
+    const edge = Math.max(1,Math.floor(rim/5));
+    fill(x,y+edge,a,a+edge,ink,.000006);
+    fill(x,y,a,a,0xe62268,.000005);
+    fill(x+edge,y+edge,a-2*edge,a-2*edge,0x5c092d,.000004);
+    fill(x+rim-edge,y+rim-edge,a-2*(rim-edge),a-2*(rim-edge),0xffc459,.000003);
+    const step = Math.max(1,Math.round((a-rim)/(1.25*rim)));
+    const bulb = Math.max(1,Math.floor(rim*.54));
+    for (let side=0; side<4; side++) for (let i=0; i<step; i++) {
+      const t = Math.round(i*(a-rim)/step);
+      const dx = [t,a-rim,a-rim-t,0][side], dy = [0,t,a-rim,a-rim-t][side];
+      const bx = x+dx+Math.floor((rim-bulb)/2), by = y+dy+Math.floor((rim-bulb)/2);
+      const n = i+side*step, hot = (n-frame+32)%4 === 0;
+      fill(bx,by,bulb,bulb,hot ? 0xfffaca : lamps[Math.floor(n*6/(4*step))],.000002);
+      if (hot && bulb>2) {
+        fill(bx-1,by+1,bulb+2,bulb-2,0xffffff);
+        fill(bx+1,by-1,bulb-2,bulb+2,0xffffff);
+      }
+    }
+    if (wings) for (const dir of [-1,1]) {
+      const mid = at.y + Math.round(word.h * rise / 2);
+      const r = Math.max(2,Math.round(scale*(1.45+.43*Math.sin(2*Math.PI*phase*2+dir))));
+      const sx = cx + dir*Math.round(qr.w*.71);
+      for (let i=-r; i<=r; i++) {
+        const d = Math.round(r*.56*(1-Math.sqrt(Math.abs(i/r)))**2);
+        fill(sx-d,mid+i,2*d+1,1,Math.abs(i)<r*.32 ? 0xffffff : 0xffda59);
+      }
+    }
+  });
+}
+
+export function makeGuestTitle(W, H, layout, cells, pair) {
+  const code = paintCode(W, H, layout, cells, pair);
+  const { qr, cx, wings } = layout;
+  let last, marquee;
+  if (wings) shape ??= parseSource(lava);
+  return (projector, now, still) => {
+    const frame = still ? 0 : Math.floor(now * 32 / 3000) % 32;
+    if (frame !== last) {
+      marquee = lights(W, H, layout, frame);
+      last = frame;
+    }
+    if (wings) {
+      const { vertices } = sourceFrame(shape, still ? 0 : now/1000);
+      overlayGoo(projector, vertices, W, H, cx, qr.y+qr.h/2, qr.w/5.6, 4.1);
+    }
+    projector.overlay(marquee, W, H);
+    projector.overlay(code, W, H);
+  };
+}

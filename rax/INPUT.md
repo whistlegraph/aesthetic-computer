@@ -19,7 +19,7 @@ An action MUST use the same equipment checks and produce the same result across 
 
 ### Golden eye title and pairing
 
-The title owns the controller. A or Enter opens login. B or Backspace returns from the code to the title, then to watching. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
+The title owns the controller. Scan the QR under RAX to sign in. A or Enter enlarges it. B or Backspace returns to the title, then to watching. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
 ### Gold eye spectator controls
 

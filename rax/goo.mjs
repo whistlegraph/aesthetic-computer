@@ -1,29 +1,31 @@
 // A field is a smooth union of up to eight signed sphere distances. One
-// rectangle bounds the work on screen. Only hits write colour and depth.
+// rectangle bounds the work on screen. Only hits write world colour and depth.
 import { NEAR, FAR, SHARE } from './planet.mjs';
 import { finishTag, GLOSS_SURFACE, SMOOTH_SURFACE } from './skin.mjs';
 
 const LIMIT = 24, STRIDE = 20 + 8 * 8; // five vec4s and eight (sphere, ink) pairs
 export class GooPass {
-  constructor(device, pipeline, layers) {
+  constructor(device, pipeline, layers, hudPipeline) {
     this.data = new Float32Array(LIMIT * STRIDE);
     this.begin();
     this.device = device;
     this.pipeline = pipeline;
+    this.hudPipeline = hudPipeline;
     if (!device) return;
     this.buffer = device.createBuffer({ size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    for (const layer of layers) {
-      layer.goo = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
-        { binding: 0, resource: { buffer: layer.zoom } },
-        { binding: 8, resource: { buffer: this.buffer } },
-      ] });
-    }
+    const bind = (pipe, layer) => device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: { buffer: layer.zoom } },
+      { binding: 8, resource: { buffer: this.buffer } },
+    ] });
+    for (const layer of layers) layer.goo = bind(pipeline, layer);
+    if (hudPipeline) this.hudGroup = bind(hudPipeline, layers[0]);
   }
-  begin() { this.count = 0; this.area = 0; }
-  // Return false to keep the ordinary orb drawing if the frame is full.
-  add(field, m, scale, p) {
-    if (this.count >= LIMIT || !scale) return false;
-    const base = this.count * STRIDE, data = this.data;
+  begin() { this.count = this.hudCount = this.area = 0; }
+  // HUD fields grow from the other end. They share the work budget, but
+  // never enter either world layer, change its depth range or bend in the lens.
+  add(field, m, scale, p, hud = false) {
+    if (this.count + this.hudCount >= LIMIT || !scale) return false;
+    const base = (hud ? LIMIT - 1 - this.hudCount : this.count) * STRIDE, data = this.data;
     const size = Math.abs(scale), k = size * field.blend;
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     let at = base + 20;
@@ -33,7 +35,7 @@ export class GooPass {
       const c = m[8]*x + m[9]*y + m[10]*z + m[11];
       // Each smooth union can extend the previous minimum by k/4, but
       // the total extension stays below k even for coincident spheres.
-      const r = size * radius, pad = field.balls.length > 1 ? r + k : r;
+      const r = size * radius, pad = r + (hud ? k * 1.6 : field.balls.length > 1 ? k : 0);
       x0 = Math.min(x0, a-pad); x1 = Math.max(x1, a+pad);
       y0 = Math.min(y0, b-pad); y1 = Math.max(y1, b+pad);
       z0 = Math.min(z0, c-pad); z1 = Math.max(z1, c+pad);
@@ -51,23 +53,59 @@ export class GooPass {
     if (left >= right || bottom >= top) return true;
     const area = (right-left)*(top-bottom) / 4;
     if (this.area + area > 3) return false;
-    const { split, open, a, b, c, d } = p.range;
+    const range = p.range;
     data.set([left, bottom, right, top, sx, sy, tx, ty,
-      z0, z1, k, field.balls.length, a, b, c, d,
-      Math.min(split, FAR), open, finishTag(field.material), p.lift & 8], base);
+      z0, z1, k, field.balls.length, range?.a ?? 0, range?.b ?? 0, range?.c ?? 0, range?.d ?? 0,
+      Math.min(range?.split ?? FAR, FAR), range?.open ?? 0, finishTag(field.material), p.lift & 8], base);
     this.area += area;
-    this.count++;
-    p.nearest = Math.min(p.nearest, z0);
+    if (hud) this.hudCount++;
+    else {
+      this.count++;
+      p.nearest = Math.min(p.nearest, z0);
+    }
     return true;
   }
   upload() {
     if (this.count) this.device.queue.writeBuffer(this.buffer, 0, this.data, 0, this.count * STRIDE);
+    if (this.hudCount) {
+      const i = (LIMIT - this.hudCount) * STRIDE;
+      this.device.queue.writeBuffer(this.buffer, i * 4, this.data, i, this.hudCount * STRIDE);
+    }
+  }
+  encodeHud(pass) {
+    if (!this.hudCount) return;
+    pass.setPipeline(this.hudPipeline);
+    pass.setBindGroup(0, this.hudGroup);
+    pass.draw(6, this.hudCount, 0, LIMIT - this.hudCount);
   }
   encode(pass, layer) {
     if (!this.count) return;
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, layer.goo);
     pass.draw(6, this.count);
+  }
+}
+
+// A little perspective camera for KidLisp fields drawn on the HUD. x and y
+// are the screen pixel under the model origin, scale is pixels per model unit.
+// The original orb triangles stay available on WebGL and at the field limit.
+export function overlayGoo(projector, vertices, width, height, x, y, scale, centerY = 0) {
+  if (projector.immersive || projector.worldOnly || !vertices.volumes?.length) return;
+  const pass = projector.scene.goo;
+  const distance = 20;
+  const m = [1,0,0,0, 0,1,0,-centerY, 0,0,1,distance];
+  const camera = { sx: 2 * scale * distance / width, sy: 2 * scale * distance / height,
+    shiftX: 2 * x / width - 1, shiftY: 1 - 2 * y / height };
+  for (const field of vertices.volumes) {
+    if (pass?.hudPipeline && pass.add(field, m, 1, camera, true)) continue;
+    const mesh = vertices.slice(field.start, field.end);
+    for (let i = 0; i < mesh.length; i += 6) {
+      const z = distance + mesh[i+2], k = scale * distance / z;
+      mesh[i] = width / 2 - x - k * mesh[i];
+      mesh[i+1] = height / 2 - y + k * (mesh[i+1] - centerY);
+      mesh[i+2] = z * .0001;
+    }
+    projector.overlay(mesh, width, height);
   }
 }
 
@@ -120,32 +158,57 @@ fn gooSample(id: u32, p: vec3f, shade: bool) -> GooHit {
 struct GooPixel {
   @location(0) color: vec4f, @location(1) screen: vec4f, @builtin(frag_depth) depth: f32
 }
-@fragment fn gooFragment(in: GooRay) -> GooPixel {
-  let id = in.id;
+// For the marquee a near miss supplies a coloured halo. The world path
+// still discards every miss, including the pixels behind a portal.
+struct GooTrace { travel: f32, gap: f32 }
+fn gooTrace(id: u32, ray: vec3f, halo: bool) -> GooTrace {
   let span = fields[id].span;
-  let ray = normalize(in.ray);
   var travel = span.x / ray.z;
   let end = span.y / ray.z;
-  var found = false;
+  var closest = GooTrace(0., 1e6);
   for (var step = 0; step < 56 && travel <= end; step++) {
     let d = abs(gooSample(id, ray * travel, false).distance);
-    if (d < max(.00004, travel * .00018)) { found = true; break; }
+    if (d < max(.00004, travel * .00018)) { return GooTrace(travel, 0.); }
+    if (halo && d < closest.gap) { closest = GooTrace(travel, d); }
     travel += d;
   }
-  if (!found) { discard; }
-  let p = ray * travel;
+  return closest;
+}
+fn gooSurface(hit: GooHit, p: vec3f, material: f32, lamp: vec3f) -> vec3f {
+  let n = hit.gradient / max(.000001, length(hit.gradient));
+  let light = normalize(vec3f(-.45, .78, -.55));
+  var color = hit.ink * (.55 + .45 * max(0., dot(n, light)));
+  if (material == ${SMOOTH_SURFACE}.) { color = hit.ink; }
+  if (material <= ${GLOSS_SURFACE}.) { color = objectFinish(color, n, p, lamp, material); }
+  return color;
+}
+@fragment fn gooHudFragment(in: GooRay) -> @location(0) vec4f {
+  let ray = normalize(in.ray);
+  let trace = gooTrace(in.id, ray, true);
+  let reach = fields[in.id].span.z;
+  if (trace.gap >= reach) { discard; }
+  let p = ray * trace.travel;
+  let hit = gooSample(in.id, p, true);
+  if (trace.gap > 0.) {
+    let glow = 1. - trace.gap / reach;
+    return vec4f(hit.ink, .58 * glow * glow);
+  }
+  let color = gooSurface(hit, p, fields[in.id].style.z, normalize(vec3f(.65,.52,-.55)));
+  return vec4f(color, 1.);
+}
+@fragment fn gooFragment(in: GooRay) -> GooPixel {
+  let id = in.id;
+  let ray = normalize(in.ray);
+  let trace = gooTrace(id, ray, false);
+  if (trace.gap > 0.) { discard; }
+  let p = ray * trace.travel;
   let style = fields[id].style;
   let invZ = 1. / p.z;
   if (style.w > 0. && layer.portalHead.w > 0.) {
     let camera = fields[id].camera;
     if (throughPortal(in.ray.xy * camera.xy + camera.zw, invZ)) { discard; }
   }
-  let hit = gooSample(id, p, true);
-  let n = hit.gradient / max(.000001, length(hit.gradient));
-  let light = normalize(vec3f(-.45, .78, -.55));
-  var color = hit.ink * (.55 + .45 * max(0., dot(n, light)));
-  if (style.z == ${SMOOTH_SURFACE}.) { color = hit.ink; }
-  if (style.z <= ${GLOSS_SURFACE}.) { color = objectFinish(color, n, p, layer.lamp, style.z); }
+  let color = gooSurface(gooSample(id, p, true), p, style.z, layer.lamp);
   let range = fields[id].depth;
   var depth = range.x - range.y * invZ;
   if (p.z > style.x) { depth = select(${SHARE}, range.z - range.w * invZ, p.z >= style.y); }

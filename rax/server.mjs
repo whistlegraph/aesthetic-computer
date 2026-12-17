@@ -134,7 +134,7 @@ const assets = new Map([
     'pair',
     'pair-number',
     'nade-throw',
-    'pair-badge',
+    'pair-badge', 'guest-title',
     'guest-eye',
     'reticle',
     'pair-desk',

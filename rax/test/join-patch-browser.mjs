@@ -19,7 +19,8 @@ window.patch = async () => {
   // The fixture replaces the client that normally lifts the boot cover.
   document.documentElement.classList.remove('rax-boot');
   for(let i=0;i<3;i++) {
-    view.render({stats:true,camera,self,owner:'fixture',seat:-1,spectator:true,members:[self],shadows:false,
+    // The address and plate below use the night palette.
+    view.render({sunAt:0,stats:true,camera,self,owner:'fixture',seat:-1,spectator:true,members:[self],shadows:false,
       pair:{url:${JSON.stringify(url)},address:'1954',number:'6382'}});
     await new Promise(requestAnimationFrame);
   }
