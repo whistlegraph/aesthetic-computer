@@ -8580,6 +8580,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const profileLeft = identityLeft + 5 * hud.unit;
     // handleText puts glyph row zero one pixel above its origin.
     const handleY = -layoutHeight / 2 + footInset + (paperHud ? 9 : 10) * hud.unit - splitFoot;
+    // text lifts glyphs a unit above handleText. Give all plain text and
+    // both gold eyes the same origin, whichever side the guest is on.
+    const nameY = handleY - hud.unit;
     // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
     const nameRise = !bare && !xr ? 14 * hud.unit : 0;
     const besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
@@ -8632,7 +8635,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (labels.length && !bare)
         ownTag = {
           x: agentFlying ? donkeyX + donkeySpace : rowEnd + 4 * unit,
-          baseline: handleY,
           y: handleY - 2 * unit, // (the small letters' middle on the handle's own letters' middle: they stood two rows high)
         };
       const meter = (connection?.label || '').toLowerCase();
@@ -8661,17 +8663,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             worldRect(-x - w, y, z, w, h, color);
           // Bottom left is the local identity; other names stay on their heads.
           const floor = handleY;
-          if (ownEye) drawEyeAvatar(rect, handleX - eyeSpace, floor, unit);
+          if (ownEye) drawEyeAvatar(rect, handleX - eyeSpace, nameY, unit);
           labels.forEach(({ label, handle, colors }, i) => {
             const y = floor + (labels.length - 1 - i) * 12 * unit;
             const x = handleX;
             if (handleHovered) rect(x, y - 10 * unit, 0, (label.length * 6 - 1) * unit, unit, PAPER);
             // No seat chip: the handle's own colours identify the player.
             const cx = x + ((label.length * 6 - 1) * unit) / 2;
+            const origin = handle ? y : nameY;
             (handle ? handleText : text)(
               label,
               cx + unit,
-              y - unit,
+              origin - unit,
               0.000002,
               unit,
               handle ? shadowInk(label) : INK,
@@ -8679,7 +8682,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             (handle ? handleText : text)(
               label,
               cx,
-              y,
+              origin,
               0,
               unit,
               handle ? colors : PAPER,
@@ -8865,18 +8868,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
             let label = ('+ ' + name).slice(0, 22), set = textSet(label, keepCase);
             while (label.length > 2 && left + peerEye + set.width * unit > W / 2 - hud.safeX) set = textSet(label = label.slice(0, -1), keepCase);
             if (label.length > 2) {
-              // text lifts glyphs one unit above handleText. Match the local
-              // name's ink while keeping the guest eye on its own baseline.
-              const peerY = ownTag.baseline - (labels[0].handle ? unit : 0);
               for (const [i, { ch, cell }] of set.letters.entries()) {
                 if (peerEye && i === 1) {
-                  drawEyeAvatar(flip(worldRect), left + cell * unit, ownTag.baseline, unit);
+                  drawEyeAvatar(flip(worldRect), left + cell * unit, nameY, unit);
                   left += peerEye;
                 }
                 const center = left + (cell + 2.5) * unit;
                 const ink = keepCase && i > 0 ? handleInk(peer.colors, i - 1) : PAPER;
-                text(ch, center + unit, peerY - unit, 0.000002, unit, INK, keepCase);
-                text(ch, center, peerY, 0, unit, ink, keepCase);
+                text(ch, center + unit, nameY - unit, 0.000002, unit, INK, keepCase);
+                text(ch, center, nameY, 0, unit, ink, keepCase);
               }
               left += set.width * unit + 4 * unit;
             }

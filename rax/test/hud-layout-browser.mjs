@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 import { smallWidth } from '../paint.mjs';
 import { guestViewHint } from '../hud.mjs';
@@ -63,6 +64,43 @@ try {
   await page.route('**/client.mjs*', r => r.fulfill({contentType:'application/javascript', body:probe}));
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/?invite&grain=0');
   await page.waitForFunction(() => window.frame);
+  // Check the pixels on the FF1 grid. The peer bounds include the gold eye
+  // and shadow, so comparing the two boxes alone misses a raised name.
+  const tv = await browser.newPage({viewport:{width:1280,height:720}});
+  tv.on('pageerror', e => errors.push(e.message));
+  await tv.route('**/client.mjs*', r => r.fulfill({contentType:'application/javascript', body:probe}));
+  await tv.goto('http://127.0.0.1:'+app.server.address().port+'/?console=ff1&grain=0');
+  await tv.waitForFunction(() => window.frame);
+  await tv.evaluate(() => document.documentElement.classList.remove('rax-boot'));
+  const player = {seat:0, handle:'jeffrey', owner:'player'};
+  const guest = {seat:-1, name:'nofo', guestView:true, owner:'guest'};
+  for (const self of [player, guest]) {
+    const {grid,hudRegions} = await tv.evaluate(extra => frame({stats:false, extra}), {
+      input:'pad', roomKey:'origin', seat:self.seat, self, members:[player,guest], battery:null,
+      ...(self === guest && {me:null,face:null,watchOnly:true,third:false,legend:false}),
+    });
+    assert.deepEqual(grid,{width:640,height:360});
+    const peer = hudRegions.find(r => r.id === 'peers');
+    const shot = PNG.sync.read(await tv.screenshot({clip:{x:0,y:676,width:256,height:44},
+      ...(process.env.RAX_HUD_CAPTURE && {path:process.env.RAX_HUD_CAPTURE+'-tv-'+self.owner+'.png'})}));
+    const rows = (ink, left, right) => {
+      const ys = [];
+      for (let y = 0; y < 22; y++) for (let x = left; x < right; x++)
+        if (shot.data.readUInt32BE(4*(2*y*shot.width+2*x)) >>> 8 === ink) ys.push(y);
+      assert(ys.length, 'missing TV ink ' + ink.toString(16));
+      return [Math.min(...ys),Math.max(...ys)];
+    };
+    const eye = self === guest ? 4 : peer.x + 9;
+    const name = self === guest ? 20 : eye + 15;
+    const [handleTop] = rows(0xc498ff, 0, 128);
+    const [guestTop] = rows(0xffffff, name, name + 23);
+    const [eyeTop, eyeBottom] = rows(0x251428, eye, eye + 13);
+    const [plusTop, plusBottom] = rows(0xffffff, peer.x, peer.x + 5);
+    assert.equal(handleTop, guestTop, 'both f ascenders share row zero');
+    assert.equal(eyeTop + eyeBottom, plusTop + plusBottom, 'eye centered on plus');
+    assert.equal(handleTop, 7, 'same name row from either seat');
+  }
+  await tv.close();
   for (const [width,height] of [[465,388],[320,520],[880,460],[392,300]]) {
     await page.setViewportSize({width,height});
     // The AC host can have a taller inset above the grid than below it.
