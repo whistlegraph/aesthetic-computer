@@ -12,7 +12,7 @@ import { PAINT_TILE, keyOf } from '../bowl-paint.mjs';
 
 const app = createRaxServer({prefix:'/rax', guests:true, listHandles:async () => []});
 const pages = [], held = [], errors = [], replies = [], patches = [], requests = [];
-let browser, watcher, hold = true, previews = 0, webp = 0, corrupt = false;
+let browser, watcher, hold = true, previews = 0, webp = 0, corrupt = false, decoder;
 try {
   await app.ready;
   app.server.removeListener('request', app.handle);
@@ -53,7 +53,9 @@ try {
   await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', {value:undefined}));
   // Count calls into the HTTP cache as well as trips to the server.
   page.on('request', request => {
-    if (request.url().includes('/bowl-paint/')) requests.push(request.url());
+    if (!request.url().includes('/bowl-paint/')) return;
+    requests.push(request.url());
+    if (request.url().endsWith('.webp')) decoder = request.resourceType();
   });
   page.on('pageerror', error => errors.push(error.message));
   page.on('websocket', socket => socket.on('framesent', ({payload}) => {
@@ -72,7 +74,7 @@ try {
 
   await page.goto('http://' + host + '?film&grain=0', {waitUntil:'domcontentloaded'});
   await page.waitForFunction(n => document.querySelector('#game')?.raxStats?.pigment === n, paint.tiles.size);
-  assert.deepEqual([previews, webp], [1, 1], 'the browser decoded a single WebP preview');
+  assert.deepEqual([previews, webp, decoder], [1, 1, 'image'], 'the browser loads one native WebP image');
   assert.equal(replies.length, 0, 'the full surface appears before any of the detail requests can finish');
   hold = false;
   for (const answer of held) void answer();

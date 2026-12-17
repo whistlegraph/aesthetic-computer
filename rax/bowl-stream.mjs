@@ -185,17 +185,28 @@ export function showPreview(paint, grid) {
   paint.generation++;
 }
 
-// Only this temporary grid goes through a browser colour conversion.
-// The exact tiles always decode directly into the shared pixel format.
-async function previewGrid(bytes) {
-  const bitmap = await createImageBitmap(new Blob([bytes], {type:'image/webp'}));
+// Decode on the browser's image path. The exact regions still use the
+// byte stream, so colour conversion only ever touches the soft preview.
+async function previewGrid(url, signal) {
+  signal.throwIfAborted();
+  const image = new Image();
+  image.crossOrigin = 'anonymous';
+  image.fetchPriority = 'high';
+  const abort = () => image.removeAttribute('src');
+  const timer = setTimeout(abort, 3000);
+  signal.addEventListener('abort', abort, {once:true});
   try {
-    if (bitmap.width !== width || bitmap.height !== width) throw Error('Invalid paint preview');
+    image.src = url;
+    await image.decode();
+    if (image.naturalWidth !== width || image.naturalHeight !== width) throw Error('Invalid paint preview');
     const canvas = new OffscreenCanvas(width, width);
     const context = canvas.getContext('2d');
-    context.drawImage(bitmap, 0, 0);
+    context.drawImage(image, 0, 0);
     return context.getImageData(0, 0, width, width).data;
-  } finally { bitmap.close(); }
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
 }
 
 // Remember the old colours only for display. An incoming stroke, local
@@ -274,10 +285,9 @@ async function readPart(url, limit, signal, decode, idle) {
 
 async function loadPreview(url, revision, signal) {
   const path = 'preview/' + revision;
-  if (globalThis.createImageBitmap && globalThis.OffscreenCanvas) {
+  if (globalThis.Image?.prototype.decode && globalThis.OffscreenCanvas) {
     try {
-      const bytes = await download(new URL(path + '.webp', url), PREVIEW_BYTES, signal, false, 3000);
-      return await previewGrid(bytes);
+      return await previewGrid(new URL(path + '.webp', url), signal);
     } catch { /* No native encoder or decoder. Use the raw grid. */ }
   }
   return readPart(new URL(path, url), PREVIEW_BYTES, signal, data => {
