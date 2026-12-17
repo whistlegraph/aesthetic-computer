@@ -12367,9 +12367,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (guestHintMesh?.key !== key) {
         const spans = hintSpans(guestHint, 0xffdf45);
         guestHintMesh = { key, mesh: model(({ rect, small, text }) => {
-          const paint = flip(rect), width = smallSpanWidth(spans, u) + 8 * u;
-          paint(-Math.round(width / 2), y - 12 * u, .000005, width, 15 * u, 0x180c2e);
-          drawSpans({ rect: paint, text, small }, spans, 0, y, u, { tiny: true, shadow: INK });
+          drawSpans({ rect: flip(rect), text, small }, spans, 0, y, u, { tiny: true, shadow: INK });
         }) };
       }
       hudOverlay('guest-view', guestHintMesh.mesh, W, H, false, { avoid: nameBounds });
