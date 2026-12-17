@@ -293,6 +293,11 @@ Space or A rises. C, Shift, Left Ctrl or B dives. On touch, hold to swim and
 drag to steer. Swim forward through the ring within four seconds or you
 respawn. Inside, you can float until you swim back out through the same ring.
 
+Tap **Gib T**, press F or E, or use controller X to preview your death frame
+on a shirt. Tap the picture to enlarge it. On a controller, choose a size
+with D-pad left or right, then press A for a checkout QR code. B or Escape
+returns to swimming. Only Checkout uploads the frame.
+
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |

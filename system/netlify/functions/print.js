@@ -307,6 +307,9 @@ export async function handler(event, context) {
 
       // Handle the `checkout.session.completed` webhook.
       if (hookEvent.type === "checkout.session.completed") {
+        // This account sends other products to this endpoint too.
+        const meta = hookEvent.data.object.metadata;
+        if (meta?.type === "rax-gib-t" || meta?.productType === "mug") return respond(200, { received: true });
         const checkoutMode = hookEvent.data.object.mode;
         const metadataType = hookEvent.data.object.metadata?.type;
 

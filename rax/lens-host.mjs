@@ -1723,6 +1723,9 @@ export async function createSplitDisplay(layout, options) {
     const height = raster?.displayH ?? Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 4 || (views.length === 3 && i > 0) ? 2 : 1)));
     const width = raster?.displayW ?? Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
     if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
+    composite(context,views,ready,width,height,now);
+  }
+  function composite(target,views,ready,width,height,now) {
     const textures = [0,1,2,3].map(i => views[i]?.image ? views[i] : ready);
     const bindings = [...textures.map(t => t.image), ...textures.map(t => t.hud)];
     if (bindings.some((tex,i) => tex !== bound[i])) {
@@ -1735,7 +1738,7 @@ export async function createSplitDisplay(layout, options) {
     device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, .5, views.length,
       reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI), ...[0,1,2].map(i => Number(!!views[i]?.image)), Number(!!views[3]?.image), 0, 0, 0]));
     const encoder = device.createCommandEncoder();
-    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(),
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target.getCurrentTexture().createView(),
       loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });
     pass.setPipeline(pipe); pass.setBindGroup(0, group); pass.draw(3); pass.end();
     device.queue.submit([encoder.finish()]);
@@ -1746,6 +1749,17 @@ export async function createSplitDisplay(layout, options) {
     host.canvas = canvas;
     const camera = { image: null };
     cameras[index] = camera;
+    // The layout canvas is transparent on FF1. Composite just this seat
+    // into a fresh surface so another player's view never ends up in a print.
+    host.captureFrame = () => {
+      const copy = document.createElement('canvas');
+      copy.width = camera.image.width;
+      copy.height = camera.image.height;
+      const target = copy.getContext('webgpu');
+      target.configure({ device, format, alphaMode:'opaque' });
+      composite(target,[camera],camera,copy.width,copy.height,performance.now());
+      return copy;
+    };
     const present = host.present.bind(host);
     host.present = (frame) => {
       if (cameras[index] !== camera) return;

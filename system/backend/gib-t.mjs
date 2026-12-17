@@ -1,0 +1,213 @@
+// One entry to Midlife can upload one frame. Checkout and print files use
+// different capabilities. Neither goes into the public +prints collection.
+import { createHash } from 'node:crypto';
+import sharp from 'sharp';
+import { gibT, placement, proof, shirt } from '../../rax/gib-t-product.mjs';
+import { connect } from './database.mjs';
+
+export const origin = 'https://aesthetic.computer/api/gib-t';
+export const productType = 'rax-gib-t';
+export const day = 86400_000;
+export const frameId = data => createHash('sha256').update(data).digest('hex');
+export const sizes = Object.keys(gibT.variants);
+export const stripeURL = url => typeof url === 'string' &&
+  /^https:\/\/(?:pay\.aesthetic\.computer|checkout\.stripe\.com)\//.test(url);
+export const maxBytes = 12 * 1024 * 1024;
+const name = size => 'Gib T · Rax · Black / ' + size;
+const artURL = id => origin + '/frame/' + id + '.png';
+
+let index;
+export async function frames() {
+  const { db } = await connect();
+  const collection = db.collection('rax-gib-t');
+  index ??= collection.createIndex({ expiresAt:1 }, { expireAfterSeconds:0 }).catch(err => {
+    index = null;
+    throw err;
+  });
+  await index;
+  return collection;
+}
+
+export async function printFiles(bytes) {
+  if (bytes.length > maxBytes || bytes.length < 33 ||
+      bytes.toString('hex',0,8) !== '89504e470d0a1a0a') throw Error('Invalid PNG');
+  const input = sharp(bytes, { limitInputPixels:2048*2048, failOn:'warning' });
+  const { format, width, height, pages } = await input.metadata();
+  if (format !== 'png' || pages > 1 || width < 48 || height < 48 ||
+      width > 2048 || height > 2048 || Math.max(width,height) > 5*Math.min(width,height)) throw Error('Invalid frame');
+  const p = placement(width,height);
+  // Preserve Rax pixels and the entire field of view. Strip uploaded metadata.
+  const frame = await input.flatten({background:'#000'}).resize(p.width,p.height,
+    { fit:'fill', kernel:'nearest' }).ensureAlpha()
+    .extend({ left:p.left, top:p.top, right:gibT.width-p.width-p.left,
+      bottom:gibT.height-p.height-p.top, background:'#00000000' })
+    .png().toBuffer();
+  const preview = await sharp(Buffer.from(shirt)).composite([{
+    input:await sharp(frame).resize(proof.width,proof.height).png().toBuffer(),
+    top:proof.top, left:proof.left,
+  }]).png().toBuffer();
+  return { frame, preview };
+}
+
+export function checkoutParams(id, size) {
+  if (!sizes.includes(size)) throw Error('Unknown size');
+  return {
+    mode:'payment', payment_method_types:['card'],
+    line_items:[{ quantity:1, price_data:{
+      currency:'usd', unit_amount:gibT.cents, tax_behavior:'exclusive',
+      product_data:{ name:name(size), images:[origin+'/preview/'+id+'.png'],
+        description:'Your Rax death frame on a Bella + Canvas 3001. Printed by Printful. US shipping included.',
+        tax_code:'txcd_30011000' },
+    }}],
+    metadata:{ type:productType, frame:id, size },
+    shipping_address_collection:{ allowed_countries:['US'] },
+    automatic_tax:{ enabled:true },
+    success_url:origin+'/thanks', cancel_url:origin+'/back',
+  };
+}
+
+// Bind the amount, artwork and size to the server-created Checkout Session.
+// A browser redirect has no authority to place an order.
+export async function beginCheckout({ store, stripe, grant, size, bytes, now = Date.now() }) {
+  const id = frameId(grant), hash = frameId(bytes);
+  const projection = { hash:1, checkout:1 };
+  let saved = await store.findOne({ _id:id }, { projection });
+  if (!saved) {
+    let files;
+    try { files = await printFiles(bytes); }
+    catch { return { status:400, error:'That frame could not be printed.' }; }
+    const doc = { _id:id, hash, ...files, expiresAt:new Date(now + 5*day) };
+    try { await store.insertOne(doc); saved = doc; }
+    catch (e) {
+      if (e.code !== 11000) throw e;
+      saved = await store.findOne({ _id:id }, { projection });
+    }
+  }
+  if (saved?.hash !== hash) return { status:409, error:'This life already has a different frame.' };
+  const previous = saved.checkout?.[size];
+  if (!previous) {
+    const session = await stripe.checkout.sessions.create(checkoutParams(id,size),
+      { idempotencyKey:productType+':'+id+':'+size });
+    if (!stripeURL(session.url)) throw Error('Checkout unavailable');
+    const updated = await store.updateOne({ _id:id, hash, ['checkout.'+size]:{ $exists:false } }, { $set:{
+      ['checkout.'+size]:{ id:session.id, url:session.url, expires:session.expires_at*1000, cents:gibT.cents },
+    }});
+    if (!updated.matchedCount && !await store.findOne({ _id:id, ['checkout.'+size+'.id']:session.id },
+        { projection:{ _id:1 } })) throw Error('Frame unavailable');
+  } else if (previous.expires <= now || previous.state || previous.cents !== gibT.cents) {
+    return { status:409, error:'Checkout closed for this size.' };
+  }
+  return { url:origin+'/pay/'+grant+'/'+size };
+}
+
+export function printfulOrder(session) {
+  const { size, frame } = session.metadata;
+  const shipping = session.collected_information?.shipping_details ?? session.shipping_details;
+  const a = shipping?.address;
+  if (!sizes.includes(size) || !/^[a-f0-9]{64}$/.test(frame) || !shipping?.name ||
+      a?.country !== 'US' || !a.line1 || !a.city || !a.state || !a.postal_code) throw Error('Missing order details');
+  const recipient = { name:shipping.name, address1:a.line1, city:a.city,
+    state_code:a.state, country_code:a.country, zip:a.postal_code,
+    email:session.customer_details?.email };
+  if (a.line2) recipient.address2 = a.line2;
+  return {
+    external_id:session.payment_intent, recipient,
+    items:[{ variant_id:gibT.variants[size], quantity:1, name:name(size),
+      files:[{ type:'default', url:artURL(frame), position:{
+        area_width:gibT.width, area_height:gibT.height, width:gibT.width, height:gibT.height, top:0, left:0,
+      }}],
+    }],
+  };
+}
+
+export function printfulClient(token, request = fetch) {
+  return async (path, data) => {
+    if (!token) throw Error('Printful unavailable');
+    const response = await request('https://api.printful.com/orders'+path, {
+      method:data ? 'POST' : 'GET', signal:AbortSignal.timeout(12000),
+      headers:{ Authorization:'Bearer '+token, 'Content-Type':'application/json' },
+      ...(data && { body:JSON.stringify(data) }),
+    });
+    const body = await response.json();
+    if (!data && response.status === 404 && body.code === 404) return null;
+    if (!response.ok || !body.result?.id) {
+      // A timeout or provider outage is not a definite rejection.
+      throw Object.assign(Error('Printful declined or unavailable'), {
+        rejected:response.status === 400 && body.code === 400,
+      });
+    }
+    return body.result;
+  };
+}
+
+async function submitOrder(order, printful) {
+  // Printful's unique external_id survives a lost HTTP response or a crash
+  // between accepting an order and recording the result in Mongo.
+  const find = () => printful('/@'+order.external_id);
+  let placed = await find();
+  if (!placed) {
+    try { placed = await printful('?confirm=true',order); }
+    catch (error) {
+      if (!error.rejected) throw error;
+      placed = await find();
+      if (!placed) return null;
+    }
+  }
+  if (placed.external_id !== order.external_id ||
+      !['pending','inprocess','partial','fulfilled','onhold'].includes(placed.status)) {
+    throw Error('Printful confirmation pending');
+  }
+  return placed;
+}
+
+export async function fulfillGibT(session, { store, stripe, printful, live, now = Date.now() }) {
+  const m = session?.metadata;
+  if (m?.type !== productType || session.payment_status !== 'paid') return 'ignored';
+  if (session.mode !== 'payment' || session.livemode !== live || session.currency !== 'usd' ||
+      !sizes.includes(m.size) || !/^[a-f0-9]{64}$/.test(m.frame) ||
+      typeof session.id !== 'string' || !session.id.startsWith('cs_') ||
+      !/^pi_[a-zA-Z0-9]{1,29}$/.test(session.payment_intent)) throw Error('Invalid payment');
+  const key = 'checkout.'+m.size;
+  const ref = { _id:m.frame, [key+'.id']:session.id, [key+'.cents']:session.amount_subtotal };
+  const doc = await store.findOne(ref, { projection:{ checkout:1 } });
+  const bill = doc?.checkout?.[m.size];
+  if (!bill || !Number.isSafeInteger(session.amount_subtotal) || !Number.isSafeInteger(session.amount_total) || session.amount_total < bill.cents) throw Error('No matching checkout');
+  if (bill.state === 'ordered' || bill.state === 'refunded') return bill.state;
+  // Only one webhook delivery owns fulfillment. An abandoned lease can be
+  // recovered by the next signed retry, even after a process restart.
+  const claim = await store.updateOne({ ...ref,
+    [key+'.state']:{ $nin:['ordered','refunded'] },
+    $or:[{ [key+'.lease']:{ $exists:false } }, { [key+'.lease']:{ $lte:now } }],
+  }, { $set:{ [key+'.lease']:now + 90_000, expiresAt:new Date(now + 30*day) } });
+  if (!claim.modifiedCount) throw Error('Already processing');
+  try {
+    // Test sessions exercise the integration with fakes and must never buy a shirt.
+    if (!live) throw Error('Live payment required');
+    const order = printfulOrder(session);
+    let placed = null;
+    if (bill.state !== 'refunding') placed = await submitOrder(order,printful);
+    if (!placed) {
+      await store.updateOne(ref, { $set:{ [key+'.state']:'refunding' } });
+      await stripe.refunds.create({ payment_intent:session.payment_intent },
+        { idempotencyKey:productType+':refund:'+session.payment_intent });
+    }
+    const state = placed ? 'ordered' : 'refunded';
+    await store.updateOne(ref, { $set:{
+      [key+'.state']:state, [key+'.printful']:placed?.id ?? null,
+    }, $unset:{ [key+'.url']:'', [key+'.lease']:'' } });
+    return state;
+  } catch (error) {
+    await store.updateOne(ref, { $unset:{ [key+'.lease']:'' } });
+    throw error;
+  }
+}
+
+// Called only after the existing print webhook has verified Stripe's signature.
+export async function paidGibT(event, stripe) {
+  if (event.type !== 'checkout.session.completed' || event.data.object.payment_status !== 'paid') return;
+  const live = process.env.NODE_ENV === 'production' && process.env.CONTEXT !== 'dev';
+  if (!live || !event.livemode) return;
+  await fulfillGibT(event.data.object, {
+    live, stripe, store:await frames(), printful:printfulClient(process.env.PRINTFUL_API_TOKEN),
+  });
+}

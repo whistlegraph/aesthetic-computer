@@ -176,6 +176,7 @@ export async function handler(event) {
   }
 
   if (hookEvent.type === "checkout.session.completed") {
+    if (hookEvent.data.object.metadata?.type !== "blank") return respond(200, { received: true });
     const session = await stripe.checkout.sessions.retrieve(
       hookEvent.data.object.id,
       { expand: ["line_items", "shipping_details", "customer_details"] },

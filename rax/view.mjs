@@ -1,5 +1,5 @@
 import { pullSeconds, pullPose } from './midlife.mjs';
-import { drawMidlife } from './midlife-view.mjs';
+import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { makeGuestTitle, titleLayout } from './guest-title.mjs';
 import { guestShot, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
@@ -774,6 +774,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: DYE_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const gib = gibDisplay(textures);
   const shirtKey = keyOf('fn:shirtqr:225');
   // Jeffrey's Butterfly Cosplayer drawing, from pop/hellsine/assets/whistlegraph-butterfly.png.
   const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', import.meta.url));
@@ -5052,6 +5053,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // sinking, look down from above the spawn the room will give it.
     const crossing = ship && !blueprint && !xr && !orbit && !replaying && !camera &&
       !third && seat >= 0 && backend !== 'canvas2d' && me;
+    if (gib.frame && (gib.frame.seat !== seat || gib.frame.life !== me?.life ||
+        gib.frame.room !== roomKey || (!me.midlife && !me.seaTicks))) gib.clear();
     const rawSink = crossing && !me.midlife ? sinkPhase(me) : 0;
     const returning = crossing && me.reborn && me.skyEntry;
     // Keep the wake moving even while the saved water frame dissolves.
@@ -5336,7 +5339,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.frame();
       host.resident?.begin();
       const swimmer = pull ? pullPose(depth,seaTime+pullSeconds) : depth;
-      drawMidlife(projector, swimmer || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches, me);
+      drawMidlife(projector, swimmer || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches, me, gib.frame);
       if (lensNow) Object.assign(lensNow, {
         sx:projector.sx, sy:projector.sy, water:0, dof:0, blur:null,
         flow:0, spray:null, crossing:depth ? 0 : seaMix,
@@ -12549,6 +12552,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else if (host.present({ blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
+    // The ocean hold is the last complete view of this life, before the
+    // ring fades in. Other cameras have no dissolve, so take the final dive.
+    if (!gib.frame && ship && seat >= 0 && me?.alive && !xr && !replaying && !camera &&
+        (saveSea && rawSink || !crossing && sinkPhase(me) >= .9)) {
+      gib.capture(() => host.captureFrame?.() ?? canvas, seat, me.life, roomKey);
+    }
     const presentMs = performance.now() - presentAt;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
@@ -12712,6 +12721,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         bang: lensNow?.bang || null,
         radio: radioLook };
     },
+    gib,
     replayTargets() { return gore.cameraTargets(); },
     // Fill the static scene on the first world draw after a death.
     keepDeathScenery(weather) { return (deathScenery = { parts: [], pictures: textures.stillPictures(), sky: sky.slice(), weather: weather && { ...weather } }); },

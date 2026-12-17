@@ -186,6 +186,9 @@
     import machine_discovery
     tls /etc/caddy/origin-cert.pem /etc/caddy/origin-key.pem
     import lith_access_log
+    # Gib T print, preview and checkout URLs grant temporary access.
+    @gibLinks path /api/gib-t/* /.netlify/functions/gib-t/*
+    log_skip @gibLinks
     # --- Global performance headers ---
     # Code modules change every deploy — short TTL so rollouts are visible fast.
     # (lib/disk .mjs are STATIC sub-imports without the ?v= cache-bust boot.mjs
@@ -230,6 +233,7 @@
     # slivers from all over the program (2026-12-02, "raxradio keeps switching
     # tracks rly fast").
     @cacheable {
+        not path /api/gib-t/* /.netlify/functions/gib-t/*
         path *.woff2 *.woff *.ttf *.png *.jpg *.jpeg *.svg *.gif *.webp *.ico *.mp3 *.wav *.mp4 *.json
         not path_regexp ^(/(rax|dool))?/(rax-radio|ac-radio|kpbj|r8dio)[.]mp3$
     }

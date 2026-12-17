@@ -26,6 +26,15 @@ A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl
 
 Clearing the bowl’s outer rail speeds up your heartbeat. In first person the edges pulse red as you sink, flash once at flatline, then pulse cyan as you drop back in. Turn on Reduce Motion on your device to keep the sound without the pulses or flash.
 
+**Gib T** captures your last ocean view before Midlife, including the HUD.
+Swim through the ring and press F, controller X or tap Gib T. The frame stays
+on your device until checkout. The signed Stripe completion at `/api/mug`
+sends the paid shirt to Printful. Unpaid files expire after five days and
+paid files after 30 days. Rax and Lith share `RAX_GIB_T_SECRET` or derive a
+key from `RAX_BUILDER_TOKEN`. Run `node --test system/tests/gib-t.test.mjs`
+and `node rax/test/gib-t-browser.mjs` from the repository root to check
+checkout and gameplay without placing an order.
+
 Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs` to publish a revision under the original KidLisp code as a child. The bowl keeps the original tag and renders the checked-in shape.
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)

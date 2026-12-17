@@ -519,6 +519,17 @@ export async function handler(event, context) {
       }
 
       if (hookEvent.type === "checkout.session.completed") {
+        if (hookEvent.data.object.metadata?.type === "rax-gib-t") {
+          try {
+            const { paidGibT } = await import("../../backend/gib-t.mjs");
+            await paidGibT(hookEvent, stripe);
+            return respond(200, { received: true });
+          } catch {
+            console.error("Gib T fulfillment pending");
+            return respond(503, { error: "Fulfillment pending" });
+          }
+        }
+        if (hookEvent.data.object.metadata?.productType !== "mug") return respond(200, { received: true });
         const session = await stripe.checkout.sessions.retrieve(
           hookEvent.data.object.id,
           { expand: ["line_items", "shipping_details", "customer_details"] },

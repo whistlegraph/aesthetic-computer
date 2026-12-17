@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import sharp from 'sharp';
+import Stripe from 'stripe';
+import { gibT, placement } from '../../rax/gib-t-product.mjs';
+import { gibTKey, issueGibT, readGibT } from '../../rax/gib-t-ticket.mjs';
+import { createGibTHandler } from '../netlify/functions/gib-t.mjs';
+import { checkoutParams, frameId, fulfillGibT, origin, printFiles, printfulClient, printfulOrder,
+  productType, stripeURL } from '../backend/gib-t.mjs';
+
+const key = randomBytes(32);
+const swimmer = { drowned:true, midlife:{phase:'hall'}, life:3 };
+const png = (width,height,color='#dce022')=>sharp({ create:{width,height,channels:3,background:color} }).png().toBuffer();
+const id = 'c'.repeat(64);
+const stripeLink = 'https://pay.aesthetic.computer/c/pay/cs_test_example';
+const shipping = {name:'Test',address:{line1:'Street',line2:'Unit',city:'City',state:'CA',country:'US',postal_code:'94102'}};
+const session = {
+  id:'cs_example',payment_status:'paid',mode:'payment',livemode:true,amount_subtotal:gibT.cents,
+  amount_total:gibT.cents+246, currency:'usd', payment_intent:'pi_example',
+  metadata:{type:productType,size:'M',frame:id}, collected_information:{shipping_details:shipping},
+  customer_details:{email:'example@example.invalid'},
+};
+
+// A single frame with conditional writes. No database or payment credentials.
+function fixture(record = { _id:id, checkout:{ M:{id:session.id,cents:gibT.cents} } }) {
+  function match(filter) {
+    if (!record) return false;
+    return Object.entries(filter).every(([field,condition])=>{
+      if (field === '$or') return condition.some(match);
+      const value = field.split('.').reduce((node,k)=>node?.[k],record);
+      if (typeof condition !== 'object') return value === condition;
+      if ('$exists' in condition) return (value !== undefined) === condition.$exists;
+      if ('$nin' in condition) return !condition.$nin.includes(value);
+      if ('$gt' in condition) return value > condition.$gt;
+      if ('$lte' in condition) return value <= condition.$lte;
+      throw Error('Unknown condition');
+    });
+  }
+  const store = {
+    async insertOne(doc) { assert.equal(record,null); record=doc; },
+    async findOne(filter) { return match(filter) ? structuredClone(record) : null; },
+    async updateOne(filter,update) {
+      if (!match(filter)) return {matchedCount:0,modifiedCount:0};
+      for (const [op,edits] of Object.entries(update)) for(const [key,value] of Object.entries(edits)) {
+        const parts=key.split('.'), prop=parts.pop();
+        const target=parts.reduce((obj,k)=>obj[k]??={},record);
+        if(op==='$set') target[prop]=value;
+        else if(op==='$unset') delete target[prop];
+        else throw Error(op);
+      }
+      return {matchedCount:1,modifiedCount:1};
+    },
+  };
+  const calls=[];
+  const stripe = {
+    checkout:{sessions:{create:async (params,opts)=>{
+      calls.push({params,opts});
+      return {id:session.id,url:stripeLink,expires_at:Math.floor(Date.now()/1000)+86400};
+    }}},
+    refunds:{create:async (payment,opts)=>calls.push({payment,opts})},
+  };
+  const printful=async (path,data)=>{
+    calls.push({path,data});
+    return data ? {id:91,external_id:data.external_id,status:'pending'} : null;
+  };
+  return {store, stripe, printful, live:true, calls};
+}
+
+test('a ticket is private to one Midlife visit and expires',()=>{
+  const member={}, now=Date.now();
+  for(const phase of ['sink','pull','return',undefined]) {
+    assert.equal(issueGibT(member,{...swimmer,midlife:{phase}},key),null);
+  }
+  assert.equal(issueGibT(member,null,key),null);
+  assert.equal(issueGibT(member,swimmer,undefined),null);
+  const ticket=issueGibT(member,swimmer,key,now), grant=readGibT(ticket,key);
+  assert.ok(grant);
+  assert.equal(readGibT(issueGibT(member,swimmer,key,now+5000),key),grant);
+  assert.notEqual(readGibT(issueGibT({},swimmer,key),key),grant);
+  assert.notEqual(readGibT(issueGibT(member,{...swimmer,life:4},key),key),grant);
+  assert.equal(readGibT(ticket,key,now+600000),null);
+  assert.equal(readGibT(ticket,randomBytes(32)),null);
+  assert.equal(readGibT(ticket+'.',key),null);
+  assert.equal(readGibT('x'+ticket.slice(1),key),null);
+  assert.equal(gibTKey({}),undefined);
+  assert.notEqual(gibTKey({RAX_BUILDER_TOKEN:'test'}),'test');
+});
+
+test('print file preserves all four corners and pads transparently, landscape and portrait',async()=>{
+  for (const [w,h] of [[160,90],[90,160],[96,96]]) {
+    const data=Buffer.alloc(w*h*3,37);
+    const corners=[[0,0],[w-1,0],[0,h-1],[w-1,h-1]];
+    corners.forEach(([x,y],i)=>data[(y*w+x)*3]=90+30*i);
+    const bytes=await sharp(data,{raw:{width:w,height:h,channels:3}}).png().toBuffer();
+    const {frame,preview}=await printFiles(bytes);
+    const p=placement(w,h);
+    const {data:out,info}=await sharp(frame).raw().toBuffer({resolveWithObject:true});
+    assert.deepEqual([info.width,info.height,info.channels],[1800,2400,4]);
+    assert.equal(out[3],0);
+    corners.forEach(([x,y],i)=>{
+      const at=4*((p.top+(y?p.height-1:0))*info.width+p.left+(x?p.width-1:0));
+      assert.equal(out[at],90+30*i);
+      assert.equal(out[at+3],255);
+    });
+    assert.equal((await sharp(preview).metadata()).width,480);
+  }
+  for (const input of [Buffer.from('<svg/>'),await png(12,12),await png(2049,500)]) {
+    await assert.rejects(()=>printFiles(input));
+  }
+});
+
+test('checkout accepts only a valid ticket and binds a single frame to the chosen size',async()=>{
+  const {store,stripe,calls}=fixture(null);
+  const handler=createGibTHandler({stripe,key,collection:async()=>store});
+  const ticket=issueGibT({},swimmer,key);
+  const post={httpMethod:'POST',path:'/api/gib-t/M',headers:{'content-type':'image/png',authorization:'Bearer '+ticket},rawBody:await png(160,90)};
+  assert.equal((await handler({...post,headers:{}})).statusCode,403);
+  assert.equal((await handler({...post,path:'/api/gib-t/__proto__'})).statusCode,400);
+  assert.equal((await handler({...post,rawBody:Buffer.from('not an image')})).statusCode,400);
+  assert.equal(calls.length,0);
+  const first=await handler(post), again=await handler(post);
+  assert.equal(first.statusCode,200);
+  assert.deepEqual(first,again);
+  assert.equal(calls.length,1);
+  assert.equal((await handler({...post,rawBody:await png(160,90,'#000')})).statusCode,409);
+  const {params,opts}=calls[0];
+  assert.equal(params.line_items[0].price_data.unit_amount,gibT.cents);
+  assert.equal(params.line_items[0].quantity,1);
+  assert.deepEqual(params.shipping_address_collection.allowed_countries,['US']);
+  assert.deepEqual(params.payment_method_types,['card']);
+  assert.ok(params.automatic_tax.enabled);
+  assert.equal(params.metadata.frame,frameId(readGibT(ticket,key)));
+  assert.ok(opts.idempotencyKey.includes(params.metadata.frame));
+  const get=url=>handler({httpMethod:'GET',path:new URL(url).pathname});
+  const redirect=await get(JSON.parse(first.body).url);
+  assert.equal(redirect.statusCode,303);
+  assert.equal(redirect.headers.Location,stripeLink);
+  assert.equal(stripeURL('https://pay.aesthetic.computer.example/'),false);
+  assert.equal(stripeURL('https://checkout.stripe.com/c/pay/test'),true);
+  const preview=await get(params.line_items[0].price_data.product_data.images[0]);
+  assert.equal(preview.statusCode,200);
+  assert.equal(preview.headers['Content-Type'],'image/png');
+  const paid={...session,metadata:params.metadata};
+  const art=await get(printfulOrder(paid).items[0].files[0].url);
+  assert.equal(art.statusCode,200);
+  assert.equal(art.isBase64Encoded,true);
+  assert.equal((await sharp(Buffer.from(art.body,'base64')).metadata()).height,2400);
+  assert.equal((await get(origin+'/frame/'+id+'.png')).statusCode,404);
+  assert.throws(()=>checkoutParams(id,'Invalid'));
+});
+
+test('only the matching paid live order can reach Printful',async()=>{
+  const service=fixture();
+  for (const override of [{payment_status:'unpaid'},{metadata:{type:'mug'}}]) {
+    assert.equal(await fulfillGibT({...session,...override},service),'ignored');
+  }
+  for (const override of [{amount_subtotal:1},{currency:'eur'},{id:'cs_other'},{livemode:false},
+      {metadata:{...session.metadata,size:'XL'}},{payment_intent:'pi_!'}]) {
+    await assert.rejects(()=>fulfillGibT({...session,...override},service));
+  }
+  assert.equal(service.calls.length,0);
+  assert.equal(await fulfillGibT(session,service),'ordered');
+  assert.equal(await fulfillGibT(session,service),'ordered');
+  assert.equal(service.calls.length,2);
+  const {path,data}=service.calls[1];
+  assert.equal(path,'?confirm=true');
+  assert.equal(data.external_id,session.payment_intent);
+  assert.equal(data.recipient.address2,'Unit');
+  const [item]=data.items;
+  assert.equal(item.quantity,1);
+  assert.equal(item.variant_id,4017);
+  assert.equal(item.files[0].type,'default');
+  assert.equal(item.files[0].url,origin+'/frame/'+id+'.png');
+  assert.deepEqual(printfulOrder({...session,collected_information:null,shipping_details:shipping}),data);
+});
+
+test('a lost confirmation is reconciled by external ID without resubmission or refund',async()=>{
+  const service=fixture();
+  let accepted=false;
+  service.printful=async(path,data)=>{
+    if (accepted) { assert.equal(path,'/@pi_example'); return {id:88,status:'pending',external_id:'pi_example'}; }
+    if (data) { accepted=true; throw Error('timeout'); }
+    return null;
+  };
+  await assert.rejects(()=>fulfillGibT(session,service),/timeout/);
+  assert.equal(await fulfillGibT(session,service),'ordered');
+  assert.deepEqual(service.calls,[]);
+});
+
+test('parallel deliveries submit once and a definite rejection refunds once',async()=>{
+  const service=fixture();
+  service.printful=printfulClient('test',async(url,req)=>{
+    const status=req.method==='GET'?404:400;
+    if(status===400) service.calls.push('attempt');
+    return Response.json({code:status},{status});
+  });
+  const outcomes=await Promise.allSettled([fulfillGibT(session,service),fulfillGibT(session,service)]);
+  assert.ok(outcomes.some(r=>r.value==='refunded'));
+  assert.equal(await fulfillGibT(session,service),'refunded');
+  assert.equal(service.calls.length,2);
+  assert.equal(service.calls[0],'attempt');
+  assert.equal(service.calls[1].opts.idempotencyKey,'rax-gib-t:refund:pi_example');
+});
+
+test('the registered mug webhook verifies signatures and the sticker handler ignores shirts',async()=>{
+  const secret=randomBytes(24).toString('hex');
+  process.env.CONTEXT='dev';
+  process.env.STRIPE_API_TEST_PRIV_KEY='test_fixture';
+  process.env.STRIPE_ENDPOINT_DEV_SECRET=secret;
+  const stripe=new Stripe('test_fixture');
+  const body=JSON.stringify({type:'checkout.session.completed',livemode:false,data:{object:{...session,livemode:false}}});
+  const signature=stripe.webhooks.generateTestHeaderString({payload:body,secret});
+  const event={httpMethod:'POST',body,headers:{'stripe-signature':signature},queryStringParameters:{}};
+  for(const file of ['mug','print']){
+    const {handler}=await import('../netlify/functions/'+file+'.js');
+    assert.equal((await handler({...event,body:body+' '})).statusCode,400);
+    assert.equal((await handler(event)).statusCode,200);
+  }
+});

@@ -183,6 +183,8 @@ const MAX_ERROR_LOG = 500;
 const MAX_REQUEST_LOG = 1000;
 
 function recordCall(name, ms, status, path, method, error) {
+  // Gib T artwork and checkout paths contain temporary bearer links.
+  if (name === "gib-t") path = "/api/gib-t";
   if (!fnStats[name]) fnStats[name] = { calls: 0, errors: 0, totalMs: 0, lastCall: null, lastError: null };
   const s = fnStats[name];
   s.calls++;

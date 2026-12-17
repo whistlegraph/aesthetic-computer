@@ -1,3 +1,4 @@
+import { createGibShop } from './gib-t.mjs';
 import { warning as swimWarning } from './midlife.mjs';
 import { commentVoice } from './comment-voice.mjs';
 import { promptLayer, turnPaper } from './prompt-layer.mjs';
@@ -155,6 +156,9 @@ bootMark('view');
 const chalkTrail = new ChalkTrail();
 const canvas = view.canvas,
   keys = new Set();
+const gibShop = createGibShop({
+  canvas, send:message=>send(message), release:()=>releaseInput(), resume:()=>void capture(), useControls,
+});
 const query = new URLSearchParams(location.search);
 const consoleMode = query.has('console') ? query.get('console') !== '0' : (window.raxConsole ?? ff1Player);
 // 🏷️ A room is asked for the way AC asks for anything: a word after `~`
@@ -286,6 +290,7 @@ function leaveScreen() {
   return true;
 }
 window.addEventListener('keydown', e => {
+  if (gibShop.key(e)) return;
   if (!sheetOpen || inHeadset || (e.code !== 'Escape' && e.key !== 'Escape')) return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -3303,6 +3308,8 @@ function dropPicture(keepMotion = false) {
   camera.stop(Error('Left the recording room'));
   studioMonitor.setTape('');
   monitorAsked = false;
+  view.gib.clear();
+  gibShop.show(null);
   replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'xyz';
   history = [];
   player = null;
@@ -3716,6 +3723,7 @@ function connect(adopt = null) {
       ownPadColour = Number.isInteger(data.colour) ? data.colour : null;
     }
     if (data.type === 'scores' && Array.isArray(data.rows)) scoreRoster = data.rows; // 📋 everyone who has been in rax (scores.mjs)
+    if (data.type === 'gib-t') gibShop.ticket(data);
     if (data.type === 'deaths' && Number.isFinite(data.deaths)) deathCount = data.deaths; // ☠️ this handle's deaths in rax, from the database (deaths.mjs)
     if (data.type === 'braincells' && Number.isFinite(data.remaining)) {
       braincells = data.remaining;
@@ -5215,6 +5223,7 @@ const appHoldsMouse = /\bAestheticMac\b/.test(navigator.userAgent);
 
 document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
+  if (gibShop.open) return;
   // The sheet can request capture before the server tells us we are a guest.
   // Releasing it for the gold eye is not an Escape back to Prompt.
   if (guestInBowl()) {
@@ -7214,6 +7223,7 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = false; // (🦘 L3 is a jump now, below; the stick's rim is still the sprint)
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
+  if (gibShop.pad(gamepad)) gamepad = neutralPad();
   // The guest title owns the pad before world input, including held triggers.
   const titlePad = titleControls() && !xr && !film;
   if (titlePad) {
@@ -8357,7 +8367,7 @@ function step(now, xr) {
     if (player?.midlife) {
       // Only direct strokes count here. In particular, discard any tap path
       // or chalk trail still heading across the bowl.
-      const steering = !typing() && !dock && !xr && sheetOpen && !document.hidden && !radial.open && !deckOut();
+      const steering = !gibShop.open && !typing() && !dock && !xr && sheetOpen && !document.hidden && !radial.open && !deckOut();
       const rise = keys.has('Space') || gamepad.hold;
       const dive = shiftHeld || keys.has('ControlLeft') || keys.has('KeyC') || gamepad.backHeld;
       c.buttons = steering ? Number(rise) | (Number(dive) << 1) : 0;
@@ -9297,6 +9307,9 @@ function step(now, xr) {
   if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
   tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror, watching);
   view.render(scene);
+  const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !down && sheetOpen &&
+    !typing() && !dock && !radial.open && !deckOut() && !xr && !scene.camera && !scene.replaying;
+  gibShop.show(shopping ? view.gib.frame : null, controlMode());
   if (bootCover && ((connected && snapshot) || signal.shown)) {
     bootCover = false;
     requestAnimationFrame(()=>document.documentElement.classList.add('rax-ready'));

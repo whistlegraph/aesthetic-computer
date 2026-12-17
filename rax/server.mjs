@@ -70,6 +70,7 @@ import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds
 import { ASKS } from './ask-word.mjs';
 import { voiceLine, voiceRequested, VOICED } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
+import { gibTKey, issueGibT } from './gib-t-ticket.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
 import { createCommunalNotepat } from './communal-notepat.mjs';
 import { createKiosks } from './kiosks.mjs';
@@ -223,7 +224,7 @@ const assets = new Map([
     'dive', // 🤿 the cliff over deep water: its measurements and drawing
     'solids',
     'sky',
-    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return',
+    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product',
     'shadow',
     'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
     'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
@@ -356,6 +357,7 @@ export function createRaxServer({
   publishKidlisp = null,
   // ☠️ Where deaths are counted (deaths.mjs deathLedger): { count(handle, kind), read(handle) }. None given, none are.
   deaths = null,
+  gibKey = gibTKey(),
   diagnosticsEnabled = process.env.RAX_DIAGNOSTICS === '1',
   diagnosticWrite,
   debugClock = false,
@@ -3435,6 +3437,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           }
         }
         else send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'Spectators cannot build' });
+      }
+      if (data?.type === 'gib-t') {
+        const player = room.match.seats[member.seat]?.player;
+        const ticket = player?.life === data.life ? issueGibT(member, player, gibKey) : null;
+        send(ws, { type:'gib-t', life:player?.life, ticket });
+        return;
       }
       if (data?.type === 'chalk-clear' && member.seat >= 0) room.match.clearChalk(member.seat);
       if (data?.type === 'chalk-dust' && member.seat >= 0) {
