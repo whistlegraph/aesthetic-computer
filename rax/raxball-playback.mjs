@@ -27,7 +27,12 @@ export class BowlPlayback {
   // Pay back that time along the ball's actual path, at most 40% of its
   // speed. A fixed spatial blend can pull a hard shot back through a foot.
   flightAge(b, now, tick) {
-    const extra = this.lead && b.panels ? Math.max(0,this.lead.seconds-(now-this.lead.at)*.0004) : 0;
+    const lead=this.lead;
+    if (!lead || !b.panels) return ageOf(b,now,tick);
+    // requestAnimationFrame stamps the start of a frame. The kick may
+    // have arrived between that stamp and this draw, even in a batch.
+    if (now<lead.at) { now=lead.at; tick=lead.tick; }
+    const extra = Math.max(0,lead.seconds-(now-lead.at)*.0004);
     return Math.min(.25, ageOf(b,now,tick) + extra);
   }
 
@@ -40,23 +45,23 @@ export class BowlPlayback {
     const keep = h => h && tick-h.tick >= -2 && tick-h.tick < .6*HZ ? h : null;
     const {cue, bop, lastTouch} = b.panels;
     const shot = this.pending;
-    const echo = cue === 'kick' && shot && now < shot.echoUntil && lastTouch === shot.seat && seat === shot.seat;
+    const echo = cue === 'kick' && shot && now < shot.until && lastTouch === shot.seat && seat === shot.seat;
     const kick = cue !== 'kick' ? keep(old?.kick) : echo ? shot.hit : {tick,x:b.x,y:b.y,z:b.z};
     const target = bop ? {tick,target:bop.target} : keep(old?.bop);
     if (kick || target) b.contacts = {kick,bop:target};
     if (cue === 'kick') this.lead = null;
-    if (echo && now < shot.until) {
+    if (echo) {
       const seen = bowlAt(shot.source,ageOf(shot.source,now,tick));
       const age = ageOf(b,now,tick), here = bowlAt(b,age);
       const speed2 = here.vx**2+here.vz**2;
       const ahead = (seen.x-here.x)*here.vx + (seen.z-here.z)*here.vz;
       if (speed2 > 1 && ahead > 0 && here.vx*seen.vx+here.vz*seen.vz>0) {
-        this.lead = {at:now,seconds:Math.min(.18,.25-age,ahead/speed2)};
+        this.lead = {at:now,tick,seconds:Math.min(.18,.25-age,ahead/speed2)};
       }
     }
     // An ordered packet past the possible contact rules out a later echo.
     // A fresh strike by this seat must make its own sound.
-    if (shot && (cue === 'kick' || now >= shot.echoUntil || b.roomTick > shot.confirmBy)) this.pending = null;
+    if (shot && (cue === 'kick' || now >= shot.until || b.roomTick > shot.confirmBy)) this.pending = null;
     if (cue === 'kick' && lastTouch === seat) this.quietUntil = now + 85;
     return !echo;
   }
@@ -69,13 +74,14 @@ export class BowlPlayback {
     const age = this.flightAge(b,now,tick);
     const flight = bowlAt(b,age);
     if (!kickBall(flight,player,0,0,true)) return;
-    // A congested ball feed can be slower than movement pings. Let a
-    // newer room step reject a miss early, but allow for one lost packet.
-    const trip = Math.min(500,Math.max(250,rtt+90));
+    // A lost datagram can put the ordered copy well behind the ping.
+    // Hold the same preview through the sound's entire echo window.
+    // ageOf caps travel at 250 ms. A newer room step can reject a miss early.
+    const wait = Math.min(680,Math.max(430,rtt+270));
     const preview = Math.min(.15,Math.max(0,rtt/2000-.05));
     this.quietUntil = now + 110;
     this.pending = {
-      seat, until:now+trip, echoUntil:now+trip+180,
+      seat, until:now+wait,
       confirmBy:tick+4+Math.min(12,rtt*HZ/2000),
       hit:{tick,x:flight.x,y:flight.y,z:flight.z},
       source:{...flight, at:now, wash:(b.wash || 0)+age, preview},

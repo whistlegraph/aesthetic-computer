@@ -77,6 +77,30 @@ test('two-way delay slows a confirmed shot briefly without reversing it or keepi
   assert.ok(Math.abs(x-bowlAt(prior,6/HZ).x)<.001,'back on the room clock');
 });
 
+test('losing the fast kick holds the preview at the physics limit until the ordered echo', () => {
+  const view=new BowlPlayback(), b=sample({at:-175,roomTick:294});
+  view.receive(null,b,0,300,0);
+  const hit=view.touch(b,{...runner,vx:10},0,0,300,76);
+  const early=view.frame(b,0,300);
+  const cap=view.frame(b,250,315);
+  assert.equal(cap.x,bowlAt(hit,.25).x);
+  const stalled=view.frame(b,267,316);
+  assert.equal(stalled.x,cap.x,'no slide back to the pre-kick packet');
+  assert.equal(stalled.panels.lastTouch,null,'the preview cannot award possession');
+  assert.equal(view.touch(b,runner,0,267,316,76),undefined);
+  // The authoritative contact was one tick into the shot. The delayed
+  // copy arrives 278 ms after the client started moving the ball.
+  const echo=sample({...bowlAt(hit,1/HZ),at:78,roomTick:305},{cue:'kick',lastTouch:0});
+  assert.equal(view.receive(b,echo,278,317,0),false);
+  // An animation callback can carry the start time of a frame which
+  // began just before this packet was dispatched.
+  const shown=view.frame(echo,270,316);
+  assert.ok(shown.x>=stalled.x-.001);
+  assert.equal(shown.contacts.kick.tick,early.contacts.kick.tick);
+  assert.equal(shown.panels.lastTouch,0);
+  assert.equal(view.pending,null);
+});
+
 test('local misses ease back, stale balls hold, new phases and visits clear previews', () => {
   const view=new BowlPlayback(),b=sample();
   view.receive(null,b,0,300,0);
