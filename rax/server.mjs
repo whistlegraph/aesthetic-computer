@@ -3501,8 +3501,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (data?.type === 'gib-t') {
         const player = room.match.seats[member.seat]?.player;
-        const ticket = player?.life === data.life ? issueGibT(member, player, gibKey) : null;
-        send(ws, { type:'gib-t', life:data.life, ticket });
+        const ticket = player?.life === data.life ? issueGibT(member, player, gibKey, Date.now(), data.color) : null;
+        send(ws, { type:'gib-t', life:data.life, color:data.color, ticket });
         return;
       }
       if (data?.type === 'chalk-clear' && member.seat >= 0) room.match.clearChalk(member.seat);

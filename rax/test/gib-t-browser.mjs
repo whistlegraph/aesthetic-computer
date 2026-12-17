@@ -195,15 +195,38 @@ try {
   assert.match(await page.locator('#game').getAttribute('aria-label'),steam?/View your print/:air?/Drop through the floor/:/Swim back through the ring/);
   await delay(300);
   await shot('midlife');
+  if(ff1&&!steam) {
+    const selected=name=>page.waitForFunction(name=>document.querySelector('#gib-offer').getAttribute('aria-label').includes(name),name,{timeout:4500});
+    await selected('True Royal');
+    for(const name of ['Athletic Heather','Red','Black','Gaming pad','Desk mat','Holo sticker','Laptop sleeve','Mouse pad','Coaster','True Royal']) {
+      await press(15);
+      await selected(name);
+      if(name==='Gaming pad') {
+        await press(2);
+        await open();
+        assert.ok(await buy.isHidden());
+        await page.waitForFunction(()=>{
+          const image=document.querySelector('#gib-shop .frame').getBoundingClientRect();
+          const box=document.querySelector('#gib-shop .proof').getBoundingClientRect();
+          return box.height>0 && image.top>=box.top && image.bottom<=box.bottom;
+        });
+        await shot('pad');
+        await press(1);
+        await closed();
+      }
+    }
+    assert.equal(tickets,0);
+    assert.equal(posts.length,0);
+  }
   assert.ok(await page.locator('#steam-link').isHidden());
   assert.ok(await page.locator('#steam-switch').isHidden());
   if(label==='tv') {
     await page.setViewportSize({width:1920,height:1080});
     // 720p and 1080p both use the same 640-unit grid. Wait for the
     // renderer to present its new pixel pitch before measuring the HUD.
-    await page.waitForFunction(()=>document.querySelector('#gib-offer').clientHeight===132);
+    await page.waitForFunction(()=>document.querySelector('#gib-offer').clientHeight===240);
     await grid(640);
-    assert.equal((await offer.boundingBox()).height,132);
+    assert.equal((await offer.boundingBox()).height,240);
     await shot('hd-offer');
   }
   if(label==='web') {
@@ -241,9 +264,9 @@ try {
   const frozen=PNG.sync.read(Buffer.from(preview,'base64'));
   if(capture) writeFileSync(capture+'/'+label+'-print.png',Buffer.from(preview,'base64'));
   assert.equal(frozen.width,1800);
-  if (air) assert.equal(frozen.height,2250);
-  else if (split) assert.ok(Math.abs(frozen.height-2025)<=5);
-  else assert.ok(frozen.height>=1000 && frozen.height<1200);
+  assert.equal(frozen.height,1800);
+  assert.equal(frozen.data[3],0,'transparent corner');
+  assert.equal(frozen.data[(900*1800+900)*4+3],255,'solid center');
   assert.ok(frozen.data.some((v,i)=>i%4===2 && v>95),'the player camera supplied pixels');
   await page.keyboard.press('Escape');
   if(!steam) {
@@ -298,6 +321,7 @@ try {
     const qr=dialog.locator('.qr');
     await qr.waitFor({timeout:4500});
     verifyUpload();
+    assert.equal(record.color,'royal');
     assert.equal(sessions.length,0);
     if(label==='tv') {
       await page.setViewportSize({width:3840,height:2160});
@@ -322,6 +346,7 @@ try {
     const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
     await intercept(phone.context());
     await phone.goto(scan.status===0?scan.stdout.trim():phoneURL);
+    assert.match(await phone.locator('main').innerText(),/True Royal/);
     assert.equal(await phone.locator('input[type=radio]').count(),9);
     assert.ok(await phone.locator('img').evaluate(i=>i.complete&&i.naturalWidth===480));
     assert.ok(await phone.locator('img').evaluate((i,png)=>i.src.endsWith(png),record.preview.toString('base64')));
@@ -335,6 +360,7 @@ try {
     await phone.getByText('Stripe fixture').waitFor({timeout:7000});
     assert.equal(sessions.length,1);
     assert.equal(sessions[0].metadata.size,'2XL');
+    assert.equal(sessions[0].metadata.color,'royal');
     // Leave the phone on the checkout page while the TV resumes play.
     await page.bringToFront();
     const depth=swim().y;

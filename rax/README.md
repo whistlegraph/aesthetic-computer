@@ -39,14 +39,17 @@ to respawn. After any other death, move forward into the first hole.
 Drop through the hole in the floor to return. Miss the entrance to respawn
 as usual.
 
-**Gib T** renders a fresh print without the HUD. In water it keeps your
-camera’s aspect ratio within 1800 × 2250 pixels. On land it reconstructs the
-impact from the last pose, hit and flying parts at 1800 × 2250. Press F, E,
-controller X or tap Gib T to preview the shirt.
+**Gib T** makes a square 1800 × 1800 print without the HUD. Water shots
+use the center of your view. Land shots reconstruct the impact from your
+last pose, hit and flying parts. Halftone dots fade into the fabric.
+
+In the room, use left and right on the D-pad, keyboard or screen to change
+shirt color or preview gear. Only shirts can be ordered. Press F, E,
+controller X or tap the item to inspect it.
 The D-pad, left stick and arrows move focus. A, R3 or Enter selects. X, L3 or Z
 shows the print. B or Escape returns one level.
 
-On TV, **Send to phone** uploads the frame and shows a ten-minute QR code.
+On TV, **Show QR** uploads the frame and shows a ten-minute QR code.
 Scan it to choose the size on your phone. **Continue to Stripe** starts
 checkout. On the web, choose a size in the game. **Checkout** uploads the
 frame and opens Stripe. Only the signed paid webhook at `/api/mug` can send

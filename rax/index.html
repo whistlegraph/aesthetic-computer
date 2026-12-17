@@ -72,27 +72,27 @@
   #steam-link:is(:hover,:focus-visible), #steam-switch:is(:hover,:focus-visible) {
     outline:2px solid #eeff73; outline-offset:1px;
   }
-  #gib-offer, #gib-shop, #gib-shop :is(button,a,.qr) {
+  #gib-offer, .gib-arrow, #gib-shop, #gib-shop :is(button,a,.qr) {
     position:absolute; box-sizing:border-box; padding:0; margin:0; border:0;
     color:transparent; font-size:1px; background:transparent; touch-action:manipulation;
   }
-  #gib-offer, #gib-shop { position:fixed; z-index:5; max-width:none; max-height:none; overflow:hidden; }
+  #gib-offer, .gib-arrow, #gib-shop { position:fixed; z-index:5; max-width:none; max-height:none; overflow:hidden; }
   #gib-ink { position:fixed; z-index:4; pointer-events:none; }
   #gib-ink[hidden] { display:none; }
   #gib-shop::backdrop { background:transparent; }
   #gib-shop [hidden] { display:none !important; }
   html:root body #gib-shop { cursor:auto !important; }
-  html:root body #gib-shop :is(button,a,button *), html:root body #gib-offer { cursor:pointer !important; }
-  #gib-shop .proof { display:grid; place-items:center; container-type:size; width:0; height:0; background:radial-gradient(#caf8da,#60bdd0); overflow:hidden; }
+  html:root body #gib-shop :is(button,a,button *), html:root body :is(#gib-offer,.gib-arrow) { cursor:pointer !important; }
+  #gib-shop .proof { display:grid; place-items:center; container-type:size; width:0; height:0; background:radial-gradient(#f5ffde,#92d8d6); overflow:hidden; }
   #gib-shop .garment { position:relative; width:min(100cqw,100cqh); aspect-ratio:1; }
-  #gib-shop .zoom .garment { width:100%; height:100%; }
+  #gib-shop .zoom .garment { position:absolute; inset:0; aspect-ratio:auto; width:100%; height:100%; }
   #gib-shop svg { width:100%; height:100%; display:block; }
   #gib-shop .frame { position:absolute; }
   #gib-shop .zoom svg { visibility:hidden; }
   #gib-shop .zoom .frame { inset:0 !important; width:100% !important; height:100% !important; object-fit:contain; background:#031523; }
-  #gib-shop :focus-visible, #gib-offer:focus-visible { outline:var(--gib-dot) solid #ffdf90; outline-offset:0; }
+  #gib-shop :focus-visible, :is(#gib-offer,.gib-arrow):focus-visible { outline:var(--gib-dot,2px) solid #ffdf90; outline-offset:0; }
   @media (hover:hover) {
-    #gib-shop :is(button:not(:disabled),a):hover, #gib-offer:hover { outline:var(--gib-dot) solid white; outline-offset:0; }
+    #gib-shop :is(button:not(:disabled),a):hover, :is(#gib-offer,.gib-arrow):hover { outline:var(--gib-dot,2px) solid white; outline-offset:0; }
   }
   canvas[data-rax-display] { position: absolute; inset: 0; pointer-events: none; }
   html.rax-camera-one #game { position: relative; }

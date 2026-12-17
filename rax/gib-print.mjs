@@ -5,7 +5,7 @@ import { Projector } from './project.mjs';
 import { model } from './paint.mjs';
 import { gibT, placement } from './gib-t-product.mjs';
 
-const patch = placement(gibT.width,gibT.height-gibT.dpi);
+const patch = placement(gibT.width,gibT.width);
 const aspect = patch.width/patch.height;
 const sum = (a,b,k=1) => ({x:a.x+b.x*k, y:a.y+b.y*k, z:a.z+b.z*k});
 const point = (a,axis,r) => [a.x+axis[0]*r,a.y+axis[1]*r,a.z+axis[2]*r];

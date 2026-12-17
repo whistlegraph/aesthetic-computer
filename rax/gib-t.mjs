@@ -1,4 +1,4 @@
-import { gibT, proof, shirt } from './gib-t-product.mjs';
+import { gibT, proof, shirtFor } from './gib-t-product.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { gibHud, gibGrid } from './midlife-view.mjs';
 
@@ -19,24 +19,33 @@ function place(element, box, scale, left = 0, top = 0) {
 }
 
 // The swimmer can ignore the shop entirely. No image leaves the canvas
-// until the player chooses a size and explicitly starts checkout.
+// until the player asks for a phone link or starts checkout.
 // The dialog owns focus in a single browser pane. The shop is painted
-// on the player's HUD grid. Only Send to phone or Checkout uploads a frame.
+// on the player's HUD grid. Only Show QR or Checkout uploads a frame.
 export function createGibShop({ canvas, send, release, resume, useControls, localOnly=false }) {
   const offer=document.createElement('button');
   offer.id='gib-offer';
   offer.hidden=true;
   offer.setAttribute('aria-haspopup','dialog');
   offer.setAttribute('aria-label',localOnly?'View death print':'Buy Gib T, '+price);
+  const arrows=localOnly?[]:[-1,1].map(step=>{
+    const button=document.createElement('button');
+    button.className='gib-arrow';
+    button.setAttribute('aria-label',step<0?'Previous item':'Next item');
+    button.hidden=true;
+    button.onclick=()=>cycle(step);
+    button.onpointerdown=e=>useControls(e.pointerType==='mouse'?'mouse':'touch');
+    return button;
+  });
   const dialog=document.createElement('dialog');
   dialog.id='gib-shop';
   dialog.setAttribute('aria-label','Gib T, '+price);
   dialog.setAttribute('aria-describedby','gib-terms');
   dialog.innerHTML=`
-    <p class="visually-hidden" id="gib-terms">Your death frame on a black Bella + Canvas 3001.
+    <p class="visually-hidden" id="gib-terms">Your death frame on a Bella + Canvas 3001.
       Printed by Printful. US shipping included. Tax extra.</p>
     <button class="proof" aria-label="Enlarge death frame" aria-pressed="false">
-      <span class="garment">${localOnly ? '' : shirt}</span>
+      <span class="garment"></span>
     </button>
     <div class="sizes" role="group" aria-label="Unisex shirt size"></div>
     <button class="buy"></button>
@@ -48,7 +57,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   ink.id = 'gib-ink';
   ink.hidden = true;
   ink.setAttribute('aria-hidden','true');
-  document.body.append(ink,offer,dialog);
+  document.body.append(ink,offer,...arrows,dialog);
 
   const get=selector=>dialog.querySelector(selector);
   const image=get('.proof'), buy=get('.buy'), pay=get('.pay'), back=get('.close');
@@ -79,11 +88,18 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     const index=buttons.indexOf(e.target);
     if(index>=0) column=index%3;
   });
+  function cycle(step) {
+    if (!current || localOnly || dialog.open) return;
+    current.select(current.index+step);
+    size=null;
+    drawn=null;
+    resetLink();
+  }
   function controls() {
     choices.hidden=zoomed || tv;
     image.hidden=!!cells;
     buy.hidden=localOnly || zoomed || !code.hidden || !pay.hidden;
-    buy.textContent=pending?'Preparing...':tv?'Send to phone':size?'Checkout':'Choose size';
+    buy.textContent=pending?'Preparing...':tv?'Show QR':size?'Checkout':'Choose size';
     buy.disabled=!!pending || (!tv&&!size);
     buttons.forEach(b=>{
       b.disabled=!!pending;
@@ -91,7 +107,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       b.tabIndex=b.textContent===(size || 'M') ? 0 : -1;
     });
     image.disabled=!!pending || !code.hidden;
-    back.setAttribute('aria-label',zoomed&&!localOnly?'Back to shirt':'Back to the Gib Room');
+    back.setAttribute('aria-label',zoomed&&!localOnly&&!current?.sample?'Back to shirt':'Back to the Gib Room');
     drawn=null;
   }
   function resetLink() {
@@ -109,7 +125,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     if(size) focus(buy);
   }
   function zoom(on) {
-    if(localOnly || pending || !code.hidden) return;
+    if(localOnly || current?.sample || pending || !code.hidden) return;
     if(on) beforeZoom=document.activeElement;
     pay.hidden=on || !pay.hasAttribute('href');
     zoomed=on;
@@ -124,9 +140,17 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     relock=document.pointerLockElement===canvas;
     release();
     stick=menuStick();
-    const { canvas:frame, patch } = current;
+    const { patch, item, sample } = current;
+    const frame=sample || current.canvas;
+    const preview=localOnly || !!sample;
+    get('.garment').innerHTML=preview?'':shirtFor(item.color);
+    dialog.setAttribute('aria-label',localOnly?'Your raX death print':sample?item.name+' preview':item.name+' Gib T, '+price);
+    if(!localOnly) {
+      if(sample) dialog.removeAttribute('aria-describedby');
+      else dialog.setAttribute('aria-describedby','gib-terms');
+    }
     frame.className = 'frame';
-    frame.setAttribute('aria-label','Your Rax death frame');
+    frame.setAttribute('aria-label',sample?item.name+' preview':'Your raX death frame');
     const percent = n => n/proof.size*100+'%';
     Object.assign(frame.style,{
       left:percent(proof.left+patch.left/10), top:percent(proof.top+patch.top/10),
@@ -134,18 +158,19 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     });
     get('.garment').append(frame);
     offer.hidden=true;
-    if(localOnly) {
+    for(const arrow of arrows) arrow.hidden=true;
+    if(preview) {
       zoomed=true;
       image.classList.add('zoom');
       image.setAttribute('aria-pressed','true');
-      image.setAttribute('aria-label','Close death print');
+      image.setAttribute('aria-label',sample?'Close preview':'Close death print');
     }
     controls();
     // A modal in the first seat would make the other seats' frames inert.
     if(consoleMode || document.documentElement.classList.contains('rax-split')) dialog.show();
     else dialog.showModal();
     if(relock) document.exitPointerLock();
-    focus(localOnly?back:tv?buy:buttons[sizes.indexOf(size || 'M')]);
+    focus(preview?back:tv?buy:buttons[sizes.indexOf(size || 'M')]);
   }
   function close(restore=true) {
     if(!dialog.open) return;
@@ -167,14 +192,14 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     relock=false;
     drawn=null;
   }
-  const backOne=()=>zoomed&&!localOnly?zoom(false):close();
-  image.onclick=()=>localOnly?close():zoom(!zoomed);
+  const backOne=()=>zoomed&&!localOnly&&!current?.sample?zoom(false):close();
+  image.onclick=()=>localOnly||current?.sample?close():zoom(!zoomed);
   offer.onclick=open;
   back.onclick=backOne;
   dialog.oncancel=e=>{e.preventDefault();backOne();};
 
   async function checkout() {
-    if(localOnly||(!tv&&!size)||pending||!current||!dialog.open||zoomed||buy.hidden) return;
+    if(localOnly||(!tv&&!size)||pending||!current?.item.color||!dialog.open||zoomed||buy.hidden) return;
     const frame=current, phone=tv, choice=size;
     const request=pending=new AbortController();
     let failure = 'Game timed out. Retry.';
@@ -188,7 +213,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         request.signal.addEventListener('abort',()=>resolve(null),{once:true});
         const ask=()=>{
           if (!active()) return;
-          if (!send({type:'gib-t',life:frame.life})) {
+          if (!send({type:'gib-t',life:frame.life,color:frame.item.color})) {
             if (++attempts < 6) setTimeout(ask,200);
             else { failure='Game offline. Retry.'; resolve(null); }
           }
@@ -266,13 +291,14 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     get open(){return dialog.open;},
     get label(){
       if(!current) return '';
+      if(current.sample) return current.item.name+' preview. '+(dialog.open?'Back to change item.':'Left or right to browse.');
       if(localOnly) return dialog.open?'Death print. B or Escape closes.':'Gib Room. View your print with X, F, E or a tap.';
       return dialog.open?'Gib T. Move with the D-pad, left stick or arrows. A, R3 or Enter selects. B or Escape goes back.':
-        'Gib Room. Preview your Gib T with X, F, E or a tap. ' +
+        'Gib Room. Preview your Gib T with X, F, E or a tap. Left or right to browse. ' +
         (current.kind==='air'?'Drop through the floor to return.':'Swim back through the ring to return.');
     },
     ticket(data) {
-      if(pending && current?.life===data.life) {
+      if(pending && current?.life===data.life && current.item.color===(data.color ?? 'black')) {
         if (!data.ticket) pending.denied=true;
         pending.resolve(data.ticket);
       }
@@ -288,6 +314,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         ink.hidden = true;
         if (ink.width) ink.width = 0;
         offer.hidden = !frame;
+        for(const arrow of arrows) arrow.hidden=!frame;
       }
       if (!current) return;
       const {W,H,safeX,safeY,pixelScale,pointerBox,tvMode,input,padLayout} = layout;
@@ -319,7 +346,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         };
       }
       hud = gibHud(grid,
-        {tv, localOnly, input:device, price, sizes, size, cells, enlarged:zoomed, open:dialog.open, focusIndex, focusName,
+        {tv, localOnly, item:current.item, input:device, price, sizes, size, cells, enlarged:zoomed, open:dialog.open, focusIndex, focusName,
           pending:!!pending, message:message.textContent, pay:!pay.hidden},paint);
       if (paint) for (const dim of ['x','y','w','h']) hud.region[dim] *= scale/pixelScale;
       const {targets,unit} = hud;
@@ -337,18 +364,29 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         }
       } else {
         place(offer,targets.offer,scale,left,top);
+        if (!localOnly) {
+          offer.setAttribute('aria-label',current.sample?'Preview '+current.item.name:'Try '+current.item.name+' Gib T, '+price);
+          for(const [i,node] of arrows.entries()) {
+            node.hidden=false;
+            place(node,i?targets.next:targets.previous,scale,left,top);
+          }
+        }
       }
       drawn = key;
       return hud;
     },
     key(e) {
-      if(e.target===offer && ['Enter','NumpadEnter','Space'].includes(e.code)) {
+      if((e.target===offer || arrows.includes(e.target)) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
         e.stopPropagation();
         return true;
       }
       if(!dialog.open) {
-        if(offer.hidden || !['KeyF','KeyE'].includes(e.code) || e.metaKey || e.ctrlKey || e.altKey) return false;
-        if(!e.repeat) open();
+        if(offer.hidden || e.metaKey || e.ctrlKey || e.altKey) return false;
+        if(!localOnly && ['ArrowLeft','ArrowRight'].includes(e.code)) {
+          if(!e.repeat) cycle(e.code==='ArrowLeft'?-1:1);
+        } else if(['KeyF','KeyE'].includes(e.code)) {
+          if(!e.repeat) open();
+        } else return false;
       } else {
         if(e.code==='BracketLeft' || e.code==='BracketRight') return false;
         if(e.code==='Tab' || e.metaKey || e.ctrlKey || e.altKey) {e.stopPropagation();return true;}
@@ -368,7 +406,13 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       if(releasing && (input.backHeld || input.hold || input.zoomHeld)) return true;
       releasing=false;
       if(!dialog.open) {
-        if(offer.hidden || !input.prompt) return false;
+        if(offer.hidden) return false;
+        if(!localOnly && (input.dleft || input.dright)) {
+          useControls('pad');
+          cycle(input.dleft?-1:1);
+          return true;
+        }
+        if(!input.prompt) return false;
         useControls('pad');
         open();
       } else if(input.cancel) {

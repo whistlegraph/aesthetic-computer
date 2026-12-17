@@ -1,4 +1,4 @@
-import { placement, proof } from './gib-t-product.mjs';
+import { placement, proof, rack, gibT } from './gib-t-product.mjs';
 import { keyOf } from './textures.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
@@ -150,6 +150,74 @@ export function printScene(frame,width,waterTime=0) {
   };
 }
 
+// One square exposure, with opaque ink dots thinning out to bare cotton.
+// The same PNG goes to the proof, phone and printer. No alpha gradient
+// for a DTG white underbase to turn into a pale rectangular border.
+export function deathPrint(source) {
+  const canvas=document.createElement('canvas'), n=gibT.width;
+  canvas.width=canvas.height=n;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  const side=Math.min(source.width,source.height);
+  ctx.drawImage(source,(source.width-side)/2,(source.height-side)/2,side,side,0,0,n,n);
+  const image=ctx.getImageData(0,0,n,n);
+  const edge=230, dot=20;
+  for(let y=0;y<n;y++) {
+    const v=Math.min(y,n-1-y);
+    for(let x=0;x<n;x++) {
+      const u=Math.min(x,n-1-x);
+      if (u>=edge && v>=edge) { x=n-edge-1; continue; }
+      const d=Math.min(u,v)-Math.max(0,edge-Math.max(u,v))*.32;
+      const radius=Math.min(14.2,Math.max(0,(d-12)*.066));
+      const dx=(x+((y/dot|0)%2)*10)%dot-9.5, dy=y%dot-9.5;
+      if (dx*dx+dy*dy>radius*radius) image.data[(y*n+x)*4+3]=0;
+    }
+  }
+  ctx.putImageData(image,0,0);
+  // A woven-label-sized signature inside the front print area.
+  const letters={r:[0,0,22,25,16,16,16], a:[0,0,14,1,15,17,15],
+    x:[0,0,17,10,4,10,17], '.':[0,0,0,0,0,6,6], c:[0,0,15,16,16,16,15]};
+  const unit=13, left=1080, top=1560;
+  ctx.fillStyle='#121127';
+  ctx.fillRect(left-24,top-3,509,118);
+  ctx.fillStyle='#daff44';
+  ctx.fillRect(left-39,top-3,15,118);
+  [...'rax.ac'].forEach((letter,index)=>{
+    ctx.fillStyle=index===3?'#ff5590':'#f7ffd7';
+    letters[letter].forEach((bits,row)=>{
+      for(let col=0;col<5;col++) if(bits & (16>>col))
+        ctx.fillRect(left+(index*6+col)*unit+(6-row)*2,top+row*unit,unit+1,unit);
+    });
+  });
+  return canvas;
+}
+
+// Shared by the close-up and the physical display in the room.
+export function gearPreview(art,item) {
+  const canvas=document.createElement('canvas');
+  canvas.width=960; canvas.height=Math.round(960/item.aspect);
+  const c=canvas.getContext('2d'), w=canvas.width, h=canvas.height;
+  const ink=c.createLinearGradient(0,h,w,0);
+  const palette=item.catalog===673 ? ['#ff9ac4','#9ce7ff','#fffaae','#77ffca','#ce98fe']:
+    [item.hex,'#110f28',item.hex];
+  palette.forEach((color,i)=>ink.addColorStop(i/(palette.length-1),color));
+  c.fillStyle=ink; c.fillRect(0,0,w,h);
+  const sleeve=item.catalog===394, cork=item.catalog===611, wide=item.aspect>=2;
+  c.lineWidth=6; c.strokeStyle=cork?'#d89251':item.catalog===853?'#77efbb':'#8475bb';
+  if (!cork) c.setLineDash(sleeve?[6,4]:[3,7]);
+  c.strokeRect(12,12,w-24,h-24);
+  if (sleeve) {c.fillStyle='#121028';c.fillRect(0,22,w,24);c.fillStyle='#dab4ff';c.fillRect(45,17,75,36);}
+  if (wide) {
+    c.fillStyle=item.catalog===853?'#64efaf':'#ad85ff';
+    for(let j=0;j<18;j++) {
+      const x=32+j*24, y=h*(.46+.12*Math.cos(j*.5));
+      c.fillRect(x,y,16,4+j*2); c.fillRect(x,h-y-20,16,5);
+    }
+  }
+  const side=h*(sleeve?.88:.96);
+  c.drawImage(art,wide?w-side-14:(w-side)/2,(h-side)/2+(sleeve?16:0),side,side);
+  return canvas;
+}
+
 // An unlisted, local texture. It must never join the stills in a death tape.
 export function gibDisplay(textures) {
   const texture = keyOf('fn:gib-t:256');
@@ -162,7 +230,9 @@ export function gibDisplay(textures) {
     mini.width = width;
     mini.height = height;
     const g = mini.getContext('2d');
-    g.drawImage(frame.canvas,0,0,width,height);
+    g.fillStyle=frame.item.hex;
+    g.fillRect(0,0,width,height);
+    g.drawImage(frame.sample || frame.canvas,0,0,width,height);
     pixels.set(g.getImageData(0,0,width,height).data);
   });
   return {
@@ -182,35 +252,45 @@ export function gibDisplay(textures) {
       try {
         const source = host.renderPrint(printScene(scene,width,waterTime),width,height);
         if (source?.width!==width || source.height!==height) return;
-        canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const g = canvas.getContext('2d',{alpha:false});
-        g.drawImage(source,0,0);
+        canvas=deathPrint(source);
       } catch (error) {
         console.warn('Gib T render unavailable',error?.name);
         return;
       }
-      frame = { seat, life, room, kind, canvas, patch, mesh:garment(texture,patch) };
-      changed = true;
-      textures.resolve(texture);
+      frame = { seat, life, room, kind, canvas, patch:placement(1,1),
+        select(index) {
+          this.index=(index+rack.length)%rack.length;
+          this.item=rack[this.index];
+          this.sample=this.item.color ? null : gearPreview(canvas,this.item);
+          this.mesh=garment(texture,this.patch,this.item);
+          changed=true;
+          textures.resolve(texture);
+        },
+      };
+      frame.select(0);
     },
   };
 }
 
-function garment(texture, patch) {
+function garment(texture, patch, item) {
   return model(({quad,tri})=>{
     // Cloth faces the entrance. The side seams and sleeves turn away from it.
     const point = ([x,y,z=0]) => [(240-x)/60,(240-y)/60,z];
     const panel = (points,ink,wear) => quad(...points.map(point),ink,wear);
-    const black = 0x080c13, fold = 0x1a2632, rim = 0x7bd5ce;
-    panel([[100,96],[380,96],[385,443],[95,443]],[fold,black,fold,black]);
+    if (!item.color) {
+      const w=item.aspect>=2?450:330, h=w/item.aspect;
+      panel([[240-w/2,240-h/2],[240+w/2,240-h/2],[240+w/2,240+h/2],[240-w/2,240+h/2]],0xffffff,{texture});
+      return;
+    }
+    const tint = gain => item.hex.slice(1).match(/../g).reduce((c,byte)=>c*256+Math.min(255,Math.round(parseInt(byte,16)*gain)),0);
+    const cloth=tint(1), fold=tint(.74), rim=0x7bd5ce;
+    panel([[100,96],[380,96],[385,443],[95,443]],[fold,cloth,fold,cloth]);
     for (const side of [-1,1]) {
       const half = (points,ink) => panel(points.map(([x,y,z])=>[240+side*x,y,z]),ink);
-      half([[52,31],[142,61,.08],[140,96],[0,96]],[0x31434b,fold,black,fold]);
-      half([[142,61,.08],[231,178,.44],[152,223,.39],[140,197]],[0x334453,fold,black,fold]);
-      half([[140,96],[142,61,.08],[140,197,-.02],[119,265,-.04]],[black,fold,black,0x212f39]);
-      half([[225,170,.39],[230,177,.41],[152,222,.36],[151,215,.34]],0x405963);
+      half([[52,31],[142,61,.08],[140,96],[0,96]],[tint(1.2),fold,cloth,fold]);
+      half([[142,61,.08],[231,178,.44],[152,223,.39],[140,197]],[tint(1.1),fold,cloth,fold]);
+      half([[140,96],[142,61,.08],[140,197,-.02],[119,265,-.04]],[cloth,fold,cloth,fold]);
+      half([[225,170,.39],[230,177,.41],[152,222,.36],[151,215,.34]],fold);
       half([[142,61,.08],[144,60,.08],[233,178,.44],[231,178,.44]],rim);
       half([[51,30],[53,32],[142,63,.08],[144,60,.08]],rim);
       half([[140,197],[142,197],[147,445],[145,443]],0x3a676e);
@@ -221,7 +301,7 @@ function garment(texture, patch) {
       tri(point([240,38]),point(edge(i,52)),point(edge(i+1,52)),0x050a10);
       panel([edge(i,52),edge(i+1,52),edge(i+1,58),edge(i,58)],0x42616b);
     }
-    panel([[96,437,-.01],[384,437,-.01],[385,443,-.01],[95,443,-.01]],0x273642);
+    panel([[96,437,-.01],[384,437,-.01],[385,443,-.01],[95,443,-.01]],fold);
     const x=proof.left+patch.left/10, y=proof.top+patch.top/10;
     const r=x+patch.width/10, b=y+patch.height/10;
     panel([[x,y,-.05],[r,y,-.05],[r,b,-.05],[x,b,-.05]],0xffffff,{ texture });
@@ -238,7 +318,7 @@ const qrFit = (w,h) => Math.min(w/112,h/126);
 export function gibGrid(layout, open, qr, dpr = 1) {
   const {W,H,safeX,safeY,pixelScale} = layout;
   const w = Math.max(1,W-2*safeX), h = Math.max(1,H-2*safeY);
-  const fit = !open ? Math.min(w/86,h/32) : qr ? qrFit(w,h) : pickerFit(w,h);
+  const fit = !open ? Math.min(w/146,h/49) : qr ? qrFit(w,h) : pickerFit(w,h);
   if (fit >= 1) return layout;
   // Choose the largest whole device pixel pitch that still fits.
   const pitch = Math.floor(pixelScale*dpr*fit);
@@ -280,19 +360,27 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     };
     if (!open) {
       const key = input === 'pad' ? '[X] ' : input === 'touch' ? '' : '{F} ';
-      const spans = hintSpans(key+(localOnly ? 'View print' : 'Buy Gib T'),paper);
-      const pw = localOnly ? 0 : smallWidth(price)+10, width = smallSpanWidth(spans,1)+pw+16;
+      const item=state.item || rack[0];
+      const spans = hintSpans(key+(localOnly ? 'View print' : item.color ? 'Gib T  '+price : 'Preview'),paper);
+      const width=localOnly ? smallSpanWidth(spans,1)+16 : 142;
       u = Math.min(u,Math.max(1,Math.floor(across/width)),Math.max(1,Math.floor(tall/80)));
-      const b = center(width*u,22*u);
-      b.y = H-safeY-b.h-Math.max(3*u,Math.round(tall*.05));
+      const b = center(width*u,(localOnly?22:40)*u);
+      b.y = H-safeY-b.h-Math.min(tall-b.h-2,Math.max(3*u,Math.round(tall*.05)));
       region = {id:'gib-offer',...b};
-      targets.offer = b;
       panel(b);
-      if (localOnly) { line(spans,b); return; }
-      const tag = {x:b.x+b.w-(pw+3)*u, y:b.y+3*u, w:pw*u, h:b.h-6*u};
-      fill(tag.x,tag.y,tag.w,tag.h,gold);
-      label(price,tag.x+5*u,tag.y+4*u,ink);
-      line(spans,{...b,w:b.w-(pw+3)*u});
+      if (localOnly) { targets.offer=b; line(spans,b); return; }
+      const side=25*u;
+      targets.previous={x:b.x,y:b.y,w:side,h:b.h};
+      targets.next={x:b.x+b.w-side,y:b.y,w:side,h:b.h};
+      for (const [area,dir] of [[targets.previous,-1],[targets.next,1]]) {
+        const x=area.x+Math.floor(area.w/2), y=area.y+Math.floor(area.h/2);
+        for(let j=-5;j<=5;j++) fill(x+dir*(2-Math.abs(j))*u-u,y+j*u,3*u,u,mint,0);
+      }
+      const middle={x:b.x+side,y:b.y,w:b.w-2*side,h:18*u};
+      line(hintSpans(item.name,mint),middle);
+      targets.offer={...middle,h:b.h};
+      fill(middle.x,middle.y+middle.h,middle.w,19*u,ink);
+      line(spans,{...middle,y:middle.y+middle.h,h:22*u});
       return;
     }
     const back = input === 'pad' ? '[B] Back' : input === 'touch' ? 'Back' : '{esc} Back';
@@ -303,7 +391,9 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       panel(b);
       targets.proof = {x:b.x+u,y:b.y+u,w:b.w-2*u,h:b.h-24*u};
       targets.close = {x:b.x+u,y:b.y+b.h-23*u,w:b.w-2*u,h:22*u};
-      line(hintSpans(back,focusName==='close'?gold:mint),targets.close);
+      const caption=state.item?.catalog ? state.item.name+'  '+state.item.size+'   '+back : back;
+      const spans=hintSpans(caption,focusName==='close'?gold:mint);
+      line(smallSpanWidth(spans,u)<targets.close.w ? spans : hintSpans(back,mint),targets.close);
       return;
     }
     if (cells) {
@@ -354,8 +444,8 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     for(let i=0;i<7;i++) for(const col of [i,6-i])
       fill(close.x+(col+7)*u,close.y+(i+6)*u,u,u,paper);
     const what = y+(compact ? 26 : 40)*u;
-    label('Your death frame',left,what);
-    label('Black Bella + Canvas 3001',left,what+10*u,0xb3dce2);
+    label(state.item?.name || 'True Royal',left,what,gold);
+    label('Bella + Canvas 3001',left,what+10*u,0xb3dce2);
     const action = targets.action = {x:left,y:y+controls-(compact?34:40)*u,w:width,h:(compact?18:23)*u};
     if (tv) {
       label('Printed by Printful',left,what+24*u,0xb3dce2);
@@ -378,7 +468,7 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     }
     const enabled = !pending && (tv || size || pay);
     fill(action.x,action.y,width,action.h,enabled ? gold : 0x235064);
-    const caption = pending ? 'Preparing...' : pay ? 'Open Stripe' : tv ? 'Send to phone' : size ? 'Checkout' : 'Choose size';
+    const caption = pending ? 'Preparing...' : pay ? 'Open Stripe' : tv ? 'Show QR' : size ? 'Checkout' : 'Choose size';
     const pad = input === 'pad' && enabled;
     line(hintSpans((pad ? '[A] ' : '')+caption+'   '+price,enabled ? ink : paper),action);
     const guide = message || (input === 'pad' ? '[X] Zoom   [B] Back' : input === 'keys' ? '{Z} Zoom   {esc} Back' : 'Tap shirt to zoom');

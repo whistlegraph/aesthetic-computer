@@ -312,7 +312,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Context | Difference from the body on foot |
 | --- | --- |
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
-| Gib Room | X opens Gib T. Press X again or L3 to toggle the print. Select Send to phone for a QR code. |
+| Gib Room | X opens Gib T. Press X again or L3 to toggle the print. Select Show QR for a QR code. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
@@ -359,14 +359,16 @@ After any other death, move forward to drop through the first hole. Space or
 A jumps from a ledge. C, Shift, Left Ctrl or B speeds up the fall. Drop
 through the hole in the floor to return. Miss the first hole to respawn as usual.
 
-In either room, press F, E or controller X to see your print on a Gib T.
+In either room, browse shirts and gear with D-pad left and right, the
+arrow keys or the arrows on screen. Press F, E or controller X to open the
+selected preview. Only shirts have checkout.
 Press X or L3 on the controller, press Z or click the shirt to inspect the print. Use the arrows or Tab to
 move focus. Press Enter or Space to select. Escape or Backspace goes back
 one level. The menu keeps each key press out of the game.
 
 On Steam, **View print** opens the local image. Press B or Escape to return.
 
-On TV, select **Send to phone** to upload the frame. Scan the QR code
+On TV, select **Show QR** to upload the frame. Scan the QR code
 within ten minutes. Select a size on the phone and tap **Continue to Stripe**.
 On the web, select a size in the game. **Checkout** uploads the frame and
 opens Stripe. A preview or a scan alone cannot start a payment.

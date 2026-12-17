@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { gibT } from '../gib-t-product.mjs';
+import { gibT, rack } from '../gib-t-product.mjs';
 import { gibGrid, gibHud } from '../midlife-view.mjs';
 import { qrcode, ErrorCorrectLevel } from '../qr.mjs';
 
@@ -18,7 +18,9 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
     [195,422,2,10], [130,282,3,6], [98,211,4,6], [422,195,2,10], // phone
     [960,540,2,4], [480,300,2,4], [260,160,2,4], [160,100,3,4], [60,38,8,4],
   ]) for (const input of ['pad','touch','keys']) for (const state of [
-    {open:false}, {open:false,localOnly:true}, {message:'Unavailable. Try again.'},
+    ...rack.map(item=>({open:false,item})),
+    ...rack.filter(item=>item.catalog).map(item=>({enlarged:true,item})),
+    {open:false,localOnly:true}, {message:'Unavailable. Try again.'},
     {cells,pay:input!=='pad'}, {enlarged:true}, {focusName:'buy'}, {focusName:'close'},
   ]) {
     const layout = {W,H,pixelScale,safeX:inset,safeY:inset};

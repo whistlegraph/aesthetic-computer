@@ -1,7 +1,7 @@
 // Stripe delivers signed completions to /api/mug. This endpoint creates
 // sessions and serves expiring artwork, and never initiates fulfillment.
 import Stripe from 'stripe';
-import { gibTKey, readGibT, issueGibPhone, readGibPhone, phoneSeconds } from '../../../rax/gib-t-ticket.mjs';
+import { gibTKey, gibTicket, issueGibPhone, readGibPhone, phoneSeconds } from '../../../rax/gib-t-ticket.mjs';
 import { gibT } from '../../../rax/gib-t-product.mjs';
 import { frames, beginCheckout, saveGibFrame, sizes, frameId, maxBytes, stripeURL, origin } from '../../backend/gib-t.mjs';
 
@@ -36,7 +36,7 @@ async function onPhone(event, token, { stripe, key, collection, ready }) {
   if (!['GET','HEAD','POST'].includes(event.httpMethod)) return reply(405,{error:'Method unavailable'});
   const store = await collection();
   const saved = await store.findOne({ _id:frameId(grant), expiresAt:{ $gt:new Date() } },
-    { projection:{ hash:1, preview:1, checkout:1 }, promoteBuffers:true });
+    { projection:{ hash:1, preview:1, checkout:1, color:1 }, promoteBuffers:true });
   if (!saved?.preview) return choosePage(410);
   if (event.httpMethod !== 'POST') return choosePage(200,saved);
   const type = event.headers?.['content-type']?.split(';')[0];
@@ -53,7 +53,7 @@ async function onPhone(event, token, { stripe, key, collection, ready }) {
     } catch { /* Never print a checkout URL, upload grant or phone token in the log. */ }
   }
   // Lith retains 5xx bodies for diagnostics. Keep the proof out of them.
-  return choosePage(503,{},'Checkout unavailable. Try again.');
+  return choosePage(503,{color:saved.color},'Checkout unavailable. Try again.');
 }
 
 export function createGibTHandler({ stripe, key, collection = frames, ready = true }) {
@@ -88,18 +88,19 @@ export function createGibTHandler({ stripe, key, collection = frames, ready = tr
       }
       if (method !== 'POST') return reply(405,{ error:'POST required' });
       if (!ready) return reply(503,{ error:'Gib T checkout is offline.' });
-      const grant = readGibT(/^Bearer (\S+)$/.exec(event.headers?.authorization)?.[1], key);
-      if (!grant) return reply(403,{ error:'Open Gib T again in the Gib Room.' });
+      const ticket = gibTicket(/^Bearer (\S+)$/.exec(event.headers?.authorization)?.[1], key);
+      if (!ticket) return reply(403,{ error:'Open Gib T again in the Gib Room.' });
+      const {grant,color} = ticket;
       const size = route.slice(1);
       const bytes = event.isBase64Encoded ? Buffer.from(event.body,'base64') : event.rawBody;
       if ((!sizes.includes(size) && route !== '/phone') || event.headers?.['content-type'] !== 'image/png' ||
           !Buffer.isBuffer(bytes) || bytes.length > maxBytes) return reply(400,{ error:'Choose a size and a valid frame.' });
       if (route === '/phone') {
-        const {error,status} = await saveGibFrame({ store:await collection(), grant, bytes });
+        const {error,status} = await saveGibFrame({ store:await collection(), grant, color, bytes });
         if (error) return reply(status,{error});
         return reply(200,{ url:origin+'/choose/'+issueGibPhone(grant,key), expiresIn:phoneSeconds });
       }
-      const result = await beginCheckout({ store:await collection(), stripe, grant, size, bytes });
+      const result = await beginCheckout({ store:await collection(), stripe, grant, color, size, bytes });
       return reply(result.status || 200,result);
     } catch {
       console.error('Gib T checkout or file unavailable');

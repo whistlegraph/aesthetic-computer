@@ -2,7 +2,7 @@
 // different capabilities. Neither goes into the public +prints collection.
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { gibT, placement, proof, shirt } from '../../rax/gib-t-product.mjs';
+import { gibT, placement, proof, shirtFor, shirts } from '../../rax/gib-t-product.mjs';
 import { connect } from './database.mjs';
 
 export const origin = 'https://aesthetic.computer/api/gib-t';
@@ -13,7 +13,7 @@ export const sizes = Object.keys(gibT.variants);
 export const stripeURL = url => typeof url === 'string' &&
   /^https:\/\/(?:pay\.aesthetic\.computer|checkout\.stripe\.com)\//.test(url);
 export const maxBytes = 12 * 1024 * 1024;
-const name = size => 'Gib T · Rax · Black / ' + size;
+const name = (size,color) => 'Gib T · raX · '+shirts[color].name+' / '+size;
 const artURL = id => origin + '/frame/' + id + '.png';
 
 let index;
@@ -28,7 +28,7 @@ export async function frames() {
   return collection;
 }
 
-export async function printFiles(bytes) {
+export async function printFiles(bytes, color='black') {
   if (bytes.length > maxBytes || bytes.length < 33 ||
       bytes.toString('hex',0,8) !== '89504e470d0a1a0a') throw Error('Invalid PNG');
   const input = sharp(bytes, { limitInputPixels:2048*2048, failOn:'warning' });
@@ -37,29 +37,29 @@ export async function printFiles(bytes) {
       width > 2048 || height > gibT.height-gibT.dpi || Math.max(width,height) > 5*Math.min(width,height)) throw Error('Invalid frame');
   const p = placement(width,height);
   // Preserve Rax pixels and the entire field of view. Strip uploaded metadata.
-  const frame = await input.flatten({background:'#000'}).resize(p.width,p.height,
+  const frame = await input.resize(p.width,p.height,
     { fit:'fill', kernel:'nearest' }).ensureAlpha()
     .extend({ left:p.left, top:p.top, right:gibT.width-p.width-p.left,
       bottom:gibT.height-p.height-p.top, background:'#00000000' })
     .png().toBuffer();
-  const preview = await sharp(Buffer.from(shirt)).composite([{
+  const preview = await sharp(Buffer.from(shirtFor(color))).composite([{
     input:await sharp(frame).resize(proof.width,proof.height).png().toBuffer(),
     top:proof.top, left:proof.left,
   }]).png().toBuffer();
   return { frame, preview };
 }
 
-export function checkoutParams(id, size) {
+export function checkoutParams(id, size, color='black') {
   if (!sizes.includes(size)) throw Error('Unknown size');
   return {
     mode:'payment', payment_method_types:['card'],
     line_items:[{ quantity:1, price_data:{
       currency:'usd', unit_amount:gibT.cents, tax_behavior:'exclusive',
-      product_data:{ name:name(size), images:[origin+'/preview/'+id+'.png'],
+      product_data:{ name:name(size,color), images:[origin+'/preview/'+id+'.png'],
         description:'Your Rax death frame on a Bella + Canvas 3001. Printed by Printful. US shipping included.',
         tax_code:'txcd_30011000' },
     }}],
-    metadata:{ type:productType, frame:id, size },
+    metadata:{ type:productType, frame:id, size, color },
     shipping_address_collection:{ allowed_countries:['US'] },
     automatic_tax:{ enabled:true },
     success_url:origin+'/thanks', cancel_url:origin+'/back',
@@ -68,44 +68,44 @@ export function checkoutParams(id, size) {
 
 // Bind the amount, artwork and size to the server-created Checkout Session.
 // A browser redirect has no authority to place an order.
-export async function saveGibFrame({ store, grant, bytes, now = Date.now() }) {
+export async function saveGibFrame({ store, grant, bytes, color='black', now = Date.now() }) {
   const id = frameId(grant), hash = frameId(bytes);
-  const projection = { hash:1, checkout:1 };
+  const projection = { hash:1, checkout:1, color:1 };
   let saved = await store.findOne({ _id:id }, { projection });
   if (!saved) {
     let files;
-    try { files = await printFiles(bytes); }
+    try { files = await printFiles(bytes,color); }
     catch { return { status:400, error:'That frame could not be printed.' }; }
-    const doc = { _id:id, hash, ...files, expiresAt:new Date(now + 5*day) };
+    const doc = { _id:id, hash, color, ...files, expiresAt:new Date(now + 5*day) };
     try { await store.insertOne(doc); saved = doc; }
     catch (e) {
       if (e.code !== 11000) throw e;
       saved = await store.findOne({ _id:id }, { projection });
     }
   }
-  if (saved?.hash !== hash) return { status:409, error:'This life already has a different frame.' };
+  if (saved?.hash !== hash || (saved.color ?? 'black') !== color) return { status:409, error:'This life already has a different frame.' };
   return { saved };
 }
 
 // Only the signed phone route may reuse a saved frame without another upload.
-export async function beginCheckout({ store, stripe, grant, size, saved, bytes, direct = false, now = Date.now() }) {
+export async function beginCheckout({ store, stripe, grant, size, saved, bytes, color = saved?.color ?? 'black', direct = false, now = Date.now() }) {
   if (!sizes.includes(size)) return { status:400, error:'Choose a shirt size.' };
   if (!saved) {
-    const result = await saveGibFrame({ store, grant, bytes, now });
+    const result = await saveGibFrame({ store, grant, bytes, color, now });
     if (result.error) return result;
     saved = result.saved;
   }
   const id = frameId(grant), hash = saved.hash;
-  if (saved._id !== id || !hash) throw Error('Frame unavailable');
+  if (saved._id !== id || !hash || !Object.hasOwn(shirts,color) || (saved.color ?? 'black') !== color) throw Error('Frame unavailable');
   const previous = saved.checkout?.[size];
   let checkoutURL = previous?.url;
   if (!previous) {
-    const session = await stripe.checkout.sessions.create(checkoutParams(id,size),
+    const session = await stripe.checkout.sessions.create(checkoutParams(id,size,color),
       { idempotencyKey:productType+':'+id+':'+size });
     if (!stripeURL(session.url)) throw Error('Checkout unavailable');
     checkoutURL = session.url;
     const updated = await store.updateOne({ _id:id, hash, ['checkout.'+size]:{ $exists:false } }, { $set:{
-      ['checkout.'+size]:{ id:session.id, url:session.url, expires:session.expires_at*1000, cents:gibT.cents },
+      ['checkout.'+size]:{ id:session.id, color, url:session.url, expires:session.expires_at*1000, cents:gibT.cents },
     }});
     if (!updated.matchedCount && !await store.findOne({ _id:id, ['checkout.'+size+'.id']:session.id },
         { projection:{ _id:1 } })) throw Error('Frame unavailable');
@@ -117,7 +117,8 @@ export async function beginCheckout({ store, stripe, grant, size, saved, bytes, 
 }
 
 export function printfulOrder(session) {
-  const { size, frame } = session.metadata;
+  const { size, frame, color='black' } = session.metadata;
+  if (!Object.hasOwn(shirts,color)) throw Error('Unknown color');
   const shipping = session.collected_information?.shipping_details ?? session.shipping_details;
   const a = shipping?.address;
   if (!sizes.includes(size) || !/^[a-f0-9]{64}$/.test(frame) || !shipping?.name ||
@@ -128,7 +129,7 @@ export function printfulOrder(session) {
   if (a.line2) recipient.address2 = a.line2;
   return {
     external_id:session.payment_intent, recipient,
-    items:[{ variant_id:gibT.variants[size], quantity:1, name:name(size),
+    items:[{ variant_id:shirts[color].variants[size], quantity:1, name:name(size,color),
       files:[{ type:'default', url:artURL(frame), position:{
         area_width:gibT.width, area_height:gibT.height, width:gibT.width, height:gibT.height, top:0, left:0,
       }}],
@@ -187,7 +188,7 @@ export async function fulfillGibT(session, { store, stripe, printful, live, now 
   const ref = { _id:m.frame, [key+'.id']:session.id, [key+'.cents']:session.amount_subtotal };
   const doc = await store.findOne(ref, { projection:{ checkout:1 } });
   const bill = doc?.checkout?.[m.size];
-  if (!bill || !Number.isSafeInteger(session.amount_subtotal) || !Number.isSafeInteger(session.amount_total) || session.amount_total < bill.cents) throw Error('No matching checkout');
+  if (!bill || (bill.color ?? 'black') !== (m.color ?? 'black') || !Number.isSafeInteger(session.amount_subtotal) || !Number.isSafeInteger(session.amount_total) || session.amount_total < bill.cents) throw Error('No matching checkout');
   if (bill.state === 'ordered' || bill.state === 'refunded') return bill.state;
   // Only one webhook delivery owns fulfillment. An abandoned lease can be
   // recovered by the next signed retry, even after a process restart.

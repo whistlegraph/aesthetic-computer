@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import Stripe from 'stripe';
-import { gibT, placement } from '../../rax/gib-t-product.mjs';
-import { gibTKey, issueGibT, readGibT, issueGibPhone, readGibPhone, phoneSeconds } from '../../rax/gib-t-ticket.mjs';
+import { gibT, placement, shirts } from '../../rax/gib-t-product.mjs';
+import { gibTicket, gibTKey, issueGibT, readGibT, issueGibPhone, readGibPhone, phoneSeconds } from '../../rax/gib-t-ticket.mjs';
 import { createGibTHandler } from '../netlify/functions/gib-t.mjs';
 import { checkoutParams, frameId, fulfillGibT, origin, printFiles, printfulClient, printfulOrder,
   productType, stripeURL } from '../backend/gib-t.mjs';
@@ -85,6 +85,46 @@ test('a ticket is private to one Gib Room visit and expires',()=>{
   assert.equal(readGibT('x'+ticket.slice(1),key),null);
   assert.equal(gibTKey({}),undefined);
   assert.notEqual(gibTKey({RAX_BUILDER_TOKEN:'test'}),'test');
+});
+
+test('each color has a distinct signed proof for this life and the matching Printful variant',async()=>{
+  const member={}, grants=new Set(), now=Date.now();
+  for(const [color,variant] of Object.entries({royal:4172,ash:6949,red:4142,black:4017})) {
+    const ticket=issueGibT(member,swimmer,key,now,color);
+    const grant=readGibT(ticket,key);
+    assert.deepEqual(gibTicket(ticket,key),{grant,color});
+    assert.equal(readGibT(issueGibT(member,swimmer,key,now+1,color),key),grant);
+    grants.add(grant);
+    assert.deepEqual(Object.keys(shirts[color].variants),Object.keys(gibT.variants));
+    const service=fixture(null);
+    const handler=createGibTHandler({stripe:service.stripe,key,collection:async()=>service.store});
+    const res=await handler({httpMethod:'POST',path:'/api/gib-t/M',rawBody:await png(100,100),
+      headers:{authorization:'Bearer '+ticket,'content-type':'image/png'}});
+    assert.equal(res.statusCode,200);
+    const {metadata,line_items}=service.calls[0].params;
+    assert.equal(metadata.color,color);
+    assert.ok(line_items[0].price_data.product_data.name.includes(shirts[color].name));
+    const other=color==='black'?'royal':'black';
+    await assert.rejects(fulfillGibT({...session,metadata:{...metadata,color:other}},service),/matching checkout/);
+    assert.equal(await fulfillGibT({...session,metadata},service),'ordered');
+    assert.equal(service.calls.at(-1).data.items[0].variant_id,variant);
+  }
+  assert.equal(grants.size,4);
+  const royal=issueGibT(member,swimmer,key,now,'royal');
+  assert.equal(gibTicket(royal.replace('.royal.','.red.'),key),null);
+  for (const color of ['constructor','__proto__','pad',null,[]])
+    assert.equal(issueGibT(member,swimmer,key,now,color),null);
+});
+
+test('the printer keeps transparent fabric between dots in a square print',async()=>{
+  const pixels=Buffer.alloc(1800*1800*4,255);
+  pixels[(90*1800+900)*4+3]=0;
+  const png=await sharp(pixels,{raw:{width:1800,height:1800,channels:4}}).png().toBuffer();
+  const {frame}=await printFiles(png,'red');
+  const data=await sharp(frame).raw().toBuffer();
+  const at=x=>data[((150+90)*1800+x)*4+3];
+  assert.equal(at(900),0);
+  assert.equal(at(901),255);
 });
 
 test('only a dead player inside either Gib Room can request a print for that visit',()=>{
@@ -277,7 +317,7 @@ test('the TV saves once, the phone chooses the size, only an explicit POST start
   assert.equal((await handler({...scan,httpMethod:'HEAD'})).statusCode,200);
   const expired=await handler({...scan,path:path.slice(0,-2)});
   assert.equal(expired.statusCode,410);
-  assert.match(expired.body,/Send to phone in the Gib Room/);
+  assert.match(expired.body,/Show QR in the Gib Room/);
   assert.equal((await handler({...upload,headers:{...upload.headers,authorization:'Bearer '+token}})).statusCode,403);
   const submit={httpMethod:'POST',path,headers:{'content-type':'application/x-www-form-urlencoded'},body:'size=2XL'};
   for(const body of ['','size=XXS','size=S&size=L','size=__proto__','size=1%3Cscript%3E']) {
