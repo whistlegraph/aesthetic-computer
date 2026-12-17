@@ -46,6 +46,7 @@ if (OVERLAY) {
     "/aesthetic.computer/boot.mjs": "system/public/aesthetic.computer/boot.mjs",
     "/aesthetic.computer/bios.mjs": "system/public/aesthetic.computer/bios.mjs",
     "/aesthetic.computer/lib/signup-flow.mjs": "system/public/aesthetic.computer/lib/signup-flow.mjs",
+    "/aesthetic.computer/lib/rax-hair.mjs": "system/public/aesthetic.computer/lib/rax-hair.mjs",
     "/aesthetic.computer/lib/rax-avatar.mjs": "system/public/aesthetic.computer/lib/rax-avatar.mjs",
     "/aesthetic.computer/lib/rax-handle-preview.mjs": "system/public/aesthetic.computer/lib/rax-handle-preview.mjs",
     "/aesthetic.computer/lib/signup-support.mjs": "system/public/aesthetic.computer/lib/signup-support.mjs",

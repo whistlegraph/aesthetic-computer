@@ -1,3 +1,5 @@
+import { JEFFREY_HAIR } from './hair.mjs';
+
 // 📞 Caller
 // Whoever is speaking, in the corner: the game's lines are said in @jeffrey's
 // voice (voice.mjs), and while one is said his picture is up at the top left
@@ -47,7 +49,7 @@ const BASE = [
 ];
 export const CALLER_SIZE = BASE.length;
 export const CALLER_INK = {
-  H: 0x4a2b19, h: 0x7d4c2b, l: 0xa8733f,
+  ...JEFFREY_HAIR,
   s: 0xf2cdae, S: 0xdba887, d: 0xb9825f,
   k: 0x1c1512, e: 0xffffff, i: 0x4f9a92,
   m: 0xb8574c, M: 0x4d1717,

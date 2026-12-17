@@ -115,7 +115,7 @@ export function supportCard(doc, { handle, verified, afterCheckout, welcome, sup
   // A missing preview must never block entry or the color editor.
   import("./rax-handle-preview.mjs").then(({ handlePreview }) => {
     if (!card.isConnected) return;
-    redraw = handlePreview(canvas, sampleFrame);
+    redraw = handlePreview(canvas, sampleFrame, handle);
     redraw(colors);
   }).catch(() => { canvas.hidden = true; });
   function paint() {

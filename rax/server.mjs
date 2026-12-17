@@ -180,7 +180,6 @@ const assets = new Map([
     'mouse-sound', // 🖱️ the mouse heard (client.mjs)
     'highlight',
     'caller', // 📞 the speaker's picture and words, top left, while a line is said (view.mjs)
-    'hair',
     'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'death-reel', 'demo-camera', 'reel-format', 'reel-player',
@@ -259,6 +258,7 @@ const assets = new Map([
     [`/oskie/engine/${name}`, [`../xbox/live/${name}`, 'text/javascript']]),
   ['/oskie/engine/ComicRelief-Regular.woff2', ['../system/public/papers.aesthetic.computer/foundry/fonts/ComicRelief-Regular.woff2', 'font/woff2']],
   ['/sfx/dojo-punch.wav', ['../xbox/live/sfx/dojo-punch.wav','audio/wav']],
+  ['/hair.mjs', ['../system/public/aesthetic.computer/lib/rax-hair.mjs', 'text/javascript']],
   ['/tape-strings.mjs', ['../system/public/aesthetic.computer/lib/pitch-string.mjs','text/javascript']],
   ['/scratch-physics.mjs', ['../system/public/aesthetic.computer/lib/scratch-physics.mjs','text/javascript']],
   ['/tape-stretch.mjs', ['../system/public/aesthetic.computer/lib/sound/tape-stretch.mjs','text/javascript']],

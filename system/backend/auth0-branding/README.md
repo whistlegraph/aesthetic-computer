@@ -20,7 +20,8 @@ support again after checkout before showing the color editor.
 After an explicit login, verified returning accounts see their Rax preview
 above their handle. The left pal wears the handle colors and the translucent
 right pal waves and tugs their hand. Enter is the default.
-The left pal follows the pointer across the card and backdrop.
+The left pal uses the game's face and handle-specific hair on both cards.
+Its eyes follow the pointer across the card and backdrop.
 Without saved colors, the pal and handle ease between sample colors every
 three seconds. Editing or starting checkout keeps the colors on screen.
 Reduced motion keeps both pals and the palette still. Subscribers can preview

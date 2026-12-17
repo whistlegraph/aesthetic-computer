@@ -76,7 +76,7 @@ async function fixture(options = {}) {
     }
     if (url.pathname.endsWith(".mjs")) {
       const filename = url.pathname.split("/").at(-1);
-      assert.ok(["rax-avatar.mjs", "rax-handle-preview.mjs", "signup-support.mjs", "signup-flow.mjs", "signup-model.mjs", "visit-model.mjs", "text.mjs", "auth0-otp.mjs"].includes(filename));
+      assert.ok(["rax-avatar.mjs", "rax-hair.mjs", "rax-handle-preview.mjs", "signup-support.mjs", "signup-flow.mjs", "signup-model.mjs", "visit-model.mjs", "text.mjs", "auth0-otp.mjs"].includes(filename));
       return route.fulfill({ contentType: "text/javascript", body: await readFile(new URL(`../public/aesthetic.computer/lib/${filename}`, import.meta.url), "utf8") });
     }
     return route.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><style>body{background:#cdc9a3;font:18px system-ui;margin:32px}button{font:inherit;padding:12px}</style><main><h1>AC test piece</h1><button id="join">I'm new</button></main><script type="module">
@@ -482,7 +482,7 @@ test("a returning subscriber can retry a failed palette read, preview a change a
 test("the left pal idles with a translucent waving friend and respects reduced motion", async () => {
   const { browser, page, state } = await fixture({ supporter: true, motion: true });
   try {
-    state.handle = "old.pal";
+    state.handle = "fifi";
     state.verified = true;
     await page.evaluate(() => acSignup.start("login"));
     await page.goto("https://aesthetic.computer/");
@@ -500,7 +500,7 @@ test("the left pal idles with a translucent waving friend and respects reduced m
         }
         return { hash, opacity };
       }
-      return { player: sample(0, 0, 195, 300), friend: sample(275, 0, 205, 300), wave: sample(375, 0, 105, 118) };
+      return { hair: sample(90, 0, 120, 30), player: sample(0, 0, 195, 300), friend: sample(275, 0, 205, 300), wave: sample(375, 0, 105, 118) };
     });
     const start = await halves();
     assert.equal(start.player.opacity, 255);
@@ -518,9 +518,11 @@ test("the left pal idles with a translucent waving friend and respects reduced m
     const still = await halves();
     await page.waitForTimeout(220);
     assert.deepEqual(await halves(), still);
-    await page.getByLabel("Color for l at position 3").fill("#ff0066");
+    await page.getByLabel("Color for i at position 3").fill("#ff0066");
     const edited = await halves();
     assert.notDeepEqual(edited.player, still.player);
+    assert.equal(still.hair.opacity, 255);
+    assert.deepEqual(edited.hair, still.hair);
     assert.deepEqual(edited.friend, still.friend);
   } finally { await browser.close(); }
 });
@@ -597,4 +599,50 @@ test("only the left pal looks toward the pointer across the backdrop and AC curs
     const [right, down] = await gaze();
     assert.ok(right > 1 && down > 1, [right, down].join(","));
   } finally { await browser.close(); }
+});
+
+test("signup and welcome cards draw the handle's raX hair and smile", async () => {
+  for (const [handle, cut] of [["fifi", "yellow"], ["Lenko", "black"], ["jeffrey", "brown"], ["plain", null]]) {
+    const signup = handle === "fifi";
+    const colors = Array.from({ length: handle.length + 1 }, () => ({ r: 127, g: 255, b: 212 }));
+    const { browser, page, state } = await fixture({
+      supporter: !signup, colors, viewport: { width: 390, height: 844 },
+    });
+    try {
+      state.verified = true;
+      state.handle = handle;
+      await page.evaluate(signup => acSignup.start(signup ? "signup" : "login"), signup);
+      await page.goto("https://aesthetic.computer/");
+      await page.evaluate(signup => {
+        acSignup.track("auth_returned");
+        return acSignup.resume(auth, signup ? { "https://aesthetic.computer/handle-created": true } : {});
+      }, signup);
+      await preview(page);
+      if (!signup) await page.waitForFunction(() => document.querySelector(".name span").style.color === "rgb(127, 255, 212)");
+      if (process.env.AC_SIGNUP_EVIDENCE_DIR) {
+        await mkdir(process.env.AC_SIGNUP_EVIDENCE_DIR, { recursive: true });
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({ path: process.env.AC_SIGNUP_EVIDENCE_DIR + "/preview-" + handle + ".png" });
+      }
+      const counts = await page.locator(".portrait canvas").evaluate(c => {
+        const w = c.width / 2, data = c.getContext("2d").getImageData(0, 0, w, 115).data;
+        const pixels = { yellow: 0, black: 0, brown: 0, smile: 0, clipped: 0 };
+        for (let i = 0; i < data.length; i += 4) {
+          if (!data[i+3]) continue;
+          const r = data[i], g = data[i+1], b = data[i+2];
+          if (i < w * 4) pixels.clipped++;
+          if (r === 48 && g === 29 && b === 49) pixels.smile++;
+          if (i >= w * 4 * 48) continue;
+          if (r > 200 && g > 150 && b < 120) pixels.yellow++;
+          if (r === g && b < 80) pixels.black++;
+          if (r > 60 && r > g * 1.25 && g < 140 && b < g) pixels.brown++;
+        }
+        return pixels;
+      });
+      assert.equal(counts.clipped, 0, handle);
+      assert.ok(counts.smile > 10, JSON.stringify(counts));
+      for (const color of ["yellow", "black", "brown"])
+        assert.equal(counts[color] > 100, cut === color, handle + " " + JSON.stringify(counts));
+    } finally { await browser.close(); }
+  }
 });

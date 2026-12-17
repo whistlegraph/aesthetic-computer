@@ -46,7 +46,7 @@ import { ErrorCorrectLevel } from './qr.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
 import { defaultPixelDensity, savedPixelDensity, savePixelDensity } from './ac/lib/pixel-density.mjs';
 import { projectPixelFrame } from './ac/lib/pixel-frame.mjs';
-import { avatarParts, avatarPaint, createSwathe, sdOval, sdTube, smin, SOFT_LIGHT, swell } from './ac/lib/rax-avatar.mjs';
+import { avatarParts, avatarPaint, avatarFace, lightMouth as needsLightMouth, createSwathe, sdOval, sdTube, smin, SOFT_LIGHT, swell } from './ac/lib/rax-avatar.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
@@ -1855,7 +1855,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const handInk = paint?.handInk ?? (p => p[1] < -0.065 ? color : PAPER);
     const armInk = paint?.armInk ?? color, endInk = paint?.endInk ?? color;
     const center = paint?.centerInk ?? PAPER;
-    const lightMouth = (center >> 16) * .3 + ((center >> 8) & 255) * .59 + (center & 255) * .11 < 90;
+    const lightMouth = needsLightMouth(center);
     const f = { key, color, lightMouth, armInk, endInk, torsoInk, gloveInk: handInk, lowerFace: makeLowerFace(paint && paint.centerInk),
       torso: model(({ tri, hull }) => { swathe(tri, SOFT.torso, torsoInk); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
       head: model(({ tri, hull }) => { swathe(tri, SOFT.head, faceInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
@@ -2513,69 +2513,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let m = eyeModels.get(key);
     if (!m) {
       if (eyeModels.size >= 512) eyeModels.delete(eyeModels.keys().next().value);
-      m = model(({ rect }) => {
-        const bottom = 1.59 + (.07 - h) / 2;
-        for (const left of [-.14, .05]) {
-          rect(left, bottom, .19, .09, h, INK);
-          if (h > .012) {
-            const size = Math.min(.022, h - .008);
-            const x = left + (.09 - size) / 2 + xStep / 3 * ((.09 - size) / 2 - .004);
-            const y = bottom + (h - size) / 2 + yStep / 3 * ((h - size) / 2 - .004);
-            rect(x, y, .192, size, size, 0xffffff);
-          }
-        }
-        if (typeof mouth === 'number') {
-          const gape = .014 + .019 * mouth, width = .124 - .007 * mouth;
-          rect(-width/2, 1.537-gape, .19, width, gape, 0x321d30);
-          if (mouth >= 2) rect(-width*.31, 1.538-gape, .192, width*.62, gape*.23, 0xdb827f);
-          return;
-        }
-        // A tiny stepped curve below the eyes. The corners move up to
-        // smile or down to pout. Keep the marks legible on dark handles.
-        const ink = light ? 0xffe5ee : 0x301d31;
-        const line = (width, y, height, color = ink, z = .19) =>
-          rect(-width / 2, y, z, width, height, color);
-        const corners = (x, y, size) => {
-          rect(-x-size, y, .19, size, size, ink);
-          rect(x, y, .19, size, size, ink);
-        };
-        switch (mouth) {
-          case 'smile':
-            line(.084, 1.493, .023);
-            corners(.041, 1.512, .024);
-            break;
-          case 'grin':
-            line(.126, 1.488, .038);
-            corners(.062, 1.516, .03);
-            line(.108, 1.506, .02, 0xfffaf5, .192);
-            break;
-          case 'frown':
-            line(.082, 1.516, .023);
-            corners(.04, 1.497, .023);
-            break;
-          case 'wince':
-            line(.156, 1.496, .049);
-            line(.122, 1.51, .02, 0xfffaf5, .192);
-            break;
-          case 'cheer':
-            corners(.073, 1.525, .029);
-            line(.148, 1.496, .045, 0x301d31);
-            line(.108, 1.474, .022, 0x301d31);
-            line(.13, 1.52, .021, 0xfffaf5, .192);
-            line(.08, 1.478, .02, 0xff829e, .192);
-            break;
-          case 'gasp':
-          case 'talk': {
-            const width = mouth === 'talk' ? .096 : .078;
-            const y = mouth === 'talk' ? 1.492 : 1.46;
-            if (light) line(width + .02, y - .01, 1.554 - y);
-            line(width, y, 1.544 - y, 0x301d31, .191);
-            line(width * .65, y + .003, .019, 0xff829e, .192);
-            break;
-          }
-          default: line(.106, 1.504, .022);
-        }
-      });
+      m = model(({ rect }) => avatarFace(rect, xStep, yStep, h, mouth, light));
       eyeModels.set(key, m);
     }
     return m;
