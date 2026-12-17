@@ -1,3 +1,4 @@
+import { ChatScroll } from './chat-scroll.mjs';
 import { createGibShop } from './gib-t.mjs';
 import { warning as swimWarning } from './midlife.mjs';
 import { commentVoice } from './comment-voice.mjs';
@@ -483,7 +484,7 @@ const garden = oskiePiece({
 });
 const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
 function gardenStatus(text) {
-  chatLog = [...chatLog,{at:performance.now(),seat:-1,name:'Oskie',text}].slice(-8);
+  scrollback.push({at:performance.now(),seat:-1,name:'Oskie',text});
 }
 async function openGame(file) {
   if (!file || keyPanel() !== gardenPanel) return;
@@ -1258,6 +1259,7 @@ function openSay() {
   releaseInput();
   if (liftLine) chat.text = '';
   liftLine = false;
+  scrollback.end();
   chat.begin();
   if (canResumeSay()) {
     chat.text = pendingSay.text;
@@ -1273,7 +1275,9 @@ function showDepartures(next) {
   }
   departures = next;
 }
-let chatLog = []; // { at, handle, name, colors, text, vox }
+const scrollback = new ChatScroll();
+const chatLog = scrollback.recent; // Keep speech and the live room feed bound to the same eight lines.
+let chatAccount, chatDrag;
 // A busy room speaks in chat order. Manual replay still takes effect immediately.
 let voxLine = null;
 const voxQueue = [];
@@ -1365,7 +1369,7 @@ let seatActiveAt = null; // 🪑 the wall time of the last thing sent that the r
 // 💬 partition-chat (partition-chat.mjs): in a partition with a chat, AC's room is heard in this buffer, and this page's own lines are said there too, as its own handle.
 let laklok = laklokFeed();
 const partChat = partitionChat({ token: () => (accountExpected() ? accountToken() : null),
-  heard: (line) => { chatLog = [...chatLog, { at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text: line.text.slice(0, CHAT_MAX) }].slice(-8); sfx.ringMove(8); } });
+  heard: (line) => { scrollback.push({ at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text: line.text.slice(0, CHAT_MAX) }, true); sfx.ringMove(8); } });
 if (new URLSearchParams(location.search).has('debug')) window.raxPartitionChat = partChat;
 const connection = new Connection();
 let simulationRate = 1, debugClock = false;
@@ -2019,7 +2023,7 @@ function toggleOrbit() {
   orbiting = { id: lockOn.id, angle: Math.atan2(freecam.x - c.x, freecam.z - c.z), radius: Math.max(1.5, Math.hypot(freecam.x - c.x, freecam.z - c.z)), height: freecam.y - c.y, at: performance.now() };
 }
 function warpMessage(text) {
-  chatLog = [...chatLog, { at: performance.now(), name: 'warp', seat: -1, text }].slice(-8);
+  scrollback.push({ at: performance.now(), name: 'warp', seat: -1, text });
 }
 const peerWarpHint = new PeerWarpHint();
 let warpHintRoom = null;
@@ -3377,7 +3381,7 @@ function tendWarm() {
 }
 // 🧊 What is drawn of a room's match: its snapshots, the bodies eased between them, the tape. (Apart from `unseat`, so that an outage can keep it: `stale`.)
 function episodeStatus(text) {
-  chatLog = [...chatLog, {at:performance.now(), seat:-1, name:'VHS', text}].slice(-8);
+  scrollback.push({at:performance.now(), seat:-1, name:'VHS', text});
 }
 const showDeck = episodeDeck(episodeStatus, sfx);
 const announceEpisode = episodeAnnouncer(canvas);
@@ -3892,8 +3896,8 @@ function connect(adopt = null) {
     }
     // The elevator answers in the room's own lines.
     if (data.type === 'elevator-result')
-      chatLog = [...chatLog, { at: performance.now(), handle: null, name: 'elevator', colors: null, seat: -1,
-        text: String(data.error || data.note || '').slice(0, CHAT_MAX) }].slice(-8);
+      scrollback.push({ at: performance.now(), handle: null, name: 'elevator', colors: null, seat: -1,
+        text: String(data.error || data.note || '').slice(0, CHAT_MAX) });
     if (data.type === 'arrival') {
       // A walker looks where they were looking; a door or the car sets the facing.
       if (!held?.walk && Number.isFinite(data.yaw)) { yaw = data.yaw; pitch = data.pitch || 0; } followLook = null; // (a rider is given none: they look where they looked)
@@ -3922,6 +3926,16 @@ function connect(adopt = null) {
       for (const [index,frame] of wristFrames) {
         const wearer=members.find(m=>m.seat===index);
         if (!wearer || (frame.name && wearer.name && frame.name!==wearer.name)) wristFrames.delete(index);
+      }
+      // A different account on a shared screen starts with an empty chat.
+      if (data.self) {
+        const account = data.self.signedIn ? data.self.handle : null;
+        if (chatAccount !== undefined && account !== chatAccount) {
+          voxLeave();
+          scrollback.clear();
+          showDepartures([]);
+        }
+        chatAccount = account;
       }
       setMicIdentity(data.self);
       selfMember = data.self ? {...data.self} : null;
@@ -4014,9 +4028,9 @@ function connect(adopt = null) {
     }
     if (data.type === 'said' && typeof data.text === 'string' &&
         !(data.source === 'tiktok' && muteLiveComments)) {
-      chatLog = [...chatLog, { at: performance.now(), room, handle: data.handle || null, name: data.name || null,
+      scrollback.push({ at: performance.now(), room, handle: data.handle || null, name: data.name || null,
         lineId: data.lineId, voiceId: data.voiceId, ahead: sfx.ready && data.voiceId ? voiceAhead(socket.url, data.voiceId) : null,
-        source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
+        source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }, true);
       if (data.source === 'tiktok' && seat >= 0 && selfMember?.handle === 'jeffrey' && sfx.ready && !voxLine)
         liveComments.say(data, sfx.masterVolume?.gain.value);
       if (seat >= 0 && data.seat === seat) liveComments.stop();
@@ -5279,6 +5293,12 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
+  if (chat.open && !liftLine && e.pointerType === 'touch' && e.isPrimary &&
+      !view.cornerHit(e.offsetX,e.offsetY) && !view.micHit(e.offsetX,e.offsetY)) {
+    chatDrag = {id:e.pointerId, start:e.clientY, last:e.clientY, moved:false};
+    captureFinger(e.pointerId);
+    return;
+  }
   const watching = guestControls();
   guestClick = watching && e.pointerType === 'mouse' && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
   if (watching && !e.isPrimary) {
@@ -5391,6 +5411,14 @@ canvas.addEventListener('pointerdown', (e) => {
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (chatDrag?.id === e.pointerId) {
+    if (Math.abs(e.clientY-chatDrag.start)>5) chatDrag.moved=true;
+    if (chatDrag.moved && chat.open) {
+      scrollback.scroll(chatDrag.last-e.clientY);
+      chatDrag.last=e.clientY;
+    }
+    return;
+  }
   if (chalkPointer?.id === e.pointerId) {
     chalkPointer.x=e.offsetX; chalkPointer.y=e.offsetY;
     if (chalkPointer.follow) {
@@ -5430,6 +5458,11 @@ function enablePhoneLook() {
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
+  if (chatDrag?.id === e.pointerId) {
+    sightClick=chatDrag.moved;
+    chatDrag=null;
+    return;
+  }
   if (micTap === e.pointerId) {
     micTap = null;
     sightClick = true;
@@ -5469,6 +5502,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
+  if (chatDrag?.id === e.pointerId) { chatDrag=null; return; }
   guestClick = null;
   if (micTap === e.pointerId) { micTap = null; return; }
   if (releaseChalkPointer(e.pointerId,true)) return;
@@ -5728,6 +5762,10 @@ document.addEventListener('keydown', (e) => {
     // 🛗 In the car the line is the elevator's: a number, a handle, home, g,
     // or "take 89" to make a number yours; up and down ride one floor.
     const step = liftLine && !chat.text && !e.repeat && (e.code === 'ArrowUp' ? 'up' : e.code === 'ArrowDown' ? 'down' : null);
+    if (!liftLine && !(e.isComposing || e.ctrlKey || e.metaKey || e.altKey) && scrollback.key(e.code, !!chat.text)) {
+      e.preventDefault();
+      return;
+    }
     if (step) {
       send({ type: 'elevator', to: step });
       chat.open = false;
@@ -6988,7 +7026,7 @@ let battery = null;
 const volumeHud = new VolumeHud();
 let micGrant = null, micEvents = null, micLevel = null, micPageHidden = false;
 // Private captions and hands-free requests share one explicit mic switch.
-const aeselNote = text => { chatLog = [...chatLog, { at: performance.now(), room, handle: null, name: 'Aesel', seat: -1, text }].slice(-8); };
+const aeselNote = text => { scrollback.push({ at: performance.now(), room, handle: null, name: 'Aesel', seat: -1, text }); };
 let voiceCaption = null, askTape = null;
 const liveSpeech = new LiveSpeech();
 let ff1Listening = false;
@@ -7172,6 +7210,7 @@ let boomSaveTimer = 0;
 addEventListener('wheel', (e) => {
   if (!sheetOpen) return;
   e.preventDefault(); // The page never scrolls or zooms under the world.
+  if (chat.open && !liftLine && !e.ctrlKey) scrollback.scroll(e.deltaY,e.deltaMode);
   if (typing() || titleControls()) return;
   stickOwnsAim = false;
   if (watchingDeath() && !e.ctrlKey) { reel.scroll(e.deltaX, e.deltaY); return; }
@@ -9220,7 +9259,7 @@ function step(now, xr) {
   const inReplay = !!(plan.replaying || episodePicture?.playback);
   if (inReplay && !muteLiveComments) {
     liveComments.stop();
-    chatLog = chatLog.filter(line => line.source !== 'tiktok');
+    scrollback.muteComments();
   }
   muteLiveComments = inReplay;
   const then = archived || (shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1));
@@ -9637,7 +9676,8 @@ function step(now, xr) {
       open: chat.open,
       text: chat.text,
       cursor: chat.cursor,
-      lines: (exits.length ? chatLog.concat(exits).sort((a,b) => a.at - b.at).slice(-8) : chatLog)
+      scroll: chat.open && !liftLine ? scrollback : null,
+      lines: chat.open && !liftLine ? chatLog : (exits.length ? chatLog.concat(exits).sort((a,b) => a.at - b.at).slice(-8) : chatLog)
         .filter(l => chat.open || now - l.at < CHAT_SHOWN_MS || voxLine?.line === l || captionTail?.line === l),
       captionTail,
       vox: voxLine ? { line: voxLine.line, word: voxLine.wordIndex, seconds: voxLine.seconds, loading: !voxLine.voice } : micVox, // 🗣️ (the line being said, and which of its words)

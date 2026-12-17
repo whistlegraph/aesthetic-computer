@@ -9273,42 +9273,67 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }), W, H, false);
       }
       if (chatting) {
-        const history = model(({ rect: worldRect, text }) => {
-          const { safeX, safeY } = hud;
-          const rect = (x, y, z, w, h, color) => worldRect(-x - w, y, z, w, h, color);
-          const left = -W / 2 + safeX + 2, step = 11 * unit;
-          const columns = Math.max(12, Math.floor((W * 0.55) / (6 * unit)));
-          const pen = { rect, text, unit };
-          // Bottom up, newest first.
-          let y = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 64 * unit;
-          chatVoxBoxes = [];
+        const { safeX, safeY } = hud;
+        const left = -W / 2 + safeX + 5*unit, step = 11 * unit;
+        const columns = Math.max(12, Math.floor((W * 0.55) / (6 * unit)));
+        const base = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 64 * unit;
+        let page;
+        if (chat.scroll) {
+          // Bound the window before building glyphs. A tall message must
+          // remain readable even if the score and prompt share the HUD.
+          let count = Math.max(1,Math.floor(.55*(H-2*safeY)/step));
+          const w = (columns*6+23)*unit;
+          while (count>1 && !placeMarker(W,H,{
+            x:safeX,y:H/2-base-(count-1)*step,w,h:count*step+2*unit,
+          },hudPack.taken,2*unit,hud)) count--;
+          page = chat.scroll.page(columns,count);
+        } else {
+          page = [];
           for (const line of [...chat.lines].reverse()) {
             const layout = chatLayout(line, columns, !chat.open && seat >= 0 && line.seat === seat);
-            const { rows, indent } = layout;
-            const saying = chat.vox?.line === line ? chat.vox : null;
-            for (let k = rows.length - 1; k >= 0; k--) {
-              if (k === 0) drawChatLabel(pen, layout, chatColors(line, members), left, y);
-              let end = left + indent * 6 * unit;
-              for (const word of rows[k]) {
-                const x = left + (indent + word.offset) * 6 * unit;
-                const speaking = saying?.word === word.index;
-                if (speaking) rect(x - unit, y - 8 * unit, 0.000004, (word.width * 6 + 1) * unit, 10 * unit, 0x2c4a12);
-                end = drawChatLetters(pen, word.letters, x, y, speaking ? voxInk('speaking') : THEME.text);
-              }
-              if (line.vox && k === rows.length - 1) {
-                const chipY = y - 9 * unit; // font_1 paints down from y
-                const cx = end + 4 * unit, ink = voxInk(saying ? (saying.loading ? 'loading' : 'speaking') : 'rest');
-                for (const [bx, by, w, h] of voxIconBoxes()) {
-                  rect(cx + (bx + 1) * unit, chipY + (2 + VOX_ICON_H - by - h) * unit, 0.000002, w * unit, h * unit, INK);
-                  rect(cx + bx * unit, chipY + (3 + VOX_ICON_H - by - h) * unit, 0, w * unit, h * unit, ink);
-                }
-                chatVoxBoxes.push({ x0: (cx - 3 * unit + W / 2) / W, x1: (cx + 11 * unit + W / 2) / W, y0: (H / 2 - chipY - 12 * unit) / H, y1: (H / 2 - chipY) / H, line });
-              }
-              y += step;
+            for (let row=layout.rows.length-1; row>=0; row--) page.push({line,layout,row});
+          }
+        }
+        const history = model(({ rect: worldRect, text }) => {
+          const rect = (x, y, z, w, h, color) => worldRect(-x - w, y, z, w, h, color);
+          const pen = { rect, text, unit };
+          let y = base;
+          chatVoxBoxes = [];
+          if (chat.scroll && page.length) {
+            const total=chat.scroll.older.length+chat.scroll.recent.length;
+            const top=page.at(-1);
+            if (top.index || top.row || chat.scroll.bottom) {
+              const h=step*page.length-unit, start=base-9*unit;
+              const thumb=Math.min(h,Math.max(3*unit,h*(page[0].index-top.index+1)/total));
+              const portion=chat.scroll.bottom ? (top.index+top.row/top.layout.rows.length)/total : 1;
+              rect(left-4*unit,start,.000004,2*unit,h,0x24404a);
+              rect(left-4*unit,start+Math.round((h-thumb)*(1-portion)),0,2*unit,thumb,chat.scroll.bottom?0xffbb61:0x8fffc1);
             }
           }
+          for (const {line,layout,row:k} of page) {
+            const { rows, indent } = layout;
+            const saying = chat.vox?.line === line ? chat.vox : null;
+            if (k === 0 || (chat.scroll && page.at(-1).line===line && page.at(-1).row===k)) drawChatLabel(pen, layout, chatColors(line, members), left, y);
+            let end = left + indent * 6 * unit;
+            for (const word of rows[k]) {
+              const x = left + (indent + word.offset) * 6 * unit;
+              const speaking = saying?.word === word.index;
+              if (speaking) rect(x - unit, y - 8 * unit, 0.000004, (word.width * 6 + 1) * unit, 10 * unit, 0x2c4a12);
+              end = drawChatLetters(pen, word.letters, x, y, speaking ? voxInk('speaking') : THEME.text);
+            }
+            if (line.vox && k === rows.length - 1) {
+              const chipY = y - 9 * unit; // font_1 paints down from y
+              const cx = end + 4 * unit, ink = voxInk(saying ? (saying.loading ? 'loading' : 'speaking') : 'rest');
+              for (const [bx, by, w, h] of voxIconBoxes()) {
+                rect(cx + (bx + 1) * unit, chipY + (2 + VOX_ICON_H - by - h) * unit, 0.000002, w * unit, h * unit, INK);
+                rect(cx + bx * unit, chipY + (3 + VOX_ICON_H - by - h) * unit, 0, w * unit, h * unit, ink);
+              }
+              chatVoxBoxes.push({ x0: (cx - 3 * unit + W / 2) / W, x1: (cx + 11 * unit + W / 2) / W, y0: (H / 2 - chipY - 12 * unit) / H, y1: (H / 2 - chipY) / H, line });
+            }
+            y += step;
+          }
         });
-        const slot = hudOverlay('chat', history, W, H, false);
+        const slot = hudOverlay('chat', history, W, H, !!chat.scroll);
         if (!slot) chatVoxBoxes = [];
         else for (const b of chatVoxBoxes) {
           b.x0 += slot.dx/W; b.x1 += slot.dx/W;
