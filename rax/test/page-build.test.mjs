@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtemp, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pageBuild } from '../page-build.mjs';
+
+test('identical installs and server restarts keep the page and module addresses', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'rax-page-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const index = join(root, 'index.html'), client = join(root, 'client.mjs');
+  await writeFile(index, 'page');
+  await writeFile(client, 'old');
+  const assets = new Map([['/', ['index.html']], ['/client.mjs', ['client.mjs']]]);
+  let now = 0;
+  const read = pageBuild(root, assets, () => now);
+  const [first, parallel] = await Promise.all([read(), read()]);
+  assert.equal(first, parallel);
+  assert.ok(first.stamps['client.mjs']);
+  await utimes(index, 100, 100);
+  await utimes(client, 100, 100);
+  now += 1100;
+  assert.deepEqual(await read(), first);
+  assert.deepEqual(await pageBuild(root, new Map([...assets].reverse()))(), first);
+  const replacement = join(root, 'next.mjs');
+  await writeFile(replacement, 'new');
+  await utimes(replacement, 100, 100);
+  await rename(replacement, client);
+  now += 1100;
+  const next = await read();
+  assert.notEqual(next.build, first.build);
+  assert.notEqual(next.stamps['client.mjs'], first.stamps['client.mjs']);
+  await writeFile(index, 'PAGE');
+  now += 1100;
+  const last = await read();
+  assert.notEqual(last.build, next.build);
+  assert.deepEqual(last.stamps, next.stamps);
+});

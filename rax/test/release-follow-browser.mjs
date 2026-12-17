@@ -20,6 +20,10 @@ try {
   assert.equal((await fetch(base + '/release-voice/uninstalled?text=ignore')).status, 404);
   const html = await (await fetch(base)).text();
   assert.ok(html.includes(`name="rax-build" content="${initial.pageBuild}"`), 'real document and health agree');
+  const address = html.match(/src="\.\/(client\.mjs\?v=[a-f0-9]+)"/)?.[1];
+  assert.ok(address, 'the script URL carries its content hash');
+  assert.match((await fetch(base + '/' + address)).headers.get('cache-control'), /immutable/);
+  assert.equal((await fetch(base + '/' + address + '0')).headers.get('cache-control'), 'no-store');
   browser = await chromium.launch({
     ...(existsSync('/Applications/Google Chrome.app') ? { channel:'chrome' } : {}),
     args:['--autoplay-policy=no-user-gesture-required'],
@@ -80,7 +84,7 @@ try {
   });
   await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4,
     commit: { message: 'Rax 123abc: ' + (scene === 'a' ? 'old news' : 'the banks now rise'),
-      changes: scene === 'b' ? ['Rax: say “add a pad to splitscreen”', 'Rax: skaters lean on the rail'] : [] },
+      changes: scene.startsWith('b') ? ['Rax: say “add a pad to splitscreen”', 'Rax: skaters lean on the rail'] : [] },
     lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
   const requests = [];
   const starts = [0, .2, .4, .55];
@@ -96,7 +100,7 @@ try {
     await route.fulfill({ response, body: (await response.text()).replace('canvas.raxStats = {', 'window.releaseShown = {wire:wire?.text,goal:goal?.text}; canvas.raxStats = {') });
   });
   await page.goto(base + '/?console=ff1&debug', {waitUntil: 'domcontentloaded'});
-  const joined = () => page.waitForFunction(() => window.raxDebug?.().tick > 4 && !!window.releaseShown);
+  const joined = () => page.waitForFunction(() => window.rax?.state().connected && window.raxDebug?.().tick > 4 && !!window.releaseShown);
   await joined();
   await page.keyboard.press('Shift');
   const room = [...app.rooms.values()].find(room => room.clients.size);
@@ -134,12 +138,21 @@ try {
   assert.deepEqual(await spoken(), expected);
   assert.deepEqual(requests, ['b']);
   assert.equal(await page.evaluate(() => rax.state().lifecycle.updateAt), updateAt);
+  // A different build with the same release record must not speak again.
+  scene = 'b2';
+  await page.waitForFunction(() => document.querySelector('meta[name="rax-build"]').content === 'b2');
+  await joined();
+  await page.waitForFunction(() => rax.state().lifecycle.updateAt > 0);
+  assert.deepEqual(requests, ['b']);
+  assert.deepEqual(await spoken(), expected);
+  assert.doesNotMatch(await page.evaluate(()=>releaseShown.wire || ''), /New in Rax/);
+  assert.equal(loads, 4);
   // The restarted process has a new document. Reload directly from the outage.
   await page.evaluate(() => localStorage.setItem('ac-volume', '0'));
   scene='c';
   reloadAt=Date.now()+60000;
-  const latest=[...app.rooms.values()].find(r=>r.clients.size);
-  [...latest.clients.keys()][0].terminate();
+  // A prior document's socket can still be closing. Restart the whole room.
+  for (const room of app.rooms.values()) for (const client of room.clients.keys()) client.terminate();
   await page.waitForFunction(()=>document.querySelector('meta[name="rax-build"]').content==='c');
   await joined();
   await page.waitForFunction(() => releaseShown.wire === 'New in Rax. the banks now rise.');
@@ -178,7 +191,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.notes.map(([pitch]) => pitch)), [55,59,62,55]);
   assert.equal(await page.evaluate(() => window.notes[0][1]), 250);
   assert.deepEqual(requests, ['b','c']);
-  assert.equal(loads,4,'one additional navigation for the combined release');
+  assert.equal(loads,5,'one additional navigation for the combined release');
   assert.deepEqual(await spoken(), expected);
   assert.deepEqual(errors, []);
   console.log('FF1 reconnect, release deadline, spoken changes, mute and ordinary reload passed');

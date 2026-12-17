@@ -1,6 +1,8 @@
 // The document and /health carry the same build id. Keep one reload receipt per pane
 // so a stale page cannot keep reloading itself or ring the arrival cue on an ordinary launch.
 const key = 'rax:page-reload';
+const spokenKey = 'rax:spoken-release';
+const recentMs = 120000;
 
 // /health carries the public subjects of the served release. Only read Rax
 // subjects, without the ticket number, and prefer a complete short clause.
@@ -88,7 +90,7 @@ export class ReleaseFollower {
     this.target = null;
     try { this.receipt = JSON.parse(storage.getItem(key)); } catch {}
     this.updated = !!build && this.receipt?.to === build && this.receipt.from !== build
-      && now() - this.receipt.at >= 0 && now() - this.receipt.at < 120000;
+      && now() - this.receipt.at >= 0 && now() - this.receipt.at < recentMs;
     if (this.receipt && this.receipt.from !== build) {
       try { storage.removeItem(key); } catch {}
       this.receipt = null;
@@ -96,10 +98,11 @@ export class ReleaseFollower {
   }
 
   observe(build) {
-    if (!build || !this.build) return;
+    if (!build || !this.build || this.leaving) return;
     const target = build === this.build || this.receipt?.to === build ? null : build;
     if (this.target === target) return;
     this.target = target;
+    this.reloadAt = 0;
     this.pendingSince = this.now();
     this.baseline = this.quietSince = null;
   }
@@ -110,9 +113,25 @@ export class ReleaseFollower {
     if (!this.updated || this.notes || health?.pageBuild !== this.build) return;
     const lines = releaseLines(health.commit);
     if (lines.length) {
-      this.notes = lines.map(text => ({ text, color: 0x8fffd4 }));
-      return releaseSpeech(health.commit);
+      this.speech = releaseSpeech(health.commit);
+      let heard;
+      try { heard = JSON.parse(this.storage.getItem(spokenKey)); } catch {}
+      const age = this.now() - heard?.at;
+      const recent = age >= 0 && age < recentMs;
+      const fresh = recent && Array.isArray(heard.lines) ? lines.filter(text => !heard.lines.includes(text)) : lines;
+      this.notes = fresh.map(text => ({ text, color: 0x8fffd4 }));
+      if (recent && heard.speech === this.speech) return;
+      this.lines = lines;
+      return this.speech;
     }
+  }
+
+  // A TV can sit muted through a restart. Preparing the clip isn't playback.
+  spoken() {
+    if (!this.speech || !this.lines) return;
+    try {
+      this.storage.setItem(spokenKey, JSON.stringify({ speech: this.speech, lines: this.lines, at: this.now() }));
+    } catch {}
   }
 
   note(now, visible) {
@@ -137,8 +156,9 @@ export class ReleaseFollower {
        (this.quietSince !== null && now - this.quietSince > 10000));
   }
 
-  take() {
-    if (!this.target) return false;
+  take(build = this.target) {
+    if (!build || build !== this.target || this.leaving) return false;
+    this.leaving = true;
     this.receipt = { from: this.build, to: this.target, at: this.now() };
     try { this.storage.setItem(key, JSON.stringify(this.receipt)); } catch {}
     this.target = null;

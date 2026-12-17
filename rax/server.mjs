@@ -63,7 +63,8 @@ import { DIVE_ROOM, diveSpawn } from './dive.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
-import { createHash, createPublicKey, randomBytes, randomUUID, verify as verifySignature } from 'node:crypto';
+import { pageBuild, contentStamp } from './page-build.mjs';
+import { createPublicKey, randomBytes, randomUUID, verify as verifySignature } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { AgentLane } from './agent-lane.mjs';
@@ -84,31 +85,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const { WebSocketServer, WebSocket } = createRequire(
   new URL('../lith/package.json', import.meta.url),
 )('ws');
-// 🏷️ Each module the page can ask for (every one it serves, from here or from elsewhere in the tree: pieces/, engine/, the fonts), and its file's stamp: read off the disk, at most once a second.
-let stampsAt = 0, stampsKept = {};
-async function moduleStamps() {
-  if (Date.now() - stampsAt < 1000) return stampsKept;
-  const found = await Promise.all([...assets].filter(([path]) => /^\/[\w.-]+(\/[\w.-]+)*\.mjs$/.test(path)).map(async ([path, [file]]) => {
-    try { const s = await stat(resolve(here, file)); return [path.slice(1), Math.round(s.mtimeMs).toString(36) + s.size.toString(36)]; } catch { return null; }
-  }));
-  stampsAt = Date.now();
-  return (stampsKept = Object.fromEntries(found.filter(Boolean)));
-}
-// ⚡ Whether a module is asked for by the stamp its file has now (and so may be kept for good).
-async function stampedNow(path, url) {
-  const v = url.searchParams.get('v');
-  return !!v && /^\/[\w.-]+(\/[\w.-]+)*\.mjs$/.test(path) && (await moduleStamps())[path.slice(1)] === v;
-}
 // The page identifies the files it booted with, including a Rax-only release or a local module edit.
 async function servedPage() {
   const full = resolve(here, '../system/public/.commit-ref'), pages = resolve(here, '.served');
-  const [site, rax, index, stamps] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null), stat(resolve(here, 'index.html')), moduleStamps()]);
+  const [site, rax, { build, stamps }] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null), readBuild()]);
   const revision = site ? (await readFile(full, 'utf8').catch(() => 'local')).trim() : 'local';
   const record = rax && (!site || rax.mtimeMs > site.mtimeMs) ? await readFile(pages, 'utf8').catch(() => revision) : revision;
   const [sha, date, author, message, ...changes] = record.trim().split('\n');
   const version = /^[a-f0-9]{7,40}$/i.test(sha) ? sha.slice(0, 10) : 'local';
-  // A full-site marker can advance without changing anything this page loads.
-  const build = createHash('sha256').update(JSON.stringify([index.mtimeMs, index.size, stamps])).digest('hex').slice(0, 20);
   return { revision, version, build, stamps, sha, date, author, message, changes };
 }
 function servedCommit({ sha, date, author, message, changes }) {
@@ -319,6 +303,7 @@ const assets = new Map([
     ['../system/public/aesthetic.computer/lib/pmove.mjs', 'text/javascript'],
   ],
 ]);
+const readBuild = pageBuild(here, assets);
 
 // 🧵 The addresses a split screen's other views are loaded from (pair-desk.mjs `viewOrigin`): rax.ac under another name, to the browser a place of its own.
 const VIEW_HOST = /^p[2-4]\.rax\.ac$/;
@@ -1717,7 +1702,7 @@ export function createRaxServer({
     }
     try {
       let body = await readFile(resolve(here, asset[0]));
-      // 🏷️ The page names each of its modules by the file's own stamp (when it was written and how long it is), in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
+      // 🏷️ The page names each of its modules by the file's content hash, in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
       if (asset[0] === 'index.html') {
         const { build, version, stamps } = await servedPage();
         observeBuild(build);
@@ -1738,7 +1723,7 @@ export function createRaxServer({
           // ⚡ A module asked for by its file's own stamp (the page's import map: ?v=…) is that file as it is now and always will be at that
           // address, so it is kept for a year and never asked again: a prompt reload no longer fetches all of rax afresh (2026-12-04: 141
           // files, 933 KB, every time). Anything else, the page included, is never kept: a release is seen at once.
-          'Cache-Control': await stampedNow(path, url) ? 'public, max-age=31536000, immutable' : 'no-store',
+          'Cache-Control': path.endsWith('.mjs') && url.searchParams.has('v') && url.searchParams.get('v') === contentStamp(body) ? 'public, max-age=31536000, immutable' : 'no-store',
           'X-Content-Type-Options': 'nosniff',
         })
         .end(req.method === 'HEAD' ? undefined : body);

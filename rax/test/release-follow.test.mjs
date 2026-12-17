@@ -168,3 +168,36 @@ test('unequal packet delays and monotonic clock origins produce the same UTC aud
     late.schedule(epoch + 10000, () => assert.fail('expired cue replayed'));
   }
 });
+
+test('only the observed build can spend a reload deadline, once per document', () => {
+  const r = new ReleaseFollower('a', storage());
+  r.observe('b');
+  r.reloadAt = 12500;
+  r.observe('c');
+  assert.equal(r.reloadAt, 0);
+  assert.equal(r.take('b'), false);
+  assert.equal(r.take('c'), true);
+  r.observe('d'); // A socket message while navigation is in flight.
+  assert.equal(r.take('d'), false);
+});
+
+test('repeat releases stay quiet after playback but not if interrupted before playback', () => {
+  const tab = storage();
+  let time = 10000;
+  let page = new ReleaseFollower('a', tab, () => time);
+  function update(build, message = 'Rax: the banks now rise') {
+    page.observe(build);
+    assert.ok(page.take());
+    page = new ReleaseFollower(build, tab, () => time);
+    return page.arrive({ pageBuild: build, commit: { message } });
+  }
+  assert.equal(update('b'), 'Now the banks rise.');
+  assert.equal(update('c'), 'Now the banks rise.');
+  page.spoken();
+  time += 5000;
+  assert.equal(update('d'), undefined);
+  assert.equal(page.note(0, true), null);
+  assert.equal(update('e', 'Rax: skaters lean on the rail'), 'Now skaters lean on the rail.');
+  time += 130000;
+  assert.equal(update('f'), 'Now the banks rise.');
+});

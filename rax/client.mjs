@@ -1484,7 +1484,6 @@ function setDebugBoxes(on) {
 let padSaid = null; // 🎮 { text, until }: the pad just touched, named for a few seconds
 const padsTold = new Set(); // 🎮 the pads the server has been told of, each once a page
 // Check the loaded page against the server, regardless of whether its socket survived the release.
-let reloadAt = 0;
 let bootCover = document.documentElement.classList.contains('rax-boot');
 let servedVersion = bootRevision?.slice(0, 7), servedCommit = null, deployPhase = 0, stageSince = null;
 const releaseJSON = async (path) => {
@@ -1507,10 +1506,13 @@ async function pollRelease() {
       stageSince = deployPhase && Number.isFinite(health.stageAgeMs) ? performance.now() - health.stageAgeMs : null;
       if (release.target) {
         const window = await releaseJSON('./release-window');
-        if (Number.isFinite(window?.reloadAt)) {
-          reloadAt = window.active ? 0 : window.reloadAt;
-        } else if (release.canReload(window, sheetOpen && scheme())) reloadAt = roomUTC();
-      } else reloadAt = 0;
+        // The socket can announce another build while this request is in flight.
+        if (release.target === health.pageBuild) {
+          if (Number.isFinite(window?.reloadAt)) {
+            release.reloadAt = window.active ? 0 : window.reloadAt;
+          } else if (release.canReload(window, sheetOpen && scheme())) release.reloadAt = roomUTC();
+        }
+      }
     }
   } catch { /* A dropped connection alone never schedules an update. */ }
   setTimeout(pollRelease, release.target ? 800 : deployPhase ? 2000 : document.hidden ? 15000 : consoleMode || query.has('follow') ? 3000 : 5000);
@@ -1587,7 +1589,7 @@ function watchHealth(soon = false) {
           release.observe(h.pageBuild);
           if (release.target && !scheme()) {
             const play = await releaseJSON('./release-window').catch(()=>null);
-            if (play?.active === false && !parked && ws?.readyState === WebSocket.CLOSED && release.take()) {
+            if (play?.active === false && !parked && ws?.readyState === WebSocket.CLOSED && release.take(h.pageBuild)) {
               keepLook();
               location.reload();
               return;
@@ -7243,7 +7245,7 @@ function step(now, xr) {
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
   const worldClock = roomUTC(now);
-  if (reloadAt && worldClock >= reloadAt && !(sheetOpen && (scheme() || snapshot?.training || balls[0]?.panels?.scheme)) && release.take()) {
+  if (release.reloadAt && worldClock >= release.reloadAt && !(sheetOpen && (scheme() || snapshot?.training || balls[0]?.panels?.scheme)) && release.take()) {
     keepLook();
     location.reload();
     return;
@@ -9117,7 +9119,10 @@ function step(now, xr) {
   // queued past the HUD timeout until this screen can actually play it.
   if (announcement && releaseVisible && !release.target && !voxLine && !inReplay && ws?.readyState === WebSocket.OPEN) {
     if (!sfx.audio && sfx.audible()) void sfx.wake();
-    if (sfx.ready && sfx.limiter && sfx.masterVolume.gain.value > 0 && announcement(sfx)) announcement = null;
+    if (sfx.ready && sfx.limiter && sfx.masterVolume.gain.value > 0 && announcement(sfx)) {
+      release.spoken();
+      announcement = null;
+    }
   }
   const scene = {
     departures: exits,
