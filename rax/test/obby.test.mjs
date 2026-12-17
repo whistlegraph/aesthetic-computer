@@ -266,11 +266,11 @@ test('a low flower blocks walking through, even when it settles around a bystand
   const step=(p,cmd=idle)=>move(p,cmd,[],0,match.walls,false,null,STAGE_HALF);
   const start={...visitor.player,x:first.x,y:CFG.eyeHeight,z:first.z};
   let p=step(start);
-  assert.ok(!overLedge(first,p) && p.onGround && !p.obbyRide);
+  assert.ok(!overLedge(first,p) && p.onGround && !p.obbyRide && !p.obbyGrip);
   assert.ok(Math.hypot(p.x-first.x,p.z-first.z)<STONES[0].radius+CFG.playerRadius);
   for(let i=0;i<HZ;i++) {
     const yaw=Math.atan2(first.x-p.x,first.z-p.z)*180/Math.PI;
-    p=step(p,{...idle,yaw,fwd:1});
+    p=step(p,{...idle,yaw,fwd:1,buttons:2});
     assert.ok(!overLedge(first,p) && p.onGround && !p.obbyGrip);
   }
   const arriving=step({...start,y:first.yMax+CFG.eyeHeight+.04,skyEntry:true,vy:-7,onGround:false});
@@ -309,7 +309,7 @@ test('the flying bike stops at the underside for as long as it thrusts up',()=>{
   assert.equal(p.vy,0);
 });
 
-test('every moving rim blocks the body but lets it slide along the edge',()=>{
+test('an airborne approach catches every rim at body height, Duck and passive contact skip the grip',()=>{
   const {match,seat,visitor}=origin();
   match.pressObby(seat);
   match.tick=6*HZ;
@@ -319,11 +319,132 @@ test('every moving rim blocks the body but lets it slide along the edge',()=>{
     // Keep the crown below the next pad and the feet above the previous one.
     const p={...visitor.player,x:b.x+nx*(reach+.02),z:b.z+nz*(reach+.02),
       y:b.yMax+CFG.eyeHeight-1.1,vx:-nx*9-nz*2,vz:-nz*9+nx*2,onGround:false};
-    const q=move(p,idle,[],0,match.walls,false,null,STAGE_HALF);
+    const caught=move(p,idle,[],0,match.walls,false,null,STAGE_HALF);
+    assert.equal(caught.obbyGrip?.n,b.obby,'catch '+b.obby);
+    assert.ok(!caught.onGround && !caught.obbyRide && Math.abs(caught.y-p.y)<.01);
+    assert.equal(caught.vy,0);
+    assert.ok(Math.hypot(caught.x-p.x,caught.z-p.z)<.12);
+    const q=move(p,{...idle,buttons:2},[],0,match.walls,false,null,STAGE_HALF);
     assert.ok(Math.hypot(q.x-b.x-x,q.z-b.z-z)>=CFG.playerRadius-1e-6,'rim '+b.obby);
     assert.ok((q.z-p.z)*nx-(q.x-p.x)*nz>.01,'slide '+b.obby);
     assert.ok(!q.onGround && !q.obbyGrip && !q.obbyRide && q.vy<0);
+    // A swaying rim brushing a falling shoulder cannot pull the player up.
+    const still={...p,x:p.x-.04*nx,z:p.z-.04*nz,vx:0,vz:0};
+    const brushed=move(still,idle,[],0,match.walls,false,null,STAGE_HALF);
+    assert.ok(!brushed.obbyGrip && brushed.vy<0,'brush '+b.obby);
+    assert.ok(Math.hypot(brushed.x-b.x-x,brushed.z-b.z-z)>=CFG.playerRadius-1e-6);
   }
+});
+
+function approachFlower(match,visitor) {
+  const first=STONES[0], at=stoneAt(first,match.obby,match.tick);
+  const radial=([x,z])=>x*first.nx+z*first.nz;
+  const [x,z]=first.outline.reduce((a,b)=>radial(a)<radial(b)?a:b);
+  const scale=1+.65/Math.hypot(x,z);
+  Object.assign(visitor.player,{x:at.x+x*scale,z:at.z+z*scale,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true});
+  return Math.atan2(-x,-z)*180/Math.PI;
+}
+
+test('any running direction catches the side, with no score, tone or reset clock until the pull-up',()=>{
+  for (const [fwd,right,turn] of [[1,0,0],[0,1,90],[0,-1,-90],[-1,0,180]]) {
+    const {match,seat,visitor}=origin();
+    match.pressObby(seat);
+    match.tick=6*HZ;
+    const cmd={...idle,yaw:approachFlower(match,visitor)+turn,fwd,right};
+    let seq=0;
+    const advance=(buttons=0)=>{
+      const input={...cmd,buttons,seq:++seq};
+      const walls=obbyWalls(match.wallsWhole,match.obby,match.tick+1);
+      const guess=move(visitor.player,input,[],match.tick/HZ,walls,false,null,STAGE_HALF,null,null,dry/1000);
+      match.input(seat,[input]);
+      match.step();
+      const p=visitor.player;
+      assert.ok(Math.hypot(guess.x-p.x,guess.y-p.y,guess.z-p.z)<.001);
+      for(const k of ['n','age','pull','vault']) assert.equal(p.obbyGrip?.[k],guess.obbyGrip?.[k]);
+      if(p.obbyGrip) assert.ok(Math.abs(p.obbyGrip.u-guess.obbyGrip.u)<1e-9);
+      return p;
+    };
+    let p=visitor.player;
+    for(let i=0;i<20 && !p.obbyGrip;i++) p=advance();
+    assert.equal(p.obbyGrip?.n,1);
+    assert.ok(Math.abs(p.y-CFG.eyeHeight)<.01 && !p.onGround);
+    const snap=match.snapshot();
+    assert.deepEqual(snap.players[seat].obbyGrip,p.obbyGrip);
+    assert.deepEqual(snap.obby.steps,[]);
+    assert.equal(obbyResetSeconds(snap.obby,match.tick),null);
+    for(let i=0;i<GRIP.catch;i++) p=advance();
+    assert.equal(p.obbyGrip.age,GRIP.catch);
+    assert.equal(p.obbyGrip.start,undefined);
+    assert.equal(p.obbyGrip.pull,0);
+    for(let i=0;i<GRIP.pull+GRIP.vault;i++) p=advance(1);
+    assert.ok(p.onGround && p.obbyRide?.[0]===1 && !p.obbyGrip);
+    assert.equal(obbyStep(match.snapshot().obby,seat),1);
+  }
+});
+
+test('running between close flowers braces the feet on the lower petal until the pull-up',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  for (const n of [1,2]) {
+    const a=stoneAt(STONES[n-1],match.obby,match.tick), b=stoneAt(STONES[n],match.obby,match.tick);
+    const run={...idle,fwd:1,yaw:Math.atan2(b.x-a.x,b.z-a.z)*180/Math.PI};
+    const step=(p,cmd,i)=>move(p,cmd,[],0,obbyWalls(match.wallsWhole,match.obby,match.tick+i),false,null,STAGE_HALF);
+    let held={...visitor.player,x:a.x,z:a.z,y:a.y+CFG.eyeHeight,onGround:true}, tick=0;
+    while(!held.obbyGrip && tick<24) held=step(held,run,tick++);
+    assert.equal(held.obbyGrip?.n,n+1);
+    for(let i=0;i<GRIP.catch;i++) {
+      held=step(held,idle,tick++);
+      assert.ok(held.y-CFG.eyeHeight>=a.y-1e-8);
+    }
+    for(const duck of [true,false]) {
+      let p=held;
+      const ticks=duck ? 1 : GRIP.hold-GRIP.catch;
+      for(let i=0;i<ticks;i++) p=step(p,{...run,buttons:duck ? 2 : 0},tick+i);
+      assert.ok(!p.obbyGrip && p.onGround && p.obbyRide?.[0]===n);
+    }
+    for(let i=0;i<GRIP.pull+GRIP.vault;i++) held=step(held,{...idle,buttons:1},tick++);
+    assert.ok(held.onGround && held.obbyRide?.[0]===n+1);
+  }
+});
+
+test('drop and timeout release the side while pushing inward, backing away rearms it',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const yaw=approachFlower(match,visitor), walls=match.walls;
+  const step=(p,fwd=1,buttons=0)=>move(p,{...idle,yaw,fwd,buttons},[],0,walls,false,null,STAGE_HALF);
+  let held=visitor.player;
+  for(let i=0;i<20 && !held.obbyGrip;i++) held=step(held);
+  assert.equal(held.obbyGrip?.n,1);
+  for (const drop of [true,false]) {
+    let p=held;
+    const ticks=drop ? GRIP.catch : GRIP.hold;
+    for(let i=0;i<ticks;i++) p=step(p,1,drop && i===ticks-1 ? 2 : 0);
+    for(let i=0;i<HZ;i++) {
+      assert.ok(!p.obbyGrip && !p.obbyRide);
+      p=step(p);
+    }
+    assert.ok(p.onGround);
+    for(let i=0;i<15;i++) p=step(p,-1);
+    for(let i=0;i<HZ && !p.obbyGrip;i++) p=step(p);
+    assert.equal(p.obbyGrip?.n,1);
+  }
+});
+
+test('a deliberate jump from just outside the first petal still clears the side',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const yaw=approachFlower(match,visitor);
+  let p=visitor.player;
+  for(let i=0;i<HZ;i++) {
+    const walls=obbyWalls(match.wallsWhole,match.obby,match.tick+i);
+    p=move(p,{...idle,yaw,fwd:1,buttons:i===0 ? 1 : 0},[],0,walls,false,null,STAGE_HALF);
+    assert.ok(!p.obbyGrip);
+    if(p.onGround) break;
+  }
+  assert.equal(p.obbyRide?.[0],1);
 });
 
 test('a star tip blocks a rising head but the empty corner of its box stays open',()=>{

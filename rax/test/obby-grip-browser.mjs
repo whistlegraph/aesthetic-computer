@@ -90,31 +90,34 @@ try {
     return peak>CFG.eyeHeight+.1 && p.onGround;
   },'bump underside and land on court');
   await page.waitForFunction(y=>Math.abs(raxDebug().player.y-y)<.01 && !raxDebug().obby.steps.length,CFG.eyeHeight);
-  // Walk into the first flower's inward-facing petal, then jump over
-  // the same lip from a standstill.
+  // Keep the camera parallel to the rim and strafe into it. The grip
+  // starts on contact, before the first step can score or sound.
+  const meter=visible=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='obby-grip')===visible;
   const first=STONES[0], at=stoneAt(first,match.obby,match.tick);
   const radial=([x,z])=>x*first.nx+z*first.nz;
   const [x,z]=first.outline.reduce((a,b)=>radial(a)<radial(b)?a:b);
   const reach=Math.hypot(x,z), scale=1+.6/reach;
   await court(at.x+x*scale,at.z+z*scale);
-  await page.evaluate(yaw=>raxLook({yaw,pitch:0}),Math.atan2(-x,-z)*180/Math.PI);
-  const start=seat.moves;
-  await page.keyboard.down('w');
-  await until(()=>seat.moves-start>=30,'walk into the flower');
-  const centre=stoneAt(first,match.obby,match.tick);
-  const distance=Math.hypot(seat.player.x-centre.x-x,seat.player.z-centre.z-z);
-  assert.ok(distance>=CFG.playerRadius-.005 && distance<CFG.playerRadius+.08);
-  await page.keyboard.press('Space');
-  await until(p=>p.obbyRide?.[0]===1,'jump onto the flower');
-  await page.keyboard.up('w');
+  await page.evaluate(yaw=>{raxLook({yaw,pitch:0});cues.length=0;},Math.atan2(-x,-z)*180/Math.PI+90);
+  await page.keyboard.down('d');
+  await until(p=>p.obbyGrip?.n===1,'strafe into the first petal');
+  await page.keyboard.up('d');
+  await page.waitForFunction(meter,true);
+  assert.deepEqual(match.snapshot().obby.steps,[]);
+  assert.equal(await page.evaluate(()=>raxDebug().obby.steps.length),0);
+  await shot('side-hang');
+  await page.keyboard.down('Space');
+  await until(p=>p.obbyRide?.[0]===1 && p.onGround,'pull up from the side');
+  await page.keyboard.up('Space');
+  await page.waitForFunction(meter,false);
   await page.waitForFunction(i=>raxDebug().obby?.steps.some(([s,n])=>s===i && n===1),index);
-  console.log('Bumped the underside, stopped at the rim and jumped onto the first flower');
+  assert.deepEqual(await page.evaluate(()=>cues.splice(0)),['catchRim','hop']);
+  console.log('Bumped the underside, caught the flower sideways and pulled up for the first step');
   const place=n=>{
     const {x,y,z}=stoneAt(STONES[n-1],match.obby,match.tick);
     Object.assign(seat.player,{x,z,y:y+CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,
       skyEntry:false,obbyRide:undefined,obbyGrip:undefined});
   };
-  const meter=visible=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='obby-grip')===visible;
   async function walk(n) {
     place(n);
     await until(p=>p.obbyRide?.[0]===n,'landing on '+n);

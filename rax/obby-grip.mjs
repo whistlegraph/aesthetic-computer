@@ -1,5 +1,5 @@
-// A grip belongs to one point on a stone's perimeter. Only this point
-// and the climber's effort travel over the wire, never the moving mesh.
+// A grip belongs to one point on a stone's perimeter. Send the point,
+// effort and initial side offset in local coordinates as the stone moves.
 import { edgePoint, nearestRim } from './obby-shapes.mjs';
 
 // Durations in movement ticks at 60 Hz. Reaching the notch on the last
@@ -34,12 +34,21 @@ export function gripPose(g,stone) {
   const nx=-dz/span, nz=dx/span;
   const caught=ease(g.age/GRIP.catch), effort=g.pull/GRIP.pull;
   const vault=g.vault/GRIP.vault, over=ease((vault-.22)/.78);
-  const reach=.04+.29*caught-.085*effort;
-  const x=(left[0]+right[0])/2-nx*reach, z=(left[1]+right[1])/2-nz*reach;
+  // Between two close petals, brace over the lower one. The feet need
+  // room to land there again if the player lets go.
+  const reach=.04+(g.floor ? .49 : .29)*caught-.085*effort;
+  let x=(left[0]+right[0])/2-nx*reach, z=(left[1]+right[1])/2-nz*reach;
   const [ex,ez]=edgePoint(outline,g.u);
   // Every stone is a triangle fan. A point on the same radius, halfway
   // to the centre, always puts both feet safely back over moss.
-  const drop=Math.min(1.78,top-.08)*caught-.39*effort;
+  let drop=Math.min(1.78,top-(g.floor || .08))*caught-.39*effort;
+  // A side catch starts at impact. Blend into the same two-handed
+  // hang without first lifting the feet up onto the stone.
+  if(g.start) {
+    x+=(g.start[0]-x)*(1-caught);
+    z+=(g.start[1]-z)*(1-caught);
+    drop+=g.start[2]*(1-caught);
+  }
   return {left,right,nx,nz,effort,vault,caught,
     x:x+(.5*ex-x)*over,z:z+(.5*ez-z)*over,
     drop:drop*(1-ease(vault))};
@@ -58,9 +67,12 @@ export function carryGrip(player,pad,eyeHeight) {
   return placeGrip({...player},pad,eyeHeight);
 }
 
-export function catchRim(p,pad,eyeHeight) {
+export function catchRim(p,pad,eyeHeight,{side,floor}={}) {
   const {u}=nearestRim(pad.outline,p.x-pad.x,p.z-pad.z);
   p.obbyGrip={n:pad.obby,u,age:0,pull:0,vault:0};
+  if(floor) p.obbyGrip.floor=floor;
+  if(side) p.obbyGrip.start=[p.x-pad.x,p.z-pad.z,pad.yMax+eyeHeight-p.y];
+  delete p.obbyDrop;
   p.crouchT=0;
   delete p.proneT;
   delete p.obbyRide;
@@ -75,10 +87,12 @@ export function stepGrip(player,cmd,pad,eyeHeight) {
   if(climbing) g.vault++;
   else {
     g.age++;
+    if(g.age===GRIP.catch) delete g.start;
     g.pull=Math.max(0,g.pull+((buttons&1) ? 1 : -1));
   }
   if(!pad || cmd.rag || cmd.bike || (!climbing && (buttons&2)) || p.frozen || p.skyEntry || p.balloon ||
       (g.age>=GRIP.hold && g.pull<GRIP.pull)) {
+    if(pad) p.obbyDrop=g.n;
     delete p.obbyGrip;
     return p;
   }

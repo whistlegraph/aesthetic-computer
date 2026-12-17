@@ -181,12 +181,14 @@ Watch the wall draw the butterfly or jump right in. Each step draws one stroke a
 Jump over the rim of each stone. Its sides and underside are solid, even at the tips of the stars.
 Follow the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
 of the faster stones near the top. Catch a lower stone or risk falling onto the spikes on the pool floor.
-Walk off a stone and both hands catch its edge. Hold Jump (A, Space or the touch button)
-to fill the green bar before the gold one runs out. Release Jump and you slip back down.
-Press Duck to let go. Jumping off skips the catch.
+Walk off a stone or run into its side and both hands catch the rim. Strafing works too.
+Hold Jump (A, Space or the touch button) to fill the green bar before the gold one runs out.
+Release Jump and you slip back down. Press Duck to let go or hold it to slide past.
+Jumping off skips the catch.
 The 20 stones follow the Whistlegraph score for *butterfly cosplayer pop!* Each stone sings its part and holds the matching note underfoot. “It’s just” shares one stone.
 Land in the center for a louder voice or near the rim for a soft one. Your count shows the last stone you landed on.
-When everyone steps off, the OBBY RESET bar counts down 30 seconds. Land on any step to cancel it.
+When everyone leaves the stones, the OBBY RESET bar counts down 30 seconds.
+Land on a stone or grab its rim to cancel the countdown.
 At zero, the spiral folds down from the summit and the spikes sink into the pool.
 
 Walk onto a skateboard or a pair of roller skates to ride.

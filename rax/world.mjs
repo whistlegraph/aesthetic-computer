@@ -714,7 +714,7 @@ export function overLedge(b,p) {
 // including the grip when it walks off. A head bump never grants a jump.
 function blockStones(ledges,from,next,feet,low,radius=CFG.playerRadius,cap=.2) {
   const {x,z}=next;
-  let previous;
+  let previous, side;
   for(let pass=0;pass<4;pass++) {
     let moved=false;
     for(const b of ledges) {
@@ -727,11 +727,14 @@ function blockStones(ledges,from,next,feet,low,radius=CFG.playerRadius,cap=.2) {
         continue;
       }
       const {nx,nz,depth}=hit;
+      const into=Math.min(0,next.vx*nx+next.vz*nz);
+      // A real approach works from any camera angle. Ignore passive
+      // displacement by a moving pad, a pinch correction and a top landing.
+      if(!pass && !moved && !hit.inside && feet<b.yMax-.02 && into < -1e-6) side=b;
       // Slide by removing only motion into the edge. At a petal notch
       // the same stone can meet the other shoulder on the next pass.
       next.x+=depth*nx;
       next.z+=depth*nz;
-      const into=Math.min(0,next.vx*nx+next.vz*nz);
       next.vx-=into*nx;
       next.vz-=into*nz;
       if(previous && previous!==b && (padContact(previous,next,radius) || padContact(b,next,radius)))
@@ -741,6 +744,7 @@ function blockStones(ledges,from,next,feet,low,radius=CFG.playerRadius,cap=.2) {
     }
     if(!moved) break;
   }
+  return side;
 }
 
 // Store the last displacement, so replaying or batching commands on the
@@ -770,9 +774,14 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (!player.alive) return player.midlife
     ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
   if (player.obbyGrip) {
-    const pad = fixed.find(b=>b.obby===player.obbyGrip.n);
+    const {n,floor} = player.obbyGrip;
+    const pad = fixed.find(b=>b.obby===n);
     player = stepGrip(player,cmd,pad,CFG.eyeHeight);
     if (player.obbyGrip || player.onGround) return player;
+    // A hand can let go while both feet are braced on the lower petal.
+    // Start Duck on that surface so the crouch cannot slip between them.
+    if (floor && Math.abs(player.y-CFG.eyeHeight-floor)<.02 &&
+        fixed.some(b=>b.obby===n-1 && overLedge(b,player))) player.onGround=true;
   }
   if (player.obbyRide) player = carryPad(player,fixed.find(b=>b.obby===player.obbyRide[0]));
   const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&
@@ -1021,7 +1030,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // Limit work from a stale powered-wheel snapshot. A full-scale motor command fits well within 256 strides.
   const parts = wheel ? Math.min(skating ? Infinity : 256, skateSteps(player)) : 1;
   const stepCfg = STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg;
-  let next = body, struck = 0;
+  let next = body, struck = 0, side;
   for (let part = 0; part < parts; part++) {
     const from = next, stepCmd = { ...cmd, buttons, fwd: cmd.fwd || 0, right: -(cmd.right || 0), dt: DT / parts };
     const bank = footwork && grounded && slab?.round && !support && dome === null &&
@@ -1036,7 +1045,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next = pmove(from, stepCmd, pace);
     if (bank && next.vy <= 0) limitBankStep(from, next, bank, stepCfg.runSpeed, DT);
     if (railed) railStop(parts > 1 ? from : player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
-    if (ledges.length) blockStones(ledges,from,next,from.y-eyeHeightOf(from),next.y-eyeHeightOf(next));
+    if (ledges.length) side=blockStones(ledges,from,next,from.y-eyeHeightOf(from),next.y-eyeHeightOf(next));
     if (!wheel) continue;
     const took = (skating ? skateWall : wheelWall)(next, pmove(from, stepCmd, { ...stepCfg, obstacles: null }));
     if (took) { struck += took; cmd = { ...cmd, yaw: next.yaw, fwd: cmd.fwd * (next.monowheel.speed / (from.monowheel.speed || 1)) }; }
@@ -1219,13 +1228,23 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.duck = duck;
     if (duck && !next.onGround) next.vy -= DIVE * DT;
   }
-  // Catch only a foot that actually walked off this stone. A jump, dash,
-  // deliberate duck or a fall past a different petal stays airborne.
-  if (support?.obby && grounded && footwork && !riding && !next.onGround && next.vy<=0 &&
-      !under(support,next) && !(cmd.buttons&2) && !cmd.rag && !next.limp && !next.prone &&
-      !next.layout && !next.balloon && !next.wings && !next.skyEntry && !next.trampoline) {
+  // Dropping or running out of grip must work even with the stick held
+  // into the rim. Let that stone catch again once the body has cleared it.
+  if (next.obbyDrop) {
+    const b=ledges.find(b=>b.obby===next.obbyDrop);
+    if (!b || next.y+.2<=b.yMin || next.y-eyeHeightOf(next)>=b.yMax ||
+        !padContact(b,next,CFG.playerRadius+.25)) delete next.obbyDrop;
+  }
+  // Walk off the top or run into its side. Leave rising jumps free to
+  // clear the lip, and keep Duck available to slip past without grabbing.
+  const walkedOff = support?.obby && grounded && !next.onGround && !under(support,next);
+  const rim = walkedOff ? support : side;
+  if (rim && rim.obby!==next.obbyDrop && footwork && !riding && next.vy<=0 &&
+      !(cmd.buttons&2) && !cmd.rag && !next.limp && !next.prone && !next.layout &&
+      !next.balloon && !next.wings && !next.skyEntry && !next.trampoline) {
     clearFootwork(next);
-    return catchRim(next,support,CFG.eyeHeight);
+    const below=ledges.find(b=>b.obby===rim.obby-1 && padContact(b,next,CFG.playerRadius));
+    return catchRim(next,rim,CFG.eyeHeight,{side:!walkedOff,floor:below?.yMax});
   }
   const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-b.yMax)<.02);
   if (pad) next.obbyRide = [pad.obby,pad.shift];

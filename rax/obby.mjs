@@ -61,7 +61,7 @@ const ease = t => t*t*(3-2*t);
 // The room's deadline also drives a spectator's or late arrival's clock.
 // Keep it quiet during a normal jump between stones. Zero means folding.
 export function obbyResetSeconds(run,tick) {
-  if (!run || tick>=run.until || run.steps.some(([, ,at])=>at!=null)) return null;
+  if (!run || run.hanging || tick>=run.until || run.steps.some(([, ,at])=>at!=null)) return null;
   const left = run.until-fold-tick;
   if (run.steps.length && left>(OBBY_IDLE_SECONDS-1)*HZ) return null;
   return Math.min(OBBY_IDLE_SECONDS, Math.max(0, Math.ceil(left/HZ)));
@@ -189,7 +189,10 @@ export class Obby {
   }
   snapshot(seats) {
     const steps = [];
+    // A first contact can be a grip from the side, before any foot lands.
+    let hanging=false;
     seats.forEach((s,i) => {
+      if (s?.player?.alive && s.player.obbyGrip) hanging=true;
       const step = this.steps.get(s);
       if (!step) return;
       const row=[i,step.n,step.air ? null : step.landed];
@@ -198,7 +201,7 @@ export class Obby {
       if (!step.air && step.strength<1) row.push(step.strength);
       steps.push(row);
     });
-    return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt};
+    return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt, ...(hanging && {hanging})};
   }
 }
 

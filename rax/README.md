@@ -172,12 +172,12 @@ stroke in pink on the stone and in your score badge. The last three add the eyes
 Jump over the lip to land on the moss. The sides and underside follow the moving petals and star points.
 Release movement to brake. Each stone lights up underneath and holds a note while you stand on it.
 Stand on different stones together to play chords. The flower pads give way to smaller,
-faster shards. Walk off an edge and you catch it with both hands. You have 2.2 seconds
-to pull yourself back up. Hold Jump for 0.45 seconds to fill the bar or press Duck to drop.
+faster shards. Walk off an edge or run into the side of a stone to catch it with both hands.
+You have 2.2 seconds to pull up. Hold Jump for 0.45 seconds to fill the bar or press Duck to drop.
 A long fall starts with a yelp. A lower pad can catch you. Fall onto the red spikes on the
 pool bottom and you gib. People walking below can watch the lights safely.
-When the last player steps off, everyone gets the same 30-second countdown.
-Land on a stone to cancel the reset. At zero the spiral folds away from the top down.
+When the last player leaves the stones, everyone gets the same 30-second countdown.
+Land on a stone or grab a rim to cancel it. At zero the spiral folds away from the top down.
 
 The carvings come from two Whistlegraphs. [Butterfly Cosplayer](https://whistlegraph.org/imab)
 opens the climb. [Lately When I Fly](https://whistlegraph.org/l8ly) marks the Rax Ball hatch and ball.
