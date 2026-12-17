@@ -37,12 +37,12 @@ try {
     if (typeof payload === 'string' && payload.includes('"type":"look"')) looks.push(payload);
   }));
   await page.goto('http://' + host + '/?debug&room=' + STAGE);
+  const cursor = page.locator('img[src="./precise.svg"]');
   const orbit = async () => {
     await page.waitForFunction(() => window.raxDebug?.().watchOnly && raxDebug().ghostOf < 0);
     await page.waitForFunction(() => raxDebug().guestMode === 'orbit' && raxDebug().eye.y > 3);
     const start = await page.evaluate(() => raxDebug().eye);
-    const cursor = page.locator('img[src="./precise.svg"]');
-    assert.deepEqual(await cursor.boundingBox(), { x: 183, y: 410, width: 24, height: 24 });
+    assert.equal(await cursor.boundingBox(), null, 'no centered spectator cursor on touch');
     await page.touchscreen.tap(195, 422);
     await page.waitForFunction(() => raxDebug().guestMode === 'overview' && raxDebug().eye.y > 20);
     await page.touchscreen.tap(195, 422);
@@ -53,6 +53,19 @@ try {
     }, start);
   };
   await orbit();
+  await page.setViewportSize({width:1024,height:768});
+  await page.waitForFunction(()=>document.querySelector('#game').clientWidth===1024);
+  assert.equal(await cursor.boundingBox(), null, 'the iPad view stays clear');
+  await page.mouse.move(250,190);
+  await cursor.waitFor({state:'visible'});
+  assert.deepEqual(await cursor.boundingBox(),{x:238,y:178,width:24,height:24});
+  await page.touchscreen.tap(512,384);
+  await page.waitForFunction(()=>raxDebug().guestMode==='overview');
+  await cursor.waitFor({state:'hidden'});
+  if (process.env.RAX_EYE_CAPTURE) await page.screenshot({path:process.env.RAX_EYE_CAPTURE+'-tablet.png'});
+  await page.touchscreen.tap(512,384);
+  await page.waitForFunction(()=>raxDebug().guestMode==='orbit');
+  await page.setViewportSize({width:390,height:844});
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, ...xs) => cdp.send('Input.dispatchTouchEvent', {
     type, touchPoints: xs.map((x, id) => ({ x, y: 422, id })),
@@ -86,6 +99,7 @@ try {
     await page.waitForFunction(mode => raxDebug().guestMode === mode, mode, { timeout: 5000 });
     for (let i = 0; i < 100 && (shared?.mode !== mode || shared?.subject !== subject); i++)
       await page.waitForTimeout(50);
+    assert.equal(await cursor.boundingBox(), null, mode+' stays clear on touch');
     assert.deepEqual(shared, { mode, subject }, 'the player is told which camera to draw');
     assert.deepEqual(await state(), { ghostOf: subject, focus: null, lock: null });
   };

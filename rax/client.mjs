@@ -216,7 +216,9 @@ let pointerAt = null, pagePointerOn = false, pointerCentered = false, guestClick
 function tendPagePointer(painting = false, watching = false) {
   const badge = !watching && !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
   const mouse = pointerSource === 'mouse' && !!pointerAt;
-  const centered = watching && !mouse;
+  // A spectator on glass taps anywhere. Only draw an actual mouse or
+  // trackpad pointer there, including before the first touch.
+  const centered = watching && !mouse && !COARSE && pointerSource !== 'touch';
   const on = !player?.midlife && !painting && sheetOpen && !locked() && !document.hidden && (mouse || centered) && !badge;
   const cursor = badge ? 'pointer' : on || painting ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
