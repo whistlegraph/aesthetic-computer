@@ -20,7 +20,9 @@ const widget = `<main><section class="_prompt-box-outer"><header id="screen-head
 <button data-provider="apple">Continue with Apple</button><div id="challenge"></div></section></main>`;
 // Auth0 resolves the Liquid branch before delivering HTML. Exercise the
 // taller Rax variant here, including its heading inside the measured stage.
-const rendered = template
+const deviceClass = /{% if prompt.screen.name == 'device-code-activation' or prompt.screen.name == 'device-code-confirmation' %} ac-tv-code{% elsif prompt.screen.name == 'device-code-activation-allowed' %} ac-tv-paired{% endif %}/;
+assert.match(template, deviceClass);
+const rendered = template.replace(deviceClass, '')
   .replace(/{% if rax_pair %}([\s\S]*?){% endif %}/, '$1')
   .replace(/{%- assign rax_pair = false -%}[\s\S]*?{%- endif -%}/, '')
   .replace(/{% if rax_pair or prompt.name == 'device-flow' %}([\s\S]*?){% endif %}/g, '$1');
@@ -129,6 +131,21 @@ try {
     assert.ok(await signIn.locator(selector).evaluate(el => el === document.activeElement), selector);
   }
   assert.equal(await signIn.locator('input').inputValue(), 'test@example.invalid');
+  const { text } = JSON.parse(await readFile(new URL('settings.json', here), 'utf8'));
+  const flow = text['device-flow'];
+  const confirmation = flow['device-code-confirmation'];
+  assert.ok(confirmation.description.includes('${clientName}'));
+  assert.match(confirmation.confirmationText, /Cancel/);
+  const tv = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await tv.route('**/*', r => r.abort());
+  const event = '<main><div data-event-id=""><div><span class="event-icon"></span></div><section><h1>Result</h1><p>Message</p></section></div></main>';
+  for (const paired of [true, false]) {
+    await tv.setContent(html.replace(widget, event).replace(' ac-device"', paired ? ' ac-device ac-tv-paired"' : ' ac-device"'));
+    assert.equal(await tv.locator('.event-icon').evaluate(el => getComputedStyle(el.parentElement).display === 'none'), paired);
+    assert.equal(await tv.locator('main h1').evaluate(el => getComputedStyle(el, '::before').backgroundImage.includes('purple-pals.svg')), paired);
+    assert.ok(await tv.locator('main p').isVisible());
+  }
+  console.log('Device success artwork and denial fallback passed.');
   console.log('Subscriber and AC handle totals, failure fallback and tab order passed.');
   console.log('Login fitting passed: five window sizes, retained input, focus, growing challenge, and zoom fallback.');
 } finally { await browser.close(); }

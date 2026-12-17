@@ -83,6 +83,32 @@
     "webauthn_platform_first_factor": false
   },
   "text": {
+    "device-flow": {
+      "device-code-activation": {
+        "pageTitle": "Pair a screen",
+        "title": "Pair a screen",
+        "description": "Enter your TV or computer code.",
+        "placeholder": "Code",
+        "buttonText": "Continue",
+        "no-code": "Enter a code.",
+        "invalid-code": "Check the code.",
+        "invalid-expired-code": "Try a new code."
+      },
+      "device-code-confirmation": {
+        "pageTitle": "Pair ${clientName}?",
+        "title": "Same code?",
+        "description": "${clientName}",
+        "inputCodeLabel": "Pairing code",
+        "confirmationText": "Cancel if you didn’t start this or don’t recognize the screen.",
+        "cancelButtonText": "Cancel",
+        "confirmButtonText": "Pair"
+      },
+      "device-code-activation-allowed": {
+        "pageTitle": "Paired!",
+        "eventTitle": "Paired!",
+        "description": "Back to your screen."
+      }
+    },
     "login": {
       "login": {
         "footerText": " ",

@@ -267,3 +267,42 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
   display: grid; place-items: center; width: fit-content; margin: 0 auto 10px;
   padding: 12px 16px; border-radius: var(--button-border-radius); font-size: 32px;
 }
+
+/* Only the device-code screens get a TV. Keep the hosted logo on entry
+   and show the Pals inside the same frame on successful pairing. */
+.ac-tv-code #ac-login-stage #screen-header #prompt-logo-center,
+.ac-tv-paired #ac-login-stage [data-event-id] h1::before {
+  display: block;
+  box-sizing: border-box;
+  width: 112px !important;
+  height: 78px !important;
+  margin: 0 auto 24px !important;
+  border: 5px solid #291735;
+  border-radius: 13px !important;
+  box-shadow: 0 0 0 3px #c5a3fc, 0 4px 0 3px #744299,
+    0 8px 0 -1px #351b4f, 0 38px 0 -26px #744299 !important;
+}
+.ac-tv-code #ac-login-stage input:is([readonly], [disabled]):not([type=hidden]) {
+  font: 26px/1.2 ac-device-processing, monospace !important;
+  letter-spacing: .07em;
+  text-align: center;
+  opacity: 1;
+}
+.ac-tv-code #ac-login-stage button[name="action"][value="cancel"] {
+  border: 2px solid var(--input-border-color) !important;
+  background: transparent !important;
+  color: var(--font-default-color) !important;
+  box-shadow: none;
+}
+.ac-tv-paired #ac-login-stage [data-event-id] {
+  min-height: 0;
+  padding-block: 44px;
+  text-align: center;
+}
+.ac-tv-paired #ac-login-stage [data-event-id] > div:first-child:has(+ section h1):not(:has(input,button,a)) {
+  display: none;
+}
+.ac-tv-paired #ac-login-stage [data-event-id] h1::before {
+  content: "";
+  background: #ffecfa url("https://aesthetic.computer/purple-pals.svg") center/78px auto no-repeat;
+}

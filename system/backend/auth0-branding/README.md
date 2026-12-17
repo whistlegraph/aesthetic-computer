@@ -6,7 +6,10 @@ The AC browser client's `login-id` screen shows public subscriber and AC handle
 totals below Create account. If either lookup fails, the totals stay hidden.
 The Create account row moves below the social providers when the expected
 widget structure is present.
-Pairing and subsequent prompts keep their original layout.
+The shared device-flow prompt pairs TVs and computers. Its code screens
+frame the logo as a TV. The successful event alone gets a Pals TV in
+place of the checkmark. Pairing keeps the application name, code, warning
+and Cancel action. Denials keep Auth0’s original error notice.
 
 The Log In label lives in the English `login-id` text block. A template-only
 update leaves that label unchanged. The optional post-handle card also requires
