@@ -1,5 +1,7 @@
 // The ordered socket carries every command throughout negotiation and recovery.
 // Each request has its own generation so late offers and callbacks die with it.
+import { BODY_PACKET_VERSION, decodeBodyPacket } from './body-packet.mjs';
+
 const RETRY_MS = [3000, 8000, 20000, 60000];
 // Omit only defaults that the server restores in net.mjs command().
 // An explicit jumpPressed:false and zero volume both carry information.
@@ -46,7 +48,7 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
     if (!Peer) { state = 'unsupported'; return; }
     state = 'requesting';
     timer = setTimeout(() => fail('no-offer'), 15000);
-    try { socket.send(JSON.stringify({ type: 'movement-open', attempt: ++attempt })); }
+    try { socket.send(JSON.stringify({ type: 'movement-open', attempt: ++attempt, bodyPacket: BODY_PACKET_VERSION })); }
     catch { fail('signaling'); }
   }
   return {
@@ -91,6 +93,7 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
             dc.close();
             return;
           }
+          dc.binaryType = 'arraybuffer';
           channel = dc;
           dc.onopen = () => {
             if (channel !== dc || state === 'open') return;
@@ -104,9 +107,12 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
           dc.onclose = () => { if (channel === dc) fail('channel-closed'); };
           dc.onerror = () => { if (channel === dc) fail('channel-error'); };
           dc.onmessage = ({ data }) => {
-            if (channel !== dc || typeof data !== 'string' || data.length > 8192) return;
+            if (channel !== dc) return;
             let packet;
-            try { packet = JSON.parse(data); } catch { return; }
+            if (typeof data === 'string') {
+              if (data.length > 8192) return;
+              try { packet = JSON.parse(data); } catch { return; }
+            } else packet = decodeBodyPacket(data);
             if (packet && onState(packet)) counts.received++;
           };
           if (dc.readyState === 'open') dc.onopen();

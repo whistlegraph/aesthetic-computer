@@ -615,6 +615,13 @@ Both paths carry sequence-numbered inputs. The UDP copy can arrive first and inc
 
 The server also sends the other bodies over UDP on every tick, or on every second tick when more than four are sent. Each body is a 13-number row: seat, step, position, velocity, yaw, pitch, crouch, flags and life. The page receives the eight bodies nearest to it (`net.mjs` `bodyRows`, `BodyTracks`). Each body has its own track. A datagram extends a track only past the newest tick in it. The snapshot for the same tick replaces the datagram's entry. A lost TCP packet therefore does not hold up the other bodies. Corrections and bodies share a 24 KiB/s application payload budget per player, with a 7,000-byte burst allowance. A signed-in drone can also open the lane while 48 or fewer lanes are open. Complete snapshots, events, inventory and replay continue over WebSocket.
 
+On each `movement-open`, a browser advertises `bodyPacket: 1` to receive binary
+poses. Each message is independent and preserves the existing row precision.
+The header takes 11 bytes plus the UTF-8 room name, and each body takes 35
+bytes. Two other players in `origin` take 87 bytes before transport overhead.
+Older peers use JSON. If any field falls outside the binary format, that
+tick uses JSON too. Inputs, corrections and snapshots keep their JSON format.
+
 Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playtest. Run `node rax/test/netcode-watch.mjs` to compare how evenly a remote body is drawn on simulated links, with and without the datagrams. `window.raxMovement()` in the Rax frame reports channel state, packets sent, and newer corrections accepted.
 
 Run `node rax/test/bowl-stream-browser.mjs` to check WebP, fallback, immediate

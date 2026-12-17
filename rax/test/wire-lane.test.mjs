@@ -10,6 +10,7 @@ import { WebSocket } from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL } from '../world.mjs';
 import { movementChannel } from '../movement-channel.mjs';
+import { decodeBodyPacket } from '../body-packet.mjs';
 import { BodyTracks } from '../net.mjs';
 import { WireWatch } from '../wire.mjs';
 
@@ -48,7 +49,16 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     // The watcher opens its lane as the page does (client.mjs), and keeps its tracks and its wire as the page does.
     const tracks = new BodyTracks(), wire = new WireWatch();
     let heard = 0, carried = 0;
-    const lane = movementChannel(watcher.ws, (state) => {
+    // First present an older page, then advertise binary support on reconnect.
+    const signaling = {
+      get readyState() { return watcher.ws.readyState; },
+      send(text) {
+        const data = JSON.parse(text);
+        if (data.type === 'movement-open' && data.attempt === 1) delete data.bodyPacket;
+        watcher.ws.send(JSON.stringify(data));
+      },
+    };
+    const lane = movementChannel(signaling, (state) => {
       if (!state.bodies) return false;
       assert.equal(state.room, 'wirelane');
       assert.ok(state.bodies.every((row) => row[0] !== ownSeat), 'never the watcher\'s own body');
@@ -78,6 +88,13 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     const room = [...app.rooms.values()].find(r => [...r.clients.values()].includes(ownSeat));
     const socket = [...room.clients].find(([, seat]) => seat === ownSeat)[0];
     const original = socket.movementPeer;
+    let legacy = 0;
+    const originalSend = original.send.bind(original);
+    original.send = text => {
+      if (typeof text === 'string' && JSON.parse(text).bodies) legacy++;
+      return originalSend(text);
+    };
+    await until(() => legacy > 2 && heard > 2);
     original.close();
     await until(() => lane.status().rtcState === 'retry');
     const before = watcher.seen.snaps.length;
@@ -91,9 +108,13 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     // Compare server dispatch order independently of local network timing.
     const peer = socket.movementPeer, sendFast = peer.send.bind(peer), sendOrdered = socket.send.bind(socket);
     let lastSnapshot = -1, lastBody = -1, paired = 0, outOfOrder = 0;
+    let packed = 0;
     peer.send = text => {
-      const data = JSON.parse(text);
+      const data = Buffer.isBuffer(text) ? decodeBodyPacket(text) : JSON.parse(text);
       if (data.bodies) {
+        assert.ok(Buffer.isBuffer(text));
+        assert.equal(text.length, 11 + 'wirelane'.length + 35);
+        packed++;
         if (lastSnapshot >= data.tick) outOfOrder++;
         lastBody = data.tick;
       }
@@ -123,6 +144,7 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
       peer.send = sendFast;
       socket.send = sendOrdered;
     }
+    assert.ok(packed > 0, 'the replacement peer received binary poses');
     assert.ok(paired > 0, 'ordered snapshots continue alongside body datagrams');
     assert.equal(outOfOrder, 0, 'movement is queued before its ordered snapshot');
     // (Over loopback the socket often wins: a datagram for a tick it already brought is dropped, and counted stale.)

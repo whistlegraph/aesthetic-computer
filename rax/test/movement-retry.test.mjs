@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compactCommand, movementChannel } from '../movement-channel.mjs';
+import { encodeBodyPacket } from '../body-packet.mjs';
 import { command } from '../net.mjs';
 import { WireWatch, wireRow, wireSummary } from '../wire.mjs';
 
-function setup(t) {
+function setup(t, onState = () => true) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const sent = [], peers = [];
   const socket = { readyState: 1, send: s => sent.push(JSON.parse(s)) };
@@ -21,10 +22,31 @@ function setup(t) {
       return dc;
     }
   }
-  const lane = movementChannel(socket, () => true, Peer);
+  const lane = movementChannel(socket, onState, Peer);
   t.after(() => lane.close());
   return { lane, peers, socket, sent, tick: ms => t.mock.timers.tick(ms) };
 }
+
+test('one channel accepts binary poses and JSON together, then ignores late packets', async t => {
+  const seen = [];
+  const { lane, peers, sent } = setup(t, packet => seen.push(packet));
+  lane.start(true);
+  assert.equal(sent[0].bodyPacket, 1);
+  await lane.offer('one', 1);
+  const dc = peers[0].connect();
+  assert.equal(dc.binaryType, 'arraybuffer');
+  const bodies = [[1, 4, 2, 3, 4, 0, 0, 0, 0, 0, 0, 3, 1]];
+  const data = encodeBodyPacket(1, 'origin', 9, bodies);
+  dc.onmessage({ data });
+  dc.onmessage({ data: data.slice(0, -1) });
+  dc.onmessage({ data: 'bad' });
+  dc.onmessage({ data: JSON.stringify({ epoch: 1, room: 'origin', tick: 10, bodies }) });
+  dc.onmessage({ data: '{"epoch":1,"tick":11,"acks":[4]}' });
+  dc.onclose();
+  dc.onmessage({ data });
+  assert.deepEqual(seen, [{ epoch: 1, room: 'origin', tick: 9, bodies },
+    { epoch: 1, room: 'origin', tick: 10, bodies }, { epoch: 1, tick: 11, acks: [4] }]);
+});
 
 test('a silent server gets four spaced retries, then WebSocket alone', t => {
   const { lane, sent, tick } = setup(t);

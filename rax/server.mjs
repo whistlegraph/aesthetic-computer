@@ -61,6 +61,7 @@ import { createTapes } from './tapes.mjs';
 import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, HORIZON, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUILD_MS, bodyRows, bodyRowsFor } from './net.mjs';
+import { BODY_PACKET_VERSION, encodeBodyPacket } from './body-packet.mjs';
 import { schemeFor } from './schemes.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
 import { handsValid, headValid } from './immersive.mjs';
@@ -2855,6 +2856,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         ws.movementPeer?.close();
         ws.movementPeer = null;
         ws.movementSeen = undefined;
+        ws.binaryBodies = data.bodyPacket === BODY_PACKET_VERSION;
         // The sequence window belongs to the seat and survives peer loss.
         movementInput ??= new MovementInput();
         lanes.add(ws);
@@ -4183,8 +4185,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             }
             if (rows.length <= (seat >= 0 ? 1 : 0)) continue;
             const near = bodyRowsFor(rows, seat, seat >= 0 ? state.players[seat] : room.sessions.get(ws)?.look);
-            if (near.length && (near.length <= 4 || state.tick % 2 === 0))
-              lane.send(JSON.stringify({ epoch: ws.movementEpoch, room: key, tick: state.tick, bodies: near }));
+            if (near.length && (near.length <= 4 || state.tick % 2 === 0)) {
+              const packed = ws.binaryBodies && encodeBodyPacket(ws.movementEpoch, key, state.tick, near);
+              lane.send(packed ? Buffer.from(packed) : JSON.stringify({ epoch: ws.movementEpoch, room: key, tick: state.tick, bodies: near }));
+            }
           }
         }
         const episode = room.production?.step(state.tick, room.match.walls);

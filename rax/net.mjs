@@ -297,7 +297,7 @@ export function sampleBalloons(history, tick) {
 // row a body, [seat, step, x, y, z, vx, vy, vz, yaw, pitch, crouch, flags,
 // life], flags 1 on the ground and 2 alive. Whichever lane brings a tick first
 // is the one drawn, and the socket's word still replaces it (it has the rest
-// of the body). A row is about fifty bytes; the lane's budget is 24 KB a
+// of the body). A packed row is 35 bytes. The lane's budget is 24 KiB a
 // second (lith/rax-movement-peer.mjs), so only the nearest few go.
 export const BODY_ROWS = 8;
 const BODY_FIELDS = 13, rounded = (n, d) => Math.round((n || 0) * d) / d;
