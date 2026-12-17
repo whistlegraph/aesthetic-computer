@@ -1711,6 +1711,40 @@ export class Sfx {
       this.noise(1.42,{bus,volume:.14,from:1750,to:120});
     }
   }
+  foghorn(bus, at, duration) {
+    const a=this.audio, t=a.currentTime+at, end=t+duration;
+    const release=end-Math.min(.65,duration*.34);
+    // Two slightly mismatched reeds share one column of air. The bell
+    // favours the low harmonics, which carry even on a small speaker.
+    const bell=a.createBiquadFilter(), air=a.createGain();
+    bell.type='lowpass';
+    bell.Q.value=.55;
+    bell.frequency.setValueAtTime(210,t);
+    bell.frequency.exponentialRampToValueAtTime(950,t+.23);
+    bell.frequency.exponentialRampToValueAtTime(680,release);
+    bell.frequency.exponentialRampToValueAtTime(145,end);
+    air.gain.setValueAtTime(0,t);
+    air.gain.linearRampToValueAtTime(.123*MASTER,t+.19);
+    air.gain.linearRampToValueAtTime(.103*MASTER,release);
+    air.gain.exponentialRampToValueAtTime(.022*MASTER,release+.15);
+    air.gain.exponentialRampToValueAtTime(.00001,end);
+    bell.connect(air).connect(bus);
+    const partials=new Float32Array([0,1,.84,.62,.26,.34,.16,.09,.12,.04,.03]);
+    const reed=a.createPeriodicWave(new Float32Array(partials.length),partials);
+    for (const [hz,lag] of [[111,0],[111.65,.034]]) {
+      const tone=a.createOscillator(), start=t+lag;
+      tone.setPeriodicWave(reed);
+      tone.frequency.setValueAtTime(hz*.91,start);
+      tone.frequency.exponentialRampToValueAtTime(hz*1.004,start+.16);
+      tone.frequency.linearRampToValueAtTime(hz,release);
+      tone.frequency.exponentialRampToValueAtTime(hz*.92,release+.18);
+      tone.connect(bell);
+      tone.start(start);
+      tone.stop(end);
+    }
+    this.wet(bus,t,.42,{from:1250,to:330,volume:.032,attack:.045});
+    this.wet(bus,release,end-release-.04,{from:560,to:165,volume:.022,attack:.05});
+  }
   breaker(wash) {
     if (!this.ready) return;
     const {age,angle=0,cycle}=incomingWave(wash);
@@ -1719,12 +1753,7 @@ export class Sfx {
       this.hornCycle=cycle;
       const bus=this.positionedOutput({x:32*Math.sin(angle),y:5,z:32*Math.cos(angle)},24,this.environmentOutput(),'equalpower');
       const oil=oilWave(cycle), duration=oil ? 1.12 : 2.55;
-      for (const at of oil ? [0,1.4] : [0]) {
-        const call={at,bus,attack:.15,hold:duration*.62,slide:.94};
-        this.voice(91,duration,{...call,volume:.095,type:'sawtooth'});
-        this.voice(137,duration,{...call,volume:.072,type:'triangle'});
-        this.noise(.62,{at,bus,volume:.035,from:900,to:160});
-      }
+      for (const at of oil ? [0,1.4] : [0]) this.foghorn(bus,at,duration);
     }
     if (!(age> -APPROACH && age<12)) return;
     const a = this.audio, t = a.currentTime;

@@ -165,6 +165,21 @@ try {
       const bearing=Math.PI*(3-Math.sqrt(5))+Math.PI/2;
       for(let i=0;i<20;i++) sfx.breaker({age:SEA_PERIOD-7+i/60,angle:bearing,cycle});
       const signal=(await audio.startRendering()).getChannelData(1);
+      // Check the low note and bell harmonics in the sustained call.
+      if (!levels.length) {
+        const amplitude = hz=>{
+          let x=0,y=0;
+          for(let i=rate/4;i<rate*3/4;i++){
+            const phase=i*2*Math.PI*hz/rate;
+            x+=signal[i]*Math.sin(phase);
+            y+=signal[i]*Math.cos(phase);
+          }
+          return Math.hypot(x,y)*4/rate;
+        };
+        const [low,second,third,high]=[111,222,333,1554].map(amplitude);
+        if (!(low>.005 && second>.2*low && third>.1*low && high<.02*low))
+          throw Error('horn harmonics '+[low,second,third,high]);
+      }
       levels.push([.25,1.2,1.7,2.75].map(t=>Math.sqrt(signal.subarray(t*rate,(t+.1)*rate)
         .reduce((sum,x)=>sum+x*x,0)/(.1*rate))));
     }

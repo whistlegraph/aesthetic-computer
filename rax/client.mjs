@@ -1851,7 +1851,12 @@ let freecam = { ...DRONE_HOME };
 let ghostOf = -1, watchOnly = false;
 let guestMode = 'orbit', guestViewAt = -Infinity;
 const liveSubject = m => m.seat >= 0 && !m.idle && snapshot?.players[m.seat]?.alive;
-const guestInBowl = () => watchOnly && room === STAGE && !selfMember?.handle;
+// A missing roster is normal while opening or reconnecting. Never infer
+// permission to pilot a drone from the absence of a player or a handle.
+const bowlEye = () => room === STAGE && seat < 0 && !inHeadset && !film && !held && !addressVisit &&
+  !(myEye && snapshot?.training?.eye === myEye) &&
+  !(selfMember?.drone && selfMember.handle && !selfMember.signedIn);
+const guestInBowl = () => watchOnly && bowlEye() && !selfMember?.handle;
 const guestControls = () => guestInBowl() && sheetOpen && sheetShown && !blueprint && !globalThis.liveSubjectSeat &&
   !titleControls() && !typing() && !radial.open && !down && !deckOut() && !dock && !guestPair?.checking && !guestPair?.userCode;
 function nextGuestShot() {
@@ -3886,7 +3891,7 @@ function connect(adopt = null) {
       inputAt = flownAt = performance.now();
     }
     // 📍 A page loaded again (a restart of the server, a reload) puts a drone back where it was, looking where it looked.
-    if (seat < 0 && !freecamPlaced && !held) {
+    if (seat < 0 && !freecamPlaced && !held && !bowlEye()) {
       try {
         const was = JSON.parse(sessionStorage.getItem('rax-eye') || 'null');
         if (was && was.room === room && Date.now() - was.at < 30 * 60000 && [was.x, was.y, was.z, was.yaw, was.pitch].every(Number.isFinite)) {
@@ -3896,7 +3901,7 @@ function connect(adopt = null) {
         }
       } catch {}
     }
-    if (seat < 0 && !freecamPlaced && !held) {
+    if (seat < 0 && !freecamPlaced && !held && !bowlEye()) {
       const target = data.players.find(Boolean);
       if (target) {
         freecam = {
@@ -7341,7 +7346,7 @@ function step(now, xr) {
     else {
       const canSwitch = seat >= 0 ? canChooseDrone() : !!selfMember?.canTakeBody;
       const held = now - cameraHeldAt >= HOLD_MS.drone;
-      const cameraOpen = seat >= 0 ? bodyCameraControls() : !dock && !replay && !xr && !down && !prompt.open && !wristControls();
+      const cameraOpen = seat >= 0 ? bodyCameraControls() : !guestInBowl() && !dock && !replay && !xr && !down && !prompt.open && !wristControls();
       if (!keyY.down && gamepad.cameraHeld && cameraOpen && (cameraAdjusted || Math.abs(gamepad.fwd) > 0.15)) {
         cameraAdjusted = true;
         const dt = Math.min(.1, elapsed);
@@ -7355,7 +7360,7 @@ function step(now, xr) {
       }
       if (cameraAdjusted) {
         if (gamepad.cameraRelease) cameraHeldAt = null;
-      } else if (held && gamepad.cameraRelease) {
+      } else if (held && gamepad.cameraRelease && !guestInBowl()) {
         cameraHeldAt = null;
         if (canSwitch) { if (seat >= 0) takeDrone(); else takeBody(); }
       } else if (gamepad.cameraRelease) {
@@ -7840,13 +7845,16 @@ function step(now, xr) {
   let droneThrust = 0, manualFlight = false;
   const ownMirror = !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
   // 👻 (A ghost keeps to the body it rides in while that body lives, then takes the first living one.)
-  const ghost = ownMirror < 0 && seat < 0 && connected && !joining() && !!selfMember && !selfMember.handle && !xr && !film && !held && !addressVisit && !(myEye && snapshot?.training?.eye === myEye);
+  const ghost = ownMirror < 0 && !xr && (bowlEye() ||
+    (room !== STAGE && seat < 0 && connected && !joining() && !!selfMember && !selfMember.handle &&
+      !film && !held && !addressVisit && !(myEye && snapshot?.training?.eye === myEye)));
   watchOnly = ghost || ownMirror >= 0;
   if (!ghost || !snapshot) ghostOf = -1;
   else if (!members.some(m => m.seat === ghostOf && liveSubject(m))) {
     ghostOf = members.find(liveSubject)?.seat ?? -1;
   }
-  const bowlGuest = ghost && room === STAGE;
+  // Keep the initial sky camera until the room resolves a cold entry.
+  const bowlGuest = ghost && room === STAGE && (!entryView || !!gate || (connected && selfMember && !joining()));
   if (bowlGuest && locked()) document.exitPointerLock();
   if (bowlGuest && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
@@ -7911,14 +7919,15 @@ function step(now, xr) {
     spectatorShot = wristShot ?? groupShot ?? (guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf));
     ({ yaw, pitch } = spectatorShot);
     Object.assign(freecam, { x: spectatorShot.x, y: spectatorShot.y, z: spectatorShot.z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
-    const shared = selfMember.guestView;
-    if ((shared?.mode !== guestMode || shared.subject !== ghostOf) && now - guestViewAt >= 200) {
+    const shared = selfMember?.guestView;
+    if (connected && selfMember && !selfMember.handle && !joining() &&
+        (shared?.mode !== guestMode || shared.subject !== ghostOf) && now - guestViewAt >= 200) {
       if (send({ type: 'guest-view', in: room, mode: guestMode, subject: ghostOf })) guestViewAt = now;
     }
     droneRoll = 0;
     touring = null;
     following = false;
-  } else if (seat < 0 && !crashed && connected && !joining()) {
+  } else if (seat < 0 && !watchOnly && !crashed && connected && !joining()) {
     // 🛫 Nobody at the stick for a while, over the plaza: the drone takes itself on its tour (flyover.mjs). Any key, stick or look gives it back.
     const flown = !dock && !nearing && !warp && !orbiting ? agentSurface.drive(freecam, now, room) : null;
     const moving = flown || keys.size || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || gamepad.focusHeld || gamepad.lt > 0.06 || gamepad.rt > 0.06 || gamepad.hold || pad.fwd || pad.right || pad.dx || pad.dy;
@@ -9050,7 +9059,7 @@ function step(now, xr) {
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
     pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
-    guestLogin: bowlGuest && !globalThis.liveSubjectSeat && controller.id ? guestLogin : null,
+    guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && controller.id ? guestLogin : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,
     controller: controller.id,
     padLayout: controller.layout,

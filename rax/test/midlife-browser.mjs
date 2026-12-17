@@ -86,6 +86,11 @@ try {
   await wait(()=>Math.abs(state()?.yaw-180)<.5);
   await shot('exit');
   await page.keyboard.down('w');
+  await wait(()=>state()?.phase==='pull' && state().y < -2);
+  assert.equal(seat.player.life,life+2);
+  await shot('pull');
+  await page.waitForFunction(()=>window.raxLens?.crossing>0, null, {timeout:3500});
+  await shot('blend');
   await wait(()=>seat.player.life===life+3);
   await page.keyboard.up('w');
   assert.equal(await page.evaluate(()=>window.chimes),2);

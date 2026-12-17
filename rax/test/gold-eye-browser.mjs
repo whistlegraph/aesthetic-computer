@@ -19,9 +19,38 @@ try {
   const page = await browser.newPage({ viewport: { width: 760, height: 480 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [] }));
+  const looks = [];
+  page.on('websocket', socket => socket.on('framesent', ({payload}) => {
+    if (typeof payload === 'string' && payload.includes('"type":"look"')) looks.push(payload);
+  }));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [] });
+    // Let snapshots through before the roster, as on a slow sign-in.
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        if (!new URL(this.url).pathname.endsWith('/play')) return;
+        const hold = e => {
+          if (typeof e.data !== 'string' || !e.data.includes('"type":"presence"')) return;
+          e.stopImmediatePropagation();
+          window.releaseRoster = () => {
+            this.removeEventListener('message',hold);
+            this.dispatchEvent(e);
+          };
+        };
+        this.addEventListener('message',hold);
+      }
+    };
+  });
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug&gl&room=' + STAGE);
   const game = page.locator('#game'), pointer = page.locator('img[src="./precise.svg"]');
+  await page.waitForFunction(() => window.releaseRoster && window.raxDebug?.().tick != null);
+  await page.keyboard.down('w');
+  await page.waitForTimeout(450);
+  await page.keyboard.up('w');
+  assert.ok(await page.evaluate(() => raxDebug().watchOnly), 'gold eye before the first roster');
+  assert.deepEqual(looks, [], 'no piloted drone while joining');
+  await page.evaluate(() => window.releaseRoster());
   await page.waitForFunction(() => window.raxDebug?.().watchOnly);
   await pointer.waitFor({ state: 'visible' });
   assert.match(await game.getAttribute('aria-label'), /gold eye.*press V/);
@@ -53,6 +82,7 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => history.state?.raxPrompt);
   await pointer.waitFor({ state: 'hidden' });
+  assert.deepEqual(looks, [], 'no piloted drone while spectating');
   assert.deepEqual(errors, []);
   console.log('Gold eye keeps the free SVG pointer, click and V change views, Escape returns to Prompt.');
 } finally {

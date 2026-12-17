@@ -1,3 +1,4 @@
+import { pullSeconds, pullPose } from './midlife.mjs';
 import { drawMidlife } from './midlife-view.mjs';
 import { makeGuestTitle, titleLayout } from './guest-title.mjs';
 import { guestShot, guestEyeKey } from './flyover.mjs';
@@ -3196,7 +3197,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   resize();
   let lastBalloonCut = -Infinity;
   let flashPulse = null;
-  let seaLife = null, seaTime = null, seaSky = null, entryGap = null, flowTime = 0;
+  let seaLead = 0, seaLife = null, seaTime = null, seaSky = null, entryGap = null, flowTime = 0;
   const drops = new Map();
   const cloudFalls = new Map();
   let fallCloudMeshes, fallWash = 0, fallWashAt = 0;
@@ -5117,20 +5118,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const flowing = crossing && (me.seaTicks || me.drowned || returning) && !reducedMotion?.matches;
     flowTime = flowing ? (flowTime ? flowTime + frameDt*simulationRate : (me.seaTicks || 1)/HZ) : 0;
     const dive = SINK_TICKS/HZ, seaHold = .25, skyOverlap = .325;
-    const beforeSpawn = .78*dive + seaHold, crossTime = beforeSpawn + skyOverlap;
+    // Capture the eye on its way down through the opening. Keep that
+    // shorter dissolve running across the change of life and camera.
+    const pull = crossing && me.midlife?.pull;
+    const beforeSpawn = pull ? .38 : .78*dive + seaHold;
     let sunk = 0, saveSea = false, seaMix = 0;
-    if (rawSink || (returning && seaLife === me.life-1)) {
+    if (pull || rawSink || (returning && seaLife === me.life-1)) {
       const target = returning ? worldTime-me.respawnTick/HZ :
-        me.drowned ? worldTime-me.respawnAt/HZ : -(1-rawSink)*dive-seaHold;
+        pull ? pull-pullSeconds : me.drowned ? worldTime-me.respawnAt/HZ : -(1-rawSink)*dive-seaHold;
       seaTime = advanceCrossing(seaTime, target, frameDt*simulationRate);
       if (!returning) sunk = clamp(1+(seaTime+seaHold)/dive,0,1);
       if (!returning && seaTime >= -beforeSpawn && seaLife !== me.life) {
+        seaLead = beforeSpawn;
         seaLife = me.life;
         seaSky = skyEntry(spawn(seat, me.life+1, half), true);
         entryGap = null;
         saveSea = true;
       } else if (seaLife != null) {
-        seaMix = clamp((beforeSpawn+seaTime)/crossTime, .001, 1);
+        seaMix = clamp((seaLead+seaTime)/(seaLead+skyOverlap), .001, 1);
         const previewY = seaSky.y + seaSky.vy*seaTime;
         if (!returning) {
           eye = { ...seaSky, y:reducedMotion?.matches ? seaSky.y : previewY };
@@ -5255,7 +5260,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // toward it leaves a trail behind moving scenery. Use a fixed shutter time
     // so the same pan has the same exposure at different refresh rates.
     const inPlay = !!me && !camera && orbit <= 0;
-    const seaTransit = !!(rawSink || returning);
+    const seaTransit = !!(rawSink || returning || (pull && seaMix));
     const motion = seaTransit && !reducedMotion?.matches
       ? returnMotion(sunk, returning ? me.y - CFG.eyeHeight : null) : null;
     const tracking = inPlay && !seaTransit && !asleep && !xr && wristK < .01;
@@ -5387,11 +5392,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Dissolve the last ocean frame into the submerged concourse.
     const depth = seat >= 0 && !xr && !replaying && !camera && me?.midlife;
-    if (depth || (seaMix && !returning && !me.drowned)) {
-      if (depth) seaLife = seaTime = null;
+    if ((depth && !seaMix) || (seaMix && !returning && !me.drowned)) {
       projector.frame();
       host.resident?.begin();
-      drawMidlife(projector, depth || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches, me);
+      const swimmer = pull ? pullPose(depth,seaTime+pullSeconds) : depth;
+      drawMidlife(projector, swimmer || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches, me);
       if (lensNow) Object.assign(lensNow, {
         sx:projector.sx, sy:projector.sy, water:0, dof:0, blur:null,
         flow:0, spray:null, crossing:depth ? 0 : seaMix,
@@ -8597,14 +8602,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     section(7);
     // Measure the same identity row for layout, rendering and pointer input.
-    const ownEye = watchOnly && !!profileMember && !profileMember.handle && !bare && !xr;
+    const ownEye = watchOnly && !mirrored && !bare && !xr &&
+      (roomKey === STAGE || (profileMember && !profileMember.handle));
     const eyeSpace = ownEye ? (eyeAvatarWidth + 3) * hud.unit : 0;
     const labelColumns = Math.max(4, Math.floor((W - 2 * hud.safeX - donkeySpace - eyeSpace - Math.max(hud.qrSize, 90) - 18 * hud.unit) / (6 * hud.unit)));
     const labels = (profileMember ? [profileMember] : []).map((m) => ({
       seat: m.seat,
-      label: (m.handle ? (m.seat < 0 && m.name && !paperHud ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
+      label: (m.handle ? (!ownEye && m.seat < 0 && m.name && !paperHud ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
       handle: m.handle,
-      colors: m.handle && m.seat < 0 && m.name && !paperHud ? [...droneColors(m.name), { r: 0, g: 0, b: 0 }, ...handleColorsOf(m.handle, m.colors)] : m.handle ? handleColorsOf(m.handle, m.colors) : m.colors,
+      colors: m.handle && !ownEye && m.seat < 0 && m.name && !paperHud ? [...droneColors(m.name), { r: 0, g: 0, b: 0 }, ...handleColorsOf(m.handle, m.colors)] : m.handle ? handleColorsOf(m.handle, m.colors) : m.colors,
     }));
     const nameWidth = labels.length ? textInkWidth(labels[0].label,!!labels[0].handle)*hud.unit : 0;
     const iconSpace = (agents && !agentFlying ? (profileIcon ? 25 : 12) : profileIcon ? 14 : 0) * hud.unit;
@@ -8647,7 +8653,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const readings = face && !bare && profileReadings();
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
-    if (!episodeCamera && !xr && (profileMember || connection || cells)) {
+    if (!episodeCamera && !xr && (ownEye || profileMember || connection || cells)) {
       const width = layoutWidth,
         height = layoutHeight,
         { unit, safeX, safeY, qrSize } = hud;

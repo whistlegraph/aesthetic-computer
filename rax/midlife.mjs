@@ -1,6 +1,7 @@
 // Metres in the space below the bowl. Positive x is the swimmer's right.
 export const gate = { x: .95, z: 11, radius: 1.65 };
 export const chamber = { width: 7, height: 5, end: 27 };
+export const pullSeconds = 1.6;
 export const drop = 4, warning = drop - 1.15;
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 export const descent = () => ({ phase:'sink', x:0, y:0, z:0, elapsed:0, ready:false });
@@ -15,9 +16,24 @@ export function swimAxes(yaw = 0, pitch = 0) {
   };
 }
 
+// Sample the same arc at room ticks and between packets on the camera.
+// The stroke clears the lip, then the fall reaches sky entry speed (22 m/s).
+export function pullPose(state, time) {
+  const t = clamp(time,0,pullSeconds);
+  return {...state, pull:t,
+    z:state.z + 1.8*(Math.exp(-3*t)-Math.exp(-3*state.pull)),
+    y:state.y - 11*(t*t-state.pull*state.pull)/pullSeconds,
+  };
+}
+
 // A held direction from the fall can't opt in. A missing packet can't
 // release it or sustain a stroke indefinitely. Run once per room tick.
 export function swim(state, command, dt) {
+  if (state.phase === 'pull') {
+    const s = pullPose(state,state.pull+dt);
+    if (s.pull >= pullSeconds-1e-6) s.phase = 'return';
+    return s;
+  }
   const s = {...state};
   if (s.phase === 'return') return s;
   if (command) {
@@ -63,7 +79,7 @@ export function swim(state, command, dt) {
   const aligned = Math.hypot(s.x-gate.x,s.y) < gate.radius;
   const z = s.z + dz*stride;
   if (inside) {
-    if (aligned && dz<0 && z<=gate.z) s.phase='return';
+    if (aligned && dz<0 && z<=gate.z) return {...s,phase:'pull',pull:0,z};
     s.z = clamp(z,aligned ? gate.z : gate.z+.4,chamber.end-.5);
   } else {
     const entering = aligned && pushing && dz>0;

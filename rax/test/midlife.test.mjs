@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {descent,swim,drop,warning,gate,chamber} from '../midlife.mjs';
+import {descent,swim,drop,warning,gate,chamber,pullSeconds,pullPose} from '../midlife.mjs';
 import {drawMidlife} from '../midlife-view.mjs';
 const dt=1/60;
 const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-6,actual+' vs '+expected);
@@ -41,8 +41,8 @@ test('swim in and back out through the same opening to respawn',()=>{
   const rest=run(inside,idle,30);
   assert.equal(rest.phase,'hall');
   close(rest.z,inside.z);
-  assert.equal(run(rest,{fwd:-1},1).phase,'return');
-  assert.equal(run(rest,{fwd:1,yaw:180},1).phase,'return');
+  assert.equal(run(rest,{fwd:-1},1).phase,'pull');
+  assert.equal(run(rest,{fwd:1,yaw:180},1).phase,'pull');
   // No lift at the far end and no exit through the sides of the ring.
   const left=run(rest,{right:-1},.4);
   const end=run(left,forward,5);
@@ -53,9 +53,28 @@ test('swim in and back out through the same opening to respawn',()=>{
   assert.ok(blocked.z>gate.z);
   const aligned=run(blocked,{right:1},.6);
   assert.equal(aligned.phase,'hall');
-  assert.equal(run(aligned,{fwd:-1},.2).phase,'return');
+  assert.equal(run(aligned,{fwd:-1},.2).phase,'pull');
   const high=run(rest,{buttons:1},.6);
   assert.equal(run(high,{fwd:-1},2).phase,'hall');
+});
+
+test('the exit carries the swimmer clear and accelerates downward until respawn',()=>{
+  const start={...descent(),phase:'hall',ready:true,z:gate.z+.01};
+  const out=swim(start,{fwd:-1},dt);
+  assert.equal(out.phase,'pull');
+  assert.ok(out.z<gate.z && out.z>gate.z-.1);
+  const early=run(out,null,.4), late=run(early,{buttons:1,fwd:1},.4);
+  assert.ok(early.z<gate.z-1 && late.z<early.z);
+  assert.ok(early.y<out.y && early.y-late.y>2*(out.y-early.y));
+  assert.deepEqual(late,run(out,null,.8));
+  const between=pullPose(early,.425), next=pullPose(late,.425);
+  assert.ok(between.y<early.y && between.y>late.y);
+  close(between.y,next.y); close(between.z,next.z);
+  const last=run(out,null,pullSeconds-dt);
+  assert.equal(last.phase,'pull');
+  const back=swim(last,null,dt);
+  assert.equal(back.phase,'return');
+  assert.ok((last.y-back.y)/dt>21);
 });
 
 test('each axis moves independently from entry, diagonals share one speed',()=>{
