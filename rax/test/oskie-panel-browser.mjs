@@ -8,10 +8,12 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 import { OSKIE_PANEL } from '../bowl-walk.mjs';
+import { faceStone } from './stone-player.mjs';
 import { starterEngineGame } from '../../system/public/oskie/format.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'rax-oskie-'));
-const app = createRaxServer({stateDir, guests:false, listHandles:async () => []});
+const app = createRaxServer({stateDir, guests:false, listHandles:async () => ['gardener'],
+  verifyIdentity:async token => token === 'garden-test' && {handle:'gardener',sub:'test:gardener'}});
 let browser;
 try {
   await app.ready;
@@ -24,9 +26,11 @@ try {
   // The isolated worker has no GPU. Render fewer world pixels on SwiftShader
   // while keeping the viewport, cartridge pixels and input checks the same.
   const software = process.env.RAX_ASK_SOFTWARE_GL === '1';
-  if (process.platform === 'linux') await page.addInitScript(density => {
-    if (window === top) sessionStorage.setItem('ac-density',density);
-  },software ? '4' : '2');
+  await page.addInitScript(density => {
+    if (window !== top || location.protocol !== 'http:') return;
+    window.acTOKEN = 'garden-test';
+    if (density) sessionStorage.setItem('ac-density',density);
+  },process.platform === 'linux' ? software ? '4' : '2' : null);
   const errors = [], files = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.text().startsWith('Oskie panel:')) errors.push(m.text()); });
@@ -38,10 +42,9 @@ try {
     if (r.url().includes('/oskie/')) files.push([new URL(r.url()).pathname,r.status()]);
   });
   const capture = (name,clip) => process.env.ART_CAPTURE && page.screenshot({path:process.env.ART_CAPTURE+'.'+name+'.png',clip});
-  await page.goto(base+'/?debug&film&gl=1&room='+STAGE);
-  await page.waitForFunction(() => window.raxDebug?.().panels.includes('oskie-panel'));
-  const {x,y,z,yaw} = OSKIE_PANEL;
-  await page.evaluate(({x,y,z,yaw}) => {
+  await page.goto(base+'/?debug&gl=1&room='+STAGE);
+  await faceStone(app,page,OSKIE_PANEL);
+  await page.evaluate(x => {
     raxSfx.wake();
     window.notes = [];
     const voice = raxSfx.voice.bind(raxSfx);
@@ -49,10 +52,7 @@ try {
       if (options?.place?.x === x) notes.push(hz);
       return voice(hz,seconds,options);
     };
-    const angle = yaw*Math.PI/180;
-    window.aim = setInterval(() => raxLook({x:x-2.3*Math.sin(angle), y:y-.1,
-      z:z-2.3*Math.cos(angle),yaw,pitch:0}),16);
-  },{x,y,z,yaw});
+  },OSKIE_PANEL.x);
   await page.waitForFunction(() => raxDebug().focus === 'panel:oskie-panel');
   const iframe = await page.waitForSelector('iframe[title="Bell garden"]',{state:'attached'});
   assert.equal(await iframe.getAttribute('sandbox'),'allow-scripts');
@@ -65,7 +65,6 @@ try {
   assert.ok(files.some(([path,status]) => path.endsWith('/oskiewar-engine.js') && status === 200));
   assert.ok(!files.some(([path]) => path.includes('fight')));
   await capture('wall',{x:255,y:180,width:570,height:390});
-  await page.evaluate(() => clearInterval(aim));
   await page.keyboard.press('f');
   await page.waitForFunction(() => raxDebug().dock?.id === 'panel:oskie-panel' && raxDebug().dock.t === 1);
   await capture('garden');
@@ -104,7 +103,7 @@ try {
   assert.ok(await page.evaluate(() => !raxDebug().inside && raxDebug().sheetOpen));
   // A second cartridge checks that rendering and input belong to the runtime.
   await page.route('**/oskie/examples/bell-garden.oskie', route => route.fulfill({json:starterEngineGame()}));
-  await page.goto(base+'/~bell-garden?debug&film&gl=1');
+  await page.goto(base+'/~bell-garden?debug&gl=1');
   await page.waitForFunction(() => window.raxDebug?.().dock?.t === 1 && raxDebug().inside?.id === 'oskie-panel');
   assert.equal(await page.evaluate(() => raxDebug().room),STAGE);
   const second = await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached'});

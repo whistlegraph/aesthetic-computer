@@ -11,6 +11,7 @@ import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 import { POOL_PANEL } from '../bowl-walk.mjs';
+import { faceStone } from './stone-player.mjs';
 import { askWorker } from '../bin/ask-worker.mjs';
 import { aeselProposer, candidateAdapter, directProposal } from '../bin/ask-candidate.mjs';
 
@@ -86,14 +87,9 @@ try {
     },{i,pressed});
   };
   async function dock() {
-    await page.goto('http://'+host+'/?debug&film&gl=1&room='+STAGE);
-    await page.waitForFunction(() => window.raxDebug?.().panels.includes('pool-panel'));
-    const {x,y,z} = POOL_PANEL;
-    await page.evaluate(({x,y,z}) => {
-      window.aim = setInterval(() => raxLook({x:x-2,y:y+.195,z:z-.27,yaw:90,pitch:0}),16);
-    },{x,y,z});
+    await page.goto('http://'+host+'/?debug&gl=1&room='+STAGE);
+    await faceStone(app,page,POOL_PANEL);
     await page.waitForFunction(() => raxDebug().focus === 'panel:pool-panel');
-    await page.evaluate(() => clearInterval(aim));
     if (usePad) await press(2);
     else await page.keyboard.press('f');
     await page.waitForFunction(() => raxDebug().dock?.id === 'panel:pool-panel' && raxDebug().dock.t === 1);
