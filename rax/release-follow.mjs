@@ -7,10 +7,15 @@ const key = 'rax:page-reload';
 export function releaseSubject(message) {
   const note = typeof message === 'string' && message.match(/^rax(?:\s+[a-f0-9]{6})?:\s*(.+)/i)?.[1];
   if (!note) return '';
-  let text = note.split(/[.!?;](?:\s|$)|\s+[—–]\s+/)[0].trim().replace(/\s+/g, ' ');
+  // Both HUD fonts share printable ASCII. Fold punctuation before measuring
+  // the notice, including old commit subjects read directly from /health.
+  const clause = note.split(/[.!?;](?:\s|$)|\s+[—–]\s+/)[0];
+  let text = clause.normalize('NFKD').replace(/\p{M}/gu, '')
+    .replace(/[“”„«»]/g, '"').replace(/[‘’‚]/g, "'").replace(/[‐‑‒–—−]/g, '-')
+    .replace(/[^\x20-\x7e\p{C}]/gu, ' ').trim().replace(/\s+/g, ' ');
   const brief = s => s.length <= 90 && s.split(' ').length <= 16;
   if (!brief(text)) text = text.split(/, | and /)[0];
-  if (!text || !brief(text) || /https?:\/\/|[\p{C}<>]/iu.test(text)) return '';
+  if (!text || !brief(text) || /https?:\/\/|[^\x20-\x7e]|[<>]/i.test(text)) return '';
   return text;
 }
 

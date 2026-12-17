@@ -12,6 +12,14 @@ test('the notice gives a short Rax change without ticket IDs or extra sentences'
     assert.equal(releaseLine(message), '');
 });
 
+test('release notes use characters shared by both HUD fonts', () => {
+  assert.equal(releaseLine('Rax: say “add a pad to splitscreen”'), 'New in Rax. say "add a pad to splitscreen".');
+  assert.equal(releaseLine('Rax: 🎮 player’s café‑blue pad'), "New in Rax. player's cafe-blue pad.");
+  assert.equal(releaseLine('Rax: 🎮'), '');
+  assert.equal(releaseLine('Rax: hidden\u200btext'), '');
+  assert.deepEqual(releaseLines({ changes: ['Rax: “pad”', 'Rax: "pad"'] }), ['New in Rax. "pad".']);
+});
+
 test('the deployment record adds only public Rax changes since the installed release', () => {
   const a = 'a'.repeat(40), b = 'b'.repeat(40);
   const tip = b + '\n2026-12-16\nAC\nRax 854210: show changes after a reset';

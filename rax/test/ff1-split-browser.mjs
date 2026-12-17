@@ -48,11 +48,13 @@ try {
   await first.waitForFunction(() => window.rax?.state().you.seated && localStorage.getItem('rax-owner'));
   await checkRaster(first, { css: [960, 540], grid: [480, 270] });
   const owner = await first.evaluate(() => localStorage.getItem('rax-owner'));
-  assert.equal(first.childFrames().length, 0);
+  // Embedded games may already have their own frame before a second pad joins.
+  assert.equal(await first.locator('iframe[data-rax-seat]').count(), 0);
   // A lower-numbered slot joining later must not take the running player's view.
   await first.evaluate(() => { window.pads[0] = window.testPad(0); });
-  await first.locator('iframe[data-rax-second-pad="0"]').waitFor();
-  const second = first.childFrames()[0];
+  const secondPane = first.locator('iframe[data-rax-second-pad="0"]');
+  await secondPane.waitFor();
+  const second = await (await secondPane.elementHandle()).contentFrame();
   await second.waitForFunction(() => window.rax?.state().you.seated && localStorage.getItem('rax:player2:rax-owner'));
   assert.notEqual(owner, await second.evaluate(() => localStorage.getItem('rax:player2:rax-owner')));
   assert.equal(await first.locator('#game').evaluate(c => c.clientWidth), 480);
@@ -104,7 +106,7 @@ try {
   await first.evaluate(() => { window.pads[2] = window.testPad(2); });
   const thirdFrame = first.locator('iframe[data-rax-seat="2"]');
   await thirdFrame.waitFor();
-  const third = first.childFrames().find(frame => frame !== second);
+  const third = await (await thirdFrame.elementHandle()).contentFrame();
   await third.waitForFunction(() => window.rax?.state().you.seated);
   assert.equal(await third.evaluate(() => window.gpuContexts), 0);
   assert.notEqual(await third.evaluate(() => localStorage.getItem('rax:player3:rax-owner')), owner);
@@ -130,7 +132,7 @@ try {
   await page.goto(`http://127.0.0.1:${app.server.address().port}/`);
   await page.evaluate(() => { window.pads[0] = window.testPad(0); });
   await page.waitForFunction(() => window.rax?.state().you.seated);
-  assert.equal(page.frames().length, 1);
+  assert.equal(await page.locator('iframe[data-rax-seat]').count(), 0);
   // The native FF1 player opens the boot artwork directly, with a fresh profile.
   const tv = await browser.newPage({ viewport: { width: 3840, height: 2160 } });
   tv.on('pageerror', error => errors.push(error.message));
@@ -177,8 +179,7 @@ async function nativePads(page, port) {
       const status = document.querySelector('#rax-tv-status-description')?.textContent || '';
       if (window.raxLocalSlots?.join() !== slots.join()) return false;
       if (!slots.every(seat => status.includes('P' + (seat + 1) + ' Xbox'))) return false;
-      if (!slots.length && !status.includes('add a pad to splitscreen')) return false;
-      if (slots.length && status.includes('connect pad to splitscreen') !== (slots.length < 3)) return false;
+      if (status.includes('add a pad to splitscreen') !== (slots.length < 3)) return false;
       const panes = [document.querySelector('#game'), ...document.querySelectorAll('iframe[data-rax-seat]')];
       return panes.length === boxes.length && boxes.every(([width, height], i) =>
         panes[i].clientWidth === width && panes[i].clientHeight === height);
@@ -238,7 +239,7 @@ async function idleSeats(page) {
     await page.evaluate(() => { window.pads[0] = window.testPad(0); });
     const pane = page.locator('iframe[data-rax-second-pad="0"]');
     await pane.waitFor();
-    const second = page.frames().find(f => f.parentFrame());
+    const second = await (await pane.elementHandle()).contentFrame();
     await second.waitForFunction(() => window.rax?.state().you.handle === 'idle_two' && window.rax.state().you.seated);
     const warning = second.getByRole('status').filter({hasText: 'Move your stick to stay'});
     // A still pad is not warned at thirty seconds, as the FF1's own rule had it: only in the room's last ten.
@@ -261,7 +262,7 @@ async function idleSeats(page) {
     assert.deepEqual(await page.evaluate(() => window.raxLocalSlots), [0]);
     await page.evaluate(() => { window.pads[0].buttons[0] = { pressed: true, value: 1 }; });
     await pane.waitFor();
-    const rejoined = page.frames().find(f => f.parentFrame());
+    const rejoined = await (await pane.elementHandle()).contentFrame();
     await rejoined.waitForFunction(() => window.rax?.state().you.handle === 'idle_two' && window.rax.state().you.seated);
     assert.deepEqual(await page.evaluate(() => window.raxLocalSlots), [0, 1]);
     assert.equal(await page.evaluate(() => localStorage.getItem('rax:player2:rax-owner')), profiles[1].token);

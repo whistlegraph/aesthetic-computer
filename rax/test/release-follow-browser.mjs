@@ -42,7 +42,7 @@ try {
   });
   await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4,
     commit: { message: 'Rax 123abc: ' + (scene === 'a' ? 'old news' : 'the banks now rise'),
-      changes: scene === 'b' ? ['Rax: metallic spray with sparkling flakes', 'Rax: skaters lean on the rail'] : [] },
+      changes: scene === 'b' ? ['Rax: say “add a pad to splitscreen”', 'Rax: skaters lean on the rail'] : [] },
     lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
@@ -73,7 +73,7 @@ try {
   reloadAt = Date.now() + 2200;
   await page.waitForFunction(() => document.querySelector('meta[name="rax-build"]').content === 'b');
   await joined();
-  await page.waitForFunction(() => releaseShown.wire === 'New in Rax. metallic spray with sparkling flakes.');
+  await page.waitForFunction(() => releaseShown.wire === 'New in Rax. say "add a pad to splitscreen".');
   await page.keyboard.press('Shift');
   await page.waitForTimeout(500);
   assert.deepEqual(await spoken(), []);

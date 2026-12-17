@@ -8433,13 +8433,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const told = window.raxPadTints?.[seat], tint = told !== undefined ? told : padColour({ id: pad?.id, index }); // 🎨 (a signed-in player's own colour, told by their view; else the one kept for the pad)
         return { seat, icon: !inClock, t: inClock ? '' : t, say: 'P' + (seat + 1) + ' ' + padName(pad?.id).slice(0, 22), ink: markInk(tint), c: Number.isFinite(level) && level <= PAD_LOW ? 0xff6b6b : markInk(tint, PAPER) }; // 🎨 (the small pad and its P1 / P2 in the colour chosen for that pad: pad-colour.mjs)
       });
+      const addPad = 'add a pad to splitscreen';
       if (!slots.length) {
         const policy = document.permissionsPolicy || document.featurePolicy;
         const blocked = !navigator.getGamepads || policy?.allowsFeature('gamepad') === false;
-        parts.push({ t: blocked ? 'Gamepad input unavailable' : 'add a pad to splitscreen', c: PAPER });
+        parts.push({ t: blocked ? 'Gamepad input unavailable' : addPad, c: PAPER });
       } else if (slots.length < 3) {
         // (Written with one view only: beside two it ran over the second view's own corner. Still said to a reader of the page.)
-        parts.push({ t: slots.length > 1 ? '' : 'connect pad to splitscreen', say: 'connect pad to splitscreen', c: THEME.dim });
+        parts.push({ t: slots.length > 1 ? '' : addPad, say: addPad, c: THEME.dim });
       }
       const label = parts.map(p => p.say || p.t).join('  ');
       const right = statusWidth - tvHud.safeX;

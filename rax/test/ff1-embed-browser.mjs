@@ -127,8 +127,9 @@ try {
     axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed: false, value: 0})),
   }));
   await tv.waitForFunction(statusIncludes, 'P1 Xbox');
-  await tv.waitForFunction(statusIncludes, 'connect pad to splitscreen');
+  await tv.waitForFunction(statusIncludes, 'add a pad to splitscreen');
   await tv.evaluate(() => window.testPads.length = 0);
+  await tv.waitForFunction(() => !document.querySelector('#rax-tv-status-description')?.textContent.includes('P1 Xbox'));
   await tv.waitForFunction(statusIncludes, 'add a pad to splitscreen');
   assert.equal(await tv.evaluate(()=>performance.timeOrigin),started,'the page stays mounted through a controller change');
   assert.deepEqual(mixerRequests, []);
