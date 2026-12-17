@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { renderDecree } from '../io-decree.mjs';
+import { touchArt } from '../touch-art.mjs';
 import { playButtons, touchButtons, TouchPad } from '../touch.mjs';
 import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT } from '../controller.mjs';
 
@@ -142,13 +143,13 @@ test('the legends say what the decree says: no button named that it does not bin
   const view = readFileSync(here('view.mjs'), 'utf8'), bop = readFileSync(here('bop.mjs'), 'utf8');
   const legend = view.slice(view.indexOf('export const LEGEND'), view.indexOf('// Each action has its own colour'));
   for (const gone of ['hold [X] drop', 'hold: drop', "[RB] lock or go in / [B] remove", "['x', 'KeyX'], ' prompt'", "['x', 'KeyX'], ' paint", "[X] push", "'[START] prompt / [D>] $ menu / [DV] density'"]) assert.ok(!legend.includes(gone), `the legend no longer says ${gone}`);
-  for (const said of ['[RT] use / [X] drop', "['x', 'KeyX'], ' drop'", 'hold [B] remove', '[A] or [L3] jump', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' duck'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' prompt'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
+  for (const said of ['[RT] use / [X] drop', "['x', 'KeyX'], ' drop'", 'hold [B] remove', '[A] or [R3] jump', '[LS] + [L3] dash', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' duck'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' prompt'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
   assert.ok(legend.includes('[B] toggle duck / hold to sit'));
   assert.doesNotMatch(legend, /\bcrouch\b/i);
   assert.ok(!legend.includes('[DV] density'), 'density is only offered while View is held');
   assert.match(view, /if \(densityHeld[^\n]*\) \{[^}]*rows\.push\([^\n]*\[DV\] density/);
   assert.ok(!bop.includes("'[LS] move / [LT] jump'") && bop.includes('[A] or up: jump'), 'bop says A jumps, not LT');
-  assert.ok(!/\[R3\]/.test(legend), 'R3 alone is not in a legend');
+  assert.ok(legend.includes('[A] or [R3] ollie'));
 });
 
 test('duck travels through the wire and the shared movement simulation, including on a ledge', async () => {
@@ -213,7 +214,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   for (const [action, xbox, key, cap] of [
     ['Focus a display', 'RB', 'F', 'focus'], ['Leave a display', 'B', 'Escape', 'back'],
     ['Zoom in a display', 'L3', 'Z', '2x'], ['Ollie', 'A', 'S', 'ollie'],
-    ['Jump off', 'L3', 'Space', 'off'], ['Drop held item', 'X', 'X', 'drop'],
+    ['Jump off', 'L3', 'Space', 'jump off'], ['Drop held item', 'X', 'X', 'drop'],
   ]) {
     const [,pad,keys,phone,tablet] = rows.find(([name]) => name === action);
     assert.ok(pad.includes(xbox) && keys.includes(key));
@@ -222,9 +223,23 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   const names = state => playButtons(state).map(b => b.name);
   assert.deepEqual(names({body:false}), []);
   assert.deepEqual(names({body:true,held:true}), ['jump','duck','drop']);
-  assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['off','duck','ollie','focus']);
+  assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus']);
   assert.deepEqual(names({body:true,docked:true,skate:true}), ['back','2x']);
   assert.deepEqual(names({docked:true,extended:true}), ['back','1x']);
+});
+
+test('each play action has its own pixel drawing inside the button', () => {
+  const states = [{body:true,held:true}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
+  const names = new Set(states.flatMap(playButtons).map(b => b.name));
+  assert.deepEqual(new Set(touchArt.keys()), names);
+  assert.equal(new Set([...touchArt.values()].map(runs => JSON.stringify(runs))).size, names.size);
+  for (const [name,runs] of touchArt) {
+    assert.ok(runs.length, name);
+    for (const {x,y,w,color} of runs) {
+      assert.ok(x >= 0 && y >= 0 && w > 0 && x+w <= 20 && y < 14, name);
+      assert.ok(Number.isInteger(color), name);
+    }
+  }
 });
 
 test('touch caps fit above the home indicator and keep each finger through a resize', () => {
@@ -254,4 +269,34 @@ test('the decree distinguishes toggle and held duck for all four layouts', () =>
     ['Tap B to toggle','Hold C, Shift or Left Ctrl','Hold Duck','Hold Duck']);
   assert.deepEqual(rows.find(([name]) => name === 'Duck on a skateboard').slice(1),
     ['Hold B','Hold Shift','Hold Duck','Hold Duck']);
+});
+
+test('A and R3 share one press and hold, while the stick chord owns both clicks', () => {
+  const {set,sample} = fresh();
+  const check = (pressed,held) => {
+    const s = sample();
+    assert.deepEqual([s.jump,s.select,s.hold],[pressed,pressed,held]);
+  };
+  set(BUTTON.R3); check(true,true); check(false,true);
+  set(BUTTON.A); check(false,true);
+  set(BUTTON.R3,0); check(false,true);
+  set(BUTTON.A,0); check(false,false);
+  set(BUTTON.L3); set(BUTTON.R3); check(false,false);
+  set(BUTTON.L3,0); check(false,false);
+  set(BUTTON.R3,0); check(false,false);
+  set(BUTTON.R3); check(true,true);
+});
+
+test('a connected FF1 voice session reserves long R3 holds and lets taps choose', () => {
+  const {c,p,set} = fresh();
+  c.r3VoiceMs = 1200;
+  const at = now => c.sample([p],true,now);
+  set(BUTTON.R3); assert.equal(at(20).jump,false);
+  set(BUTTON.R3,0); assert.ok(at(100).select);
+  assert.equal(at(110).hold,false);
+  set(BUTTON.R3); assert.equal(at(200).jump,false);
+  set(BUTTON.R3,0); assert.equal(at(1450).select,false);
+  set(BUTTON.R3); set(BUTTON.L3); at(1500);
+  set(BUTTON.L3,0); at(1520);
+  set(BUTTON.R3,0); assert.equal(at(1540).jump,false);
 });

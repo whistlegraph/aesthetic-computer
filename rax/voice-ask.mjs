@@ -206,7 +206,7 @@ export class LiveSpeech {
 
 // The operator helper stays in the FF1's player session. Only a verified,
 // visible keeper session can open a stream or submit a final, addressed line.
-export async function connectFF1Voice({ start, check, resume, previous }, { update, ask, cue }) {
+export async function connectFF1Voice({ start, check, resume, previous }, { update, ask, cue, reserveR3 }) {
   if (window !== top || location.origin !== 'https://rax.ac') return;
   if (resume && (performance.timeOrigin === previous ||
       performance.getEntriesByType('navigation')[0]?.type !== 'reload')) return;
@@ -228,6 +228,8 @@ export async function connectFF1Voice({ start, check, resume, previous }, { upda
     return true;
   }
   if (!await verify()) return;
+  const voiceHoldMs = 1200;
+  if (!check) reserveR3?.(voiceHoldMs);
   let enabled = start, deadline = resume || Date.now() + IDLE_MS, held = 0, latched = false;
   let result = '', watchdog, closed = false, leaving = false, greeted = false;
   const wake = () => { if (!greeted) cue('heard'); greeted = true; deadline = Date.now() + IDLE_MS; };
@@ -254,6 +256,7 @@ export async function connectFF1Voice({ start, check, resume, previous }, { upda
   }
   function close() {
     closed = true;
+    if (!check) reserveR3?.(0);
     clearTimeout(watchdog);
     listener.end();
     update(null);
@@ -275,7 +278,7 @@ export async function connectFF1Voice({ start, check, resume, previous }, { upda
       else if (buttons.some((b, i) => i !== 11 && b.pressed)) latched = true;
       else if (!latched) {
         held ||= now;
-        if (now - held >= 1200) { toggle(!enabled); latched = true; }
+        if (now - held >= voiceHoldMs) { toggle(!enabled); latched = true; }
       }
     }
     if (error || (enabled && Date.now() >= deadline)) toggle(false);

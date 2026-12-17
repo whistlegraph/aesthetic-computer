@@ -122,8 +122,17 @@ function dashDirection(p, cmd, eligible) {
   const press = keys & ~held, tap = p.dashTap;
   delete p.dashTap;
   if (!eligible) return 0;
+  // L3 and double-taps use the same grounded launch. Only the direction
+  // comes from the pad. A diagonal never adds speed.
+  if (cmd.dashPressed && !cmd.noInput) {
+    const length = Math.hypot(cmd.fwd, cmd.right);
+    if (length > 0) return { forward: cmd.fwd / length, right: cmd.right / length };
+  }
   if (press) {
-    if (press === tap?.dir) return press;
+    if (press === tap?.dir) return {
+      forward: press === 1 ? 1 : press === 2 ? -1 : 0,
+      right: press === 4 ? 1 : press === 8 ? -1 : 0,
+    };
     if (!(press & (press - 1))) p.dashTap = { dir: press, left: FOOTWORK.dashTicks };
   } else if (tap?.left > 1) p.dashTap = { dir: tap.dir, left: tap.left - 1 };
   return 0;
@@ -131,8 +140,7 @@ function dashDirection(p, cmd, eligible) {
 
 function dash(p, cmd, cfg, dir) {
   const yaw = (cmd.yaw ?? p.yaw) * Math.PI / 180;
-  const forward = dir === 1 ? 1 : dir === 2 ? -1 : 0;
-  const right = dir === 4 ? 1 : dir === 8 ? -1 : 0;
+  const { forward, right } = dir;
   p.vx = FOOTWORK.dashSpeed * (forward * Math.sin(yaw) - right * Math.cos(yaw));
   p.vz = FOOTWORK.dashSpeed * (forward * Math.cos(yaw) + right * Math.sin(yaw));
   cfg.jumpVelocity = FOOTWORK.dashLift;

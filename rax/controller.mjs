@@ -5,7 +5,7 @@
 //   X held              the other half: the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car), L is LB (the wrist), R is LT (the zoom, and the d-pad looks), and the camera's and the lock's buttons are L3 and R3
 //   X alone             X, on letting go (so a held X is never both)
 // 📜 What each button does is laid down in INPUT.md (The Rax Input Decree), and test/input-decree.test.mjs holds this file to it: BUTTON below is the standard mapping's indexes by name, and a change of binding changes that table, the decree, the legends (view.mjs) and the tests together (2026-11-29).
-// L3 jumps on foot, jumps off a skateboard and toggles 2× inside a display.
+// R3 shares A. L3 dashes on foot, jumps off a skateboard and toggles 2× inside a display.
 // On foot RB enters an aimed display. Elsewhere it toggles tracking. See INPUT.md for other contexts.
 // (Through rax's own address for it, as chunky-font.mjs is: this file then loads with no import map, so a piece outside the rax page reads a pad as rax does. uni does.)
 import { BUTTON, ULTIMATE_2 } from './gamepad.mjs';
@@ -72,7 +72,7 @@ export function padHint(line, layout = 'm30') {
   const p = PROFILES[layout];
   if (!p) return line;
   const says = { LS: '[D+]', RS: '[L][R][D+]', LB: '[X][L]', LT: '[X][R]', RB: `[${p.lock}]`, RT: `[${p.use}]`, L3: '[X][Y]' };
-  return line.replace(/\[(LS|RS|LB|RB|LT|RT|L3)\]/g, (_, b) => says[b]).replace(/\[D[<>^vHV]\]/g, '[X]$&');
+  return line.replaceAll('[A] or [R3]', '[A]').replace(/\[(LS|RS|LB|RB|LT|RT|L3)\]/g, (_, b) => says[b]).replace(/\[D[<>^vHV]\]/g, '[X]$&');
 }
 export const m30Hint = (line) => padHint(line, 'm30');
 const down = (b) => !!(b?.pressed || (b?.value || 0) > 0.5);
@@ -219,6 +219,8 @@ export class Controller {
     this.both = false;
     this.debugHoldAt = null;
     this.debugDone = false;
+    this.r3VoiceMs = 0;
+    this.r3At = null;
     this.fullHoldAt = null;
     this.fullDone = false;
     this.viewDownAt = null;
@@ -305,6 +307,8 @@ export class Controller {
       this.index = null;
       this.focused = false;
       this.sprint = this.both = this.viewUsed = false;
+      this.sticksChord = this.sticksDown = false;
+      this.r3At = null;
       this.viewDownAt = this.viewTapAt = null;
       this.debugHoldAt = null;
       this.debugDone = false;
@@ -322,6 +326,15 @@ export class Controller {
       buttons[i] && !this.previous[i] && !changed && this.focused;
     // 🧰 The debug chord is both sticks pressed in and held (2026-11-30, @jeffrey: START + BACK "interferes with my macos control scheme"): L3 and R3 together, which nothing else asks for and no hand presses by chance. While they are, L3 is not its zoom or its sprint.
     this.sticksChord = (buttons[BUTTON.L3] && buttons[BUTTON.R3]) || (this.sticksChord && (buttons[BUTTON.L3] || buttons[BUTTON.R3]));
+    // Only an attached FF1 voice session owns the long press. Its short click
+    // fires on release. On every other pad the two A buttons act immediately.
+    let r3Tap = false;
+    if (!focused || changed || this.sticksChord || !this.r3VoiceMs || buttons[BUTTON.A]) this.r3At = null;
+    else if (edge(BUTTON.R3)) this.r3At = now;
+    else if (!buttons[BUTTON.R3] && this.r3At !== null) {
+      r3Tap = now - this.r3At < this.r3VoiceMs;
+      this.r3At = null;
+    }
     // (START and View pressed together stay silent, as before: on a Mac that is the system's own shortcut, not rax's.)
     if (buttons[BUTTON.VIEW] && buttons[BUTTON.START]) this.both = true;
     if (buttons[BUTTON.L3] && buttons[BUTTON.R3]) {
@@ -385,8 +398,11 @@ export class Controller {
       [result.lookX, result.lookY] = lookCurve(right);
       result.lookRim = Math.abs(right[0]); // (how far across the look stick is, before the curve: the client's turn boost reads it)
       // A jumps and chooses (on a screen it presses, and does not jump); the left trigger is the focus zoom (`lt`, below).
-      result.jump = edge(0);
-      result.select = edge(0);
+      const alias = !this.sticksChord && !this.r3VoiceMs;
+      const primary = buttons[BUTTON.A] || (alias && buttons[BUTTON.R3]);
+      const wasPrimary = this.previous[BUTTON.A] || (alias && this.previous[BUTTON.R3]);
+      result.hold = !!(primary || r3Tap) && !changed && this.focused;
+      result.jump = result.select = result.hold && !wasPrimary;
       result.wrist = edge(BUTTON.LB);
       result.wristHeld = !!buttons[BUTTON.LB] && !changed && this.focused; // (the wrist comes up on a hold: let go early and it goes back down)
       result.focus = edge(BUTTON.RB);
@@ -406,7 +422,6 @@ export class Controller {
       result.floorDirection = viewHeld ? 0 : Number(!!buttons[12]) - Number(!!buttons[13]);
       result.dleft = edge(14);
       result.dright = edge(15);
-      result.hold = !!buttons[0] && !changed && this.focused;
       result.cancel = edge(1);
       result.backHeld = !!buttons[1] && !changed && this.focused; // (B held: the bike sinks)
       result.prompt = edge(2);

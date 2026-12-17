@@ -110,7 +110,7 @@ try {
   await capture('ollie');
   await waitRoom(p => p.onGround && board.rider === seat);
   await page.waitForFunction(() => raxDebug().hop?.board && !raxDebug().hop.takeoff);
-  if (glass) await tapCap('off');
+  if (glass) await tapCap('jump off');
   else if (xbox) await page.evaluate(()=>pad.buttons[10]={pressed:true,value:1});
   else await page.keyboard.down('Space');
   await page.waitForFunction(() => raxDebug().hop?.forecast?.landing && !raxDebug().hop.board);
@@ -122,13 +122,24 @@ try {
   assert.ok(coast.length > 1 && coast.at(-1) < coast[0] - .25,
     'the browser sees the empty board keep rolling in reverse: ' + coast);
   if (glass) await tapCap('jump');
+  else if (xbox) await page.evaluate(()=>pad.buttons[11]={pressed:true,value:1});
   else await page.keyboard.press('Space');
   await page.waitForFunction(() => raxDebug().hop?.forecast?.landing && !raxDebug().hop.board);
+  if (xbox) {
+    await waitRoom(p => !p.onGround && p.vy > 0);
+    await page.evaluate(()=>pad.buttons[11]={pressed:false,value:0});
+    await waitRoom(p => p.onGround);
+    // A single L3 click while steering, without a second directional flick.
+    await page.evaluate(()=>{ pad.axes[0]=1; pad.buttons[10]={pressed:true,value:1}; });
+    await waitRoom(p => !p.onGround && p.vy > 0 && Math.hypot(p.vx,p.vz) > CFG.runSpeed);
+    await page.evaluate(()=>{ pad.axes[0]=0; pad.buttons[10]={pressed:false,value:0}; });
+    console.log('R3 jumped and L3 dashed on foot.');
+  }
   await capture('hop');
   await page.keyboard.press('Backquote');
   await page.waitForFunction(() => !raxDebug().hop);
   assert.deepEqual(errors, []);
-  console.log('Walk-on, reverse,', xbox ? 'Xbox A ollie, L3' : glass ? 'touch ollie, Off' : 'S–S ollie, Space', 'jump-off, empty board coasting and bunny hop passed in Chromium.');
+  console.log('Walk-on, reverse,', xbox ? 'Xbox A ollie, L3' : glass ? 'touch ollie, jump off' : 'S–S ollie, Space', 'jump-off, empty board coasting and bunny hop passed in Chromium.');
 } finally {
   await browser?.close();
   await app.close();

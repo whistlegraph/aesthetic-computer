@@ -137,6 +137,7 @@ try {
   assert.ok(await page.locator('#say').evaluate(line => line.offsetHeight < 40), 'handle and screen share a line');
   assert.equal(await page.locator('h1').innerText(), '');
   assert.equal(await page.locator('footer a').innerText(), 'A.C');
+  assert.equal(await footer.locator('a').evaluate(link => getComputedStyle(link).textDecorationLine), 'none');
   // The letters end on pixel row 8 of 12, leaving three rows for descenders and padding.
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });

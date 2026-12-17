@@ -101,8 +101,8 @@ try {
     const codes = hudRegions.filter(r=>r.id === 'pair');
     assert.equal(codes.length,1, 'one sign-in code per view');
     const sign = hudRegions.find(r=>r.id === 'guest-title');
-    assert.ok(sign, 'the QR stays on the RAX title');
-    assert.equal(await page.locator('#game').getAttribute('aria-label'), 'Rax gold eye. Scan the code under RAX to log in.');
+    assert.ok(sign, 'the QR stays on the raX title');
+    assert.equal(await page.locator('#game').getAttribute('aria-label'), 'Rax gold eye. Scan the code under raX to log in.');
     const qr = codes[0];
     assert.equal(qr.parent,sign.id);
     const pad = hudRegions.find(r=>r.id==='title-pad');
@@ -179,7 +179,8 @@ try {
   });
   await pressTitleButton(1);
   await pressTitleButton(0);
-  assert.equal(await page.evaluate(()=>bumps),2);
+  await pressTitleButton(11);
+  assert.equal(await page.evaluate(()=>bumps),3);
   await checkTitle();
   await page.evaluate(()=>{
     for (const b of [10,11]) Object.assign(pad.buttons[b],{pressed:true,value:1});

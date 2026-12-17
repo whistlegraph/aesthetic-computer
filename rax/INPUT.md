@@ -19,7 +19,7 @@ An action MUST use the same equipment checks and produce the same result across 
 
 ### Golden eye title and pairing
 
-The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under RAX to sign in. A, B, Enter and Backspace leave the title in place. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
+The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under raX to sign in. A, R3, B, Enter and Backspace leave the title in place. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
 Show the connected controller at bottom right. Mirror both sticks, stick clicks, the D-pad, trigger pressure and buttons.
 The left stick and D-pad move the glass. The right stick adjusts its spread and height.
@@ -50,17 +50,18 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | --- | --- | --- | --- | --- |
 | Focus a display | Aim + tap RB | Aim + F or E | Aim + focus | Aim + focus |
 | Zoom in a display | Click L3 for 2×, squeeze LT | Wheel or hold Z | Tap 2x or 1x | Tap 2x or 1x |
-| Press a panel | Right stick + A or RT | Point + click | Touch the panel | Touch the panel |
+| Press a panel | Right stick + A, R3 or RT | Point + click | Touch the panel | Touch the panel |
 | Leave a display | B or RB | Escape or F | Back | Back |
 | Play an Oskie game | Both sticks and game buttons | Game keys | Touch the game | Touch the game |
 | Leave an Oskie game | View | Escape | Back | Back |
 | Ride a skateboard | Walk onto it | Walk onto it | Tap the board | Tap the board |
-| Ollie | A | Tap S twice | Ollie | Ollie |
-| Jump off | Click L3 | Space | Off | Off |
+| Ollie | A or R3 | Tap S twice | Ollie | Ollie |
+| Jump off | Click L3 | Space | Jump off | Jump off |
 | Step off | Tap Y | B | — | — |
 | Move | Left stick | WASD | Tap ground or hold to run | Tap ground or hold to run |
 | Look | Right stick | Mouse or arrows | Drag | Drag |
-| Jump | A or L3 | Space | Jump | Jump |
+| Jump | A or R3 | Space | Jump | Jump |
+| Dash on foot | Tilt the left stick and click L3 | Tap W, A, S or D twice | — | — |
 | Duck on foot | Tap B to toggle | Hold C, Shift or Left Ctrl | Hold Duck | Hold Duck |
 | Duck on a skateboard | Hold B | Hold Shift | Hold Duck | Hold Duck |
 | Sit still on foot | Hold B for 550 ms | — | — | — |
@@ -74,7 +75,9 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
 | Return to Prompt | Hold Start | Escape | Tap upper left | Tap upper left |
 
-A dash means no dedicated control. Close the current display or menu first to return to Prompt.
+An em dash means no dedicated control. Close the current display or menu first to return to Prompt.
+
+R3 is a second A button in Rax. A focused Oskie game receives the original stick clicks.
 
 The Xbox column uses standard gamepad positions. On PlayStation use Cross, Circle, Square and Triangle for A, B, X and Y.
 Use R1 for RB and L2 for LT. On a standard Nintendo layout use button positions. The bottom button acts as A.
@@ -175,7 +178,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap Off. The board rolls on. |
+| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
 | X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
@@ -184,8 +187,8 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | RT | 7 | rt | analog | Serve RAX BALL at the ready R stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
-| L3 | 10 | zoomClick | press | Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, jump. |
-| R3 | 11 | none | none | Nothing. Reserved (section 11). |
+| L3 | 10 | zoomClick | press | Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
+| R3 | 11 | jump | press | Same as A for jump, ollie, select, press and hold. With an active FF1 voice connection, a tap acts on release and a 1.2 s hold toggles voice. |
 | DUP | 12 | dup | press | Opens Train in drone mode over the bowl. |
 | DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
 | DLEFT | 14 | dleft | press | With a lock, select the previous target. Otherwise board a nearby vehicle or step off. |
@@ -209,7 +212,9 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 ### Movement tricks
 
-On foot, tap the same direction twice within a quarter second to dash. Release the key or let the stick return to centre between taps. Press Space or A again just before the top of a jump or dash to jump once more. Holding the button gives one jump.
+On foot, tilt the left stick and click L3 to dash in that direction. Diagonals have the same speed. A click at centre has no effect.
+
+You can also tap the same direction twice within a quarter second to dash. Release the key or let the stick return to centre between taps. Press Space, A or R3 again just before the top of a jump or dash to jump once more. Holding the button gives one jump.
 
 After 2.5 seconds without movement, show WASD or the left stick again, even after the guide ends. On a stickless controller, use D-pad up and down for forward and back, and L or R for sideways movement. Flip and link prompts repeat the same movement control.
 
@@ -289,7 +294,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | --- | --- |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
-| Skateboard | A ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
+| Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
 | RAX BALL | At the R stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | The TV title stays open for sign-in. |
 | Drone | X enters an aimed display. Outside a display tap RB for auto-lock or hold RB to target an enemy. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Hold Y and push the left stick up or down to zoom the drone lens. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
@@ -383,11 +388,11 @@ Keep the row above the home indicator and inside the right safe area. Anchor the
 
 Leave the rest of the view free to steer or add a second finger.
 
-Show Jump and Duck on foot. Hold Duck to duck and release it to stand.
-On a skateboard, replace Jump with Off and add Ollie. Hold Duck to load the jump.
-Off jumps clear of the board. When the player aims at a display, show Focus in place of Drop.
+On foot, tap the pal in the air to jump. Hold the down arrow to duck and release it to stand.
+On a skateboard, tap the rider above the empty board to jump off. Tap the rider on the tilted board to ollie. Hold Duck to load the jump.
+When the player aims at a display, show the Focus eye in place of the Drop hand.
 
-Inside a display show only Back and the next zoom level. Touch the panel directly to use it.
+Inside a display show only the Back arrow and the next zoom level in a magnifier. Touch the panel directly to use it.
 A button owns its finger until release. Cancel releases held keys and discards taps.
 Hide play buttons on the title, in menus and on controller input.
 
@@ -564,7 +569,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 - R6. The pad, the keys and the glass MUST each reach each action that a body needs to play: move, look, jump, use, lock, build and leave.
 - R7. One trigger has one break and one reset for all guns.
 - R8. A control that changes with context MUST be named in section 5.3.
-- R9. HOME belongs to Slab. START and VIEW act individually on release. The debug chord is L3 + R3; while it is held L3 neither zooms nor sprints.
+- R9. HOME belongs to Slab. START and VIEW act individually on release. The debug chord is L3 + R3; while it is held neither stick click acts alone.
 - R10. The debug layer MUST NOT be on one button of the pad.
 - R11. The speed of a player who uses the default controls MUST NOT become slower because of a new binding.
 
@@ -585,11 +590,11 @@ Pad:
 | Move, look | LS, RS | LS, RS | LS, RS | LS, RS | LS, RS | LS, RS | Same |
 | Aim | LT | LT | LT | LT | LT | LT, analog | Same |
 | Fire | RT | RT | RT | RT | RT | RT | Same |
-| Jump | A | A | A | A | A | A | Same |
+| Jump | A | A | A | A | A | A or R3 | R3 also jumps. |
 | Sprint | L3 | L3 | L3 | L3 | L3 | Left stick rim | Analog |
 | Duck | B | R3 | B | B | B | Tap B to toggle on foot | Hold B on a skateboard |
 | Reload | X | X | X | X | X | none. X drops gear. | Reserved |
-| Melee | R3 | Y | R3 | R3 | RB | none. R3 is empty. | Reserved |
+| Melee | R3 | Y | R3 | R3 | RB | none. R3 acts as A. | No melee button |
 | Weapon change | Y | LB, RB | Y | Y | Y | none. Y boards a vehicle or changes the camera. | Different. Rax has one item in hand and two views. |
 | Build | none | B | none | none | none | none | G opens the build prompt on a keyboard. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
@@ -624,7 +629,7 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 | Action | Pad | Keys and mouse | Note |
 | --- | --- | --- | --- |
 | Reload | X tap, with a gun in hand | R, and the wrist moves to another key | X tap in hand is empty for this. |
-| Melee | R3 | Mouse button 4 | R3 alone is empty for this. |
+| Melee | — | Mouse button 4 | R3 acts as A. |
 | Weapon change | DUP next, hold Y is not available | 1 to 5 | The wheel stays the lens. |
 | Ping | DDOWN | Middle mouse button | |
 | Scores | START tap and Tab, in a scheme that has scores | Tab | The wrist `$` tab stays on DRIGHT and `$`. |
@@ -677,7 +682,7 @@ On the skateboard, hold the left stick forward or **W** to push at a steady cade
 
 The stick tilts the board. Push it left or right to lean and carve. At a standstill, hold left or right to shift weight onto the tail, lift the nose and pivot in short strokes. Rolling turns widen with speed. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
 
-Hold controller **B** or **Shift** to duck. Duck before an ollie to jump higher. Use **A**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap Off. The board rolls on.
+Hold controller **B** or **Shift** to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on.
 
 In the air, flick the stick out from the middle to do a trick: left for a kickflip, right for a heelflip, back for a 360 shove-it, forward for a 360 flip. Keyboard **C** also does a kickflip. Land the trick all the way round and it counts. A trick caught half way is a bail: you lose most of your speed and cannot push for a moment.
 

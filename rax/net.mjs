@@ -25,6 +25,7 @@ export function command(raw) {
     ...(Number.isFinite(raw.aimRaise) && raw.aimRaise > 0 && { aimRaise: clamp(raw.aimRaise, 0, 1) }),
     buttons,
     ...(raw.rag === true ? { rag: true } : {}),
+    ...(raw.dashPressed === true ? { dashPressed: true } : {}),
     ...(raw.posturePress === true ? { posturePress:true } : {}),
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
     fire: raw.fire === true,

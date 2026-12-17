@@ -5,7 +5,7 @@ import { raxMark, raxMarkTiny } from './rax-mark.mjs';
 import { parseSource, sourceFrame } from './object-language.mjs';
 import { overlayGoo } from './goo.mjs';
 
-const word = raxMark({ word: 'RAX', glitch: 0, shadow: false });
+const word = raxMark({ glitch: 0, shadow: false });
 const domain = raxMarkTiny({ suffix: '.ac' });
 const addressWidth = domain.w + 1 + smallWidth('/0000');
 const margin = 4;

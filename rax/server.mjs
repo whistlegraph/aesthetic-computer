@@ -166,7 +166,7 @@ const assets = new Map([
     'hud', 'hud-strips',
     'build-line',
     'radial',
-    'touch',
+    'touch', 'touch-art',
     'gyro',
     'immersive',
     'sfx',

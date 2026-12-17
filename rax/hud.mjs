@@ -346,6 +346,7 @@ export function guestViewHint(source) {
 }
 
 function controlAction(key, c) {
+  if (key === 'R3') key = 'A';
   if (c.disabled) return null;
   if (c.soccer && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT')) return 'serve';
   if (c.swimming && !c.docked) {
@@ -388,7 +389,7 @@ function controlAction(key, c) {
       c.locked ? 'release' : c.bike ? 'down' : 'duck';
     case 'X': case 'x': return c.docked ? (c.drone ? 'leave screen' : null) : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'drop' : null;
     case 'Y': return c.vehicle || (c.drone ? (c.canTake ? 'hold to take body' : null) : c.wrist === false ? null : 'camera');
-    case 'L3': return c.docked ? 'zoom' : c.drone || c.bike ? null : 'jump';
+    case 'L3': return c.docked ? 'zoom' : c.drone || c.bike ? null : 'dash';
     case 'BACK': return c.third && !c.drone && !c.docked ? 'camera distance' : 'full screen';
     case 'START': return c.wrist === false ? 'hold for prompt' : 'wrist history';
     case 'tab': return c.locked ? 'release' : c.gun ? 'hunt' : !c.drone && c.wrist !== false ? 'wrist' : null;

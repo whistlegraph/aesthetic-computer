@@ -23,7 +23,7 @@ export function projectHop(player, input, startSpeed, tick, objects, fixed, flat
   const points = [];
   let body = player, airborne = !player.onGround;
   // Continue held controls, never replay a one-shot kick, flip or mount.
-  const held = { ...input, bike: false, push: false, flip: false, jumpPressed: false };
+  const held = { ...input, bike: false, push: false, flip: false, jumpPressed: false, dashPressed: false };
   const rolling = skating(player) && !airborne;
   const round = fixed?.find(b => b.slab)?.round;
   for (let step = 1; step <= HZ; step++) {

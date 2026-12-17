@@ -203,7 +203,7 @@ let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightT
 const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
 const playLabel = canvas.getAttribute('aria-label');
 const guestLabels = {
-  title: 'Rax gold eye. Scan the code under RAX to log in.',
+  title: 'Rax gold eye. Scan the code under raX to log in.',
   watch: 'Rax gold eye. Tap or click the world, press V, or tap Y on a controller to change view. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
 };
 pagePointer.setAttribute('aria-hidden', 'true');
@@ -1110,7 +1110,7 @@ function popBoard() {
   queueJump();
   sfx.jump();
 }
-let jumpQueued = false,
+let dashQueued = null, jumpQueued = false,
   audio,
   notice = 'CONNECTING';
 let last = performance.now(),
@@ -5210,6 +5210,7 @@ function releaseInput({ keepKeys = false } = {}) {
   crouchToggled = false;
   firingKeys.clear();
   ollie.reset();
+  dashQueued = null;
   jumpQueued = mouseFiring = aimMouse = false;
 }
 // 🖱️ The mouse taken again (a build asked for re-captures it) keeps the keys
@@ -6481,6 +6482,7 @@ function deathTick(now) {
   if (seat < 0 || (player?.alive && now - deathShow.at > 1500)) { endDeathShow(false); return; } // (stood up all the same: the most was reached, or the room moved it)
   deathShow.cuts = !!(replay?.cuts || replay?.initialCuts)?.length;
   // ⏳ No button: eight seconds after the eye lands the body stands by itself (death-show.mjs SHOW.watch).
+  dashQueued = null;
   jumpQueued = false;
   if (now - deathShow.at >= SHOW.fall + SHOW.watch) { endDeathShow(true); return; }
   if (deathShow) gamepad = { ...gamepad, select: false, jump: false, hold: false, use: false };
@@ -6688,6 +6690,7 @@ function submitVoiceAsk(ask, tape) {
 }
 if (ff1Player && !secondPlayer) Object.defineProperty(window, 'raxFF1Voice', {
   value: options => connectFF1Voice(options, {
+    reserveR3(ms) { controller.r3VoiceMs = ms; },
     update(data) {
       ff1Listening = !!data;
       micLevel = data?.level ?? null;
@@ -7226,7 +7229,7 @@ function step(now, xr) {
   }
   sampleAudience(pads, xr);
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
-  controller.latchable = false; // (🦘 L3 is a jump now, below; the stick's rim is still the sprint)
+  controller.latchable = false; // The rim sprints. L3 dashes.
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
   if (gibShop.pad(gamepad)) gamepad = neutralPad();
   // The guest title owns the pad before world input, including held triggers.
@@ -7275,7 +7278,7 @@ function step(now, xr) {
     vehicle: vehicleAction(), wrist:hasWrist(), canChooseDrone: canChooseDrone(), signedIn: !!selfMember?.handle, canTake: room!==STAGE && !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
   const heldPadControls = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D^', 'Dv', 'D<', 'D>']
-    .filter((_, i) => i === 6 ? gamepad.lt > 0.06 : i === 7 ? gamepad.rt > 0.06 : controller.previous[i]);
+    .filter((_, i) => (i === 10 || i === 11) && controller.sticksChord ? false : i === 6 ? gamepad.lt > 0.06 : i === 7 ? gamepad.rt > 0.06 : controller.previous[i]);
   if (gamepad.fwd || gamepad.right) heldPadControls.push('LS');
   if (gamepad.lookX || gamepad.lookY) heldPadControls.push('RS');
   if (heldPadControls.length || (xr && (xr.jump || xr.walkPinch || xr.fwd || xr.right || xr.rays.some(ray => ray.down)))) noteSeatControl();
@@ -7795,11 +7798,16 @@ function step(now, xr) {
       }
       if (third && now > manualOrbitUntil) { const cam = skateCamera(player, yaw, pitch, Math.min(.1, elapsed)); yaw = cam.yaw; pitch = clamp(cam.pitch, -76, 70); }
     }
-    // 🦘 The left stick clicked in is a jump too, the thumb never leaving the stick (2026-12-06, @jeffrey: "can we explore l3 thumbstick clicking in being jump / as opposed to the camera controls it is now"). The camera's step is that stick held in half a second and let go.
+    // Capture the direction at the click, even if the stick recentres
+    // before the next input tick. Displays and boards keep their own L3.
     if (gamepad.zoomClick) l3DownAt = now;
-    const stickJump = gamepad.zoomClick && bodyCameraControls() && !screenHasControls;
-    if (stickJump && skating()) jumpFromFeet();
-    else if (seat >= 0 && (gamepad.jump || stickJump) && !screenHasControls && !radial.open) {
+    const l3 = gamepad.zoomClick && bodyCameraControls() && !screenHasControls;
+    const onFoot = !player?.bike && !player?.boat && !player?.balloon && !player?.swimming && !flat();
+    if (l3 && onFoot && player.onGround && (gamepad.fwd || gamepad.right)) {
+      dashQueued = { fwd: gamepad.fwd, right: gamepad.right };
+    }
+    if (l3 && skating()) jumpFromFeet();
+    else if (seat >= 0 && (gamepad.jump || (l3 && !onFoot)) && !screenHasControls && !radial.open) {
       queueJump();
       if (!player?.trampolineBeat) sfx.jump();
     }
@@ -8345,6 +8353,11 @@ function step(now, xr) {
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
       ...(flipQueued && skating() ? { flip: true } : {}),
     };
+    if (dashQueued) {
+      if (playing && bodyCameraControls() && !pendingScheme && !c.bike && !player.bike && !jumpQueued)
+        Object.assign(c, dashQueued, { dashPressed: true });
+      dashQueued = null;
+    }
     if (pendingScheme && !c.drop) {
       c.use = true;
       c.stageScheme = pendingScheme.mode;

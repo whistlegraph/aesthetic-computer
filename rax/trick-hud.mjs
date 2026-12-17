@@ -51,7 +51,7 @@ export function trickHints(p, input, touchScheme, locked, wall = true, stickless
       return p.bikeGesture?.holding && !p.bikeGesture.extended ? ['release: 180 / hold: 360'] : [];
     return keys
       ? ['{a}{a} or {d}{d} dash', '{a}{d}{a} spin / hold for 360']
-      : [stick + ' flick twice one side: dash', stick + ' left-right ×7, fast: spin'];
+      : [stick + ' flick twice one side: dash', stick + ' left-right-left: spin'];
   }
   if (!pad && !keys) return [];
   if (p.boat || p.balloon || p.seaTicks || p.limp || p.frozen || p.layout || p.prone) return [];

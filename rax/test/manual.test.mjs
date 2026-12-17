@@ -18,6 +18,8 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.match(controls, /Rax IO Decree/);
   for (const device of ['Xbox', 'iPhone', 'iPad']) assert.ok(controls.includes('<figcaption>' + device + '</figcaption>'));
   assert.match(controls, /Jump off<\/th><td>Click L3/);
+  assert.equal(controls.match(/<use href="#touch-jump-off"/g)?.length, 4); // Two screens and two keys.
+  assert.doesNotMatch(controls, />off</i);
   assert.match(controls, /How to Change This Decree/);
   assert.equal(index.headers.get('access-control-allow-origin'), '*');
   const html = await guide.text();

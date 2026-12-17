@@ -106,7 +106,9 @@ test('Escape leaves a focused screen before the prompt', () => {
 
 test('held labels respect equipment, movement and panel state',()=>{
   const actions=(controls,context,input='pad')=>heldControlHints({},0,input,controls,context).map(row=>row.action);
-  assert.deepEqual(actions(['L3','LB','Y'],{wrist:false}),['jump']);
+  assert.deepEqual(actions(['L3','LB','Y'],{wrist:false}),['dash']);
+  for (const context of [{}, {board:'skateboard'}, {docked:true}, {drone:true,locked:true}])
+    assert.deepEqual(actions(['R3'],context),actions(['A'],context));
   assert.deepEqual(actions(['Y'],{drone:true}),[]);
   assert.deepEqual(actions(['LS','B'],{swimming:true}),['swim','dive']);
   assert.deepEqual(actions(['KeyW','KeyC'],{swimming:true},'keys'),['swim','dive']);

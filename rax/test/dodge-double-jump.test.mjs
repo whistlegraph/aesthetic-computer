@@ -124,3 +124,39 @@ test('server and prediction replay the same dodge jump from a snapshot between t
   for (const key of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'airJump', 'dashTap', 'dashHeld'])
     assert.deepEqual(predicted[key], slot.player[key], key);
 });
+
+test('a directed stick click uses the WASD dash, without a centre or midair launch', () => {
+  const click = { dashPressed: true };
+  for (const axis of [{fwd:1}, {fwd:-1}, {right:1}, {right:-1}]) {
+    const p = step(start(), {...axis,...click}), tapped = dodge(axis);
+    for (const key of ['vx','vy','vz','airJump','dashTap']) assert.equal(p[key], tapped[key], key);
+    const again = step(p, {...axis,...click});
+    assert.equal(again.vy, step(p, axis).vy);
+  }
+  for (const input of [click, {...click,fwd:1,buttons:2}, {...click,fwd:1,noInput:true}])
+    assert.ok(step(start(), input).onGround);
+  const raw = {seq:1,yaw:0,pitch:0,right:.7,fwd:.7};
+  assert.equal(command({...raw,dashPressed:1}).dashPressed, undefined);
+  const diagonal = step(start(), command({...raw,...click}));
+  assert.ok(diagonal.vz > 0 && Math.abs(diagonal.vx + diagonal.vz) < 1e-6);
+  assert.ok(Math.abs(Math.hypot(diagonal.vx,diagonal.vz) - step(start(),{...click,fwd:1}).vz) < .01);
+});
+
+test('a held direction plus L3 and an apex jump agree on client and server', () => {
+  const match = new Match(), seat = match.join(), slot = match.seats[seat];
+  match.half = 128;
+  slot.player = { ...start(), seat };
+  const inputs = Array.from({ length: 12 }, (_, i) => command({
+    seq:i+1, yaw:90, pitch:0, fwd:1, right:0, dashPressed:i===3, jumpPressed:i===8, buttons:i===8 ? 1 : 0,
+  }));
+  let snapshot;
+  for (const input of inputs) {
+    match.input(seat,[input]);
+    match.step();
+    if (input.seq === 2) snapshot = structuredClone(match.snapshot().players[seat]);
+  }
+  const predicted = reconcile(snapshot, inputs, 2, [], 2, [], false, null, match.half).player;
+  assert.ok(slot.player.vx > CFG.runSpeed && slot.player.vy > FOOTWORK.dashLift);
+  for (const key of ['x','y','z','vx','vy','vz','airJump','dashTap','dashHeld'])
+    assert.deepEqual(predicted[key], slot.player[key], key);
+});

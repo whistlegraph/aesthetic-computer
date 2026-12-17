@@ -58,6 +58,7 @@ import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
 import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREEN_Z, STOREY, ATRIUM, SLAB, LEG, storeyOf, storeyAt, heightOf, LOBBY_FRONT, DOOR, DOOR_HEIGHT, PLANTERS, PLANTER, roofSolids, standsOn } from './elevator.mjs';
 import { RENDER_SECTIONS as SECTIONS } from './stalls.mjs';
 import { coarseLimbs, limbRows, objectProxyScale, WORLD_SCALES, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
+import { touchArt } from './touch-art.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
@@ -166,7 +167,8 @@ export const LEGEND = {
     '[LT] zoom',
     'empty: [RT] punch',
     '[RT] serve at R stone',
-    '[A] or [L3] jump',
+    '[A] or [R3] jump',
+    '[LS] + [L3] dash',
     '[Y] ride or camera',
     'behind: [BACK] distance',
     'zoom in: eye, then gun sights',
@@ -230,7 +232,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
     [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], ['hold ', ['shift', ['ShiftLeft', 'ShiftRight']], ' duck'], [['c', 'KeyC'], ' kickflip in air'], ['wheel: camera'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie / [L3] jump off', '[B] hold: duck', '[Y] step off'],
+  pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] or [R3] ollie / [L3] jump off', '[B] hold: duck', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
@@ -9212,9 +9214,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
             w = b.w * pixel,
             h = b.h * pixel,
             sink = b.held ? unit : 0;
-          rect(x + unit, top - h - unit, 0.000004, w, h, INK);
-          rect(x + sink, top - h - sink, 0.000003, w, h, b.held || b.hovered ? PAPER : b.color);
-          text(b.name, x + w / 2 + sink, top - h / 2 + 3 * unit - sink, 0.000001, unit, INK);
+          const sprite = touchArt.get(b.name);
+          const fill = b.held || b.hovered ? PAPER : b.color;
+          if (!sprite) {
+            rect(x + unit, top - h - unit, 0.000004, w, h, INK);
+            rect(x + sink, top - h - sink, 0.000003, w, h, fill);
+            text(b.name, x + w / 2 + sink, top - h / 2 + 3 * unit - sink, 0.000001, unit, INK);
+            continue;
+          }
+          // Keep the art on the HUD grid even when a safe inset lands between pixels.
+          const fit = Math.min(w / 22, h / 16), u = Math.floor(fit) || fit;
+          const left = Math.round(x + (w - 20 * u) / 2) + sink;
+          const upper = Math.round(top - (h - 14 * u) / 2) - sink;
+          const cap = (dx, z, color) => {
+            rect(x + dx + u, top - h - dx, z, w - 2*u, h, color);
+            rect(x + dx, top - h - dx + u, z, w, h - 2*u, color);
+          };
+          cap(unit, 0.000004, INK);
+          cap(sink, 0.000003, fill);
+          rect(x + sink + 2*u, top - sink - u, 0.000002, w - 4*u, u, PAPER);
+          for (const run of sprite) {
+            rect(left + run.x*u, upper - (run.y+1)*u, 0.000001, run.w*u, u, run.color);
+          }
         }
         const frame = (cx, cy, size, thick, color, z) => {
           rect(cx - size / 2, cy + size / 2 - thick, z, size, thick, color);

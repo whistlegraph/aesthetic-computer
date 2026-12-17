@@ -14,7 +14,7 @@ export function playButtons({ body, skate, held, face, docked, extended }) {
     action(extended ? '1x' : '2x', 0x8be2ff, 'zoom'),
   ];
   const caps = body ? [
-    B(skate ? 'off' : 'jump', 'Space', ' ', 0xffe066),
+    B(skate ? 'jump off' : 'jump', 'Space', ' ', 0xffe066),
     B('duck', 'ShiftLeft', 'Shift', 0xb0e9ab),
   ] : [];
   if (skate) caps.push(action('ollie', 0xffb764, 'ollie'));
