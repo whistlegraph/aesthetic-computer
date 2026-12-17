@@ -20,7 +20,10 @@ try {
   assert.equal((await fetch(base + '/release-voice/uninstalled?text=ignore')).status, 404);
   const html = await (await fetch(base)).text();
   assert.ok(html.includes(`name="rax-build" content="${initial.pageBuild}"`), 'real document and health agree');
-  browser = await chromium.launch(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {});
+  browser = await chromium.launch({
+    ...(existsSync('/Applications/Google Chrome.app') ? { channel:'chrome' } : {}),
+    args:['--autoplay-policy=no-user-gesture-required'],
+  });
   const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
   page.setDefaultTimeout(30000);
   const errors = [];
@@ -117,7 +120,6 @@ try {
   await page.waitForFunction(() => document.querySelector('meta[name="rax-build"]').content === 'b');
   await joined();
   await page.waitForFunction(() => releaseShown.wire === 'New in Rax. say "add a pad to splitscreen".');
-  await page.keyboard.press('Shift');
   await page.waitForFunction(() => window.raxDebug().audible);
   await page.waitForFunction(() => sessionStorage.spoken);
   const expected = ['Now you can say "add a pad to splitscreen" and skaters lean on the rail.'];
@@ -141,9 +143,11 @@ try {
   await page.waitForFunction(()=>document.querySelector('meta[name="rax-build"]').content==='c');
   await joined();
   await page.waitForFunction(() => releaseShown.wire === 'New in Rax. the banks now rise.');
-  await page.keyboard.press('Shift');
   await page.waitForFunction(() => window.raxDebug().audible);
-  await page.waitForTimeout(1400);
+  // FF1 comes back without any key, tap or pad event. Unmute only after
+  // the notice is gone, when the old player had already dropped the line.
+  await page.waitForFunction(() => !releaseShown.wire?.startsWith('New in Rax.'));
+  await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => window.sung), []);
   await page.evaluate(() => window.postMessage({ type:'ac:volume', value:1 }, location.origin));
   await page.waitForFunction(() => window.sung.length);

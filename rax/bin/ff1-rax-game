@@ -15,6 +15,7 @@ if [ -S /tmp/.X11-unix/X0 ]; then
   export DISPLAY=:0
   platform=x11
 fi
-exec /usr/bin/chromium --ozone-platform="$platform" --no-first-run --no-default-browser-check \
+# The dedicated kiosk reloads hands-free. A gamepad cannot unlock Web Audio.
+exec /usr/bin/chromium --autoplay-policy=no-user-gesture-required --ozone-platform="$platform" --no-first-run --no-default-browser-check \
   --enable-unsafe-webgpu --enable-features=Vulkan,WebGPU --ignore-gpu-blocklist \
   --user-data-dir="$HOME/.local/share/rax-game" --user-agent="$ua" --kiosk --app=https://rax.ac/

@@ -9032,13 +9032,15 @@ function step(now, xr) {
   // A null pointer aims along the camera's forward ray. Keep the same
   // screen position while the surface preview gives way to live paint.
   const spraySight = canSpray() ? { pointer: chalkPointer || sprayPointer() } : null;
-  const releaseNote = release.note(now, sheetOpen && sheetShown && !down && snapshot && !bootCover && !prompt.open &&
-    !document.hidden && !film && !xr && !feedCamera && !inReplay && !(streakNote && now < streakNote.until));
-  if (announcement && !release.notes.length) announcement = null;
-  if (announcement && releaseNote && !release.target && !voxLine) {
-    // A TV can land back on the title without another input after a reset.
+  const releaseVisible = sheetOpen && sheetShown && !down && snapshot && !bootCover && !prompt.open &&
+    !document.hidden && !film;
+  const releaseNote = release.note(now, releaseVisible && !xr && !feedCamera && !inReplay &&
+    !(streakNote && now < streakNote.until));
+  // A TV can return to the title without input. Keep the current update
+  // queued past the HUD timeout until this screen can actually play it.
+  if (announcement && releaseVisible && !release.target && !voxLine && !inReplay && ws?.readyState === WebSocket.OPEN) {
     if (!sfx.audio && sfx.audible()) void sfx.wake();
-    if (sfx.ready && sfx.masterVolume.gain.value > 0 && announcement(sfx)) announcement = null;
+    if (sfx.ready && sfx.limiter && sfx.masterVolume.gain.value > 0 && announcement(sfx)) announcement = null;
   }
   const scene = {
     departures: exits,

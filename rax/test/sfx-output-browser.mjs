@@ -398,6 +398,33 @@ try {
   assert.ok(cry.sweep > 1.5*cry.release, 'air surges again as the last stones settle');
   assert.ok(cry.hum[0] > .08 && cry.hum[1] > .04 && cry.hum[2] > .02 && cry.hum[3] < cry.hum[2]/4);
   assert.ok(cry.boom > .12 && cry.boom < 1 && cry.resonance.every(x => x > .001));
+  // The title camera can move across the room while an update is playing.
+  // Sample both sides of that jump through the actual protected stereo mix.
+  for (const fallback of [false, true]) {
+    const levels = await page.evaluate(async fallback => {
+      const { Sfx } = await import('/sfx.mjs');
+      const rate = 48000, audio = new OfflineAudioContext(2, rate, rate);
+      if (fallback) Object.defineProperty(audio, 'audioWorklet', { value: null });
+      window.AudioContext = function () { return audio; };
+      const sfx = new Sfx();
+      sfx.heal = sfx.loadScream = () => {};
+      Object.defineProperty(sfx, 'ready', { get: () => true });
+      await sfx.wake();
+      await sfx.protected;
+      sfx.frame();
+      const voice = audio.createBuffer(1, rate, rate);
+      voice.getChannelData(0).fill(.05);
+      sfx.speech(voice, null, { spatial:false });
+      audio.listener.positionX.setValueAtTime(100, .17);
+      sfx.masterVolume.gain.setValueAtTime(0, .35);
+      const rendered = await audio.startRendering();
+      return [0,1].map(channel => [.13,.30,.44].map(t => rendered.getChannelData(channel)[Math.round(t*rate)]));
+    }, fallback);
+    for (const [before, after, muted] of levels) {
+      assert.ok(before > .05 && Math.abs(before - after) < .001, JSON.stringify(levels));
+      assert.equal(muted, 0);
+    }
+  }
   for (const fallback of [false, true]) {
     const result = await page.evaluate(async (fallback) => {
       const { Sfx, SpatialTones } = await import('/sfx.mjs');

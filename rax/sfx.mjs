@@ -1362,9 +1362,11 @@ export class Sfx {
   }
   // 🗣️ A spoken line from a mouth that moves (client.mjs voxPlay): → { at(point), time(), stop() }. `time()` is the seconds said so far, -1 once it is over.
   // A mouth within half a metre of the ear (your own, through your own eyes) is heard in the head, with no side to it.
-  speech(buffer, at = null) {
+  // An update belongs to the screen. Keep it centered through camera jumps
+  // and out of the room recording, with the same limiter and master volume.
+  speech(buffer, at = null, { spatial = true } = {}) {
     if (!this.ready || !buffer) return null;
-    const a = this.audio, src = a.createBufferSource(), gain = a.createGain(), pan = a.createPanner ? a.createPanner() : null;
+    const a = this.audio, src = a.createBufferSource(), gain = a.createGain(), pan = spatial && a.createPanner ? a.createPanner() : null;
     let over = false;
     const began = a.currentTime + 0.03;
     src.buffer = buffer;
@@ -1379,7 +1381,14 @@ export class Sfx {
     };
     place(at);
     src.connect(gain);
-    if (pan) gain.connect(pan).connect(this.output); else gain.connect(this.output);
+    if (!spatial) {
+      // The fallback limiter splits discrete channels. Upmix a mono
+      // announcement first so a right-only speaker also gets the line.
+      gain.channelCountMode = 'explicit';
+      gain.channelCount = 2;
+      gain.connect(this.monitor);
+    } else if (pan) gain.connect(pan).connect(this.output);
+    else gain.connect(this.output);
     src.onended = () => { over = true; src.disconnect(); gain.disconnect(); pan?.disconnect(); };
     src.start(began);
     return {

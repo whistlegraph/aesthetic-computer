@@ -95,15 +95,15 @@ async function recording(build, text, signal) {
 }
 
 // Prepare while the world loads. The caller consumes this once, on a
-// visible frame with sound unlocked, before the release notice expires.
+// visible frame with sound unlocked, even if the notice has faded.
 export function prepareReleaseVoice(build, text) {
   let audio, ready = false;
-  const signal = AbortSignal.timeout(5500);
+  const signal = AbortSignal.timeout(15000);
   recording(build, text, signal).then(buffer => { audio = buffer; }, () => {}).finally(() => { ready = true; });
   return sfx => {
     if (!ready && !signal.aborted) return false;
     try {
-      if (audio) return !!sfx.speech(audio);
+      if (audio) return !!sfx.speech(audio, null, { spatial:false });
       const synth = globalThis.speechSynthesis;
       if (!synth || !globalThis.SpeechSynthesisUtterance) return true;
       if (synth.speaking || synth.pending) return false;
