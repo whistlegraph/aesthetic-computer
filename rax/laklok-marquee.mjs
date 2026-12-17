@@ -56,8 +56,9 @@ export function laklokFeed({ Socket, now = () => performance.now() } = {}) {
 }
 
 // Suspend the band beyond the deck, above a standing player and the rail.
-const radius = WALK.outer + .6, bottom = WALK.y + WALK.rail + 2.1, turn = 2 * Math.PI;
-const capacity = Math.floor(turn * radius / .112);
+const radius = WALK.outer + .6, bottom = WALK.y + WALK.rail + 1.05, turn = 2 * Math.PI;
+const height = .84, dot = .078;
+const capacity = Math.floor(turn * radius / .09);
 const gap = 22;
 
 export function marqueeRuns(lines) {
@@ -90,11 +91,11 @@ function panel(quad, a, b, low, high, r, color) {
 // Only the narrow edges light up. The letters never blink out.
 export function marqueeBorder(flash) {
   return model(({ quad }) => {
-    const color = flash ? 0xff89c6 : 0x36b7bb, width = flash ? .085 : .035;
+    const color = flash ? 0xff89c6 : 0x36b7bb, width = flash ? .06 : .024;
     for (let i = 0; i < WALK.cells; i++) {
       const a = i * turn / WALK.cells, b = (i + 1) * turn / WALK.cells;
       panel(quad, a, b, -width, 0, radius, color);
-      panel(quad, a, b, 1.18, 1.18 + width, radius, color);
+      panel(quad, a, b, height, height + width, radius, color);
     }
   });
 }
@@ -108,14 +109,14 @@ export function buildMarquee(lines) {
   const step = turn / (columns * repeats);
   return model(({ quad }) => {
     for (let i = 0; i < WALK.cells; i++) {
-      panel(quad, i * turn / WALK.cells, (i + 1) * turn / WALK.cells, 0, 1.18, radius, 0x101527);
+      panel(quad, i * turn / WALK.cells, (i + 1) * turn / WALK.cells, 0, height, radius, 0x101527);
     }
     function lights(rows, start, color) {
       rows.forEach((bits, row) => {
-        const top = 1.11 - row * .105;
+        const top = (height + 10 * dot) / 2 - row * dot;
         for (let x = 0; bits; x++, bits >>>= 1) if (bits & 1) {
           const a = (start + x) * step;
-          panel(quad, a, a + step * .94, top - .098, top, radius - .018, color);
+          panel(quad, a, a + step * .94, top - dot * .96, top, radius - .018, color);
         }
       });
     }

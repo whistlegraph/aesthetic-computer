@@ -97,13 +97,14 @@ test('a dropped feed clears, retries once and closes on leaving the bowl', () =>
   assert.equal(sockets[1].onmessage, null);
 });
 
-test('the strip and both borders clear the railing and the deck', () => {
+test('the slim strip stays close to the rail and clears it even during a flash', () => {
   const lines = ['a', 'W'.repeat(128)].map(text => ({who:'@test', text}));
   for (const mesh of [buildMarquee(lines), marqueeBorder(false), marqueeBorder(true)]) {
     assert.ok(mesh.length >= WALK.cells * 36);
     for (let i = 0; i < mesh.length; i += 6) {
       assert.ok(Math.hypot(mesh[i], mesh[i+2]) > WALK.outer);
-      assert.ok(mesh[i+1] > WALK.y + WALK.rail + 2);
+      const aboveRail = mesh[i+1] - WALK.y - WALK.rail;
+      assert.ok(aboveRail > .95 && aboveRail < 2);
     }
   }
 });
@@ -119,6 +120,6 @@ test('multiple posts stay legible without compressing long messages into tiny do
   assert.ok(ink(runs[0]).endsWith('...'));
   assert.ok(Math.abs(ink(runs[0]).length - ink(runs[3]).length) <= 1);
   const columns = runs.reduce((sum, run) => sum + run.author.width + run.body.width + 22, 0);
-  assert.ok(columns <= 2 * Math.PI * (WALK.outer + .6) / .112);
+  assert.ok(columns <= 2 * Math.PI * (WALK.outer + .6) / .09);
   assert.ok(buildMarquee(lines).every(Number.isFinite));
 });
