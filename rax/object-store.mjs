@@ -192,7 +192,7 @@ export class ObjectStore {
       const [phones] = phonesFor(room);
       const washed = this.stageScheme === 'practice' ? this.waveItems || [] : [];
       const gear = [...wingsFor(room), houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), phones];
-      return gear.filter(o => PAD_ITEMS.includes(o.id)).map(onPad).concat(washed).filter(here).concat(loan);
+      return gear.filter(o => PAD_ITEMS.includes(o.id)).map(onPad).concat(washed).filter(here).concat(loan, this.flowerGuns || []);
     }
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
     return this.stored(room).concat(loan,rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)

@@ -156,6 +156,13 @@ The renderer follows canvas resizes, adapts portrait camera framing and draws
 without antialiasing. Solid triangle faces, geometric bitmap letters and pixelated canvas
 scaling keep the pixel edges sharp. Resizing is supported.
 
+In Origin, walk up to the pink-rimmed flower stone on the south wall with your hands free.
+Click, tap, press F or squeeze RT to grow [Freaky Flower 80, *Low Poly*](https://aesthetic.computer/ff~80).
+The stone turns you toward the flower and lends you an SMG that only hits the flower.
+Shoot the three petals in any order, then the face, then the stem. Tab tracks exposed parts.
+Friends can press the same stone to join. It rearms 12 seconds after the stem breaks.
+If nobody lands a hit for a minute, the flower and its loaned guns disappear.
+
 In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
 The wall slowly draws *Butterfly Cosplayer* as 20 steps rise. Jump to your right
 and follow the arrows to the crystal 27.2 metres above the bowl. Each landing draws the next

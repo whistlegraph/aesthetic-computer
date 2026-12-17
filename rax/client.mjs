@@ -41,6 +41,8 @@ import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
+import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
+import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
 import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
@@ -371,7 +373,10 @@ const bowlPlayback = new BowlPlayback();
 function wallStone() {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
-  if (BARE_STAGE && snapshot?.stageScheme === 'practice' && !snapshot.obby && atObby(player)) return 'obby';
+  if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
+    if (!snapshot.obby && atObby(player)) return 'obby';
+    if (!holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player)) return 'flower';
+  }
   if (balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
   return null;
 }
@@ -1014,7 +1019,8 @@ function fixedBoxes(worldTick = snapshot?.tick) {
     }
     // ✂️🧱 (Boxes cut out and put in while the room runs, cuts.mjs: as on the server, match.mjs walls.)
     const fixed = snapshot?.cuts?.length || snapshot?.adds?.length ? rebuilt(slabKept, cutsDone(snapshot.adds, worldTick), cutsDone(snapshot.cuts, worldTick)) : slabKept;
-    return snapshot?.obby ? obbyWalls(fixed, snapshot.obby, worldTick) : fixed;
+    const walls = snapshot?.flower ? flowerWalls(fixed, snapshot.flower) : fixed;
+    return snapshot?.obby ? obbyWalls(walls, snapshot.obby, worldTick) : walls;
   }
   if (!hasCar()) return hungHere();
   // (Rebuilt when the room changes: only the plaza has the lobby, only the roof its parapet.)
@@ -2325,12 +2331,13 @@ function gunFocus(object) {
 const bowlMirrorHere = () => GLASS_STANDS && room === STAGE && BARE_STAGE && PLAIN_ROOF && platformSlab()?.round && !park?.neighbours && !(tower?.here?.number > 0);
 const aimTargets = new Map();
 const soldierSteps = new Map();
-function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePatrol) {
+function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePatrol, flowerParts) {
   aimTargets.clear();
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
   if (bowlMirrorHere()) add(bowlMirror.id, bowlMirror.name, bowlMirror, bowlMirror.box);
+  for (const part of flowerParts) if (part.exposed) add(part.id, part.name, part, part.box);
   // 🧍 Every other body in the room, to a drone and to a body alike (2026-12-12, @jeffrey: "make sure players can be locked on by other players").
   // Keep hit detection independent of whether the local player can lock on.
   {
@@ -2462,6 +2469,7 @@ function canHunt() {
 function canTarget(id) {
   if (!id || !canHunt()) return false;
   const actor = aimTargets.get(id);
+  if (isFlowerGun(heldItem()?.id)) return actor?.flowerPart != null;
   if (actor) return enemyTarget(id) || (!!actor.body && heldKind() === 'shoot');
   if (snapshot?.stageScheme !== 'flying-heads' || holding() || combatLockPending()) return false;
   const item = snapshot.items?.find(it => it.id === id);
@@ -2591,7 +2599,7 @@ function pointScreen(name) {
 let combatHoldAt = null, combatHeld = false, rbReturn = null;
 const RB_DOUBLE_TAP_MS = 150;
 function enemyTarget(id) {
-  return /^(head|bot|zombie|soldier):/.test(id) && isThreat(aimTargets.get(id)?.kind,snapshot?.training);
+  return /^(head|bot|zombie|soldier|flower):/.test(id) && isThreat(aimTargets.get(id)?.kind,snapshot?.training);
 }
 function reachableActorDistance(id, point = aimTargets.get(id)) {
   const from = seat < 0 ? freecam : player;
@@ -2599,7 +2607,7 @@ function reachableActorDistance(id, point = aimTargets.get(id)) {
   const aerialReach = id.startsWith('eye:') || point.body || isSchemeDrone(point.kind);
   const dx = point.x - from.x, dy = point.y - from.y, dz = point.z - from.z;
   const distance = Math.hypot(dx, dy, dz);
-  if (!distance || distance > (aerialReach ? 30 : 18) || (!aerialReach && Math.abs(dy) > 4)) return null;
+  if (!distance || distance > (aerialReach ? 30 : 18) || (!aerialReach && point.flowerPart == null && Math.abs(dy) > 4)) return null;
   const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
   const slab = platformSlab();
   const obstruction = surfaceHit(from, dir, distance, solids().filter(o => o.id !== id),
@@ -2741,6 +2749,7 @@ function sayTrick(p) {
 }
 function combatLockPending() {
   return seat >= 0 && (
+    isFlowerGun(heldItem()?.id) ||
     (snapshot?.training?.seat === seat && snapshot.training.phase !== 'victory') ||
     (snapshot?.stageScheme === 'flying-heads' && snapshot.heads?.length > 0)
   );
@@ -2979,7 +2988,7 @@ if (query.has('debug'))
     holding: snapshot?.items?.find(it => it.holder === seat && seat >= 0)?.id,
     seat,
     builds: builds.rows(),
-    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby,
+    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
@@ -3068,6 +3077,7 @@ const agentSurface = createAgentSurface({
       room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && room===STAGE ? voyage(roomUTC()/1000) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
+      ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
       holding: seat >= 0 ? snapshot?.items?.find(item => item.holder === seat)?.id : null,
       name: me ? named(me) : null, handle: me?.handle || null,
       people: (snapshot?.players || []).flatMap((p, i) => {
@@ -3078,7 +3088,10 @@ const agentSurface = createAgentSurface({
       objects: objects.filter((o) => Number.isFinite(o.x)).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
-      }).concat(bowlMirrorHere() ? [bowlMirror] : [], (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
+      }).concat(bowlMirrorHere() ? [bowlMirror] : [],
+        BARE_STAGE && room === STAGE && snapshot?.stageScheme === 'practice' ?
+          [{id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z}] : [],
+        (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
         ...panels.list.filter((p) => !p.hidden && p.label).map((p) => ({ id: `panel:${p.id}`, x: p.x, z: p.z, name: `${p.label}, a piece to step into` })),
@@ -3091,7 +3104,11 @@ const agentSurface = createAgentSurface({
   },
   act: {
     look: (at) => { noteSeatControl(); if (Number.isFinite(at.yaw)) yaw = at.yaw; if (Number.isFinite(at.pitch)) pitch = at.pitch; inputAt = performance.now(); },
-    press: (what) => { if (what === 'use') useQueued = true; else if (what === 'drop') dropQueued = true; else if (what === 'jump') queueJump(); },
+    press: (what) => {
+      if (what === 'use' && !pressWallStone()) useQueued = true;
+      else if (what === 'drop') dropQueued = true;
+      else if (what === 'jump') queueJump();
+    },
     say: (text) => episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) }),
     elevator: (to) => send({ type: 'elevator', to }),
     signIn: () => askAccount('account'),
@@ -4116,6 +4133,24 @@ function connect(adopt = null) {
         e.type === 'frag' && e.seat === i && data.tick - e.tick <= 15 && e.id > eventId)) continue;
       view.effect({type:'frag', seat:i, cloudFall:true, at:p});
     }
+    if (data.flower && snapshot && !replay && !deathShow) {
+      if (data.flower.startedAt !== snapshot.flower?.startedAt && data.tick/HZ-data.flower.startedAt < .5)
+        sfx.obby('press', FLOWER_BUTTON);
+      // Only turn the person who just used the stone. Other players keep
+      // their own view and can press it later to help with the remaining ink.
+      if (player && seat >= 0 && !isFlowerGun(heldItem()?.id) &&
+          data.items?.some(it => it.holder === seat && isFlowerGun(it.id))) {
+        const parts = flowerTargets(data.flower, Math.max(data.tick/HZ,data.flower.startedAt+1));
+        const target = parts.find(p => p.exposed && p.id === 'flower:top') || parts.find(p => p.exposed);
+        if (target && !inHeadset) {
+          const dx = target.x-player.x, dz = target.z-player.z;
+          tapWalk = tapShot = null;
+          lockGlide = {y0:yaw, p0:pitch, y1:Math.atan2(dx,dz)*180/Math.PI,
+            p1:Math.atan2(target.y-player.y,Math.hypot(dx,dz))*180/Math.PI,
+            sx:canvas.clientWidth/2, sy:canvas.clientHeight/2, at:performance.now()};
+        }
+      }
+    }
     if (data.obby && snapshot && !replay && !deathShow) {
       const run = data.obby, last = snapshot.obby;
       sfx.obbySpeakers.prepare();
@@ -4815,6 +4850,9 @@ function railStep(target, elapsed) {
     pitch = clamp(pitch + tapTurn(turn.pitch, elapsed, 5, 35), -85, 85);
   }
   const dx = target.x - player.x, dz = target.z - player.z, distance = Math.hypot(dx, dz);
+  // The south stone already has a clear shot. On touch, aim without
+  // walking the player into the trampoline as the targets change.
+  if (target.flowerPart != null) return null;
   const gap = distance - 7;
   if (gap <= 0 || Math.abs(turn.yaw) > 60 || !player.onGround) return null;
   const slab = platformSlab();
@@ -7467,6 +7505,7 @@ function step(now, xr) {
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
     soccer: stone === 'soccer', obby: stone === 'obby',
+    flower: stone === 'flower' ? snapshot.flower ? 'join' : 'wake' : null,
     spray: canSpray(), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
@@ -7881,7 +7920,8 @@ function step(now, xr) {
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
-  const safety = gunHeld && !emptyGun && !officeCombat && !heldRocket() && (!snapshot?.glassSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
+  const flowerGun = gunHeld && isFlowerGun(heldItem()?.id);
+  const safety = gunHeld && !flowerGun && !emptyGun && !officeCombat && !heldRocket() && (!snapshot?.glassSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
   if (!firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
   if (screenHasControls) {
@@ -8038,10 +8078,11 @@ function step(now, xr) {
       soldierSteps.set(soldier.id,beat);
     }
   } else soldierSteps.clear();
-  updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol);
+  const flowerParts = snapshot?.flower ? flowerTargets(snapshot.flower, tick/HZ) : [];
+  updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol,flowerParts);
   const offlineEyes = snapshot?.offlineEyes && new Set(snapshot.offlineEyes);
-  const shotActors = gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle && !a.body) : [];
-  if (gunHeld && room === STAGE) {
+  const shotActors = flowerGun ? flowerParts : gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle && !a.body) : [];
+  if (gunHeld && !flowerGun && room === STAGE) {
     const tv = tvEye && now-tvEye.at<1200 ? droneAt(tvEye,now) : null;
     for (const lens of cameraLenses(members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes,tv))
       shotActors.push({id:'lens:'+lens.key,lens});
@@ -8062,12 +8103,12 @@ function step(now, xr) {
     const origin = sight ? view.aimOrigin() : player;
     if (origin && ray) {
       const contact = shotContact(origin, ray, { objects:solids(), time:snapshot.tick/HZ, half:half(), open:openEdges(),
-        slab:platformSlab(), actors:shotActors, players:snapshot.players, seat, identify:true });
+        slab:platformSlab(), actors:shotActors, players:flowerGun ? [] : snapshot.players, seat, identify:true });
       if (sight) sightTarget = contact || along(origin,ray,160);
       aimedBoss = contact?.actorId;
     }
   }
-  const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:'));
+  const shotHeads = shotActors.filter(actor => actor.id.startsWith('head:') || actor.flowerPart != null);
   if (lockOn && (!canTarget(lockOn.id) || (lockOn.pad && !lockOn.keyboard && reachableActorDistance(lockOn.id) === null))) {
     if (lockOn.lastSpot && !aimTargets.has(lockOn.id)) {
       lockFell = { ...lockOn.lastSpot, at: now };
@@ -9313,6 +9354,7 @@ function step(now, xr) {
     onVitals: (blueprint || (sheetOpen && sheetShown)) && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
+    flower: (then || snapshot)?.flower,
     heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
@@ -9350,7 +9392,7 @@ function step(now, xr) {
     cuts: snapshot?.cuts?.length ? cutsDone(snapshot.cuts, tick) : null, cutsComing: snapshot?.cuts?.length ? cutsComing(snapshot.cuts, tick) : null, // ✂️ boxes of the room taken out, and those it is warned of (cuts.mjs)
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
-    ammo: gunAmmo ?? null,
+    ammo: flowerGun ? null : gunAmmo ?? null,
     // Every seat the room holds, not only the original duel's two. Whoever
     // stands in the car while it runs rides with it.
     players: crew ? [...(episodePicture.players || shownPlayers), ...episodePicture.cast] : lift ? shownPlayers.map((p) => (p && inCar(p) ? { ...p, y: p.y + lift } : p)) : shownPlayers,

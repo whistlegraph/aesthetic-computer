@@ -75,6 +75,9 @@ import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES,
 import { describeCrossing } from './solids.mjs';
 import { gainInk, motionLines } from './hop-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
+import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
+import { flowerSocket, flowerStone } from './stone-plug.mjs';
+import { FLOWER_HP, FLOWER_KIND, drawFlower, flowerStage, isFlowerGun, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
@@ -123,7 +126,7 @@ import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import * as initialStrips from './hud-strips.mjs';
 let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = initialStrips;
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -1137,6 +1140,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const drawCovers = stoneCover(flagstoneMaterial);
   const drawObby = obbyStones(flagstoneMaterial);
+  const drawFlowerStone = flowerStone(flagstoneMaterial);
   const obbyLights = [];
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true } = {}) =>
     model((whole) => {
@@ -1157,7 +1161,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
           court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS,
-          socket: bowl && [SERVE, OBBY_BUTTON], bevel,
+          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON], bevel,
         });
         if (tiles) {
           tileMesh = tiles.mesh();
@@ -1171,6 +1175,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
           stoneSocket({quad});
           obbySocket({quad,tri});
+          flowerSocket({quad,tri});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -3272,7 +3277,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (e.at && e.type === 'removed') burst(e.at.x, e.at.y, e.at.z, 24, 1.3);
     if (e.at && e.type === 'dust') burst(e.at.x, e.at.y, e.at.z, 3, 0.25);
     // A broken boss stage leaves a burst and smoke at the hit.
-    if (['bossstage', 'bossdown', 'downed'].includes(e.type) && e.at) {
+    if (e.kind === FLOWER_KIND && e.at && (e.type === 'bossstage' || e.type === 'bossdown')) {
+      burstColor(e.at.x, e.at.y, e.at.z, e.type === 'bossdown' ? 36 : 12, HEAD_TRAIL);
+    } else if (['bossstage', 'bossdown', 'downed'].includes(e.type) && e.at) {
       const born = performance.now(), n = e.type === 'bossdown' ? 46 : 22;
       burst(e.at.x, e.at.y, e.at.z, e.type === 'bossdown' ? 60 : 30, 2.2);
       for (let i = 0; i < n && smokes.length < 220; i++) {
@@ -4026,6 +4033,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       return;
     }
+    if (live.flower) drawFlower(fd, live.flower, worldTime);
     (live.players || []).forEach((q, i) => {
       if (live.forward && i === live.as) return;
       const corpse = !q?.alive && live.parts?.some(g => g.seat === i);
@@ -4215,7 +4223,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null,
     self = null,
@@ -4695,7 +4703,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     let shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
-    let serveOffer = null, obbyOffer = null;
+    let serveOffer = null, obbyOffer = null, flowerOffer = null;
     let through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -4899,7 +4907,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const muzzle = muzzleAt(shotPose, heldMuzzle);
           flightDirection = shotDirection(shotPose, direction(shotPose.yaw, shotPose.pitch), muzzle, shotHeads, gunLock, gun.rail ? Infinity : undefined);
           shotTarget = shotContact(muzzle, flightDirection, { objects: solidObjects, time: worldTime,
-            half, open: shotOpen, slab: shotSlab, actors: shotActors, players, seat });
+            half, open: shotOpen, slab: shotSlab, actors: shotActors, players:isFlowerGun(gun.id) ? [] : players, seat });
         } else if (!boomOrbit) shotTarget = along(origin, dir, sight);
       }
       const focalDistance = Math.max(0.8, Math.min(60, sight + (third ? boom : 0)));
@@ -5877,6 +5885,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         if (bowl && BARE_STAGE) {
           drawCovers(draw, soccer, raxball);
+          drawFlowerStone(draw, flower, worldTime);
           drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
@@ -6879,6 +6888,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(made, x, y, z, yaw, pitch, scale, roll, false);
       castActor(boxes, x, y, z, yaw, pitch, scale, roll);
     };
+    if (flower) {
+      const parts = casting ? [] : null;
+      drawFlower((mesh,x,y,z,yaw,pitch,scale,roll) => {
+        draw(mesh,x,y,z,yaw,pitch,scale,roll,false);
+        if (!parts) return;
+        const points = shadowPoints(mesh);
+        parts.push({points, start:0, end:points.length, x,y,z,yaw,pitch,scale,roll});
+      }, flower, worldTime);
+      if (parts?.length) playerCasters.push({distance:Math.hypot(eye.x,eye.z), parts});
+    }
     if (roomKey === STAGE && eye.y < 0) for (const soldier of officePatrol?.soldiers || []) {
       const gesture = Math.max(0, 1 - (now - (soldierGesture.get(soldier.id) ?? -Infinity)) / 240);
       drawOfficeSoldier(drawActor,soldier,worldTime,Math.sin(gesture * Math.PI));
@@ -6979,7 +6998,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         wireKept.chords ??= HudStrokes.chords(wireKept.lines, WIRE_PIECE);
         hudStrokes.project(wireKept.chords,projector,layoutWidth,layoutHeight);
       } else projector.draw(wireKept.made ??= wireMesh(wireKept.lines, eye));
-      const movingLines = shapeLines(movingShapes({ players: all, heads, items, eyes, fixed, from: eye, time:worldTime }), { eye, far: WIRE_FAR });
+      const movingLines = shapeLines(movingShapes({ players: all, heads, flower, items, eyes, fixed, from: eye, time:worldTime }), { eye, far: WIRE_FAR });
       if (hudWires) hudStrokes.project(movingLines, projector, layoutWidth, layoutHeight);
       else projector.draw(wireMesh(movingLines, eye));
       // 🪐 (A planet is drawn where the land's round puts it, so its ball is drawn there too: draw() moves it as it moves the planet.)
@@ -8398,8 +8417,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const device = input === 'touch' && freeCursor ? 'keys' : input;
         if (held.context?.soccer) serveOffer = serveHint(device);
         if (held.context?.obby) obbyOffer = obbyHint(device);
+        if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
       }
-      crossRows = serveOffer || obbyOffer ? modeLines(serveOffer || obbyOffer, false)
+      const stoneOffer = serveOffer || obbyOffer || flowerOffer;
+      crossRows = stoneOffer ? modeLines(stoneOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
       if (me?.alive && !watchOnly && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
@@ -9345,7 +9366,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       gunInset = 2 + Math.max(0, halfRow - 20);
       const height=(Number.isFinite(ammo) ? 55+(ammoRows-1)*8 : 46)*hud.unit;
       const width = (gunInset + Math.max(59,22+halfRow))*hud.unit;
-      const desired = { x:Math.round((layoutWidth-width)/2), y:layoutHeight-hud.safeY-height, w:width, h:height };
+      // Leave the lower part of the flower visible when aiming at the top.
+      // The card keeps its usual touch target in portrait.
+      const center = Math.round((layoutWidth-width)/2);
+      const x = isFlowerGun(holding?.id) && layoutWidth > layoutHeight
+        ? Math.min(layoutWidth-hud.safeX-width,center+width) : center;
+      const desired = { x, y:layoutHeight-hud.safeY-height, w:width, h:height };
       triggerBox = hudPack.place('trigger', desired);
     }
     // Leave the lower center to equipment. A touch fires directly on the card.
@@ -9837,6 +9863,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
+      const flowerHud = flower && (isFlowerGun(holding?.id) || (flowerStage(flower) === 'down' && seat >= 0 && atFlower(me)));
+      if (roomHud && flowerHud && !bare && !fallingNow && !replaying && !prompt?.open) encounterPanels.push(place => {
+        const stage = flowerStage(flower), left = flower.hp.slice(0,3).filter(Boolean).length;
+        const seconds = Math.max(1,Math.ceil(resetAt(flower)-worldTime));
+        const label = stage === 'petals' ? 'break ' + left + (left === 1 ? ' petal' : ' petals') :
+          stage === 'face' ? 'break the face' : stage === 'stem' ? 'cut the stem' :
+          seconds > RESET_SECONDS-3 ? 'flower down' : 'stone in ' + seconds + 's';
+        const groups = stage === 'petals' ? [0,1,2] : stage === 'face' ? [3] : stage === 'stem' ? [4] : [];
+        const u = hud.unit, at = place('flower', (smallWidth(label)+4)*u, (groups.length ? 16 : 10)*u);
+        if (!at) return;
+        const x = at.x+at.w/2-W/2, y = H/2-at.y-u;
+        const ink = stage === 'petals' ? 0x64ffdf : stage === 'face' ? 0xff8fce : 0xffde6d;
+        const panel = model(({small,rect:raw}) => {
+          shadowed(small,label,x,y,u,ink);
+          const rect = flip(raw);
+          for (const i of groups) {
+            const n = FLOWER_HP[i], aimed = focusObject?.flowerPart === i;
+            const start = x + (groups.length === 1 ? 0 : (i-1)*17*u) - 2*n*u;
+            rect(start-u,y-14*u,.000002,(n*4+1)*u,5*u,INK);
+            for (let j=0; j<n; j++)
+              rect(start+j*4*u,y-13*u,0,3*u,3*u,j < flower.hp[i] ? aimed ? PAPER : ink : 0x454155);
+          }
+        });
+        meshPlate('flower', panel);
+        projector.overlay(panel, W, H);
+      });
       if (roomHud && enemiesLeft > 0 && !bare && !fallingNow && !prompt?.open) encounterPanels.push(place => {
         const { unit } = hud, number = String(wave), left = enemiesLeft + ' left';
         const labelWidth = smallWidth('wave') + smallWidth(number) + smallWidth(left) + 8;
@@ -11483,7 +11535,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const showCrossRows = crossRows?.length && !bare && !xr && !radial && wristIn < 0.3;
     const warpLabel = spectator && focusObject?.peerWarp && input !== 'touch' && !docked;
     const hintOpacity = warpLabel ? peerWarpAmount : 1;
-    const targetHintMesh = hintOpacity >= 1/16 && (offerAt || showCrossRows) && model(({ rect, text, small }) => {
+    const targetHintMesh = (flowerOffer || focusObject?.flowerPart == null) && hintOpacity >= 1/16 && (offerAt || showCrossRows) && model(({ rect, text, small }) => {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
       if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK, inlineCaps: true });
       if (showCrossRows) {
@@ -12639,7 +12691,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, slot.at);
         return slot;
       }
-      if (targetHintMesh?.length) placeHint(serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : 'target-hint', targetHintMesh, hintOpacity);
+      if (targetHintMesh?.length) placeHint(serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : 'target-hint', targetHintMesh, hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';

@@ -2,35 +2,13 @@ import { HZ } from './world.mjs';
 import { butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 import { model, tint } from './paint.mjs';
 import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, padVolume, stoneAt, stoneRise } from './obby.mjs';
+import { band, stonePlug } from './stone-plug.mjs';
 import { edgePoint } from './obby-shapes.mjs';
 
 const gold = 0xffcb55, light = 0xffef9e, shadow = 0x392937;
 const turn = Math.PI*2;
-const c = Math.cos(.34), s = Math.sin(.34);
-const {x:bx, y:by, z:bz, edge, bearing} = OBBY_BUTTON;
-const nx = Math.sin(bearing), nz = Math.cos(bearing);
-const face = (u,v,d) => [bx+nz*u+nx*(s*v-c*d), by+c*v+s*d, bz-nx*u+nz*(s*v-c*d)];
-const rim = (scale,d) => edge.map(([x,y,z]) => {
-  const u = (x-bx)*nz-(z-bz)*nx;
-  const v = (y-by)*c+((x-bx)*nx+(z-bz)*nz)*s;
-  return face(u*scale,v*scale,d);
-});
-
-function band(quad, a, b, ink) {
-  for (let i=0; i<a.length; i++) {
-    const j = (i+1)%a.length;
-    quad(a[i],a[j],b[j],b[i],typeof ink === 'function' ? ink(i) : ink);
-  }
-}
-
-// The socket stays in the bank. The whole plug, including its sides, slides
-// in along the normal. Its outline follows the split grout of the actual cell.
-export function obbySocket({quad,tri}) {
-  const lip = rim(.96,.18), back = rim(.91,-.61);
-  band(quad,edge,lip,i=>tint(0x847268,.82+.16*Math.sin(i)));
-  band(quad,lip,back,0x27202d);
-  for (let i=0; i<back.length; i++) tri(face(0,0,-.61),back[i],back[(i+1)%back.length],0x191620);
-}
+const north = stonePlug(OBBY_BUTTON);
+export const obbySocket = north.socket;
 
 // A small bright nib leads the pink stroke. Lift the ink above the groove
 // so it stays legible from a grazing angle across the pool.
@@ -44,14 +22,7 @@ function write(quad,project,frame) {
 }
 
 function button(texture, frame) {
-  return model(({quad,tri}) => {
-    const base = rim(.86,-.05), shoulder = rim(.88,.69), top = rim(.77,.8);
-    band(quad,base,shoulder,i=>tint(0x776054,.85+.22*Math.cos(i*.9)));
-    band(quad,shoulder,top,i=>tint(0xeac392,.87+.17*Math.cos(i*.55+2)));
-    for (let i=0; i<top.length; i++) {
-      const pts = [face(0,0,.8),top[i],top[(i+1)%top.length]];
-      tri(...pts,[0x74645d,0x594a46,0x66524a],{texture,uv:pts.map(([x,y])=>[x/1.7,y/1.7])});
-    }
+  return north.plug(texture, ({quad,face}) => {
     const project=(u,v,h)=>face(-1.4*u,1.18*v+.115,.806+.005*h);
     if (!frame) engrave(quad,project,IMAB,light,shadow,false,.69);
     else {
@@ -329,7 +300,7 @@ export function obbyStones(texture) {
     const demo = butterflyFrame(0,(tick-run.startedAt)/HZ,still);
     if (wall?.i!==demo.i || wall.phase!==demo.phase)
       wall = {...demo,mesh:button(texture,demo)};
-    draw(wall.mesh,nx*c*depth,-s*depth,nz*c*depth);
+    north.press(draw,wall.mesh,depth);
     const rise = stoneRise(run,tick,0);
     if (rise===1 || (!still && rise>0)) draw(bed ??= model(spikeBed),0,-.75*(1-rise),0);
     const held = heldPads(run);

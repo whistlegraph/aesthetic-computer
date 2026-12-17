@@ -1,30 +1,16 @@
 // The north wall and spiral are in the ship's coordinates.
 // Only the press, the expiry and each climber's foothold go over the wire.
-import { CFG, HZ, STAGE_HALF, carryPad, eyeHeightOf, overLedge } from './world.mjs';
-import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
+import { CFG, HZ, carryPad, eyeHeightOf, overLedge } from './world.mjs';
+import { BOWL_COURT } from './skate-bowl.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { padOutline } from './obby-shapes.mjs';
 import { carryGrip } from './obby-grip.mjs';
-import { flagstones } from './flagstones.mjs';
+import { bankButton, atButton } from './bank-stone.mjs';
 
 // Half a radian to the right of north leaves the silvered tiles intact.
 const bearing = -.5;
-function northStone() {
-  let stone;
-  const socket = {u:13.16*Math.sin(bearing), v:13.16*Math.cos(bearing), spacing:1.72, capture([x,y,z], edge) {
-    stone = {x,y,z,edge};
-  }};
-  flagstones(STAGE_HALF, (x,z) => bowlHeight(x,z,STAGE_HALF),
-    {court:BOWL_COURT, socket, onlyCell:socket});
-  return Object.freeze({...stone, bearing, u:socket.u, v:socket.v, spacing:socket.spacing});
-}
-
-export const OBBY_BUTTON = northStone();
-export function atObby(p) {
-  return !!p?.alive && !p.skyEntry && !p.seaTicks && !p.frozen &&
-    Math.hypot(p.x-OBBY_BUTTON.x, p.z-OBBY_BUTTON.z) < 3.2 &&
-    Math.abs(p.y-eyeHeightOf(p)-bowlHeight(p.x,p.z,STAGE_HALF)) < 1;
-}
+export const OBBY_BUTTON = bankButton(bearing);
+export const atObby = p => atButton(p, OBBY_BUTTON);
 
 const perTurn = 12, rise = 1.36;
 // @jeffrey's Notepat hook in pop/imab/melody.json, one note per mark.

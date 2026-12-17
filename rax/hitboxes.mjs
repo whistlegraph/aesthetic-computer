@@ -12,6 +12,7 @@
 import { CFG, HZ, SIDES, along, bodyBox, rayBox, surfaceHit, wallsOf, cityBoxes } from './world.mjs';
 import { objectBoxes } from './objects.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
+import { flowerTargets } from './freaky-flower.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { rayBalloon } from './balloons.mjs';
 import { headWarp } from './phones.mjs';
@@ -55,11 +56,11 @@ export function gunAim(origin, forward, muzzle, heads) {
   return len > 0.2 ? { x: dx/len, y: dy/len, z: dz/len } : forward;
 }
 export const ROUND_SPEED = 32;
-export function lockDirection(target, eye, facing, muzzle, speed = ROUND_SPEED, enemy = target?.head || /^(head|balloon):/.test(target?.id)) {
+export function lockDirection(target, eye, facing, muzzle, speed = ROUND_SPEED, enemy = target?.head || /^(head|balloon|flower):/.test(target?.id)) {
   if (!target) return null;
   const ex = target.x - eye.x, ey = target.y - eye.y, ez = target.z - eye.z;
   const distance = Math.hypot(ex, ey, ez);
-  const nearEnemy = enemy && distance <= 18 && Math.abs(ey) <= 4;
+  const nearEnemy = enemy && distance <= 18 && (target.flowerPart != null || Math.abs(ey) <= 4);
   if (!nearEnemy && ex * facing.x + ey * facing.y + ez * facing.z < distance * 0.92) return null;
   if (!enemy || !Number.isFinite(speed)) return sightDirection(target, muzzle);
   // Solve where a straight round and a moving target meet, from the barrel.
@@ -176,13 +177,15 @@ export function still({ fixed = [], objects = [], time = 0, half, open = null } 
 // 🏃 What moves, made again each time it is asked for: bodies, enemies, things lying loose, whoever looks on, a lift.
 // `players`: bodies as a snapshot has them (the eye at x, y, z); `heads`: [id, x, y, z, yaw, kind, stage] as a snapshot has them; `items`: a snapshot's; `eyes`: { x, y, z } of those looking on.
 // `from`: where it is all seen from. A body or an onlooker whose box that is inside of is left out: your own, which from inside is only lines across the picture.
-export function moving({ players = [], heads = [], items = [], eyes = [], fixed = [], from = null, time = 0 } = {}) {
+export function moving({ players = [], heads = [], flower = null, items = [], eyes = [], fixed = [], from = null, time = 0 } = {}) {
   const shapes = [], inside = (b) => !!from && from.x > b.xMin && from.x < b.xMax && from.y > b.yMin && from.y < b.yMax && from.z > b.zMin && from.z < b.zMax;
   players.forEach((p) => {
     if (!p || p.alive === false || inside(bodyBox(p))) return;
     for (const box of bodyBoxes(p, time * HZ)) shapes.push(as('body', box));
     shapes.push({ kind: 'hull', xMin: p.x - CFG.playerRadius, xMax: p.x + CFG.playerRadius, yMin: p.y, yMax: p.y, zMin: p.z - CFG.playerRadius, zMax: p.z + CFG.playerRadius });
   });
+  if (flower) for (const {collider} of flowerTargets(flower, time))
+    shapes.push({kind:'head', ...collider.box, mesh:collider.mesh});
   for (const [, x, y, z, yaw, kind, stage, age] of heads) {
     const r = headRadius(kind, stage || 0), boss = ENEMIES[kind]?.tier === 'boss';
     const hull=boss && bossCollider({x,y,z,yaw,kind,stage},time,age);

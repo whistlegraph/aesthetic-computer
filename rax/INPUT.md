@@ -83,6 +83,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Wake or join FF 80 at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
 | Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
 | Return to Prompt | Hold Start | Escape | Tap upper left | Tap upper left |
@@ -169,6 +170,11 @@ The blue pointer marks your row. The mint strip follows the last kick and turns 
 Land on another player to bop them. Each bop bounces you high enough to chain another. Steer away to land.
 The board shows the chain beside your bops. Goals come first and bops break ties.
 Both totals carry across serves until you leave. Return to the stone to check the standings and serve again.
+
+Approach the pink flower stone on the south wall empty-handed. Press it to face the flower and borrow a gun.
+Fire at the three petals, the face, then the stem. The gun only hits the flower. Press X to return it early.
+Anyone can press the same stone to help. The stone resets 12 seconds after the stem breaks.
+With the accessible controls, walk to **flower stone**, then choose **Use**.
 
 In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
 Watch the wall draw the butterfly or jump right in. Each step draws one stroke at your pace.

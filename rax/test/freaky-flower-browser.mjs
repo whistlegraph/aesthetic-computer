@@ -1,0 +1,157 @@
+// node rax/test/freaky-flower-browser.mjs
+// Walk up to the south stone in Origin. A second player joins mid-fight.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+import { FLOWER_HP, flowerStage, isFlowerGun } from '../freaky-flower.mjs';
+import { STAGE, CFG } from '../world.mjs';
+
+const stateDir = await mkdtemp(join(tmpdir(),'rax-ff80-'));
+const app = createRaxServer({stateDir, guests:true, listHandles:async () => ['petal','leaf'],
+  verifyIdentity:async token => ({handle:token,sub:'account:'+token})});
+const input = process.env.FLOWER_INPUT || 'keys';
+const errors = [], capture = process.env.ART_CAPTURE;
+let browser;
+try {
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const url = 'http://127.0.0.1:' + app.server.address().port + '/?debug&grain=0&lens=0' + (process.env.FLOWER_GL ? '&gl=1&fovea=0' : '');
+  const args = process.env.FLOWER_GL ? ['--enable-unsafe-swiftshader'] : ['--disable-webgl'];
+  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,args});
+  if (capture) await mkdir(capture, {recursive:true});
+  async function enter(name) {
+    const touch = name === 'petal' && input === 'touch';
+    const viewport = touch ? {width:390,height:744} : process.env.FLOWER_GL ? {width:480,height:300} : {width:960,height:540};
+    const page = await browser.newPage({viewport,hasTouch:touch});
+    page.on('pageerror', e => {errors.push(e.message);console.error(e.stack);});
+    await page.addInitScript(token => {window.acTOKEN=token;},name);
+    await page.goto(url);
+    await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player?.x != null);
+    await page.evaluate(() => document.querySelector('#game').setAttribute('data-inspect-hud',''));
+    return page;
+  }
+  const a = await enter('petal'), m = app.rooms.get(STAGE).match;
+  m.lastWash = null;
+  m.now = () => Date.UTC(2026,11,13);
+  async function approach(page,x) {
+    const seat = await page.evaluate(() => raxDebug().seat);
+    Object.assign(m.seats[seat].player,{x,y:CFG.eyeHeight,z:-10.05,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
+    await page.waitForFunction(() => Math.abs(raxDebug().player.z+10.05)<.35);
+    const facing = await page.evaluate(() => rax.look('flower-stone'));
+    assert.ok(facing.ok);
+    await page.waitForFunction(() => document.querySelector('#game').raxStats?.hudRegions?.some(r => r.id==='flower-hint'),null,{timeout:10000});
+  }
+  async function press(page,device) {
+    const {width,height} = page.viewportSize();
+    if (device === 'touch') await page.touchscreen.tap(width/2,height/2);
+    else if (device === 'click') await page.mouse.click(width/2,height/2);
+    else if (device === 'use') await page.evaluate(() => rax.use());
+    else if (device === 'pad') await page.evaluate(async () => {
+      const pad = {id:'Xbox Controller', connected:true, index:0, mapping:'standard',
+        buttons:Array.from({length:17},()=>({pressed:false,value:0})), axes:[0,0,0,0]};
+      Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
+      const frames = () => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      await frames();
+      pad.buttons[7]={pressed:true,value:1};
+      await frames();
+      pad.buttons[7]={pressed:false,value:0};
+    });
+    else await page.keyboard.press('KeyF');
+    await page.waitForFunction(() => window.rax?.state().you.holding?.startsWith('house-ff80-smg-') &&
+      rax.state().nearby.some(p => p.kind==='flower'), null,{timeout:15000});
+    await delay(350);
+    await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+  }
+  const snap = async name => {
+    if (capture) await a.screenshot({path:join(capture,'ff80-'+name+'.png')});
+  };
+  const parts = page => page.evaluate(() => rax.state().nearby.filter(p => p.kind === 'flower'));
+  const waitFor = (page,id,hp) => page.waitForFunction(({id,hp}) =>
+    (rax.state().nearby.find(p => p.id === id)?.hp ?? 0) === hp, {id,hp}, {timeout:10000});
+  const fire = async (page,id) => {
+    // Queue one discrete trigger pull. Holding F is tested in the solo run.
+    const sent = await page.evaluate(id => rax.look(id).ok && rax.use().ok, id);
+    assert.ok(sent,id);
+  };
+  const breakPart = async (page,id) => {
+    const part = (await parts(page)).find(p => p.id === id);
+    assert.ok(part?.exposed, id);
+    for (let n=part.hp; n>0; n--) {
+      await fire(page,id);
+      await waitFor(page,id,n-1);
+    }
+  };
+  const loans = () => [...m.items.values()].filter(it=>isFlowerGun(it.id));
+  assert.ok(!m.flower);
+  await approach(a,0);
+  await snap('stone');
+  await press(a,input);
+  await snap('start');
+  assert.equal(loans().length,1);
+  const yaw = await a.evaluate(() => rax.state().you.yaw);
+  assert.ok(Math.abs((yaw+540)%360-180)<10,'turned into the bowl, yaw '+yaw);
+  assert.equal((await parts(a)).filter(p => p.exposed).length, 3);
+  await fire(a,'flower:face');
+  for (let i=0; i<400 && !m.events.some(e => e.type === 'ricochet'); i++) await delay(20);
+  assert.ok(m.events.some(e => e.type === 'ricochet'));
+  assert.equal(m.flower.hp[3], 5);
+  await breakPart(a,'flower:right');
+  const b = await enter('leaf');
+  assert.equal(loans().length,1);
+  await approach(b,.83);
+  await press(b,'click');
+  assert.equal(loans().length,2);
+  assert.deepEqual((await parts(b)).map(p => p.id).sort(), ['flower:face','flower:left','flower:stem','flower:top']);
+  await breakPart(b,'flower:left');
+  await waitFor(a,'flower:left',0);
+  await breakPart(a,'flower:top');
+  await waitFor(b,'flower:top',0);
+  assert.equal(flowerStage(m.flower), 'face');
+  await snap('face');
+  await breakPart(b,'flower:face');
+  await waitFor(a,'flower:face',0);
+  assert.equal(flowerStage(m.flower), 'stem');
+  await snap('stem');
+  await breakPart(a,'flower:stem');
+  await waitFor(b,'flower:stem',0);
+  assert.equal(flowerStage(m.flower), 'down');
+  assert.equal(m.seats[0].kills, 1);
+  assert.equal(m.seats[1].kills || 0, 0);
+  await snap('down');
+  assert.equal(loans().length,0);
+  await Promise.all([a,b].map(page => page.waitForFunction(() => !raxDebug().flower,null,{timeout:18000})));
+  assert.ok(!m.flower);
+  await a.waitForFunction(() => document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='flower-hint'));
+  await press(a,'use');
+  assert.deepEqual(m.flower.hp,FLOWER_HP);
+  // A solo player can also finish by tracking only the exposed parts.
+  await a.keyboard.press('Tab');
+  await a.keyboard.down('KeyF');
+  await a.waitForFunction(() => raxDebug().flower?.hp.every(n=>n===0),null,{timeout:25000});
+  await a.keyboard.up('KeyF');
+  assert.equal(m.seats[0].kills,2);
+  assert.deepEqual(errors, []);
+  console.log('FF 80 •',input,'• stone, turn, two players, all five breaks, stone rearmed, solo tracking');
+} catch (error) {
+  const match = app.rooms.get(STAGE)?.match;
+  console.error('Recent events', match?.events.slice(-10).map(e=>[e.tick,e.type,e.target]));
+  for (const context of browser?.contexts() || []) for (const page of context.pages()) {
+    console.error(await page.evaluate(() => {
+      const d=window.raxDebug?.();
+      return {seat:d?.seat,x:d?.player?.x,z:d?.player?.z,y:d?.player?.y,held:d?.holding,flower:d?.flower,
+        hints:document.querySelector('#game')?.raxStats?.hudRegions?.map(r=>r.id)};
+    }));
+    if (capture) await page.screenshot({path:join(capture,'ff80-failed-'+browser.contexts().indexOf(context)+'.png')});
+  }
+  throw error;
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(stateDir,{recursive:true,force:true});
+}

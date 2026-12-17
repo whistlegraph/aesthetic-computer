@@ -1,0 +1,25 @@
+// A game stone replaces one of the bowl's cells. Rebuild just that cell
+// here so the control, its socket and the authoritative reach all agree.
+import { STAGE_HALF, eyeHeightOf } from './world.mjs';
+import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
+import { flagstones } from './flagstones.mjs';
+
+export function bankButton(bearing) {
+  let stone;
+  const socket = {u:13.16*Math.sin(bearing), v:13.16*Math.cos(bearing), spacing:1.72, capture([x,y,z], edge) {
+    stone = {x,y,z,edge};
+  }};
+  flagstones(STAGE_HALF, (x,z) => bowlHeight(x,z,STAGE_HALF),
+    {court:BOWL_COURT, socket, onlyCell:socket});
+  return Object.freeze({...stone, bearing, u:socket.u, v:socket.v, spacing:socket.spacing});
+}
+
+export function atButton(p, button) {
+  return !!p?.alive && !p.skyEntry && !p.seaTicks && !p.frozen &&
+    Math.hypot(p.x-button.x, p.z-button.z) < 3.2 &&
+    Math.abs(p.y-eyeHeightOf(p)-bowlHeight(p.x,p.z,STAGE_HALF)) < 1;
+}
+
+// South, facing the flower across the court.
+export const FLOWER_BUTTON = bankButton(Math.PI);
+export const atFlower = p => atButton(p, FLOWER_BUTTON);

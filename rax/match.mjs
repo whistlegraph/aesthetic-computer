@@ -14,6 +14,7 @@ import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, 
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
+import { atFlower } from './bank-stone.mjs';
 import { Obby, atObby, obbyWalls, spikeHit } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -44,8 +45,9 @@ import { command, commandActive, deviceBox, waveArt } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
-import { RACK_RETURN_SECONDS, chalkFor, waveSprays } from './armory.mjs';
+import { RACK_RETURN_SECONDS, chalkFor, houseSmg, waveSprays } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
+import { FLOWER_GUN, FLOWER_KIND, flowerFoot, flowerSize, flowerStage, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, plantFlower, resetAt, strikeFlower } from './freaky-flower.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
 import { EMOTES, EMOTE_MOST } from './emotes.mjs';
@@ -667,7 +669,8 @@ export class Match {
   // ✂️ The walls are read with the cuts that have happened taken out of them (cuts.mjs carve), whoever set them.
   get walls() {
     const walls = this.cutsNow.length || this.addsNow.length ? rebuilt(this.wallsWhole, this.addsNow, this.cutsNow) : this.wallsWhole;
-    return this.obby ? obbyWalls(walls,this.obby,this.tick) : walls;
+    const fixed = this.flower ? flowerWalls(walls,this.flower) : walls;
+    return this.obby ? obbyWalls(fixed,this.obby,this.tick) : fixed;
   }
   set walls(boxes) { this.wallsWhole = boxes; }
   // The keeper's agent cordons a box off (`raw`: its middle and size, or its six sides): the room is warned for `warn` seconds, then it is cut. null when it is no fair box, or there are too many.
@@ -808,6 +811,7 @@ export class Match {
   }
 
   release(it, p, speed, lift, f = direction(p.yaw, p.pitch)) {
+    if (isFlowerGun(it.id)) return this.returnFlowerGun(it);
     const h = this.hand(p);
     const seat = this.seats[p.seat];
     if (seat?.autoFire?.gun === it) delete seat.autoFire;
@@ -825,7 +829,8 @@ export class Match {
 
   throwItem(it, p, c) {
     const hand = this.hand(p), facing = direction(p.yaw, p.pitch), speed = 17;
-    const target = c.lock?.startsWith('head:') && this.headTarget(c.lock.slice(5));
+    const target = c.lock?.startsWith('flower:') ? this.flowerTarget(c.lock) :
+      c.lock?.startsWith('head:') && this.headTarget(c.lock.slice(5));
     const locked = target && this.lockAim(c.lock, p, facing, hand, speed);
     const aim = locked || sightDirection(c.sight, hand) || this.aimFrom(p, facing, hand);
     const point = locked ? target : c.sight;
@@ -856,9 +861,21 @@ export class Match {
     this.officePatrol.occupy(players, this.tick, (type, fields) => this.emit(type, fields));
     return players;
   }
+  // Pose once per tick, invalidating on a hit so a second shot can pass
+  // through the gap left by the first, including within a shotgun blast.
+  flowerParts() {
+    if (!this.flower) return [];
+    if (this.flowerPose?.tick !== this.tick || this.flowerPose.state !== this.flower)
+      this.flowerPose = { tick:this.tick, state:this.flower, parts:flowerTargets(this.flower, this.tick/HZ) };
+    return this.flowerPose.parts;
+  }
+  flowerTarget(id) {
+    return this.flowerParts().find(part => part.exposed && part.id === id);
+  }
   creatureTargets(from, owner) {
     if (this.inOffice(from)) return this.officeFighting(this.seats[owner]?.player) ? this.officePatrol.soldiers : [];
-    return this.practiceDrone ? [...this.zombies, this.practiceDrone] : this.zombies;
+    const actors = this.practiceDrone ? [...this.zombies, this.practiceDrone] : this.zombies;
+    return this.flower ? actors.concat(this.flowerParts()) : actors;
   }
 
   get gunSafe() {
@@ -878,6 +895,7 @@ export class Match {
     return this.glassBox.some(b => rayBox(p, ray, b, 60) < 60);
   }
   gunSafeFor(seat) {
+    if (this.flower && isFlowerGun(this.held(seat)?.id)) return flowerStage(this.flower) === 'down';
     if (this.aimsAtGlass(this.seats[seat]?.player) && this.phase !== 'countdown' && this.phase !== 'finished') return false;
     return this.gunSafe || (!!this.training && this.training.seat!==seat);
   }
@@ -903,6 +921,7 @@ export class Match {
     if (!stageModes.includes(mode) || this.stageScheme === mode) return;
     this.stageScheme = mode;
     this.obby = null;
+    this.clearFlower();
     this.practiceDrone = null;
     this.nextPracticeDrone = 0;
     this.trainingSpawn = null;
@@ -956,6 +975,38 @@ export class Match {
       this.parkBikes();
     }
   }
+  // Only a press in reach can start a run or borrow a shooter. A second
+  // player's press joins the same sculpture, with all damage intact.
+  pressFlower(seat) {
+    const s = this.seats[seat], p = s?.player;
+    if (!this.slab?.ship || this.stageScheme !== 'practice' || !atFlower(p) ||
+        this.held(seat) || s.grab || (this.flower && flowerStage(this.flower) === 'down')) return false;
+    this.flower ??= plantFlower(this.tick/HZ);
+    const id = FLOWER_GUN + seat;
+    if (!this.items.has(id)) {
+      const gun = houseSmg({id, x:p.x, z:p.z});
+      this.setFlowerGuns([...(this.flowerGuns || []),gun]);
+    }
+    Object.assign(this.items.get(id), this.hand(p), {holder:seat,awayUntil:0,justGrabbed:true});
+    return true;
+  }
+  setFlowerGuns(guns) {
+    this.flowerGuns = guns;
+    if (this.onFlowerGuns) this.onFlowerGuns(guns);
+    else this.setObjects((this.tapeObjects || []).filter(o => !isFlowerGun(o.id)).concat(guns));
+  }
+  returnFlowerGun(it) {
+    const s = this.seats[it.holder];
+    if (s) delete s.autoFire;
+    // Keep its model until the run ends, but never leave a pickup on the court.
+    Object.assign(it,{holder:-1,awayUntil:Number.MAX_SAFE_INTEGER,y:-50});
+  }
+  clearFlower() {
+    if (!this.flower) return;
+    this.flower = this.flowerPose = null;
+    this.bullets = this.bullets.filter(b => !isFlowerGun(b.weaponId));
+    if (this.flowerGuns?.length) this.setFlowerGuns([]);
+  }
   pressObby(seat) {
     if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
         !atObby(this.seats[seat]?.player)) return false;
@@ -986,6 +1037,7 @@ export class Match {
     // A selection that arrived after the player or panel moved is spent here.
     if (c.stageScheme !== undefined) return;
     if (c.drop) {
+      if (isFlowerGun(it?.id)) return this.returnFlowerGun(it);
       // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag"; 🎧 the headphones last)
       const bag = !it && (this.worn(p.seat, 'wings') || this.worn(p.seat, 'phones') || this.worn(p.seat, 'wrist'));
       if (bag?.kind === 'wrist' && (!c.use || p.paxPull)) {
@@ -1085,6 +1137,7 @@ export class Match {
     let target;
     if (kind === 'balloon') target = this.balloons?.balls.find(b => String(b.id) === id);
     if (kind === 'head') target = this.headTarget(id);
+    if (kind === 'flower') target = this.flowerTarget(lock);
     if (kind === 'soldier' && this.officeFighting(eye)) {
       const soldier = this.officePatrol.soldiers.find(s => s.id === id);
       if (soldier) target = {x:soldier.x, y:soldier.y-.35, z:soldier.z};
@@ -1098,7 +1151,7 @@ export class Match {
       const zombie = this.zombies.find(p => String(p.id) === id);
       if (zombie) target = { ...zombie, y: (zombie.box.yMax + zombie.box.yMin)/2 };
     }
-    return lockDirection(target, eye, facing, muzzle, speed, kind === 'balloon' || kind === 'head' || kind === 'soldier');
+    return lockDirection(target, eye, facing, muzzle, speed, kind === 'balloon' || kind === 'head' || kind === 'soldier' || kind === 'flower');
   }
   confirmAutoShot(s, gun, c) {
     let burst = s.autoFire;
@@ -1172,6 +1225,7 @@ export class Match {
     while (this.bullets.length > 36) this.bullets.shift();
     this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
     it.ammo--;
+    if (!it.ammo && isFlowerGun(it.id)) it.ammo = clipOf(it);
     if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
   }
 
@@ -1196,6 +1250,7 @@ export class Match {
   }
 
   aimFrom(p, f, h) {
+    if (this.flower && isFlowerGun(this.held(p.seat)?.id)) return gunAim(p, f, h, this.flowerParts());
     const hit = this.lensContact(p,f,160);
     if (hit) return sightDirection(along(p,f,hit.distance),h) || f;
     if (this.balloons) {
@@ -1238,7 +1293,7 @@ export class Match {
     const record = ENEMIES[h.kind];
     this.emit('bosshit', {
       at: {x:b.x, y:b.y, z:b.z}, dir: {x:dir.x, y:dir.y, z:dir.z},
-      target:h.id, material:record?.stages?.[h.stage]?.material || record?.material || 'flesh',
+      target:h.id, material:h.material || record?.stages?.[h.stage]?.material || record?.material || 'flesh',
       hp, max:h.max || 1, attacker:b.owner, dmg:Math.round(100 / Math.max(1,h.max || 1)),
     });
   }
@@ -1428,7 +1483,30 @@ export class Match {
     return t;
   }
 
+  hitFlower(part, b, dir) {
+    const index = part.flowerPart, at = {x:b.x, y:b.y, z:b.z};
+    const next = strikeFlower(this.flower, index, this.tick/HZ);
+    if (next === this.flower) {
+      this.emit('ricochet', {at});
+      return;
+    }
+    this.flower = next;
+    this.creatureImpact(part, b, dir, next.hp[index]);
+    if (next.hp[index]) return;
+    const down = flowerStage(next) === 'down';
+    this.emit(down ? 'bossdown' : 'bossstage', {kind:FLOWER_KIND, part:index, attacker:b.owner, at});
+    if (!down) return;
+    this.setFlowerGuns([]);
+    this.streak(b);
+    const seat = this.seats[b.owner];
+    if (seat) seat.kills = (seat.kills || 0) + 1;
+  }
+
   hitCreature(zombie, b, dir, fan=-1) {
+    if (zombie?.flowerPart != null && this.flower) {
+      this.hitFlower(zombie, b, dir);
+      return true;
+    }
     if (zombie && zombie === this.practiceDrone) {
       const run = this.training;
       if (!run || run.phase !== 'attack' || b.owner !== run.seat) return true;
@@ -1830,7 +1908,7 @@ export class Match {
     this.aimHeads();
     let travel = RAIL_RANGE;
     for (const wall of this.walls) {
-      if (!wall.water && !wall.slab) travel = Math.min(travel, rayBox(from, dir, wall, travel));
+      if (!wall.water && !wall.slab && wall !== flowerFoot) travel = Math.min(travel, rayBox(from, dir, wall, travel));
     }
     const contact = this.projectileContact(from, dir, travel, this.tick / HZ, owner, owner, true);
     const { surface, at, target, watcher, zombie, wing } = contact;
@@ -1898,6 +1976,28 @@ export class Match {
     }
   }
 
+  // The stone's loan only touches flower ink. Misses die on the bank or
+  // after a second, without breaking glass, ricocheting or leaving the room.
+  stepFlowerRound(b) {
+    if (!this.flower || flowerStage(this.flower) === 'down' || this.tick-b.born >= HZ) {
+      b.dead = true;
+      return;
+    }
+    const dir = {x:b.vx/ROUND_SPEED, y:b.vy/ROUND_SPEED, z:b.vz/ROUND_SPEED};
+    let at = ROUND_SPEED*DT, part = null;
+    for (const p of this.flowerParts()) {
+      const d = actorRay(b,dir,p,at);
+      if (d < at) { part=p; at=d; }
+    }
+    const surface = surfaceHit(b,dir,at,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.roundSolids(b));
+    if (surface) { b.dead = true; return; }
+    Object.assign(b,along(b,dir,at));
+    if (part) {
+      b.dead = true;
+      this.hitFlower(part,b,dir);
+    }
+  }
+
   // Bullets after oskiewar: no clock on a round, it ricochets off every
   // surface until it meets a body (or another round, which cancels both),
   // sub-stepped so it never tunnels; the shooter is safe from it only for a
@@ -1909,6 +2009,7 @@ export class Match {
       b.px = b.x;
       b.py = b.y;
       b.pz = b.z;
+      if (isFlowerGun(b.weaponId)) { this.stepFlowerRound(b); continue; }
       const speed = Math.hypot(b.vx, b.vy, b.vz);
       const steps = Math.max(1, Math.ceil((speed * DT) / 0.25));
       for (let k = 0; k < steps && !b.dead; k++) {
@@ -1954,7 +2055,7 @@ export class Match {
     for (let a = 0; a < this.bullets.length; a++)
       for (let c = a + 1; c < this.bullets.length; c++) {
         const p = this.bullets[a], q = this.bullets[c];
-        if (p.dead || q.dead || p.owner === q.owner) continue;
+        if (p.dead || q.dead || p.owner === q.owner || isFlowerGun(p.weaponId) || isFlowerGun(q.weaponId)) continue;
         // Closest approach during this tick, so fast rounds can't pass through each other.
         const r0 = [p.px - q.px, p.py - q.py, p.pz - q.pz],
           dr = [p.x - q.x - r0[0], p.y - q.y - r0[1], p.z - q.z - r0[2]];
@@ -2119,11 +2220,17 @@ export class Match {
     const watch = this.worn(seat,'wrist');
     if (watch && this.seats[seat]) this.unwear(watch,this.seats[seat].player);
     this.removeBowlBoard(seat);
+    if (this.flower) {
+      const gun = this.held(seat);
+      if (isFlowerGun(gun?.id)) this.returnFlowerGun(gun);
+      this.bullets = this.bullets.filter(b => b.owner !== seat || !isFlowerGun(b.weaponId));
+    }
     this.seats[seat] = null;
     if (this.officePatrol.phase) this.updateOffice();
     this.rockets = this.rockets.filter((r) => r.owner !== seat);
     for (const it of this.items.values()) if (it.holder === seat) it.holder = -1;
     if (!this.count) {
+      this.clearFlower();
       if (this.stageScheme === 'flying-heads') this.resetWaves();
       this.clearDecals();
     }
@@ -2145,6 +2252,7 @@ export class Match {
 
   reset() {
     this.obby = null;
+    this.clearFlower();
     this.officePatrol.reset();
     this.clearDecals();
     this.phase = 'countdown';
@@ -2206,6 +2314,12 @@ export class Match {
     if (this.adds.length && cutsDone(this.adds, this.tick).length !== this.addsNow.length) this.addsNow = cutsDone(this.adds, this.tick);
     this.tick++;
     if (this.obby && this.tick >= this.obby.until) this.obby = null;
+    if (this.flower) {
+      if (this.tick >= Math.round(resetAt(this.flower)*HZ)) this.clearFlower();
+      else if (!this.flower.rooted && flowerSize(this.flower,this.tick/HZ) === 1 &&
+          !this.seats.some(s => s?.player.alive && inFlowerFoot(bodyBox(s.player))))
+        this.flower = {...this.flower,rooted:true};
+    }
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     const course = seaSeconds == null ? null : voyage(seaSeconds);
@@ -3248,6 +3362,7 @@ export class Match {
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
+      ...(this.flower && {flower:this.flower}),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,

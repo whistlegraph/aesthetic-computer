@@ -48,6 +48,9 @@ export function createAgentSurface({ canvas, read, act }) {
       };
     };
     const things = [];
+    for (const part of w.flowerParts || []) {
+      things.push(near(part, 'flower', part.name, {id:part.id, y:round(part.y), hp:w.flower.hp[part.flowerPart], exposed:part.exposed}));
+    }
     for (const soldier of w.officePatrol?.soldiers || []) {
       things.push(near(soldier,'soldier','office soldier',{id:'soldier:'+soldier.id, y:round(soldier.y), hp:soldier.hp}));
     }
@@ -95,6 +98,7 @@ export function createAgentSurface({ canvas, read, act }) {
     const list = (label, items, most = 6) => items.length && lines.push(`${label}: ${items.slice(0, most).map(sentence).join('; ')}${items.length > most ? `; and ${items.length - most} more` : ''}.`);
     if (s.officePatrol) lines.push(s.officePatrol.phase === 'cleared' ? 'Office patrol cleared.' : 'An office patrol is here.');
     list('Office soldiers', by('soldier'));
+    list('Exposed', by('flower').filter(part => part.exposed));
     list('People', by('person'));
     list('Screens', by('screen'));
     list('Things', by('thing'));
@@ -274,13 +278,15 @@ export function createAgentSurface({ canvas, read, act }) {
     // The buttons are rebuilt only when what is in reach changes, so focus holds.
     // (every way out, and the ten nearest things within forty metres)
     const inReach = [...s.nearby.filter((t) => t.kind !== 'way' && t.distance <= 40).slice(0, 10), ...s.nearby.filter((t) => t.kind === 'way')];
-    const key = inReach.map((t) => `${t.kind}:${t.id ?? t.name}`).join('|');
+    const key = inReach.map((t) => `${t.kind}:${t.id ?? t.name}:${t.exposed ?? ''}`).join('|');
     if (key !== reachKey) {
       reachKey = key;
       const focused = document.activeElement?.parentElement === reach ? document.activeElement.dataset.key : null;
       reach.replaceChildren();
       for (const t of inReach) {
-        const b = button(`${t.kind === 'way' ? 'Go through the' : 'Walk to'} ${t.name}`, () =>
+        if (t.kind === 'flower' && !t.exposed) continue;
+        const b = t.kind === 'flower' ? button('Aim at ' + t.name, () => api.look(t.id), reach)
+          : button(`${t.kind === 'way' ? 'Go through the' : 'Walk to'} ${t.name}`, () =>
           walkTo(t.kind === 'way' ? t.side : t.id ?? { x: t.x, z: t.z }).then((r) => told(r.ok ? `Arrived: ${t.name}.` : `Did not get to ${t.name}: ${r.error}.`)), reach);
         b.dataset.key = `${t.kind}:${t.id ?? t.name}`;
         if (b.dataset.key === focused) b.focus();
