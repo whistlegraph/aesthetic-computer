@@ -41,15 +41,43 @@ export function raxballVoice(render = renderSample) {
     if (bank.size > 64) bank.delete(bank.keys().next().value);
     return entry.clip;
   }
+  function named(handle, prefix, ending) {
+    if (!handle || handle.length > 16 || !/^[a-z0-9]+([._][a-z0-9]+)*$/i.test(handle)) return;
+    const key = prefix + handle;
+    prepare(key, handle.replace(/[._]/g, ' ') + ending);
+    return key;
+  }
   return {
-    winner(handle) {
-      if (!handle || handle.length > 16 || !/^[a-z0-9]+([._][a-z0-9]+)*$/i.test(handle)) return;
-      const key = 'win-' + handle;
-      prepare(key, handle.replace(/[._]/g, ' ') + ' wins.');
-      return key;
-    },
+    winner: handle => named(handle, 'win-', ' wins.'),
+    possession: handle => named(handle, 'has-', ' has the ball!'),
     get(key) {
       return calls.has(key) ? prepare(key, calls.get(key)) : bank.get(key)?.clip;
     },
+  };
+}
+
+// The scoring rule gives possession to the last touch. Let quick deflections
+// settle before spending a render, and never announce the same run twice.
+export function possessionCaller(voice, hz) {
+  let holder, due, next = 0;
+  return (panels, handle, tick) => {
+    if (panels.phase !== 'play') {
+      holder = due = undefined;
+      next = 0;
+      return;
+    }
+    if (panels.lastTouch == null || !handle) {
+      holder = due = undefined;
+      return;
+    }
+    if (handle !== holder) {
+      holder = handle;
+      due = panels.cue === 'kick' ? tick + Math.ceil(.4 * hz) : undefined;
+    }
+    if (due == null || tick < due) return;
+    due = undefined;
+    if (tick < next) return;
+    panels.possessionCall = voice.possession(handle);
+    next = tick + 6 * hz;
   };
 }

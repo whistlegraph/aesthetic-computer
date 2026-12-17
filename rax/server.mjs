@@ -69,7 +69,7 @@ import { AgentLane } from './agent-lane.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
 import { ASKS } from './ask-word.mjs';
-import { raxballVoice } from './raxball-voice.mjs';
+import { possessionCaller, raxballVoice } from './raxball-voice.mjs';
 import { releaseSpeech } from './release-follow.mjs';
 import { voiceLine, voiceRequested, VOICED, releaseRecording } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
@@ -2242,6 +2242,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           map.onStroke = (...args) => sendStroke(opened, map, ...args);
         if (BARE_STAGE && PLAIN_ROOF) {
           opened.bowlBall = createBowlSoccer(opened.match);
+          opened.callPossession = possessionCaller(ballVoice, HZ);
           opened.match.soccer = true;
           store.waveItems = [];
           opened.match.onWaveItems = items => {
@@ -3753,6 +3754,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (active) {
           const b = room.bowlBall.ball;
           const panels = room.bowlBall.panels;
+          room.callPossession(panels, room.members[panels.lastTouch]?.handle, tick);
           // The scorer is a seat whose original visit still owns the touch.
           if ((panels.cue === 'net' || panels.cue === 'goal') && panels.winner != null)
             panels.winnerCall = ballVoice.winner(room.members[panels.winner]?.handle);

@@ -2,9 +2,9 @@ import { voxArp } from './vox-arp.mjs';
 import { voiceBuffer } from './release-voice.mjs';
 import { HZ, SCHEME_LEAD } from './world.mjs';
 
-// A low D major triad stretched over the serve, then down to the root.
-const notes = { ready: [50], set: [54], go: [57], goal: [62], reset: [50] };
-const melodyFor = key => notes[key] || [57, 54];
+// A rising A major arpeggio, with a little skip on “has the ball”.
+const notes = { ready: [57], set: [61], go: [64], goal: [69], reset: [57] };
+const melodyFor = key => notes[key] || (key.startsWith('has-') ? [64, 66, 61, 64] : [64, 69]);
 
 // Keep the quieter local harmony for browsers without the WASM singer.
 export function ballHarmony(key, pcm, starts, rate) {
@@ -48,7 +48,7 @@ function load(key) {
 // Feed only the clock's accepted ball packets. Cues are one tick long.
 // Let every take finish, even if a fast goal arrives while Go is playing.
 export function ballCalls(sfx, prepare = load) {
-  let phase, playing, counting = false, queue = [];
+  let phase, playing, comment, counting = false, queue = [];
   function add(key, at, life) {
     queue.push({ key, clip: prepare(key), at, until: at + life });
   }
@@ -56,10 +56,18 @@ export function ballCalls(sfx, prepare = load) {
     if (!panels) {
       counting = false;
       phase = null;
+      comment = null;
       queue.length = 0;
       return;
     }
     if (!phase) for (const key of Object.keys(notes)) prepare(key);
+    // A delayed name must never follow a pass or hold up a goal.
+    if (comment && (panels.phase !== 'play' || panels.lastTouch !== comment.seat ||
+        now >= comment.until || comment.clip.failed)) comment = null;
+    if (panels.phase === 'play' && panels.possessionCall && panels.lastTouch != null) {
+      const key = panels.possessionCall;
+      comment = { key, seat: panels.lastTouch, clip: prepare(key), at: now, until: now + 10000 };
+    }
     if (panels.cue === 'open') {
       counting = false;
       const half = SCHEME_LEAD * 500 / HZ;
@@ -85,16 +93,18 @@ export function ballCalls(sfx, prepare = load) {
     }
     phase = panels.phase;
     while (queue.length && (queue[0].until <= now || queue[0].clip.failed)) queue.shift();
-    if (!queue.length || busy || playing?.time() >= 0) return;
+    const call = queue[0] || comment;
+    if (!call || busy || playing?.time() >= 0) return;
     if (!sfx.audio && sfx.audible()) void sfx.wake();
-    const { key, clip, at } = queue[0];
+    const { key, clip, at } = call;
     // Allow a new name a little longer than the time-critical cues.
     const buffer = clip.buffer || ((notes[key] || now - at >= 1500) && clip.decoded);
     if (at > now || !buffer || !sfx.ready || !sfx.limiter || !sfx.masterVolume.gain.value) return;
     playing = sfx.speech(buffer, null, { spatial: false });
     if (playing) {
       counting = key === 'ready' || key === 'set' || key === 'go';
-      queue.shift();
+      if (call === comment) comment = null;
+      else queue.shift();
     }
   };
 }

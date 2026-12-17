@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ballBuffer, ballCalls, ballHarmony } from '../ball-calls.mjs';
-import { raxballVoice } from '../raxball-voice.mjs';
+import { possessionCaller, raxballVoice } from '../raxball-voice.mjs';
 
-test('only fixed calls and actual winners render, once across concurrent listeners', async () => {
+test('only fixed calls and verified players render, once across concurrent listeners', async () => {
   const texts = [];
   const bank = raxballVoice(async text => { texts.push(text); return { mp3: text }; });
-  for (const key of ['win-nofo', 'constructor', 'other']) assert.equal(bank.get(key), undefined);
+  for (const key of ['win-nofo', 'has-nofo', 'constructor', 'other']) assert.equal(bank.get(key), undefined);
   for (const handle of [null, '', 'make a call', 'a/b', '1'.repeat(17)]) assert.equal(bank.winner(handle), undefined);
   const key = bank.winner('the.cat_1');
   assert.equal(bank.winner('the.cat_1'), key);
@@ -74,11 +74,11 @@ test('no stale countdown after mute, replay, late arrival or a new socket', () =
   assert.deepEqual(heard, ['go','goal','reset']);
 });
 
-test('the low triad follows the words and keeps their last 50 milliseconds intact', () => {
+test('the bright arpeggio follows the words and keeps their last 50 milliseconds intact', () => {
   const rate = 24000;
   const original = Float32Array.from({length:rate}, (_,i) => .25 * Math.sin(2*Math.PI*117*i/rate));
-  const pitches = [146.83,185,220,293.66];
-  for (const [key, expected] of Object.entries({ready:[0], set:[1], go:[2], goal:[3], 'win-nofo':[2,1], reset:[0]})) {
+  const pitches = [220,277.18,329.63,440,369.99];
+  for (const [key, expected] of Object.entries({ready:[0], set:[1], go:[2], goal:[3], 'win-nofo':[2,3], 'has-nofo':[2,4,1,2], reset:[0]})) {
     const samples = original.slice();
     ballHarmony(key, samples, expected.map((_,i) => i/expected.length), rate);
     expected.forEach((note, i) => {
@@ -127,7 +127,7 @@ test('AesthetiVox sings bright short vowels and preserves attacks, endings and t
     const play = async () => (await ballBuffer('win-nofo', {mp3:'MQ==',starts},
       new AbortController().signal, audio => { decoded = audio.getChannelData(0); })).getChannelData(0);
     const sung = await play();
-    assert.deepEqual(pitches, [57,54]);
+    assert.deepEqual(pitches, [64,69]);
     assert.deepEqual(decoded, source);
     for (const i of [0,6000]) {
       assert.deepEqual(sung.slice(i,i+240), source.slice(i,i+240));
@@ -158,4 +158,47 @@ test('a stalled client finishes a started countdown when game packets arrive tog
     send({phase:'ready'}, t);
   }
   assert.deepEqual(heard, ['ready','set','go','goal','win-nofo','reset']);
+});
+
+test('one cached call per holder, ignoring deflections, repeat kicks, guests and rapid changes', async () => {
+  const lines = [];
+  const bank = raxballVoice(async text => { lines.push(text); return { mp3:text }; });
+  const call = possessionCaller(bank, 60);
+  function touch(tick, handle, seat = 0, kick = false) {
+    const panels = { phase:'play', lastTouch:seat, cue:kick ? 'kick' : null };
+    call(panels, handle, tick);
+    return panels.possessionCall;
+  }
+  assert.equal(bank.possession('some sentence'), undefined);
+  assert.equal(touch(0,'nofo',1,true), undefined);
+  assert.equal(touch(12,'jeffrey',0,true), undefined);
+  assert.equal(touch(35,'jeffrey'), undefined);
+  assert.equal(touch(36,'jeffrey'), 'has-jeffrey');
+  assert.equal(touch(60,'nofo',1,true), undefined);
+  assert.equal(touch(84,'nofo',1), undefined);
+  assert.equal(touch(420,null,1,true), undefined);
+  assert.equal(touch(445,null,1), undefined);
+  assert.equal(touch(450,'jeffrey',0,true), undefined);
+  assert.equal(touch(474,'jeffrey'), 'has-jeffrey');
+  assert.equal(touch(900,'jeffrey',0,true), undefined);
+  assert.equal(touch(924,'jeffrey'), undefined);
+  assert.equal((await bank.get('has-jeffrey')).mp3,'jeffrey has the ball!');
+  assert.deepEqual(lines, ['jeffrey has the ball!']);
+});
+
+test('commentary waits its turn, expires on a pass, and never queues behind a goal', () => {
+  const {send,finish,heard} = match();
+  const has = {phase:'play',lastTouch:0,possessionCall:'has-nofo'};
+  send(has, 0);
+  send({phase:'play',lastTouch:0,cue:'kick'}, 500);
+  finish();
+  send(has, 6000, true);
+  send({phase:'play',lastTouch:1}, 6100);
+  send(has, 12000, true);
+  send({phase:'play',lastTouch:0}, 22500);
+  send(has, 24000, true);
+  send({phase:'drop',cue:'net',winnerCall:'win-nofo'}, 24200);
+  finish();
+  send({phase:'scored',cue:'goal',winnerCall:'win-nofo'}, 24820);
+  assert.deepEqual(heard, ['has-nofo','goal','win-nofo']);
 });
