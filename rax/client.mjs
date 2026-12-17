@@ -3480,6 +3480,16 @@ function dropPicture(keepMotion = false) {
   bodies.reset();
   bodyTracks.reset();
 }
+function setSeat(next) {
+  // A screen entered on foot has no drone home. End the old camera's
+  // glide and release its controls before the new seat can draw a frame.
+  if (next !== seat && dock) {
+    comeOut();
+    pointScreen('lift');
+    dock = null;
+  }
+  seat = next;
+}
 // What was known of a room's match goes when the body leaves it: its
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false, keepPicture = false) {
@@ -3694,7 +3704,7 @@ function connect(adopt = null) {
       bodyRequest = null;
       launchingDrone = false;
       wheelCamera = null;
-      seat = data.seat;
+      setSeat(data.seat);
       seatControlPending = false;
       if (seat >= 0) {
         lastSeat = seat;
@@ -4417,7 +4427,7 @@ function connect(adopt = null) {
     notepatScreen.leave();
     if (parked || socket.left) {
       // Our own leave: drop the seat quietly; the room stays as it was seen.
-      seat = -1;
+      setSeat(-1);
       player = null;
       snapshot = null;
       rounds.clear();
