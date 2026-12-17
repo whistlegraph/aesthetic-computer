@@ -48,8 +48,9 @@ test('landing taps give three different jump heights, then reset; waiting clears
   assert.equal(walk(p, { buttons: 1 }).hopChain, 1);
 });
 
-test('a fresh tap just before landing buffers the next hop; held climbing input cannot queue it', () => {
+test('after a double jump a fresh tap just before landing buffers the next hop; holding cannot', () => {
   let p = walk(body({ vz: 8 }), { buttons: 1 });
+  p = walk(walk(p), { buttons: 1, jumpPressed: true });
   while (!(p.vy < 0 && p.y < CFG.eyeHeight + .35)) p = walk(p);
   const waiting = walk(p, { buttons: 1, jumpPressed: true });
   assert.equal(waiting.footBuffer, FOOTWORK.jumpBuffer);
@@ -99,6 +100,7 @@ test('holding forward along a solid wall gives one short run; a fresh jump kicks
   assert.equal(held.footTrick, 'wall run');
   const kicked = walk(held, { buttons:1, jumpPressed:true }, [wall]);
   assert.equal(kicked.footTrick, 'wall jump');
+  assert.equal(kicked.airJump, undefined);
   assert.ok(kicked.vx > 4 && kicked.vy > 7 && kicked.x > held.x);
   assert.equal(land(kicked, {}, [wall]).footAward.name, 'wall jump');
   const expired = repeat(run, FOOTWORK.wallTicks + 2, {}, [wall]);

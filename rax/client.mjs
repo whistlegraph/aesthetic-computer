@@ -652,7 +652,13 @@ const screenFingers = new Map(); // Browser pointer id → captured screen and p
 // 🤖 Agents linked to this handle (the presence relay AC's own pages join: lib/agent-presence.mjs). rax takes a place in the handle's room itself and draws the mark after the name, on its own grid: no page element over the picture.
 const matClock = new MatClock();
 let matSoundPhase = null;
-function queueJump() { jumpQueued = true; }
+function queueJump() {
+  // Two taps can arrive before the next physics step. Send each on its own
+  // tick and let the predicted takeoff decide whether the second one sounds.
+  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat) sfx.jump();
+  const onFoot = player?.onGround && (!player.bike || (bikeQueued && skating())) && !flat();
+  jumpPresses = Math.min(jumpPresses + 1, onFoot ? 2 : 1);
+}
 // A skateboard needs the dismount and jump edges in the same movement command.
 function jumpFromFeet() {
   if (skating()) {
@@ -660,7 +666,6 @@ function jumpFromFeet() {
     bikeQueued = true;
   }
   queueJump();
-  if (!player?.trampolineBeat) sfx.jump();
 }
 let l3DownAt = 0; // 🦘 (when the left stick was last clicked in: a click jumps, a hold let go steps the camera)
 const agentLink = { room: null, socket: null, agents: 0, tryAt: 0 };
@@ -1145,11 +1150,7 @@ let useQueued = false,
 let posturePresses = 0;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
 const ollie = ollieGesture();
-function popBoard() {
-  queueJump();
-  sfx.jump();
-}
-let dashQueued = null, jumpQueued = false,
+let dashQueued = null, jumpPresses = 0,
   audio,
   notice = 'CONNECTING';
 let last = performance.now(),
@@ -5015,7 +5016,7 @@ function touchButton(button, isDown) {
     if (button.act === 'leave') comeOut();
     if (button.act === 'zoom') dock.extended = !dock.extended;
     if (button.act === 'focus') pressLock();
-    if (button.act === 'ollie') popBoard();
+    if (button.act === 'ollie') queueJump();
     return;
   }
   if (button.act) return void (isDown || button.act());
@@ -5369,7 +5370,8 @@ function releaseInput({ keepKeys = false } = {}) {
   firingKeys.clear();
   ollie.reset();
   dashQueued = null;
-  jumpQueued = mouseFiring = aimMouse = false;
+  jumpPresses = 0;
+  mouseFiring = aimMouse = false;
 }
 // 🖱️ The mouse taken again (a build asked for re-captures it) keeps the keys
 // already held: a walk begun on Enter goes on. Only letting go clears them.
@@ -5752,7 +5754,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyZ' || !e.repeat) keys.add(e.code);
   // Keep short taps even when both edges arrive between simulation frames.
   if (!e.repeat && skating() && player.onGround && (e.code === 'KeyS' || e.code === 'KeyW') &&
-      ollie.tap(e.code === 'KeyS' ? -1 : 1, performance.now())) popBoard();
+      ollie.tap(e.code === 'KeyS' ? -1 : 1, performance.now())) queueJump();
   if (seat >= 0 && e.code === 'Space' && !e.repeat && !dock && !wristControls()) jumpFromFeet();
   if (guestInBowl() && e.code === 'KeyV' && !e.repeat && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) nextGuestShot();
   if (e.code === 'KeyY' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !dock) keyY.down = keyY.pressed = true;
@@ -6639,7 +6641,7 @@ function deathTick(now) {
   deathShow.cuts = !!(replay?.cuts || replay?.initialCuts)?.length;
   // ⏳ No button: eight seconds after the eye lands the body stands by itself (death-show.mjs SHOW.watch).
   dashQueued = null;
-  jumpQueued = false;
+  jumpPresses = 0;
   if (now - deathShow.at >= SHOW.fall + SHOW.watch) { endDeathShow(true); return; }
   if (deathShow) gamepad = { ...gamepad, select: false, jump: false, hold: false, use: false };
 }
@@ -8001,7 +8003,6 @@ function step(now, xr) {
     if (l3 && skating()) jumpFromFeet();
     else if (seat >= 0 && (gamepad.jump || (l3 && !onFoot)) && !screenHasControls && !radial.open) {
       queueJump();
-      if (!player?.trampolineBeat) sfx.jump();
     }
     if (gamepad.zoomRelease && (now - l3DownAt >= 500 || !bodyCameraControls() || screenHasControls)) {
       boomSticked = false;
@@ -8455,7 +8456,7 @@ function step(now, xr) {
   const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const walkFwd = prompt.open ? 0 : (dock ? 0 : gamepad.fwd) + pad.fwd + (driven?.fwd || 0) + (tapped?.fwd || 0);
   if (!skating() || !player.onGround || dock || typing() || radial.open) ollie.reset();
-  else if (ollie.sample(gamepad.fwd + pad.fwd, performance.now())) popBoard();
+  else if (ollie.sample(gamepad.fwd + pad.fwd, performance.now())) queueJump();
   const walkRight = prompt.open ? 0 : (dock ? 0 : gamepad.right) + pad.right + (driven?.right || 0) + (tapped?.right || 0);
   if (!player?.alive || player.bike || flat() || dock || typing()) {
     posturePresses = 0; crouchToggled = false; sitPressAt = null; sitQueued = false;
@@ -8469,7 +8470,7 @@ function step(now, xr) {
       sitPressAt = Infinity;
     }
   }
-  if (player?.sitting && (walkFwd || walkRight || jumpQueued || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
+  if (player?.sitting && (walkFwd || walkRight || jumpPresses || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
     posturePresses = 0; crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
   const padCrouch = player?.onGround && !player.trampoline && !player.swimming ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
@@ -8500,6 +8501,7 @@ function step(now, xr) {
     }
     const trailStep = chalkTrail.step(player,yaw+boomOrbit,now,point=>
       chalkContact({...point,y:bowlHeight(point.x,point.z,half())},false));
+    const jumpQueued = jumpPresses > 0;
     const c = {
       seq: ++seq,
       yaw: freeWalk || player?.monowheel ? (yaw + boomOrbit + 360) % 360 : yaw,
@@ -8604,7 +8606,8 @@ function step(now, xr) {
     // after splashdown can then catch the wave before the swimmer sinks.
     bikeQueued = bikeQueued && !c.bike && keys.has('KeyB') && atPool() &&
       !player.onGround && !player.boat && !player.bike && !player.swimming;
-    jumpQueued = useQueued = dropQueued = throwQueued = flipQueued = false;
+    if (jumpQueued) jumpPresses--;
+    useQueued = dropQueued = throwQueued = flipQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
@@ -8652,6 +8655,7 @@ function step(now, xr) {
       }
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
+      if (player.alive && before.airJump && player.airJump === false) sfx.doubleJump();
       if (player.alive && !player.monowheel && !player.bike && !!player.duck !== !!before.duck) sfx.crouch(!!player.duck); // (knees down, knees up: 2026-12-06, @jeffrey: "and can we make sure jump has a sound too / and crouch")
       const speed = Math.hypot(player.vx, player.vz);
       if (player.alive && speed >= 9 && !fastKickHeld) { kick.speed(); fastKickHeld = true; }

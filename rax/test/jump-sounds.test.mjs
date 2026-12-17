@@ -25,6 +25,26 @@ test('a body seen on the ground and then going up off it hops where it is; yours
   assert.equal(heard.length, 2); // (nothing seen on the ground since the room went: not a jump)
 });
 
+test('a second jump sounds once at the jumper, even if both presses arrive together', () => {
+  const heard = [], ears = { hop() {}, doubleJump: at => heard.push(at) };
+  const watch = p => Sfx.prototype.otherHops.call(ears, [p, p], 0);
+  const airborne = body({ onGround: false, vy: 9, airJump: true });
+  const second = { ...airborne, airJump: false, y: 3.2 };
+  watch(second); // Joining while someone is already in flight.
+  watch(body());
+  watch(airborne);
+  watch({ ...airborne, vy: -6 });
+  watch(second);
+  watch({ ...second, vy: -2 });
+  assert.deepEqual(heard, [{ x: 1, y: 3.2, z: 2 }]);
+  watch(body());
+  watch(second);
+  watch(body());
+  watch(airborne);
+  watch({ ...airborne, airJump: undefined, footTrick: 'wall run' });
+  assert.equal(heard.length, 2);
+});
+
 test("a film's jump is a short voiced hup and a shorter scuff, both quick to start and gone in a tenth of a second or so", () => {
   const h = hup(), s = scuff(), level = (x, from, to) => Math.sqrt(x.slice(from, to).reduce((a, v) => a + v * v, 0) / (to - from));
   const SR = 48000;

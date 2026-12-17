@@ -142,6 +142,8 @@ test('touch tips follow the Duck combo and the current ride', () => {
   assert.deepEqual(touchTricks({...player,limp:true},null),['Tap Duck to stand']);
   assert.deepEqual(touchTricks({...player,bike:true,monowheel:{type:'skateboard'}},'duck'),['Hold Duck for a higher ollie']);
   assert.deepEqual(touchTricks({...player,swimming:true},'duck'),[]);
-  assert.match(touchTricks(player,'jump')[0],/near the top/);
+  assert.match(touchTricks({...player,onGround:false,airJump:true},'jump')[0],/anytime in the air/);
+  assert.deepEqual(touchTricks({...player,onGround:false,airJump:false},'jump'),[]);
+  assert.deepEqual(touchTricks(player,'jump'),[]);
   assert.match(touchTricks({...player,wings:2},'jump')[0],/glide/);
 });

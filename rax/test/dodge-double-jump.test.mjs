@@ -78,31 +78,79 @@ test('a dodge respects walls and permits a single jump during its rise', () => {
   let p = dodge({ fwd: 1 });
   const boosted = step(step(p), press);
   assert.ok(boosted.vy > p.vy && boosted.vz > CFG.runSpeed);
-  assert.equal(boosted.airJump, undefined);
+  assert.equal(boosted.airJump, false);
   for (let i = 0; i < 12; i++) p = step(p, { fwd: 1 }, [wall]);
   assert.ok(p.z <= wall.zMin - CFG.playerRadius + 1e-8);
 });
 
-test('jump again near the apex once per takeoff, never from holding or falling', () => {
+test('every airborne tick after a jump or dodge accepts one full second jump', () => {
+  for (const launch of [step(start(), press), dodge({ fwd: 1 })]) {
+    let p = launch, rising = 0, falling = 0;
+    for (let tick = 1; !p.onGround && tick <= HZ; tick++) {
+      if (p.vy > 0) rising++;
+      if (p.vy < 0) falling++;
+      const second = step(p, press);
+      assert.equal(second.vy, CFG.jumpVelocity - CFG.gravity / HZ, `lift on tick ${tick}`);
+      assert.equal(second.airJump, false);
+      assert.equal(second.footBuffer, undefined);
+      assert.equal(step(second, press).vy, step(second).vy, 'no third jump');
+      p = step(p);
+    }
+    assert.ok(p.onGround && rising && falling);
+    assert.equal(p.airJump, undefined);
+    assert.equal(step(p, press).airJump, true);
+  }
+});
+
+test('tucking or flipping does not spend the second jump', () => {
+  for (const fwd of [0, 1]) {
+    const takeoff = step(start(), { ...press, buttons: 3, fwd });
+    const tucked = wait(takeoff, 6, { buttons: 2, fwd });
+    assert.equal(tucked.footTrick, fwd ? 'frontflip' : undefined);
+    const second = step(tucked, { ...press, buttons: 3, fwd });
+    assert.equal(second.vy, CFG.jumpVelocity - CFG.gravity / HZ);
+    assert.equal(second.airJump, false);
+  }
+});
+
+test('holding never spends a jump, even through the peak, a packet gap or landing', () => {
   const launch = step(start(), press);
-  const early = step(step(launch), press);
-  assert.ok(early.vy < launch.vy);
-  const apex = wait(launch, 16);
-  assert.ok(apex.vy > 0 && apex.vy < FOOTWORK.apexSpeed);
-  const held = wait(launch, 17, { buttons: 1, jumpPressed: false });
-  assert.ok(held.vy < apex.vy);
-  const second = step(apex, press);
-  assert.ok(second.vy > apex.vy);
-  const again = wait(second, 10);
-  assert.ok(step(again, press).vy < again.vy);
-  const falling = wait(launch, 24);
-  const buffered = step(falling, press);
-  assert.ok(buffered.vy < 0 && buffered.footBuffer > 0);
-  const landed = wait(second, HZ * 2);
-  assert.ok(landed.onGround);
-  assert.equal(landed.airJump, undefined);
-  assert.ok(step(wait(step(landed, press), 16), press).vy > apex.vy);
+  const held = wait(launch, 24, { buttons: 1, jumpPressed: false });
+  assert.ok(held.vy < 0 && held.airJump);
+  const gap = step(held, { noInput: true });
+  assert.equal(step(gap, { buttons: 1 }).vy, step(gap).vy);
+  assert.ok(wait(gap, HZ, { buttons: 1 }).onGround);
   assert.equal(clearFootwork({ ...launch }).airJump, undefined);
+});
+
+test('a long fall off a high platform does not weaken the second jump', () => {
+  const ledge = { type: 'box', platform: true, xMin: -3, xMax: 3, zMin: -3, zMax: 3, yMin: 98, yMax: 100 };
+  let falling = step({ ...start(), y: 100 + CFG.eyeHeight, z: 2, vz: 8 }, press, [ledge]);
+  for (let i = 0; i < 2 * HZ; i++) falling = step(falling, {}, [ledge]);
+  assert.ok(falling.vy < -20);
+  assert.equal(step(falling, press, [ledge]).vy, CFG.jumpVelocity - CFG.gravity / HZ);
+});
+
+test('a falling snapshot keeps the second jump for prediction and the server', () => {
+  const match = new Match(), seat = match.join(), slot = match.seats[seat];
+  match.half = 128;
+  slot.player = { ...start(), seat };
+  const inputs = Array.from({ length: 40 }, (_, i) => command({
+    seq: i + 1, yaw: 0, pitch: 0, fwd: 0, right: 0,
+    buttons: i === 0 || i >= 36 ? 1 : 0, jumpPressed: i === 0 || i === 36,
+  }));
+  let snapshot;
+  for (const input of inputs) {
+    match.input(seat, [input]);
+    match.step();
+    if (input.seq === 34) snapshot = structuredClone(match.snapshot().players[seat]);
+  }
+  assert.ok(snapshot.vy < 0 && snapshot.airJump);
+  const predicted = reconcile(snapshot, inputs, 34, [], 34, [], false, null, match.half).player;
+  assert.ok(slot.player.vy > 0);
+  assert.equal(slot.player.airJump, false);
+  for (const key of ['y', 'vy', 'airJump', 'footBuffer'])
+    assert.equal(predicted[key], slot.player[key], key);
 });
 
 test('server and prediction replay the same dodge jump from a snapshot between taps', () => {

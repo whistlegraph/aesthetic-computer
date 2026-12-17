@@ -5,7 +5,7 @@ import { clearSpin } from './spin.mjs';
 // reconciliation all run the same landing windows and movement impulses.
 export const FOOTWORK = Object.freeze({
   landingWindow: 14, jumpBuffer: 5, slideSpeed: 6.5, slideTicks: 33,
-  dashTicks: 15, dashSpeed: 18, dashLift: 5.5, apexSpeed: 5, airLift: 8,
+  dashTicks: 15, dashSpeed: 18, dashLift: 5.5, airLift: 10,
   wallSpeed: 4, wallTicks: 27, backflipTicks: 51, tuckedTurnTicks: 30,
   layoutSlow: 1.8, // 🤸 Let go of crouch mid-flip: the body opens out straight (a layout) and, opened, turns this much slower, as an open body does; a direction held as it opens twists it once round its own length
   layoutHold: 8, // (tucked at least this many ticks before letting go: a quick tap of crouch is the tucked flip it always was)
@@ -158,10 +158,12 @@ export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
     if (buttons) p.footButtons = buttons;
     else delete p.footButtons;
   }
-  const mobile = !swimming && !crouch && !cmd.rag && !cmd.bike && !p.limp && !p.prone &&
-    !p.layout && !p.balloon && !p.skyEntry && !p.trampoline && !p.trampolineBeat && !p.footTrick;
-  const dir = dashDirection(p, cmd, mobile && grounded && !jump && !p.footBuffer);
-  if (!mobile || grounded || p.vy <= 0 || p.wings > 0) delete p.airJump;
+  const mobile = !swimming && !cmd.rag && !cmd.bike && !p.limp && !p.prone &&
+    !p.layout && !p.balloon && !p.skyEntry && !p.trampoline && !p.trampolineBeat;
+  const dir = dashDirection(p, cmd, mobile && grounded && !crouch && !p.footTrick && !jump && !p.footBuffer);
+  // True until the second press, false once spent. Other moves and landings
+  // clear the field so a cancelled jump never sounds like a double jump.
+  if (!mobile || grounded || p.wings > 0) delete p.airJump;
   if (p.footTrick) p.footFrames++;
   delete p.glide;
   if (swimming) {
@@ -269,10 +271,10 @@ export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
     wingAir(p, cfg);
     if (p.wings > 0 && held && p.vy < 0) glide(p, cfg);
     flutter(p, cfg, held, jump);
-    // A fresh press late in the rise adds one jump. Falling presses still buffer a landing.
-    if (jump && p.airJump && p.vy <= FOOTWORK.apexSpeed) {
-      p.vy = FOOTWORK.airLift;
-      delete p.airJump;
+    // Reset a fall to full lift. Preserve any faster rise from a step jump.
+    if (jump && p.airJump) {
+      p.vy = Math.max(p.vy, FOOTWORK.airLift);
+      p.airJump = false;
       delete p.footBuffer;
     }
     if (jump && p.vy < 0 && !flapped) p.footBuffer = FOOTWORK.jumpBuffer;

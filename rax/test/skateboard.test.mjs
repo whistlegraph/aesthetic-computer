@@ -105,10 +105,14 @@ test('jumping off keeps the ride velocity, while an ollie carries the deck', () 
     const off = advance(p, jump);
     assert.ok(!off.onGround && !off.monowheel && !off.bike && off.vy > 9);
     assert.ok(Math.abs(off.vz - speed) < .01 && Math.abs(off.vx) < .01);
+    const second = advance(off, { buttons: 1, jumpPressed: true, yaw: 0 });
+    assert.equal(second.vy, off.vy, 'jumping off a grounded deck leaves the full second jump');
+    assert.equal(second.airJump, false);
     const air = advance(p, { buttons: 1, yaw: 0 });
     assert.ok(!air.onGround && air.bike && air.monowheel && air.vy > 0);
     const bail = advance(air, jump);
     assert.ok(!bail.bike && !bail.monowheel && bail.vy < air.vy);
+    assert.equal(bail.airJump, undefined, 'bailing during an ollie adds no jump');
   }
 });
 

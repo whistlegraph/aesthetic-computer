@@ -894,7 +894,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   } else if (player.bike) {
     // Jump from the wheels with normal foot physics and the board's momentum.
     const jumping = jumpsOffBoard(player, cmd);
-    if (jumping && !player.onGround) cmd = { ...cmd, jumpPressed: false };
+    // Once off the deck, only a grounded launch counts as the first jump.
+    if (jumping) cmd = { ...cmd, bike: false, jumpPressed: player.onGround };
     player = clearBikeTricks({ ...player, bike: false, onGround: jumping && player.onGround });
     delete player.monowheel;
   } // got off (or rode somewhere a bike is not): from here the body falls

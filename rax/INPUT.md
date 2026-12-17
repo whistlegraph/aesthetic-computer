@@ -244,7 +244,9 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 On foot, tilt the left stick and click L3 to dash in that direction. Diagonals have the same speed. A click at centre has no effect.
 
-You can also tap the same direction twice within a quarter second to dash. Release the key or let the stick return to centre between taps. Press Space, A or R3 again just before the top of a jump or dash to jump once more. Holding the button gives one jump.
+You can also tap the same direction twice within a quarter second to dash. Release the key or let the stick return to centre between taps.
+
+After a jump or dash, press Space, A or R3 anytime before landing to double jump. Holding the button gives one jump.
 
 After 2.5 seconds without movement, show WASD or the left stick again, even after the guide ends. On a stickless controller, use D-pad up and down for forward and back, and L or R for sideways movement. Flip and link prompts repeat the same movement control.
 
@@ -462,12 +464,12 @@ If another screen controls your player in the bowl, tap **Play here** to take co
 
 Leave the rest of the view free to steer or add a second finger.
 
-On foot, tap the pal in the air to jump. Tap Jump again near the top for a second jump.
+On foot, tap the pal in the air to jump. Tap Jump again anytime before landing to double jump.
 
 Hold the down arrow to duck and release it to stand. Double-tap Duck to go prone or lay out in the air. Triple-tap Duck to go limp. Tap Duck again to stand after the combo ends.
 
 Show the next moves above the buttons during a press and for three seconds after release.
-On a skateboard, tap the rider above the empty board to jump off. Tap the rider on the tilted board to ollie. Hold Duck to load the jump.
+On a skateboard, tap the rider above the empty board to jump off. If the board was on the ground, tap Jump again to double jump. Tap the rider on the tilted board to ollie. Hold Duck to load the jump.
 When the player aims at a display, show the Focus eye in place of the Drop hand.
 
 Inside a display show only the Back arrow and the next zoom level in a magnifier. Touch the panel directly to use it.
@@ -583,11 +585,13 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | --- | --- | --- | --- |
 | Jump velocity | 10 m/s | world.mjs | `jumpVelocity: 10` |
 | Gravity | 28 m/s² | world.mjs | `gravity: 28` |
-| Second jump | +3 m/s in 0.4 s | world.mjs | `doubleJump: 3, doubleWindow: 0.4` |
+| Double jump | 10 m/s upward | footwork.mjs | `airLift: 10` |
+| Quick second ground jump | +3 m/s within 0.4 s of takeoff | world.mjs | `doubleJump: 3, doubleWindow: 0.4` |
 | Ledge reach | 1.5 m | world.mjs | `LEDGE_REACH = 1.5` |
 | Reach of a jump from a sprint | 7 m | test/gait.test.mjs | `a running jump carries 7 m` |
 
 - A jump is a press. A held button MUST NOT jump again when the body lands.
+- After a jump or dash on foot, press jump once more anytime before landing. The second jump has full lift even in a long fall. Wings flap instead and a wall run gives a wall kick.
 - After a jump off the home roof, steer into the building wall to catch it. Keep pressing inward to climb and pull over the rim. Add sideways movement to traverse. Release or steer away to drop.
 - A held jump counts in the air, where it climbs a ledge, and on a bike.
 - Outside the Botbop arena and active RAX BALL play, hold jump as you land on a head to bounce high enough to bop it again. Release for a normal bounce or steer away to land and bank the combo.

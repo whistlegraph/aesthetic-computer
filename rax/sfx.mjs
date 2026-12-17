@@ -1052,17 +1052,19 @@ export class Sfx {
     g.connect(at ? this.positionedOutput(at, 3) : this.output);
     o.start(t); o.stop(t + 0.13);
   }
-  // 🐇 Everyone else's jumps, heard where they jump (2026-12-11, @jeffrey: "i wanna hear jump sounds ingame"): a body seen on the ground, then
-  // going up off it (rising faster than 4 m/s, as your own hop asks), hops there.
+  // Hear the second press once, even when both jumps arrive in one snapshot.
   otherHops(players, ownSeat) {
-    const was = (this.grounded ||= new Map());
+    const was = (this.jumpPhase ||= new Map());
     if (!players) { was.clear(); return; }
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
       if (i === ownSeat || !p?.alive) { was.delete(i); continue; }
-      const down = !!(p.onGround || p.swimming || p.boat);
-      if (was.get(i) === true && !down && (p.vy || 0) > 4 && !p.bike) this.hop({ x: p.x, y: p.y, z: p.z });
-      was.set(i, down && !p.swimming);
+      const prev = was.get(i);
+      const phase = p.swimming || p.bike ? 'other' : p.onGround || p.boat ? 'ground' :
+        p.airJump === false ? 'double' : 'air';
+      if (prev && phase === 'double' && prev !== phase) this.doubleJump({ x: p.x, y: p.y, z: p.z });
+      else if (prev === 'ground' && phase === 'air' && p.vy > 4) this.hop({ x: p.x, y: p.y, z: p.z });
+      was.set(i, phase);
     }
   }
   // 😱 One note of a falling body's scream. A saw through two formants (an open "ah": 800 and 1250 Hz) with a quick shake on its pitch, so it is a voice and not a tone. `step` picks the note from a falling arpeggio (a minor seventh, two octaves of it), and `depth` (0 at the roof, 1 at the street) brings the whole thing down an octave and makes it louder.
@@ -2161,6 +2163,12 @@ export class Sfx {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08 * MASTER, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
     o.connect(g).connect(this.output); o.start(t); o.stop(t + 0.19);
     this.noise(0.03, { volume: 0.02, from: 2600, to: 900 });
+  }
+  // A soft puff and two rising notes that settle a fifth apart.
+  doubleJump(place = null) {
+    this.noise(.105, { place, volume: .024, from: 950, to: 4500 });
+    this.voice(330, .18, { place, volume: .043, slide: 523 / 330, sweep: .055, attack: .005, hold: .048 });
+    this.voice(659, .24, { place, type: 'sine', volume: .032, at: .052, slide: 784 / 659, sweep: .035, hold: .038 });
   }
   // 🦋 A flap of the wings (wings.mjs): a soft whoosh down through the air and a low push under it, each flap of a run a little lower and softer.
   flap(n = 1) {

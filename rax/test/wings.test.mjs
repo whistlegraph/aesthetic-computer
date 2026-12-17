@@ -78,10 +78,12 @@ test('a flap always lifts, each a bit less, five to a time in the air, given bac
   assert.equal(p.flaps, undefined);
   p = until(walk(p, { buttons: 1 }), (q) => q.vy < 0);
   assert.ok(walk(p, { buttons: 1, jumpPressed: true }).vy > 3, 'flaps again after landing');
-  // Without the bag a press in the air is the landing buffer it always was.
+  // Without wings there is one full second jump, even on the way down.
   const bare = until(walk(body(), { buttons: 1 }), (q) => q.vy < 0);
   const pressed = walk(bare, { buttons: 1, jumpPressed: true });
-  assert.ok(pressed.vy < 0 && pressed.footBuffer > 0 && pressed.flaps === undefined);
+  assert.equal(pressed.vy, CFG.jumpVelocity - CFG.gravity / HZ);
+  assert.equal(pressed.footBuffer, undefined);
+  assert.equal(pressed.flaps, undefined);
 });
 
 test('easier to gain height than to lose it: five flaps climb far over a jump, and gliding down takes several times as long', () => {
@@ -165,9 +167,12 @@ test('shot wings fly worse, and at none the bag is ruined, dropped or worn again
     assert.equal(p().wings, k);
   }
   assert.equal(m.projectileContact(beside(), west, 10, 0, shooter).wing, null, 'ruined wings stop nothing');
-  // Worn ruined: no flap.
-  let q = until(walk({ ...p(), y: CFG.eyeHeight, onGround: true }, { buttons: 1 }), (b) => b.vy < 0);
-  assert.ok(walk(q, { buttons: 1, jumpPressed: true }).vy < 0);
+  // Ruined wings leave the normal double jump, with no extra flaps.
+  const q = until(walk({ ...p(), y: CFG.eyeHeight, onGround: true }, { buttons: 1 }), (b) => b.vy < 0);
+  const second = walk(q, { buttons: 1, jumpPressed: true });
+  assert.equal(second.vy, CFG.jumpVelocity - CFG.gravity / HZ);
+  assert.equal(second.flaps, undefined);
+  assert.ok(walk(until(second, b => b.vy < 0), { buttons: 1, jumpPressed: true }).vy < 0);
   // Dropped and picked up again, still ruined.
   drop(m, seat);
   for (let k = 0; k < HZ * 1.5; k++) m.step();

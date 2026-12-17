@@ -32,6 +32,23 @@ try {
     await chromium.launch({ headless: true, ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + server.address().port);
+  const jumpCue = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const rate = 48000, audio = new OfflineAudioContext(1, .4 * rate, rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.output = audio.destination;
+    Object.defineProperty(sfx, 'ready', { value: true });
+    sfx.doubleJump();
+    const wave = (await audio.startRendering()).getChannelData(0);
+    const rms = (a, b) => Math.sqrt(wave.subarray(a * rate, b * rate)
+      .reduce((sum, x) => sum + x*x, 0) / ((b - a) * rate));
+    return { peak: wave.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0),
+      push: rms(0, .04), ring: rms(.08, .12), tail: rms(.32, .4) };
+  });
+  assert(jumpCue.peak < .25 && jumpCue.push > .01 && jumpCue.ring > .01);
+  assert.equal(jumpCue.tail, 0);
+  console.log('double jump', jumpCue);
   const coast = await page.evaluate(async () => {
     const { skateRoom, skateRollEnd } = await import('/skate-sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(2, 2 * rate, rate);

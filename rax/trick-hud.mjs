@@ -40,7 +40,7 @@ export function touchTricks(p, action) {
     'Triple-tap Duck to go limp',
   ];
   if (action === 'jump' && p.wings > 0) return ['Hold Jump to glide'];
-  if (action === 'jump') return ['Tap Jump again near the top'];
+  if (action === 'jump' && p.airJump) return ['Tap Jump again anytime in the air'];
   return [];
 }
 
