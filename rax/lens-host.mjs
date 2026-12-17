@@ -1193,8 +1193,11 @@ export function uploadLensGeometry(scene, drawn, hudRuns, worldOnly, upload) {
   return { worldCount, shadowFirst: worldCount, hudFirst, hudCount: worldOnly ? 0 : hudCount };
 }
 
-export function replayScene(main) {
-  const scene = new main.constructor({ maxTriangles: Math.min(32768, main.maxTriangles) });
+export function replayScene(main, mirror = false) {
+  // The bank sees the whole bowl, including the swimmers and the water
+  // drawn last. Its geometry must fit the same upload buffers as the eye.
+  const maxTriangles = mirror ? main.maxTriangles : Math.min(32768, main.maxTriangles);
+  const scene = new main.constructor({ maxTriangles });
   scene.uvs = new Float32Array(scene.maxTriangles * 12);
   return scene;
 }
@@ -1436,7 +1439,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     target.isReplayTarget = true;
     target.filmMap = null;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
-    target.scene = replayScene(this.scene);
+    target.scene = replayScene(this.scene, mirror);
     target.lensPipe = this.replayPipeline();
     const views = [];
     target.bind = target.depth = null;

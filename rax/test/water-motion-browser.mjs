@@ -45,7 +45,8 @@ window.waterShot=async mode=>{
   const camera=mode==='dive'?{x:0,y:1,z:-4,yaw:0,pitch:6}:
     mode==='drain'?{x:1.2,y:6.4,z:-3.4,yaw:-20,pitch:-52}:
     {x:1.5,y:1.64,z:-3.1,yaw:-26,pitch:1};
-  let p={...spawn(0),x:0,z:-.5,y:CFG.eyeHeight,seat:0,vx:0,vy:0,vz:0,onGround:true,alive:true,
+  // The drain has exposed the centre by now. Jump and wade in the wet ring.
+  let p={...spawn(0),x:0,z:4.5,y:CFG.eyeHeight,seat:0,vx:0,vy:0,vz:0,onGround:true,alive:true,
     yaw:0,lookYaw:0,pitch:0,lookPitch:0,respawnTick:-1000};
   const hits=[], bubbles=[];
   for(let i=0;i<(mode==='jump'?12:walking?60:mode==='drain'?12:3);i++) {

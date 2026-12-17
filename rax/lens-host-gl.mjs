@@ -1105,7 +1105,7 @@ export class LensScene3DGL {
   replayTarget({mirror = false} = {}) {
     const target = Object.create(this), { gl } = this;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
-    target.scene = replayScene(this.scene);
+    target.scene = replayScene(this.scene, mirror);
     target.layers = [{}, {}];
     target.undertow = target.filmMap = null;
     target.filmWidth = target.filmHeight = 0;

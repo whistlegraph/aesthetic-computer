@@ -38,6 +38,8 @@
 import { acrossPlane } from './platform-material.mjs';
 import { mirrorAbout } from './marble-mirror.mjs';
 import { GLASS_SURFACE, setSkin } from './skin.mjs';
+import { bowlRay } from './skate-bowl.mjs';
+import { WALK } from './bowl-walk.mjs';
 
 // Where it stands: its middle across (x) and its plane (z), in the room's
 // metres; how wide and how tall the whole of it is, rim and all; how thick;
@@ -146,7 +148,19 @@ export function glassMeshes() {
 const tilePlane = 13.65;
 // The crop and cut checks must include the outer corners of the stones,
 // which extend beyond the centers used to select whole panels.
-const bank = { w: 6, h: 4.2, near: 11 };
+const bank = { w: 6, h: 4.2, near: 11, low: .6 };
+// The pool ends at the curved stones, short of the dry mirror's backing.
+// Reflect across the chord where the water reaches the outer panels, or
+// a strip of dry floor shows between the two waterlines. Ease back to the
+// backing in the shallows and leave room for a head against the glass.
+function bankPlane(z, level) {
+  if (!(level > 0)) return tilePlane;
+  const edge = bowlRay({x:bank.w/2,y:level,z:0}, {x:0,y:0,z:1}, tilePlane, WALK.inner);
+  if (!edge) return tilePlane;
+  const plane = Math.min(tilePlane, Math.max(edge.t, z + .6));
+  const t = Math.min(1, level / (2 * bank.low));
+  return tilePlane + (plane - tilePlane) * t*t*(3-2*t);
+}
 export function cutsBankGlass(c) {
   return c.xMin < bank.w/2 && c.xMax > -bank.w/2 && c.zMax > bank.near &&
     c.zMin < tilePlane && c.yMin < bank.h && c.yMax > 0;
@@ -166,7 +180,7 @@ export function refreshBankGlass(level, age, previous, crop) {
 export function bankGlass() {
   const vertices=[], skin=[];
   function face(a,b,c) {
-    if(Math.abs(a[0])>2.2 || a[2]<bank.near || a[1]<.6 || a[1]>3.5) return;
+    if(Math.abs(a[0])>2.2 || a[2]<bank.near || a[1]<bank.low || a[1]>3.5) return;
     skin.push(GLASS_SURFACE);
     for(const [x,y,z] of [a,b,c]) {
       vertices.push(x,y+.007,z-.012,1,1,1);
@@ -186,8 +200,8 @@ export function bankGlass() {
 // plane, and aimed at only the part of the picture the glass covers (`crop`,
 // below), so the whole of the second drawing's picture is spent on the glass
 // and what lies outside it is not drawn at all.
-export function glassCamera(target, source, crop = FULL, tiles=false) {
-  if(tiles) mirrorAbout(target,source,[0,0,1],tilePlane);
+export function glassCamera(target, source, crop = FULL, tiles=false, poolLevel=0) {
+  if(tiles) mirrorAbout(target,source,[0,0,1],bankPlane(source.eye.z, poolLevel));
   else mirrorAbout(target, source, normal, offset);
   const [cx, cy, hx, hy] = crop;
   target.sx /= hx; target.sy /= hy;

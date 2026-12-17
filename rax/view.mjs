@@ -29,7 +29,7 @@ import { flagstones, holed } from './flagstones.mjs';
 import * as initialMarquee from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, poolInk, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { DYE_LAYER, FULL_AT, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
+import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -852,7 +852,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   // ✨ What the card makes metal shine by (lens-host.mjs `metallic`), taken where a weapon is drawn, so a frame with no weapon in it pays nothing: metal's layer, the world's up and the way to the lamp as the eye has them (right, up, ahead), and how strong the lamp is. (2026-11-29: a gun wore the brushed picture and was flat grey.)
   let metalNow = null;
-  const shineOf = (lamp, power, layer = textures.resolve(MATERIAL.metal)) => { const axes = [projector.right, projector.up, projector.forward], l = lamp || { x: 0.4, y: 0.8, z: 0.45 }; return { layer, east: axes.map((a) => a[0]), up: axes.map((a) => a[1]), lamp: axes.map((a) => a[0] * l.x + a[1] * l.y + a[2] * l.z), power, shift: [projector.shiftX || 0, projector.shiftY || 0] }; };
+  const shineOf = (lamp, power, layer = textures.resolve(MATERIAL.metal), reflected = null) => {
+    const view = reflected || projector;
+    // The water shader recovers north with cross(up, east). Put the mirror
+    // reversal in the horizontal lens scale so these axes keep their handedness.
+    const axes = [reflected ? view.right.map(n => -n) : view.right, view.up, view.forward];
+    const l = lamp || { x: 0.4, y: 0.8, z: 0.45 };
+    return { layer, east: axes.map(a => a[0]), up: axes.map(a => a[1]),
+      lamp: axes.map(a => a[0] * l.x + a[1] * l.y + a[2] * l.z), power,
+      shift: [view.shiftX || 0, view.shiftY || 0] };
+  };
   let staged = []; // 🎭 (stage)
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const facecam = new Projector(host.scene);
@@ -1119,7 +1128,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     textures.register(name, paint);
   }
   const drawCovers = stoneCover(flagstoneMaterial);
-  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, handrail = true) =>
+  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true } = {}) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
       // (No ground beyond the walls: it was the sky's colour anyway, and a
@@ -1136,7 +1145,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           tiles.face(a,b,c);
           faces.face(a,b,c,panel);
         });
-        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, socket: bowl && SERVE });
+        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, socket: bowl && SERVE, bevel });
         if (tiles) {
           tileMesh = tiles.mesh();
           for (const stone of stoneScreens.values())
@@ -3840,8 +3849,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let slowDevice = false;
   let tileSample = null;
   let tileWall = null, tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
+  let tileBackdrop;
   const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
     const wall = tileView && made === tileWall;
+    if (wall && tileBackdrop) made = tileBackdrop;
     const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, wall);
     if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll, wall);
   };
@@ -5527,7 +5538,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       mirrorSurface.scene.beginFrame();
       if (!tileView) glassFrame = glassCrop(projector); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
-      glassCamera(mirrorView, projector, glassFrame,tileView);
+      glassCamera(mirrorView, projector, glassFrame, tileView, tileView ? bowlLevel(course.wash.age) : 0);
       if (roomSky) mirrorView.replaySky(roomSky);
     }
     let waterSheet;
@@ -5779,9 +5790,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // Share the stonework across Escape. Only the rail changes width.
         const rails = bowl && BARE_STAGE && !cuts?.length && !xr && projector.card && THIN > 0;
         const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : rails ? kind + ':rails' : kind;
-        if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts, false, !rails));
-        tileWall = (tileView || bowl) ? arenas.get(cutKind) : null;
-        draw(arenas.get(cutKind));
+        const arenaFor = (key, bevel) => {
+          if (!arenas.has(key)) arenas.set(key, buildArena(PALETTES[paletteName], half, !!scheme,
+            !(orbit > 0.02), bowl, cuts, false, { handrail: !rails, bevel }));
+          return arenas.get(key);
+        };
+        const floor = arenaFor(cutKind, true);
+        tileWall = (tileView || bowl) ? floor : null;
+        tileBackdrop = tileView && glassDrawing ? arenaFor(cutKind + ':glass', false) : null;
+        draw(floor);
         if (rails && blueprint) {
           // Zero minimum pixel width keeps the original section. This mesh
           // stays fixed so the projector can reuse it like the bowl.
@@ -7958,7 +7975,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (glassDrawing) {
       glassDrawing = false;
-      mirrorSurface.present({ tiles: tileView, clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
+      const lens = { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 };
+      let metal;
+      if (tileView && waterSheet && incomingWave(course.wash).age >= 4) {
+        // Composite the same surface after the swimmers in each view. The
+        // retained pool fits inside the glass, but the incoming wave can cross it.
+        if (course.surge || course.wash.age < FULL_AT) glassOnly(waterSheet);
+        else mirrorView.draw(waterSheet,0,0,0,0,0,1,0);
+        lens.sx = -mirrorView.sx;
+        lens.sy = mirrorView.sy;
+        metal = shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5, -1, mirrorView);
+        const { x, y, z } = mirrorView.eye;
+        metal.seaEye = [x,y,z];
+        metal.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
+      }
+      mirrorSurface.present({ tiles: tileView, clear: sky, lens, metal });
       if (tileView) tileSample = glassFrame;
       glassShown = now;
     }

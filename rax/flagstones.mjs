@@ -61,7 +61,7 @@ export function flagstoneGroundShader(wgsl) {
 
 // colorAt(i, k) and bankInset address a stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
-export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset, socket, onlyCell } = {}) {
+export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset, socket, onlyCell, bevel = true } = {}) {
   const insets = Array.isArray(bankInset) ? bankInset : bankInset ? [bankInset] : [];
   // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
   const N = 400, rs = [], ss = [];
@@ -179,6 +179,12 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     };
     for (let j = 0; j < poly.length; j++) {
       const p = poly[j], q = poly[(j + 1) % poly.length];
+      // At mirror resolution a bevel is smaller than a pixel. Keep the
+      // same cells, grain and colours with one triangle per edge.
+      if (!bevel) {
+        emit(center, p, q, [mid, face, face]);
+        continue;
+      }
       // A narrow worn arris separates flush stones. The broad face stays level.
       const inset = ([u, v]) => [u + (cu - u) * .075, v + (cv - v) * .075];
       const ip = inset(p), iq = inset(q);

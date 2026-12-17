@@ -9,6 +9,8 @@ import { GLASS_SURFACE, skinOf } from '../skin.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 import { flagstones } from '../flagstones.mjs';
 import { BOWL_COURT, bowlHeight } from '../skate-bowl.mjs';
+import { bowlLevel, FULL_AT, DRAIN_AT, WASH_END } from '../bowl-ship.mjs';
+import { WALK } from '../bowl-walk.mjs';
 
 test('twelve inset bank panels share one upright reflection across both outer edges',()=>{
   const tiles=bankGlass();
@@ -38,6 +40,28 @@ test('twelve inset bank panels share one upright reflection across both outer ed
   source.camera({x:0,y:1.6,z:7},{x:0,y:1.6,z:13},1);
   glassCamera(reflected,source,glassCrop(source,true),true);
   assert.ok(reflected.eye.z>14 && reflected.forward[2]<0 && reflected.up[1]>0);
+});
+
+test('the bank reflection meets the pool at its waterline and keeps the eye in front', () => {
+  const source = new Projector(), reflected = new Projector();
+  const plane = (level, z = 10) => {
+    const y = level + .48;
+    source.camera({x:0,y,z}, {x:0,y,z:14}, 1);
+    glassCamera(reflected, source, glassCrop(source, true), true, level);
+    assert.ok(reflected.eye.z > z && reflected.forward[2] < 0);
+    return (reflected.eye.z + z) / 2;
+  };
+  const full = bowlLevel(FULL_AT), draining = bowlLevel(DRAIN_AT + 6);
+  for (const level of [full, draining]) {
+    // At the outer edge of the six-metre crop, the two views meet on
+    // the curved stone. The centre of the pool extends at least that far.
+    const z = plane(level);
+    assert.ok(Math.abs(bowlHeight(3,z,WALK.inner) - level) < 1e-6);
+    assert.ok(bowlHeight(0,z,WALK.inner) < level);
+  }
+  assert.ok(plane(full,12.55) > 12.55);
+  assert.equal(plane(bowlLevel(WASH_END)), plane(0));
+  assert.ok(plane(0) > plane(full));
 });
 
 test('visible bowl mirror tiles stay active across flight heights', () => {

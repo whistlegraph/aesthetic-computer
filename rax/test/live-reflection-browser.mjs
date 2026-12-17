@@ -9,9 +9,10 @@ import { createView } from './view.mjs';
 import { Projector } from './project.mjs';
 import { model } from './paint.mjs';
 import { drawGuestEye } from './spectator-models.mjs';
-import { skinOf, SKIN_FLOATS } from './skin.mjs';
+import { skinOf, SKIN_FLOATS, OCEAN_SURFACE } from './skin.mjs';
 import { keyOf } from './textures.mjs';
-import { spawn, STAGE, STAGE_HALF } from './world.mjs';
+import { spawn, STAGE, STAGE_HALF, MAX_PLAYERS, CFG } from './world.mjs';
+import { FULL_AT, DRAIN_AT, WASH_END, bowlLevel } from './bowl-ship.mjs';
 const canvas = document.querySelector('#game'), view = await createView(canvas);
 const eyes = [12, 20, 32].map(n => model(pen => drawGuestEye(pen, n)));
 const draw = Projector.prototype.draw;
@@ -89,6 +90,50 @@ window.captionSample = (first, host = 0, seconds = .2) => {
   }
   return captions;
 };
+window.poolSample = async () => {
+  // Put the local swimmer last. Counting submitted triangles catches a
+  // full mirror buffer even when the projector still receives draw calls.
+  globalThis.raxGlass = true;
+  globalThis.liveQR = null;
+  const seat = MAX_PLAYERS - 1, results = [];
+  const members = Array.from({length:MAX_PLAYERS}, (_,i) => ({seat:i,handle:i===seat?'jeffrey':'guest'+i}));
+  const previous = Projector.prototype.draw;
+  let frame, sheet;
+  Projector.prototype.draw = function(mesh, x, y, z, ...rest) {
+    const before = this.scene.triangleCount;
+    const result = draw.call(this, mesh, x, y, z, ...rest);
+    const count = this.scene.triangleCount - before;
+    if (this.forward[2] < 0) {
+      if (mesh.posed && count) frame.bodies++;
+      if (mesh.posed && z > 9) frame.self = count;
+      if (skinOf(mesh)?.[0] === OCEAN_SURFACE && count) {
+        sheet = mesh;
+        frame.waterAfterSelf = frame.self > 0;
+      }
+      frame.full = this.scene.triangleCount >= this.scene.maxTriangles;
+    } else if (sheet && mesh === sheet) frame.shared = true;
+    return result;
+  };
+  try {
+    for (const [age,dive] of [[FULL_AT+2,false],[FULL_AT+10,true],[DRAIN_AT+6,false],[WASH_END+2,false]]) {
+      const level = bowlLevel(age);
+      const players = members.map(({seat:i}) => ({...spawn(i), seat:i, alive:true, skyEntry:false,
+        x:i===seat?0:(i%2?1:-1)*(1+i%3), z:i===seat?10:6-Math.floor(i/2),
+        y:level?level+(dive?-.4:.48):CFG.eyeHeight, swimming:!!level, onGround:!level,
+        yaw:0, pitch:0, vx:0, vy:0, vz:0}));
+      for(let j=0;j<2;j++) {
+        frame = {bodies:0, self:0, waterAfterSelf:false, shared:false};
+        sheet = null;
+        view.render({roomKey:STAGE, half:STAGE_HALF, roof:true, stageScheme:'practice',
+          players, members, seat, me:players[seat], bare:true, shadows:false, sunAt:.34,
+          windSeconds:Date.UTC(2026,11,13)/1000+age});
+        await new Promise(requestAnimationFrame);
+      }
+      results.push({...frame, wet:!!level, seats:players.length});
+    }
+  } finally { Projector.prototype.draw = previous; }
+  return results;
+};
 window.shirtSample = async (handle, pitch, live) => {
   globalThis.liveQR = live ? {} : null;
   const camera = { x: 0, y: 1.05, z: -1.15, yaw: 0, pitch: 0 };
@@ -155,6 +200,13 @@ try {
   assert.ok(first[0].top > 0 && first[0].top < .5 && third[0].top < .5);
   assert.ok(other[0].top > .75 && other[0].height < first[0].height, 'other seats keep their lower subtitles');
   assert.deepEqual(await page.evaluate(() => markSample()), [50,100], 'only the two frames between fall and return carry the mark');
+  for (const shot of await page.evaluate(() => poolSample())) {
+    assert.equal(shot.full, false, 'the bank has space for the entire scene');
+    assert.equal(shot.bodies, shot.seats, 'every swimmer is reflected');
+    assert.ok(shot.self > 0, 'the last seat sees its own body');
+    assert.equal(shot.waterAfterSelf, shot.wet);
+    assert.equal(shot.shared, shot.wet, 'both cameras see the same water');
+  }
 } finally {
   await browser?.close();
   await app.close();
