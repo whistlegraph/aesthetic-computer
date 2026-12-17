@@ -1,20 +1,33 @@
-// Two small Whistlegraphs, redrawn for chisel-width lines.
-// Butterfly Cosplayer (whistlegraph.org/imab), after the traced score in
-// aesel/media/whistlegraph/examples/imab.whistlegraph.
+// Butterfly Cosplayer (whistlegraph.org/imab). One landing per gesture,
+// including the five turns inside strokes. Syllable, start and end in ms,
+// then the trace simplified for a chisel. The pickup shares the next landing.
+// Checked against perform(imab.whistlegraph) in test/obby.test.mjs.
 const butterfly = [
-  [71,225,62,268,48,267,22,252,6,228,1,198,3,170,16,152,51,144],
-  [51,144,28,126,12,98,8,78,16,60,45,52,77,62,102,86],
-  [102,86,105,41,99,1,141,5,143,88,102,86],
-  [143,88,170,74,203,67,230,78,240,109,234,135,214,151,185,154],
-  [185,154,211,181,224,219,219,245,199,264,168,270,145,254,133,220],
-  [133,220,125,276,125,311,117,340,74,340,79,269,71,225,133,220],
-  [102,86,91,134,88,172,71,225],
-  [143,88,137,132,133,220],
-  [53,86,74,100,96,122],
-  [138,134,161,121,181,102],
-  [106,226,100,277,92,337],
-  [115,20,115,26], [129,21,129,27],
-  [113,45,121,53,132,43],
+  ["I'm",0,196,[71,226,72,241,67,258,62,270,57,271]], // lower left wing
+  ["I'm",196,927,[57,271,30,258,18,247,9,234,1,207,0,176,4,163,20,150,51,144]], // lower left wing
+  ["a",959,1816,[51,144,46,144,31,131,9,98,9,73,15,62,33,52,56,52,83,64,102,86]], // upper left wing
+  ["but",1917,2444,[102,86,105,41,99,0]], // head, left edge
+  ["ter",2446,2661,[99,0,141,4]], // head, top
+  ["fly",2698,3334,[141,4,143,88]], // head, right edge
+  ["flap",3802,4183,[143,88,155,86,169,74,188,67,221,70,230,77]], // upper right wing
+  ["flap",4183,4470,[230,77,237,94,240,123,229,144]], // upper right wing
+  ["flap",4470,4660,[229,144,223,151,185,154]], // upper right wing
+  ["ping",4791,5640,[185,154,208,173,219,194,224,217,224,240,219,252,196,266,176,271,159,270,144,257,137,245,133,220]], // lower right wing
+  ["for",5755,5987,[133,220,126,267,125,307,117,340]], // foot, right edge
+  ["you",5993,6441,[117,340,74,340]], // foot, bottom
+  ["guys",6446,7232,[74,340,75,287,81,251,71,224]], // foot, left edge
+  ["it's just",7672,8309,[143,88,105,86]], // head, bottom
+  ["a",8633,9314,[71,224,97,227,133,220]], // foot, top
+  ["cos",9581,10349,[102,86,93,121,90,162,80,214]], // body, left edge
+  ["cos",10349,10418,[80,214,75,224]], // body, left edge
+  ["tume",10452,11267,[143,88,144,98,137,129,137,184,133,220]], // body, right edge
+  ["I",11515,11953,[52,86,90,109,102,121]], // left wing detail
+  ["put",11991,12275,[138,131,167,119]], // right wing detail
+  ["put",12275,12465,[167,119,176,114,177,103]], // right wing detail
+  ["on",12472,13399,[106,226,101,242,102,264,92,332]], // divide the feet
+  ["in",13424,13899,[114,13,115,15]], // left eye
+  ["my",13928,14449,[127,14,127,18]], // right eye
+  ["room",14475,15236,[113,38,130,42]], // mouth
 ];
 
 // Lately When I Fly (whistlegraph.org/l8ly), from the pen drawing in
@@ -41,27 +54,54 @@ function trace(lines,cx,cy,span) {
     return points;
   });
 }
-export const IMAB = trace(butterfly,120,170,340);
+export const IMAB = trace(butterfly.map(row=>row[3]),120,170,340);
 export const L8LY = trace(flight,134,221,149);
 
-// The pads pair fragments of the two drawings. Each pair reads as one sign.
-export function padGlyph(i) {
-  const parts = [IMAB[i%11], L8LY[(5*i+1)%L8LY.length]];
-  const points=parts.flat(), xs=points.map(p=>p[0]), ys=points.map(p=>p[1]);
-  const left=Math.min(...xs),bottom=Math.min(...ys);
-  const w=Math.max(...xs)-left,h=Math.max(...ys)-bottom, scale=Math.max(.32,w,h);
-  return parts.map(line=>line.map(([x,y])=>[(x-left-w/2)/scale,(y-bottom-h/2)/scale]));
+const stages = IMAB.map((_,i)=>IMAB.slice(0,i+1));
+export const padGlyph = i => stages[i] || [];
+
+// Stretch even the briefest bend to about a second. The wall also observes
+// the rests in the score. Feet conduct one gesture at a time and jumping
+// early finishes the stroke without delaying the next jump.
+const hold = 880;
+export function butterflyFrame(n, seconds, still=false) {
+  const ms = still || seconds==null ? Infinity : Math.max(0,seconds*1000);
+  const i = n ? n-1 : butterfly.findLastIndex(([,from],j)=>from+hold*j<=ms);
+  const [syllable,from,to] = butterfly[i];
+  const elapsed = n ? ms : ms-from-hold*i;
+  const t = elapsed/(hold+to-from);
+  const phase = Math.round(24*Math.min(1,Math.max(0,t)))/24;
+  return {i,phase,syllable};
+}
+
+// Cut by distance, so a long straight runs just as smoothly as a curve.
+// The pen strikes fast and eases out, as in the Whistlegraph sky renderer.
+const distances = IMAB.map(path=>{
+  const d = [0];
+  for (let k=1;k<path.length;k++)
+    d.push(d[k-1]+Math.hypot(path[k][0]-path[k-1][0],path[k][1]-path[k-1][1]));
+  return d;
+});
+export function penStroke({i,phase}) {
+  const path = IMAB[i], d = distances[i];
+  if (phase>=1) return path;
+  if (phase<=0) return [path[0]];
+  const at = d.at(-1)*(1-(1-phase)**2);
+  const k = d.findIndex(v=>v>=at), f = (at-d[k-1])/(d[k]-d[k-1]);
+  const tip = path[k-1].map((v,j)=>v+(path[k][j]-v)*f);
+  return [...path.slice(0,k),tip];
 }
 
 // Continuous ribbons, with a dark cut under the lighter inlay. Short spans
 // also let the strokes follow the curvature of the rolling ball.
-export function engrave(quad,project,paths,ink,shade,curved=false) {
+export function engrave(quad,project,paths,ink,shade,curved=false,weight=1) {
   for (const [width,layer,color] of [[.033,0,shade],[.017,1,ink]]) {
+    if (color==null) continue;
     for (const path of paths) {
       let prev;
       for (let i=0;i<path.length;i++) {
         const [x,y]=path[i], a=path[Math.max(0,i-1)], b=path[Math.min(path.length-1,i+1)];
-        const dx=b[0]-a[0], dy=b[1]-a[1], scale=width/(Math.hypot(dx,dy)||1);
+        const dx=b[0]-a[0], dy=b[1]-a[1], scale=width*weight/(Math.hypot(dx,dy)||1);
         const cap=i===0 ? -1 : i===path.length-1 ? 1 : 0;
         const edge=[-1,1].map(side=>[x+scale*(cap*dx-side*dy),y+scale*(cap*dy+side*dx)]);
         if (prev) {

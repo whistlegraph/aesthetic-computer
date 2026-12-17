@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ballObjective, schemeDisplay } from '../scheme-line.mjs';
+import { ballObjective, obbyObjective, schemeDisplay } from '../scheme-line.mjs';
 import { drawSchemeCard } from '../scheme-scroll.mjs';
 import { model } from '../paint.mjs';
 import { HZ, SCHEME_LEAD } from '../world.mjs';
@@ -11,6 +11,30 @@ const activities = [
   [{name:'TRAIN',progress:'3/12',action:'Meet Sprout'}, 'notebook'],
   [{name:'WAVE',progress:'3',action:'8 left',count:0}, 'marquee'],
 ];
+
+test('the obby badge draws all 25 gestures, keeping both eyes and the mouth separate',()=>{
+  for (const unit of [1,2]) {
+    const stages=new Set();
+    for (let n=1;n<=25;n++) {
+      const objective=obbyObjective({steps:[[0,n,0]]},0,{alive:true},2*HZ);
+      const card=schemeDisplay({...objective,width:160*unit,height:48*unit,unit});
+      assert.equal(card.task.spans[0].text.trim(),objective.syllable);
+      const trace=new Set();
+      drawSchemeCard((x,y,z,w,h,ink)=>{
+        if (x>=card.inset || (ink!==0xffefa7 && ink!==0xff89c6)) return;
+        assert.equal(w,unit);
+        assert.equal(h,unit);
+        trace.add([x/unit,-y/unit-1].join(','));
+      },card,0,0);
+      stages.add([...trace].join(' '));
+      assert.equal(trace.has('18,12'),n>=23);
+      assert.equal(trace.has('20,12'),n>=24);
+      assert.ok(!trace.has('19,12'));
+      assert.equal(trace.has('19,14'),n===25);
+    }
+    assert.equal(stages.size,25);
+  }
+});
 
 test('each activity has its own material, readable type and a steady score through launch', () => {
   for (const [activity,paper] of activities) {

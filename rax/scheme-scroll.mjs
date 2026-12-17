@@ -1,6 +1,39 @@
 import {hintSpans,drawSpans,spanWidth} from './highlight.mjs';
 import { drawSchemeLine } from './scheme-line.mjs';
 import { SYMBOLS, symbolSquares } from './symbols.mjs';
+import { padGlyph, penStroke } from './stone-glyphs.mjs';
+
+// Pixel version of the inlay. The climber can read it even when looking
+// ahead to the next jump. Keep the two tiny eyes a pixel apart.
+function drawButterfly(stamp,cx,cy,frame) {
+  function trace(path,color,layer) {
+    let x,y;
+    for (const [u,v] of path) {
+      // Widen the head slightly at this resolution so each eye and the
+      // mouth get a row of breathing room inside its outline.
+      const head=v>.24 && Math.abs(u)<.08, face=head && v<.48 && Math.abs(u)<.035;
+      const column=head ? Math.max(-3,Math.min(3,Math.round(u*60))) : Math.round(u*30);
+      const a=cx+(face ? Math.sign(u) : column);
+      // Reserve one pixel above the feet for the last bend of the body.
+      const b=cy+(v<-.14 ? Math.round(2-v*20) : -Math.round(v*(face ? 21.5 : 24)));
+      if (x==null) stamp(a,b,1,1,color,layer);
+      else {
+        const steps=Math.max(Math.abs(a-x),Math.abs(b-y));
+        for(let k=1;k<=steps;k++)
+          stamp(x+Math.round((a-x)*k/steps),y+Math.round((b-y)*k/steps),1,1,color,layer);
+      }
+      x=a; y=b;
+    }
+    return [x,y];
+  }
+  for(const path of padGlyph(frame.i-1)) trace(path,0xffefa7,4);
+  const [x,y]=trace(penStroke(frame),0xff89c6,3);
+  if(frame.phase<1) {
+    stamp(x-1,y,3,1,0xff89c6,2);
+    stamp(x,y-1,1,3,0xff89c6,2);
+    stamp(x,y,1,1,0xffffff,1);
+  }
+}
 
 // Coordinates inside the scroll start at its top left. The rolls move over
 // fixed ink, so the text never stretches or shifts while the paper opens.
@@ -68,10 +101,11 @@ export function drawSchemeCard(rect, card, left, top, open = 1) {
       stamp(cx-r+2,cy-r+2+dy,2*r-4,2*r-4,ink,layer);
       stamp(cx-r,cy-r+4+dy,2*r,2*r-8,ink,layer);
     };
-    seal(13,1,0x030d25,8);
-    seal(13,0,edge,7);
-    seal(12,0,card.won ? 0xffce64 : 0x69f3df,6);
-    seal(11,0,card.won ? 0x156951 : 0x344878,5);
+    const r=card.butterfly ? 16 : 13;
+    seal(r,1,0x030d25,8);
+    seal(r,0,edge,7);
+    seal(r-1,0,card.won ? 0xffce64 : 0x69f3df,6);
+    seal(r-2,0,card.won ? 0x156951 : card.butterfly ? 0x272048 : 0x344878,5);
   } else if (theme.paper==='notebook') {
     // A sticker held down by a strip of tape.
     stamp(cx-12,cy-12,25,25,0xa0b6c5,8);
@@ -81,6 +115,8 @@ export function drawSchemeCard(rect, card, left, top, open = 1) {
   }
   if (digit) {
     drawSchemeLine(clipped,digit,left+cx*u+digit.offset,top-(cy-11)*u,edge,u);
+  } else if (card.butterfly) {
+    drawButterfly(stamp,cx,cy,card.butterfly);
   } else {
     const icon = card.won ? 'trophy' : theme.icon;
     const rows=SYMBOLS[icon];

@@ -2,7 +2,8 @@ import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
 import { HZ, SCHEME_LEAD } from './world.mjs';
-import { atObby, obbyStep, STONES } from './obby.mjs';
+import { atObby, STONES } from './obby.mjs';
+import { butterflyFrame } from './stone-glyphs.mjs';
 
 const phases = {
   approach: ['approach', 'Meet', 0x83c6ff, 'drone'],
@@ -23,12 +24,15 @@ export function schemeHeadline(run, result, heldGun) {
 }
 
 // The stones are shared, but the score follows the person doing the jump.
-export function obbyObjective(run,seat,player) {
+export function obbyObjective(run,seat,player,tick=Infinity,still=false) {
   if (!run || seat < 0 || !player?.alive) return null;
-  const n = obbyStep(run,seat);
+  const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
   if (!n && !atObby(player)) return null;
   const won = n === STONES.length;
-  return {name:'OBBY', progress:n+'/'+STONES.length, count:0, won,
+  const start = n ? landed : run.startedAt;
+  const butterfly = butterflyFrame(n,start==null ? null : (tick-start)/HZ,still);
+  return {name:'OBBY', progress:n+'/'+STONES.length, count:0, won, butterfly,
+    syllable:n ? butterfly.syllable : null,
     action:won ? 'Summit' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
@@ -66,7 +70,7 @@ const sizes = [[6,5,3],[4,4,2],[4,3,2],[3,3,1],[3,2,1],[2,2,1],[2,1,1],[1,1,1]];
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
-export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[]}) {
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, syllable}) {
   const elapsed = Math.max(0, elapsedTicks || 0);
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
@@ -80,6 +84,7 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   if (elapsedTicks != null) header.push(span('  '+timer,theme.time));
   const board = theme.paper==='scoreboard';
   const label = span(action,!result ? theme.ink : board ? (won ? theme.time : 0xff93ae) : (won ? 0x006642 : 0x912142));
+  const instruction = syllable ? [span(syllable+'  ',0xff9bd3),label] : [label];
   const note = credit && span(credit,board ? 0xadbfdb : 0x68452e);
   // Keep the top places and the local player's actual rank on short screens.
   const standings=(limit,room,bare=false)=>{
@@ -110,7 +115,7 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
       return line;
     });
   };
-  const headingWidth = lineWidth(header,regular), actionWidth = lineWidth([label],regular);
+  const headingWidth = lineWidth(header,regular), actionWidth = lineWidth(instruction,regular);
   const creditWidth = note ? lineWidth([note],regular) : 0;
   // Leave enough paper for the full instruction when a short result replaces it.
   // Keep the ball score close to the HUD's own type. Larger paper,
@@ -128,8 +133,8 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
     const digit = remaining > 0 ? centeredNumber(remaining, 3*u, 0xfff4bc) : null;
     if (digit) digit.offset = Math.round(digit.offset/unit)*unit;
     const title = row(digit ? header.slice(0,2) : header, head*unit);
-    const task = row([label],body*unit), caption = note && row([note],u);
-    return {title,task,caption,rows,digit,inset,width:w,height:h,frame:u,theme,pulse,won};
+    const task = row(instruction,body*unit), caption = note && row([note],u);
+    return {title,task,caption,rows,digit,inset,width:w,height:h,frame:u,theme,pulse,won,butterfly};
   }
   // A narrow split may only have room for two lines. Keep the count first.
   const digit = remaining > 0 && width>=40*unit ? centeredNumber(remaining,2*unit,0xffd485) : null;
@@ -159,7 +164,8 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
     return span(text,color);
   };
   const title = row(bareTitle.map(s=>fit(s,s.color)),unit);
-  const task = row([fit(label,result ? 0xffd485 : THEME.string)],unit);
+  const task = row(syllable && actionWidth*unit<=room ? instruction :
+    [fit(label,result ? 0xffd485 : THEME.string)],unit);
   const rows=standings(Math.floor((height/unit-20)/10),room,true);
   return {title,task,rows,digit,inset,width:inset+Math.max(title.width,task.width,...rows.map(r=>r.width)),height:(20+rows.length*10)*unit};
 }

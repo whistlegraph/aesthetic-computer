@@ -1,5 +1,5 @@
 import { HZ } from './world.mjs';
-import { engrave, IMAB, padGlyph } from './stone-glyphs.mjs';
+import { butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 import { model, tint } from './paint.mjs';
 import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, stoneAt, stoneRise } from './obby.mjs';
 import { edgePoint } from './obby-shapes.mjs';
@@ -32,7 +32,18 @@ export function obbySocket({quad,tri}) {
   for (let i=0; i<back.length; i++) tri(face(0,0,-.61),back[i],back[(i+1)%back.length],0x191620);
 }
 
-function button(texture, ink) {
+// A small bright nib leads the pink stroke. Lift the ink above the groove
+// so it stays legible from a grazing angle across the pool.
+function write(quad,project,frame) {
+  const path = penStroke(frame);
+  engrave(quad,project,[path],0xff80c7,null,false,.78);
+  if (frame.phase===1) return;
+  const [x,y] = path.at(-1);
+  for (const [r,h,ink] of [[.046,2,0xa7206b],[.029,3,0xfffbbe]])
+    quad(project(x-r,y,h),project(x,y+r,h),project(x+r,y,h),project(x,y-r,h),ink);
+}
+
+function button(texture, frame) {
   return model(({quad,tri}) => {
     const base = rim(.86,-.05), shoulder = rim(.88,.69), top = rim(.77,.8);
     band(quad,base,shoulder,i=>tint(0x776054,.85+.22*Math.cos(i*.9)));
@@ -41,7 +52,13 @@ function button(texture, ink) {
       const pts = [face(0,0,.8),top[i],top[(i+1)%top.length]];
       tri(...pts,[0x74645d,0x594a46,0x66524a],{texture,uv:pts.map(([x,y])=>[x/1.7,y/1.7])});
     }
-    engrave(quad,(u,v,h)=>face(-1.4*u,1.18*v+.115,.805+.009*h),IMAB,ink,shadow);
+    const project=(u,v,h)=>face(-1.4*u,1.18*v+.115,.806+.005*h);
+    if (!frame) engrave(quad,project,IMAB,light,shadow,false,.69);
+    else {
+      engrave(quad,project,padGlyph(frame.i-1),0x7fffe1,shadow,false,.69);
+      engrave(quad,project,[IMAB[frame.i]],null,shadow,false,.69);
+      write(quad,project,frame);
+    }
   });
 }
 
@@ -130,8 +147,19 @@ function spikeBed({tri,quad}) {
   }
 }
 
+// Right and forward from the climber's point of view. The last landing
+// faces the direction of arrival, with room for the finished drawing.
+function stoneFace(stone,i) {
+  const next=STONES[i+1] ?? stone, from=stone.summit ? STONES[i-1] : stone;
+  const a=Math.atan2(next.x-from.x,next.z-from.z), dx=Math.sin(a), dz=Math.cos(a);
+  const r=stone.radius, size=stone.summit ? 1.26 : .94;
+  const at=(x,z,h)=>[r*(-dz*x+dx*z),h,r*(dx*x+dz*z)];
+  const project=(u,v,h)=>at(size*u,size*v-(stone.summit ? 0 : .11),.011+.005*h);
+  return {at,project};
+}
+
 function slab(stone, i, texture) {
-  const {radius:r, summit,heat} = stone;
+  const {summit,heat} = stone;
   const hot = heat>=.54;
   const turf = hot ? [0x49303c,0x180f21,0xff8841] : heat>.23 ?
     [0xc27937,0x68243a,0xffd460] : moss[(i*3)%moss.length];
@@ -157,16 +185,14 @@ function slab(stone, i, texture) {
     }
     if (heat<.72) meadow(tri,stone,i,turf);
     if (heat>.25) basalt({tri,quad},stone,i);
-    if (summit) engrave(quad,(u,v,h)=>[-2.5*u,.012+.01*h,2.5*v],IMAB,light,shadow);
-    else {
+    const {at,project}=stoneFace(stone,i);
+    engrave(quad,project,padGlyph(i-1),light,shadow,false,.68);
+    engrave(quad,project,[IMAB[i]],0xff9bd3,shadow,false,.78);
+    if (!summit) {
       // Cut one chevron towards the next foothold, even on the bends.
-      const next = STONES[i+1];
-      const a = Math.atan2(next.x-stone.x,next.z-stone.z), dx = Math.sin(a), dz = Math.cos(a);
-      const at = (x,z,h) => [r*(dz*x+dx*z),h,r*(dx*x-dz*z)];
-      engrave(quad,(u,v,h)=>at(.62*u,.61*v-.075,.011+.01*h),padGlyph(i),light,shadow);
       for (const [b,h,color] of [[.04,.006,0x4b3840],[0,.014,light]]) for (const sign of [-1,1]) {
-        const x = (.29+b)*sign;
-        quad(at(0,.68+b,h),at(x,.46+b,h),at(x,.32-b,h),at(0,.54-b,h),color);
+        const x = (.23+b)*sign;
+        quad(at(0,.67+b,h),at(x,.54+b,h),at(x,.43-b,h),at(0,.56-b,h),color);
       }
     }
   });
@@ -246,15 +272,18 @@ function crystal() {
 }
 
 export function obbyStones(texture) {
-  const ready = button(texture,light), pressed = button(texture,0x7fffe1);
+  const ready = button(texture);
   const gem = crystal(), sparks = embers();
   const lamps = [[0xffe653,0x67aa33],[0x62ffef,0x148685],[0xffa2e7,0xa34e9c],[0xff9919,0xb5223c]];
   const slabs = [], keys = [];
-  let bed;
+  let bed, wall;
   return (draw,run,tick,still,lights) => {
     const depth = .53*buttonDepth(run,tick);
-    draw(run ? pressed : ready,nx*c*depth,-s*depth,nz*c*depth);
-    if (!run) return;
+    if (!run) return draw(ready,0,0,0);
+    const demo = butterflyFrame(0,(tick-run.startedAt)/HZ,still);
+    if (wall?.i!==demo.i || wall.phase!==demo.phase)
+      wall = {...demo,mesh:button(texture,demo)};
+    draw(wall.mesh,nx*c*depth,-s*depth,nz*c*depth);
     const rise = stoneRise(run,tick,0);
     if (rise===1 || (!still && rise>0)) draw(bed ??= model(spikeBed),0,-.75*(1-rise),0);
     const held = heldPads(run);
@@ -275,6 +304,18 @@ export function obbyStones(texture) {
       const key = (down || next) && (keys[i] ??= keyLight(stone,...lamps[heat>.55 ? 3 : i%3]));
       if (down) {
         draw(key.lit,x,y,z);
+        const frame=butterflyFrame(i+1,(tick-held.get(i+1))/HZ,still);
+        if (frame.phase<1) {
+          if (key.stroke?.phase!==frame.phase) {
+            const {project}=stoneFace(stone,i);
+            const above=(u,v,h)=>project(u,v,h+2);
+            key.stroke={phase:frame.phase,mesh:model(({quad})=>{
+              engrave(quad,above,[IMAB[i]],null,shadow,false,.78);
+              write(quad,above,frame);
+            })};
+          }
+          draw(key.stroke.mesh,x,y,z);
+        }
         if (lights) {
           lights.push([key.spill,x,0,z]);
           const swivel = still ? 0 : .16*Math.sin((tick-held.get(i+1))/HZ*2.4);

@@ -136,9 +136,10 @@ without antialiasing. Solid triangle faces, geometric bitmap letters and pixelat
 scaling keep the pixel edges sharp. Resizing is supported.
 
 In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
-The stone slides into the wall and 25 steps rise in two turns. Jump to your right
-and follow the arrows to the crystal 34 metres above the bowl. Release movement to brake
-on the moss. Each stone lights up underneath and holds a note while you stand on it.
+The wall slowly draws *Butterfly Cosplayer* as 25 steps rise in two turns. Jump to your right
+and follow the arrows to the crystal 34 metres above the bowl. Each landing draws the next
+gesture in pink on the stone and in your score badge. The last three add the eyes and mouth.
+Release movement to brake on the moss. Each stone lights up underneath and holds a note while you stand on it.
 Stand on different stones together to play chords. The flower pads give way to smaller,
 faster shards. A lower pad can catch you. Fall onto the red spikes on the pool bottom
 and you gib. People walking below can watch the lights safely.

@@ -10244,7 +10244,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const soccer=balls[0]?.panels;
     let objective;
-    const climb = !offline && obby && obbyObjective(obby,seat,me);
+    const climb = !offline && obby && obbyObjective(obby,seat,me,worldTime*HZ,reducedMotion?.matches);
     if (climb) {
       objective = climb;
     } else if (!offline && (soccer?.scheme==='soccer' || (serveOffer && (soccer?.scores?.length || soccer?.bops?.length)))) {
@@ -10273,10 +10273,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const painting=objective.name==='RAX BALL' && soccer.painting;
       const credit=painting && '#'+painting.code+' '+painting.artist;
       const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);
-      // Rebuild the mesh only when the visible second, task or layout changes.
+      // Rebuild only when the visible second, pen, task or layout changes.
       const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
         objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
-        Math.floor((objective.elapsedTicks || 0)/HZ)]);
+        objective.butterfly?.i,objective.butterfly?.phase,Math.floor((objective.elapsedTicks || 0)/HZ)]);
       if (schemeInk?.key!==key) {
         const card=schemeDisplay({...objective,credit,width,height,unit:u});
         const mesh=model(({rect})=>{

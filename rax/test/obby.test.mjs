@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { perform, readWhistlegraph, resample } from '../../aesel/media/whistlegraph/format.mjs';
 
 // Use the public Origin bowl, as in bowl-ball.test.mjs.
 const context = process.env.NODE_TEST_CONTEXT;
@@ -9,7 +11,7 @@ const { Match } = await import('../match.mjs');
 const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, settledStones,
   obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
-const { IMAB, L8LY, padGlyph } = await import('../stone-glyphs.mjs');
+const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
 const { Sfx, obbyTones } = await import('../sfx.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
 const { flagstones } = await import('../flagstones.mjs');
@@ -372,9 +374,63 @@ test('a lower pad saves a fall, then walking off into the spike bed gibs once an
   assert.equal(match.obby,run);
 });
 
+test('the climb follows every gesture and syllable of Butterfly Cosplayer in pen order',async()=>{
+  const file=new URL('../../aesel/media/whistlegraph/examples/imab.whistlegraph',import.meta.url);
+  const {strokes,syllables,seconds}=perform(readWhistlegraph(await readFile(file)));
+  assert.equal(strokes.length,20);
+  let i=0;
+  for (const {points,gestures,name} of strokes) {
+    const path=resample(points,.25);
+    for (const {at0,at1,from,to,syllable} of gestures) {
+      const stage=padGlyph(i);
+      assert.equal(stage.length,i+1);
+      assert.deepEqual(stage.slice(0,-1),padGlyph(i-1));
+      // Compare the chiselled line with the original trace in paper pixels.
+      const cut=resample(stage.at(-1).map(([x,y])=>[120+340*x,170-340*y]),.25);
+      for (const [j,[x,y]] of cut.entries()) {
+        const u=at0+(at1-at0)*j/(cut.length-1);
+        const [a,b]=path[Math.round(u*(path.length-1))];
+        assert.ok(Math.hypot(a-x,b-y)<4,name+' at '+u);
+      }
+      const cue=butterflyFrame(0,(from+to)/2+.88*(i+.5));
+      assert.equal(cue.i,i);
+      assert.equal(cue.phase,.5);
+      const first=syllables[syllable-1]?.mark===null ? syllable-1 : syllable;
+      const text=syllables.slice(first,syllable+1).map(s=>s.text).join(' ').replaceAll('’',"'");
+      assert.equal(cue.syllable,text);
+      assert.equal(butterflyFrame(i+1,0).syllable,text);
+      assert.deepEqual(penStroke(butterflyFrame(i+1,0)),[stage.at(-1)[0]]);
+      assert.deepEqual(penStroke(butterflyFrame(i+1,2)),stage.at(-1));
+      i++;
+    }
+  }
+  assert.equal(i,STONES.length);
+  assert.deepEqual(padGlyph(i-1),IMAB);
+  assert.deepEqual(butterflyFrame(0,seconds+.88*i),butterflyFrame(0,0,true));
+});
+
+test('a held step draws slowly for its own climber and a jump finishes the stroke',()=>{
+  const run={startedAt:0,steps:[[0,3,600],[1,10,570]]};
+  const me={alive:true};
+  const stamp=(tick,seat=0,still=false)=>obbyObjective(run,seat,me,tick,still).butterfly;
+  assert.equal(stamp(600).phase,0);
+  assert.equal(stamp(600).i,2);
+  assert.equal(stamp(600,1).i,9);
+  assert.ok(stamp(600,1).phase>0);
+  assert.ok(stamp(600+HZ).phase>0 && stamp(600+HZ).phase<1);
+  assert.equal(stamp(600,0,true).phase,1);
+  const before=stamp(630,1);
+  run.steps[0][2]=null;
+  assert.equal(stamp(630).phase,1);
+  assert.deepEqual(stamp(630,1),before);
+  run.steps[0]=[0,1,650];
+  assert.equal(stamp(650).i,0);
+  assert.equal(stamp(650).phase,0);
+});
+
 test('each engraving and pitch is distinct, and two players sharing one pad hold one voice', () => {
   assert.notDeepEqual(IMAB,L8LY);
-  const marks=STONES.map((s,i)=>JSON.stringify(s.summit ? IMAB : padGlyph(i)));
+  const marks=STONES.map((s,i)=>JSON.stringify(padGlyph(i)));
   assert.equal(new Set(marks).size,STONES.length);
   assert.equal(new Set(MELODY).size,STONES.length);
   const wire = new Obby(0).snapshot([]);
