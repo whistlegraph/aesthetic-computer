@@ -22,6 +22,8 @@ for library in ws playwright playwright-core; do
   cp -R "$(realpath "node_modules/$library")" "$dir/node_modules/$library"
 done
 cp xbox/live/{oskiewar-engine.js,oskiewar-sfx.mjs} "$dir/xbox/live/"
+# Use the worker's test setup even when replaying an older private commit.
+install -m 644 -T rax/bin/ask-node.mjs "$dir/rax/bin/ask-node.mjs"
 chmod -R a+rX "$dir"
 
 # No agent home, Git metadata, control sockets, secrets or routable network.
@@ -51,7 +53,7 @@ if [[ -n $added ]]; then
   done
   # Only the trusted wrapper identifies a failed stage. Never forward output
   # from a candidate, including its test names or exception messages.
-  "${isolated[@]}" --test --test-reporter=tap "$added" > "$stage/regression" || exit 21
+  "${isolated[@]}" --import ./rax/bin/ask-node.mjs --test --test-reporter=tap "$added" > "$stage/regression" || exit 21
   extra=$(awk '/^# pass [0-9]+$/ {print $3}' "$stage/regression")
   [[ $extra =~ ^[1-9][0-9]*$ ]] || exit 21
 fi
