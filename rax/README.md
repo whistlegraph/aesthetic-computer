@@ -106,9 +106,26 @@ Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test 
 
 **Bell Garden** sits high on the southwest wall of the Origin bowl, about 23 metres from the radio. Enter `rax bell-garden` at the prompt, open [the local panel](http://127.0.0.1:8787/~bell-garden), or aim at the stone and press F. Walk with WASD, the arrows, the left stick, or a held pointer. Ring all eight bells to hear the chord and start another round. In a focused Oskie game both sticks and game buttons go to the game. View or Escape steps away and pauses it.
 
-At the stone, drop a local `.oskie` file or press Ctrl+O (Cmd+O on Mac). The panel starts with [Bell Garden](../system/public/oskie/examples/bell-garden.oskie). Signed-in players share the panel in Origin. View or Escape releases it for the next player. The file stays in the player's sandbox. Other browsers receive sampled pictures and spatial sound cues together, up to ten times per second. They never run the game code.
+At the stone, drop a local `.oskie` file or press Ctrl+O (Cmd+O on Mac). The panel starts with [Bell Garden](../system/public/oskie/examples/bell-garden.oskie). Signed-in players share the panel in Origin. View or Escape releases it for the next player.
 
-The panel plays `ac-game-1` and self-contained `oskiewar-1` games. Oskiewar games need the [installed engine](../docs/private-products.md#local-work). Overlays that depend on the external fight script need the standalone player. Run `node rax/test/oskie-panel-browser.mjs` for the default game and `node rax/test/oskie-share-browser.mjs` for two-browser playback.
+Rax requests one picture per draw while you play. The sandbox keeps one render in flight and skips obsolete requests if it falls behind. Keep game rules, input and sound in `sim(api)`, which runs at 60 Hz. To show motion between steps on faster displays, save the previous pose in `sim` and mix it with the current pose in `paint(api, alpha = 1)`. Use `previous + (current - previous) * alpha`. See [Bell Garden's camera and walk](../aesel/media/oskie/bell-garden.oskie.mjs).
+
+A worker draws the 256 × 256 stone. For 3D games it tests depth at four samples per pixel and tries WebGL if faces cover the screen many times per frame. An engine game that needs the DOM at startup gets one retry in the sandboxed frame.
+
+The file stays in the player's sandbox. Other players receive pictures and spatial sound cues. Viewers within seven metres and cameras following the screen can receive up to 60 pictures per second. Distant views get up to 10. With nobody watching, the player sends a still about every 600 ms. The stream targets a 256 KiB/s upload budget. Each picture fits one 8 KiB room message. Flat artwork can keep full RGB. Busier scenes use a palette or a smaller grid. A slow connection skips frames.
+
+The panel plays `ac-game-1` and self-contained `oskiewar-1` games. Oskiewar games need the [installed engine](../docs/private-products.md#local-work). Overlays that depend on the external fight script need the standalone player.
+
+```sh
+node rax/test/oskie-timing-browser.mjs     # 30 to 144 Hz, input and slow frames
+node rax/test/oskie-panel-browser.mjs      # Bell Garden, file changes and recovery
+node rax/test/oskie-webgpu-browser.mjs     # WebGPU screen
+node rax/test/oskie-share-browser.mjs      # pictures and sound in a second browser
+node rax/test/oskie-spectator-browser.mjs  # mirror, gold eye and live camera
+node rax/test/touch-mirror-browser.mjs     # take control from a mirrored phone
+```
+
+For a hardware run with Chrome installed, use `RAX_CHROME_CHANNEL=chrome node rax/test/oskie-spectator-browser.mjs`. Compare the wall texture updates with Rax draws on each screen. The guest also reports incoming pictures per second and bandwidth.
 
 The server also serves the guide at `/manual.json`. At the AC prompt, type
 `raxdocs` for the guide alongside the live map and tape archive.

@@ -220,7 +220,7 @@ const assets = new Map([
     'panel', // 🖼️ world panels, and the pieces on them
     'dock', // 🖥️ going in to a screen: its sums
     'pieces/keypad',
-    'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker',
+    'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker', 'pieces/oskie-scene',
     'pieces/tower-dial',
     'ac-piece', // 🧩 real AC disks on world panels
     'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
@@ -2047,7 +2047,10 @@ export function createRaxServer({
       ws.movementSeen = undefined;
       data = { ...data, movementEpoch: ws.movementEpoch };
     }
-    if (data.type === 'role' && data.seat < 0) notepat.release(ws);
+    if (data.type === 'role' && data.seat < 0) {
+      notepat.release(ws);
+      garden.stop(ws);
+    }
     if (diagnostics.enabled && ws.diagnosticJobs &&
       ['objects', 'build-accepted', 'build-result'].includes(data.type)) {
       const now = Date.now();
@@ -3088,6 +3091,26 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         room.tvEye = { ws, at: Date.now(), pose: data.pose, platforms };
         return;
       }
+      // Only the person holding a body can name a public screen. The viewer
+      // fits it to their own viewport. Never relay a camera pose or input.
+      if (data?.type === 'screen-focus') {
+        if (data.in !== key || !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
+        if (data.id === null) { delete member.screenFocus; return; }
+        const body = room.match.seats[member.seat]?.player;
+        if (!body?.alive || now - (member.focusAt ?? -Infinity) < 65 ||
+            ![data.zoom,data.peekX,data.peekY].every(Number.isFinite)) return;
+        const id = data.id;
+        if (typeof id !== 'string' || id.length > 100 || !(
+          (key === STAGE && (BARE_STAGE ? id === 'panel:oskie-panel' || id === 'panel:pool-panel' : id === 'panel:tower-dial')) ||
+          (key === 'lobby' && kioskPlan(key).some(k => 'panel:'+k.id === id)) ||
+          (id.startsWith('screen:') && store.screens(key).some(s => 'screen:'+s.id === id))
+        )) return;
+        member.focusAt = now;
+        member.focusLife = body.life;
+        member.screenFocus = { id, zoom:clamp(data.zoom,1,2*MAX_FOCUS_ZOOM),
+          peekX:clamp(data.peekX,-1,1), peekY:clamp(data.peekY,-1,1) };
+        return;
+      }
       // Share a camera selection only. A guest never drives a physical eye.
       if (data?.type === 'guest-view') {
         if (key !== STAGE || !member.ready || member.seat >= 0 || member.handle ||
@@ -3339,11 +3362,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         for (const other of room.clients.keys()) if (other !== ws) sendText(other, word);
         return;
       }
-      if (data?.type === 'oskie-end') return garden.leave(ws);
+      if (data?.type === 'oskie-watch') {
+        if (key === STAGE && data.in === key && BARE_STAGE && !waiting && (member.ready || watching) &&
+            (data.fps === 0 || now-(member.gardenWatchAt ?? -Infinity) >= 100)) {
+          member.gardenWatchAt=now;
+          garden.watch(ws,data.fps,now);
+        }
+        return;
+      }
+      if (data?.type === 'oskie-end') return garden.stop(ws);
       if (data?.type === 'oskie-frame') {
-        if (key === STAGE && data.in === key && BARE_STAGE && !waiting &&
-            (member.ready || watching) && (member.signedIn || guests) &&
-            (member.seat >= 0 || droneAtPanel(OSKIE_PANEL)))
+        if (key === STAGE && data.in === key && BARE_STAGE && !waiting && !watching &&
+            member.ready && (member.signedIn || guests) &&
+            (member.seat >= 0 || (!member.following && droneAtPanel(OSKIE_PANEL))))
           garden.frame(ws,data,room.clients,now);
         return;
       }
@@ -4036,6 +4067,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   const tellDevices = () => {
     if (++deviceTick % 4) return;
     const fresh = Date.now() - DEVICE_FRESH_MS;
+    const focusFresh = performance.now() - 1500;
     for (const room of rooms.values()) {
       // Only the verified LIVE camera needs lens changes. Keep these out
       // of player snapshots and tapes, and expire a stalled input stream.
@@ -4050,9 +4082,21 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (zooms.length || room.zoomTold) sendText(tv.ws, JSON.stringify({ type: 'tv-zoom', list: zooms }));
         room.zoomTold = zooms.length;
       }
-      const list = [];
-      for (const m of room.sessions.values())
+      const list = [], screens = [];
+      for (const m of room.sessions.values()) {
+        if (m.screenFocus) {
+          const body=room.match.seats[m.seat]?.player;
+          if (m.focusAt < focusFresh || !body?.alive || body.life !== m.focusLife) delete m.screenFocus;
+          else screens.push([m.seat,m.screenFocus]);
+        }
         if (m.device?.at > fresh && room.match.hasWrist(m.seat) && room.match.seats[m.seat]?.player?.alive) list.push([m.seat, m.device.x, m.device.y, m.device.z, m.device.yaw, m.device.pitch]);
+      }
+      // Presence covers late arrivals. Only changes need a separate message.
+      if (screens.length || room.focusTold) {
+        const word=JSON.stringify({type:'screen-focus',in:room.key,list:screens});
+        if (room.focusTold !== word) for (const ws of room.clients.keys()) sendText(ws,word);
+        room.focusTold=screens.length ? word : null;
+      }
       if (!list.length && !room.devicesSeen) continue;
       room.devicesSeen = list.length;
       const word = JSON.stringify({ type: 'devices', list });

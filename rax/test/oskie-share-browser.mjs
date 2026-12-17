@@ -5,8 +5,9 @@ import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { starterGame } from '../../system/public/oskie/format.mjs';
+import { gardenPlayer, probeGarden } from './oskie-probe.mjs';
 
-const app=createRaxServer({guests:true,listHandles:async()=>[]});
+const app=createRaxServer(gardenPlayer);
 let browser;
 try {
   await app.ready;
@@ -49,7 +50,8 @@ try {
   player.on('pageerror',e=>errors.push(e.message));
   player.on('console',m=>{if(m.text().startsWith('Oskie panel:')) errors.push(m.text());});
   await player.addInitScript(()=>{if(window===top)sessionStorage.setItem('ac-density','3')});
-  await player.goto(base+'/~bell-garden?debug&film&gl=1');
+  await player.addInitScript(probeGarden);
+  await player.goto(base+'/~bell-garden?debug&gl=1');
   await player.waitForFunction(()=>window.raxDebug?.().dock?.t===1 && raxDebug().inside?.id==='oskie-panel');
   const game=starterGame('light','Test light');
   game.files['game.mjs'].text=`

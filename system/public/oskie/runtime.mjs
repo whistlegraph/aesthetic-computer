@@ -1,6 +1,10 @@
 // Both functions are serialized into an opaque-origin iframe. User modules
 // execute only in its dedicated worker, never in the signed-in AC window.
 export function gameWorker() {
+  // The standalone player owns its timer. An embedded player supplies one
+  // MessagePort and the number of fixed simulation steps for each picture.
+  let panel;
+  const sounds = [];
   let canvas,
     ctx,
     game,
@@ -17,7 +21,7 @@ export function gameWorker() {
   const color = (r = 255, g = r, b = r) => `rgb(${r},${g},${b})`;
   const fault = (e) => {
     running = false;
-    postMessage({
+    (panel || self).postMessage({
       type: "error",
       error: String(e?.message || e).slice(0, 2000),
     });
@@ -60,30 +64,40 @@ export function gameWorker() {
   };
   let previous = 0,
     accumulator = 0;
-  function frame() {
+  function frame(steps, alpha) {
     if (!running) return;
-    const stamp = performance.now();
-    accumulator += Math.min(0.1, (stamp - previous) / 1000);
-    previous = stamp;
+    if (!panel) {
+      const stamp = performance.now();
+      accumulator += Math.min(0.1, (stamp - previous) / 1000);
+      previous = stamp;
+      steps = Math.floor(accumulator * 60);
+      accumulator -= steps / 60;
+    }
     try {
-      while (accumulator >= 1 / 60) {
+      for (let i = 0; i < steps; i++) {
         time += 1 / 60;
         call("sim");
-        accumulator -= 1 / 60;
       }
-      call("paint");
+      if (panel && typeof mod?.paint === "function") mod.paint(api, alpha);
+      else call("paint");
+      if (panel) {
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        panel.postMessage({type: "pixels", pixels, sounds: sounds.splice(0)}, [pixels.buffer]);
+        return;
+      }
     } catch (e) {
       fault(e);
       return;
     }
     setTimeout(frame, 1000 / 60);
   }
-  self.onmessage = async ({ data: d }) => {
+  self.onmessage = async function receive({ data: d, ports }) {
     try {
-      if (d.type === "input") {
+      if (d.type === "input" || (panel && d.type === "step")) {
         pointer = d.pointer;
         keys = d.keys;
-        pads = d.pads;
+        pads = panel ? (d.pad ? [d.pad] : []) : d.pads;
+        if (panel) frame(d.steps, d.alpha);
         return;
       }
       if (d.type === "size") {
@@ -109,8 +123,12 @@ export function gameWorker() {
         return;
       }
       if (d.type !== "start" || canvas) return;
-      canvas = d.canvas;
-      ctx = canvas.getContext("2d");
+      if (d.panel) {
+        panel = ports[0];
+        panel.onmessage = receive;
+      }
+      canvas = panel ? new OffscreenCanvas(d.panel.width, d.panel.height) : d.canvas;
+      ctx = canvas.getContext("2d", {willReadFrequently: !!panel});
       game = d.bundle;
       view = { width: (1080 * canvas.width) / canvas.height, height: 1080 };
       ctx.setTransform(
@@ -192,12 +210,17 @@ export function gameWorker() {
           ctx.font = `${size}px monospace`;
           return ctx.measureText(String(text)).width;
         },
-        tone: (hz, seconds = 0.12) =>
+        tone: (hz, seconds = 0.12) => {
+          if (panel) {
+            if (sounds.length < 32) sounds.push(["tone", Number(hz), Number(seconds)]);
+            return;
+          }
           postMessage({
             type: "tone",
             hz: Number(hz),
             seconds: Number(seconds),
-          }),
+          });
+        },
         asset: fileURL,
         screen: () => "game",
         players: () => [],
@@ -205,7 +228,8 @@ export function gameWorker() {
       mod = await import(fileURL(game.manifest.entry));
       call("boot");
       running = true;
-      postMessage({ type: "ready" });
+      (panel || self).postMessage({ type: "ready" });
+      if (panel) return;
       previous = performance.now();
       frame();
     } catch (e) {

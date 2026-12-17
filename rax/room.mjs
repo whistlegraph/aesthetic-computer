@@ -58,6 +58,7 @@ export class Room {
   // 🧍 A seated screen lets go of its body, which stays where it stands.
   park(r) {
     if (r.seat < 0) return false;
+    delete r.screenFocus;
     this.parked.set(this.person(r), { seat: r.seat, about: this.public(r), lastInputAt: r.lastSeatInputAt });
     this.match.handover(r.seat);
     r.seat = -1;
@@ -161,6 +162,7 @@ export class Room {
       const previous = this.clients.get(r.ws);
       if (previous !== r.seat) {
         delete r.wristFace;
+        delete r.screenFocus;
         if (r.seat >= 0) r.lastSeatInputAt = Date.now();
       }
       this.clients.set(r.ws, r.seat);
@@ -191,6 +193,7 @@ export class Room {
       role: r.seat < 0 ? 'spectator' : 'player',
       handle: r.handle,
       ...(r.seat < 0 && !r.handle && r.guestView && { guestView: r.guestView }),
+      ...(r.seat >= 0 && r.screenFocus && { screenFocus: r.screenFocus }),
       ...(r.seat >= 0 && r.reticle !== undefined && { reticle: r.reticle }),
       ...(r.ff1 && { surface: 'ff1' }),
       ...(r.country && { country: r.country }), // 🏳️ (server.mjs: from Cloudflare, two letters)
@@ -228,6 +231,7 @@ export class Room {
   // have: the same record, a new seat.
   adopt(record) {
     record.room = this;
+    delete record.screenFocus;
     record.seat = -1;
     this.sessions.set(record.ws, record);
     this.clients.set(record.ws, -1);

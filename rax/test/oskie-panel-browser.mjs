@@ -9,37 +9,30 @@ import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 import { OSKIE_PANEL } from '../bowl-walk.mjs';
 import { faceStone } from './stone-player.mjs';
+import { gardenPlayer, probeGarden } from './oskie-probe.mjs';
 import { starterEngineGame } from '../../system/public/oskie/format.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'rax-oskie-'));
-const app = createRaxServer({stateDir, guests:false, listHandles:async () => ['gardener'],
-  verifyIdentity:async token => token === 'garden-test' && {handle:'gardener',sub:'test:gardener'}});
+const app = createRaxServer({stateDir, ...gardenPlayer});
 let browser;
 try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   const base = 'http://127.0.0.1:' + app.server.address().port;
-  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
-    args:['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader']});
-  const page = await browser.newPage({viewport:{width:1080,height:720}});
-  // The isolated worker has no GPU. Render fewer world pixels on SwiftShader
-  // while keeping the viewport, cartridge pixels and input checks the same.
   const software = process.env.RAX_ASK_SOFTWARE_GL === '1';
+  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
+    args:['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader',
+      ...(!software && process.platform==='linux' && process.env.RAX_CHROME_CHANNEL ? ['--enable-gpu','--use-angle=gl'] : [])]});
+  const page = await browser.newPage({viewport:{width:1080,height:720}});
+  // Render fewer world pixels on SwiftShader
+  // while keeping the viewport, cartridge pixels and input checks the same.
+  await page.addInitScript(probeGarden);
   await page.addInitScript(density => {
     if (window !== top || location.protocol !== 'http:') return;
-    window.acTOKEN = 'garden-test';
     window.pad = {id:'Xbox Wireless Controller',mapping:'standard',connected:true,index:0,
       axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
-    const post = MessagePort.prototype.postMessage;
-    MessagePort.prototype.postMessage = function(data,...rest) {
-      if (data?.type==='step') {
-        window.gameInput = data.pad;
-        window.gameSteps = (window.gameSteps || 0) + 1;
-      }
-      return post.call(this,data,...rest);
-    };
     if (density) sessionStorage.setItem('ac-density',density);
   },process.platform === 'linux' ? software ? '4' : '2' : null);
   const errors = [], files = [];
@@ -67,9 +60,7 @@ try {
   await page.waitForFunction(() => raxDebug().focus === 'panel:oskie-panel');
   const iframe = await page.waitForSelector('iframe[title="Bell garden"]',{state:'attached'});
   assert.equal(await iframe.getAttribute('sandbox'),'allow-scripts');
-  const game = await iframe.contentFrame();
-  await game.waitForFunction(() => document.querySelector('canvas')?.getContext('2d').getImageData(128,180,1,1).data[1]>50,
-    null,{polling:100});
+  await page.waitForFunction(() => window.gamePixels?.[(180*256+128)*4+1]>50);
   assert.equal(attempts,4);
   for(let i=0;i<3;i++) assert.match(errors.shift(),/^Oskie panel: Error: Game unavailable/);
   assert.ok(files.some(([path,status]) => path.endsWith('/bell-garden.oskie') && status === 200));
@@ -78,6 +69,10 @@ try {
   await capture('wall',{x:255,y:180,width:570,height:390});
   await page.keyboard.press('f');
   await page.waitForFunction(() => raxDebug().dock?.id === 'panel:oskie-panel' && raxDebug().dock.t === 1);
+  // Read every frame. The sky and score alone can survive a failed copy.
+  await page.evaluate(() => { window.grass=[]; });
+  await page.waitForFunction(()=>grass.length>=60,null,{timeout:60000});
+  assert.ok(await page.evaluate(()=>grass.every(b=>b>0 && b<150)),'3D grass on every frame');
   await capture('garden');
   const before = await page.evaluate(() => raxDebug().inside.ink);
   await page.keyboard.down('w');
@@ -96,17 +91,18 @@ try {
       y:rect.top+(f.y+f.h*.45)*rect.height/grid.height};
   });
   await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
-  await game.waitForFunction(() => window.__oskiewarTouch.pointer.down &&
-    window.__oskiewarTouch.pointer.x > 540,null,{polling:50,timeout:4000});
+  await page.waitForFunction(() => gamePointer.down && gamePointer.x > 540,null,{polling:50,timeout:4000});
+  const worker=page.workers().find(w=>w.url().startsWith('blob:null/'));
+  assert.ok(worker && await worker.evaluate(()=>self.__oskiewarTouch.pointer.down),'worker received touch');
   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await game.waitForFunction(() => !window.__oskiewarTouch.pointer.down,null,{polling:50,timeout:4000});
+  await page.waitForFunction(() => !gamePointer.down,null,{polling:50,timeout:4000});
   await touch.detach();
   // Simulate a hung sandbox while the player is still inside the stone.
-  await game.evaluate(() => { MessagePort.prototype.postMessage = () => {}; });
+  await page.evaluate(() => { window.hangGame=true; });
   await page.waitForFunction(el=>!el.isConnected,iframe,{timeout:15000});
-  const replacement = await page.waitForSelector('iframe[title="Bell garden"]',{state:'attached'});
-  await (await replacement.contentFrame()).waitForFunction(() =>
-    document.querySelector('canvas')?.getContext('2d').getImageData(128,180,1,1).data[1]>50,null,{polling:100});
+  await page.evaluate(() => { window.gamePixels=null; });
+  await page.waitForSelector('iframe[title="Bell garden"]',{state:'attached'});
+  await page.waitForFunction(() => window.gamePixels?.[(180*256+128)*4+1]>50);
   assert.match(errors.shift(),/Game frame stopped responding/);
   assert.equal(attempts,5);
   // Unlike a regular stone, B, RB and both sticks belong to the game.
@@ -133,18 +129,18 @@ try {
   await page.goto(base+'/~bell-garden?debug&gl=1');
   await page.waitForFunction(() => window.raxDebug?.().dock?.t === 1 && raxDebug().inside?.id === 'oskie-panel');
   assert.equal(await page.evaluate(() => raxDebug().room),STAGE);
-  const second = await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached'});
-  const wheel = await second.contentFrame();
-  await wheel.waitForFunction(() => document.querySelector('canvas')?.getContext('2d').getImageData(128,10,1,1).data[2]===49,
-    null,{polling:100});
+  await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached'});
+  await page.waitForFunction(() => window.gamePixels?.[(10*256+128)*4+2]===49);
   await capture('wheel');
   await page.keyboard.down('ArrowRight');
-  await wheel.waitForFunction(() => window.__oskiewarKeys.has('ArrowRight'),null,{polling:50});
+  await page.waitForFunction(() => gameKeys.includes('ArrowRight'),null,{polling:50});
+  const secondWorker=page.workers().find(w=>w.url().startsWith('blob:null/'));
+  assert.ok(secondWorker && await secondWorker.evaluate(()=>self.__oskiewarKeys.has('ArrowRight')));
   await page.keyboard.up('ArrowRight');
   // Focused cartridges own the brackets. Escape leaves the stone and
   // pauses its simulation while the surrounding room keeps advancing.
   await page.keyboard.down('[');
-  await wheel.waitForFunction(() => window.__oskiewarKeys.has('BracketLeft'),null,{polling:50});
+  await page.waitForFunction(() => gameKeys.includes('BracketLeft'),null,{polling:50});
   await page.keyboard.up('[');
   assert.equal(await page.evaluate(() => raxDebug().dock?.id),'panel:oskie-panel');
   await page.keyboard.press('Escape');
@@ -152,10 +148,59 @@ try {
   assert.ok(await page.evaluate(() => !raxDebug().inside && raxDebug().sheetOpen));
   const {tick, steps} = await page.evaluate(() => ({tick:raxDebug().tick, steps:window.gameSteps}));
   assert.ok(steps > 0);
-  const frozen = await wheel.evaluate(() => document.querySelector('canvas').toDataURL());
+  const frozen = await page.evaluate(() => gameFrames);
   await page.waitForFunction(t => raxDebug().tick > t + 20,tick);
   assert.equal(await page.evaluate(() => window.gameSteps),steps);
-  assert.equal(await wheel.evaluate(() => document.querySelector('canvas').toDataURL()),frozen);
+  assert.equal(await page.evaluate(() => gameFrames),frozen);
+  // Older cartridges can need the DOM in their boot hook. Recover once in
+  // the original opaque frame without losing the file or its controls.
+  const dom=starterEngineGame('dom-test','Window game');
+  dom.files['game.mjs'].text=`
+    export function boot(){ document.body.dataset.booted='yes' }
+    export function paint(a){ a.wipe(40,28,199) }
+  `;
+  await page.route('**/oskie/examples/bell-garden.oskie', route => route.fulfill({json:dom}));
+  await page.goto(base+'/~bell-garden?debug&gl=1');
+  await page.waitForFunction(()=>window.gamePixels?.[2]===199);
+  const windowGame=await page.waitForSelector('iframe[title="Window game"]',{state:'attached'});
+  assert.equal(await windowGame.getAttribute('sandbox'),'allow-scripts');
+  assert.equal(await (await windowGame.contentFrame()).evaluate(()=>document.body.dataset.booted),'yes');
+  // Sustained overdraw promotes a scene to WebGL inside the same worker.
+  // Keep counting paints through the switch, including on a device without GL.
+  for (const available of [true,false]) {
+    const heavy=starterEngineGame('layers','Layers');
+    heavy.files['game.mjs'].text=`
+      let paints=0, attempts=0, gpu=false;
+      const get=OffscreenCanvas.prototype.getContext;
+      OffscreenCanvas.prototype.getContext=function(type,...rest){
+        if (type!=='webgl2') return get.call(this,type,...rest);
+        attempts++;
+        const gl=${available} && get.call(this,type,...rest);
+        gpu=!!gl;
+        return gl;
+      };
+      export function paint(a){
+        a.wipe(++paints%256,attempts,gpu?254:253);
+        a.camera({position:[0,0,-1000],target:[0,0,0],perspective:0,width:1080});
+        for(let i=0;i<12;i++) {
+          a.face(-400,-400,0,400,-400,0,400,400,0,22,61,100);
+          a.face(-400,-400,0,400,400,0,-400,400,0,22,61,100);
+        }
+      }`;
+    await page.evaluate(game=>{
+      window.gameStartFrames=null;
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([JSON.stringify(game)],'layers.oskie'));
+      window.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer}));
+    },heavy);
+    await page.waitForFunction(()=>window.gameStartFrames?.length===60,null,{timeout:60000});
+    const frames=await page.evaluate(()=>gameStartFrames);
+    for (const [i,pixels] of frames.entries()) {
+      const requested=i>=3;
+      assert.deepEqual(pixels,[i+1,Number(requested),requested && available ? 254 : 253,100],
+        'continuous paint count, one device request and all layers on frame '+(i+1));
+    }
+  }
   assert.deepEqual(errors,[]);
   console.log('Bell Garden, spatial note, controller input, View and Escape exits, direct entry, second .oskie and pause passed.');
 } finally {

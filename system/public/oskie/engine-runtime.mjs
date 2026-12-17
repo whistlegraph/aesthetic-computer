@@ -21,7 +21,8 @@ export async function loadEngineSources(manifest, {panel = false} = {}) {
   })));
 }
 
-export function engineBootstrap(makeWebGPU, makeScreenFx) {
+export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
+  const worker = typeof document === "undefined";
   let port, running = false, leaving = false;
   addEventListener("pagehide", () => { leaving = true; running = false; }, {once: true});
   const report = error => {
@@ -31,7 +32,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
   addEventListener("unhandledrejection", event => { event.preventDefault(); report(event.reason); });
   addEventListener("error", event => report(event.error || event.message));
   addEventListener("message", async event => {
-    if (event.source !== parent || event.data?.type !== "start" || port || !event.ports[0]) return;
+    if ((!worker && event.source !== parent) || event.data?.type !== "start" || port || !event.ports[0]) return;
     port = event.ports[0];
     try {
       const {bundle: game, engineSources, panel} = event.data;
@@ -57,21 +58,29 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       const {createOskiewarSfx} = panel ? {} : await import(blob(engineSources["oskiewar-sfx.mjs"]));
       await font.load();
       if (leaving) return;
-      document.fonts.add(font);
-      const canvas = document.createElement("canvas");
-      canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none;image-rendering:pixelated";
-      document.body.style.cssText = "margin:0;overflow:hidden;background:#080c16";
-      document.body.append(canvas);
-      const output = canvas.getContext("2d", {willReadFrequently: !!panel});
+      (worker ? self : document).fonts.add(font);
+      const canvas = panel ? new OffscreenCanvas(panel.width, panel.height) : document.createElement("canvas");
+      if (!panel) {
+        canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none;image-rendering:pixelated";
+        document.body.style.cssText = "margin:0;overflow:hidden;background:#080c16";
+        document.body.append(canvas);
+      }
+      const options = panel ? {willReadFrequently: true} : undefined;
+      const output = canvas.getContext("2d", options);
       let surface;
-      const backdrop = new OffscreenCanvas(1, 1), ctx = backdrop.getContext("2d");
+      const backdrop = new OffscreenCanvas(1, 1), ctx = backdrop.getContext("2d", options);
       const textSurface = new OffscreenCanvas(1, 1);
-      let textContext = textSurface.getContext("2d"), direct = false, hasText = false;
+      let textContext = textSurface.getContext("2d", options), direct = false, hasText = false;
       let renderer;
       const profile = event.data.profile === true;
-      const requestedFx=game.files["screen-effect.txt"]?.text?.trim();
+      // A panel always composites the backdrop, 3D surface and text together.
+      // Only the standalone player can present an effect directly to the display.
+      const requestedFx=!panel && game.files["screen-effect.txt"]?.text?.trim();
       const effect=["sonar","refraction","phosphor","satin"].includes(requestedFx) ? requestedFx : null;
-      if (!panel && (event.data.renderer === "webgpu" || (effect && event.data.renderer !== "webgl2"))) {
+      if (panel && makePanelScene) {
+        surface = new OffscreenCanvas(panel.width*2,panel.height*2);
+        renderer = makePanelScene(surface);
+      } else if (event.data.renderer === "webgpu" || (effect && event.data.renderer !== "webgl2")) {
         try {
           const {OskiewarScene3D} = await import(sceneURL);
           surface = effect ? document.createElement("canvas") : new OffscreenCanvas(1, 1);
@@ -91,13 +100,33 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       const neutralSound = {low:0,high:0,peak:0,sampleTime:.00001};
       let audioSample, audioRelayMs, outputOffsetMs, sampleToSubmitMs;
       const concert = event.data.cue === true;
+      let glLayer, heavyFrames = 0;
       const fallback = () => {
+        const target = new OffscreenCanvas(canvas.width || 1, canvas.height || 1);
+        const scene = new WebGLOskiewarScene3D(target, {maxTriangles: 65536});
+        if (panel) {
+          // Canvas-to-canvas copies can discard the entire WebGL layer on
+          // some ANGLE backends. Read its small framebuffer before presenting
+          // and flip GL's bottom-up rows when compositing over the backdrop.
+          const {width,height}=panel, gl=scene.gl;
+          const layer=new OffscreenCanvas(width,height);
+          const context=layer.getContext("2d",options), image=context.createImageData(width,height);
+          const bytes=new Uint8Array(image.data.buffer);
+          glLayer=()=>{
+            gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+            context.putImageData(image,0,0);
+            output.setTransform(1,0,0,-1,0,height);
+            output.drawImage(layer,0,0);
+            output.resetTransform();
+          };
+        }
+        // Keep the current renderer intact until all GL resources exist.
         if (direct) surface.remove();
         direct = false;
         hasText = false;
-        textContext = textSurface.getContext("2d");
-        surface = new OffscreenCanvas(canvas.width || 1, canvas.height || 1);
-        renderer = new WebGLOskiewarScene3D(surface, {maxTriangles: 65536});
+        textContext = textSurface.getContext("2d",options);
+        surface = target;
+        renderer = scene;
         renderer.backend = "WebGL2";
       };
       if (!renderer) fallback();
@@ -106,7 +135,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         if (leaving) return;
         renderer.destroy(); fallback(); resize();
       });
-      let view, time = 0, ticks = 0, paints = 0, audio;
+      let view, time = 0, ticks = 0, paints = 0, renderAlpha = 1, audio;
       const sfx = panel ? null : createOskiewarSfx({closeContext: true});
       addEventListener("pagehide", () => {
         renderer.destroy();
@@ -120,12 +149,15 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         view = {width: 1080 * width / Math.max(1, height), height: 1080};
         // The display's own pixels (a 1920 ceiling and CSS pixels drew a 2560
         // screen soft), within a budget of about 2560 × 1600.
-        const css = Math.max(1, innerWidth) * Math.max(1, innerHeight);
+        const css = Math.max(1, width) * Math.max(1, height);
         const scale = panel ? 1 : Math.min((devicePixelRatio || 1) / pixelScale, Math.sqrt(4096000 / css));
         canvas.width = Math.max(1, Math.round(width * scale));
         canvas.height = Math.max(1, Math.round(height * scale));
-        output.imageSmoothingEnabled = false;
-        surface.width = canvas.width; surface.height = canvas.height;
+        const supersampled = renderer.backend === "Panel";
+        output.imageSmoothingEnabled = supersampled;
+        if (!supersampled) {
+          surface.width = canvas.width; surface.height = canvas.height;
+        }
         if (!direct) {
           backdrop.width = canvas.width; backdrop.height = canvas.height;
           textSurface.width = canvas.width; textSurface.height = canvas.height;
@@ -181,6 +213,10 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         urls.set(path, url); pending.delete(path); return url;
       };
       const mod = game.manifest.entry ? await import(fileURL(game.manifest.entry)) : null; // (none: oskiewar.oskie is all inside the engine)
+      // An optional second paint argument lets a cartridge interpolate its
+      // own state without changing the engine's fixed simulation clock.
+      const hooks = panel && typeof mod?.paint === "function"
+        ? {...mod, paint:api => mod.paint(api,renderAlpha)} : mod;
       const noOp = () => {};
       const buttons = ["A", "B", "X", "Y", "LeftShoulder", "RightShoulder", "LeftTrigger", "RightTrigger", "View", "Menu", "LeftStick", "RightStick", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
       const pad = (index = 0) => {
@@ -230,7 +266,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         });
       };
       const host = {
-        runtime: () => ({monotonicUs: time * 1e6, unixMs: Date.now(), simCount: ticks, paintCount: paints, renderAlpha: 1}),
+        runtime: () => ({monotonicUs: time * 1e6, unixMs: Date.now(), simCount: ticks, paintCount: paints, renderAlpha}),
         gamepad: pad, controllers, capabilities: () => ({platform:"web",inputFamily:"keyboard"}), telemetry:noOp,
         gameSignal:sfx?.signal || noOp, saveReplay:async()=>false, publishLive:noOp, analytics:noOp,
         ac:()=>({fighters:[],player:account ? {handle:account.handle,colors:account.colors || [],anonymous:false} : {handle:"",colors:[],anonymous:true},moodHandle:"",mood:"",source:"oskie"}),
@@ -241,7 +277,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         triangle:(x,y,x2,y2,x3,y3,r,g,b)=>{if (direct) return; ctx.fillStyle=rgb(r,g,b);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineTo(x3,y3);ctx.fill();},
         triangle3d:(...values)=>renderer.triangle3d(...values),
         postEffects:undefined,frame:undefined,write,systemWrite:write,comicWrite:write,gameView:()=>view,
-        downstreamGame:mod ? {manifest:game.manifest,files:game.files,mod,asset:fileURL} : null,
+        downstreamGame:mod ? {manifest:game.manifest,files:game.files,mod:hooks,asset:fileURL} : null,
       };
       // The engine, then what runs inside it: the game's own `inside` files, or
       // for an overlay oskiewar's fight. Compiled as a module; no eval / unsafe-eval.
@@ -267,16 +303,29 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         const captured = await small.convertToBlob({type: "image/png"});
         if (!leaving && captured.size < 650000) port.postMessage({type:"frame",bytes:await captured.arrayBuffer()});
       }
-      function frame(stamp) {
+      function frame(stamp, steps) {
         if (!running) return;
         try {
           const renderStart = profile ? performance.now() : 0;
           const speed = concert && Number.isFinite(audioSample?.bpm) ? Math.max(20,Math.min(400,audioSample.bpm))/180 : 1;
-          accumulator += Math.min(.1, (stamp - previous) / 1000)*speed; previous = stamp;
-          while (accumulator >= 1/60) { time += 1/60; ticks++; piece.sim(); accumulator -= 1/60; }
+          if (steps == null) {
+            accumulator += Math.min(.1, (stamp - previous) / 1000)*speed;
+            steps = Math.floor(accumulator * 60);
+            accumulator -= steps / 60;
+          }
+          previous = stamp;
+          for (let i = 0; i < steps; i++) { time += 1/60; ticks++; piece.sim(); }
           if (hasText) {
             textContext.clearRect(0, 0, view.width, 1080);
             hasText = false;
+          }
+          // Sustained overdraw is cheaper on a GPU. Switch between frames,
+          // without restarting the cartridge. A worker may have no GL device.
+          if (renderer.backend === "Panel" && heavyFrames >= 0) {
+            heavyFrames = renderer.heavy ? heavyFrames + 1 : 0;
+            if (heavyFrames === 3) {
+              try { fallback(); resize(); } catch { heavyFrames = -1; }
+            }
           }
           renderer.beginFrame(); piece.paint(); paints++;
           if (piece.fault()) throw Error(piece.fault());
@@ -293,7 +342,15 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
           if (!direct) {
             output.clearRect(0, 0, canvas.width, canvas.height);
             output.drawImage(backdrop, 0, 0);
-            output.drawImage(surface, 0, 0);
+            if (renderer.backend === "Panel") output.drawImage(surface, 0, 0, canvas.width, canvas.height);
+            else if (glLayer) glLayer();
+            else if (panel) {
+              // Snapshot the submitted swap texture before it expires. Reading
+              // the WebGPU canvas directly can composite a transparent frame.
+              const image = surface.transferToImageBitmap();
+              try { output.drawImage(image, 0, 0); }
+              finally { image.close(); }
+            } else output.drawImage(surface, 0, 0);
             if (hasText) output.drawImage(textSurface, 0, 0);
           }
           if (panel) {
@@ -333,7 +390,8 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
           for (const key of data.keys) globalThis.__oskiewarKeys.add(key);
           Object.assign(globalThis.__oskiewarTouch.pointer, data.pointer);
           panelPad = data.pad;
-          frame(previous + data.elapsed);
+          renderAlpha = data.alpha ?? 1;
+          frame(previous + data.elapsed, data.steps);
           return;
         }
         if (concert && (data.type === "audio" || data.type === "play") && data.audio) {
@@ -360,12 +418,17 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         } else await capture();
       };
       if (!panel) requestAnimationFrame(frame);
-      port.postMessage({type:"ready"});
+      port.postMessage({type:"ready", backend: renderer.backend});
     } catch (error) { report(error); }
   });
 }
 
+export function engineSource(panelScene) {
+  if (panelScene) return `(${engineBootstrap})(null,null,${panelScene})`;
+  return `(${engineBootstrap})(${createOskieWebGPU},${createScreenFx})`;
+}
+
 export function engineSandboxDocument(nonce) {
-  const source = `(${engineBootstrap.toString()})(${createOskieWebGPU.toString()},${createScreenFx.toString()})`.replace(/<\//g, "<\\/");
+  const source = engineSource().replace(/<\//g, "<\\/");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' blob:; worker-src blob:; img-src blob: data:; media-src blob:; font-src blob:; style-src 'unsafe-inline'; connect-src blob:; base-uri 'none'; form-action 'none'"></head><body><script nonce="${nonce}">${source}</script></body></html>`;
 }

@@ -42,6 +42,8 @@ In Origin, a guest with a gold eye can watch the bowl without a seat. The view c
 
 Each press hops to the next view. Turn on Reduce Motion to skip the hop animation. Orbit the first player, follow each active player in turn, then see the bowl from above. The next press returns to orbit. In an empty bowl, alternate between orbit and the view from above.
 
+When the player focuses on a public screen, orbit and follow show that screen. The account mirror and the live camera follow the same rule. The player keeps control. The view from above and the standby camera stay in place.
+
 The SVG crosshair follows a mouse or trackpad. Keep the center clear on touchscreens. On other screens, center the crosshair until the mouse moves.
 
 On touchscreens, show only the gold eye button. Spread two fingers to zoom in. Pinch to zoom out. Each viewer controls their own zoom. The shared eye grows with the highest zoom on that shot.

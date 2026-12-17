@@ -27,13 +27,18 @@ const server = createServer(async (req, res) => {
       res.end(r.body);
       return;
     }
+    if (["/aesthetic.computer/dep/@akamfoad/qr/qr.mjs", "/aesthetic.computer/lib/fight/login.mjs",
+      "/oskie/scores/sets.mjs", "/oskie/examples/bell-garden.oskie"].includes(path)) {
+      res.setHeader("Content-Type", path.endsWith(".mjs") ? "text/javascript" : "application/json");
+      return res.end(await readFile(new URL("../../public" + path, import.meta.url)));
+    }
     if (path.startsWith("/oskie/engine/")) {
       const name = path.slice("/oskie/engine/".length);
       if (name === "ComicRelief-Regular.woff2") {
         res.setHeader("Content-Type", "font/woff2");
         return res.end(await readFile(new URL("../../public/papers.aesthetic.computer/foundry/fonts/" + name, import.meta.url)));
       }
-      if (!["oskiewar.js", "scene3d.mjs", "scene3d-webgl.mjs", "oskiewar-sfx.mjs"].includes(name)) return res.writeHead(404).end();
+      if (!["oskiewar-engine.js", "scene3d.mjs", "scene3d-webgl.mjs", "oskiewar-sfx.mjs"].includes(name)) return res.writeHead(404).end();
       res.setHeader("Content-Type", "text/javascript");
       return res.end(await readFile(new URL("../../../xbox/live/" + name, import.meta.url)));
     }
@@ -265,7 +270,7 @@ try {
     ),
     false,
   );
-  await page.getByRole("button", {name:"Play an example",exact:true}).click();
+  await page.goto(base + "/oskie/?example=bell-garden");
   await page.locator("#status").filter({hasText:"Revision example"}).waitFor();
   await assertWholeWindow();
   await page.goto(base + "/oskie/");

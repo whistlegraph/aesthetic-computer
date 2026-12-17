@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { oskiePad } from '../pieces/oskie-panel.mjs';
+import { createPanelScene } from '../pieces/oskie-scene.mjs';
+import { packPicture, readPicture } from '../oskie-stream.mjs';
 import { panelAxes, panelHit } from '../panel.mjs';
 import { BANK_INSETS, OSKIE_INSET, OSKIE_PANEL, POOL_PANEL, poolFaces, WALK } from '../bowl-walk.mjs';
 import { flagstones } from '../flagstones.mjs';
@@ -54,4 +56,55 @@ test('Oskie receives gamepad axes and buttons except host navigation', () => {
       'Menu','LeftStick','RightStick','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
   });
   assert.deepEqual(oskiePad(sticks,{8:true}).down,[]);
+});
+
+test('the stream keeps every visible pixel and a filtering margin around the stone',()=>{
+  const pixels=new Uint8ClampedArray(256*256*4), grid=new Uint16Array(65536);
+  for (let y=0;y<256;y++) for (let x=0;x<256;x++)
+    pixels.set([((x+y*5)>>5)&1 ? 255 : 0, y%16*17, 170, 255],4*(x+y*256));
+  const full=packPicture(pixels,grid), shaped=packPicture(pixels,grid,OSKIE_PANEL.span);
+  assert.ok(shaped.length<full.length);
+  const received=new Uint8ClampedArray(pixels.length);
+  assert.ok(readPicture(shaped,received));
+  for (let y=0;y<256;y++) {
+    const [start,end]=OSKIE_PANEL.span(y);
+    if (start===end) continue;
+    const left=4*(y*256+Math.max(0,start-4)), right=4*(y*256+Math.min(256,end+4));
+    assert.deepEqual(received.subarray(left,right),pixels.subarray(left,right));
+  }
+});
+
+test('the worker clips faces and keeps a depth sample at each corner of a panel pixel',()=>{
+  const width=16,height=16;
+  let image;
+  const scene=createPanelScene({width,height,getContext:()=>({
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData:data=>{image=data;},
+  })});
+  const pixel=(x,y)=>[...image.data.slice(4*(y*width+x),4*(y*width+x+1))];
+  scene.setLogicalSize(8,8);
+  scene.beginFrame();
+  const fill=(z,r)=>{
+    // Opposite winding, a shared diagonal and coordinates outside the viewport.
+    scene.triangle3d(-2,-2,z, 10,-2,z, 10,10,z, r,0,0);
+    scene.triangle3d(-2,-2,z, -2,10,z, 10,10,z, r,0,0);
+  };
+  fill(0,255);
+  scene.present();
+  for (let y=0;y<height;y++) for (let x=0;x<width;x++) assert.deepEqual(pixel(x,y),[255,0,0,255]);
+  scene.triangle3d(0,0,-1, 8,0,1, 0,8,-1, 0,255,0);
+  fill(1,190);
+  scene.present();
+  assert.deepEqual(pixel(1,1),[0,255,0,255]);
+  assert.deepEqual(pixel(12,1),[255,0,0,255]);
+  assert.equal(scene.heavy,false);
+  fill(0,160); fill(0,90);
+  scene.present();
+  assert.equal(scene.heavy,true);
+  assert.deepEqual(pixel(12,1),[90,0,0,255]);
+  scene.beginFrame();
+  scene.triangle3d(4,4,0, 4,4,1, 6,6,0);
+  scene.present();
+  assert.ok(image.data.every(x=>x===0));
+  assert.equal(scene.heavy,false);
 });

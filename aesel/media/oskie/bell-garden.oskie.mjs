@@ -16,6 +16,7 @@ const PALETTE = [[236, 190, 150], [70, 44, 36], [240, 120, 150], [240, 120, 150]
 
 const player = { x: 0, z: 0, heading: Math.PI / 2, speed: 0, phase: 0 };
 const cam = { x: 0, z: -950 };
+const previous = { ...player, cameraX: cam.x, cameraZ: cam.z };
 let bells = [], finale = 0, rounds = 0;
 
 function reset() {
@@ -48,6 +49,7 @@ function ground(a, sx, sy) {
 }
 
 export function sim(a) {
+  Object.assign(previous, player, { cameraX: cam.x, cameraZ: cam.z });
   const keys = a.keys(), pad = a.pad(0), pointer = a.pointer();
   const held = (...codes) => codes.some((code) => keys.includes(code));
   let sx = (held("ArrowRight", "KeyD") ? 1 : 0) - (held("ArrowLeft", "KeyA") ? 1 : 0) + pad.leftX;
@@ -97,7 +99,7 @@ export function sim(a) {
 }
 
 // The figure's joints for this step of the walk, from height above the floor.
-function pose() {
+function pose(player) {
   const fx = Math.cos(player.heading), fz = Math.sin(player.heading), sx = -fz, sz = fx;
   const pace = Math.min(1, player.speed / 6), step = Math.sin(player.phase) * pace;
   const bob = Math.abs(Math.cos(player.phase)) * 4 * pace;
@@ -114,9 +116,12 @@ function pose() {
   };
 }
 
-export function paint(a) {
+export function paint(a, alpha = 1) {
+  // Cameras and joints move between steps. Hits and notes stay in sim.
+  const mix = (from, to) => from + (to - from) * alpha;
+  const cx = mix(previous.cameraX, cam.x), cz = mix(previous.cameraZ, cam.z);
   a.wipe(150, 196, 214);
-  a.camera({ position: [cam.x, 1290, cam.z], target: [cam.x, 1730, cam.z + 950], fov: 60 });
+  a.camera({ position: [cx, 1290, cz], target: [cx, 1730, cz + 950], fov: 60 });
   const T = 200, N = 6, light = a.shade(0, FLOOR, 0, T, FLOOR, 0, T, FLOOR, T);
   for (let i = -N; i < N; i++) {
     for (let j = -N; j < N; j++) {
@@ -126,12 +131,17 @@ export function paint(a) {
       a.face(x, FLOOR, z, x + T, FLOOR, z + T, x, FLOOR, z + T, r, g, b);
     }
   }
-  const t = a.now();
+  const t = a.now() - (1 - alpha) / 60;
   for (const bell of bells) {
     const heading = bell.face + Math.sin(t * 18) * 0.45 * bell.swing;
     a.object(bell.rung ? "bell-rung" : "bell", {}, { x: bell.x, y: FLOOR, z: bell.z, heading });
   }
-  a.figure(pose(), { palette: PALETTE, eyes: "dots", mouth: finale ? "smile" : "neutral", blink: t % 4 < 0.12 });
+  const walker = {
+    x: mix(previous.x, player.x), z: mix(previous.z, player.z),
+    heading: mix(previous.heading, player.heading), speed: mix(previous.speed, player.speed),
+    phase: mix(previous.phase, player.phase),
+  };
+  a.figure(pose(walker), { palette: PALETTE, eyes: "dots", mouth: finale ? "smile" : "neutral", blink: t % 4 < 0.12 });
 
   const rung = bells.filter((bell) => bell.rung).length, size = 34;
   const count = finale ? "all eight" : `${rung} / ${BELLS}`;

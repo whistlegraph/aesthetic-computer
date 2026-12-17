@@ -52,7 +52,7 @@ import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { oskiePiece, oskiePad } from './pieces/oskie-panel.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
-import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
+import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
@@ -468,6 +468,7 @@ const garden = oskiePiece({
   url:new URL('./oskie/examples/bell-garden.oskie', import.meta.url), title:'Bell Garden',
   face:OSKIE_PANEL, sound:() => sfx, renderer:canvas.dataset.engine,
   send:data => room === STAGE && send({...data,in:room}),
+  writable:() => ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 8192,
   status:gardenStatus,
   safe:{left:.23,right:.62,top:.1,bottom:.78,scale:1.75},
 });
@@ -1955,6 +1956,7 @@ let freecam = { ...DRONE_HOME };
 let ghostOf = -1, watchOnly = false;
 let guestMode = 'orbit', guestViewAt = -Infinity;
 let guestPose = null, hopping = null, eyeZoom = 1;
+let mirroredScreen = null, focusSaid = null, focusAt = -Infinity;
 const liveSubject = m => m.seat >= 0 && !m.idle && snapshot?.players[m.seat]?.alive;
 // A missing roster is normal while opening or reconnecting. Never infer
 // permission to pilot a drone from the absence of a player or a handle.
@@ -2537,6 +2539,19 @@ const airBefore = (face, most) => {
     : origin => airFrom(origin, out, most);
   return Math.min(...[-0.3, 0, 0.3].map((k) => clear({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y + out.y * .12, z: face.z + out.z * 0.12 + side.z * face.w * k }))) + 0.12;
 };
+// A spectator can borrow the lens without ever acquiring a dock, keyboard,
+// pointer or gamepad. Fit the shared screen to this viewer's aspect ratio.
+function screenFor(who) {
+  const focus = members.find(m => m.seat === who && liveSubject(m))?.screenFocus;
+  const face = focus && faceOf(focus.id), scale = face && view.scale();
+  if (!scale) return null;
+  const clear = mirroredScreen?.id === focus.id && mirroredScreen.room === room
+    ? mirroredScreen.clear : airBefore(face,14);
+  const to = dockPose(face,scale,{clear});
+  if (!to) return null;
+  const eye = peek({...to},face,to.back,focus.peekX,focus.peekY);
+  return {id:focus.id,seat:who,room,clear,face,to,eye,t:1,zoom:focus.zoom};
+}
 function goIn(id, face) {
   const zoomFrom = dock?.eye.zoom || 1;
   const scale = view.scale(), at = view.aimOrigin(), f = view.aimForward();
@@ -2695,8 +2710,7 @@ function carry(elapsed, now, turned) {
     dock.peekX += ((looking ? gamepad.right : 0) - dock.peekX) * spring;
     dock.peekY += ((looking ? gamepad.fwd : 0) - dock.peekY) * spring;
     // Aim towards the edges of this face. Releasing the stick restores the square-on view.
-    dock.eye.yaw -= e * dock.peekX * Math.atan2(dock.face.w / 2, dock.to.back) * 180 / Math.PI;
-    dock.eye.pitch += e * dock.peekY * Math.atan2(dock.face.h / 2, dock.to.back) * 180 / Math.PI;
+    peek(dock.eye,dock.face,dock.to.back,e*dock.peekX,e*dock.peekY);
     if (dt) heard = rates(was, dock.eye, dt);
     if (seat < 0) {
       freecam = { ...freecam, x: dock.home.x + (dock.to.x - dock.home.x) * e, y: dock.home.y + (dock.to.y - dock.home.y) * e, z: dock.home.z + (dock.to.z - dock.home.z) * e, vx: 0, vy: 0, vz: 0 };
@@ -2836,7 +2850,7 @@ const send = (data) => {
   if (data.type === 'notepat-watch' || data.type === 'notepat-key' || data.type === 'input' || data.type === 'walk' || data.type === 'elevator' || data.type === 'panel') data = { ...data, in: room };
   if (
     ws?.readyState === WebSocket.OPEN &&
-    (ws.bufferedAmount < (data.type === 'input' ? 65536 : 32768) || data.type === 'notepat-watch' ||
+    (ws.bufferedAmount < (data.type === 'input' ? 65536 : 32768) || data.type === 'notepat-watch' || data.type === 'oskie-end' ||
       (data.type === 'notepat-key' && data.way === 'up') || (data.type === 'panel' && data.name === 'lift'))
   ) {
     ws.send(JSON.stringify(data));
@@ -2844,6 +2858,16 @@ const send = (data) => {
   }
   return false;
 };
+// The next animation frame may be minutes away when a tab goes to sleep.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (!gardenPanel.hidden) garden.pause();
+  if (focusSaid) {
+    send({type:'screen-focus',in:room,id:null});
+    focusSaid = null;
+    focusAt = -Infinity;
+  }
+});
 // 🧱 What this page has asked Aesel for, each with its one state from the press to the end (build-line.mjs): the view draws them as a line at the top of the screen, wherever you look. An asking that cannot be sent is put there too with its reason: no control here is ever simply dead.
 const builds = createBuilds({
   send,
@@ -2978,6 +3002,11 @@ if (raxDebug) window.raxSfx = sfx; // (?debug: the sounds, for a test to stop th
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (raxDebug) window.raxSound = () => soundsHere; // (?debug: is this the window that sounds)
 if (raxDebug) window.raxMouseSound = mouseSound; // (?debug: the mouse's sounds, for test/mouse-sound-browser.mjs)
+if (raxDebug) window.raxOskie = () => ({
+  draws:view.textures.stats().frame,
+  panel:gardenPanel.frame,
+  uploads:view.textures.sources().find(s=>s.name==='fn:pool-oskie:256')?.frames ?? 0,
+});
 if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
 if (query.has('debug'))
@@ -3011,7 +3040,8 @@ if (query.has('debug'))
     nadeDrawing: nadeGrip?.since != null,
     lockCursor: lockOn?.cursor || null,
     dock: dock ? { id: dock.id, pixel: screenInstances.get(room + '/' + dock.id.slice(7))?.program?.pixels?.slice(0, 3), t: dock.t, way: dock.way, cursor: dock.cursor, to: dock.to, hot: panels.hot ? { id: panels.hot.panel.id, x: panels.hot.x, y: panels.hot.y } : null } : null,
-    fov: (dock?.eye.zoom || 1) * focusZoom,
+    mirroredScreen: mirroredScreen && {id:mirroredScreen.id,seat:mirroredScreen.seat,eye:mirroredScreen.eye,zoom:mirroredScreen.zoom},
+    fov: mirroredScreen ? mirroredScreen.eye.zoom * mirroredScreen.zoom * eyeZoom : (dock?.eye.zoom || 1) * focusZoom,
     nearing: !!nearing,
     inside: (() => { const p = keyPanel(); return p ? { id: p.id, keys: [...pieceKeys.keys()], ink: p.pixels.reduce((sum, v, i) => (sum + v * ((i % 251) + 1)) % 1000003, 0) } : null; })(), // ⌨️ the piece that has the keyboard, the keys it holds, and a sum of its picture
     whirr: { ...whirr, gains: sfx.servos ? sfx.servos.map((s) => s.out.gain.value) : null }, // (the servos' rates asked for, and how loud each stands)
@@ -3741,7 +3771,7 @@ function connect(adopt = null) {
       return;
     }
     // 👥 Someone else's hand on a kiosk: its piece hears their pointer, numbered by their seat.
-    if (data.type === 'oskie-frame' || data.type === 'oskie-end') {
+    if (data.type === 'oskie-frame' || data.type === 'oskie-end' || data.type === 'oskie-demand') {
       if (room === STAGE && !gardenPanel.hidden && !document.hidden) garden.receive(data);
       return;
     }
@@ -3792,6 +3822,12 @@ function connect(adopt = null) {
     // 🛸 Whose device is out behind them here, and where (device.mjs): drawn off that body's arm by the view, hummed by drone-sfx. Not a drone: it is in no list a sight, a lock or a round reads.
     if (data.type === 'tv-zoom') {
       if (globalThis.liveSubjectSeat) liveZoom.update(data.list, performance.now());
+      return;
+    }
+    if (data.type === 'screen-focus') {
+      if (data.in !== room) return;
+      const active = new Map(data.list);
+      for (const m of members) m.screenFocus = active.get(m.seat);
       return;
     }
     if (data.type === 'devices') {
@@ -4365,7 +4401,7 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     bowlTransfer?.abort();
     setMissionBoard(null);
-    garden.receive({type:'oskie-end'});
+    garden.disconnected();
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
     if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; sentAway = true; return; } // (🚪 sent away by the keeper: no coming back on its own)
@@ -8170,13 +8206,13 @@ function step(now, xr) {
   if (!bowlGuest || globalThis.liveSubjectSeat) guestPose = hopping = null;
   if (!bowlGuest || globalThis.liveSubjectSeat) eyeZoom = 1;
   if (bowlGuest && locked()) document.exitPointerLock();
-  if (bowlGuest && (lockOn || dock)) selectTarget(null);
+  if (watchOnly && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
   let wristShot = null, zoomShot = null, groupShot = null;
-  if (globalThis.liveSubjectSeat) {
+  if (globalThis.liveSubjectSeat && !members.some(m => m.seat === ghostOf && m.screenFocus && liveSubject(m))) {
     const host = globalThis.station?.host;
     const onAir = bowlGuest && !globalThis.liveStandby;
     const active = onAir && host >= 0 && !deviceDownLeft(host, now) &&
@@ -8474,6 +8510,20 @@ function step(now, xr) {
       send(at ? { type: 'device', x: r(at.x), y: r(at.y), z: r(at.z), yaw: Math.round(at.yaw), pitch: Math.round(at.pitch) } : { type: 'device', out: false });
     }
   } else if (seat < 0) deviceSaid = '';
+  if (seat >= 0 && connected && !joining()) {
+    // Share only public room displays, never a private window or wrist.
+    const visible = player?.alive && dock?.way > 0 && sheetOpen && !document.hidden && !down && !replay && !xr &&
+      (bankPanels.includes(dock.face) || dock.face === towerDialPanel || yardPanels.includes(dock.face) || dock.id.startsWith('screen:'));
+    const id = visible ? dock.id : null;
+    if ((id || focusSaid) && (!id || now-focusAt >= 100)) {
+      const round = n => Math.round(n*32)/32;
+      const focus = id && {id,zoom:round(focusZoom),peekX:round(dock.peekX),peekY:round(dock.peekY)};
+      if (!focus || now-focusAt >= 500 || focusSaid?.id !== id || focusSaid.zoom !== focus.zoom ||
+          focusSaid.peekX !== focus.peekX || focusSaid.peekY !== focus.peekY) {
+        if (send({type:'screen-focus',in:room,id,...focus})) { focusSaid=focus; focusAt=now; }
+      }
+    }
+  } else focusSaid=null;
   const probe = connection.probe(
     performance.now(),
     ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048,
@@ -9155,15 +9205,24 @@ function step(now, xr) {
   const hideBank = miniature || !atPool();
   if (hideBank && !gardenPanel.hidden) gardenPanel.leave();
   poolPanel.hidden = gardenPanel.hidden = hideBank;
+  const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot ? ghostOf : -1;
+  mirroredScreen = watchOnly && connected && followedSeat >= 0 && !feedCamera && !globalThis.liveStandby &&
+    !replay && !xr && !held && !down && !miniature ? screenFor(followedSeat) : null;
+  if (mirroredScreen) {
+    // The broadcast eye reports this position back to the room.
+    const eye = mirroredScreen.eye;
+    ({yaw,pitch} = eye);
+    Object.assign(freecam,{x:eye.x,y:eye.y,z:eye.z,yaw,pitch});
+  }
   if (!hideBank && sheetOpen && !document.hidden && !down) {
     if (visitGarden && sheetShown && connected && snapshot && !joining() && !watchOnly && !held && !typing()) {
       selectTarget('panel:oskie-panel');
       if (dock?.face === gardenPanel) visitGarden = false;
     }
     const at = displayed || freecam;
-    const near = Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
-    garden.tick(now,near,keyPanel() === gardenPanel && padFocused,gardenPanel.pen,cartridgePad);
-  }
+    const near = mirroredScreen?.face === gardenPanel || Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
+    garden.tick(now,near,!watchOnly && keyPanel() === gardenPanel && padFocused,gardenPanel.pen,cartridgePad,watchOnly);
+  } else if (!hideBank) garden.pause();
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
@@ -9409,7 +9468,7 @@ function step(now, xr) {
     debug: !!scheme() && debugBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleEffect: seat < 0 ? smooth(droneIdleWeight) : 0,
-    camera: useMirror ? null : bowlGuest ? (eyeZoom === 1 ? spectatorShot : { ...spectatorShot, focalLength: spectatorShot.focalLength * eyeZoom }) : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: useMirror ? null : bowlGuest ? (eyeZoom === 1 ? spectatorShot : { ...spectatorShot, focalLength: spectatorShot.focalLength * eyeZoom }) : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? dockCamera(dock, seat < 0 ? droneRoll : 0) : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     mirrored: useMirror,
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),
@@ -9650,6 +9709,13 @@ function step(now, xr) {
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   };
+  if (mirroredScreen) {
+    scene.camera = dockCamera(mirroredScreen);
+    scene.nearZoom = mirroredScreen.zoom * eyeZoom;
+    scene.spectatorFocus = scene.camera.face;
+    scene.docked = true;
+    scene.focusObject = null;
+  }
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
   const watching = !scene.bare && guestControls();
   if (!window.raxSteam && !scene.bare && !scene.replaying && !film && !xr && !down &&

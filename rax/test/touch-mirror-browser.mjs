@@ -12,13 +12,15 @@ import { STAGE, PROTOCOL } from '../world.mjs';
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-touch-mirror-'));
 const app = createRaxServer({stateDir, prefix:'/rax', guests:true, oneRoom:true,
   listHandles:async()=>['jeffrey'], verifyIdentity:async handle=>({handle,sub:'test:'+handle})});
-let browser, other;
+let browser, other, focusTimer;
 try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   const host = '127.0.0.1:' + app.server.address().port;
-  browser = await chromium.launch({args:['--enable-unsafe-swiftshader']});
+  const channel = process.env.RAX_CHROME_CHANNEL || undefined;
+  browser = await chromium.launch({channel,args:['--enable-unsafe-swiftshader',
+    ...(channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [])]});
   const page = await browser.newPage({...devices['iPhone 13'],userAgent:'Aesthetic'});
   const errors = [];
   page.on('pageerror',e=>{ errors.push(e.message); console.error(e); });
@@ -57,10 +59,20 @@ try {
   assert.equal(state.zoomStage,undefined);
   assert.equal(state.mic,false);
   assert.deepEqual(state.buttons.map(b=>b.name),['play here']);
+  // The other device enters a game. The phone follows the lens and keeps
+  // its takeover button, without acquiring a second set of game controls.
+  const focus = () => other.send(JSON.stringify({type:'screen-focus',in:STAGE,
+    id:'panel:oskie-panel',zoom:1,peekX:0,peekY:0}));
+  focus();
+  focusTimer=setInterval(focus,500);
+  await game.waitForFunction(()=>raxDebug().mirroredScreen?.id==='panel:oskie-panel' &&
+    document.querySelector('#game').raxStats.screenFrame);
+  assert.ok(await game.evaluate(()=>!raxDebug().dock && !raxDebug().inside));
+  assert.deepEqual(await game.evaluate(()=>raxDebug().touchButtons.map(b=>b.name)),['play here']);
   await game.evaluate(()=>raxStatsPanel(false));
   await game.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions);
   await capture('mirror');
-  const [b] = state.buttons;
+  const [b] = await game.evaluate(()=>raxDebug().touchButtons);
   const x = b.x+b.w/2, y = b.y+b.h/2;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
@@ -69,13 +81,19 @@ try {
   assert.equal(await game.evaluate(()=>raxDebug().seat),-1);
   await page.touchscreen.tap(x,y);
   await ready();
+  clearInterval(focusTimer);
   await game.waitForFunction(()=>!document.body.classList.contains('body-mirror'));
+  assert.equal(await game.evaluate(()=>raxDebug().mirroredScreen),null);
   assert.equal(await game.evaluate(()=>raxDebug().seat),seat);
   assert.ok(await game.evaluate(()=>raxDebug().touchButtons.some(b=>b.name==='duck')));
   await capture('playing');
   const yaw = await game.evaluate(()=>raxDebug().yaw);
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:90,y:400}]});
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:290,y:400}]});
+  // Queue both points on the same CDP connection. Waiting on a slow
+  // software renderer between points turns a swipe into a hold.
+  await Promise.all([
+    cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:90,y:400}]}),
+    cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:290,y:400}]}),
+  ]);
   await game.waitForFunction(start=>Math.abs((raxDebug().yaw-start+540)%360-180)>60,yaw,{timeout:5000});
   assert.equal(await game.locator('#rax-touch-look').count(),0);
   await capture('looking');
@@ -83,6 +101,7 @@ try {
   assert.deepEqual(errors,[]);
   console.log('The iPhone mirror showed Play here and returned the same player with Jump and Duck.');
 } finally {
+  clearInterval(focusTimer);
   other?.terminate();
   await browser?.close();
   await app.close();

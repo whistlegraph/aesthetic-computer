@@ -1,6 +1,6 @@
 // Clock one local .oskie game from the room. The engine and game modules run
 // in the AC player's opaque sandbox. Only pixels and sound cues come back.
-import { FRAME_MS, HOLD_MS, packPicture, readPicture, soundCues } from '../oskie-stream.mjs';
+import { PREVIEW_FPS, WATCH_FPS, REFRESH_MS, HOLD_MS, pictureClock, packPicture, readPicture, soundCues } from '../oskie-stream.mjs';
 
 // Match the engine's gamepad() names and its up-positive Y convention.
 // View belongs to the host, including on a game that also reads Menu.
@@ -11,14 +11,27 @@ export function oskiePad({ LS, RS }, pressed) {
     leftX:LS[0], leftY:-LS[1], rightX:RS[0], rightY:-RS[1]};
 }
 
-export function oskiePiece({url, title, face, safe, sound, send, status, renderer}) {
-  const keys = new Set(), pendingButtons = new Set();
-  let cartridge, remote, sharing=false, last=-Infinity, queued=[];
-  let lastPicture, lastSent;
+export function oskiePiece({url, title, face, safe, sound, send, writable, status, renderer}) {
+  const keys = new Set(), pendingKeys = new Set(), pendingButtons = new Set();
+  const clock = pictureClock(), queued = [];
+  let cartridge, remote, sharing=false, lastPicture, lastSent, watching, watchedAt, grid, fps=PREVIEW_FPS;
+  function watch(rate, now) {
+    if (!send || (!rate && !watching) || (rate && now-watchedAt < (rate===watching ? 2000 : 130))) return;
+    if (send({type:'oskie-watch',fps:rate})) { watching=rate; watchedAt=now ?? performance.now(); }
+  }
+  function release() {
+    keys.clear();
+    pendingKeys.clear();
+    pendingButtons.clear();
+    if (session) session.last=session.next=session.press=null;
+    playing=false;
+  }
   function stop() {
     if (sharing) send({type:'oskie-end'});
     sharing=false;
-    last=-Infinity;
+    fps=PREVIEW_FPS;
+    grid=null;
+    clock.reset();
     lastPicture=null;
     queued.length=0;
   }
@@ -26,7 +39,7 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
     if (!remote) return;
     remote.drums?.destroy();
     remote=null;
-    keys.clear();
+    release();
     dirty=true;
   }
   let session, picture, dirty = true, playing = false;
@@ -57,8 +70,7 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
 
   function close() {
     stop();
-    keys.clear();
-    playing = false;
+    release();
     failures = retryAt = 0;
     dirty = true;
     if (!session) return;
@@ -68,8 +80,18 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
     session.drums?.destroy();
     session = picture = null;
   }
-  function fail(s, error) {
+  function fail(s, error, fromSandbox=false) {
     if (session !== s) return;
+    // A few engine games also use DOM APIs. Retry them in the original
+    // opaque frame if the worker cannot produce their first picture.
+    if (fromSandbox && s.engineWorker && !picture && s.bundle) {
+      clearTimeout(s.timer);
+      s.port?.close();
+      s.frame?.remove();
+      const retry = session = {document:true,bundle:s.bundle,sources:s.sources};
+      open(retry).catch(error => fail(retry,error));
+      return;
+    }
     console.warn('Oskie panel:', error);
     const attempt = failures + 1, active = playing;
     close();
@@ -94,12 +116,19 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
       if (kind === 'tone' && Number.isFinite(value) && Number.isFinite(amount))
         mix.voice(Math.max(20,Math.min(20000,value)), Math.max(.01,Math.min(2,amount)),
           {type:'sine', volume:.06, place:face});
-      if (kind === 'drum' && s.createDrums && typeof value === 'string') {
+      if (kind === 'drum' && typeof value === 'string') {
+        // The first network picture can already contain a note.
+        if (!s.createDrums) {
+          if (s.startingCues?.length < 8) s.startingCues.push([kind,value,amount,pan]);
+          continue;
+        }
         if (!s.drums) {
           s.drums = s.createDrums({context:mix.audio, destination:mix.positionedOutput(face), spatial:false});
-          void s.drums.unlock();
+          s.unlocked = s.drums.unlock().catch(() => false);
         }
-        s.drums.drum(value,amount,pan);
+        void s.unlocked.then(ok => {
+          if (ok && (s===remote || (s===session && playing && !remote))) s.drums.drum(value,amount,pan);
+        });
       }
     }
   }
@@ -119,15 +148,38 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
   }
 
   function loadDrums(s) {
+    const start=performance.now();
+    s.startingCues=[];
     void loadModule('../oskie/engine/oskiewar-sfx.mjs').then(m => {
-      if (session === s || remote === s) s.createDrums = m.createOskiewarSfx;
+      if (session !== s && remote !== s) return;
+      s.createDrums=m.createOskiewarSfx;
+      if (s.startingCues.length && performance.now()-start < REFRESH_MS) play(s,s.startingCues);
+      s.startingCues=null;
     }).catch(error => console.warn('Oskie drums:', error));
+  }
+  // Only one step can be in flight. A slow cartridge may skip a draw,
+  // but it can immediately pick up the newest request when it finishes.
+  function step(s, {now,pointer,pad}) {
+    const elapsed = !picture ? 1000/60 : s.last == null ? 0 : Math.min(100, Math.max(0,now-s.last));
+    const ticks = (s.remainder || 0) + elapsed * .06;
+    const steps = Math.round(ticks);
+    s.remainder = ticks - steps;
+    s.last = playing ? now : null;
+    s.sentAt = now;
+    s.pending = true;
+    s.next = null;
+    for (const code of keys) pendingKeys.add(code);
+    // Nearest-tick scheduling keeps alternating 16.6/16.7 ms frames even.
+    // Paint can interpolate the last two states on faster displays.
+    s.port.postMessage({type:'step', elapsed, steps, alpha:s.remainder+.5, keys:[...pendingKeys],
+      pointer:s.press || pointer, pad:pad ? {...pad,down:[...pendingButtons]} : null});
+    if (steps) { pendingButtons.clear(); pendingKeys.clear(); s.press=null; }
   }
   async function open(s) {
     // The cartridge, engine and frame start in sequence. Each completed
     // stage gives the next one its own timeout on a slow connection.
     watchStartup(s);
-    let bundle = cartridge;
+    let bundle = s.bundle || cartridge;
     if (!bundle) {
       const [{validateGame}, response] = await Promise.all([
         loadModule('../oskie/format.mjs'),
@@ -138,26 +190,18 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
     }
     if (session !== s) return;
     watchStartup(s);
-    let sandbox, engineSources;
-    if (bundle.manifest.runtime === 'ac-game-1') {
-      sandbox = (await loadModule('./oskie-worker.mjs')).workerDocument;
-    } else {
+    const {workerDocument} = await loadModule('./oskie-worker.mjs');
+    let sandbox = workerDocument, engineSources;
+    if (bundle.manifest.runtime !== 'ac-game-1') {
       loadDrums(s);
       const engine = await loadModule('../oskie/engine-runtime.mjs');
-      sandbox = nonce => {
-        const html = engine.engineSandboxDocument(nonce);
-        if (renderer !== 'webgpu') return html;
-        // The installed player gates WebGPU and direct-to-display effects
-        // together. A stone needs its offscreen path so text, backdrop and
-        // triangles reach the same pixel buffer. Adapt only the known host
-        // template, before any cartridge data enters the sandbox.
-        const effects = 'const requestedFx=game.files';
-        const gate = '!panel && (event.data.renderer';
-        if (!html.includes(effects) || !html.includes(gate)) return html;
-        return html.replace(effects, 'const requestedFx=!panel && game.files')
-          .replace(gate, '(event.data.renderer');
-      };
-      engineSources = await engine.loadEngineSources(bundle.manifest,{panel:true});
+      engineSources = s.sources || await engine.loadEngineSources(bundle.manifest,{panel:true});
+      s.engineWorker = !s.document && typeof Worker === 'function';
+      if (s.engineWorker) {
+        s.bundle=bundle; s.sources=engineSources;
+        const {createPanelScene} = await loadModule('./oskie-scene.mjs');
+        sandbox = nonce => workerDocument(nonce,engine.engineSource(createPanelScene));
+      } else sandbox = engine.engineSandboxDocument;
     }
     if (session !== s) return;
     watchStartup(s);
@@ -165,7 +209,7 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
     s.port = port1;
     port1.onmessage = ({data}) => {
       if (session !== s) return;
-      if (data?.type === 'error') return fail(s,data.error);
+      if (data?.type === 'error') return fail(s,data.error,true);
       if (data?.type === 'ready') {
         s.ready = true;
         clearTimeout(s.timer);
@@ -175,27 +219,32 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
       if (!(data.pixels instanceof Uint8ClampedArray) || data.pixels.length !== width*height*4)
         return fail(s,'Unexpected frame size');
       picture = data.pixels;
+      s.bundle = s.sources = null;
       failures = retryAt = 0;
       dirty = true;
       if (!playing || remote) return;
+      const stamp=s.sentAt;
+      if (s.next) step(s,s.next);
       const cues = soundCues(data.sounds);
-      if (cues.length) {
-        play(s,cues);
-        queued.push(...cues.slice(0,8-queued.length));
+      if (cues.length) play(s,cues);
+      if (!send || (writable && !writable())) {
+        queued.length=0;
+        return;
       }
-      const now = performance.now();
-      if (send && now-last >= FRAME_MS) {
-        last=now;
-        const packed=packPicture(picture);
+      if (fps && cues.length) queued.push(...cues.slice(0,8-queued.length));
+      if (clock.ready(stamp,fps)) {
+        const now = performance.now();
+        const packed=packPicture(picture,grid,face.span);
+        clock.sent(stamp,fps,packed.length+64+queued.length*60);
         // A still image needs only occasional refreshes for late arrivals.
-        if (packed!==lastPicture || queued.length || now-lastSent>600) {
+        if (packed!==lastPicture || queued.length || now-lastSent>=REFRESH_MS || !fps) {
           if (send({type:'oskie-frame',picture:packed,sounds:queued})) {
             sharing=true;
             lastSent=now;
             lastPicture=packed;
           }
         }
-        queued=[];
+        queued.length=0;
       }
     };
     const frame = s.frame = document.createElement('iframe');
@@ -225,38 +274,56 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
       return game.manifest.title;
     },
     receive(data) {
+      if (data.type==='oskie-demand') {
+        if (sharing && [0,PREVIEW_FPS,WATCH_FPS].includes(data.fps)) {
+          fps=data.fps;
+          grid=data.indexed && fps===WATCH_FPS ? grid || new Uint16Array(width*height) : null;
+          if (!fps) queued.length=0;
+        }
+        return;
+      }
       if (data.type==='oskie-end') return endRemote();
-      const viewer=remote || {pixels:new Uint8ClampedArray(width*height*4)};
-      if (!readPicture(data.picture,viewer.pixels)) return;
+      if (!readPicture(data.picture)) return;
+      const viewer=remote || {};
       if (!remote) {
         stop();
-        playing=false;
-        keys.clear();
+        release();
         remote=viewer;
         loadDrums(viewer);
       }
-      viewer.until=performance.now()+HOLD_MS;
+      // Two evenly spaced packets can land between the same pair of draws.
+      // Keep one extra picture for that case. Collapse a burst immediately.
+      const at=performance.now(), previous=viewer.picture;
+      viewer.early=watching===WATCH_FPS && dirty && previous && at-previous.at>1 ? previous : null;
+      viewer.picture={text:data.picture,at};
+      viewer.until=at+HOLD_MS;
       dirty=true;
       if (data.sounds?.length) play(viewer,soundCues(data.sounds));
     },
     act({event}) {
-      if (event.is('keyboard:down')) keys.add(event.code);
+      if (remote) return;
+      if (event.is('keyboard:down')) {
+        keys.add(event.code);
+        pendingKeys.add(event.code);
+      }
       if (event.is('keyboard:up')) keys.delete(event.code);
     },
-    tick(now, near, focused, pen, pad) {
+    tick(now, near, focused, pen, pad, passive=false) {
+      if (passive) focused=false;
+      watch(near || focused ? WATCH_FPS : PREVIEW_FPS,now);
       // Keep short presses between cartridge frames, including while a step is in flight.
       if (!focused || !pad || remote) pendingButtons.clear();
       else for (const name of pad.down) pendingButtons.add(name);
       if (remote && performance.now()<remote.until) return;
       endRemote();
-      if (!focused) keys.clear();
+      if (!focused) { keys.clear(); pendingKeys.clear(); }
       const active = pen.x>=0 && pen.y>=0 && pen.x<width && pen.y<height && (!face.contains || face.contains(pen.x,pen.y));
-      const down = pen.down && active;
+      const down = !passive && pen.down && active;
       if (!playing && (focused || down)) retryAt = 0;
+      if (playing && !focused && !down) stop();
       playing = focused || down;
-      if (!playing && last!==-Infinity) stop();
       if (!near && !playing) failures = retryAt = 0;
-      if (!session && (near || playing) && now >= retryAt) {
+      if (!session && ((!passive && near) || playing) && now >= retryAt) {
         const s = session = {};
         dirty = true;
         open(s).catch(error => fail(s,error));
@@ -268,22 +335,25 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
       }
       // Show one opening frame on approach. When left alone the stone keeps
       // its last picture without running another simulation or render loop.
-      if (!playing) s.last = null;
-      if (s.pending || (!playing && picture) || (s.last != null && now-s.last < 32)) return;
-      // The engine latches the panel's aspect ratio on its first sim tick.
-      const elapsed = !picture ? 1000/60 : s.last == null ? 0 : Math.min(100,now-s.last);
-      s.last = playing ? now : null;
-      s.sentAt = now;
-      s.pending = true;
-      s.port.postMessage({type:'step', elapsed, keys:[...keys],
-        pointer:{active,down,x:pen.x*1080/height,y:pen.y*1080/height},
-        pad:focused && pad ? {...pad, down:[...pendingButtons]} : null});
-      pendingButtons.clear();
+      if (!playing) {
+        s.last = s.next = s.press = null;
+        if (s.pending || picture) return;
+      }
+      const pointer={active,down,x:pen.x*1080/height,y:pen.y*1080/height};
+      if (down) s.press=pointer;
+      const request={now,pointer,pad:focused && pad};
+      if (s.pending) s.next=request;
+      else step(s,request);
     },
     paint({screen,wipe,ink,write,plot}) {
       if (!dirty) return false;
       dirty = false;
-      if (remote || picture) screen.pixels.set(remote?.pixels || picture);
+      if (remote) {
+        // After two frame intervals the older picture is already obsolete.
+        dirty=!!remote.early && performance.now()-remote.early.at < 2000/WATCH_FPS;
+        readPicture((dirty ? remote.early : remote.picture).text,screen.pixels);
+        remote.early=null;
+      } else if (picture) screen.pixels.set(picture);
       else {
         wipe('#102635');
         ink('#ffda61');
@@ -291,6 +361,8 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
       }
       trim(ink,plot);
     },
-    leave() { pendingButtons.clear(); endRemote(); close(); cartridge=null; },
+    disconnected() { watching=watchedAt=undefined; endRemote(); stop(); },
+    pause() { watch(0); release(); endRemote(); stop(); },
+    leave() { watch(0); watching=watchedAt=undefined; endRemote(); close(); cartridge=null; },
   };
 }

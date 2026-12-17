@@ -5,6 +5,8 @@ import { ENEMIES } from './enemies.mjs';
 import { DEVICE_FRESH_MS } from './net.mjs';
 import { EYE_RADIUS } from './spectator-models.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
+import { OSKIE_PANEL, POOL_PANEL } from './bowl-walk.mjs';
+import { dockPose, peek } from './dock.mjs';
 
 // 🛫 The idle flyover
 // A drone nobody is flying takes itself on a tour and comes round again. The
@@ -229,8 +231,9 @@ export const sharedZoom = z => Math.round(guestZoom(z)*16)/16;
 // A shot has one physical lens. Its largest magnification sets the size
 // for everyone who sees, paints or hits it, independent of roster order.
 export function* guestLenses(guests, playerAt, seconds, half, offline) {
-  const views = new Map();
+  const views = new Map(), screens = new Map();
   for (const m of guests) {
+    if (m.seat >= 0 && m.screenFocus && !m.idle) screens.set(m.seat,m.screenFocus);
     if (!m.guestView || m.seat >= 0 || m.handle) continue;
     const key = guestEyeKey(m.guestView);
     if (offline?.has(key)) continue;
@@ -239,7 +242,11 @@ export function* guestLenses(guests, playerAt, seconds, half, offline) {
   }
   for (const [key, {mode,subject,zoom}] of views) {
     const body = playerAt(subject);
-    const {x,y,z,yaw,pitch} = guestShot(mode,body?.alive ? body : null,seconds,half,subject);
+    const focus = mode !== 'overview' && body?.alive && screens.get(subject);
+    const face = focus?.id === 'panel:oskie-panel' ? OSKIE_PANEL : focus?.id === 'panel:pool-panel' ? POOL_PANEL : null;
+    const pose = face && dockPose(face,{sx:1,sy:1});
+    const {x,y,z,yaw,pitch} = pose ? peek(pose,face,pose.back,focus.peekX,focus.peekY)
+      : guestShot(mode,body?.alive ? body : null,seconds,half,subject);
     yield {key,x,y,z,yaw,pitch,r:EYE_RADIUS*Math.sqrt(guestZoom(zoom))};
   }
 }

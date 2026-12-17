@@ -25,9 +25,11 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const host = '127.0.0.1:' + app.server.address().port;
+  const channel = process.env.RAX_CHROME_CHANNEL;
   browser = await chromium.launch({
-    channel: existsSync('/Applications/Google Chrome.app') || existsSync('/usr/bin/google-chrome') ? 'chrome' : undefined,
-    args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader'],
+    channel: channel || (existsSync('/Applications/Google Chrome.app') || existsSync('/usr/bin/google-chrome') ? 'chrome' : undefined),
+    args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
+      ...(channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [])],
   });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const errors = [];

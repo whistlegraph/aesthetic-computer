@@ -5,8 +5,9 @@ import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { starterEngineGame } from '../../system/public/oskie/format.mjs';
+import { gardenPlayer, probeGarden } from './oskie-probe.mjs';
 
-const app = createRaxServer({guests:true,listHandles:async()=>[]});
+const app = createRaxServer(gardenPlayer);
 let browser;
 try {
   await app.ready;
@@ -37,10 +38,15 @@ try {
       };
     }
   });
-  await page.goto(base+'/~bell-garden?debug&film');
+  await page.addInitScript(probeGarden);
+  await page.goto(base+'/~bell-garden?debug');
   await page.waitForFunction(()=>window.raxDebug?.().dock?.t===1 && raxDebug().inside?.id==='oskie-panel');
   assert.equal(await page.evaluate(()=>document.querySelector('#game').dataset.engine),'webgpu');
+  await page.waitForFunction(()=>window.gamePixels?.[(180*256+128)*4+2]<150);
+  assert.ok(page.workers().some(worker=>worker.url().startsWith('blob:null/')));
   const game = starterEngineGame();
+  // A DOM cartridge takes the frame renderer, even when a worker can draw the garden.
+  game.files['game.mjs'].text = "document.body.dataset.wheel='yes';\n"+game.files['game.mjs'].text;
   // A standalone screen effect must not redirect the panel to a display-only canvas.
   game.files['screen-effect.txt'] = {type:'text/plain',text:'sonar'};
   await page.evaluate(game=>{
@@ -48,18 +54,18 @@ try {
     dataTransfer.items.add(new File([JSON.stringify(game)],'wheel.oskie'));
     window.dispatchEvent(new DragEvent('drop',{dataTransfer}));
   },game);
-  const frame = await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached',timeout:12000});
-  const wheel = await frame.contentFrame();
-  assert.ok(wheel, 'The game should stay open when WebGL2 is unavailable');
-  await wheel.waitForFunction(()=>{
-    const ctx = document.querySelector('canvas')?.getContext('2d');
-    if (!window.usedWebGPU || !ctx || ctx.getImageData(128,10,1,1).data[2] !== 49) return false;
+  await page.waitForFunction(()=>{
+    if (window.gamePixels?.[(10*256+128)*4+2] !== 49) return false;
     // The checkerboard is 3D geometry. A working 2D backdrop alone is insufficient.
-    const pixels = ctx.getImageData(0,128,256,128).data;
+    const pixels = gamePixels.subarray(128*256*4);
     for (let i=0; i<pixels.length; i+=4)
       if (pixels[i+1] === 85 && pixels[i+2] === 90) return true;
     return false;
-  },null,{polling:100,timeout:10000});
+  },null,{polling:100,timeout:35000});
+  const frame = await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached',timeout:12000});
+  const wheel = await frame.contentFrame();
+  assert.ok(wheel, 'The game should stay open when WebGL2 is unavailable');
+  assert.ok(await wheel.evaluate(()=>window.usedWebGPU && document.body.dataset.wheel==='yes'));
   await page.keyboard.down('ArrowRight');
   await wheel.waitForFunction(()=>window.__oskiewarKeys.has('ArrowRight'),null,{polling:100});
   await page.keyboard.up('ArrowRight');

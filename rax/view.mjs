@@ -1123,7 +1123,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let tileMesh, returnStones;
   const stoneScreens = new Map([
     ['pool-panel', {face:'dial', hz:20}],
-    ['oskie-panel', {face:'oskie', hz:30}],
+    // Check every draw. The panel's frame number suppresses unchanged uploads.
+    ['oskie-panel', {face:'oskie', hz:Infinity}],
   ]);
   for (const stone of stoneScreens.values()) {
     const name = 'pool-' + stone.face;
@@ -4434,7 +4435,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     steamBounds = guestHopY = null;
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
-    const readingDisplay = wristOpen || !!(docked && !xr && !bare);
+    const readingDisplay = wristOpen || !!(docked && !xr && (!bare || (watchOnly && camera?.face)));
     // Each paper pixel is repeated on HiDPI screens. Let the compositor
     // repeat it instead of running the lens shader once per device pixel.
     const usePaperGrid = blueprint && !grid && !stats && !host.mapRaster;
@@ -8640,7 +8641,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const padTag = seats && tv?.raxPadTags?.[side];
       if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
       if (worldPosition) label.push(...placeSpans(worldPosition, AXIS, THEME.dim, H > W && !seats));
-      const hint = !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to ' + exitTarget : 'hold [START] to ' + exitTarget) : docked ? '{esc} leave screen' : '{esc} to ' + exitTarget, THEME.dim);
+      const hint = !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to ' + exitTarget : 'hold [START] to ' + exitTarget) : docked && !watchOnly ? '{esc} leave screen' : '{esc} to ' + exitTarget, THEME.dim);
       for (const span of hint) if (span.badge === 'START') span.progress = startProgress;
       const hintW = smallSpanWidth(hint, unit);
       const wide = spanWidthOf(label, unit);
@@ -12556,6 +12557,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(speakerCones[16], x+rise*up[0], y+rise*up[1], z+rise*up[2], yaw, pitch, 2.45*scale);
       }
       if (stone) {
+        // Give the screen being read first use of the next upload budget.
+        textures.hint(stone.key, camera?.face?.id === p.id ? 0 : Math.hypot(p.x-eye.x,p.y-eye.y,p.z-eye.z) / zoom);
         if (stone.mesh && textures.resolve(stone.key) >= 0) draw(stone.mesh,0,0,0);
         if (scenery) scenery.panels.push({id:p.id,x:p.x,y:p.y,z:p.z,cols:p.cols});
       } else if (!p.texturedFace) {

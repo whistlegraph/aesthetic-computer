@@ -23,6 +23,19 @@ export function dockPose(face, scale, { margin = 0.08, clear = Infinity } = {}) 
   return { x: face.x - through[0] * back, y: face.y - through[1] * back, z: face.z - through[2] * back, yaw: (((face.yaw || 0) % 360) + 360) % 360, pitch: -(face.pitch || 0) || 0, zoom: Math.min(16, Math.max(0.5, zoom)), back };
 }
 
+// Lean towards an edge in units of half a screen. The owner, passive
+// viewers and the physical guest lens all use the same angles.
+export function peek(eye, face, back, x, y) {
+  eye.yaw -= x * Math.atan2(face.w / 2, back) * 180 / Math.PI;
+  eye.pitch += y * Math.atan2(face.h / 2, back) * 180 / Math.PI;
+  return eye;
+}
+
+export function dockCamera({eye,face,to,t}, roll=0) {
+  const {id,x,y,z,yaw,pitch,w,h,fw,fh}=face;
+  return {...eye,face:{id,x,y,z,yaw,pitch,w,h,fw,fh},back:to.back,dockZoom:to.zoom,flat:smooth(t),roll};
+}
+
 // 🚁 Where a drone hovers to look a thing over. A face is seen from its front,
 // a little further back than going in stands; a build (`box`, its whole box)
 // from the side the drone is already on, back by about its size and a little
