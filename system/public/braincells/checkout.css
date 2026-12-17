@@ -27,17 +27,18 @@ main {
   box-shadow: var(--shadow-component-outer);
 }
 .brain { display: block; margin: auto; image-rendering: pixelated; }
-h1, button, .button, #pack-label, #account { font-family: Processing, system-ui, sans-serif; }
+h1, button, .button, #pack-label, #login label, #account { font-family: Processing, system-ui, sans-serif; }
 h1 { font-size: clamp(1.35rem, 6vw, 1.65rem); line-height: 1.2; margin: 14px 0; text-align: center; }
 #account { color: var(--link-color); text-align: center; overflow-wrap: anywhere; }
 p { margin: 12px 0; }
-#pack-label, select { display: block; width: 100%; }
-select, button, .button {
+#pack-label, #login label, select, input { display: block; width: 100%; }
+#login label + button, #code-label { margin-top: 12px; }
+select, input, button, .button {
   min-height: 56px;
   padding: 10px 14px;
   font-size: 1rem;
 }
-select {
+select, input {
   box-shadow: var(--ac-field-shadow);
   margin-top: 4px;
   font-family: system-ui, sans-serif;

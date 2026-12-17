@@ -39,6 +39,7 @@ function show(next) {
   showPack();
   $('lede').hidden = true;
   $('signin').hidden = true;
+  $('login').hidden = true;
   showAccount(intent.handle);
   $('recipient').hidden = false;
   $('return').hidden = !fromApp;
@@ -131,15 +132,41 @@ async function showBuyer() {
   buyer = await signedIn();
   const handle = buyer && await handleFor(buyer.sub);
   if (buyer) buyer.handle = handle;
-  // Signed out, or no handle yet: locked. Nothing to pick, nothing to read.
-  const locked = !handle;
-  for (const id of ['lede','pack-label','price','connect']) $(id).hidden = locked;
-  $('signin').hidden = !locked;
-  $('signin').textContent = buyer ? 'Get a handle' : 'Sign in';
-  $('quantity').textContent = 'Braincells';
+  // Anyone can read the offer. Paying needs a handle: signed out, sign in here
+  // with an emailed code; signed in without a handle, go get one.
+  for (const id of ['lede','pack-label','price']) $(id).hidden = false;
+  $('connect').hidden = !handle;
+  $('login').hidden = Boolean(buyer);
+  $('signin').hidden = !buyer || Boolean(handle);
   showAccount(handle);
   $('usd').hidden = true;
-  if (!locked) showPack();
+  showPack();
+}
+// ── Email-code sign-in, in place ─────────────────────────────────────────────
+let loginEmail = '';
+$('send').onclick = () => action(async () => {
+  try { loginEmail = await (await otpDoor()).sendCode($('email').value); }
+  catch (error) { throw signInError(error); }
+  $('code-label').hidden = $('verify').hidden = false;
+  $('send').textContent = 'Send a new code';
+  $('send').classList.add('secondary');
+  say(`Code sent to ${loginEmail}.`);
+  $('code').focus();
+});
+$('verify').onclick = () => action(async () => {
+  try { await (await otpDoor()).verify(loginEmail, $('code').value); }
+  catch (error) { throw signInError(error); }
+  say('');
+  await showBuyer();
+});
+$('email').onkeydown = event => { if (event.key === 'Enter') $('send').click(); };
+$('code').onkeydown = event => { if (event.key === 'Enter') $('verify').click(); };
+// The sign-in module speaks in lowercase fragments; a tenant fault is one no
+// retyping fixes, so it points at the full sign-in instead.
+function signInError(error) {
+  const text = error.hint || error.message || 'sign-in failed';
+  const sentence = text[0].toUpperCase() + text.slice(1) + '.';
+  return new Error(error.tenant ? `${sentence} Sign in at aesthetic.computer, then reload this page.` : sentence);
 }
 // ── Wallet and payment ───────────────────────────────────────────────────────
 async function useWallet() {
@@ -151,7 +178,7 @@ async function useWallet() {
   if (!account || account.network?.type !== 'mainnet') throw new Error('Select a Tezos mainnet wallet.');
   return account;
 }
-const controls = ['usd','connect','pay','check','pack','again'];
+const controls = ['usd','connect','pay','check','pack','again','email','send','code','verify'];
 async function action(work) {
   if (busy) return;
   busy = true;

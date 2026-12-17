@@ -16,7 +16,13 @@
   <p id="account" hidden>For <span class="ac-handle"><span>@</span><span id="account-name"></span></span></p>
   <label id="pack-label" hidden>Amount <select id="pack" aria-label="Amount"></select></label>
   <p id="price"></p>
-  <a id="signin" class="button" hidden href="https://aesthetic.computer/">Sign in</a>
+  <div id="login" hidden>
+    <label>Email <input id="email" type="email" autocomplete="email" spellcheck="false"></label>
+    <button id="send">Email me a sign-in code</button>
+    <label id="code-label" hidden>Code <input id="code" inputmode="numeric" autocomplete="one-time-code"></label>
+    <button id="verify" hidden>Sign in</button>
+  </div>
+  <a id="signin" class="button" hidden href="https://aesthetic.computer/handle">Get a handle</a>
   <p id="wallet" hidden></p>
   <button id="usd" hidden>Pay $5 USD with Stripe</button>
   <button id="connect" hidden>Connect Tezos wallet</button>
