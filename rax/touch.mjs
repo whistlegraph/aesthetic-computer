@@ -7,8 +7,9 @@ const buttons = {
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
   play: [],
 };
-export function playButtons({ body, skate, held, face, docked, extended }) {
+export function playButtons({ body, skate, held, face, docked, extended, mirror }) {
   const action = (name, color, act) => ({ name, color, act });
+  if (mirror) return [{ ...action('play here', 0x90ef9c, 'play-here'), label: 'Play here' }];
   if (docked) return [
     action('back', 0xff9078, 'leave'),
     action(extended ? '1x' : '2x', 0x8be2ff, 'zoom'),
@@ -47,7 +48,8 @@ export function touchButtons(mode, width, height, { context = [], inset = 0 } = 
   const caps = [...buttons[mode], ...context];
   const play = mode === 'play', large = play && Math.min(width, height) >= 600;
   const gap = large ? 12 : play ? 9 : 6, margin = large ? 20 : 10;
-  const w = Math.min(large ? 80 : play ? 66 : 62,
+  const wide = caps.length === 1 && caps[0].label;
+  const w = Math.min(wide ? (large ? 176 : 148) : large ? 80 : play ? 66 : 62,
     Math.floor((width - 2 * margin + gap) / Math.max(1, caps.length)) - gap);
   const h = large ? 54 : play ? 46 : 36;
   return caps.map((b, i) => ({

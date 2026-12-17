@@ -4162,7 +4162,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    tvMode = false, guestLogin = null, titleInput = null, guestHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
+    tvMode = false, guestLogin = null, titleInput = null, guestHint = null, mirrorHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
@@ -8591,7 +8591,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       x: nameInset, y: H/2 - portraitY - 25*hud.unit, w: 28*hud.unit, h: 33*hud.unit,
     });
     // Both rows start at the portrait. Fit Aesel after the longer of the two.
-    const showMic = !bare && (micToggle !== null || micLevel !== null);
+    const showMic = !bare && (!mirrored || micToggle) && (micToggle !== null || micLevel !== null);
     const micAction = micToggle ? 'stop' : micHint ? 'retry' : 'start';
     const micKey = input === 'touch' ? 'tap to ' : '{M} ';
     const micStatus = micHint || (micMode === 'cloud' ? 'cloud' : micMode === 'local' ? 'Aesel' : '');
@@ -9123,7 +9123,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     triggerAt = triggerBox;
     let zoomStage;
-    if ((zoomClicked || Math.abs(nearZoom - 1) > .01 || rangeView) && !bare && !radial && !xr && !deckIn) {
+    if (!mirrored && (zoomClicked || Math.abs(nearZoom - 1) > .01 || rangeView) && !bare && !radial && !xr && !deckIn) {
       const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
       // More resolution near the wrist, where motion is measured in inches.
       const lift = wheelDevice ?? deviceOut;
@@ -9223,8 +9223,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             continue;
           }
           // Keep the art on the HUD grid even when a safe inset lands between pixels.
-          const fit = Math.min(w / 22, h / 16), u = Math.floor(fit) || fit;
-          const left = Math.round(x + (w - 20 * u) / 2) + sink;
+          const labelWidth = b.label ? smallWidth(b.label) + 4 : 0;
+          const fit = Math.min(w / (22 + labelWidth), h / 16), u = Math.floor(fit) || fit;
+          const left = Math.round(x + (w - (20 + labelWidth) * u) / 2) + sink;
           const upper = Math.round(top - (h - 14 * u) / 2) - sink;
           const cap = (dx, z, color) => {
             rect(x + dx + u, top - h - dx, z, w - 2*u, h, color);
@@ -9233,6 +9234,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           cap(unit, 0.000004, INK);
           cap(sink, 0.000003, fill);
           rect(x + sink + 2*u, top - sink - u, 0.000002, w - 4*u, u, PAPER);
+          if (b.label) small(b.label, left + (22 + labelWidth/2)*u, upper - 3*u, 0.000001, u, INK);
           for (const run of sprite) {
             rect(left + run.x*u, upper - (run.y+1)*u, 0.000001, run.w*u, u, run.color);
           }
@@ -12266,16 +12268,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawObjectLabels?.(blocked);
       drawWorldNames?.(blocked);
     }
-    if (guestHint && !bare && !blueprint && !replaying) {
+    const watchHint = mirrorHint || guestHint;
+    if (watchHint && !bare && !blueprint && !replaying) {
       const u = hud.unit, y = -H / 2 + hud.safeY + 28 * u;
-      const key = [guestHint, padLayout, u, y].join('/');
+      const key = [watchHint, padLayout, u, y].join('/');
       if (guestHintMesh?.key !== key) {
-        const spans = hintSpans(guestHint, 0xffdf45);
+        const spans = hintSpans(watchHint, 0xffdf45);
         guestHintMesh = { key, mesh: model(({ rect, small, text }) => {
           drawSpans({ rect: flip(rect), text, small }, spans, 0, y, u, { tiny: true, shadow: INK });
         }) };
       }
-      hudOverlay('guest-view', guestHintMesh.mesh, W, H, false, { avoid: nameBounds });
+      hudOverlay(mirrorHint ? 'mirror-view' : 'guest-view', guestHintMesh.mesh, W, H, false, { avoid: nameBounds });
     }
     const hostSeat = liveCamera && !xr && !replaying && roomKey === STAGE ? speaker : -1;
     const markAlpha = streamMark(hostSeat, hostSeat >= 0 ? players[hostSeat] : null, frameAt ?? now);

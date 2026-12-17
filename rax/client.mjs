@@ -1599,12 +1599,13 @@ lookLine.hidden = true;
 lookLine.setAttribute('aria-hidden', 'true');
 document.body.append(lookLine);
 // Use the touch HUD before the first gesture on a phone.
-touch.active = !!window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia?.('(any-pointer: fine)').matches;
+const touchDefault = iphoneDisplay || (COARSE && !window.matchMedia?.('(any-pointer: fine)').matches);
+touch.active = touchDefault;
 // 🎥 On a phone the body is seen from behind to begin with (2026-12-01, @jeffrey: "default to a 3rd person view"): a tap order is easier to follow with the body in the picture. A pinch brings the camera in, all the way to the eye.
 if (touch.active && touch.scheme === 'tap') third = true;
 // 🎮 Which hands were last on it, kept across a reload (2026-11-29, @jeffrey: "when rax restarts it doesn't remember I'm a controller user … when we do the live update"). A browser hides a pad from a page until a button is pressed on it after the page loads, so a reload showed the keys' controls and the mouse's pointer until then. 'pad' or 'keys'.
 const keptHands = () => { try { return localStorage.getItem('rax-hands'); } catch { return null; } };
-let padRemembered = keptHands() === 'pad';
+let padRemembered = !touchDefault && keptHands() === 'pad';
 const keepHands = (hands) => { padRemembered = hands === 'pad'; try { if (keptHands() !== hands) localStorage.setItem('rax-hands', hands); } catch {} };
 let pointerSource = padRemembered ? 'pad' : touch.active ? 'touch' : 'mouse';
 if (padRemembered) touch.active = false;
@@ -3504,11 +3505,6 @@ function connect(adopt = null) {
       if (returning) {
         chooseThird(false);
         takeoverAt = performance.now();
-        document.body.animate([
-          { filter: 'sepia(.8) saturate(2) hue-rotate(145deg)' },
-          { filter: 'sepia(.65) saturate(2) hue-rotate(265deg)', offset: .42 },
-          { filter: 'none' },
-        ], { duration: 620, easing: 'ease-out' });
       }
       bodyRequest = null;
       launchingDrone = false;
@@ -4608,11 +4604,11 @@ let seatControlPending = false, lastSeatReport = -Infinity;
 // A second tab mirrors the same eyes. Only deliberate play in that
 // focused tab asks the server for control. Hover never hands it over.
 function watchingOwnBody() {
-  return room===STAGE && seat<0 && selfMember?.canTakeBody && !selfMember.drone &&
-    !ff1Player && !film && !inHeadset && !held && ownBodySeat()>=0;
+  return seat < 0 && selfMember?.canTakeBody && !film && !inHeadset && !held && ownBodySeat() >= 0;
 }
 function playHere() {
-  if (watchingOwnBody() && sheetOpen && document.hasFocus() && !typing() && !radial.open &&
+  if (room === STAGE && !ff1Player && watchingOwnBody() && !selfMember.drone &&
+      sheetOpen && document.hasFocus() && !typing() && !radial.open &&
       !dock && !down && !away && bodyRequest!==ws) takeBody();
 }
 function noteSeatControl() {
@@ -4621,6 +4617,10 @@ function noteSeatControl() {
 for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointermove', 'touchmove', 'wheel'])
   window.addEventListener(type, e => {
     if (e.isTrusted && (type !== 'pointermove' || e.movementX || e.movementY)) noteSeatControl();
+    // The explicit handoff button waits for release and honors pointercancel.
+    if (type === 'pointerdown' && e.target === canvas && watchingOwnBody() &&
+        (view.micHit(e.offsetX, e.offsetY) ||
+         touch.buttonAt(shownButtons(), e.offsetX, e.offsetY)?.act === 'play-here')) return;
     if (e.isTrusted && ((type==='pointerdown' && e.target===canvas && e.button===0) ||
         (type==='keydown' && !e.repeat && !e.metaKey && !e.ctrlKey &&
          ['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)))) playHere();
@@ -4804,6 +4804,7 @@ const activeTouchMode = () => touch.active && (touchMode() || (freeCursor ? 'pla
 const showMouseLookShortcut = () => false; // (no 'click to look' button: the sight is double-clicked to lock in, 2026-12-03, @jeffrey: "the whole click to look on bottom right we can disable now")
 function playCaps() {
   if (pointerSource !== 'touch' || !sheetOpen || guestInBowl() || down || radial.open || deckOut() || fixedCamera() || inHeadset) return [];
+  if (watchingOwnBody() && !dock) return playButtons({ mirror:true });
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
   return playButtons({ body, skate: skating(), held: body && holding(), face: aimedDisplay(),
@@ -4859,6 +4860,8 @@ function touchButton(button, isDown) {
   if (!button || button.mouseLook) return; // Mouse capture belongs to the canvas click.
   if (typeof button.act === 'string') {
     if (isDown || !playCaps().some(b => b.act === button.act)) return;
+    // A touch in the app's iframe need not have keyboard focus.
+    if (button.act === 'play-here' && !away && !document.hidden) takeBody();
     if (button.act === 'leave') comeOut();
     if (button.act === 'zoom') dock.extended = !dock.extended;
     if (button.act === 'focus') pressLock();
@@ -7192,7 +7195,7 @@ function step(now, xr) {
   const pads = playerPads(connectedPads);
   // 🎮 A pad remembered from before the reload (rax-hands) counts only while one may still show itself: a browser hides a pad until it is pressed. With none there after PAD_MEMORY_MS the keys' words are shown, and a pad pressed later takes them back (2026-12-05, @jeffrey: "the hold start to prompt if controller isnt connect shouldnt be there").
   if (pads.length) padSeenAt = now;
-  else if (pointerSource === 'pad' && !ff1Player && now - (padSeenAt ?? 0) > PAD_MEMORY_MS) useControls('mouse');
+  else if (pointerSource === 'pad' && !ff1Player && now - (padSeenAt ?? 0) > PAD_MEMORY_MS) useControls(touchDefault ? 'touch' : 'mouse');
   // A controller should just work: if it's touched while the game is in the
   // background, ask the rig to bring the game to the front.
   if (!document.hasFocus() && window.raxRig?.claimFocus && now - claimedAt > 1000) {
@@ -9121,6 +9124,9 @@ function step(now, xr) {
     titleInput,
     guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,
+    mirrorHint: ownMirror >= 0 && useMirror && !typing() && !radial.open && !deckOut() && !dock &&
+      (pointerSource === 'touch' ? 'Playing on another screen' :
+       pointerSource === 'pad' ? 'Mirroring · hold [Y] to play here' : 'Mirroring · {Q} to play here'),
     controller: controller.id,
     padLayout: controller.layout,
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
@@ -9344,7 +9350,8 @@ function step(now, xr) {
   };
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
   const watching = !scene.bare && !!scene.guestHint;
-  const label = !scene.bare && guestLabels[watching ? 'watch' : scene.guestLogin] || playLabel;
+  const label = !scene.bare && (scene.mirrorHint ? 'Rax is playing on another screen. Tap Play here, press Q or hold Y to take control.' :
+    guestLabels[watching ? 'watch' : scene.guestLogin]) || playLabel;
   if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
   tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror, watching);
   view.render(scene);

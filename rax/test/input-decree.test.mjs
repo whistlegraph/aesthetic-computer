@@ -222,6 +222,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   }
   const names = state => playButtons(state).map(b => b.name);
   assert.deepEqual(names({body:false}), []);
+  assert.deepEqual(names({mirror:true}), ['play here']);
   assert.deepEqual(names({body:true,held:true}), ['jump','duck','drop']);
   assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus']);
   assert.deepEqual(names({body:true,docked:true,skate:true}), ['back','2x']);
@@ -229,7 +230,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
 });
 
 test('each play action has its own pixel drawing inside the button', () => {
-  const states = [{body:true,held:true}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
+  const states = [{mirror:true}, {body:true,held:true}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
   const names = new Set(states.flatMap(playButtons).map(b => b.name));
   assert.deepEqual(new Set(touchArt.keys()), names);
   assert.equal(new Set([...touchArt.values()].map(runs => JSON.stringify(runs))).size, names.size);

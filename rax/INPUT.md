@@ -388,6 +388,8 @@ Use the shorter viewport edge after rotation or split view. Below 600 CSS pixels
 Buttons measure 66 by 46 pixels with a 10 pixel margin. The iPad layout uses 80 by 54 pixels and a 20 pixel margin.
 Keep the row above the home indicator and inside the right safe area. Anchor the primary action under the right thumb.
 
+If another screen controls your player in the bowl, tap **Play here** to take control. Keep the colors unchanged. Hide the zoom bar and the microphone start hint while you watch.
+
 Leave the rest of the view free to steer or add a second finger.
 
 On foot, tap the pal in the air to jump. Hold the down arrow to duck and release it to stand.
