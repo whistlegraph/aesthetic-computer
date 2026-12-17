@@ -942,8 +942,12 @@ Hosted, the client says `rax:sheet:hello` when its script has run and
 the mouse already free, or a tap on the rax label at the top left (the
 system's label on every AC piece, SCREEN.md). The host answers with
 `{ type: "rax:sheet", open }` as the paper moves. Back in the browser closes
-the world too; the open world is one history entry at `/rax/`. Standalone,
-the rax label goes to the homepage.
+the world too; the open world is one history entry at `/rax/`.
+
+On rax.ac, Escape or the rax label opens `/prompt` over the live room.
+The embedded Prompt paints once while transparent, then pauses until opened.
+Rax handles sign-in and returns to `/prompt`. Run
+`node rax/test/prompt-account-browser.mjs` to check both paths in Chrome.
 
 ## Origin and debug regions
 

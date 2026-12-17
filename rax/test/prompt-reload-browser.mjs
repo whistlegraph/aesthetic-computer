@@ -46,8 +46,17 @@ try {
   // Back and Forward still move between the two.
   await page.keyboard.press('Escape');
   await up();
-  await page.goBack();
+  // The browser can report the game's intentional unlock just before Back.
+  // A denied recapture must not turn that old event into a second Escape.
+  await page.evaluate(() => {
+    document.getElementById('game').requestPointerLock = async () => {};
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null });
+    document.dispatchEvent(new Event('pointerlockchange'));
+    history.back();
+  });
   await down();
+  await page.waitForTimeout(160); // Past the 100 ms pointer unlock check.
+  assert.equal(new URL(page.url()).pathname, '/');
   await page.goForward();
   await up();
   assert.deepEqual(errors, []);

@@ -12,6 +12,8 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
+    if (url.origin === 'https://aesthetic.computer' && url.pathname === '/prompt:noglaze')
+      return route.fulfill({contentType:'text/html', body:'<title>Prompt</title>'});
     assert.equal(url.origin, origin);
     const path = url.pathname;
     if (path === '/seed') return route.fulfill({contentType:'text/html', body:'<title>Entry fixture</title>'});
@@ -30,7 +32,11 @@ try {
       }};
     `});
     const html = path === '/' || path === '/~origin';
-    const file = html ? 'index.html' : path === '/gamepad.mjs' ? '../system/public/aesthetic.computer/lib/gamepad.mjs' : path.slice(1);
+    const file = html ? 'index.html'
+      : path.startsWith('/ac/lib/') ? '../system/public/aesthetic.computer' + path.slice(3)
+      : ['/gamepad.mjs', '/pmove.mjs'].includes(path) ? '../system/public/aesthetic.computer/lib' + path
+      : path.startsWith('/system/public/') || path.startsWith('/xbox/live/') ? '..' + path
+      : path.slice(1);
     if (!html && !file.endsWith('.mjs')) return route.abort();
     let source = await readFile(new URL(file, root), 'utf8');
     if (path === '/pair-desk.mjs') source += '\nwindow.initialEntry = location.pathname + location.search + location.hash;';
@@ -56,17 +62,26 @@ try {
   }
   const chrome = await page.context().newCDPSession(page);
   const ua = await page.evaluate(() => navigator.userAgent);
-  for (const [agent, path, expected] of [
-    [ua, '/', false],
-    [ua + ' RaxFF1/1', '/', true],
-    [ua + ' RaxFF1/1', '/~origin', true],
-    [ua + ' RaxFF1/1', '/?console=0', false],
+  for (const [agent, path, expected, warm] of [
+    [ua, '/', false, true],
+    [ua + ' RaxFF1/1', '/', true, false],
+    [ua + ' RaxFF1/1', '/~origin', true, false],
+    [ua + ' RaxFF1/1', '/?console=0', false, true],
+    [ua, '/?film', false, false],
+    [ua, '/?console=1', false, false],
   ]) {
     await chrome.send('Network.setUserAgentOverride', {userAgent:agent});
     await page.goto(origin + path);
     await page.waitForFunction(() => window.result);
     assert.equal(await page.evaluate(() => window.result.ff1Player), expected, path);
+    const prompt = page.locator('iframe[name=rax-prompt]');
+    if (warm) await prompt.waitFor({state:'attached'});
+    assert.equal(await prompt.count(), Number(warm), path);
   }
+  await page.addInitScript(() => { window.raxSteam = true; });
+  await page.goto(origin + '/');
+  await page.waitForFunction(() => window.result);
+  assert.equal(await page.locator('iframe[name=rax-prompt]').count(), 0, 'Steam owns its menu');
   assert.deepEqual(errors, []);
   console.log('FF1 layout and entry flags survive anonymous and successful auth callbacks.');
 } finally { await browser.close(); }

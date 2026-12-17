@@ -5360,8 +5360,10 @@ let mouseTakenAt = -1e9;
 // ⎋ A browser says how to let the mouse go when it takes it; the Mac app does
 // not, so the first hold there shows it for a few seconds.
 const appHoldsMouse = /\bAestheticMac\b/.test(navigator.userAgent);
+let unlockCheck;
 
 document.addEventListener('pointerlockchange', () => {
+  clearTimeout(unlockCheck);
   releaseInput({ keepKeys: locked() });
   if (gibShop.open) return;
   // The sheet can request capture before the server tells us we are a guest.
@@ -5385,11 +5387,13 @@ document.addEventListener('pointerlockchange', () => {
     if (pagePointerOn) positionPagePointer();
   }
   // Browsers can reserve Escape for pointer unlock without delivering a key.
+  // Opening Prompt also releases the lock. That event isn't another Escape.
+  if (!sheetOpen) return;
   // Capture the screen before the focus delay: the camera may already
   // be back in the world by the time the timer runs.
   const screenAtUnlock = dock;
   // Ignore intentional unlocks for text entry, a tab switch, XR or an outage.
-  setTimeout(() => {
+  unlockCheck = setTimeout(() => {
     if (sheetOpen && ws?.readyState === WebSocket.OPEN && !locked() && !freeCursor && !typing() && !radial.open && !inHeadset &&
         !down && document.hasFocus() && !document.hidden && dock === screenAtUnlock) {
       if (!leaveScreen()) leave();
@@ -9632,6 +9636,7 @@ function tendWristWarning(now) {
   sfx.radarBeep(r.at, close, !!(seat >= 0 && player?.phones)); // 🎧 (deeper in headphones)
 }
 function changeSheet(open, live = false) {
+  if (sheetOpen !== open) clearTimeout(unlockCheck);
   const opening = !sheetOpen && open;
   // A warm return keeps the player's view. Cold entry has its own flight.
   if (hosted && ((sheetOpen && !open && live) || (opening && blueprint))) {
@@ -9751,8 +9756,9 @@ if (hosted) {
   connect();
   if (window === top && !query.has('film') && !secondPlayer && !consoleMode &&
       ['aesthetic.computer','rax.ac'].includes(location.hostname)) {
-    // Load the real Prompt during the approach. It pauses after boot.
-    setTimeout(paper.warm, 350);
+    // Reuse the early frame or start it here if the page did not.
+    if (location.hostname === 'rax.ac') paper.warm();
+    else setTimeout(paper.warm, 350);
   }
   // Keep the detected controls on direct entry and reload. A desktop click
   // captures the mouse. Wake audio even if a HUD action consumes that click.

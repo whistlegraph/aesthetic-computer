@@ -44,7 +44,7 @@ let auth0;
 async function client() {
   if (!auth0) {
     await import('./auth0.js');
-    auth0 = new window.auth0.Auth0Client({
+    auth0 ||= new window.auth0.Auth0Client({
       domain: 'https://hi.aesthetic.computer',
       clientId: CLIENT_ID,
       cacheLocation: 'localstorage',
@@ -132,13 +132,45 @@ export function askAccount(needs = 'account', mode = 'signup') {
   if (needs === 'account' && typeof h?.acLOGIN === 'function') return void h.acLOGIN(mode);
   // On rax.ac the sign-in is this page's own.
   if (needs === 'account' && OWN) {
-    return void client().then((auth) => auth.loginWithRedirect(mode === 'signup' ? { authorizationParams: { screen_hint: 'signup' } } : {}));
+    try {
+      if (location.pathname === '/prompt') sessionStorage.setItem(BACK, location.pathname + location.search + location.hash);
+      else sessionStorage.removeItem(BACK); // A previous prompt login may have been cancelled.
+    } catch {}
+    return client().then((auth) => auth.loginWithRedirect(mode === 'signup' ? { authorizationParams: { screen_hint: 'signup' } } : {}));
   }
   const to = needs === 'account' ? (mode === 'login' ? 'https://aesthetic.computer/hi' : 'https://aesthetic.computer/?signup') : 'https://aesthetic.computer/prompt';
   try {
     (window.top || window).location.href = to;
   } catch {
     location.href = to;
+  }
+}
+
+// Only the top-level Rax page owns this login. Reply on the requesting
+// document's port so a navigation cannot deliver a token to its successor.
+export async function promptAccount(action, port, subject) {
+  if (location.origin !== 'https://rax.ac' || window !== top || secondPlayer || window.raxSteam) return;
+  let reply = null;
+  try {
+    if (action === 'login' || action === 'signup') return await askAccount('account', action);
+    if (action === 'logout') {
+      const auth = await client();
+      try { localStorage.removeItem('session-aesthetic'); } catch {}
+      return await auth.logout({ logoutParams: { returnTo: location.origin } });
+    }
+    if (action !== 'session' || !accountExpected()) return;
+    const token = await accountToken();
+    if (!token) return;
+    const user = window.acTOKEN ? window.acUSER : await (window.auth0Client || auth0)?.getUser();
+    if (typeof user?.sub !== 'string' || !user.sub) return;
+    // The prompt only needs the subject for its normal handle lookup. Fetch
+    // a fresh access token on demand, and never switch accounts under it.
+    if (subject === undefined) reply = { sub: user.sub, email_verified: user.email_verified };
+    else if (subject === user.sub) reply = token;
+  } catch {
+    if (action !== 'session') console.warn('Rax sign-in is unavailable.');
+  } finally {
+    if (port) { port.postMessage(reply); port.close(); }
   }
 }
 

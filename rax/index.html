@@ -169,5 +169,15 @@
   } catch {}
 </script>
 <script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pitch-string.mjs":"./tape-strings.mjs","/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/gamepad.mjs":"./gamepad.mjs","/system/public/aesthetic.computer/lib/drone-controls.mjs":"./drone-controls.mjs","/system/public/aesthetic.computer/lib/note-colors.mjs":"./note-colors.mjs"}}</script>
+<script type="module">
+  const q = new URLSearchParams(location.search);
+  const consoleMode = q.has('console') ? q.get('console') !== '0' : window.raxConsole || /\bRaxFF1\//.test(navigator.userAgent);
+  if (location.origin === 'https://rax.ac' && window === top && !q.has('film') && !window.raxSteam && !consoleMode) {
+    const [{ preparePrompt }, { defaultPixelDensity, savedPixelDensity }] = await Promise.all([
+      import('./prompt-layer.mjs'), import('./ac/lib/pixel-density.mjs')
+    ]);
+    preparePrompt(() => savedPixelDensity() ?? defaultPixelDensity());
+  }
+</script>
 <script type="module" src="./client.mjs"></script>
 </html>

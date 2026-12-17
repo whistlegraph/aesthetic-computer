@@ -1570,10 +1570,17 @@ processEarlyKidlispQueue();
 // noauth mode should skip all authentication (for embedded iframes like kidlisp.com editor)
 let sandboxed = (window.origin === "null" && !window.acVSCODE) || localStorageBlocked || sessionStorageBlocked || window.acPACK_MODE || window.acSPIDER || window.acNOAUTH;
 
+// Rax owns the top-level sign-in. Chrome partitions this frame's storage
+// from both that page and a direct visit to aesthetic.computer.
+const raxPrompt = window.origin === "https://aesthetic.computer" &&
+  window !== parent && parent === top && window.name === "rax-prompt" &&
+  /^https:\/\/rax\.ac\//.test(document.referrer) && /^\/prompt(?::noglaze)?$/.test(location.pathname) &&
+  !window.acNOAUTH && !window.acSPIDER && !window.acPACK_MODE && !previewOrIcon;
+
 // 🚀 Fast-path for anonymous users: check localStorage before loading Auth0
 // Auth0 SPA SDK stores auth state with keys starting with "@@auth0spajs@@"
 let likelyLoggedIn = false;
-if (!sandboxed && !localStorageBlocked) {
+if (!raxPrompt && !sandboxed && !localStorageBlocked) {
   try {
     // Check if Auth0 has any cached auth state
     for (let i = 0; i < localStorage.length; i++) {
@@ -1602,11 +1609,43 @@ const SOCIAL_CONNECTIONS = [
 
 // If noauth mode OR no Auth0 cache found, skip auth entirely
 const authQuery = parseQuery(location.search);
-const skipAuth = window.acNOAUTH || (!likelyLoggedIn && !sandboxed && authQuery.code === undefined && authQuery.state === undefined);
+const skipAuth = raxPrompt || window.acNOAUTH || (!likelyLoggedIn && !sandboxed && authQuery.code === undefined && authQuery.state === undefined);
 
 // Login must survive a failed or expired saved session, including early returns
 // from the restore flow below. Install it before attempting authentication.
-if (!sandboxed && !window.acNOAUTH) {
+if (raxPrompt) {
+  const host = "https://rax.ac";
+  const ask = (action) => parent.postMessage({ type: "rax:prompt", action }, host);
+  window.acRaxPrompt = true;
+  window.acLOGIN = (mode) => ask(mode === "signup" ? "signup" : "login");
+  window.acLOGOUT = () => ask("logout");
+  // Each reply goes to this document's port, never the window message bus.
+  const request = (subject) => new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    const finish = value => { clearTimeout(timer); port1.close(); resolve(value); };
+    const timer = setTimeout(() => finish(null), 15000);
+    port1.onmessage = e => finish(e.data);
+    parent.postMessage({ type: "rax:prompt", action: "session", value: subject }, host, [port2]);
+  });
+  const start = user => window.acDISK_SEND({ type: "session:started", content: { user } });
+  // A slow refresh or an older game must not block typing. Prompt already
+  // updates its buttons when a signed-in session arrives after boot.
+  let guest = setTimeout(() => { guest = null; start(null); }, 350);
+  request().then(user => {
+    clearTimeout(guest);
+    if (!user?.sub) {
+      if (guest !== null) start(null);
+      return;
+    }
+    const { sub } = user;
+    window.acUSER = user;
+    window.auth0Client = {
+      getUser: async () => user,
+      getTokenSilently: () => request(sub),
+    };
+    start(user);
+  });
+} else if (!sandboxed && !window.acNOAUTH) {
   // The hosted Universal Login redirect: the fallback door, and the only one
   // where the in-page email-code door can't run (embedded, or a tenant fault).
   const redirectLogin = async (mode) => {
@@ -1685,13 +1724,13 @@ if (!sandboxed && !window.acNOAUTH) {
   };
 }
 
-if (skipAuth && !sandboxed && !window.acNOAUTH) {
+if (!raxPrompt && skipAuth && !sandboxed && !window.acNOAUTH) {
   window.acLOGOUT = () => {
     console.log("⚠️ Not logged in, nothing to log out from.");
   };
 }
 
-if (skipAuth && !sandboxed) {
+if (!raxPrompt && skipAuth && !sandboxed) {
   if (window === window.top) console.log("🚀 Fast boot: no auth cache found, skipping Auth0");
   bootLog("skipping auth (anonymous user)");
   window.acDISK_SEND({
@@ -2175,6 +2214,7 @@ if (!sandboxed && !skipAuth) {
 let heldPieceLoad = null, heldPieceLoadTimer = null;
 function receive(event) {
   // console.log("🌟 Event:", event);
+  if (raxPrompt && ["setSession", "clearSession"].includes(event.data?.type)) return;
   if (event.data?.type === "aesthetic-parent:focused") {
     window.acSEND?.({ type: "aesthetic-parent:focused" });
     return;

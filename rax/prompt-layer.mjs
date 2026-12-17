@@ -10,7 +10,16 @@
 // only input inside that isolated menu can select an action.
 export const exitTarget = globalThis.raxSteam === true ? 'menu' : 'prompt';
 
-export function promptLayer({resume,cover,enter,grid,toggleChart,independentDensity = false,density = () => undefined,setDensity = () => {}}) {
+// Start the cross-site frame while the world modules are loading. The game
+// takes over this same frame, including a grid measured before it arrived.
+let pageLayer;
+export function preparePrompt(density) {
+  if (pageLayer || exitTarget === 'menu') return;
+  pageLayer = createLayer({ density });
+  pageLayer.warm();
+}
+
+export function promptLayer(options) {
   if (exitTarget === 'menu') {
     return {
       show() { window.dispatchEvent(new Event('rax:menu')); },
@@ -18,21 +27,42 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
       warm() {}, chart() {}, retune() {},
     };
   }
+  pageLayer ??= createLayer(options);
+  return pageLayer.attach(options);
+}
+
+function createLayer(game) {
+  const density = () => game.density?.();
+  // The frame can ask about the session before the world has loaded.
+  const account = async (...args) => {
+    if (location.origin !== 'https://rax.ac') return;
+    const { promptAccount } = await import('./account.mjs');
+    return promptAccount(...args);
+  };
   const origin = /^(localhost|127\.0\.0\.1|aesthetic\.computer)$/.test(location.hostname)
     ? location.origin : 'https://aesthetic.computer';
-  let frame, open = false, piece = false, previous, chartBox = null, paperGrid;
-  const send = () => frame?.contentWindow?.postMessage({type:'rax:paper',open,chart:true,density:density()},origin);
+  let frame, open = false, ready = false, piece = false, previous, chartBox = null, paperGrid;
+  const send = () => {
+    // A closed paper pauses its own loop. Let it paint once before pausing.
+    if (ready) frame.contentWindow?.postMessage({type:'rax:paper',open,chart:true,density:density()},origin);
+  };
   const laidHere = g => !Number.isFinite(g.density) || Math.abs(g.density - density()) < 1e-3; // (an older prompt says no density: take its grid as before)
-  const sendChart = () => frame?.contentWindow?.postMessage({type:'rax:paper:chart',box:chartBox},origin);
-  const update = () => {
-    frame.style.opacity = piece ? '1' : '.76';
-    // Keep the paused Prompt sized to the viewport. display:none gives
-    // it a 1 × 1 grid, moving the HUD when the paper goes away.
-    frame.style.visibility = open ? 'visible' : 'hidden';
+  const sendChart = () => {
+    if (ready && open) frame.contentWindow?.postMessage({type:'rax:paper:chart',box:chartBox},origin);
+  };
+  const display = () => {
+    // Chrome throttles animation frames in a hidden cross-site iframe.
+    // Warm it transparent and inert, then hide it at its full size once ready.
+    frame.style.opacity = !open ? '0' : piece ? '1' : '.76';
+    frame.style.visibility = open || !ready ? 'visible' : 'hidden';
+    frame.style.pointerEvents = open ? 'auto' : 'none';
     frame.inert = !open;
+  };
+  const update = () => {
+    display();
     send();
     if (open) frame.contentWindow?.focus();
-    cover(open && piece);
+    game.cover?.(open && piece);
   };
   const warm = () => {
     if (frame) return;
@@ -40,8 +70,7 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
     frame.title = 'Prompt';
     frame.name = 'rax-prompt';
     frame.dataset.raxWindow = 'prompt-overlay';
-    frame.style.visibility = 'hidden';
-    frame.inert = true;
+    display();
     const at = density();
     // The moving world already fills the screen. Skip the second full-screen
     // composite and texture upload while the paper is over play.
@@ -52,26 +81,36 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
   function close(room) {
     open = false;
     if (!piece) turnPaper(frame, false);
-    if (independentDensity) grid(null);
+    if (game.independentDensity) game.grid(null);
     update();
-    resume(room);
+    game.resume(room);
   }
   // The hidden Prompt pauses its frame loop. Retain its pixel size on
   // resize until it wakes up and reports the new measured paper edges.
   window.addEventListener('resize',()=>{
-    if (!open && paperGrid && !independentDensity) grid({...paperGrid, width:undefined, height:undefined});
+    if (!open && paperGrid && !game.independentDensity) game.grid?.({...paperGrid, width:undefined, height:undefined});
   });
   window.addEventListener('message',e=>{
-    if (!frame || e.source!==frame.contentWindow || e.origin!==origin || e.data?.type!=='rax:prompt') return;
+    if (!frame || e.source!==frame.contentWindow || e.origin!==origin) return;
+    // Older embedded prompts already ask their host to log in.
+    if (e.data?.type === 'login' && open) return account('login');
+    if (e.data?.type!=='rax:prompt') return;
     const {action,value}=e.data;
-    if (action==='density' && (value === null || value > 0)) { setDensity(value); send(); }
+    if (action === 'session' && e.ports?.[0]) return account(action, e.ports[0], value);
+    if (open && ['login','signup','logout'].includes(action)) return account(action);
+    if (action==='density' && (value === null || value > 0)) { game.setDensity?.(value); send(); }
     if ((action==='ready' || action==='grid') && value?.pixel > 0 && value.width > 1 && value.height > 1 && laidHere(value)) {
       paperGrid = value;
       // A direct app window lays its own grid while the preloaded prompt sleeps: at the same density (the prompt follows this page's, above), so only the pixels' alignment is its own.
-      if (open || !independentDensity) grid(value);
+      if (open || !game.independentDensity) game.grid?.(value);
     }
-    if (action==='toggle-chart' && open && !piece) toggleChart();
-    if (action==='ready') { send(); if (open) { sendChart(); frame.contentWindow.focus(); } }
+    if (action==='toggle-chart' && open && !piece) game.toggleChart();
+    if (action==='ready') {
+      ready = true;
+      display();
+      send();
+      if (open) { sendChart(); frame.contentWindow.focus(); }
+    }
     if (action==='piece') { piece=!!value; update(); }
     if (action==='show' && open) {
       if (history.state?.raxPrompt) history.replaceState(previous.state,'',previous.href);
@@ -90,16 +129,17 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
       history.pushState({raxPrompt:true},'', '/prompt' + location.search); // (the address keeps its words, ?console=ff1 among them, for a reload: restore)
     }
     open = true;
-    if (independentDensity && paperGrid) grid(paperGrid);
-    enter();
+    if (game.independentDensity && paperGrid) game.grid(paperGrid);
+    game.enter();
     update();
+    sendChart();
     if (!piece) turnPaper(frame, true);
   }
   // This page's density changed (a pad's View and d-pad, ⌘±): stand alone at it until the prompt has been laid at it too.
   function retune() {
     if (!frame) return;
     paperGrid = null;
-    grid(null);
+    game.grid(null);
     send();
   }
   // 🔁 Loaded at /prompt (a reload with the prompt up, or Forward to it): the
@@ -113,7 +153,13 @@ export function promptLayer({resume,cover,enter,grid,toggleChart,independentDens
     show(false);
     return true;
   }
-  return {warm,show,retune,restore,chart(box) { chartBox = box; sendChart(); }};
+  function attach(options) {
+    game = options;
+    if (paperGrid && !game.independentDensity && laidHere(paperGrid)) game.grid(paperGrid);
+    send();
+    return {warm,show,retune,restore,chart(box) { chartBox = box; sendChart(); }};
+  }
+  return {warm,attach};
 }
 
 // Warm paper follows the same lower-right crease in either hosting direction.
