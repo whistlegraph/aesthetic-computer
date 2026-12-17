@@ -1,6 +1,9 @@
 // Delay only ball packets by default. RAX_TEST_RTT=200 adds 100 ms on
 // both directions of the socket, including movement input and pings.
 // Add RAX_TEST_SPIKE=1 to shoot before the new ping has been measured.
+// RAX_RTC=1 with RAX_TEST_DROP_KICK=1 loses the first datagram. Set it
+// to all to force the ordered echo to win despite later motion packets.
+// RAX_TEST_OBSERVER=1 adds a second page without a local kick preview.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -10,22 +13,18 @@ import { SERVE } from '../bowl-soccer.mjs';
 import { BALL } from '../ball.mjs';
 
 const movementRTC = process.env.RAX_RTC === '1';
-const dropKick = process.env.RAX_TEST_DROP_KICK === '1';
+const dropKick = process.env.RAX_TEST_DROP_KICK;
 const roundTrip = Number(process.env.RAX_TEST_RTT) || 0;
 const spike = process.env.RAX_TEST_SPIKE === '1';
-const app = createRaxServer({guests:true, movementRTC, listHandles:async()=>['tester'],
+const app = createRaxServer({guests:true, movementRTC, listHandles:async()=>['tester','watcher'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
+const errors = [];
 let browser;
-try {
-  await app.ready;
-  app.server.listen(0,'127.0.0.1');
-  await once(app.server,'listening');
-  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
-    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+
+async function join(handle) {
   const page = await browser.newPage({viewport:{width:384,height:240}});
-  const errors = [];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.addInitScript(()=>{ window.acTOKEN='tester'; });
+  await page.addInitScript(name=>{ window.acTOKEN=name; },handle);
   await page.route('**/view.mjs*', async route => {
     const source = new URL(route.request().url());
     if (source.searchParams.has('original')) return route.continue();
@@ -52,27 +51,63 @@ try {
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player);
   if (movementRTC) await page.waitForFunction(()=>raxMovement().open);
   await page.mouse.click(192,120);
+  return page;
+}
+
+try {
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
+    args:[...(process.platform==='linux'?['--enable-gpu','--use-angle=gl']:[]),'--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  const page = await join('tester');
+  const observer = process.env.RAX_TEST_OBSERVER==='1' && await join('watcher');
+  const tabs = observer ? [page,observer] : [page];
   const seat = await page.evaluate(()=>raxDebug().seat);
   const {match,clients,bowlBall:game} = app.rooms.get(STAGE);
   match.now = () => Date.UTC(2026,11,13);
   const player = match.seats[seat].player;
   Object.assign(player,{x:0,z:0,y:CFG.eyeHeight,vx:0,vy:0,vz:0,skyEntry:false,onGround:true});
+  if (observer) {
+    const other = await observer.evaluate(()=>raxDebug().seat);
+    assert.notEqual(other,seat);
+    Object.assign(match.seats[other].player,{x:7,z:3,y:CFG.eyeHeight,vx:0,vy:0,vz:0,skyEntry:false,onGround:true});
+  }
   assert.ok(game.open({x:-10.2,y:CFG.eyeHeight,z:SERVE.z,alive:true}));
   for (let i=0;i<4*HZ;i++) game.step();
   Object.assign(game.ball,{x:0,y:BALL.r,z:1.65,vx:0,vy:0,vz:0});
   await page.waitForFunction(()=>window.shown?.z===1.65 && Math.abs(raxDebug().player.z)<.1);
+  if (observer) await observer.waitForFunction(()=>window.shown?.z===1.65);
   const delay = roundTrip ? roundTrip/2 : 200;
-  let echo, fast=0;
+  let echo, fast=0, repeats=0, flights=0, longest=0;
   for (const socket of clients.keys()) {
     if (socket.movementPeer) {
+      let kickTick;
       const peer=socket.movementPeer, sendDatagram=peer.send.bind(peer);
-      peer.send = text => {
-        if (JSON.parse(text).ball?.panels?.cue === 'kick') {
+      peer.send = (text,reserve) => {
+        if (typeof text !== 'string') return sendDatagram(text,reserve); // packed poses
+        const packet = JSON.parse(text);
+        if (packet.ball?.panels?.cue === 'kick') {
           fast++;
+          kickTick = packet.ball.tick;
           assert.ok(Buffer.byteLength(text) <= 1200);
-          if (dropKick) return;
+          if (dropKick==='1' || dropKick==='all') return;
         }
-        return sendDatagram(text);
+        if (packet.flight) {
+          assert.equal(reserve,2048);
+          longest = Math.max(longest,Buffer.byteLength(text));
+          assert.ok(longest <= 512);
+          assert.equal(packet.flight.panels.phase,'play');
+          if (packet.flight.panels.cue === 'kick') {
+            assert.equal(packet.flight.tick,kickTick);
+            repeats++;
+            if (dropKick === 'all') return;
+          } else if (kickTick != null) {
+            assert.ok(packet.after >= kickTick && packet.after < packet.flight.tick);
+            flights++;
+          }
+        }
+        return sendDatagram(text,reserve);
       };
     }
     if (roundTrip) {
@@ -96,7 +131,7 @@ try {
     };
   }
   if (roundTrip && !spike) await page.waitForTimeout(2300); // allow a full ping cycle at this delay
-  await page.evaluate(async()=>{
+  for (const tab of tabs) await tab.evaluate(()=>{
     window.trace = [];
     window.sounds = [];
     const play = raxSfx.soccer.bind(raxSfx);
@@ -104,21 +139,62 @@ try {
       if (cue==='kick') sounds.push(performance.timeOrigin+performance.now());
       play(cue,b);
     };
-    rax.look({yaw:0,pitch:0});
-    await rax.move({fwd:1,seconds:.45});
   });
-  await page.waitForFunction(seat=>shown.panels.lastTouch===seat,seat,{timeout:5000});
+  await page.evaluate(()=>{
+    rax.look({yaw:0,pitch:0});
+    void rax.move({fwd:1,seconds:3});
+  });
+  // The game caps the simulation debt per render. On a slow adapter a
+  // fixed wall-clock keypress can end before the foot reaches the ball.
+  await page.waitForFunction(()=>raxDebug().player.z>2.5,null,{timeout:5000});
+  await page.evaluate(()=>rax.stop());
+  await Promise.all(tabs.map(tab=>tab.waitForFunction(seat=>shown.panels.lastTouch===seat,seat,{timeout:5000})));
   await page.waitForTimeout(300);
-  const {hits,sounds} = await page.evaluate(()=>({hits:trace,sounds:window.sounds}));
-  assert.ok(hits.length && echo);
-  if (movementRTC) assert.equal(fast,1,'one fast copy of the strike');
-  assert.equal(sounds.length,1,'one kick sound despite the delayed confirmation');
-  assert.equal(new Set(hits.map(p=>p.hit)).size,1,'one flash origin');
+  const check = async tab => {
+    const {hits,sounds} = await tab.evaluate(()=>({hits:trace,sounds:window.sounds}));
+    assert.ok(hits.length && echo);
+    assert.equal(sounds.length,1,'one kick sound despite the delayed confirmation');
+    assert.equal(new Set(hits.map(p=>p.hit)).size,1,'one flash origin');
+    for (let i=1;i<hits.length;i++) assert.ok(hits[i].z>=hits[i-1].z-.04,'no rewind on confirmation');
+    if (!movementRTC || dropKick==='all') assert.ok(hits.every(p=>p.at>=echo || p.owner==null),
+      'a later flight cannot take possession ahead of a missing strike');
+    else assert.ok(hits.some(p=>p.at<echo && p.owner===seat),'the fast lane confirmed the strike');
+    return {hits,sounds};
+  };
+  const {hits,sounds} = await check(page);
+  if (observer) {
+    const remote = await check(observer);
+    assert.ok(remote.hits.every(p=>p.owner===seat),'the observer only saw confirmed possession');
+    const lead = Math.round(echo-remote.hits[0].at);
+    console.log('Observer saw the kick',Math.abs(lead),'ms',lead>=0?'before':'after','ordered delivery.');
+  }
+  if (movementRTC) {
+    assert.equal(fast,tabs.length,'one fast copy per page');
+    assert.equal(repeats,tabs.length,'one repeat per page in a flight slot');
+    assert.ok(flights>0,'further movement sent over the fast lane');
+  }
   assert.ok(hits.some(p=>p.z>1.7 && p.at<echo),'the ball moved before the ordered echo');
-  if (!movementRTC || dropKick) assert.ok(hits.some(p=>p.owner==null && p.z>1.7 && p.at<echo),
-    'a local prediction leaves the score with the room');
   assert.ok(sounds[0]<echo,'the strike sounded before confirmation');
-  for (let i=1;i<hits.length;i++) assert.ok(hits[i].z>=hits[i-1].z-.04,'no rewind on confirmation');
+  await page.waitForFunction(()=>window.raxWire()?.ballFrames>0);
+  // Wait for the real five-second report. A preview and its echo may land
+  // in different windows, so check the room's per-page totals.
+  const until = performance.now()+12000;
+  let stats;
+  while (!stats?.ballConfirms && performance.now()<until) {
+    await page.waitForTimeout(250);
+    const {pages} = await (await fetch(new URL('/wire',page.url()))).json();
+    stats = pages.find(p=>p.ballConfirms);
+  }
+  assert.ok(stats?.ballConfirms,'the page reported its confirmed kick');
+  // The shot can rebound into the same player before the report closes.
+  assert.ok(stats.ballPreviews>=stats.ballConfirms+stats.ballRejects);
+  assert.ok(stats.ballPackets>0 && stats.ballFrames>0);
+  assert.ok(stats.ballAgeMs<=450);
+  if (!movementRTC || dropKick==='all') assert.ok(stats.ballEchoMs>=delay/2);
+  if (movementRTC) assert.ok(stats.ballFast>0 && stats.ballOld>0);
+  else assert.equal(stats.ballFast,0);
+  console.log('Wire report',stats.ballFrames,'frames,',stats.ballFast,'fast updates,',
+    stats.ballEchoMs,'ms echo,',stats.ballHolds,'holds,',stats.ballSkips,'skips,',longest,'B max flight.');
   assert.deepEqual(errors,[]);
   console.log(roundTrip ? (spike ? 'Sudden socket RTT' : 'Socket RTT') : 'Ordered ball delay',roundTrip || delay,'ms. First contact shown',Math.round(echo-hits[0].at),
     'ms before echo. Sound lead',Math.round(echo-sounds[0]),'ms.');

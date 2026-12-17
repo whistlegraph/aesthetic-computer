@@ -30,6 +30,13 @@
 export const WIRE_REPORT_MS = 5000, WIRE_PANEL_MS = 1000, LATE_MS = 25;
 
 const RECOVERY = ['repairs', 'backupSent', 'backupReceived', 'packedIn'];
+// Only present during Raxball. Keep totals and peaks separate so a brief
+// hitch isn't averaged away over a long visit. Never record poses or seats.
+const ballTotals = ['ballFrames', 'ballPackets', 'ballFast', 'ballOld', 'ballHolds', 'ballSkips',
+  'ballPreviews', 'ballConfirms', 'ballRejects'];
+const ballPeaks = ['ballGapMs', 'ballAgeMs', 'ballJumpCm', 'ballEchoMs'];
+const ballFields = [...ballTotals, ...ballPeaks];
+const ballStats = () => Object.fromEntries(ballFields.map(key => [key, 0]));
 
 class Tally {
   constructor(at, up) {
@@ -50,6 +57,7 @@ class Tally {
       first: this.first, wsFirst: this.wsFirst, lead: this.first ? Math.round(this.lead / this.first) : 0, stale: this.stale,
       fixes: this.fixes, fixCm: this.fixes ? Math.round((this.fixSum / this.fixes) * 100) : 0, fixMaxCm: Math.round(this.fixMax * 100), fixUdp: this.fixUdp,
       delay: Math.round(this.delay), guessed: this.guessed,
+      ...this.ball,
     };
   }
 }
@@ -133,6 +141,37 @@ export class WireWatch {
     const ms = (delay * 1000) / this.hz;
     this.each((t) => { if (ms > t.delay) t.delay = ms; if (guessed) t.guessed++; });
   }
+  eachBall(fn) {
+    fn(this.panel.ball ??= ballStats());
+    fn(this.report.ball ??= ballStats());
+  }
+  ballPacket(accepted, fast, gapMs = 0) {
+    this.eachBall(t => {
+      if (!accepted) { t.ballOld++; return; }
+      t.ballPackets++;
+      if (fast) t.ballFast++;
+      t.ballGapMs = Math.max(t.ballGapMs, Math.round(gapMs));
+    });
+  }
+  ballKick(outcome, elapsed = 0) {
+    this.eachBall(t => {
+      if (outcome === 'preview') t.ballPreviews++;
+      else if (outcome === 'confirmed') {
+        t.ballConfirms++;
+        t.ballEchoMs = Math.max(t.ballEchoMs, Math.round(elapsed));
+      } else t.ballRejects++;
+    });
+  }
+  ballFrame(age, held, jump, gapMs = 0) {
+    this.eachBall(t => {
+      t.ballFrames++;
+      if (held) t.ballHolds++;
+      if (jump > .1) t.ballSkips++;
+      t.ballGapMs = Math.max(t.ballGapMs, Math.round(gapMs));
+      t.ballAgeMs = Math.max(t.ballAgeMs, Math.round(age * 1000));
+      t.ballJumpCm = Math.max(t.ballJumpCm, Math.round(jump * 100));
+    });
+  }
   // The datagram lane's state, as movement-channel.mjs counts it (a new lane counts from nothing).
   lane(status) {
     const { open, sent = 0, rtcState, rtcReason, rtcAttempts, rtcOpens } = status;
@@ -159,7 +198,7 @@ export class WireWatch {
     this.report = new Tally(now, this.up);
     if (this.rtcState) Object.assign(row, { rtcState: this.rtcState, rtcReason: this.rtcReason,
       rtcAttempts: this.rtcAttempts, rtcOpens: this.rtcOpens });
-    return row.ws || row.bodiesIn || row.fixIn || row.snapsIn || row.backupReceived ? row : null;
+    return row.ws || row.bodiesIn || row.fixIn || row.snapsIn || row.backupReceived || row.ballFrames ? row : null;
   }
   reading() { return this.shown; }
 }
@@ -167,7 +206,8 @@ export class WireWatch {
 // The server's side: a row as a page sent it, kept only if it is one.
 export const WIRE_NUMBERS = ['ms', 'frames', 'long', 'ws', 'late50', 'late95', 'lateMax', 'clump', 'quiet', 'own', 'wire',
   'rtcAttempts', 'rtcOpens', 'backup', ...RECOVERY, 'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'snapsIn', 'first', 'wsFirst', 'lead', 'stale',
-  'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'srvSent', 'srvDropped', 'srvQueued'];
+  'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'srvSent', 'srvDropped', 'srvQueued',
+  ...ballFields];
 const AGENTS = ['app', 'safari', 'chrome', 'firefox', 'opera', 'other'];
 export function browserFamily(ua) {
   if (/\b(?:OPR|OPiOS|Opera)(?:\/| )/i.test(ua)) return 'opera';
@@ -201,6 +241,11 @@ export function wireSummary(rows) {
       ws: 0, late95: [], lateMax: 0, wire: 0, own: 0, long: 0, frames: 0, udp: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
       bodiesIn: 0, fixes: 0, fixMaxCm: 0, fixUdp: 0, delay: 0, guessed: 0, srvSent: 0, srvDropped: 0, rtt: [] };
     by.set(row.session, s);
+    if (row.ballFrames != null) {
+      const ball = s.ball ??= ballStats();
+      for (const k of ballTotals) ball[k] += row[k] || 0;
+      for (const k of ballPeaks) ball[k] = Math.max(ball[k], row[k] || 0);
+    }
     if (row.rtcState && (!s.rtc || row.at >= s.rtc.at)) s.rtc = row;
     s.from = Math.min(s.from, row.at); s.to = Math.max(s.to, row.at); s.rows++; s.seconds += (row.ms || 0) / 1000;
     for (const k of ['ws', 'wire', 'own', 'long', 'frames', 'first', 'wsFirst', 'stale', 'bodiesIn', 'fixes', 'fixUdp', 'guessed', 'srvSent', 'srvDropped']) s[k] += row[k] || 0;
@@ -226,6 +271,7 @@ export function wireSummary(rows) {
       udpFirst: s.first + s.wsFirst ? Math.round((100 * s.first) / (s.first + s.wsFirst)) : null, udpLead: s.first ? Math.round(s.lead / s.first) : null, udpStale: s.stale,
       fixesPerMinute: Math.round(s.fixes / minutes), fixMaxCm: s.fixMaxCm, fixByUdp: s.fixUdp,
       bodyDelayMax: s.delay, guessedFrames: s.guessed, srvSent: s.srvSent, srvDropped: s.srvDropped, rtt: median(s.rtt),
+      ...s.ball,
       verdict: !late ? 'clean' : s.own > s.wire * 2 ? 'this machine' : s.wire > s.own * 2 ? 'the wire' : 'both',
     };
   }).sort((a, b) => b.to - a.to);

@@ -10459,6 +10459,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : { icon: 'udp', label: 'udp', text: 'on', ink: GOOD });
         w.push({ icon: 'fix', label: 'fix', value: Math.min(1, lanes.fixMaxCm / 20), text: lanes.fixMaxCm + 'cm', ink: grade(lanes.fixMaxCm / 20) });
         if (lanes.delay) w.push({ icon: 'age', label: 'buf', value: Math.min(1, lanes.delay / 250), text: lanes.delay + 'ms', ink: grade(lanes.delay / 250) });
+        if (lanes.ballFrames) {
+          w.push({ icon: 'fix', label: 'ball', value: Math.min(1, lanes.ballJumpCm / 15), text: lanes.ballJumpCm + 'cm', ink: grade(lanes.ballJumpCm / 15) });
+          w.push({ icon: 'age', label: 'gap', value: Math.min(1, lanes.ballGapMs / 250), text: lanes.ballGapMs + 'ms', ink: grade(lanes.ballGapMs / 250) });
+          if (lanes.ballHolds) w.push({ icon: 'bang', label: 'hold', text: String(lanes.ballHolds), ink: BAD });
+        }
       }
       if (debugRate !== null || (physicsDebug && !seats)) {
         const motion = group('motion');

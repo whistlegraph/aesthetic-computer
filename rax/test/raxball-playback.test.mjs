@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BALL, bowlAt, createBowlBall } from '../ball.mjs';
-import { BowlPlayback, visibleBall } from '../raxball-playback.mjs';
+import { BALL, bowlAt, clearPass, createBowlBall } from '../ball.mjs';
+import { BowlPlayback, canPlayFlight, visibleBall } from '../raxball-playback.mjs';
+import { WireWatch } from '../wire.mjs';
 import { raxballFrame, matchPointers, burstMesh } from '../raxball-effects.mjs';
 import { createPack } from '../hud-pack.mjs';
 import { Projector } from '../project.mjs';
@@ -13,6 +14,163 @@ const dry = Date.UTC(2026,11,13);
 const sample = (props={},panels={}) => ({id:0,x:1,y:BALL.r,z:0,vx:0,vy:0,vz:0,at:0,roomTick:300,
   panels:{scheme:'soccer',startedAt:0,phase:'play',lastTouch:null,...panels},...props});
 const runner = {alive:true,x:.45,z:0,y:CFG.eyeHeight,vx:6,vz:0};
+
+test('fast motion waits for the last event of this play, even if the kick packet was lost', () => {
+  const before = sample({tick:21}), kick = sample({tick:22},{cue:'kick',lastTouch:0});
+  const flight = sample({tick:24},{lastTouch:0});
+  assert.equal(canPlayFlight(null,flight,0),false);
+  assert.equal(canPlayFlight(before,flight,22),false);
+  assert.equal(canPlayFlight(kick,flight,22),true);
+  assert.equal(canPlayFlight(kick,flight,undefined),false);
+  assert.equal(canPlayFlight(sample({tick:23},{phase:'drop'}),flight,22),false);
+  assert.equal(canPlayFlight(kick,sample({tick:24},{phase:'ready'}),22),false);
+  assert.equal(canPlayFlight(kick,sample({tick:24},{startedAt:2}),22),false);
+});
+
+test('only a pass clear of the bank and sprinting bodies gets extra drawing time', () => {
+  const ball = sample({x:0,vx:10});
+  const seat = (x,z,vz=0) => ({player:{...runner,x,z,vz}});
+  assert.equal(clearPass(ball,[null,seat(-8,0)]),true);
+  assert.equal(clearPass(ball,[seat(8,0)]),false,'intercept ahead of the ball');
+  assert.equal(clearPass(ball,[seat(2,7,-18)]),false,'fast crossing player');
+  assert.equal(clearPass({...ball,x:7},[]),false,'heading up the bank');
+  assert.equal(clearPass({...ball,x:-12},[]),false,'coming off the bank');
+  assert.equal(clearPass(sample(),[]),false,'sleeping');
+  const pass = {...ball,clear:true};
+  const view = new BowlPlayback();
+  view.receive(null,pass,0,300,0);
+  const shown = view.frame(pass,400,324);
+  assert.ok(shown.x>bowlAt(ball,.25).x);
+  assert.equal(view.touch(pass,{...runner,x:shown.x-.5,vx:15},0,400,324),undefined);
+  assert.deepEqual(bowlAt(pass,10),bowlAt(pass,.45));
+});
+
+test('contact follows the displayed ball when a ping moves the clock by five ticks', () => {
+  const view = new BowlPlayback(), b = sample({vx:10});
+  view.receive(null,b,0,300,0);
+  view.frame(b,0,300);
+  const shown = view.frame(b,1000/HZ,306);
+  assert.ok(shown.x>1.14 && shown.x<1.2);
+  assert.ok(view.touch(b,{...runner,x:shown.x-.55,vx:15},0,1000/HZ,306));
+});
+
+test('a new sample crossing the old prediction limit keeps the whole frame of travel', () => {
+  const wire = new WireWatch(()=>0), view = new BowlPlayback(wire);
+  const start = sample({vx:15,x:0});
+  view.receive(null,start,0,300,-1);
+  view.frame(start,14000/HZ,314);
+  // A busy page receives the next accurate position during a 50 ms frame.
+  // Only one tick of that frame fits under the *previous* packet's cap.
+  const step = bowlAt(start,14/HZ);
+  const fresh = sample({...bowlAt(step,2/HZ),roomTick:316,at:16000/HZ});
+  view.receive(start,fresh,17000/HZ,317,-1);
+  const shown = view.frame(fresh,17000/HZ,317);
+  assert.ok(Math.abs(shown.x-bowlAt(fresh,1/HZ).x)<.002);
+  assert.equal(wire.tick(5000).ballSkips,0);
+});
+
+test('steady updates 300 ms late still advance a guarded shot one full tick at a time', () => {
+  const wire = new WireWatch(()=>0), view = new BowlPlayback(wire);
+  let packet = sample({vx:15,x:0});
+  view.receive(null,packet,300,318,-1);
+  for (let i=0;i<24;i++) {
+    const now=300+i*1000/HZ, tick=318+i;
+    if (i) {
+      const next=sample({...bowlAt(packet,1/HZ),roomTick:300+i,at:now});
+      view.receive(packet,next,now,tick,-1);
+      packet=next;
+    }
+    const shown=view.frame(packet,now,tick);
+    assert.ok(Math.abs(shown.x-bowlAt(packet,.25).x)<.005);
+  }
+  const row=wire.tick(5000);
+  assert.equal(row.ballAgeMs,250);
+  assert.equal(row.ballHolds,0);
+  assert.equal(row.ballSkips,0);
+});
+
+test('a stalled pass catches up without taking the whole correction on the first two frames', () => {
+  const view = new BowlPlayback();
+  const start = sample({vx:15,x:0});
+  view.receive(null,start,0,300,-1);
+  const cap = view.frame(start,250,315);
+  let shown = view.frame(start,20000/HZ,320);
+  assert.equal(shown.x,cap.x);
+  // A fresh packet at 350 ms confirms motion beyond the old 250 ms limit.
+  let prior=start, packet=bowlAt(cap,5/HZ);
+  for (let i=21;i<=42;i++) {
+    const now=i*1000/HZ;
+    const fresh=sample({...packet,at:now-1000/HZ,roomTick:300+i-1});
+    view.receive(prior,fresh,now,300+i,-1);
+    const next=view.frame(fresh,now,300+i);
+    assert.ok(next.x>shown.x && next.x-shown.x<.38);
+    packet=bowlAt(packet,1/HZ);
+    prior=fresh;
+    shown=next;
+  }
+  assert.ok(Math.abs(shown.x-packet.x)<.03,'caught up before the bank');
+});
+
+test('a backward ping correction between two packets cannot erase a fresh remote strike', () => {
+  const view = new BowlPlayback();
+  const strike = sample({vx:10},{cue:'kick',lastTouch:1,bop:{target:2}});
+  view.receive(null,strike,0,306,0);
+  const next = sample({vx:10,at:5,roomTick:301},{lastTouch:1});
+  view.receive(strike,next,5,301,0);
+  const frame = view.frame(next,15,302);
+  assert.equal(frame.contacts?.kick?.tick,306);
+  assert.equal(frame.contacts?.bop?.target,2);
+  const later = sample({at:700,roomTick:337});
+  view.receive(next,later,700,337,0);
+  assert.equal(later.contacts,undefined,'a stale clock cannot keep old effects alive');
+});
+
+test('a delayed kick keeps rolling within its limit without reporting deliberate pacing as a skip', () => {
+  const wire = new WireWatch(()=>0), view = new BowlPlayback(wire), b = sample();
+  view.receive(null,b,0,300,0);
+  const hit = view.touch(b,{...runner,vx:10},0,0,300,185,10);
+  let last = 0;
+  for (let i=0;i<=32;i++) {
+    const shown = view.frame(b,1000*i/HZ,300+i);
+    assert.ok(shown.x>last && shown.x<bowlAt(hit,.25).x);
+    if (i<=3) assert.ok(Math.abs(shown.x-bowlAt(hit,i/HZ).x)<1e-6);
+    last=shown.x;
+  }
+  const echo=sample({...bowlAt(hit,1/HZ),at:372,roomTick:322},{cue:'kick',lastTouch:0});
+  assert.equal(view.receive(b,echo,540,332,0),false);
+  view.frame(echo,550,333);
+  const row = wire.tick(5000);
+  assert.equal(row.ballHolds,0);
+  assert.equal(row.ballSkips,0);
+  assert.equal(row.ballEchoMs,540);
+  assert.equal(row.ballConfirms,1);
+});
+
+test('a real correction is measured, a new strike, pause or stationary ball is quiet', () => {
+  const wire = new WireWatch(()=>0), view = new BowlPlayback(wire), b = sample();
+  view.receive(null,b,0,300,0);
+  for(let i=0;i<30;i++) view.frame(b,i*1000/HZ,300+i);
+  const other = sample({at:500,roomTick:330,vx:12,x:2},{cue:'kick',lastTouch:1});
+  view.receive(b,other,500,330,0);
+  view.frame(other,500,330);
+  view.watch(null);
+  view.frame(other,850,351);
+  view.watch(wire);
+  const pass = sample({at:900,roomTick:354,vx:10});
+  view.receive(other,pass,900,354,0);
+  view.frame(pass,900,354);
+  wire.tick(1000);
+  assert.equal(wire.reading().ballHolds,0);
+  assert.equal(wire.reading().ballGapMs,0);
+  assert.equal(wire.reading().ballJumpCm,0);
+  const fix = sample({at:917,roomTick:355,x:2,vx:10});
+  view.receive(pass,fix,917,355,0);
+  const corrected=view.frame(fix,917,355);
+  const jump=Math.abs(corrected.x-bowlAt(pass,.017).x)*100;
+  const row = wire.tick(5000);
+  assert.equal(row.ballSkips,1);
+  assert.ok(jump>10 && Math.abs(row.ballJumpCm-jump)<1,'measure the correction on screen');
+});
 
 test('the picture follows the room over the bank, a bounce and rising water', () => {
   for (const [wash,x,y,vx,vy] of [[0,12.9,3,16,2],[0,1,.45,-1,-7],[13,3,.41,5,0]]) {

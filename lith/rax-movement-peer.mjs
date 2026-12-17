@@ -7,8 +7,8 @@ export async function movementPeer({ offer, input, closed, onEnd }) {
     ...(process.env.RAX_RTC_BIND && { iceInterfaceAddresses: { udp4: process.env.RAX_RTC_BIND }, iceUseIpv6: false }),
     iceAdditionalHostAddresses: process.env.RAX_RTC_ADDRESS ? [process.env.RAX_RTC_ADDRESS] : [],
   });
-  // Application payload budget for optional corrections and the others'
-  // bodies, in bytes per second.
+  // Shared payload budget for corrections, bodies and balls, in bytes
+  // per second. Optional flight updates leave headroom for the next tick.
   const rate = 24 * 1024, burst = 7000;
   let credit = burst, budgetAt = performance.now();
   const counts = { sent: 0, dropped: 0, bytes: 0 };
@@ -46,12 +46,12 @@ export async function movementPeer({ offer, input, closed, onEnd }) {
         void peer.setRemoteDescription({ type: 'answer', sdp: passive }).catch(() => close('answer'));
       },
       ready: () => !ended && dc.readyState === 'open' && dc.bufferedAmount < 8192,
-      send(text) {
+      send(text, reserve = 0) {
         const bytes = Buffer.byteLength(text), now = performance.now();
         credit = Math.min(burst, credit + (now - budgetAt) * rate / 1000);
         budgetAt = now;
         if (ended) return;
-        if (bytes > credit) { counts.dropped++; return; }
+        if (bytes + reserve > credit) { counts.dropped++; return; }
         credit -= bytes;
         try { dc.send(text); counts.sent++; counts.bytes += bytes; } catch { close('send'); }
       },

@@ -107,6 +107,11 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     assert.equal(lane.status().rtcOpens, 2);
     // Compare server dispatch order independently of local network timing.
     const peer = socket.movementPeer, sendFast = peer.send.bind(peer), sendOrdered = socket.send.bind(socket);
+    // A low-priority packet cannot consume credit reserved for urgent
+    // movement. Asking to reserve a full burst forces this case on loopback.
+    peer.take();
+    peer.send('{}',7000);
+    assert.deepEqual(peer.take(),{sent:0,dropped:1,bytes:0});
     let lastSnapshot = -1, lastBody = -1, paired = 0, outOfOrder = 0;
     let packed = 0;
     peer.send = text => {

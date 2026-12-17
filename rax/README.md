@@ -446,7 +446,7 @@ victim, claim a hit, supply a position or choose their simulation delta.
 | Arrivals and departures | Never move or stop anyone already in the room; the score clears when one player is left |
 | Between rooms | The body keeps walking by its own commands; the next room runs them when it seats it |
 | Stalls | Prediction runs `HORIZON` commands ahead of the last acknowledgement, then waits |
-| Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input, local-player reconciliation, confirmed ball kicks and stops, and Obby landings and lifts. Ball and pad updates carry a world tick so late copies cannot rewind playback. |
+| Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input, local-player reconciliation, confirmed ball kicks, stops, Raxball flight, and Obby landings and lifts. Ball and pad updates carry a world tick so late copies cannot rewind playback. |
 | Obby | Local movement drives the clang, light, stroke and release. The server checks every step in an input batch, shares each impact with the room and awards the summit. Run `node rax/test/obby-latency-browser.mjs` with Chrome and the server’s WebRTC dependency to test delayed, duplicate and lost packets. |
 
 A living player keeps their position and facing through a normal reset.
@@ -509,6 +509,8 @@ The software path uses a lower resolution and omits lens effects and shadows.
 The world dims around Los Angeles midnight. Lights under the coping spill onto the bowl floor. Both GPU renderers draw extra samples in the middle of the view and soften motion toward the edges. The center resolution scales down under load. The HUD and in-world screens keep their own pixels.
 
 `raxball-playback.mjs` previews a local kick using the same contact, bank and water physics as the room. The room owns possession and scoring. An unfinished serve or ball in play pauses when the room empties. The room checkpoint keeps the ball and its painting across restarts without assigning a former player's kick or points to a new occupant.
+
+Ordinary clock corrections change playback speed by at most 10%. Drawing and local contact use the same clock. A kick on a delayed link starts at full speed for 50 ms and eases toward the 250 ms prediction limit while waiting for the room. The room can mark an open pass clear of the bank and sprinting players. Only the picture of that pass can coast for up to 450 ms.
 
 `presentation.mjs` keeps displayed movement separate from physics. Local position
 interpolation adds one simulation tick (16.7 ms) of visual delay. Corrections over
@@ -714,6 +716,10 @@ compare how evenly a remote body is drawn on simulated links.
 five-second wire reports count input repairs, packed poses and backup
 traffic separately from UDP corrections.
 
+During play the server offers a moving Raxball over UDP at up to 15 Hz. Each flight packet is at most 512 bytes and leaves 2 KiB in the shared budget for higher-priority traffic. After a kick, the next flight slot repeats the strike with its original tick. The receiver waits for the latest kick, stop, call or phase transition before accepting newer motion. The ordered copy still arrives over WebSocket.
+
+`node rax/test/raxball-watch.mjs` compares a pass against the undelayed room at 30, 60 and 120 FPS. `worstStepCm` is the largest error in one frame's displacement. `drift95Cm` measures how far the picture strays from the ball's actual position. Run `RAX_RTC=1 RAX_TEST_DROP_KICK=1 node rax/test/raxball-kick-browser.mjs` to drop the first copy of a kick, or `RAX_TEST_RTT=350 RAX_TEST_SPIKE=1 node rax/test/raxball-kick-browser.mjs` to kick before a new ping returns. Add `RAX_TEST_OBSERVER=1` for a second player's view. Set `RAX_TEST_DROP_KICK=all` to force both players to wait for the ordered confirmation.
+
 Run `node rax/test/bowl-stream-browser.mjs` to check WebP, fallback, immediate
 reloads, sparse patches and blocked storage. Run `node rax/test/bowl-paint-browser.mjs` to check paint
 uploads, clearing, regional detail, sky drops and reduced motion on WebGPU,
@@ -738,8 +744,13 @@ Each page measures its lanes and sends a `wire-pace` row every five seconds. The
 | `udp` | share of the other bodies' ticks that arrived first by datagram; `on` or `off` when no other body is present |
 | `fix` | largest correction to the page's own body, in cm |
 | `buf` | how far behind its newest data another body is drawn |
+| `ball` | largest Raxball correction in cm after subtracting expected travel, including bounces and paced kick previews |
+| `gap` | longest wait in ms for a newer sample while the ball was moving |
+| `hold` | frames a moving ball stood still at the prediction limit, shown only when nonzero |
 
 `GET /wire?minutes=15` returns the rows, one summary line for each page (visit) with a verdict (`clean`, `the wire`, `this machine` or `both`), and the server's own late ticks over 100 ms. The server adds its side of the lane to each row: datagrams sent, datagrams dropped for the budget, and the socket backlog. Read it with `npm run rax:wire [minutes]`, or with the analytics MCP tool `rax_wire`. In a page, `window.raxWire()` returns the last second.
+
+During play, `npm run rax:wire -- 15 --rows` shows page totals and five-second windows. A skip is a correction over 10 cm on a frame of 100 ms or less. Fresh impacts and longer rendering stalls are excluded. The report includes maximum prediction age and kick confirmation time, counts of local previews, confirmations and rejections, and how many accepted samples came over UDP. Old packets include duplicate copies. No ball positions or player identities are logged.
 
 ## Next playtest gates
 

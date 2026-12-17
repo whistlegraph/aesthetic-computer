@@ -135,7 +135,7 @@ import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
-import { BowlPlayback, visibleBall } from './raxball-playback.mjs';
+import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
 import { atObby, obbyWalls, wingPrize } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
@@ -3711,13 +3711,16 @@ function connect(adopt = null) {
   wire.reset();
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
-  function receiveBalls(data) {
+  function receiveBalls(data, fast = false) {
     const now = performance.now(), sim = simulationTime(now);
     const at = ballClock.sample(data.tick, sim);
-    if (at === null) return;
+    if (at === null) {
+      if (data.panels?.phase === 'play') bowlPlayback.wire?.ballPacket(false,fast);
+      return;
+    }
     data.at = at;
     const tick = matClock.tick(now) ?? data.roomTick ?? snapshot?.tick;
-    const sound = bowlPlayback.receive(balls[0], data, sim, tick, seat);
+    const sound = bowlPlayback.receive(balls[0], data, sim, tick, seat, fast);
     if (sound && data.panels?.cue && !replay && !deathShow) sfx.soccer(data.panels.cue, data);
     calls(replay || deathShow || secondPlayer ? null : data.panels, now, tick, simulationRate);
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || []).map(b => ({ ...b, at }))];
@@ -3739,11 +3742,12 @@ function connect(adopt = null) {
       socket.onmessage({ parsed: state.snapshot });
       return true; // (it carries this body's correction too, the 'fix' a lagging socket used to need)
     }
-    if (state.ball) {
+    if (state.ball || state.flight) {
+      const ball = state.ball || state.flight;
       if (socket === ws && socket.readyState === WebSocket.OPEN && state.epoch === movementEpoch &&
-          state.room === room && state.ball.type === 'ball' && Number.isSafeInteger(state.ball.tick)) {
-        receiveBalls(state.ball);
+          state.room === room && ball.type === 'ball' && Number.isSafeInteger(ball.tick)) {
         wire.datagram('ball');
+        if (state.ball || canPlayFlight(balls[0],ball,state.after)) receiveBalls(ball,true);
       }
       return false; // the movement diagnostic counts player corrections
     }
@@ -7575,7 +7579,10 @@ for (const type of ['selectstart', 'dragstart', 'gesturestart'])
   document.addEventListener(type, (e) => e.preventDefault());
 window.addEventListener('blur', () => { stalls.begin(performance.now(), false); releaseInput(); liftPieceKeys(); if (freeCursor) touch.reset(); }); // (a mouse held down on the free cursor, its look or its run, is let go: its release lands in the other app)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stalls.begin(performance.now(), false);
+  if (document.hidden) {
+    stalls.begin(performance.now(), false);
+    bowlPlayback.watch(null);
+  }
   notepatScreen.visibility();
   diagnostics.reset();
   releaseInput();
@@ -7746,6 +7753,7 @@ function frame(now, xr) {
   });
   // 📡 (The wire is watched whenever the room is drawn, behind another window too: a pad plays it there.)
   const wireWatched = !document.hidden && !away && (!hosted || sheetShown || blueprint);
+  bowlPlayback.watch(wireWatched && !replay && !deathShow && simulationRate === 1 ? wire : null);
   if (wireWatched && wireFrameAt !== null) wire.frame(now - wireFrameAt, wireWork, now);
   wireFrameAt = wireWatched ? now : null;
   if (away && !sheetOpen) return; // Unseen under another piece: no step, no draw.
@@ -9163,10 +9171,11 @@ function step(now, xr) {
       if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || padPlayback.pending))
         padPlayback.predict(before,player,c.seq,worldTick);
       if (balls[0]?.panels && !replay && !deathShow && !player.midlife && !player.skyEntry) {
-        // Catch a sudden increase in ping before the running average settles.
+        // The unacknowledged movement steps can reveal a stall before a
+        // ping comes back. They are already counted in simulation time.
         const trip = Math.max(connection.rtt || 0, connection.timeSamples.at(-1)?.trip || 0);
         const shot = bowlPlayback.touch(balls[0], player, seat, simNow, matClock.tick(now) ?? snapshot.tick,
-          trip * simulationRate,c.seq);
+          Math.max(trip * simulationRate, pending.length*1000/HZ),c.seq);
         if (shot) sfx.soccer('kick', shot);
       }
       if (player.midlife && !before.midlife) {

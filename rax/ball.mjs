@@ -5,7 +5,7 @@
 // speed, the same way a walker does, and where no block is open it comes
 // back off the line. Everyone within a block of it is told where it is, in
 // their own room's metres, so it is seen rolling over a seam from both sides.
-import { bowlHeight, footing } from './skate-bowl.mjs';
+import { BOWL_COURT, bowlHeight, footing } from './skate-bowl.mjs';
 import { boardWaterline, tide } from './bowl-ship.mjs';
 import { DT, CFG, reflect, STAGE, STAGE_HALF } from './world.mjs';
 import { SPAN } from './park.mjs';
@@ -114,12 +114,32 @@ function bowlStep(b, wash) {
   return rollInBowl(b, wash);
 }
 
-// Stop at a quarter second during a stall. Interpolate only the fractional
-// last step so the picture can move at the display's refresh rate.
+// The room can let a confirmed pass coast a little longer during a stall.
+// On the flat, drag can only shorten the segment. Keep the whole segment
+// away from the bank (including the goal) and out of a runner's reach.
+const COAST = .45;
+export const bowlHorizon = b => b.clear === true ? COAST : .25;
+export function clearPass(b, seats) {
+  const {x,z,vx,vz} = b, speed2 = vx*vx + vz*vz;
+  if (speed2 <= .25 || Math.max(Math.hypot(x,z), Math.hypot(x+vx*COAST,z+vz*COAST)) >= BOWL_COURT-BALL.r)
+    return false;
+  for (const s of seats) {
+    const p = s?.player;
+    if (!p?.alive) continue;
+    const dx=p.x-x, dz=p.z-z;
+    const t=Math.max(0, Math.min(COAST, (dx*vx+dz*vz)/speed2));
+    const reach=REACH + COAST*Math.max(CFG.runSpeed,Math.hypot(p.vx || 0,p.vz || 0));
+    if (Math.hypot(dx-vx*t,dz-vz*t) <= reach) return false;
+  }
+  return true;
+}
+
+// Interpolate only the fractional last step so the picture can move at
+// the display's refresh rate. Previews and older rooms hold at 250 ms.
 export function bowlAt(sample, seconds) {
   const {x,y,z,vx,vy,vz} = sample;
   const b = {x,y,z,vx,vy,vz};
-  const steps = Math.min(.25, Math.max(0,seconds)) / DT;
+  const steps = Math.min(bowlHorizon(sample), Math.max(0,seconds)) / DT;
   const wash = sample.wash ?? 0;
   // Sleeping samples are shown for many frames. Leave them sleeping
   // unless the tide can reach the ball during this short interval.

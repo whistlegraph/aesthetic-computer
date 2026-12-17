@@ -7,6 +7,52 @@ import { watch, LINKS } from './netcode-watch.mjs';
 
 const clock = () => { const c = { t: 0 }; c.now = () => c.t; return c; };
 
+test('Raxball counts and peaks survive the panel, the five-second row and the page summary', () => {
+  const w = new WireWatch(() => 0);
+  w.ballPacket(true,false);
+  w.ballPacket(true,true,46.8);
+  w.ballPacket(false,false);
+  w.ballFrame(.09,false,.1);
+  w.ballKick('preview');
+  assert.equal(w.tick(1000),null);
+  const panel = w.reading();
+  assert.equal(panel.ballPackets,2);
+  assert.equal(panel.ballFast,1);
+  assert.equal(panel.ballOld,1);
+  assert.equal(panel.ballGapMs,47);
+  assert.equal(panel.ballSkips,0);
+  w.ballKick('confirmed',128.4);
+  w.ballFrame(.25,true,0,370);
+  w.ballFrame(.03,false,.153);
+  const first = w.tick(WIRE_REPORT_MS);
+  assert.equal(w.reading().ballFrames,2);
+  assert.equal(first.ballFrames,3);
+  assert.equal(first.ballConfirms,1);
+  assert.equal(first.ballJumpCm,15);
+  assert.equal(first.ballGapMs,370,'count silence even before another packet arrives');
+  assert.equal(first.ballEchoMs,128);
+  w.ballKick('preview');
+  w.ballKick('rejected');
+  w.ballFrame(.45,true,0);
+  const second = w.tick(2*WIRE_REPORT_MS);
+  const [visit] = wireSummary([first,second].map((r,i)=>wireRow(r,{session:'page',at:i*WIRE_REPORT_MS})));
+  assert.deepEqual([visit.ballFrames,visit.ballPackets,visit.ballOld,visit.ballFast],[4,2,1,1]);
+  assert.deepEqual([visit.ballSkips,visit.ballHolds,visit.ballPreviews,visit.ballConfirms,visit.ballRejects],[1,2,2,1,1]);
+  assert.deepEqual([visit.ballAgeMs,visit.ballJumpCm,visit.ballGapMs,visit.ballEchoMs],[450,15,370,128]);
+  w.socket(1,12000,60,false);
+  assert.equal(w.tick(3*WIRE_REPORT_MS).ballFrames,undefined);
+  assert.equal(w.reading().ballFrames,undefined);
+});
+
+test('ball reports only accept bounded numeric counters and keep old pages unchanged', () => {
+  const row = wireRow({ms:5000,ballGapMs:Infinity,ballFrames:3.6,ballHolds:-2,ballAgeMs:'22',
+    ballSkips:1e9,ballX:2,ballOwner:3,ballTrace:[1,2,3]});
+  assert.deepEqual(Object.keys(row).filter(k=>k.startsWith('ball')).sort(),['ballFrames','ballSkips']);
+  assert.equal(row.ballFrames,4);
+  assert.equal(row.ballSkips,600000);
+  assert.equal(wireSummary([wireRow({ms:5000,ballsIn:1})])[0].ballFrames,undefined);
+});
+
 test('a snapshot is late by how far it landed behind the earliest, and the late ones are put down to the wire or to this page', () => {
   const c = clock(), w = new WireWatch(c.now);
   for (let tick = 1; tick <= 120; tick++) {

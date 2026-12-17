@@ -19,6 +19,12 @@ console.log('');
 console.log('page    agent  seen   snap/s  late95  lateMax  wire  here  long/s  lane       udp1st  lead  stale  fix/min  fixMax  bodyBuf  dropped  rtt   verdict');
 for (const p of data.pages)
   console.log(`${p.session.padEnd(7)} ${(p.agent || '?').padEnd(6)} ${pad(p.seconds + 's', 5)}  ${pad(p.snapshotsPerSecond, 6)}  ${pad(p.late95 + 'ms', 6)}  ${pad(p.lateMax + 'ms', 7)}  ${pad(p.lateWire, 4)}  ${pad(p.lateOwn, 4)}  ${pad(p.longFramesPerSecond, 6)}  ${p.lane.padEnd(9)}  ${pad(p.udpFirst === null ? null : p.udpFirst + '%', 6)}  ${pad(p.udpLead === null ? null : p.udpLead + 'ms', 4)}  ${pad(p.udpStale, 5)}  ${pad(p.fixesPerMinute, 7)}  ${pad(p.fixMaxCm + 'cm', 6)}  ${pad(p.bodyDelayMax + 'ms', 7)}  ${pad(p.srvDropped, 7)}  ${pad(p.rtt + 'ms', 5)} ${p.verdict}`);
+const ballPages = data.pages.filter(p => p.ballFrames);
+if (ballPages.length) {
+  console.log('\nRaxball  frames   skips  holds  jumpMax  gapMax  ageMax  udp/new   old   previews  confirms  rejects  echoMax');
+  for (const p of ballPages)
+    console.log(`${p.session.padEnd(7)} ${pad(p.ballFrames, 7)} ${pad(p.ballSkips, 6)} ${pad(p.ballHolds, 6)} ${pad(p.ballJumpCm+'cm', 8)} ${pad(p.ballGapMs+'ms', 7)} ${pad(p.ballAgeMs+'ms', 7)} ${pad(p.ballFast+'/'+p.ballPackets, 8)} ${pad(p.ballOld, 5)} ${pad(p.ballPreviews, 10)} ${pad(p.ballConfirms, 9)} ${pad(p.ballRejects, 8)} ${pad(p.ballEchoMs+'ms', 8)}`);
+}
 console.log('');
 console.log(data.loop.length ? `🧊 the server's own clock came late ${data.loop.length}× (worst ${Math.max(...data.loop.map((r) => r.gap))} ms): ${data.loop.slice(-6).map((r) => `${time(r.at)} ${r.gap}ms`).join(', ')}`
   : '🧊 the server\'s own clock kept time (no tick over 100 ms late).');
@@ -30,5 +36,7 @@ fix/min fixMax  how often and how far the server's word moved the page's own bod
 bodyBuf         how far behind their newest word others were drawn (the most)
 dropped         datagrams the server held back for the lane's budget`);
 if (args.includes('--rows'))
-  for (const r of data.rows)
-    console.log(`${time(r.at)} ${r.session} ws ${pad(r.ws, 3)} late ${pad(r.late50, 3)}/${pad(r.late95, 3)}/${pad(r.lateMax, 4)}ms wire ${pad(r.wire, 2)} here ${pad(r.own, 2)} long ${pad(r.long, 3)} · udp ${r.udp ? 'on ' : 'off'} up ${pad(r.up, 4)} bodies ${pad(r.bodiesIn, 4)} 1st ${pad(r.first, 3)}/${pad((r.first || 0) + (r.wsFirst || 0), 3)} fix ${pad(r.fixes, 3)} max ${pad(r.fixMaxCm, 3)}cm · packed ${pad(r.packedIn, 4)} repairs ${pad(r.repairs, 3)} backup ↑${pad(r.backupSent, 3)} ↓${pad(r.backupReceived, 3)} · srv sent ${pad(r.srvSent, 4)} dropped ${pad(r.srvDropped, 3)}`);
+  for (const r of data.rows) {
+    const ball = r.ballFrames ? ` · ball ${r.ballJumpCm}cm gap ${r.ballGapMs}ms age ${r.ballAgeMs}ms skips ${r.ballSkips} holds ${r.ballHolds} echo ${r.ballEchoMs}ms` : '';
+    console.log(`${time(r.at)} ${r.session} ws ${pad(r.ws, 3)} late ${pad(r.late50, 3)}/${pad(r.late95, 3)}/${pad(r.lateMax, 4)}ms wire ${pad(r.wire, 2)} here ${pad(r.own, 2)} long ${pad(r.long, 3)} · udp ${r.udp ? 'on ' : 'off'} up ${pad(r.up, 4)} bodies ${pad(r.bodiesIn, 4)} 1st ${pad(r.first, 3)}/${pad((r.first || 0) + (r.wsFirst || 0), 3)} fix ${pad(r.fixes, 3)} max ${pad(r.fixMaxCm, 3)}cm · packed ${pad(r.packedIn, 4)} repairs ${pad(r.repairs, 3)} backup ↑${pad(r.backupSent, 3)} ↓${pad(r.backupReceived, 3)} · srv sent ${pad(r.srvSent, 4)} dropped ${pad(r.srvDropped, 3)}${ball}`);
+  }
