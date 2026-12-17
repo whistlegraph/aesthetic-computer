@@ -391,11 +391,32 @@ exports.handler = async (event) => {
       headers,
       body: JSON.stringify({ message: "Success!" }),
     };
-  } else if (method === "POST") {
+  } else if (method === "POST" || method === "PUT") {
     let body;
     try { body = JSON.parse(event.body); } catch {}
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return { statusCode: 400, headers, body: JSON.stringify({ message: "Expected a JSON object." }) };
+    }
+    // Keep temporary Rax chat out of the public bucket, generation log and
+    // sayings collection. Only a stock voice can use this response format.
+    if (method === "PUT" || body.format === "room") {
+      const stock = typeof body.voice === "string" && /^(male|female|neutral):([0-9])$/.exec(body.voice);
+      if (method !== "PUT" || body.format !== "room" || body.provider !== "eleven" || body.withTimestamps !== true ||
+          !stock || Number(stock[2]) >= ELEVEN_VOICES[stock[1]].length ||
+          typeof body.from !== "string" || !body.from.trim() || body.from.length > 140) {
+        return { statusCode: 400, headers, body: JSON.stringify({ message: "Invalid room line." }) };
+      }
+      try {
+        const { buffer, alignment } = await generateElevenLabs(body.from, stock[1], Number(stock[2]), false, true);
+        if (!buffer.length || !alignment) throw new Error("Incomplete speech.");
+        return {
+          statusCode: 200,
+          headers: { ...headers, "Content-Type": "application/json", "Cache-Control": "no-store" },
+          body: JSON.stringify({ audio: buffer.toString("base64"), alignment }),
+        };
+      } catch {
+        return { statusCode: 502, headers, body: JSON.stringify({ message: "Room speech unavailable." }) };
+      }
     }
     if (body.mood !== undefined || body.tag !== undefined || body.glyph === true) {
       if ((body.provider && body.provider !== "jeffrey") || body.bust || body.withTimestamps || body.with_timestamps) {
@@ -491,7 +512,7 @@ exports.handler = async (event) => {
     const bustCache = body.bust === true;
 
     // Timestamps: when true, hit ElevenLabs `/with-timestamps` endpoint
-    // (jeffrey provider only) and return JSON `{audio_base64, alignment}`
+    // (jeffrey or stock eleven) and return JSON with audio and alignment
     // instead of raw mp3. Cache lookup is skipped because cached entries
     // are audio-only — cache write still happens (mp3 only) so future
     // non-timestamp callers benefit. Backward compatible: existing
