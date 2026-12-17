@@ -11,40 +11,62 @@ function run(s,cmd,seconds) {
 }
 const forward={fwd:1}, idle={fwd:0};
 
-test('gib shop frames each entrance, fits at the ledge and leaves the way out unmarked',()=>{
+test('the holes complete gib shop on entry and rax bowl on the way back',()=>{
   const p=new Projector();
   p.lens=LOOK_LENS;
-  function sign(state,hole,aspect) {
+  function sign(state,hole,aspect,out=false) {
     const parts=new Set();
     p.draw=(mesh,x,y,z,yaw,pitch,scale)=>{
       if(x!==-hole.x || z!==hole.z) return;
       close(y,hole.y??0);
-      close(yaw,0);
+      close(yaw,!out ? 0 : hole===gate ? Math.PI : Math.atan2(-(hole.x-state.x),hole.z-state.z));
       close(pitch,hole===gate ? 0 : Math.PI/2);
       close(scale,hole.radius);
+      let left=0,right=0;
       for(let i=0;i<mesh.length;i+=18) {
         const face=[i,i+6,i+12];
         // Each triangle must lie wholly above, left or right of the opening.
-        if(face.every(j=>mesh[j+1]>1)) parts.add('gib');
-        else if(face.every(j=>mesh[j]>1)) parts.add('sh');
-        else if(face.every(j=>mesh[j]< -1)) parts.add('p');
+        if(face.every(j=>mesh[j+1]>1)) parts.add('above');
+        else if(face.every(j=>mesh[j]>1)) parts.add('left');
+        else if(face.every(j=>mesh[j]< -1)) parts.add('right');
         else assert.fail('lettering covers the opening');
         for(const j of face) {
           const u=mesh[j], v=mesh[j+1], d=mesh[j+2];
-          const point=p.project(x+scale*u,y+scale*(pitch?-d:v),z+scale*(pitch?v:d));
+          left=Math.max(left,u);
+          right=Math.max(right,-u);
+          const ahead=pitch?v:d;
+          const point=p.project(x+scale*(Math.cos(yaw)*u+Math.sin(yaw)*ahead),
+            y+scale*(pitch?-d:v),z+scale*(Math.cos(yaw)*ahead-Math.sin(yaw)*u));
           assert.ok(point && Math.max(Math.abs(point.x),Math.abs(point.y))<1,'lettering fits the approach');
         }
       }
+      assert.ok(out ? right>left : left>right,'sh is wider than p, wl is wider than b');
     };
     drawMidlife(p,state,aspect,0,true);
     return parts;
   }
+  const words=new Set(['above','left','right']);
   for(const [start,hole] of [[descent(),gate],[falling(0),shaft.entry]]) {
     for(const aspect of [9/16,4/3,16/9]) {
       for(const state of [start,run(start,idle,.7)])
-        assert.deepEqual(sign(state,hole,aspect),new Set(['gib','sh','p']));
+        assert.deepEqual(sign(state,hole,aspect),words);
+      if(hole===gate) {
+        const turn={...run(start,forward,4),yaw:180};
+        assert.deepEqual(sign(turn,gate,aspect,true),words);
+        assert.deepEqual(sign({...turn,z:gate.z+3},gate,aspect,true),words);
+        assert.equal(sign(run(turn,{fwd:1,yaw:180},2),gate,aspect).size,0);
+      } else {
+        const landed=run(run(start,forward,.6),idle,1);
+        assert.equal(sign(landed,hole,aspect).size,0);
+        assert.equal(sign(start,shaft.exit,aspect).size,0);
+        assert.deepEqual(sign({...landed,yaw:34,pitch:-23},shaft.exit,aspect,true),words);
+        for(const side of [-1,1]) {
+          const approach={...landed,x:shaft.exit.x,z:shaft.exit.z+side*3,yaw:side>0?180:0,pitch:-25};
+          assert.deepEqual(sign(approach,shaft.exit,aspect,true),words);
+        }
+        assert.equal(sign({...landed,phase:'exit',y:shaft.exit.y-.1},shaft.exit,aspect).size,0);
+      }
     }
-    assert.equal(sign(run(start,forward,3),hole,1).size,0);
   }
 });
 

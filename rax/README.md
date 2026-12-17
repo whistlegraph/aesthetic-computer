@@ -40,12 +40,11 @@ to sign-in. [rax.ac/steam](https://rax.ac/steam) shows the gameplay trailer
 until Steam lists raX publicly. It then opens the store page. The server
 checks the listing on demand and shares the result for three minutes.
 
-The **Gib Room** has two entrances. You can steer as soon as either appears.
-Swim through the ring within four seconds of flatline, then swim back out
-to respawn. After any other death, move forward into the first hole.
-Drop through the hole in the floor to return. Miss the entrance to respawn
-as usual. In both rooms, recent posts from [laklok.com](https://laklok.com)
-scroll along the wall beneath the shirts.
+The **Gib Room** has two entrances. Enter through the **o** in **gib shop**
+and return through the **o** in **rax bowl**. Swim through the ring within
+four seconds of flatline, then swim back out to respawn. After any other
+death, move forward into the first hole and drop through the floor to return.
+Miss the entrance to respawn as usual.
 
 **Gib T** frames your impact in the room where it happened. A separate
 camera reconstructs the hit and flying parts from your last pose. For a
@@ -53,10 +52,11 @@ drowning, the print stages a burst at the waterline. The camera only keeps
 a shot if both the body and the world are visible. The 1800 × 1800 print
 leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
-Three shirts float together. Click or tap one, or use left and right on
-the D-pad, keyboard or screen to browse shirts and gear. F, E or controller
-X opens the selected item. The D-pad, left stick and arrows move focus.
-A, R3 or Enter selects. X, L3 or Z shows the print. B or Escape goes back.
+All four shirts and seven other products hang above the [Laklok](https://laklok.com)
+ticker. Click or tap a product to open its preview. Tap **Gib shop** or press
+F, E or controller X to see all products and prices together. The D-pad,
+left stick and arrows move focus. A, R3 or Enter selects. In a preview,
+X, L3 or Z shows the print. B or Escape goes back one level.
 
 Choose a size for a shirt. The gaming pad, desk mat, holo sticker, laptop
 sleeve, mouse pad, coaster and 12 × 12 inch matte print each come in one

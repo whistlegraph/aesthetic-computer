@@ -60,10 +60,11 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Zoom in a display | Click L3 for 2×, squeeze LT | Wheel or hold Z | Tap 2x or 1x | Tap 2x or 1x |
 | Press a panel | Right stick + A, R3 or RT | Point + click | Touch the panel | Touch the panel |
 | Leave a display | B or RB | Escape or F | Back | Back |
-| Open Gib T in the Gib Room | X | F or E | Tap Gib T | Tap Gib T |
+| Open the Gib shop | X | F or E | Tap Gib shop | Tap Gib shop |
+| Preview a product | A or R3 in the shop | Click the product or press Enter in the shop | Tap the product | Tap the product |
 | Move menu focus | D-pad or left stick | Arrows or Tab | Tap the option | Tap the option |
 | Select a menu item | A or R3 | Enter, Space or click | Tap | Tap |
-| Inspect the print | L3 | Z or click the shirt | Tap the shirt | Tap the shirt |
+| Inspect the print | X or L3 | Z or click the image | Tap the image | Tap the image |
 | Go back one level | B | Escape or Backspace | Back | Back |
 | Play an Oskie game | Both sticks and game buttons | Game keys | Touch the game | Touch the game |
 | Leave an Oskie game | View | Escape | Back | Back |
@@ -232,7 +233,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Select the item in focus. |
 | B | 1 | cancel | press | Go back one menu level. On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. Tap B to release a lock. With empty hands, aim at your build, hold RB and hold B for 600 ms to remove it. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
-| X | 2 | prompt | press | Open Gib T in the Gib Room. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
+| X | 2 | prompt | press | Open the Gib shop in the Gib Room. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
@@ -347,7 +348,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Context | Difference from the body on foot |
 | --- | --- |
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
-| Gib Room | X opens the item. Press X again or L3 to toggle the print. For shirts, choose a size with A. Select Get QR to check out on your phone. |
+| Gib Room | X opens the shop. Move with the D-pad or left stick. A, R3 or X opens a preview. Press X or L3 to see the print. Select a shirt size with A. Select Get QR to check out on your phone. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
@@ -394,12 +395,15 @@ After any other death, move forward to drop through the first hole. Space or
 A jumps from a ledge. C, Shift, Left Ctrl or B speeds up the fall. Drop
 through the hole in the floor to return. Miss the first hole to respawn as usual.
 
-In either room, browse shirts and gear with D-pad left and right, the
-arrow keys or the arrows on screen. Press F, E or controller X to open the
-selected preview. Press X or L3 on the controller, press Z or click the
-item to inspect the print. Use the arrows or Tab to
-move focus. Press Enter or Space to select. Escape or Backspace goes back
-one level. The menu keeps each key press out of the game.
+Enter through the **o** in **gib shop**. Return through the **o** in **rax bowl**.
+
+Click a product on the wall to see its preview. Press F, E or controller X
+to see all products and prices. Use the arrows, Tab, D-pad or left stick
+to move focus. Press Enter, Space, A or R3 to select.
+
+In a preview, press X, L3 or Z or click the image to inspect the print.
+Escape, Backspace or B goes back one level. The menu keeps each key press
+out of the game.
 
 On Steam, **Gib pic** opens the local image. Press B or Escape to return.
 
@@ -470,7 +474,7 @@ also opens the menu. The in-game build prompt stays on G.
 
 ## 7. Glass
 
-In the Gib Room, tap the item to open the menu. Tap its image to inspect the print. For shirts, tap a size to select it. Tap Back to return one level.
+In the Gib Room, tap **Gib shop** to see all products and prices. Tap a product on the wall or in the shop to open its preview. Tap its image to inspect the print. For shirts, tap a size to select it. Tap Back to return one level.
 
 The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
 

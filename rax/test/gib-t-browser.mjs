@@ -142,7 +142,9 @@ async function exercise() {
   const press=async button=>{
     for(const pressed of [true,false]){
       await page.evaluate(([button,pressed])=>Object.assign(testPad.buttons[button],{pressed,value:+pressed}),[button,pressed]);
-      await page.waitForTimeout(160);
+      // Give the 4K camera a frame to sample both the press and the release.
+      await Promise.all([page.waitForTimeout(160),page.evaluate(()=>new Promise(done=>
+        requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))]);
     }
   };
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/rax/?debug&'+(ff1?'console=ff1':'gl'));
@@ -167,7 +169,45 @@ async function exercise() {
   };
   const offer=page.locator('#gib-offer'), dialog=page.locator('#gib-shop');
   const buy=dialog.locator('.buy');
-  const open=()=>dialog.waitFor({state:'visible',timeout:4500});
+  const tiles=dialog.locator('.gib-product'), wall=page.locator('.gib-wall');
+  const open=()=>dialog.locator('.proof').waitFor({state:'visible',timeout:4500});
+  const catalog=async()=>{
+    await tiles.first().waitFor({state:'visible',timeout:4500});
+    await page.waitForFunction(()=>document.querySelector('.gib-product').clientWidth>0);
+    assert.equal(await dialog.locator('.gib-product:visible').count(),rack.length);
+    assert.ok(await buy.isHidden());
+    const boxes=await tiles.evaluateAll(nodes=>nodes.map(node=>{
+      const b=node.getBoundingClientRect(), art=node.firstElementChild.getBoundingClientRect();
+      const dot=parseFloat(getComputedStyle(node).getPropertyValue('--gib-dot'));
+      return {name:node.getAttribute('aria-label'),...b.toJSON(),fits:art.left>=b.left-.1 && art.right<=b.right+.1 &&
+        art.top>=b.top-.1 && art.bottom<=b.bottom-22*dot+.1};
+    }));
+    const pane=await dialog.boundingBox();
+    for(const [i,b] of boxes.entries()) {
+      assert.ok(b.name.includes(rack[i].name) && b.name.endsWith('$'+rack[i].cents/100));
+      assert.ok(b.fits,b.name+' leaves room for its caption');
+      assert.ok(b.left>=pane.x && b.top>=pane.y && b.right<=pane.x+pane.width && b.bottom<=pane.y+pane.height);
+      assert.ok(!boxes.slice(i+1).some(c=>b.left<c.right && b.right>c.left && b.top<c.bottom && b.bottom>c.top));
+    }
+    assert.ok(await dialog.evaluate(el=>el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1));
+  };
+  const backToRoom=async()=>{
+    await press(1);
+    await catalog();
+    await press(1);
+    await closed();
+  };
+  async function padChoose(item) {
+    const [from,cols]=await tiles.evaluateAll(nodes=>[nodes.indexOf(document.activeElement),
+      nodes.filter(n=>n.offsetTop===nodes[0].offsetTop).length]);
+    const to=rack.indexOf(item);
+    assert.ok(from>=0 && cols>=2);
+    const rows=Math.floor(to/cols)-Math.floor(from/cols), across=to%cols-from%cols;
+    for(let i=0;i<Math.abs(rows);i++) await press(rows<0?12:13);
+    for(let i=0;i<Math.abs(across);i++) await press(across<0?14:15);
+    assert.ok(await tiles.nth(to).evaluate(el=>document.activeElement===el),item.name);
+    await press(0);
+  }
   const grid=width=>page.waitForFunction(w=>document.querySelector('#game').raxStats.grid.width===w,width);
   const fits=async()=>{
     const pane=await page.locator('#game').boundingBox();
@@ -227,18 +267,35 @@ async function exercise() {
   await delay(300);
   assert.equal(feeds,1,'the Gib Room opens the ticker');
   await shot('midlife');
+  assert.match(await page.locator('#game').getAttribute('aria-label'),/“o” in “rax bowl”/);
+  assert.equal(await wall.count(),steam?0:rack.length);
+  assert.equal(await page.locator('.gib-arrow').count(),0);
+  if(!steam) {
+    await wall.last().waitFor({state:'visible'});
+    if(!ff1) {
+      // Direct hits on gear and cloth both return to the room.
+      for(const index of [rack.length-1,0]) {
+        if(mobile) await wall.nth(index).tap(); else await wall.nth(index).click();
+        await open();
+        assert.ok((await dialog.getAttribute('aria-label')).includes(rack[index].name));
+        await page.keyboard.press('Escape');
+        await closed();
+      }
+      assert.equal(tickets,0);
+    }
+  }
   if(gear) {
     if(mobile) await page.setViewportSize({width:390,height:844});
-    const next=page.getByRole('button',{name:'Next item'});
-    for (const item of [product('red'),...rack.filter(x=>x.catalog)]) {
-      if (ff1) await press(15);
-      else if (mobile) await next.tap();
-      else await page.keyboard.press('ArrowRight');
-      await page.waitForFunction(name=>document.querySelector('#gib-offer').getAttribute('aria-label').includes(name),item.name);
-      if(!item.catalog) continue;
-      if(ff1) await press(2);
-      else if(mobile) await offer.tap();
-      else await offer.click();
+    if(ff1) await press(2);
+    else if(mobile) await offer.tap();
+    else await offer.click();
+    await catalog();
+    await shot('catalog');
+    for (const item of rack.filter(x=>x.catalog)) {
+      const tile=tiles.nth(rack.indexOf(item));
+      if(ff1) await padChoose(item);
+      else if(mobile) await tile.tap();
+      else await tile.click();
       await open();
       assert.ok(await dialog.locator('.sizes').isHidden());
       assert.equal(await buy.innerText(),ff1?'Get QR':'Checkout');
@@ -258,7 +315,8 @@ async function exercise() {
         if(ff1) await press(1);
         else if(mobile) await dialog.locator('.close').tap();
         else await page.keyboard.press('Escape');
-        await closed();
+        await catalog();
+        assert.ok(await tile.evaluate(el=>document.activeElement===el),'back restores the product');
         continue;
       }
       assert.equal(tickets,0);
@@ -295,28 +353,26 @@ async function exercise() {
     assert.fail('Missing item');
   }
   if(ff1&&!steam) {
-    const selected=name=>page.waitForFunction(name=>document.querySelector('#gib-offer').getAttribute('aria-label').includes(name),name,{timeout:4500});
-    await selected('True Royal');
-    for(const name of ['Red','Gaming pad','Desk mat','Holo sticker','Laptop sleeve','Mouse pad','Coaster','Matte print','Athletic Heather','True Royal']) {
-      await press(15);
-      await selected(name);
-      if(name==='Gaming pad') {
-        await press(2);
-        await open();
-        assert.equal(await buy.innerText(),'Get QR');
-        assert.ok(await dialog.locator('.sizes').isHidden());
-        await press(2);
-        await page.waitForFunction(()=>{
-          const image=document.querySelector('#gib-shop .frame').getBoundingClientRect();
-          const box=document.querySelector('#gib-shop .proof').getBoundingClientRect();
-          return box.height>0 && image.top>=box.top && image.bottom<=box.bottom;
-        });
-        await shot('pad');
-        await press(1);
-        await press(1);
-        await closed();
-      }
-    }
+    await press(2);
+    await catalog();
+    await shot('catalog');
+    await padChoose(product('gaming'));
+    await open();
+    assert.equal(await buy.innerText(),'Get QR');
+    assert.ok(await dialog.locator('.sizes').isHidden());
+    await press(2);
+    await page.waitForFunction(()=>{
+      const image=document.querySelector('#gib-shop .frame').getBoundingClientRect();
+      const box=document.querySelector('#gib-shop .proof').getBoundingClientRect();
+      return box.height>0 && image.top>=box.top && image.bottom<=box.bottom;
+    });
+    await shot('pad');
+    await press(1);
+    await press(1);
+    await catalog();
+    await padChoose(product('royal'));
+    await open();
+    await backToRoom();
     assert.equal(tickets,0);
     assert.equal(posts.length,0);
   }
@@ -326,15 +382,23 @@ async function exercise() {
     await page.setViewportSize({width:1920,height:1080});
     // 720p and 1080p both use the same 640-unit grid. Wait for the
     // renderer to present its new pixel pitch before measuring the HUD.
-    await page.waitForFunction(()=>document.querySelector('#gib-offer').clientHeight===240);
+    await page.waitForFunction(()=>document.querySelector('#gib-offer').clientHeight===144);
     await grid(640);
-    assert.equal((await offer.boundingBox()).height,240);
+    assert.equal((await offer.boundingBox()).height,144);
     await shot('hd-offer');
   }
   if(label==='web') {
     await offer.focus();
     await page.keyboard.press('Enter');
   } else await page.keyboard.press('f');
+  if(!steam) {
+    await catalog();
+    await shot('catalog');
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await tiles.nth(1).evaluate(el=>document.activeElement===el));
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+  }
   await open();
   if(steam) {
     assert.equal(await offer.getAttribute('aria-label'),'View gib pic');
@@ -394,6 +458,8 @@ async function exercise() {
     await open();
     await page.keyboard.press('w');
     await page.keyboard.press('Escape');
+    await catalog();
+    await page.keyboard.press('Escape');
   }
   await closed();
   assert.equal(posts.length,0);
@@ -417,6 +483,8 @@ async function exercise() {
     assert.equal(page.context().pages().length,1);
   } else if(ff1){
     await press(2);
+    await catalog();
+    await press(0);
     await open();
     assert.equal(await active(),'M');
     await press(13);
@@ -439,7 +507,7 @@ async function exercise() {
     assert.equal(posts.length,0);
     await shot('shirt');
     await press(0);
-    await dialog.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached',timeout:4500});
+    await dialog.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached'});
     assert.equal(posts[0].url,root+'/2XL');
     decline=false;
     await press(0);
@@ -479,23 +547,23 @@ async function exercise() {
     // Leave the phone on the checkout page while the TV resumes play.
     await page.bringToFront();
     const depth=swim().y;
-    await press(1);
-    await closed();
+    await backToRoom();
     assert.equal(swim().y,depth,'B closes the shop without diving');
     assert.ok(await qr.isHidden());
     const ticketCount=tickets;
     await press(2);
+    await catalog();
+    await press(0);
     await open();
     await press(0);
     await qr.waitFor({timeout:4500});
     assert.equal(tickets,ticketCount,'the same QR is reused for this item');
     assert.equal(posts.length,2,'no repeated PNG upload');
-    await press(1);
-    await closed();
+    await backToRoom();
   } else if(mobile) {
     await page.setViewportSize({width:390,height:844});
     await page.waitForFunction(()=>document.querySelector('#game').clientWidth===390);
-    await page.locator('.gib-shirt').nth(1).tap();
+    await wall.first().tap();
     await open();
     await dialog.getByRole('button',{name:'XL',exact:true}).tap();
     await shot('selected');
@@ -515,7 +583,7 @@ async function exercise() {
     assert.equal(page.url(),root+'/pay/'+posts[0].grant+'/XL');
     console.log('Mobile opened Stripe directly');
   } else {
-    await offer.click();
+    await wall.first().click();
     await open();
     assert.equal(await active(),'M');
     await page.keyboard.press('ArrowDown');

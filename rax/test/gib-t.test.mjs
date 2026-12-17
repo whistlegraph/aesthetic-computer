@@ -15,17 +15,17 @@ const overlap = (a,b) => a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.
 test('Gib T fits the camera safe area with separate targets at each density',()=>{
   for (const [W,H,pixelScale,inset] of [
     [640,360,3,13], [320,360,3,9], [320,180,3,9], [240,135,2,8], // TV and split
-    [195,422,2,10], [130,282,3,6], [98,211,4,6], [422,195,2,10], // phone
+    [195,422,2,10], [130,282,3,6], [98,211,4,6], [422,195,2,10], [146,266,4,5], // phone
     [960,540,2,4], [480,300,2,4], [260,160,2,4], [160,100,3,4], [60,38,8,4],
   ]) for (const input of ['pad','touch','keys']) for (const state of [
-    ...rack.map(item=>({open:false,item})),
+    {open:false}, {catalog:true,focusIndex:0}, {catalog:true,focusName:'close'},
     ...rack.filter(item=>item.catalog).flatMap(item=>[{enlarged:true,item},{item},{item,cells,pay:input!=='pad'}]),
     {open:false,localOnly:true}, {message:'Unavailable. Try again.'},
     {cells,pay:input!=='pad'}, {enlarged:true}, {focusName:'buy'}, {focusName:'close'},
   ]) {
     const layout = {W,H,pixelScale,safeX:inset,safeY:inset};
-    const grid = gibGrid(layout,state.open!==false,!!state.cells);
-    const {targets,region,mesh,unit} = gibHud(grid,{...item,...state,input,tv:input==='pad'});
+    const grid = gibGrid(layout,state.open!==false,!!state.cells,1,!!state.catalog);
+    const {targets,region,mesh,unit,columns} = gibHud(grid,{...item,...state,input,tv:input==='pad'});
     const {safeX:x,safeY:y} = grid;
     const id = [W,H,input,region.id].join('/');
     assert.ok(inside(region,{x,y,w:grid.W-2*x,h:grid.H-2*y}),id);
@@ -35,7 +35,13 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
       assert.ok(Object.values(box).every(Number.isInteger),id);
       assert.ok(!boxes.slice(0,i).some(other=>overlap(box,other)),id);
     }
-    if (state.cells) {
+    if(state.catalog) {
+      assert.equal(targets.items.length,rack.length);
+      assert.equal(targets.items.filter(t=>t.y===targets.items[0].y).length,columns);
+      assert.ok(targets.close);
+    } else if(state.open===false) {
+      assert.deepEqual(Object.keys(targets),['offer']);
+    } else if (state.cells) {
       assert.equal(targets.qr.w,targets.qr.h);
       assert.equal(targets.qr.w%(cells.length+8),0,'whole modules with a four module quiet zone');
       assert.equal(!!targets.action,state.pay);
@@ -52,12 +58,12 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
   }
 });
 
-test('TV enlarges the offer and keeps the FF1 grid at HD and 4K',()=>{
+test('TV enlarges the offer and leaves the exit clear at HD and 4K',()=>{
   for (const pixelScale of [3,6]) {
     const layout = {W:640,H:360,safeX:13,safeY:13,pixelScale};
     assert.equal(gibGrid(layout,true,false),layout);
     const button = options => gibHud(layout,{...item,open:false,...options}).targets.offer;
     assert.equal(button({}).h,2*button({input:'keys',tv:false}).h);
-    assert.equal(button({}).x+button({}).w/2,layout.W/2);
+    assert.ok(button({}).x>layout.W/2);
   }
 });
