@@ -199,7 +199,7 @@ let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightT
 const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
 const playLabel = canvas.getAttribute('aria-label');
 const guestLabels = {
-  title: 'Rax gold eye. Scan the code under RAX to log in. Press A or Enter to enlarge it. Press B or Backspace to watch.',
+  title: 'Rax gold eye. Scan the code under RAX to log in. Press Enter to enlarge it. Press B or Backspace to watch.',
   scan: 'Rax login. Scan the code to log in. Press B or Backspace to return to the title.',
   watch: 'Rax gold eye. Tap or click the world, press V, or tap Y on a controller to change view. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
 };
@@ -7307,7 +7307,7 @@ function step(now, xr) {
   sticksMoving = sticksNow;
   if (!guestInBowl() || !controller.id || !sheetOpen) guestLogin = 'title';
   else if (guestPair && !guestPair.userCode && !typing() && !radial.open && !down && !xr && !film) {
-    if (gamepad.select) {
+    if (gamepad.select && guestLogin === 'watch') {
       guestLogin = 'scan';
       gamepad.jump = gamepad.select = gamepad.hold = false;
     } else if (gamepad.cancel) {

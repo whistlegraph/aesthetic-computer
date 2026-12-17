@@ -84,7 +84,7 @@ try {
     const sign = hudRegions.find(r=>r.id === 'guest-title');
     assert.equal(!!sign,mode==='title');
     if (mode !== 'title') return;
-    assert.match(await page.locator('#game').getAttribute('aria-label'), /Scan the code under RAX.*A or Enter to enlarge/);
+    assert.match(await page.locator('#game').getAttribute('aria-label'), /Scan the code under RAX.*Press Enter to enlarge/);
     const qr = codes[0];
     assert.equal(qr.parent,sign.id);
     assert.ok(qr.y > sign.y + sign.h*.2 && qr.y + qr.h < sign.y + sign.h);
@@ -126,8 +126,21 @@ try {
     await page.evaluate(()=>raxStatsPanel(false));
     await page.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions);
   };
-  for(const [mode,b] of [['title',-1],['scan',0],['title',1],['watch',1],['scan',0]]) {
-    if (b>=0) {
+  // Wait for the pad to be polled before checking the title, including on release.
+  for (const pressed of [true,false]) {
+    const mode = await page.evaluate(async pressed=>{
+      Object.assign(pad.buttons[0],{pressed,value:Number(pressed)});
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return raxDebug().guestLogin;
+    },pressed);
+    assert.equal(mode,'title');
+  }
+  await checkTitle('title');
+  for(const [mode,b] of [['scan','Enter'],['title',1],['watch',1],['scan',0]]) {
+    if (b==='Enter') {
+      await page.keyboard.press(b);
+      await waitFor(mode);
+    } else {
       await page.evaluate(i=>Object.assign(pad.buttons[i],{pressed:true,value:1}),b);
       await waitFor(mode);
       await page.evaluate(i=>Object.assign(pad.buttons[i],{pressed:false,value:0}),b);

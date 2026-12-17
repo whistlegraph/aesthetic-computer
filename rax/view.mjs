@@ -12290,7 +12290,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const scale = scan ? Math.max(1,Math.floor(Math.min(H/128,W/180))) : hud.unit;
       const x = Math.round(box.x+box.w/2-W/2);
       const y = Math.round(H/2-box.y-box.h-5*hud.unit);
-      const spans = hintSpans(scan ? '[B] back' : '[A] log in', 0xfff6df);
+      const spans = hintSpans(scan ? '[B] back' : titleMode === 'watch' ? '[A] log in' : '[B] watch', 0xfff6df);
       if (!scan && !reducedMotion?.matches && now % 1200 < 360) spans[0].lit = true;
       const key = [JSON.stringify(spans),x,y,scale].join('/');
       if (guestTitleMesh?.key!==key) guestTitleMesh = {key, mesh:model(({rect,small,text})=>{
