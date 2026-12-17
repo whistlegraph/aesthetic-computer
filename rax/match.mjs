@@ -2211,7 +2211,7 @@ export class Match {
       const breath = this.slab?.ship && p.alive ? p.seaTicks || 0 : 0;
       if (p.midlife) {
         const midlife = swim(p.midlife, commands.at(-1), 1/HZ);
-        const left = midlife.phase === 'sink' ? Math.ceil((sinkSeconds - midlife.idle)*HZ - 1e-6)
+        const left = midlife.phase === 'sink' ? Math.ceil((sinkSeconds - midlife.sinceForward)*HZ - 1e-6)
           : midlife.phase === 'return' ? 0 : 2;
         p = { ...p, midlife, respawnAt:this.tick + Math.max(1,left) };
       }

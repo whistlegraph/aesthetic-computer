@@ -105,10 +105,25 @@ test('one stroke cannot reserve the entrance, looking around does not count',()=
   const looking={yaw:135,pitch:20,right:.05};
   const almost=run(stroke,looking,drop-dt);
   assert.equal(almost.phase,'sink');
-  assert.ok(almost.idle>=warning);
+  assert.ok(almost.sinceForward>=warning);
   assert.equal(swim(almost,looking,dt).phase,'return');
-  const resumed=swim(almost,{buttons:1},dt);
-  assert.equal(resumed.idle,0);
+  const resumed=swim(almost,forward,dt);
+  assert.equal(resumed.sinceForward,0);
   assert.equal(run(resumed,idle,drop-dt).phase,'sink');
   assert.equal(run(resumed,idle,drop).phase,'return');
+});
+
+test('only forward renews the window or crosses the ring from outside',()=>{
+  const start=swim(descent(),idle,dt);
+  for (const cmd of [{right:1},{right:-1},{fwd:-1},{buttons:1},{buttons:2},
+                     {fwd:.1,right:1},{yaw:180,fwd:-1},{yaw:90,right:1}]) {
+    assert.equal(run(start,cmd,drop).phase,'return',JSON.stringify(cmd));
+  }
+  const near={...start,z:gate.z-.5};
+  const backward=run(near,{yaw:180,fwd:-1},1);
+  assert.equal(backward.phase,'sink');
+  assert.ok(backward.z<gate.z);
+  assert.equal(run(backward,{fwd:.5},.25).phase,'hall');
+  const diagonal=run(start,{fwd:1,right:1},drop+1);
+  assert.equal(diagonal.sinceForward,0);
 });

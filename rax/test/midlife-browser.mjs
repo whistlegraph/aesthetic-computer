@@ -48,12 +48,14 @@ try {
   await delay(1600);
   fall();
   await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
-  // Even after a real stroke, waiting outside the opening misses it.
+  // Sideways motion still misses the entrance after forward is released.
   await page.keyboard.down('w');
   await wait(()=>state()?.z>.4);
   await page.keyboard.up('w');
-  await wait(()=>state()?.idle>1);
+  await page.keyboard.down('d');
+  await wait(()=>state()?.sinceForward>1 && state().x>1);
   await wait(()=>seat.player.life===life+2);
+  await page.keyboard.up('d');
   assert.equal(await page.evaluate(()=>window.chimes),2);
   await delay(1600);
   fall();
@@ -87,5 +89,5 @@ try {
   await page.keyboard.up('w');
   assert.equal(await page.evaluate(()=>window.chimes),2);
   assert.deepEqual(errors,[]);
-  console.log('Idle return before and after a stroke, one chime per miss, mouse look, reverse, rise, dive, swim, rest and return through the entrance passed.');
+  console.log('Idle and sideways misses, one chime per miss, mouse look, reverse, rise, dive, swim, rest and return through the entrance passed.');
 } finally {await browser.close();await app.close();}

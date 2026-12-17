@@ -267,8 +267,9 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 In Midlife, release movement after the fall to start swimming. WASD, the arrows
 or the left stick swim relative to the view. Aim with the mouse or right stick.
 Space or A rises. C, Shift, Left Ctrl or B dives. On touch, hold to swim and
-drag to steer. Outside the ring, four seconds without a stroke sends you back
-to play. Inside, you can float until you swim back out through the ring.
+drag to steer. Swim forward to enter the ring. Four seconds without forward
+input outside the ring sends you back to play. Inside, you can float until
+you swim back out in any direction through the same ring.
 
 | Input | Edge | Body on foot |
 | --- | --- | --- |

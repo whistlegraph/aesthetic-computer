@@ -3,7 +3,7 @@ export const gate = { x: .95, z: 11, radius: 1.65 };
 export const chamber = { width: 7, height: 5, end: 27 };
 export const drop = 4, warning = drop - 1.15;
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-export const descent = () => ({ phase:'sink', x:0, y:0, z:0, idle:0, ready:false });
+export const descent = () => ({ phase:'sink', x:0, y:0, z:0, sinceForward:0, ready:false });
 
 // Match the Rax camera. Yaw decreases to the right and the scene mirrors x.
 export function swimAxes(yaw = 0, pitch = 0) {
@@ -36,15 +36,16 @@ export function swim(state, command, dt) {
   const r = drive ? s.side : 0;
 
   const up = fresh ? s.vertical : 0;
-  // Only crossing the ring makes it safe to float. A short packet gap
-  // stops propulsion before it counts as letting go.
+  // Keep full steering, but only forward input buys time or admits
+  // a swimmer. Facing away and backing into the ring cannot opt in.
+  const pushing = f > .18;
   if (s.phase === 'sink') {
-    if (drive || up) s.idle = 0;
-    else {
+    s.sinceForward = pushing ? 0 : s.sinceForward + dt;
+    if (s.sinceForward >= drop-1e-6) return {...s,phase:'return'};
+    if (!drive && !up) {
+      // A short packet gap stops propulsion before buoyancy gives out.
       if (s.ready && s.age < .35 && (moving || s.vertical)) return s;
-      s.idle += dt;
       s.y = Math.max(-6,s.y-dt);
-      if (s.idle >= drop-1e-6) s.phase='return';
       return s;
     }
   }
@@ -65,8 +66,9 @@ export function swim(state, command, dt) {
     if (aligned && dz<0 && z<=gate.z) s.phase='return';
     s.z = clamp(z,aligned ? gate.z : gate.z+.4,chamber.end-.5);
   } else {
-    if (aligned && dz>0 && z>=gate.z) s.phase='hall';
-    s.z = clamp(z,-12,aligned ? chamber.end-.5 : gate.z-.4);
+    const entering = aligned && pushing && dz>0;
+    if (entering && z>=gate.z) s.phase='hall';
+    s.z = clamp(z,-12,entering ? chamber.end-.5 : Math.max(s.z,gate.z-.4));
   }
   return s;
 }
