@@ -9,7 +9,7 @@ import { Sfx } from '../sfx.mjs';
 
 const at = seconds => voyage(Date.UTC(2026,11,13)/1000 + seconds);
 
-test('four showers between breakers, synchronized even for late arrivals', () => {
+test('two showers between breakers, synchronized even for late arrivals', () => {
   for (const cycle of [-1,0,1,2,400]) {
     const strikes = new Map();
     for (let tick=0; tick<SEA_PERIOD*8; tick++) {
@@ -25,7 +25,8 @@ test('four showers between breakers, synchronized even for late arrivals', () =>
         strikes.set(event.id,(strikes.get(event.id)??0)+1);
       }
     }
-    assert.deepEqual([...strikes.values()],[5,5,5,5]);
+    assert.deepEqual([...strikes.keys()],[2*cycle,2*cycle+1]);
+    assert.deepEqual([...strikes.values()],[5,5]);
   }
 });
 
@@ -58,6 +59,8 @@ test('flyby and impact each sound once per shower without replaying missed cues'
   for (const t of [71.85,71.9,73.45,73.5,74.5]) sfx.meteors(at(t));
   assert.deepEqual(pitches,[650,135]);
   for (let tick=760; tick<1100; tick++) sfx.meteors(at(tick/10));
+  assert.deepEqual(pitches,[650,135]);
+  for (let tick=1100; tick<1500; tick++) sfx.meteors(at(tick/10));
   assert.deepEqual(pitches,[650,135,650,135]);
   sfx.meteors(at(74.5));
   assert.equal(pitches.length,4);

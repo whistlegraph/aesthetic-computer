@@ -35,11 +35,12 @@ export function incomingWave(wash) {
 }
 // The last, largest meteor launches a pair of rings. Keep its landing
 // on the voyage clock so physics, playback and the sky use one origin.
-const showerInterval = (SEA_PERIOD - APPROACH - WASH_END) / 4;
+const showersPerCycle = 2;
+const showerInterval = (SEA_PERIOD - APPROACH - WASH_END) / showersPerCycle;
 function meteorPass({cycle,age}) {
   if (age < WASH_END || age >= SEA_PERIOD - APPROACH) return;
   const slot = Math.floor((age - WASH_END) / showerInterval);
-  const id = cycle * 4 + slot;
+  const id = cycle * showersPerCycle + slot;
   const t = age - WASH_END - slot * showerInterval - 12 - 5 * Math.sin(id * 3.83);
   const dt = t - 3.35;
   if (t < -3 || dt >= 8.5) return;
