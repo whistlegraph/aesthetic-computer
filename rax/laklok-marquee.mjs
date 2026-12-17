@@ -55,10 +55,11 @@ export function laklokFeed({ Socket, now = () => performance.now() } = {}) {
   };
 }
 
-// Suspend the band beyond the deck, above a standing player and the rail.
-const radius = WALK.outer + .6, bottom = WALK.y + WALK.rail + 1.05, turn = 2 * Math.PI;
-const height = .84, dot = .078;
-const capacity = Math.floor(turn * radius / .09);
+// Inside the upper opening, between the middle bar and the handhold.
+// Tilt the face toward a reader looking down from the walkway.
+const radius = WALK.railAt - .18, bottom = WALK.y + .59, turn = 2 * Math.PI;
+const height = .30, dot = .028;
+const capacity = Math.floor(turn * radius / .034);
 const gap = 22;
 
 export function marqueeRuns(lines) {
@@ -84,14 +85,17 @@ export function marqueeRuns(lines) {
 }
 
 function panel(quad, a, b, low, high, r, color) {
-  const point = (angle, h) => [-r * Math.sin(angle), bottom + h, r * Math.cos(angle)];
+  const point = (angle, h) => {
+    const reach = r + h * .33;
+    return [-reach * Math.sin(angle), bottom + h, reach * Math.cos(angle)];
+  };
   quad(point(a, low), point(b, low), point(b, high), point(a, high), color);
 }
 
 // Only the narrow edges light up. The letters never blink out.
 export function marqueeBorder(flash) {
   return model(({ quad }) => {
-    const color = flash ? 0xff89c6 : 0x36b7bb, width = flash ? .06 : .024;
+    const color = flash ? 0xff89c6 : 0x36b7bb, width = flash ? .023 : .009;
     for (let i = 0; i < WALK.cells; i++) {
       const a = i * turn / WALK.cells, b = (i + 1) * turn / WALK.cells;
       panel(quad, a, b, -width, 0, radius, color);
@@ -116,7 +120,9 @@ export function buildMarquee(lines) {
         const top = (height + 10 * dot) / 2 - row * dot;
         for (let x = 0; bits; x++, bits >>>= 1) if (bits & 1) {
           const a = (start + x) * step;
-          panel(quad, a, a + step * .94, top - dot * .96, top, radius - .018, color);
+          // One face per horizontal stroke, keeping the denser lettering cheap.
+          while (bits & 2) { x++; bits >>>= 1; }
+          panel(quad, a, (start + x + .96) * step, top - dot * .96, top, radius - .005, color);
         }
       });
     }

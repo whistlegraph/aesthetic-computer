@@ -5802,7 +5802,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           if (marqueeMesh && !blueprint) {
             const still = reducedMotion?.matches;
-            const turn = still ? 0 : worldTime * 2.2 / WALK.railAt;
+            const turn = still ? 0 : worldTime * .78 / WALK.railAt;
             const edge = !still && now < marquee.flashUntil
               ? (marqueeFlash ??= marqueeBorder(true)) : (marqueeTrim ??= marqueeBorder(false));
             draw(edge, 0, 0, 0, turn, 0, 1, 0, false);

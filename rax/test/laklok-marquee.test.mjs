@@ -97,14 +97,17 @@ test('a dropped feed clears, retries once and closes on leaving the bowl', () =>
   assert.equal(sockets[1].onmessage, null);
 });
 
-test('the slim strip stays close to the rail and clears it even during a flash', () => {
+test('the ticker slopes toward the reader between the two rail bars, even during a flash', () => {
   const lines = ['a', 'W'.repeat(128)].map(text => ({who:'@test', text}));
   for (const mesh of [buildMarquee(lines), marqueeBorder(false), marqueeBorder(true)]) {
     assert.ok(mesh.length >= WALK.cells * 36);
     for (let i = 0; i < mesh.length; i += 6) {
-      assert.ok(Math.hypot(mesh[i], mesh[i+2]) > WALK.outer);
-      const aboveRail = mesh[i+1] - WALK.y - WALK.rail;
-      assert.ok(aboveRail > .95 && aboveRail < 2);
+      const inset = WALK.railAt - Math.hypot(mesh[i], mesh[i+2]);
+      const h = mesh[i+1] - WALK.y;
+      assert.ok(h > .55 && h < WALK.rail - .07);
+      assert.ok(inset > .06 && inset < .20);
+      if (h > .88) assert.ok(inset < .1);
+      if (h < .6) assert.ok(inset > .16);
     }
   }
 });
@@ -114,12 +117,12 @@ test('multiple posts stay legible without compressing long messages into tiny do
   const short = {who:'@b', text:'hey there'};
   const ink = run => run.body.letters.map(({ch}) => ch).join('');
   assert.equal(ink(marqueeRuns([full])[0]), full.text);
-  const lines = [full,short,full,full];
+  const lines = [full,full,full,full];
   const runs = marqueeRuns(lines);
-  assert.equal(ink(runs[1]), 'heythere');
+  assert.equal(ink(marqueeRuns([full, short])[1]), 'heythere');
   assert.ok(ink(runs[0]).endsWith('...'));
   assert.ok(Math.abs(ink(runs[0]).length - ink(runs[3]).length) <= 1);
   const columns = runs.reduce((sum, run) => sum + run.author.width + run.body.width + 22, 0);
-  assert.ok(columns <= 2 * Math.PI * (WALK.outer + .6) / .09);
+  assert.ok(columns <= 2 * Math.PI * (WALK.railAt - .18) / .034);
   assert.ok(buildMarquee(lines).every(Number.isFinite));
 });
