@@ -5,7 +5,7 @@
 # Strategy:
 #   1. git pull
 #   2. Check which files changed
-#   3. If only static frontend files changed → done (Caddy serves from disk)
+#   3. Compare Rax's running build when its code changes. Pages alone stay live.
 #   4. If backend functions or lith/ changed → npm install if needed, restart lith
 #   5. If Caddyfile changed → reload caddy
 #
@@ -111,6 +111,7 @@ log "changed files:"
 echo "$CHANGED" | sed 's/^/  /'
 
 NEED_RESTART=false
+CHECK_RAX=false
 NEED_CADDY_RELOAD=false
 NEED_NPM_INSTALL=false
 NEED_DP1_FEED_RESTART=false
@@ -165,7 +166,11 @@ while IFS= read -r file; do
     lith/dp1-feed-config.yaml|lith/dp1-feed.service)
       NEED_DP1_FEED_RESTART=true
       ;;
-    rax/*.mjs|system/public/*)
+    rax/*.mjs|rax/*.js|rax/*.json|lith/rax-*.mjs)
+      CHECK_RAX=true
+      emit_urls_for "$file"
+      ;;
+    system/public/*)
       emit_urls_for "$file"
       ;;
     *)
@@ -223,6 +228,60 @@ fi
 if $NEED_RESTART; then
   log "restarting lith (backend changes detected)..."
   systemctl restart lith
+elif $CHECK_RAX && [[ "${RAX_INLINE:-0}" != 1 && -f lith/rax-process.mjs ]]; then
+  # Rax reads pages from disk, but the child loads its routes only at startup.
+  # A scoped release may already have restarted it ahead of this checkout.
+  node --input-type=module <<'NODE'
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { raxBuild } from './lith/rax-build.mjs';
+import { stateHome } from './rax/env.mjs';
+
+const port = Number(process.env.RAX_PORT || 8786);
+const card = join(stateHome(), `process-${port}.json`);
+const build = raxBuild();
+const deadline = Date.now() + 15000;
+let signaled = false;
+
+function restart({ pid, port: currentPort, build: currentBuild }) {
+  if (currentPort !== port || !Number.isInteger(pid) || pid <= 1 || !/^[a-f0-9]{40}$/.test(currentBuild))
+    throw Error('Invalid Rax process card');
+  // On Lith, rule out a stale PID that has been reused by another process.
+  if (process.platform === 'linux') {
+    const args = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+    if (!args.includes(resolve('lith/rax-process.mjs'))) throw Error('Unexpected Rax process');
+  }
+  process.kill(pid, 'SIGINT');
+  console.log('[lith-deploy] restarting Rax for', build.slice(0, 10));
+}
+
+for (;;) {
+  if (Date.now() >= deadline) throw Error('Rax did not come up on the checked-out build in 15 seconds');
+  let live;
+  try { live = JSON.parse(readFileSync(card, 'utf8')); }
+  catch (error) {
+    // The child removes its card on shutdown and writes it after listen().
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  if (live?.build === build && live.port === port) {
+    const health = await fetch(`http://127.0.0.1:${port}/rax/health`, {
+      signal: AbortSignal.timeout(1000),
+    }).catch(() => null);
+    if (health?.ok) {
+      console.log('[lith-deploy] Rax ready', build.slice(0, 10));
+      break;
+    }
+  } else if (live && !signaled) {
+    try { restart(live); signaled = true; }
+    catch (error) {
+      // A simultaneous scoped release can stop this child after we read its card.
+      if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error;
+    }
+  }
+  await delay(100);
+}
+NODE
 else
   log "static-only deploy — no restart needed"
 fi
