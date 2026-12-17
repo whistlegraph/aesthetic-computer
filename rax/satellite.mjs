@@ -12,11 +12,14 @@ const origins = (process.env.RAX_ORIGINS || 'aesthetic.computer,www.aesthetic.co
 const app = createRaxServer({
   prefix: '/rax',
   stateDir: process.env.RAX_STATE || './rax-state',
+  // Match this host's explicit room names before applying the allowlist.
+  // Origin's single-room mode would otherwise turn 'east' into 'origin'.
+  oneRoom: false,
   onlyRooms: rooms,
   origins,
 });
 await app.ready;
-app.server.listen(port, '127.0.0.1', () => console.log(`[rax satellite] ${rooms.join(', ')} on 127.0.0.1:${port}, for pages from ${origins.join(', ')}`));
+app.server.listen(port, '127.0.0.1', () => console.log(`[rax satellite] ${rooms.join(', ')} on 127.0.0.1:${app.server.address().port}, for pages from ${origins.join(', ')}`));
 let closing = false;
 for (const signal of ['SIGTERM', 'SIGINT'])
   process.on(signal, async () => {
