@@ -28,6 +28,9 @@ try {
       }
       return route.fulfill({ contentType: 'text/html', body: '<title>Hosted login fixture</title>' });
     }
+    if (url.hostname === 'assets.aesthetic.computer' && decodeURIComponent(url.pathname) === '/type/webfonts/ywft-processing-bold.woff')
+      return route.fulfill({ contentType: 'font/woff', headers: { 'Access-Control-Allow-Origin': '*' },
+        body: await readFile(new URL('../../system/public/type/webfonts/ywft-processing-bold.woff', import.meta.url)) });
     if (['image', 'font'].includes(req.resourceType())) return route.abort();
     assert.equal(url.origin, base);
     if (req.method() === 'POST') {
@@ -56,6 +59,30 @@ try {
   await page.goto(base + '/pair');
   await page.getByText('Scan the QR code', { exact: false }).waitFor();
   assert.equal(await page.locator('button:visible').count(), 0);
+  // Exercise the actual pixel font. Its word gaps and line breaks differ from system-ui.
+  assert.ok(await page.evaluate(async () => (await document.fonts.load('16px Processing')).length));
+  const footer = page.locator('footer');
+  assert.equal((await footer.textContent()).trim().replace(/\s+/g, ' '), 'Random Access XYZ is part of AC');
+  assert.equal(await footer.getByRole('link', { name: 'Aesthetic.Computer' }).getAttribute('href'), 'https://aesthetic.computer/');
+  assert.deepEqual(await footer.locator('span span').evaluateAll(letters => letters.map(e => [e.textContent, getComputedStyle(e).color])), [
+    ['R', 'rgb(255, 95, 240)'], ['A', 'rgb(255, 230, 0)'], ['X', 'rgb(255, 58, 58)'],
+    ['Y', 'rgb(70, 255, 70)'], ['Z', 'rgb(91, 140, 255)'],
+  ]);
+  for (const [width, height] of [[280, 520], [320, 568], [375, 667], [844, 390], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const layout = await footer.evaluate(e => {
+      const rect = e.getBoundingClientRect();
+      const [name, attribution] = e.children;
+      const text = attribution.firstChild, gap = document.createRange();
+      gap.setStart(text, text.data.indexOf('part') + 4);
+      gap.setEnd(text, text.data.indexOf('of'));
+      return { fits: rect.left >= 16 && rect.right <= innerWidth - 16 && rect.bottom <= innerHeight - 24 && e.scrollWidth <= e.clientWidth,
+        wrapped: attribution.offsetTop > name.offsetTop, gap: gap.getBoundingClientRect().width };
+    });
+    assert.ok(layout.fits, `footer clear of screen edges at ${width}×${height}`);
+    assert.equal(layout.wrapped, width === 280);
+    assert.ok(layout.gap >= 5, 'visible space between part and of');
+  }
   await page.goto(base + '/pair#9411');
   await page.getByLabel('Four-digit code on your screen').fill('1234');
   await page.getByRole('button', { name: 'Continue' }).click();

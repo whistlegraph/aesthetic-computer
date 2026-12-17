@@ -13,7 +13,7 @@
      and pixel type (system/public/raxdocs.html). */
   @font-face { font-family: "PP Mori"; src: url("https://assets.aesthetic.computer/fonts/PPMori-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
   @font-face { font-family: Processing; src: url("https://assets.aesthetic.computer/type%2Fwebfonts%2Fywft-processing-bold.woff") format("woff"); font-display: swap; }
-  :root { --ink: #202019; --pink: #ff3fa4; --focus: #a32770; --rax: #141720; }
+  :root { --ink: #202019; --pink: #ff3fa4; --focus: #a32770; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html { color: var(--ink); font: 18px/1.4 Processing, system-ui, sans-serif; }
@@ -30,11 +30,20 @@
   /* The rax mark (rax-mark.mjs, inlined): a mark pixel is a pixel of the face. */
   h1 { display: grid; place-items: center; margin: 0 calc(-1 * var(--pad)); padding: 16px 8px; font-size: 48px;
     box-shadow: inset 0 2px 0 #ffffffa6, inset 0 -2px 0 #48214522; }
+  /* Aesel's Rax thought (aesel-guide.mjs and december-baby.mjs). Give
+     each word air instead of stroking the gaps shut over the backdrop. */
   footer {
-    grid-row: 3; align-self: end; margin-top: 24px; text-align: center; text-wrap: pretty;
-    color: white; font-size: 16px; line-height: 1.45;
-    -webkit-text-stroke: 2px var(--rax); paint-order: stroke fill; text-shadow: 1px 2px var(--rax);
+    grid-row: 3; align-self: end; max-width: 100%; margin: 24px 0 max(8px, env(safe-area-inset-bottom, 0px));
+    padding: 8px 11px; border: 2px solid #9bdfe9; border-radius: 12px;
+    background: #16192ef7; color: #f8f8eb; text-shadow: 1px 1px #090d17;
+    font-size: 16px; line-height: 1.5; word-spacing: .18em; text-align: center;
   }
+  footer > span { display: inline-block; max-width: 100%; }
+  footer .r { color: #ff5ff0; }
+  footer .a { color: #ffe600; }
+  footer .x { color: #ff3a3a; }
+  footer .y { color: #46ff46; }
+  footer .z { color: #5b8cff; }
   #say .next { display: block; margin-top: 8px; color: #56525d; }
   #say a { color: var(--link-color); text-underline-offset: 3px; }
   footer a:focus-visible { outline: 2px solid white; outline-offset: 4px; }
@@ -86,6 +95,9 @@
   <button id="pair" hidden><span>Pair</span><canvas id="drone" hidden role="img"></canvas></button>
   <noscript>Enable JavaScript on this phone, then scan the screen again.</noscript>
 </main>
-<footer>Random Access XYZ is part&nbsp;of <a href="https://aesthetic.computer/" aria-label="Aesthetic.Computer">AC</a></footer>
+<footer>
+  <span><span class="r">R</span>andom <span class="a">A</span>ccess <span class="x">X</span><span class="y">Y</span><span class="z">Z</span></span>
+  <span>is part of <a href="https://aesthetic.computer/" aria-label="Aesthetic.Computer">AC</a></span>
+</footer>
 <script type="module" src="./pair.mjs"></script>
 </html>
