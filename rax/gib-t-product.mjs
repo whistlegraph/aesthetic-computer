@@ -13,15 +13,20 @@ export const shirts = {
   black:{ name:'Black', hex:'#0c0c0c', variants:gibT.variants },
 };
 export const rack = [
-  ...Object.entries(shirts).map(([color,{name,hex}])=>({color,name,hex})),
-  // Local concepts only. No upload, checkout or fulfillment for these.
-  { name:'Gaming pad', size:'36 x 18 in', aspect:2, hex:'#191435', catalog:583 },
-  { name:'Desk mat', size:'32 x 16 in', aspect:2, hex:'#173b39', catalog:853 },
-  { name:'Holo sticker', size:'4 x 4 in', aspect:1, hex:'#c4aaff', catalog:673 },
-  { name:'Laptop sleeve', size:'15 in', aspect:1.38, hex:'#351944', catalog:394 },
-  { name:'Mouse pad', size:'8.7 x 7.1 in', aspect:8.7/7.1, hex:'#2b203d', catalog:518 },
-  { name:'Coaster', size:'3.74 in', aspect:1, hex:'#503427', catalog:611 },
-];
+  ...Object.entries(shirts).map(([color,shirt])=>({...shirt,color,sku:color,cents:gibT.cents})),
+  // Printful default placement dimensions include bleed.
+  { name:'Gaming pad', size:'36 x 18 in', hex:'#191435', catalog:583, sku:'gaming', variant:14942, width:10950, height:5550, cents:4000 },
+  { name:'Desk mat', size:'32 x 16 in', hex:'#173b39', catalog:853, sku:'desk', variant:22327, width:9921, height:5197, cents:3500 },
+  { name:'Holo sticker', size:'4 x 4 in', hex:'#c4aaff', catalog:673, sku:'holo', variant:16706, width:1200, height:1200, cents:1200 },
+  { name:'Laptop sleeve', size:'15 in', hex:'#351944', catalog:394, sku:'sleeve', variant:10985, width:2325, height:1800, cents:4500 },
+  { name:'Mouse pad', size:'8.7 x 7.1 in', hex:'#2b203d', catalog:518, sku:'mouse', variant:13097, width:2700, height:2250, cents:2200 },
+  { name:'Coaster', size:'3.74 in', hex:'#503427', catalog:611, sku:'coaster', variant:15662, width:1181, height:1181, cents:1500 },
+].map(item=>item.color?item:{...item,aspect:item.width/item.height});
+
+export const product = sku => rack.find(item=>item.sku===sku);
+export const orderable = item => !!item?.color;
+export const validSize = (item,size) => typeof size==='string' && orderable(item) && (item.color ? Object.hasOwn(gibT.variants,size) : size==='OS');
+export const gearWidth = item => Math.min(item.width,orderable(item)?2048:960);
 
 // Use the whole frame. The top edge sits an inch below the top of the
 // print area, with enough room for a tall phone frame below it.

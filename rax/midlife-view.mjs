@@ -1,8 +1,9 @@
-import { placement, proof, rack, gibT } from './gib-t-product.mjs';
+import { placement, proof, rack, gibT, orderable, gearWidth } from './gib-t-product.mjs';
 import { keyOf } from './textures.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
-import { drawQr } from './hud.mjs';
+import { raxMark } from './rax-mark.mjs';
+import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { gate, chamber, shaft, swimAxes, pullSeconds } from './midlife.mjs';
 
 // A single opening seen from both sides. Fade the light into the wall.
@@ -173,48 +174,64 @@ export function deathPrint(source) {
     }
   }
   ctx.putImageData(image,0,0);
-  // A woven-label-sized signature inside the front print area.
-  const letters={r:[0,0,22,25,16,16,16], a:[0,0,14,1,15,17,15],
-    x:[0,0,17,10,4,10,17], '.':[0,0,0,0,0,6,6], c:[0,0,15,16,16,16,15]};
-  const unit=13, left=1080, top=1560;
-  ctx.fillStyle='#121127';
-  ctx.fillRect(left-24,top-3,509,118);
-  ctx.fillStyle='#daff44';
-  ctx.fillRect(left-39,top-3,15,118);
-  [...'rax.ac'].forEach((letter,index)=>{
-    ctx.fillStyle=index===3?'#ff5590':'#f7ffd7';
-    letters[letter].forEach((bits,row)=>{
-      for(let col=0;col<5;col++) if(bits & (16>>col))
-        ctx.fillRect(left+(index*6+col)*unit+(6-row)*2,top+row*unit,unit+1,unit);
-    });
-  });
+  return canvas;
+}
+
+// Only the permanent game address belongs in the ink. Keep a full four-module
+// quiet zone, opaque white under the code and whole pixels throughout.
+let joinCode, mark;
+function printLabel(ctx,x,y,step) {
+  joinCode ??= qrcode('https://rax.ac/',{errorCorrectLevel:ErrorCorrectLevel.M}).modules;
+  mark ??= raxMark({suffix:'.ac'});
+  const side=(joinCode.length+8)*step;
+  const logoWidth=(mark.w+4)*step;
+  const height=(mark.h+4)*step;
+  ctx.fillStyle='#160f2d';
+  ctx.fillRect(x-logoWidth,y+side-height,logoWidth,height);
+  for(const dot of mark.pixels) {
+    ctx.fillStyle=dot.color;
+    ctx.fillRect(x-logoWidth+(2+dot.x)*step,y+side-height+(2+dot.y)*step,step,step);
+  }
+  ctx.fillStyle='#fff';
+  ctx.fillRect(x,y,side,side);
+  ctx.fillStyle='#000';
+  joinCode.forEach((row,j)=>row.forEach((dark,i)=>{
+    if(dark) ctx.fillRect(x+(4+i)*step,y+(4+j)*step,step,step);
+  }));
+}
+
+export function shirtPrint(art) {
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=art.width;
+  const context=canvas.getContext('2d');
+  context.drawImage(art,0,0);
+  printLabel(context,1360,1380,9);
   return canvas;
 }
 
 // Shared by the close-up and the physical display in the room.
 export function gearPreview(art,item) {
   const canvas=document.createElement('canvas');
-  canvas.width=960; canvas.height=Math.round(960/item.aspect);
+  canvas.width=gearWidth(item); canvas.height=Math.round(canvas.width/item.aspect);
   const c=canvas.getContext('2d'), w=canvas.width, h=canvas.height;
   const ink=c.createLinearGradient(0,h,w,0);
   const palette=item.catalog===673 ? ['#ff9ac4','#9ce7ff','#fffaae','#77ffca','#ce98fe']:
     [item.hex,'#110f28',item.hex];
   palette.forEach((color,i)=>ink.addColorStop(i/(palette.length-1),color));
   c.fillStyle=ink; c.fillRect(0,0,w,h);
-  const sleeve=item.catalog===394, cork=item.catalog===611, wide=item.aspect>=2;
-  c.lineWidth=6; c.strokeStyle=cork?'#d89251':item.catalog===853?'#77efbb':'#8475bb';
-  if (!cork) c.setLineDash(sleeve?[6,4]:[3,7]);
-  c.strokeRect(12,12,w-24,h-24);
-  if (sleeve) {c.fillStyle='#121028';c.fillRect(0,22,w,24);c.fillStyle='#dab4ff';c.fillRect(45,17,75,36);}
+  const wide=item.aspect>1.8;
   if (wide) {
     c.fillStyle=item.catalog===853?'#64efaf':'#ad85ff';
-    for(let j=0;j<18;j++) {
-      const x=32+j*24, y=h*(.46+.12*Math.cos(j*.5));
-      c.fillRect(x,y,16,4+j*2); c.fillRect(x,h-y-20,16,5);
+    for(let j=0;j<17;j++) {
+      const x=Math.round(w*(.06+.022*j)), y=Math.round(h*(.37+.11*Math.cos(j*.5)));
+      c.fillRect(x,y,Math.round(.015*w),10+j*4);
+      c.fillRect(x,Math.round(.72*h)-y,Math.round(.015*w),9);
     }
   }
-  const side=h*(sleeve?.88:.96);
-  c.drawImage(art,wide?w-side-14:(w-side)/2,(h-side)/2+(sleeve?16:0),side,side);
+  const side=Math.round(h*(wide?.94:.79));
+  c.drawImage(art,wide?w-side-46:Math.round((w-side)/2),wide?Math.round((h-side)/2):0,side,side);
+  const step=Math.floor(h/(wide?98:113));
+  printLabel(c,Math.round(w*(wide?.28:.5)+9*step),Math.round(h*(wide?.58:.66)),step);
   return canvas;
 }
 
@@ -248,11 +265,12 @@ export function gibDisplay(textures) {
       if (!host.canvas.width || !host.canvas.height) return;
       const patch = area ?? placement(host.canvas.width,host.canvas.height);
       const {width,height} = patch;
-      let canvas;
+      let canvas, art;
       try {
         const source = host.renderPrint(printScene(scene,width,waterTime),width,height);
         if (source?.width!==width || source.height!==height) return;
-        canvas=deathPrint(source);
+        art=deathPrint(source);
+        canvas=shirtPrint(art);
       } catch (error) {
         console.warn('Gib T render unavailable',error?.name);
         return;
@@ -261,7 +279,7 @@ export function gibDisplay(textures) {
         select(index) {
           this.index=(index+rack.length)%rack.length;
           this.item=rack[this.index];
-          this.sample=this.item.color ? null : gearPreview(canvas,this.item);
+          this.sample=this.item.color ? null : gearPreview(art,this.item);
           this.mesh=garment(texture,this.patch,this.item);
           changed=true;
           textures.resolve(texture);
@@ -278,7 +296,7 @@ function garment(texture, patch, item) {
     const point = ([x,y,z=0]) => [(240-x)/60,(240-y)/60,z];
     const panel = (points,ink,wear) => quad(...points.map(point),ink,wear);
     if (!item.color) {
-      const w=item.aspect>=2?450:330, h=w/item.aspect;
+      const w=item.aspect>1.8?450:330, h=w/item.aspect;
       panel([[240-w/2,240-h/2],[240+w/2,240-h/2],[240+w/2,240+h/2],[240-w/2,240+h/2]],0xffffff,{texture});
       return;
     }
@@ -361,7 +379,7 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     if (!open) {
       const key = input === 'pad' ? '[X] ' : input === 'touch' ? '' : '{F} ';
       const item=state.item || rack[0];
-      const spans = hintSpans(key+(localOnly ? 'View print' : item.color ? 'Gib T  '+price : 'Preview'),paper);
+      const spans = hintSpans(key+(localOnly ? 'Gib pic' : item.color ? 'Gib T  '+price : orderable(item) ? 'Buy  '+price : 'Preview '+price),paper);
       const width=localOnly ? smallSpanWidth(spans,1)+16 : 142;
       u = Math.min(u,Math.max(1,Math.floor(across/width)),Math.max(1,Math.floor(tall/80)));
       const b = center(width*u,(localOnly?22:40)*u);
@@ -391,7 +409,7 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       panel(b);
       targets.proof = {x:b.x+u,y:b.y+u,w:b.w-2*u,h:b.h-24*u};
       targets.close = {x:b.x+u,y:b.y+b.h-23*u,w:b.w-2*u,h:22*u};
-      const caption=state.item?.catalog ? state.item.name+'  '+state.item.size+'   '+back : back;
+      const caption=state.item?.catalog ? state.item.name+'  '+state.item.size+'   '+back : 'Gib pic   '+back;
       const spans=hintSpans(caption,focusName==='close'?gold:mint);
       line(smallSpanWidth(spans,u)<targets.close.w ? spans : hintSpans(back,mint),targets.close);
       return;
@@ -407,17 +425,19 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       region = {id:'gib-qr',...b};
       panel(b);
       const q = targets.qr = {...center(side,side),y:b.y+21*u};
-      drawQr(rect,cells,q.x-W/2,H/2-q.y,{module:pitch,size:side,margin:4});
-      const title = 'Scan for sizes';
+      // A cached bitmap sits over this target. No QR triangles per frame.
+      const item=state.item || rack[0];
+      const title = (orderable(item)?'Scan to buy  ':'Preview  ')+price;
       const font = smallWidth(title)*2*u <= b.w-4*u ? 2*u : u;
       label(title,Math.floor((W-smallWidth(title)*font)/2),b.y+Math.floor((20*u-8*font)/2),mint,font);
-      line(hintSpans('Gib T   '+price+'   10 min',gold),{x:b.x,y:q.y+side,w:b.w,h:14*u});
+      const caption=(item.color?'Gib T  ':'')+item.name;
+      line(hintSpans(caption,gold),{x:b.x,y:q.y+side,w:b.w,h:14*u});
       const foot = {x:b.x+4*u,y:q.y+side+14*u,w:b.w-8*u,h:21*u};
       targets.close = {...foot,w:tv ? foot.w : Math.floor(foot.w/2)};
       line(hintSpans(back),targets.close);
       if (!tv) {
         targets.action = {...foot,x:foot.x+targets.close.w,w:foot.w-targets.close.w};
-        line(hintSpans('Open Stripe',mint),targets.action);
+        line(hintSpans(state.payLabel || 'Open',mint),targets.action);
       }
       return;
     }
@@ -438,20 +458,24 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     targets.proof = {x:b.x+u,y:b.y+u,w:stacked ? info : side,h:stacked ? side : h};
     const gap = compact ? 6*u : 10*u;
     const left = x+gap, width = info-2*gap;
-    label('Gib T',left,y+gap,mint,(compact ? 2 : 3)*u);
+    const gear=state.item?.catalog;
+    const title=gear?state.item.name:'Gib T';
+    const scale=Math.max(1,Math.min(compact?2:3,Math.floor((width-18*u)/(smallWidth(title)*u))));
+    label(title,left,y+gap,mint,scale*u);
     targets.close = {x:x+info-22*u,y:b.y+(stacked ? side : 0)+3*u,w:20*u,h:20*u};
     const close = targets.close;
     for(let i=0;i<7;i++) for(const col of [i,6-i])
       fill(close.x+(col+7)*u,close.y+(i+6)*u,u,u,paper);
     const what = y+(compact ? 26 : 40)*u;
-    label(state.item?.name || 'True Royal',left,what,gold);
-    label('Bella + Canvas 3001',left,what+10*u,0xb3dce2);
+    label(gear?state.item.size:state.item?.name || 'True Royal',left,what,gold);
+    if(!gear) label('Bella + Canvas 3001',left,what+10*u,0xb3dce2);
     const action = targets.action = {x:left,y:y+controls-(compact?34:40)*u,w:width,h:(compact?18:23)*u};
-    if (tv) {
-      label('Printed by Printful',left,what+24*u,0xb3dce2);
-      label('US shipping included',left,what+34*u,0xb3dce2);
-      label('Tax extra',left,what+44*u,0xb3dce2);
-      line(hintSpans('Pick size on phone',mint), {x:left,y:action.y-21*u,w:width,h:17*u});
+    if (tv || gear) {
+      const sale=orderable(state.item || rack[0]);
+      label(sale?'Printed by Printful':'Preview only',left,what+24*u,0xb3dce2);
+      label(sale?'US shipping included':'Proposed price',left,what+34*u,0xb3dce2);
+      if(sale) label('Tax extra',left,what+44*u,0xb3dce2);
+      line(hintSpans(!sale?'View on phone':gear?'Checkout on phone':'Pick size on phone',mint), {x:left,y:action.y-21*u,w:width,h:17*u});
     } else {
       const row = what+(compact?22:26)*u, gap=2*u;
       const bw = Math.floor((width-2*gap)/3);
@@ -466,12 +490,12 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       });
       line(hintSpans('US shipping incl. + tax',0xb3dce2),{x:left,y:action.y-14*u,w:width,h:14*u});
     }
-    const enabled = !pending && (tv || size || pay);
+    const enabled = !pending;
     fill(action.x,action.y,width,action.h,enabled ? gold : 0x235064);
-    const caption = pending ? 'Preparing...' : pay ? 'Open Stripe' : tv ? 'Show QR' : size ? 'Checkout' : 'Choose size';
+    const caption = pending ? 'Preparing...' : pay ? 'Open Stripe' : gear && !orderable(state.item) ? 'Scan preview' : !tv && size ? 'Checkout' : 'Scan to buy';
     const pad = input === 'pad' && enabled;
     line(hintSpans((pad ? '[A] ' : '')+caption+'   '+price,enabled ? ink : paper),action);
-    const guide = message || (input === 'pad' ? '[X] Zoom   [B] Back' : input === 'keys' ? '{Z} Zoom   {esc} Back' : 'Tap shirt to zoom');
+    const guide = message || (input === 'pad' ? '[X] Zoom   [B] Back' : input === 'keys' ? '{Z} Zoom   {esc} Back' : 'Tap to zoom');
     line(hintSpans(guide,message ? gold : mint),{x:left,y:action.y+action.h,w:width,h:14*u});
     // Gamepad navigation does not always trigger CSS :focus-visible.
     if (focusName === 'close' || focusName === 'proof' || focusName === 'buy' || focusName === 'pay') {

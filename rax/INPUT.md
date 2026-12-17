@@ -312,7 +312,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Context | Difference from the body on foot |
 | --- | --- |
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
-| Gib Room | X opens Gib T. Press X again or L3 to toggle the print. Select Show QR for a QR code. |
+| Gib Room | X opens Gib T. Press X again or L3 to toggle the print. Select Scan to buy for the price and QR code. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
@@ -366,11 +366,12 @@ Press X or L3 on the controller, press Z or click the shirt to inspect the print
 move focus. Press Enter or Space to select. Escape or Backspace goes back
 one level. The menu keeps each key press out of the game.
 
-On Steam, **View print** opens the local image. Press B or Escape to return.
+On Steam, **Gib pic** opens the local image. Press B or Escape to return.
 
-On TV, select **Show QR** to upload the frame. Scan the QR code
+On TV, select **Scan to buy** to upload the gib pic. Scan the QR code
 within ten minutes. Select a size on the phone and tap **Continue to Stripe**.
-On the web, select a size in the game. **Checkout** uploads the frame and
+For accessories, **Scan preview** opens the gib pic and proposed price on the phone.
+On the web, scan the code or select a size in the game. **Checkout** uploads the gib pic and
 opens Stripe. A preview or a scan alone cannot start a payment.
 
 ### Steam menu

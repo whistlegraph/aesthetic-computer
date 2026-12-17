@@ -39,7 +39,7 @@ to respawn. After any other death, move forward into the first hole.
 Drop through the hole in the floor to return. Miss the entrance to respawn
 as usual.
 
-**Gib T** makes a square 1800 × 1800 print without the HUD. Water shots
+**Gib T** turns your gib pic into a square 1800 × 1800 print without the HUD. Water shots
 use the center of your view. Land shots reconstruct the impact from your
 last pose, hit and flying parts. Halftone dots fade into the fabric.
 
@@ -49,13 +49,15 @@ controller X or tap the item to inspect it.
 The D-pad, left stick and arrows move focus. A, R3 or Enter selects. X, L3 or Z
 shows the print. B or Escape returns one level.
 
-On TV, **Show QR** uploads the frame and shows a ten-minute QR code.
-Scan it to choose the size on your phone. **Continue to Stripe** starts
-checkout. On the web, choose a size in the game. **Checkout** uploads the
-frame and opens Stripe. Only the signed paid webhook at `/api/mug` can send
+**Scan to buy** uploads the gib pic and shows a ten-minute QR code.
+Scan it to choose your shirt size on the phone and continue to Stripe.
+**Scan preview** shows gear and proposed prices without a payment form.
+A second scan request for the same item reuses the code until it expires.
+The QR printed on the item always links to rax.ac. On the web you can
+also choose a shirt size in the game and open Stripe with **Checkout**. Only the signed paid webhook at `/api/mug` can send
 an order to Printful. Unpaid files expire after five days and paid files
 after 30 days. Rax and Lith share `RAX_GIB_T_SECRET` or derive a key from
-`RAX_BUILDER_TOKEN`. In the Steam launcher (`window.raxSteam`), **View print**
+`RAX_BUILDER_TOKEN`. In the Steam launcher (`window.raxSteam`), **Gib pic**
 opens the artwork locally. It has no purchase controls or QR handoff.
 
 Run these checks from the repository root. They use a simulated checkout.

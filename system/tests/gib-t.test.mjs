@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import Stripe from 'stripe';
-import { gibT, placement, shirts } from '../../rax/gib-t-product.mjs';
+import { gibT, placement, shirts, rack, gearWidth, orderable } from '../../rax/gib-t-product.mjs';
 import { gibTicket, gibTKey, issueGibT, readGibT, issueGibPhone, readGibPhone, phoneSeconds } from '../../rax/gib-t-ticket.mjs';
 import { createGibTHandler } from '../netlify/functions/gib-t.mjs';
 import { checkoutParams, frameId, fulfillGibT, origin, printFiles, printfulClient, printfulOrder,
@@ -114,6 +114,47 @@ test('each color has a distinct signed proof for this life and the matching Prin
   assert.equal(gibTicket(royal.replace('.royal.','.red.'),key),null);
   for (const color of ['constructor','__proto__','pad',null,[]])
     assert.equal(issueGibT(member,swimmer,key,now,color),null);
+});
+
+test('every accessory has a separate signed phone link with its own proof, price and checkout policy',async()=>{
+  const grants=new Set();
+  const member={};
+  for(const item of rack.filter(item=>item.catalog)) {
+    const service=fixture(null);
+    const handler=createGibTHandler({stripe:service.stripe,key,collection:async()=>service.store});
+    const ticket=issueGibT(member,swimmer,key,Date.now(),item.sku);
+    const width=gearWidth(item), height=Math.round(width/item.aspect);
+    const headers={'content-type':'image/png',authorization:'Bearer '+ticket};
+    const post={httpMethod:'POST',path:'/api/gib-t/phone',headers,rawBody:await png(width,height)};
+    assert.equal((await handler({...post,path:'/api/gib-t/M'})).statusCode,400);
+    assert.equal((await handler({...post,rawBody:await png(200,200)})).statusCode,400);
+    const result=await handler(post);
+    assert.equal(result.statusCode,200);
+    const path=new URL(JSON.parse(result.body).url).pathname;
+    grants.add(path);
+    const {body}=await handler({httpMethod:'GET',path});
+    assert.ok(body.includes(item.name) && body.includes('$'+item.cents/100));
+    assert.doesNotMatch(body,/type="radio"/);
+    const submit={httpMethod:'POST',path,headers:{'content-type':'application/x-www-form-urlencoded'}};
+    assert.equal((await handler({...submit,body:'size=M'})).statusCode,400);
+    const response=await handler({...submit,body:'size=OS'});
+    if (!orderable(item)) {
+      assert.doesNotMatch(body,/Continue to Stripe|<form/);
+      assert.equal(response.statusCode,400);
+      assert.equal(service.calls.length,0);
+      continue;
+    }
+    assert.equal(response.statusCode,303);
+    const {metadata,line_items}=service.calls[0].params;
+    assert.equal(line_items[0].price_data.unit_amount,item.cents);
+    assert.equal(metadata.color,item.sku);
+    const paid={...session,metadata,amount_total:item.cents,amount_subtotal:item.cents};
+    assert.equal(await fulfillGibT(paid,service),'ordered');
+    const [ordered]=service.calls.at(-1).data.items;
+    assert.equal(ordered.variant_id,item.variant);
+    assert.equal(ordered.files[0].position,undefined);
+  }
+  assert.equal(grants.size,6);
 });
 
 test('the printer keeps transparent fabric between dots in a square print',async()=>{
@@ -312,12 +353,16 @@ test('the TV saves once, the phone chooses the size, only an explicit POST start
   assert.equal(phone.headers['Referrer-Policy'],'no-referrer');
   assert.match(phone.headers['Cache-Control'],/no-store/);
   assert.ok(!phone.body.includes(ticket) && !phone.body.includes(token));
+  assert.match(phone.body,/class="rax-band"/);
+  assert.match(phone.body,/aria-label="raX.ac"/);
+  assert.match(phone.body,/Your gib pic/);
+  assert.doesNotMatch(phone.body,/death frame|<script/i);
   assert.match(phone.body,/data:image\/png;base64,/);
   assert.equal((phone.body.match(/type="radio"/g)||[]).length,9);
   assert.equal((await handler({...scan,httpMethod:'HEAD'})).statusCode,200);
   const expired=await handler({...scan,path:path.slice(0,-2)});
   assert.equal(expired.statusCode,410);
-  assert.match(expired.body,/Show QR in the Gib Room/);
+  assert.match(expired.body,/Scan to buy in the Gib Room/);
   assert.equal((await handler({...upload,headers:{...upload.headers,authorization:'Bearer '+token}})).statusCode,403);
   const submit={httpMethod:'POST',path,headers:{'content-type':'application/x-www-form-urlencoded'},body:'size=2XL'};
   for(const body of ['','size=XXS','size=S&size=L','size=__proto__','size=1%3Cscript%3E']) {

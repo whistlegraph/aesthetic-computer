@@ -1,6 +1,6 @@
 // Server only. Lith and its Rax process share a key. Derive a separate key
 // for short-lived, anonymous checkout tickets. Never put one in a snapshot.
-import { shirts } from './gib-t-product.mjs';
+import { product } from './gib-t-product.mjs';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export function gibTKey(env = process.env) {
@@ -11,14 +11,14 @@ export function gibTKey(env = process.env) {
 const sign = (key, body) => createHmac('sha256', key).update(body).digest('hex');
 
 export function issueGibT(member, player, key, now = Date.now(), color = 'black') {
-  if (typeof color !== 'string' || !Object.hasOwn(shirts,color)) return null;
+  if (typeof color !== 'string' || !product(color)) return null;
   if (!key || player?.midlife?.phase !== 'hall' || player.alive ||
       !(player.drowned || player.midlife.kind === 'air') || !Number.isSafeInteger(player.life)) return null;
   const visit = JSON.stringify([member.room?.key,member.seat,player.life,player.midlife.kind,player.midlife.tick]);
   if (member.gibT?.visit !== visit) {
     member.gibT = { visit, ids:new Map() };
   }
-  // A preview shared before changing colors must still order its own shirt.
+  // A preview shared before changing items must still refer to its own item.
   const ids = member.gibT.ids;
   if (!ids.has(color)) ids.set(color,randomBytes(20).toString('hex'));
   const body = ids.get(color) + '.' + (now + 10*60_000) + (color==='black'?'':'.'+color);
@@ -30,7 +30,7 @@ export function gibTicket(ticket, key, now = Date.now()) {
   const match = /^([a-f0-9]{40})\.(\d{13})(?:\.([a-z]{1,12}))?\.([a-f0-9]{64})$/.exec(ticket);
   if (!match) return null;
   const [,grant,until,color='black',mac] = match;
-  if (Number(until)<=now || !Object.hasOwn(shirts,color) ||
+  if (Number(until)<=now || !product(color) ||
       !timingSafeEqual(Buffer.from(mac),Buffer.from(sign(key,ticket.slice(0,-65))))) return null;
   return { grant, color };
 }

@@ -2,7 +2,7 @@
 // different capabilities. Neither goes into the public +prints collection.
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { gibT, placement, proof, shirtFor, shirts } from '../../rax/gib-t-product.mjs';
+import { gibT, placement, proof, shirtFor, product, validSize, orderable, gearWidth } from '../../rax/gib-t-product.mjs';
 import { connect } from './database.mjs';
 
 export const origin = 'https://aesthetic.computer/api/gib-t';
@@ -13,7 +13,8 @@ export const sizes = Object.keys(gibT.variants);
 export const stripeURL = url => typeof url === 'string' &&
   /^https:\/\/(?:pay\.aesthetic\.computer|checkout\.stripe\.com)\//.test(url);
 export const maxBytes = 12 * 1024 * 1024;
-const name = (size,color) => 'Gib T · raX · '+shirts[color].name+' / '+size;
+// The persisted color field is the signed rack key. Legacy shirts default to black.
+const name = (size,item) => item.color ? 'Gib T · raX · '+item.name+' / '+size : item.name+' · raX · '+item.size;
 const artURL = id => origin + '/frame/' + id + '.png';
 
 let index;
@@ -35,6 +36,16 @@ export async function printFiles(bytes, color='black') {
   const { format, width, height, pages } = await input.metadata();
   if (format !== 'png' || pages > 1 || width < 48 || height < 48 ||
       width > 2048 || height > gibT.height-gibT.dpi || Math.max(width,height) > 5*Math.min(width,height)) throw Error('Invalid frame');
+  const item=product(color);
+  if(item?.variant) {
+    if(width!==gearWidth(item) || height!==Math.round(width/item.aspect)) throw Error('Invalid gear dimensions');
+    // Upload only the approved composition. Rasterize at the placement size
+    // when Printful fetches it, keeping even the 36-inch pad out of Mongo's
+    // document limit. The source is intentionally pixel art.
+    const frame=await input.removeAlpha().png().toBuffer();
+    const preview=await sharp(frame).resize(480,480,{fit:'contain',background:'#00000000'}).png().toBuffer();
+    return {frame,preview};
+  }
   const p = placement(width,height);
   // Preserve Rax pixels and the entire field of view. Strip uploaded metadata.
   const frame = await input.resize(p.width,p.height,
@@ -49,15 +60,23 @@ export async function printFiles(bytes, color='black') {
   return { frame, preview };
 }
 
+export async function printAsset(record) {
+  const item=product(record.color ?? 'black');
+  const bytes=Buffer.from(record.frame);
+  if (!orderable(item) || !item.variant || item.width<=2048) return bytes;
+  return sharp(bytes).resize(item.width,item.height,{fit:'fill',kernel:'nearest'}).png().toBuffer();
+}
+
 export function checkoutParams(id, size, color='black') {
-  if (!sizes.includes(size)) throw Error('Unknown size');
+  const item=product(color);
+  if (!validSize(item,size)) throw Error('Unknown size');
   return {
     mode:'payment', payment_method_types:['card'],
     line_items:[{ quantity:1, price_data:{
-      currency:'usd', unit_amount:gibT.cents, tax_behavior:'exclusive',
-      product_data:{ name:name(size,color), images:[origin+'/preview/'+id+'.png'],
-        description:'Your Rax death frame on a Bella + Canvas 3001. Printed by Printful. US shipping included.',
-        tax_code:'txcd_30011000' },
+      currency:'usd', unit_amount:item.cents, tax_behavior:'exclusive',
+      product_data:{ name:name(size,item), images:[origin+'/preview/'+id+'.png'],
+        description:'Your gib pic on a '+(item.color?'Bella + Canvas 3001':item.name)+'. Printed by Printful. US shipping included.',
+        tax_code:item.color?'txcd_30011000':'txcd_99999999' },
     }}],
     metadata:{ type:productType, frame:id, size, color },
     shipping_address_collection:{ allowed_countries:['US'] },
@@ -89,14 +108,15 @@ export async function saveGibFrame({ store, grant, bytes, color='black', now = D
 
 // Only the signed phone route may reuse a saved frame without another upload.
 export async function beginCheckout({ store, stripe, grant, size, saved, bytes, color = saved?.color ?? 'black', direct = false, now = Date.now() }) {
-  if (!sizes.includes(size)) return { status:400, error:'Choose a shirt size.' };
+  const item=product(color);
+  if (!validSize(item,size)) return { status:400, error:'Choose a valid size.' };
   if (!saved) {
     const result = await saveGibFrame({ store, grant, bytes, color, now });
     if (result.error) return result;
     saved = result.saved;
   }
   const id = frameId(grant), hash = saved.hash;
-  if (saved._id !== id || !hash || !Object.hasOwn(shirts,color) || (saved.color ?? 'black') !== color) throw Error('Frame unavailable');
+  if (saved._id !== id || !hash || (saved.color ?? 'black') !== color) throw Error('Frame unavailable');
   const previous = saved.checkout?.[size];
   let checkoutURL = previous?.url;
   if (!previous) {
@@ -105,11 +125,11 @@ export async function beginCheckout({ store, stripe, grant, size, saved, bytes, 
     if (!stripeURL(session.url)) throw Error('Checkout unavailable');
     checkoutURL = session.url;
     const updated = await store.updateOne({ _id:id, hash, ['checkout.'+size]:{ $exists:false } }, { $set:{
-      ['checkout.'+size]:{ id:session.id, color, url:session.url, expires:session.expires_at*1000, cents:gibT.cents },
+      ['checkout.'+size]:{ id:session.id, color, url:session.url, expires:session.expires_at*1000, cents:item.cents },
     }});
     if (!updated.matchedCount && !await store.findOne({ _id:id, ['checkout.'+size+'.id']:session.id },
         { projection:{ _id:1 } })) throw Error('Frame unavailable');
-  } else if (previous.expires <= now || previous.state || previous.cents !== gibT.cents) {
+  } else if (previous.expires <= now || previous.state || previous.cents !== item.cents) {
     return { status:409, error:'Checkout closed for this size.' };
   }
   if (!stripeURL(checkoutURL)) throw Error('Checkout unavailable');
@@ -118,10 +138,10 @@ export async function beginCheckout({ store, stripe, grant, size, saved, bytes, 
 
 export function printfulOrder(session) {
   const { size, frame, color='black' } = session.metadata;
-  if (!Object.hasOwn(shirts,color)) throw Error('Unknown color');
+  const item=product(color);
   const shipping = session.collected_information?.shipping_details ?? session.shipping_details;
   const a = shipping?.address;
-  if (!sizes.includes(size) || !/^[a-f0-9]{64}$/.test(frame) || !shipping?.name ||
+  if (!validSize(item,size) || !/^[a-f0-9]{64}$/.test(frame) || !shipping?.name ||
       a?.country !== 'US' || !a.line1 || !a.city || !a.state || !a.postal_code) throw Error('Missing order details');
   const recipient = { name:shipping.name, address1:a.line1, city:a.city,
     state_code:a.state, country_code:a.country, zip:a.postal_code,
@@ -129,10 +149,10 @@ export function printfulOrder(session) {
   if (a.line2) recipient.address2 = a.line2;
   return {
     external_id:session.payment_intent, recipient,
-    items:[{ variant_id:shirts[color].variants[size], quantity:1, name:name(size,color),
-      files:[{ type:'default', url:artURL(frame), position:{
+    items:[{ variant_id:item.variant ?? item.variants[size], quantity:1, name:name(size,item),
+      files:[{ type:'default', url:artURL(frame), ...item.color && { position:{
         area_width:gibT.width, area_height:gibT.height, width:gibT.width, height:gibT.height, top:0, left:0,
-      }}],
+      }}}],
     }],
   };
 }
@@ -181,7 +201,7 @@ export async function fulfillGibT(session, { store, stripe, printful, live, now 
   const m = session?.metadata;
   if (m?.type !== productType || session.payment_status !== 'paid') return 'ignored';
   if (session.mode !== 'payment' || session.livemode !== live || session.currency !== 'usd' ||
-      !sizes.includes(m.size) || !/^[a-f0-9]{64}$/.test(m.frame) ||
+      !validSize(product(m.color ?? 'black'),m.size) || !/^[a-f0-9]{64}$/.test(m.frame) ||
       typeof session.id !== 'string' || !session.id.startsWith('cs_') ||
       !/^pi_[a-zA-Z0-9]{1,29}$/.test(session.payment_intent)) throw Error('Invalid payment');
   const key = 'checkout.'+m.size;

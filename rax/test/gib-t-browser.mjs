@@ -204,13 +204,16 @@ try {
       if(name==='Gaming pad') {
         await press(2);
         await open();
-        assert.ok(await buy.isHidden());
+        assert.equal(await buy.innerText(),'Scan preview');
+        assert.ok(await dialog.locator('.sizes').isHidden());
+        await press(2);
         await page.waitForFunction(()=>{
           const image=document.querySelector('#gib-shop .frame').getBoundingClientRect();
           const box=document.querySelector('#gib-shop .proof').getBoundingClientRect();
           return box.height>0 && image.top>=box.top && image.bottom<=box.bottom;
         });
         await shot('pad');
+        await press(1);
         await press(1);
         await closed();
       }
@@ -235,10 +238,10 @@ try {
   } else await page.keyboard.press('f');
   await open();
   if(steam) {
-    assert.equal(await offer.getAttribute('aria-label'),'View death print');
+    assert.equal(await offer.getAttribute('aria-label'),'View gib pic');
     assert.equal(await dialog.locator('.qr,.pay,.buy,.sizes,a,#gib-terms').count(),0);
     assert.doesNotMatch(await dialog.innerText(),/Stripe|Printful|\$|checkout|phone/i);
-  } else assert.equal(await buy.isDisabled(),!ff1);
+  } else assert.equal(await buy.innerText(),'Scan to buy');
   await shot('preview');
   await fits();
   if (label==='web') {
@@ -368,6 +371,15 @@ try {
     await closed();
     assert.equal(swim().y,depth,'B closes the shop without diving');
     assert.ok(await qr.isHidden());
+    const ticketCount=tickets;
+    await press(2);
+    await open();
+    await press(0);
+    await qr.waitFor({timeout:4500});
+    assert.equal(tickets,ticketCount,'the same QR is reused for this item');
+    assert.equal(posts.length,2,'no repeated PNG upload');
+    await press(1);
+    await closed();
   } else {
     await offer.click();
     await open();
@@ -396,6 +408,7 @@ try {
     await checkout.getByText('Stripe fixture').waitFor({timeout:7000});
     assert.equal(sessions.length,1);
     assert.equal(sessions[0].metadata.size,'XL');
+    assert.ok(await dialog.locator('.qr canvas').isVisible());
     assert.ok(await dialog.locator('.pay').isVisible(),'Keep a real link if the browser blocks the popup');
     verifyUpload();
     await checkout.close();

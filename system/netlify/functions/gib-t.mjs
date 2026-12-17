@@ -2,10 +2,10 @@
 // sessions and serves expiring artwork, and never initiates fulfillment.
 import Stripe from 'stripe';
 import { gibTKey, gibTicket, issueGibPhone, readGibPhone, phoneSeconds } from '../../../rax/gib-t-ticket.mjs';
-import { gibT } from '../../../rax/gib-t-product.mjs';
-import { frames, beginCheckout, saveGibFrame, sizes, frameId, maxBytes, stripeURL, origin } from '../../backend/gib-t.mjs';
+import { gibT, product, validSize } from '../../../rax/gib-t-product.mjs';
+import { frames, printAsset, beginCheckout, saveGibFrame, sizes, frameId, maxBytes, stripeURL, origin } from '../../backend/gib-t.mjs';
 
-import { phonePage } from '../../backend/gib-t-phone.mjs';
+import { phonePage, shopPage } from '../../backend/gib-t-phone.mjs';
 
 const headers = { 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff',
   'Referrer-Policy':'no-referrer', 'X-Robots-Tag':'noindex, nofollow' };
@@ -14,18 +14,16 @@ function reply(statusCode, value, extra = {}) {
     body:typeof value === 'string' ? value : JSON.stringify(value) };
 }
 function finish(paid) {
-  const title = paid ? 'Thanks for ordering a Gib T.' : 'Checkout canceled.';
-  return reply(200, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gib T · raX</title>
-    <style>body{margin:0;display:grid;min-height:100dvh;place-items:center;background:#061a29;color:#dffff4;font:18px/1.5 ui-monospace,monospace}main{padding:24px;max-width:26em}a{color:#ffe787}</style>
-    <main><h1>${title}</h1><p>You can close this tab.</p><a href="https://rax.ac/">Open raX</a></main></html>`,
-    { 'Content-Type':'text/html; charset=utf-8', 'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" });
+  const title = paid ? 'Thanks for your order.' : 'Checkout canceled.';
+  return reply(200,shopPage(`<h1>${title}</h1><p>You can close this tab.</p><a class="ac-button" href="https://rax.ac/">Open raX</a>`),pageHeaders);
 }
 
+const pageHeaders = {
+  'Content-Type':'text/html; charset=utf-8',
+  'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data: https://oven.aesthetic.computer/kidlisp-backdrop.webp https://art.aesthetic.computer/backdrop/; form-action 'self' https://pay.aesthetic.computer https://checkout.stripe.com; frame-ancestors 'none'; base-uri 'none'",
+};
 function choosePage(status, record, error) {
-  return reply(status,phonePage(record,error),{
-    'Content-Type':'text/html; charset=utf-8',
-    'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self' https://pay.aesthetic.computer https://checkout.stripe.com; frame-ancestors 'none'; base-uri 'none'",
-  });
+  return reply(status,phonePage(record,error),pageHeaders);
 }
 
 // A scan (including a scanner's link preview) only reads the proof.
@@ -44,7 +42,7 @@ async function onPhone(event, token, { stripe, key, collection, ready }) {
   const form = new URLSearchParams(body);
   const size = form.get('size');
   if (type !== 'application/x-www-form-urlencoded' || body.length > 64 ||
-      form.getAll('size').length !== 1 || !sizes.includes(size)) return choosePage(400,saved,'Choose one size.');
+      form.getAll('size').length !== 1 || !validSize(product(saved.color ?? 'black'),size)) return choosePage(400,saved,'Choose one size.');
   if (ready) {
     try {
       const result = await beginCheckout({ store, stripe, grant, size, saved, direct:true });
@@ -72,9 +70,9 @@ export function createGibTHandler({ stripe, key, collection = frames, ready = tr
         if (asset) {
           const [,field,id] = asset;
           const record = await (await collection()).findOne({ _id:id, expiresAt:{ $gt:new Date() } },
-            { projection:{ [field]:1 }, promoteBuffers:true });
+            { projection:{ [field]:1, color:1 }, promoteBuffers:true });
           if (!record?.[field]) return missing();
-          const bytes = record[field];
+          const bytes = field==='frame' ? await printAsset(record) : record.preview;
           return { ...reply(200, Buffer.from(bytes).toString('base64'), { 'Content-Type':'image/png' }),
             isBase64Encoded:true };
         }
@@ -93,7 +91,7 @@ export function createGibTHandler({ stripe, key, collection = frames, ready = tr
       const {grant,color} = ticket;
       const size = route.slice(1);
       const bytes = event.isBase64Encoded ? Buffer.from(event.body,'base64') : event.rawBody;
-      if ((!sizes.includes(size) && route !== '/phone') || event.headers?.['content-type'] !== 'image/png' ||
+      if ((!(product(color)?.color && sizes.includes(size)) && route !== '/phone') || event.headers?.['content-type'] !== 'image/png' ||
           !Buffer.isBuffer(bytes) || bytes.length > maxBytes) return reply(400,{ error:'Choose a size and a valid frame.' });
       if (route === '/phone') {
         const {error,status} = await saveGibFrame({ store:await collection(), grant, color, bytes });
