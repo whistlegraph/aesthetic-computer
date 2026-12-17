@@ -34,12 +34,13 @@ function fixture() {
 const settle=()=>new Promise(r=>setImmediate(r));
 test('native amount entry authenticates perk checkout, rejects bad amounts, and avoids duplicate support',async()=>{
   const f=fixture(); support.boot(f.api);f.draw(support);
+  assert.ok(f.writes.some(w=>w.s==='$8 / month'));
   f.click(support,'Another amount'); f.draw(support);
   for(const key of ['0','.','5','0']){f.click(support,key);f.draw(support)}
   f.click(support,'Done');f.draw(support);f.click(support,'Checkout');await settle();f.draw(support);
   assert.equal(f.posts.length,0);assert.ok(f.writes.some(w=>w.s==='Choose $1 to $2,500.'));
-  f.click(support,'$4');f.draw(support);f.click(support,'Checkout');await settle();
-  assert.equal(f.posts[0].body.amount,400);assert.equal(f.posts[0].body.source,'signup');assert.equal(f.posts[0].body.recurring,true);
+  f.click(support,'Use $8');f.draw(support);f.click(support,'Checkout');await settle();
+  assert.equal(f.posts[0].body.amount,800);assert.equal(f.posts[0].body.source,'signup');assert.equal(f.posts[0].body.recurring,true);
   assert.equal(f.jumps.at(-1),'https://pay.aesthetic.computer/test');
   f.setResult({status:409,code:'already_supporting'});f.draw(support);f.click(support,'Checkout');await settle();assert.equal(f.jumps.at(-1),'handle');
   f.setResult({status:200,url:'https://evil.example/test'});f.draw(support);f.click(support,'Checkout');await settle();assert.equal(f.jumps.length,2);

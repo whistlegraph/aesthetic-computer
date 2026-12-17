@@ -26,6 +26,7 @@ test("Give opens standard and custom Stripe checkout and rejects other destinati
     for (const [host, source] of [["checkout.stripe.com", ""], ["pay.aesthetic.computer", "homepage"], ["pay.aesthetic.computer", "unreviewed-private-text"]]) {
       destination = `https://${host}/test-checkout`;
       await page.goto(`https://give.aesthetic.computer/${source ? `?source=${source}` : ""}`);
+      assert.equal(await page.locator("#presets").isVisible(), false);
       await page.locator("#give").click();
       await page.waitForURL(destination);
       assert.equal(submitted.at(-1).amount, 800);
@@ -36,6 +37,7 @@ test("Give opens standard and custom Stripe checkout and rejects other destinati
       destination = rejected;
       await page.goto("https://give.aesthetic.computer/");
       await page.locator('input[value="once"]').check();
+      assert.equal(await page.locator("#presets").isVisible(), true);
       await page.locator("#give").click();
       await page.waitForFunction(() => document.getElementById("error").textContent.length > 0);
       assert.equal(page.url(), "https://give.aesthetic.computer/");

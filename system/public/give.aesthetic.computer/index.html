@@ -39,6 +39,7 @@
     .frequency input:focus-visible + span { outline: 3px solid var(--pink); outline-offset: 4px; }
     .amount-row { display: flex; gap: 8px; }
     #amount { width: 100%; min-width: 0; padding: 10px 14px; font-size: 26px; }
+    .presets[hidden] { display: none; }
     .presets { display: flex; gap: 8px; margin: 10px 0 20px; }
     .presets button { flex: 1; min-width: 0; padding: 6px; font-size: 14px; }
     #give { width: 100%; padding: 14px; background: var(--pink); color: #271323; border-color: var(--pink); font-weight: bold; font-size: 20px; }
@@ -83,7 +84,7 @@
         <input id="amount" name="amount" type="number" inputmode="decimal" min="1" max="2500" step="0.01" value="8" required>
         <select id="currency" name="currency" aria-label="Currency"><option value="usd">USD $</option><option value="dkk">DKK kr</option></select>
       </div>
-      <div class="presets" id="presets" role="group" aria-label="Suggested amounts">
+      <div class="presets" id="presets" hidden role="group" aria-label="Suggested amounts">
         <button type="button" data-amount="4">$4</button><button type="button" data-amount="8">$8</button><button type="button" data-amount="16">$16</button><button type="button" data-amount="32">$32</button>
       </div>
       <button id="give" type="submit">Give $8 / month</button>
@@ -103,6 +104,6 @@
       </details>
     </footer>
   </main>
-  <script type="module" src="https://give.aesthetic.computer/give.mjs?v=monthly-session-1"></script>
+  <script type="module" src="https://give.aesthetic.computer/give.mjs?v=main-amount-8"></script>
 </body>
 </html>

@@ -53,7 +53,13 @@ exports.onExecutePostLogin = async (event, api) => {
 exports.onContinuePostLogin = async (event, api) => {
   try {
     const handle = event.prompt?.fields?.handle;
-    if (handle) api.user.setAppMetadata("handle", String(handle).replace(/^@/, ""));
+    if (!handle) return;
+    api.user.setAppMetadata("handle", String(handle).replace(/^@/, ""));
+    // Only this login completed the hosted handle form. A login can turn
+    // into a signup on the hosted page, regardless of the original hint.
+    if (event.client?.client_id === "LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt") {
+      api.idToken.setCustomClaim("https://aesthetic.computer/handle-created", true);
+    }
   } catch (error) {
     console.log("ask-handle: continue —", error.message);
   }

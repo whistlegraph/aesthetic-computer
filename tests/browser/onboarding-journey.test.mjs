@@ -5,7 +5,7 @@
 // creates an account as mail+signuptest<stamp>@aesthetic.computer, comes back
 // to AC and lands in Laklok signed in. With the hosted handle step on
 // (backend/auth0-forms) the throwaway @handle (sut<stamp>) is picked on the
-// sign-in page and AC asks nothing more; without it the pixel `join` piece
+// sign-in page and AC offers optional monthly support; without it the pixel `join` piece
 // asks for the letter and then the handle. Either way the verification link
 // is opened. A reload proves the session holds, and then the account is put
 // through delete-erase-and-forget-me.
@@ -291,9 +291,14 @@ await step("a new email + password comes back to AC and asks for verification", 
   }
   await reached("auth_returned");
   if (hosted) {
-    // Already named, so AC asks nothing: straight to Laklok, with the letter
-    // still to open. (lib/signup-flow.mjs, resume.)
+    // The optional offer must allow moving on before opening the letter.
     await reached("completed", 30_000);
+    await page.waitForFunction(() => location.pathname === "/laklok" ||
+      document.querySelector("dialog.ac-support-card:modal"), { timeout: 30_000 });
+    if (await page.$("dialog.ac-support-card:modal")) {
+      await shot("03e-hosted-support");
+      await page.click("dialog.ac-support-card .secondary");
+    }
     await page.waitForFunction(() => location.pathname === "/laklok", { timeout: 30_000 })
       .catch(async () => { throw new Error(`a named newcomer was not sent to Laklok; the tab is on ${await page.evaluate(() => location.pathname).catch(() => "?")}`); });
     if (stages.includes("verification_shown")) throw new Error("AC still stopped at “Check your email” for an account that already has a handle");
@@ -368,35 +373,28 @@ await scenario("the join piece draws each form", async (expect) => {
     expect(path === "/join", path === "/join" ? `“${form}” drawn by join` : `“${form}” is open, but the screen shows ${path} and the form is invisible`);
 });
 
-// The offer is optional by design: a slow /api/give-status skips it
-// (signup-flow.mjs, handleCreated) and the newcomer goes straight on. When it
-// does open, the join piece has to be the one on screen, because the dialog
-// itself is invisible (lib/signup-canvas.mjs). This check doesn't stop the
-// journey: Continue still works on a dialog nobody can see.
+// The post-claim offer uses a visible HTML modal over the running piece.
 let offered = false;
 await scenario("the support offer is on screen when it opens", async (expect) => {
   if (broken) return expect(false, "skipped — an earlier step failed");
-  const deadline = Date.now() + 15_000;
-  let path = "";
-  while (Date.now() < deadline && !offered) {
-    path = await page.evaluate(() => location.pathname).catch(() => "");
-    if (/^You’re @/.test((await dialog())?.title || "")) offered = true;
-    else if (path === "/laklok") break;
-    else await ac.wait(200);
-  }
-  if (!offered) return expect(path === "/laklok", path === "/laklok" ? "no offer; straight on to Laklok" : `no offer and no Laklok; the tab is on ${path}`);
-  await ac.wait(1500);
-  path = await page.evaluate(() => location.pathname);
+  await page.waitForFunction(() => location.pathname === "/laklok" ||
+    document.querySelector("dialog.ac-support-card:modal"), { timeout: 15_000 });
+  offered = !!(await page.$("dialog.ac-support-card:modal"));
+  if (!offered) return expect(true, "already in Laklok");
   await shot("07-support-offer");
-  expect(path === "/join", path === "/join" ? `“You’re @${handle}” drawn by join at ${elapsed()}`
-    : `“You’re @${handle}” is open, but the screen shows ${path} and the offer is invisible`);
+  const visible = await page.evaluate(() => {
+    const button = document.querySelector("dialog.ac-support-card .secondary");
+    const box = button.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(button).opacity === "1";
+  });
+  expect(visible, "Enter is visible");
 });
 
 // Not a link in the chain either: an account stranded short of Laklok still
 // has a handle and a session, and the steps after this one check those.
 await scenario("the newcomer lands in Laklok, signed in", async (expect) => {
   if (broken) return expect(false, "skipped — an earlier step failed");
-  if (offered && !(await press("Continue"))) {
+  if (offered && !(await press("Enter"))) {
     const path = await page.evaluate(() => location.pathname).catch(() => "?");
     await shot("08-stranded");
     return expect(false, `the support offer closed by itself and left the newcomer on ${path}`);

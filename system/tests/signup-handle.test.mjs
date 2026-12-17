@@ -1,4 +1,5 @@
 import test from "node:test";
+import action from "../backend/auth0-forms/ask-handle.js";
 import assert from "node:assert/strict";
 import {
   SIGNUP_HEADER, UNVERIFIED_GRACE_MS, signupSecret, signupClaim, signupBody, signupMessage,
@@ -82,4 +83,18 @@ test("the lookup finds a handle on the account, or on a verified sibling", async
   // An unverified address proves nothing about who owns the older account.
   assert.deepEqual(await signupLookup({ sub: "auth0|new", email: "a@b.c", unverified: true }, deps), { ok: "no" });
   assert.deepEqual(await signupLookup({ sub: "auth0|new", unverified: false }, deps), { ok: "no" });
+});
+
+test("only the AC client finishing the hosted handle form receives the new-handle flag", async () => {
+  const values = [], claims = [];
+  const api = { user: { setAppMetadata: (...args) => values.push(args) },
+    idToken: { setCustomClaim: (...args) => claims.push(args) } };
+  const client = { client_id: "LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt" };
+  const prompt = { fields: { handle: "@new.pal" } };
+  await action.onContinuePostLogin({ client }, api);
+  await action.onContinuePostLogin({ prompt, client: { client_id: "other" } }, api);
+  assert.deepEqual(claims, []);
+  await action.onContinuePostLogin({ prompt, client }, api);
+  assert.deepEqual(values.at(-1), ["handle", "new.pal"]);
+  assert.deepEqual(claims, [["https://aesthetic.computer/handle-created", true]]);
 });

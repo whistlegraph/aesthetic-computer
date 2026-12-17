@@ -1982,6 +1982,10 @@ if (!sandboxed && !skipAuth) {
 
           window.acTOKEN = session.accessToken; // Only set using this flow.
           window.acUSER = handedUser(session.account);
+          // Email-code sessions also return from authenticated Give checkout.
+          if (window.acSignup?.checkoutPending() && window.name !== "ac-login-popup") {
+            window.acSignup.resume({ getTokenSilently: async () => session.accessToken }, window.acUSER);
+          }
           // Will get passed to the first message by the piece runner.
           // console.log("🌻 Picked up session!", window.acTOKEN, window.acUSER);
           if (!handed?.sent) { // (unless it already went, as soon as it was confirmed)

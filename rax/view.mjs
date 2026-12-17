@@ -46,6 +46,7 @@ import { ErrorCorrectLevel } from './qr.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
 import { defaultPixelDensity, savedPixelDensity, savePixelDensity } from './ac/lib/pixel-density.mjs';
 import { projectPixelFrame } from './ac/lib/pixel-frame.mjs';
+import { avatarParts, avatarPaint, createSwathe, sdOval, sdTube, smin, SOFT_LIGHT, swell } from './ac/lib/rax-avatar.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
@@ -1835,69 +1836,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let roomRec = null, deathScenery = null, roomSky = null;
   const wristFaces = new Map();
   const LEG = LEG_BONES, ARM = [0.3, 0.28], EYE_AHEAD = 0.2; // (and how far ahead of the neck a head's eyes are)
-  // 🧸 Soft parts (2026-11-29, @jeffrey: "can we try a more tubular gumby like player model / mesh now? more calculated from like sdf like logic than just flat geometry"): each part of a body is a signed distance, less than nought inside it, made of balls, ovals and tubes run smoothly into one another; its skin is found by casting rays out from a line through it (round its start, square off it along its length, round its end) and stopping each where the distance comes to nought. Each corner is shaded by the way the skin faces there (the distance's slope), and the screen blends between corners, so a limb reads as a soft tube and not a bar. A part's rays are cast once, at start-up, and its rings are the same for every seat's colour.
-  const softLen = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
-  const sdOval = (p, c, r) => { const x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2], k0 = softLen(x / r[0], y / r[1], z / r[2]), k1 = softLen(x / (r[0] * r[0]), y / (r[1] * r[1]), z / (r[2] * r[2])); return k1 > 1e-9 ? (k0 * (k0 - 1)) / k1 : -Math.min(r[0], r[1], r[2]); };
-  // (A tube from a to b, ra round at a and rb at b, with round ends.)
-  const sdTube = (p, a, b, ra, rb) => { const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], px = p[0] - a[0], py = p[1] - a[1], pz = p[2] - a[2], h = Math.max(0, Math.min(1, (px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz))); return softLen(px - bx * h, py - by * h, pz - bz * h) - (ra + (rb - ra) * h); };
-  // (A box of half-sizes `half` with its edges rounded `r`.)
-  const sdPillow = (p, c, half, r) => { const qx = Math.abs(p[0] - c[0]) - half[0] + r, qy = Math.abs(p[1] - c[1]) - half[1] + r, qz = Math.abs(p[2] - c[2]) - half[2] + r; return softLen(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r; };
-  const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - (h * h * k) / 4; };
-  // (The light a soft part is shaded by, in its own frame: from above and a little in front, as a box's faces are tinted.)
-  const SOFT_LIGHT = [0.25, 1, -0.45].map((v, _, l) => v / Math.hypot(...l));
-  // A part's skin: rings of `sides` corners round the line from a to b (both inside it), `along` more rings between its ends.
-  const swell = (sdf, a, b, sides = 8, along = 0) => {
-    const W = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], wl = softLen(...W), w = W.map((v) => v / wl);
-    const ref = Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1], U0 = [ref[1] * w[2] - ref[2] * w[1], ref[2] * w[0] - ref[0] * w[2], ref[0] * w[1] - ref[1] * w[0]], ul = softLen(...U0), u = U0.map((v) => v / ul);
-    const v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
-    const rows = [[0, 0], [0, Math.PI / 4], [0, Math.PI / 2], ...Array.from({ length: along }, (_, k) => [(k + 1) / (along + 1), Math.PI / 2]), [1, Math.PI / 2], [1, (3 * Math.PI) / 4], [1, Math.PI]];
-    const at = (o, d, t) => [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
-    const cast = (o, d) => {
-      let t = 0; const step = 0.006;
-      while (t < 2 && sdf(at(o, d, t)) < 0) t += step;
-      let lo = Math.max(0, t - step), hi = t;
-      for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (sdf(at(o, d, m)) < 0) lo = m; else hi = m; }
-      const p = at(o, d, (lo + hi) / 2), e = 0.002;
-      const n = [sdf([p[0] + e, p[1], p[2]]) - sdf([p[0] - e, p[1], p[2]]), sdf([p[0], p[1] + e, p[2]]) - sdf([p[0], p[1] - e, p[2]]), sdf([p[0], p[1], p[2] + e]) - sdf([p[0], p[1], p[2] - e])], nl = softLen(...n) || 1;
-      return { p, n: n.map((c) => c / nl) };
-    };
-    const ring = rows.map(([s, phi]) => {
-      const o = at(a, W, s), c = Math.cos(phi), sn = Math.sin(phi);
-      if (sn < 1e-6) return [cast(o, w.map((x) => -x * c))];
-      return Array.from({ length: sides }, (_, j) => { const th = (j / sides) * Math.PI * 2, ct = Math.cos(th), st = Math.sin(th); return cast(o, [0, 1, 2].map((i) => -w[i] * c + (u[i] * ct + v[i] * st) * sn)); });
-    });
-    return ring;
-  };
-  // Draws a skin (`swell`) in `paint(p)`'s colour at each corner (or one colour), shaded, moved by `off`.
-  const swathe = (tri, skin, paint, off = [0, 0, 0]) => {
-    const ink = (q) => { const base = typeof paint === 'function' ? paint(q.p) : paint, d = q.n[0] * SOFT_LIGHT[0] + q.n[1] * SOFT_LIGHT[1] + q.n[2] * SOFT_LIGHT[2]; return tint(base, Math.min(1, 0.7 + 0.34 * Math.max(0, d))); };
-    const corner = skin.map((row) => row.map((q) => ({ p: [q.p[0] + off[0], q.p[1] + off[1], q.p[2] + off[2]], c: ink(q) })));
-    for (let r = 0; r + 1 < corner.length; r++) {
-      const A = corner[r], B = corner[r + 1], n = Math.max(A.length, B.length);
-      for (let j = 0; j < n; j++) {
-        const k = (j + 1) % n;
-        if (A.length === 1) tri(A[0].p, B[k].p, B[j].p, [A[0].c, B[k].c, B[j].c]);
-        else if (B.length === 1) tri(A[j].p, A[k].p, B[0].p, [A[j].c, A[k].c, B[0].c]);
-        else { tri(A[j].p, A[k].p, B[k].p, [A[j].c, A[k].c, B[k].c]); tri(A[j].p, B[k].p, B[j].p, [A[j].c, B[k].c, B[j].c]); }
-      }
-    }
-  };
-  // 🧸 The parts' shapes, in their own frames as the boxes were (the trunk and the head standing on the ground, a limb's bones along +z from their joints, round ends at the joints so a knee or an elbow is a soft bend; the hand a mitten with a thumb, on a cuff).
-  const softTorso = (p) => smin(smin(sdOval(p, [0, 1.08, 0], [0.2, 0.21, 0.13]), sdOval(p, [0, 0.86, 0], [0.18, 0.17, 0.125]), 0.1), smin(sdTube(p, [-0.17, 1.2, 0], [0.17, 1.2, 0], 0.095, 0.095), sdTube(p, [0, 1.2, 0], [0, 1.34, 0], 0.07, 0.065), 0.06), 0.08);
-  const softHead = (p) => smin(sdOval(p, [0, 1.59, 0], [0.21, 0.21, 0.18]), smin(sdOval(p, [-0.075, 1.82, 0], [0.11, 0.08, 0.15]), sdOval(p, [0.075, 1.82, 0], [0.11, 0.08, 0.15]), 0.03), 0.06);
-  const softHand = (p) => smin(smin(sdOval(p, [0, 0.03, 0], [0.08, 0.12, 0.075]), sdTube(p, [0.035, -0.01, 0.01], [0.085, 0.05, 0.01], 0.032, 0.028), 0.03), sdTube(p, [0, -0.09, -0.035], [0, -0.12, -0.035], 0.06, 0.06), 0.04);
-  const SOFT = {
-    torso: swell(softTorso, [0, 0.8, 0], [0, 1.3, 0], 10, 3),
-    head: swell(softHead, [0, 1.46, 0], [0, 1.8, 0], 10, 1),
-    limb: swell((p) => sdTube(p, [0, -0.07, 0], [0, -0.39, 0], 0.07, 0.06), [0, -0.07, 0], [0, -0.39, 0]),
-    thigh: swell((p) => sdTube(p, [0, 0, 0], [0, 0, LEG[0]], 0.095, 0.075), [0, 0, 0], [0, 0, LEG[0]]),
-    shin: swell((p) => sdTube(p, [0, 0, 0], [0, 0, LEG[1]], 0.075, 0.06), [0, 0, 0], [0, 0, LEG[1]]),
-    upperArm: swell((p) => sdTube(p, [0, 0, 0], [0, 0, ARM[0]], 0.072, 0.06), [0, 0, 0], [0, 0, ARM[0]]),
-    forearm: swell((p) => sdTube(p, [0, 0, 0], [0, 0, ARM[1]], 0.06, 0.05), [0, 0, 0], [0, 0, ARM[1]]), // (under the wrist's face, which stands WRIST.proud off this line: kept well inside it)
-    shoe: swell((p) => sdPillow(p, [0, 0.045, 0.045], [0.065, 0.045, 0.135], 0.04), [0, 0.045, -0.04], [0, 0.045, 0.13]),
-    fist: swell(p => smin(sdOval(p, [0,.025,0], [.085,.077,.08]), sdOval(p, [.060,-.003,.023], [.037,.049,.045]), .018), [0,-.054,0], [0,.095,0], 8, 3),
-    hand: swell(softHand, [0, -0.11, -0.025], [0, 0.08, 0], 8, 3),
-  };
+  const swathe = createSwathe(tint);
+  const SOFT = avatarParts(LEG, ARM);
   const headInk = (p) => (p[1] < 1.77 ? PAPER : Math.abs(p[0]) < 0.02 && p[1] > 1.8 ? tint(BRAIN, 0.55) : p[1] > 1.86 ? 0xc58cff : BRAIN);
   // (Two bones and their joint, from a hip to a foot or a shoulder to a hand: gait.mjs jointOf.)
   const bodiesByPalette = new Map();
@@ -1905,13 +1845,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const inks = colors?.length ? colors.map(c => typeof c === 'number' ? c : (c.r << 16) | (c.g << 8) | c.b) : null;
     const key = inks ? inks.join(',') : 'seat:' + seat % COLORS.length;
     if (bodiesByPalette.has(key)) return bodiesByPalette.get(key);
-    const inkAt = t => inks[Math.max(0, Math.min(inks.length - 1, Math.floor(t * inks.length)))];
-    const color = inks ? inkAt(0) : seatColor(seat);
-    const torsoInk = inks ? p => inkAt((1.43 - p[1]) / 0.8) : color;
-    const faceInk = inks ? p => inkAt(0.5 + p[0] / 0.42) : headInk;
-    const handInk = inks ? p => inkAt((0.13 - p[1]) / 0.27) : p => p[1] < -0.065 ? color : PAPER;
-    const armInk = inks ? inkAt(0.25) : color, endInk = inks ? inkAt(0.75) : color;
-    const f = { key, color, armInk, endInk, torsoInk, gloveInk: handInk, lowerFace: makeLowerFace(inks && inkAt(0.5)),
+    const paint = inks && avatarPaint(inks);
+    const color = paint?.color ?? seatColor(seat);
+    const torsoInk = paint?.torsoInk ?? color;
+    const faceInk = paint?.faceInk ?? headInk;
+    const handInk = paint?.handInk ?? (p => p[1] < -0.065 ? color : PAPER);
+    const armInk = paint?.armInk ?? color, endInk = paint?.endInk ?? color;
+    const f = { key, color, armInk, endInk, torsoInk, gloveInk: handInk, lowerFace: makeLowerFace(paint && paint.centerInk),
       torso: model(({ tri, hull }) => { swathe(tri, SOFT.torso, torsoInk); hull(0, 1.02, 0, 0.42, 0.62, 0.26); }),
       head: model(({ tri, hull }) => { swathe(tri, SOFT.head, faceInk); hull(0, 1.59, 0, 0.42, 0.42, 0.36); }),
       limb: model(({ tri }) => swathe(tri, SOFT.limb, armInk)),

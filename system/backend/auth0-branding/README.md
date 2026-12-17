@@ -2,6 +2,30 @@
 
 Live source for the `aesthetic` tenant at `hi.aesthetic.computer`.
 
+The AC browser client's `login-id` screen shows public subscriber and AC handle
+totals below Create account. If either lookup fails, the totals stay hidden.
+The Create account row moves below the social providers when the expected
+widget structure is present.
+Pairing and subsequent prompts keep their original layout.
+
+The Log In label lives in the English `login-id` text block. A template-only
+update leaves that label unchanged. The optional post-handle card also requires
+the AC client and the [ask-handle Action](../auth0-forms/ask-handle.js).
+The Action marks the ID token only when the hosted form finishes. AC verifies
+support again after checkout before showing the color editor.
+
+After an explicit login, verified returning accounts see their Rax preview
+above their handle. The left pal wears the handle colors and the translucent
+right pal waves and tugs their hand. Enter is the default.
+The left pal follows the pointer across the card and backdrop.
+Without saved colors, the pal and handle ease between sample colors every
+three seconds. Editing or starting checkout keeps the colors on screen.
+Reduced motion keeps both pals and the palette still. Subscribers can preview
+and edit colors before saving. Others see the $8 per month offer.
+Restored sessions skip this step. The signup and welcome cards run on AC after the Auth0 callback.
+Custom amounts and existing subscriptions continue to work.
+Run `node --test system/tests/signup{,-handle,-browser}.test.mjs` for the flow.
+
 `login.css` styles the Auth0 widget. It shares card colors, sizing, and backdrop variables with Braincells through `system/public/auth0/card.css`. `template.html` embeds it, so login never depends on a development server. `settings.json` records the theme, text, identifier-first profile and password/email-code switch forms. `before-2026-10-15.json` contains the previous settings for rollback; no custom page template or switch forms existed before this release.
 
 `fit.js` fits the rendered card to the window, using the same uniform scaling

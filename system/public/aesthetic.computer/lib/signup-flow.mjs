@@ -17,6 +17,9 @@ const KEY = "ac:signup:v1";
 export function createSignupFlow(win, doc, { clientId, redirect, social, socials = [], canvas } = {}) {
   let attempt, previousPiece = signupReturnPath(win.location.href, win.location.origin);
   let dialog, timer, auth, checking = false, generation = 0, otp, otpModule, signedIn = null;
+  // Capture Stripe's landing address before a piece can replace browser history.
+  const onHandle = win.location.pathname === "/handle";
+  const paymentReturn = onHandle && new URL(win.location.href).searchParams.get("support") === "return";
   const disabled = () => win.navigator.doNotTrack === "1" || win.doNotTrack === "1" ||
     win.navigator.globalPrivacyControl === true || win.acVisitTrackingDisabled === true;
   const supported = () => win === win.top && !win.acPACK_MODE;
@@ -80,25 +83,50 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
     clear(); close();
     win.location.assign(destination);
   }
-  async function handleCreated(handle) {
-    // Signup succeeds before the optional perk. A failed billing lookup must
-    // never keep someone from their piece or ask an existing supporter again.
+  // The hosted handle form runs before AC has a session. Its ID-token flag
+  // is only an invitation to show the offer, never proof of payment.
+  const newHandle = user => user?.["https://aesthetic.computer/handle-created"] === true;
+  async function showSupport(handle, { verified = true, afterCheckout = false, welcome = false } = {}) {
+    const finish = () => complete(welcome ? "/prompt" : "/laklok");
     track("completed");
-    const mine = generation;
-    let supporter;
-    try { supporter = await request("/api/give-status", { signal: AbortSignal.timeout(4000) }); }
-    catch { if (mine === generation) complete(); return; }
-    if (mine !== generation) return;
-    if (supporter.monthlySupporter !== false) { complete(); return; }
-    const view = frame(`You’re @${handle}`, "Monthly support unlocks handle colors across AC.", () => complete());
-    view.querySelector(".content").innerHTML = `<button class="primary" type="button" data-color>Color my handle</button><button class="secondary" type="button" data-continue>Continue</button>`;
-    track("support_shown");
-    view.querySelector("[data-color]").onclick = () => {
-      track("support_clicked"); clear(); close();
-      win.location.assign("/handle?source=signup");
-    };
-    view.querySelector("[data-continue]").onclick = () => complete();
-    view.querySelector("[data-continue]").focus();
+    let mine = generation;
+    try {
+      const { supportCard } = await import("./signup-support.mjs");
+      if (mine !== generation) return;
+      let supporter = false;
+      if (verified && !afterCheckout) {
+        const status = await request("/api/give-status", { signal: AbortSignal.timeout(4000) });
+        if (mine !== generation) return;
+        if (typeof status.monthlySupporter !== "boolean") return finish();
+        supporter = status.monthlySupporter;
+        if (supporter && !welcome) return finish();
+      }
+      close();
+      mine = generation;
+      dialog = supportCard(doc, {
+        handle: handle.replace(/^@/, ""), verified, afterCheckout, welcome, supporter, request, finish,
+        refresh: () => auth.getTokenSilently({ cacheMode: "off" }),
+        sample: afterCheckout ? attempt.sample : 0,
+        checkout(url, sample) {
+          if (mine !== generation || !read()) throw new Error("Session expired");
+          attempt.checkout = true;
+          attempt.sample = sample;
+          attempt.welcome = welcome;
+          persist();
+          win.location.assign(url);
+        },
+        subscribe: () => track("support_clicked"),
+      });
+      doc.body.append(dialog);
+      dialog.showModal();
+      if (!afterCheckout && !supporter) track("support_shown");
+    } catch {
+      // A billing or display failure must never strand a new account.
+      if (mine === generation) finish();
+    }
+  }
+  function checkoutPending() {
+    return onHandle && read()?.checkout === true;
   }
   async function request(path, options = {}) {
     const token = signedIn ? signedIn.access : await auth.getTokenSilently();
@@ -106,7 +134,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       signal: options.signal || AbortSignal.timeout(15000), cache: "no-store" });
     const body = await response.json();
-    if (!response.ok) throw Object.assign(new Error("Request failed"), { reason: body.message || "network" });
+    if (!response.ok) throw Object.assign(new Error("Request failed"), { reason: body.message || "network", code: body.code });
     return body;
   }
   function frame(title, description, dismiss = () => { const path = signupReturnPath(read()?.returnTo, win.location.origin) || home("/prompt"); close(); win.location.assign(path); }) {
@@ -196,12 +224,28 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
     auth = client;
     if (!auth || !user) return;
     const mine = ++generation;
+    const checkout = read()?.checkout === true;
+    if (checkout && !checkoutPending()) { clear(); close(); return; }
+    const returned = checkout && paymentReturn;
+    if (checkout && !returned) return complete(attempt.welcome ? "/prompt" : "/laklok");
     try {
       const status = await request("/api/signup-status");
       if (mine !== generation) return;
       // Someone signing up lands in Laklok; someone logging in goes back to
       // the prompt (or the piece they came from, either way).
       const landing = () => complete(read()?.mode === "signup" ? undefined : "/prompt");
+      if (returned) {
+        if (!status.verified || !status.handle) return landing();
+        return showSupport(status.handle, { afterCheckout: true, welcome: attempt.welcome === true });
+      }
+      // Only a fresh, interactive login gets the welcome. A restoration,
+      // refresh or a background handle check must never prompt for support.
+      if (!asked && status.handle && !attempt.stages.includes("completed")) {
+        if (newHandle(user)) return showSupport(status.handle, { verified: status.verified });
+        if (attempt.mode === "login" && attempt.stages.includes("auth_returned") && status.verified) {
+          return showSupport(status.handle, { welcome: true });
+        }
+      }
       if (status.handle && status.verified) { if (asked) { clear(); close(); } else landing(); return; }
       // Named on the sign-in page already (backend/auth0-forms), before the
       // address was confirmed: there is nothing left to ask here. The letter
@@ -212,7 +256,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
       if (status.verified) claimStep(); else if (asked) { clear(); close(); } else verification();
     } catch {
       if (mine !== generation) return;
-      if (asked) { clear(); close(); return; }
+      if (asked || returned) { clear(); close(); return; }
       const view = frame("Finish signing up", "Your account is signed in. We couldn’t check the next step yet.");
       view.querySelector(".content").innerHTML = `<button class="primary">Try again</button>`;
       view.querySelector(".primary").onclick = () => resume(client, user);
@@ -408,6 +452,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
       const user = await client.getUser();
       if (!user?.sub) throw new Error("no user");
       track("verified");
+      if (newHandle(user)) return resume(client, user);
       await signedInNext(user.sub);
     } catch (error) {
       if (mine !== generation) return;
@@ -425,8 +470,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
     try { win.localStorage.setItem("session-aesthetic", encoded); } catch {}
   }
 
-  // Signed in: a returning account (its handle came through the linking
-  // Action) goes straight back; a newcomer claims the handle they held.
+  // The in-page email and social doors have no hosted auth_returned step.
   async function signedInNext(sub = signedIn?.sub) {
     const mine = generation;
     let existing = null;
@@ -435,7 +479,8 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
       if (res.ok) existing = (await res.json()).handle || null;
     } catch {}
     if (mine !== generation) return;
-    if (existing) return complete("/prompt");
+    if (existing) return read()?.mode === "login"
+      ? showSupport(existing, { welcome: true }) : complete("/prompt");
     if (read()?.handle) return claim(attempt.handle);
     if (read()?.mode === "login") return noHandleYet();
     track("handle_shown");
@@ -463,7 +508,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
       if (mine !== generation) return;
       if (!result.handle) throw new Error("Missing handle");
       win.dispatchEvent(new win.Event("ac:handle-created"));
-      await handleCreated(result.handle);
+      await showSupport(result.handle);
     } catch (error) {
       if (mine !== generation) return;
       const reason = SIGNUP_ERRORS.includes(error.reason) ? error.reason : "network";
@@ -476,7 +521,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
   }
 
   return {
-    start, track, resume, complete, pending: () => !!read(), close, open, shouldAsk,
+    start, track, resume, complete, checkoutPending, pending: () => !!read(), close, open, shouldAsk,
     remember(path) { const safe = signupReturnPath(path, win.location.origin); if (safe) previousPiece = safe; },
     failed() {
       track("auth_failed", "auth");

@@ -46,6 +46,9 @@ if (OVERLAY) {
     "/aesthetic.computer/boot.mjs": "system/public/aesthetic.computer/boot.mjs",
     "/aesthetic.computer/bios.mjs": "system/public/aesthetic.computer/bios.mjs",
     "/aesthetic.computer/lib/signup-flow.mjs": "system/public/aesthetic.computer/lib/signup-flow.mjs",
+    "/aesthetic.computer/lib/rax-avatar.mjs": "system/public/aesthetic.computer/lib/rax-avatar.mjs",
+    "/aesthetic.computer/lib/rax-handle-preview.mjs": "system/public/aesthetic.computer/lib/rax-handle-preview.mjs",
+    "/aesthetic.computer/lib/signup-support.mjs": "system/public/aesthetic.computer/lib/signup-support.mjs",
     "/aesthetic.computer/lib/signup-model.mjs": "system/public/aesthetic.computer/lib/signup-model.mjs",
     "/aesthetic.computer/lib/auth0-otp.mjs": "system/public/aesthetic.computer/lib/auth0-otp.mjs",
   };
@@ -172,6 +175,9 @@ await step("typing the mailed code signs in and claims the handle", async () => 
   await typeInto("#ac-signup-code", code); // six digits submit on their own
   await reached("verified", 30_000);
   await reached("completed", 30_000);
+  await page.waitForFunction(() => document.querySelector("dialog.ac-support-card:modal") ||
+    !document.querySelector("dialog.ac-signup")?.open, { timeout: 20_000 });
+  if (await page.$("dialog.ac-support-card:modal")) await page.click("dialog.ac-support-card .secondary");
   await page.waitForFunction(() => !document.querySelector("dialog.ac-signup")?.open, { timeout: 20_000 });
   await page.waitForFunction(() => window.acUSER?.sub, { timeout: 30_000 });
   sub = await signedInAs();
@@ -200,6 +206,9 @@ await step("logging out and back in by code returns the same account", async () 
   await dialogTitled(/Enter the code/, 20_000);
   const code = await waitForLetter(email, CODE, { since: codeAsked });
   await typeInto("#ac-signup-code", code);
+  await page.waitForFunction(() => document.querySelector("dialog.ac-support-card:modal") ||
+    window.acUSER?.sub, { timeout: 45_000 });
+  if (await page.$("dialog.ac-support-card:modal")) await page.click("dialog.ac-support-card .secondary");
   await page.waitForFunction(() => window.acUSER?.sub, { timeout: 45_000 });
   const again = await signedInAs();
   token = (await otpToken()) || token;

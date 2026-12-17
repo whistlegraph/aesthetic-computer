@@ -5,7 +5,11 @@ import { chromium } from 'playwright';
 const here = new URL('./', import.meta.url);
 const css = await loginCSS();
 const js = await readFile(new URL('fit.js', here), 'utf8');
-const template = await readFile(new URL('template.html', here), 'utf8');
+const source = await readFile(new URL('template.html', here), 'utf8');
+// Keep the login stats out of the pairing fixture.
+const statsBlock = /{% if application\.id == '[^']+' and rax_pair == false %}\s*{% if prompt\.screen\.name == 'login-id' %}([\s\S]*?){% endif %}\s*{% endif %}/;
+const [, statsScript] = source.match(statsBlock);
+const template = source.replace(statsBlock, '');
 assert.ok(template.includes(css));
 assert.ok(template.includes(js));
 // Structural fixture, not a replica of Turnstile: the real challenge is an
@@ -86,5 +90,45 @@ try {
   // User zoom takes precedence over fitting, restoring the scrollable layout.
   await page.evaluate(() => { Object.defineProperty(window, 'devicePixelRatio', { value: 2 }); window.dispatchEvent(new Event('resize')); });
   await page.waitForFunction(() => !document.documentElement.classList.contains('ac-fit-ready'));
+  // Ordinary identifier screen, without the pairing header.
+  const settings = JSON.parse(await readFile(new URL('settings.json', here), 'utf8'));
+  assert.equal(settings.text['login-id']['login-id'].buttonText, 'Log In');
+  const login = html.replace(' ac-device', '')
+    .replace(/(<div id="ac-login-stage">)[\s\S]*?<main>/, '$1<main>')
+    .replace(/<p>[\s\S]*?<div id="challenge">/, `<div><p><a href="/u/signup/identifier">Create account</a></p></div>
+      <div>OR</div><div><form data-provider="google"><button>Google</button></form>
+      <form data-provider="apple"><button>Apple</button></form></div><div id="challenge">`)
+    .replace('</main>', '</main>' + statsScript);
+  const signIn = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 } });
+  await signIn.route('**/*', r => r.abort());
+  const endpoint = 'https://aesthetic.computer/api/gives?summary=subscribers';
+  const handles = 'https://aesthetic.computer/handle?count=true&tenant=aesthetic';
+  let subscribers, names;
+  await signIn.route(endpoint, r => r.fulfill({ json: { activeSubscribers: subscribers } }));
+  await signIn.route(handles, r => r.fulfill({ status: names === null ? 503 : 200, json: { handles: names } }));
+  const stats = signIn.locator('#ac-stats');
+  for (const [count, total, expected] of [[6, 3194, '6 subscribers / 3,194 handles'],
+    [1, 1, '1 subscriber / 1 handle'], [0, 0, '0 subscribers / 0 handles'],
+    [-1, 50, null], [6, null, null]]) {
+    subscribers = count;
+    names = total;
+    const requested = Promise.all([endpoint, handles].map(url => signIn.waitForResponse(url)));
+    await signIn.setContent(login);
+    for (const response of await requested) {
+      assert.equal(response.request().headers().referer, undefined);
+      await response.finished();
+    }
+    if (expected) assert.equal(await stats.textContent(), expected);
+    else assert.equal(await stats.count(), 0);
+    assert.equal(await signIn.locator('a[href*="give.aesthetic.computer"]').count(), 0);
+  }
+  await signIn.locator('input').fill('test@example.invalid');
+  for (const selector of ['[data-action-button-primary]', '[data-provider=google] button',
+    '[data-provider=apple] button', 'a[href*="/u/signup"]']) {
+    await signIn.keyboard.press('Tab');
+    assert.ok(await signIn.locator(selector).evaluate(el => el === document.activeElement), selector);
+  }
+  assert.equal(await signIn.locator('input').inputValue(), 'test@example.invalid');
+  console.log('Subscriber and AC handle totals, failure fallback and tab order passed.');
   console.log('Login fitting passed: five window sizes, retained input, focus, growing challenge, and zoom fallback.');
 } finally { await browser.close(); }

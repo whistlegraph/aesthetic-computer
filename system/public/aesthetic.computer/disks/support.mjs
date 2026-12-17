@@ -3,7 +3,7 @@ import { palette, wrap, fonts, lineHeight } from '../lib/onboarding-ui.mjs';
 import { AestheticIOSApp } from '../lib/platform.mjs';
 let amount, keypad, error, busy, source, lifetime = 0, buttons, music, focus, scroll, scrollMax;
 function boot($) {
-  lifetime++; amount = /^\d+(\.\d{1,2})?$/.test($.query?.amount || '') ? $.query.amount : '4';
+  lifetime++; amount = /^\d+(\.\d{1,2})?$/.test($.query?.amount || '') ? $.query.amount : '8';
   keypad = false; error = ''; busy = false; buttons = {}; music = true; focus = null; scroll = scrollMax = 0;
   source = $.query?.source === 'signup' ? 'signup' : 'handle-colors';
   $.hud?.label(' ', [0, 0, 0, 0]); $.send?.({ type: 'onboarding:audio', content: { action: 'enter' } });
@@ -64,8 +64,9 @@ function paint($) {
     y += 140;
     button('done', 'Done', x, y, w, () => { keypad = false; scroll = 0; }, true, fonts.heading); y += 38;
   } else {
-    const cell = Math.floor((w - 12) / 4);
-    [1,4,8,16].forEach((value, i) => button('amount' + value, '$' + value, x + i * (cell + 4), y, cell, () => { amount = String(value); }, Number(amount) === value)); y += 36;
+    if (Number(amount) !== 8) {
+      button('default', 'Use $8', x, y, w, () => { amount = '8'; }); y += 36;
+    }
     button('custom', 'Another amount', x, y, w, () => { keypad = true; amount = ''; scroll = 0; }); y += 38;
     button('checkout', busy ? 'Opening...' : 'Checkout', x, y, w, () => checkout($), true, fonts.heading); y += 38;
     line('Renews monthly. Cancel anytime.', palette.muted);

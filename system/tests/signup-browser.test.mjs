@@ -3,9 +3,17 @@ import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 
+async function preview(page) {
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector(".portrait canvas");
+    return canvas?.getContext("2d").getImageData(145, 148, 1, 1).data[3] === 255;
+  }, null, { timeout: 5000 });
+  return page.locator(".portrait canvas").evaluate(c => c.toDataURL());
+}
+
 async function fixture(options = {}) {
   const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL });
-  const context = await browser.newContext({ viewport: options.viewport || { width: 1280, height: 900 } });
+  const context = await browser.newContext({ reducedMotion: options.motion ? "no-preference" : "reduce", viewport: options.viewport || { width: 1280, height: 900 } });
   if (options.optOut) await context.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { value: true }));
   const state = { verified: false, handle: null, taken: true, statusFailure: false, requests: [], events: [], resends: 0 };
   await context.route("**/*", async route => {
@@ -14,10 +22,24 @@ async function fixture(options = {}) {
       "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Headers": "content-type",
       "Access-Control-Allow-Methods": "POST, OPTIONS" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: authHeaders });
+    if (url.hostname === "pay.aesthetic.computer") return route.fulfill({ contentType: "text/html", body: "Stripe fixture" });
+    if (url.pathname === "/kidlisp-backdrop.webp") return route.fulfill({ contentType: "image/webp", body: await readFile(new URL("../../papers/arxiv-kidlisp/figures/kidlisp-backdrop.webp", import.meta.url)) });
+    if (url.hostname === "assets.aesthetic.computer") return route.fulfill({ contentType: "font/woff", body: await readFile(new URL("../public/type/webfonts/ywft-processing-bold.woff", import.meta.url)) });
+    if (["/aesthetic.computer/cursors/precise.svg", "/aesthetic.computer/cursors/active.svg"].includes(url.pathname))
+      return route.fulfill({ contentType: "image/svg+xml", body: await readFile(new URL("../public" + url.pathname, import.meta.url)) });
     if (url.pathname === "/style.css") return route.fulfill({ contentType: "text/css", body: await readFile(new URL("../public/aesthetic.computer/style.css", import.meta.url), "utf8") });
     if (url.pathname === "/api/signup-track") {
       state.events.push(JSON.parse(request.postData()));
       return route.fulfill({ status: 204 });
+    }
+    if (url.pathname === "/api/handle-colors" && request.method() === "GET") {
+      return route.fulfill({ json: { colors: options.colors || null } });
+    }
+    if (url.pathname === "/api/give" || url.pathname === "/api/handle-colors") {
+      assert.equal(request.headers().authorization, "Bearer fixture-token");
+      state.requests.push(JSON.parse(request.postData()));
+      if (url.pathname === "/api/handle-colors") return route.fulfill({ json: { saved: true } });
+      return route.fulfill({ json: { url: options.checkout || "https://pay.aesthetic.computer/test" } });
     }
     if (url.pathname === "/api/give-status") {
       assert.equal(request.headers().authorization, "Bearer fixture-token");
@@ -45,7 +67,7 @@ async function fixture(options = {}) {
       access_token: "fixture-token", expires_in: 3600,
       id_token: `fixture.${Buffer.from(JSON.stringify({ sub: "auth0|fixture", email: "new@example.test" })).toString("base64url")}.fixture`,
     } });
-    if (url.pathname === "/handle" && request.method() === "GET") return route.fulfill({ json: { handle: state.handle } });
+    if (url.pathname === "/handle" && request.method() === "GET" && url.searchParams.has("for")) return route.fulfill({ json: { handle: state.handle } });
     if (url.pathname === "/handle" && request.method() === "POST") {
       state.requests.push(JSON.parse(request.postData()));
       if (state.taken) return route.fulfill({ status: 500, json: { message: "taken" } });
@@ -54,7 +76,7 @@ async function fixture(options = {}) {
     }
     if (url.pathname.endsWith(".mjs")) {
       const filename = url.pathname.split("/").at(-1);
-      assert.ok(["signup-flow.mjs", "signup-model.mjs", "visit-model.mjs", "text.mjs", "auth0-otp.mjs"].includes(filename));
+      assert.ok(["rax-avatar.mjs", "rax-handle-preview.mjs", "signup-support.mjs", "signup-flow.mjs", "signup-model.mjs", "visit-model.mjs", "text.mjs", "auth0-otp.mjs"].includes(filename));
       return route.fulfill({ contentType: "text/javascript", body: await readFile(new URL(`../public/aesthetic.computer/lib/${filename}`, import.meta.url), "utf8") });
     }
     return route.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><style>body{background:#cdc9a3;font:18px system-ui;margin:32px}button{font:inherit;padding:12px}</style><main><h1>AC test piece</h1><button id="join">I'm new</button></main><script type="module">
@@ -96,8 +118,8 @@ test("email-code signup reaches Laklok from home, keeps a starting piece, and re
       }
       await page.getByLabel("Code", { exact: true }).fill("123456");
       await page.getByRole("heading", { name: "You’re @new.pal", exact: true }).waitFor();
-      assert.equal(await page.locator("dialog .description").textContent(), "Monthly support unlocks handle colors across AC.");
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      assert.equal(await page.locator("dialog .description").textContent(), "Customize your handle colors");
+      await page.getByRole("button", { name: "Enter", exact: true }).click();
       await page.waitForURL(`https://aesthetic.computer${destination}`);
       await page.waitForFunction(() => sessionStorage.getItem('fixture:handle-created') === 'yes');
       assert.equal(state.handle, "new.pal");
@@ -139,11 +161,13 @@ test("signup survives the redirect, verifies email, handles a taken name and ret
     await page.getByRole("button", { name: "Create handle", exact: true }).click();
     await page.getByRole("heading", { name: "You’re @new.pal2", exact: true }).waitFor();
     if (process.env.AC_SIGNUP_EVIDENCE_DIR) {
+      await preview(page);
+      await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: `${process.env.AC_SIGNUP_EVIDENCE_DIR}/support-mobile.png` });
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.screenshot({ path: `${process.env.AC_SIGNUP_EVIDENCE_DIR}/support-desktop.png` });
     }
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Enter", exact: true }).click();
     await page.waitForURL("https://aesthetic.computer/laer-klokken");
     assert.equal(await page.evaluate(() => sessionStorage.getItem('ac:signup:v1')), null);
     assert.equal(await page.evaluate(() => sessionStorage.getItem('fixture:handle-created')), 'yes');
@@ -226,7 +250,7 @@ test("an account without a handle is asked once a day, sees names checked live, 
     await page.getByRole("button", { name: "Create handle", exact: true }).click();
     await page.getByRole("heading", { name: "You’re @new.pal", exact: true }).waitFor();
     assert.equal(state.handle, "new.pal");
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Enter", exact: true }).click();
     await page.waitForURL("https://aesthetic.computer/laer-klokken");
     await page.waitForFunction(() => window.ready && sessionStorage.getItem("ac:signup:v1") === null);
     // An account that already has a handle is left alone: no dialog, no navigation.
@@ -274,11 +298,16 @@ test("support is optional after signup, skips existing supporters and failures, 
       await page.getByRole("button", { name: "Create handle", exact: true }).click();
       if (options.action) {
         await page.getByRole("heading", { name: "You’re @new.pal", exact: true }).waitFor();
-        if (options.action === "color") await page.getByRole("button", { name: "Color my handle" }).click();
+        if (options.action === "color") {
+          await page.getByRole("button", { name: /^Subscribe/ }).click();
+          await page.waitForURL("https://pay.aesthetic.computer/test");
+          await page.goto("https://aesthetic.computer/handle");
+          await page.evaluate(() => acSignup.resume(auth, {})).catch(() => {});
+        }
         else if (options.action === "escape") await page.keyboard.press("Escape");
         else await page.getByRole("button", { name: "Close", exact: true }).click();
       }
-      await page.waitForURL(`https://aesthetic.computer${options.action === "color" ? "/handle?source=signup" : "/laer-klokken"}`);
+      await page.waitForURL("https://aesthetic.computer/laer-klokken");
       await page.waitForFunction(() => sessionStorage.getItem("ac:signup:v1") === null);
       assert.equal(await page.evaluate(() => sessionStorage.getItem("ac:signup:v1")), null);
       if (options.optOut) assert.equal(state.events.length, 0);
@@ -289,4 +318,283 @@ test("support is optional after signup, skips existing supporters and failures, 
       }
     } finally { await f.browser.close(); }
   }
+});
+
+test("new hosted handle, verification, monthly checkout, subscription check, colors and return", async () => {
+  const options = { path: "/notepat", viewport: { width: 390, height: 844 } };
+  const { browser, page, state } = await fixture(options);
+  try {
+    state.handle = "new.pal";
+    await page.evaluate(() => acSignup.start("login")); // switched to Create account on Auth0
+    await page.goto("https://aesthetic.computer/");
+    await page.evaluate(() => acSignup.resume(auth, { "https://aesthetic.computer/handle-created": true }));
+    assert.equal(await page.locator("dialog:modal").count(), 1);
+    assert.equal(await page.locator("button[autofocus]").textContent(), "Enter");
+    const subscribe = page.getByRole("button", { name: /^Subscribe/ });
+    assert.equal(await subscribe.textContent(), "Subscribe $8 / month");
+    assert.equal(await page.locator(".or").textContent(), "OR");
+    const free = page.getByRole("button", { name: "Enter" });
+    const bounds = await free.boundingBox();
+    const paidBounds = await subscribe.boundingBox();
+    assert.ok(bounds.y + bounds.height < paidBounds.y);
+    const model = await page.locator(".portrait canvas").boundingBox();
+    const name = await page.locator(".name").boundingBox();
+    assert.ok(model.y + model.height <= name.y && name.y < bounds.y);
+    assert.equal(bounds.width, paidBounds.width);
+    assert.equal(bounds.height, paidBounds.height);
+    assert.ok(bounds.y + bounds.height <= page.viewportSize().height);
+    assert.equal(await free.evaluate(node => node === document.activeElement), true);
+    assert.equal(await page.locator(".swatch,.tour").count(), 0);
+    await page.getByRole("button", { name: "Choose another amount" }).click();
+    await subscribe.click();
+    await page.getByText(/Open your verification email/).waitFor();
+    assert.ok(!state.requests.some(r => r.recurring));
+    state.verified = true;
+    await page.getByLabel("Amount in US dollars per month").fill("5.50");
+    await subscribe.click();
+    await page.waitForURL("https://pay.aesthetic.computer/test");
+    assert.deepEqual(state.requests.filter(r => r.recurring), [
+      { amount: 550, currency: "usd", recurring: true, source: "signup" },
+    ]);
+    await page.goto("https://aesthetic.computer/handle?support=return");
+    await page.evaluate(() => acSignup.resume(auth, {}));
+    await page.getByRole("button", { name: "Check again" }).waitFor();
+    assert.equal(await subscribe.count(), 0);
+    assert.equal(await page.locator('input[type="color"]').count(), 0);
+    options.supporter = true;
+    await page.getByRole("button", { name: "Check again" }).click();
+    await page.getByRole("button", { name: "Save colors" }).waitFor();
+    const before = await preview(page);
+    assert.deepEqual(await page.locator(".name input").evaluateAll(nodes => nodes.map(n => n.value)),
+      ["#ffd700", ...Array(7).fill("#ff69b4")]);
+    if (process.env.AC_SIGNUP_EVIDENCE_DIR) {
+      await mkdir(process.env.AC_SIGNUP_EVIDENCE_DIR, { recursive: true });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: process.env.AC_SIGNUP_EVIDENCE_DIR + "/colors-mobile.png" });
+    }
+    await page.locator('input[type="color"]').first().fill("#1234ab");
+    assert.notEqual(await preview(page), before);
+    assert.ok(!state.requests.some(r => r.colors));
+    await page.getByRole("button", { name: "Save colors" }).click();
+    await page.waitForURL("https://aesthetic.computer/notepat");
+    const save = state.requests.find(r => r.colors);
+    assert.equal(save.handle, "new.pal");
+    assert.equal(save.colors.length, 8);
+    assert.deepEqual(save.colors[0], { r: 18, g: 52, b: 171 });
+    assert.deepEqual(save.colors[1], { r: 255, g: 105, b: 180 });
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("ac:signup:v1")), null);
+  } finally { await browser.close(); }
+});
+
+test("existing hosted handles skip the offer even when coming through signup", async () => {
+  const { browser, page, state } = await fixture();
+  try {
+    state.handle = "old.pal"; state.verified = true;
+    await page.evaluate(() => acSignup.start("signup"));
+    await page.goto("https://aesthetic.computer/");
+    await page.evaluate(() => acSignup.resume(auth, {}));
+    await page.waitForURL("https://aesthetic.computer/laer-klokken");
+    assert.ok(!state.events.some(r => r.stages.includes("support_shown")));
+  } finally { await browser.close(); }
+});
+
+test("a failed checkout keeps the free path available and rejects an unrelated payment host", async () => {
+  const { browser, page, state } = await fixture({ checkout: "https://pay.aesthetic.computer.example.org/" });
+  try {
+    state.handle = "new.pal"; state.verified = true;
+    await page.evaluate(() => acSignup.start("signup"));
+    await page.goto("https://aesthetic.computer/");
+    await page.evaluate(() => acSignup.resume(auth, { "https://aesthetic.computer/handle-created": true }));
+    await page.getByRole("button", { name: /^Subscribe/ }).click();
+    await page.getByRole("status").filter({ hasText: /open checkout/ }).waitFor();
+    await page.getByRole("button", { name: "Enter" }).click();
+    await page.waitForURL("https://aesthetic.computer/laer-klokken");
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("ac:signup:v1")), null);
+  } finally { await browser.close(); }
+});
+
+test("interactive logins welcome returning handles, thank supporters and leave restores alone", async () => {
+  for (const supporter of [false, true]) {
+    const colors = [0xff63a8, ...Array(7).fill(0x7fffd4)]
+      .map(v => ({ r: v >> 16, g: v >> 8 & 255, b: v & 255 }));
+    const { browser, page, state } = await fixture({ supporter, colors, path: "/prompt", viewport: { width: 390, height: 844 } });
+    try {
+      state.verified = true;
+      state.handle = "old.pal";
+      await page.evaluate(() => acSignup.start("login"));
+      await page.goto("https://aesthetic.computer/");
+      await page.evaluate(() => { acSignup.track("auth_returned"); return acSignup.resume(auth, {}); });
+      await page.getByRole("heading", { name: "Welcome back @old.pal" }).waitFor();
+      assert.equal(await page.getByRole("button", { name: /^Subscribe/ }).count(), supporter ? 0 : 1);
+      assert.equal(await page.getByText(/Thanks for supporting/).count(), supporter ? 1 : 0);
+      await preview(page);
+      if (supporter) await page.waitForFunction(() => document.querySelector(".name span").style.color === "rgb(255, 99, 168)");
+      if (process.env.AC_SIGNUP_EVIDENCE_DIR) {
+        await mkdir(process.env.AC_SIGNUP_EVIDENCE_DIR, { recursive: true });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({ path: process.env.AC_SIGNUP_EVIDENCE_DIR + (supporter ? "/thanks.png" : "/welcome.png") });
+      }
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), "Enter");
+      await page.keyboard.press("Enter");
+      await page.waitForURL("https://aesthetic.computer/prompt");
+      await page.waitForFunction(() => window.ready);
+      await page.evaluate(() => acSignup.resume(auth, {}));
+      assert.equal(await page.locator("dialog").count(), 0);
+      assert.equal(state.requests.filter(r => r.recurring).length, 0);
+    } finally { await browser.close(); }
+  }
+});
+
+test("a returning subscriber can retry a failed palette read, preview a change and save without checkout", async () => {
+  const colors = Array.from({ length: 8 }, () => ({ r: 255, g: 113, b: 181 }));
+  const { browser, page, state } = await fixture({ supporter: true, colors, viewport: { width: 390, height: 844 } });
+  try {
+    state.verified = true;
+    state.handle = "old.pal";
+    await page.route("**/api/handle-colors?*", route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.evaluate(() => acSignup.start("login"));
+    await page.goto("https://aesthetic.computer/");
+    await page.evaluate(() => { acSignup.track("auth_returned"); return acSignup.resume(auth, {}); });
+    await page.getByText(/Couldn’t load colors/).waitFor();
+    assert.equal(await page.locator('input[type="color"]').count(), 0);
+    await page.getByRole("button", { name: "Edit handle colors" }).click();
+    const letter = page.getByLabel("Color for l at position 3");
+    assert.equal(await letter.inputValue(), "#ff71b5");
+    const before = await preview(page);
+    await letter.fill("#41ffc9");
+    assert.notEqual(await preview(page), before);
+    assert.ok(!state.requests.some(r => r.colors || r.recurring));
+    if (process.env.AC_SIGNUP_EVIDENCE_DIR) {
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: process.env.AC_SIGNUP_EVIDENCE_DIR + "/live.png" });
+    }
+    await page.getByRole("button", { name: "Save colors" }).click();
+    await page.waitForURL("https://aesthetic.computer/laer-klokken");
+    const expected = [...colors];
+    expected[2] = { r: 65, g: 255, b: 201 };
+    assert.deepEqual(state.requests.filter(r => r.colors || r.recurring), [{ handle: "old.pal", colors: expected }]);
+  } finally { await browser.close(); }
+});
+
+test("the left pal idles with a translucent waving friend and respects reduced motion", async () => {
+  const { browser, page, state } = await fixture({ supporter: true, motion: true });
+  try {
+    state.handle = "old.pal";
+    state.verified = true;
+    await page.evaluate(() => acSignup.start("login"));
+    await page.goto("https://aesthetic.computer/");
+    await page.evaluate(() => { acSignup.track("auth_returned"); return acSignup.resume(auth, {}); });
+    await preview(page);
+    const canvas = page.locator(".portrait canvas");
+    const halves = () => canvas.evaluate(c => {
+      const ctx = c.getContext("2d");
+      function sample(x, y, w, h) {
+        const data = ctx.getImageData(x, y, w, h).data;
+        let hash = 0, opacity = 0;
+        for (let i = 0; i < data.length; i++) {
+          hash = (hash * 31 + data[i]) | 0;
+          if (i % 4 === 3) opacity = Math.max(opacity, data[i]);
+        }
+        return { hash, opacity };
+      }
+      return { player: sample(0, 0, 195, 300), friend: sample(275, 0, 205, 300), wave: sample(375, 0, 105, 118) };
+    });
+    const start = await halves();
+    assert.equal(start.player.opacity, 255);
+    assert.ok(start.friend.opacity > 0 && start.friend.opacity < 255);
+    const moving = new Set(), waves = new Set();
+    for (let i = 0; i < 5; i++) {
+      await page.waitForTimeout(120);
+      const frame = await halves();
+      moving.add(frame.player.hash);
+      waves.add(frame.wave.hash);
+    }
+    assert.ok(moving.size > 1 && waves.size > 1);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Edit handle colors" }).click();
+    const still = await halves();
+    await page.waitForTimeout(220);
+    assert.deepEqual(await halves(), still);
+    await page.getByLabel("Color for l at position 3").fill("#ff0066");
+    const edited = await halves();
+    assert.notDeepEqual(edited.player, still.player);
+    assert.deepEqual(edited.friend, still.friend);
+  } finally { await browser.close(); }
+});
+
+test("samples blend automatically and leave the account untouched", async () => {
+  const { browser, page, state } = await fixture({ motion: true });
+  try {
+    state.handle = "new.pal";
+    state.verified = true;
+    await page.evaluate(() => acSignup.start("signup"));
+    await page.goto("https://aesthetic.computer/");
+    await page.clock.install();
+    await page.evaluate(() => acSignup.resume(auth, { "https://aesthetic.computer/handle-created": true }));
+    await preview(page);
+    const sample = async () => {
+      const [at, ...letters] = await page.locator(".name span").evaluateAll(nodes => nodes.map(n => n.style.color));
+      assert.equal(new Set(letters).size, 1);
+      assert.notEqual(at, letters[0]);
+      return at + letters[0];
+    };
+    const first = await sample();
+    await page.clock.fastForward(2600);
+    const middle = await sample();
+    await page.clock.fastForward(500);
+    const second = await sample();
+    assert.notEqual(first, middle);
+    assert.notEqual(middle, second);
+    const seen = new Set([first, second]);
+    for (let i = 0; i < 4; i++) {
+      await page.clock.fastForward(3000);
+      seen.add(await sample());
+    }
+    assert.equal(seen.size, 5);
+    assert.equal(await sample(), first);
+    assert.ok(!state.requests.some(r => r.colors || r.recurring));
+  } finally { await browser.close(); }
+});
+
+test("only the left pal looks toward the pointer across the backdrop and AC cursors follow controls", async () => {
+  const { browser, page, state } = await fixture({ motion: true });
+  try {
+    state.handle = "new.pal";
+    state.verified = true;
+    await page.evaluate(() => acSignup.start("signup"));
+    await page.goto("https://aesthetic.computer/");
+    await page.evaluate(() => acSignup.resume(auth, { "https://aesthetic.computer/handle-created": true }));
+    await preview(page);
+    const card = page.locator(".ac-support-card");
+    assert.match(await card.evaluate(c => getComputedStyle(c).cursor), /precise\.svg/);
+    assert.match(await card.evaluate(c => getComputedStyle(c, "::backdrop").cursor), /precise\.svg/);
+    assert.match(await card.locator(".secondary").evaluate(c => getComputedStyle(c).cursor), /active\.svg/);
+    // Compare pupil location to the eye sockets, independent of the idle pose.
+    const gaze = () => card.locator("canvas").evaluate(c => {
+      const { data } = c.getContext("2d").getImageData(0, 0, c.width, 115);
+      let white = 0, dark = 0, x = 0, y = 0, baseX = 0, baseY = 0, ghost = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const u = (i / 4) % c.width, v = Math.floor(i / 4 / c.width);
+        const pupil = data[i] === 255 && data[i+1] === 255 && data[i+2] === 244;
+        const socket = data[i] === 18 && data[i+1] === 12 && data[i+2] === 33;
+        if (!pupil && !socket) continue;
+        if (u > c.width / 2) { ghost++; continue; }
+        dark++; baseX += u; baseY += v;
+        if (pupil) { white++; x += u; y += v; }
+      }
+      return [x / white - baseX / dark, y / white - baseY / dark, ghost];
+    });
+    await page.mouse.move(12, 10);
+    await page.waitForTimeout(350);
+    const [left, up, ghost] = await gaze();
+    assert.equal(ghost, 0);
+    assert.ok(left < -1 && up < 0, [left, up].join(","));
+    await page.mouse.move(1260, 890);
+    await page.waitForTimeout(350);
+    const [right, down] = await gaze();
+    assert.ok(right > 1 && down > 1, [right, down].join(","));
+  } finally { await browser.close(); }
 });

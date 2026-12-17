@@ -59,6 +59,18 @@ body { margin: 0 !important; }
   margin: 0 !important; padding: 0 !important;
 }
 #ac-login-stage ._prompt-box-outer { margin: 0 !important; }
+#ac-login-stage .ac-create-after-social { margin-top: 22px; }
+#ac-stats {
+  margin-top: 20px; text-align: center; color: var(--font-default-color);
+  font: 18px/1.25 ac-device-processing, ulp-font, system-ui, sans-serif;
+}
+#ac-stats span { white-space: nowrap; }
+#ac-stats strong { font: inherit; font-size: 22px; color: #00734c; }
+#ac-stats span:last-child strong { color: var(--link-color); }
+#ac-stats i { font-style: normal; color: var(--font-light-color); margin: 0 9px; }
+@media (prefers-color-scheme: dark) {
+  #ac-stats strong { color: #81f1b7; }
+}
 body {
   background: #50465a url(https://oven.aesthetic.computer/kidlisp-backdrop.webp) center / cover no-repeat fixed !important;
 }

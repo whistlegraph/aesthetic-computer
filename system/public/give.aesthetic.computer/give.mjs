@@ -48,6 +48,7 @@ function render() {
   $('count').textContent = count === null ? '—' : count.toLocaleString(lang);
   $('count').setAttribute('aria-label', count === null ? t.unavailable : `${count} ${count === 1 ? t.subscriber : t.subscribers}`);
   $('give').textContent = busy ? t.loading : `${t.give} ${format(Number($('amount').value) || 0)}${monthly() ? ` / ${t.month}` : ''}`;
+  $('presets').hidden = monthly() && $('currency').value === 'usd';
   $('terms').textContent = monthly() ? t.terms : '';
   $('thanks').textContent = t.thanks;
   document.querySelectorAll('[data-amount]').forEach((button) => { button.textContent = format(Number(button.dataset.amount)); });
