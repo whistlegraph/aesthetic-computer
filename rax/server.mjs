@@ -229,7 +229,7 @@ const assets = new Map([
     'dive', // 🤿 the cliff over deep water: its measurements and drawing
     'solids',
     'sky',
-    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product', 'gib-print', 'menu-controls',
+    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product', 'gib-print', 'menu-controls', 'pop',
     'shadow',
     'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
     'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
@@ -3633,6 +3633,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           }
         }
         else send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'Spectators cannot build' });
+      }
+      if (data?.type === 'buy-pop') {
+        room.match.buyPop(member.seat, data.life);
+        return;
       }
       if (data?.type === 'gib-t') {
         const player = room.match.seats[member.seat]?.player;

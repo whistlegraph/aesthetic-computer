@@ -1,6 +1,7 @@
 import { gibT, proof, shirtFor, orderable, oneSize, rack } from './gib-t-product.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { gibHud, gibGrid } from './midlife-view.mjs';
+import { POP_COST } from './pop.mjs';
 
 import { menuStep, menuStick } from './menu-controls.mjs';
 
@@ -40,6 +41,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   };
   const wall=items.map((item,i)=>productButton(item,'gib-wall',()=>open(i)));
   const tiles=items.map((item,i)=>productButton(item,'gib-product',()=>preview(i)));
+  const pop=document.createElement('button');
+  pop.className='gib-pop';
+  pop.hidden=true;
+  const catalogButtons=localOnly?[]:[...tiles,pop];
   const dialog=document.createElement('dialog');
   dialog.id='gib-shop';
   dialog.innerHTML=`
@@ -58,7 +63,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   ink.id = 'gib-ink';
   ink.hidden = true;
   ink.setAttribute('aria-hidden','true');
-  dialog.prepend(...tiles);
+  dialog.prepend(...catalogButtons);
   document.body.append(ink,...wall,offer,dialog);
 
   const get=selector=>dialog.querySelector(selector);
@@ -86,6 +91,26 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     for(const node of [get('#gib-terms'),choices,buy,pay,code]) node.remove();
   }
   const focus=node=>node.focus({preventScroll:true});
+  let bops=0, ownsPop=false, confirmPop=false;
+  function popLabel() {
+    const label=ownsPop?'Pop, owned':(confirmPop?'Confirm Pop':'Pop')+', '+POP_COST+' bops. You have '+bops+'.';
+    pop.setAttribute('aria-label',label);
+    pop.setAttribute('aria-disabled',String(ownsPop || bops<POP_COST));
+    drawn=null;
+  }
+  pop.onblur=()=>{ if(confirmPop) { confirmPop=false; popLabel(); } };
+  pop.onclick=()=>{
+    if (!current || !catalog || ownsPop) return;
+    if (bops<POP_COST) {
+      sound('error');
+      message.textContent='You need '+(POP_COST-bops)+' more bops for Pop.';
+      return;
+    }
+    if (confirmPop) send({type:'buy-pop',life:current.life});
+    else sound('open');
+    confirmPop=!confirmPop;
+    popLabel();
+  };
   for(const node of [offer,dialog]) {
     node.addEventListener('pointerdown',e=>useControls(e.pointerType==='mouse'?'mouse':'touch'));
   }
@@ -96,7 +121,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   function controls() {
     // Wait for the camera to place the grid before showing any hit areas.
     // A phone can rotate between opening the dialog and the next frame.
-    for(const tile of tiles) tile.hidden=true;
+    for(const tile of catalogButtons) tile.hidden=true;
     choices.hidden=catalog || zoomed || gear() || !!cells;
     image.hidden=catalog || !!cells;
     buy.hidden=catalog || localOnly || zoomed || !code.hidden || !pay.hidden;
@@ -143,6 +168,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   }
   function showCatalog() {
     catalog=true;
+    confirmPop=false;
+    popLabel();
     dialog.setAttribute('aria-label','Gib shop');
     dialog.removeAttribute('aria-describedby');
     tiles.forEach((tile,i)=>{
@@ -372,13 +399,13 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
 
   function move(direction) {
     const columns=hud?.columns || 4;
-    const all=[...tiles,back];
-    const grid=catalog ? Array.from({length:Math.ceil(all.length/columns)},(_,i)=>all.slice(i*columns,(i+1)*columns)) :
+    const all=catalogButtons;
+    const grid=catalog ? [...Array.from({length:Math.ceil(all.length/columns)},(_,i)=>all.slice(i*columns,(i+1)*columns)),[back]] :
       zoomed ? [[image],[back]] :
       pending || !code.hidden ? (pay.hidden ? [[back]] : [[pay],[back]]) :
       [[image],...(gear()?[]:rows),...(buy.disabled?[]:[[pay.hidden?buy:pay]]),[back]];
     const next=menuStep(grid,document.activeElement,direction,column);
-    if(next!==document.activeElement) sound('move',Math.max(0,(catalog?tiles:buttons).indexOf(next)));
+    if(next!==document.activeElement) sound('move',Math.max(0,(catalog?catalogButtons:buttons).indexOf(next)));
     focus(next);
   }
   function activate() {
@@ -417,6 +444,16 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         mobile=!!frame && !!handheld();
       }
       if (!current) return;
+      if (!localOnly && (bops!==layout.bops || ownsPop!==layout.pop)) {
+        if (catalog && layout.pop && !ownsPop) {
+          sound('ready');
+          message.textContent='Pop equipped. '+layout.bops+' bops left.';
+        }
+        bops=layout.bops;
+        ownsPop=layout.pop;
+        confirmPop=false;
+        popLabel();
+      }
       const {W,H,safeX,safeY,pixelScale,pointerBox,tvMode,input,padLayout} = layout;
       consoleMode = layout.consoleMode;
       // A console uses phone checkout even when a mouse wakes it. A browser
@@ -460,7 +497,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         };
       }
       hud = gibHud(grid,
-        {tv, localOnly, catalog, item:current.item, input:device, price:cost(), sizes, size, cells, enlarged:zoomed, open:dialog.open, focusIndex, focusName,
+        {tv, localOnly, catalog, pop:ownsPop, confirmPop, bops, item:current.item, input:device, price:cost(), sizes, size, cells, enlarged:zoomed, open:dialog.open, focusIndex, focusName,
           pending:!!pending, actionLabel:buy.textContent, message:message.textContent, pay:!pay.hidden,payLabel:pay.textContent},paint);
       if (paint) for (const dim of ['x','y','w','h']) hud.region[dim] *= scale/pixelScale;
       const {targets,unit} = hud;
@@ -474,6 +511,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
             place(tile,targets.items[i],scale);
             tile.hidden=false;
           });
+          place(pop,targets.pop,scale);
+          pop.hidden=false;
           if(openingCatalog) focus(active);
         }
         if (targets.proof) place(image,targets.proof,scale);

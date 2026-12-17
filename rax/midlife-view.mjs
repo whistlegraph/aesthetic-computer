@@ -1,4 +1,5 @@
 import { placement, proof, rack, gibT, orderable, gearWidth } from './gib-t-product.mjs';
+import { drawPop, POP_COST } from './pop.mjs';
 import { keyOf } from './textures.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
@@ -416,12 +417,12 @@ function garment(texture, patch, item) {
 const pickerFit = (w,h) => Math.max(Math.min(w/224,h/148),Math.min(w/136,h/224));
 const qrFit = (w,h) => Math.min(w/112,h/126);
 function catalogLayout(w,h) {
-  // Include Back in the grid. Pick the layout that gives the captions
+  // Put the balance and Back under the grid. Pick the layout that gives the captions
   // the largest pixels while keeping every thumbnail on screen.
   let best;
   for(const columns of [4,3,2]) {
     const rows=Math.ceil((rack.length+1)/columns);
-    const fit=Math.min(w/(columns*70+4),h/(rows*50+6));
+    const fit=Math.min(w/(columns*70+4),h/(rows*50+26));
     if(!best || fit>best.fit) best={columns,rows,fit};
   }
   return best;
@@ -495,8 +496,8 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       columns=grid.columns;
       u=Math.max(1,Math.floor(grid.fit));
       const cw=Math.min(116*u,Math.floor((across-4*u)/columns));
-      const ch=Math.min(118*u,Math.floor((tall-6*u)/grid.rows));
-      const b=center(columns*cw+4*u,grid.rows*ch+4*u);
+      const ch=Math.min(118*u,Math.floor((tall-26*u)/grid.rows));
+      const b=center(columns*cw+4*u,grid.rows*ch+24*u);
       region={id:'gib-catalog',...b};
       panel(b);
       const slot=i=>({x:b.x+3*u+i%columns*cw,y:b.y+3*u+Math.floor(i/columns)*ch,w:cw-2*u,h:ch-2*u});
@@ -509,7 +510,18 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
         caption('$'+item.cents/100,11,focused?gold:mint);
         return area;
       });
-      targets.close=slot(rack.length);
+      const pop=targets.pop=slot(rack.length);
+      const focused=focusName==='gib-pop';
+      box(pop,ink,focused?gold:sea);
+      const dot=Math.max(1,Math.floor((pop.h-26*u)/18));
+      const x=pop.x+Math.floor((pop.w-11*dot)/2), y=pop.y+Math.floor((pop.h-22*u-18*dot)/2);
+      drawPop((dx,dy,w,h,c)=>fill(x+dx*dot,y+dy*dot,w*dot,h*dot,c,.000002));
+      const caption=(word,offset,c)=>label(word,pop.x+Math.floor((pop.w-smallWidth(word)*u)/2),pop.y+pop.h-offset*u,c);
+      caption(state.confirmPop?'Get Pop?':'Pop',21,paper);
+      caption(state.pop?'Owned':POP_COST+' bops',11,focused?gold:mint);
+      const footer=b.y+b.h-22*u;
+      line(hintSpans((state.bops || 0)+' bops',mint),{x:b.x+3*u,y:footer,w:columns*cw-74*u,h:20*u});
+      targets.close={x:b.x+b.w-73*u,y:footer,w:70*u,h:20*u};
       box(targets.close,sea,focusName==='close'?gold:sea);
       line(hintSpans(back,mint),targets.close);
       return;

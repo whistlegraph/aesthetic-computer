@@ -402,6 +402,27 @@ async function exercise() {
   if(!steam) {
     await catalog();
     await shot('catalog');
+    if (!ff1 && !mobile) {
+      const pop=dialog.locator('.gib-pop');
+      await pop.dispatchEvent('click');
+      assert.equal(await pop.getAttribute('aria-disabled'),'true');
+      assert.ok(!seat.pop);
+      seat.bops=11;
+      await page.waitForFunction(()=>document.querySelector('.gib-pop').getAttribute('aria-disabled')==='false');
+      await pop.click();
+      assert.match(await pop.getAttribute('aria-label'),/^Confirm Pop, 8 bops/);
+      assert.equal(seat.bops,11);
+      await shot('pop');
+      await page.keyboard.press('Enter');
+      await wait(()=>seat.pop);
+      await page.waitForFunction(()=>document.querySelector('.gib-pop').getAttribute('aria-label')==='Pop, owned');
+      await pop.dispatchEvent('click');
+      assert.equal(seat.bops,3);
+      assert.equal(tickets,0);
+      assert.equal(posts.length,0);
+      await shot('owned');
+      await tiles.first().focus();
+    }
     await page.keyboard.press('ArrowRight');
     assert.ok(await tiles.nth(1).evaluate(el=>document.activeElement===el));
     await page.keyboard.press('ArrowLeft');
@@ -410,7 +431,7 @@ async function exercise() {
   await open();
   if(steam) {
     assert.equal(await offer.getAttribute('aria-label'),'View gib pic');
-    assert.equal(await dialog.locator('.qr,.pay,.buy,.sizes,a,#gib-terms').count(),0);
+    assert.equal(await dialog.locator('.qr,.pay,.buy,.sizes,a,#gib-terms,.gib-pop').count(),0);
     assert.doesNotMatch(await dialog.innerText(),/Stripe|Printful|\$|checkout|phone/i);
   } else {
     assert.equal(await buy.innerText(),'Pick size');

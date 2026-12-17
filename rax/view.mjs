@@ -1,6 +1,7 @@
 import { exitTarget } from './prompt-layer.mjs';
 import { pullSeconds } from './midlife.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
+import { popOnFace } from './pop.mjs';
 import { renderImpact, seaImpact } from './gib-print.mjs';
 import { makeGuestTitle, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
 import { guestLenses, guestEyeKey } from './flyover.mjs';
@@ -2575,13 +2576,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // Keep the sockets fixed on the face. Cache pupil positions in seven steps per axis.
   const eyeModels = new Map();
   const reactions = new Map();
-  function eyes(dx, dy, h, mouth, light) {
+  function eyes(dx, dy, h, mouth, light, pop) {
     const xStep = Math.round(clamp(dx, -1, 1) * 3), yStep = Math.round(clamp(dy, -1, 1) * 3);
-    const key = `${xStep}|${yStep}|${h}|${mouth}|${light}`;
+    const key = `${xStep}|${yStep}|${h}|${mouth}|${light}|${!!pop}`;
     let m = eyeModels.get(key);
     if (!m) {
       if (eyeModels.size >= 512) eyeModels.delete(eyeModels.keys().next().value);
-      m = model(({ rect }) => avatarFace(rect, xStep, yStep, h, mouth, light));
+      m = model(({ rect }) => {
+        avatarFace(rect, xStep, yStep, h, mouth, light);
+        if (pop) popOnFace(rect);
+      });
       eyeModels.set(key, m);
     }
     return m;
@@ -2617,7 +2621,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const dx = aim ? aim.x : turn / (Math.PI / 4) - (own ? (faceState.turn || 0) * 1.4 : 0);
     const hurt = mouth === 'wince';
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
-    return eyes(dx, dy, h, mouth, light);
+    return eyes(dx, dy, h, mouth, light, p.pop);
   }
   const metalSkins = new WeakMap();
   const objectModels = new WeakMap(),
@@ -5539,7 +5543,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Midlife presents before the ordinary HUD. Use this camera's logical
       // pixels, even when its world is supersampled or shares the TV.
       const shop = gibShop?.show(depth?.phase === 'hall' && W>1 && H>1 ? gib.frame : null, {
-        W, H, pixelScale, pointerBox,
+        W, H, pixelScale, pointerBox, bops:bops[seat] || 0, pop:!!me.pop,
         safeX:Math.min(Math.floor(W/5),Math.max(hud.safeX,nameInset)),
         safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY,footInset)),
         input:freeCursor && pointerSource === 'mouse' ? 'keys' : input, tvMode, consoleMode, padLayout,

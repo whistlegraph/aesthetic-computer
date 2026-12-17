@@ -1,4 +1,5 @@
 import { approachingEntry, drop as sinkSeconds, falling } from './midlife.mjs';
+import { POP_COST } from './pop.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
 import { CUT, cutBox, addBox, cutsDone, rebuilt, holeAt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
@@ -340,6 +341,15 @@ export class Match {
     Object.assign(s.player, pose, {vx:0, vy:0, vz:0});
     delete s.player.skyEntry;
     delete s.entryUntil;
+    return true;
+  }
+
+  buyPop(seat, life) {
+    const s = this.seats[seat];
+    if (!s || s.player.life !== life || s.player.midlife?.phase !== 'hall' ||
+        s.pop || !(s.bops >= POP_COST)) return false;
+    s.bops -= POP_COST;
+    s.pop = true;
     return true;
   }
 
@@ -3539,7 +3549,7 @@ export class Match {
         this.practiceDrone.yaw,'practice-drone',0,1,null,this.practiceDrone.hp,1,this.training?.name,this.practiceDrone.lostFans]}),
       until: this.until,
       winner: this.winner,
-      players: this.seats.map((s,i) => s && { ...s.player, wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
+      players: this.seats.map((s,i) => s && { ...s.player, ...(s.pop && {pop:true}), wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
       ...(this.bikes.length ? { bikes: this.bikes.map(b => bikeRow(b, this.tick)) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are. (🩹 One that takes more than one hit carries [kind, stage, age, bite seat or null, hits left, hits it took whole] after: view.mjs bars it.)

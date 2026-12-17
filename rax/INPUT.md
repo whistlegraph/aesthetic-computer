@@ -402,6 +402,9 @@ Click a product on the wall to see its preview. Press F, E or controller X
 to see all products and prices. Use the arrows, Tab, D-pad or left stick
 to move focus. Press Enter, Space, A or R3 to select.
 
+Select **Pop** twice to spend 8 banked bops on a lollipop. It stays on
+your face through respawns until you leave your seat.
+
 In a preview, press X, L3 or Z or click the image to inspect the print.
 Escape, Backspace or B goes back one level. The menu keeps each key press
 out of the game.

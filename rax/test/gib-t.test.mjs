@@ -19,6 +19,7 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
     [960,540,2,4], [480,300,2,4], [260,160,2,4], [160,100,3,4], [60,38,8,4],
   ]) for (const input of ['pad','touch','keys']) for (const state of [
     {open:false}, {catalog:true,focusIndex:0}, {catalog:true,focusName:'close'},
+    {catalog:true,focusName:'gib-pop',confirmPop:true,bops:12345}, {catalog:true,pop:true,bops:3},
     ...rack.filter(item=>item.catalog).flatMap(item=>[{enlarged:true,item},{item},{item,cells,pay:input!=='pad'}]),
     {open:false,localOnly:true}, {message:'Unavailable. Try again.'},
     {cells,pay:input!=='pad'}, {enlarged:true}, {focusName:'buy'}, {focusName:'close'},
@@ -38,6 +39,7 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
     if(state.catalog) {
       assert.equal(targets.items.length,rack.length);
       assert.equal(targets.items.filter(t=>t.y===targets.items[0].y).length,columns);
+      assert.ok(targets.pop);
       assert.ok(targets.close);
     } else if(state.open===false) {
       assert.deepEqual(Object.keys(targets),['offer']);
