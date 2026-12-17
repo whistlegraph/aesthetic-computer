@@ -70,6 +70,9 @@ try {
   // FF1 identifies the screen even before the browser reports a pad.
   assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.tvMode),true);
   await page.waitForFunction(()=>document.querySelector('#rax-tv-status-description')?.textContent.includes('TV mode'));
+  const steamSwitch = page.locator('#steam-switch');
+  const withoutPad = await steamSwitch.boundingBox();
+  assert.ok(withoutPad);
   await firstPaint(true);
   await page.evaluate(()=>{pad.connected=true;});
   await waitForTitle();
@@ -93,17 +96,24 @@ try {
     await glass(true);
     await waitForTitle();
   }
+  let footer;
   const checkCode = async (name='title',steam=false) => {
     const expected = steam ? joinCode('https://rax.ac/steam',ErrorCorrectLevel.L) : cells;
-    const {grid, hudRegions} = await page.evaluate(() => {
-      const {grid, hudRegions} = document.querySelector('#game').raxStats;
-      return {grid, hudRegions};
+    const {grid, hudRegions, hudInset} = await page.evaluate(() => {
+      const {grid, hudRegions, hudInset} = document.querySelector('#game').raxStats;
+      return {grid, hudRegions, hudInset};
     });
     const codes = hudRegions.filter(r=>r.id === 'pair' || r.id === 'steam-qr');
     assert.equal(codes.length,1, 'one scannable code per view');
     assert.equal(codes[0].id,steam?'steam-qr':'pair');
-    assert.ok(hudRegions.some(r=>r.id === 'steam-link'));
-    assert.ok(await page.locator('#steam-switch').isVisible());
+    const control = hudRegions.find(r=>r.id === 'steam-link');
+    const handle = hudRegions.find(r=>r.id === 'handle');
+    assert.equal(control.x + control.w,grid.width - hudInset.x);
+    assert.equal(control.y + control.h,grid.height - hudInset.y);
+    assert.equal(handle.x + 4,hudInset.x);
+    assert.equal(handle.y + handle.h,grid.height - hudInset.y);
+    assert.deepEqual(await steamSwitch.boundingBox(),withoutPad,'the hit target stays put as a pad connects');
+    assert.equal(await steamSwitch.getAttribute('aria-label'),steam ? 'Back to sign-in' : 'Show the raX Steam QR code');
     assert.ok(await page.locator('#steam-link').isHidden());
     const sign = hudRegions.find(r=>r.id === 'guest-title');
     assert.ok(sign, 'the QR stays on the raX title');
@@ -113,6 +123,9 @@ try {
     assert.equal(qr.parent,sign.id);
     const pad = hudRegions.find(r=>r.id==='title-pad');
     assert.ok(pad && pad.x>qr.x+qr.w && pad.y>grid.height/2);
+    assert.ok(pad.y+pad.h < control.y);
+    footer ??= {handle,control,pad};
+    assert.deepEqual({handle,control,pad},footer,'switching codes and pressing buttons leave the footer fixed');
     assert.ok(qr.y > sign.y + sign.h*.2 && qr.y + qr.h < sign.y + sign.h);
     assert.ok(Math.abs(qr.x+qr.w/2-grid.width/2)<=1 && qr.w===qr.h && qr.w>grid.height/3);
     assert.ok(!hudRegions.some(r=>r.id==='guest-title-hint' || r.id==='invite'));

@@ -5020,6 +5020,7 @@ const shownButtons = (includeShortcut = true) => {
     device: touchDevice, rightInset,
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
+  if (caps[0]?.act === 'hop') caps[0].y = view.guestHopY() ?? caps[0].y;
   const shortcut = includeShortcut && showMouseLookShortcut() && view.mouseLookBounds();
   if (shortcut) caps.push({ name: 'use [wasd]', mouseLook: true, ...shortcut });
   return caps;

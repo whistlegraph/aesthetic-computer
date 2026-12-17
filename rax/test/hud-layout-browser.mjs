@@ -105,6 +105,29 @@ try {
     await page.setViewportSize({width,height});
     // The AC host can have a taller inset above the grid than below it.
     for (const paper of [null, {pixel:2, safeTop:5, safeBottom:0}]) {
+      let footer;
+      for (const steamMode of [null,'link','title','scan']) {
+        const tv = steamMode === 'title' || steamMode === 'scan';
+        const {grid,hudRegions,handle,prompt} = await page.evaluate(state=>frame(state),{paper,extra:{
+          watchOnly:true, me:null, face:null, seat:-1, self:guest, members:[guest,player], third:false, legend:false,
+          input:tv?'pad':'keys', steamMode, guestLogin:tv?'title':null, tvMode:tv,
+          pair:{url:'https://rax.ac/pair#preview',address:'9411'},
+          titleInput:tv?{buttons:0,LS:[0,0],RS:[0,0],LT:0,RT:0}:null,
+        }});
+        const region = id=>hudRegions.find(r=>r.id===id);
+        assert.ok(handle && prompt);
+        const peers = region('peers');
+        // The battery may join the row if the clock runs out of space.
+        const origins = [region('handle'),peers.x,peers.y];
+        footer ??= origins;
+        assert.deepEqual(origins,footer,'the guest and peer keep their places as the title changes');
+        if (!steamMode) continue;
+        const link = region('steam-link');
+        assert.ok(link);
+        assert.equal(grid.width-link.x-link.w,paper?6:4);
+        assert.equal(grid.height-link.y-link.h,paper?10:4);
+        assert.ok(peers.x+peers.w+2 <= link.x);
+      }
       for (const [local, other] of [['nofo', 'jeffrey'], ['jeffrey', 'nofo']]) {
         const self = {seat:0, handle:local, owner:'local'};
         const {hudRegions} = await page.evaluate(state => frame(state), {paper, extra:{
@@ -152,7 +175,7 @@ try {
       [false,'lila',{input:'touch',touch:{stick:{ox:75,oy:height-65,x:115,y:height-64}}}],
       [false,'lila',{freeCursor:true, cursorHover:{}, cursor:{x:width-32,y:height-52}}],
       [false,'lila',{sticks:{move:[0,0],look:[0,0],buttons:[]}, gauge:{mph:10,rpm:3120,feet:18}}],
-      [false,'lila',{third:false, wheelDevice:0, nearZoom:1.4, lockedOn:true, reticle:true,
+      [false,'lila',{third:false, wheelDevice:0, nearZoom:1.4, lockedOn:true, canCycleTargets:true, reticle:true,
         scanner:true, lockCursor:{x:.5,y:.5},
         focusObject:{id:'cube', code:'box', x:-2,y:2.1,z:-5, geometry:{name:'box'},
           box:{xMin:-2.5,xMax:-1.5,yMin:1.6,yMax:2.6,zMin:-5.5,zMax:-4.5}}}],

@@ -33,7 +33,7 @@ A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl
 
 Clearing the bowl’s outer rail speeds up your heartbeat. In first person the edges pulse red as you sink, flash once at flatline, then pulse cyan as you drop back in. Turn on Reduce Motion on your device to keep the sound without the pulses or flash.
 
-On the guest title, select **Steam** or press X on TV. Press B to return
+On the guest title, select the Steam logo at bottom right or press X on TV. Press B to return
 to sign-in. [rax.ac/steam](https://rax.ac/steam) shows the gameplay trailer
 until Steam lists raX publicly. It then opens the store page. The server
 checks the listing on demand and shares the result for three minutes.

@@ -4,11 +4,43 @@ import { createPack, joinCode } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
 import { GooPass } from '../goo.mjs';
 import { drawTitlePad, titlePadArt } from '../title-pad.mjs';
-import { titleLayout, makeGuestTitle, padLayout, steamControl } from '../guest-title.mjs';
+import { titleLayout, makeGuestTitle, padLayout, steamCard, steamControl } from '../guest-title.mjs';
 
 const pair = { url: 'https://rax.ac/pair#preview', address: '9411' };
 const cells = joinCode(pair.url, ErrorCorrectLevel.L);
 const hud = {safeX: 6, safeY: 6};
+
+test('Steam and Back keep the same corner and leave the controller above them', () => {
+  for (const [W,H,scale] of [[640,360,1],[640,360,3],[320,180,2]]) {
+    const title = steamControl(W,H,'title',scale,hud.safeX,hud.safeY);
+    const scan = steamControl(W,H,'scan',scale,hud.safeX,hud.safeY);
+    assert.deepEqual(title.at,scan.at);
+    const {x,y,w,h} = title.at;
+    assert.deepEqual([W-x-w,H-y-h],[hud.safeX,hud.safeY]);
+    assert.ok(w<=60 && w*scale>=44 && h*scale>=44);
+    let controller;
+    for (const [card,control,bump] of [[pair,title,0],[steamCard,scan,6]]) {
+      const inset = {safeX:hud.safeX+bump,safeY:hud.safeY+bump};
+      const pack = createPack(W,H,inset);
+      pack.claim('handle',{x:2,y:H-20,w:48,h:14});
+      const qr = joinCode(card.url,ErrorCorrectLevel.L);
+      assert.ok(titleLayout(pack,W,H,qr,inset,card.address,true,control.at));
+      const pad = padLayout(pack,W,H,control.at);
+      assert.equal(pad.x+pad.w,x+w);
+      assert.ok(pad.y+pad.h<y);
+      controller ??= pad;
+      assert.deepEqual(pad,controller);
+      assert.deepEqual(pack.overlaps(),[]);
+    }
+  }
+});
+
+test('a compact pairing fallback leaves no invisible Steam switch', () => {
+  const pack = createPack(100,60,hud);
+  const steam = steamControl(100,60,'title',2,hud.safeX,hud.safeY);
+  assert.equal(titleLayout(pack,100,60,cells,hud,pair.address,false,steam.at),null);
+  assert.deepEqual(pack.taken,[]);
+});
 
 test('one title reservation holds the code, address and lamps, even in a quarter of a TV', () => {
   for (const [width,height] of [[640,360],[320,360],[320,180],[240,320],[160,120],[1024,576]]) {
@@ -53,13 +85,15 @@ test('the FF1 title fits each player’s pad and Steam link without shrinking th
     };
     const normal = titleLayout(setup(),w,h,cells,tv,pair.address);
     const pack = setup();
-    const layout = titleLayout(pack,w,h,cells,tv,pair.address,true);
+    const steam = steamControl(w,h,'title',2,tv.safeX,tv.safeY);
+    const layout = titleLayout(pack,w,h,cells,tv,pair.address,true,steam.at);
     assert.equal(layout.pitch,normal.pitch);
     assert.ok(Math.abs(layout.qr.x+layout.qr.w/2-w/2)<=1);
     if (w < h) assert.ok(layout.scale < normal.scale);
     else assert.deepEqual(layout,normal);
-    assert.ok(padLayout(pack,w,h));
-    assert.ok(steamControl(pack,w,h,'title',2));
+    const pad = padLayout(pack,w,h,steam.at);
+    assert.ok(pad && pad.y+pad.h<steam.at.y);
+    assert.ok(pack.taken.some(r=>r.id==='steam-link'));
     assert.deepEqual(pack.overlaps(),[]);
   }
   // When even the smallest pad cannot fit, the code still takes priority.

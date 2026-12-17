@@ -3028,7 +3028,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperRightCells = 0, paperBottomCells = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
-  let guestHintMesh, guestSign, steamBounds;
+  let guestHintMesh, guestSign, steamBounds, guestHopY;
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const addressInkAt = (i,day=false) => day
     ? (i===0 ? 0xd4267f : i<=2 ? 0x0c8f6c : 0x2c6fd6)
@@ -4429,7 +4429,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       wheelDevice = null;
     }
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
-    steamBounds = null;
+    steamBounds = guestHopY = null;
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
     const readingDisplay = wristOpen || !!(docked && !xr && !bare);
@@ -4514,6 +4514,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const wristFrame = { x: 0, y: (wristFoot - wristTop) / layoutHeight,
       w: 2 - 4 * wristSide / layoutWidth, h: 2 - 2 * (wristFoot + wristTop) / layoutHeight };
     const promptX = paperHud ? Math.max(0, paperLeft + Math.round(6 * paperUnit)) : hud.safeX, promptY = hud.safeY;
+    const rightInset = hud.safeX;
     const flashAge = flash ? (now - flash.at) / 360 : 1;
     const bump = flashAge >= 0 && flashAge < 1 ? Math.round(7 * (1 - flashAge) ** 2) * hud.unit : 0;
     hud.safeX += bump;
@@ -4522,7 +4523,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const hudPack = createPack(layoutWidth, layoutHeight, { safeX: hud.safeX, safeY: hud.safeY, gap: 2 * hud.unit });
     const W = layoutWidth, H = layoutHeight;
     const pixel = W / Math.max(1, canvas.clientWidth);
+    const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
+    const showTitle = showPair && !pair.userCode && !pair.checking && !pair.needsHandle && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
+    let steam = steamMode && (showTitle || steamMode === 'link') &&
+      !bare && !blueprint && !xr && !radial && !replaying && !mirrorHint && !wristOpen &&
+      !pair?.userCode && !pair?.checking && !pair?.needsHandle &&
+      steamControl(W,H,steamMode,pixelScale,rightInset,footInset);
     for (const b of touchButtons) {
+      if (steam && b.name === 'hop') {
+        // Leave the eye's shadow and finger slop clear of the link.
+        guestHopY = Math.floor(steam.at.y / pixel - b.h - Math.max(8,3/pixel));
+        b.y = guestHopY;
+      }
       hudPack.claim('touch-' + b.name, { x: b.x * pixel, y: b.y * pixel,
         w: b.w * pixel + hud.unit, h: b.h * pixel + hud.unit });
     }
@@ -4639,6 +4651,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         box.y = Math.min(box.y, hit.y);
         box.w = right - box.x;
         box.h = foot - box.y;
+      }
+      if (options?.fixed) {
+        if (!hudPack.clear(box, options)) return null;
+        return {mesh, at:hudPack.claim(id,box), dx:0, dy:0};
       }
       const at = hudPack.place(id, box, options);
       if (!at) return null;
@@ -8798,22 +8814,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
-    const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
-    const showTitle = showPair && !pair.userCode && !pair.checking && !pair.needsHandle && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
     inviteRect = null;
     pairAt = null;
-    let titleSign;
-    const haveJoinPatch = (!bare || idleCamera) && !xr && !radial && layoutJoinPatch(layoutWidth,layoutHeight);
-    if (!titleSign) guestSign = null;
-    const steam = steamMode && (titleSign || steamMode === 'link') &&
-      !bare && !blueprint && !xr && !radial && !replaying && !mirrorHint && !wristOpen &&
-      !pair?.userCode && !pair?.checking && !pair?.needsHandle &&
-      steamControl(hudPack,W,H,steamMode,pixelScale);
-    if (steam) {
-      const {x,y,w,h} = steam.at;
-      const sx = pointerBox.width/W, sy = pointerBox.height/H;
-      steamBounds = {mode:steamMode,left:pointerBox.left+x*sx,top:pointerBox.top+y*sy,width:w*sx,height:h*sy};
-    }
+    let titleSign, haveJoinPatch;
+    const ownEye = watchOnly && !mirrored && !bare && !xr &&
+      (roomKey === STAGE || (profileMember && !profileMember.handle));
+    const guestFooter = ownEye || guestLogin || steamMode;
+    const joinPatch = (!bare || idleCamera) && !xr && !radial;
+    if (joinPatch && !guestFooter) haveJoinPatch = layoutJoinPatch(W,H);
 
     // Ask rows can change without a keystroke. Place cancel independently of the cached text.
     if (typing) {
@@ -8829,8 +8837,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     section(7);
     // Measure the same identity row for layout, rendering and pointer input.
-    const ownEye = watchOnly && !mirrored && !bare && !xr &&
-      (roomKey === STAGE || (profileMember && !profileMember.handle));
     const eyeSpace = ownEye ? (eyeAvatarWidth + 3) * hud.unit : 0;
     const labelColumns = Math.max(4, Math.floor((W - 2 * hud.safeX - donkeySpace - eyeSpace - Math.max(hud.qrSize, 90) - 18 * hud.unit) / (6 * hud.unit)));
     const labels = (profileMember ? [profileMember] : []).map((m) => ({
@@ -8842,7 +8848,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const nameWidth = labels.length ? textInkWidth(labels[0].label,!!labels[0].handle)*hud.unit : 0;
     const iconSpace = (agents && !agentFlying ? (profileIcon ? 25 : 12) : profileIcon ? 14 : 0) * hud.unit;
     const splitFoot = seats ? 3 * hud.unit : 0;
-    if (!bare && !xr) {
+    // On the guest title the eye and name own the bottom left, like Prompt
+    // owns the top left. Only a player needs to dodge a virtual stick.
+    if (!bare && !xr && !guestFooter) {
       const u = hud.unit, pad = 4*u;
       const w = Math.max(28*u + pad, nameWidth + eyeSpace + iconSpace + 2*pad + donkeySpace);
       const h = 47*u, x = nameInset-pad, y = H-footInset+splitFoot-h;
@@ -9047,6 +9055,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else hudPack.claim('drone-status', drone);
       projector.overlay(m, W, H);
     }
+    if (steam && !hudPack.clear(steam.at)) steam = null;
+    if (steam && steamMode === 'link') hudPack.claim('steam-link',steam.at);
     if (readings?.length) hudOverlay('profile-stats', readings, W, H);
     if (showMic) {
       const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit;
@@ -9096,12 +9106,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(!ledges && p && stats ? where(p) : []),
         ...(ledges || n ? [[n+' bop'+(n===1?'':'s'), THEME.dim]] : []), ...more,
       ];
-      const place = (small, parts, left, y) => {
+      const place = (small, parts, left, y, right = Infinity) => {
         for (const [t, c, gap = 6] of parts) { // (a part may say how far the next stands from it: the clock's own parts stand close)
-          const cx = left + (smallWidth(t) / 2) * unit;
+          const width = smallWidth(t)*unit;
+          if (left + width + unit > right) break;
+          const cx = left + width/2;
           small(t, cx + unit, y - unit, 0.000002, unit, INK);
           small(t, cx, y, 0, unit, c);
-          left += (smallWidth(t) + gap) * unit;
+          left += width + gap*unit;
         }
         return left;
       };
@@ -9135,6 +9147,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const mine = self?.handle?.toLowerCase();
           const peers = members.filter(m => m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner);
           let left = ownTag.x;
+          const right = steam ? steam.at.x - W/2 - 2*unit : W/2 - hud.safeX;
           if (peers.length) {
             const peer = peers.length === 1 ? peers[0] : null;
             const name = peer ? (peer.handle ? '@' + peer.handle : peer.name || 'guest') : peers.length + ' others';
@@ -9142,7 +9155,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const keepCase = !!peer?.handle;
             const peerEye = peer?.guestView && !keepCase ? (eyeAvatarWidth + 2) * unit : 0;
             let label = ('+ ' + name).slice(0, 22), set = textSet(label, keepCase);
-            while (label.length > 2 && left + peerEye + set.width * unit > W / 2 - hud.safeX) set = textSet(label = label.slice(0, -1), keepCase);
+            const limit = steam ? right-unit : right; // Include the shadow beside Steam.
+            while (label.length > 2 && left + peerEye + set.width*unit > limit) set = textSet(label = label.slice(0, -1), keepCase);
             if (label.length > 2) {
               for (const [i, { ch, cell }] of set.letters.entries()) {
                 if (peerEye && i === 1) {
@@ -9157,14 +9171,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
               left += set.width * unit + 4 * unit;
             }
           }
-          place(small, details(null, me ? bops[seat] || 0 : 0, system), left, ownTag.y);
+          place(small, details(null, me ? bops[seat] || 0 : 0, system), left, ownTag.y, guestFooter ? right : Infinity);
         }
       });
       // The top inset can be larger than the footer's. Let the peer share
       // the handle's bottom margin, including one row for a descender's shadow.
       const peerInset = Math.max(0, Math.min(hud.safeY, footInset - splitFoot - unit));
       hudOverlay('peers', peerRow, W, H, true, {
-        spacing: 0, bounds: { safeX: hud.safeX, safeY: peerInset },
+        fixed: guestFooter, spacing: 0, bounds: { safeX: hud.safeX, safeY: peerInset },
       });
       if (scheme && seat >= 0) {
         const score = model(({ text, small }) => {
@@ -9373,6 +9387,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(names, W, H);
       };
     }
+    // Fit the guest sign and pad only after both footer corners are claimed.
+    if (joinPatch && guestFooter) haveJoinPatch = layoutJoinPatch(W,H);
+    if (!titleSign) guestSign = null;
     let chalkBox;
     if (heldChalk && !bare && !radial && !xr) {
       const u=hud.unit, w=(CHALK_THUMB.width+2)*u, h=(CHALK_THUMB.height+2)*u;
@@ -9989,7 +10006,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats) textPlate('clock', clockInk);
         labelOverlay(m, W, H);
       }
-      if (steam) projector.overlay(steam.mesh,W,H);
+      if (steam && (titleSign || steamMode === 'link')) {
+        const {x,y,w,h} = steam.at;
+        const sx = pointerBox.width/W, sy = pointerBox.height/H;
+        steamBounds = {mode:steamMode,left:pointerBox.left+x*sx,top:pointerBox.top+y*sy,width:w*sx,height:h*sy};
+        projector.overlay(steam.mesh,W,H);
+      }
       if (titleSign) titleSign(projector, now, reducedMotion?.matches, titleInput);
       else if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
@@ -10005,15 +10027,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const matrix = login || inviteCode;
         const unit = hud.unit;
         if (login && showTitle && !bare) {
-          const scan = steamMode === 'scan';
+          const scan = steam && steamMode === 'scan';
           const card = scan ? steamCard : pair;
           const cells = scan ? joinCode(card.url, ErrorCorrectLevel.L) : matrix;
-          const layout = titleLayout(hudPack, W, H, cells, hud, card.address, !!titleInput);
+          const layout = titleLayout(hudPack, W, H, cells, hud, card.address, !!titleInput, steam?.at);
           if (layout) {
             if (!scan) pairAt = { rect: layout.rect };
             if (stats || inspectHud) hudParts.push({id:scan?'steam-qr':'pair', parent:'guest-title', ...layout.qr});
             const { x, y, w, h } = layout.at;
-            const padAt = titleInput && titlePadLayout(hudPack,W,H);
+            const padAt = titleInput && titlePadLayout(hudPack,W,H,steam?.at,2*hud.unit);
             const key = [card.url, card.address, card.number, W, H, x, y, w, h, padAt?.x, padAt?.y, padAt?.u].join(':');
             if (guestSign?.key !== key) guestSign = {key, draw:makeGuestTitle(W, H, layout, cells, card, padAt)};
             titleSign = guestSign.draw;
@@ -13219,6 +13241,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The camera's eye and the unit ray through a CSS point on the canvas,
     // so a free mouse aims where it points instead of at the view's centre.
     steamBounds: () => steamBounds,
+    guestHopY: () => guestHopY,
     hudPixel: () => canvas.clientWidth / Math.max(1, layoutWidth),
     gunPose: id => displayedGuns.get(id)?.renderPose || displayedGuns.get(id)?.pose,
     aimOrigin() {

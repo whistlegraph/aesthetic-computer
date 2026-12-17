@@ -38,6 +38,12 @@ try {
       assert.equal(await link.getAttribute('href'),'https://rax.ac/steam');
       const box = await link.boundingBox();
       assert.ok(box.x>=0 && box.y>=0 && box.x+box.width<=width && box.y+box.height<=height);
+      assert.ok(box.width>=44 && box.height>=44 && box.width===box.height,'a square tap target for the logo');
+      assert.ok(box.x>width*.8 && box.y>height*.8);
+      if (mode==='touch') {
+        const eye = await page.evaluate(()=>raxDebug().touchButtons.find(b=>b.name==='hop'));
+        assert.ok(eye && eye.y + eye.h < box.y,'the camera button clears the Steam link');
+      }
       const capture = process.env.RAX_TITLE_CAPTURE;
       if (capture) await page.screenshot({path:capture+mode+'-link.png'});
       const popup = ctx.waitForEvent('page',{timeout:6000});

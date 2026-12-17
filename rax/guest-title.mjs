@@ -5,7 +5,8 @@ import { drawTitlePad, titlePadArt } from './title-pad.mjs';
 import { raxMark, raxMarkTiny } from './rax-mark.mjs';
 import { parseSource, sourceFrame } from './object-language.mjs';
 import { overlayGoo } from './goo.mjs';
-import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
+import { drawSpans, hintSpans, padLayoutShown, smallSpanWidth } from './highlight.mjs';
+import { SYMBOLS, symbolSquares } from './symbols.mjs';
 
 const word = raxMark({ glitch: 0, shadow: false });
 const domain = raxMarkTiny({ suffix: '.ac' });
@@ -44,41 +45,46 @@ let shape;
 // leaving the live sign-in ticket on its existing device connection.
 export const steamCard = { url:'https://rax.ac/steam', address:'steam' };
 
-export function steamControl(pack, W, H, mode, pixelScale) {
-  const web = mode === 'link';
-  const spans = hintSpans(web ? 'Steam' : mode === 'scan' ? '[B] Sign in' : '[X] rax.ac/steam',0xebfaff);
+// The icon and the return action share one fixed hit target. The controller
+// diagram and other movable HUD elements must leave this corner free.
+let lastSteam;
+export function steamControl(W, H, mode, pixelScale, right, bottom) {
+  const key = [W,H,mode,pixelScale,right,bottom,padLayoutShown()].join('/');
+  if (lastSteam?.key === key) return lastSteam;
+  const web = mode === 'link', back = mode === 'scan';
   const unit = web ? Math.min(2,Math.max(1,Math.round(2/pixelScale))) : W>=600 && H>=300 ? 2 : 1;
-  const width = Math.ceil(smallSpanWidth(spans,unit));
-  const w = width + (web ? 24 : 13)*unit;
-  const h = Math.max(18*unit,Math.min(30*unit,Math.ceil(44/pixelScale)));
-  const at = pack.reserve('steam-link','bl',w,h);
-  if (!at) return null;
-  const left = at.x-W/2, top = H/2-at.y;
+  const size = SYMBOLS.steam.length * unit;
+  const badge = hintSpans('[X]');
+  const row = size + (web ? 0 : smallSpanWidth(badge,unit) + 2*unit);
+  const press = Math.ceil(44/pixelScale);
+  const w = Math.max(row,press), h = Math.max(size,press);
+  const at = {x:W-right-w, y:H-bottom-h, w, h};
+  if (at.x < right || at.y < bottom) return null;
+  const left = at.x-W/2 + Math.floor((w-row)/2);
+  const top = H/2-at.y - Math.floor((h-size)/2);
   const mesh = model(({rect:raw,small,text})=>{
     const rect = (x,y,z,w,h,c)=>raw(-x-w,y,z,w,h,c);
-    const dot = (x,y)=>rect(left+x*unit,top-Math.floor((h-7*unit)/2)-(y+1)*unit,0,unit,unit,0x88e6ff);
-    rect(left,top-h,.000006,w,h,0x87e4ff);
-    rect(left+unit,top-h+unit,.000005,w-2*unit,h-2*unit,0x101b36);
-    drawSpans({rect,small,text},spans,left+6*unit+width/2,top-Math.floor((h-8*unit)/2)-unit,
-      unit,{tiny:true,shadow:null});
-    if (web) {
-      const x = Math.round(width/unit)+11;
-      for(let i=0;i<7;i++) dot(x+i,6-i);
-      for(let i=0;i<5;i++) { dot(x+2+i,0); dot(x+6,i); }
+    if (!web) {
+      const spans = back ? hintSpans('[B] Back') : badge;
+      drawSpans({rect,small,text},spans,left+smallSpanWidth(spans,unit)/2,
+        top-7*unit,unit,{tiny:true});
     }
+    if (!back) symbolSquares('steam',0x102443,(x,y,c)=>
+      rect(left+row-size+x*unit,top-(y+1)*unit,0,unit,unit,c));
   });
-  return { at, mesh };
+  return lastSteam = { key, at, mesh };
 }
 
 // Reserve the title and its lamps together before placing any world labels.
 // A narrow split view drops the wings before shrinking the QR.
-export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = false) {
+export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = false, steam = null) {
   const addressWidth = domain.w + 1 + smallWidth('/'+address);
   const across = W - 2 * hud.safeX, tall = H - 2 * hud.safeY;
   const n = cells.length + 2 * margin;
   // In a tall split the sign fills the width. Leave the bottom row for
   // the controls and reduce the lettering before reducing the QR pitch.
-  const footer = {x:0, y:H-hud.safeY-padHeight, w:W, h:padHeight};
+  const controlTop = steam ? steam.y-2*(hud.unit || 1) : H-hud.safeY;
+  const footer = {x:0, y:controlTop-padHeight, w:W, h:H-controlTop+padHeight};
   for (let pitch = Math.floor(Math.min(across * .84, H * .47) / n); pitch >= 1; pitch--) {
     const size = pitch * n, rim = Math.max(3, Math.round(.052 * size));
     const fullScale = Math.max(1, Math.floor((size + 2 * rim) / word.w));
@@ -96,10 +102,13 @@ export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = 
         const h = rise*word.h + scale + gap + size + 2*rim + gap + 9*font;
         if (h > tall) continue;
         at = pack.place('guest-title', {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h},
-          {avoid:below ? [footer] : undefined});
+          {avoid:below ? [footer] : steam ? [steam] : undefined});
         if (at) break;
       }
       if (!at) continue;
+      // Claim the switch only when the full sign fits. The compact pairing
+      // fallback has no Steam QR mode.
+      if (steam) pack.claim('steam-link',steam);
       const brandH = rise * word.h + scale;
       const cx = at.x + Math.floor(w/2);
       const qr = { x: cx - Math.floor(size/2), y: at.y + brandH + gap + rim, w: size, h: size };
@@ -110,7 +119,7 @@ export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = 
       return { at, cx, qr, rect, rim, pitch, scale, rise, font, wings: w === wings };
     }
   }
-  return withPad ? titleLayout(pack,W,H,cells,hud,address) : null;
+  return withPad ? titleLayout(pack,W,H,cells,hud,address,false,steam) : null;
 }
 
 function paintCode(W, H, layout, cells, pair) {
@@ -205,10 +214,18 @@ function lights(W, H, layout, frame, bump, still) {
   });
 }
 
-// The controller lives on the same integer grid as the rest of the HUD.
-export function padLayout(pack, W, H) {
+// Keep the diagram right-aligned above the switch, even when the rest of
+// the HUD pulses. Try smaller whole pixels before omitting it.
+export function padLayout(pack, W, H, steam = null, gap = 2) {
   for (let u=Math.max(1,Math.round(Math.min(W/260,H/148))); u>=1; u--) {
-    const at = pack.reserve('title-pad','br',padWidth*u,padHeight*u);
+    const w = padWidth*u, h = padHeight*u;
+    if (steam) {
+      const at = {x:steam.x+steam.w-w, y:steam.y-h-gap, w, h};
+      if (at.x < 0 || at.y < 0 || !pack.clear(at)) continue;
+      pack.claim('title-pad',at);
+      return {...at,u};
+    }
+    const at = pack.reserve('title-pad','br',w,h);
     if (at) return {...at,u};
   }
 }

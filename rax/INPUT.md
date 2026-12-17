@@ -21,9 +21,9 @@ An action MUST use the same equipment checks and produce the same result across 
 
 The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under raX to sign in. A, R3, B, Enter and Backspace leave the title in place. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
-Press X or select **rax.ac/steam** to show the Steam QR code. Press B or X to restore sign-in. Show one code at a time. A web guest can select **Steam** to open the page in a new tab. Hide these controls in the Steam launcher and during play.
+Keep the guest name and gold eye at bottom left and the Steam logo at bottom right. Both corners stay fixed as the HUD changes. On TV, press X or select the logo to show the Steam QR code. Press B or X to restore sign-in. Show one code at a time. On the web, select the logo to open Steam in a new tab. Hide the Steam control in the Steam launcher and during play.
 
-Show the connected controller at bottom right. Mirror both sticks, stick clicks, the D-pad, trigger pressure and buttons. The title uses distinct pixel art for the 8BitDo Ultimate 2 and Xbox, with the saved shell color when set.
+Show the connected controller above the Steam control when space permits. Mirror both sticks, stick clicks, the D-pad, trigger pressure and buttons. The title uses distinct pixel art for the 8BitDo Ultimate 2 and Xbox, with the saved shell color when set.
 The left stick and D-pad move the glass. The right stick adjusts its spread and height.
 
 A button press sounds once and lights the QR frame. Keep the code fixed. With reduced motion, the glass stays still.
