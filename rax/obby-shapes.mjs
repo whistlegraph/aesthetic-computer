@@ -45,3 +45,77 @@ export function edgePoint(outline,t) {
   const [x,z]=outline[i%outline.length], [x1,z1]=outline[(i+1)%outline.length];
   return [x+(x1-x)*(u-i),z+(z1-z)*(u-i)];
 }
+
+export function insideOutline(outline,x,z) {
+  let [ax,az]=outline.at(-1);
+  for (const [bx,bz] of outline) {
+    if (ax*z-az*x>=-1e-8 && x*bz-z*bx>=-1e-8 &&
+        (bx-ax)*(z-az)-(bz-az)*(x-ax)>=-1e-8) return true;
+    ax=bx;
+    az=bz;
+  }
+  return false;
+}
+
+// The handhold and side contact use the very same point, even inside
+// a concave cut. dx,dz point from the rim to the body's centre.
+export function nearestRim(outline,x,z) {
+  let best=Infinity, u=0, dx, dz, edge;
+  for(let i=0;i<outline.length;i++) {
+    const [ax,az]=outline[i], [bx,bz]=outline[(i+1)%outline.length];
+    const ex=bx-ax, ez=bz-az;
+    const t=Math.max(0,Math.min(1,((x-ax)*ex+(z-az)*ez)/(ex*ex+ez*ez)));
+    const rx=x-ax-t*ex, rz=z-az-t*ez, d=rx*rx+rz*rz;
+    if(d<best) {best=d; u=(i+t)/outline.length; dx=rx; dz=rz; edge=i;}
+  }
+  return {u,dx,dz,edge,distance:Math.sqrt(best)};
+}
+
+// The broad box is only a rejection test. The body is round, the
+// platform has the same outline all the way down to its underside.
+export function padContact(b,p,radius) {
+  if (p.x<b.xMin-radius || p.x>b.xMax+radius || p.z<b.zMin-radius || p.z>b.zMax+radius) return null;
+  const x=p.x-b.x, z=p.z-b.z, {outline}=b;
+  const {dx,dz,edge,distance}=nearestRim(outline,x,z);
+  const inside=insideOutline(outline,x,z);
+  if(!inside && distance>=radius-1e-8) return null;
+  if(distance<1e-8) {
+    const [ax,az]=outline[edge], [bx,bz]=outline[(edge+1)%outline.length];
+    const length=Math.hypot(bx-ax,bz-az);
+    return {nx:(bz-az)/length,nz:(ax-bx)/length,depth:radius,inside};
+  }
+  // A moving stone can settle around a bystander. Push out to the
+  // nearest boundary instead of sending them up through the moss.
+  const d=inside ? -distance : distance;
+  return {nx:dx/d,nz:dz/d,depth:radius-d,inside};
+}
+
+// The gap between the first flowers can close to less than a shoulder
+// width. If neither face alone can clear the body, find the closer exit
+// across the gap. A full padded diameter always clears both flowers.
+export function clearPinch(a,b,p,radius,x,z) {
+  const dx=b.x-a.x, dz=b.z-a.z, length=Math.hypot(dx,dz);
+  const tx=dz/length, tz=-dx/length;
+  let best=Infinity;
+  const clear=d=>{
+    const q={x:x+tx*d,z:z+tz*d};
+    for(const pad of [a,b]) {
+      const hit=padContact(pad,q,radius);
+      if(!hit) continue;
+      q.x+=hit.nx*hit.depth;
+      q.z+=hit.nz*hit.depth;
+    }
+    if(padContact(a,q,radius) || padContact(b,q,radius)) return false;
+    const distance=(q.x-x)**2+(q.z-z)**2;
+    if(distance<best) { best=distance; p.x=q.x; p.z=q.z; }
+    return true;
+  };
+  for(const side of [-1,1]) {
+    let lo=0, hi=Math.max(a.xMax-a.xMin,b.xMax-b.xMin)+2*radius;
+    while(hi-lo>.001) {
+      const mid=(lo+hi)/2;
+      if(clear(side*mid)) hi=mid;
+      else lo=mid;
+    }
+  }
+}

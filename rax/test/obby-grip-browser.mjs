@@ -71,6 +71,44 @@ try {
     };
   });
   match.obby=new Obby(match.tick-6*HZ);
+  // Start on the court under the second flower. The server and client
+  // must both stop the jump under the stone without sounding a landing.
+  const court=async (x,z)=>{
+    Object.assign(seat.player,{x,z,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
+    await page.waitForFunction(([x,z,eye])=>{
+      const p=raxDebug().player;
+      return p && Math.hypot(p.x-x,p.z-z,p.y-eye)<.1;
+    },[x,z,CFG.eyeHeight]);
+  };
+  const second=match.walls.find(b=>b.obby===2);
+  await court(second.x,second.z);
+  let peak=0;
+  await page.keyboard.press('Space');
+  await until(p=>{
+    peak=Math.max(peak,p.y);
+    assert.ok(!p.obbyRide && !p.obbyGrip && p.y+.2<=second.yMin+.001);
+    return peak>CFG.eyeHeight+.1 && p.onGround;
+  },'bump underside and land on court');
+  await page.waitForFunction(y=>Math.abs(raxDebug().player.y-y)<.01 && !raxDebug().obby.steps.length,CFG.eyeHeight);
+  // Walk into the first flower's inward-facing petal, then jump over
+  // the same lip from a standstill.
+  const first=STONES[0], at=stoneAt(first,match.obby,match.tick);
+  const radial=([x,z])=>x*first.nx+z*first.nz;
+  const [x,z]=first.outline.reduce((a,b)=>radial(a)<radial(b)?a:b);
+  const reach=Math.hypot(x,z), scale=1+.6/reach;
+  await court(at.x+x*scale,at.z+z*scale);
+  await page.evaluate(yaw=>raxLook({yaw,pitch:0}),Math.atan2(-x,-z)*180/Math.PI);
+  const start=seat.moves;
+  await page.keyboard.down('w');
+  await until(()=>seat.moves-start>=30,'walk into the flower');
+  const centre=stoneAt(first,match.obby,match.tick);
+  const distance=Math.hypot(seat.player.x-centre.x-x,seat.player.z-centre.z-z);
+  assert.ok(distance>=CFG.playerRadius-.005 && distance<CFG.playerRadius+.08);
+  await page.keyboard.press('Space');
+  await until(p=>p.obbyRide?.[0]===1,'jump onto the flower');
+  await page.keyboard.up('w');
+  await page.waitForFunction(i=>raxDebug().obby?.steps.some(([s,n])=>s===i && n===1),index);
+  console.log('Bumped the underside, stopped at the rim and jumped onto the first flower');
   const place=n=>{
     const {x,y,z}=stoneAt(STONES[n-1],match.obby,match.tick);
     Object.assign(seat.player,{x,z,y:y+CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,

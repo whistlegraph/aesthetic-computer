@@ -1,6 +1,6 @@
 // A grip belongs to one point on a stone's perimeter. Only this point
 // and the climber's effort travel over the wire, never the moving mesh.
-import { edgePoint } from './obby-shapes.mjs';
+import { edgePoint, nearestRim } from './obby-shapes.mjs';
 
 // Durations in movement ticks at 60 Hz. Reaching the notch on the last
 // tick still wins. The short vault after it needs no more input.
@@ -8,19 +8,6 @@ export const GRIP = Object.freeze({ catch: 13, hold: 132, pull: 27, vault: 19 })
 function ease(t) {
   t=Math.max(0,Math.min(1,t));
   return t*t*(3-2*t);
-}
-
-// Project the departing foot onto the actual rim, including concave cuts.
-function nearestRim(outline,x,z) {
-  let best=Infinity, u=0;
-  for(let i=0;i<outline.length;i++) {
-    const [ax,az]=outline[i], [bx,bz]=outline[(i+1)%outline.length];
-    const dx=bx-ax, dz=bz-az;
-    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz)));
-    const d=(ax+t*dx-x)**2+(az+t*dz-z)**2;
-    if(d<best) {best=d; u=(i+t)/outline.length;}
-  }
-  return u;
 }
 
 // Walk a palm's distance around the contour in metres. At a star tip
@@ -72,7 +59,7 @@ export function carryGrip(player,pad,eyeHeight) {
 }
 
 export function catchRim(p,pad,eyeHeight) {
-  const u=nearestRim(pad.outline,p.x-pad.x,p.z-pad.z);
+  const {u}=nearestRim(pad.outline,p.x-pad.x,p.z-pad.z);
   p.obbyGrip={n:pad.obby,u,age:0,pull:0,vault:0};
   p.crouchT=0;
   delete p.proneT;

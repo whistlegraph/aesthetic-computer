@@ -208,8 +208,9 @@ try {
   const until=match.obby.until;
   for (const page of [actor,viewer])
     await page.waitForFunction(t=>raxDebug().obby?.until===t,until);
-  // Skip the quiet middle of the wait, keeping the final ticks and the fold.
-  if (!capture) match.obby.until-=26*HZ;
+  // The fall and both clients' acknowledgements already spent some of the
+  // idle clock. Leave the warning and fold intact even with slow software GL.
+  if (!capture) match.obby.until=Math.min(until,match.tick+6*HZ);
   await actor.waitForFunction(ticks=>raxDebug().obby && raxDebug().obby.until-raxDebug().tick<ticks,8*HZ,{timeout:48000});
   await shot('warning');
   for (const page of [actor,viewer])

@@ -178,7 +178,8 @@ With the accessible controls, walk to **flower stone**, then choose **Use**.
 
 In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
 Watch the wall draw the butterfly or jump right in. Each step draws one stroke at your pace.
-Jump along the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
+Jump over the rim of each stone. Its sides and underside are solid, even at the tips of the stars.
+Follow the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
 of the faster stones near the top. Catch a lower stone or risk falling onto the spikes on the pool floor.
 Walk off a stone and both hands catch its edge. Hold Jump (A, Space or the touch button)
 to fill the green bar before the gold one runs out. Release Jump and you slip back down.

@@ -13,8 +13,8 @@ const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, s
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
-const { GRIP, gripPose } = await import('../obby-grip.mjs');
-const { edgePoint } = await import('../obby-shapes.mjs');
+const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
+const { edgePoint, padContact } = await import('../obby-shapes.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
 const { flagstones } = await import('../flagstones.mjs');
 const { bankGlass } = await import('../glass.mjs');
@@ -232,27 +232,140 @@ for (const delay of [0,73,207]) test('movement and prediction agree on all jumps
   assert.equal(run.summitAt,won);
 });
 
-test('a jumper can pass up through a stone, while a sky entry falls past it', () => {
+test('the underside stops a jump and a second jump without awarding a landing', () => {
   const {match,seat,visitor} = origin();
   match.pressObby(seat);
   match.tick=6*HZ;
-  const {x,y,z} = STONES[0];
+  const {x,z,yMin} = match.walls.find(b=>b.obby===2);
   const step = (p,buttons=0) => move(p,{yaw:0,pitch:0,fwd:0,right:0,buttons},
     [],0,match.walls,false,null,STAGE_HALF,null,null,dry/1000);
   const floor = bowlHeight(x,z,STAGE_HALF);
   let p={...visitor.player,x,y:floor+CFG.eyeHeight,z};
-  let top=0;
-  for (let t=0;t<HZ;t++) {
-    p=step(p,t===0?1:0);
-    top=Math.max(top,p.y-eyeHeightOf(p));
+  for (let jump=0;jump<2;jump++) {
+    p=step(p,1);
+    if(jump===0) assert.ok(p.vy>0);
+    for (let t=0;t<HZ && p.vy>0;t++) p=step(p);
+    assert.equal(p.vy,0);
+    assert.ok(Math.abs(p.y+.2-yMin)<1e-6);
+    assert.ok(!p.onGround && !p.obbyRide && !p.obbyGrip);
+    assert.equal(p.airJump,jump===0);
+    p=step(p);
+    assert.ok(p.vy<0);
   }
-  assert.ok(top>y);
-  assert.ok(p.onGround && Math.abs(p.y-eyeHeightOf(p)-y)<.01);
-  const arriving = step({...p,y:y+CFG.eyeHeight+.04,skyEntry:true,vy:-7,onGround:false});
-  assert.ok(arriving.y-eyeHeightOf(arriving)<y && !arriving.onGround);
+  for (let t=0;t<HZ && !p.onGround;t++) p=step(p);
+  assert.ok(p.onGround && Math.abs(p.y-eyeHeightOf(p)-floor)<.01);
 });
 
 const idle = {yaw:0,pitch:0,fwd:0,right:0,buttons:0};
+
+test('a low flower blocks walking through, even when it settles around a bystander',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const first=match.walls.find(b=>b.obby===1);
+  const step=(p,cmd=idle)=>move(p,cmd,[],0,match.walls,false,null,STAGE_HALF);
+  const start={...visitor.player,x:first.x,y:CFG.eyeHeight,z:first.z};
+  let p=step(start);
+  assert.ok(!overLedge(first,p) && p.onGround && !p.obbyRide);
+  assert.ok(Math.hypot(p.x-first.x,p.z-first.z)<STONES[0].radius+CFG.playerRadius);
+  for(let i=0;i<HZ;i++) {
+    const yaw=Math.atan2(first.x-p.x,first.z-p.z)*180/Math.PI;
+    p=step(p,{...idle,yaw,fwd:1});
+    assert.ok(!overLedge(first,p) && p.onGround && !p.obbyGrip);
+  }
+  const arriving=step({...start,y:first.yMax+CFG.eyeHeight+.04,skyEntry:true,vy:-7,onGround:false});
+  assert.ok(arriving.y-eyeHeightOf(arriving)<first.yMax && !arriving.onGround);
+});
+
+test('a prone player fits below the first flower and can stand once clear',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const walls=match.walls, b=walls.find(b=>b.obby===1);
+  const step=(p,cmd)=>move(p,{...idle,...cmd},[],0,walls,false,null,STAGE_HALF);
+  let p={...visitor.player,x:b.x,z:b.z,prone:true,proneT:1};
+  p.y=eyeHeightOf(p);
+  p=step(p,{posturePress:true});
+  p=step(p,{buttons:1});
+  assert.ok(p.prone && p.onGround && p.y+.2<b.yMin);
+  assert.equal(p.x,b.x);
+  assert.equal(p.z,b.z);
+  p=step({...p,x:b.xMax+1},{});
+  p=step(p,{buttons:1});
+  assert.ok(!p.prone && p.vy>0);
+});
+
+test('the flying bike stops at the underside for as long as it thrusts up',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const walls=match.walls, b=walls.find(b=>b.obby===4);
+  let p={...visitor.player,x:b.x,z:b.z,y:b.yMin-.55,vy:6,onGround:false,bike:true};
+  for(let i=0;i<HZ/2;i++) {
+    p=move(p,{...idle,buttons:1},[],0,walls,false,null,STAGE_HALF);
+    assert.ok(p.bike && p.y+.3<=b.yMin+1e-8);
+  }
+  assert.equal(p.y,b.yMin-.3);
+  assert.equal(p.vy,0);
+});
+
+test('every moving rim blocks the body but lets it slide along the edge',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  for(const b of match.walls.filter(b=>b.obby)) {
+    const [x,z]=b.outline.reduce((a,b)=>Math.hypot(...a)>Math.hypot(...b)?a:b);
+    const d=Math.hypot(x,z), nx=x/d, nz=z/d, reach=d+CFG.playerRadius;
+    // Keep the crown below the next pad and the feet above the previous one.
+    const p={...visitor.player,x:b.x+nx*(reach+.02),z:b.z+nz*(reach+.02),
+      y:b.yMax+CFG.eyeHeight-1.1,vx:-nx*9-nz*2,vz:-nz*9+nx*2,onGround:false};
+    const q=move(p,idle,[],0,match.walls,false,null,STAGE_HALF);
+    assert.ok(Math.hypot(q.x-b.x-x,q.z-b.z-z)>=CFG.playerRadius-1e-6,'rim '+b.obby);
+    assert.ok((q.z-p.z)*nx-(q.x-p.x)*nz>.01,'slide '+b.obby);
+    assert.ok(!q.onGround && !q.obbyGrip && !q.obbyRide && q.vy<0);
+  }
+});
+
+test('a star tip blocks a rising head but the empty corner of its box stays open',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const b=match.walls.find(b=>b.obby===19);
+  const rise=(x,z)=>move({...visitor.player,x,z,y:b.yMin-.24,vy:8,onGround:false},idle,[],0,match.walls,false,null,STAGE_HALF);
+  const [x,z]=b.outline[0];
+  const hit=rise(b.x+.98*x,b.z+.98*z);
+  assert.equal(hit.vy,0);
+  assert.equal(hit.y,b.yMin-.2);
+  const free=rise(b.xMax-.04,b.zMax-.04);
+  assert.ok(free.vy>0 && free.y+.2>b.yMin);
+  assert.equal(free.x,b.xMax-.04);
+  assert.equal(free.z,b.zMax-.04);
+});
+
+test('letting go in a closing gap clears both stones without throwing the body across the course',()=>{
+  const {match,visitor,seat}=origin();
+  match.pressObby(seat);
+  let pinched=0;
+  for(const tick of [360,401,442,483,508,748,811]) {
+    match.tick=tick;
+    const walls=match.walls;
+    for(const b of walls.filter(b=>b.obby>1 && b.obby<=6)) {
+      const lower=walls.find(c=>c.obby===b.obby-1);
+      for(let i=0;i<b.outline.length;i++) {
+        const obbyGrip={n:b.obby,age:GRIP.catch,pull:0,vault:0,u:i/b.outline.length};
+        const p=carryGrip({...visitor.player,obbyGrip},b,CFG.eyeHeight);
+        if(!padContact(lower,p,CFG.playerRadius)) continue;
+        pinched++;
+        const q=move(p,{...idle,buttons:2},[],tick/HZ,walls,false,null,STAGE_HALF);
+        assert.ok(!q.obbyGrip && q.vy<0);
+        assert.ok(Math.hypot(p.x-q.x,p.z-q.z)<1);
+        assert.equal(padContact(b,q,CFG.playerRadius),null);
+        assert.equal(padContact(lower,q,CFG.playerRadius),null);
+      }
+    }
+  }
+  assert.ok(pinched>0);
+});
 
 test('a double jump at the apex from the first flower to the floor stays below the yelp threshold',()=>{
   const {match,visitor}=origin();

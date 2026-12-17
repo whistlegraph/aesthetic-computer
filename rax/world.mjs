@@ -17,6 +17,7 @@ import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
 import { catchRim, stepGrip } from './obby-grip.mjs';
+import { clearPinch, insideOutline, padContact } from './obby-shapes.mjs';
 import { clearSpin } from './spin.mjs';
 import { descent, swim } from './midlife.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable, jumpsOffBoard } from './bike.mjs';
@@ -705,16 +706,41 @@ const deckAfloat = (sea, x, y, z) => sea &&
 // one of its visible triangles, including on its points and petals.
 export function overLedge(b,p) {
   const inBox = p.x>=b.xMin && p.x<=b.xMax && p.z>=b.zMin && p.z<=b.zMax;
-  if (!inBox || !b.outline) return inBox;
-  const x=p.x-b.x, z=p.z-b.z;
-  let [ax,az]=b.outline.at(-1);
-  for (const [bx,bz] of b.outline) {
-    if (ax*z-az*x>=-1e-8 && x*bz-z*bx>=-1e-8 &&
-        (bx-ax)*(z-az)-(bz-az)*(x-ax)>=-1e-8) return true;
-    ax=bx;
-    az=bz;
+  return inBox && (!b.outline || insideOutline(b.outline,p.x-b.x,p.z-b.z));
+}
+
+// Resolve the stone's sides and bottom before the usual foot landing.
+// A centred foot coming down from above still gets the original landing,
+// including the grip when it walks off. A head bump never grants a jump.
+function blockStones(ledges,from,next,feet,low,radius=CFG.playerRadius,cap=.2) {
+  const {x,z}=next;
+  let previous;
+  for(let pass=0;pass<4;pass++) {
+    let moved=false;
+    for(const b of ledges) {
+      if(!b.obby || low>=b.yMax-1e-8 || next.y+cap<=b.yMin+1e-8) continue;
+      const hit=padContact(b,next,radius);
+      if(!hit || (feet>=b.yMax-.02 && hit.inside)) continue;
+      if(from.y+cap<=b.yMin+1e-8) {
+        next.y=b.yMin-cap;
+        next.vy=Math.min(0,next.vy);
+        continue;
+      }
+      const {nx,nz,depth}=hit;
+      // Slide by removing only motion into the edge. At a petal notch
+      // the same stone can meet the other shoulder on the next pass.
+      next.x+=depth*nx;
+      next.z+=depth*nz;
+      const into=Math.min(0,next.vx*nx+next.vz*nz);
+      next.vx-=into*nx;
+      next.vz-=into*nz;
+      if(previous && previous!==b && (padContact(previous,next,radius) || padContact(b,next,radius)))
+        clearPinch(previous,b,next,radius,x,z);
+      previous=b;
+      moved=true;
+    }
+    if(!moved) break;
   }
-  return false;
 }
 
 // Store the last displacement, so replaying or batching commands on the
@@ -853,6 +879,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     }
     // A roof stops it rising (the cabin's top is just over the eyes).
     for (const b of fixed) if (b.ceiling && under(b, next) && player.y + 0.3 <= b.yMin && next.y + 0.3 > b.yMin) { next.y = b.yMin - 0.3; next.vy = Math.min(0, next.vy); }
+    blockStones(ledges,player,next,keel,next.y-CFG.eyeHeight-BIKE.hover-BIKE.seat,.6,.3);
     // 🪐 A planet stops it: the bike (a ball about its seat) is kept clear of the planet's, and slides round it. On top that is its hover.
     for (const b of hung) {
       const dx = next.x - b.x, dy = next.y - BIKE_MIDDLE - b.y, dz = next.z - b.z, d = Math.hypot(dx, dy, dz), need = b.r + BIKE_ROUND;
@@ -976,6 +1003,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const footwork = !wheel && !flat && !afloat && !player.frozen && !sitting;
   delete body.landingHit;
   const headroom = () => ![...cfg.obstacles, ...ledges, ...fixed.filter(b => b.ceiling)].some(b =>
+    b.obby ? b.yMin < feet+CFG.eyeHeight+.2 && b.yMax>feet && padContact(b,player,CFG.playerRadius) :
     b.type === 'box' && b.yMin >= player.y - .02 && b.yMin < feet + CFG.eyeHeight + .18 &&
     player.x > b.xMin - CFG.playerRadius && player.x < b.xMax + CFG.playerRadius &&
     player.z > b.zMin - CFG.playerRadius && player.z < b.zMax + CFG.playerRadius);
@@ -1008,6 +1036,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next = pmove(from, stepCmd, pace);
     if (bank && next.vy <= 0) limitBankStep(from, next, bank, stepCfg.runSpeed, DT);
     if (railed) railStop(parts > 1 ? from : player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
+    if (ledges.length) blockStones(ledges,from,next,from.y-eyeHeightOf(from),next.y-eyeHeightOf(next));
     if (!wheel) continue;
     const took = (skating ? skateWall : wheelWall)(next, pmove(from, stepCmd, { ...stepCfg, obstacles: null }));
     if (took) { struck += took; cmd = { ...cmd, yaw: next.yaw, fwd: cmd.fwd * (next.monowheel.speed / (from.monowheel.speed || 1)) }; }
@@ -1047,7 +1076,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       next.vy = 0;
     }
   }
-  // A ledge catches only what was above it.
+  // Top contact still requires a landing from above, including on solid stones.
   for (const b of ledges)
     if (under(b, next) && feet + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.02) >= b.yMax && nextFeet <= b.yMax + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, b.yMax);
   // A grounded stride follows the bank downhill even when its vertical drop

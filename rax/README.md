@@ -167,7 +167,8 @@ In Origin, walk to the butterfly stone just right of the north mirror. Click, ta
 The wall slowly draws *Butterfly Cosplayer* as 20 steps rise. Jump to your right
 and follow the arrows to the crystal 27.2 metres above the bowl. Each landing draws the next
 stroke in pink on the stone and in your score badge. The last three add the eyes and mouth.
-Release movement to brake on the moss. Each stone lights up underneath and holds a note while you stand on it.
+Jump over the lip to land on the moss. The sides and underside follow the moving petals and star points.
+Release movement to brake. Each stone lights up underneath and holds a note while you stand on it.
 Stand on different stones together to play chords. The flower pads give way to smaller,
 faster shards. Walk off an edge and you catch it with both hands. You have 2.2 seconds
 to pull yourself back up. Hold Jump for 0.45 seconds to fill the bar or press Duck to drop.
