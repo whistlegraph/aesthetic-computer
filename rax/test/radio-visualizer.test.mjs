@@ -86,10 +86,9 @@ function listener(load) {
   const signals = [], tunes = [];
   const stations = Object.keys(radioScores).map(id=>({id,label:id}));
   let now=0;
-  const room={station:stations[0], meter:meter(), wave:scope(.125,.25), lastInput:undefined};
+  const room={station:stations[0], meter:meter(), wave:scope(.125,.25)};
   const piece=poolPiece({
     clock:()=>0, now:()=>now, current:()=>room.station, stations:()=>stations,
-    lastInput:()=>room.lastInput,
     status:()=>'on', tune:id=>tunes.push(id),
     signal:()=>({radioWave:room.wave,radioMeter:room.meter}),
     loadVisualizer:load || (async source=>{
@@ -108,7 +107,7 @@ function listener(load) {
   return {panel,piece,room,step,tap,signals,tunes,stations};
 }
 
-test('a stationary pointer permits a gradual fade, moving or tapping wakes without tuning', async () => {
+test('the fade continues under the pointer and the first tap wakes without tuning', async () => {
   const {panel,piece,step,tap,signals,tunes}=listener();
   const [x,y] = buttons.station;
   const point = (drift=0)=>panel.act('move',x+drift,y-drift);
@@ -137,32 +136,28 @@ test('a stationary pointer permits a gradual fade, moving or tapping wakes witho
   await flush();
   step(18100);
   assert.equal(piece.surface,'visualizer');
-  point(1);
-  step(18200);
-  assert.equal(piece.surface,'visualizer');
-  point(2);
-  step();
-  assert.equal(piece.surface,'radio');
 });
 
-test('passive camera drift across the dial does not keep it awake', async () => {
-  const {room,panel,piece,step}=listener();
-  room.lastInput=0;
-  panel.act('move',...buttons.station);
+test('approaching, leaving and aiming across the dial never postpone or interrupt the score', async () => {
+  const {panel,piece,step,tunes,signals}=listener();
   step(7700);
   panel.act('move',...buttons.plus);
   step(8000);
   await flush();
   step(8100);
-  panel.act('move',...buttons.viz);
-  step(8300);
   assert.equal(piece.surface,'visualizer');
-  room.lastInput=8300;
-  panel.act('move',...buttons.station);
-  step(8350);
-  panel.act('move',...buttons.minus);
-  step(8400);
+  for (const [i,point] of [[-1,-1],buttons.viz,buttons.station,buttons.minus].entries()) {
+    panel.act('move',...point);
+    step(8300+i*500);
+    assert.equal(piece.surface,'visualizer');
+  }
+  assert.equal(signals.length,1);
+  panel.act('touch',...buttons.station);
+  step(9900);
   assert.equal(piece.surface,'radio');
+  panel.act('lift',...buttons.station);
+  step(10000);
+  assert.deepEqual(tunes,[]);
 });
 
 test('the score survives a gap between MP3 chunks and retires on sustained silence', async () => {

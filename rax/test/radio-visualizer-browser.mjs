@@ -152,7 +152,13 @@ try {
       assert.equal(await page.evaluate(()=>raxDebug().poolSurface),'radio');
       await toggle('on');
       await page.waitForFunction(()=>raxDebug().poolSurface === 'visualizer',null,{timeout:4000});
-      // Aiming at the next station wakes the controls again.
+      // Cross the panel to a different station. Only the press may wake it.
+      await aim(86,128);
+      const frame = await page.evaluate(()=>raxDebug().poolFrame);
+      await page.waitForFunction(n=>raxDebug().poolFrame >= n+3,frame);
+      assert.equal(await page.evaluate(()=>raxDebug().poolSurface),'visualizer');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>raxDebug().poolSurface === 'radio');
     }
     assert.equal(await page.evaluate(()=>raxSfx.radios.get('tower')?.channel.id),id,'wake without tuning');
   }

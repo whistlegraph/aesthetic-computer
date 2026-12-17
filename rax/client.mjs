@@ -455,7 +455,6 @@ const towerDialPanel = panels.mount({
 });
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC,
-  lastInput: () => inputAt,
   initialVolume: radioVolume('pool'),
   saveVolume: volume => saveRadioVolume('pool', volume),
   signal(hz = 10) {

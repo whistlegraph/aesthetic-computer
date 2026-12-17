@@ -120,9 +120,8 @@ async function loadScreen(source, screen) {
 }
 
 // Stepped by the panel. No timer, second stream or audio connection.
-export function radioVisualizer({loadVisualizer = loadScreen, lastInput} = {}) {
+export function radioVisualizer({loadVisualizer = loadScreen} = {}) {
   let enabled = preferred(), meter = null, tuned, run = null, due = 0;
-  let x = -1, y = -1;
   return {
     get enabled() { return enabled; },
     get active() { return run?.start != null; },
@@ -131,15 +130,7 @@ export function radioVisualizer({loadVisualizer = loadScreen, lastInput} = {}) {
       try { localStorage.setItem(preference, enabled ? 'on' : 'off'); } catch {}
       due = now; // Turning it back on previews the score immediately.
     },
-    interact(e, now) {
-      // The aim can trail a gesture by a frame. Ignore later camera drift,
-      // but always accept a press, even at the very same pixel.
-      if (e.is('move')) {
-        if (e.x < 0 || e.y < 0) { x = y = -1; return false; }
-        if (lastInput && now-lastInput() > 250) return false;
-        if (x >= 0 && Math.abs(e.x-x) <= 1 && Math.abs(e.y-y) <= 1) return false;
-      }
-      x = e.x; y = e.y;
+    interact(now) {
       due = now + idleMs;
       // A press that wakes the screen must never reach a hidden station.
       return this.active;

@@ -174,13 +174,13 @@ export function poolPiece(radio) {
       }
     },
     act({event:e}) {
-      if (viz.interact(e, timeNow())) {
-        dirty = true;
+      // Walking past the radio also moves the crosshair over its glass.
+      if (!e.is('touch') && !e.is('lift')) return;
+      dirty = true;
+      if (viz.interact(timeNow())) {
         pressed = null;
         return;
       }
-      if (!e.is('touch') && !e.is('lift')) return;
-      dirty = true;
       const id = control(e.x,e.y,tab,privateFeed);
       if (e.is('touch')) { pressed = id; return; }
       const hit = id && pressed === id;
