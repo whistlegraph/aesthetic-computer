@@ -104,12 +104,16 @@ export function createBowlSoccer(match) {
           cue = 'kick';
         }
         // The launch must leave the stone before a return can score.
-        const distance = (ball.x-x)*s + (ball.y-y)*c;
-        const downhill = (ball.x-x)*c - (ball.y-y)*s;
+        // A floating ball can dip to the submerged mouth. Airborne shots
+        // still need to clear the rim at their actual height.
+        const dip = physics.afloat ? Math.max(0, ball.y-y) : 0;
+        const dy = ball.y-y-dip;
+        const distance = (ball.x-x)*s + dy*c;
+        const downhill = (ball.x-x)*c - dy*s;
         if (distance > 1.5) cleared = true;
         if (cleared && distance <= BALL.r+.06 && distance >= -BALL.r &&
             insideSocket(downhill,ball.z-z,BALL.r)) {
-          entry = { tick:match.tick, x: ball.x, y: ball.y, z: ball.z };
+          entry = { tick:match.tick, x: ball.x, y: ball.y, z: ball.z, dip };
           Object.assign(ball, {vx:0, vy:0, vz:0});
           winner = touch();
           if (winner != null && kicker) goals.set(kicker,(goals.get(kicker) || 0)+1);
@@ -119,9 +123,12 @@ export function createBowlSoccer(match) {
         return moving || phase === 'drop';
       } else if (phase === 'drop') {
         const t = age / ticks(.32);
-        ball.x = entry.x + (x+s*depth - entry.x) * ease(t);
-        ball.z = entry.z + (z - entry.z) * ease(t);
-        ball.y = entry.y + (y+c*depth - entry.y) * ease(t);
+        // Sink in front of the stone before sliding through it.
+        const slide = ease(entry.dip ? Math.max(0,2*t-1) : t);
+        const height = entry.y - entry.dip * ease(Math.min(1,2*t));
+        ball.x = entry.x + (x+s*depth - entry.x) * slide;
+        ball.z = entry.z + (z - entry.z) * slide;
+        ball.y = height + (y+c*depth - height) * slide;
         if (t === 1) change('close');
       } else if (phase === 'close') {
         opening = 1 - ease(age / ticks(.3));

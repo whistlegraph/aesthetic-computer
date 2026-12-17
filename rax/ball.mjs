@@ -85,7 +85,7 @@ function rollInBowl(b, age) {
   }
   const floor = bowlHeight(b.x, b.z, STAGE_HALF) + BALL.r;
   const water = floatAt(b, age);
-  if (b.y > Math.max(water, floor)) return true;
+  if (b.y > Math.max(water, floor)) return false;
   b.y = Math.max(water, floor);
   if (water > floor) {
     b.vy = Math.max(0, b.vy);
@@ -101,7 +101,7 @@ function rollInBowl(b, age) {
     }
   }
   if (b.y === BALL.r && Math.hypot(b.vx, b.vz) < .08) b.vx = b.vz = 0;
-  return true;
+  return water > floor;
 }
 
 // Where a ray first meets a box grown by the ball's radius: { t, normal }.
@@ -133,7 +133,7 @@ function meet(origin, dir, max, boxes) {
 // edge and how far down (the ball rolls off the slab and falls there).
 export function createBall({ neighbours, boxes = () => [], bodies = () => [], below = () => null, start = BALL, bowlAge = null } = {}) {
   const ball = { room: start.room, x: start.x, y: BALL.r, z: start.z, vx: 0, vy: 0, vz: 0, crossings: 0 };
-  let kicked = false, kicker;
+  let kicked = false, kicker, afloat = false;
   const still = () => ball.y <= BALL.r + 0.001 && !ball.vx && !ball.vy && !ball.vz;
   // A body meets the ball as a wall that moves: the ball leaves with the
   // body's speed and half as much again, and a little of it goes up.
@@ -171,9 +171,11 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
     ball,
     still,
     get kicked() { return kicked; },
+    get afloat() { return afloat; },
     get kicker() { return kicker; },
     // One tick of the world's clock. True when the ball is somewhere new.
     step() {
+      afloat = false;
       kicked = false;
       kicker = undefined;
       const near = neighbours(ball.room) || {};
@@ -202,7 +204,10 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
           ball.vx = v.x; ball.vy = v.y; ball.vz = v.z;
         }
       }
-      if (bowlAge) return rollInBowl(ball, age);
+      if (bowlAge) {
+        afloat = rollInBowl(ball, age);
+        return true;
+      }
       if (ball.y <= BALL.r) {
         ball.y = BALL.r;
         ball.vy = ball.vy < -1.5 ? -ball.vy * BOUNCE : 0;

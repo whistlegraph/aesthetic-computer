@@ -8,7 +8,7 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { createBowlSoccer, SERVE, GOAL, insideSocket, atServe } = await import('../bowl-soccer.mjs');
 const { BALL, createBowlBall, ballAt } = await import('../ball.mjs');
-const { CFG, HZ, STAGE, STAGE_HALF } = await import('../world.mjs');
+const { CFG, HZ, STAGE, STAGE_HALF, move, slabOf, spawn } = await import('../world.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
 const { createRaxServer } = await import('../server.mjs');
 const { originQuery } = await import('../spectator-state.mjs');
@@ -115,6 +115,50 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     ws?.close();
     await app.close();
   }
+});
+
+test('swimming the floating ball back into the full pool hatch scores once', () => {
+  const walls = [{...slabOf(STAGE_HALF), round:STAGE_HALF, ship:true}];
+  const start = dry/1000 + 20;
+  let t = start, swimmer;
+  const game = createBowlSoccer({now:()=>t*1000, seats:[{}], ballBodies:()=>swimmer ? [swimmer] : []});
+  assert.ok(game.open({alive:true,x:SERVE.x,z:SERVE.z,y:3.03,swimming:true}));
+  for (let i=0; i<6*HZ; i++) { t+=1/HZ; game.step(); }
+  assert.equal(game.panels.phase,'play');
+  const b = game.ball;
+  assert.ok(b.y > GOAL.y + 1);
+  swimmer = {...spawn(0),seat:0,x:b.x+1,z:b.z,y:3.03,swimming:true,onGround:false};
+  for (let i=0; i<5*HZ && game.panels.phase==='play'; i++) {
+    t+=1/HZ;
+    swimmer = move(swimmer,{seq:i,yaw:-90,pitch:0,fwd:1,right:0,buttons:0},
+      [],t-start,walls,false,null,STAGE_HALF,null,null,t);
+    game.step();
+  }
+  assert.equal(game.panels.lastTouch,0);
+  assert.equal(game.panels.phase,'drop');
+  assert.equal(game.panels.winner,0);
+  const entry = {...b};
+  for (let i=0; i<8; i++) game.step();
+  assert.ok(b.y < entry.y && b.x === entry.x, 'dip before passing through the stone');
+  for (let i=8; i<HZ; i++) game.step();
+  assert.equal(game.panels.phase,'scored');
+  assert.deepEqual(game.panels.scores,[[0,1]]);
+});
+
+test('a full pool still rejects wide and airborne balls at the hatch', () => {
+  const game = createBowlSoccer({now:()=>dry+20000, ballBodies:()=>[]});
+  assert.ok(game.open({alive:true,x:SERVE.x,z:SERVE.z,y:3.03,swimming:true}));
+  for (let i=0; i<6*HZ; i++) game.step();
+  const b = game.ball;
+  const water = b.y;
+  for (const offset of [-1,1]) {
+    Object.assign(b,{x:GOAL.x,y:water,z:GOAL.z+offset,vx:-1,vy:0,vz:0});
+    game.step();
+    assert.equal(game.panels.phase,'play');
+  }
+  Object.assign(b,{x:GOAL.x,y:water+.2,z:GOAL.z,vx:-1,vy:0,vz:0});
+  game.step();
+  assert.equal(game.panels.phase,'play');
 });
 
 test('a nearby player releases one ball, a kick up the wall scores and the same stone returns it', () => {
