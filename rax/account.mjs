@@ -175,7 +175,9 @@ if (pairCallbackAtRoot()) await new Promise(() => {});
 if (!pairPage) {
   if (answered()) putBack();
   else if (returning()) await land().then(putBack);
-  else if (OWN && window.top === window && !navigator.webdriver && !stored() && !handed()) {
+  // The Steam session pairs by phone. Browser SSO would wait forever
+  // for a navigation the launcher deliberately refuses.
+  else if (OWN && !window.raxSteam && window.top === window && !navigator.webdriver && !stored() && !handed()) {
     let asked = true;
     try { asked = !!sessionStorage.getItem(ASKED); sessionStorage.setItem(ASKED, '1'); } catch {}
     if (!asked) {

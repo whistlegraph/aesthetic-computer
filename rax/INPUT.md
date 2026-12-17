@@ -371,6 +371,12 @@ within ten minutes. Select a size on the phone and tap **Continue to Stripe**.
 On the web, select a size in the game. **Checkout** uploads the frame and
 opens Stripe. A preview or a scan alone cannot start a payment.
 
+### Steam menu
+
+Escape, the upper-left raX control and holding Start open the game menu
+where the web version would open the AC prompt. F10 or View + Start
+also opens the menu. The in-game build prompt stays on G.
+
 ### On foot
 
 | Input | Edge | Body on foot |

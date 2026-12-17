@@ -1,3 +1,4 @@
+import { exitTarget } from './prompt-layer.mjs';
 import { pullSeconds } from './midlife.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { renderImpact } from './gib-print.mjs';
@@ -145,7 +146,7 @@ const mixInk = (a, b, k) => [16, 8, 0].reduce((c, at) => c | (Math.round(((a >> 
 // A key is [label, code]; it lights while held. Plain strings are the verbs.
 // (START under the prompt is the prompt's own page's: it turns the paper, one press, and this page does nothing with it. Standing alone it is the $ wrist, and held it is the way out. The row says which.)
 const HOSTED = typeof window !== 'undefined' && window.parent !== window && new URLSearchParams(window.location?.search || '').get('embed') === 'prompt'; // (as client.mjs `hosted`)
-const START_ROWS = ['[START] [D>] $ wrist', 'hold [START] prompt']; // (the same under the prompt as standing alone, since lib/rax-sheet.mjs leaves START to rax while the paper is down)
+const START_ROWS = ['[START] [D>] $ wrist', 'hold [START] ' + exitTarget]; // (the same under the prompt as standing alone, since lib/rax-sheet.mjs leaves START to rax while the paper is down)
 export const LEGEND = {
   // Lines stay under thirty columns so a phone or a narrow window shows them whole.
   // Keys and pad list the same actions, row for row (2026-11-08).
@@ -164,7 +165,7 @@ export const LEGEND = {
     [['$', 'Digit4'], ' wrist history'],
     [['t', 'KeyT'], ' chat'],
     [['enter', 'Enter'], ' chat'],
-    [['esc', 'Escape'], ' prompt'],
+    [['esc', 'Escape'], ' ' + exitTarget],
     [['?', 'Slash'], ' all keys'],
   ],
   pad: [
@@ -264,7 +265,7 @@ const WRIST_LEGEND = {
   keys: [
     [' mouse: point / click: pat'],
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' walk with it up'],
-    [['r', 'KeyR'], ' close / ', ['esc', 'Escape'], ' prompt'],
+    [['r', 'KeyR'], ' close / ', ['esc', 'Escape'], ' ' + exitTarget],
   ],
   pad: [
     '[LS] point / [A] or [RT] pat',
@@ -8485,7 +8486,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const padTag = seats && tv?.raxPadTags?.[side];
       if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
       if (worldPosition) label.push(...placeSpans(worldPosition, AXIS, THEME.dim, H > W && !seats));
-      const hint = !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : docked ? '{esc} leave screen' : '{esc} to prompt', THEME.dim);
+      const hint = !startProgress && ((seats && secondPlayer) || (input === 'touch' && !freeCursor)) ? [] : hintSpans(startProgress || input === 'pad' ? (HOSTED ? '[START] to ' + exitTarget : 'hold [START] to ' + exitTarget) : docked ? '{esc} leave screen' : '{esc} to ' + exitTarget, THEME.dim);
       for (const span of hint) if (span.badge === 'START') span.progress = startProgress;
       const hintW = smallSpanWidth(hint, unit);
       const wide = spanWidthOf(label, unit);
@@ -12864,7 +12865,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.overlay(noSignalMesh(state, unit, now), W, H);
     cornerRect = null;
     if (state.hint && !secondPlayer) {
-      const hint = hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : input === 'touch' ? 'to prompt' : '{esc} to prompt', THEME.dim);
+      const hint = hintSpans(input === 'pad' ? (HOSTED ? '[START] to ' + exitTarget : 'hold [START] to ' + exitTarget) : input === 'touch' ? 'to ' + exitTarget : '{esc} to ' + exitTarget, THEME.dim);
       const w = smallSpanWidth(hint, unit);
       cornerRect = { x: safeX, y: safeY, w: input === 'touch' ? Math.max(w, 44 * unit) : w, h: input === 'touch' ? 44 * unit : 10 * unit };
       projector.overlay(model(({ rect: worldRect, text, small }) => drawSpans({ rect: (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c), text, small }, hint, -W / 2 + safeX + w / 2, H / 2 - safeY - 2 * unit, unit, { shadow: INK, tiny: true })), W, H);
