@@ -42,7 +42,8 @@ The **Gib Room** has two entrances. You can steer as soon as either appears.
 Swim through the ring within four seconds of flatline, then swim back out
 to respawn. After any other death, move forward into the first hole.
 Drop through the hole in the floor to return. Miss the entrance to respawn
-as usual.
+as usual. In both rooms, recent posts from [laklok.com](https://laklok.com)
+scroll along the wall beneath the shirts.
 
 **Gib T** turns your gib pic into a square 1800 × 1800 print without the HUD. Water shots
 use the center of your view. Land shots reconstruct the impact from your

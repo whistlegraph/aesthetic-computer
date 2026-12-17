@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMarquee, laklokFeed, marqueeBorder, marqueeRuns } from '../laklok-marquee.mjs';
-import { WALK } from '../bowl-walk.mjs';
+import { drawMarquee, laklokFeed } from '../laklok-marquee.mjs';
+import { chamber, shaft } from '../midlife.mjs';
 
 function room() {
   let now = 0;
@@ -26,7 +26,7 @@ function room() {
   return { feed, socket, sockets, advance: ms => { now += ms; feed.tick(true); } };
 }
 
-test('the bowl shows the recent public Laklok lines, follows edits and removes deletions', () => {
+test('the shop shows the recent public Laklok lines, follows edits and removes deletions', () => {
   const { feed, socket } = room();
   socket.sendPacket('connected', { messages: [
     { id: 'a', from: 'a', text: 'hej' }, { id: 'b', from: '@b', text: 'sø' },
@@ -81,7 +81,7 @@ test('new arrivals flash once, with no pulse on repeats, edits, history or filte
   assert.equal(feed.display.flashUntil, 0);
 });
 
-test('a dropped feed clears, retries once and closes on leaving the bowl', () => {
+test('a dropped feed clears, retries once and closes on leaving the shop', () => {
   const { feed, socket, sockets, advance } = room();
   socket.sendPacket('message', { id: 'one', text: 'a'.repeat(300) });
   assert.equal(feed.display.lines[0].text.length, 128);
@@ -97,32 +97,73 @@ test('a dropped feed clears, retries once and closes on leaving the bowl', () =>
   assert.equal(sockets[1].onmessage, null);
 });
 
-test('the ticker slopes toward the reader between the two rail bars, even during a flash', () => {
-  const lines = ['a', 'W'.repeat(128)].map(text => ({who:'@test', text}));
-  for (const mesh of [buildMarquee(lines), marqueeBorder(false), marqueeBorder(true)]) {
-    assert.ok(mesh.length >= WALK.cells * 36);
-    for (let i = 0; i < mesh.length; i += 6) {
-      const inset = WALK.railAt - Math.hypot(mesh[i], mesh[i+2]);
-      const h = mesh[i+1] - WALK.y;
-      assert.ok(h > .55 && h < WALK.rail - .07);
-      assert.ok(inset > .06 && inset < .20);
-      if (h > .88) assert.ok(inset < .1);
-      if (h < .6) assert.ok(inset > .16);
+function render(display, state, now = 0, still = false) {
+  const draws = [];
+  const projector = { draw(mesh,x,y,z,yaw,pitch,unit) { draws.push({mesh,x,y,z,unit}); } };
+  drawMarquee(projector, state, display, now, still);
+  return draws;
+}
+const hall = {phase:'hall'};
+const lines = [{who:'@otto', text:'See you on the roof!'}, {who:'@mira', text:'Hej'}];
+
+test('only the two shop interiors have a sign, below the shirts and above the floor', () => {
+  const display = {lines, flashUntil:520};
+  for (const phase of ['sink','pull','fall','enter','exit','return']) {
+    assert.deepEqual(render(display,{phase}),[]);
+  }
+  assert.deepEqual(render(null,hall),[]);
+  for (const [kind,room,floor,shirt] of [['water',chamber,-chamber.height,-1.9],['air',shaft,shaft.exit.y,-5.35]]) {
+    const [face,post] = render(display,{kind,...hall});
+    assert.ok(post.z < face.z && face.z < room.end && post.z > room.end-.5);
+    assert.equal(post.unit,face.unit);
+    let left = Infinity, right = -Infinity;
+    for (let i=0;i<face.mesh.length;i+=6) {
+      const x = face.x + face.unit*face.mesh[i], y = face.y + face.unit*face.mesh[i+1];
+      left = Math.min(left,x);
+      right = Math.max(right,x);
+      assert.ok(y > floor && y < shirt);
     }
+    assert.equal(left,-room.width);
+    assert.equal(right,room.width);
   }
 });
 
-test('multiple posts stay legible without compressing long messages into tiny dots', () => {
-  const full = {who:'@' + 'W'.repeat(20), text:'W'.repeat(128)};
-  const short = {who:'@b', text:'hey there'};
-  const ink = run => run.body.letters.map(({ch}) => ch).join('');
-  assert.equal(ink(marqueeRuns([full])[0]), full.text);
-  const lines = [full,full,full,full];
-  const runs = marqueeRuns(lines);
-  assert.equal(ink(marqueeRuns([full, short])[1]), 'heythere');
-  assert.ok(ink(runs[0]).endsWith('...'));
-  assert.ok(Math.abs(ink(runs[0]).length - ink(runs[3]).length) <= 1);
-  const columns = runs.reduce((sum, run) => sum + run.author.width + run.body.width + 22, 0);
-  assert.ok(columns <= 2 * Math.PI * (WALK.railAt - .18) / .034);
-  assert.ok(buildMarquee(lines).every(Number.isFinite));
+test('the rim flashes independently of the cached posts and reduced motion holds the latest line', () => {
+  const display = {lines,flashUntil:520};
+  const [lit,first] = render(display,hall);
+  const [normal,after] = render(display,hall,600);
+  assert.notEqual(lit.mesh,normal.mesh);
+  assert.equal(first.mesh,after.mesh);
+  const [,moving] = render(display,hall,2100);
+  assert.equal(first.mesh,moving.mesh);
+  assert.ok(moving.x>first.x,'in the rack camera +X scrolls to the left');
+  const [quiet,held] = render(display,hall,250,true);
+  assert.equal(quiet.mesh,normal.mesh);
+  assert.equal(held.x,first.x);
+  assert.equal(render(display,hall,50000,true)[1].x,first.x);
+});
+
+test('full posts pass in order at a fixed dot pitch, then wrap without an empty wall', () => {
+  const full = {who:'@'+'W'.repeat(20), text:'W'.repeat(128)};
+  const display = {lines:[full,...lines,full]};
+  const [,first] = render(display,hall);
+  const meshes = new Set();
+  let wrapped = false;
+  for (let t=0;t<120000;t+=200) {
+    const [, ...posts] = render(display,hall,t);
+    assert.ok(posts.length);
+    for (const post of posts) {
+      assert.equal(post.unit,first.unit);
+      meshes.add(post.mesh);
+    }
+    if (meshes.size===4 && posts[0].mesh===first.mesh) { wrapped = true; break; }
+  }
+  assert.equal(meshes.size,4);
+  assert.ok(wrapped);
+  let width = 0;
+  for (let i=0;i<first.mesh.length;i+=6) width=Math.max(width,-first.mesh[i]);
+  assert.ok(width>=128*6,'all 128 wide characters fit on the moving strip');
+  const short = render({lines:[{who:'@a',text:'hi'}]},hall);
+  assert.ok(short.length>3);
+  assert.equal(short[1].mesh,short[2].mesh,'a short line repeats the same mesh');
 });

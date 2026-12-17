@@ -110,6 +110,17 @@ try {
   if(steam) await page.addInitScript(()=>{
     Object.defineProperties(window,{raxConsole:{value:true},raxSteam:{value:true}});
   });
+  // Keep the real game socket, but give the shop a local, read-only news feed.
+  let feeds = 0, closedFeeds = 0;
+  await page.routeWebSocket(/^wss:\/\/chat-clock\.aesthetic\.computer\/?$/, socket => {
+    feeds++;
+    socket.onMessage(() => errors.push('the ticker sent a message'));
+    socket.onClose(() => closedFeeds++);
+    socket.send(JSON.stringify({type:'connected',content:{messages:[
+      {id:'a',from:'mira',text:'Hello from the clock tower'},
+      {id:'b',from:'otto',text:'See you on the roof!'},
+    ]}}));
+  });
   let tickets=0;
   page.on('websocket',socket=>socket.on('framesent',({payload})=>{
     if(payload.toString().includes('"gib-t"')) tickets++;
@@ -162,6 +173,7 @@ try {
   const closed=()=>dialog.waitFor({state:'hidden',timeout:4500});
   await delay(1500);
   assert.equal(await page.locator('#game').getAttribute('data-engine'),ff1?'webgpu':software?'canvas2d':'webgl2');
+  assert.equal(feeds,0,'the bowl no longer opens the Laklok feed');
   const life=seat.player.life;
   if(air){
     const p=seat.player;
@@ -196,6 +208,7 @@ try {
   await offer.waitFor({state:'visible',timeout:3500});
   assert.match(await page.locator('#game').getAttribute('aria-label'),steam?/View your print/:air?/Drop through the floor/:/Swim back through the ring/);
   await delay(300);
+  assert.equal(feeds,1,'the Gib Room opens the ticker');
   await shot('midlife');
   if(ff1&&!steam) {
     const selected=name=>page.waitForFunction(name=>document.querySelector('#gib-offer').getAttribute('aria-label').includes(name),name,{timeout:4500});
@@ -461,6 +474,7 @@ try {
     await page.keyboard.up(air?'w':'s');
     await offer.waitFor({state:'hidden'});
     assert.equal(await dialog.locator('.frame').count(),0);
+    await wait(()=>closedFeeds===feeds);
   }
   assert.deepEqual(errors,[]);
   console.log('Gib T passed:',label,steam?'local print without checkout':ff1?'pad, in-game sizes and Stripe redirect':'keyboard, touch and Stripe redirect');

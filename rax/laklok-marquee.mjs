@@ -1,7 +1,6 @@
-// The bowl listens to Laklok. It never sends the player's token or chat.
+// The Gib Rooms listen to Laklok without sending the player's token or chat.
 import { partitionChat, heardLine, PARTITION_CHAT_MAX } from './partition-chat.mjs';
-import { WALK } from './bowl-walk.mjs';
-import { glyphRows } from './handle-font.mjs';
+import { chamber, shaft } from './midlife.mjs';
 import { model, textSet } from './paint.mjs';
 
 const CLOCK_ROOM = { host: 'chat-clock.aesthetic.computer' };
@@ -55,88 +54,68 @@ export function laklokFeed({ Socket, now = () => performance.now() } = {}) {
   };
 }
 
-// Inside the upper opening, between the middle bar and the handhold.
-// Tilt the face toward a reader looking down from the walkway.
-const radius = WALK.railAt - .18, bottom = WALK.y + .59, turn = 2 * Math.PI;
-const height = .30, dot = .028;
-const capacity = Math.floor(turn * radius / .034);
-const gap = 22;
-
-export function marqueeRuns(lines) {
-  const runs = lines.map(({who, text}) => ({ author: textSet(who, true), body: textSet(text, true), text }));
-  // Short posts give their unused columns to longer ones. Keep a readable
-  // dot pitch even when all four lines are at the chat length limit.
-  let left = capacity - runs.reduce((n, run) => n + run.author.width + gap, 0);
-  const shortest = [...runs].sort((a,b) => a.body.width - b.body.width);
-  shortest.forEach((run, i) => {
-    const width = Math.floor(left / (runs.length - i));
-    if (run.body.width > width) {
-      let lo = 0, hi = run.text.length;
-      while (lo + 1 < hi) {
-        const mid = (lo + hi) >> 1;
-        if (textSet(run.text.slice(0, mid) + '...', true).width <= width) lo = mid;
-        else hi = mid;
-      }
-      run.body = textSet(run.text.slice(0, lo).trimEnd() + '...', true);
-    }
-    left -= run.body.width;
-  });
-  return runs;
-}
-
-function panel(quad, a, b, low, high, r, color) {
-  const point = (angle, h) => {
-    const reach = r + h * .33;
-    return [-reach * Math.sin(angle), bottom + h, reach * Math.cos(angle)];
-  };
-  quad(point(a, low), point(b, low), point(b, high), point(a, high), color);
-}
-
-// Only the narrow edges light up. The letters never blink out.
-export function marqueeBorder(flash) {
-  return model(({ quad }) => {
-    const color = flash ? 0xff89c6 : 0x36b7bb, width = flash ? .023 : .009;
-    for (let i = 0; i < WALK.cells; i++) {
-      const a = i * turn / WALK.cells, b = (i + 1) * turn / WALK.cells;
-      panel(quad, a, b, -width, 0, radius, color);
-      panel(quad, a, b, height, height + width, radius, color);
-    }
+// One wall-wide sign beneath the shirts. Model it in font pixels and scale
+// the whole fixture to the room. The two side walls mask the moving ends.
+const columns = 152, columnsPerSecond = 21;
+function panel(flash) {
+  return model(({ rect }) => {
+    const edge = flash ? 0xff89c6 : 0x36b7bb, rim = flash ? 1 : .6;
+    rect(-columns/2, -6, 0, columns, 12, 0x101527);
+    rect(-columns/2, 6, 0, columns, rim, edge);
+    rect(-columns/2, -6-rim, 0, columns, rim, edge);
   });
 }
+const trim = panel(false), pulse = panel(true);
+const strips = new WeakMap();
 
-// In Rax, right is -X when looking down +Z. Rotate one cached mesh.
-export function buildMarquee(lines) {
-  if (!lines.length) return null;
-  const runs = marqueeRuns(lines);
-  const columns = runs.reduce((n, run) => n + run.author.width + run.body.width + gap, 0);
-  const repeats = Math.max(1, Math.round(capacity / columns));
-  const step = turn / (columns * repeats);
-  return model(({ quad }) => {
-    for (let i = 0; i < WALK.cells; i++) {
-      panel(quad, i * turn / WALK.cells, (i + 1) * turn / WALK.cells, 0, height, radius, 0x101527);
-    }
-    function lights(rows, start, color) {
-      rows.forEach((bits, row) => {
-        const top = (height + 10 * dot) / 2 - row * dot;
-        for (let x = 0; bits; x++, bits >>>= 1) if (bits & 1) {
-          const a = (start + x) * step;
-          // One face per horizontal stroke, keeping the denser lettering cheap.
-          while (bits & 2) { x++; bits >>>= 1; }
-          panel(quad, a, (start + x + .96) * step, top - dot * .96, top, radius - .005, color);
-        }
-      });
-    }
-    function write(run, start, color) {
-      for (const { ch, cell } of run.letters) lights(glyphRows[ch] || glyphRows['?'], start + cell, color);
-    }
-    let start = 0;
-    for (let i = 0; i < repeats; i++) {
-      for (const {author, body} of runs) {
-        lights([0, 0, 10, 31, 31, 14, 4], start, 0xff65ab);
-        write(author, start + 11, 0x64fff0);
-        write(body, start + 16 + author.width, 0xffd24e);
-        start += author.width + body.width + gap;
-      }
-    }
+// Give each post its natural width. Only posts crossing the wall are drawn,
+// and long messages can scroll all the way through without shrinking.
+function strip(lines, start) {
+  let width = 0;
+  const posts = lines.map(({who, text:body}) => {
+    const author = textSet(who, true), words = textSet(body, true);
+    const left = width + 3; // Split the space between posts across the seam.
+    const right = left + 16 + author.width + words.width;
+    width = right + 3;
+    const mesh = model(({rect, text}) => {
+      // Facing the rack, screen right is -X.
+      const heart = 0xff65ab;
+      rect(-2, 2, 0, 1, 1, heart);
+      rect(-4, 2, 0, 1, 1, heart);
+      rect(-5, 0, 0, 5, 2, heart);
+      rect(-4, -1, 0, 3, 1, heart);
+      rect(-3, -2, 0, 1, 1, heart);
+      const write = (run, x, ink) => {
+        for (const {ch, cell} of run.letters) text(ch, x + cell + 2.5, 3, 0, 1, ink, true);
+      };
+      write(author, 11, 0x64fff0);
+      write(words, 16 + author.width, 0xffd24e);
+    });
+    return { mesh, left, right };
   });
+  return { posts, width, start };
+}
+
+export function drawMarquee(p, state, display, now, still) {
+  if (state.phase !== 'hall' || !display?.lines.length) return;
+  let tape = strips.get(display);
+  if (!tape) {
+    tape = strip(display.lines, now);
+    strips.set(display, tape);
+  }
+  const air = state.kind === 'air', room = air ? shaft : chamber;
+  const unit = 2 * room.width / columns;
+  const y = air ? shaft.exit.y + 1.1 : -2.95;
+  const z = room.end - .18;
+  p.draw(!still && now < display.flashUntil ? pulse : trim, 0, y, z, 0, 0, unit);
+  // Start with the newest handle in view. A new post brings it back to
+  // the left edge. With reduced motion the first window stays put.
+  const seconds = still ? 0 : Math.max(0, now - tape.start - 900) / 1000;
+  const offset = seconds * columnsPerSecond % tape.width;
+  for (let x = -offset; x < columns; x += tape.width) {
+    for (const post of tape.posts) {
+      if (x + post.right <= 0 || x + post.left >= columns) continue;
+      p.draw(post.mesh, room.width - (x + post.left) * unit, y, z - .012, 0, 0, unit);
+    }
+  }
 }

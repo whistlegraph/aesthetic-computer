@@ -9107,7 +9107,6 @@ function step(now, xr) {
     else releaseXRContacts();
   } else if (xr) releaseXRContacts();
   acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
-  laklok.tick(connected && room === STAGE && BARE_STAGE && PLAIN_ROOF && !archived);
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
@@ -9561,7 +9560,6 @@ function step(now, xr) {
     flyTo: seat < 0 && hosted && sheetOpen && room !== STAGE ? gate ? { ...freecam, yaw } : lastBody?.room === room ? { ...lastBody } : spawn(lastSeat >= 0 ? lastSeat : 0, 1, half()) : null,
     jobs,
     builds: sheetOpen ? buildRows() : [],
-    marquee: archived ? null : laklok.display,
     worldTime: archived ? episodePicture.tick / HZ : worldTime,
     locked: locked(),
     flash: escFlash,
@@ -9598,8 +9596,11 @@ function step(now, xr) {
   const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !down && sheetOpen && !xr && !scene.bare && !scene.mirrored &&
     !typing() && !dock && !radial.open && !deckOut() && !signal.shown && !scene.camera && !scene.replaying &&
     !document.documentElement.classList.contains('rax-second-alone');
-  if (shopping) scene.gibShop = gibShop;
-  else gibShop.show(null);
+  laklok.tick(connected && shopping && !archived);
+  if (shopping) {
+    scene.gibShop = gibShop;
+    scene.marquee = laklok.display;
+  } else gibShop.show(null);
   view.render(scene);
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);

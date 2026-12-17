@@ -33,7 +33,7 @@ import { OBBY_BUTTON, OBBY_IDLE_SECONDS, obbyResetSeconds } from './obby.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import * as initialMarquee from './laklok-marquee.mjs';
+import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, poolInk, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
@@ -1341,7 +1341,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let washMesh, washFrame, washShaded, dryCycle;
   const lensSpray = sprayLens();
   let lensWater = new LensWater();
-  let { buildMarquee, marqueeBorder } = initialMarquee;
+  let drawMarquee = initialMarquee;
   let diveBasin = null, diveCliff = null; // 🤿
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
@@ -1349,7 +1349,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let targetRinged = false;
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
-  let railMesh, paperRail, marqueeDisplay, marqueeMesh, marqueeTrim, marqueeFlash;
+  let railMesh, paperRail;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
   // 🌍 Per-block models, kept by block id ('here' is the one underfoot) and
   // rebuilt only when what they show changes.
@@ -4233,7 +4233,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     touch = null,
     touchButtons = [],
     showMouseLookShortcut = false, mouseLookHovered = false,
-    input = 'keys', trickConfirmed = null, gibShop = null,
+    input = 'keys', trickConfirmed = null, gibShop = null, marquee = null,
     pointerSource = 'mouse', handlePoint = null, shareReticle = null,
     devLog = [],
     below60Ms = 0, stallNote = '', physicsDebug = null, debugRate = null,
@@ -4335,7 +4335,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     hung = [], // 🪐 the planets hung over home, in this room's metres (orbits.mjs hungFor): { id, x, y, z, r, ink, dark }
     windSeconds = Date.now() / 1000,
     weather = null, // 🌧️ { rain, snow, cloud, wind }: what falls over Los Angeles (weather.mjs)
-    balls = [], courtyard = null, marquee = null,
+    balls = [], courtyard = null,
     home = null,
     floorAim = null,
     chalk = [], bowlPaint = null, platformPaint=null,
@@ -5441,6 +5441,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Draw the live stroke through both dissolves. The first visible
       // opening already has a position, heading and a moving camera.
       drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, gibShop?.open ? null : gib.frame);
+      if (marquee && !gibShop?.open) drawMarquee(projector, depth, marquee, now, reducedMotion?.matches);
       // Midlife presents before the ordinary HUD. Use this camera's logical
       // pixels, even when its world is supersampled or shares the TV.
       const shop = gibShop?.show(depth?.phase === 'hall' && W>1 && H>1 ? gib.frame : null, {
@@ -5856,18 +5857,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           finally { projector.thin = thin; projector.resident = resident; }
         }
         if (bowl && BARE_STAGE) {
-          if (marquee !== marqueeDisplay) {
-            marqueeDisplay = marquee;
-            marqueeMesh = marquee && buildMarquee(marquee.lines);
-          }
-          if (marqueeMesh && !blueprint) {
-            const still = reducedMotion?.matches;
-            const turn = still ? 0 : worldTime * .78 / WALK.railAt;
-            const edge = !still && now < marquee.flashUntil
-              ? (marqueeFlash ??= marqueeBorder(true)) : (marqueeTrim ??= marqueeBorder(false));
-            draw(edge, 0, 0, 0, turn, 0, 1, 0, false);
-            draw(marqueeMesh, 0, 0, 0, turn, 0, 1, 0, false);
-          }
           drawCovers(draw, soccer, raxball);
           drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
@@ -13004,7 +12993,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Construct and check the entire batch before changing anything the frame uses.
     replaceVisuals(modules) {
       const water = modules['lens-water.mjs'], sign = modules['laklok-marquee.mjs'], hud = modules['hud-strips.mjs'];
-      if (sign && (typeof sign.buildMarquee !== 'function' || typeof sign.marqueeBorder !== 'function')) return false;
+      if (sign && typeof sign.drawMarquee !== 'function') return false;
       if (hud && Object.keys(initialStrips).some(key => typeof hud[key] !== typeof initialStrips[key])) return false;
       if (water) {
         const next = new water.LensWater();
@@ -13012,10 +13001,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         next.dye = bowlDye;
         lensWater = next;
       }
-      if (sign) {
-        ({ buildMarquee, marqueeBorder } = sign);
-        marqueeDisplay = marqueeMesh = marqueeTrim = marqueeFlash = null;
-      }
+      if (sign) drawMarquee = sign.drawMarquee;
       if (hud) {
         ({ ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = hud);
         clockSecond = askCache = null;
