@@ -4192,17 +4192,21 @@ function connect(adopt = null) {
       const run = data.obby, last = snapshot.obby;
       sfx.obbySpeakers.prepare();
       if (run.startedAt !== last?.startedAt) {
+        sfx.obbySpeakers.clear();
         if (data.tick-run.startedAt < HZ/2) sfx.obby('press', OBBY_BUTTON);
       } else {
         const n = settledStones(run,data.tick);
         if (n > settledStones(last,snapshot.tick)) sfx.obby('rise', stoneAt(STONES[n-1],run,data.tick), n);
         for (const [step,at] of heldPads(run)) {
           if (!(at>snapshot.tick && data.tick-at<HZ/2)) continue;
+          // A second foot changes the pressure without restarting the word.
+          if (sfx.obbySpeakers.holding(step) && run.steps.some(([,n,t])=>n===step && t!=null && t<=snapshot.tick)) continue;
           const finish = seat>=0 && run.winner===seat && run.summitAt===at && step===STONES.length;
           sfx.obby(finish ? 'summit' : 'land', stoneAt(STONES[step-1],run,at), step,padVolume(run,step,at));
         }
       }
     }
+    sfx.obbySpeakers.sync(!replay && !deathShow && data.obby,data.tick);
     snapshot = data;
     if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
     if (room === STAGE && !practiceHere()) {
@@ -9117,7 +9121,7 @@ function step(now, xr) {
         if (/^z\d+$/.test(b.id) && now - b.at < 1500) enemies.push([b.id, b.x, b.y, b.z]);
       }
       const sources = headTones(enemies);
-      if (listening && snapshot?.obby?.steps.length) sources.push(...obbyTones(snapshot.obby,tick));
+      if (listening && snapshot?.obby?.steps.length) sources.push(...obbyTones(snapshot.obby,tick,sfx.obbySpeakers));
       for (const [id, d] of drones) if (now - d.at < 1500) {
         sources.push({ key: 'rotor:' + id, x: d.x, y: d.y, z: d.z, wave: 'triangle', frequency: rotorFrequency, gain: rotorGain });
       }
@@ -9526,7 +9530,7 @@ function step(now, xr) {
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: (then || snapshot)?.obby,
-    padSpeakers: sfx.obbySpeakers.frame(!then && !deathShow && snapshot?.obby,tick),
+    padSpeakers: sfx.obbySpeakers.frame(connected && !then && !deathShow && snapshot?.obby,tick),
     trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
     pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,
     trainingResult:(then || snapshot)?.trainingResults?.[seat],

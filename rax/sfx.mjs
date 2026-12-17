@@ -328,7 +328,7 @@ export class Sfx {
     this.clock = clock;
     this.parts = new Map();
     this.scheduledSpeech = new Set();
-    this.obbySpeakers = new ObbySpeakers(this);
+    this.obbySpeakers = new ObbySpeakers(this,.55*MASTER);
   }
   // The entire speaker mix passes through here, including radio and replays.
   // Keep the clip recorder upstream and the limiter downstream.
@@ -2420,7 +2420,7 @@ export class Sfx {
     } else {
       const rise = cue === 'rise', finish = cue === 'summit';
       const hz = padHz(step);
-      const sung = !rise && this.obbySpeakers?.strike(step,place,strength,.55*MASTER);
+      const sung = !rise && this.obbySpeakers?.strike(step,place,strength);
       // Play the sung note alone. Keep the synth for the rising stones
       // and for landings while the voice bank is unavailable.
       if (!sung) {
@@ -2739,11 +2739,12 @@ export class Sfx {
   }
 }
 
-// The knock belongs to the landing. The sustained sound belongs to the
-// stone, including for listeners arriving in the middle of a chord.
-export function obbyTones(run,tick) {
+// Keep the synth while the bank loads or all sample voices are in use.
+// A singing stone needs no second tone.
+export function obbyTones(run,tick,speakers) {
   const sources = [];
   for (const n of heldPads(run).keys()) {
+    if (speakers?.holding(n)) continue;
     const stone = STONES[n-1];
     const {x,y,z} = stoneAt(stone,run,tick);
     const level=padVolume(run,n);

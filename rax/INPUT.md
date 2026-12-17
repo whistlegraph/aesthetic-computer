@@ -192,7 +192,7 @@ Walk off a stone or run into its side and both hands catch the rim. Strafing wor
 Hold Jump (A, Space or the touch button) to fill the green bar before the gold one runs out.
 Release Jump and you slip back down. Press Duck to let go or hold it to slide past.
 Jumping off skips the catch.
-The 20 stones follow the Whistlegraph score for *butterfly cosplayer pop!* @jeffrey sings each part in AesthetiVox. Stand on a stone to hold its note. “It’s just” shares one stone.
+The 20 stones follow the Whistlegraph score for *butterfly cosplayer pop!* @jeffrey sings each part in AesthetiVox. Stand on a stone to hold the vowel. Step off to finish the syllable.
 Land in the center for a louder voice or near the rim for a soft one. Your count shows the last stone you landed on.
 Reach the crystal to win. The spikes sink and the course folds away after the celebration.
 Press the butterfly stone again to restart.

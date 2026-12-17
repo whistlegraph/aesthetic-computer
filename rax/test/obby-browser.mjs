@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, CFG, HZ } from '../world.mjs';
-import { STONES, OBBY_BUTTON, POOL_SPIKES, padHz, stoneAt } from '../obby.mjs';
+import { STONES, OBBY_BUTTON, POOL_SPIKES, stoneAt } from '../obby.mjs';
 
 const app = createRaxServer({guests:true, debugClock:'film', listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
@@ -54,10 +54,13 @@ try {
         return ok;
       };
       const {SpatialTones} = await import('./sfx.mjs');
+      Object.defineProperty(window,'padVoices',{get:()=>new Map([...speakers.voices]
+        .filter(([n])=>speakers.holding(n)).map(([n,v])=>['pad:'+n,v]))});
+      window.doubled=[];
       const update = SpatialTones.prototype.update;
       SpatialTones.prototype.update = function(...args) {
+        for (const {key} of args[0]) if (key.startsWith('pad:') && padVoices.has(key)) doubled.push(key);
         update.apply(this,args);
-        window.padVoices = new Map([...this.voices].filter(([key])=>key.startsWith('pad:')));
       };
     });
     return page;
@@ -133,7 +136,8 @@ try {
   await shot('rising',{...approach(4),y:2.75,yaw:yaw-19,pitch:0});
   await viewer.waitForFunction(t=>raxDebug().tick>=t && cues.includes('rise'),start+5*HZ,{timeout:16000});
   for (const page of [actor,viewer]) {
-    await page.waitForFunction(()=>raxSfx.obbySpeakers.bank,null,{timeout:5000});
+    // Decoding and room snapshots don't need a frame from software WebGL.
+    await page.waitForFunction(()=>!!raxSfx.obbySpeakers.bank,null,{polling:50,timeout:5000});
     assert.ok(await page.evaluate(count=>{
       const {levels,bank}=raxSfx.obbySpeakers;
       return bank.numberOfChannels===1 && Math.abs(bank.duration-count)<.05 &&
@@ -159,16 +163,16 @@ try {
     // Read the transient summit state and its voice in the same frame.
     // A sequence of browser round trips can outlast the celebration.
     const results=await Promise.all([actor,viewer].map(async page=>{
-      const handle=await page.waitForFunction(({seat,n,hz,actor,cue})=>{
+      const handle=await page.waitForFunction(({seat,n,actor,cue})=>{
         const run=raxDebug().obby;
         if (!run?.steps.some(([s,k])=>s===seat && k===n)) return false;
         if (actor) {
           const v=window.padVoices?.get('pad:'+n);
-          if (!cues.includes(cue) || !(v?.gain.gain.value>.01 && Math.abs(v.osc.frequency.value-hz)<.5)) return false;
+          if (!cues.includes(cue) || !(v?.gain.gain.value>.01 && v.src.loopEnd>v.src.loopStart)) return false;
           if (document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='obby-reset')) return false;
         }
         return [run.winner,run.summitAt,run.until];
-      },{seat,n:i+1,hz:padHz(i+1),actor:page===actor,cue:i?'summit':'land'},{timeout:10000}).catch(async error=>{
+      },{seat,n:i+1,actor:page===actor,cue:i?'summit':'land'},{timeout:10000}).catch(async error=>{
         const info=await page.evaluate(()=>({run:raxDebug().obby,cues,held:[...padVoices.keys()]}));
         throw Error((page===actor?'climber':'viewer')+' landing '+(i+1)+' '+JSON.stringify(info),{cause:error});
       });
@@ -189,7 +193,7 @@ try {
       place(edge,partner);
       await actor.waitForFunction(()=>padVoices.has('pad:1') && padVoices.has('pad:2'));
       for (const page of [actor,viewer]) {
-        await page.waitForFunction(()=>syllables.length>=2,null,{timeout:4000});
+        await page.waitForFunction(()=>syllables.length>=2,null,{polling:50,timeout:4000});
         const [full,soft]=await page.evaluate(()=>syllables);
         assert.deepEqual(full.slice(0,3),[1,1,true]);
         assert.equal(full[4],'HRTF');
@@ -197,7 +201,11 @@ try {
         assert.ok(Math.abs(soft[1]-.30)<.025 && soft[2]);
         assert.ok(Math.abs(soft[3]/full[3]-soft[1])<.001);
       }
-      await actor.evaluate(()=>window.firstTone = padVoices.get('pad:1').osc);
+      await actor.evaluate(()=>window.firstTone = padVoices.get('pad:1').src);
+      for (const page of [actor,viewer]) await page.waitForFunction(()=>{
+        const held=padVoices.get('pad:1');
+        return held && raxSfx.audio.currentTime-held.start>1.5 && padVoices.get('pad:2')?.src.loop;
+      },null,{polling:50,timeout:5000});
       if (capture) {
         place(stoneAt(STONES[3],match.obby,match.tick),partner);
         await viewer.waitForFunction(()=>raxDebug().obby.steps.some(([,n])=>n===4));
@@ -205,7 +213,7 @@ try {
         await shot('rays',{x:-.6,y:1.55,z:-.6,yaw:-137,pitch:12});
       }
       match.leave(partner);
-      await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.osc);
+      await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.src);
     }
     if (capture) await actor.evaluate(pos=>raxLook(pos),
       i ? {yaw:yaw+165,pitch:-42} : {yaw:yaw-123,pitch:-15});
@@ -215,6 +223,7 @@ try {
   for (const page of [actor,viewer]) {
     const keys=await page.evaluate(()=>syllables.map(v=>v[0]));
     assert.deepEqual(keys,capture?[1,2,4,STONES.length]:[1,2,STONES.length]);
+    assert.deepEqual(await page.evaluate(()=>doubled),[]);
   }
   // Both clients return to free play even if the winner never moves.
   for (const page of [actor,viewer])

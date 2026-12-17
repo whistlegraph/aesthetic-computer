@@ -838,7 +838,7 @@ test('a grip expires once, drops on Duck, and never steals an intentional jump',
   assert.ok(last.onGround && last.obbyRide[0]===stone.n && !last.obbyGrip);
 });
 
-test('one landing per Whistlegraph mark in order, with the original Pop melody and pickup',async()=>{
+test('one landing per Whistlegraph mark in order, with the original Pop melody and only marked syllables',async()=>{
   const file=new URL('../../aesel/media/whistlegraph/examples/imab.whistlegraph',import.meta.url);
   const {strokes,syllables,seconds}=perform(readWhistlegraph(await readFile(file)));
   const {sylls}=JSON.parse(await readFile(new URL('../../pop/imab/melody.json',import.meta.url)));
@@ -858,16 +858,17 @@ test('one landing per Whistlegraph mark in order, with the original Pop melody a
       assert.ok(Math.hypot(a-x,b-y)<4,name+' at '+u);
     }
     const syllable=syllables.findIndex(s=>s.mark===mark);
-    const first=syllables[syllable-1]?.mark===null ? syllable-1 : syllable;
-    const text=syllables.slice(first,syllable+1).map(s=>s.text).join(' ').replaceAll('’',"'");
+    const text=syllables[syllable].text.replaceAll('’',"'");
     assert.equal(syllables[syllable].text.toLowerCase().replaceAll('’',"'"),sylls[i].label);
     assert.equal(MELODY[i],notes[sylls[i].note]);
     const cue=butterflyFrame(0,(from+to)/2+.88*(i+.5));
     assert.deepEqual(cue,{i,phase:.5,syllable:text});
-    assert.deepEqual(butterflyFrame(i+1,(from+to)/2-syllables[first].from),cue);
+    assert.deepEqual(butterflyFrame(i+1,(from+to)/2-syllables[syllable].from),cue);
     assert.deepEqual(penStroke(butterflyFrame(i+1,0)),[stage.at(-1)[0]]);
-    assert.deepEqual(penStroke(butterflyFrame(i+1,to-syllables[first].from)),stage.at(-1));
+    assert.deepEqual(penStroke(butterflyFrame(i+1,to-syllables[syllable].from)),stage.at(-1));
   }
+  assert.equal(butterflyFrame(11,.1).syllable,'just');
+  assert.ok(butterflyFrame(11,.1).phase>0);
   assert.deepEqual(padGlyph(strokes.length-1),IMAB);
   assert.deepEqual(butterflyFrame(0,seconds+.88*strokes.length),butterflyFrame(0,0,true));
 });

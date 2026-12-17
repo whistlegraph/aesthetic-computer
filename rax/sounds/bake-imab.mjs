@@ -9,8 +9,10 @@ import { butterfly } from '../stone-glyphs.mjs';
 import { voiceLine } from '../vox-line.mjs';
 
 // Give the update voice the separated syllables as they'd be pronounced.
-const say = {ter:'turr', cos:'coss', tume:'toom'};
-const text = butterfly.map(([word])=>say[word] ?? word).join(', ').replace("guys, it's","guys. It's")+'.';
+// Give the short vowels a pause on either side so they get a full note.
+const say = {a:'A', but:'Buh', ter:'Turr', fly:'Fly', just:'Just', cos:'Coss', tume:'toom'};
+const pause = new Set(["I'm",'a','but','ter','guys','just','room']);
+const text = butterfly.map(([word])=>(say[word] ?? word)+(pause.has(word)?'.':',')).join(' ');
 async function recording(dir) {
   if (dir) {
     const take=JSON.parse(await readFile(join(dir,'timing.json'),'utf8'));
@@ -54,15 +56,18 @@ const {instance}=await WebAssembly.instantiate(wasm,wasi.getImportObject());
 wasi.initialize(instance);
 const api=instance.exports;
 const bank=new Float32Array(rate*MELODY.length);
-let word=0;
-function sing(key,offset,ms) {
-  const end=cuts[word+1];
-  let a=cuts[word++], b=end;
-  const threshold=Math.max(.001,.012*pcm.subarray(a,b).reduce((p,x)=>Math.max(p,Math.abs(x)),0));
+function sing(key,ms) {
+  const word=key+1, end=cuts[word];
+  let a=cuts[key], b=end;
+  // On “buh” preserve the lip closure, then cut the trailing breath
+  // before stretching the vowel. Other notes need their final consonants.
+  const buh=butterfly[key][0]==='but';
+  const peak=pcm.subarray(a,b).reduce((p,x)=>Math.max(p,Math.abs(x)),0);
+  const threshold=Math.max(.001,peak*(buh ? .095 : .012));
   while (a<b && Math.abs(pcm[a])<threshold) a++;
   while (b>a && Math.abs(pcm[b-1])<threshold) b--;
   if (b-a<512) throw Error('Silent word '+word);
-  const part=pcm.subarray(Math.max(cuts[word-1],a-240),Math.min(end,b+480));
+  const part=pcm.subarray(Math.max(cuts[key],a-(buh ? 960 : 240)),Math.min(end,b+(buh ? 160 : 480)));
   const input=api.malloc(part.length*8);
   new Float64Array(api.memory.buffer,input,part.length).set(part);
   const singer=api.singer_create(input,part.length,rate);
@@ -74,7 +79,7 @@ function sing(key,offset,ms) {
   const note=new Float64Array(api.memory.buffer,output,count);
   const rms=Math.sqrt(note.reduce((sum,x)=>sum+x*x,0)/count);
   if (!(rms>.001)) throw Error('Empty note '+word);
-  const start=sample(key+.008+offset/1000);
+  const start=sample(key+.008);
   if (start+count>rate*(key+1)-480) throw Error('Note exceeds key '+key);
   for (let j=0;j<count;j++) {
     const envelope=Math.min(1,j/96,(count-1-j)/600);
@@ -85,9 +90,6 @@ function sing(key,offset,ms) {
   api.singer_destroy(singer);
   api.free(input);
 }
-butterfly.forEach(([,from,to,,pickup=0],i)=>{
-  if (pickup) sing(i,0,pickup);
-  sing(i,pickup,Math.max(320,to-from));
-});
+butterfly.forEach(([,from,to],i)=>sing(i,Math.max(440,to-from)));
 execFileSync('ffmpeg',['-v','error','-y','-f','f32le','-ar',String(rate),'-ac','1','-i','pipe:0',
   '-ar','48000','-c:a','libmp3lame','-b:a','96k',join(import.meta.dirname,'imab-pop.mp3')],{input:bank});

@@ -1,6 +1,6 @@
 // Butterfly Cosplayer (whistlegraph.org/imab). One stone per mark, keeping
 // bends inside their strokes. Syllable, ink start/end in ms, simplified trace
-// and optional vocal pickup in ms. Checked against the score in obby.test.mjs.
+// checked against the score in obby.test.mjs.
 export const butterfly = [
   ["I'm",0,927,[71,226,72,241,67,258,62,270,57,271,30,258,18,247,9,234,1,207,0,176,4,163,20,150,51,144]], // lower left wing
   ["a",959,1816,[51,144,46,144,31,131,9,98,9,73,15,62,33,52,56,52,83,64,102,86]], // upper left wing
@@ -12,7 +12,7 @@ export const butterfly = [
   ["for",5755,5987,[133,220,126,267,125,307,117,340]], // foot, right edge
   ["you",5993,6441,[117,340,74,340]], // foot, bottom
   ["guys",6446,7232,[74,340,75,287,81,251,71,224]], // foot, left edge
-  ["it's just",7672,8309,[143,88,105,86],253], // head, bottom
+  ["just",7672,8309,[143,88,105,86]], // head, bottom
   ["a",8633,9314,[71,224,97,227,133,220]], // foot, top
   ["cos",9581,10418,[102,86,93,121,90,162,80,214,75,224]], // body, left edge
   ["tume",10452,11267,[143,88,144,98,137,129,137,184,133,220]], // body, right edge
@@ -55,14 +55,13 @@ const stages = IMAB.map((_,i)=>IMAB.slice(0,i+1));
 export const padGlyph = i => stages[i] || [];
 
 // Let the wall demonstrate each mark slowly, including rests. A landing
-// conducts one stroke at recording speed. The pen waits for “just” after
-// the sung pickup. Jumping early finishes the stroke.
+// conducts one stroke at recording speed. Jumping early finishes the stroke.
 const hold = 880;
 export function butterflyFrame(n, seconds, still=false) {
   const ms = still || seconds==null ? Infinity : Math.max(0,seconds*1000);
   const i = n ? n-1 : butterfly.findLastIndex(([,from],j)=>from+hold*j<=ms);
-  const [syllable,from,to,,pickup=0] = butterfly[i];
-  const elapsed = n ? ms-pickup : ms-from-hold*i;
+  const [syllable,from,to] = butterfly[i];
+  const elapsed = n ? ms : ms-from-hold*i;
   const t = elapsed/(to-from+(n ? 0 : hold));
   const phase = Math.round(24*Math.min(1,Math.max(0,t)))/24;
   return {i,phase,syllable};

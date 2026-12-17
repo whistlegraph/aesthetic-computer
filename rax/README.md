@@ -27,7 +27,7 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
-**Obby.** Press F at the butterfly stone by the north mirror. Each landing draws one stroke of *Butterfly Cosplayer*. [@jeffrey’s AesthetiVox update voice](sounds/CREDITS.md) sings its syllable through the moving platform. Hit the center for full volume. The rim plays at 28%. The speaker cone and the air around it move with the voice. Reduce Motion keeps the sound and steady lights. The spiral folds away when someone wins or after 30 seconds with no feet or hands on the stones.
+**Obby.** Press F at the butterfly stone by the north mirror. Each landing draws one stroke of *Butterfly Cosplayer*. [@jeffrey’s AesthetiVox update voice](sounds/CREDITS.md) sings its syllable through the moving platform. Stay on a stone to hold the vowel. Jump off to finish the syllable. Hit the center for full volume. The rim plays at 28%. The speaker cone and the air around it move with the voice. Reduce Motion keeps the sound and steady lights. The spiral folds away when someone wins or after 30 seconds with no feet or hands on the stones.
 
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
