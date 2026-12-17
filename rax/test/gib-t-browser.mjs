@@ -23,7 +23,9 @@ const label=(steam?'steam':split?'split':ff1?'tv':software?'software':'web')+
   (air?impact==='blast'?'-air':'-'+impact:'');
 const capture = process.env.GIB_T_CAPTURE;
 if (capture) mkdirSync(capture,{recursive:true});
-const app = createRaxServer({ guests:true, listHandles:async()=>[], prefix:'/rax', gibKey });
+let postPhone;
+const app = createRaxServer({ guests:true, listHandles:async()=>[], prefix:'/rax', gibKey,
+  gibPhonePost:(...args)=>postPhone(...args) });
 let browser;
 try {
   await app.ready;
@@ -61,6 +63,17 @@ try {
     },
   };
   const handler=createGibTHandler({stripe,key:gibKey,collection:async()=>store});
+  postPhone=async (destination,{body,headers,method})=>{
+    assert.equal(destination,'http://127.0.0.1:8888/api/gib-t/phone');
+    const parts=[];
+    for await(const part of body) parts.push(part);
+    const rawBody=Buffer.concat(parts);
+    posts.push({grant:readGibT(headers.authorization.slice(7),gibKey),body:rawBody,url:root+'/phone'});
+    if(decline) return Response.json({error:'Offline'},{status:503});
+    const result=await handler({httpMethod:method,path:'/api/gib-t/phone',headers:{...headers,'content-type':headers['Content-Type']},rawBody});
+    if(result.statusCode===200) phoneURL=JSON.parse(result.body).url;
+    return new Response(result.body,{status:result.statusCode});
+  };
   // Real HTML, PNG processing and redirects. No request reaches a provider.
   async function intercept(context){
     await context.route('**/*',async route=>{
@@ -75,7 +88,7 @@ try {
         if(decline) return route.fulfill({status:503,headers:cors,json:{error:'Offline'}});
       }
       const result=await handler({httpMethod:request.method(),path:url.pathname,headers,rawBody});
-      if(url.pathname.endsWith('/phone') && result.statusCode===200) phoneURL=JSON.parse(result.body).url;
+      assert.ok(!url.pathname.endsWith('/phone'),'TV uploads stay on the game origin');
       // Stop at the exact Location. Chromium can follow 303s outside the
       // original route handler. No external checkout page is needed here.
       if(result.statusCode===303) {
@@ -278,7 +291,7 @@ try {
     assert.equal(posts.length,0);
     await shot('shirt');
     await press(0);
-    await dialog.locator('.message',{hasText:'Unavailable'}).waitFor({state:'attached',timeout:4500});
+    await dialog.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached',timeout:4500});
     assert.equal(posts[0].url,root+'/phone');
     decline=false;
     await press(0);
@@ -343,7 +356,7 @@ try {
     assert.equal(posts.length,0);
     await shot('selected');
     await page.keyboard.press('Enter');
-    await dialog.locator('.message',{hasText:'Unavailable'}).waitFor({state:'attached'});
+    await dialog.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached'});
     assert.equal(page.context().pages().length,1,'no blank checkout popup');
     assert.equal(posts[0].url,root+'/XL');
     decline=false;

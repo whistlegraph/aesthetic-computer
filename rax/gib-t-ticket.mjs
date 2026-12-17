@@ -45,3 +45,38 @@ export function readGibPhone(token, key, now = Date.now()) {
   const tag = createHmac('sha256',key).update('gib-t:phone:').update(bytes.subarray(0,24)).digest().subarray(0,16);
   return timingSafeEqual(tag,bytes.subarray(24)) ? bytes.toString('hex',0,20) : null;
 }
+
+// The TV already reaches its game origin. Relay only an authorized phone
+// proof to Lith on this host. Never forward cookies, a destination or a size.
+export async function phoneProof(req, res, key, post = fetch) {
+  const reply = (status, value = {}) => {
+    res.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'private, no-store' });
+    res.end(JSON.stringify(value));
+  };
+  const authorization = req.headers.authorization;
+  const grant = readGibT(/^Bearer (\S+)$/.exec(authorization)?.[1], key);
+  if (!grant) { req.resume(); return reply(403); }
+  const limit = 12 * 1024 * 1024;
+  const length = Number(req.headers['content-length']);
+  if (req.headers['content-type'] !== 'image/png' || !Number.isSafeInteger(length) || length < 33 || length > limit) {
+    req.resume();
+    return reply(length > limit ? 413 : 400);
+  }
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  res.once('close', cancel);
+  try {
+    const upstream = await post('http://127.0.0.1:8888/api/gib-t/phone', {
+      method:'POST', redirect:'error', body:req, duplex:'half',
+      headers:{ authorization, 'Content-Type':'image/png', 'Content-Length':String(length) },
+      signal:AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
+    });
+    const result = await upstream.json();
+    if (!upstream.ok) return reply(upstream.status);
+    const token = /^https:\/\/aesthetic\.computer\/api\/gib-t\/choose\/([\w-]{54})$/.exec(result.url)?.[1];
+    if (readGibPhone(token,key) !== grant) return reply(502);
+    reply(200, { url:result.url, expiresIn:result.expiresIn });
+  } catch {
+    if (!res.destroyed) reply(502);
+  } finally { res.off('close', cancel); }
+}

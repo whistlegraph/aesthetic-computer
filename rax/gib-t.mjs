@@ -177,7 +177,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     if(localOnly||(!tv&&!size)||pending||!current||!dialog.open||zoomed||buy.hidden) return;
     const frame=current, phone=tv, choice=size;
     const request=pending=new AbortController();
-    const timeout=setTimeout(()=>request.abort(),25000);
+    let failure = 'Game timed out. Retry.';
+    const timeout=setTimeout(()=>request.abort(),30000);
     const active=()=>pending===request && current===frame && !request.signal.aborted;
     message.textContent='';
     controls();
@@ -185,17 +186,37 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       const ticket=await new Promise(resolve=>{
         request.resolve=resolve;
         request.signal.addEventListener('abort',()=>resolve(null),{once:true});
-        if(!send({type:'gib-t',life:frame.life})) resolve(null);
+        const ask=()=>{
+          if (!active()) return;
+          if (!send({type:'gib-t',life:frame.life})) {
+            if (++attempts < 6) setTimeout(ask,200);
+            else { failure='Game offline. Retry.'; resolve(null); }
+          }
+        };
+        let attempts=0;
+        ask();
       });
+      if(request.denied) failure='Reopen Gib T.';
       if(!ticket || !active()) throw Error();
-      const blob=await new Promise(resolve=>frame.canvas.toBlob(resolve,'image/png'));
+      failure='Print failed. Retry.';
+      const blob=frame.png ?? await new Promise(resolve=>frame.canvas.toBlob(resolve,'image/png'));
       if(!blob || !active()) throw Error();
-      const response=await fetch(api+'/'+(phone?'phone':choice),{
+      frame.png=blob; // Reuse the exact approved bytes on a retry.
+      failure='Upload failed. Retry.';
+      const endpoint=phone ? new URL('./gib-t/phone',import.meta.url) : api+'/'+choice;
+      const response=await fetch(endpoint,{
         method:'POST',body:blob,headers:{Authorization:'Bearer '+ticket},
         credentials:'omit',referrerPolicy:'no-referrer',signal:request.signal,
       });
+      if (!response.ok) {
+        failure=({400:'Invalid print.',403:'Reopen Gib T.',409:'New print needed.',
+          413:'Print too large.',502:'Phone link failed.',503:'Shop offline. Retry.'})[response.status] ||
+          'Upload error '+response.status+'.';
+        throw Error();
+      }
+      failure=phone?'Phone link failed.':'Checkout failed.';
       const {url,expiresIn}=await response.json();
-      if(!active() || !response.ok || typeof url!=='string') throw Error();
+      if(!active() || typeof url!=='string') throw Error();
       if(phone) {
         if(!url.startsWith(api+'/choose/') || !/^[\w-]{54}$/.test(url.slice((api+'/choose/').length)) ||
            !Number.isInteger(expiresIn) || expiresIn<=0 || expiresIn>600) throw Error();
@@ -220,7 +241,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         pay.click();
       }
     } catch {
-      if(request===pending) message.textContent='Unavailable. Try again.';
+      if(request===pending) message.textContent=failure;
     } finally {
       clearTimeout(timeout);
       if(request===pending) {
@@ -251,7 +272,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         (current.kind==='air'?'Drop through the floor to return.':'Swim back through the ring to return.');
     },
     ticket(data) {
-      if(pending && current?.life===data.life) pending.resolve(data.ticket);
+      if(pending && current?.life===data.life) {
+        if (!data.ticket) pending.denied=true;
+        pending.resolve(data.ticket);
+      }
     },
     show(frame, layout) {
       if (!current && !frame) return;

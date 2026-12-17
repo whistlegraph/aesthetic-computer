@@ -75,7 +75,7 @@ import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
 import { releaseSpeech } from './release-follow.mjs';
 import { voiceLine, voiceRequested, VOICED, releaseRecording } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
-import { gibTKey, issueGibT } from './gib-t-ticket.mjs';
+import { gibTKey, issueGibT, phoneProof } from './gib-t-ticket.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
 import { createCommunalNotepat } from './communal-notepat.mjs';
 import { createKiosks } from './kiosks.mjs';
@@ -353,6 +353,7 @@ export function createRaxServer({
   // ☠️ Where deaths are counted (deaths.mjs deathLedger): { count(handle, kind), read(handle) }. None given, none are.
   deaths = null,
   gibKey = gibTKey(),
+  gibPhonePost,
   diagnosticsEnabled = process.env.RAX_DIAGNOSTICS === '1',
   diagnosticWrite,
   debugClock = false,
@@ -1200,6 +1201,8 @@ export function createRaxServer({
       }
       return;
     }
+    if (req.method === 'POST' && path === '/gib-t/phone' && !satellite)
+      return phoneProof(req, res, gibKey, gibPhonePost);
     if (req.method === 'GET' && path.startsWith('/raxball-voice/')) {
       const clip = await ballVoice.get(path.slice('/raxball-voice/'.length));
       res.writeHead(clip ? 200 : 404, { 'Content-Type':'application/json',
@@ -3497,7 +3500,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'gib-t') {
         const player = room.match.seats[member.seat]?.player;
         const ticket = player?.life === data.life ? issueGibT(member, player, gibKey) : null;
-        send(ws, { type:'gib-t', life:player?.life, ticket });
+        send(ws, { type:'gib-t', life:data.life, ticket });
         return;
       }
       if (data?.type === 'chalk-clear' && member.seat >= 0) room.match.clearChalk(member.seat);
