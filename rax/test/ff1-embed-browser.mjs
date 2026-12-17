@@ -111,6 +111,7 @@ try {
   await reopened.waitForFunction(name => window.rax?.state().you?.name === name, first.drone);
   assert.deepEqual(await ff1(), [first]);
   const tv = await browser.newPage();
+  tv.on('pageerror', error => errors.push(error.message));
   const mixerRequests = [];
   tv.on('request', req => { if (new URL(req.url()).port === '18789') mixerRequests.push(req.url()); });
   await tv.addInitScript(() => {
@@ -137,7 +138,7 @@ try {
   await tv.goto('http://127.0.0.1:'+app.server.address().port+'/');
   await tv.waitForFunction(()=>document.querySelector('#game')?.raxStats?.tvMode===false);
   await tv.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='pair') &&
-    !document.documentElement.classList.contains('rax-boot'));
+    !document.documentElement.classList.contains('rax-boot')).catch(error => { throw new Error([error.message,...new Set(errors)].join(' | ')); });
   const {grid,pair} = await tv.evaluate(()=>{
     const {grid,hudRegions} = document.querySelector('#game').raxStats;
     return {grid,pair:hudRegions.find(r=>r.id==='pair')};

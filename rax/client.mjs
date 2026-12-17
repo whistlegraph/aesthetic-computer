@@ -199,8 +199,7 @@ let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightT
 const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
 const playLabel = canvas.getAttribute('aria-label');
 const guestLabels = {
-  title: 'Rax gold eye. Scan the code under RAX to log in. Press Enter to enlarge it.',
-  scan: 'Rax login. Scan the code to log in. Press B or Backspace to return to the title.',
+  title: 'Rax gold eye. Scan the code under RAX to log in.',
   watch: 'Rax gold eye. Tap or click the world, press V, or tap Y on a controller to change view. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
 };
 pagePointer.setAttribute('aria-hidden', 'true');
@@ -2021,7 +2020,7 @@ function keepTV(owner,grant) {
     localStorage.setItem('rax:tv-grant',grant);
   } catch {}
 }
-let guestLogin = 'title', guestPair = null;
+let guestPair = null;
 const titleControls = () => guestInBowl() && tvMode() && sheetOpen && !globalThis.liveSubjectSeat;
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
 let members = [], roomSpectators = 0;
@@ -2881,7 +2880,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
-    ghostOf, guestMode, guestLogin, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    ghostOf, guestMode, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -5342,10 +5341,6 @@ if (hosted || nativePane) window.addEventListener('keydown', e => {
 document.addEventListener('keydown', (e) => {
   const glassShortcut = view.toggleWorldGlass && e.code === 'KeyP' && e.shiftKey;
   if (!glassShortcut && titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
-    if (!e.repeat && guestPair && !guestPair.userCode) {
-      if (e.code === 'Enter' || e.code === 'NumpadEnter') guestLogin = 'scan';
-      if (e.code === 'Backspace') guestLogin = 'title';
-    }
     e.preventDefault();
     return;
   }
@@ -7307,7 +7302,6 @@ function step(now, xr) {
   const sticksNow = sheetOpen && !!(gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY);
   if ((!sfx.ready && ((sticksNow && !sticksMoving) || (gamepad.startHeld && holds.start.since == null))) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
   sticksMoving = sticksNow;
-  if (!titleControls() || (titlePad && gamepad.cancel)) guestLogin = 'title';
   if (titlePad) gamepad.select = gamepad.cancel = false;
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
   // Tapping Start opens wrist history. Holding it leaves for the prompt.
@@ -9054,7 +9048,7 @@ function step(now, xr) {
     gate: seat < 0 ? gate : null,
     pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
     tvMode: tvMode(),
-    guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? guestLogin : null,
+    guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,
     controller: controller.id,
     padLayout: controller.layout,

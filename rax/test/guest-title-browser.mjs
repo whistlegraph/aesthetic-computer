@@ -61,18 +61,18 @@ try {
     } finally { resume(); }
   };
   await firstPaint(false);
-  const waitFor = mode=>page.waitForFunction(mode=>{
+  const waitForTitle = ()=>page.waitForFunction(()=>{
     const d = window.raxDebug?.();
-    return d?.watchOnly && d.guestLogin===mode && d.guestCodeReady;
-  },mode,{timeout:15000});
-  await waitFor('title');
+    return d?.watchOnly && d.guestLogin==='title' && d.guestCodeReady;
+  },null,{timeout:15000});
+  await waitForTitle();
   await page.waitForFunction(()=>document.documentElement.classList.contains('rax-ready'));
   // FF1 identifies the screen even before the browser reports a pad.
   assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.tvMode),true);
   await page.waitForFunction(()=>document.querySelector('#rax-tv-status-description')?.textContent.includes('TV mode'));
   await firstPaint(true);
   await page.evaluate(()=>{pad.connected=true;});
-  await waitFor('title');
+  await waitForTitle();
   await page.waitForFunction(()=>document.documentElement.classList.contains('rax-ready'));
   // A display shortcut still works over the guest title without entering the room.
   const engine = await page.evaluate(()=>document.querySelector('#game').raxStats.backend);
@@ -91,9 +91,9 @@ try {
     await glass(false);
     await page.keyboard.press('Shift+p');
     await glass(true);
-    await waitFor('title');
+    await waitForTitle();
   }
-  const checkCode = async mode => {
+  const checkCode = async () => {
     const {grid, hudRegions} = await page.evaluate(() => {
       const {grid, hudRegions} = document.querySelector('#game').raxStats;
       return {grid, hudRegions};
@@ -101,9 +101,8 @@ try {
     const codes = hudRegions.filter(r=>r.id === 'pair');
     assert.equal(codes.length,1, 'one sign-in code per view');
     const sign = hudRegions.find(r=>r.id === 'guest-title');
-    assert.equal(!!sign,mode==='title');
-    if (mode !== 'title') return;
-    assert.match(await page.locator('#game').getAttribute('aria-label'), /Scan the code under RAX.*Press Enter to enlarge/);
+    assert.ok(sign, 'the QR stays on the RAX title');
+    assert.equal(await page.locator('#game').getAttribute('aria-label'), 'Rax gold eye. Scan the code under RAX to log in.');
     const qr = codes[0];
     assert.equal(qr.parent,sign.id);
     assert.ok(qr.y > sign.y + sign.h*.2 && qr.y + qr.h < sign.y + sign.h);
@@ -137,7 +136,7 @@ try {
       assert.ok(cells[row]?.[col] ? light<40 : light>215, 'fixed QR or quiet zone at '+[col,row]);
     }
   };
-  const checkTitle = async mode=>{
+  const checkTitle = async ()=>{
     await page.evaluate(async()=>{
       raxStatsPanel(true);
       for (const b of [3,4,5,7,14,15]) Object.assign(pad.buttons[b],{pressed:true,value:1});
@@ -155,8 +154,8 @@ try {
       return [guestLogin,lock,dock,localStorage.getItem('rax:pad-lock'),
         regions.filter(r=>['target-hint','target-navigation','controls','guest-view'].includes(r.id)).length];
     });
-    assert.deepEqual(state,[mode,null,null,'on',0]);
-    await checkCode(mode);
+    assert.deepEqual(state,['title',null,null,'on',0]);
+    await checkCode();
     await page.evaluate(()=>raxStatsPanel(false));
     await page.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions);
   };
@@ -173,15 +172,15 @@ try {
   };
   await pressTitleButton(1);
   await pressTitleButton(0);
-  await checkTitle('title');
-  await page.keyboard.press('Enter');
-  await waitFor('scan');
-  await checkTitle('scan');
-  if(process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+'scan.png'});
+  await checkTitle();
+  // Remotes can send Enter for the same button as gamepad A.
+  for (const key of ['Enter','NumpadEnter','Backspace']) {
+    await page.keyboard.press(key);
+    await pressTitleButton(0);
+  }
   await pressTitleButton(1);
-  await pressTitleButton(1);
-  await page.keyboard.press('Backspace');
-  await checkTitle('title');
+  await pressTitleButton(0);
+  await checkTitle();
   assert.equal(await page.evaluate(()=>raxDebug().seat),-1);
   await page.route('**/prompt*',route=>route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
   await page.evaluate(()=>{
@@ -204,7 +203,7 @@ try {
   assert.ok(await page.evaluate(()=>pans.some(node=>node.pan.value<-.8)));
   await page.evaluate(()=>Object.assign(pad.buttons[9],{pressed:false,value:0}));
   assert.deepEqual(errors,[]);
-  console.log('Golden eye title stays open through A, B and Backspace.');
+  console.log('Golden eye title stays open through B, A, Enter and Backspace.');
 } finally {
   await browser?.close();
   await app.close();

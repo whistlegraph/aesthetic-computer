@@ -3003,7 +3003,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperRightCells = 0, paperBottomCells = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
-  let guestTitleMesh, guestHintMesh, guestSign;
+  let guestHintMesh, guestSign;
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const addressInkAt = (i,day=false) => day
     ? (i===0 ? 0xd4267f : i<=2 ? 0x0c8f6c : 0x2c6fd6)
@@ -8528,7 +8528,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
     const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
-    const titleMode = showPair && !pair.userCode && !pair.checking && !pair.needsHandle && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
+    const showTitle = showPair && !pair.userCode && !pair.checking && !pair.needsHandle && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
     inviteRect = null;
     pairAt = null;
     let titleSign;
@@ -9608,10 +9608,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         labelOverlay(m, W, H);
       }
       if (titleSign) titleSign(projector, now, reducedMotion?.matches);
-      else if (haveJoinPatch && inviteMesh.frames) {
-        const frames = inviteMesh.frames;
-        projector.overlay(frames[Math.floor(now/165)%frames.length],W,H);
-      } else if (haveJoinPatch) {
+      else if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
         const frame = Math.floor(now / 140) % fuzz.length;
         if (!daylight) projector.overlay(fuzz[frame],W,H);
@@ -9624,7 +9621,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (login || (self && !scheme && !SERVED_HERE && !seats)) { // (🏠 never the invite on a rax served from this machine: 2026-12-04, @jeffrey)
         const matrix = login || inviteCode;
         const unit = hud.unit;
-        if (login && titleMode === 'title' && !bare) {
+        if (login && showTitle && !bare) {
           const layout = titleLayout(hudPack, W, H, matrix, hud);
           if (layout) {
             pairAt = { rect: layout.rect };
@@ -9635,50 +9632,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
             titleSign = guestSign.draw;
             return true;
           }
-        }
-        const scan = login && titleMode === 'scan';
-        if (scan && pair.address) {
-          const code = String(pair.address);
-          const url = [{text:'https',color:0xc6b5ff},{text:'://',color:addressInkAt(0)},
-            {mark:joinBrand},{text:'/',color:addressInkAt(0)},
-            {text:code.slice(0,2),color:addressInkAt(1)},{text:code.slice(2),color:addressInkAt(3)}];
-          const columns = url.reduce((n,part)=>n+1+(part.mark?.w ?? smallWidth(part.text)),-1);
-          const margin = 2;
-          const pitch = Math.max(1,Math.floor(Math.min(W*.82,H*.65)/(matrix.length+2*margin)));
-          const size = pitch*(matrix.length+2*margin);
-          const font = Math.max(1,Math.floor(Math.min((W-8*unit)/(columns+4),H/99)));
-          const w = Math.max(size+4*unit,(columns+4)*font), h = size+4*unit+12*font;
-          const at = hudPack.place('pair', {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h});
-          if (!at) return false;
-          pairAt = {rect:at};
-          const count = reducedMotion?.matches ? 1 : 6;
-          const key = [pair.url,code,W,H,at.x,at.y,unit,count,'scan'].join(':');
-          if (inviteMesh?.key !== key) {
-            const light = [0xffffff,0xfffaca,0xffecfd,0xf4edff,0xe0fffe,0xffffff];
-            const dark = [0x09051b,0x201041,0x441551,0x291453,0x0d2040,0x09051b];
-            const top = H/2-at.y, left = at.x + Math.round((w-size)/2)-W/2;
-            const frames = Array.from({length:count},(_,frame)=>model(({rect,small})=>{
-              const paint = flip(rect);
-              paint(left,top-size-2*unit,.000003,size,size,0xffffff);
-              matrix.forEach((row,y)=>row.forEach((bit,x)=>{
-                const phase = (frame+Math.floor((x+2*y)/4))%6;
-                paint(left+(x+margin)*pitch,top-2*unit-(y+margin+1)*pitch,.000002,pitch,pitch,(bit?dark:light)[phase]);
-              }));
-              paint(at.x-W/2,top-h,.000003,w,12*font,0x1b0d35);
-              let pen = at.x + Math.round((w-columns*font)/2) - W/2;
-              const baseline = top-h+10*font;
-              for (const part of url) {
-                const width = (part.mark?.w ?? smallWidth(part.text))*font;
-                if (part.mark) {
-                  for (const p of part.mark.pixels)
-                    paint(pen+p.x*font,baseline-p.y*font,0,font,font,logoInk(p,count>1 ? frame/count : null));
-                } else small(part.text,pen+width/2,baseline,0,font,part.color);
-                pen += width+font;
-              }
-            }));
-            inviteMesh = {key,frames};
-          }
-          return true;
         }
         const metrics = joinPatchQr(matrix, unit);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
@@ -9713,9 +9666,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
           ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
         const day = daylight ? !darkOutline : paletteName === 'day';
-        const qrSlot = scan && height+32*unit<H && width<W
-          ? {x:Math.round((W-width)/2),y:Math.round((H-height)/2),w:width,h:height}
-          : slot(width, height);
+        const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
         const preferred = fits ? qrSlot : slot(addressRow ? width : (smallWidth(label) + 2) * unit, captionH);
@@ -9723,7 +9674,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (at) {
           if (login) pairAt = { rect: at };
           else inviteRect = at;
-          if (!scan) chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
+          chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
           const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit, daylight, day, !!reducedMotion?.matches].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
@@ -12290,18 +12241,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       drawObjectLabels?.(blocked);
       drawWorldNames?.(blocked);
-    }
-    if (titleMode === 'scan' && pairAt && !bare) {
-      const {rect:box} = pairAt;
-      const scale = Math.max(1,Math.floor(Math.min(H/128,W/180)));
-      const x = Math.round(box.x+box.w/2-W/2);
-      const y = Math.round(H/2-box.y-box.h-5*hud.unit);
-      const spans = hintSpans('[B] back', 0xfff6df);
-      const key = [JSON.stringify(spans),x,y,scale].join('/');
-      if (guestTitleMesh?.key!==key) guestTitleMesh = {key, mesh:model(({rect,small,text})=>{
-        drawSpans({rect:flip(rect),text,small},spans,x,y-3*scale,scale,{tiny:true,shadow:INK});
-      })};
-      hudOverlay('guest-title-hint', guestTitleMesh.mesh, W, H, false, { avoid: nameBounds });
     }
     if (guestHint && !bare && !blueprint && !replaying) {
       const u = hud.unit, y = -H / 2 + hud.safeY + 28 * u;
