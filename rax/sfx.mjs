@@ -323,10 +323,11 @@ export function radioTiming(audio, utc, clock, next, duration, limiterFrames, no
 }
 
 export class Sfx {
-  constructor({ audible = () => true, clock = Date.now } = {}) {
+  constructor({ audible = () => true, clock = Date.now, musicClock = clock } = {}) {
     this.audio = null;
     this.audible = audible;
     this.clock = clock;
+    this.musicClock = musicClock;
     this.parts = new Map();
     this.scheduledSpeech = new Set();
     this.obbySpeakers = new ObbySpeakers(this,.55*MASTER);
@@ -2425,23 +2426,38 @@ export class Sfx {
     this.voice(1200, 0.06, { volume: 0.04, type: 'square' });
     this.voice(600, 0.25, { slide: 0.5, volume: 0.04, at: 0.04 });
   }
-  obby(cue, place, step, strength=1) {
+  // One spatial source for the shoe, flexing plate, and ringing rim. A
+  // soft edge still excites the high modes. The centre moves more mass.
+  padStrike(place,hz,strength,impact) {
+    if (!this.ready) return;
+    const bus=this.positionedOutput(place,3);
+    const weight=.34+.66*unit(impact), rim=1-unit(strength);
+    const body=weight*(1-.67*rim), metal=weight*(.8+.55*rim);
+    this.noise(.036,{bus,volume:.092*weight,from:1900+4100*weight,to:560});
+    this.voice(hz*.68,.154,{bus,type:'sine',attack:.001,slide:.52,sweep:.056,volume:.118*body});
+    for (const [ratio,tail,level] of [[2,.72,.086],[3.76,.47,.063],[6.23,.24,.043]]) {
+      this.voice(hz*ratio,tail,{bus,type:'sine',attack:.001,hold:.009,volume:level*metal});
+    }
+  }
+  obby(cue, place, step, strength=1, impact, at=0) {
     if (cue === 'press') {
       this.noise(.29,{place,volume:.093,from:1250,to:155});
       this.voice(112,.26,{place,type:'sine',volume:.14,slide:.42});
     } else {
       const rise = cue === 'rise', finish = cue === 'summit';
       const hz = padHz(step);
+      if (finish || cue==='crown') this.voice(hz*.75,1.1,{place,type:'sine',volume:.064*strength,at:.075});
+      if (cue==='crown') return;
+      if (!rise && impact!=null) this.padStrike(place,hz,strength,impact);
+      if (cue==='foot') return;
       const sung = !rise && this.obbySpeakers?.strike(step,place,strength);
-      // Play the sung note alone. Keep the synth for the rising stones
-      // and for landings while the voice bank is unavailable.
+      // Keep the pitched fallback out of the sung sustain.
       if (!sung) {
-        this.noise(.065,{place,volume:rise ? .018 : .031*strength,from:1200,to:230});
+        if (rise || impact==null) this.noise(.065,{place,volume:rise ? .018 : .031*strength,from:1200,to:230,at});
         this.voice(hz,rise ? .18 : finish ? .9 : .33,
-          {place,type:'sine',volume:rise ? .042 : .123*strength,attack:.004});
+          {place,type:'sine',volume:rise ? .042 : .123*strength,attack:.004,at});
         if (!rise) this.voice(hz*2.01,.23,{place,type:'sine',volume:.043*strength,attack:.002});
       }
-      if (finish) this.voice(hz*.75,1.1,{place,type:'sine',volume:.064*strength,at:.075});
     }
   }
   soccer(cue, {x, y = .2, z, vx = 0, vy = 0, vz = 0, panels}) {

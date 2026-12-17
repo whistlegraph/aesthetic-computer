@@ -6,6 +6,7 @@ import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { padOutline } from './obby-shapes.mjs';
 import { carryGrip } from './obby-grip.mjs';
 import { bankButton, atButton } from './bank-stone.mjs';
+import { BPM } from './object-language.mjs';
 
 // Half a radian to the right of north leaves the silvered tiles intact.
 const bearing = -.5;
@@ -49,7 +50,13 @@ function stoneBox(stone,run,tick) {
   return {platform:true,obby:n,shift,nx,nz,x,z,outline,xMin:x-r,xMax:x+r,zMin:z-r,zMax:z+r,yMin:y-.42,yMax:y};
 }
 
-const press = 9, stagger = 11, travel = 24, retreat = 6;
+const press = 9, travel = 24, retreat = 6;
+// Only the automatic rise plays triplets on AC's epoch grid. Keep a
+// recorded room without a grid stamp on its original eleven-tick steps.
+export const RISE_MS = 60000/BPM/3;
+const stagger = run => run.riseAt == null ? 11 : Math.round(HZ*RISE_MS/1000);
+const first = run => run.startedAt+press+travel+(run.delay || 0);
+export const riseTick = (run,i) => first(run)+i*stagger(run);
 export const OBBY_IDLE_SECONDS = 30;
 // 'until' is the end of the animation. Give climbers the full idle
 // interval before the first stone moves or loses its collision surface.
@@ -74,11 +81,11 @@ export function buttonDepth(run, tick) {
 
 // Time runs back down the spiral after a win or an idle timeout.
 function phase(run, tick) {
-  return Math.min((tick-run.startedAt-press-travel)/stagger,
+  return Math.min((tick-first(run))/stagger(run),
     (run.until-tick-press-travel)/retreat);
 }
 export function stoneRise(run, tick, i) {
-  const t = Math.min(tick-run.startedAt-press-i*stagger,stoneFoldAt(run,i)-tick+travel);
+  const t = Math.min(tick-riseTick(run,i),stoneFoldAt(run,i)-tick)+travel;
   return ease(clamp(t/travel));
 }
 // A pad can split only once it stops supporting a climber.
@@ -109,6 +116,12 @@ function foothold(p, count, run, tick) {
   const feet = p.y-eyeHeightOf(p), n = Math.round(feet/rise);
   if (n < 1 || n > count || Math.abs(feet-n*rise) > .03) return 0;
   return overLedge(stoneBox(STONES[n-1],run,tick),p) ? n : 0;
+}
+
+// Both sides read the speed before collision cancels vertical motion.
+// A vault still has weight. A fast fall excites more of the metal.
+export function padImpact(before) {
+  return Math.round(100*clamp(-(before?.vy || 0)/14))/100;
 }
 
 // Distance along the ray from the moving centre to the actual edge. A
@@ -159,20 +172,54 @@ export function spikeHit(before,p,run,tick,visit) {
 
 // A visit owns its progress. A new player taking a vacated seat starts fresh.
 export class Obby {
-  constructor(tick) {
+  constructor(tick,epoch) {
     this.startedAt = tick;
     this.until = tick+lifetime;
     this.steps = new WeakMap();
+    if (Number.isFinite(epoch)) {
+      const earliest=epoch+1000*(press+travel)/HZ;
+      this.riseAt=Math.round(Math.ceil(earliest/RISE_MS)*RISE_MS);
+      this.delay=Math.round((this.riseAt-earliest)*HZ/1000);
+    }
+  }
+  // Observe the actual movement steps, including a touch and another
+  // jump in the same server tick. Only the room can award the summit.
+  contact(s,p,tick,before,count=settledStones(this,tick)) {
+    const prior=this.steps.get(s);
+    const playing=p?.alive && !p.skyEntry && !p.swimming;
+    if (!playing || !p.onGround) {
+      if (prior && !prior.air) this.changedAt=tick;
+      if (!playing) this.steps.delete(s);
+      else if (prior) prior.air=true;
+      return false;
+    }
+    const n=foothold(p,count,this,tick);
+    if (!n) {
+      if (prior && !prior.air) this.changedAt=tick;
+      this.steps.delete(s);
+      return false;
+    }
+    if (prior?.n===n && !prior.air) return true;
+    if (n===STONES.length && this.summitAt==null) {
+      this.summitAt=tick;
+      this.winner=s;
+      this.until=tick+SCHEME_CELEBRATION+fold;
+    }
+    const stone=STONES[n-1], strength=padStrength(stone,stoneAt(stone,this,tick),p);
+    this.steps.set(s,{n,landed:tick,strength});
+    this.changedAt=tick;
+    if (this.hitTick!==tick) { this.hitTick=tick; this.hits=[]; }
+    this.hits.push([s,n,strength,padImpact(before)]);
+    return true;
   }
   step({seats,tick}) {
+    if (this.hitTick!==tick) this.hits=null;
     const count = settledStones(this,tick);
     let occupied=false;
     for (const s of seats) {
       if (!s) continue;
       let p = s.player;
-      if (!p?.alive || p.skyEntry || p.swimming) { this.steps.delete(s); continue; }
-      const prior = this.steps.get(s);
-      if (!p.onGround) {
+      if (p?.alive && !p.skyEntry && !p.swimming && !p.onGround) {
         // Drift with the stone even between packets. Hanging keeps the
         // course open without sounding a note or claiming a new landing.
         const grip=p.obbyGrip;
@@ -180,23 +227,11 @@ export class Obby {
           s.player=carryGrip(p,stoneBox(STONES[grip.n-1],this,tick),CFG.eyeHeight);
           occupied=true;
         }
-        if (prior) prior.air = true;
-        continue;
       }
       // A quiet connection can have no movement commands for several ticks.
-      const riding = p.obbyRide?.[0];
+      const riding = p?.onGround && p.obbyRide?.[0];
       if (riding && riding<=count) s.player = p = carryPad(p,stoneBox(STONES[riding-1],this,tick));
-      const n = foothold(p,count,this,tick);
-      if (!n) { this.steps.delete(s); continue; }
-      occupied=true;
-      if (prior?.n === n && !prior.air) continue;
-      if (n === STONES.length && this.summitAt==null) {
-        this.summitAt=tick;
-        this.winner=s;
-        this.until=tick+SCHEME_CELEBRATION+fold;
-      }
-      const stone=STONES[n-1];
-      this.steps.set(s,{n,landed:tick,strength:padStrength(stone,stoneAt(stone,this,tick),p)});
+      if (this.contact(s,p,tick,null,count)) occupied=true;
     }
     // Once someone wins, even a second landing or grip can't reopen the course.
     if (occupied && this.summitAt==null) this.until=tick+lifetime;
@@ -216,6 +251,8 @@ export class Obby {
       steps.push(row);
     });
     return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt,
+      ...(this.riseAt!=null && {riseAt:this.riseAt,delay:this.delay}),
+      ...(this.hits && {hits:this.hits.map(([s,...hit])=>[seats.indexOf(s),...hit])}),
       ...(this.winner && {winner:seats.indexOf(this.winner)}), ...(hanging && {hanging})};
   }
 }

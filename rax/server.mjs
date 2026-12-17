@@ -185,7 +185,7 @@ const assets = new Map([
     'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback', 'raxball-board',
     'bank-stone', 'stone-plug', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',
     'flower-lines', 'flower-score', 'flower-finish', 'flower-dome', 'flower-music',
-    'obby', 'obby-grip', 'obby-shapes', 'obby-stones', 'obby-speakers', 'stone-glyphs',
+    'obby', 'obby-grip', 'obby-shapes', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs',
     'bang-nade',
     'balloons', 'balloon-props', 'stage-flag',
     'weather',
@@ -4213,6 +4213,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
               lane.send(JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
                 players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
                 acks, bikes, trampoline, stageScheme }));
+            }
+            // A pad edge needn't queue behind a large room snapshot. The
+            // reliable copy still goes out this tick, including every lift.
+            if (room.match.obby?.changedAt===state.tick && ws.movementEpoch) {
+              const packet=JSON.stringify({epoch:ws.movementEpoch,room:key,tick:state.tick,
+                seat,ack:state.acks[seat] ?? 0,pads:state.obby});
+              if (Buffer.byteLength(packet)<=SNAPSHOT_DATAGRAM) lane.send(packet);
             }
             if (rows.length <= (seat >= 0 ? 1 : 0)) continue;
             const near = bodyRowsFor(rows, seat, seat >= 0 ? state.players[seat] : room.sessions.get(ws)?.look);

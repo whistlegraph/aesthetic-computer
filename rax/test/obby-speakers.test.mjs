@@ -125,6 +125,22 @@ test('one vowel follows the strongest foot until the last one leaves, then finis
   assert.equal(s.voices.size,0);
 });
 
+test('a corrected lift reopens the vowel immediately without repeating the attack',()=>{
+  const s=instrument();
+  s.strike(n,place,1);
+  const first=s.voices.get(n);
+  s.sfx.audio.currentTime+=.5;
+  s.sync({...run,steps:[[0,n,null]]},430);
+  assert.equal(s.holding(n),false);
+  s.sync({...run,steps:[[0,n,400,.6]]},431);
+  const restored=s.voices.get(n);
+  assert.ok(s.holding(n));
+  assert.equal(restored.src.began[1],restored.src.loopStart);
+  assert.equal(restored.strength,.6);
+  first.src.onended();
+  assert.equal(s.voices.get(n),restored);
+});
+
 test('both backing parts sing the intended intervals and loop in step with the lead',()=>{
   const s=instrument(), rate=s.bank.sampleRate;
   const expected={60:[3/4,5/4],62:[2/3,5/6],64:[4/5,6/5],65:[3/4,5/4],67:[2/3,5/6],72:[5/8,3/4]};

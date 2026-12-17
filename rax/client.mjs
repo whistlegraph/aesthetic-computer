@@ -131,7 +131,8 @@ import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
 import { BowlPlayback, visibleBall } from './raxball-playback.mjs';
-import { atObby, obbyWalls, OBBY_BUTTON, STONES, heldPads, padVolume, settledStones, stoneAt } from './obby.mjs';
+import { atObby, obbyWalls } from './obby.mjs';
+import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
@@ -387,10 +388,11 @@ let flowerPressUntil = 0;
 function pressWallStone() {
   const stone = wallStone();
   const sent = !!stone && send({type:stone+'-open', in:room});
+  // A touch on a stone can precede the usual input that wakes sound.
+  if (sent && (stone==='obby' || stone==='flower') && !sfx.ready) void sfx.wake();
+  if (sent && stone==='obby') padPlayback.press(performance.now());
   if (sent && stone === 'flower') {
     flowerPressUntil = performance.now()+2500;
-    // The stone consumes a touch before the normal screen controls wake audio.
-    if (!sfx.ready) void sfx.wake();
     sfx.flowerMusic.prepare();
   }
   return sent;
@@ -1785,7 +1787,12 @@ function holdSound(take) {
     if (error?.name === 'AbortError') setTimeout(() => { if (turn === soundTurn) holdSound(false); }, 0);
   });
 }
-const sfx = new Sfx({ audible: () => listeningToWorld() && !document.hidden && soundsHere, clock: () => roomUTC() });
+const sfx = new Sfx({ audible: () => listeningToWorld() && !document.hidden && soundsHere, clock: () => roomUTC(),
+  musicClock: () => netClock ? Date.now()+clockOffset : roomUTC() });
+const padPlayback = new PadPlayback(sfx,kick.pad);
+function receivePads(run,tick,ack,life,now) {
+  padPlayback.receive(run,{tick,seat,ack,life,rate:simulationRate,now,roomTick:matClock.tick(now) ?? tick});
+}
 const stepChimes = windChimes();
 const ringBell = (at, step, strength) => sfx.windBell(at, step, strength);
 sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
@@ -3523,6 +3530,7 @@ function setSeat(next) {
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false, keepPicture = false) {
   sfx.quiet();
+  padPlayback.clear();
   hop = null;
   pending = [];
   prediction = null;
@@ -3595,6 +3603,14 @@ function connect(adopt = null) {
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || []).map(b => ({ ...b, at }))];
   }
   const lane = movement = movementChannel(socket, state => {
+    if (state.pads) {
+      if (socket!==ws || socket.readyState!==WebSocket.OPEN || state.epoch!==movementEpoch ||
+          state.room!==room || !snapshot?.obby || state.pads.startedAt!==snapshot.obby.startedAt ||
+          !Number.isSafeInteger(state.tick) || state.tick<=snapshot.tick || !Number.isSafeInteger(state.ack) ||
+          state.ack<0 || state.ack>seq || state.seat!==seat || held || passage || replay || deathShow) return false;
+      receivePads(state.pads,state.tick,state.ack,snapshot.players[seat]?.life,performance.now());
+      return false;
+    }
     // 📦 A whole snapshot off the datagram lane, ahead of the socket: the same handler takes it, and its copy on the
     // socket, coming later, is dropped there as not newer (so a backlog after a Wi-Fi stall is only parsed, not applied).
     if (state.snapshot) {
@@ -4244,25 +4260,9 @@ function connect(adopt = null) {
         }
       }
     }
-    if (data.obby && snapshot && !replay && !deathShow) {
-      const run = data.obby, last = snapshot.obby;
-      sfx.obbySpeakers.prepare();
-      if (run.startedAt !== last?.startedAt) {
-        sfx.obbySpeakers.clear();
-        if (data.tick-run.startedAt < HZ/2) sfx.obby('press', OBBY_BUTTON);
-      } else {
-        const n = settledStones(run,data.tick);
-        if (n > settledStones(last,snapshot.tick)) sfx.obby('rise', stoneAt(STONES[n-1],run,data.tick), n);
-        for (const [step,at] of heldPads(run)) {
-          if (!(at>snapshot.tick && data.tick-at<HZ/2)) continue;
-          // A second foot changes the pressure without restarting the word.
-          if (sfx.obbySpeakers.holding(step) && run.steps.some(([,n,t])=>n===step && t!=null && t<=snapshot.tick)) continue;
-          const finish = seat>=0 && run.winner===seat && run.summitAt===at && step===STONES.length;
-          sfx.obby(finish ? 'summit' : 'land', stoneAt(STONES[step-1],run,at), step,padVolume(run,step,at));
-        }
-      }
-    }
-    sfx.obbySpeakers.sync(!replay && !deathShow && data.obby,data.tick);
+    if (!data.obby || replay || deathShow) {
+      if (padPlayback.run) padPlayback.clear();
+    } else receivePads(data.obby,data.tick,data.acks[seat],own?.life,messageAt);
     snapshot = data;
     if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
     if (room === STAGE && !practiceHere()) {
@@ -8840,6 +8840,8 @@ function step(now, xr) {
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
+      if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || padPlayback.pending))
+        padPlayback.predict(before,player,c.seq,worldTick);
       if (balls[0]?.panels && !replay && !deathShow && !player.midlife && !player.skyEntry) {
         // Catch a sudden increase in ping before the running average settles.
         const trip = Math.max(connection.rtt || 0, connection.timeSamples.at(-1)?.trip || 0);
@@ -8934,6 +8936,13 @@ function step(now, xr) {
   // Animate objects on the smoothed playback clock, not the raw snapshot tick:
   // snapshots land unevenly, and snapping to each one made motion stutter.
   const worldTime = tick / HZ;
+  // The ordinary remote playback buffer trails the feet by at least six
+  // ticks. Drive the active pad and the pen with the movement clock instead.
+  const livePads = !replay && !deathShow && snapshot?.obby && padPlayback.run;
+  if (livePads) padPlayback.schedule(now);
+  const padTick = !livePads ? tick : player?.obbyRide && livePads.summitAt==null
+    ? Math.max(padPlayback.tick,Math.max(snapshot.tick,predictionTick)+pending.length)
+    : Math.max(padPlayback.tick,Math.min(padPlayback.tick+6,matClock.tick(now) ?? tick));
   const shownHeads = renderedHeads;
   focusObject = null;
   // 🚁 Looking on with the mouse free, the lens is in focus on what the mouse is over, not where the sight is, coming to it as an eye does; over nothing, far off (2026-12-10, @jeffrey: "in drone / spectator mode, hovering should adjust focal depth of field").
@@ -9152,7 +9161,7 @@ function step(now, xr) {
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
     if (continuous && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike) sfx.hop(); // 🐇 (leaving the ground upward: a jump, not a step off an edge)
-    if (continuous && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
+    if (continuous && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && !movingBody.obbyRide && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).
     if (continuous && (movingBody.flaps || 0) > (prev.flaps || 0)) sfx.flap(movingBody.flaps);
     const flutterNow = seat >= 0 ? flutterLevel(movingBody) : 0; // (🎚️ as loud as the flutter's envelope pushes, over the glide's own hum)
@@ -9225,7 +9234,7 @@ function step(now, xr) {
         if (/^z\d+$/.test(b.id) && now - b.at < 1500) enemies.push([b.id, b.x, b.y, b.z]);
       }
       const sources = headTones(enemies);
-      if (listening && snapshot?.obby?.steps.length) sources.push(...obbyTones(snapshot.obby,tick,sfx.obbySpeakers));
+      if (listening && livePads?.steps?.length) sources.push(...obbyTones(livePads,padTick,sfx.obbySpeakers));
       for (const [id, d] of drones) if (now - d.at < 1500) {
         sources.push({ key: 'rotor:' + id, x: d.x, y: d.y, z: d.z, wave: 'triangle', frequency: rotorFrequency, gain: rotorGain });
       }
@@ -9633,8 +9642,9 @@ function step(now, xr) {
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
-    stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: (then || snapshot)?.obby,
-    padSpeakers: sfx.obbySpeakers.frame(connected && !then && !deathShow && snapshot?.obby,tick),
+    stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
+    obbyTick: then ? tick : padTick,
+    padSpeakers: sfx.obbySpeakers.frame(connected && !then && livePads,padTick),
     trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
     pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,
     trainingResult:(then || snapshot)?.trainingResults?.[seat],

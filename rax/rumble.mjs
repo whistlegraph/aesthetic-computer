@@ -49,6 +49,12 @@ export const kick = {
   shot(auto) { return rumble(auto ? { right: 0.55, strong: 0.22, weak: 0.48, ms: 45 } : { right: 1, strong: 0.38, weak: 0.85, ms: 85 }); },
   zoom() { return rumble({ left: 0.5, weak: 0.32, ms: 40 }); },
   jump() { return rumble({ strong: 0.55, weak: 0.18, ms: 95 }); },
+  pad(strength,impact) {
+    // The centre pushes the heavy motor. The rim rattles the light one.
+    const weight = .34 + .66 * impact;
+    return rumble({ strong: .54 * strength * weight, weak: (.66 - .38 * strength) * weight,
+      ms: Math.round(30 + 43 * weight) });
+  },
   speed() { return rumble({ strong: 0.22, weak: 0.5, ms: 145 }); },
   hit(side = 0) { return rumble({ strong: side > 0 ? 0.35 : 0.8, weak: side < 0 ? 0.35 : 0.8, ms: 160 }, { over: true }); },
   death() { return rumble({ strong: 1, weak: 0.7, left: 0.6, right: 0.6, ms: 650 }, { over: true }); },

@@ -4426,7 +4426,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     noSignal = null, // 📡 { since, mild, hint, line }: no server and no picture held, so that screen and no world; or { cut } (0 to 1) as it gives way to the first picture (no-signal.mjs)
     jobs = [],
     builds = [], // 🧱 this page's own builds, each with its state (client.mjs buildRows): { state, text, note, phase, parts, seconds, tries, name, where, version }
-    worldTime = 0,
+    worldTime = 0, obbyTick = worldTime*HZ,
     locked = false, bikeLock = null,
     shotFlashes = [], // 💥 the last moments' shots (client.mjs)
     flash = null, // ⎋ { color, at }: a step of Escape just taken, shown around the screen
@@ -5965,7 +5965,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           drawCovers(draw, soccer, raxball);
           drawFlowerStone(draw, flower, worldTime);
           drawChimes(draw, chimes, reducedMotion?.matches);
-          drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches,
+          drawObby(draw, obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
               // Only the down-firing cone moves the air. Keep the pen still
@@ -10538,7 +10538,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drillResultAt=now;
     }
     let objective;
-    const climb = !offline && obby && obbyObjective(obby,seat,me,worldTime*HZ,reducedMotion?.matches);
+    const climb = !offline && obby && obbyObjective(obby,seat,me,obbyTick,reducedMotion?.matches);
     if (flowerCard && !fallingNow) {
       objective = flowerCard;
     } else if (climb) {
@@ -10597,7 +10597,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // A shared idle clock stays visible after stepping away from the button.
     // Reserve it after the standings so the two games can run together.
-    const remaining = showScheme && !offline ? obbyResetSeconds(obby,worldTime*HZ) : null;
+    const remaining = showScheme && !offline ? obbyResetSeconds(obby,obbyTick) : null;
     if (remaining!=null) {
       const u=hud.unit, w=78*u, h=16*u;
       const at=hudPack.reserve('obby-reset','tr',w,h);

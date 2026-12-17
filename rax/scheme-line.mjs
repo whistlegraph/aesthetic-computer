@@ -37,7 +37,7 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false) {
       syllable:butterfly.syllable, action:won ? 'Summit' : 'Complete'};
   }
   if (n ? !STONES[n-1] : !atObby(player)) return null;
-  const won = n === STONES.length;
+  const won = n === STONES.length && run.predicted!==seat;
   const start = n ? landed : run.startedAt;
   const butterfly = butterflyFrame(n,start==null ? null : (tick-start)/HZ,still);
   return {name:'OBBY', progress:n+'/'+STONES.length, count:0, won, butterfly,

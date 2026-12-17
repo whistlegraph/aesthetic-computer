@@ -27,7 +27,11 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
-**Obby.** Press F at the butterfly stone by the north mirror. Follow the pink stroke on each pad and on the score to draw *Butterfly Cosplayer*. [@jeffrey’s AesthetiVox update voice](sounds/CREDITS.md) sings one syllable per landing. Stay on a stone to hold the vowel and hear two voices join in harmony. Jump off to finish the syllable and stroke. Hit the center for full volume. The rim plays at 28%. At the summit the butterfly takes flight and the pads split apart from the top down. Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly.
+**Obby.** Press F at the butterfly stone by the north mirror. Follow the pink stroke on each pad and on the score to draw *Butterfly Cosplayer*. [@jeffrey’s AesthetiVox update voice](sounds/CREDITS.md) sings one syllable per landing. Stay on a stone to hold the vowel and hear two voices join in harmony. Jump off to finish the syllable and stroke.
+
+Hard falls ring louder and give a stronger controller pulse. The center has a deep thump and sings at full volume. The rim has a brighter clang and sings at 28%. The pads rise in triplets and the harmonies enter on sixteenth notes at 120 BPM on the AC clock. Your feet play immediately.
+
+At the summit the butterfly takes flight and the pads split apart from the top down. Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly.
 
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
@@ -378,7 +382,8 @@ victim, claim a hit, supply a position or choose their simulation delta.
 | Arrivals and departures | Never move or stop anyone already in the room; the score clears when one player is left |
 | Between rooms | The body keeps walking by its own commands; the next room runs them when it seats it |
 | Stalls | Prediction runs `HORIZON` commands ahead of the last acknowledgement, then waits |
-| Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input, local-player reconciliation, and confirmed ball kicks and stops. Ball updates carry a world tick so late copies cannot rewind playback. |
+| Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input, local-player reconciliation, confirmed ball kicks and stops, and Obby landings and lifts. Ball and pad updates carry a world tick so late copies cannot rewind playback. |
+| Obby | Local movement drives the clang, light, stroke and release. The server checks every step in an input batch, shares each impact with the room and awards the summit. Run `node rax/test/obby-latency-browser.mjs` with Chrome and the server’s WebRTC dependency to test delayed, duplicate and lost packets. |
 
 A living player keeps their position and facing through a normal reset.
 After a disconnect or deploy, the server restores the same verified account

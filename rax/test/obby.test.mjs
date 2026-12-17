@@ -321,6 +321,28 @@ test('the underside stops a jump and a second jump without awarding a landing', 
 
 const idle = {yaw:0,pitch:0,fwd:0,right:0,buttons:0};
 
+test('a landing and lift in a single command batch still strike and can win',()=>{
+  for (const stone of [STONES[1],STONES.at(-1)]) {
+    const {match,visitor,seat}=origin();
+    match.pressObby(seat);
+    match.tick+=6*HZ;
+    const at=match.tick+1, {x,y,z}=stoneAt(stone,match.obby,at);
+    Object.assign(visitor.player,{x,z,y:y+CFG.eyeHeight+.04,vy:-8,onGround:false});
+    visitor.budget=1;
+    match.input(seat,[{...idle,seq:1},{...idle,seq:2,buttons:1}]);
+    match.step();
+    const {obby,acks}=match.snapshot();
+    assert.equal(acks[seat],2);
+    assert.equal(match.obby.changedAt,at);
+    assert.deepEqual(obby.steps,[[seat,stone.n,null]]);
+    assert.deepEqual(obby.hits,[[seat,stone.n,1,.57]]);
+    assert.equal(obby.winner,stone.summit ? seat : undefined);
+    assert.equal(visitor.player.onGround,false);
+    match.step();
+    assert.equal(match.snapshot().obby.hits,undefined);
+  }
+});
+
 test('the first summit finishes the shared climb, drops everyone safely and rearms the switch',()=>{
   const {match,seat,visitor}=origin();
   match.pressObby(seat);

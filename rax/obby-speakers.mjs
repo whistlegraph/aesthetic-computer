@@ -1,4 +1,5 @@
 import { MELODY, STONES, heldPads, padHz, stoneAt, padVolume } from './obby.mjs';
+import { BPM } from './object-language.mjs';
 
 // Center of each sung vowel in imab-pop.mp3, in ms within its one-second slot.
 const vowels = [
@@ -76,6 +77,15 @@ function liftHarmony(v,t) {
   v.harmony.stop(t+.084);
 }
 
+// Only the backing voices wait for the next sixteenth. Compute the
+// boundary at the speakers, including the limiter and device latency.
+export function harmonyTime(sfx,vowel) {
+  if (!sfx.musicClock) return vowel+.04;
+  const unit=60000/BPM/4, audible=sfx.speakerTime(performance.now());
+  const clock=sfx.musicClock(), earliest=clock+1000*(vowel+.02-audible);
+  return audible+(Math.ceil(earliest/unit)*unit-clock)/1000;
+}
+
 // One second of @jeffrey's AesthetiVox voice per Whistlegraph stroke.
 // Measure before panning so someone across the bowl
 // sees the same cone excursion as the person who landed on the stone.
@@ -118,6 +128,8 @@ export class ObbySpeakers {
         if (bank.numberOfChannels!==1 || Math.abs(bank.duration-STONES.length)>.05)
           throw Error('Obby samples do not match this score');
         this.levels=coneLevels(bank);
+        // Decode and shape the loops during the rise, never on a footfall.
+        this.notes=STONES.map((_,i)=>note(audio,bank,i));
         this.bank=bank;
       } catch {
         this.retryAt=Date.now()+15000;
@@ -146,8 +158,8 @@ export class ObbySpeakers {
     return this.voices.get(n)?.src.loop === true;
   }
 
-  // The room owns the key-up, even between video frames. The last foot
-  // leaving a stone lets the recorded ending play through exactly once.
+  // The last foot leaving a stone lets the recorded ending play through
+  // exactly once, including during a locally predicted lift.
   sync(run,tick) {
     if (!this.voices.size && !run?.steps?.length) return;
     if (!run || !this.sfx.ready) return this.clear();
@@ -168,8 +180,9 @@ export class ObbySpeakers {
     // a missed consonant or steal an active voice.
     if (!this.bank || !run.steps.length) return;
     for (const n of heldPads(run).keys()) {
-      if (this.voices.size>=8) break;
-      if (!this.voices.has(n)) this.strike(n,stoneAt(STONES[n-1],run,tick),padVolume(run,n),true);
+      // A corrected lift can arrive while the ending is still in the map.
+      if (this.holding(n) || (this.voices.size>=8 && !this.voices.has(n))) continue;
+      this.strike(n,stoneAt(STONES[n-1],run,tick),padVolume(run,n),true);
     }
   }
 
@@ -199,7 +212,7 @@ export class ObbySpeakers {
     harmony.loop=true;
     blend.gain.value=0;
     const vowel=start+key.loopStart-offset;
-    blend.gain.setTargetAtTime(1,vowel+(joining ? 0 : .04),.07);
+    blend.gain.setTargetAtTime(1,joining ? vowel : harmonyTime(this.sfx,vowel),.07);
     harmony.connect(blend).connect(gain);
     harmony.start(vowel);
     const v={src,harmony,blend,gain,pan,start,offset,strength,released:Infinity};

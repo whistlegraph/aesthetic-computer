@@ -1157,7 +1157,7 @@ export class Match {
   pressObby(seat) {
     if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
         !atObby(this.seats[seat]?.player)) return false;
-    this.obby = new Obby(this.tick);
+    this.obby = new Obby(this.tick,this.now());
     return true;
   }
   useItem(s, c) {
@@ -2622,6 +2622,8 @@ export class Match {
             // Each stroke in a batch starts with the same remaining breath.
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
             p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
+            if (this.obby && before.obbyRide?.[0]!==p.obbyRide?.[0])
+              this.obby.contact(s,p,this.tick,before);
             const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);
             if (spike) {
               s.player = p;
