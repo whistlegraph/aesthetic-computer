@@ -2,6 +2,7 @@
 // Coordinates are in the bind pose. +X is screen left from the south stone.
 import { flowerModel } from './flower-cast.mjs';
 import { ff80 } from './ff80-mesh.mjs';
+import { flowerScore, flowerPulse, syllable } from './flower-score.mjs';
 
 export const parts = ['left', 'top', 'right', 'face', 'stem'];
 export const WINDUP = .8;
@@ -81,7 +82,23 @@ export function flowerPose(f,time) {
   // A severed petal makes both eyes flinch.
   let flinch=0;
   for (let i=0;i<3;i++) if (!f.hp[i]) flinch=Math.max(flinch,1-Math.abs(time-f.hit[i]-.075)/.085);
-  return {number:f.number,gaze:f.gaze,heat,kick,blink:Math.max(wink,flinch)};
+  const pose={number:f.number,gaze:f.gaze,heat,kick,blink:Math.max(wink,flinch)};
+  const score=flowerScore(f.number);
+  if (!score) return pose;
+  // Freeze these values with a detached brush stroke, just like its gaze.
+  const elapsed=Math.max(0,time-f.startedAt);
+  pose.talk=syllable(score,elapsed);
+  pose.beat=flowerPulse(elapsed/score.beat);
+  pose.sore=0;
+  pose.tilt=0;
+  for (let i=0;i<3;i++) {
+    if (f.hp[i]) continue;
+    const t=time-f.hit[i], wince=t>0 && t<.45 ? Math.sin(Math.PI*t/.45) : 0;
+    pose.sore=Math.max(pose.sore,wince);
+    pose.tilt+=(1-i)*wince;
+  }
+  pose.bare=Number(!f.hp[0] && !f.hp[1] && !f.hp[2]);
+  return pose;
 }
 
 // Slide the original dark stripe across each eye. The bordering whites
@@ -154,15 +171,20 @@ function lookAt(head,eye,gaze,open) {
   return [move(whole),move(true)];
 }
 
-function seriesRig({number,gaze,heat,kick,blink},time) {
+function seriesRig({number,gaze,heat,kick,blink,talk=0,beat=0,sore=0,tilt=0,bare=0},time) {
   const model=flowerModel(number), {neck,mouth}=model;
-  const sway=Math.sin(time*1.85+number), breath=Math.sin(time*2.6);
+  const score=flowerScore(number), voice=score.hz/320;
+  const sway=Math.sin(time*(1.22+.63*voice)+number), breath=Math.sin(time*2.6);
   const stalk=bone(root,[.13,0,5.73],gaze?.yaw||0,.015*breath,.023*sway);
-  const bend=bone(stalk,[.13,2.8,4.8],0,.035*(heat-kick),-.015*sway,gaze?.tuck);
-  const head=bone(bend,neck,0,(gaze?.pitch||0)+.08*heat-.13*kick,.037*Math.sin(time*2.1));
-  const gape=Math.max(heat,kick);
-  const open=.06+.94*(1-blink)*(1-.22*heat);
-  const jaw=bone(head,mouth,0,-.09*gape,.035*kick);
+  const bend=bone(stalk,[.13,2.8,4.8],0,.048*(heat-kick)+.037*sore-.019*beat,-.015*sway,gaze?.tuck);
+  // Look up on a syllable. Pull back from the side that was hit, then
+  // hunch forward once the face loses its last cover.
+  const nod=.105*heat-.16*kick+.09*talk+.13*sore-.041*bare;
+  const roll=.044*sway+.125*tilt+talk*.105*(number%2 ? 1 : -1)+.023*beat;
+  const head=bone(bend,neck,0,(gaze?.pitch||0)+nod,roll);
+  const gape=Math.max(heat,kick,talk,sore);
+  const open=.06+.94*(1-blink)*(1-.42*heat+.25*kick+.2*talk-.12*bare);
+  const jaw=bone(head,mouth,0,-.14*gape,.045*kick);
   const [x,y,z]=head.at(mouth);
   function part(i,flash=false) {
     const {points,indices,runs,ends,aim}=model.parts[i];
@@ -173,13 +195,20 @@ function seriesRig({number,gaze,heat,kick,blink},time) {
         return p[3]===1 ? high : mix(p,high,p[3]);
       };
     } else if (i===3) {
-      const [l,r]=model.eyes.map(e=>lookAt(head,e,gaze,open));
-      expression={face:head.at,eyeL:l[0],eyeR:r[0],pupilL:l[1],pupilR:r[1],
-        jaw:([x,y,z])=>jaw.at([x,y+(y-mouth[1])*.21*gape-.046*gape,z])};
+      const [l,r]=model.eyes.map((e,k)=>lookAt(head,e,gaze,open*(1+(k ? 1 : -1)*.23*tilt)));
+      const speak=([x,y,z])=>jaw.at([x+(x-mouth[0])*(.12*talk-.08*heat),
+        y+(y-mouth[1])*(.28*gape+.2*talk)-.11*gape,z-.065*heat]);
+      // Plane Pals has a continuous face with no separate mouth stroke.
+      const cheek=([x,y,z])=>head.at([x,y-.19*talk*clamp(1.35-(y-mouth[1])**2-(x-mouth[0])**2),z]);
+      expression={face:number===14 ? cheek : head.at,eyeL:l[0],eyeR:r[0],pupilL:l[1],pupilR:r[1],jaw:speak};
     } else {
       const side=1-i, wave=Math.sin(time*(2.6+.37*i)+i);
-      const petal=bone(head,neck,.045*side*wave,side ? 0 : .065*wave,
-        .048*wave+side*(.065*heat-.1*kick));
+      const flare=.072*heat-.13*kick+.072*talk+.034*beat-.081*sore;
+      // Plane Pals has two long loops growing out of the lower stem.
+      // Nodding those from the face pivot sweeps them behind the stem.
+      const petal=number===14 && i<2
+        ? bone(bend,[.13,3.3,5.73],.034*wave,0,.038*wave+.12*flare)
+        : bone(head,neck,side*(.057*wave+.08*heat),side ? 0 : .065*wave+flare,.053*wave+side*flare);
       move=petal.at;
     }
     const posed=[], mesh=new Float32Array(indices.length*6);

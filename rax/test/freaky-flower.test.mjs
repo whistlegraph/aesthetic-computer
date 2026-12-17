@@ -544,6 +544,23 @@ test('FF 0 is the sign. All 16 living rigs put the locks on visible, breakable p
   }
 });
 
+test('Plane Pals keeps both lower loops shootable while the head talks and recoils', () => {
+  for (const [yaw,pitch] of [[-.2,-.32],[0,-.3],[.2,-.33],[.1,-.48],[0,-.2]]) {
+    const eye={x:Math.tan(yaw)*15.78,y:1.7,z:pitch<-.4 ? -5.5 : -10.05};
+    const f={...plantFlower(0,14),gaze:{...eye,yaw,pitch,tuck:0}};
+    for (const t of [1,1.1,1.2,1.5,1.7,1.9,2,2.3,2.6,2.9]) {
+      const state=t<1.5 ? f : t<2 ? {...f,charge:{at:1.48,windup:.6}} : {...f,spit:2};
+      const targets=flowerTargets(state,t);
+      for (const loop of targets.slice(0,2)) {
+        const dir=sightDirection(loop,eye), d=actorRay(eye,dir,loop);
+        assert.ok(Number.isFinite(d));
+        for (const other of targets) if (loop!==other)
+          assert.ok(actorRay(eye,dir,other)>=d-.001,loop.name+' behind '+other.name);
+      }
+    }
+  }
+});
+
 test('one stone press and a dodging borrower can beat the complete series in order', () => {
   const m=origin();
   assert.ok(m.pressFlower(0));

@@ -84,6 +84,7 @@ import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as 
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { drawMeteors } from './meteors.mjs';
 import { skyDome } from './sky-dome.mjs';
+import { flowerLights, flowerDome } from './flower-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
 import { WINGS, wingModel, packModel, iridBin, IRID_BINS, flutterLevel } from './wings.mjs';
@@ -4505,7 +4506,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lastChartFrame = now;
     const topConnection = connection;
     const seats = splitSeats(), side = localSeat;
-    if (seats && tvWindow().raxLocalSlots.includes(side)) seats[side] = { room: roomKey, position: worldPosition, pixelScale, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug };
+    const inFlower = flower && (seat<0 || isFlowerGun(holding?.id) || flower.clearedBy?.includes(seat));
+    if (seats && tvWindow().raxLocalSlots.includes(side)) seats[side] = {
+      room: roomKey, flower: inFlower ? flower.startedAt : null, position: worldPosition,
+      pixelScale, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug,
+    };
     if (ff1Player && tvWindow().raxLocalSlots?.length === 1 && tvWindow().raxLocalSlots[0] === side)
       tvWindow().raxSoloPosition = worldPosition;
     const idleSeconds = ff1Player && tvWindow().raxIdleSeconds?.[side];
@@ -5366,6 +5371,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const soccer = balls[0]?.panels;
     const raxball = ship && practice && !blueprint && !orbit && !replaying
       ? raxballFrame(balls[0], balls[0]?.shownTick ?? trainingTick, reducedMotion?.matches) : null;
+    const flowerLight = ship && practice && flower && !blueprint && !daylight && !orbit && !xr?.mixed
+      ? flowerLights(flower, worldTime, !!reducedMotion?.matches) : null;
     const towerMat = roomKey === STAGE && stageScheme === 'tower-trampoline';
     const combatRoof = roomKey === STAGE && stageScheme === 'flying-heads';
     const paintedBowl=roomKey===STAGE && bowlPaint;
@@ -5631,7 +5638,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.bends = false; // (the sky is not wrapped round the planet)
       // Keep sky layers at successive far-depth values. At this distance the
       // flat dome cuts through the lights and depth precision can erase the glow.
-      const layers = roomSky = skyDome(skyStep);
+      // The haze over the distant lights follows the show into twilight.
+      if (flowerLight) {
+        const {open,score:{lamp}}=flowerLight;
+        for (let i=0;i<3;i++) sky[i]+=((i===2 ? .24 : .045)+.105*lamp[i]-sky[i])*open;
+      }
+      const layers = roomSky = flowerDome(skyDome(skyStep), flowerLight);
       // 🌌 (The sky's layers go to the card with the rest that stays still, each at its own far depth: `skyLayer`. They were kept in the page for that depth's sake, 1,600 faces a view turned every frame: 2026-12-06. In a headset, and where the card keeps nothing, they are drawn here and their depths written over, as before.)
       for (let i = 0; i < layers.length; i++) {
         const first = host.scene.triangleCount;
@@ -6969,7 +6981,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!parts) return;
         const points = shadowPoints(mesh);
         parts.push({points, start:0, end:points.length, x,y,z,yaw,pitch,scale,roll});
-      }, flower, worldTime);
+      }, flower, worldTime, daylight || blueprint ? null : eye);
       drawFlowerFire(draw,flower,worldTime,mouth);
       if (parts?.length) playerCasters.push({distance:Math.hypot(eye.x,eye.z), parts});
     }
@@ -9936,8 +9948,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (statusPane?.mesh) labelOverlay(statusPane.mesh, W, H);
-    const flowerHud = flower && (seat<0 || isFlowerGun(holding?.id) ||
-      (flowerStage(flower)==='down' && (atFlower(me) || flower.clearedBy?.includes(seat))));
+    const flowerHud = inFlower || (flower && flowerStage(flower)==='down' && atFlower(me));
     const flowerCard = flowerHud && flowerObjective(flower,worldTime);
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
@@ -13064,7 +13075,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else {
-      const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball);
+      const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, flowerLight);
       const sceneFrame = { lights, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return;
     }

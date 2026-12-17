@@ -4,7 +4,11 @@ import { SERVE } from './bowl-soccer.mjs';
 // World pass only. The screen mask, HUD and drawing stored in the bowl keep
 // their own inks. The same seven floats feed both layers of both GPU lenses.
 export const unlit = [0, 0, 0, 0, 0, 0, 0];
-export function bowlLights(midnight, game) {
+export function bowlLights(midnight, game, flower) {
+  // A negative fourth component makes the orb a lamp colour and charge
+  // instead of the ball position and kick. A live game keeps its goal lights.
+  if (flower && !game) return [Math.max(midnight,.78*flower.open),flower.power,
+    flower.wave,...flower.score.lamp,-1-flower.heat];
   const ball = game?.ball;
   return [midnight, game?.power || 0, game?.wave || 0,
     ball?.x || 0, ball?.y || 0, ball?.z || 0, ball ? 1 + game.kick : 0];
@@ -22,6 +26,14 @@ export function stoneGlow(out,x,z,lights) {
   const reflected = 30/(1+.09*r*r) + 44/(1+.3*side*side+.25*(r-9)**2);
   const strength = night*(71*bank+reflected) + game*78*bank + strip + game*120/(1+line*line*280);
   const cool = Math.min(1,Math.max(0,.5+.5*(diag-axis)));
+  if (ball<0) {
+    const heat = -1-ball, d = Math.sqrt((x-.13)**2+(z-5.73)**2);
+    const flare = game * (144/(1+.3*d*d)+(wave ? 139*Math.max(0,1-Math.abs(d-wave)) : 0));
+    out[0] = strength*(bx+(bz-bx)*cool) + flare*(bx+(1-bx)*heat);
+    out[1] = strength*(by+(bx-by)*cool) + flare*(by+(.32-by)*heat);
+    out[2] = strength*(bz+(by-bz)*cool) + flare*(bz+(.07-bz)*heat);
+    return;
+  }
   const goal = game ? Math.hypot(x-SERVE.x,z-SERVE.z) : 0;
   const gold = game * (110/(1+goal*goal) + (wave ? 156*Math.max(0,1-Math.abs(goal-wave)) : 0));
   const glow = ball ? ball*104/(1+3*((bx-x)**2+by**2+(bz-z)**2)) : 0;
@@ -50,7 +62,14 @@ export function bowlLightShader(wgsl) {
       ${f} pool = 1.-smoothstep(0.,4.5,side);
       ${f} cool = smoothstep(-1.,1.,diagonal-axial);
       ${color} moon = mix(${v}(.48,.42,1.),${v}(.32,.72,1.),cool);
-      ${color} neon = mix(${v}(1.,.065,.56),${v}(.02,.98,1.),cool);
+      ${mutable} neon = mix(${v}(1.,.065,.56),${v}(.02,.98,1.),cool);
+      if (orb.w < 0.) {
+        neon = mix(orb.xyz,orb.zxy,cool);
+        ${f} distanceToStem = length(p-${v}(.13,0.,5.73));
+        ${f} ring = 1.-smoothstep(.08,1.,abs(distanceToStem-wave));
+        ${color} bloom = mix(orb.xyz,${v}(1.,.32,.07),-1.-orb.w);
+        lit += bloom*game*(.56/(1.+.3*distanceToStem*distanceToStem) + step(.001,wave)*ring*.55);
+      }
       ${color} hue = mix(moon,neon,game);
       ${f} key = 1.-smoothstep(.34,.60,side);
       ${f} edge = abs(p.y-3.76)+max(0.,r-${BOWL_LIP});
@@ -65,7 +84,7 @@ export function bowlLightShader(wgsl) {
       lit += (hue + ${v}(.28)) * bank * strip * (.49*night*key + game*(.72+.35*key));
       lit += neon * game * (.53*court + .22/(1.+edge*edge*30.)*bank);
     }
-    if (game > 0.) {
+    if (game > 0. && orb.w >= 0.) {
       ${color} toGoal = p - ${v}(${SERVE.x},${SERVE.y},${SERVE.z});
       ${f} d = length(toGoal);
       ${f} crest = 1.-smoothstep(.06,1.25,abs(d-wave));

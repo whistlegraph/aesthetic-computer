@@ -1,6 +1,7 @@
 // FF 0 is the sign on the stone. The simulation and the view always pose
 // the same painted strokes for each of the sixteen living sculptures.
-import { FLOWER_COUNT } from './flower-cast.mjs';
+import { FLOWER_COUNT, flowerModel } from './flower-cast.mjs';
+import { finishFlower } from './flower-finish.mjs';
 export { FLOWER_COUNT, flowerTitle } from './flower-cast.mjs';
 import { WINDUP, flowerPose, flowerRig, parts as names } from './flower-rig.mjs';
 
@@ -213,11 +214,11 @@ function fall(draw, f, i, age) {
   }
 }
 
-export function drawFlower(draw, f, time) {
+export function drawFlower(draw, f, time, eye) {
   const size = flowerSize(f,time);
   if (!size) return;
   const z = 5.73*(1-size); // The bottom stroke stays planted as the flower grows.
-  const rig = flowerRig(flowerPose(f,time),time);
+  const pose=flowerPose(f,time), rig=flowerRig(pose,time);
   names.forEach((_,i) => {
     const age = f.hit[i] == null ? Infinity : Math.max(0,time-f.hit[i]);
     if (!f.hp[i]) {
@@ -225,6 +226,7 @@ export function drawFlower(draw, f, time) {
       return;
     }
     const {mesh,marks} = rig.part(i,age < .07);
+    if (f.number && eye && age>=.07) finishFlower(mesh,flowerModel(f.number).parts[i].runs,pose,rig.mouth,eye);
     draw(mesh,0,0,z,0,0,size,0);
     if (marks) draw(marks,0,0,z,0,0,size,0);
   });

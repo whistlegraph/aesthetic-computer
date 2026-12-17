@@ -42,6 +42,7 @@ import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
+import { flowerPose, flowerRig } from './flower-rig.mjs';
 import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
 import { DRONE, NAME as BOP_NAME } from './bop.mjs';
@@ -385,7 +386,12 @@ let flowerPressUntil = 0;
 function pressWallStone() {
   const stone = wallStone();
   const sent = !!stone && send({type:stone+'-open', in:room});
-  if (sent && stone === 'flower') flowerPressUntil = performance.now()+2500;
+  if (sent && stone === 'flower') {
+    flowerPressUntil = performance.now()+2500;
+    // The stone consumes a touch before the normal screen controls wake audio.
+    if (!sfx.ready) void sfx.wake();
+    sfx.flowerMusic.prepare();
+  }
   return sent;
 }
 let sentSeq = 0; // The newest command handed to the socket.
@@ -7999,6 +8005,7 @@ function step(now, xr) {
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
+  if (sfx.ready && room===STAGE && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
@@ -9155,6 +9162,16 @@ function step(now, xr) {
       sfx.roomRadio('tower', nearTower && volume ? speaker : null, towerChannel, volume);
       sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
     }
+    // Share the band between the panes of one TV, even if the first seat
+    // drops its loan. Each player's local dodge warning stays independent.
+    const bloom = listening && snapshot?.flower;
+    const hearFlower = bloom && (flowerGun || seat<0 || bloom.clearedBy?.includes(seat));
+    const otherPane = hearFlower && secondPlayer && tvWindow().raxLocalSlots?.some(i =>
+      i<localSeat && tvWindow().raxHudSeats?.[i]?.flower===bloom.startedAt);
+    if (hearFlower || sfx.flowerMusic.run)
+      sfx.flowerMusic.sync(hearFlower && !otherPane ? bloom : null,worldTime,
+        () => flowerRig(flowerPose(bloom,worldTime),worldTime).mouth,
+        !!(wrist && wristVolume || nearTower && volume && towerChannel || voxLine || updateVoice));
     phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);
     phonesEars = inPhones ? sfx.phonesEars() : null; // 🌊 (each ear and the bass: the air warbles by them, view.mjs)
     wristBlare = !inPhones && hasWrist() && player?.alive ? sfx.wristBlare() : null; // 🌊 (…and the watch, blaring)

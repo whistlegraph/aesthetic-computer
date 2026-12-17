@@ -31,7 +31,17 @@ try {
     const viewport = touch ? {width:390,height:744} : process.env.FLOWER_GL ? {width:480,height:300} : {width:960,height:540};
     const page = await browser.newPage({viewport,hasTouch:touch});
     page.on('pageerror', e => {errors.push(e.message);console.error(e.stack);});
-    await page.addInitScript(token => {window.acTOKEN=token;},name);
+    await page.addInitScript(token => {
+      window.acTOKEN=token;
+      // Hear the real decoded one-second slots, including any double starts.
+      window.flowerVoices=[];
+      const start=AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start=function(...args) {
+        if (Math.abs(this.buffer?.duration-16)<.05 && args[2]<=.95)
+          window.flowerVoices.push(Math.floor(args[1]));
+        return start.apply(this,args);
+      };
+    },name);
     await page.goto(url);
     await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player?.x != null);
     await page.evaluate(() => document.querySelector('#game').setAttribute('data-inspect-hud',''));
@@ -182,6 +192,10 @@ try {
   await a.waitForFunction(() => raxDebug().flower?.hp.every(n=>n===0),null,{timeout:25000});
   await a.keyboard.up('KeyF');
   assert.equal(m.seats[0].kills,2);
+  // Only a real user gesture unlocks audio. A synthetic pad or rax.use()
+  // can still complete the whole encounter on a silent client.
+  if (['keys','click','touch'].includes(input))
+    assert.deepEqual(await a.evaluate(()=>window.flowerVoices),[0,1]);
   assert.ok(m.seats[0].player.health>0);
   assert.deepEqual(errors, []);
   assert.equal(m.flower.number,2);

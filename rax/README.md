@@ -182,9 +182,12 @@ In Origin, walk up to the pink-rimmed stone on the south wall with empty hands.
 Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
 The stone turns you toward the flower and gives everyone in Origin a flower SMG.
 The FF card shows the number and name, then counts down to the next flower.
+Each flower greets you, sings as it winds up and flinches when a petal breaks.
+The dome pulses to the flower’s four-note tune, which speeds up from 112 to 142 BPM.
+
 Shoot the three outer parts in any order, then the face, then the stem.
 Tab tracks exposed parts.
-When the mouth lights up, sidestep. FF 5 adds a shot on one flank and FF 9 fires
+Sidestep when the mouth glows orange. FF 5 adds a shot on one flank and FF 9 fires
 a three-way spread. Breaking the face stops new shots.
 
 Each victory restores one hit of health and the next flower grows after 3.5 seconds.

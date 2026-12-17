@@ -1,6 +1,7 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { STONES, heldPads, padHz, padVolume, stoneAt } from './obby.mjs';
 import { ObbySpeakers } from './obby-speakers.mjs';
+import { FlowerMusic } from './flower-music.mjs';
 import { WaterSynth, ringDrain } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { shower } from './meteors.mjs';
@@ -329,6 +330,7 @@ export class Sfx {
     this.parts = new Map();
     this.scheduledSpeech = new Set();
     this.obbySpeakers = new ObbySpeakers(this,.55*MASTER);
+    this.flowerMusic = new FlowerMusic(this);
   }
   // The entire speaker mix passes through here, including radio and replays.
   // Keep the clip recorder upstream and the limiter downstream.
@@ -475,6 +477,7 @@ export class Sfx {
   }
   quiet() {
     this.obbySpeakers.clear();
+    this.flowerMusic.clear();
     for (const voice of this.scheduledSpeech) voice.stop();
     this.boardRev();
     this.wheelMotor();
