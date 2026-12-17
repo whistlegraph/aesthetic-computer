@@ -7,6 +7,22 @@ import { raxMarkTiny } from './rax-mark.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { gate, chamber, shaft, swimAxes, pullSeconds } from './midlife.mjs';
 
+// The hole is the o in "gib shop". One model unit is its radius.
+function shopLetters(unit,ink,shadow) {
+  return model(({text})=>{
+    function label(x,y,z,color) {
+      // text() centres each run. Leave a quarter radius clear on each side.
+      text('gib',x,y+2.2,z,.125,color);
+      text('sh',x-1.25-5.5*unit,y+3.5*unit,z,unit,color);
+      text('p',x+1.25+2.5*unit,y+3.5*unit,z,unit,color);
+    }
+    label(.02,-.04,-.006,shadow);
+    label(0,0,-.012,ink);
+  });
+}
+const swimShop=shopLetters(.21,0xe1fff0,0x10a2c4);
+const fallShop=shopLetters(.135,0xfffcda,0xff2555);
+
 // A single opening seen from both sides. Fade the light into the wall.
 const threshold = model(({quad})=>{
   const {radius:r,z} = gate;
@@ -107,11 +123,16 @@ function drawRack(p,display,y,z,t) {
 
 function drawFall(p,s,aspect,time,look,display) {
   const t=Math.min(1,Math.max(0,(s.y+5)/6));
-  const pitch=Math.max(-89,(look.pitch||0)-54*t*t*(3-2*t));
+  const tilt=t*t*(3-2*t);
+  const pitch=Math.max(-89,(look.pitch||0)-54*tilt);
   const {forward:f}=swimAxes(look.yaw,pitch);
   const eye={x:-s.x,y:s.y,z:s.z};
-  p.camera(eye,{x:eye.x-f.x,y:s.y+f.y,z:s.z+f.z},aspect,0,78);
+  // Keep the name in frame from the ledge, then ease back to the room's lens.
+  const entryFov=Math.max(84,Math.atan(1.5/Math.max(1,aspect))*360/Math.PI);
+  p.camera(eye,{x:eye.x-f.x,y:s.y+f.y,z:s.z+f.z},aspect,0,78+(entryFov-78)*tilt);
   p.draw(ceiling);
+  const {entry}=shaft;
+  if(s.y>entry.y) p.draw(fallShop,-entry.x,entry.y,entry.z,0,Math.PI/2,entry.radius);
   p.draw(walls);
   p.draw(floor);
   drawRack(p,display,-3.48,shaft.end-1,time);
@@ -135,6 +156,7 @@ export function drawMidlife(p, state, aspect, time, still, look = state, display
   p.camera(eye,{x:eye.x-forward.x,y:y+forward.y,z:z+forward.z},aspect,0,72+12*tilt);
   p.draw(room);
   p.draw(threshold);
+  if(state.phase==='sink') p.draw(swimShop,-gate.x,0,gate.z,0,0,gate.radius);
   // A few specks give depth when the opening is out of sight.
   // Specks below the lip rush up past the swimmer even facing open water.
   if (pull) for(let i=0;i<64;i++) {

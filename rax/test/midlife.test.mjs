@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {descent,swim,drop,warning,gate,chamber,pullSeconds,pullPose} from '../midlife.mjs';
+import {descent,falling,swim,drop,warning,gate,chamber,shaft,pullSeconds,pullPose} from '../midlife.mjs';
 import {drawMidlife} from '../midlife-view.mjs';
+import {LOOK_LENS,Projector} from '../project.mjs';
 const dt=1/60;
 const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-6,actual+' vs '+expected);
 function run(s,cmd,seconds) {
@@ -9,6 +10,44 @@ function run(s,cmd,seconds) {
   return s;
 }
 const forward={fwd:1}, idle={fwd:0};
+
+test('gib shop frames each entrance, fits at the ledge and leaves the way out unmarked',()=>{
+  const p=new Projector();
+  p.lens=LOOK_LENS;
+  function sign(state,hole,aspect) {
+    const parts=new Set();
+    p.draw=(mesh,x,y,z,yaw,pitch,scale)=>{
+      if(x!==-hole.x || z!==hole.z) return;
+      close(y,hole.y??0);
+      close(yaw,0);
+      close(pitch,hole===gate ? 0 : Math.PI/2);
+      close(scale,hole.radius);
+      for(let i=0;i<mesh.length;i+=18) {
+        const face=[i,i+6,i+12];
+        // Each triangle must lie wholly above, left or right of the opening.
+        if(face.every(j=>mesh[j+1]>1)) parts.add('gib');
+        else if(face.every(j=>mesh[j]>1)) parts.add('sh');
+        else if(face.every(j=>mesh[j]< -1)) parts.add('p');
+        else assert.fail('lettering covers the opening');
+        for(const j of face) {
+          const u=mesh[j], v=mesh[j+1], d=mesh[j+2];
+          const point=p.project(x+scale*u,y+scale*(pitch?-d:v),z+scale*(pitch?v:d));
+          assert.ok(point && Math.max(Math.abs(point.x),Math.abs(point.y))<1,'lettering fits the approach');
+        }
+      }
+    };
+    drawMidlife(p,state,aspect,0,true);
+    return parts;
+  }
+  for(const [start,hole] of [[descent(),gate],[falling(0),shaft.entry]]) {
+    for(const aspect of [9/16,4/3,16/9]) {
+      for(const state of [start,run(start,idle,.7)])
+        assert.deepEqual(sign(state,hole,aspect),new Set(['gib','sh','p']));
+    }
+    assert.equal(sign(run(start,forward,3),hole,1).size,0);
+  }
+});
+
 test('held movement works on the first tick, while idle or stale input cannot enter',()=>{
   close(swim(descent(),forward,dt).z,5*dt);
   close(swim(descent(),{right:-1},dt).x,-5*dt);

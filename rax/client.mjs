@@ -9762,8 +9762,8 @@ function step(now, xr) {
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);
   const approach = !scene.bare && seat>=0 && player?.midlife?.phase;
-  const roomLabel = approach==='fall' ? 'Move forward to drop into the Gib Room.' :
-    approach==='sink' ? 'Swim through the ring to enter the Gib Room.' : '';
+  const roomLabel = approach==='fall' ? 'Move forward to drop through the “o” in “gib shop”.' :
+    approach==='sink' ? 'Swim forward through the “o” in “gib shop”.' : '';
   const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
   const label = gibShop.label || roomLabel || steamLabel || (!scene.bare && (scene.mirrorHint ? 'Rax is playing on another screen. Tap Play here, press Q or hold Y to take control.' :
     guestLabels[watching ? 'watch' : scene.guestLogin])) || playLabel;
