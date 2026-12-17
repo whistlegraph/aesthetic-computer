@@ -34,7 +34,7 @@
      each word air instead of stroking the gaps shut over the backdrop. */
   footer {
     grid-row: 3; align-self: end; max-width: 100%; margin: 24px 0 max(8px, env(safe-area-inset-bottom, 0px));
-    padding: 8px 11px; border: 2px solid #215667; border-radius: 12px;
+    padding: 9px 10px; border: 1px solid #21566759; border-radius: 12px;
     background: #f4fcfff7; color: #16192e;
     font-size: 16px; line-height: 1.5; word-spacing: .18em; text-align: center;
   }
@@ -44,6 +44,7 @@
   footer .x { color: #c32032; }
   footer .y { color: #007143; }
   footer .z { color: #284fc5; }
+  footer .dot { color: #cf0c70; -webkit-text-stroke: 1.5px currentColor; }
   #say .next { display: block; margin-top: 8px; color: var(--font-light-color); }
   #say a { color: var(--link-color); text-underline-offset: 3px; }
   footer a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
@@ -96,12 +97,13 @@
       --raxmark-x: #ff5959; --raxmark-y: #46ff46; --raxmark-z: #80aaff; --raxmark-dot: #ff8ac6; --raxmark-shadow: #090d17;
     }
     .ff1::before { filter: invert(1); }
-    footer { border-color: #9bdfe9; background: #16192ef7; color: #f8f8eb; text-shadow: 1px 1px #090d17; }
+    footer { border-color: #9bdfe966; background: #16192ef7; color: #f8f8eb; text-shadow: 1px 1px #090d17; }
     footer .r { color: #ff5ff0; }
     footer .a { color: #ffe600; }
     footer .x { color: #ff3a3a; }
     footer .y { color: #46ff46; }
     footer .z { color: #5b8cff; }
+    footer .dot { color: var(--ac-pink); }
   }
   @media (prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference) {
     .rax-band { animation-name: rax-night; }
@@ -125,7 +127,7 @@
 </main>
 <footer>
   <span><span class="r">R</span>andom <span class="a">A</span>ccess <span class="x">X</span><span class="y">Y</span><span class="z">Z</span></span>
-  <span>is part of <a href="https://aesthetic.computer/" aria-label="Aesthetic.Computer">AC</a></span>
+  <span>is part of <a href="https://aesthetic.computer/" aria-label="Aesthetic.Computer">A<span class="dot">.</span>C</a></span>
 </footer>
 <script type="module" src="./pair.mjs"></script>
 </html>

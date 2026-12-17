@@ -62,13 +62,13 @@ try {
   // Exercise the actual pixel font. Its word gaps and line breaks differ from system-ui.
   assert.ok(await page.evaluate(async () => (await document.fonts.load('16px Processing')).length));
   const footer = page.locator('footer');
-  assert.equal((await footer.textContent()).trim().replace(/\s+/g, ' '), 'Random Access XYZ is part of AC');
+  assert.equal((await footer.textContent()).trim().replace(/\s+/g, ' '), 'Random Access XYZ is part of A.C');
   assert.equal(await footer.getByRole('link', { name: 'Aesthetic.Computer' }).getAttribute('href'), 'https://aesthetic.computer/');
   const accents = () => footer.locator('span span').evaluateAll(letters => letters.map(e => [e.textContent, getComputedStyle(e).color]));
   await page.emulateMedia({ colorScheme: 'dark' });
   assert.deepEqual(await accents(), [
     ['R', 'rgb(255, 95, 240)'], ['A', 'rgb(255, 230, 0)'], ['X', 'rgb(255, 58, 58)'],
-    ['Y', 'rgb(70, 255, 70)'], ['Z', 'rgb(91, 140, 255)'],
+    ['Y', 'rgb(70, 255, 70)'], ['Z', 'rgb(91, 140, 255)'], ['.', 'rgb(255, 63, 164)'],
   ]);
   for (const [width, height] of [[280, 520], [320, 568], [375, 667], [844, 390], [390, 844]]) {
     await page.setViewportSize({ width, height });
@@ -100,7 +100,7 @@ try {
   assert.equal(await background('footer'), 'rgba(244, 252, 255, 0.97)');
   assert.deepEqual(await accents(), [
     ['R', 'rgb(171, 22, 142)'], ['A', 'rgb(134, 94, 0)'], ['X', 'rgb(195, 32, 50)'],
-    ['Y', 'rgb(0, 113, 67)'], ['Z', 'rgb(40, 79, 197)'],
+    ['Y', 'rgb(0, 113, 67)'], ['Z', 'rgb(40, 79, 197)'], ['.', 'rgb(207, 12, 112)'],
   ]);
   assert.deepEqual(await footer.boundingBox(), bounds);
   assert.equal(await code.inputValue(), '1234');
@@ -136,7 +136,7 @@ try {
   assert.equal(await page.locator('h1 .rax-mark').getAttribute('aria-label'), 'raX.ac');
   assert.ok(await page.locator('#say').evaluate(line => line.offsetHeight < 40), 'handle and screen share a line');
   assert.equal(await page.locator('h1').innerText(), '');
-  assert.equal(await page.locator('footer a').innerText(), 'AC');
+  assert.equal(await page.locator('footer a').innerText(), 'A.C');
   // The letters end on pixel row 8 of 12, leaving three rows for descenders and padding.
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
