@@ -23,7 +23,7 @@ The TV icon appears at the top right on FF1, in console mode or with a detected 
 
 Press X or select **rax.ac/steam** to show the Steam QR code. Press B or X to restore sign-in. Show one code at a time. A web guest can select **Steam** to open the page in a new tab. Hide these controls in the Steam launcher and during play.
 
-Show the connected controller at bottom right. Mirror both sticks, stick clicks, the D-pad, trigger pressure and buttons.
+Show the connected controller at bottom right. Mirror both sticks, stick clicks, the D-pad, trigger pressure and buttons. The title uses distinct pixel art for the 8BitDo Ultimate 2 and Xbox, with the saved shell color when set.
 The left stick and D-pad move the glass. The right stick adjusts its spread and height.
 
 A button press sounds once and lights the QR frame. Keep the code fixed. With reduced motion, the glass stays still.
@@ -520,8 +520,10 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
-| First dead zone, left and right | 0.10, 0.08 | controller.mjs | `FIRST = [0.1, 0.08]` |
-| Smallest dead zone | 0.03 | controller.mjs | `DEADZONE_MIN = 0.03` |
+| Initial learned dead zones, left and right | 0.10, 0.08 | controller.mjs | `FIRST = [0.1, 0.08]` |
+| Wired 8BitDo Ultimate 2, both sticks | 0.005 | controller.mjs | `ULTIMATE_2_USB_DEADZONE = 0.005` |
+| Bluetooth 8BitDo Ultimate 2, both sticks | 0.07 | controller.mjs | `ULTIMATE_2_BT_DEADZONE = 0.07` |
+| Smallest learned dead zone | 0.03 | controller.mjs | `DEADZONE_MIN = 0.03` |
 | Frames at rest before the stick is learned | 90 | controller.mjs | `REST_FRAMES = 90` |
 | Outer limit | 0.97 | controller.mjs | `OUTER = 0.97` |
 | Look curve exponent | 1.6 | controller.mjs | `LOOK_CURVE = 1.6` |
@@ -529,7 +531,9 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Turn boost and its ramp | +1x in 0.25 s | controller.mjs | `TURN_BOOST = 1, TURN_RAMP = 0.25` |
 
 - A dead zone is a circle. The travel outside it is scaled to the full range.
-- A stick that stays at rest for 90 frames gives its rest point. Then its dead zone is two times its noise plus 0.03, and not less than 0.03.
+- The wired Ultimate 2 (2dc8:310b) and the raw Bluetooth mapping use hardware zero on both sticks. A held push never becomes the new center.
+- Other sticks learn their rest point after 90 still frames. Their dead zone is twice the noise plus 0.03, capped at the initial value.
+- Each stick uses its own dead zone before Rax compares simultaneous controllers.
 - The look curve applies to the length of the stick vector, not to each axis.
 - No filter smooths a stick.
 

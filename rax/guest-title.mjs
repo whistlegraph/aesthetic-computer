@@ -1,6 +1,7 @@
 // A single sign for the guest's live pairing address. Only its lights and
 // KidLisp volumes move. The code is a fixed grid with four clear modules.
 import { model, smallWidth, tint } from './paint.mjs';
+import { drawTitlePad, titlePadArt } from './title-pad.mjs';
 import { raxMark, raxMarkTiny } from './rax-mark.mjs';
 import { parseSource, sourceFrame } from './object-language.mjs';
 import { overlayGoo } from './goo.mjs';
@@ -9,6 +10,7 @@ import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
 const word = raxMark({ glitch: 0, shadow: false });
 const domain = raxMarkTiny({ suffix: '.ac' });
 const margin = 4;
+const padWidth = 62, padHeight = 38;
 const ink = 0x210c22;
 const lamps = [0xff4679, 0xffad37, 0xffeb61, 0x45ffde, 0x5dadff, 0xf579ff];
 
@@ -70,36 +72,45 @@ export function steamControl(pack, W, H, mode, pixelScale) {
 
 // Reserve the title and its lamps together before placing any world labels.
 // A narrow split view drops the wings before shrinking the QR.
-export function titleLayout(pack, W, H, cells, hud, address = '0000') {
+export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = false) {
   const addressWidth = domain.w + 1 + smallWidth('/'+address);
   const across = W - 2 * hud.safeX, tall = H - 2 * hud.safeY;
   const n = cells.length + 2 * margin;
+  // In a tall split the sign fills the width. Leave the bottom row for
+  // the controls and reduce the lettering before reducing the QR pitch.
+  const footer = {x:0, y:H-hud.safeY-padHeight, w:W, h:padHeight};
   for (let pitch = Math.floor(Math.min(across * .84, H * .47) / n); pitch >= 1; pitch--) {
     const size = pitch * n, rim = Math.max(3, Math.round(.052 * size));
-    const scale = Math.max(1, Math.floor((size + 2 * rim) / word.w));
+    const fullScale = Math.max(1, Math.floor((size + 2 * rim) / word.w));
     const font = Math.max(1, Math.floor(size / addressWidth));
     const gap = Math.max(3, Math.round(size * .052));
-    const rise = Math.max(1, Math.round(scale * .83));
-    const brandH = rise * word.h + scale;
-    const h = brandH + gap + size + 2 * rim + gap + 9 * font;
-    if (h > tall) continue;
     const wings = Math.ceil(1.86 * size);
     const labelW = addressWidth * font;
     const compact = Math.max(size + 2 * rim, labelW) + 4;
     for (const w of [wings, compact]) {
       if (w > across) continue;
-      const at = pack.place('guest-title', {x: Math.round((W-w)/2), y: Math.round((H-h)/2), w, h});
+      const below = withPad && (across - w)/2 < padWidth + 2*(hud.unit || 1);
+      let scale = fullScale, rise, at;
+      for (; scale >= (below ? 1 : fullScale); scale--) {
+        rise = Math.max(1, Math.round(scale * .83));
+        const h = rise*word.h + scale + gap + size + 2*rim + gap + 9*font;
+        if (h > tall) continue;
+        at = pack.place('guest-title', {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h},
+          {avoid:below ? [footer] : undefined});
+        if (at) break;
+      }
       if (!at) continue;
+      const brandH = rise * word.h + scale;
       const cx = at.x + Math.floor(w/2);
       const qr = { x: cx - Math.floor(size/2), y: at.y + brandH + gap + rim, w: size, h: size };
       // At one pixel per module the address extends past the frame.
       const labelX = cx - Math.round(labelW/2);
       const x = Math.min(qr.x-rim, labelX), right = Math.max(qr.x+size+rim, labelX+labelW);
-      const rect = { x, y: qr.y-rim, w: right-x, h: at.y+h-qr.y+rim };
+      const rect = { x, y: qr.y-rim, w: right-x, h: at.y+at.h-qr.y+rim };
       return { at, cx, qr, rect, rim, pitch, scale, rise, font, wings: w === wings };
     }
   }
-  return null;
+  return withPad ? titleLayout(pack,W,H,cells,hud,address) : null;
 }
 
 function paintCode(W, H, layout, cells, pair) {
@@ -197,16 +208,18 @@ function lights(W, H, layout, frame, bump, still) {
 // The controller lives on the same integer grid as the rest of the HUD.
 export function padLayout(pack, W, H) {
   for (let u=Math.max(1,Math.round(Math.min(W/260,H/148))); u>=1; u--) {
-    const at = pack.reserve('title-pad','br',62*u,38*u);
+    const at = pack.reserve('title-pad','br',padWidth*u,padHeight*u);
     if (at) return {...at,u};
   }
 }
 
-function padMesh(W,H,{x,y,u},buttons,lx,ly,rx,ry,lt,rt) {
+function padMesh(W,H,{x,y,u},buttons,lx,ly,rx,ry,lt,rt,id,colour) {
   return model(({rect}) => {
     let depth = .0005;
     const box = (i,j,w,h,c) => rect(W/2-x-(i+w)*u,H/2-y-(j+h)*u,depth-=.000001,w*u,h*u,c);
     const on = i => buttons & (1<<i);
+    const art = titlePadArt(id);
+    if (art) return drawTitlePad(box, art.sprite, art.ink, colour, on, lx, ly, rx, ry, lt, rt);
     const bright = 0xffef8b, rim = 0xd8dcff, base = 0x373151, slot = 0x130d27;
     const disc = (i,j,r,c) => {
       box(i-r+1,j-r,2*r-1,2*r+1,c);
@@ -250,6 +263,14 @@ function padMesh(W,H,{x,y,u},buttons,lx,ly,rx,ry,lt,rt) {
   });
 }
 
+// The sticks are already calibrated. Keep a light push visible even when
+// rounding three pixels of travel would leave the cap at the centre.
+function stickPixels([x,y]) {
+  const length = Math.hypot(x,y);
+  const scale = length ? Math.max(3, 1/length) : 0;
+  return [Math.round(x*scale), Math.round(y*scale)];
+}
+
 export function makeGuestTitle(W, H, layout, cells, pair, padAt) {
   const code = paintCode(W, H, layout, cells, pair);
   const { qr, cx, wings } = layout;
@@ -265,8 +286,8 @@ export function makeGuestTitle(W, H, layout, cells, pair, padAt) {
     }
     if (input && padAt) {
       const {buttons,LS,RS,LT,RT} = input;
-      const pose = [buttons,...LS.map(v=>Math.round(3*v)),...RS.map(v=>Math.round(3*v)),
-        Math.ceil(LT*11),Math.ceil(RT*11)];
+      const pose = [buttons,...stickPixels(LS),...stickPixels(RS),
+        Math.ceil(LT*11),Math.ceil(RT*11),input.id,input.colour];
       if (!lastPad || pose.some((v,i)=>v!==lastPad[i])) {
         pad = padMesh(W,H,padAt,...pose);
         lastPad = pose;

@@ -8,7 +8,7 @@
 // R3 shares A. L3 dashes on foot, jumps off a skateboard and toggles 2× inside a display.
 // On foot RB enters an aimed display. Elsewhere it toggles tracking. See INPUT.md for other contexts.
 // (Through rax's own address for it, as chunky-font.mjs is: this file then loads with no import map, so a piece outside the rax page reads a pad as rax does. uni does.)
-import { BUTTON, ULTIMATE_2 } from './gamepad.mjs';
+import { BUTTON, ULTIMATE_2, ULTIMATE_2_USB } from './gamepad.mjs';
 export { BUTTON, readGamepads } from './gamepad.mjs';
 const VIEW_DOUBLE_MS = 300;
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
@@ -197,6 +197,9 @@ export function lookCurve([x, y], power = LOOK_CURVE) {
 // smaller than the fixed one a stick starts with, so it answers a light push.
 // (The least deadzone a stick is brought to once its rest is known: three hundredths. Before that, FIRST: enough for a stick that drifts a little, a third of what it was.)
 const REST_FRAMES = 90, REST_REACH = 0.3, REST_STEP = 0.015, DEADZONE_MIN = 0.03, FIRST = [0.1, 0.08];
+// The wired Ultimate 2 already filters its centre on the FF1. Keep just
+// half a percent for noise. The Bluetooth model retains its previous margin.
+const ULTIMATE_2_USB_DEADZONE = 0.005, ULTIMATE_2_BT_DEADZONE = 0.07;
 const newRest = () => ({ cx: 0, cy: 0, px: 0, py: 0, still: 0, noise: 0, known: false });
 export class Controller {
   constructor({ doubleView = false } = {}) {
@@ -230,13 +233,13 @@ export class Controller {
   settle(p) {
     if (!this.rests.has(p.index)) this.rests.set(p.index, [newRest(), newRest()]);
     const rests = this.rests.get(p.index), out = [0, 0, 0, 0];
+    const fixed = ULTIMATE_2_USB.test(p.id) ? ULTIMATE_2_USB_DEADZONE : ULTIMATE_2.test(p.id) ? ULTIMATE_2_BT_DEADZONE : null;
     for (let s = 0; s < 2; s++) {
       const r = rests[s], x = p.axes[2 * s] || 0, y = p.axes[2 * s + 1] || 0;
       // The FF1 Ultimate 2 returns to hardware zero. Learning a held partial push
       // as its resting point makes a released stick steer the other way.
-      if (ULTIMATE_2.test(p.id)) {
-        r.known = true;
-        r.noise = .02;
+      if (fixed !== null) {
+        r.deadzone = fixed;
         out[2 * s] = x;
         out[2 * s + 1] = y;
         continue;
@@ -248,6 +251,7 @@ export class Controller {
         r.cx += (x - r.cx) * 0.05; r.cy += (y - r.cy) * 0.05;
         r.noise = Math.max(r.noise * 0.999, Math.hypot(x - r.cx, y - r.cy));
       }
+      r.deadzone = r.known ? Math.min(FIRST[s], DEADZONE_MIN + r.noise * 2) : FIRST[s];
       out[2 * s] = x - r.cx; out[2 * s + 1] = y - r.cy;
     }
     return out;
@@ -262,12 +266,16 @@ export class Controller {
     for (const key of this.known.keys()) if (!present.some((p) => p.index === key)) { this.known.delete(key); this.shifts.delete(key); }
     const layouts = new Map();
     const pads = present.map((p) => {
-      if (!this.known.has(p.index)) this.known.set(p.index, { rest: Array.from(p.axes), sticks: false, dpad: false, said: null });
+      if (!this.known.has(p.index) || this.known.get(p.index).id !== p.id) {
+        this.known.set(p.index, { id:p.id, rest:Array.from(p.axes), sticks:false, dpad:false, said:null });
+        this.rests.delete(p.index);
+        this.shifts.delete(p.index);
+      }
       const k = this.known.get(p.index);
       // A stick stirs through the middle of its travel; a d-pad that comes as an axis only ever jumps to the end of it.
       if (p.axes.slice(0, 4).some((a, i) => { const d = Math.abs(a - (k.rest[i] || 0)); return d > 0.02 && d < 0.9 && Math.abs(a) < 0.9; })) k.sticks = true;
       const dpad = [12, 13, 14, 15].some((i) => down(p.buttons[i])) || p.axes.slice(0, 2).some((a) => Math.abs(a) > 0.9);
-      if (dpad && !k.sticks && !(p.axes.length >= 4 && (/xbox|x-box/i.test(p.id) || ULTIMATE_2.test(p.id)))) k.dpad = true;
+      if (dpad && !k.sticks && !(p.axes.length >= 4 && (/xbox|x-box/i.test(p.id) || ULTIMATE_2.test(p.id) || ULTIMATE_2_USB.test(p.id)))) k.dpad = true;
       const named = padLayout(p.id);
       // (A stickless pad that does not give its name: six face buttons as the M30 has them, unless it says it is Sony's or Nintendo's, which have four. One that says only "Wireless Controller", as Sony's do, and has no sticks is the M30 over Bluetooth.)
       const layout = named !== 'standard' ? named : k.dpad && !k.sticks ? (/^wireless controller/i.test(p.id) ? 'm30bt' : FOUR_FACED.test(p.id) ? 'dpad' : 'm30') : 'standard';
@@ -283,8 +291,22 @@ export class Controller {
     });
     if (pads.length && ![...layouts.values()].includes(this.layout)) this.layout = layouts.get(pads[0].index);
     for (const key of this.rests.keys()) if (!pads.some((p) => p.index === key)) this.rests.delete(key);
-    const centred = new Map(pads.map((p) => [p, this.settle(p)]));
-    const ax = (p, i) => centred.get(p)[i];
+    // Compare each stick after its own calibration. A second pad resting
+    // off-centre must neither steer nor widen the other pad's dead zone.
+    const sticks = [];
+    for (const p of pads) {
+      const axes = this.settle(p);
+      if (!focused) continue;
+      const rests = this.rests.get(p.index);
+      for (let s = 0; s < 2; s++) {
+        const {deadzone} = rests[s];
+        const v = stick(axes[2*s], axes[2*s+1], deadzone, OUTER);
+        if (!sticks[s] || Math.hypot(...v) > Math.hypot(...sticks[s])) {
+          sticks[s] = v;
+          this.deadzones[s] = deadzone;
+        }
+      }
+    }
     const pad = pads.length
       ? {
           id: pads.map((p) => p.id).join(' + '),
@@ -293,11 +315,6 @@ export class Controller {
             pressed: pads.some((p) => p.buttons[i]?.pressed || (p.buttons[i]?.value || 0) > 0.5),
             value: Math.max(...pads.map((p) => p.buttons[i]?.value || 0)),
           })),
-          axes: Array.from({ length: 4 }, (_, i) => {
-            const pair = i < 2 ? [0, 1] : [2, 3];
-            const best = pads.reduce((a, p) => (Math.hypot(ax(p, pair[0]), ax(p, pair[1])) > Math.hypot(ax(a, pair[0]), ax(a, pair[1])) ? p : a), pads[0]);
-            return ax(best, i);
-          }),
         }
       : null;
     const result = neutralPad();
@@ -377,14 +394,7 @@ export class Controller {
       if (edge(BUTTON.VIEW)) this.viewDownAt = now;
     }
     if (focused) {
-      // Each stick's deadzone: the widest any connected pad still needs.
-      this.deadzones = FIRST.map((fixed, s) =>
-        Math.max(...pads.map((p) => {
-          const r = this.rests.get(p.index)?.[s];
-          return r?.known ? Math.min(fixed, Math.max(DEADZONE_MIN, r.noise * 2 + 0.03)) : fixed;
-        })));
-      const reach = stick(pad.axes[0], pad.axes[1], this.deadzones[0], OUTER), far = Math.hypot(reach[0], reach[1]),
-        right = stick(pad.axes[2], pad.axes[3], this.deadzones[1], OUTER);
+      const [reach, right] = sticks, far = Math.hypot(...reach);
       result.zoomClick = edge(10) && !this.sticksChord;
       result.zoomHeld = !!buttons[10] && !this.sticksChord && !changed && this.focused;
       result.zoomRelease = !buttons[10] && this.previous[10] && !this.sticksChord && !changed && this.focused;

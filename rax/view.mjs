@@ -9852,7 +9852,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const scan = steamMode === 'scan';
           const card = scan ? steamCard : pair;
           const cells = scan ? joinCode(card.url, ErrorCorrectLevel.L) : matrix;
-          const layout = titleLayout(hudPack, W, H, cells, hud, card.address);
+          const layout = titleLayout(hudPack, W, H, cells, hud, card.address, !!titleInput);
           if (layout) {
             if (!scan) pairAt = { rect: layout.rect };
             if (stats || inspectHud) hudParts.push({id:scan?'steam-qr':'pair', parent:'guest-title', ...layout.qr});

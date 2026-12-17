@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createPack, joinCode } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
 import { GooPass } from '../goo.mjs';
-import { titleLayout, makeGuestTitle, padLayout } from '../guest-title.mjs';
+import { drawTitlePad, titlePadArt } from '../title-pad.mjs';
+import { titleLayout, makeGuestTitle, padLayout, steamControl } from '../guest-title.mjs';
 
 const pair = { url: 'https://rax.ac/pair#preview', address: '9411' };
 const cells = joinCode(pair.url, ErrorCorrectLevel.L);
@@ -40,6 +41,32 @@ test('a narrow view keeps the QR pitch and drops the two volumes', () => {
   const layers = [];
   makeGuestTitle(240,410,layout,cells,pair)({overlay: mesh => layers.push(mesh)}, 0);
   assert.equal(layers.length,2);
+});
+
+test('the FF1 title fits each player’s pad and Steam link without shrinking the pairing code', () => {
+  const tv = { safeX:12, safeY:12, unit:1 };
+  for (const [w,h] of [[640,360],[320,360],[320,180]]) {
+    const setup = () => {
+      const pack = createPack(w,h,tv);
+      pack.claim('status',{x:w-201,y:12,w:190,h:12});
+      return pack;
+    };
+    const normal = titleLayout(setup(),w,h,cells,tv,pair.address);
+    const pack = setup();
+    const layout = titleLayout(pack,w,h,cells,tv,pair.address,true);
+    assert.equal(layout.pitch,normal.pitch);
+    assert.ok(Math.abs(layout.qr.x+layout.qr.w/2-w/2)<=1);
+    if (w < h) assert.ok(layout.scale < normal.scale);
+    else assert.deepEqual(layout,normal);
+    assert.ok(padLayout(pack,w,h));
+    assert.ok(steamControl(pack,w,h,'title',2));
+    assert.deepEqual(pack.overlaps(),[]);
+  }
+  // When even the smallest pad cannot fit, the code still takes priority.
+  const tiny = createPack(160,120,tv);
+  assert.ok(titleLayout(tiny,160,120,cells,tv,pair.address,true));
+  assert.equal(padLayout(tiny,160,120),undefined);
+  assert.deepEqual(tiny.taken.map(r=>r.id),['guest-title']);
 });
 
 test('title motion changes the KidLisp fields and lights, leaving every QR and address vertex fixed', () => {
@@ -112,9 +139,68 @@ test('each controller input lights its own pixels without moving the code', () =
     assert.notDeepEqual(pressed.lights,idle.lights);
     assert.equal(pressed.code,idle.code);
   }
+  for (const input of [{LS:[.006,0]}, {RS:[0,-.006]}])
+    assert.notDeepEqual(render(input).pad,idle.pad,'light stick input moves a pixel immediately');
   for (const input of [{LS:[1,-1]},{RS:[-1,1]},{buttons:1<<12}]) {
     assert.notDeepEqual(render(input).fields,idle.fields);
     assert.deepEqual(render(input,true).fields,idle.fields);
   }
   assert.notDeepEqual(render({RT:.3}).pad,render({RT:.8}).pad);
+});
+
+const usb = '8BitDo 8BitDo Ultimate 2 Wireless Controller for PC (STANDARD GAMEPAD Vendor: 2dc8 Product: 310b)';
+const xbox = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
+
+test('title art follows the connected model, including both FF1 Ultimate 2 transports', () => {
+  for (const id of [usb, '2dc8-310b-Controller', '8BitDo Ultimate 2 Wireless (Vendor: 0000 Product: 0000)',
+    'Wireless (Vendor: 2dc8 Product: 6012)']) assert.equal(titlePadArt(id)?.sprite, 'ultimate2');
+  for (const id of [xbox,'Xbox One','045e-0b12-Controller','Microsoft X-Box 360 pad'])
+    assert.equal(titlePadArt(id)?.sprite, 'xbox');
+  for (const id of ['8BitDo Ultimate 2C','8BitDo Ultimate 2C XInput','8BitDo M30','DualSense','Gamepad'])
+    assert.equal(titlePadArt(id)?.sprite, undefined);
+});
+
+test('every control changes visible pixels inside the title slot on both controllers', () => {
+  for (const id of [usb,xbox]) {
+    const {sprite,ink} = titlePadArt(id);
+    const render = (button=-1, axes=[0,0,0,0], lt=0, rt=0, colour) => {
+      const pixels = new Uint32Array(62*38);
+      function box(x,y,w,h,c) {
+        assert.ok(x>=0 && y>=0 && w>0 && h>0 && x+w<=62 && y+h<=38);
+        for(let j=y;j<y+h;j++) pixels.fill(c,j*62+x,j*62+x+w);
+      }
+      drawTitlePad(box,sprite,ink,colour,i=>i===button,...axes,lt,rt);
+      return pixels;
+    };
+    const rest = render();
+    assert.ok(rest.includes(id===usb ? 0x2bb4cc : 0x89ff69));
+    for (const key of ['A','B','X','Y']) assert.ok(rest.includes(ink[key]));
+    for (let i=0; i<18; i++)
+      assert.notDeepEqual(render(i,undefined,i===6?11:0,i===7?11:0),rest,sprite+' button '+i);
+    for (const axes of [[3,-3,0,0],[-3,3,0,0],[0,0,3,3],[0,0,-3,-3]])
+      assert.notDeepEqual(render(-1,axes),rest);
+    assert.notDeepEqual(render(-1,undefined,3,7),render(-1,undefined,7,3));
+    assert.ok(render(-1,undefined,0,0,0x1f6fe0).includes(0x1f6fe0));
+  }
+});
+
+test('a hot swap and a recolour redraw the title pad alone, even at rest', () => {
+  const pack = createPack(640,360,hud);
+  const layout = titleLayout(pack,640,360,cells,hud);
+  const draw = makeGuestTitle(640,360,layout,cells,pair,padLayout(pack,640,360));
+  const goo = new GooPass(null,null,null,{});
+  const frame = (id,colour) => {
+    goo.begin();
+    const meshes = [];
+    draw({scene:{goo},overlay:m=>meshes.push(m)},0,false,
+      {id,colour,buttons:0,LS:[0,0],RS:[0,0],LT:0,RT:0});
+    return meshes;
+  };
+  const [first,lights,code] = frame(usb);
+  assert.equal(frame(usb)[0],first);
+  const next = frame(xbox);
+  assert.notDeepEqual(next[0],first);
+  assert.notDeepEqual(frame(xbox,0x1f6fe0)[0],next[0]);
+  assert.equal(next[1],lights);
+  assert.equal(next[2],code);
 });

@@ -1,5 +1,8 @@
 export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, START: 9, L3: 10, R3: 11, DUP: 12, DDOWN: 13, DLEFT: 14, DRIGHT: 15, HOME: 16 };
 
+// The FF1 sees the wired 8BitDo Ultimate 2 as a standard pad with four axes.
+export const ULTIMATE_2_USB = /\b2dc8(?:\s+product:\s*|[-:])310b\b/i;
+
 // 🎮 An 8BitDo Ultimate 2 over Bluetooth on Linux (the FF1) has no standard
 // mapping. Linux can also report this device with zero vendor and product IDs.
 // Both report 24 raw buttons and 8 axes, its triggers and d-pad among the axes.

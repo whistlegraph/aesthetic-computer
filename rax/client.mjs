@@ -7386,7 +7386,10 @@ function step(now, xr) {
   const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
   const pressed = padFocused ? padButtons & ~lastPadButtons : 0;
   const analog = gamepad.analog;
-  const titleInput = titlePad && analog ? { ...analog, buttons:padButtons, bump:0 } : null;
+  const titleInput = titlePad && analog ? {
+    ...analog, buttons:padButtons, bump:0, id:controller.id,
+    colour:padColour({ id:controller.id, index:Number(controller.index) }),
+  } : null;
   const gardenActive = !titlePad && dock?.face === gardenPanel;
   let cartridgePad = null;
   if (titlePad) {

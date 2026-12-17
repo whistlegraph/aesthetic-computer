@@ -217,3 +217,51 @@ test('FF1 releases to zero even after a partial stick push held past calibration
     assert.ok(c.sample([p]).fwd === 0);
   }
 });
+
+const wiredUltimate = () => ({
+  id: '8BitDo 8BitDo Ultimate 2 Wireless Controller for PC (STANDARD GAMEPAD Vendor: 2dc8 Product: 310b)',
+  index: 0, connected: true, mapping: 'standard', axes: [0,0,0,0],
+  buttons: Array.from({length:17}, () => ({pressed:false,value:0})),
+});
+
+test('FF1 USB Ultimate 2 keeps both sticks responsive from the first poll through a long hold', () => {
+  const p = wiredUltimate(), c = new Controller();
+  const poll = () => c.sample(readGamepads({getGamepads:()=>[p]}));
+  p.buttons[12].pressed = true;
+  p.axes = [.006,0,0,-.006];
+  const first = poll();
+  assert.equal(c.layout, 'standard', 'a d-pad press first still leaves two real sticks');
+  assert.deepEqual(c.deadzones, [.005,.005]);
+  assert.ok(first.right > 0 && first.lookY < 0);
+  p.buttons[12].pressed = false;
+  p.axes = [.003,.004,-.004,.003];
+  assert.deepEqual(poll().analog, {LS:[0,0],RS:[0,0],LT:0,RT:0});
+  p.axes = [.04,-.03,-.03,.04];
+  const held = poll().analog;
+  assert.ok(held.LS[0] > 0 && held.RS[0] < 0);
+  assert.ok(Math.abs(held.LS[1] / held.LS[0] + .75) < 1e-9);
+  for (let i = 0; i < 240; i++) poll();
+  assert.deepEqual(poll().analog, held);
+  p.axes.fill(0);
+  const released = poll();
+  assert.deepEqual(released.analog, {LS:[0,0],RS:[0,0],LT:0,RT:0});
+  assert.ok(!released.fwd && !released.right && !released.lookX && !released.lookY);
+  c.sample([]);
+  p.axes = [0,-1,1,0];
+  assert.deepEqual(poll().analog, {LS:[0,-1],RS:[1,0],LT:0,RT:0});
+});
+
+test('an idle second pad cannot swallow a gentle USB input or inherit its small dead zone', () => {
+  const c = new Controller(), p = wiredUltimate();
+  const xbox = {...wiredUltimate(), id:'Xbox Wireless Controller', index:1, axes:[.07,0,0,.06]};
+  p.axes = [0,-.02,.02,0];
+  for (const pads of [[p,xbox], [xbox,p]]) {
+    const {analog} = c.sample(pads);
+    assert.ok(analog.LS[1] < 0 && analog.RS[0] > 0);
+    assert.ok(!analog.LS[0] && !analog.RS[1]);
+    assert.deepEqual(c.deadzones,[.005,.005]);
+  }
+  xbox.index = 0;
+  assert.deepEqual(c.sample([xbox]).analog, {LS:[0,0],RS:[0,0],LT:0,RT:0});
+  assert.deepEqual(c.deadzones,[.1,.08]);
+});
