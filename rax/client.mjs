@@ -3485,7 +3485,7 @@ function connect(adopt = null) {
   predictionTick = -1;
   wire.reset();
   let ballClock = new BallClock();
-  const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !secondPlayer);
+  const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
   function receiveBalls(data) {
     const now = performance.now(), sim = simulationTime(now);
     const at = ballClock.sample(data.tick, sim);
@@ -9234,7 +9234,7 @@ function step(now, xr) {
         dingPending = false;
         speakAfter = sfx.audio.currentTime + .32;
       }
-      if (announcement && !updateVoice && !voxLine && !micVox && !xr && !crew &&
+      if (announcement && !updateVoice && !sfx.scheduledSpeech.size && !voxLine && !micVox && !xr && !crew &&
           sfx.audio.currentTime >= speakAfter && announcement(sfx)) {
         release.spoken();
         announcement = null;

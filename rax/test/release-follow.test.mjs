@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ReleaseFollower, releaseLine, releaseLines, releaseSpeech } from '../release-follow.mjs';
-import { releaseRecord } from '../release-record.mjs';
+import { installedRelease, releaseRecord } from '../release-record.mjs';
 import { vowelSpan } from '../release-voice.mjs';
 
 test('sing only a sustained vowel, preserving consonants and later syllables', () => {
@@ -61,6 +61,20 @@ test('the announcer recognizes Rax games and the site name while still rejecting
     'Now you can prepare Prompt before Escape and use the Rax login.');
   for (const message of ['XObby: jump', 'Raxball: visit https://rax.ac', 'Obby: see rax.ac/secret',
     'Rax: try x.rax.ac', 'Rax: use other.com', 'Rax: use rax.ac?from=home']) assert.equal(say(message), '');
+});
+
+test('a full deploy of the same revision keeps both spoken changes in either finish order', () => {
+  const sha = 'b'.repeat(40), other = 'a'.repeat(40);
+  const changes = ['Rax: play Butterfly Cosplayer on twenty stones', "Rax: follow Jeffrey's words as he sings updates"];
+  const record = [sha,'2026-12-17','AC',changes[0],...changes].join('\n');
+  for (const newer of [true, false]) {
+    const release = installedRelease(sha,record,newer);
+    assert.deepEqual(release.changes,changes);
+    assert.equal(releaseSpeech(release),"Now you can play Butterfly Cosplayer on twenty stones and follow Jeffrey's words as he sings updates.");
+  }
+  assert.equal(installedRelease(other,record,true).sha,sha);
+  assert.deepEqual(installedRelease(other,record,false),{sha:other});
+  assert.deepEqual(installedRelease(other,'',true),{sha:other});
 });
 
 test('the deployment record adds only public Rax changes since the installed release', () => {

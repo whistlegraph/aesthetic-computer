@@ -74,6 +74,7 @@ import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds
 import { ASKS } from './ask-word.mjs';
 import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
 import { releaseSpeech } from './release-follow.mjs';
+import { installedRelease } from './release-record.mjs';
 import { voiceLine, voiceRequested, VOICED, releaseRecording } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
 import { gibTKey, issueGibT, phoneProof } from './gib-t-ticket.mjs';
@@ -90,14 +91,20 @@ const { WebSocketServer, WebSocket } = createRequire(
 async function servedPage() {
   const full = resolve(here, '../system/public/.commit-ref'), pages = resolve(here, '.served');
   const [site, rax, { build, stamps, live }] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null), readBuild()]);
-  const revision = site ? (await readFile(full, 'utf8').catch(() => 'local')).trim() : 'local';
-  const record = rax && (!site || rax.mtimeMs > site.mtimeMs) ? await readFile(pages, 'utf8').catch(() => revision) : revision;
-  const [sha, date, author, message, ...changes] = record.trim().split('\n');
+  const [ref, record] = await Promise.all([
+    site ? readFile(full, 'utf8').catch(() => 'local') : 'local',
+    rax ? readFile(pages, 'utf8').catch(() => '') : '',
+  ]);
+  const revision = ref.trim();
+  const release = installedRelease(revision, record, !site || rax?.mtimeMs > site.mtimeMs);
+  const { sha } = release;
   const version = /^[a-f0-9]{7,40}$/i.test(sha) ? sha.slice(0, 10) : 'local';
-  return { revision, version, build, stamps, live, sha, date, author, message, changes };
+  return { revision, version, build, stamps, live, ...release };
 }
-function servedCommit({ sha, date, author, message, changes }) {
-  return message ? { hash: sha.slice(0, 7), date, author, message, changes } : commitInfo(here, sha);
+async function servedCommit({ sha, date, author, message, changes }) {
+  if (message) return { hash: sha.slice(0, 7), date, author, message, changes };
+  const commit = await commitInfo(here, sha);
+  return changes?.length ? { ...commit, changes } : commit;
 }
 const assets = new Map([
   ['/', ['index.html', 'text/html']],

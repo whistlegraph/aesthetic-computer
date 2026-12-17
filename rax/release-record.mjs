@@ -1,5 +1,14 @@
 import { releaseSubject } from './release-follow.mjs';
 
+// A full site deploy can finish just after the Rax release for the same
+// commit. Its marker has only the hash, so retain the matching Rax notes.
+// A different, newer site revision must supersede the standalone record.
+export function installedRelease(revision, record, raxNewer) {
+  const [sha, date, author, message, ...changes] = record.trim().split('\n');
+  if (raxNewer && /^[a-f0-9]{7,40}$/i.test(sha)) return { sha, date, author, message, changes };
+  return sha === revision && changes.length ? { sha, changes } : { sha: revision };
+}
+
 // The first four lines are the existing .served format. Attach only short
 // public Rax changes from this deployment, never a full repository log.
 export function releaseRecord(git, previous, sha) {

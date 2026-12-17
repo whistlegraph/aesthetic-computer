@@ -68,6 +68,24 @@ test('spoken chat doubles the pixel scale and keeps episode dialogue unchanged',
   }
 });
 
+test('an update keeps the song title together and preserves global word colors across phrases', () => {
+  const text = 'Now you can play Butterfly Cosplayer on twenty stones.';
+  for (const [width,height] of [[480,270],[390,844],[240,360]]) {
+    const inksAt = said => {
+      const inks = new Set();
+      episodeInk(width,height,{ text, said, release:true },(x,y,w,h,color) => {
+        assert.ok(x >= 0 && x+w <= width && y >= 0 && y+h <= height);
+        inks.add(color);
+      });
+      assert.ok(inks.has(0xfffdf4));
+      return inks;
+    };
+    assert.ok(inksAt(4).has(0x8d8798), 'Cosplayer is visible while Butterfly is sung');
+    assert.ok(inksAt(5).has(0xc9a7ff), 'Butterfly keeps its fifth-word ink');
+    assert.ok(inksAt(8).has(0xff9a76), 'on twenty stones stays together');
+  }
+});
+
 test('long live captions stay on one line and follow the active word', () => {
   const words = Array(18).fill('hello');
   for (const [width, height] of [[320, 180], [390, 800], [1280, 720], [1080, 1920]]) {

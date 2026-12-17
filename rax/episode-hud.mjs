@@ -97,6 +97,16 @@ const shade = (c, k) => (Math.round((c >> 16 & 255) * k) << 16) | (Math.round((c
 // top of the line and bit zero is the left edge. Episode art keeps its font.
 const speechGlyphs = Object.fromEntries(Object.entries(glyphRows).map(([ch, rows]) =>
   [ch, [6, 10, 0, -2, 6, rows]]));
+
+// When a release wraps, give a name like Butterfly Cosplayer its own
+// phrase and carry short connecting words over to the following phrase.
+function releaseBreak(words, first, end) {
+  if (end > first+1 && /^[A-Z]/.test(words[end-1]) && /^[A-Z]/.test(words[end])) return end-1;
+  for (let i=end; i>first+1; i--)
+    if (/^(and|as|on|at|in|for|from|into|to|with|while|when|after|before|by)$/i.test(words[i])) return i;
+  return end;
+}
+
 export function episodeInk(width, height, graphics, rect) {
   if (graphics?.stamp) stampInk(width, height, graphics.stamp, rect);
   if (!graphics?.text) return;
@@ -115,14 +125,17 @@ export function episodeInk(width, height, graphics, rect) {
   if (sung) {
     const space = measure(' ');
     let span = 0, end = 0;
-    for (; end < words.length; end++) {
+    while (end < words.length) {
       const advance = measure(words[end]);
       if (span && (span + space + advance) * unit > maxWidth) {
+        if (graphics.release) end = releaseBreak(words,firstWord,end);
         if (end > graphics.said) break;
         firstWord = end;
         span = 0;
+        continue;
       }
       span += (span ? space : 0) + advance;
+      end++;
     }
     lines[0] = words.slice(firstWord, end).join(' ');
   } else if (words.length > 1 && measure(graphics.text) * unit > maxWidth) {
