@@ -1,7 +1,7 @@
 // One world-space pixel grid for every pigment on the round roof. Tiles are
 // allocated on first contact. Source-over keeps the order of overlapping marks.
 import { WALK } from './bowl-walk.mjs';
-import { BOWL_COURT, bowlHeight, bowlRings } from './skate-bowl.mjs';
+import { BOWL_COURT, bowlHeight, bowlRings, sprayWidth } from './skate-bowl.mjs';
 
 export const PAINT_SIZE = 1024,
   PAINT_TILE = 32,
@@ -95,8 +95,8 @@ function decode(text) {
   return pos === pixels && at === raw.length ? out : null;
 }
 
-export const sprayRadius = (distance,pressure=1) =>
-  (.082+.056*distance+.045*Math.max(0,distance-3))*(.65+.35*pressure);
+export const sprayRadius = (distance,pressure=1,size=0) => Math.min(1.45,
+  (.082+.056*distance+.045*Math.max(0,distance-3))*(.65+.35*pressure)*sprayWidth(size));
 
 // Use the first contact as the anchor so a slow sweep can't build a run.
 // Both the local preview and the room measure elapsed seconds, not frame count.
@@ -247,16 +247,23 @@ export class BowlPaint {
     const end = frame ? extraRun(Math.hypot(to.x, to.z)) - frame.base : 0;
     const nx = frame?.nx ?? 0, nz = frame?.nz ?? 0;
     const vx = dx + nx * (end - start), vz = dz + nz * (end - start);
-    const span2 = vx * vx + vz * vz;
+    // In the fan's short direction a dot is three times narrower. Measure
+    // the projection in that same space to keep diagonal passes seamless.
+    const fan = stroke?.[0] === 'spray' && Number.isFinite(to.angle);
+    const sx=fan ? -Math.sin(to.angle) : 0, sz=fan ? Math.cos(to.angle) : 0;
+    const short=vx*sx+vz*sz;
+    const span2 = vx * vx + vz * vz + 8*short*short;
     for (let n = 0; n < sections; n++) {
       const t = (n + 0.5) / sections,
         x = from.x + dx * t,
         z = from.z + dz * t;
       this.brush(x, z, radius + length / (2 * sections) + 0.02, (u, v, s, h) => {
         const px = s + t * dx - nx * start, pz = h + t * dz - nz * start;
-        const along = span2 ? Math.max(0, Math.min(1, (px * vx + pz * vz) / span2)) : 0;
+        const across=px*sx+pz*sz;
+        const along = span2 ? Math.max(0, Math.min(1, (px * vx + pz * vz+8*across*short) / span2)) : 0;
         if (Math.min(sections - 1, Math.floor(along * sections)) !== n) return;
-        const d = Math.hypot(px - along * vx, pz - along * vz);
+        const d = fan ? Math.sqrt((px-along*vx)**2+(pz-along*vz)**2+8*(across-along*short)**2) :
+          Math.hypot(px - along * vx, pz - along * vz);
         if (d <= radius + .015) return opacity(u,v,d,along);
       }, (u,v,amount) => this.pixel(u,v,color,amount,mode), frame, !this.square && stroke?.[0] === 'spray');
     }
@@ -296,7 +303,7 @@ export class BowlPaint {
   spray(from, to, color, seed, distance, run) {
     // A close pass lays a solid line. Pull away for a diffuse fan of droplets.
     const pressure = to.pressure ?? 1;
-    const radius = sprayRadius(distance,pressure);
+    const radius = sprayRadius(distance,pressure,to.size);
     const density = 1/(1+.25*Math.max(0,distance-3));
     // Finish with the main stroke so the room replicates both in one revision.
     if (run) this.drip(run,color);
@@ -500,8 +507,8 @@ export class LocalBowlPaint extends BowlPaint {
   preview(at, point, color, seed, distance, seq) {
     const last = this.last;
     const gap = last ? Math.hypot(last.x-point.x,last.y-point.y,last.z-point.z) : Infinity;
-    if (gap < .035 && at-this.lastAt < 60) return;
-    const join=gap<1.5 && at-this.lastAt<1000;
+    const join=gap<1.5 && at-this.lastAt<1000 && last.size===point.size && last.fan===point.fan;
+    if (join && gap < .035 && at-this.lastAt < 60) return;
     this.last = point;
     this.lastAt = at;
     this.lastSeq = seq;

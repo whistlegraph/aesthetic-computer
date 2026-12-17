@@ -11,7 +11,8 @@ import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { cameraLenses, sprayEye } from './flyover.mjs';
 import { wetSpray, PAINT_HALF, PAINT_SIZE, PAINT_TILE, keyOf } from './bowl-paint.mjs';
-import { washNozzle } from './skate-bowl.mjs';
+import { washNozzle, sprayShape } from './skate-bowl.mjs';
+import { sprayFlight } from './spray-flight.mjs';
 
 // Use ordinary tile edits so peers receive the exact displaced pigment, even
 // when they have not loaded the source tile yet.
@@ -181,6 +182,7 @@ function bikeRow(b, tick) {
 export class Match {
   constructor() {
     this.tick = 0;
+    this.paintFlights = [];
     this.objects = [];
     this.adds = []; this.addsNow = []; // 🧱 (and boxes put in: cuts.mjs addBox)
     this.cuts = []; this.cutsNow = []; this.cutSeq = 0; // ✂️ (boxes of the room taken out while it runs: cuts.mjs)
@@ -415,7 +417,8 @@ export class Match {
       if (tool !== 'spraypaint') return null;
       // Allow a little movement since the input was sampled, then enforce reach.
       if (Math.hypot(at.x-p.x,at.y-p.y,at.z-p.z)>reach+.25) return null;
-      return airSprayPoint(p,at,this.half,[...this.walls,...objectBoxes(this.objects,this.tick/HZ)]);
+      const tip=airSprayPoint(p,at,this.half,[...this.walls,...objectBoxes(this.objects,this.tick/HZ)]);
+      return tip && sprayShape(p,tip,at);
     }
     const x = Math.round(at.x * 100) / 100, z = Math.round(at.z * 100) / 100;
     const board=this.stageScheme === 'flying-heads' ? paintPlatformAt(this.walls,x,z,at.y,.18) : null;
@@ -431,7 +434,8 @@ export class Match {
     const before = distance-.03;
     const boxes = [...this.walls, ...objectBoxes(this.objects,this.tick/HZ)];
     if (boxes.some(b => !b.slab && rayBox(p,dir,b,before) < before)) return null;
-    return {x,y,z,...(at.pressure != null ? {pressure:at.pressure} : {}),...(board ? {platform:board.wavePlatform} : {})};
+    const contact={x,y,z,...(at.pressure != null ? {pressure:at.pressure} : {}),...(board ? {platform:board.wavePlatform} : {})};
+    return tool==='spraypaint' ? sprayShape(p,contact,at) : contact;
   }
   spray(can, p, point, seq = this.tick, washing = false) {
     if (!point || point.platform) { delete can.sprayTip; return; }
@@ -451,10 +455,26 @@ export class Match {
     const gap = last ? Math.hypot(last.x-point.x,last.y-point.y,last.z-point.z) : Infinity;
     // A release clears the tip immediately. Keep nearby samples joined
     // through a slow frame, but break after a stall or handoff.
-    const join = gap < 1.5 && !!last.washing === !!nozzle && last.air === point.air && can.painter === p.seat && this.tick-can.tipAt < HZ;
+    const join = gap < 1.5 && last.size===point.size && last.fan===point.fan && !!last.washing === !!nozzle && last.air === point.air && can.painter === p.seat && this.tick-can.tipAt < HZ;
     can.tipAt = this.tick;
     if (join && gap < .035 && this.tick-can.paintAt < HZ/18) return;
     const range = Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z);
+    if (point.air && !hit && !nozzle) {
+      // At most fifteen launches per can per second, even if a packet
+      // brings several commands. Released paint outlives the trigger.
+      if (this.tick-can.arcAt < 4) return;
+      can.arcAt=this.tick;
+      const arc=sprayFlight(p,point,this.half,[...this.walls,...objectBoxes(this.objects,this.tick/HZ)],this.walkway ? WALK : null);
+      if (arc) {
+        point={...point,arc};
+        if (arc.paint) {
+          const {x,y,z,seconds}=arc;
+          this.paintFlights.push({tick:this.tick+Math.max(1,Math.ceil(seconds*HZ)),ink,seed:seq+p.seat,
+            point:sprayShape(p,{x,y,z,pressure:(point.pressure ?? 1)*.65},point),
+            distance:arc.distance});
+        }
+      }
+    }
     if (!point.air && nozzle) washPaint(this.bowlPaint,p,point,nozzle);
     else if (!point.air) this.bowlPaint.spray(join ? last : null,point,ink,this.tick+p.seat,range,
       wetSpray(can,point,this.tick/HZ,join));
@@ -549,6 +569,7 @@ export class Match {
   }
 
   cleanBowl({ wave = false } = {}) {
+    this.paintFlights.length=0;
     if (wave) this.bowlPaint.weather();
     else this.bowlPaint.clear();
     for (const it of this.items.values()) delete it.sprayTip;
@@ -2478,6 +2499,14 @@ export class Match {
     if (this.cuts.length && cutsDone(this.cuts, this.tick).length !== this.cutsNow.length) this.cutsNow = cutsDone(this.cuts, this.tick);
     if (this.adds.length && cutsDone(this.adds, this.tick).length !== this.addsNow.length) this.addsNow = cutsDone(this.adds, this.tick);
     this.tick++;
+    if (this.paintFlights.length) {
+      let keep=0;
+      for (const drop of this.paintFlights) {
+        if (drop.tick>this.tick) this.paintFlights[keep++]=drop;
+        else this.bowlPaint?.spray(null,drop.point,drop.ink,drop.seed,drop.distance);
+      }
+      this.paintFlights.length=keep;
+    }
     if (this.obby && this.tick >= this.obby.until) this.obby = null;
     if (this.flower) {
       if (this.flowerWaiting.size) this.lendFlowerGuns();

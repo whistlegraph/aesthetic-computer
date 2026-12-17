@@ -128,6 +128,26 @@ export function bowlRay(o, d, max, half) {
 export const BOWL_CHALK_REACH = 4.5;
 export const SPRAY_REACH = 10;
 export const SPRAY_INK = 0xff167d;
+// The wire carries just the two notches on the cap. Aim, footprint and
+// flight are reconstructed from the validated contact on each side.
+const sprayWidths=[.45,.7,1,1.35,1.7];
+export const sprayWidth = size => sprayWidths[size+2] ?? 1;
+export const fanTurn = fan => (fan-1)*Math.PI/4;
+export function spraySettings({size,fan}) {
+  return {
+    ...(Number.isInteger(size) && size && Math.abs(size)<=2 ? {size} : {}),
+    ...(Number.isInteger(fan) && fan>=1 && fan<=4 ? {fan} : {}),
+  };
+}
+export function sprayShape(origin, point, settings) {
+  const cap=spraySettings(settings);
+  if (cap.fan) {
+    const x=point.x-origin.x, z=point.z-origin.z;
+    const yaw=Math.hypot(x,z)<.01 ? (origin.yaw||0)*Math.PI/180 : Math.atan2(x,z);
+    cap.angle=-yaw-fanTurn(cap.fan);
+  }
+  return {...point,...cap};
+}
 // Each wave brings one of each nozzle. The can keeps its nozzle when dropped.
 const washNozzles = [
   {name:'acid', ink:0xbaff38, radius:.18, push:0},

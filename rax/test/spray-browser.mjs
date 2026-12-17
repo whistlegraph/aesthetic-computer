@@ -8,11 +8,16 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
 import {STAGE,PROTOCOL} from '../world.mjs';
-import {SEA_PERIOD,WASH_AT} from '../bowl-ship.mjs';
+import {SEA_PERIOD,WASH_AT,tide} from '../bowl-ship.mjs';
 import {WebSocket} from 'ws';
 
 const stateDir=await mkdtemp(join(tmpdir(),'rax-spray-'));
 process.env.RAX_BOWL_WRIST='attached';
+// The client uses the room's welcome and ping timestamps for its mirror.
+// Start this standalone test in a full bowl, even between real waves.
+const realNow=Date.now;
+const offset=(23-tide(realNow()/1000).age)*1000;
+Date.now=()=>realNow()+offset;
 const app=createRaxServer({stateDir,guests:true,listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 let browser;
@@ -28,10 +33,8 @@ try {
   const errors=[];
   page.on('pageerror',e=>{ errors.push(e.message); console.error(e.stack?.slice(0,330)); });
   const free = process.env.RAX_FREE === '1';
-  await page.addInitScript(free=>{
-    window.acTOKEN='tester';
-    if (free) Object.defineProperty(navigator,'webdriver',{get:()=>false});
-  },free);
+  await page.addInitScript(()=>{ window.acTOKEN='tester'; });
+  await page.route('https://aesthetic.computer/api/clock',route=>route.abort());
   const legacy=[];
   page.on('websocket',ws=>ws.on('framesent',({payload})=>{
     if(typeof payload==='string' && payload.includes('"type":"paint"')) legacy.push(payload);
@@ -117,7 +120,7 @@ try {
   const spray=match.bowlPaint.spray.bind(match.bowlPaint);
   match.bowlPaint.spray=(...args)=>{ contacts++; if(args[0]) joined++; return spray(...args); };
   await wait(()=>window.raxDebug().orbitMix===0);
-  assert.equal(await page.evaluate(()=>window.raxDebug().freeCursor),free);
+  assert.equal(await page.evaluate(()=>window.raxDebug().locked),!free);
   const checkLocal=async()=>{
     await wait(()=>document.querySelector('#game').raxStats.wetPaint>0 && document.querySelector('#game').raxStats.aerosol>0);
     await shot('mist');
@@ -137,7 +140,11 @@ try {
     assert.ok(await page.evaluate(()=>document.querySelector('#game').raxStats.reflectedMist>0),
       'the bank mirror receives airborne mist');
     assert.ok(can.sprayTip?.air,'level gaze sprays through the air');
-    assert.equal(contacts,0,'air leaves the floor dry');
+    assert.ok(can.sprayTip.arc?.seconds>0,'the room predicts flight time');
+    if (can.sprayTip.arc.paint) {
+      for(let i=0;i<50 && !contacts;i++) await page.waitForTimeout(50);
+      assert.ok(contacts,'airborne paint reaches the bowl');
+    } else assert.equal(contacts,0,'a blocked stream leaves the floor dry');
     await page.mouse.move(430,325,{steps:7});
     await checkLocal();
     await page.waitForTimeout(500);
@@ -192,6 +199,7 @@ try {
   assert.deepEqual(errors,[]);
   console.log('Paint reached the room and the rendered tiles, and X dropped the can.');
 } finally {
+  Date.now=realNow;
   await browser?.close();
   await app.close();
   await rm(stateDir,{recursive:true,force:true});

@@ -1,4 +1,5 @@
 import { clamp, move, HZ, WORLD, MAX_HALF } from './world.mjs';
+import { spraySettings } from './skate-bowl.mjs';
 import { MAX_FOCUS_ZOOM } from './screen-lod.mjs';
 import { boardType } from './monowheel.mjs';
 
@@ -51,6 +52,7 @@ export function command(raw) {
       raw.chalk && ['x', 'y', 'z'].every((k) => Number.isFinite(raw.chalk[k]))
         ? { x: clamp(raw.chalk.x, -MAX_HALF, MAX_HALF), y: clamp(raw.chalk.y, 0, 30), z: clamp(raw.chalk.z, -MAX_HALF, MAX_HALF),
             ...(raw.chalk.air === true ? {air:true} : {}),
+            ...spraySettings(raw.chalk),
             ...(Number.isFinite(raw.chalk.pressure) ? {pressure: clamp(raw.chalk.pressure, 0, 1)} : {}) }
         : null,
   };

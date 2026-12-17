@@ -6485,7 +6485,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           draw(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll);
           if (tip && !blueprint) {
             const start=gripPoint({...at,yaw,pitch,roll},[0,.353,.032]);
-            const radius=sprayRadius(Math.hypot(tip.x-holder.x,tip.y-holder.y,tip.z-holder.z),tip.pressure);
+            const radius=tip.arc?.paint ?
+              sprayRadius(tip.arc.distance,(tip.pressure ?? 1)*.65,tip.size) :
+              sprayRadius(Math.hypot(tip.x-holder.x,tip.y-holder.y,tip.z-holder.z),tip.pressure,tip.size);
             const wind=airAt(weather,tip.x+(place?.x || 0),tip.y,tip.z+(place?.z || 0),windSeconds,{day:sun(phase())});
             const previous = sprayCloud.nozzles.get(object.id);
             const elapsed = previous ? Math.max(0,Math.min(100,now-previous.time)) : 16;
@@ -8328,8 +8330,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       const named = (o) => (!ship && o.code ? `$${o.code}` : o.name || o.geometry?.name || "object");
       const verb = holding && ({ shoot: 'shoot', poke: 'poke', throw: 'throw', spraypaint: 'spray' }[holding.item] || 'use');
+      const sprayHint = !spraying ? null : spraySight?.adjusting ?
+        (pad ? 'D-pad up/down size, left/right turn' : input==='touch' ? 'up/down size, left/right turn' : 'wheel size, left/right turn') :
+        pad ? '[LT] nozzle' : input==='touch' ? '2nd finger for nozzle' : `RMB nozzle  {l} ${washNozzle(sprayCan.id).name}`;
       const carry = holding && !docked && !deckIn && !wristPreview
-        ? spraying ? (pad || input === 'touch' ? null : `hold {l} + spray: ${washNozzle(sprayCan.id).name}`) : holding.item === 'chalk'
+        ? spraying ? sprayHint : holding.item === 'chalk'
           ? pad ? '[RT] draw' : third && freeCursor && pointerSource==='mouse' ? 'drag a chalk path' : 'drag to draw'
           : pad
           ? `[RT] ${verb} / [X] drop`
@@ -11291,10 +11296,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const ink = tip?.ink ?? sprayInk(sprayCan.sprayColor, waveTick);
       const edge = ink === 0 ? 0xffffff : INK;
       const ring = model(({rect: worldRect}) => {
-        drawSprayReticle(flip(worldRect), x, y, ink, edge, tip, now, reducedMotion?.matches);
+        drawSprayReticle(flip(worldRect), x, y, ink, edge, tip, now, reducedMotion?.matches, spraySight);
       });
       markerObstacles.push({id:'spray-reticle', ...hudBounds(ring, W, H)});
       projector.overlay(ring, W, H);
+      if (objectHintSpans && !tip && !sheetAim) offerAt = {x,y:y-22*hud.unit};
     } else if ((freeCursor || gunEquipped) && cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
       const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
       const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);

@@ -6,7 +6,8 @@ import { promptLayer, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
-import { bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, sprayInk, canRideAndPaint, washNozzle } from './skate-bowl.mjs';
+import { sprayFlight } from './spray-flight.mjs';
+import { sprayShape, spraySettings, bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, sprayInk, canRideAndPaint, washNozzle } from './skate-bowl.mjs';
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
 import { preloadBowl } from './bowl-cache.mjs';
@@ -4543,6 +4544,7 @@ canvas.addEventListener('click', (e) => {
     guestClick = null;
     return;
   }
+  if (!locked() && canSpray()) return;
   if (!locked() && !touchy(e) && e.button === 0 && pressWallStone()) return;
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
@@ -4601,7 +4603,14 @@ function chalkSurface(pointer, distant = false) {
   return {at:along(eye,ray,hit.t),stone};
 }
 const canSpray = () => heldKind()==='spraypaint' && canMarkBowl();
-const sprayPointer = () => freeCursor && pointerSource==='mouse' ? mouseAt : null;
+const sprayCap={size:0,fan:0};
+let capWheel=0, capTime=0, capDrag=null;
+function adjustCap(size,fan) {
+  sprayCap.size=clamp(sprayCap.size+size,-2,2);
+  sprayCap.fan=(sprayCap.fan+fan+5)%5;
+  sfx.ringMove(fan ? sprayCap.fan : sprayCap.size+2);
+}
+const sprayPointer = () => !locked() && pointerSource==='mouse' ? mouseAt : null;
 function markOnBowl(pointer) {
   const surface = chalkSurface(pointer);
   if (heldKind()!=='spraypaint') return surface && chalkContact(surface.at,surface.stone);
@@ -4636,7 +4645,7 @@ function chalkPoint() {
   if (canMarkBowl()) {
     if (chalkPointer?.follow) return null;
     if (chalkEdges.length) return chalkEdges.shift();
-    if (chalkPointer || mouseFiring) return markOnBowl(chalkPointer);
+    if (chalkPointer || mouseFiring) return markOnBowl(chalkPointer || sprayPointer());
     if (firingKeys.size && canSpray()) return markOnBowl(sprayPointer());
     if (gamepad?.rt > .03 && pointerSource === 'pad') {
       const at = markOnBowl(null);
@@ -5293,6 +5302,11 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
+  if (chalkPointer && canSpray() && e.pointerType==='touch' && !capDrag) {
+    capDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
+    captureFinger(e.pointerId);
+    return;
+  }
   if (chat.open && !liftLine && e.pointerType === 'touch' && e.isPrimary &&
       !view.cornerHit(e.offsetX,e.offsetY) && !view.micHit(e.offsetX,e.offsetY)) {
     chatDrag = {id:e.pointerId, start:e.clientY, last:e.clientY, moved:false};
@@ -5411,6 +5425,16 @@ canvas.addEventListener('pointerdown', (e) => {
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (capDrag?.id === e.pointerId) {
+    const x=e.clientX-capDrag.x, y=capDrag.y-e.clientY;
+    if (canSpray() && Math.max(Math.abs(x),Math.abs(y))>=36) {
+      if (Math.abs(y)>Math.abs(x)) adjustCap(Math.sign(y),0);
+      else adjustCap(0,Math.sign(x));
+      capDrag.x=e.clientX;
+      capDrag.y=e.clientY;
+    }
+    return;
+  }
   if (chatDrag?.id === e.pointerId) {
     if (Math.abs(e.clientY-chatDrag.start)>5) chatDrag.moved=true;
     if (chatDrag.moved && chat.open) {
@@ -5458,6 +5482,7 @@ function enablePhoneLook() {
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
+  if (capDrag?.id === e.pointerId) { capDrag=null; sightClick=true; return; }
   if (chatDrag?.id === e.pointerId) {
     sightClick=chatDrag.moved;
     chatDrag=null;
@@ -5502,6 +5527,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
+  if (capDrag?.id === e.pointerId) { capDrag=null; return; }
   if (chatDrag?.id === e.pointerId) { chatDrag=null; return; }
   guestClick = null;
   if (micTap === e.pointerId) { micTap = null; return; }
@@ -5516,7 +5542,7 @@ canvas.addEventListener('pointercancel', (e) => {
   fingerSound(had);
   if (held?.code) pressKey('keyup', held.code, held.key);
 });
-canvas.addEventListener('lostpointercapture', e => { if (touch.look?.flight && touch.look.id === e.pointerId) touch.cancel(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
+canvas.addEventListener('lostpointercapture', e => { if (capDrag?.id===e.pointerId) capDrag=null; if (touch.look?.flight && touch.look.id === e.pointerId) touch.cancel(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
   guestClick = null;
   wheelCamera = null;
@@ -5609,6 +5635,10 @@ function clearMouseHover() {
 }
 function leaveMouseCanvas() {
   clearMouseHover();
+  if (!locked() && mouseFiring && canSpray() && pointerSource==='mouse') {
+    mouseFiring=false;
+    chalkEdges.push(null);
+  }
   pointerAt = null;
   if (pagePointerOn) tendPagePointer();
 }
@@ -5929,6 +5959,12 @@ document.addEventListener('keydown', (e) => {
     posturePresses++;
     crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
+  if (e.code.startsWith('Arrow') && sightsUp() && canSpray()) {
+    e.preventDefault();
+    if (!e.repeat) adjustCap(Number(e.code==='ArrowUp')-Number(e.code==='ArrowDown'),
+      Number(e.code==='ArrowRight')-Number(e.code==='ArrowLeft'));
+    return;
+  }
   if (e.code !== 'KeyZ' || !e.repeat) keys.add(e.code);
   // Keep short taps even when both edges arrive between simulation frames.
   if (!e.repeat && skating() && player.onGround && (e.code === 'KeyS' || e.code === 'KeyW') &&
@@ -6023,7 +6059,22 @@ document.addEventListener('mouseup', (e) => {
   if (e.button === 2) aimMouse = false;
 });
 document.addEventListener('mousedown', (e) => {
-  if (e.button === 2 && locked()) aimMouse = true;
+  if (e.button === 2 && (locked() || (e.target===canvas && canSpray()))) {
+    aimMouse=true;
+    capWheel=0;
+  }
+  // Primary and secondary can be held in either order. Pointerdown only
+  // reports the first pressed mouse button, mousedown reports them both.
+  if (e.button===0 && !freeCursor && !locked() && e.target===canvas && canSpray()) {
+    const x=e.offsetX, y=e.offsetY;
+    if (view.cornerHit(x,y) || view.linkAt(x,y) || view.pairHit(x,y) || view.chatVoxAt(x,y) ||
+        view.headsetHit(x,y) || (micAvailable() && view.micHit(x,y)) || pressWallStone()) return;
+    e.preventDefault();
+    useControls('mouse');
+    mouseAt={x,y,at:performance.now()};
+    mouseFiring=true;
+    chalkEdges.push(markOnBowl(mouseAt));
+  }
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // 🖲️ Trackpad fingers (the AC Mac app only): each finger on the pad is a
@@ -7212,6 +7263,19 @@ addEventListener('wheel', (e) => {
   e.preventDefault(); // The page never scrolls or zooms under the world.
   if (chat.open && !liftLine && !e.ctrlKey) scrollback.scroll(e.deltaY,e.deltaMode);
   if (typing() || titleControls()) return;
+  if (sightsUp() && canSpray() && !e.ctrlKey) {
+    const at=performance.now(), delta=e.deltaY || e.deltaX;
+    if (at-capTime>200 || Math.sign(capWheel)!==Math.sign(delta)) capWheel=0;
+    capTime=at;
+    capWheel+=delta*(e.deltaMode===2 ? canvas.clientHeight : e.deltaMode===1 ? 20 : 1);
+    if (Math.abs(capWheel)>=36) {
+      const step=-Math.sign(capWheel);
+      if (e.shiftKey || !e.deltaY) adjustCap(0,step);
+      else adjustCap(step,0);
+      capWheel=0;
+    }
+    return;
+  }
   stickOwnsAim = false;
   if (watchingDeath() && !e.ctrlKey) { reel.scroll(e.deltaX, e.deltaY); return; }
   // Wheel up moves toward the subject. Keep pinch, continuous trackpad
@@ -7581,6 +7645,12 @@ function step(now, xr) {
   controller.latchable = false; // The rim sprints. L3 dashes.
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
   if (gibShop.pad(gamepad)) gamepad = { ...neutralPad(), density:gamepad.density, densityHeld:gamepad.densityHeld };
+  if (gamepad.lt>.06 && !gamepad.densityHeld && canSpray()) {
+    const size=Number(gamepad.dup)-Number(gamepad.ddown);
+    const fan=Number(gamepad.dright)-Number(gamepad.dleft);
+    if (size || fan) adjustCap(size,fan);
+    gamepad.dup=gamepad.ddown=gamepad.dleft=gamepad.dright=false;
+  }
   // The guest title owns the pad before world input, including held triggers.
   const titlePad = titleControls() && !xr && !film;
   const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
@@ -8733,7 +8803,11 @@ function step(now, xr) {
         const can = at && heldItem();
         if (can?.kind==='spraypaint') {
           const hit=sprayEye(player,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes);
-          const tip=hit?.tip ?? at;
+          const tip=sprayShape(player,hit?.tip ?? at,sprayCap);
+          if (tip.air && !hit && !washing) {
+            const walls=fixedBoxes();
+            tip.arc=sprayFlight(player,tip,half(),[...walls,...objectBoxes(solids(),(snapshot?.tick||0)/HZ)],sprayWalk(walls));
+          }
           if (washing) {
             // Only the room has the complete source pixels for a pressure pass.
             if (bowlPaint) bowlPaint.last=null;
@@ -8741,11 +8815,11 @@ function step(now, xr) {
             const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
             bowlPaint ??= new LocalBowlPaint();
             if (!chalkLocal.length || chalkLocal.at(-1).air) bowlPaint.last=null;
-            bowlPaint.preview(now,at,sprayInk(can.sprayColor,seq),sentSeq+seat,range,seq);
+            bowlPaint.preview(now,tip,sprayInk(can.sprayColor,seq),sentSeq+seat,range,seq);
           }
           chalkLocal = [{...tip,ink:washing ? washNozzle(can.id).ink : sprayInk(can.sprayColor,seq), ...(washing ? {washing:true} : {})}];
           sfx.spray(at.pressure ?? 1);
-          return at;
+          return {...at,...spraySettings(sprayCap)};
         }
         if (at) {
           const last = chalkLocal.at(-1);
@@ -9465,7 +9539,7 @@ function step(now, xr) {
   const exits = sheetOpen && !inReplay ? departures : [];
   // A null pointer aims along the camera's forward ray. Keep the same
   // screen position while the surface preview gives way to live paint.
-  const spraySight = canSpray() ? { pointer: chalkPointer || sprayPointer() } : null;
+  const spraySight = canSpray() ? { pointer: chalkPointer || sprayPointer(), ...sprayCap, adjusting:sightsUp() || !!capDrag } : null;
   const releaseVisible = sheetOpen && sheetShown && !down && snapshot && !bootCover && !prompt.open &&
     !document.hidden && !film;
   const releaseNote = release.note(now, releaseVisible && !xr && !feedCamera && !inReplay &&
