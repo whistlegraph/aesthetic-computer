@@ -1,4 +1,5 @@
 // node rax/test/rejoin-browser.mjs
+// Set RAX_BOWL_WRIST=attached to keep the wrist open through the same outage.
 // Exercise the real client before and after the process holding its socket exits.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -10,6 +11,7 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { CFG, STAGE } from '../world.mjs';
 import { WALK } from '../bowl-walk.mjs';
+import { BowlPaintStore } from '../bowl-paint-store.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'rax-rejoin-browser-'));
 let app, browser, port = 0;
@@ -32,10 +34,23 @@ async function start() {
 }
 
 try {
+  const paint = new BowlPaintStore(stateDir);
+  await paint.load();
+  for (let x=0; x<1024; x+=32) paint.map.pixel(x,512,0xff3311,240);
+  paint.map.finish();
+  await paint.save();
   await start();
   browser = await chromium.launch({args:['--disable-webgl']});
   const page = await browser.newPage({viewport:{width:520,height:328}});
   page.on('pageerror',e=>errors.push(e.message));
+  const requests = [], restored = [];
+  page.on('request', req=>{if (req.url().includes('/bowl-paint/')) requests.push(req.url());});
+  page.on('websocket', ws=>ws.on('framesent',({payload})=>{
+    if (typeof payload !== 'string' || !payload.startsWith('{"type":"bowl-')) return;
+    const message = JSON.parse(payload);
+    if (message.type === 'bowl-restored') restored.push(message.snapshot);
+    if (message.type === 'bowl-resume') errors.push('paint needed socket repair');
+  }));
   page.setDefaultTimeout(20000);
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'gpu',{value:undefined});
@@ -69,6 +84,8 @@ try {
     const high = Math.max(...frames.cameras), low = Math.min(...frames.cameras);
     assert.ok(frames.cameras.length && high <= target[1]+.15 && low >= target[1]-.15, label+' camera heights '+frames.cameras.slice(0,40));
     assert.deepEqual(await facing(),look);
+    await page.waitForFunction(n=>document.querySelector('#game')?.raxStats?.pigment===n, paint.map.tiles.size);
+    assert.deepEqual(requests,[],label+' re-downloaded verified paint');
     assert.deepEqual(errors,[]);
     console.log(label, frames.poses.length, 'positions', target, 'camera', low.toFixed(3), high.toFixed(3), 'look', look);
   };
@@ -77,10 +94,21 @@ try {
   assert.ok(!body().skyEntry);
   Object.assign(body(),{x:target[0],y:target[1],z:target[2],onGround:true,vx:0,vy:0,vz:0});
   await stable();
+  await page.evaluate(()=>raxLook({yaw:137,pitch:-21}));
+  await page.waitForFunction(()=>raxDebug().player?.yaw===137);
   const look = await facing();
+  assert.equal(restored.length,1);
+  assert.ok(requests.length>1,'a first visit downloads the surface');
+  requests.length = 0;
   console.log('new arrival dropped, moved to the walkway');
   await page.reload();
   await verify('reload');
+  const wrist = process.env.RAX_BOWL_WRIST==='attached';
+  const raised = () => page.waitForFunction(()=>raxDebug().wristOpen && raxDebug().wristTab==='xyz');
+  if (wrist) {
+    await page.keyboard.press('Tab');
+    await raised();
+  }
   await page.evaluate(()=>{ raxCamLog.length=0; poses.length=0; });
   await app.announceShutdown(150);
   await app.close();
@@ -90,8 +118,29 @@ try {
   assert.equal(app.rooms.get(STAGE)?.match.count,1);
   await page.waitForFunction(n=>window.poses?.length>n+5,await page.evaluate(()=>poses.length));
   await verify('server restart');
+  if (wrist) await raised();
+  // This tab has the new server's paint in memory. Its IndexedDB record
+  // still belongs to the previous process when another player paints.
+  match().bowlPaint.pixel(512,512,0x123456,255);
+  match().bowlPaint.finish();
   await page.reload();
-  await verify('reload after restart');
+  await stable();
+  assert.equal(requests.length,1);
+  assert.match(requests.pop(),/\/since\/1\/2$/);
+  await verify('first edit after restart');
+  if (wrist) await raised();
+  assert.equal(restored.length,4);
+  assert.equal(restored[0],restored[1]);
+  assert.notEqual(restored[1],restored[2],'the paint addresses changed with the server');
+  assert.equal(restored[2].split('/')[2],restored[3].split('/')[2]);
+  await page.reload();
+  await verify('reload after patch');
+  assert.equal(restored[3],restored[4]);
+  if (wrist) {
+    await raised();
+    console.log('Wrist view stayed on the XYZ tab');
+  }
+  console.log('No paint downloads on reload or reconnect, one patch for the next edit');
 } finally {
   await browser?.close();
   await app?.close();

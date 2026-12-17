@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { regionCache } from '../bowl-cache.mjs';
 import { BowlPaintStore } from '../bowl-paint-store.mjs';
 import { BOWL_SIZE, PAINT_TILE, keyOf } from '../bowl-paint.mjs';
@@ -34,6 +37,8 @@ test('only intact, current, authoritative regions can supply a cache hit', () =>
   assert.equal(read({...saved,expires:0}), undefined);
   for (const source of [base.replace('boot','restart'),base.replace('/1/','/2/'),base.replace('org','net')])
     assert.equal(read(saved,source), undefined);
+  assert.equal(regionCache(saved,assert.fail).candidate(base.replace('org','net').replace('boot','new'),page),undefined);
+  assert.equal(regionCache({...saved,expires:0},assert.fail).candidate(base.replace('boot','new'),page),undefined);
   for (const damage of [
     tiles => tiles.get(centre).bytes[133] ^= 1,
     tiles => tiles.get(centre).bytes = new Uint8Array(12),
@@ -110,7 +115,7 @@ test('a warm bowl skips HTTP and uploads once, then accepts consecutive patches 
   }
   saved.pages.get(index).tiles.get(centre).bytes[77] ^= 1;
   await join();
-  assert.deepEqual(calls,['preview/3','page/'+index+'/1','page/'+index+'/since/1/3']);
+  assert.deepEqual(calls,['page/'+index+'/1','page/'+index+'/since/1/3']);
   await join();
   assert.deepEqual(calls,[]);
 });
@@ -137,4 +142,152 @@ test('a cancelled disk read cannot replace a live mark or acknowledge an old roo
   await loadBowl(socket,paint,offer,new AbortController().signal,true,Promise.resolve(regionCache(record,assert.fail)));
   assert.equal(paint.tiles.get(centre),live);
   assert.equal(paint.revision,2);
+});
+
+test('a new server verifies the actual pixels, even across reordered checkpoints and reused revisions', async t => {
+  const socket = {readyState:1, url:'wss://example.org/rax/play', send:raw=>messages.push(JSON.parse(raw))};
+  const calls = [], messages = [];
+  let store, saved;
+  function checkpoint(tint, reverse) {
+    const store = new BowlPaintStore(), room = store.map;
+    const marks = [0,32,64,96,256,512,544,800,832,900,990];
+    for (const x of reverse ? marks.reverse() : marks)
+      room.pixel(x,512,x===512 ? tint : 0x111122,255);
+    room.finish();
+    return store;
+  }
+  t.mock.method(globalThis,'fetch',async url=>{
+    const path = url.pathname.split('/');
+    const preview = path.at(-2)==='preview';
+    calls.push(preview ? 'preview' : +path.at(-2));
+    const part = preview ? store.preview() : store.page(+path.at(-2));
+    return new Response(gunzipSync(await part.bytes));
+  });
+  async function join(boot, {previous,proof=true,epoch=1}={}) {
+    calls.length = messages.length = 0;
+    const offer = {snapshot:'/bowl-paint/'+boot+'/'+epoch+'/'+store.map.revision,
+      pages:store.manifest(), digests:proof ? store.digests() : undefined};
+    const paint = openBowl(previous,offer.snapshot);
+    const cache = !previous && regionCache(structuredClone(saved), row=>{saved=structuredClone(row);});
+    assert.equal(paint.tiles.size,0,'no old pixels are visible before verification');
+    await loadBowl(socket,paint,offer,new AbortController().signal,false,cache || undefined);
+    assert.equal(messages.at(-1).type,'bowl-restored');
+    assert.equal(messages.at(-1).snapshot,offer.snapshot);
+    assert.equal(paint.restoredThrough,store.map.revision);
+    assert.equal(paint.tiles.size,store.map.tiles.size);
+    for (const [id, tile] of store.map.tiles) {
+      assert.deepEqual(paint.tiles.get(id).bytes,tile.bytes);
+      assert.equal(paint.tiles.get(id).rev,tile.rev);
+    }
+    return paint;
+  }
+  store = checkpoint(0x1155ff,false);
+  const live = await join('first',{proof:false});
+  const digests = store.digests();
+  assert.equal(calls.length,store.manifest().length+1);
+  store = checkpoint(0x1155ff,true);
+  assert.deepEqual(store.digests(),digests);
+  await join('second',{epoch:2});
+  assert.deepEqual(calls,[], 'a warm tab with an older record needs no network reads');
+  live.lastAt = 0;
+  live.pixel(512,512,0xff2288,255);
+  live.finish();
+  const again = await join('second',{previous:live});
+  assert.deepEqual(calls,[], 'in-place reconnect uses only the confirmed version beneath a pending spray');
+  store = checkpoint(0x000066,false);
+  assert.notEqual(store.digests()[index],digests[index]);
+  assert.equal(store.digests().filter((hash,i)=>hash !== digests[i]).length,1);
+  await join('third',{previous:again});
+  assert.deepEqual(calls,[index], 'same revision and count, different ink');
+  await join('third');
+  assert.deepEqual(calls,[index]);
+  saved.pages.get(index).tiles.get(centre).bytes[2] ^= 1;
+  await join('fourth');
+  assert.deepEqual(calls,[index], 'corrupt local pixels are never installed');
+  await join('fifth',{proof:false});
+  assert.equal(calls.length,store.manifest().length+1,'an older server cannot authorize reuse');
+  await join('fifth',{epoch:2});
+  assert.equal(calls.length,store.manifest().length+1,'a scrub in this process discards the entire surface');
+});
+
+test('live ink beats an asynchronous restart check and an aborted check cannot publish', async t => {
+  const store = new BowlPaintStore();
+  store.map.pixel(512,512,0xaaaa00,255);
+  store.map.finish();
+  const offer = {snapshot:'/bowl-paint/next/1/1',pages:store.manifest(),digests:store.digests()};
+  const previous = openBowl(null,snapshot+'1');
+  previous.apply(store.map.packet(centre));
+  const messages = [];
+  const socket = {readyState:1,url:'ws://localhost/play',send:raw=>messages.push(JSON.parse(raw))};
+  t.mock.method(globalThis,'fetch',async()=>assert.fail('no fetch expected'));
+  const real = crypto.subtle.digest.bind(crypto.subtle);
+  let during;
+  t.mock.method(crypto.subtle,'digest',async(...args)=>{
+    during();
+    return real(...args);
+  });
+  for (const cancel of [false,true]) {
+    messages.length = 0;
+    const ac = new AbortController(), paint = openBowl(previous,offer.snapshot);
+    const live = {rev:2,bytes:new Uint8Array(4096).fill(42)};
+    during = () => cancel ? ac.abort() : paint.install(centre,live);
+    await loadBowl(socket,paint,offer,ac.signal);
+    if (cancel) {
+      assert.equal(paint.tiles.size,0);
+      assert.deepEqual(messages.map(m=>m.type),['bowl-wash-ready']);
+    } else {
+      assert.equal(paint.tiles.get(centre),live);
+      assert.equal(messages.at(-1).type,'bowl-restored');
+    }
+  }
+});
+
+test('a cold visitor and a returning one can share the first edit after a restart', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'rax-first-patch-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const original = new BowlPaintStore(dir);
+  await original.load();
+  for (let i=-2; i<=2; i++) original.map.pixel(512+i*32,512,0x11bbdd,255);
+  original.map.finish();
+  const [first] = original.manifest();
+  assert.deepEqual(first,[index,1,5]);
+  let saved;
+  const cache = regionCache(null, record=>{saved=structuredClone(record);});
+  cache.write(first,original.map.tiles);
+  cache.commit(base);
+  await original.save();
+
+  const store = new BowlPaintStore(dir);
+  await store.load();
+  const oldHash = store.digests()[index];
+  assert.equal(store.pages.get(index).bytes,undefined,'no unused compression job on boot');
+  store.map.pixel(512,512,0x11ff99,245);
+  store.map.finish();
+  const offer = {snapshot:'/bowl-paint/new/1/2',pages:store.manifest(),digests:store.digests()};
+  assert.deepEqual(offer.pages,[[index,2,5,1,5,1,oldHash]]);
+  assert.notEqual(offer.digests[index],oldHash);
+  const requests = [];
+  t.mock.method(globalThis,'fetch',async url=>{
+    const [group,address,since,version] = url.href.split('/page/')[1].split('/');
+    const part = store.page(+group,+(version || address),+(since || 0));
+    requests.push([address,part.count]);
+    return new Response(gunzipSync(await part.bytes));
+  });
+  async function enter(saved) {
+    let complete;
+    const socket = {readyState:1,url:'wss://example.org/rax/play',send:raw=>{complete=JSON.parse(raw);}};
+    const paint = openBowl(null,offer.snapshot);
+    let written;
+    await loadBowl(socket,paint,offer,new AbortController().signal,false,
+      regionCache(saved,record=>{written=record;}));
+    assert.equal(complete.type,'bowl-restored');
+    assert.equal(written.pages.get(index).version,2);
+    for (const [id,tile] of store.map.tiles) assert.deepEqual(paint.tiles.get(id).bytes,tile.bytes);
+    assert.equal(paint.tiles.size,5);
+  }
+  await Promise.all([enter(null),enter(saved)]);
+  assert.deepEqual(requests,[['1',5],['since',1]]);
+  assert.equal(store.page(index,2,1).count,1);
+  store.map.clear();
+  assert.equal(store.page(index,2,1),null);
 });

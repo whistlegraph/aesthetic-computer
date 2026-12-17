@@ -1,10 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { BowlPaint, PAINT_TILES } from './bowl-paint.mjs';
-import { pageOf, pageTiles, PREVIEW_BYTES, PREVIEW_SIZE, packPage, sampleTile } from './bowl-stream.mjs';
+import { pageOf, pageTiles, PREVIEW_BYTES, PREVIEW_SIZE, packPage, sampleTile, regionBytes } from './bowl-stream.mjs';
 
 const zip = promisify(gzip),
   unzip = promisify(gunzip);
@@ -46,10 +47,34 @@ export class BowlPaintStore {
       let dirty = 0;
       for (const id of pageTiles[index])
         if (this.map.tiles.get(id)?.rev > base.revision) dirty++;
-      if (dirty * 4 <= count) row.push(base.revision, base.count, dirty);
+      if (dirty * 4 <= count) {
+        row.push(base.revision, base.count, dirty);
+        // A page saved by a previous process can also be a patch base.
+        if (base.digest) row.push(base.digest);
+      }
     }
     this.plan = { revision: this.map.revision, groups, pages };
     return this.plan.pages;
+  }
+  // Cache one hash per page. A new arrival after a stroke rehashes just
+  // the affected regions. Ordinary simulation ticks do no extra work.
+  digests() {
+    const pages = this.manifest();
+    if (this.plan.digests) return this.plan.digests;
+    this.hashes ??= [];
+    const digests = [];
+    for (const page of pages) {
+      const [index, revision] = page;
+      let cached = this.hashes[index];
+      if (cached?.revision !== revision || cached.epoch !== this.map.epoch) {
+        const raw = regionBytes(this.map.tiles, page);
+        if (!raw) continue;
+        const hash = createHash('sha256').update(raw).digest('hex');
+        cached = this.hashes[index] = {revision, epoch:this.map.epoch, hash};
+      }
+      digests[index] = cached.hash;
+    }
+    return this.plan.digests = digests;
   }
   // Keep at most one compressed base and one cumulative patch per
   // region. Old clients can still request a self-contained current page.
@@ -58,7 +83,7 @@ export class BowlPaintStore {
     const offeredBase = this.plan?.groups[index]?.[3];
     if (since && (base?.epoch !== epoch || base.revision !== since)) return null;
     if (!since && offeredBase && offeredBase === requested && base?.epoch === epoch &&
-        base.revision === requested) return base;
+        base.revision === requested && base.bytes) return base;
     const tiles = [];
     let revision = 0;
     for (const id of pageTiles[index] || []) {
@@ -69,16 +94,21 @@ export class BowlPaintStore {
       }
     }
     if (!tiles.length) return null;
-    const cached = since ? base.patch : base;
-    if (cached?.revision === revision && cached.epoch === epoch) return cached;
+    const cached = since ? base.patch : base?.full || base;
+    if (cached?.revision === revision && cached.epoch === epoch && cached.bytes) return cached;
     const page = { revision, epoch, count:tiles.length, bytes:zip(packPage(tiles), { level: 3 }) };
     if (since) base.patch = page;
+    // A cold visitor needs the complete current page. Keep the checkpoint
+    // available to simultaneous returners who can use the smaller patch.
+    else if (offeredBase && base?.digest && !base.bytes) base.full = page;
     else {
+      if (base?.revision === revision && base.digest && base.epoch === epoch) page.digest = base.digest;
       if (offeredBase) this.plan = null;
       this.pages.set(index, page);
     }
     page.bytes.catch(() => {
       if (since && base.patch === page) base.patch = null;
+      if (base?.full === page) base.full = null;
       if (this.pages.get(index) === page) {
         this.pages.delete(index);
         this.plan = null;
@@ -122,6 +152,14 @@ export class BowlPaintStore {
       throw Error('Invalid bowl paint checkpoint');
     this.map.epoch++; // The checkpoint is authoritative, including an intentionally empty roof.
     this.saved = this.map.revision;
+    if (!this.map.square) {
+      // All clients might verify the checkpoint without requesting a page.
+      // Keep its revision available for the first edit, without compressing
+      // the entire painting or keeping a second copy of its pixels.
+      const digests = this.digests();
+      for (const [index, revision, count] of this.manifest())
+        this.pages.set(index, {revision, count, epoch:this.map.epoch, digest:digests[index]});
+    }
   }
   // Joiners and the disk checkpoint share one gzip job per map revision.
   snapshot() {

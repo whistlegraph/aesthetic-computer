@@ -413,9 +413,15 @@ On reload, `bowl-cache.mjs` reads the last painting from IndexedDB while
 the view starts. It verifies each local checksum, then matches the revision
 and tile count to the server's region or patch base. A matching
 painting needs no HTTP reads. Only confirmed pixels enter the single
-cache record, bounded by the atlas size. After 24 hours, a scrub or a
-server restart, the browser fetches fresh paint. If storage is unavailable,
-the ordinary HTTP loader still works.
+cache record, bounded by the atlas size. The record expires after 24 hours.
+A scrub clears the surface.
+
+After a server restart, revisions alone cannot identify a painting.
+The browser checks each region in memory or on disk against the new
+server's SHA-256 digest of its tile IDs, revisions and RGBA bytes. The
+checkpoint can also supply the base for a patch, so the first small edit
+after a restart can travel alone. Unmatched regions load over HTTP.
+An open tab can recheck its pixels even with storage disabled.
 
 During a sky entry or respawn dive, paint lands grain by grain from the
 rim to the player's landing spot. The effect is local to the falling view
@@ -511,7 +517,8 @@ Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playt
 Run `node rax/test/bowl-stream-browser.mjs` to check WebP, fallback, immediate
 reloads, sparse patches and blocked storage. Run `node rax/test/bowl-paint-browser.mjs` to check paint
 uploads, clearing, regional detail, sky drops and reduced motion on WebGPU,
-WebGL 2 and Canvas 2D.
+WebGL 2 and Canvas 2D. Run `node rax/test/rejoin-browser.mjs` for player,
+camera and paint recovery across an actual server restart.
 
 ### The wire (`wire.mjs`)
 

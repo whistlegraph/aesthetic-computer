@@ -1574,8 +1574,11 @@ let sentAway = false; // 🚪 Told to keep out (4003/4005), as an FF1 artwork co
 let stale = null, outageLook = (() => { try { const was = JSON.parse(sessionStorage.getItem('rax-look') || 'null'); return was && [was.yaw, was.pitch, was.at].every(Number.isFinite) ? was : null; } catch { return null; } })();
 function keepLook() {
   if (seat < 0 || !player) return;
-  const {x, y, z} = player;
-  outageLook = { room, ...(player.alive && !player.skyEntry && {x,y,z}), yaw, pitch, at: Date.now(), wrist: wristOut && !replay?.held ? { tab: wristTab, page: wristPage, x: wristCursor.x, y: wristCursor.y, zoom: wristMagnification, wheel: wheelZoom } : null };
+  outageLook = { room, yaw, pitch, at: Date.now(), wrist: wristOut && !replay?.held ? { tab: wristTab, page: wristPage, x: wristCursor.x, y: wristCursor.y, zoom: wristMagnification, wheel: wheelZoom } : null };
+  if (player.alive && !player.skyEntry) {
+    const {x, y, z} = player;
+    Object.assign(outageLook, {x, y, z});
+  }
   try { sessionStorage.setItem('rax-look', JSON.stringify(outageLook)); } catch {}
 }
 // ⌚ And the wrist with it (2026-12-06, @jeffrey: "if rax reboots when ur radio is on screen it should keep that view and mouse position etc"): up on its radio when the room went, it is up again for the body set down after, on the tab and page it was on, its pointer where it was on the face and its lens as close. (A tape being watched is not kept: the tape went with the room.) `outageLook.wrist`, kept with the look, so a release's reload has it too; a page going away mid-outage says where the pointer got to.

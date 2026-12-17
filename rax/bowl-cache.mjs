@@ -1,7 +1,7 @@
 // One confirmed copy of each region. Read them in a single transaction
 // while the socket connects. Only the server's offer can make one visible.
 import { PAINT_TILE } from './bowl-paint.mjs';
-import { pageOf, PAGE_COUNT, PAGE_TILES } from './bowl-stream.mjs';
+import { differentBoot, pageOf, PAGE_COUNT, PAGE_TILES } from './bowl-stream.mjs';
 
 const lifetime = 86400000;
 const tileBytes = PAINT_TILE * PAINT_TILE * 4;
@@ -29,6 +29,15 @@ export function regionCache(saved, save) {
   const pages = new Map();
   let changed = false;
   return {
+    restarting(base) {
+      return saved?.expires > Date.now() && saved.pages instanceof Map && differentBoot(saved.base, base);
+    },
+    // Only verifyRegions can promote this record after a new boot.
+    candidate(base, [index, version, count]) {
+      if (!this.restarting(base)) return;
+      const row = saved.pages.get(index);
+      if (row?.version === version && row.tiles instanceof Map && row.tiles.size === count) return row.tiles;
+    },
     read(base, [index, version, count, since, oldCount]) {
       if (saved?.base !== base || !(saved.expires > Date.now()) || !(saved.pages instanceof Map)) return;
       const row = saved.pages.get(index);

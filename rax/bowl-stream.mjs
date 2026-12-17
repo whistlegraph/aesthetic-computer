@@ -52,6 +52,35 @@ export function nextRegion(queue, focus) {
 
 const pixels = PAINT_TILE ** 2, header = 10; // uint16 id, float64 revision
 export const RECORD_BYTES = header + 4 * pixels;
+// A server restart changes every HTTP address and can reuse revision
+// numbers. Digest the actual tile IDs, revisions and RGBA in tile order,
+// independent of insertion order, compression or the previous server.
+export function regionBytes(tiles, [index, version, count]) {
+  if (!pageTiles[index] || !Number.isInteger(count) || count < 1 || count > PAGE_TILES) return;
+  const raw = new Uint8Array(RECORD_BYTES * count), view = new DataView(raw.buffer);
+  let at = 0, latest = 0;
+  for (const id of pageTiles[index]) {
+    const tile = tiles.get(id);
+    if (!tile || tile.rev === 0) continue;
+    if (at >= raw.length || !(tile.bytes instanceof Uint8Array) || tile.bytes.length !== 4 * pixels ||
+        tile.bytes.buffer.byteLength !== 4 * pixels ||
+        !Number.isSafeInteger(tile.rev) || tile.rev <= 0) return;
+    view.setUint16(at, id);
+    view.setFloat64(at + 2, tile.rev);
+    raw.set(tile.bytes, at + header);
+    at += RECORD_BYTES;
+    latest = Math.max(latest, tile.rev);
+  }
+  if (at === raw.length && latest === version) return raw;
+}
+
+export function differentBoot(a, b) {
+  const path = /^(.*\/bowl-paint\/)([^/]+)\/\d+\/$/;
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const old = path.exec(a), next = path.exec(b);
+  return !!old && !!next && old[1] === next[1] && old[2] !== next[2];
+}
+
 const samples = 4, step = PAINT_TILE / samples;
 export const PREVIEW_SIZE = BOWL_SIZE / step; // 152x152 including the walkway
 const width = PREVIEW_SIZE;
@@ -235,6 +264,10 @@ export function openBowl(previous, snapshot) {
   }
   const paint = new LocalBowlPaint();
   paint.base = base;
+  if (differentBoot(previous?.base, base)) {
+    previous.expire(Infinity);
+    paint.beforeRestart = previous.tiles;
+  }
   return paint;
 }
 
@@ -329,11 +362,45 @@ async function headStart(request, ms) {
   } finally { clearTimeout(timer); }
 }
 
-export async function loadBowl(socket, paint, {snapshot, pages}, signal, platform = true, prepared) {
+// Keep old pixels off the surface until the new server vouches for the
+// entire region. A missing digest, damaged record or older browser simply
+// leaves that region to the normal loader.
+async function verifyRegions(pages, digests, previous, cache, base) {
+  if (!Array.isArray(digests) || !globalThis.crypto?.subtle) return;
+  const verified = new Map();
+  await Promise.all(pages.map(async page => {
+    const [index, , , since, oldCount, , baseDigest] = page;
+    const candidates = [[page, digests[index]]];
+    if (baseDigest) candidates.push([[index,since,oldCount],baseDigest]);
+    for (const [entry, expected] of candidates) {
+      const source = previous || cache?.candidate?.(base, entry);
+      if (!source || !expected) continue;
+      try {
+        const raw = regionBytes(source, entry);
+        if (!raw) continue;
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
+        const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+        if (hex !== expected) continue;
+        const tiles = new Map();
+        for (const id of pageTiles[index]) {
+          const tile = source.get(id);
+          if (tile?.rev > 0) tiles.set(id, tile);
+        }
+        verified.set(index, {version:entry[1], tiles});
+        return;
+      } catch { /* The server can still send this region. */ }
+    }
+  }));
+  return verified;
+}
+
+export async function loadBowl(socket, paint, {snapshot, pages, digests}, signal, platform = true, prepared) {
   if (signal.aborted) return;
   const send = message => {
     if (!signal.aborted && socket.readyState === 1) socket.send(JSON.stringify(message));
   };
+  const previous = paint.beforeRestart;
+  delete paint.beforeRestart;
   const streaming = snapshot && Array.isArray(pages) && pages.length > 0;
   const ready = {type: 'bowl-wash-ready', strokes: true, platform, snapshot: streaming ? snapshot : undefined};
   send(ready);
@@ -361,13 +428,18 @@ export async function loadBowl(socket, paint, {snapshot, pages}, signal, platfor
   // hold up a cold join or let a late read replace a new room's paint.
   const cache = prepared && await headStart(prepared, 120);
   if (signal.aborted) return;
+  const verified = previous || cache?.restarting?.(base)
+    ? await headStart(verifyRegions(pages, digests, previous, cache, base), 150) : null;
+  if (signal.aborted) return;
   // A dropped connection can interrupt the transfer between any two
   // regions. Keep the confirmed pixels as long as the epoch matches.
   paint.regions ??= new Float64Array(PAGE_COUNT);
   for (const page of pages) {
     const [index, version] = page;
     const retained = version <= paint.restoredThrough || version <= paint.regions[index];
-    const cached = !retained && cache?.read(base, page);
+    const checked = verified?.get(index);
+    const cached = !retained && (checked || cache?.read(base, page));
+    if (checked?.version === version) cache?.write(page, checked.tiles);
     if (cached && cached.version > paint.regions[index]) {
       paint.mergeTiles(cached.tiles);
       paint.regions[index] = cached.version;
@@ -395,7 +467,9 @@ export async function loadBowl(socket, paint, {snapshot, pages}, signal, platfor
     for (const index of loaded) arrived[index] = -Infinity;
     paint.detail = {arrived, tiles:new Map()};
   }
-  if (pages.length > 1 && !paint.restoredThrough && queue.length > bases.size) {
+  // With just one hole in a saved surface the exact region is already
+  // the next request. Skip a whole-bowl preview and its extra round trip.
+  if (!paint.restoredThrough && queue.length - bases.size > 1) {
     if (paint.previewed) startDetail();
     else {
       // A stalled preview mustn't delay the area under the brush.
