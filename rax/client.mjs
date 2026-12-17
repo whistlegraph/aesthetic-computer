@@ -162,6 +162,14 @@ const canvas = view.canvas,
   keys = new Set();
 const gibShop = createGibShop({
   localOnly:window.raxSteam===true,
+  handheld:()=>touchDefault || navigator.userAgentData?.mobile || /Android|Mobile|iPhone|iPod/i.test(navigator.userAgent),
+  sound:(cue,index)=>{
+    if(cue==='move') sfx.ringMove(index);
+    else if(cue==='back') sfx.ringBack();
+    else if(cue==='error') sfx.refuse();
+    else if(cue==='open') sfx.ringOpen();
+    else sfx.ringPick(({size:1,zoom:2,checkout:3,ready:5})[cue]);
+  },
   canvas, send:message=>send(message), release:()=>releaseInput(), resume:()=>void capture(), useControls,
 });
 const query = new URLSearchParams(location.search);

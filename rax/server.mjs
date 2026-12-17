@@ -1202,8 +1202,10 @@ export function createRaxServer({
       }
       return;
     }
-    if (req.method === 'POST' && path === '/gib-t/phone' && !satellite)
-      return phoneProof(req, res, gibKey, gibPhonePost);
+    if (req.method === 'POST' && !satellite) {
+      const shop = /^\/gib-t\/(?:phone|checkout\/([A-Z0-9]{1,3}))$/.exec(path);
+      if (shop) return phoneProof(req, res, gibKey, gibPhonePost, shop[1]);
+    }
     if (req.method === 'GET' && path.startsWith('/raxball-voice/')) {
       const clip = await ballVoice.get(path.slice('/raxball-voice/'.length));
       res.writeHead(clip ? 200 : 404, { 'Content-Type':'application/json',

@@ -40,7 +40,7 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
       assert.equal(targets.qr.w%(cells.length+8),0,'whole modules with a four module quiet zone');
       assert.equal(!!targets.action,state.pay);
     } else if (state.open!==false) {
-      if (state.enlarged || input==='pad' || state.item?.catalog) assert.equal(targets.sizes,undefined);
+      if (state.enlarged || state.item?.catalog) assert.equal(targets.sizes,undefined);
       else assert.equal(targets.sizes.length,sizes.length);
     }
     // Project the actual text, badges and panel vertices back to the HUD.

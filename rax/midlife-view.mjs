@@ -1,8 +1,9 @@
-import { placement, proof, rack, gibT, orderable, gearWidth } from './gib-t-product.mjs';
+import { placement, proof, rack, product, gibT, orderable, gearWidth } from './gib-t-product.mjs';
 import { keyOf } from './textures.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
-import { raxMark } from './rax-mark.mjs';
+import { joinPatchNight, joinPatchQr, labelFuzz, drawQr } from './hud.mjs';
+import { raxMarkTiny } from './rax-mark.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { gate, chamber, shaft, swimAxes, pullSeconds } from './midlife.mjs';
 
@@ -83,6 +84,27 @@ const walls=model(({quad,box})=>{
 });
 const ember=model(({box})=>box(0,0,0,.024,.083,.024,0xffbb52,0xff512c,0xffdd86));
 
+// Fixed spots in the room. Keep the other two shirts in view when
+// highlighting one, and project the same positions for touch and mouse.
+export const roomShirts=['ash','royal','red'].map(product);
+const roomRack=[...roomShirts,...rack.filter(item=>item.catalog)];
+function drawRack(p,display,y,z,t) {
+  if(!display) return;
+  if(display.sample) {
+    p.draw(display.mesh,0,y+.14*Math.sin(t),z,.065*Math.sin(.76*t),0,.9);
+    return;
+  }
+  display.shirts.forEach((mesh,i)=>{
+    const picked=display.index===i, drift=Math.sin(t*.9+i*2);
+    const x=(1-i)*4.05, height=y+(picked?.35:0);
+    const depth=z-(picked?.5:0), scale=picked?.57:.46;
+    p.draw(mesh,x,height+.14*drift,depth,.13*(i-1)+.06*drift,0,scale,.024*drift);
+    // Keep the hit area steady through the idle bob.
+    const at=p.project(x,height,depth);
+    display.hits[i]=at && {x:at.x,y:at.y,w:p.sx*5*scale/at.depth,h:p.sy*6*scale/at.depth};
+  });
+}
+
 function drawFall(p,s,aspect,time,look,display) {
   const t=Math.min(1,Math.max(0,(s.y+5)/6));
   const pitch=Math.max(-89,(look.pitch||0)-54*t*t*(3-2*t));
@@ -92,7 +114,7 @@ function drawFall(p,s,aspect,time,look,display) {
   p.draw(ceiling);
   p.draw(walls);
   p.draw(floor);
-  if(display) p.draw(display.mesh,0,-3.77+.12*Math.sin(time),shaft.end-1,.065*Math.sin(.76*time),0,.83);
+  drawRack(p,display,-3.48,shaft.end-1,time);
   for(let i=0;i<104;i++){
     const h=(i*4.37+time*(.52+.08*(i%7)))%18-9;
     p.draw(ember,5.9*Math.cos(i*1.31),h,-3+i*3.95%15,0,0,.34+(i%9)*.09);
@@ -120,10 +142,7 @@ export function drawMidlife(p, state, aspect, time, still, look = state, display
     p.draw(mote,-gate.x+r*Math.cos(a),-2-i*.32,gate.z-2+r*Math.sin(a));
   }
   const t = still ? 0 : time;
-  if (display && state.phase === 'hall') {
-    const drift = still ? 0 : Math.sin(t*.9);
-    p.draw(display.mesh,0,.14*drift,chamber.end-.8,.065*drift,0,1,.02*drift);
-  }
+  if (state.phase==='hall') drawRack(p,display,.3,chamber.end-.8,t);
   for(let i=0;i<120;i++) p.draw(mote,17*Math.sin(i*17),((i*3.73+t*.17)%18)-9,(i*7.13%46)-19);
 }
 
@@ -160,44 +179,52 @@ export function deathPrint(source) {
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   const side=Math.min(source.width,source.height);
   ctx.drawImage(source,(source.width-side)/2,(source.height-side)/2,side,side,0,0,n,n);
-  const image=ctx.getImageData(0,0,n,n);
-  const edge=230, dot=20;
-  for(let y=0;y<n;y++) {
-    const v=Math.min(y,n-1-y);
-    for(let x=0;x<n;x++) {
-      const u=Math.min(x,n-1-x);
-      if (u>=edge && v>=edge) { x=n-edge-1; continue; }
-      const d=Math.min(u,v)-Math.max(0,edge-Math.max(u,v))*.32;
-      const radius=Math.min(14.2,Math.max(0,(d-12)*.066));
-      const dx=(x+((y/dot|0)%2)*10)%dot-9.5, dy=y%dot-9.5;
-      if (dx*dx+dy*dy>radius*radius) image.data[(y*n+x)*4+3]=0;
-    }
+  // Ordered screen on a 120 x 120 grid. Knock out whole squares, including
+  // the last few islands of ink. The exposure itself stays at print detail.
+  const dot=15, count=n/dot, edge=17;
+  const bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+  for(let y=0;y<count;y++) for(let x=0;x<count;x++) {
+    const u=Math.min(x,count-1-x), v=Math.min(y,count-1-y);
+    if(u>=edge && v>=edge) continue;
+    const depth=Math.min(u,v)-.45*Math.max(0,edge-Math.max(u,v));
+    if(depth-1 <= bayer[(y%4)*4+x%4]) ctx.clearRect(x*dot,y*dot,dot,dot);
   }
-  ctx.putImageData(image,0,0);
   return canvas;
 }
 
-// Only the permanent game address belongs in the ink. Keep a full four-module
-// quiet zone, opaque white under the code and whole pixels throughout.
-let joinCode, mark;
-function printLabel(ctx,x,y,step) {
-  joinCode ??= qrcode('https://rax.ac/',{errorCorrectLevel:ErrorCorrectLevel.M}).modules;
-  mark ??= raxMark({suffix:'.ac'});
-  const side=(joinCode.length+8)*step;
-  const logoWidth=(mark.w+4)*step;
-  const height=(mark.h+4)*step;
-  ctx.fillStyle='#160f2d';
-  ctx.fillRect(x-logoWidth,y+side-height,logoWidth,height);
-  for(const dot of mark.pixels) {
-    ctx.fillStyle=dot.color;
-    ctx.fillRect(x-logoWidth+(2+dot.x)*step,y+side-height+(2+dot.y)*step,step,step);
+// The HUD's night patch, frozen at frame zero. Only the permanent game
+// address is printed. Keep the mark, the fuzz and the modules on one grid.
+let badge;
+function printLabel(ctx,right,bottom,step) {
+  if(!badge) {
+    const cells=qrcode('https://rax.ac/',{errorCorrectLevel:ErrorCorrectLevel.M}).modules;
+    const qr=joinPatchQr(cells), mark=raxMarkTiny({suffix:'.ac'});
+    const {plate,sides}=joinPatchNight;
+    badge=document.createElement('canvas');
+    badge.width=qr.width+2;
+    const rows=mark.h+4, top=qr.size+2, inset=(qr.width-mark.w)/2;
+    badge.height=top+rows+2;
+    const c=badge.getContext('2d');
+    const rect=(x,y,w,h,color)=>{
+      c.fillStyle='#'+color.toString(16).padStart(6,'0');
+      c.fillRect(x,y,w,h);
+    };
+    for(const [y,h] of [[0,qr.size],[top,rows]]) {
+      rect(0,y+1,1,h,sides[0]);
+      rect(qr.width+1,y+1,1,h,sides[1]);
+      rect(1,y+h+1,qr.width,1,sides[2]);
+      rect(1,y,qr.width,1,sides[3]);
+    }
+    drawQr((x,y,z,w,h,ink)=>rect(x,-y-h,w,h,ink),cells,1,-1,qr);
+    rect(1,top+1,qr.width,rows,plate);
+    const quiet=[[inset-1,1,inset+mark.w+1,rows-1]];
+    for(const [x,y,w,ink] of labelFuzz(qr.width,rows,{plate,sides,quiet}))
+      rect(1+x,top+1+y,w,1,ink);
+    for(const dot of mark.pixels) rect(1+inset+dot.x,top+3+dot.y,1,1,parseInt(dot.color.slice(1),16));
   }
-  ctx.fillStyle='#fff';
-  ctx.fillRect(x,y,side,side);
-  ctx.fillStyle='#000';
-  joinCode.forEach((row,j)=>row.forEach((dark,i)=>{
-    if(dark) ctx.fillRect(x+(4+i)*step,y+(4+j)*step,step,step);
-  }));
+  const w=badge.width*step, h=badge.height*step;
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(badge,right-w,bottom-h,w,h);
 }
 
 export function shirtPrint(art) {
@@ -205,7 +232,7 @@ export function shirtPrint(art) {
   canvas.width=canvas.height=art.width;
   const context=canvas.getContext('2d');
   context.drawImage(art,0,0);
-  printLabel(context,1360,1380,9);
+  printLabel(context,1650,1650,9);
   return canvas;
 }
 
@@ -231,33 +258,41 @@ export function gearPreview(art,item) {
   const side=Math.round(h*(wide?.94:.79));
   c.drawImage(art,wide?w-side-46:Math.round((w-side)/2),wide?Math.round((h-side)/2):0,side,side);
   const step=Math.floor(h/(wide?98:113));
-  printLabel(c,Math.round(w*(wide?.28:.5)+9*step),Math.round(h*(wide?.58:.66)),step);
+  printLabel(c,w-5*step,h-5*step,step);
   return canvas;
 }
 
 // An unlisted, local texture. It must never join the stills in a death tape.
 export function gibDisplay(textures) {
-  const texture = keyOf('fn:gib-t:256');
-  let frame = null, changed = false;
-  textures.register('gib-t', (pixels,width,height) => {
-    if (!changed) return false;
-    changed = false;
-    if (!frame) { pixels.fill(0); return; }
-    const mini = document.createElement('canvas');
-    mini.width = width;
-    mini.height = height;
-    const g = mini.getContext('2d');
-    g.fillStyle=frame.item.hex;
-    g.fillRect(0,0,width,height);
-    g.drawImage(frame.sample || frame.canvas,0,0,width,height);
-    pixels.set(g.getImageData(0,0,width,height).data);
-  });
+  let frame=null, revision=0;
+  // Three fixed cloth textures and one shared accessory slot. Repainting
+  // never runs in the draw loop or when moving between the three shirts.
+  function texture(name,shirt) {
+    let last=-1;
+    textures.register(name,(pixels,width,height)=>{
+      const version=shirt ? revision : frame?.sampleVersion;
+      if(last===version) return false;
+      last=version;
+      const source=shirt ? frame?.canvas : frame?.sample;
+      if(!source) { pixels.fill(0); return; }
+      const mini=document.createElement('canvas');
+      mini.width=width;
+      mini.height=height;
+      const g=mini.getContext('2d');
+      g.fillStyle=(shirt || frame.item).hex;
+      g.fillRect(0,0,width,height);
+      g.drawImage(source,0,0,width,height);
+      pixels.set(g.getImageData(0,0,width,height).data);
+    });
+    return keyOf('fn:'+name+':256');
+  }
+  const gear=texture('gib-t');
+  const cloth=roomShirts.map(item=>texture('gib-t-'+item.sku,item));
   return {
     get frame() { return frame; },
     clear() {
-      if (!frame) return;
-      frame = null;
-      changed = true;
+      frame=null;
+      revision++;
     },
     // Render before beginFrame reuses the scene. Never fall back to a
     // screenshot, which could expose HUD text or another player's view.
@@ -275,17 +310,23 @@ export function gibDisplay(textures) {
         console.warn('Gib T render unavailable',error?.name);
         return;
       }
-      frame = { seat, life, room, kind, canvas, patch:placement(1,1),
+      revision++;
+      const areaOnShirt=placement(1,1);
+      frame = { seat, life, room, kind, canvas, patch:areaOnShirt, hits:[],
+        shirts:roomShirts.map((item,i)=>garment(cloth[i],areaOnShirt,item)),
         select(index) {
-          this.index=(index+rack.length)%rack.length;
-          this.item=rack[this.index];
+          this.index=(index+roomRack.length)%roomRack.length;
+          this.item=roomRack[this.index];
           this.sample=this.item.color ? null : gearPreview(art,this.item);
-          this.mesh=garment(texture,this.patch,this.item);
-          changed=true;
-          textures.resolve(texture);
+          if(this.sample) {
+            this.sampleVersion=Symbol();
+            this.mesh=garment(gear,this.patch,this.item);
+            textures.resolve(gear);
+          }
         },
       };
-      frame.select(0);
+      frame.select(1);
+      for(const key of cloth) textures.resolve(key);
     },
   };
 }
@@ -430,7 +471,7 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       const title = (orderable(item)?'Scan to buy  ':'Preview  ')+price;
       const font = smallWidth(title)*2*u <= b.w-4*u ? 2*u : u;
       label(title,Math.floor((W-smallWidth(title)*font)/2),b.y+Math.floor((20*u-8*font)/2),mint,font);
-      const caption=(item.color?'Gib T  ':'')+item.name;
+      const caption=item.name+(item.color?'  '+size:'');
       line(hintSpans(caption,gold),{x:b.x,y:q.y+side,w:b.w,h:14*u});
       const foot = {x:b.x+4*u,y:q.y+side+14*u,w:b.w-8*u,h:21*u};
       targets.close = {...foot,w:tv ? foot.w : Math.floor(foot.w/2)};
@@ -453,16 +494,16 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     const w = stacked ? info : info+side, h = stacked ? controls+side : Math.max(controls,side);
     const b = center(w+2*u,h+2*u);
     region = {id:'gib-shop',...b};
-    panel(b);
     const x = b.x+u+(stacked ? 0 : side), y = b.y+u+(stacked ? side : Math.floor((h-controls)/2));
     targets.proof = {x:b.x+u,y:b.y+u,w:stacked ? info : side,h:stacked ? side : h};
+    panel({x:x-u,y:y-u,w:info+2*u,h:controls+2*u});
     const gap = compact ? 6*u : 10*u;
     const left = x+gap, width = info-2*gap;
     const gear=state.item?.catalog;
     const title=gear?state.item.name:'Gib T';
     const scale=Math.max(1,Math.min(compact?2:3,Math.floor((width-18*u)/(smallWidth(title)*u))));
     label(title,left,y+gap,mint,scale*u);
-    targets.close = {x:x+info-22*u,y:b.y+(stacked ? side : 0)+3*u,w:20*u,h:20*u};
+    targets.close = {x:x+info-22*u,y:y+2*u,w:20*u,h:20*u};
     const close = targets.close;
     for(let i=0;i<7;i++) for(const col of [i,6-i])
       fill(close.x+(col+7)*u,close.y+(i+6)*u,u,u,paper);
@@ -470,12 +511,9 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     label(gear?state.item.size:state.item?.name || 'True Royal',left,what,gold);
     if(!gear) label('Bella + Canvas 3001',left,what+10*u,0xb3dce2);
     const action = targets.action = {x:left,y:y+controls-(compact?34:40)*u,w:width,h:(compact?18:23)*u};
-    if (tv || gear) {
-      const sale=orderable(state.item || rack[0]);
-      label(sale?'Printed by Printful':'Preview only',left,what+24*u,0xb3dce2);
-      label(sale?'US shipping included':'Proposed price',left,what+34*u,0xb3dce2);
-      if(sale) label('Tax extra',left,what+44*u,0xb3dce2);
-      line(hintSpans(!sale?'View on phone':gear?'Checkout on phone':'Pick size on phone',mint), {x:left,y:action.y-21*u,w:width,h:17*u});
+    if (gear) {
+      label('Preview only',left,what+24*u,0xb3dce2);
+      label('Proposed price',left,what+34*u,0xb3dce2);
     } else {
       const row = what+(compact?22:26)*u, gap=2*u;
       const bw = Math.floor((width-2*gap)/3);
@@ -490,9 +528,9 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       });
       line(hintSpans('US shipping incl. + tax',0xb3dce2),{x:left,y:action.y-14*u,w:width,h:14*u});
     }
-    const enabled = !pending;
+    const enabled = !pending && !!(gear || size);
     fill(action.x,action.y,width,action.h,enabled ? gold : 0x235064);
-    const caption = pending ? 'Preparing...' : pay ? 'Open Stripe' : gear && !orderable(state.item) ? 'Scan preview' : !tv && size ? 'Checkout' : 'Scan to buy';
+    const caption = pay ? 'Open Stripe' : state.actionLabel || 'Pick size';
     const pad = input === 'pad' && enabled;
     line(hintSpans((pad ? '[A] ' : '')+caption+'   '+price,enabled ? ink : paper),action);
     const guide = message || (input === 'pad' ? '[X] Zoom   [B] Back' : input === 'keys' ? '{Z} Zoom   {esc} Back' : 'Tap to zoom');

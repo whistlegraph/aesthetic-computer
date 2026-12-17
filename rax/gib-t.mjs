@@ -1,6 +1,6 @@
 import { gibT, proof, shirtFor, orderable } from './gib-t-product.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
-import { gibHud, gibGrid } from './midlife-view.mjs';
+import { gibHud, gibGrid, roomShirts } from './midlife-view.mjs';
 
 import { menuStep, menuStick } from './menu-controls.mjs';
 
@@ -22,7 +22,7 @@ function place(element, box, scale, left = 0, top = 0) {
 // until the player asks for a phone link or starts checkout.
 // The dialog owns focus in a single browser pane. The shop is painted
 // on the player's HUD grid. Only requesting a code or checkout uploads a gib pic.
-export function createGibShop({ canvas, send, release, resume, useControls, localOnly=false }) {
+export function createGibShop({ canvas, send, release, resume, useControls, localOnly=false, handheld=()=>false, sound=()=>{} }) {
   const offer=document.createElement('button');
   offer.id='gib-offer';
   offer.hidden=true;
@@ -37,6 +37,19 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     button.onpointerdown=e=>useControls(e.pointerType==='mouse'?'mouse':'touch');
     return button;
   });
+  const shirts=localOnly?[]:roomShirts.map((item,index)=>{
+    const shirt=document.createElement('button');
+    shirt.className='gib-shirt';
+    shirt.hidden=true;
+    shirt.setAttribute('aria-label',item.name+' Gib T, '+price);
+    shirt.onpointerdown=e=>useControls(e.pointerType==='mouse'?'mouse':'touch');
+    shirt.onclick=()=>{
+      if(!current || dialog.open) return;
+      if(current.index!==index) cycle(index-current.index);
+      open();
+    };
+    return shirt;
+  });
   const dialog=document.createElement('dialog');
   dialog.id='gib-shop';
   dialog.setAttribute('aria-label','Gib T, '+price);
@@ -50,19 +63,19 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     <div class="sizes" role="group" aria-label="Unisex shirt size"></div>
     <button class="buy"></button>
     <a class="pay" rel="noopener noreferrer" target="_blank" hidden>Open Stripe</a>
-    <div class="qr" role="img" hidden aria-label="Scan with your phone to choose a size and pay"></div>
+    <div class="qr" role="img" hidden aria-label="Scan to pay"></div>
     <button class="close" aria-label="Back to the Gib Room">Back</button>
     <div class="message visually-hidden" role="status" aria-live="polite"></div>`;
   const ink = document.createElement('canvas');
   ink.id = 'gib-ink';
   ink.hidden = true;
   ink.setAttribute('aria-hidden','true');
-  document.body.append(ink,offer,...arrows,dialog);
+  document.body.append(ink,...shirts,offer,...arrows,dialog);
 
   const get=selector=>dialog.querySelector(selector);
   const image=get('.proof'), buy=get('.buy'), pay=get('.pay'), back=get('.close');
   const code=get('.qr'), message=get('.message'), choices=get('.sizes');
-  let current=null, size=null, tv=false, consoleMode=false, pending=null, relock=false, expiry;
+  let current=null, size=null, mobile=false, tv=false, consoleMode=false, pending=null, relock=false, expiry;
   let cells=null, hud, drawn;
   const links=new Map();
   const gear=()=>!!current?.item.catalog;
@@ -94,16 +107,18 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   function cycle(step) {
     if (!current || localOnly || dialog.open) return;
     current.select(current.index+step);
+    sound('move',current.index);
     size=null;
     drawn=null;
     resetLink();
   }
   function controls() {
-    choices.hidden=zoomed || tv || gear() || !!cells;
+    choices.hidden=zoomed || gear() || !!cells;
     image.hidden=!!cells;
     buy.hidden=localOnly || zoomed || !code.hidden || !pay.hidden;
-    buy.textContent=pending?'Preparing...':!orderable(current?.item)?'Scan preview':!tv&&size?'Checkout':'Scan to buy';
-    buy.disabled=!!pending;
+    buy.textContent=pending?'Preparing...':gear()?(mobile?'Zoom':'Scan preview'):
+      !size?'Pick size':tv?'Get QR':'Checkout';
+    buy.disabled=!!pending || (!gear() && !size);
     buttons.forEach(b=>{
       b.disabled=!!pending;
       b.setAttribute('aria-pressed',String(b.textContent===size));
@@ -123,7 +138,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     message.textContent='';
   }
   function choose(value) {
-    if(pending || tv) return;
+    if(pending || gear()) return;
+    sound('size');
     size=value;
     resetLink();
     controls();
@@ -131,6 +147,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   }
   function zoom(on) {
     if(localOnly || pending || !code.hidden) return;
+    sound(on?'zoom':'back');
     if(on) beforeZoom=document.activeElement;
     pay.hidden=on || !pay.hasAttribute('href');
     zoomed=on;
@@ -142,6 +159,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   }
   function open() {
     if(!current || offer.hidden || dialog.open) return;
+    sound('open');
+    for(const shirt of shirts) shirt.hidden=true;
     relock=document.pointerLockElement===canvas;
     release();
     stick=menuStick();
@@ -178,7 +197,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     if(consoleMode || document.documentElement.classList.contains('rax-split')) dialog.show();
     else dialog.showModal();
     if(relock) document.exitPointerLock();
-    focus(localOnly?back:tv||sample?buy:buttons[sizes.indexOf(size || 'M')]);
+    focus(localOnly?back:sample||size?buy:buttons[sizes.indexOf('M')]);
   }
   function close(restore=true) {
     if(!dialog.open) return;
@@ -193,6 +212,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     dialog.close();
     image.querySelector('canvas')?.remove();
     if(restore) {
+      sound('back');
       offer.hidden=!current;
       canvas.focus({preventScroll:true});
       if(relock) resume();
@@ -220,34 +240,43 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     cells.forEach((row,y)=>row.forEach((dark,x)=>{if(dark) ctx.fillRect(x+4,y+4,1,1);}));
     return {url,until,bitmap,cells};
   }
-  function showLink(link,phone) {
-    cells=link.cells;
-    code.replaceChildren(link.bitmap);
-    code.hidden=false;
+  function showLink(link) {
     const sale=orderable(current.item);
-    const caption=(sale?'Scan to buy ':'Scan to preview ')+current.item.name+(gear()?'':' Gib T')+' for '+cost();
-    code.setAttribute('aria-label',caption);
-    message.textContent=caption;
-    if (!tv) {
+    if(!mobile) {
+      cells=link.cells;
+      code.replaceChildren(link.bitmap);
+      code.hidden=false;
+      const caption=(sale?'Scan to buy ':'Scan to preview ')+current.item.name+(sale?' Gib T, '+size:'')+' for '+cost();
+      code.setAttribute('aria-label',caption);
+      message.textContent=caption;
+    }
+    if(!tv) {
       pay.href=link.url;
-      pay.textContent=!sale?'Preview':phone?'Open link':'Open Stripe';
+      pay.textContent=sale?'Open Stripe':'Preview';
+      pay.target=mobile && window.self===window.top?'_self':'_blank';
       pay.hidden=false;
     }
     expiry=setTimeout(()=>{
       resetLink();
-      message.textContent='Code expired. Try again.';
+      message.textContent='Link expired. Retry.';
       controls();
       focus(buy);
     },Math.max(0,link.until-Date.now()));
     controls();
     focus(tv?back:pay);
+    sound('ready');
+    // In embedded games leave the link available if the popup is blocked.
+    if(sale && !tv) pay.click();
   }
 
   async function checkout() {
-    if(!current||localOnly||pending||!dialog.open||zoomed||buy.hidden) return;
-    const frame=current, phone=tv || !size, choice=size, sku=frame.item.sku;
-    const cached=phone && links.get(sku);
-    if(cached && cached.until>Date.now()+5000) return showLink(cached,true);
+    if(!current||localOnly||pending||!dialog.open||zoomed||buy.hidden||buy.disabled) return;
+    const frame=current, preview=gear(), choice=size, sku=frame.item.sku;
+    if(preview && mobile) return zoom(true);
+    const key=sku+'/'+(choice || 'preview');
+    const cached=links.get(key);
+    if(cached && cached.until>Date.now()+5000 && !!cached.cells===!mobile) return showLink(cached);
+    sound('checkout');
     const started=Date.now();
     const request=pending=new AbortController();
     let failure = 'Game timed out. Retry.';
@@ -277,36 +306,34 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       if(!blob || !active()) throw Error();
       art.png=blob; // Reuse the exact approved bytes on a retry.
       failure='Upload failed. Retry.';
-      const endpoint=phone ? new URL('./gib-t/phone',import.meta.url) : api+'/'+choice;
+      const endpoint=new URL('./gib-t/'+(preview?'phone':'checkout/'+choice),import.meta.url);
       const response=await fetch(endpoint,{
         method:'POST',body:blob,headers:{Authorization:'Bearer '+ticket},
         credentials:'omit',referrerPolicy:'no-referrer',signal:request.signal,
       });
       if (!response.ok) {
         failure=({400:'Invalid print.',403:'Reopen Gib T.',409:'New print needed.',
-          413:'Print too large.',502:'Phone link failed.',503:'Shop offline. Retry.'})[response.status] ||
+          413:'Print too large.',502:'Link failed.',503:'Shop offline. Retry.'})[response.status] ||
           'Upload error '+response.status+'.';
         throw Error();
       }
-      failure=phone?'Phone link failed.':'Checkout failed.';
+      failure=preview?'Preview failed.':'Checkout failed.';
       const {url,expiresIn}=await response.json();
       if(!active() || typeof url!=='string') throw Error();
-      if(phone) {
+      let until=started+599000;
+      if(preview) {
         if(!url.startsWith(api+'/choose/') || !/^[\w-]{54}$/.test(url.slice((api+'/choose/').length)) ||
            !Number.isInteger(expiresIn) || expiresIn<=0 || expiresIn>600) throw Error();
-        const link=makeLink(url,started+expiresIn*1000-1000);
-        links.set(sku,link);
-        showLink(link,true);
-      } else {
-        const path=api+'/pay/';
-        if(!url.startsWith(path)||!new RegExp('^[a-f0-9]{40}/'+choice+'$').test(url.slice(path.length))) throw Error();
-        // Stay in the game through setup. Leave a real link in place if
-        // the browser blocks the new tab after the asynchronous upload.
-        showLink(makeLink(url,started+599000),false);
-        pay.click();
-      }
+        until=started+expiresIn*1000-1000;
+      } else if(url!==api+'/pay/'+ticket.split('.')[0]+'/'+choice) throw Error();
+      const link=mobile ? {url,until} : makeLink(url,until);
+      links.set(key,link);
+      showLink(link);
     } catch {
-      if(request===pending) message.textContent=failure;
+      if(request===pending) {
+        sound('error');
+        message.textContent=failure;
+      }
     } finally {
       clearTimeout(timeout);
       if(request===pending) {
@@ -321,8 +348,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   function move(direction) {
     const grid=zoomed ? [[image],[back]] :
       pending || !code.hidden ? (pay.hidden ? [[back]] : [[pay],[back]]) :
-      [[image],...(tv||gear()?[]:rows),[buy],[back]];
-    focus(menuStep(grid,document.activeElement,direction,column));
+      [[image],...(gear()?[]:rows),...(buy.disabled?[]:[[pay.hidden?buy:pay]]),[back]];
+    const next=menuStep(grid,document.activeElement,direction,column);
+    if(next!==document.activeElement) sound('move',Math.max(0,buttons.indexOf(next)));
+    focus(next);
   }
   function activate() {
     const node=document.activeElement;
@@ -358,6 +387,8 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         if (ink.width) ink.width = 0;
         offer.hidden = !frame;
         for(const arrow of arrows) arrow.hidden=!frame;
+        for(const shirt of shirts) shirt.hidden=true;
+        mobile=!!frame && !!handheld();
       }
       if (!current) return;
       const {W,H,safeX,safeY,pixelScale,pointerBox,tvMode,input,padLayout} = layout;
@@ -365,7 +396,20 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       // A console uses phone checkout even when a mouse wakes it. A browser
       // with an idle pad can still follow a deliberate tap to Stripe.
       const device = consoleMode ? 'pad' : input;
-      if (!dialog.open) tv = consoleMode || (tvMode && device === 'pad');
+      if (!dialog.open) {
+        if(consoleMode) mobile=false;
+        tv = consoleMode || (!mobile && tvMode && device==='pad');
+        // Project only the torso, clipped to this seat, leaving swimming
+        // controls free outside the rack. Never move a hidden dialog.
+        for(const [i,shirt] of shirts.entries()) {
+          const hit=!gear() && current.hits?.[i];
+          if(!hit) { shirt.hidden=true; continue; }
+          const x=Math.max(0,(1+hit.x-hit.w/2)*W/2), y=Math.max(0,(1-hit.y-hit.h/2)*H/2);
+          const w=Math.min(W,(1+hit.x+hit.w/2)*W/2)-x, h=Math.min(H,(1-hit.y+hit.h/2)*H/2)-y;
+          shirt.hidden=w<=0 || h<=0;
+          if(!shirt.hidden) place(shirt,{x,y,w,h},pixelScale,pointerBox.left,pointerBox.top);
+        }
+      }
       const focusIndex = buttons.indexOf(document.activeElement);
       const focusName = document.activeElement?.className;
       const key = [W,H,safeX,safeY,pixelScale,devicePixelRatio,pointerBox.left,pointerBox.top,device,padLayout,tv,
@@ -390,7 +434,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       }
       hud = gibHud(grid,
         {tv, localOnly, item:current.item, input:device, price:cost(), sizes, size, cells, enlarged:zoomed, open:dialog.open, focusIndex, focusName,
-          pending:!!pending, message:message.textContent, pay:!pay.hidden,payLabel:pay.textContent},paint);
+          pending:!!pending, actionLabel:buy.textContent, message:message.textContent, pay:!pay.hidden,payLabel:pay.textContent},paint);
       if (paint) for (const dim of ['x','y','w','h']) hud.region[dim] *= scale/pixelScale;
       const {targets,unit} = hud;
       const element = dialog.open ? dialog : offer;
@@ -419,7 +463,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       return hud;
     },
     key(e) {
-      if((e.target===offer || arrows.includes(e.target)) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
+      if((e.target===offer || arrows.includes(e.target) || shirts.includes(e.target)) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
         e.stopPropagation();
         return true;
       }

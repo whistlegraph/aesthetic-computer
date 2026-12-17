@@ -41,20 +41,22 @@ as usual.
 
 **Gib T** turns your gib pic into a square 1800 × 1800 print without the HUD. Water shots
 use the center of your view. Land shots reconstruct the impact from your
-last pose, hit and flying parts. Halftone dots fade into the fabric.
+last pose, hit and flying parts. A dithered edge of square pixels fades into the fabric.
 
-In the room, use left and right on the D-pad, keyboard or screen to change
-shirt color or preview gear. Only shirts can be ordered. Press F, E,
-controller X or tap the item to inspect it.
-The D-pad, left stick and arrows move focus. A, R3 or Enter selects. X, L3 or Z
-shows the print. B or Escape returns one level.
+Three shirts float together. Click or tap one, or use left and right on
+the D-pad, keyboard or screen to browse shirts and gear. F, E or controller
+X opens the selected item. The D-pad, left stick and arrows move focus.
+A, R3 or Enter selects. X, L3 or Z shows the print. B or Escape goes back.
 
-**Scan to buy** uploads the gib pic and shows a ten-minute QR code.
-Scan it to choose your shirt size on the phone and continue to Stripe.
-**Scan preview** shows gear and proposed prices without a payment form.
-A second scan request for the same item reuses the code until it expires.
-The QR printed on the item always links to rax.ac. On the web you can
-also choose a shirt size in the game and open Stripe with **Checkout**. Only the signed paid webhook at `/api/mug` can send
+Choose a size in the room. On TV, **Get QR** uploads the gib pic and
+shows a code that opens Stripe on your phone. On mobile or desktop,
+**Checkout** opens Stripe directly. Desktop keeps a QR and a link in
+the room. Each code is cached by item and size for up to ten minutes.
+Accessories are previews only. **Scan preview** on TV or desktop opens
+the gear preview and proposed price on your phone. The permanent corner
+badge printed on the item always links to rax.ac.
+
+Only the signed paid webhook at `/api/mug` can send
 an order to Printful. Unpaid files expire after five days and paid files
 after 30 days. Rax and Lith share `RAX_GIB_T_SECRET` or derive a key from
 `RAX_BUILDER_TOKEN`. In the Steam launcher (`window.raxSteam`), **Gib pic**
@@ -68,6 +70,7 @@ node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/
 node rax/test/gib-t-browser.mjs
 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs
 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
+GIB_T_MOBILE=1 node rax/test/gib-t-browser.mjs
 GIB_T_SPLIT=1 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs
 GIB_T_STEAM=1 node rax/test/gib-t-browser.mjs
 GIB_T_STEAM=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs

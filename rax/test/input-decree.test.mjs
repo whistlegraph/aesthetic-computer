@@ -143,7 +143,7 @@ test('the legends say what the decree says: no button named that it does not bin
   const view = readFileSync(here('view.mjs'), 'utf8'), bop = readFileSync(here('bop.mjs'), 'utf8');
   const legend = view.slice(view.indexOf('export const LEGEND'), view.indexOf('// Each action has its own colour'));
   for (const gone of ['hold [X] drop', 'hold: drop', "[RB] lock or go in / [B] remove", "['x', 'KeyX'], ' prompt'", "['x', 'KeyX'], ' paint", "[X] push", "'[START] prompt / [D>] $ menu / [DV] density'"]) assert.ok(!legend.includes(gone), `the legend no longer says ${gone}`);
-  for (const said of ['[RT] use / [X] drop', "['x', 'KeyX'], ' drop'", 'hold [B] remove', '[A] or [R3] jump', '[LS] + [L3] dash', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' duck'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' prompt'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
+  for (const said of ['[RT] use / [X] drop', "['x', 'KeyX'], ' drop'", 'hold [B] remove', '[A] or [R3] jump', '[LS] + [L3] dash', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' duck'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' ' + exitTarget"]) assert.ok(legend.includes(said), `the legend says ${said}`);
   assert.ok(legend.includes('[B] toggle duck / hold to sit'));
   assert.doesNotMatch(legend, /\bcrouch\b/i);
   assert.ok(!legend.includes('[DV] density'), 'density is only offered while View is held');

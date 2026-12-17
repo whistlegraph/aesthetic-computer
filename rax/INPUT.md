@@ -314,7 +314,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Context | Difference from the body on foot |
 | --- | --- |
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
-| Gib Room | X opens Gib T. Press X again or L3 to toggle the print. Select Scan to buy for the price and QR code. |
+| Gib Room | X opens Gib T. Press X again or L3 to toggle the print. Pick a size with A, then select Get QR to check out on your phone. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
@@ -370,11 +370,11 @@ one level. The menu keeps each key press out of the game.
 
 On Steam, **Gib pic** opens the local image. Press B or Escape to return.
 
-On TV, select **Scan to buy** to upload the gib pic. Scan the QR code
-within ten minutes. Select a size on the phone and tap **Continue to Stripe**.
-For accessories, **Scan preview** opens the gib pic and proposed price on the phone.
-On the web, scan the code or select a size in the game. **Checkout** uploads the gib pic and
-opens Stripe. A preview or a scan alone cannot start a payment.
+Choose a size in the room. On TV, select **Get QR** and scan to open Stripe
+with the shirt and size already selected. On desktop, **Checkout** opens
+Stripe in a new tab and leaves a link and code in the game. On a phone,
+**Checkout** goes straight to Stripe. For accessories, **Scan preview**
+on TV or desktop opens the picture and proposed price on a phone.
 
 ### Steam menu
 
@@ -717,7 +717,7 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 
 The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, `sticklessDrone`) and in each scheme (`rax/bop.mjs`).
 
-Use `node rax/test/gib-t-browser.mjs` for web controls. Set `GIB_T_FF1=1` for the TV and phone test. Both tests use a local Stripe fixture.
+Use `node rax/test/gib-t-browser.mjs` for web controls. Set `GIB_T_FF1=1` for the TV and phone test. Set `GIB_T_MOBILE=1` for the touch test. All use a local Stripe fixture.
 
 ## 13. How to Change This Decree
 

@@ -5408,7 +5408,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // Draw the live stroke through both dissolves. The first visible
       // opening already has a position, heading and a moving camera.
-      drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, gib.frame);
+      drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, gibShop?.open ? null : gib.frame);
       // Midlife presents before the ordinary HUD. Use this camera's logical
       // pixels, even when its world is supersampled or shares the TV.
       const shop = gibShop?.show(depth?.phase === 'hall' && W>1 && H>1 ? gib.frame : null, {

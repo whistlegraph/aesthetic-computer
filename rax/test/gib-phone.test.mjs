@@ -11,11 +11,11 @@ test('TV handoff streams only a signed PNG and returns the phone link for that v
   const ticket = issueGibT({seat:1}, {life:2,alive:false,midlife:{kind:'air',phase:'hall',tick:1}}, key);
   const grant = readGibT(ticket,key);
   const png = Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),randomBytes(160000)]);
-  let count = 0, linkGrant = grant;
+  let count = 0, linkGrant = grant, route='phone', returnedSize='2XL';
   const upstream = createServer(async (req,res)=>{
     count++;
     assert.equal(req.method,'POST');
-    assert.equal(req.url,'/api/gib-t/phone');
+    assert.equal(req.url,'/api/gib-t/'+route);
     assert.equal(req.headers.authorization,'Bearer '+ticket);
     assert.equal(req.headers.cookie,undefined);
     assert.equal(req.headers['content-type'],'image/png');
@@ -23,13 +23,14 @@ test('TV handoff streams only a signed PNG and returns the phone link for that v
     for await (const chunk of req) chunks.push(chunk);
     assert.deepEqual(Buffer.concat(chunks),png);
     res.writeHead(200,{'Content-Type':'application/json'});
+    if(route!=='phone') return res.end(JSON.stringify({url:'https://aesthetic.computer/api/gib-t/pay/'+linkGrant+'/'+returnedSize}));
     res.end(JSON.stringify({url:'https://aesthetic.computer/api/gib-t/choose/'+issueGibPhone(linkGrant,key),expiresIn:600}));
   });
   upstream.listen(0,'127.0.0.1');
   await once(upstream,'listening');
   const app = createRaxServer({prefix:'/rax', gibKey:key, listHandles:async()=>[],
     gibPhonePost:(url,options)=>{
-      assert.equal(url,'http://127.0.0.1:8888/api/gib-t/phone');
+      assert.equal(url,'http://127.0.0.1:8888/api/gib-t/'+route);
       return fetch('http://127.0.0.1:'+upstream.address().port+new URL(url).pathname, options);
     }});
   t.after(async()=>{ await app.close(); upstream.close(); });
@@ -53,5 +54,18 @@ test('TV handoff streams only a signed PNG and returns the phone link for that v
   const wrong=await post();
   assert.equal(wrong.status,502);
   assert.deepEqual(await wrong.json(),{});
+  const checkout=(size='2XL',auth=ticket)=>post(auth,'image/png','checkout/'+size);
+  const gear=issueGibT({seat:1},{life:2,alive:false,midlife:{kind:'air',phase:'hall',tick:1}},key,Date.now(),'gaming');
+  assert.equal((await checkout('OS')).status,400);
+  assert.equal((await checkout('XL',gear)).status,400);
+  assert.equal((await checkout('XL','bad')).status,403);
   assert.equal(count,2);
+  route='2XL';
+  assert.equal((await checkout()).status,502,'wrong grant');
+  linkGrant=grant;
+  returnedSize='S';
+  assert.equal((await checkout()).status,502,'wrong size');
+  returnedSize=route;
+  assert.deepEqual(await (await checkout()).json(),{url:'https://aesthetic.computer/api/gib-t/pay/'+grant+'/2XL'});
+  assert.equal(count,5);
 });

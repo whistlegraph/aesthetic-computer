@@ -16,10 +16,11 @@ const gibKey = randomBytes(32);
 const split = !!process.env.GIB_T_SPLIT;
 const steam = !!process.env.GIB_T_STEAM;
 const ff1 = split || !!process.env.GIB_T_FF1;
+const mobile = !!process.env.GIB_T_MOBILE;
 const air = !!process.env.GIB_T_AIR;
 const impact = ['shot','landing'].includes(process.env.GIB_T_AIR)?process.env.GIB_T_AIR:'blast';
 const software=!ff1 && !!process.env.GIB_T_SOFT;
-const label=(steam?'steam':split?'split':ff1?'tv':software?'software':'web')+
+const label=(steam?'steam':mobile?'mobile':split?'split':ff1?'tv':software?'software':'web')+
   (air?impact==='blast'?'-air':'-'+impact:'');
 const capture = process.env.GIB_T_CAPTURE;
 if (capture) mkdirSync(capture,{recursive:true});
@@ -35,7 +36,7 @@ try {
     channel:existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined,
     args:['--enable-unsafe-webgpu','--disable-background-timer-throttling','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
-  const page = await browser.newPage({viewport:ff1?{width:1280,height:720}:{width:960,height:600},hasTouch:true});
+  const page = await browser.newPage({viewport:ff1?{width:1280,height:720}:{width:960,height:600},hasTouch:mobile||ff1,isMobile:mobile});
   page.context().setDefaultTimeout(12000);
   const errors=[], posts=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -64,13 +65,14 @@ try {
   };
   const handler=createGibTHandler({stripe,key:gibKey,collection:async()=>store});
   postPhone=async (destination,{body,headers,method})=>{
-    assert.equal(destination,'http://127.0.0.1:8888/api/gib-t/phone');
+    const size=ff1?'2XL':'XL';
+    assert.equal(destination,'http://127.0.0.1:8888/api/gib-t/'+size);
     const parts=[];
     for await(const part of body) parts.push(part);
     const rawBody=Buffer.concat(parts);
-    posts.push({grant:readGibT(headers.authorization.slice(7),gibKey),body:rawBody,url:root+'/phone'});
+    posts.push({grant:readGibT(headers.authorization.slice(7),gibKey),body:rawBody,url:root+'/'+size});
     if(decline) return Response.json({error:'Offline'},{status:503});
-    const result=await handler({httpMethod:method,path:'/api/gib-t/phone',headers:{...headers,'content-type':headers['Content-Type']},rawBody});
+    const result=await handler({httpMethod:method,path:'/api/gib-t/'+size,headers:{...headers,'content-type':headers['Content-Type']},rawBody});
     if(result.statusCode===200) phoneURL=JSON.parse(result.body).url;
     return new Response(result.body,{status:result.statusCode});
   };
@@ -152,7 +154,7 @@ try {
   const fits=async()=>{
     const pane=await page.locator('#game').boundingBox();
     assert.deepEqual(await dialog.boundingBox(),pane,'the shop belongs to this camera');
-    assert.equal(await dialog.locator('.sizes button:visible').count(),ff1||steam?0:9);
+    assert.equal(await dialog.locator('.sizes button:visible').count(),steam?0:9);
     for (const box of await dialog.locator('button:visible, a:visible').evaluateAll(list=>list.map(b=>b.getBoundingClientRect().toJSON()))) {
       assert.ok(box.left>=pane.x && box.right<=pane.x+pane.width && box.top>=pane.y && box.bottom<=pane.y+pane.height);
     }
@@ -198,7 +200,7 @@ try {
   if(ff1&&!steam) {
     const selected=name=>page.waitForFunction(name=>document.querySelector('#gib-offer').getAttribute('aria-label').includes(name),name,{timeout:4500});
     await selected('True Royal');
-    for(const name of ['Athletic Heather','Red','Black','Gaming pad','Desk mat','Holo sticker','Laptop sleeve','Mouse pad','Coaster','True Royal']) {
+    for(const name of ['Red','Gaming pad','Desk mat','Holo sticker','Laptop sleeve','Mouse pad','Coaster','Athletic Heather','True Royal']) {
       await press(15);
       await selected(name);
       if(name==='Gaming pad') {
@@ -241,7 +243,10 @@ try {
     assert.equal(await offer.getAttribute('aria-label'),'View gib pic');
     assert.equal(await dialog.locator('.qr,.pay,.buy,.sizes,a,#gib-terms').count(),0);
     assert.doesNotMatch(await dialog.innerText(),/Stripe|Printful|\$|checkout|phone/i);
-  } else assert.equal(await buy.innerText(),'Scan to buy');
+  } else {
+    assert.equal(await buy.innerText(),'Pick size');
+    assert.ok(await buy.isDisabled());
+  }
   await shot('preview');
   await fits();
   if (label==='web') {
@@ -269,6 +274,11 @@ try {
   assert.equal(frozen.width,1800);
   assert.equal(frozen.height,1800);
   assert.equal(frozen.data[3],0,'transparent corner');
+  const alpha=(x,y)=>frozen.data[(y*1800+x)*4+3];
+  for(let y=0;y<255;y+=15) for(let x=600;x<900;x+=15) {
+    assert.ok([0,255].includes(alpha(x,y)));
+    for(let v=0;v<15;v++) for(let u=0;u<15;u++) assert.equal(alpha(x+u,y+v),alpha(x,y));
+  }
   assert.equal(frozen.data[(900*1800+900)*4+3],255,'solid center');
   assert.ok(frozen.data.some((v,i)=>i%4===2 && v>95),'the player camera supplied pixels');
   await page.keyboard.press('Escape');
@@ -298,9 +308,13 @@ try {
     assert.equal(sessions.length,0);
     assert.equal(page.context().pages().length,1);
   } else if(ff1){
-    await press(2); // X opens the local shirt. No sizes on TV.
+    await press(2);
     await open();
-    assert.ok(await dialog.locator('.sizes').isHidden());
+    assert.equal(await active(),'M');
+    await press(13);
+    assert.equal(await active(),'2XL');
+    await press(0);
+    assert.equal(await buy.innerText(),'Get QR');
     assert.equal(await active(),'buy');
     await press(13);
     assert.equal(await active(),'close');
@@ -318,14 +332,15 @@ try {
     await shot('shirt');
     await press(0);
     await dialog.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached',timeout:4500});
-    assert.equal(posts[0].url,root+'/phone');
+    assert.equal(posts[0].url,root+'/2XL');
     decline=false;
     await press(0);
     const qr=dialog.locator('.qr');
     await qr.waitFor({timeout:4500});
     verifyUpload();
     assert.equal(record.color,'royal');
-    assert.equal(sessions.length,0);
+    assert.equal(sessions.length,1);
+    assert.equal(phoneURL,root+'/pay/'+posts[0].grant+'/2XL');
     if(label==='tv') {
       await page.setViewportSize({width:3840,height:2160});
       await grid(640);
@@ -343,23 +358,12 @@ try {
     const scan=spawnSync('zbarimg',['--quiet','--raw','-'],{input:code,encoding:'utf8'});
     if(scan.error?.code!=='ENOENT') {
       assert.equal(scan.status,0,'read the QR on the television');
-      assert.ok(scan.stdout.trim()===phoneURL,'the screen must point to the signed size form');
+      assert.ok(scan.stdout.trim()===phoneURL,'the screen must point to the selected Stripe checkout');
       console.log('Decoded the rendered QR and verified the phone link.');
     }
     const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
     await intercept(phone.context());
     await phone.goto(scan.status===0?scan.stdout.trim():phoneURL);
-    assert.match(await phone.locator('main').innerText(),/True Royal/);
-    assert.equal(await phone.locator('input[type=radio]').count(),9);
-    assert.ok(await phone.locator('img').evaluate(i=>i.complete&&i.naturalWidth===480));
-    assert.ok(await phone.locator('img').evaluate((i,png)=>i.src.endsWith(png),record.preview.toString('base64')));
-    assert.equal(sessions.length,0);
-    await phone.locator('button').tap();
-    assert.equal(sessions.length,0,'no size, no payment');
-    await phone.locator('input[value="2XL"]').tap();
-    assert.equal(sessions.length,0);
-    if(capture) await phone.screenshot({path:capture+'/phone.png',fullPage:true});
-    await phone.locator('button').tap();
     await phone.getByText('Stripe fixture').waitFor({timeout:7000});
     assert.equal(sessions.length,1);
     assert.equal(sessions[0].metadata.size,'2XL');
@@ -380,6 +384,28 @@ try {
     assert.equal(posts.length,2,'no repeated PNG upload');
     await press(1);
     await closed();
+  } else if(mobile) {
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(()=>document.querySelector('#game').clientWidth===390);
+    await page.locator('.gib-shirt').nth(1).tap();
+    await open();
+    await dialog.getByRole('button',{name:'XL',exact:true}).tap();
+    await shot('selected');
+    let scans=0;
+    await page.exposeFunction('scanShown',()=>{scans++;});
+    await page.evaluate(()=>{
+      new MutationObserver(()=>{if(document.querySelector('.qr canvas')) window.scanShown();})
+        .observe(document.querySelector('#gib-shop'),{childList:true,subtree:true});
+    });
+    decline=false;
+    await buy.tap();
+    await page.getByText('Stripe fixture').waitFor();
+    assert.equal(scans,0);
+    assert.equal(posts.length,1);
+    assert.equal(sessions[0].metadata.size,'XL');
+    assert.equal(page.context().pages().length,1);
+    assert.equal(page.url(),root+'/pay/'+posts[0].grant+'/XL');
+    console.log('Mobile opened Stripe directly');
   } else {
     await offer.click();
     await open();
@@ -400,10 +426,10 @@ try {
     decline=false;
     await page.setViewportSize({width:390,height:844});
     await delay(400);
-    await dialog.getByRole('button',{name:'XL',exact:true}).tap();
+    await dialog.getByRole('button',{name:'XL',exact:true}).click();
     await shot('mobile');
     const tab=page.context().waitForEvent('page');
-    await buy.tap();
+    await buy.click();
     const checkout=await tab;
     await checkout.getByText('Stripe fixture').waitFor({timeout:7000});
     assert.equal(sessions.length,1);
@@ -417,21 +443,25 @@ try {
     await delay(400);
     await shot('compact');
     assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-    await dialog.locator('.close').tap();
+    await dialog.locator('.close').click();
     await closed();
   }
-  if (air) {
-    await page.keyboard.down('a');
-    await wait(()=>swim()?.x<shaft.exit.x+.45);
-    await page.keyboard.up('a');
-    await page.keyboard.down('w');
-    await wait(()=>swim()?.phase==='exit');
-    await shot('exit');
-  } else await page.keyboard.down('s');
-  await wait(()=>seat.player.life===life+1);
-  await page.keyboard.up(air?'w':'s');
-  await offer.waitFor({state:'hidden'});
-  assert.equal(await dialog.locator('.frame').count(),0);
+  if (mobile) {
+    assert.equal(sessions.length,1);
+  } else {
+    if (air) {
+      await page.keyboard.down('a');
+      await wait(()=>swim()?.x<shaft.exit.x+.45);
+      await page.keyboard.up('a');
+      await page.keyboard.down('w');
+      await wait(()=>swim()?.phase==='exit');
+      await shot('exit');
+    } else await page.keyboard.down('s');
+    await wait(()=>seat.player.life===life+1);
+    await page.keyboard.up(air?'w':'s');
+    await offer.waitFor({state:'hidden'});
+    assert.equal(await dialog.locator('.frame').count(),0);
+  }
   assert.deepEqual(errors,[]);
-  console.log('Gib T passed:',label,steam?'local print without checkout':ff1?'pad, phone sizes and Stripe redirect':'keyboard, touch and Stripe redirect');
+  console.log('Gib T passed:',label,steam?'local print without checkout':ff1?'pad, in-game sizes and Stripe redirect':'keyboard, touch and Stripe redirect');
 } finally { await browser?.close(); await app.close(); }
