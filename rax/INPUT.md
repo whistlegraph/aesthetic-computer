@@ -400,7 +400,8 @@ Enter through the **o** in **gib shop**. Return through the **o** in **rax bowl*
 
 Click a product on the wall to see its preview. Press F, E or controller X
 to see all products and prices. Use the arrows, Tab, D-pad or left stick
-to move focus. Press Enter, Space, A or R3 to select.
+to move focus. Page Up and Page Down jump between product groups.
+Press Enter, Space, A or R3 to select.
 
 Select **Pop** twice to spend 8 banked bops on a lollipop. It stays on
 your face through respawns until you leave your seat.

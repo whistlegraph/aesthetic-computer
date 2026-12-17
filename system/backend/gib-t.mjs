@@ -2,7 +2,7 @@
 // different capabilities. Neither goes into the public +prints collection.
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { gibT, placement, proof, shirtFor, product, validSize, printable, gearWidth } from '../../rax/gib-t-product.mjs';
+import { gibT, placement, proof, shirtFor, product, validSize, printable, gearWidth, panelKey } from '../../rax/gib-t-product.mjs';
 import { connect } from './database.mjs';
 
 export const origin = 'https://aesthetic.computer/api/gib-t';
@@ -14,9 +14,18 @@ export const stripeURL = url => typeof url === 'string' &&
   /^https:\/\/(?:pay\.aesthetic\.computer|checkout\.stripe\.com)\//.test(url);
 export const maxBytes = 12 * 1024 * 1024;
 // The persisted color field is the signed rack key. Legacy shirts default to black.
-export const productFields = { color:1, variant:1, printfile:1 };
+export const productFields = { color:1, variant:1, printfile:1, panels:1 };
 const name = (size,item) => item.color ? 'Gib T · raX · '+item.name+' / '+size : item.name+' · raX · '+item.size;
 const artURL = id => origin + '/frame/' + id + '.png';
+
+// Stripe Tax distinguishes clothing, bedding and school supplies from
+// general tangible goods (https://docs.stripe.com/tax/tax-codes).
+function taxCode(item) {
+  if (item.color || item.sku==='socks') return 'txcd_30011000';
+  if (item.sku==='blanket' || item.sku==='pillow') return 'txcd_33080301';
+  if (item.sku==='notebook') return 'txcd_37060012';
+  return 'txcd_99999999';
+}
 
 let index;
 export async function frames() {
@@ -44,9 +53,12 @@ export async function printFiles(bytes, color='black') {
     // Upload only the approved composition. Rasterize at the placement size
     // when Printful fetches it, keeping even the 36-inch pad out of Mongo's
     // document limit. The source is intentionally pixel art.
-    const frame=await input.removeAlpha().png().toBuffer();
+    // A transparent gutter is the cut line. Flattening a sheet would turn
+    // six stickers into a single rectangle.
+    const frame=await (item.cut ? input.ensureAlpha() : input.removeAlpha()).png().toBuffer();
     const preview=await sharp(frame).resize(480,480,{fit:'contain',background:'#00000000'}).png().toBuffer();
-    return {frame,preview,variant:item.variant,printfile:item.printfile};
+    return {frame,preview,variant:item.variant,printfile:item.printfile,
+      ...item.placements && {panels:panelKey(item)}};
   }
   const p = placement(width,height);
   // Preserve Rax pixels and the entire field of view. Strip uploaded metadata.
@@ -91,7 +103,7 @@ export function checkoutParams(id, size, color='black') {
       currency:'usd', unit_amount:item.cents, tax_behavior:'exclusive',
       product_data:{ name:name(size,item), images:[origin+'/preview/'+id+'.png'],
         description:(item.color?'Your gib pic on a Bella + Canvas 3001. ':item.detail+'. ')+'Printed by Printful. US shipping included.',
-        tax_code:item.color?'txcd_30011000':'txcd_99999999' },
+        tax_code:taxCode(item) },
     }}],
     metadata:{ type:productType, frame:id, size, color },
     custom_text:{ submit:{ message:'[Enlarge product image]('+origin+'/proof/'+id+'.png)' } },
@@ -167,9 +179,10 @@ export function printfulOrder(session) {
   return {
     external_id:session.payment_intent, recipient,
     items:[{ variant_id:item.variant ?? item.variants[size], quantity:1, name:name(size,item),
-      files:[{ type:'default', url:artURL(frame), ...item.color && { position:{
+      ...item.stitch && {options:[{id:'stitch_color',value:item.stitch}]},
+      files:(item.placements ?? ['default']).map(type=>({type, url:artURL(frame), ...item.color && { position:{
         area_width:gibT.width, area_height:gibT.height, width:gibT.width, height:gibT.height, top:0, left:0,
-      }}}],
+      }}})),
     }],
   };
 }

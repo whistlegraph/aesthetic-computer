@@ -1,11 +1,10 @@
-import { placement, proof, rack, gibT, orderable, gearWidth } from './gib-t-product.mjs';
+import { placement, proof, rack, gibT, orderable } from './gib-t-product.mjs';
 import { drawPop, POP_COST } from './pop.mjs';
 import { keyOf } from './textures.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
-import { joinPatchNight, joinPatchQr, labelFuzz, drawQr } from './hud.mjs';
-import { raxMarkTiny } from './rax-mark.mjs';
-import { qrcode, ErrorCorrectLevel } from './qr.mjs';
+import { gearPreview, shirtPrint } from './gib-gear.mjs';
+export { gearPreview, shirtPrint } from './gib-gear.mjs';
 import { gate, chamber, shaft, swimAxes, pullSeconds } from './midlife.mjs';
 
 // The real opening supplies the o on both sides. One unit is its radius.
@@ -115,17 +114,18 @@ const walls=model(({quad,box})=>{
 });
 const ember=model(({box})=>box(0,0,0,.024,.083,.024,0xffbb52,0xff512c,0xffdd86));
 
-// Three rows above the ticker. Keep the touch targets in the same plane
+// Fill the wall above the ticker. Keep the touch targets in the same plane
 // as the products, even when a player looks across the wall at an angle.
 function drawRack(p,display,room,t) {
   if(!display) return;
   const dry=room===shaft, z=room.end-.48;
-  const heights=dry ? [-1.43,-3.23,-4.74] : [2.64,.55,-1.26];
+  const columns=7, rows=Math.ceil(rack.length/columns);
+  const dx=room.width*1.84/columns, dy=(dry?5.10:5.92)/rows;
   display.meshes.forEach((mesh,i)=>{
-    const row=Math.floor(i/4), count=Math.min(4,rack.length-row*4);
-    const x=((count-1)/2-i%4)*room.width*.45, y=heights[row];
+    const row=Math.floor(i/columns), count=Math.min(columns,rack.length-row*columns);
+    const x=((count-1)/2-i%columns)*dx, y=(dry?-.51:3.83)-(row+.5)*dy;
     const item=rack[i], aspect=item.aspect || 1;
-    const h=(dry ? 1 : 1.17)*(item.color ? 1.98 : 1.29);
+    const h=Math.min(dy*.90,dx*.93/aspect);
     const w=item.color ? h*1.11 : h*aspect;
     const scale=w/(item.color ? 7.7 : aspect>1.8 ? 7.5 : 5.5);
     p.draw(mesh,x,y+.035*Math.sin(t*.9+i*2),z,0,0,scale);
@@ -227,89 +227,6 @@ export function deathPrint(source) {
   return canvas;
 }
 
-// The HUD's night patch, frozen at frame zero. Only the permanent game
-// address is printed. Keep the mark, the fuzz and the modules on one grid.
-let badge;
-function printLabel(ctx,right,bottom,step) {
-  if(!badge) {
-    const cells=qrcode('https://rax.ac/',{errorCorrectLevel:ErrorCorrectLevel.M}).modules;
-    const qr=joinPatchQr(cells), mark=raxMarkTiny({suffix:'.ac'});
-    const {plate,sides}=joinPatchNight;
-    badge=document.createElement('canvas');
-    badge.width=qr.width+2;
-    const rows=mark.h+4, top=qr.size+2, inset=(qr.width-mark.w)/2;
-    badge.height=top+rows+2;
-    const c=badge.getContext('2d');
-    const rect=(x,y,w,h,color)=>{
-      c.fillStyle='#'+color.toString(16).padStart(6,'0');
-      c.fillRect(x,y,w,h);
-    };
-    for(const [y,h] of [[0,qr.size],[top,rows]]) {
-      rect(0,y+1,1,h,sides[0]);
-      rect(qr.width+1,y+1,1,h,sides[1]);
-      rect(1,y+h+1,qr.width,1,sides[2]);
-      rect(1,y,qr.width,1,sides[3]);
-    }
-    drawQr((x,y,z,w,h,ink)=>rect(x,-y-h,w,h,ink),cells,1,-1,qr);
-    rect(1,top+1,qr.width,rows,plate);
-    const quiet=[[inset-1,1,inset+mark.w+1,rows-1]];
-    for(const [x,y,w,ink] of labelFuzz(qr.width,rows,{plate,sides,quiet}))
-      rect(1+x,top+1+y,w,1,ink);
-    for(const dot of mark.pixels) rect(1+inset+dot.x,top+3+dot.y,1,1,parseInt(dot.color.slice(1),16));
-  }
-  const w=badge.width*step, h=badge.height*step;
-  ctx.imageSmoothingEnabled=false;
-  ctx.drawImage(badge,right-w,bottom-h,w,h);
-}
-
-export function shirtPrint(art) {
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=art.width;
-  const context=canvas.getContext('2d');
-  context.drawImage(art,0,0);
-  printLabel(context,1650,1650,9);
-  return canvas;
-}
-
-// Shared by the close-up and the physical display in the room.
-export function gearPreview(art,item,width=gearWidth(item)) {
-  const canvas=document.createElement('canvas');
-  const w=gearWidth(item), h=Math.round(w/item.aspect);
-  canvas.width=width; canvas.height=Math.round(width/item.aspect);
-  const c=canvas.getContext('2d');
-  c.scale(canvas.width/w,canvas.height/h);
-  if(item.sku==='art') {
-    // One source pixel becomes a 2 × 2 square on the 12-inch print.
-    c.fillStyle=item.hex;
-    c.fillRect(0,0,w,h);
-    c.drawImage(art,0,0,w,h);
-    printLabel(c,w-99,h-99,6);
-    return canvas;
-  }
-  const ink=c.createLinearGradient(0,h,w,0);
-  const palette=item.catalog===673 ? ['#ff9ac4','#9ce7ff','#fffaae','#77ffca','#ce98fe']:
-    [item.hex,'#110f28',item.hex];
-  palette.forEach((color,i)=>ink.addColorStop(i/(palette.length-1),color));
-  c.fillStyle=ink; c.fillRect(0,0,w,h);
-  const wide=item.aspect>1.8;
-  if (wide) {
-    c.fillStyle=item.catalog===853?'#64efaf':'#ad85ff';
-    for(let j=0;j<17;j++) {
-      const x=Math.round(w*(.06+.022*j)), y=Math.round(h*(.37+.11*Math.cos(j*.5)));
-      c.fillRect(x,y,Math.round(.015*w),10+j*4);
-      c.fillRect(x,Math.round(.72*h)-y,Math.round(.015*w),9);
-    }
-  }
-  const side=Math.round(h*(wide?.94:.88));
-  c.drawImage(art,wide?w-side-Math.round(h*.07):Math.round((w-side)/2),Math.round(h*.03),side,side);
-  // Keep the code clear of stitched edges and the central impact. The mats
-  // have space below the waveform, so the badge needn't cover the art.
-  const inset=Math.round(h*(item.sku==='sleeve'?.115:.075));
-  const step=Math.round(h/(wide?174:item.aspect===1?141:180));
-  printLabel(c,wide?Math.round(w*.43):w-inset,h-inset,step);
-  return canvas;
-}
-
 // Unlisted local textures. They must never join the stills in a death tape.
 export function gibDisplay(textures) {
   let frame=null, revision=0;
@@ -325,7 +242,7 @@ export function gibDisplay(textures) {
       mini.width=width;
       mini.height=height;
       const g=mini.getContext('2d');
-      g.fillStyle=item.hex;
+      g.fillStyle=item.cut?'#16102b':item.hex;
       g.fillRect(0,0,width,height);
       g.drawImage(frame.thumbnail(i),0,0,width,height);
       pixels.set(g.getImageData(0,0,width,height).data);
@@ -363,7 +280,8 @@ export function gibDisplay(textures) {
       frame = { seat, life, room, kind, canvas, patch:areaOnShirt, hits:[], meshes,
         index:0, item:rack[0], sample:null,
         thumbnail(i) {
-          return rack[i].color ? canvas : thumbs[i] ??= gearPreview(art,rack[i],256);
+          const item=rack[i];
+          return item.color ? canvas : thumbs[i] ??= gearPreview(art,item,Math.round(256*Math.min(1,item.aspect)));
         },
         select(index) {
           this.index=index;
@@ -416,13 +334,14 @@ function garment(texture, patch, item) {
 // space for its title, price and controls.
 const pickerFit = (w,h) => Math.max(Math.min(w/224,h/148),Math.min(w/136,h/224));
 const qrFit = (w,h) => Math.min(w/112,h/126);
+const captionWidth=Math.max(...rack.map(item=>smallWidth(item.name)))+4;
 function catalogLayout(w,h) {
   // Put the balance and Back under the grid. Pick the layout that gives the captions
   // the largest pixels while keeping every thumbnail on screen.
   let best;
-  for(const columns of [4,3,2]) {
+  for(let columns=2;columns<=12;columns++) {
     const rows=Math.ceil((rack.length+1)/columns);
-    const fit=Math.min(w/(columns*70+4),h/(rows*50+26));
+    const fit=Math.min(w/(columns*captionWidth+4),h/(rows*50+26));
     if(!best || fit>best.fit) best={columns,rows,fit};
   }
   return best;

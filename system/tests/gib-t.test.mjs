@@ -159,17 +159,31 @@ test('every accessory has a separate signed phone link with its own proof, price
     assert.equal(ordered.variant_id,item.variant);
     assert.equal(ordered.files[0].position,undefined);
   }
-  assert.equal(grants.size,7);
+  assert.equal(grants.size,30);
 });
 
 test('one-size checkout links every print to the approved artwork, placement and US price',async()=>{
-  // Checked against Printful's US variants and default placement files.
+  // Checked against Printful's US variants, panel sizes and named placements.
   const expected={
     gaming:[14942,293,10950,5550,4000], desk:[22327,757,9921,5197,3500],
     holo:[16706,184,1200,1200,1200], sleeve:[10985,207,2325,1800,4500],
     mouse:[13097,265,2700,2250,2200], coaster:[15662,358,1181,1181,1500], art:[4464,12,3600,3600,2400],
+    magnet:[16367,184,1200,1200,1200], sticker:[10164,184,1200,1200,1000],
+    diecut:[24964,1297,600,600,1200,'front'], sheet:[12917,256,1750,2482,1400],
+    pins:[16412,418,787,787,1900,'front first second third fourth'],
+    postcard:[11513,226,1842,1240,900], card:[14457,226,1842,1240,1000,'front'],
+    notebook:[12141,242,1725,2625,2400,'front back'], tag:[23889,1439,750,1237,2600],
+    deck:[44154,1436,775,1125,2800,'front'], puzzle:[13431,276,4200,3300,2800],
+    tin:[23245,1249,2953,2350,3500,'front'], mug:[1320,43,2700,1050,1800],
+    blackmug:[9323,307,2250,925,2000], ornament:[20250,681,994,994,1800],
+    clock:[46082,1967,3000,3000,5000,'front'], canvas:[19296,542,3900,3900,3200],
+    pillow:[49853,1701,2250,2250,3200,'front back'], blanket:[22609,1034,6450,4950,4300],
+    socks:[22788,842,1348,5595,1700,'leg_front_right leg_front_left leg_back_right leg_back_left'],
+    pennant:[22791,850,2925,3450,3000,'front'], garden:[19211,612,4200,5700,1900,'front back'],
+    flag:[12584,245,9150,5700,3800,'front'],
   };
-  for(const [sku,[variant,printfile,width,height,cents]] of Object.entries(expected)){
+  assert.deepEqual(rack.filter(i=>i.catalog).map(i=>i.sku),Object.keys(expected));
+  for(const [sku,[variant,printfile,width,height,cents,panels='default']] of Object.entries(expected)){
     const item=product(sku), service=fixture(null);
     const handler=createGibTHandler({stripe:service.stripe,key,collection:async()=>service.store});
     const ticket=issueGibT({},swimmer,key,Date.now(),sku), grant=readGibT(ticket,key);
@@ -190,9 +204,11 @@ test('one-size checkout links every print to the approved artwork, placement and
     assert.equal(service.calls.length,1);
     const {metadata,line_items,automatic_tax,custom_text}=service.calls[0].params;
     assert.deepEqual(metadata,{type:productType,frame:frameId(grant),size:'OS',color:sku});
-    const saved=await service.store.findOne({_id:metadata.frame},{projection:{variant:1,printfile:1}});
+    const saved=await service.store.findOne({_id:metadata.frame},{projection:{variant:1,printfile:1,panels:1}});
     assert.deepEqual([saved.variant,saved.printfile],[variant,printfile],sku);
     assert.equal(line_items[0].price_data.unit_amount,cents);
+    const tax={socks:'txcd_30011000',pillow:'txcd_33080301',blanket:'txcd_33080301',notebook:'txcd_37060012'};
+    assert.equal(line_items[0].price_data.product_data.tax_code,tax[sku] ?? 'txcd_99999999');
     assert.ok(automatic_tax.enabled);
     assert.doesNotMatch(line_items[0].price_data.product_data.name,/Gib T|\bOS\b/);
     const proofUrl=origin+'/proof/'+metadata.frame+'.png';
@@ -202,24 +218,27 @@ test('one-size checkout links every print to the approved artwork, placement and
     assert.equal((await sharp(Buffer.from(proof.body,'base64')).metadata()).width,source);
     const paid={...session,metadata,amount_total:cents,amount_subtotal:cents};
     await assert.rejects(fulfillGibT({...paid,metadata:{...metadata,color:sku==='art'?'desk':'art'}},service),/matching checkout/);
-    for(const field of ['variant','printfile']) {
+    for(const field of saved.panels ? ['variant','printfile','panels'] : ['variant','printfile']) {
       await service.store.updateOne({_id:metadata.frame},{$set:{[field]:-1}});
       assert.equal((await get(pay)).statusCode,404);
       assert.equal((await get(proofUrl)).statusCode,404);
       assert.equal((await handler(upload)).statusCode,409);
       await assert.rejects(fulfillGibT(paid,service),/matching print file/);
       assert.equal(service.calls.length,1);
-      await service.store.updateOne({_id:metadata.frame},{$set:{[field]:item[field]}});
+      await service.store.updateOne({_id:metadata.frame},{$set:{[field]:saved[field]}});
     }
     assert.equal(await fulfillGibT(paid,service),'ordered');
     assert.equal(await fulfillGibT(paid,service),'ordered');
     assert.equal(service.calls.filter(c=>c.data).length,1);
     const order=service.calls.at(-1).data.items[0];
     assert.equal(order.variant_id,variant);
-    assert.equal(order.files[0].type,'default');
+    assert.deepEqual(order.files.map(f=>f.type),panels.split(' '),sku);
+    assert.ok(order.files.every(f=>f.url===origin+'/frame/'+metadata.frame+'.png'));
+    assert.deepEqual(order.options,['flag','pillow'].includes(sku) ? [{id:'stitch_color',value:'black'}] : undefined);
     const printed=await get(order.files[0].url);
     const raster=await sharp(Buffer.from(printed.body,'base64')).metadata();
     assert.deepEqual([raster.width,raster.height],[width,height],sku);
+    assert.equal(raster.hasAlpha,!!item.cut,sku);
     assert.equal((await get(pay)).statusCode,404);
     await service.store.updateOne({_id:metadata.frame},{$set:{expiresAt:new Date(0)}});
     assert.equal((await get(proofUrl)).statusCode,404);

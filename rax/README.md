@@ -52,16 +52,19 @@ drowning, the print stages a burst at the waterline. The camera only keeps
 a shot if both the body and the world are visible. The 1800 × 1800 print
 leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
-All four shirts and seven other products hang above the [Laklok](https://laklok.com)
+Four shirts and 30 other products hang above the [Laklok](https://laklok.com)
 ticker. Click or tap a product to open its preview. Tap **Gib shop** or press
 F, E or controller X to see all products and prices together. The D-pad,
-left stick and arrows move focus. A, R3 or Enter selects. In a preview,
+left stick and arrows move focus. Page Up and Page Down jump between
+product groups. A, R3 or Enter selects. In a preview,
 X, L3 or Z shows the print. B or Escape goes back one level.
 
-Choose a size for a shirt. The gaming pad, desk mat, holo sticker, laptop
-sleeve, mouse pad, coaster and 12 × 12 inch matte print each come in one
-size. The [rack](gib-t-product.mjs) sets the US price including shipping,
-Printful variant and print dimensions. Tax is calculated at checkout.
+Choose a size for a shirt. The other products each come in one size.
+The sticker sheet has six cuts. Each pin in the five-pack gets the same
+print, as do both notebook covers, both sides of the pillow and garden
+flag, and all four sock panels. The [rack](gib-t-product.mjs) sets the
+US price including shipping, Printful variant, dimensions and placements.
+Tax is calculated at checkout.
 
 Browsing stays local. On TV, **Get QR** uploads the gib pic and shows a
 code that opens Stripe on your phone. On mobile or desktop, **Checkout**
@@ -81,11 +84,14 @@ opens the artwork locally. It has no purchase controls or QR handoff.
 
 Run these checks from the repository root. They use a simulated checkout.
 With `zbarimg` on PATH the TV test also decodes the rendered QR code.
+Set `GIB_T_CAPTURE` to a directory to save each print and check its codes.
+The flag test opens all 30 one-size previews before checkout.
 
 ```sh
 node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t}.test.mjs
 node rax/test/gib-t-browser.mjs
 GIB_T_GEAR=holo node rax/test/gib-t-browser.mjs
+GIB_T_GEAR=flag node rax/test/gib-t-browser.mjs
 GIB_T_SOFT=1 GIB_T_GEAR=gaming node rax/test/gib-t-browser.mjs
 GIB_T_MOBILE=1 GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
 GIB_T_FF1=1 GIB_T_AIR=shot GIB_T_GEAR=art node rax/test/gib-t-browser.mjs

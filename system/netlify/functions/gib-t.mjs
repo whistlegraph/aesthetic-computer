@@ -53,7 +53,7 @@ async function onPhone(event, token, { stripe, key, collection, ready }) {
     } catch { /* Never print a checkout URL, upload grant or phone token in the log. */ }
   }
   // Lith retains 5xx bodies for diagnostics. Keep the proof out of them.
-  return choosePage(503,{color:saved.color,variant:saved.variant,printfile:saved.printfile},'Checkout unavailable. Try again.');
+  return choosePage(503,{color:saved.color,variant:saved.variant,printfile:saved.printfile,panels:saved.panels},'Checkout unavailable. Try again.');
 }
 
 export function createGibTHandler({ stripe, key, collection = frames, ready = true }) {

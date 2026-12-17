@@ -229,7 +229,7 @@ const assets = new Map([
     'dive', // 🤿 the cliff over deep water: its measurements and drawing
     'solids',
     'sky',
-    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product', 'gib-print', 'menu-controls', 'pop',
+    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-print', 'menu-controls', 'pop',
     'shadow',
     'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
     'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)

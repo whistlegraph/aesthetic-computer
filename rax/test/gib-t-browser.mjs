@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createGibTHandler } from '../../system/netlify/functions/gib-t.mjs';
 import { createRaxServer } from '../server.mjs';
 import { readGibT } from '../gib-t-ticket.mjs';
@@ -292,6 +293,12 @@ async function exercise() {
     else await offer.click();
     await catalog();
     await shot('catalog');
+    if (!ff1 && !mobile) {
+      for (const [key,sku] of [['PageUp','pennant'],['PageDown','royal'],['PageDown','gaming'],['PageDown','magnet']]) {
+        await page.keyboard.press(key);
+        assert.ok(await tiles.nth(rack.indexOf(product(sku))).evaluate(el=>document.activeElement===el),sku);
+      }
+    }
     if(mobile) {
       for(const [width,height] of [[844,390],[390,844]]) {
         await page.setViewportSize({width,height});
@@ -313,11 +320,28 @@ async function exercise() {
       const bitmap=PNG.sync.read(art);
       assert.equal(bitmap.width,gearWidth(item));
       assert.equal(bitmap.height,Math.round(bitmap.width/item.aspect));
+      if(item.cut) {
+        const {width,height,data}=bitmap;
+        const alpha=(x,y)=>data[(Math.floor(y*height)*width+Math.floor(x*width))*4+3];
+        assert.equal(alpha(0,0),0,'clear outside the cut line');
+        if(item.sku==='sheet') {
+          for(const y of [.18,.5,.82]) {
+            assert.equal(alpha(.5,y),0,'clear between columns');
+            for(const x of [.25,.75]) assert.equal(alpha(x,y),255,'solid sticker');
+          }
+          for(const y of [.34,.66]) for(const x of [.25,.75]) assert.equal(alpha(x,y),0,'clear between rows');
+        } else assert.equal(alpha(.5,.5),255,'solid center');
+      }
       if(capture) {
         const file=capture+'/'+label+'-'+item.sku+'-print.png';
         writeFileSync(file,art);
-        const badge=spawnSync('zbarimg',['--quiet','--raw',file],{encoding:'utf8',timeout:8000});
-        if(badge.error?.code!=='ENOENT') assert.equal(badge.stdout?.trim(),'https://rax.ac/',item.name);
+        // Keep the local room ticking during the full catalog scan.
+        try {
+          const {stdout}=await promisify(execFile)('zbarimg',['--quiet','--raw',file],{timeout:8000});
+          assert.deepEqual(stdout.trim().split('\n'),Array(item.sku==='sheet'?6:1).fill('https://rax.ac/'),item.name);
+        } catch(error) {
+          if(error.code!=='ENOENT') throw error;
+        }
       }
       if(item!==gear) {
         if(ff1) await press(1);

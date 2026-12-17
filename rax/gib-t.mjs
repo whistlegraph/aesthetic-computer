@@ -41,6 +41,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   };
   const wall=items.map((item,i)=>productButton(item,'gib-wall',()=>open(i)));
   const tiles=items.map((item,i)=>productButton(item,'gib-product',()=>preview(i)));
+  const sections=tiles.filter((_,i)=>items[i].section!==items[i-1]?.section);
   const pop=document.createElement('button');
   pop.className='gib-pop';
   pop.hidden=true;
@@ -412,6 +413,14 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     const node=document.activeElement;
     if(dialog.contains(node) && node.matches('button:not(:disabled),a[href]') && !node.closest('[hidden]')) node.click();
   }
+  function jumpSection(step) {
+    const item=items[tiles.indexOf(document.activeElement)];
+    const start=tiles[items.findIndex(i=>i.section===item?.section)];
+    const index=start ? sections.indexOf(start) : step>0 ? -1 : 0;
+    const next=sections[(index+step+sections.length)%sections.length];
+    sound('move',tiles.indexOf(next));
+    focus(next);
+  }
   return {
     get open(){return dialog.open;},
     get label(){
@@ -541,7 +550,9 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       } else {
         if(e.code==='BracketLeft' || e.code==='BracketRight') return false;
         if(e.code==='Tab' || e.metaKey || e.ctrlKey || e.altKey) {e.stopPropagation();return true;}
-        if(e.code.startsWith('Arrow')) move(e.code.slice(5));
+        if(catalog && (e.code==='PageUp' || e.code==='PageDown')) {
+          if(!e.repeat) jumpSection(e.code==='PageUp'?-1:1);
+        } else if(e.code.startsWith('Arrow')) move(e.code.slice(5));
         else if(!e.repeat) {
           if(e.code==='Escape' || e.code==='Backspace') backOne();
           else if(e.code==='Enter' || e.code==='Space' || e.code==='NumpadEnter') activate();

@@ -23,18 +23,48 @@ export const rack = [
   { name:'Mouse pad', detail:'Rubber base', size:'8.7 x 7.1 in', hex:'#2b203d', catalog:518, sku:'mouse', variant:13097, printfile:265, width:2700, height:2250, cents:2200 },
   { name:'Coaster', detail:'Gloss / cork back', size:'3.74 in', hex:'#503427', catalog:611, sku:'coaster', variant:15662, printfile:358, width:1181, height:1181, cents:1500 },
   { name:'Matte print', detail:'189 gsm paper', size:'12 x 12 in', hex:'#120d1c', catalog:1, sku:'art', variant:4464, printfile:12, width:3600, height:3600, sourceWidth:1800, cents:2400 },
-].map(item=>item.color?item:{...item,aspect:item.width/item.height});
+  // Named placements on a single item all take the same approved panel.
+  // Greeting cards leave both inside panels and the back blank.
+  { name:'Magnet', detail:'Matte die-cut', size:'4 x 4 in', hex:'#6cf1d7', section:'Stickers', catalog:656, sku:'magnet', variant:16367, printfile:184, width:1200, height:1200, cents:1200, cut:true },
+  { name:'Vinyl sticker', detail:'Kiss-cut vinyl', size:'4 x 4 in', hex:'#fe8db4', section:'Stickers', catalog:358, sku:'sticker', variant:10164, printfile:184, width:1200, height:1200, cents:1000, cut:true },
+  { name:'Die-cut sticker', detail:'Matte vinyl', size:'2 x 2 in', hex:'#b595ff', section:'Stickers', catalog:957, sku:'diecut', variant:24964, printfile:1297, width:600, height:600, cents:1200, placements:['front'], cut:true },
+  { name:'Sticker sheet', detail:'6 kiss-cut stickers', size:'5.83 x 8.27 in', hex:'#a1f7cf', section:'Stickers', catalog:505, sku:'sheet', variant:12917, printfile:256, width:1750, height:2482, cents:1400, cut:true },
+  { name:'5 pin buttons', detail:'Matching set', size:'2.25 in each', hex:'#ffc55b', section:'Stickers', catalog:660, sku:'pins', variant:16412, printfile:418, width:787, height:787, cents:1900, placements:['front','first','second','third','fourth'] },
+  { name:'Postcard', detail:'Single sided', size:'4 x 6 in', hex:'#291942', section:'Paper', catalog:433, sku:'postcard', variant:11513, printfile:226, width:1842, height:1240, cents:900 },
+  { name:'Greeting card', detail:'Blank with envelope', size:'4 x 6 in', hex:'#411837', section:'Paper', catalog:568, sku:'card', variant:14457, printfile:226, width:1842, height:1240, cents:1000, placements:['front'] },
+  { name:'Notebook', detail:'Both covers / spiral', size:'5.5 x 8.5 in', hex:'#18233e', section:'Paper', catalog:474, sku:'notebook', variant:12141, printfile:242, width:1725, height:2625, cents:2400, placements:['front','back'] },
+  { name:'Luggage tag', detail:'Acrylic with strap', size:'2.4 x 4 in', hex:'#242141', section:'Paper', catalog:938, sku:'tag', variant:23889, printfile:1439, width:750, height:1237, cents:2600 },
+  { name:'Playing cards', detail:'Clear case', size:'52 cards + 2 jokers', hex:'#1d1237', section:'Games', catalog:1425, sku:'deck', variant:44154, printfile:1436, width:775, height:1125, cents:2800, placements:['front'] },
+  { name:'Jigsaw puzzle', detail:'10.62 x 13.62 in', size:'252 pieces', hex:'#2a1950', section:'Games', catalog:534, sku:'puzzle', variant:13431, printfile:276, width:4200, height:3300, cents:2800 },
+  { name:'Puzzle in tin', detail:'10 x 8 in', size:'110 pieces', hex:'#142f40', section:'Games', catalog:906, sku:'tin', variant:23245, printfile:1249, width:2953, height:2350, cents:3500, placements:['front'] },
+  { name:'White mug', detail:'Glossy ceramic', size:'11 oz', hex:'#ffffff', section:'Home', catalog:19, sku:'mug', variant:1320, printfile:43, width:2700, height:1050, cents:1800 },
+  { name:'Black mug', detail:'Glossy ceramic', size:'11 oz', hex:'#111112', section:'Home', catalog:300, sku:'blackmug', variant:9323, printfile:307, width:2250, height:925, cents:2000 },
+  { name:'Ornament', detail:'Acrylic / ribbon', size:'3 in circle', hex:'#192042', section:'Home', catalog:793, sku:'ornament', variant:20250, printfile:681, width:994, height:994, cents:1800 },
+  { name:'Wall clock', detail:'1 AA not included', size:'10 in', hex:'#ffe7ad', section:'Home', catalog:1470, sku:'clock', variant:46082, printfile:1967, width:3000, height:3000, cents:5000, placements:['front'] },
+  { name:'Canvas', detail:'1.25 in deep', size:'10 x 10 in', hex:'#211733', section:'Home', catalog:3, sku:'canvas', variant:19296, printfile:542, width:3900, height:3900, cents:3200 },
+  { name:'Pillow', detail:'Both sides / insert', size:'14 x 14 in', hex:'#27184e', section:'Fabric', catalog:83, sku:'pillow', variant:49853, printfile:1701, width:2250, height:2250, cents:3200, placements:['front','back'], stitch:'black' },
+  { name:'Throw blanket', detail:'Single sided', size:'30 x 40 in', hex:'#0c363b', section:'Fabric', catalog:395, sku:'blanket', variant:22609, printfile:1034, width:6450, height:4950, cents:4300 },
+  { name:'Crew socks', detail:'US men 10-13', size:'Large / one pair', hex:'#162041', section:'Fabric', catalog:882, sku:'socks', variant:22788, printfile:842, width:1348, height:5595, cents:1700, placements:['leg_front_right','leg_front_left','leg_back_right','leg_back_left'] },
+  { name:'Pennant', detail:'Dowel and twine', size:'18 x 21 in', hex:'#252255', section:'Flags', catalog:885, sku:'pennant', variant:22791, printfile:850, width:2925, height:3450, cents:3000, placements:['front'] },
+  { name:'Garden flag', detail:'Both sides', size:'12 x 17 in', hex:'#102e36', section:'Flags', catalog:746, sku:'garden', variant:19211, printfile:612, width:4200, height:5700, cents:1900, placements:['front','back'] },
+  { name:'Flag', detail:'Two grommets', size:'One size', hex:'#18112f', section:'Flags', catalog:490, sku:'flag', variant:12584, printfile:245, width:9150, height:5700, cents:3800, placements:['front'], stitch:'black' },
+].map(item=>item.color?{...item,section:'Shirts'}:{section:'Gear',...item,aspect:item.width/item.height});
 
 export const product = sku => rack.find(item=>item.sku===sku);
 export const orderable = item => !!(item?.color || (item?.variant && item.printfile));
+// A purchase authorizes the exact panels and thread in its proof. Older
+// one-panel items have no extra options and keep their existing grants.
+export const panelKey = item => item.placements && JSON.stringify([item.placements,item.stitch,item.width,item.height]);
 // Before gear went on sale the phone could save a 960px sample. A sample
 // has no printfile and must never become an order after a deploy.
 export const printable = (item,record) => !!record && orderable(item) &&
   item.sku === (record.color ?? 'black') && (!!item.color ||
-    (record.variant === item.variant && record.printfile === item.printfile));
+    (record.variant === item.variant && record.printfile === item.printfile && record.panels === panelKey(item)));
 export const oneSize = 'OS';
 export const validSize = (item,size) => typeof size==='string' && orderable(item) && (item.color ? Object.hasOwn(item.variants,size) : size===oneSize);
-export const gearWidth = item => Math.min(item.width,orderable(item) ? (item.sourceWidth ?? 2048) : 960);
+// Keep both axes inside the upload budget, even on the tall sock panels.
+export const gearWidth = item => Math.min(item.width,Math.floor(Math.min(1,item.aspect)*
+  (orderable(item) ? (item.sourceWidth ?? 2048) : 960)));
 
 // Use the whole frame. The top edge sits an inch below the top of the
 // print area, with enough room for a tall phone frame below it.
