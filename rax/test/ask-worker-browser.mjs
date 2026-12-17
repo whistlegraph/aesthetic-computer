@@ -90,7 +90,7 @@ try {
     await page.goto('http://'+host+'/?debug&gl=1&room='+STAGE);
     await faceStone(app,page,POOL_PANEL);
     await page.waitForFunction(() => raxDebug().focus === 'panel:pool-panel');
-    if (usePad) await press(2);
+    if (usePad) await press(5); // RB enters a panel on foot
     else await page.keyboard.press('f');
     await page.waitForFunction(() => raxDebug().dock?.id === 'panel:pool-panel' && raxDebug().dock.t === 1);
   }

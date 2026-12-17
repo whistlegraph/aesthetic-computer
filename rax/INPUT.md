@@ -177,6 +177,8 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 ### Movement tricks
 
+On foot, tap the same direction twice within a quarter second to dash. Release the key or let the stick return to centre between taps. Press Space or A again just before the top of a jump or dash to jump once more. Holding the button gives one jump.
+
 After 2.5 seconds without movement, show WASD or the left stick again, even after the guide ends. On a stickless controller, use D-pad up and down for forward and back, and L or R for sideways movement. Flip and link prompts repeat the same movement control.
 
 In the AC app and under the prompt, Ctrl or Cmd with +, − or 0 enlarges pixels, shrinks them or resets the density. The top of the screen briefly shows the new density. Left Ctrl works as a duck key only in a standalone browser.
@@ -244,6 +246,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 
 | Context | Difference from the body on foot |
 | --- | --- |
+| Bowl radio and Bell Garden | On foot, aim at the stone and tap RB or press F to enter. The radio has the Aesel board. B or RB leaves. |
 | RAX BALL | At the R stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | A enlarges the login QR code. B returns to the title or hides it to watch. Tap Y to cycle views of live players, like V on keys. |
 | Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Hold Y and push the left stick up or down to zoom the drone lens. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |

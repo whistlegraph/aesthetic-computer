@@ -42,7 +42,13 @@ added=$(git diff --no-renames --diff-filter=A --name-only "$1^" "$1" -- rax/test
 extra=0
 if [[ -n $added ]]; then
   [[ $added =~ ^rax/test/[a-z][a-z0-9-]{1,55}\.test\.mjs$ ]]
-  tests+=(rax/test/{bowl-ball,bowl-trampoline,bowl-ship,meteors,pool}.test.mjs)
+  tests+=(rax/test/{bowl-ball,bowl-trampoline,bowl-ship,meteors,pool}.test.mjs
+          rax/test/{footwork,hop-preview,jump-sounds,wings,movement-retry,spectator-controller}.test.mjs
+          rax/test/{bowl-spray,spray-particles,hud-strips}.test.mjs)
+  # A replay of either release already runs its new regression separately.
+  for test in rax/test/{spray-reticle,dodge-double-jump}.test.mjs; do
+    [[ $test == "$added" ]] || tests+=("$test")
+  done
   # Only the trusted wrapper identifies a failed stage. Never forward output
   # from a candidate, including its test names or exception messages.
   "${isolated[@]}" --test --test-reporter=tap "$added" > "$stage/regression" || exit 21

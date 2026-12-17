@@ -7503,8 +7503,10 @@ function step(now, xr) {
     }
     if (!gamepad.focusHeld && combatHoldAt !== null) {
       if (!combatHeld && padFocused) {
-        // A tap toggles tracking. X enters a screen.
-        if (dock) pressLock();
+        // On foot the two bowl stones offer RB to go in. A drone uses X.
+        const atStone = seat >= 0 && !lockOn && (focusObject?.id === 'panel:pool-panel' ||
+          focusObject?.id === 'panel:oskie-panel');
+        if (dock || atStone) pressLock();
         else {
           padLockMode = !padLockMode;
           try { localStorage.setItem('rax:pad-lock', padLockMode ? 'on' : 'off'); } catch {}

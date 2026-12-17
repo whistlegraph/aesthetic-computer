@@ -42,25 +42,36 @@ try {
     });
     const png=PNG.sync.read(await page.screenshot({path:process.env.RAX_BOWL_CAPTURE &&
       join(process.env.RAX_BOWL_CAPTURE,name+'.png')}));
-    const cx=Math.round(x==null ? width/2 : x*width/w);
-    const cy=Math.round(y==null ? height/2 : y*height/h);
+    const cx=Math.floor(x==null ? width/2 : x*width/w);
+    const cy=Math.floor(y==null ? height/2 : y*height/h);
     const pixel=(dx,dy)=>{
       const px=Math.floor((cx+dx+.5)*w/width),py=Math.floor((cy+dy+.5)*h/height);
       return png.data.readUInt32BE((py*png.width+px)*4)>>>8;
     };
     const color=can.sprayColor, point=color===0 ? 0 : 0xffffff;
-    const arms=[pixel(-8,0),pixel(7,0),pixel(0,-8),pixel(0,7)];
-    if (!visible) return assert.ok(!arms.every(c=>c===color),'drop removes the sight');
-    assert.deepEqual(arms,Array(4).fill(color),name);
+    const directions=[[1,0],[-1,0],[0,1],[0,-1]];
+    // The arms move, but the four strokes must stay symmetric about the
+    // exact HUD pixel under the pointer, including on odd-sized canvases.
+    const gap=[4,5,6,7,8].find(d=>directions.every(([dx,dy])=>
+      [0,1,2,3].every(i=>pixel(dx*(d+i),dy*(d+i))===color)));
+    if (!visible) return assert.equal(gap,undefined,'drop removes the sight');
+    assert.ok(gap,name+' has four symmetric strokes');
     assert.equal(pixel(0,0),point,'aim point');
-    assert.equal(pixel(-1,-1),point,'symmetric about the aim point');
-    assert.notEqual(pixel(1,0),point,'outlined centre');
+    for (const [dx,dy] of directions) {
+      assert.notEqual(pixel(dx,dy),point,'one-pixel centre');
+      // A single background pixel can be the same colour (e.g. the floor
+      // ring). A second full stripe alongside the arm must never be drawn.
+      for (const side of [-1,1])
+        assert.ok([0,1,2,3].some(i=>pixel(dx*(gap+i)+dy*side,dy*(gap+i)+dx*side)!==color),'one-pixel arm');
+    }
+    return gap;
   };
   await page.evaluate(()=>rax.look({yaw:0,pitch:60}));
-  await check('ready');
+  const idle=await check('ready');
+  assert.equal(idle,4);
   await page.keyboard.down('KeyF');
   await page.waitForFunction(()=>document.querySelector('#game').raxStats.aerosol>0);
-  await check('air');
+  assert.ok(await check('air')>idle,'spraying opens the sight');
   assert.ok(can.sprayTip?.air,'the sight stays on screen without a surface');
   await page.keyboard.up('KeyF');
   await page.evaluate(()=>rax.look({yaw:0,pitch:-48}));
@@ -73,7 +84,8 @@ try {
   await touch('touchMove',408,258);
   await check('drag',408,258);
   await touch('touchEnd');
-  await check('release');
+  await page.waitForFunction(()=>!document.querySelector('#game').raxStats.aerosol);
+  assert.equal(await check('release'),idle);
   for (const color of [0,0xffffff]) {
     can.sprayColor=color;
     await page.waitForTimeout(350);

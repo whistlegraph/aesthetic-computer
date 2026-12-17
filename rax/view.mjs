@@ -10782,11 +10782,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const paintSight = spraySight && sprayCan && me?.alive && !bare && !mirrored && !watchOnly &&
       !xr && !replaying && !radial && !sheetFlying && !onPanel && scheme?.hud?.reticle !== false;
     if (paintSight) {
-      // Snap the pointer (or shifted forward ray) in the HUD grid, including
-      // the half-pixel offset of odd canvases. The ring still lives on the floor.
+      // The single aim pixel covers the pointer or shifted forward ray.
+      // HUD rectangles start at their lower edge, screen rows at the top.
       const {pointer} = spraySight;
-      const x = Math.round(pointer ? pointer.x * W / canvas.clientWidth : (1 + projector.shiftX) * W / 2) - W / 2;
-      const y = H / 2 - Math.round(pointer ? pointer.y * H / canvas.clientHeight : (1 - projector.shiftY) * H / 2);
+      const x = Math.floor(pointer ? pointer.x * W / canvas.clientWidth : (1 + projector.shiftX) * W / 2) - W / 2;
+      const y = H / 2 - 1 - Math.floor(pointer ? pointer.y * H / canvas.clientHeight : (1 - projector.shiftY) * H / 2);
       const tip = chalkLocal.at(-1);
       const ink = tip?.ink ?? sprayInk(sprayCan.sprayColor, waveTick);
       const edge = ink === 0 ? 0xffffff : INK;
