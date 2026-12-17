@@ -1,0 +1,287 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// Use the same bowl geometry as a real Origin seat.
+const context = process.env.NODE_TEST_CONTEXT;
+delete process.env.NODE_TEST_CONTEXT;
+const { Match } = await import('../match.mjs');
+const { CFG, STAGE_HALF, STAGE, SCHEME_LEAD, SCHEME_CELEBRATION, roofBoxes } = await import('../world.mjs');
+const { SABERS, MOVES, atRack, saberFor, rival, duelState } = await import('../raxette.mjs');
+const { saberRack, drawSabers, saberPose } = await import('../saber-model.mjs');
+const { duelObjective, schemeDisplay } = await import('../scheme-line.mjs');
+const { drawSchemeCard } = await import('../scheme-scroll.mjs');
+const { Room } = await import('../room.mjs');
+const { command } = await import('../net.mjs');
+if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
+
+function court(n=3) {
+  const m = new Match();
+  m.half = STAGE_HALF;
+  m.now = () => Date.UTC(2026,11,13);
+  m.setWalls([...roofBoxes(STAGE_HALF,STAGE)]);
+  m.setStageScheme('practice');
+  for (let i=0; i<n; i++) {
+    const side = i===1 ? -.42 : .42;
+    Object.assign(m.seats[m.join()].player, {x:7.45+side,z:7.45-side,y:CFG.eyeHeight,
+      onGround:true,skyEntry:false,vx:0,vy:0,vz:0,health:54});
+  }
+  return m;
+}
+
+function step(m,n=1) { while (n-- > 0) m.step(); }
+function press(m,seat,extra={}) {
+  const s = m.seats[seat];
+  m.input(seat,[command({seq:s.ack+1,fwd:0,right:0,use:true,yaw:seat===1 ? 180 : 0,pitch:0,...extra})]);
+}
+function positions(m,d=1.65) {
+  for (let i=0;i<2;i++)
+    Object.assign(m.seats[i].player,{x:5,z:2+i*d,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,
+      sitting:false,yaw:i*180,pitch:0});
+}
+function duel() {
+  const m = court();
+  assert.ok(m.duel.take(m,0));
+  assert.ok(m.duel.take(m,1));
+  step(m,SCHEME_LEAD);
+  positions(m);
+  return m;
+}
+
+test('each hook arms one distinct player in reach on foot or in the pool', () => {
+  const m = court(), p = m.seats[0].player;
+  assert.equal(m.snapshot().duel,undefined);
+  assert.ok(atRack(p));
+  assert.ok(atRack({...p,swimming:true,onGround:false,y:3.03}));
+  assert.ok(!atRack({...p,swimming:true,onGround:false,y:3.03,seaTicks:50}));
+  for (const mod of [{alive:false},{x:1},{skyEntry:true},{y:10},{bike:true},{monowheel:true},{frozen:true}])
+    assert.equal(atRack({...p,...mod}),false);
+  assert.equal(m.duel.take(m,12),false);
+  m.seats[0].grab = 'gun';
+  assert.equal(m.duel.take(m,0),false);
+  delete m.seats[0].grab;
+  assert.ok(m.duel.take(m,0));
+  assert.equal(m.duel.take(m,0),false);
+  assert.equal(m.duel.take(m,'0'),false);
+  assert.equal(m.held(0),SABERS[0]);
+  assert.equal(saberFor(m.duel,null),undefined);
+  const before = m.snapshot();
+  assert.deepEqual(before.duel.holders,[0,null]);
+  press(m,0);
+  step(m);
+  assert.equal(m.duel.startedAt,null);
+  assert.equal(m.duel.moves[0],null);
+  assert.equal(m.seats[0].player.health,54);
+  assert.ok(m.duel.take(m,1));
+  assert.deepEqual(before.duel.holders,[0,null], 'a replay frame stays put');
+  assert.deepEqual(m.duel.holders,[0,1]);
+  assert.equal(m.duel.take(m,2),false);
+  assert.equal(rival(m.duel,1),0);
+  assert.equal(rival(m.duel,2),null);
+  assert.deepEqual(m.seats.slice(0,3).map(s=>s.player.health),[100,100,54]);
+  press(m,0,{drop:true});
+  press(m,1);
+  step(m,SCHEME_LEAD-1);
+  assert.deepEqual(m.duel.moves,[null,null]);
+  assert.deepEqual(m.duel.holders,[0,1]);
+});
+
+test('return, death or departure while waiting restores both hooks without a win', () => {
+  for (const action of ['drop','death','leave']) {
+    const m = court(1);
+    assert.ok(m.duel.take(m,0));
+    if (action==='drop') { press(m,0,{drop:true}); step(m); }
+    if (action==='death') m.damage(0,100,-1);
+    if (action==='leave') m.leave(0);
+    assert.equal(m.duel.snapshot(),null);
+    assert.equal(m.held(0),null);
+    assert.ok(!m.events.some(e=>e.type==='duelWon'));
+  }
+});
+
+test('a slash needs its contact tick, range, facing and a clear path', () => {
+  for (const scenario of ['hit','far','back','wall','high']) {
+    const m = duel();
+    if (scenario==='far') positions(m,2.5);
+    if (scenario==='wall') m.walls.push({xMin:4,xMax:6,yMin:0,yMax:4,zMin:2.7,zMax:2.8});
+    if (scenario==='high') m.seats[1].player.y+=2;
+    press(m,0,{yaw:scenario==='back' ? 180 : 0});
+    step(m,MOVES.slash.contact);
+    assert.equal(m.duel.moves[0]?.name,'slash');
+    assert.equal(m.seats[1].player.health,100);
+    press(m,0,{yaw:scenario==='back' ? 180 : 0});
+    step(m,4);
+    assert.equal(m.seats[1].player.health,scenario==='hit' ? 76 : 100,scenario);
+    if (scenario==='hit') assert.ok(m.seats[1].player.vz>0);
+    assert.equal(m.events.filter(e=>e.type==='saberMove').length,1);
+  }
+});
+
+test('forward thrust reaches farther, jumping cuts down and a parry opens an immediate riposte', () => {
+  const m = duel();
+  positions(m,2.42);
+  press(m,0,{fwd:1});
+  step(m,MOVES.thrust.contact+1);
+  assert.equal(m.duel.moves[0].name,'thrust');
+  assert.equal(m.seats[1].player.health,68);
+  step(m,MOVES.thrust.ticks);
+  positions(m);
+  press(m,1,{buttons:1,jumpPressed:true});
+  step(m,MOVES.air.contact+1);
+  assert.equal(m.duel.moves[1].name,'air');
+  assert.equal(m.seats[0].player.health,62);
+  step(m,MOVES.air.ticks);
+  positions(m);
+  press(m,0);
+  press(m,1,{buttons:2});
+  step(m,MOVES.slash.contact+1);
+  assert.equal(m.events.find(e=>e.type==='saberClash')?.seat,1);
+  assert.equal(m.duel.moves[0].name,'recoil');
+  assert.equal(m.duel.moves[1],null);
+  press(m,1);
+  step(m,MOVES.slash.contact+1);
+  assert.equal(m.seats[0].player.health,38);
+  assert.equal(m.seats[1].player.health,68);
+});
+
+test('simultaneous strikes clash without a seat-order advantage', () => {
+  const m = duel();
+  press(m,1);
+  press(m,0);
+  step(m,MOVES.slash.contact+1);
+  assert.deepEqual(m.duel.moves.map(x=>x.name),['recoil','recoil']);
+  assert.equal(m.events.filter(e=>e.type==='saberClash').length,1);
+  assert.ok(m.seats.slice(0,2).every(s=>s.player.health===100));
+});
+
+test('the two fighters cannot involve a bystander, or be hit, blasted or rearmed by one', () => {
+  const m = duel(), p = m.seats[0].player, other = m.seats[2].player;
+  m.hit(p,2,100,{x:1,y:0,z:0},10,'punch');
+  m.hit(p,2,100,{x:1,y:0,z:0},10);
+  m.explode({x:5,y:1,z:2,owner:2},0);
+  assert.equal(p.vx,0);
+  assert.equal(p.health,100);
+  Object.assign(other,{x:5,z:2.8});
+  press(m,0);
+  step(m,MOVES.slash.contact+1);
+  assert.equal(m.seats[2].player.health,54);
+  assert.equal(m.seats[1].player.health,76);
+  Object.assign(m.seats[2].player,{x:0,z:-10.05});
+  assert.ok(m.pressFlower(2));
+  assert.equal(m.held(2)?.kind,'shoot');
+  assert.equal(m.held(0),SABERS[0]);
+  assert.equal(m.held(1),SABERS[1]);
+});
+
+test('a lethal strike awards one win and returns both sabers immediately for a fresh pair', () => {
+  const m = duel();
+  const score = m.seats[0].player.score;
+  for (let i=0;i<5;i++) {
+    positions(m);
+    press(m,0);
+    step(m,MOVES.slash.contact+1);
+    if (i<4) step(m,MOVES.slash.ticks);
+  }
+  assert.equal(m.seats[1].player.alive,false);
+  assert.equal(m.seats[0].player.score,score);
+  assert.equal(m.seats[0].kills,1);
+  assert.equal(m.seats[1].deaths,1);
+  assert.deepEqual(m.snapshot().duel.result,{winner:0,loser:1,endedAt:m.tick});
+  assert.equal(m.events.filter(e=>e.type==='duelWon').length,1);
+  assert.equal(m.held(0),null);
+  assert.equal(m.held(1),null);
+  assert.ok(m.duel.take(m,2));
+  assert.equal(m.duel.result,null);
+  Object.assign(m.seats[0].player,{x:7.2,z:7.4});
+  assert.ok(m.duel.take(m,0));
+  assert.equal(rival(m.duel,0),2);
+  assert.equal(m.duel.startedAt,m.tick);
+  assert.deepEqual(m.duel.moves,[null,null]);
+});
+
+test('environmental death ends the bout, a departure or stage change only clears it', () => {
+  const m = duel();
+  m.damage(0,100,-1,true);
+  assert.equal(m.duel.result.winner,1);
+  step(m,SCHEME_CELEBRATION);
+  assert.equal(m.snapshot().duel,undefined);
+  const next = duel();
+  next.leave(2);
+  assert.ok(next.duel.fighting(0));
+  next.leave(1);
+  assert.equal(next.duel.snapshot(),null);
+  const other = duel();
+  other.setStageScheme('flying-heads');
+  assert.equal(other.duel.snapshot(),null);
+  assert.equal(other.duel.take(other,1),false);
+});
+
+test('parking a body returns its blade, but handing it to the same player preserves the duel', () => {
+  const room=new Room(()=>{});
+  const m=room.match=duel();
+  m.handover(0);
+  assert.equal(rival(m.duel,0),1);
+  room.park({seat:0,ws:{},handle:'tester'});
+  assert.equal(m.duel.snapshot(),null);
+  assert.ok(m.seats[0]?.player.alive);
+});
+
+test('every draw removes one real blade from the rack and puts the grip on the correct wrist', () => {
+  const rack=saberRack(null), m=court();
+  const check=held=>{
+    const marked=[], grips=new Map(), players=m.seats.map(s=>s?.player);
+    const draw=(mesh,...coords)=>{
+      assert.ok(mesh.length>0 && mesh.every(Number.isFinite) && coords.every(Number.isFinite));
+      marked.push(mesh);
+    };
+    rack(draw,m.duel);
+    assert.equal(marked.length,3-held);
+    drawSabers(draw,m.duel,players,players[0],0,0,grips,false);
+    assert.equal(marked.length,3);
+    assert.equal(grips.size,held);
+    for (const [id,grip] of grips) {
+      const p=players[id], [x,y,z]=grip.wrist;
+      assert.ok(Math.hypot(x-p.x,y-p.y,z-p.z)<1);
+    }
+  };
+  check(0);
+  for (const i of [1,0]) {
+    assert.ok(m.duel.take(m,i));
+    check(2-i);
+  }
+  for (const [name,spec] of Object.entries(MOVES)) {
+    const p=m.seats[0].player;
+    for (let age=0;age<=spec.ticks;age++)
+      assert.ok(Object.values(saberPose(p,{name,at:0},age)).every(Number.isFinite));
+    assert.deepEqual(saberPose(p,{name,at:0},spec.ticks+1),saberPose(p,null,0));
+  }
+  m.damage(0,100,1);
+  check(0);
+});
+
+test('the card and accessible state follow the room clock and the two health values', () => {
+  const m=court(), players=m.seats.map(s=>s?.player);
+  const card=(tick,seat=0)=>duelObjective(m.duel,[],seat,players,tick);
+  assert.ok(m.duel.take(m,0));
+  assert.equal(card(0).progress,'1/2');
+  assert.ok(m.duel.take(m,1));
+  players[2].x=-8;
+  assert.equal(card(0,2),null);
+  for (let t=0;t<=SCHEME_LEAD;t+=SCHEME_LEAD/3) {
+    assert.equal(card(t).count,3-3*t/SCHEME_LEAD);
+    const state=duelState(m.duel,t,players,1);
+    assert.equal(state.count,card(t).count);
+    assert.equal(state.opponent,0);
+  }
+  players[1].health=32;
+  const objective=card(SCHEME_LEAD);
+  assert.equal(objective.action,'F to slash');
+  assert.equal(duelObjective(m.duel,[],0,players,SCHEME_LEAD,'C').action,'C to slash');
+  assert.equal(objective.progress,'100 v 32');
+  for (const width of [96,165,216,460]) {
+    const display=schemeDisplay({...objective,width,height:72,unit:1});
+    assert.ok(display.width<=width);
+    if (display.frame) drawSchemeCard((...args)=>assert.ok(args.every(Number.isFinite)),display,0,0);
+  }
+  m.damage(1,100,0);
+  assert.equal(card(m.tick).action,'You won!');
+});

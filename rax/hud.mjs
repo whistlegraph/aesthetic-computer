@@ -353,6 +353,14 @@ export function serveHint(input) {
   return null;
 }
 
+export function saberHint(input,action) {
+  const use = input==='pad' ? '[RT]' : input==='keys' ? 'Click or {F}' : 'Tap';
+  if (action==='take') return use+' to take a saber';
+  if (action==='join') return use+' to duel';
+  if (action==='wait') return input==='pad' ? '[X] return saber' : input==='keys' ? '{X} return saber' : 'Drop to return saber';
+  return null;
+}
+
 export function guestViewHint(source) {
   if (source === 'pad') return '[Y] change view';
   if (source === 'touch') return null;
@@ -362,6 +370,15 @@ export function guestViewHint(source) {
 function controlAction(key, c) {
   if (key === 'R3') key = 'A';
   if (c.disabled) return null;
+  if (c.saber && !c.docked && !c.panel) {
+    const use = key==='f' || key==='RT' || key==='e';
+    if ((key==='X' || key==='x') && (c.saber==='fight' || c.saber==='wait')) return c.saber==='wait' ? 'return saber' : null;
+    if (c.saber==='fight' && key==='B') return 'duck';
+    if (use && c.saber==='fight') return c.air ? 'air cut' : 'strike';
+    if (use && c.saber==='wait') return null;
+    if ((key==='f' || key==='RT' || key==='o' || key==='/') && (c.saber==='take' || c.saber==='join'))
+      return c.saber==='join' ? 'duel' : 'take saber';
+  }
   if ((c.soccer || c.obby || c.flower) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT'))
     return typeof c.flower === 'number' ? 'retry' : c.flower || (c.obby ? 'raise' : 'serve');
   if (c.swimming && !c.docked) {

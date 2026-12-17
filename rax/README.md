@@ -27,6 +27,10 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
+**Raxette.** Open [the local rack](http://127.0.0.1:8787/~raxette) in two browser profiles or enter `rax raxette` in the prompt. At the northeast wall in Origin, each player takes one saber with F, a click, RT or a tap. X returns the first saber while you wait. The second draw starts a three-count.
+
+Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump to cut down or hold Duck to parry. Simultaneous hits clash. The first death ends the duel and returns both sabers to the wall.
+
 **Obby.** Press F at the butterfly stone by the north mirror. Follow the pink stroke on each pad and on the score to draw *Butterfly Cosplayer*. [@jeffrey’s AesthetiVox update voice](sounds/CREDITS.md) sings one syllable per landing. Stay on a stone to hold the vowel and hear two voices join in harmony. Jump off to finish the syllable and stroke.
 
 Hard falls ring louder and give a stronger controller pulse. The center has a deep thump and sings at full volume. The rim has a brighter clang and sings at 28%. The pads rise in triplets and the harmonies enter on sixteenth notes at 120 BPM on the AC clock. Your feet play immediately.
@@ -194,7 +198,7 @@ scaling keep the pixel edges sharp. Resizing is supported.
 In Origin, walk up to the pink-rimmed stone on the south wall with empty hands.
 [FF 0, *Title Sign*](https://aesthetic.computer/ff~0) marks the start.
 Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
-The stone turns you toward the flower and gives everyone in Origin a flower SMG.
+The stone turns you toward the flower and gives each player without a saber a flower SMG.
 The FF card shows the number and name, then counts down to the next flower.
 Each flower greets you, sings as it winds up and flinches when a petal breaks.
 The dome pulses to the flower’s four-note tune, which speeds up from 112 to 142 BPM.

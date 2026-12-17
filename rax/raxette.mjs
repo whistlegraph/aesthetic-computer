@@ -1,0 +1,174 @@
+// Raxette. The two hooks on the northeast bank belong to this court.
+// A saber has no loose or thrown state. It is on its hook or in one hand.
+import { bankButton, atButton } from './bank-stone.mjs';
+import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
+
+export const RACK = bankButton(Math.PI/4);
+export const SABERS = [
+  { id:'saber-rose', kind:'saber', color:0xff619b },
+  { id:'saber-ice', kind:'saber', color:0x53eaff },
+];
+export function atRack(p) {
+  if (!p?.alive || p.bike || p.boat || p.monowheel || p.balloon || p.limp || p.obbyGrip) return false;
+  // The height of the pool changes through a wave. A swimmer at the
+  // surface can still reach a hilt from inside the bowl.
+  if (p.swimming) return !p.seaTicks && !p.frozen && !p.skyEntry &&
+    Math.hypot(p.x-RACK.x,p.z-RACK.z)<3.2 && Math.abs(p.y-RACK.y)<1.95;
+  return atButton(p,RACK);
+}
+export const saberFor = (duel,seat) => Number.isInteger(seat) && duel ? SABERS[duel.holders.indexOf(seat)] : undefined;
+export function rival(duel,seat) {
+  const i = Number.isInteger(seat) && duel ? duel.holders.indexOf(seat) : -1;
+  return i < 0 ? null : duel.holders[1-i];
+}
+export function duelCount(duel,tick) {
+  return duel?.startedAt == null ? null : Math.max(0,Math.ceil((duel.startedAt+SCHEME_LEAD-tick)/HZ));
+}
+
+export function duelState(duel,tick,players,seat) {
+  const count = duelCount(duel,tick);
+  return {
+    phase:duel.result ? 'won' : count == null ? 'waiting' : count ? 'countdown' : 'fight',
+    count, opponent:rival(duel,seat),
+    fighters:duel.holders.flatMap((id,i) => id == null ? [] :
+      [{seat:id, blade:SABERS[i].id, health:players[id]?.health, move:duel.moves?.[i]?.name}]),
+    ...(duel.result && {winner:duel.result.winner}),
+  };
+}
+
+// Timings in simulation ticks. Each swing samples contact once, after both
+// players have moved. A foil held across the body can turn a blow aside.
+export const MOVES = {
+  slash:  { contact:6,  ticks:24, reach:2.05, arc:65, damage:24, push:5, lift:.45 },
+  thrust: { contact:10, ticks:34, reach:2.65, arc:31, damage:32, push:9, lift:.37 },
+  air:    { contact:8,  ticks:36, reach:2.25, arc:72, damage:38, push:8, lift:1.1 },
+  parry:  { guard:12, ticks:28 },
+  recoil: { ticks:20 },
+  hurt:   { ticks:10 },
+};
+
+export const saberMove = (p,c) => !p.onGround && !p.swimming ? 'air' : c.buttons & 2 ? 'parry' : c.fwd > .45 ? 'thrust' : 'slash';
+
+function facing(p, dx, dz, arc) {
+  const f = direction(p.yaw);
+  return f.x*dx + f.z*dz >= Math.cos(arc*Math.PI/180)*Math.hypot(dx,dz);
+}
+
+function contact(match,p,q,move) {
+  const dx = q.x-p.x, dz = q.z-p.z;
+  const from = {x:p.x, y:p.y-eyeHeightOf(p)*.28, z:p.z};
+  const dy = q.y-eyeHeightOf(q)*.28-from.y;
+  const d = Math.hypot(dx,dz), range = Math.hypot(d,dy);
+  if (d > move.reach || range > move.reach+.22 || Math.abs(dy) > (move===MOVES.air ? 1.95 : 1.23) ||
+      !facing(p,dx,dz,move.arc)) return false;
+  return range < .01 || match.firstSurface(from,{x:dx/range,y:dy/range,z:dz/range},range) >= range-.02;
+}
+
+export class Duel {
+  constructor() {
+    this.reset();
+  }
+
+  reset(result = null) {
+    this.holders = [null,null];
+    this.moves = [null,null];
+    this.startedAt = null;
+    this.result = result;
+  }
+
+  fighting(seat) { return this.startedAt != null && this.holders.includes(seat); }
+
+  take(match,seat) {
+    if (!Number.isInteger(seat) || seat<0) return false;
+    const s = match.seats[seat], p = s?.player;
+    if (!match.slab?.ship || match.stageScheme !== 'practice' || this.startedAt != null ||
+        !['playing','waiting'].includes(match.phase) || !atRack(p) || s.grab || match.held(seat)) return false;
+    // Prefer the nearer hilt. The second player can reach the remaining
+    // blade from either side. Seat zero is a player, never an empty hook.
+    const side = (p.x-RACK.x)*Math.cos(RACK.bearing)-(p.z-RACK.z)*Math.sin(RACK.bearing);
+    const near = side >= 0 ? 0 : 1;
+    const i = this.holders[near] == null ? near : 1-near;
+    this.result = null;
+    this.holders[i] = seat;
+    match.flowerWaiting.delete(s);
+    delete p.punchL;
+    delete p.punchR;
+    delete p.kickTick;
+    delete p.kickSide;
+    match.emit('saberDraw', {seat, blade:i});
+    if (this.holders[1-i] != null) {
+      this.startedAt = match.tick;
+      for (const id of this.holders) match.seats[id].player.health = 100;
+    }
+    return true;
+  }
+
+  leave(seat) {
+    if (this.holders.includes(seat) || this.result?.winner===seat || this.result?.loser===seat) this.reset();
+  }
+
+  death(match,seat) {
+    if (!this.holders.includes(seat)) return;
+    const winner = rival(this,seat);
+    if (winner == null) return this.reset();
+    this.reset({winner, loser:seat, endedAt:match.tick});
+    match.emit('duelWon', {seat:winner, loser:seat});
+  }
+
+  use(match,p,c) {
+    const i = this.holders.indexOf(p.seat);
+    if (i < 0 || !p.alive) return;
+    if (this.startedAt == null) {
+      if (c.drop) this.reset();
+      return;
+    }
+    if (match.tick < this.startedAt+SCHEME_LEAD || !c.use || c.drop || c.repeatUse || c.stageScheme ||
+        p.frozen || p.limp || p.seaTicks || p.obbyGrip || this.moves[i]) return;
+    const name = saberMove(p,c);
+    this.moves[i] = {name, at:match.tick};
+    match.emit('saberMove', {seat:p.seat, name, at:{x:p.x,y:p.y,z:p.z}});
+  }
+
+  step(match) {
+    const {tick,seats} = match;
+    if (this.result && tick-this.result.endedAt >= SCHEME_CELEBRATION) this.reset();
+    for (const seat of this.holders) {
+      if (seat != null && !seats[seat]?.player.alive) return this.death(match,seat);
+    }
+    if (this.startedAt == null || !this.moves.some(Boolean)) return;
+    const players = this.holders.map(id=>seats[id].player);
+    const hits = this.moves.map((move,i) => {
+      if (!move) return false;
+      const spec = MOVES[move.name], age = tick-move.at;
+      if (age >= spec.ticks-1) this.moves[i] = null;
+      return age===spec.contact && contact(match,players[i],players[1-i],spec);
+    });
+    if (!hits[0] && !hits[1]) return;
+    const i = hits[0] ? 0 : 1, j = 1-i, p = players[i], q = players[j];
+    const other = this.moves[j], dx = q.x-p.x, dz = q.z-p.z;
+    const parry = other?.name==='parry' && tick-other.at < MOVES.parry.guard && facing(q,-dx,-dz,80);
+    if (parry || hits[j]) {
+      // Equal-time strikes bind instead of awarding the lower seat a hit.
+      this.moves[i] = {name:'recoil',at:tick};
+      this.moves[j] = parry ? null : {name:'recoil',at:tick};
+      match.emit('saberClash', {seat:parry ? q.seat : null,
+        at:{x:(p.x+q.x)/2,y:(p.y+q.y)/2-.36,z:(p.z+q.z)/2}});
+      return;
+    }
+    const move = MOVES[this.moves[i].name];
+    const d = Math.hypot(dx,dz);
+    const dir = d > .01 ? {x:dx/d,z:dz/d} : direction(p.yaw);
+    dir.y = move.lift;
+    // Each touch sends a wounded rival farther up the bank.
+    const push = move.push * (1 + (100-q.health)/100);
+    this.moves[j] = {name:'hurt',at:tick};
+    match.hit(q,p.seat,move.damage,dir,push,SABERS[i].id);
+  }
+
+  snapshot() {
+    if (!this.result && this.holders[0]==null && this.holders[1]==null) return null;
+    return {holders:this.holders.slice(), startedAt:this.startedAt,
+      ...(this.moves.some(Boolean) && {moves:this.moves.slice()}),
+      ...(this.result && {result:this.result})};
+  }
+}

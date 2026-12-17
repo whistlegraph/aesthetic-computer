@@ -116,6 +116,39 @@ test('a real server update keeps the flower fight, clock, hits and loadout in re
   assert.equal(await active(),false);
 });
 
+for (const both of [true,false]) test('Raxette after a server update with '+(both ? 'both fighters' : 'one fighter'), async t => {
+  const {room,enter,restart,step,active} = await stage(t);
+  await enter('alpha');
+  await enter('bravo');
+  const m = room().match;
+  m.tick = 6*HZ;
+  for (const [i,side] of [[0,.42],[1,-.42]]) {
+    Object.assign(m.seats[i].player,{x:7.45+side,z:7.45-side,y:CFG.eyeHeight,onGround:true,skyEntry:false});
+    assert.ok(m.duel.take(m,i));
+    assert.equal(await active(),i===1);
+  }
+  m.tick += 5*HZ;
+  m.seats[0].player.health = 68;
+  m.duel.moves[1] = {name:'thrust',at:m.tick-2};
+  const before = m.duel.snapshot();
+  await restart();
+  if (both) await enter('bravo');
+  await enter('alpha');
+  if (!both) room().handoff.until = 0;
+  await step();
+  const next = room().match;
+  assert.equal(next.seats[0].player.health,68);
+  assert.equal(await active(),both);
+  if (both) {
+    assert.deepEqual(next.duel.snapshot(),before);
+    assert.equal(next.held(0).id,'saber-rose');
+    assert.equal(next.held(1).id,'saber-ice');
+  } else {
+    assert.equal(next.duel.snapshot(),null);
+    assert.equal(next.held(0),null);
+  }
+});
+
 test('only returning borrowers keep their Flower weapons and stowed items', async t => {
   const {room,enter,restart,step} = await stage(t);
   await enter('first');

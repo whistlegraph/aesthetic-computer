@@ -208,10 +208,27 @@ test('RAX BALL shows the serve keys before use and names the active controller b
   assert.match(readFileSync(here('index.html'),'utf8'), /F, O or slash to serve RAX BALL/);
 });
 
+test('Raxette names the second draw, waiting return and strike on each input path', async () => {
+  const {saberHint,heldControlHints}=await import('../hud.mjs');
+  const {padHint}=await import('../controller.mjs');
+  assert.equal(saberHint('keys','take'),'Click or {F} to take a saber');
+  assert.equal(padHint(saberHint('pad','join'),'m30'),'[C] to duel');
+  assert.equal(saberHint('touch','wait'),'Drop to return saber');
+  const actions=(saber,key,air=false)=>heldControlHints({},0,'pad',[key],{saber,air,item:true}).map(h=>h.action);
+  assert.deepEqual(actions('wait','X'),['return saber']);
+  assert.deepEqual(actions('fight','X'),[]);
+  assert.deepEqual(actions('fight','RT'),['strike']);
+  assert.deepEqual(actions('fight','RT',true),['air cut']);
+  assert.deepEqual(actions('fight','B'),['duck']);
+  assert.match(table('### 5.3').find(r=>r[0]==='Raxette')[1],/parry/);
+  assert.match(readFileSync(here('index.html'),'utf8'),/Raxette/);
+});
+
 test('platform layouts cover each play button on both sizes of glass', () => {
   const rows = table('### Player controls and platform layouts');
   for (const row of rows) assert.equal(row.length, 5);
   for (const [action, xbox, key, cap] of [
+    ['Strike with a saber', 'RT', 'F', 'strike'],
     ['Focus a display', 'RB', 'F', 'focus'], ['Leave a display', 'B', 'Escape', 'back'],
     ['Zoom in a display', 'L3', 'Z', '2x'], ['Ollie', 'A', 'S', 'ollie'],
     ['Jump off', 'L3', 'Space', 'jump off'], ['Drop held item', 'X', 'X', 'drop'],
@@ -225,13 +242,15 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   assert.deepEqual(names({guest:true}), ['hop']);
   assert.deepEqual(names({mirror:true}), ['play here']);
   assert.deepEqual(names({body:true,held:true}), ['jump','duck','drop']);
+  assert.deepEqual(names({body:true,held:true,fencing:'wait'}), ['jump','duck','drop']);
+  assert.deepEqual(names({body:true,held:true,fencing:'fight'}), ['jump','duck','strike']);
   assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus']);
   assert.deepEqual(names({body:true,docked:true,skate:true}), ['back','2x']);
   assert.deepEqual(names({docked:true,extended:true}), ['back','1x']);
 });
 
 test('each play action has its own pixel drawing inside the button', () => {
-  const states = [{guest:true}, {mirror:true}, {body:true,held:true}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
+  const states = [{guest:true}, {mirror:true}, {body:true,held:true}, {body:true,fencing:'fight'}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
   const names = new Set(states.flatMap(playButtons).map(b => b.name));
   assert.deepEqual(new Set(touchArt.keys()), names);
   assert.equal(new Set([...touchArt.values()].map(runs => JSON.stringify(runs))).size, names.size);

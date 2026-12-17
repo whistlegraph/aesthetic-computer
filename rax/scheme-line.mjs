@@ -5,6 +5,7 @@ import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
 import { atObby, STONES } from './obby.mjs';
 import { butterflyFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
+import { atRack, duelCount, SABERS, saberFor } from './raxette.mjs';
 import { FLOWER_COUNT, flowerStage, flowerTitle, nextFlower, resetAt } from './freaky-flower.mjs';
 
 const phases = {
@@ -58,6 +59,29 @@ export function flowerObjective(flower,time) {
     count:preview ? Math.max(1,Math.ceil(resetAt(flower)-time)) : 0, result:won, won};
 }
 
+export function duelObjective(duel,members,seat,players,tick,use='F') {
+  if (!duel) return null;
+  const {result,holders}=duel;
+  const mine=saberFor(duel,seat);
+  if (!mine && result?.winner!==seat && result?.loser!==seat && seat>=0 && !atRack(players[seat])) return null;
+  const name=id=>{
+    const m=members.find(m=>m.seat===id);
+    return id===seat ? 'You' : m?.handle ? '@'+m.handle.slice(0,14) : 'P'+(id+1);
+  };
+  const title='RAXETTE';
+  if (result) return {name:title,progress:'',count:0,result:true,won:seat===result.winner,
+    action:name(result.winner)+' won!'};
+  if (duel.startedAt==null) return {name:title,progress:'1/2',count:0,
+    action:mine ? 'Waiting for a rival' : name(holders.find(id=>id!=null))+' is ready'};
+  const count=duelCount(duel,tick);
+  const fighters=holders.map((id,i)=>({name:name(id),hp:players[id]?.health ?? 0,color:SABERS[i].color}));
+  const elapsed=tick-duel.startedAt-SCHEME_LEAD;
+  const tips=[use+' to slash', 'Forward + '+use+' thrust', 'Duck + '+use+' parry','Jump + '+use+' air cut'];
+  const matchup=fighters.map(f=>f.name).join(' vs ');
+  const action=!mine || count || elapsed<0 ? matchup : tips[Math.floor(elapsed/(3*HZ))%tips.length];
+  return {name:title,progress:fighters.map(f=>f.hp).join(' v '),count,action,fighters};
+}
+
 export function ballObjective(panel,members,seat,tick,combos=[]) {
   const {winner,phase,lastTouch,startedAt,endedAt,scores}=panel;
   const ready=phase==='ready', done=['drop','close','scored'].includes(phase);
@@ -82,6 +106,7 @@ export function ballObjective(panel,members,seat,tick,combos=[]) {
 
 // One reading order, with a different material and ink for each activity.
 const themes = {
+  RAXETTE: {paper:'scoreboard',icon:'sabers',title:0xffe29c,score:0xfff5dd,time:0x79f6d5,ink:0xfff5dd,shade:0x17142a},
   FF: {paper:'scoreboard', icon:'flower', title:0xff99cf, score:0xffdc67, time:0x79f6d5, ink:0xfff2ed, shade:0x17142a},
   OBBY: {paper:'scoreboard', icon:'butterfly', title:0xffedba, score:0xffcb55, time:0x79f6d5, ink:0xf4ead6, shade:0x17142a},
   'RAX BALL': {paper:'court', title:0xfff4d4, score:0xffce64, time:0x69f3df, ink:0xe6f0ff},
@@ -97,7 +122,7 @@ const obbySizes = [[5,4,104],[4,3,86],[3,3,76],[3,2,66],[2,2,56]];
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
-export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, syllable}, makeBoard = raxballBoard) {
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, syllable, fighters}, makeBoard = raxballBoard) {
   const elapsed = Math.max(0, elapsedTicks || 0);
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
@@ -113,6 +138,8 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   }
   const score = span(progress, pulse ? 0x00785a : theme.score);
   const header = [span(name+' ',theme.title), score];
+  if (fighters) header.splice(1,1,span(String(fighters[0].hp),fighters[0].color),span(' v ',theme.ink),
+    span(String(fighters[1].hp),fighters[1].color));
   if (elapsedTicks != null) header.push(span('  '+timer,theme.time));
   const board = theme.paper==='scoreboard';
   const label = span(action,!result ? theme.ink : board ? (won ? theme.time : 0xff93ae) : (won ? 0x006642 : 0x912142));
@@ -148,20 +175,21 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
     if (theme.paper==='court') break;
     if (board && (head>2 || body>1 || frame>1)) continue;
     const u = frame*unit, inset = 38*u;
-    const letters = Math.max(headingWidth*head, Math.max(76,actionWidth)*body, creditWidth*frame);
+    const letters = Math.max(headingWidth*head, Math.max(fighters ? 128 : 76,actionWidth)*body, creditWidth*frame);
     const base=17 + Math.ceil(9*(head+body)/frame) + (note ? 9 : 0);
     const w=inset+Math.ceil(letters/frame)*u+9*u;
-    const h=Math.max(42,base)*u;
+    const h=Math.max(42,base+(fighters ? 6 : 0))*u;
     if (w>width || h>height) continue;
     const digit = remaining > 0 ? centeredNumber(remaining, 3*u, 0xfff4bc) : null;
     if (digit) digit.offset = Math.round(digit.offset/unit)*unit;
-    const title = row(digit ? header.slice(0,2) : header, head*unit);
+    const title = row(digit && !fighters ? header.slice(0,2) : header, head*unit);
     const task = row(instruction,body*unit), caption = note && row([note],u);
-    return {title,task,caption,rows:[],digit,inset,width:w,height:h,frame:u,theme,pulse,won,butterfly};
+    return {title,task,caption,rows:[],digit,inset,width:w,height:h,frame:u,theme,pulse,won,butterfly,fighters};
   }
   // A narrow split may only have room for two lines. Keep the count first.
   const digit = remaining > 0 && width>=40*unit ? centeredNumber(remaining,2*unit,0xffd485) : null;
   const inset = digit ? 16*unit : 0, room = width-inset;
+  if (fighters) header.splice(1,3,score);
   if (digit || row(header,unit).width>room) header.splice(2);
   if (row(header,unit).width>room) header.shift();
   let bareTitle=header.map(s=>span(s.text,s===score ? THEME.number : s===header[2] ? THEME.dim : THEME.head));

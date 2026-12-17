@@ -44,6 +44,7 @@ import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
+import { RACK, atRack, saberFor, rival, duelCount, duelState } from './raxette.mjs';
 import { flowerPose, flowerRig } from './flower-rig.mjs';
 import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
@@ -194,8 +195,9 @@ const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
 // The address lands at a screen in Origin. Keep the same room and seat.
 const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis']]);
-let visitGarden = stoneGames.has(askedRoom);
-const requestedRoom = visitGarden ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
+const rackAddress = 'raxette';
+let visitGarden = stoneGames.has(askedRoom), visitRack = askedRoom === rackAddress;
+const requestedRoom = visitGarden || visitRack ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
 try {
@@ -380,6 +382,8 @@ function wallStone() {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
+    if (saberFor(snapshot.duel,seat)) return null;
+    if (!holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
     if (!snapshot.obby && atObby(player)) return 'obby';
     if (!holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player)) return 'flower';
   }
@@ -391,8 +395,9 @@ function pressWallStone() {
   const stone = wallStone();
   const sent = !!stone && send({type:stone+'-open', in:room});
   // A touch on a stone can precede the usual input that wakes sound.
-  if (sent && (stone==='obby' || stone==='flower') && !sfx.ready) void sfx.wake();
+  if (sent && (stone==='obby' || stone==='flower' || stone==='saber') && !sfx.ready) void sfx.wake();
   if (sent && stone==='obby') padPlayback.press(performance.now());
+  if (sent && stone==='saber') tapWalk = tapShot = null;
   if (sent && stone === 'flower') {
     flowerPressUntil = performance.now()+2500;
     sfx.flowerMusic.prepare();
@@ -1406,7 +1411,7 @@ const dropsBoard = () => dropQueued && ridingBoard() && !holding() && !wearing()
 // 🎯 The sights are up: the right button, Z, or the left trigger.
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
-  if (seat < 0 || !player?.alive || player.balloon) return null;
+  if (seat < 0 || !player?.alive || player.balloon || heldKind() === 'saber') return null;
   if (player.monowheel?.skates) return 'take off skates';
   if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
   if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
@@ -2368,6 +2373,7 @@ function stopTracking() {
   if (lockOn) selectTarget(null);
 }
 const clickTrackFree = () => !watchOnly && ws?.readyState === WebSocket.OPEN && snapshot && !typing() && !prompt.open && !chat.open && !radial.open && !dock && !chalkMode && !deckOut() && !watchingDeath() && (seat < 0 || player?.alive);
+let facedDuel = null;
 let lockOn = null,
   thirdBeforeLock = false;
 // The same moving box supplies aim, lock tracking and the on-screen brackets.
@@ -2530,12 +2536,13 @@ const farThings = new Map();
 // Looking at something never makes it a combat target. In Flying Heads
 // the elevator offers your gun before the first enemy arrives.
 function canHunt() {
-  return seat >= 0 && player?.alive && (heldKind() === 'shoot' ||
+  return seat >= 0 && player?.alive && (heldKind() === 'shoot' || rival(snapshot?.duel,seat) != null ||
     snapshot?.stageScheme === 'flying-heads' || snapshot?.training?.seat === seat || officeFists());
 }
 function canTarget(id) {
   if (!id || !canHunt()) return false;
   const actor = aimTargets.get(id);
+  if (heldKind() === 'saber') return !!actor?.body && id === 'seat:'+rival(snapshot.duel,seat);
   if (isFlowerGun(heldItem()?.id)) return actor?.flowerPart != null;
   if (actor) return enemyTarget(id) || (!!actor.body && heldKind() === 'shoot');
   if (snapshot?.stageScheme !== 'flying-heads' || holding() || combatLockPending()) return false;
@@ -3079,10 +3086,10 @@ if (query.has('debug'))
     heldControls: CONTROL_KEYS.filter(code => keys.has(code)),
     episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,
     gyro: gyro.status(),
-    holding: snapshot?.items?.find(it => it.holder === seat && seat >= 0)?.id,
+    holding: heldItem()?.id,
     seat,
     builds: builds.rows(),
-    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower,
+    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
@@ -3174,7 +3181,8 @@ const agentSurface = createAgentSurface({
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
       ...(snapshot?.flowerRetry && {flowerRetry:snapshot.flowerRetry}),
-      holding: seat >= 0 ? snapshot?.items?.find(item => item.holder === seat)?.id : null,
+      ...(snapshot?.duel && {duel:duelState(snapshot.duel,snapshot.tick,snapshot.players,seat)}),
+      holding: heldItem()?.id,
       name: me ? named(me) : null, handle: me?.handle || null,
       people: (snapshot?.players || []).flatMap((p, i) => {
         if (!p || i === seat) return [];
@@ -3186,7 +3194,8 @@ const agentSurface = createAgentSurface({
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
         BARE_STAGE && room === STAGE && snapshot?.stageScheme === 'practice' ?
-          [{id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z}] : [],
+          [{id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
+           {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z}] : [],
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
@@ -3228,14 +3237,15 @@ function placePath() {
 }
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false) {
   visitGarden = stoneGames.has(to);
+  visitRack = to === rackAddress;
   if (visitGarden) {
     if (garden.title!==stoneGames.get(to)) {
       garden=stoneGame(to);
       gardenPanel.renew({piece:garden});
       gardenPanel.label=garden.title;
     }
-    to = STAGE;
   }
+  if (visitGarden || visitRack) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
   // 🚶 The body goes on between the two rooms (held): it keeps walking by its
@@ -3583,7 +3593,7 @@ function unseat(keepMotion = false, keepPicture = false) {
 // the sky until the server supplies the first pose.
 let entryView = null, pausedView = null;
 const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
-  !visitGarden && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
+  !visitGarden && !visitRack && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function connect(adopt = null) {
   bowlTransfer?.abort();
   setMicIdentity(null);
@@ -4299,6 +4309,12 @@ function connect(adopt = null) {
     if (data.waveCount > 0 && data.waveCount !== snapshot?.waveCount) {
       if (sheetOpen && !document.hidden && seat >= 0 && own?.alive) sfx.waveDing(data.waveCount);
     }
+    if (sheetOpen && !document.hidden && !replay && !deathShow && data.duel?.startedAt!=null &&
+        saberFor(data.duel,seat) && snapshot) {
+      const count=duelCount(data.duel,data.tick);
+      if (count!==duelCount(snapshot.duel,snapshot.tick))
+        sfx.voice(count ? 523 : 1046,count ? .15 : .43,{type:'sine',volume:.09});
+    }
     if (snapshot?.decalEpoch !== data.decalEpoch) {
       stains = [];
       waveScore = null;
@@ -4427,6 +4443,15 @@ function connect(adopt = null) {
       if (event.type === 'punch') sfx.noise(.09, {from:1450, to:370, volume:.045, place:event.at});
       if (event.type === 'kick') sfx.noise(.15, {from:780, to:180, volume:.055, place:event.at});
       if (event.type === 'kickHit') sfx.voice(84, .14, {type:'triangle', slide:.32, volume:.21, place:event.at});
+      if (event.type==='saberDraw') sfx.voice(event.blade ? 660 : 494,.38,{place:RACK,type:'triangle',slide:2.04,volume:.08});
+      if (event.type==='saberMove') sfx.noise(.17,{place:event.at,from:4100,to:event.name==='parry'?1900:320,volume:.08});
+      if (event.type==='saberClash' || (event.type==='hit' && typeof event.item==='string' && event.item.startsWith('saber-'))) {
+        const hz=event.type==='hit' ? 932 : event.seat==null ? 1175 : 1568;
+        for (const ratio of [1,1.011,2.71])
+          sfx.voice(hz*ratio,.53/ratio,{place:event.at,type:'sine',attack:.002,volume:.095/ratio});
+      }
+      if (event.type==='duelWon' && event.seat===seat)
+        [659,784,988,1318].forEach((hz,i)=>sfx.voice(hz,.38,{at:i*.08,volume:.063}));
       if (event.type === 'punchHit') sfx.voice(112, .09, {type:'triangle', slide:.35, volume:.16, place:event.at});
       if (event.type === 'balloonpop') sfx.balloonPop(event.at);
       // 💥 (A drone's own burst is heard as one, below: its blast is not heard twice.)
@@ -4613,6 +4638,7 @@ canvas.addEventListener('click', (e) => {
   }
   if (!locked() && (canSpray() || keyPanel()===gardenPanel)) return;
   if (!locked() && !touchy(e) && e.button === 0 && pressWallStone()) return;
+  if (!locked() && !touchy(e) && e.button === 0 && !typing() && !dock && heldKind()==='saber') useQueued = true;
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
     tapOrder(e.offsetX, e.offsetY, performance.now(), true);
@@ -4764,7 +4790,7 @@ function officeFists() {
   return room === STAGE && emptyHandsOnFoot() && inTowerOffice(player);
 }
 function holding() {
-  return !!snapshot?.items?.some((it) => it.holder === seat && seat >= 0);
+  return !!heldItem();
 }
 // 🦋 Wings on this body's back (wings.mjs): X drops them once the hand is empty (match.mjs useItem).
 const wearing = (includeWrist = true) => seat >= 0 && !!snapshot?.items?.some(it => it.wearer === seat && (includeWrist || it.kind !== 'wrist'));
@@ -4778,7 +4804,7 @@ function droneCard() {
     kind: target.item !== 'shoot' ? 'none' : (it?.rocket || target.rocket) ? 'rocket' : (it?.rail || target.rail) ? 'railgun' : (it?.scatter || target.scatter) ? 'shotgun' : (it?.auto || target.auto) ? 'smg' : 'pistol' };
 }
 function heldItem() {
-  return seat >= 0 ? snapshot?.items?.find(it => it.holder === seat) : null;
+  return seat >= 0 ? saberFor(snapshot?.duel,seat) || snapshot?.items?.find(it => it.holder === seat) : null;
 }
 function heldKind() {
   return heldItem()?.kind ?? null;
@@ -5124,6 +5150,8 @@ function runToward(x, y, now) {
 function tapWalkStep(now, elapsed, stick) {
   if (!tapWalk) return null;
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
+  if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
+    agentSurface.api.look('saber-rack');
   if (tapWalk.board && player) {
     if (boardType(tapWalk.board) === 'skateboard') {
       if (player.bike) return (tapWalk = null);
@@ -5133,7 +5161,8 @@ function tapWalkStep(now, elapsed, stick) {
   if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > 0.25) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
   if (!touch.look && !lockOn && now >= manualLookUntil && far > 1) {
-    const want = (Math.atan2(tapWalk.x - player.x, tapWalk.z - player.z) * 180) / Math.PI, turn = ((want - yaw + 540) % 360) - 180;
+    const to = tapWalk.rack ? RACK : tapWalk;
+    const want = (Math.atan2(to.x - player.x, to.z - player.z) * 180) / Math.PI, turn = ((want - yaw + 540) % 360) - 180;
     yaw = (yaw + tapTurn(turn, elapsed, 5) + 360) % 360;
   }
   inputAt = now;
@@ -5141,7 +5170,7 @@ function tapWalkStep(now, elapsed, stick) {
   return { fwd: s.fwd * ease, right: s.right * ease };
 }
 // 🛵 Where a bike may be ridden (bike.mjs).
-const canBike = () => !!player && rideable(fixedBoxes(), flat(), player);
+const canBike = () => !!player && !saberFor(snapshot?.duel,seat) && rideable(fixedBoxes(), flat(), player);
 // The home bar's inset, measured once from a probe (env() has no script API).
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
 insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none;';
@@ -5186,6 +5215,7 @@ function playCaps() {
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
   return playButtons({ body, skate: skating(), held: body && holding(), face: aimedDisplay(),
+    fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     docked: dock?.way > 0, extended: dock?.extended });
 }
 const shownButtons = (includeShortcut = true) => {
@@ -5407,6 +5437,12 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return; // Activate on click for both mouse and touch.
+  if (e.pointerType === 'mouse' && !typing() && !dock && !wristControls() && !radial.open &&
+      heldKind()==='saber' && !view.cornerHit(e.offsetX,e.offsetY) && !view.linkAt(e.offsetX,e.offsetY)) {
+    e.preventDefault();
+    useQueued = sightClick = true;
+    return;
+  }
   const sight = e.pointerType === 'mouse' && freeSight();
   if (overSight(sight, e.offsetX, e.offsetY)) {
     // (Taken hold of, the sight comes under the pointer: it was held by wherever in its fifteen pixels the press fell, so the page's cursor stood beside it through the drag and it came back a jump away, 2026-12-05.)
@@ -6059,6 +6095,7 @@ document.addEventListener('keydown', (e) => {
   // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
     if (wristControls()) { if (deckOut()) pressWrist(); }
+    else if (!dock && heldKind()==='saber') useQueued = true;
     else if (selectSchemeRow(schemeScreenChoice())) e.preventDefault();
     else if (dock || aimedDisplay()) pressLock();
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
@@ -7777,10 +7814,13 @@ function step(now, xr) {
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const stone = wallStone();
+  const fencing = heldKind()==='saber';
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
     soccer: stone === 'soccer', obby: stone === 'obby',
+    saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
+      fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
     flower: stone === 'flower' ? snapshot.flower ? 'join' : snapshot.flowerRetry || 'wake' : null,
     spray: canSpray(), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
@@ -8112,6 +8152,7 @@ function step(now, xr) {
   if (lockOn && (gamepad.dright || gamepad.dleft)) cycleLock(gamepad.dright ? 1 : -1);
   {
     const lockedOn = !!lockOn && seat >= 0 && !prompt.open && !radial.open && !prompt.busy;
+    if (fencing && !dock && !radial.open && !typing()) gamepad.cancel = false;
     if (lockedOn && gamepad.cancel) {
       selectTarget(null);
       sfx.ringBack();
@@ -8260,12 +8301,12 @@ function step(now, xr) {
     if (gamepad.prompt && (carried || ridingBoard())) {
       gamepad.prompt = false;
       dropQueued = true;
-      if (carried && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
+      if (carried && !fencing && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
         throwQueued = true;
         useQueued = false;
         nadeGrip = null;
       }
-    } else if (carried && (firingKeys.size || mouseFiring || (controller.id && rtState.down))) {
+    } else if (carried && !fencing && (firingKeys.size || mouseFiring || (controller.id && rtState.down))) {
       throwHint = firingKeys.size || mouseFiring ? '{x}' : '[X]';
     }
   }
@@ -8357,6 +8398,13 @@ function step(now, xr) {
   } else soldierSteps.clear();
   const flowerParts = snapshot?.flower ? flowerTargets(snapshot.flower, tick/HZ) : [];
   updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol,flowerParts);
+  const opponent = rival(snapshot?.duel,seat);
+  if (opponent == null) facedDuel = null;
+  else if (facedDuel !== snapshot.duel.startedAt && !dock && !typing() && aimTargets.has('seat:'+opponent)) {
+    tapWalk = tapShot = null;
+    selectTarget('seat:'+opponent,false,false,true);
+    facedDuel = snapshot.duel.startedAt;
+  }
   const offlineEyes = snapshot?.offlineEyes && new Set(snapshot.offlineEyes);
   const shotActors = flowerGun ? flowerParts : gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle && !a.body) : [];
   if (gunHeld && !flowerGun && room === STAGE) {
@@ -8401,9 +8449,11 @@ function step(now, xr) {
     // a pad) does not turn the eye of someone on a bike, who flies where they look; and no lock turns it round a thing nearly straight
     // under or over them, whose bearing swings right round at every small move.
     else if (!deckOut() && !tapShot && !(lockOn.keyboard && player?.bike)) {
-      const dx = target.x - from.x, dz = target.z - from.z, dy = target.y - from.y, level = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 0.6) / 2.4));
+      const dx = target.x - from.x, dz = target.z - from.z, dy = target.y - from.y;
+      const level = fencing ? clamp((Math.hypot(dx,dz)-.1)*3,0,1) : clamp((Math.hypot(dx,dz)-.6)/2.4,0,1);
       const wantYaw = (Math.atan2(dx, dz) * 180) / Math.PI;
-      const wantPitch = (Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
+      const wantPitch = fencing ? clamp(Math.atan2(dy+.46,Math.hypot(dx,dz))*180/Math.PI,-28,28) :
+        (Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
       const cameraYaw = yaw + (meleeLock ? boomOrbit : 0);
       const bearingError = ((wantYaw - cameraYaw + 540) % 360) - 180;
       const dyaw = meleeLock ? Math.sign(bearingError) * Math.max(0, Math.abs(bearingError)-20) : bearingError;
@@ -8822,7 +8872,7 @@ function step(now, xr) {
   if (player?.sitting && (walkFwd || walkRight || jumpPresses || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
     posturePresses = 0; crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
-  const padCrouch = player?.onGround && !player.trampoline && !player.swimming ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
+  const padCrouch = fencing ? gamepad.backHeld : player?.onGround && !player.trampoline && !player.swimming ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
   const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (padCrouch || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
   const keyFwd = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
   const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
@@ -9489,6 +9539,18 @@ function step(now, xr) {
     Object.assign(freecam,{x:eye.x,y:eye.y,z:eye.z,yaw,pitch});
   }
   if (!hideBank && sheetOpen && !document.hidden && !down) {
+    if (visitRack && sheetShown && connected && !joining() && !held && !typing() &&
+        !watchOnly && room===STAGE && snapshot.stageScheme==='practice' && player?.alive && !player.skyEntry) {
+      visitRack = false;
+      if (!holding() && !player.bike && !dock) {
+        // Opposite sides of the rack for successive arrivals. Any stick or
+        // movement key takes over, just as it does after a tap on the floor.
+        const side = seat%2 ? -.62 : .62;
+        agentSurface.api.look('saber-rack');
+        if (!atRack(player)) tapWalk = {x:RACK.x-1.975+side,z:RACK.z-1.975-side,y:0,
+          until:now+15000,last:{x:player.x,z:player.z},stuckAt:now,rack:true};
+      }
+    }
     if (visitGarden && sheetShown && connected && snapshot && !joining() && !watchOnly && !held && !typing()) {
       selectTarget('panel:oskie-panel');
       if (dock?.face === gardenPanel) visitGarden = false;
@@ -9697,6 +9759,7 @@ function step(now, xr) {
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
     flower: (then || snapshot)?.flower,
+    duel: (then || snapshot)?.duel,
     heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
@@ -10094,7 +10157,7 @@ function changeSheet(open, live = false) {
   if (!open || opening) setFreeCursor(false);
   if (!open) {
     sheetShown = false;
-    visitGarden = false;
+    visitGarden = visitRack = false;
     addressVisit = null;
     entryView = null;
     if (wristControls()) stowDeck();

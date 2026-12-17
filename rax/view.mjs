@@ -78,6 +78,8 @@ import { describeCrossing } from './solids.mjs';
 import { gainInk, motionLines } from './hop-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
+import { RACK } from './raxette.mjs';
+import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
 import { flowerSocket, flowerStone } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
 import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, nextFlower, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
@@ -130,7 +132,7 @@ import { emoteArm, emoteWeight, mouthPose, speechMouth } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, obbyHint, flowerHint, saberHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import * as initialStrips from './hud-strips.mjs';
 let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = initialStrips;
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -171,6 +173,7 @@ export const LEGEND = {
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
     [['caps', 'CapsLock'], ' watch'],
     [['O', 'KeyO'], ' or ', ['/', 'Slash'], ' serve at R stone'],
+    [['f','KeyF'], ' draw saber / strike'],
     [['g', 'KeyG'], ' build'],
     ['hold ', ['r', 'KeyR'], ' wrist'],
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
@@ -185,6 +188,7 @@ export const LEGEND = {
     '[LT] zoom',
     'empty: [RT] punch',
     '[RT] serve at R stone',
+    '[RT] draw saber / strike',
     '[A] or [R3] jump',
     '[LS] + [L3] dash',
     '[Y] ride or camera',
@@ -316,6 +320,7 @@ const sticklessLegend = (p) => [
   'hold [L][R]: [D+] look',
   `[A] jump / [${p.use}] use`,
   `[${p.use}] serve at R stone`,
+  `[${p.use}] draw saber / strike`,
   '[Y] ride or camera',
   `[${p.lock}] lock or go in`,
   '[B] release',
@@ -1176,6 +1181,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const drawCovers = stoneCover(flagstoneMaterial);
   const drawObby = obbyStones(flagstoneMaterial);
   const drawFlowerStone = flowerStone(flagstoneMaterial);
+  const drawRack = saberRack(flagstoneMaterial);
   const obbyLights = [];
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true } = {}) =>
     model((whole) => {
@@ -1196,7 +1202,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
           court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS,
-          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON], bevel,
+          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK], bevel,
         });
         if (tiles) {
           tileMesh = tiles.mesh();
@@ -1211,6 +1217,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           stoneSocket({quad});
           obbySocket({quad,tri});
           flowerSocket({quad,tri});
+          saberSocket({quad,tri});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -2544,6 +2551,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
   const gunRack = model(({ box }) => buildGunRack(box));
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
+  const steelSparks = [0xffeb8b,0xffffff,0x65eaff,0xff81ac].map(c=>model(({box})=>box(0,0,0,.022,.08,.022,c,c,c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
   const waterMotion = new WaterMotion();
@@ -3251,6 +3259,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!flashPulse || now - flashPulse.born >= 1400) flashPulse = { born: now, at: e.at, peak: null };
     }
     if (e.type === 'ballooncut') lastBalloonCut = performance.now();
+    if (e.type === 'saberClash' && e.at) burstColor(e.at.x,e.at.y,e.at.z,14,steelSparks);
     if (e.type === 'flowerpop' && e.at) burstColor(e.at.x,e.at.y,e.at.z,16,flameChips);
     if (e.type === 'balloonpop' && e.at) burstColor(e.at.x, e.at.y, e.at.z, 12, balloonScraps(e.balloon));
     // Spending braincells: a purple puff from the brain.
@@ -4274,7 +4283,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, flower = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null,
     self = null,
@@ -4774,7 +4783,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     let shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
-    let serveOffer = null, obbyOffer = null, flowerOffer = null;
+    let serveOffer = null, obbyOffer = null, flowerOffer = null, saberOffer = null;
     let through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -5969,6 +5978,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (bowl && BARE_STAGE) {
           drawCovers(draw, soccer, raxball);
           drawFlowerStone(draw, flower, worldTime);
+          drawRack(draw,duel);
           drawChimes(draw, chimes, reducedMotion?.matches);
           drawObby(draw, obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
@@ -6291,6 +6301,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
     const sprayHalf = shotSlab?.round || STAGE_HALF;
     const gripOf = new Map(), writingHands = new Map();
+    drawSabers(draw,duel,players,me,seat,worldTime*HZ,gripOf,reducedMotion?.matches);
     let chalkHudForm=null, grinding=false;
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
@@ -8404,7 +8415,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             : null);
       const localOffer = !watchOnly && focusObject && !docked && !deckIn && !freeCursor && !radial && !prompt.open && !saying
         ? warpOffer || confirming || (lockedOn && capsMode && pad ? '[RB] release' : lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null; // (🎮 on a pad with auto-lock on, RB tapped lets it go)
-      objectHintSpans = localOffer ? hintSpans(localOffer, THEME.text) : null;
+      objectHintSpans = localOffer && !held.context?.saber ? hintSpans(localOffer, THEME.text) : null;
       // In the car the floor comes first: before paint, and on touch too.
       const waterHint = basement && me && (me.boat ? 'move to row / jump to swim'
         : me.y < POOL.level + 2 && berths.some(b => Math.hypot(me.x-b.x,me.z-b.z)<0.86) ? 'jump to board'
@@ -8526,7 +8537,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(now - (dronedAt ?? now) < INTRO_MS && input !== 'touch' ? legendRows(input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND) : []),
         ...(roomKey!==STAGE && self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] take body' : '{q} take body', THEME.text))] : []),
       ] : [];
-      const targetHint = spectator ? (!localOffer && objectHint && (warpOffer || focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint : null)
+      const targetHint = held.context?.saber==='fight' && !docked ? null :
+        spectator ? (!localOffer && objectHint && (warpOffer || focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint : null)
         : deckIn || wristPreview || !me || (scheme && !moded) ? null : hint;
       // (In at a screen, chalk and the lift are modes: their keys at the foot. Locked on, a thing to remove, a thing aimed at with the mouse free: under the crosshair.)
       const footHint = targetHint && (docked || targetHint === drawing || (car && targetHint !== objectHint)) ? targetHint : null;
@@ -8534,11 +8546,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (me?.alive && !watchOnly && !spectator && !bare && !crib &&
           !replaying && !saying && !prompt.open && !radial && !deckIn && !wristPreview && !gate) {
         const device = input === 'touch' && freeCursor ? 'keys' : input;
+        if (held.context?.saber) saberOffer = saberHint(device,held.context.saber);
         if (held.context?.soccer) serveOffer = serveHint(device);
         if (held.context?.obby) obbyOffer = obbyHint(device);
         if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
       }
-      const stoneOffer = serveOffer || obbyOffer || flowerOffer;
+      const stoneOffer = saberOffer || serveOffer || obbyOffer || flowerOffer;
       crossRows = stoneOffer ? modeLines(stoneOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
@@ -9595,7 +9608,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const rideHint = vehicleName && (input === 'pad' ? '[Y] ride ' + vehicleName
       : input === 'keys' ? '{B} ride ' + vehicleName
       : (freeCursor ? 'click ' : 'tap ') + vehicleName + ' to ride');
-    const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
+    const tapSay = !held.context?.saber && touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     const lastButton = touch?.lastButton;
     const touchAction = touchButtons.find(b => b.held)?.name ??
@@ -10554,7 +10567,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     let objective;
     const climb = !offline && obby && schemeText.obbyObjective(obby,seat,me,obbyTick,reducedMotion?.matches);
-    if (flowerCard && !fallingNow) {
+    const inDuel = duel && (duel.holders.includes(seat) || duel.result?.winner===seat || duel.result?.loser===seat);
+    const bout = !offline && duel && (inDuel || (!flowerCard && !climb && soccer?.scheme!=='soccer')) &&
+      schemeText.duelObjective(duel,members,seat,players,trainingTick,
+        input==='pad' ? PROFILES[padLayoutShown()]?.use || 'RT' : input==='touch' && !freeCursor ? 'Strike' : 'F');
+    if (bout && !fallingNow) {
+      objective = bout;
+    } else if (flowerCard && !fallingNow) {
       objective = flowerCard;
     } else if (climb) {
       objective = climb;
@@ -10572,7 +10591,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         count:waveGoal.tag==='clock'?Number(waveGoal.count):0};
     }
     const nextScheme = objective && (objective.name + ':' + (
-      objective.name==='FF' ? objective.progress : objective.name==='RAX BALL' ? soccer.startedAt :
+      objective.name==='RAXETTE' ? 'duel' : objective.name==='FF' ? objective.progress : objective.name==='RAX BALL' ? soccer.startedAt :
       objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));
     if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
     const showScheme = !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial;
@@ -11700,7 +11719,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
       if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK, inlineCaps: true });
       if (showCrossRows) {
-        const foot = reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
+        const foot = saberOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
         crossRows.forEach((row, i) => drawSpans(pen, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }));
       }
     });
@@ -12854,7 +12873,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, slot.at);
         return slot;
       }
-      if (targetHintMesh?.length) placeHint(serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : 'target-hint', targetHintMesh, hintOpacity);
+      if (targetHintMesh?.length) placeHint(saberOffer ? 'saber-hint' : serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : 'target-hint', targetHintMesh, hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';

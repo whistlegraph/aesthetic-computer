@@ -7,7 +7,7 @@ const buttons = {
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
   play: [],
 };
-export function playButtons({ body, skate, held, face, docked, extended, mirror, guest }) {
+export function playButtons({ body, skate, held, fencing, face, docked, extended, mirror, guest }) {
   const action = (name, color, act) => ({ name, color, act });
   if (guest) return [action('hop', 0xbda8ff, 'hop')];
   if (mirror) return [{ ...action('play here', 0x90ef9c, 'play-here'), label: 'Play here' }];
@@ -20,7 +20,8 @@ export function playButtons({ body, skate, held, face, docked, extended, mirror,
     B('duck', 'ShiftLeft', 'Shift', 0xb0e9ab),
   ] : [];
   if (skate) caps.push(action('ollie', 0xffb764, 'ollie'));
-  if (face) caps.push(action('focus', 0x8be2ff, 'focus'));
+  if (fencing==='fight') caps.push(B('strike', 'KeyF', 'f', 0xff9dcb));
+  else if (face && !fencing) caps.push(action('focus', 0x8be2ff, 'focus'));
   else if (held) caps.push(B('drop', 'KeyX', 'x', 0xff9078));
   return caps;
 }

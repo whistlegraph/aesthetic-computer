@@ -83,6 +83,7 @@ export function createAgentSurface({ canvas, read, act }) {
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
       ...(w.flowerRetry && {flowerRetry:w.flowerRetry}),
+      ...(w.duel && {duel:w.duel}),
       ...(w.flower?.number && {flower:{number:w.flower.number,total:FLOWER_COUNT,
         title:flowerTitle(w.flower.number),stage:flowerStage(w.flower)}}),
       ...(w.flower?.charge && w.flower.charge.seat === w.seat && {dodgeAt:w.flower.charge.at}),
@@ -99,6 +100,13 @@ export function createAgentSurface({ canvas, read, act }) {
     const lines = [];
     lines.push(`${s.place}. ${s.connected ? '' : 'Not connected. '}You are ${s.you.name || 'a guest'}${s.you.seated ? '' : ', looking on'}, facing ${s.you.facing}.`);
     if (s.flowerRetry) lines.push(`Press the flower stone to retry flower ${s.flowerRetry}.`);
+    if (s.duel) {
+      const {phase,count,fighters,winner} = s.duel;
+      if (phase==='waiting') lines.push('Raxette is waiting for the second player to draw a saber.');
+      else if (phase==='won') lines.push('Seat '+winner+' won Raxette. Both sabers are back.');
+      else if (count) lines.push('Raxette starts in '+count+'.');
+      else lines.push('Raxette. '+fighters.map(f=>f.blade+' '+f.health+' health').join(', ')+'.');
+    }
     if (s.flower) lines.push(`Flower ${s.flower.number} of ${s.flower.total}, ${s.flower.title}, ${s.flower.stage}.`);
     if (s.dodgeAt != null) lines.push('Fireball! Sidestep now.');
     if (s.notice) lines.push(s.notice);

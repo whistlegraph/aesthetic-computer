@@ -151,6 +151,14 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
   const ink = (line,y) => drawSchemeLine(clipped,line,left+inset,y,theme.shade,u);
   ink(title,titleTop);
   ink(task,taskTop);
+  if (card.fighters) {
+    const length=Math.floor((w-inset/u-11)/2);
+    card.fighters.forEach(({hp,color},i)=>{
+      const x=inset/u+i*(length+3), filled=Math.round(length*hp/100);
+      stamp(x,height-10,length,3,edge,6);
+      if (filled) stamp(x+(i ? 0 : length-filled),height-10,filled,3,color,5);
+    });
+  }
   if (caption) ink(caption,taskTop-task.height);
 }
 

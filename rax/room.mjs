@@ -58,6 +58,7 @@ export class Room {
   // 🧍 A seated screen lets go of its body, which stays where it stands.
   park(r) {
     if (r.seat < 0) return false;
+    this.match.duel.leave(r.seat);
     delete r.screenFocus;
     this.parked.set(this.person(r), { seat: r.seat, about: this.public(r), lastInputAt: r.lastSeatInputAt });
     this.match.handover(r.seat);

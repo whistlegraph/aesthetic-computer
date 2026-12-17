@@ -54,6 +54,7 @@ import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower } from './bank-stone.mjs';
+import { Duel, saberFor, rival } from './raxette.mjs';
 import { Obby, atObby, obbyWalls, spikeHit } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -200,6 +201,7 @@ export class Match {
     this.winner = null;
     this.seats = Array(MAX_PLAYERS).fill(null);
     this.flowerWaiting = new Set();
+    this.duel = new Duel();
     this.flowerGuns = [];
     this.rockets = [];
     this.nadeEffects = [];
@@ -845,6 +847,8 @@ export class Match {
   }
 
   held(seat) {
+    const blade = saberFor(this.duel,seat);
+    if (blade) return blade;
     for (const it of this.items.values()) if (it.holder === seat) return it;
     return null;
   }
@@ -995,6 +999,7 @@ export class Match {
   }
   setStageScheme(mode) {
     if (!stageModes.includes(mode) || this.stageScheme === mode) return;
+    this.duel.reset();
     this.stageScheme = mode;
     this.obby = null;
     this.clearFlower();
@@ -1060,7 +1065,8 @@ export class Match {
     if (!this.flower) {
       this.flower = plantFlower(this.tick/HZ,this.flowerRetry?.until>this.tick ? this.flowerRetry.number : 1);
       this.flowerRetry = null;
-      for (const other of this.seats) if (other) this.flowerWaiting.add(other);
+      for (const other of this.seats)
+        if (other && !saberFor(this.duel,other.player.seat)) this.flowerWaiting.add(other);
     } else this.flowerWaiting.add(s);
     this.lendFlowerGuns();
     return true;
@@ -1184,6 +1190,7 @@ export class Match {
   useItem(s, c) {
     const p = s.player,
       it = this.held(p.seat);
+    if (it?.kind === 'saber') return this.duel.use(this,p,c);
     if (!p.alive || (c.punch && it && !c.drop)) return;
     if (this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const f = direction(p.yaw, p.pitch);
@@ -1522,6 +1529,9 @@ export class Match {
   }
 
   hit(q, attacker, amount, dir, force, item) {
+    // A bystander's fist cannot move or damage a duelist.
+    if (this.duel.fighting(q.seat) &&
+        (attacker !== rival(this.duel,q.seat) || saberFor(this.duel,attacker).id !== item)) return;
     q.vx += dir.x * force;
     q.vz += dir.z * force;
     q.vy += Math.max(0.3, dir.y) * force * 0.6;
@@ -1577,7 +1587,7 @@ export class Match {
     let body = null, target = null, at = travel;
     for (const s of this.seats.filter(Boolean)) {
       const q = s.player;
-      if (!q.alive || (q.seat === ignoreSeat)) continue;
+      if (!q.alive || q.seat === ignoreSeat || this.duel.fighting(q.seat)) continue;
       const d = bodyRay(from, dir, q, travel, this.tick); // (🎧 a loud wearer's head is where its loudness has thrown it: hitboxes.mjs bodyBoxes)
       if (d < at) {
         at = d;
@@ -1619,7 +1629,7 @@ export class Match {
     let wing = null, tore = null;
     for (const s of this.seats) {
       const q = s?.player;
-      if (!q?.alive || q.seat === ignoreSeat || !(q.wings > 0)) continue;
+      if (!q?.alive || q.seat === ignoreSeat || !(q.wings > 0) || this.duel.fighting(q.seat)) continue;
       const d = wingHit(q, from, dir, at);
       if (q === body) { if (d < at) tore = q; }
       else if (d < at) { at = d; body = target = watcher = zombie = tore = null; wing = q; }
@@ -2400,6 +2410,7 @@ export class Match {
 
   // A departure only stops the match when it leaves one player alone.
   leave(seat) {
+    this.duel.leave(seat);
     if (this.training?.seat === seat) this.setStageScheme('practice');
     this.chalking[seat] = false;
     const watch = this.worn(seat,'wrist');
@@ -2437,6 +2448,7 @@ export class Match {
   }
 
   reset() {
+    this.duel.reset();
     this.obby = null;
     this.clearFlower();
     this.officePatrol.reset();
@@ -2625,7 +2637,9 @@ export class Match {
         if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
         // 🛵 On foot, get on a free ride. Riding, leave it to move on its own.
         let takeSkim;
-        if (course && p.swimming && !p.boat && p.alive) {
+        const fencing = !!saberFor(this.duel,p.seat);
+        if (fencing && input.bike) input = {...input,bike:false};
+        if (course && p.swimming && !p.boat && p.alive && !fencing) {
           const nearby = it => (input.bike || s.skimCooldown?.id !== it.id) &&
             Math.abs(p.y-it.y)<.9 && Math.hypot(p.x-it.x,p.z-it.z)<.85;
           takeSkim = this.looseSkims.find(nearby) || (this.skim && nearby(this.skim) ? this.skim : null);
@@ -2819,7 +2833,7 @@ export class Match {
         }
         if (s.ballSteps && p.alive)
           s.ballSteps.push({ x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, life: p.life });
-        fire ||= !!c?.fire;
+        fire ||= !!c?.fire && !fencing;
       }
       if (breath && !commands.length) p = { ...p, seaTicks:breath + 1 };
       // Crossing the ring on the last available tick still beats the deadline.
@@ -2840,6 +2854,7 @@ export class Match {
       )
         shots.push(s);
     }
+    this.duel.step(this);
     this.obby?.step(this);
     for (const d of this.drones) stepDrone(d, this.tick);
     if (this.waves) this.aimHeads();
@@ -3354,16 +3369,18 @@ export class Match {
     if (p.health) return;
     p.alive = false;
     p.midlife = falling(this.tick);
+    const duel = this.duel.fighting(seat);
+    this.duel.death(this,seat);
     this.seats[seat].combatRespawn = this.stageScheme === 'flying-heads';
     p.respawnAt = this.tick + (this.waves ? this.waveRespawnTicks() : HZ); // (at the stage every death is seen again before the body stands: client.mjs replay)
     const killer = this.seats[attacker]?.player;
-    if (killer) killer.score += attacker === seat ? -1 : 1;
+    if (killer && !duel) killer.score += attacker === seat ? -1 : 1;
     this.deaths.push({ seat, attacker, ...(landing ? {fell:true} : {}) });
     this.emit('frag', { seat, attacker, ...(landing ? {landing:true} : {}) });
     // 📋 The board on the clock tower: each seat's kills and deaths while it sits (snapshot players).
     if (this.seats[seat]) this.seats[seat].deaths = (this.seats[seat].deaths || 0) + 1;
     if (killer && attacker !== seat) this.seats[attacker].kills = (this.seats[attacker].kills || 0) + 1;
-    if (this.phase === 'playing' && killer?.score >= FRAG_LIMIT) {
+    if (!duel && this.phase === 'playing' && killer?.score >= FRAG_LIMIT) {
       this.phase = 'finished';
       this.winner = attacker;
       this.until = this.tick + 5 * HZ;
@@ -3375,7 +3392,7 @@ export class Match {
     this.emit('blast', { at: { x: r.x, y: r.y, z: r.z }, seat: r.owner, ...(r.item ? { item: r.item } : {}) });
     for (const s of this.seats.filter(Boolean)) {
       const p = s.player;
-      if (!p.alive) continue;
+      if (!p.alive || this.duel.fighting(p.seat)) continue;
       const dx = p.x - r.x,
         dy = p.y - 0.7 - r.y,
         dz = p.z - r.z;
@@ -3551,8 +3568,10 @@ export class Match {
   }
 
   snapshot() {
+    const duel = this.duel.snapshot();
     return {
       type: 'snapshot',
+      ...(duel && {duel}),
       tick: this.tick,
       epoch: this.now(), // (the room's clock: Date.now, save for a film's, which runs the sea on the room's own ticks: film/films/breaker.mjs)
       phase: this.phase,
