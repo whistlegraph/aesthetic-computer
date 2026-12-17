@@ -1,13 +1,21 @@
 // Two real keyboard paths, including the sounds heard by a remote viewer.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { raxballVoice } from '../raxball-voice.mjs';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, CFG } from '../world.mjs';
 import { SERVE, GOAL } from '../bowl-soccer.mjs';
 import { BALL } from '../ball.mjs';
 
-const app = createRaxServer({guests:true, listHandles:async()=>['tester'], verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
+const mp3 = readFileSync(new URL('../voice/clips/1-21f76cac.mp3', import.meta.url)).toString('base64');
+const rendered = [];
+const ballVoice = raxballVoice(async text => {
+  rendered.push(text);
+  return { mp3, starts: [0] };
+});
+const app = createRaxServer({ballVoice, guests:true, listHandles:async()=>['tester'], verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 let browser;
 try {
   await app.ready;
@@ -26,6 +34,16 @@ try {
       void raxSfx.wake();
       const soccer = raxSfx.soccer.bind(raxSfx);
       window.cues = [];
+      window.calls = [];
+      const speech = raxSfx.speech.bind(raxSfx);
+      let last;
+      raxSfx.speech = (...args) => {
+        if (args[2]?.spatial === false) {
+          calls.push({ overlap: last?.time() >= 0, duration: args[0].duration });
+          return last = speech(...args);
+        }
+        return speech(...args);
+      };
       raxSfx.soccer = (...args) => { cues.push(args[0]); soccer(...args); };
     });
     console.log('Connected', extra,await page.evaluate(()=>raxDebug().seat));
@@ -92,11 +110,16 @@ try {
     for (const page of [actor,viewer]) {
       await page.waitForFunction(()=>raxDebug().soccer?.phase==='ready' && cues.includes('goal'));
       assert.deepEqual(await page.evaluate(()=>raxDebug().soccer.scores),[[seat,goals]]);
+      await page.waitForFunction(() => calls.length >= 6, null, {timeout: 12000});
+      const spoken = await page.evaluate(() => calls.splice(0));
+      assert.equal(spoken.length, 6);
+      assert.ok(spoken.every(call => !call.overlap && call.duration > 0));
       const cues = await page.evaluate(()=>window.cues.splice(0));
       assert.deepEqual(cues.filter(c=>c!=='kick'),['open','pop','net','goal']);
     }
     console.log(key, 'left the panel closed for both clients until the next serve');
   }
+  assert.deepEqual(rendered.sort(), ['Ready.', 'Set.', 'Go!', 'Goal!', 'tester wins.', 'Reset.'].sort());
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

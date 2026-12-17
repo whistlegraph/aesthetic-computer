@@ -20,6 +20,8 @@ npm run rax
 
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
+Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. It calls the countdown, goal, winning handle and reset. The server reuses recordings through the shared voice cache. Guests score without a name.
+
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.

@@ -3,7 +3,8 @@
 // each note borrows nearby pulses from the same word, under the original.
 const periods = [55, 59, 62, 67, 64, 62, 59, 62].map(m => 1 / (440 * 2 ** ((m - 69) / 12)));
 
-export function voxArp(samples, rate) {
+export function voxArp(samples, rate, midi) {
+  const period = midi == null ? null : 1 / (440 * 2 ** ((midi - 69) / 12));
   if (!(rate >= 8000 && rate <= 192000) || samples.length < rate * .02) return samples;
   const n = samples.length, band = new Float32Array(n);
   const low = 1 - Math.exp(-2 * Math.PI * 310 / rate);
@@ -27,7 +28,7 @@ export function voxArp(samples, rate) {
   let cursor = 0, a = crest(0), dc = 0;
   const dcCut = 1 - Math.exp(-2 * Math.PI * 90 / rate);
   for (let start = 0; start < n;) {
-    cursor += rate * periods[Math.floor(start * 8 / rate) % periods.length];
+    cursor += rate * (period ?? periods[Math.floor(start * 8 / rate) % periods.length]);
     const end = Math.round(cursor), b = end < n ? crest(end) : n;
     for (let i = start; i < end && i < n; i++) {
       const t = (i - start) / (end - start), fade = t * t * (3 - 2 * t);

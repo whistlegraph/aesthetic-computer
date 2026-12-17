@@ -79,12 +79,16 @@ async function recording(build, text, signal) {
   if (!response.ok) throw Error('No release voice');
   const clip = await response.json();
   if (clip.text !== text) throw Error('Release changed');
+  return voiceBuffer(clip, signal);
+}
+
+export async function voiceBuffer(clip, signal, arrange = sing) {
   const bytes = clip.mp3 ? Uint8Array.from(atob(clip.mp3), c => c.charCodeAt(0)).buffer
     : await (await fetch(clip.audio, { signal })).arrayBuffer();
   const context = new OfflineAudioContext(1, 1, rate);
   const audio = await context.decodeAudioData(bytes);
   const pcm = audio.getChannelData(0);
-  try { await sing(pcm, clip.starts, signal); }
+  try { await arrange(pcm, clip.starts, signal, rate); }
   catch { /* The remainder of the recording is already in place. */ }
   const rms = Math.sqrt(energy(pcm) / pcm.length);
   if (rms > .08) {

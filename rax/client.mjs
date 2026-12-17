@@ -101,6 +101,7 @@ import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
+import { ballCalls } from './ball-calls.mjs';
 import { prepareReleaseVoice } from './release-voice.mjs';
 import { ReleaseFollower, WorldCues } from './release-follow.mjs';
 import { signalStrength, SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
@@ -3378,10 +3379,12 @@ function connect(adopt = null) {
   predictionTick = -1;
   wire.reset();
   let ballClock = new BallClock();
+  const calls = ballCalls(sfx);
   function receiveBalls(data) {
     const at = ballClock.sample(data.tick, simulationTime(performance.now()));
     if (at === null) return;
     if (data.panels?.cue && !replay && !deathShow) sfx.soccer(data.panels.cue, data);
+    if (!secondPlayer) calls(replay || deathShow ? null : data.panels, performance.now(), !!voxLine);
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || [])].map(b => ({ ...b, at }));
   }
   const lane = movement = movementChannel(socket, state => {
@@ -3442,6 +3445,7 @@ function connect(adopt = null) {
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
       movementEpoch = data.movementEpoch || 0;
       ballClock = new BallClock();
+      calls(null);
       predictionTick = -1;
       prediction = null;
       lane.start(data.seat >= 0);

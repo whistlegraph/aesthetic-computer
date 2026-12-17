@@ -69,6 +69,7 @@ import { AgentLane } from './agent-lane.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
 import { ASKS } from './ask-word.mjs';
+import { raxballVoice } from './raxball-voice.mjs';
 import { releaseSpeech } from './release-follow.mjs';
 import { voiceLine, voiceRequested, VOICED, releaseRecording } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
@@ -244,7 +245,7 @@ const assets = new Map([
     'sights', // 🎯 a gun held by its own sights (view.mjs)
     'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
     'rumble', // 🫨 a controller's motors, on a hit, a death and your own shot (the Mac app plays the trigger motors)
-    'voice', 'vox-arp', 'vox-fetch', 'release-voice', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
+    'voice', 'vox-arp', 'vox-fetch', 'release-voice', 'ball-calls', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
     'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
     'hud-strokes', 'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
@@ -329,6 +330,7 @@ const tvCameraKeys = [
 
 export function createRaxServer({
   cameraKeys = tvCameraKeys,
+  ballVoice = raxballVoice(),
   prefix = '',
   // The mount it answered at before a rename: pages are sent on to `prefix`
   // and sockets are taken as if they had asked there.
@@ -1191,6 +1193,12 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    if (req.method === 'GET' && path.startsWith('/raxball-voice/')) {
+      const clip = await ballVoice.get(path.slice('/raxball-voice/'.length));
+      res.writeHead(clip ? 200 : 404, { 'Content-Type':'application/json',
+        'Cache-Control':clip ? 'public, max-age=86400' : 'no-store' }).end(JSON.stringify(clip || null));
+      return;
+    }
     if (req.method === 'GET' && path.startsWith('/release-voice/')) {
       // Only the installed release can choose the words spoken in this voice.
       const page = await servedPage();
@@ -3738,7 +3746,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (room.bowlBall) {
         if (active) {
           const b = room.bowlBall.ball;
-          visible.push({ id: 0, panels: room.bowlBall.panels, x: r(b.x), y: r(b.y), z: r(b.z), vx: r(b.vx), vy: r(b.vy), vz: r(b.vz) });
+          const panels = room.bowlBall.panels;
+          // The scorer is a seat whose original visit still owns the touch.
+          if ((panels.cue === 'net' || panels.cue === 'goal') && panels.winner != null)
+            panels.winnerCall = ballVoice.winner(room.members[panels.winner]?.handle);
+          visible.push({ id: 0, panels, x: r(b.x), y: r(b.y), z: r(b.z), vx: r(b.vx), vy: r(b.vy), vz: r(b.vz) });
           kicked = room.bowlBall.kicked;
         }
       } else for (const { b, id, at } of positions) {
