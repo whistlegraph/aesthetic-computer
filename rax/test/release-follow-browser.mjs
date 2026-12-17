@@ -34,9 +34,13 @@ try {
     };
     window.sung = [];
     window.notes = [];
+    const words = [];
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (data, ...rest) {
-      if (data?.pcm && data.key === String(data.id)) window.notes.push([data.midi, data.milliseconds]);
+      if (data?.pcm && data.key === String(data.id)) {
+        window.notes.push([data.midi, data.milliseconds]);
+        this.addEventListener('message', e => words.push(e.data.samples || data.pcm), { once:true });
+      }
       return post.call(this, data, ...rest);
     };
     // Other 24 kHz sounds (including title audio) can play at the same time.
@@ -47,11 +51,19 @@ try {
       clips.add(audio);
       return audio;
     };
+    const create = OfflineAudioContext.prototype.createBuffer;
+    OfflineAudioContext.prototype.createBuffer = function (...args) {
+      const audio = create.apply(this, args);
+      clips.add(audio);
+      return audio;
+    };
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (clips.has(this.buffer) && this.buffer.sampleRate === 24000) {
         const samples = this.buffer.getChannelData(0);
-        window.sung.push(samples.every(Number.isFinite) && samples.some(n => Math.abs(n) > .05));
+        // Compare playback against the singer alone. A simultaneous dry take
+        // changes the samples even if both voices share one audio source.
+        window.sung.push({ samples:samples.slice(), words });
       }
       return start.apply(this, args);
     };
@@ -143,7 +155,16 @@ try {
   await page.evaluate(() => window.postMessage({ type:'ac:volume', value:1 }, location.origin));
   await page.waitForFunction(() => window.sung.length);
   await page.waitForTimeout(1300);
-  assert.deepEqual(await page.evaluate(() => window.sung), [true]);
+  assert.deepEqual(await page.evaluate(async () => {
+    const { joinSung } = await import('/drone-sfx.mjs');
+    return window.sung.map(({samples, words}) => {
+      const solo = joinSung(words, 24000);
+      if (solo?.length !== samples.length) return false;
+      const peak = samples.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
+      const rms = Math.sqrt(samples.reduce((sum, v) => sum + v*v, 0) / samples.length);
+      return peak > .05 && rms <= .080001 && samples.every((v, i) => Math.abs(v - solo[i] * peak / .6) < 1e-6);
+    });
+  }), [true]);
   assert.deepEqual(await page.evaluate(() => window.notes.map(([pitch]) => pitch)), [55,59,62,55]);
   assert.equal(await page.evaluate(() => window.notes[0][1]), 250);
   assert.deepEqual(requests, ['b','c']);
