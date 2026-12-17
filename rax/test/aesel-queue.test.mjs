@@ -52,6 +52,11 @@ test('an ask outlives the server, settles once, and settled asks are all kept', 
   assert.deepEqual([kept.status, kept.source, kept.by, kept.note, kept.audio.seconds], ['done', 'voice', 'neo', 'live 1234abcd', 1.5]);
   assert.equal(again.remove(a.id).id, a.id);
   assert.equal(again.get(a.id), null);
+  await again.saved;
+  const reopened = new AeselQueue({ stateDir: dir });
+  assert.equal(reopened.get(a.id), null);
+  assert.equal(reopened.list('done').length, 450);
+  assert.deepEqual(reopened.list('waiting').map(x => x.id), [b.id]);
 });
 
 test('an ask said while Aesel is away waits, and is handed over and settled when it listens', async () => {
