@@ -67,7 +67,7 @@ export class Room {
   // 🧍 A screen that looks on and has no body anywhere is given one, standing idle.
   stand(r) {
     const key = this.person(r);
-    if (r.seat >= 0 || r.seatExpired || this.parked.has(key)) return false;
+    if (this.handoff || r.seat >= 0 || r.seatExpired || this.parked.has(key)) return false;
     const seat = this.match.join();
     if (!(seat >= 0)) return false;
     this.parked.set(key, { seat, about: this.public(r), lastInputAt: Date.now() });
@@ -138,7 +138,12 @@ export class Room {
           break;
         }
     }
-    const selected = [...latest.values()].slice(0, MAX_PLAYERS);
+    // Authentication may finish after an entire queue has connected.
+    // Keep occupied seats first, then fill vacancies in arrival order.
+    const candidates = [...latest.values()];
+    if (candidates.length > MAX_PLAYERS)
+      candidates.sort((a,b) => Number(b.seat >= 0) - Number(a.seat >= 0));
+    const selected = candidates.slice(0, MAX_PLAYERS);
     for (const r of this.sessions.values())
       if (r.seat >= 0 && !selected.includes(r)) {
         this.match.leave(r.seat);
@@ -147,7 +152,7 @@ export class Room {
     for (const r of selected) {
       // Only a newly created body arrives from above. A handover or a
       // parked body already has a pose and consumes the request too.
-      if (r.seat < 0) {
+      if (r.seat < 0 && !this.handoff) {
         r.seat = this.match.join(r.dropIn && this.key === STAGE && this.match.stageScheme === 'practice');
         if (r.seat >= 0) r.onSpawn?.(r.seat);
       }

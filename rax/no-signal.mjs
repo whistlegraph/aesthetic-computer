@@ -20,9 +20,12 @@ export function signalStep(was, { now, wanted, open, closed = false, pictured, o
 export const signalCut = (state, now) => state?.cutAt != null && now - state.cutAt < SIGNAL.cut ? Math.max(0, (now - state.cutAt) / SIGNAL.cut) : null;
 
 // ⏳ How long until the server's health is asked again, after `tries` askings that got no answer. The first ten seconds are as they were (a second, then every two: a restart is back inside them, and the room is rejoined as it answers); after that it doubles to eight and stays there. Each is a quarter longer or shorter by chance, so a room of pages does not ask in step.
-export function retryIn(tries, random = Math.random) {
+export function retryIn(tries, random = Math.random, restarting = false) {
   const n = Math.max(0, Math.floor(tries) || 0);
-  const base = n === 0 ? 1000 : n < 5 ? 2000 : Math.min(8000, 2000 * 2 ** (n - 4));
+  // During an announced process change, the first immediate request
+  // often lands just before the replacement starts listening.
+  const base = restarting && n >= 1 && n <= 3 ? 180 * 2 ** (n - 1)
+    : n === 0 ? 1000 : n < 5 ? 2000 : Math.min(8000, 2000 * 2 ** (n - 4));
   const r = Number(random());
   return Math.min(8000, Math.round(base * (0.75 + 0.5 * (Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0.5))));
 }

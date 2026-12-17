@@ -9,8 +9,9 @@ import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
-import { drawSchemeCard } from './scheme-scroll.mjs';
-import { ballObjective, flowerObjective, obbyObjective, schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
+import * as initialBoard from './raxball-board.mjs';
+import * as initialScroll from './scheme-scroll.mjs';
+import * as initialLines from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
@@ -28,7 +29,7 @@ import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
 import { bowlLights } from './bowl-light.mjs';
-import { raxballFrame, burstMesh, raxballRival, matchPointers } from './raxball-effects.mjs';
+import * as initialEffects from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, obbyResetSeconds } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
@@ -421,7 +422,7 @@ import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-s
 import { WRIST_CODE, WRIST_SOURCE } from './wrist-pickup.mjs';
 import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
-import { chatLayout, chatColors, drawChatLabel, drawChatLetters } from './chat-label.mjs';
+import * as initialLabels from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
@@ -1380,6 +1381,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const oceans = [];
   let washMesh, washFrame, washShaded, dryCycle;
   const lensSpray = sprayLens();
+  // Resolve the score layout and the paint functions together. A module's
+  // own static imports still point to the page's original import map.
+  let cards = initialScroll, schemeText = initialLines, scoreBoard = initialBoard;
+  let ballEffects = initialEffects, chatLabels = initialLabels;
   let lensWater = new LensWater();
   let drawMarquee = initialMarquee;
   let diveBasin = null, diveCliff = null; // 🤿
@@ -5374,7 +5379,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const practice = stagePractice(roomKey, stageScheme);
     const soccer = balls[0]?.panels;
     const raxball = ship && practice && !blueprint && !orbit && !replaying
-      ? raxballFrame(balls[0], balls[0]?.shownTick ?? trainingTick, reducedMotion?.matches) : null;
+      ? ballEffects.raxballFrame(balls[0], balls[0]?.shownTick ?? trainingTick, reducedMotion?.matches) : null;
     const flowerLight = ship && practice && flower && !blueprint && !daylight && !orbit && !xr?.mixed
       ? flowerLights(flower, worldTime, !!reducedMotion?.matches) : null;
     const towerMat = roomKey === STAGE && stageScheme === 'tower-trampoline';
@@ -6148,7 +6153,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawBall(ball);
     }
     if (raxball) {
-      const burst = burstMesh(raxball, players, projector);
+      const burst = ballEffects.burstMesh(raxball, players, projector);
       if (burst?.length) draw(burst,0,0,0,0,0,1,0,false);
     }
     filmActors = filmSample?.room;
@@ -7199,7 +7204,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const member = far ? null : members.find(m => m.seat === i);
       const f = fighterFor(i, far ? far.colors : member?.colors);
       projector.ringed = !far && i !== seat && (ringTarget('seat:' + i) ||
-        (matchInk && !bare && raxballRival(p) ? 'rival' : false));
+        (matchInk && !bare && ballEffects.raxballRival(p) ? 'rival' : false));
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       const lay = boardLayNow = p.monowheel?.type === 'skateboard' ? boardLay(p, far ? 'far:' + (far.name || i) : i, now) : null;
@@ -9301,11 +9306,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           while (count>1 && !placeMarker(W,H,{
             x:safeX,y:H/2-base-(count-1)*step,w,h:count*step+2*unit,
           },hudPack.taken,2*unit,hud)) count--;
-          page = chat.scroll.page(columns,count);
+          page = chat.scroll.page(columns,count,chatLabels.chatLayout);
         } else {
           page = [];
           for (const line of [...chat.lines].reverse()) {
-            const layout = chatLayout(line, columns, !chat.open && seat >= 0 && line.seat === seat);
+            const layout = chatLabels.chatLayout(line, columns, !chat.open && seat >= 0 && line.seat === seat);
             for (let row=layout.rows.length-1; row>=0; row--) page.push({line,layout,row});
           }
         }
@@ -9328,13 +9333,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           for (const {line,layout,row:k} of page) {
             const { rows, indent } = layout;
             const saying = chat.vox?.line === line ? chat.vox : null;
-            if (k === 0 || (chat.scroll && page.at(-1).line===line && page.at(-1).row===k)) drawChatLabel(pen, layout, chatColors(line, members), left, y);
+            if (k === 0 || (chat.scroll && page.at(-1).line===line && page.at(-1).row===k)) chatLabels.drawChatLabel(pen, layout, chatLabels.chatColors(line, members), left, y);
             let end = left + indent * 6 * unit;
             for (const word of rows[k]) {
               const x = left + (indent + word.offset) * 6 * unit;
               const speaking = saying?.word === word.index;
               if (speaking) rect(x - unit, y - 8 * unit, 0.000004, (word.width * 6 + 1) * unit, 10 * unit, 0x2c4a12);
-              end = drawChatLetters(pen, word.letters, x, y, speaking ? voxInk('speaking') : THEME.text);
+              end = chatLabels.drawChatLetters(pen, word.letters, x, y, speaking ? voxInk('speaking') : THEME.text);
             }
             if (line.vox && k === rows.length - 1) {
               const chipY = y - 9 * unit; // font_1 paints down from y
@@ -9993,7 +9998,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (statusPane?.mesh) labelOverlay(statusPane.mesh, W, H);
     const flowerHud = inFlower || (flower && flowerStage(flower)==='down' && atFlower(me));
-    const flowerCard = flowerHud && flowerObjective(flower,worldTime);
+    const flowerCard = flowerHud && schemeText.flowerObjective(flower,worldTime);
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
@@ -10468,14 +10473,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // ⏳ (FF1) A pad nobody has touched is let go after a while: the warning is in the pane, in the game's own letters, as everything else is.
     if (idleSeconds) {
       const u=hud.unit, ink=idleSeconds<=3 ? 0xff6a5a : 0xffd485;
-      const number=centeredNumber(idleSeconds,2*u,ink);
+      const number=schemeText.centeredNumber(idleSeconds,2*u,ink);
       const caption='move your stick to stay';
       const scale=Math.min(2*u, Math.max(1,Math.floor((W-2*hud.safeX)/(smallWidth(caption)+1))));
       hudOverlay('idle-warning', model(({rect,small})=>{
         const top=14*u;
         small(caption,u,top-u,.000002,scale,INK);
         small(caption,0,top,0,scale,ink);
-        drawSchemeLine(flip(rect),number,number.offset,top-10*scale-2*u,INK);
+        schemeText.drawSchemeLine(flip(rect),number,number.offset,top-10*scale-2*u,INK);
       }),W,H);
     }
     // 🛹 A trick done, big in the middle like the countdown (2026-12-03, @jeffrey: "tricks in the center of screen … like countdowns … when they are completed"): its name in YWFT Bold, punching in large, settling, then rising and fading out.
@@ -10543,17 +10548,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drillResultAt=now;
     }
     let objective;
-    const climb = !offline && obby && obbyObjective(obby,seat,me,obbyTick,reducedMotion?.matches);
+    const climb = !offline && obby && schemeText.obbyObjective(obby,seat,me,obbyTick,reducedMotion?.matches);
     if (flowerCard && !fallingNow) {
       objective = flowerCard;
     } else if (climb) {
       objective = climb;
     } else if (!offline && (soccer?.scheme==='soccer' || (serveOffer && (soccer?.scores?.length || soccer?.bops?.length)))) {
-      objective=ballObjective(soccer,members,seat,trainingTick,combos);
+      objective=schemeText.ballObjective(soccer,members,seat,trainingTick,combos);
     } else if (activeDrill || (result && now-drillResultAt<6000)) {
       const run=activeDrill?training:trainingResult;
       const heldGun=items?.some(it=>it.holder===training?.seat && it.kind==='shoot');
-      const headline=schemeHeadline(run,result,heldGun);
+      const headline=schemeText.schemeHeadline(run,result,heldGun);
       objective={name:'TRAIN',progress:run.kills+'/'+run.goal,result,won:result==='won',
         elapsedTicks:(run.endedAt ?? trainingTick)-run.startedAt,pulse:trainingPulse && !reducedMotion?.matches,
         action:result?headline.phase:headline.action};
@@ -10585,14 +10590,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
         objective.butterfly?.i,objective.butterfly?.phase,Math.floor((objective.elapsedTicks || 0)/HZ)]);
       if (schemeInk?.key!==key) {
-        const card=schemeDisplay({...objective,credit,width,height,unit:u});
+        const card=schemeText.schemeDisplay({...objective,credit,width,height,unit:u},scoreBoard.raxballBoard);
         const mesh=model(({rect})=>{
           const left=x-W/2, top=H/2-y, paint=flip(rect);
-          if (card.frame) return drawSchemeCard(paint,card,left,top,open);
-          if (card.digit) drawSchemeLine(paint,card.digit,left+7*u+card.digit.offset,top,INK);
-          drawSchemeLine(paint,card.title,left+card.inset,top,INK);
-          drawSchemeLine(paint,card.task,left+card.inset,top-10*u,INK);
-          card.rows.forEach((row,i)=>drawSchemeLine(paint,row,left+card.inset,top-(20+10*i)*u,INK));
+          if (card.frame) return cards.drawSchemeCard(paint,card,left,top,open,schemeText.drawSchemeLine,scoreBoard.drawRaxballBoard);
+          if (card.digit) schemeText.drawSchemeLine(paint,card.digit,left+7*u+card.digit.offset,top,INK);
+          schemeText.drawSchemeLine(paint,card.title,left+card.inset,top,INK);
+          schemeText.drawSchemeLine(paint,card.task,left+card.inset,top-10*u,INK);
+          card.rows.forEach((row,i)=>schemeText.drawSchemeLine(paint,row,left+card.inset,top-(20+10*i)*u,INK));
         });
         schemeInk={key,card,mesh};
       }
@@ -11006,7 +11011,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       netLog.forEach((l, i) => { if (l.good && netLog.slice(i + 1).some((x) => x.bad)) from = i + 1; });
       const outage = netLog.slice(from).slice(-8);
       const back = !!outage.at(-1) && !outage.at(-1).bad;
-      const lines = !debug || now-netSince<5000 ? [{text:'reconnecting',color:THEME.dim}] : [
+      const lines = !debug || now-netSince<5000 ? [{text:outageAge === null ? 'reconnecting' : 'reconnecting after update',color:THEME.dim}] : [
         { text: outageAge === null ? 'room connection lost' : 'rax is shutting down', color: 0xff6b6b },
         ...outage.map((l) => ({ text: `${l.when} ${l.text}`.slice(0, cols), color: l.bad ? 0xff6b6b : l.good ? 0x3fb950 : THEME.text })),
         { text: back ? 'rebooting' : 'waiting for the server', color: THEME.dim },
@@ -12950,7 +12955,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (scanning) drawScanMarks();
     if (raxball && objective?.name === 'RAX BALL' && !bare && !xr && !scanning &&
         !daylight && !prompt?.open && !chat?.open && !wristOpen && !radial && !deckIn) {
-      const {mesh,spots} = matchPointers(raxball,projector,players,seat,W,H,hud,hudPack,
+      const {mesh,spots} = ballEffects.matchPointers(raxball,projector,players,seat,W,H,hud,hudPack,
         [...nameBounds,...markerObstacles,...hudParts]);
       if (mesh.length) projector.overlay(mesh,W,H);
       if (inspectHud || stats) hudParts.push(...spots);
@@ -13261,13 +13266,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     replaceVisuals(modules) {
       const water = modules['lens-water.mjs'], sign = modules['laklok-marquee.mjs'], hud = modules['hud-strips.mjs'];
       if (sign && typeof sign.drawMarquee !== 'function') return false;
-      if (hud && Object.keys(initialStrips).some(key => typeof hud[key] !== typeof initialStrips[key])) return false;
+      const next = [modules['scheme-scroll.mjs'] ?? cards, modules['scheme-line.mjs'] ?? schemeText,
+        modules['raxball-board.mjs'] ?? scoreBoard, modules['raxball-effects.mjs'] ?? ballEffects,
+        modules['chat-label.mjs'] ?? chatLabels, hud ?? initialStrips];
+      const originals = [initialScroll, initialLines, initialBoard, initialEffects, initialLabels, initialStrips];
+      if (originals.some((mod,i) => Object.keys(mod).some(k => typeof next[i][k] !== typeof mod[k]))) return false;
       if (water) {
         const next = new water.LensWater();
         if (typeof next.frame !== 'function') return false;
         next.dye = bowlDye;
         lensWater = next;
       }
+      [cards, schemeText, scoreBoard, ballEffects, chatLabels] = next;
       if (sign) drawMarquee = sign.drawMarquee;
       if (hud) {
         ({ ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = hud);

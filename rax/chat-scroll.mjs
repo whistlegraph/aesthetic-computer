@@ -71,9 +71,10 @@ export class ChatScroll {
   // Anchor the bottom *row*, not the distance from the live edge. New
   // messages cannot move the reader, even halfway through a wrapped line.
   // Only wrap the page and the rows crossed by this scroll, even on Home.
-  page(columns, height) {
+  page(columns, height, layoutLine = chatLayout) {
     this.pageSize = Math.max(1,height);
-    if (!this.pending && this.#page?.columns===columns && this.#page.height===height) return this.#page.rows;
+    if (!this.pending && this.#page?.columns===columns && this.#page.height===height &&
+        this.#page.layoutLine===layoutLine) return this.#page.rows;
     const count = this.older.length + this.recent.length;
     if (!count) { this.end(); return []; }
     // chatLayout caches by object identity. Let glyphs for earlier pages
@@ -81,7 +82,7 @@ export class ChatScroll {
     const lineAt = i => i < this.older.length ? {...this.older[i]} : this.recent[i-this.older.length];
     const at = (index, row = Infinity) => {
       const line = lineAt(index);
-      const layout = chatLayout(line, columns);
+      const layout = layoutLine(line, columns);
       return { index, line, layout, row:Math.min(row,layout.rows.length-1) };
     };
     const before = r => r.row ? {...r, row:r.row-1} : r.index ? at(r.index-1) : null;
@@ -110,7 +111,7 @@ export class ChatScroll {
     }
     const {index,row} = rows[0];
     this.bottom = after(rows[0]) ? {index,row} : null;
-    this.#page = {columns,height,rows};
+    this.#page = {columns,height,layoutLine,rows};
     return rows;
   }
 }

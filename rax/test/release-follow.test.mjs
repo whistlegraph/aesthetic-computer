@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ReleaseFollower, releaseLine, releaseLines, releaseSpeech } from '../release-follow.mjs';
+import { ReleaseFollower, RejoinStatus, releaseLine, releaseLines, releaseSpeech, liveModules } from '../release-follow.mjs';
+import { releaseNotice } from '../release-notice.mjs';
 import { installedRelease, releaseRecord } from '../release-record.mjs';
 import { vowelSpan } from '../release-voice.mjs';
 
@@ -229,9 +230,9 @@ test('repeat releases stay quiet after playback but not if interrupted before pl
 });
 
 function livePage(build, water = '1', base = 'base') {
-  return { pageBuild: build, pageLive: { base, modules: {
-    'lens-water.mjs': water.repeat(20), 'laklok-marquee.mjs': '2'.repeat(20), 'hud-strips.mjs': '3'.repeat(20),
-  } }, commit: { message:'Rax: the water glows' } };
+  const modules = Object.fromEntries(liveModules.map(name=>[name,'2'.repeat(20)]));
+  modules['lens-water.mjs'] = water.repeat(20);
+  return { pageBuild: build, pageLive: { base, modules }, commit: { message:'Rax: the water glows' } };
 }
 
 test('a live replacement changes only the edited module and queues the new notes once', async () => {
@@ -282,4 +283,57 @@ test('a later socket build supersedes an in-flight replacement', async () => {
   assert.equal(installed, false);
   assert.equal(r.build, 'a');
   assert.equal(r.target, 'c');
+});
+
+test('a pause explains what happens next and a return is announced only after server confirmation',()=>{
+  assert.equal(releaseNotice({now:1000}),null);
+  const first=releaseNotice({now:1000,stopAt:4400,keeping:true});
+  assert.equal(first.text,'Game pauses in 4s · Rejoining automatically');
+  assert.equal(releaseNotice({now:3100,stopAt:4400,keeping:true}).spoken,first.spoken);
+  assert.match(releaseNotice({now:1100,stopAt:4400}).text,/Rax restarts in 4s/);
+  assert.equal(releaseNotice({now:4400,stopAt:4400}).text,'Reconnecting after update');
+  assert.equal(releaseNotice({now:5400,joining:true}).text,'Rejoining game');
+  assert.equal(releaseNotice({now:5500,resumedUntil:9500}).text,'Game resumed');
+  assert.equal(releaseNotice({now:9650,resumedUntil:9500}),null);
+});
+
+test('a socket reconnect is distinct from waiting for a roster or recovering a run',()=>{
+  const status = new RejoinStatus();
+  const text = now => releaseNotice({...status, now})?.text;
+  status.welcome({},100);
+  assert.equal(text(150),undefined);
+  status.restart(false);
+  status.welcome({},300);
+  assert.equal(text(400),'Reconnected');
+  status.restart(true);
+  status.welcome({resuming:true,resumeUntil:7300},2000);
+  assert.equal(text(2100),'Rejoining game · Up to 6s');
+  assert.equal(releaseNotice({...status,now:2200}).spoken,'Rejoining game');
+  status.finish(true,2700);
+  assert.equal(text(2800),'Game resumed');
+  assert.equal(text(6800),undefined);
+  status.restart(true);
+  status.welcome({},9000);
+  assert.equal(text(9200),'Reconnected · Game could not resume');
+});
+
+test('an active game cancels a countdown, and stale release windows cannot reload a sleeping screen',()=>{
+  const r = new ReleaseFollower('a',storage());
+  r.observe('b');
+  r.window({active:false,reloadAt:6000},4400,false);
+  assert.equal(releaseNotice({...r,now:4450}).text,'Page refresh in 2s');
+  assert.equal(r.due(6000,true),false);
+  assert.equal(r.due(6000,false),true);
+  assert.equal(r.due(7400,false),false);
+  r.window({active:true,reloadAt:0},5500,false);
+  assert.equal(r.due(6000,false),false);
+  assert.match(releaseNotice({...r,now:6000}).text,/Refresh waits/);
+  r.window({active:true,reloadAt:0},12000,false);
+  assert.equal(releaseNotice({...r,now:12000}),null,'a whole round needs one notice');
+  r.window({active:false,reloadAt:13000},12500,true);
+  assert.equal(r.due(13500,false),false);
+  r.window({active:false,reloadAt:14500},14000,false);
+  r.observe('c');
+  assert.equal(r.due(14500,false),false);
+  assert.equal(releaseNotice({...r,now:14500}),null);
 });

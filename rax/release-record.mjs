@@ -1,4 +1,4 @@
-import { releaseSubject } from './release-follow.mjs';
+import { releaseSubject } from './release-catalog.mjs';
 
 // A full site deploy can finish just after the Rax release for the same
 // commit. Its marker has only the hash, so retain the matching Rax notes.

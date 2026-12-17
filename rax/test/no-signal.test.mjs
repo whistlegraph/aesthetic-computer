@@ -56,6 +56,14 @@ test('the server is asked again as before for ten seconds, then less often, neve
   assert.equal(retryIn(NaN, mid), 1000);
 });
 
+test('a planned restart retries promptly, with jitter, then returns to the usual backoff', () => {
+  const mid = () => .5;
+  assert.deepEqual([1,2,3,4,5,6].map(n => retryIn(n, mid, true)), [180,360,720,2000,4000,8000]);
+  assert.equal(retryIn(1, () => 0, true), 135);
+  assert.equal(retryIn(1, () => 1, true), 225);
+  assert.equal(retryIn(1, mid), 2000);
+});
+
 test('the line says what is looked for, and offline when the browser is', () => {
   assert.equal(signalLine({ tries: 1, seconds: 0.4 }), 'searching for nearest Aesthetic.Computer server...');
   assert.equal(signalLine({ tries: 4, seconds: 12.9 }), 'searching for nearest Aesthetic.Computer server..., try 4, 12 s');

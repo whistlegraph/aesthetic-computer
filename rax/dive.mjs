@@ -18,7 +18,7 @@
 
 import { BASEMENT, POOL } from './basement.mjs';
 import { DIVE_PARTITION } from './partitions.mjs';
-import { keyOf } from './textures.mjs';
+import { keyOf } from './texture-keys.mjs';
 
 const PART = DIVE_PARTITION;
 export const DIVE_ROOM = PART.key; // `c0xm4y0z0`

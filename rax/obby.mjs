@@ -172,6 +172,21 @@ export function spikeHit(before,p,run,tick,visit) {
 
 // A visit owns its progress. A new player taking a vacated seat starts fresh.
 export class Obby {
+  static restore(run, seats, pausedMs = 0) {
+    const game = new Obby(run.startedAt);
+    game.until = run.until;
+    // The stones stay on the frozen simulation tick. Move their remaining
+    // notes to the nearest AC triplet after accounting for the pause.
+    if (Number.isFinite(run.riseAt)) {
+      game.delay = run.delay;
+      game.riseAt = Math.round(Math.round((run.riseAt + pausedMs) / RISE_MS) * RISE_MS);
+    }
+    game.summitAt = run.summitAt;
+    game.winner = seats[run.winner];
+    for (const [i,n,landed,strength=1] of run.steps)
+      if (seats[i]) game.steps.set(seats[i], {n, landed, strength, air:landed == null});
+    return game;
+  }
   constructor(tick,epoch) {
     this.startedAt = tick;
     this.until = tick+lifetime;

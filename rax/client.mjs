@@ -111,7 +111,8 @@ import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
 import { ballCalls } from './ball-calls.mjs';
 import { prepareReleaseVoice } from './release-voice.mjs';
-import { ReleaseFollower, WorldCues } from './release-follow.mjs';
+import { ReleaseFollower, RejoinStatus, WorldCues } from './release-follow.mjs';
+import { releaseNotice as initialNotice } from './release-notice.mjs';
 import { signalStrength, SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
 import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
@@ -1456,6 +1457,8 @@ function logNet(text, flags = {}) {
 const loadedPage = document.querySelector('meta[name="rax-build"]');
 const bootRevision = loadedPage?.dataset.version || null;
 const release = new ReleaseFollower(loadedPage?.content, sessionStorage);
+const roomUpdate = new RejoinStatus();
+let releaseNotice = initialNotice, updateStatus = null;
 try { release.live = JSON.parse(loadedPage.dataset.live); } catch {}
 let announcement = null, updateVoice = null, speakAfter = 0;
 function updateCaption(now) {
@@ -1474,10 +1477,13 @@ function updateCaption(now) {
 let dingPending = release.updated || performance.getEntriesByType('navigation')[0]?.type === 'reload';
 let serverStart = 0;
 function installVisuals(modules) {
+  const notices = modules['release-notice.mjs'];
+  if (notices && typeof notices.releaseNotice !== 'function') return false;
   const sign = modules['laklok-marquee.mjs'];
   const feed = sign && sign.laklokFeed();
   if (sign && typeof feed?.tick !== 'function') return false;
   if (!view.replaceVisuals(modules)) return false;
+  if (notices) releaseNotice = notices.releaseNotice;
   if (feed) {
     laklok.tick(false);
     laklok = feed;
@@ -1571,19 +1577,35 @@ const releaseJSON = async (path) => {
   const response = await fetch(new URL(path, import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
   return response.ok ? response.json() : null;
 };
-async function pollRelease() {
+function playingThroughUpdate() {
+  return roomUpdate.joining || !!worldCues.stopAt || !!(sheetOpen && (scheme() || snapshot?.training ||
+    snapshot?.obby || snapshot?.wave || snapshot?.schemeStartTick || snapshot?.officePatrol?.phase === 'active' ||
+    balls[0]?.panels?.scheme || (snapshot?.flower && snapshot.items?.some(it=>isFlowerGun(it.id) && it.holder >= 0))));
+}
+let releaseTimer, releasePoll = 0;
+async function installRelease(health) {
+  if (!release.target || !await release.replace(health, installVisuals)) return;
+  loadedPage.content = release.build;
+  loadedPage.dataset.version = health.version;
+  loadedPage.dataset.live = JSON.stringify(release.live);
+  announcement = null;
+  dingPending = true;
+}
+async function pollRelease(pushed) {
+  clearTimeout(releaseTimer);
+  const poll = ++releasePoll;
   try {
+    // A compatible visual starts loading directly from the room message.
+    // A slower health response can supply the release notes afterwards.
+    if (pushed?.pageLive) await installRelease(pushed);
+    if (poll !== releasePoll) return;
     const health = await releaseJSON('./health');
+    if (poll !== releasePoll) return;
     if (health) {
       if (!cueHost || cueHost === location.host) receiveTimeline(health.lifecycle);
       release.observe(health.pageBuild);
-      if (release.target && await release.replace(health, installVisuals)) {
-        loadedPage.content = release.build;
-        loadedPage.dataset.version = health.version;
-        loadedPage.dataset.live = JSON.stringify(release.live);
-        announcement = null;
-        dingPending = true;
-      }
+      if (release.target) await installRelease(health);
+      if (poll !== releasePoll) return;
       if (health.pageBuild === release.build) {
         servedVersion = health.version?.slice(0, 7);
         servedCommit = health.commit;
@@ -1595,15 +1617,16 @@ async function pollRelease() {
       if (release.target) {
         const window = await releaseJSON('./release-window');
         // The socket can announce another build while this request is in flight.
-        if (release.target === health.pageBuild) {
-          if (Number.isFinite(window?.reloadAt)) {
-            release.reloadAt = window.active ? 0 : window.reloadAt;
-          } else if (release.canReload(window, sheetOpen && scheme())) release.reloadAt = roomUTC();
-        }
+        if (poll === releasePoll && release.target === health.pageBuild)
+          release.window(window, roomUTC(), playingThroughUpdate());
       }
     }
   } catch { /* A dropped connection alone never schedules an update. */ }
-  setTimeout(pollRelease, release.target ? 800 : deployPhase ? 2000 : document.hidden ? 15000 : consoleMode || query.has('follow') ? 3000 : 5000);
+  if (poll === releasePoll) {
+    const watching = release.serverPlaying && release.pushed && cueHost === location.host && ws?.readyState === WebSocket.OPEN;
+    const delay = release.target ? (watching ? 5000 : 800) : deployPhase ? 2000 : document.hidden ? 15000 : consoleMode || query.has('follow') ? 3000 : 5000;
+    releaseTimer = setTimeout(pollRelease, delay);
+  }
 }
 void pollRelease();
 let parked = false; // The client closed the room's socket itself (back on the curtain).
@@ -1653,6 +1676,7 @@ function netDown(now) {
   if (parked || ws?.left) return false; // Left on purpose: not an outage.
   if (ws && ws.readyState === WebSocket.CLOSED) return true;
   const open = ws?.readyState === WebSocket.OPEN;
+  if (open && roomUpdate.joining && roomUTC(now) < roomUpdate.joinUntil + 500) return false;
   const silent = open && connection.lastSnapshot !== null && now - connection.lastSnapshot > 3000;
   if (silent && silentSince === null) {
     silentSince = now;
@@ -1680,7 +1704,7 @@ function watchHealth(soon = false) {
         if (h.pageBuild && !parked && ws?.readyState === WebSocket.CLOSED) {
           release.observe(h.pageBuild);
           // A compatible visual update can arrive on the next poll after reconnect.
-          if (release.target && (!release.live || h.pageLive?.base !== release.live.base) && !scheme()) {
+          if (release.target && (!release.live || h.pageLive?.base !== release.live.base) && !playingThroughUpdate()) {
             const play = await releaseJSON('./release-window').catch(()=>null);
             if (play?.active === false && !parked && ws?.readyState === WebSocket.CLOSED && release.take(h.pageBuild)) {
               keepLook();
@@ -1698,7 +1722,7 @@ function watchHealth(soon = false) {
       logNet(`server unreachable: ${String(error?.message || error).slice(0, 40)}`, { bad: true });
     }
     healthAsking = false;
-    healthPoll = setTimeout(ask, retryIn(++healthTries));
+    healthPoll = setTimeout(ask, retryIn(++healthTries, Math.random, roomUpdate.expected));
   };
   healthPoll = setTimeout(ask, soon ? 0 : retryIn(healthTries));
 }
@@ -3168,7 +3192,7 @@ const agentSurface = createAgentSurface({
       ],
       half: half(), edges: aloft(room) ? [] : openEdges() || [], neighbours: park?.neighbours || null,
       said: chatLog.slice(-8).map((c) => ({ at: c.at, name: c.handle ? `@${c.handle}` : c.name || 'someone', text: c.text })),
-      notice,
+      notice: updateStatus?.spoken || updateStatus?.text || notice,
       voice: voiceAsk?.on && !voiceAsk.captionsOnly ? { level: voiceAsk.level, words: voiceAsk.interim(performance.now()) } : null,
     };
   },
@@ -3494,6 +3518,7 @@ function episodeCommand(text) {
   return true;
 }
 function dropPicture(keepMotion = false) {
+  pausedView = null;
   bowlTransfer?.abort();
   bowlPlayback.reset();
   if (balls[0]?.panels) balls = [];
@@ -3547,7 +3572,7 @@ function unseat(keepMotion = false, keepPicture = false) {
 }
 // Hold the last view during a reload. On a first visit, look down from
 // the sky until the server supplies the first pose.
-let entryView = null;
+let entryView = null, pausedView = null;
 const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
   !visitGarden && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function connect(adopt = null) {
@@ -3695,10 +3720,32 @@ function connect(adopt = null) {
       }
       if (data.type === 'welcome' && Number.isFinite(data.epoch) && !netClock) clockOffset = data.epoch - Date.now();
       receiveTimeline(data.lifecycle);
-      if (data.type === 'lifecycle' && data.lifecycle.build && new URL(socket.url).host === location.host)
+      if (data.type === 'restart') roomUpdate.restart(data.keepingGame);
+      if (data.type === 'lifecycle' && data.lifecycle.build && new URL(socket.url).host === location.host) {
+        const target = release.target;
         release.observe(data.lifecycle.build);
+        if (target !== release.target)
+          void pollRelease({pageBuild:data.lifecycle.build,pageLive:data.pageLive,version:data.version});
+      }
+    }
+    if (data.type === 'release-window' && release.pushed && release.target === data.build &&
+        new URL(socket.url).host === location.host) {
+      release.window(data,roomUTC(messageAt),playingThroughUpdate());
+      // Supersede an older HTTP response, then verify the deadline once
+      // more before navigating. The clock keeps ticking in the meantime.
+      void pollRelease();
+    }
+    if (data.type === 'scheme-resumed' || data.type === 'scheme-ready') {
+      roomUpdate.finish(data.type === 'scheme-resumed',roomUTC(messageAt));
+      if (stale === room) {
+        dropPicture();
+        stale = null;
+        skizzBackAt = messageAt;
+      }
     }
     if (data.type === 'welcome') {
+      roomUpdate.welcome(data,roomUTC(messageAt));
+      if (release.target && cueHost === location.host) void pollRelease();
       wristFrames.clear();
       watches.clear();
       deckSaid = null;
@@ -3723,14 +3770,22 @@ function connect(adopt = null) {
         if (data.seat < 0 && seat >= 0 && player && !held) {
           freecam = { x: player.x, y: player.y, z: player.z, yaw, pitch };
           eyeCarried = true;
-          if (room === STAGE && player.alive && !player.skyEntry) entryView = {...freecam};
+          if (roomUpdate.joining && player.alive) {
+            // Only the renderer retains this seat. The new connection
+            // has to prove ownership before it can control a body.
+            pausedView = {seat, me:{...player,yaw,pitch}, members, third, camera:null,
+              spectator:false, trigger:null, droneBody:-1, gauge:null, idleEffect:0};
+          } else if (room === STAGE && player.alive && !player.skyEntry) entryView = {...freecam};
         }
-        objects = []; members = []; selfMember = null;
         keepLook(); // (⌚ where the wrist's pointer got to while the room was gone)
-        dropPicture();
+        if (!roomUpdate.joining) {
+          objects = []; members = []; selfMember = null;
+          dropPicture();
+        }
         if (data.seat >= 0) raiseKeptWrist(outageLook?.wrist); // ⌚ (seated at once: up already when the body is set down)
       }
-      stale = null; skizzBackAt = worldCues.startAt ? messageAt - (roomUTC(messageAt) - worldCues.startAt) : messageAt;
+      if (!roomUpdate.joining || stale !== room) stale = null;
+      skizzBackAt = worldCues.startAt ? messageAt - (roomUTC(messageAt) - worldCues.startAt) : messageAt;
     }
     if (data.type === 'welcome' || data.type === 'role') {
       lastStamp = undefined;
@@ -3758,7 +3813,7 @@ function connect(adopt = null) {
         gate = null;
       }
       if (seat < 0 && !held) {
-        freecam = launchEye || (old
+        freecam = launchEye || (old && !eyeCarried
           ? { x: old.x + 2, y: old.y + 2, z: old.z - 3, yaw, pitch }
           : freecam);
         yaw = freecam.yaw;
@@ -4156,6 +4211,9 @@ function connect(adopt = null) {
               `Object version ${data.version} ready. Enter to prompt Aesel.`,
       );
     }
+    // The new process has an empty room until visits are verified. Hold
+    // the last picture instead of showing an unrelated spawn for a frame.
+    if (data.type === 'snapshot' && roomUpdate.joining && stale === room) return;
     if (data.type === 'snapshot') {
       // Measure both arrivals before discarding the older copy. Only a full
       // snapshot from the data channel enters this handler already parsed.
@@ -4487,7 +4545,7 @@ function connect(adopt = null) {
     }
     logNet(`socket closed ${e.code}${e.reason ? ' ' + e.reason : ''}${e.wasClean ? '' : ' (not clean)'}`, { bad: true });
     // Rejoin as soon as the room answers. The release poll handles changed pages independently.
-    watchHealth();
+    watchHealth(!!worldCues.stopAt);
     if (locked() && !(snapshot && wristOut)) document.exitPointerLock(); // (⌚ reading the wrist, the mouse stays its pointer through the outage: let go, the lock's end would read as Escape and put it away)
     notice = e.reason || 'DISCONNECTED — CLICK TO REJOIN';
     heardRoom = null;
@@ -7589,7 +7647,8 @@ function step(now, xr) {
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
   const worldClock = roomUTC(now);
-  if (release.reloadAt && worldClock >= release.reloadAt && !(sheetOpen && (scheme() || snapshot?.training || balls[0]?.panels?.scheme)) && release.take()) {
+  if (release.reloadAt && (!release.pushed || parked || ws?.readyState === WebSocket.OPEN) &&
+      release.due(worldClock, playingThroughUpdate()) && release.take()) {
     keepLook();
     location.reload();
     return;
@@ -8349,9 +8408,12 @@ function step(now, xr) {
   const pictured = connected || (snapshot && stale === room); // 🧊 (an outage: the room as last seen is still drawn)
   let spectatorShot = null;
   let droneThrust = 0, manualFlight = false;
-  const ownMirror = !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
+  // A provisional spectator seat during an update must not move the
+  // camera to the guest overview or another player's eyes.
+  const keepView = roomUpdate.joining && stale === room && pausedView;
+  const ownMirror = !keepView && !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
   // 👻 (A ghost keeps to the body it rides in while that body lives, then takes the first living one.)
-  const ghost = ownMirror < 0 && !xr && (bowlEye() ||
+  const ghost = !keepView && ownMirror < 0 && !xr && (bowlEye() ||
     (room !== STAGE && seat < 0 && connected && !joining() && !!selfMember && !selfMember.handle &&
       !film && !held && !addressVisit && !(myEye && snapshot?.training?.eye === myEye)));
   watchOnly = ghost || ownMirror >= 0;
@@ -9013,7 +9075,7 @@ function step(now, xr) {
   // The ordinary remote playback buffer trails the feet by at least six
   // ticks. Drive the active pad and the pen with the movement clock instead.
   const livePads = !replay && !deathShow && snapshot?.obby && padPlayback.run;
-  if (livePads) padPlayback.schedule(now);
+  if (connected && livePads) padPlayback.schedule(now);
   const padTick = !livePads ? tick : player?.obbyRide && livePads.summitAt==null
     ? Math.max(padPlayback.tick,Math.max(snapshot.tick,predictionTick)+pending.length)
     : Math.max(padPlayback.tick,Math.min(padPlayback.tick+6,matClock.tick(now) ?? tick));
@@ -9542,7 +9604,12 @@ function step(now, xr) {
   const spraySight = canSpray() ? { pointer: chalkPointer || sprayPointer(), ...sprayCap, adjusting:sightsUp() || !!capDrag } : null;
   const releaseVisible = sheetOpen && sheetShown && !down && snapshot && !bootCover && !prompt.open &&
     !document.hidden && !film;
-  const releaseNote = release.note(now, releaseVisible && !xr && !feedCamera && !inReplay &&
+  updateStatus = (worldCues.stopAt || roomUpdate.joining || roomUpdate.resumedUntil > worldClock || release.target) &&
+    sheetOpen && sheetShown && !film && !inReplay && !xr && !feedCamera &&
+    releaseNotice({now:worldClock, stopAt:worldCues.stopAt, ...roomUpdate,
+      waitingUntil:release.waitingUntil, reloadAt:release.checkedUntil >= worldClock ? release.reloadAt : 0,
+      playing:release.reloadAt && playingThroughUpdate()});
+  const releaseNote = release.note(now, releaseVisible && !updateStatus && !xr && !feedCamera && !inReplay &&
     !(streakNote && now < streakNote.until));
   // A TV can return to the title without input. Keep the current update
   // queued past the HUD timeout until this screen can actually play it.
@@ -9862,8 +9929,8 @@ function step(now, xr) {
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
     radio,
-    wire: (episodeHud?.release ? null : releaseNote)
-      ?? (sheetOpen && !down && streakNote && now < streakNote.until ? streakNote : null),
+    wire: updateStatus || (episodeHud?.release ? null : releaseNote)
+      || (sheetOpen && !down && streakNote && now < streakNote.until ? streakNote : null),
     cursor: sight || sightGlide,
     gazePointer: pointerSource === 'mouse' && !locked() ? mouseAt : null,
     cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, punch: officeFists(), dragging: !!sightDrag } : null,
@@ -9903,7 +9970,8 @@ function step(now, xr) {
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   };
-  if (mirroredScreen) {
+  if (keepView) Object.assign(scene,keepView);
+  else if (mirroredScreen) {
     scene.camera = dockCamera(mirroredScreen);
     scene.nearZoom = mirroredScreen.zoom * eyeZoom;
     scene.spectatorFocus = scene.camera.face;

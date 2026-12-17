@@ -6,7 +6,7 @@
 import { model } from './paint.mjs';
 import { SKATE, TRICKS } from './skateboard.mjs';
 import { SKATE_AXLES, SKATE_PAINTING, skateboardTruck } from './board-models.mjs';
-import { keyOf } from './textures.mjs';
+import { keyOf } from './texture-keys.mjs';
 import { setSkin, skinOf } from './skin.mjs';
 
 export const DECK_UP = .175; // the deck's middle above the ground: what it turns over about

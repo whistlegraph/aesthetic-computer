@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { browserModules } from '../browser-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { WRIST, TAPE_COLS, wristCorners, tapeCamera, insetTriangles, tapePlan, fallenPose, wristPath, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots, HAND, wristHand, readingArm, carried } from '../wrist.mjs';
@@ -226,7 +227,8 @@ test('down, the screen hangs where the body fell and is gone in to there', () =>
 
 test('Escape returns to Prompt and B still dismisses the wrist first', async () => {
   const client = await readFile(new URL('../client.mjs', import.meta.url), 'utf8');
-  assert.match(client, /if \(leaveScreen\(\)\) return;\s+agentFlight\.key\('Escape'\);\s+if \(chat\.open && !liftLine\) clearSayDraft\(\);\s+leave\(\);/);
+  const escape = client.slice(client.indexOf('if (leaveScreen()) return;'), client.indexOf('if (leaveScreen()) return;') + 500);
+  assert.match(escape, /^if \(leaveScreen\(\)\) return;\s+if \(window\.raxSteam && prompt\.open\) \{\s+prompt\.key\(e\);\s+radial\.close\(\);\s+releaseInput\(\);\s+return;\s+\}\s+agentFlight\.key\('Escape'\);\s+if \(chat\.open && !liftLine\) clearSayDraft\(\);\s+leave\(\);/);
   const b = client.indexOf('if (deckOut() && gamepad.cancel) { stowDeck();');
   assert.ok(b > 0 && /gamepad\.cancel = false; \}/.test(client.slice(b, b + 120)), 'B is taken and let go of');
   for (const later of ['const lockedOn = !!lockOn && seat >= 0']) assert.ok(client.indexOf(later) > b, 'before B\'s other meanings');
@@ -234,8 +236,7 @@ test('Escape returns to Prompt and B still dismisses the wrist first', async () 
 });
 
 test('the page is served wrist.mjs', async () => {
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(server, /'wrist',/);
+  assert.ok(browserModules.includes('wrist'));
   for (const file of ['view.mjs', 'client.mjs']) assert.match(await readFile(new URL(`../${file}`, import.meta.url), 'utf8'), /from '\.\/wrist\.mjs'/);
 });
 

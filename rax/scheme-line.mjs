@@ -97,7 +97,7 @@ const obbySizes = [[5,4,104],[4,3,86],[3,3,76],[3,2,66],[2,2,56]];
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
-export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, syllable}) {
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, syllable}, makeBoard = raxballBoard) {
   const elapsed = Math.max(0, elapsedTicks || 0);
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
@@ -107,7 +107,7 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
     width:lineWidth(spans,regular)*scale, height:9*scale});
   const theme = themes[name] || themes['RAX BALL'];
   if (theme.paper==='court') {
-    const card=raxballBoard({theme,action,progress,timer:elapsedTicks==null ? null : timer,remaining,
+    const card=makeBoard({theme,action,progress,timer:elapsedTicks==null ? null : timer,remaining,
       result,won,leaders,credit,width,height,unit});
     if (card) return card;
   }

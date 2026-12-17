@@ -1,6 +1,6 @@
-import { keyOf } from './textures.mjs';
+import { keyOf } from './texture-keys.mjs';
 // 🖼️ Skins: which triangles of a model wear a texture, and where on it each
-// corner lies. Seven numbers a triangle: the texture's key (textures.mjs
+// corner lies. Seven numbers a triangle: the texture's key (texture-keys.mjs
 // `keyOf`; -1 for none) and u, v for each corner (0 … 1 across the texture,
 // v down). Kept beside the model (paint.mjs makes them, project.mjs reads
 // them), so the model itself stays eighteen numbers a triangle.

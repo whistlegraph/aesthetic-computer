@@ -23,13 +23,8 @@
 
 import { joinPatchNight, joinPatchQr, labelFuzz } from './hud.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
-
-const names = [], keys = new Map();
-export const keyOf = (name) => {
-  if (!keys.has(name)) { keys.set(name, names.length); names.push(name); }
-  return keys.get(name);
-};
-export const nameOf = (key) => names[key] ?? null;
+import { keyOf, nameOf } from './texture-keys.mjs';
+export { keyOf, nameOf };
 
 // Size (pixels a side) and steps a second, by how far off it is seen (metres).
 export const TEXTURE_TIERS = [

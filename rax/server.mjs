@@ -22,6 +22,7 @@ import { attachSocketRoute } from '../lith/socket-routing.mjs';
 import { sharedZoom } from './flyover.mjs';
 import { Room, keepsSeat, microphoneAllowed } from './room.mjs';
 import { RejoinPositions } from './rejoin.mjs';
+import { SchemeHandoff, playingScheme } from './scheme-handoff.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
@@ -32,10 +33,9 @@ import { readFileSync as readBall } from 'node:fs';
 import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from 'node:fs/promises';
 import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
 import { objectBoxes, distantBoxes } from './objects.mjs';
-import { worldMap, peopleNow } from './map.mjs';
+import { livePages } from './live-pages.mjs';
 import { raxMarkSVG } from './rax-mark.mjs';
 import { renderDecree } from './io-decree.mjs';
-import { manual, renderManual } from './manual.mjs';
 import { steamAvailability, steamStore } from './steam-store.mjs';
 import { WEATHER_URL, CLEAR, weatherAt, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
@@ -64,9 +64,7 @@ import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUIL
 import { schemeFor } from './schemes.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
 import { handsValid, headValid } from './immersive.mjs';
-import { nativeScene } from './native-scene.mjs';
-import { nativeLive } from './native-live.mjs';
-import { pageBuild, contentStamp } from './page-build.mjs';
+import { pageBuild, contentStamp, watchReleases } from './page-build.mjs';
 import { createPublicKey, randomBytes, randomUUID, verify as verifySignature } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
@@ -75,7 +73,7 @@ import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
 import { ASKS } from './ask-word.mjs';
 import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
-import { releaseSpeech } from './release-follow.mjs';
+import { releaseSpeech } from './release-catalog.mjs';
 import { installedRelease } from './release-record.mjs';
 import { createChatVoices, releaseRecording } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
@@ -92,10 +90,11 @@ const { WebSocketServer, WebSocket } = createRequire(
 // The page identifies the files it booted with, including a Rax-only release or a local module edit.
 async function servedPage() {
   const full = resolve(here, '../system/public/.commit-ref'), pages = resolve(here, '.served');
-  const [site, rax, { build, stamps, live }] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null), readBuild()]);
-  const [ref, record] = await Promise.all([
+  const [site, rax] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null)]);
+  const [ref, record, { build, stamps, live }] = await Promise.all([
     site ? readFile(full, 'utf8').catch(() => 'local') : 'local',
     rax ? readFile(pages, 'utf8').catch(() => '') : '',
+    readBuild(site,rax),
   ]);
   const revision = ref.trim();
   const release = installedRelease(revision, record, !site || rax?.mtimeMs > site.mtimeMs);
@@ -108,7 +107,7 @@ async function servedCommit({ sha, date, author, message, changes }) {
   const commit = await commitInfo(here, sha);
   return changes?.length ? { ...commit, changes } : commit;
 }
-const assets = new Map([
+const fixedAssets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/release-follow.mjs', ['release-follow.mjs', 'application/javascript']],
   ['/aesel/pixel.woff', ['../system/public/aesel/pixel.woff', 'font/woff']],
@@ -133,120 +132,7 @@ const assets = new Map([
   ['/favicon.png', ['meta/favicon.png', 'image/png']],
   ['/favicon.ico', ['meta/favicon.png', 'image/png']],
   ['/apple-touch-icon.png', ['meta/apple-touch-icon.png', 'image/png']],
-  ...[
-    'pair',
-    'pair-number',
-    'nade-throw',
-    'pair-badge', 'guest-title', 'title-pad',
-    'guest-eye',
-    'reticle',
-    'pair-desk',
-    'pair-view',
-    'client',
-    'view',
-    'departure',
-    'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
-    'pool-view',
-    'paint',
-    'bowl-stream', 'bowl-drop', 'bowl-cache',
-    'project',
-    'presentation',
-    'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',
-    'hop-preview',
-    'net', 'movement-channel',
-    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'meteors', 'water-motion', 'lens-water', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'spray-flight', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
-    'objects',
-    'object-language', 'goo',
-    'prompt',
-    'connection',
-    'account',
-    'agent',
-    'agent-flight',
-    'lattice',
-    'controller',
-    'freecam',
-    'hud', 'hud-strips',
-    'build-line',
-    'radial',
-    'touch', 'touch-art',
-    'gyro',
-    'immersive',
-    'sfx',
-    'water-sfx',
-    'mouse-sound', // 🖱️ the mouse heard (client.mjs)
-    'highlight',
-    'caller', // 📞 the speaker's picture and words, top left, while a line is said (view.mjs)
-    'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
-    'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
-    'death-reel', 'demo-camera', 'reel-format', 'reel-player',
-    'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
-    'kidlisp-wall', 'roz-wallpaper', 'radio-visualizer',
-    'screen-lod',
-    'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback', 'raxball-board',
-    'bank-stone', 'stone-plug', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',
-    'flower-lines', 'flower-score', 'flower-finish', 'flower-dome', 'flower-music',
-    'obby', 'obby-grip', 'obby-shapes', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs',
-    'bang-nade',
-    'balloons', 'balloon-props', 'stage-flag',
-    'weather',
-    'air',
-    'planet',
-    'lens-host', 'lens-host-gl', 'lens-grade', 'scene-canvas', // 🔭 the lens on the card: WebGPU, and WebGL 2 where there is none
-    'flyover', // 🛫 a drone's idle tour // 🔭 the lens on the card // 🌍 the small planet's sums (project.mjs, view.mjs, freecam.mjs)
-    'diagnostics-client',
-    'stalls',
-    'wire', // 📡 the wire, watched: each lane's numbers, for the ` panel and /wire
-    'profiler',
-    'resident',
-    'death-show',
-    'radio-field',
-    'smoke', // 🌫️ a puff as hot air in the wind, and how much shows through it
-    'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
-    'idle-sleep', // 🌙 the room under a still prompt holds its picture
-    'rounds', // 🔫 rounds in flight, flown on and fired at once
-    'gore', // 🩸 ragdolls, gibs, spurts and splats
-    'park',
-    'bop',
-    'footwork', 'spin', 'trick-hud',
-    'emotes', // 🙋 a body's emotes: which there are and how they hold the arms (match.mjs, view.mjs)
-    'spine', // 🫁 a body's trunk breathing and bending on its spine (view.mjs)
-    'wings', // 🦋 the butterfly-wing backpack: its flight, hits and drawing
-    'phones', // 🎧 the headphones: the loudness that throws a head, its cord and its drawing
-    'rax-mark', // 🟥🟩🟦 the rax mark, its X the axes (the invite's caption, view.mjs)
-    'gait', // 🦶 a body's rig and its feet, each kept where it is put down (view.mjs)
-    'schemes',
-    'elevator', 'basement',
-    'notepat-screen',
-    'kiosks-plan', // 🧩 which kiosks stand where
-    'panel', // 🖼️ world panels, and the pieces on them
-    'dock', // 🖥️ going in to a screen: its sums
-    'pieces/keypad',
-    'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker', 'pieces/oskie-scene',
-    'pieces/tower-dial',
-    'ac-piece', // 🧩 real AC disks on world panels
-    'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
-    'partitions', 'partition-chat', 'laklok-marquee', 'chat-label', 'chat-scroll', 'comment-voice', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
-    'dive', // 🤿 the cliff over deep water: its measurements and drawing
-    'solids',
-    'sky',
-    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-print', 'menu-controls', 'pop',
-    'shadow',
-    'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
-    'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
-    'unifont', // 🔤 GNU Unifont's ASCII as pixels, for the $labels on things that come near (bin/unifont-font.mjs)
-    'orbits', // 🪐 the planets going round (view.mjs's sky)
-    'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'no-signal', 'device', 'drone-sfx', 'sound-sight', 'pad-colour', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
-    'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
-    'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
-    'symbols', // ✳️ rax's own small marks (view.mjs draws them)
-    'real-place', // 🗺️ a real place's land, streets and buildings, drawn when a page asks for one (?place=; bin/osm-place.mjs)
-    'sights', // 🎯 a gun held by its own sights (view.mjs)
-    'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
-    'rumble', // 🫨 a controller's motors, on a hit, a death and your own shot (the Mac app plays the trigger motors)
-    'voice', 'vox-arp', 'vox-fetch', 'release-voice', 'ball-calls', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
-    'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
-    'hud-strokes', 'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
-  ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
+  ['/browser-modules.mjs', ['browser-modules.mjs','text/javascript']],
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
   ['/tablet-voice.mjs', ['tablet-voice.mjs','text/javascript']],
   // The garden uses the same installed engine and sandbox as the AC player.
@@ -319,7 +205,27 @@ const assets = new Map([
     ['../system/public/aesthetic.computer/lib/pmove.mjs', 'text/javascript'],
   ],
 ]);
-const readBuild = pageBuild(here, assets);
+const pages = livePages(here);
+let assets = fixedAssets, catalog, scan, installed;
+async function loadModules() {
+  const next = await pages.modules(m => m);
+  if (!next || next === catalog) return;
+  const entries = next.browserModules.map(n => ['/' + n + '.mjs', [n + '.mjs', 'text/javascript']]);
+  assets = new Map([...fixedAssets, ...entries]);
+  catalog = next;
+  scan = pageBuild(here, assets, Date.now, next.liveModules);
+}
+function readBuild(site, rax) {
+  // A deploy writes its marker last. Between markers serve one settled
+  // manifest, even when a poll arrives while the next files are unpacking.
+  // A local checkout without a marker still picks up direct edits.
+  const key = (site || rax) && [site,rax].map(f => f && [f.ino,f.size,f.ctimeMs,f.mtimeMs].join(':')).join('/');
+  if (key && installed?.key === key) return installed.read;
+  const read = loadModules().then(() => scan ? scan(!!key) : {build:null,stamps:{},live:null});
+  installed = key && {key,read};
+  read.catch(() => { if (installed?.read === read) installed = null; });
+  return read;
+}
 
 // 🧵 The addresses a split screen's other views are loaded from (pair-desk.mjs `viewOrigin`): rax.ac under another name, to the browser a place of its own.
 const VIEW_HOST = /^p[2-4]\.rax\.ac$/;
@@ -408,20 +314,24 @@ export function createRaxServer({
 } = {}) {
   // One UTC timeline for every room on this process, including late arrivals.
   const lifecycle = { startAt: Date.now() + 4000, stopAt: 0, updateAt: 0, build: null, phase: 0, previousPhase: 0, phaseAt: 0 };
-  function broadcastLifecycle(type = 'lifecycle') {
+  function broadcastLifecycle(type = 'lifecycle', page) {
     const epoch = Date.now();
     const message = { type, lifecycle, epoch };
+    if (page) Object.assign(message,{pageLive:page.live,version:page.version});
     if (type === 'restart') message.seconds = Math.max(0, (lifecycle.stopAt - epoch) / 1000);
-    for (const ws of wss.clients) send(ws, message);
+    const keeping = type === 'restart' && new Set([...connections].filter(m => handoff.keeping(m)).map(m => m.ws));
+    for (const ws of wss.clients) send(ws, keeping && keeping.has(ws) ? {...message, keepingGame:true} : message);
   }
-  function observeBuild(build) {
+  function observeBuild(page, announced = false) {
+    const {build} = page;
     if (build === lifecycle.build) return;
     const changed = lifecycle.build !== null;
     lifecycle.build = build;
-    if (changed) {
-      reloadAt = 0;
+    if (changed || announced) {
+      reloadAt = watchWindowUntil = 0;
+      windowActive = null;
       lifecycle.updateAt = Date.now() + 1800;
-      broadcastLifecycle();
+      broadcastLifecycle('lifecycle',page);
     }
   }
   function announceShutdown(noticeMs = 5000) {
@@ -463,14 +373,29 @@ export function createRaxServer({
     for (const [ws, m] of seen)
       if (!m.handle && !m.signedIn && seen.some(([, o]) => o !== m && o.handle && o.ip === m.ip) && ws.readyState === WebSocket.OPEN) { send(ws, { type: 'kicked', shadow: true }); ws.close(4005, 'shadow'); }
   };
-  let roundResetAt = 0, reloadAt = 0;
-  const runningScheme = () => Array.from(rooms).some(([key, room]) =>
-    (schemeFor(key) && room.match.count > 0) || !!room.match.training ||
-    (room.match.count > 0 && room.match.stageScheme === 'practice' && room.bowlBall?.panels.scheme === 'soccer') ||
-    // The guns carry through the countdown. Returning the last one opens
-    // the release window without waiting for the abandoned flower to fade.
-    (room.match.flower && room.match.flowerPlayers().length>0) ||
-    (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
+  let roundResetAt = 0, reloadAt = 0, windowActive = null, watchWindowUntil = 0, checkWindowAt = 0;
+  const runningScheme = () => handoff.pending() ||
+    Array.from(rooms.values()).some(room => room.handoff || playingScheme(room.match));
+
+  // Share one refresh time. Notify waiting pages on either edge of play,
+  // including a new game starting during the countdown. The check expires
+  // after the last interested browser stops asking.
+  function releaseWindow(now) {
+    const active = !!lifecycle.stopAt || runningScheme();
+    if (active) reloadAt = roundResetAt = 0;
+    else if (!reloadAt || now > reloadAt + 2000) {
+      const afterGame = windowActive || (roundResetAt && now - roundResetAt < 5000);
+      reloadAt = now + (afterGame ? 1800 : 10000);
+    }
+    const state = { reset:roundResetAt, active, reloadAt, push:!!lifecycle.build };
+    if (state.push && windowActive !== null && active !== windowActive) {
+      const message = {type:'release-window', build:lifecycle.build, ...state};
+      for (const ws of wss.clients) send(ws,message);
+    }
+    windowActive = active;
+    checkWindowAt = now + 100;
+    return state;
+  }
 
   const connections = new Set();
   // Only these two fixed feeds need a same-origin stream for Web Audio.
@@ -837,6 +762,7 @@ export function createRaxServer({
   store.standing = { [GROUND]: [['roz', 7.2, 4.6, 90], ['bop', -7.2, 4.6, 270], ['berz', 4.9, 7.7, 0]]
     .map(([code, x, z, yaw]) => ({ id: `lobby-${code}`, owner: null, code, x, z, yaw, at: 0 })) };
   const ready = loaded.then(async () => {
+    if (!satellite) await loadModules();
     const pods = Object.values(geography.geography.pods);
     if (!pods.length) return;
     await geography.keep('geography.before-houses.json');
@@ -864,6 +790,7 @@ export function createRaxServer({
       if (list) data.screens[GROUND] = list.filter((s) => !(s.owner == null && /^lobby-/.test(s.id || '')));
     })).catch((e) => console.error('rax: lobby screens not removed:', e?.message || e));
   const positions = new RejoinPositions(stateDir);
+  const handoff = new SchemeHandoff(stateDir);
   const profiles = new Map();
   // Carry public RGBs across a rolling restart, never an identity or a seat.
   // Only a verified handle can use them, while its current palette loads.
@@ -931,12 +858,14 @@ export function createRaxServer({
     return [...wallsFor(key), ...(key === GROUND || parseBlock(key) ? hungFor(key === GROUND ? { i:0, j:0 } : parseBlock(key)) : []), ...roof];
   };
   // Keep one old gun elevator per seated player, retaining occupied slots first.
-  function syncStageLoadout(match) {
+  function syncStageLoadout(match, heldSlots = []) {
     let slots = null;
     if (match.waves) {
       const occupied = new Set([...match.items.values()].filter(it => it.stageSlot != null &&
         it.holder >= 0 && match.seats[it.holder]).map(it => it.stageSlot));
-      slots = (store.combatSlots || []).slice().sort((a,b) => Number(occupied.has(b)) - Number(occupied.has(a)) || a-b).slice(0, match.count);
+      for (const slot of heldSlots) occupied.add(slot);
+      slots = [...new Set([...occupied, ...(store.combatSlots || [])])]
+        .sort((a,b) => Number(occupied.has(b)) - Number(occupied.has(a)) || a-b).slice(0, match.count);
       for (let i = 0; slots.length < match.count; i++) if (!slots.includes(i)) slots.push(i);
     }
     store.stageScheme = match.stageScheme;
@@ -1201,6 +1130,11 @@ export function createRaxServer({
     keeps: (handle) => !!handle && handle.toLowerCase() === keeper,
   });
   let localBox;
+  function sendPage(res, body, type, cors = false, cache = 'no-store') {
+    if (body == null) return void res.writeHead(503, { 'Cache-Control': 'no-store' }).end();
+    if (cors) res.setHeader('Access-Control-Allow-Origin', '*');
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache }).end(body);
+  }
   const handle = async (req, res) => {
     // Local renderer mode. Neither a public room nor a client connection.
     if (/^\/(?:~raxbox(?:~|$)|_raxbox\/)/.test(req.url) &&
@@ -1313,8 +1247,8 @@ export function createRaxServer({
       return;
     }
     if (req.method === 'GET' && path === '/manual.json') {
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(manual));
-      return;
+      const body = await pages.manual(({manual}) => JSON.stringify(manual));
+      return sendPage(res, body, 'application/json', true, 'no-cache');
     }
     if (req.method === 'GET' && path === '/origin-presence') {
       const room = rooms.get(HOME_ROOM), active = new Set(), cutoff = Date.now() - 60000;
@@ -1325,10 +1259,11 @@ export function createRaxServer({
       return;
     }
     if (req.method === 'GET' && path === '/manual') {
-      const nav = manual.sections.map(s => `<a href="#${s.id}">${s.name}</a>`).join(' ');
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(
-        `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax player’s manual</title><link rel="canonical" href="https://rax.ac/manual"><meta name="description" content="Controls and activities in Rax, a free multiplayer virtual world in your browser. Learn to ride a skateboard, draw in chalk and play with friends."><link rel="stylesheet" href="./manual.css"><body><header><h1 aria-label="raxdocs">${raxMarkSVG({ em: true })}docs</h1><nav aria-label="Manual"><a href="./">Play Rax</a> <a href="./about">How to join</a> <a href="./io">IO decree</a> ${nav}</nav></header><main id="manual">${renderManual()}</main><footer><a href="./manual.json">Manual data</a></footer></body></html>`);
-      return;
+      const body = await pages.manual(({manual, renderManual}) => {
+        const nav = manual.sections.map(s => `<a href="#${s.id}">${s.name}</a>`).join(' ');
+        return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax player’s manual</title><link rel="canonical" href="https://rax.ac/manual"><meta name="description" content="Controls and activities in Rax, a free multiplayer virtual world in your browser. Learn to ride a skateboard, draw in chalk and play with friends."><link rel="stylesheet" href="./manual.css"><body><header><h1 aria-label="raxdocs">${raxMarkSVG({ em: true })}docs</h1><nav aria-label="Manual"><a href="./">Play Rax</a> <a href="./about">How to join</a> <a href="./io">IO decree</a> ${nav}</nav></header><main id="manual">${renderManual()}</main><footer><a href="./manual.json">Manual data</a></footer></body></html>`;
+      });
+      return sendPage(res, body, 'text/html; charset=utf-8', false, 'no-cache');
     }
     if (req.method === 'GET' && /^\/\d{4}$/.test(path)) {
       res.writeHead(302, { Location: 'pair#' + path.slice(1), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
@@ -1370,17 +1305,16 @@ export function createRaxServer({
       return;
     }
     if (path === '/release-window' && req.method === 'GET') {
-      const active = runningScheme(), now = Date.now();
-      if (active) reloadAt = 0;
-      else if (!reloadAt) reloadAt = now + (roundResetAt && now - roundResetAt < 5000 ? 1800 : 10000);
+      const now = Date.now();
+      watchWindowUntil = now + 12000;
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ reset: roundResetAt, active, reloadAt }));
+        .end(JSON.stringify(releaseWindow(now)));
       return;
     }
     if (path === '/health' && req.method === 'GET') {
       // The satellite serves sockets only. Its bundle has no index.html or page release.
       const page = satellite ? null : await servedPage();
-      if (page) observeBuild(page.build);
+      if (page) observeBuild(page);
       const commit = page && await servedCommit(page);
       res
         .writeHead(200, {
@@ -1429,8 +1363,10 @@ export function createRaxServer({
       }
     }
     // 🥽 The room as boxes, for the native headset app (native-scene.mjs): asked for every few seconds, never kept.
-    if (req.method === 'GET' && path === '/native-scene.txt') return void res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(nativeScene());
-    if (req.method === 'GET' && path === '/native-live.txt') return void res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(nativeLive(rooms.get(HOME_ROOM)?.match)); // 🥽 …and who is in it this instant (native-live.mjs), ten times a second
+    if (req.method === 'GET' && path === '/native-scene.txt')
+      return sendPage(res, await pages.scene(m => m.nativeScene()), 'text/plain; charset=utf-8');
+    if (req.method === 'GET' && path === '/native-live.txt')
+      return sendPage(res, await pages.live(m => m.nativeLive(rooms.get(HOME_ROOM)?.match)), 'text/plain; charset=utf-8');
     // A $code's source from AC's KidLisp store, fetched here to avoid CORS.
     if (req.method === 'GET' && path === '/kidlisp-source') {
       const code = url.searchParams.get('code') || '';
@@ -1634,24 +1570,23 @@ export function createRaxServer({
       if (path === '/people') {
         const ff1Sessions = [...connections].filter(m => m.ff1 && m.ready && m.welcomed && m.droneName)
           .map((m, i, all) => ({ drone: m.droneName, handle: m.handle, room: m.room.key, where: m.ff1Where || null, country: m.country || null, sameNetworkAs: all.filter((o) => o !== m && o.ip && o.ip === m.ip).map((o) => o.droneName) })) // (🔎 which screens share a network, never the address);
-        res
-          .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' })
-          .end(JSON.stringify({ ...peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names }), ff1Sessions }));
-        return;
+        const body = await pages.map(({peopleNow}) => JSON.stringify({
+          ...peopleNow({ geography: geography.geography, tower: tower.tower, seated, watching, ball: ball.ball, match, names }),
+          ff1Sessions,
+        }));
+        return sendPage(res, body, 'application/json', true);
       }
-      res
-        .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' })
-        .end(JSON.stringify(worldMap({
-          geography: geography.geography,
-          tower: tower.tower,
-          seated,
-          watching,
-          ball: ball.ball,
-          match,
-          names,
-          contents: (id) => ({ tiles: store.tiles(id), objects: store.objects(id), screens: store.screens(id) }),
-        })));
-      return;
+      const body = await pages.map(({worldMap}) => JSON.stringify(worldMap({
+        geography: geography.geography,
+        tower: tower.tower,
+        seated,
+        watching,
+        ball: ball.ball,
+        match,
+        names,
+        contents: (id) => ({ tiles: store.tiles(id), objects: store.objects(id), screens: store.screens(id) }),
+      })));
+      return sendPage(res, body, 'application/json', true);
     }
     // 🌍 The world around a block: itself and every open block beside it,
     // each with its lots and what stands and is painted there, so a client
@@ -1772,8 +1707,9 @@ export function createRaxServer({
       let body = await readFile(resolve(here, asset[0]));
       // 🏷️ The page names each of its modules by the file's content hash, in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
       if (asset[0] === 'index.html') {
-        const { build, version, stamps, live } = await servedPage();
-        observeBuild(build);
+        const page = await servedPage();
+        const { build, version, stamps, live } = page;
+        observeBuild(page);
         body = String(body)
           .replace('<meta name="rax-debug-regions">', () => '<meta name="rax-debug-regions" content="'+PARTITIONS.map(p=>p.debug).filter(Boolean).join(',')+'">')
           .replace('<meta name="rax-build">', () => `<meta name="rax-build" content="${build}" data-version="${version}" data-live='${JSON.stringify(live)}'>`)
@@ -1800,7 +1736,17 @@ export function createRaxServer({
     }
   };
   const server = http.createServer(handle);
-  server.once('listening', () => { lifecycle.startAt = Date.now() + 4000; });
+  let stopWatching;
+  server.once('listening', () => {
+    lifecycle.startAt = Date.now() + 4000;
+    if (!satellite) stopWatching = watchReleases(here, async () => {
+      if (lifecycle.stopAt) return;
+      try {
+        const page = await servedPage();
+        if (!lifecycle.stopAt) observeBuild(page, true);
+      } catch { /* An interrupted install will be retried by /health. */ }
+    });
+  });
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 8192,
@@ -2343,8 +2289,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           opened.match.setObjects(store.objects(key));
         }
         opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));
-        opened.match.stageChanged = () => {
-          syncStageLoadout(opened.match);
+        opened.match.stageChanged = heldSlots => {
+          syncStageLoadout(opened.match, heldSlots);
           opened.match.setWalls(solidsFor(key));
         };
         opened.match.setStageScheme(!BARE_STAGE && flights.get(key)?.stageScheme === 'tower-trampoline' ? 'tower-trampoline' : 'practice'); // (🪨 the bare roof has no mat to stand on)
@@ -2361,6 +2307,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         : { x: (seat % 2 ? -1 : 1) * 1.5 * Math.ceil((seat % 8 || 8) / 2), z: seat < 9 ? -6.3 : -7.2, yaw: 0 };
       if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
+      handoff.open(opened);
       return rooms.get(key);
     };
     let room = openRoom(key);
@@ -2450,6 +2397,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // passage and a body already here take priority over a saved position.
     const resumeBody = () => {
       if (resumed || watching || waiting || arrived || passageAsked) return;
+      if (handoff.claim(member)) { positions.forget(member); resumed = true; return; }
       // A full room might give this player a seat later. A guest can
       // already have one by the time their identity is confirmed.
       if (member.seat < 0) member.onSpawn = seat => { resumed = positions.restore(member, seat); };
@@ -2777,6 +2725,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     };
     send(ws, {
       type: 'welcome', lifecycle, epoch: Date.now(),
+      ...(room.handoff && {resuming:true, resumeUntil:room.handoff.until}),
       ...(cameraChallenge && { cameraChallenge }),
       eye: (member.eye ||= randomUUID().slice(0, 8)), // 🚁 its drone's name among the rest, to leave its own undrawn
       seat: member.seat,
@@ -3821,6 +3770,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           if (r.unpark(who)) r.assign();
         }
       if (!room.clients.size && !room.production) {
+        handoff.defer(room);
         const kept = room.match.flight();
         if (kept) flights.set(key, kept);
         rooms.delete(key);
@@ -3909,7 +3859,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     ballRolling = moved;
     const stage = rooms.get(STAGE);
     const active = stage?.bowlBall && stage.match.stageScheme === 'practice';
-    const rolling = active && stage.bowlBall.step();
+    const rolling = active && !stage.handoff && stage.bowlBall.step();
     const due = moved || stopped || ++ballTick % 30 === 0;
     const settled = stage?.ballMoving && !rolling;
     const changed = stage?.bowlBall && (rolling || settled || stage.ballJoin || !!active !== seeingBalls.has(stage));
@@ -4168,6 +4118,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         void positions.save(connections);
       }
       for (const [key, room] of rooms) {
+        if (room.handoff && handoff.waiting(room)) continue;
         if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000 && (m.handle || !(m.settling > Date.now())))
@@ -4305,7 +4256,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         }
     }
     for (const r of stepped) r.resolve(ticksRun); // ⏱️ (the offline film's frame may be drawn now)
-    if ((roundResetAt || reloadAt > Date.now()) && runningScheme()) roundResetAt = reloadAt = 0;
+    if (watchWindowUntil) {
+      const epoch = Date.now();
+      if (epoch >= watchWindowUntil) { watchWindowUntil = 0; windowActive = null; }
+      else if (epoch >= checkWindowAt) releaseWindow(epoch);
+    }
     if (diagnostics.enabled) {
       tickMaxMs = Math.max(tickMaxMs, performance.now() - now);
       if (now - diagnosticStart >= 5000) {
@@ -4340,6 +4295,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     ready,
     async close() {
       speech.close();
+      stopWatching?.();
       for (const feed of radioFeeds.values()) closeStation(feed);
       for (const feed of new Set(radioFeeds.values())) for (const out of feed.captions?.clients || []) out.end();
       linking = false;
@@ -4356,6 +4312,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // Capture every body before closing sockets can transfer a seat
       // to another screen or unpark an idle player.
       const savedPositions = positions.save(connections, true);
+      const savedRun = handoff.save(rooms).catch(error => console.warn('[rax] scheme handoff failed', error.code || error.message));
       for (const ws of wss.clients) ws.terminate();
       for (const ws of agentWss.clients) ws.terminate();
       await new Promise((resolve) => agentWss.close(resolve));
@@ -4377,6 +4334,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       await kiosks.keep();
       await keepFlights();
       await savedPositions;
+      await savedRun;
       await keepColors().catch(() => {});
       // Everything is written down: what still holds a connection (a browser's
       // keep-alive, a radio or subtitle stream) is let go, or close() waits on

@@ -1,6 +1,6 @@
 import {hintSpans,drawSpans,spanWidth} from './highlight.mjs';
-import { drawSchemeLine } from './scheme-line.mjs';
-import { drawRaxballBoard } from './raxball-board.mjs';
+import { drawSchemeLine as initialLine } from './scheme-line.mjs';
+import { drawRaxballBoard as initialBoard } from './raxball-board.mjs';
 import { SYMBOLS, symbolSquares } from './symbols.mjs';
 import { IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 
@@ -50,7 +50,7 @@ function drawButterfly(stamp,cx,cy,frame,size=24) {
 
 // Coordinates inside the scroll start at its top left. The rolls move over
 // fixed ink, so the text never stretches or shifts while the paper opens.
-export function drawSchemeCard(rect, card, left, top, open = 1) {
+export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine = initialLine, drawRaxballBoard = initialBoard) {
   if (card.theme.paper === 'court') return drawRaxballBoard(rect,card,left,top,open);
   const { frame:u, theme, title, task, caption, digit, inset } = card;
   const w = card.width/u, height = card.height/u;

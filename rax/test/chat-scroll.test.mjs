@@ -9,6 +9,17 @@ const feed = n => {
 };
 const text = (s,size=4) => s.page(28,size).map(r=>r.line.text).reverse();
 
+test('a live label update redraws the cached rows without jumping to the latest chat',()=>{
+  const s=feed(20);
+  s.key('Home');
+  const rows=s.page(28,4);
+  const layout = () => ({rows:[[]],updated:true});
+  const refreshed=s.page(28,4,layout);
+  assert.ok(refreshed.every(row=>row.layout.updated));
+  assert.deepEqual(refreshed.map(row=>row.index),rows.map(row=>row.index));
+  assert.equal(s.page(28,4,layout),refreshed);
+});
+
 test('the entire tab scrolls, only eight lines retain replay data, new arrivals leave the page still',()=>{
   const s=feed(12000);
   assert.equal(s.recent.length,8);

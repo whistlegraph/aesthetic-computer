@@ -101,7 +101,8 @@ try {
   });
   const live = { ...initial.pageLive, modules: Object.fromEntries(
     Object.keys(initial.pageLive.modules).map(name => [name, 'f'.repeat(20)])) };
-  assert.equal(Object.keys(live.modules).length, 3);
+  for (const module of ['scheme-line','scheme-scroll','raxball-board','chat-label','release-notice'])
+    assert.ok(live.modules[module+'.mjs']);
   // Prove that frames actually call the new code, beyond updating the meta tag.
   await page.route(/\/hud-strips\.mjs\?v=f{20}$/, async route => {
     const response = await route.fetch();
@@ -162,7 +163,7 @@ try {
   updateAt = Date.now() + 1600;
   await page.waitForFunction(() => rax.state().lifecycle.updateAt > 0);
   await page.waitForTimeout(2000);
-  assert.doesNotMatch(await page.evaluate(()=>releaseShown.wire || ''),/update|online/);
+  assert.match(await page.evaluate(()=>releaseShown.wire || ''),/Refresh waits for a break/);
   assert.deepEqual(await spoken(), []);
   assert.equal(loads, 1);
   active = false;

@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 
 const lifetime = 10 * 60000;
 const limit = 1024;
-function key(member) {
+export function rejoinKey(member) {
   const identity = member.handle && member.accountId ? 'account/' + member.accountId
     : !member.handle && member.room.guests && member.owner ? 'guest/' + member.owner : null;
   return identity && createHash('sha256').update(identity).digest('hex');
@@ -32,7 +32,7 @@ export class RejoinPositions {
     return age >= 0 && age < lifetime;
   }
   record(member, seat, room, leaving, rows, at) {
-    const id = key(member);
+    const id = rejoinKey(member);
     if (!id || seat < 0) return;
     const pose = !leaving && room.match.returnPose(room.match.seats[seat]?.player);
     rows.delete(id);
@@ -43,8 +43,11 @@ export class RejoinPositions {
   remember(member, leaving, seat = member.seat, room = member.room) {
     this.record(member, seat, room, leaving, this.pending, this.now());
   }
+  forget(member) {
+    this.pending.delete(rejoinKey(member));
+  }
   restore(member, seat = member.seat) {
-    const id = key(member), row = this.pending.get(id);
+    const id = rejoinKey(member), row = this.pending.get(id);
     if (!row || seat < 0) return false;
     this.pending.delete(id);
     return this.fresh(row) && row.room === member.room.key &&

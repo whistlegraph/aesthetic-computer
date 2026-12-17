@@ -61,6 +61,24 @@ export function createBowlSoccer(match) {
   return {
     ball,
     get kicked() { return cue === 'kick'; },
+    // A planned handoff has verified visits, unlike a loose ball left in an
+    // empty room. Rebind the score and the last kick to the new seat objects.
+    checkpoint() {
+      const {scores, bops} = this.panels;
+      return {phase, age, opening, entry, cleared, startedAt, art:ballGallery[painting].code,
+        ball:{x:ball.x, y:ball.y, z:ball.z, vx:ball.vx, vy:ball.vy, vz:ball.vz},
+        scores, bops, lastTouch:touch(), winner};
+    },
+    restore(run) {
+      ({phase, age, opening, entry, cleared, startedAt, lastTouch, winner} = run);
+      const original = ballGallery.findIndex(p => p.code === run.art);
+      if (original >= 0) painting = original;
+      Object.assign(ball, run.ball);
+      kicker = match.seats[lastTouch];
+      if (!kicker) lastTouch = winner = null;
+      for (const [i,n] of run.scores || []) if (match.seats[i]) goals.set(match.seats[i], n);
+      for (const [i,n] of run.bops || []) if (match.seats[i]) bops.set(match.seats[i], n);
+    },
     // Use the room's flight checkpoint. Time pauses with an empty bowl.
     // A returning ball has no owner. A finished shot stays in the hatch.
     flight() {

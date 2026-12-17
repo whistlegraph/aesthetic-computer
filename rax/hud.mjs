@@ -1,3 +1,4 @@
+import { eyeRows, eyeInks } from './guest-eye.mjs';
 import { exitTarget } from './prompt-layer.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { HOLD_MS } from './controller.mjs';
@@ -465,24 +466,7 @@ export function heldControlHints(memory, now, input, controls, context) {
   return [...rows.values()].sort((a, b) => Number(a.held) - Number(b.held) || a.last - b.last);
 }
 
-// A guest's gold eye is a small inline avatar. Its dark edge reads over sky.
-export const eyeInks = { k: 0x251428, b: 0x934007, g: 0xffa60a, y: 0xffdf45, h: 0xfff3a0,
-  w: 0xffffff, t: 0x31f1e2, a: 0x00849e, p: 0x0a0920 };
-export const eyeRows = [
-  '...wkkkkk....',
-  '..kwyhhyykk..',
-  '.kwwwyyyyygk.',
-  'kwywykkkyygbk',
-  'khykttttkyggk',
-  'kyktwpppatgbk',
-  'kgktppppakgbk',
-  'kbkaappptkbbk',
-  'kgbkaattkbggk',
-  '.kygbkkkbgyk.',
-  '..kggyyyygk..',
-  '...kkbbbkk...',
-  '.....kkk.....',
-];
+export { eyeRows, eyeInks };
 export const eyeAvatarWidth = eyeRows[0].length;
 export function drawEyeAvatar(rect, left, baseline, unit) {
   for (let y = 0; y < eyeRows.length; y++) {

@@ -1,4 +1,4 @@
-import { eyeRows, eyeInks } from './hud.mjs';
+import { eyeRows, eyeInks } from './guest-eye.mjs';
 
 // The Rax pal in a violet cap and red shirt. The play HUD and IO diagrams
 // share the same poses, measured in whole sprite pixels.

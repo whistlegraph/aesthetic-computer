@@ -1,6 +1,7 @@
 // 🛸 The device (device.mjs): when it is out, how it gets there, and where it is on the way.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { browserModules } from '../browser-modules.mjs';
 import { Sfx } from '../sfx.mjs';
 import { readFile } from 'node:fs/promises';
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors, stringView } from '../device.mjs';
@@ -110,7 +111,7 @@ test('its rotors are four crosses at the corners, and nothing folded', () => {
 
 test('the page is served device.mjs, and the view and the sound know it', async () => {
   const read = (file) => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
-  assert.match(await read('server.mjs'), /'device',/);
+  assert.ok(browserModules.includes('device'));
   const view = await read('view.mjs');
   assert.match(view, /from '\.\/device\.mjs'/);
   assert.match(view, /if \(deviceFlies\) third = deviceOut > DEVICE\.eye;/, 'the picture is the eye until the device rises, and behind the body until it has come back down');

@@ -1,5 +1,6 @@
 // 🦶 A body's feet: a foot that is on the ground stays where it was put down, whatever the body does over it. The real step function (world.mjs move) is driven through walks, runs, strafes, stops and turns, the body is drawn at 30, 60 and 144 frames a second by the sums the page draws it with (gait.mjs), and each planted ankle is followed across the ground.
 import test from 'node:test';
+import { browserModules } from '../browser-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { move, spawn, CFG, HZ, STEP_GRIP, GRIP, gripped, strode } from '../world.mjs';
@@ -167,10 +168,10 @@ test('cut poses disengage for ordinary movement, slides, jumps, bikes and climbi
 });
 
 test('the page is given the module, and the legs it draws are these', () => {
-  const view = readFileSync(new URL('../view.mjs', import.meta.url), 'utf8'), server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  const view = readFileSync(new URL('../view.mjs', import.meta.url), 'utf8');
   assert.match(view, /from '\.\/gait\.mjs'/);
   assert.match(view, /standOf\(rig, p, base, now, i,/);
-  assert.match(server, /'gait',/);
+  assert.ok(browserModules.includes('gait'));
 });
 
 test('step grip is off, and off the step is as it was; on, a sprint is as fast and stops about as short', (t) => {

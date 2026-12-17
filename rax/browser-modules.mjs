@@ -1,0 +1,123 @@
+// Browser code served by Rax. Adding a module here changes the page's
+// import map without changing the server process. Only the entries in
+// liveModules can also replace code in a running page.
+export const liveModules = [
+  'lens-water.mjs', 'laklok-marquee.mjs', 'hud-strips.mjs', 'chat-label.mjs',
+  'scheme-line.mjs', 'scheme-scroll.mjs', 'raxball-board.mjs', 'raxball-effects.mjs',
+  'release-notice.mjs',
+];
+
+export const browserModules = [
+  'pair',
+  'pair-number',
+  'nade-throw',
+  'pair-badge', 'guest-title', 'title-pad',
+  'guest-eye',
+  'reticle',
+  'pair-desk',
+  'pair-view',
+  'client', 'release-catalog', 'release-notice',
+  'view',
+  'departure',
+  'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
+  'pool-view',
+  'paint',
+  'bowl-stream', 'bowl-drop', 'bowl-cache',
+  'project',
+  'presentation',
+  'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',
+  'hop-preview',
+  'net', 'movement-channel',
+  'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'meteors', 'water-motion', 'lens-water', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'spray-flight', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+  'objects',
+  'object-language', 'goo',
+  'prompt',
+  'connection',
+  'account',
+  'agent',
+  'agent-flight',
+  'lattice',
+  'controller',
+  'freecam',
+  'hud', 'hud-strips',
+  'build-line',
+  'radial',
+  'touch', 'touch-art',
+  'gyro',
+  'immersive',
+  'sfx',
+  'water-sfx',
+  'mouse-sound', // 🖱️ the mouse heard (client.mjs)
+  'highlight',
+  'caller', // 📞 the speaker's picture and words, top left, while a line is said (view.mjs)
+  'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
+  'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
+  'death-reel', 'demo-camera', 'reel-format', 'reel-player',
+  'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
+  'kidlisp-wall', 'roz-wallpaper', 'radio-visualizer',
+  'screen-lod',
+  'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback', 'raxball-board',
+  'bank-stone', 'stone-plug', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',
+  'flower-lines', 'flower-score', 'flower-finish', 'flower-dome', 'flower-music',
+  'obby', 'obby-grip', 'obby-shapes', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs',
+  'bang-nade',
+  'balloons', 'balloon-props', 'stage-flag',
+  'weather',
+  'air',
+  'planet',
+  'lens-host', 'lens-host-gl', 'lens-grade', 'scene-canvas', // 🔭 the lens on the card: WebGPU, and WebGL 2 where there is none
+  'flyover', // 🛫 a drone's idle tour // 🔭 the lens on the card // 🌍 the small planet's sums (project.mjs, view.mjs, freecam.mjs)
+  'diagnostics-client',
+  'stalls',
+  'wire', // 📡 the wire, watched: each lane's numbers, for the ` panel and /wire
+  'profiler',
+  'resident',
+  'death-show',
+  'radio-field',
+  'smoke', // 🌫️ a puff as hot air in the wind, and how much shows through it
+  'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
+  'idle-sleep', // 🌙 the room under a still prompt holds its picture
+  'rounds', // 🔫 rounds in flight, flown on and fired at once
+  'gore', // 🩸 ragdolls, gibs, spurts and splats
+  'park',
+  'bop',
+  'footwork', 'spin', 'trick-hud',
+  'emotes', // 🙋 a body's emotes: which there are and how they hold the arms (match.mjs, view.mjs)
+  'spine', // 🫁 a body's trunk breathing and bending on its spine (view.mjs)
+  'wings', // 🦋 the butterfly-wing backpack: its flight, hits and drawing
+  'phones', // 🎧 the headphones: the loudness that throws a head, its cord and its drawing
+  'rax-mark', // 🟥🟩🟦 the rax mark, its X the axes (the invite's caption, view.mjs)
+  'gait', // 🦶 a body's rig and its feet, each kept where it is put down (view.mjs)
+  'schemes',
+  'elevator', 'basement',
+  'notepat-screen',
+  'kiosks-plan', // 🧩 which kiosks stand where
+  'panel', // 🖼️ world panels, and the pieces on them
+  'dock', // 🖥️ going in to a screen: its sums
+  'pieces/keypad',
+  'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker', 'pieces/oskie-scene',
+  'pieces/tower-dial',
+  'ac-piece', // 🧩 real AC disks on world panels
+  'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
+  'partitions', 'partition-chat', 'laklok-marquee', 'chat-label', 'chat-scroll', 'comment-voice', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
+  'dive', // 🤿 the cliff over deep water: its measurements and drawing
+  'solids',
+  'sky',
+  'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-print', 'menu-controls', 'pop',
+  'shadow',
+  'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
+  'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
+  'unifont', // 🔤 GNU Unifont's ASCII as pixels, for the $labels on things that come near (bin/unifont-font.mjs)
+  'orbits', // 🪐 the planets going round (view.mjs's sky)
+  'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'no-signal', 'device', 'drone-sfx', 'sound-sight', 'pad-colour', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
+  'skin', 'texture-keys', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
+  'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
+  'symbols', // ✳️ rax's own small marks (view.mjs draws them)
+  'real-place', // 🗺️ a real place's land, streets and buildings, drawn when a page asks for one (?place=; bin/osm-place.mjs)
+  'sights', // 🎯 a gun held by its own sights (view.mjs)
+  'profile', // 🖼️ a thing's flat picture, taken from its model (view.mjs)
+  'rumble', // 🫨 a controller's motors, on a hit, a death and your own shot (the Mac app plays the trigger motors)
+  'voice', 'vox-arp', 'vox-fetch', 'release-voice', 'ball-calls', // 🗣️ the spoken lines' player (voice.mjs; its clips are below)
+  'enemies', // 👹 enemies as records: their names, laws and KidLisp bodies (match.mjs steps them, view.mjs draws them)
+  'hud-strokes', 'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
+];

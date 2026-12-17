@@ -1,9 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pageBuild } from '../page-build.mjs';
+import { pageBuild, watchReleases } from '../page-build.mjs';
+import { liveModules } from '../browser-modules.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+
+test('release markers bypass the scan cache without broadcasting partial files or manual edits', {timeout:5000}, async t => {
+  const base = await mkdtemp(join(tmpdir(), 'rax-install-'));
+  const root = join(base,'rax'), site = join(base,'system/public');
+  await mkdir(root);
+  await mkdir(site, {recursive:true});
+  const assets = new Map([['/', ['index.html']], ['/manual.mjs',['manual.mjs']], ['/hud-strips.mjs',['hud-strips.mjs']]]);
+  for (const [name] of assets.values()) await writeFile(join(root,name),'before');
+  const read = pageBuild(root, assets, () => 0, liveModules);
+  const original = await read(), events = [];
+  const stop = watchReleases(root, () => events.push(read(true)));
+  t.after(async () => { stop(); await rm(base,{recursive:true,force:true}); });
+  await writeFile(join(root,'manual.mjs'), 'new manual');
+  const manual = await read(true);
+  assert.equal(manual.build, original.build);
+  assert.deepEqual(manual.live, original.live);
+  assert.notEqual(manual.stamps['manual.mjs'], original.stamps['manual.mjs']);
+  let before = manual;
+  for (const [dir, name] of [[root,'.served'],[site,'.commit-ref'],[root,'.served']]) {
+    await writeFile(join(root,'hud-strips.mjs'), name);
+    const tmp = join(dir,'new-marker');
+    await writeFile(tmp, 'ready');
+    await delay(110);
+    assert.equal(events.length, 0);
+    assert.equal(await read(), before);
+    await rename(tmp,join(dir,name));
+    for (let n = 0; !events.length && n < 60; n++) await delay(20);
+    assert.ok(events.length, name);
+    const after = await events.shift();
+    assert.equal(before.live.base, after.live.base);
+    assert.notEqual(before.build, after.build);
+    before = after;
+  }
+  stop();
+  await writeFile(join(root,'.served'),'closed');
+  await delay(120);
+  assert.equal(events.length,0);
+});
 
 test('identical installs and server restarts keep the page and module addresses', async t => {
   const root = await mkdtemp(join(tmpdir(), 'rax-page-'));
@@ -43,7 +83,7 @@ test('only supported visual edits leave the running page compatible', async t =>
   const assets = new Map([['/', ['index.html']], ['/view.mjs', ['view.mjs']], ['/lens-water.mjs', ['lens-water.mjs']]]);
   for (const [name] of assets.values()) await writeFile(join(root, name), 'old');
   let now = 0;
-  const read = pageBuild(root, assets, () => now);
+  const read = pageBuild(root, assets, () => now, liveModules);
   const before = await read();
   await writeFile(join(root, 'lens-water.mjs'), 'new water');
   now += 1100;
