@@ -9,14 +9,14 @@
 // one where its recording is (ask-audio.mjs). One file, written whole (a temp file renamed over it), so
 // a crash leaves the last good queue. (About 300 bytes an ask: ten thousand is some 3 MB, rewritten
 // on each change.)
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 export const STATUSES = Object.freeze(['open', 'claimed', 'done', 'failed', 'dropped']);
 const SETTLED = new Set(['done', 'failed', 'dropped']);
-const SOURCES = new Set(['chat', 'voice', 'api']);
+const SOURCES = new Set(['chat', 'voice', 'api', 'tiktok']);
 const MAX_OPEN = 200; // (open and claimed together: a flood is refused, not stored)
 const ID = /^[a-f0-9]{16}$/;
 const label = (s, n = 40) => typeof s === 'string' && s.trim() ? s.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : null;
@@ -38,12 +38,18 @@ export class AeselQueue {
   }
 
   // A new ask, or null when the words are empty or too many are waiting.
-  add({ task, from, source = 'chat', room = null }) {
+  add({ task, from, source = 'chat', room = null, commentId }) {
     task = label(task, 140);
     if (!task) return null;
-    if (this.list('waiting').length >= MAX_OPEN) return null;
+    // The same live event can return after a camera or room restart.
+    // Derive the ask ID without keeping the external comment ID on disk.
+    if (source === 'tiktok' && (typeof commentId !== 'string' || !/^\d{12,22}$/.test(commentId))) return null;
+    const id = source === 'tiktok'
+      ? createHash('sha256').update('tiktok:' + commentId).digest('hex').slice(0,16)
+      : randomBytes(8).toString('hex');
+    if (this.asks.has(id) || this.list('waiting').length >= MAX_OPEN) return null;
     const ask = {
-      id: randomBytes(8).toString('hex'), task, from: label(from, 16), source: SOURCES.has(source) ? source : 'chat',
+      id, task, from: label(from, 16), source: SOURCES.has(source) ? source : 'chat',
       ...(label(room, 32) && { room: label(room, 32) }), at: this.now(), status: 'open',
     };
     this.asks.set(ask.id, ask);

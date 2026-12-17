@@ -208,3 +208,20 @@ test('the queue is read and settled over HTTP with the keeper\'s token, never fr
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a TikTok comment stays deduplicated after a restart without storing the external ID', async t => {
+  const stateDir = await mkdtemp(join(tmpdir(), 'rax-tiktok-'));
+  t.after(() => rm(stateDir, {recursive:true, force:true}));
+  const data = {task:'add skates', source:'tiktok', from:'jeffrey'};
+  const first = new AeselQueue({stateDir});
+  assert.equal(first.add(data), null);
+  const event = {...data, commentId:'1234567891234567890'};
+  const ask = first.add(event);
+  assert.ok(ask);
+  await first.saved;
+  const next = new AeselQueue({stateDir});
+  assert.equal(next.add(event), null);
+  assert.ok(!JSON.stringify(next.list('all')).includes(event.commentId));
+  assert.ok(next.add({...event,commentId:'1234567891234567891'}));
+  await next.saved;
+});

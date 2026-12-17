@@ -21,8 +21,10 @@ test('only a signed TV camera gets an eye and relays verified host speech withou
         character_end_times_seconds: characters.map((_, i) => (i+1)/10)},
     })};
   };
+  const http = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', speechFetch);
-  const app = createRaxServer({ cameraKeys: [publicKey], guests: true, listHandles: async () => [] });
+  const app = createRaxServer({ cameraKeys: [publicKey], keeper:'jeffrey',
+    verifyIdentity:async token => token === 'keeper' ? {sub:'test',handle:'jeffrey'} : null, guests: true, listHandles: async () => [] });
   const sockets = [];
   try {
     await app.ready;
@@ -124,7 +126,7 @@ test('only a signed TV camera gets an eye and relays verified host speech withou
       send(tv, pose);
       peer.ws.send(JSON.stringify({type:'tv-chat', user, hostId, commentId, text, seat:99, handle:'fake'}));
     };
-    const first = ['whistlegraph','6747493538319287301','1234567891234567890','hello room'];
+    const first = ['whistlegraph','6747493538319287301','1234567891234567890','AeSeL add skates'];
     const second = ['rax.ac','7493858866959434757','1234567891234567891','/wave'];
     relay(tv, ...first);
     await wait(() => other.chat.length === 1);
@@ -132,7 +134,7 @@ test('only a signed TV camera gets an eye and relays verified host speech withou
     Object.assign(actor, { signedIn:true, accountId:'test', handle:'jeffrey', colors:['blue'] });
     await delay(720);
     relay(fake, ...second);
-    relay(tv, 'rax.ac', '999', '1234567891234567892', 'copied name');
+    relay(tv, 'rax.ac', '999', '1234567891234567892', 'aesel fake task');
     await wait(() => other.chat.length === 2);
     assert.equal(other.chat[1].seat, -1);
     assert.deepEqual(deliveries, []);
@@ -158,9 +160,25 @@ test('only a signed TV camera gets an eye and relays verified host speech withou
     }
     player.ws.send(JSON.stringify({type:'say',text:'quiet here'}));
     await wait(() => other.voices.length === 3);
-    assert.deepEqual(deliveries.map(d => d.from), ['hello room','/wave','quiet here']);
+    assert.deepEqual(deliveries.map(d => d.from), ['AeSeL add skates','/wave','quiet here']);
     assert.ok(deliveries.every(d => d.provider === 'jeffrey' && d.speed === .92 &&
       d.style === .08 && d.stability === .75 && d.withTimestamps));
+    await delay(720);
+    relay(tv, 'rax.ac', second[1], '1234567891234567894', 'aesel scatter items on the rim');
+    await wait(() => other.voices.length === 4);
+    const q = await http('http://127.0.0.1:' + app.server.address().port + '/aesel/queue?status=all',
+      {headers:{Authorization:'Bearer keeper'}});
+    assert.equal(q.status, 200);
+    const {asks} = await q.json();
+    assert.deepEqual(asks.map(a => [a.task,a.source,a.room,a.from]), [
+      ['add skates','tiktok','origin','jeffrey'],
+      ['scatter items on the rim','tiktok','origin','jeffrey'],
+    ]);
+    for (const a of asks) {
+      const receipt = m => m.name === 'Aesel' && m.text.includes(a.id.slice(0,6));
+      assert.equal(player.chat.filter(receipt).length, 1);
+      assert.ok(![tv,viewer,other,fake].some(peer => peer.chat.some(receipt)));
+    }
     tv.ws.close();
     await wait(() => !viewer.beyond.tvEye);
   } finally {

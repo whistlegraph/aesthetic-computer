@@ -250,7 +250,7 @@ export class AgentLane {
   // Use the socket's verified account, never a name or ID supplied in chat.
   // The receipt goes to that socket alone. No replay across reconnects.
   // heard: (ask) → when the queue has kept it (server.mjs grants a spoken one its recording).
-  mission(member, text, { source = 'chat', room = null, heard = () => {} } = {}) {
+  mission(member, text, { source = 'chat', room = null, commentId, heard = () => {} } = {}) {
     const lane = this.missions;
     if (!member.signedIn || !member.accountId || !this.keeps(member.handle)) return false;
     const match = /^aesel\s+(.+)$/i.exec(text);
@@ -259,8 +259,11 @@ export class AgentLane {
     const note = text => this.sendTab(ws, { type: 'said', seat: -1, name: 'Aesel', text });
     const live = lane && member.accountId === lane.sub;
     const task = match[1].trim();
+    // TikTok can submit tasks, but cannot control the worker.
+    const remote = source === 'tiktok';
     const waiting = () => this.queue ? ` · ${this.queue.list('open').length} waiting` : '';
     if (/^(?:codex )?login(?:\s|$)/i.test(task)) {
+      if (remote) return false;
       if (!/^(?:codex )?login$/i.test(task)) note('Enter the code at auth.openai.com/codex/device');
       else if (!live || !lane.codex) note('Codex worker offline');
       else if (source !== 'chat') note('Type aesel login to sign in');
@@ -272,7 +275,8 @@ export class AgentLane {
       }
       return true;
     }
-    if (/^(pause|resume)$/i.test(task) && (!live || lane.runner)) {
+    if (/^(pause|resume)$/i.test(task) && (remote || !live || lane.runner)) {
+      if (remote) return false;
       if (!live) note('Loop off'+waiting());
       else void lane.runner.receive({type:task.toLowerCase()}).then(() => {
         if (this.missions === lane) note((lane.runner.paused ? 'Paused' : 'Listening')+waiting());
@@ -281,6 +285,7 @@ export class AgentLane {
     }
     const retry = /^retry(?:\s+([a-f0-9]{6}|[a-f0-9]{16}))?$/i.exec(task);
     if (retry) {
+      if (remote) return false;
       const id = retry[1]?.toLowerCase();
       if (!id || source !== 'chat') note('Type aesel retry and the six-character ask ID');
       else if (!live || !lane.runner) note('Worker offline');
@@ -289,6 +294,7 @@ export class AgentLane {
       return true;
     }
     if (/^(?:status|deploy|skip)(?:\s+[a-f0-9]{6,40})?$/i.test(task)) {
+      if (remote) return false;
       const ask = live && lane.runner?.current();
       this.syncBoard(member);
       const state = ask ? ask.id.slice(0,6) + ' ' + ask.run.phase : live ? 'Listening' : 'Loop off';
@@ -298,12 +304,13 @@ export class AgentLane {
       return true;
     }
     if (/^stop$/i.test(task)) {
+      if (remote) return false;
       if (!live) note('Loop off' + waiting());
       else { note('Stopped listening'); this.end(lane, 'Stopped in Rax'); }
       return true;
     }
     // 🎫 Kept first, then handed over: a line said while Aesel is away waits in the queue.
-    const ask = this.queue?.add({ task, from: member.handle, source, room });
+    const ask = this.queue?.add({ task, from: member.handle, source, room, commentId });
     if (this.queue && !ask) { note('Could not save this ask'); return true; }
     if (ask) heard(ask);
     if (!live) {

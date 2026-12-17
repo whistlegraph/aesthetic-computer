@@ -1984,7 +1984,7 @@ export function createRaxServer({
     }
     ws.send(JSON.stringify(data));
   };
-  // A relayed line enters here, after all command, mic and agent handling.
+  // Broadcast speech independently of the private Aesel receipt.
   // Derive the identity and mouth exclusively from the current player.
   function sayInRoom(room, member, text, source) {
     const who = room.public(member);
@@ -2941,7 +2941,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           if (room.tvEye?.ws !== ws || !room.sessions.has(ws)) return;
           if (host && room.tvEye.platforms.includes('tiktok')) {
             const speaker = [...room.sessions.values()].find(r => r.seat >= 0 && keepsSeat(r));
-            if (speaker) return sayInRoom(room, speaker, clean(text), 'tiktok-host');
+            if (speaker) {
+              // The host's line stays in public chat and voice. The queue
+              // receipt goes only to the signed-in keeper's game socket.
+              sayInRoom(room, speaker, clean(text), 'tiktok-host');
+              agentLane.mission(speaker, text, { source: 'tiktok', room: key, commentId: data.commentId });
+              return;
+            }
           }
           const message = { type: 'said', seat: -1, source: 'tiktok', name: 'TikTok @' + clean(user), text: clean(text) };
           for (const client of room.clients.keys()) send(client, message);

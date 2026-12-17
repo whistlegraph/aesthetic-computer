@@ -265,3 +265,19 @@ test('the radio inset fits each value, palette, check count and remaining queue'
     paint({...g,queue,force:true});
   }
 });
+
+test('only keeper TikTok tasks reach the runner and worker controls stay local', async t => {
+  const {worker,queue,keeper,guest,lane} = await setup(t);
+  const opts = {source:'tiktok',room:'origin',commentId:'1234567891234567890'};
+  assert.equal(lane.mission(guest,'aesel add skates',opts),false);
+  for (const cmd of ['pause','resume','stop','login','codex login','retry abcdef','deploy','skip','status'])
+    assert.equal(lane.mission(keeper,'aesel '+cmd,opts),false);
+  assert.equal(queue.list('all').length,0);
+  assert.ok(lane.mission(keeper,'aesel add skates',opts));
+  await lane.missions.runner.pending;
+  const [ask] = queue.list('all');
+  assert.equal(ask.task,'add skates');
+  assert.equal(ask.source,'tiktok');
+  assert.equal(worker.all('lane:job').length,1);
+  assert.equal(worker.last('lane:job').id,ask.id);
+});
