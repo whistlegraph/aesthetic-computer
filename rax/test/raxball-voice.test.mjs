@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ballCalls, ballHarmony } from '../ball-calls.mjs';
+import { ballBuffer, ballCalls, ballHarmony } from '../ball-calls.mjs';
 import { raxballVoice } from '../raxball-voice.mjs';
 
 test('only fixed calls and actual winners render, once across concurrent listeners', async () => {
@@ -92,4 +92,70 @@ test('the low triad follows the words and keeps their last 50 milliseconds intac
       assert.deepEqual(samples.subarray(end-1200,end), original.subarray(end-1200,end));
     });
   }
+});
+
+test('AesthetiVox sings bright short vowels and preserves attacks, endings and the original on worker failure', async () => {
+  const rate = 24000, starts = [0, .25];
+  const source = Float32Array.from({length: 12000}, (_, i) => {
+    const t = i / rate;
+    // Bright harmonics obscure the voiced part until filtered for detection.
+    return .032 * Math.sin(2*Math.PI*180*t) + .04 * Math.sin(2*Math.PI*4100*t);
+  });
+  const original = { Worker: globalThis.Worker, OfflineAudioContext: globalThis.OfflineAudioContext };
+  const pitches = [];
+  let fail = false;
+  globalThis.OfflineAudioContext = class {
+    createBuffer() {
+      const pcm = new Float32Array(source.length);
+      return { copyToChannel: take => pcm.set(take), getChannelData: () => pcm };
+    }
+    async decodeAudioData() {
+      const pcm = source.slice();
+      return { getChannelData: () => pcm };
+    }
+  };
+  globalThis.Worker = class {
+    constructor(url) { assert.ok(url.pathname.endsWith('/aesthetivox-worker.mjs')); }
+    postMessage({midi,id}) {
+      pitches.push(midi);
+      this.onmessage({data: fail && id === 1 ? {error:'no note'} : {samples:new Float32Array(6000).fill(.04)}});
+    }
+    terminate() {}
+  };
+  try {
+    let decoded;
+    const play = async () => (await ballBuffer('win-nofo', {mp3:'MQ==',starts},
+      new AbortController().signal, audio => { decoded = audio.getChannelData(0); })).getChannelData(0);
+    const sung = await play();
+    assert.deepEqual(pitches, [57,54]);
+    assert.deepEqual(decoded, source);
+    for (const i of [0,6000]) {
+      assert.deepEqual(sung.slice(i,i+240), source.slice(i,i+240));
+      assert.notDeepEqual(sung.slice(i+240,i+4800), source.slice(i+240,i+4800));
+      assert.deepEqual(sung.slice(i+4800,i+6000), source.slice(i+4800,i+6000));
+    }
+    fail = true;
+    const expected = source.slice();
+    ballHarmony('win-nofo', expected, starts, rate);
+    assert.deepEqual(await play(), expected);
+  } finally {
+    for (const [key,value] of Object.entries(original)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  }
+});
+
+test('a stalled client finishes a started countdown when game packets arrive together', () => {
+  const {send, finish, heard} = match();
+  send({phase:'countdown',cue:'open'}, 0);
+  send({phase:'pop',cue:'pop'}, 180);
+  finish();
+  send({phase:'drop',cue:'net'}, 4800);
+  send({phase:'scored',cue:'goal',winnerCall:'win-nofo'}, 4900);
+  for (const t of [5800,6800,7800,9300]) {
+    finish();
+    send({phase:'ready'}, t);
+  }
+  assert.deepEqual(heard, ['ready','set','go','goal','win-nofo','reset']);
 });

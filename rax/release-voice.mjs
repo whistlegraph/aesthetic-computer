@@ -48,7 +48,14 @@ function replaceVowel(vowel, samples) {
   }
 }
 
-async function sing(pcm, starts, signal) {
+// For short, bright calls, find the vowel on a low-passed copy. Feed the
+// original samples to the singer so it keeps the speaker's timbre.
+function callVowel(word) {
+  let low = 0;
+  return vowelSpan(word.map(x => low += .16 * (x - low)));
+}
+
+async function sing(pcm, starts, signal, melody) {
   const worker = new Worker(new URL('./aesthetivox-worker.mjs', import.meta.url), { type: 'module' });
   try {
     for (let i = 0; i < starts.length; i++) {
@@ -56,12 +63,13 @@ async function sing(pcm, starts, signal) {
       const start = Math.round(starts[i] * rate);
       const end = Math.round((starts[i+1] ?? pcm.length / rate) * rate);
       const word = pcm.subarray(start, end);
-      const span = vowelSpan(word);
+      const span = melody ? callVowel(word) : vowelSpan(word);
       if (!span) continue;
       const vowel = word.subarray(...span);
-      const midi = i === starts.length - 1 ? notes[0] : notes[i % notes.length];
+      const midi = melody ? melody[Math.min(i, melody.length - 1)]
+        : i === starts.length - 1 ? notes[0] : notes[i % notes.length];
       const samples = await new Promise((resolve, reject) => {
-        worker.onmessage = ({ data }) => resolve(data.samples);
+        worker.onmessage = ({ data }) => data.error && melody ? reject(Error(data.error)) : resolve(data.samples);
         worker.onerror = event => { event.preventDefault(); reject(event); };
         signal.onabort = reject;
         worker.postMessage({ id:i, key:String(i), pcm:vowel.slice(), midi, milliseconds:250 });
@@ -82,14 +90,34 @@ async function recording(build, text, signal) {
   return voiceBuffer(clip, signal);
 }
 
-export async function voiceBuffer(clip, signal, arrange = sing) {
+export async function voiceBuffer(clip, signal, { melody, fallback, onDecoded } = {}) {
   const bytes = clip.mp3 ? Uint8Array.from(atob(clip.mp3), c => c.charCodeAt(0)).buffer
     : await (await fetch(clip.audio, { signal })).arrayBuffer();
   const context = new OfflineAudioContext(1, 1, rate);
   const audio = await context.decodeAudioData(bytes);
   const pcm = audio.getChannelData(0);
-  try { await arrange(pcm, clip.starts, signal, rate); }
-  catch { /* The remainder of the recording is already in place. */ }
+  // Commit a game call as one take. A failed worker on the second word
+  // must not put the fallback harmony over an already sung first word.
+  const take = fallback || onDecoded ? pcm.slice() : pcm;
+  // Allow a deadline-bound caller to use the decoded speech immediately.
+  // Never write to a buffer already handed to the audio graph.
+  if (onDecoded) onDecoded(level(audio));
+  try {
+    await sing(take, clip.starts, signal, melody);
+  } catch {
+    if (fallback) {
+      take.set(pcm);
+      fallback(take, clip.starts, rate);
+    }
+  }
+  if (take === pcm) return level(audio);
+  const sung = context.createBuffer(1, take.length, rate);
+  sung.copyToChannel(take, 0);
+  return level(sung);
+}
+
+function level(audio) {
+  const pcm = audio.getChannelData(0);
   const rms = Math.sqrt(energy(pcm) / pcm.length);
   if (rms > .08) {
     const gain = .08 / rms;

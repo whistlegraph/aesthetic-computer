@@ -4,10 +4,11 @@ import { HZ, SCHEME_LEAD } from './world.mjs';
 
 // A low D major triad stretched over the serve, then down to the root.
 const notes = { ready: [50], set: [54], go: [57], goal: [62], reset: [50] };
-// One quiet harmony per word, even for short calls without a sustained
-// vowel. Keep the original speech and fade back to it before each ending.
+const melodyFor = key => notes[key] || [57, 54];
+
+// Keep the quieter local harmony for browsers without the WASM singer.
 export function ballHarmony(key, pcm, starts, rate) {
-  const melody = notes[key] || [57, 54];
+  const melody = melodyFor(key);
   starts.forEach((start, i) => {
     const word = pcm.subarray(Math.round(start * rate), Math.round((starts[i+1] ?? pcm.length / rate) * rate));
     const note = voxArp(word.slice(), rate, melody[Math.min(i, melody.length - 1)]);
@@ -19,6 +20,13 @@ export function ballHarmony(key, pcm, starts, rate) {
   });
 }
 
+export function ballBuffer(key, data, signal, onDecoded) {
+  return voiceBuffer(data, signal, {
+    melody: melodyFor(key), onDecoded,
+    fallback: (pcm, starts, rate) => ballHarmony(key, pcm, starts, rate),
+  });
+}
+
 const clips = new Map();
 function load(key) {
   if (!clips.has(key)) {
@@ -26,10 +34,12 @@ function load(key) {
     const clip = {};
     clips.set(key, clip);
     if (clips.size > 64) clips.delete(clips.keys().next().value);
+    // A slow singer should not cost us a call. Keep the decoded take
+    // available until the sung one is ready, then retain only that one.
     fetch(new URL('./raxball-voice/' + key, import.meta.url), { signal })
       .then(res => res.ok ? res.json() : Promise.reject())
-      .then(data => voiceBuffer(data, signal, (pcm, starts, _, rate) => ballHarmony(key, pcm, starts, rate)))
-      .then(buffer => { clip.buffer = buffer; })
+      .then(data => ballBuffer(key, data, signal, buffer => { clip.decoded = buffer; }))
+      .then(buffer => { clip.buffer = buffer; delete clip.decoded; })
       .catch(() => { clip.failed = true; clips.delete(key); });
   }
   return clips.get(key);
@@ -38,27 +48,35 @@ function load(key) {
 // Feed only the clock's accepted ball packets. Cues are one tick long.
 // Let every take finish, even if a fast goal arrives while Go is playing.
 export function ballCalls(sfx, prepare = load) {
-  let phase, playing, queue = [];
+  let phase, playing, counting = false, queue = [];
   function add(key, at, life) {
-    queue.push({ clip: prepare(key), at, until: at + life });
+    queue.push({ key, clip: prepare(key), at, until: at + life });
   }
   return (panels, now, busy) => {
     if (!panels) {
+      counting = false;
       phase = null;
       queue.length = 0;
       return;
     }
     if (!phase) for (const key of Object.keys(notes)) prepare(key);
     if (panels.cue === 'open') {
+      counting = false;
       const half = SCHEME_LEAD * 500 / HZ;
       queue.length = 0;
       add('ready', now, half);
       add('set', now + half, half);
     } else if (panels.cue === 'pop') {
-      queue.length = 0;
-      add('go', now, 1800);
+      // A stalled tab can receive open and pop in the same task. If
+      // Ready actually played, finish the count in order. Otherwise
+      // skip the missed countdown (e.g. the player only just unmuted).
+      if (counting && queue[0]?.key === 'set') {
+        queue[0].at = now;
+        queue[0].until = now + 6000;
+      } else queue.length = 0;
+      add('go', now, counting ? 8000 : 1800);
     } else if (panels.cue === 'net') {
-      add('goal', now, 3000);
+      add('goal', now, counting ? 10000 : 3000);
       if (panels.winnerCall) prepare(panels.winnerCall);
     } else if (panels.cue === 'goal' && panels.winnerCall) {
       add(panels.winnerCall, now, 10000);
@@ -69,9 +87,14 @@ export function ballCalls(sfx, prepare = load) {
     while (queue.length && (queue[0].until <= now || queue[0].clip.failed)) queue.shift();
     if (!queue.length || busy || playing?.time() >= 0) return;
     if (!sfx.audio && sfx.audible()) void sfx.wake();
-    const { clip, at } = queue[0];
-    if (at > now || !clip.buffer || !sfx.ready || !sfx.limiter || !sfx.masterVolume.gain.value) return;
-    playing = sfx.speech(clip.buffer, null, { spatial: false });
-    if (playing) queue.shift();
+    const { key, clip, at } = queue[0];
+    // Allow a new name a little longer than the time-critical cues.
+    const buffer = clip.buffer || ((notes[key] || now - at >= 1500) && clip.decoded);
+    if (at > now || !buffer || !sfx.ready || !sfx.limiter || !sfx.masterVolume.gain.value) return;
+    playing = sfx.speech(buffer, null, { spatial: false });
+    if (playing) {
+      counting = key === 'ready' || key === 'set' || key === 'go';
+      queue.shift();
+    }
   };
 }
