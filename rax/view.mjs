@@ -4261,7 +4261,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     touch = null,
     touchButtons = [],
     showMouseLookShortcut = false, mouseLookHovered = false,
-    input = 'keys', trickConfirmed = null,
+    input = 'keys', trickConfirmed = null, gibShop = null,
     pointerSource = 'mouse', handlePoint = null, shareReticle = null,
     devLog = [],
     below60Ms = 0, stallNote = '', physicsDebug = null, debugRate = null,
@@ -5403,10 +5403,26 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Dissolve the last ocean frame into the submerged concourse.
     const depth = seat >= 0 && !xr && !replaying && !camera && me?.midlife;
     if ((depth && !seaMix) || (seaMix && !returning && !me.drowned)) {
+      // The software ocean tint belongs to the previous frame.
+      if (canvas.style.filter) canvas.style.filter = '';
       projector.frame();
       host.resident?.begin();
       const swimmer = pull ? pullPose(depth,seaTime+pullSeconds) : depth;
       drawMidlife(projector, swimmer || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches, me, gib.frame);
+      // Midlife presents before the ordinary HUD. Use this camera's logical
+      // pixels, even when its world is supersampled or shares the TV.
+      const shop = gibShop?.show(depth?.phase === 'hall' && W>1 && H>1 ? gib.frame : null, {
+        W, H, pixelScale, pointerBox,
+        safeX:Math.min(Math.floor(W/5),Math.max(hud.safeX,nameInset)),
+        safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY,footInset)),
+        input:freeCursor && pointerSource === 'mouse' ? 'keys' : input, tvMode, consoleMode, padLayout,
+      });
+      if (shop?.mesh.length) projector.overlay(shop.mesh, W, H);
+      if (canvas.raxStats) {
+        canvas.raxStats.grid = {width:W, height:H};
+        canvas.raxStats.hudRegions = stats || inspectHud ? (shop ? [shop.region] : []) : undefined;
+        canvas.raxStats.tvMode = tvMode;
+      }
       if (lensNow) Object.assign(lensNow, {
         sx:projector.sx, sy:projector.sy, water:0, dof:0, blur:null,
         flow:0, spray:null, crossing:depth ? 0 : seaMix,

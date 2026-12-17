@@ -63,66 +63,29 @@
   /* The world draws its own pointers. The Mac app sets AC's pointer on every element, as important: its rule is put in after this page's own, so this one is the more exact of the two (:root) and says none, as important. */
   html:root, html:root body, html:root body * { cursor: none !important; }
   canvas { display: block; width: 100%; height: 100%; outline: none; image-rendering: pixelated; touch-action: none; cursor: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  @font-face { font-family:GibPixel; src:url('./aesel/pixel.woff') format('woff'); font-display:swap }
-  #gib-offer, #gib-shop {
-    font:16px/1.35 ui-monospace,Menlo,monospace; color:#ebfff9;
-    border:2px solid #a8f4df; box-shadow:0 4px 0 #031626; background:#062336;
+  /* Midlife paints the shop in each camera. Native controls supply accessible
+     actions at the same coordinates and the original print preview. */
+  #gib-offer, #gib-shop, #gib-shop :is(button,a,.qr) {
+    position:absolute; box-sizing:border-box; padding:0; margin:0; border:0;
+    color:transparent; font-size:1px; background:transparent; touch-action:manipulation;
   }
-  #gib-offer {
-    position:fixed; z-index:5; left:calc(var(--rax-pane-left,0px) + var(--rax-pane-width,100%)/2);
-    top:calc(var(--rax-pane-top,0px) + var(--rax-pane-height,100%) - max(22px,6vh) - env(safe-area-inset-bottom));
-    transform:translate(-50%,-65%); font:bold 19px GibPixel,monospace; white-space:nowrap;
-    min-height:44px; padding:6px 15px; touch-action:manipulation;
-  }
-  #gib-offer kbd { color:#062336; background:#a8f4df; font:inherit; padding:0 5px; margin-right:4px }
-  #gib-shop { width:min(800px,94vw); height:fit-content; max-height:94dvh; padding:0; box-sizing:border-box; touch-action:pan-y; }
-  #gib-shop[open] { display:grid; grid-template-columns:1.18fr 1fr; align-items:center; overflow:auto; }
-  #gib-shop::backdrop { background:#031928c9; }
+  #gib-offer, #gib-shop { position:fixed; z-index:5; max-width:none; max-height:none; overflow:hidden; }
+  #gib-ink { position:fixed; z-index:4; pointer-events:none; }
+  #gib-ink[hidden] { display:none; }
+  #gib-shop::backdrop { background:transparent; }
   #gib-shop [hidden] { display:none !important; }
-  html:root body #gib-shop, html:root body #gib-shop * { cursor:auto !important; }
-  html:root body #gib-shop :is(button,a,button *), html:root body #gib-offer, html:root body #gib-offer * { cursor:pointer !important; }
-  #gib-shop button, #gib-shop a { font:inherit; border:0; background:transparent; color:inherit; padding:0; touch-action:manipulation; }
-  #gib-shop .proof, #gib-shop .qr {
-    grid-area:1/1; width:100%; max-width:74dvh; aspect-ratio:1; height:auto; justify-self:center;
-    background:radial-gradient(#caf8da,#60bdd0); position:relative; overflow:hidden;
-  }
-  #gib-shop .qr { width:86%; max-width:68dvh; background:white; }
+  html:root body #gib-shop { cursor:auto !important; }
+  html:root body #gib-shop :is(button,a,button *), html:root body #gib-offer { cursor:pointer !important; }
+  #gib-shop .proof { display:grid; place-items:center; container-type:size; width:0; height:0; background:radial-gradient(#caf8da,#60bdd0); overflow:hidden; }
+  #gib-shop .garment { position:relative; width:min(100cqw,100cqh); aspect-ratio:1; }
+  #gib-shop .zoom .garment { width:100%; height:100%; }
   #gib-shop svg { width:100%; height:100%; display:block; }
   #gib-shop .frame { position:absolute; }
   #gib-shop .zoom svg { visibility:hidden; }
   #gib-shop .zoom .frame { inset:0 !important; width:100% !important; height:100% !important; object-fit:contain; background:#031523; }
-  #gib-shop section { padding:clamp(16px,3vw,32px); grid-area:1/2; }
-  #gib-shop h1 { font:normal clamp(32px,5vw,56px)/1 GibPixel,monospace; margin:0; color:#a8f4df; }
-  #gib-shop p { margin:10px 0 16px; }
-  #gib-shop .close { position:absolute; top:4px; right:4px; width:40px; height:40px; font:30px/1 monospace; z-index:2; background:#062336; }
-  #gib-shop .sizes { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
-  #gib-shop .sizes button { min-width:0; min-height:42px; padding:0 2px; border:1px solid #7cb7c9; }
-  #gib-shop .terms, #gib-shop .message { font-size:13px; color:#b1d9e0; margin:16px 0; }
-  #gib-shop .pad-guide { font-size:12px; color:#a8f4df; margin:0 0 8px; }
-  #gib-shop .message { margin:10px 0 0; color:#ffe7a1; }
-  #gib-shop .message:empty { display:none; }
-  #gib-shop .buy, #gib-shop .pay { display:block; width:100%; line-height:46px; background:#ffdf90; color:#062336; font-weight:bold; text-align:center; text-decoration:none; }
-  #gib-shop button:disabled { color:#cee4e6; background:#235064; }
-  #gib-shop button:hover:not(:disabled,.proof) { outline:2px solid #a8f4df; outline-offset:-2px; }
-  #gib-shop .sizes [aria-pressed=true], #gib-shop a:hover, #gib-offer:hover { background:#a8f4df; color:#062336; }
-  #gib-shop :focus-visible, #gib-offer:focus-visible { outline:2px solid #ffdf90; outline-offset:1px; }
-  #gib-shop .proof:focus-visible { outline-offset:-3px; }
-  @media (max-width:610px) and (orientation:portrait) {
-    #gib-shop[open] { width:min(94vw,410px); grid-template-columns:1fr; }
-    #gib-shop .proof, #gib-shop .qr { max-width:min(100%,40dvh); }
-    #gib-shop section { grid-area:2/1; padding:14px 18px 18px; }
-    #gib-shop h1 { font-size:32px; }
-    #gib-shop p, #gib-shop .terms { margin:9px 0; }
-    #gib-shop .sizes button { min-height:38px; }
-  }
-  @media (max-height:500px) and (orientation:landscape), (min-width:611px) and (max-width:730px) {
-    #gib-shop[open] { grid-template-columns:1fr 1.1fr; font-size:13px; }
-    #gib-shop .proof, #gib-shop .qr { max-width:82dvh; }
-    #gib-shop section { padding:10px 14px; }
-    #gib-shop h1 { font-size:28px; }
-    #gib-shop p, #gib-shop .terms { margin:8px 0; font-size:12px; }
-    #gib-shop .sizes button { min-width:0; min-height:32px; padding:0 2px; }
-    #gib-shop .buy, #gib-shop .pay { line-height:36px; }
+  #gib-shop :focus-visible, #gib-offer:focus-visible { outline:var(--gib-dot) solid #ffdf90; outline-offset:0; }
+  @media (hover:hover) {
+    #gib-shop :is(button:not(:disabled),a):hover, #gib-offer:hover { outline:var(--gib-dot) solid white; outline-offset:0; }
   }
   canvas[data-rax-display] { position: absolute; inset: 0; pointer-events: none; }
   html.rax-camera-one #game { position: relative; }

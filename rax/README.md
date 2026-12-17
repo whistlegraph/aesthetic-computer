@@ -29,13 +29,19 @@ A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl
 Clearing the bowl’s outer rail speeds up your heartbeat. In first person the edges pulse red as you sink, flash once at flatline, then pulse cyan as you drop back in. Turn on Reduce Motion on your device to keep the sound without the pulses or flash.
 
 **Gib T** captures your last ocean view before Midlife, including the HUD.
-Swim through the ring and press F, controller X or tap Gib T. The frame stays
-on your device until checkout. The signed Stripe completion at `/api/mug`
-sends the paid shirt to Printful. Unpaid files expire after five days and
-paid files after 30 days. Rax and Lith share `RAX_GIB_T_SECRET` or derive a
-key from `RAX_BUILDER_TOKEN`. Run `node --test system/tests/gib-t.test.mjs`
-and `node rax/test/gib-t-browser.mjs` from the repository root to check
-checkout and gameplay without placing an order.
+Swim through the ring and tap **Buy Gib T**, press F or use controller X.
+The preview follows the game's pixel density and stays in your pane during
+split-screen play. Choose a size and select **Checkout** to upload the frame.
+On TV or with a controller, scan the QR code on your phone to pay.
+
+The signed Stripe completion at `/api/mug` sends the paid shirt to Printful.
+Unpaid files expire after five days and paid files after 30 days. Rax and
+Lith share `RAX_GIB_T_SECRET` or derive a key from `RAX_BUILDER_TOKEN`.
+
+Run `node --test rax/test/gib-t.test.mjs system/tests/gib-t.test.mjs` and
+`node rax/test/gib-t-browser.mjs` from the repository root to check layout,
+checkout and gameplay without placing an order. On a WebGPU machine, run
+`GIB_T_FF1=1 node rax/test/gib-t-browser.mjs` for TV and split-screen play.
 
 Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs` to publish a revision under the original KidLisp code as a child. The bowl keeps the original tag and renders the checked-in shape.
 

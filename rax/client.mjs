@@ -221,7 +221,8 @@ function tendPagePointer(painting = false, watching = false) {
   // A spectator on glass taps anywhere. Only draw an actual mouse or
   // trackpad pointer there, including before the first touch.
   const centered = watching && !mouse && !COARSE && pointerSource !== 'touch';
-  const on = !player?.midlife && !painting && sheetOpen && !locked() && !document.hidden && (mouse || centered) && !badge;
+  const swimming = player?.midlife && (player.midlife.phase !== 'hall' || gibShop.open);
+  const on = !swimming && !painting && sheetOpen && !locked() && !document.hidden && (mouse || centered) && !badge;
   const cursor = badge ? 'pointer' : on || painting ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
   if (on === pagePointerOn && centered === pointerCentered) return;
@@ -7249,7 +7250,7 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = false; // The rim sprints. L3 dashes.
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
-  if (gibShop.pad(gamepad)) gamepad = neutralPad();
+  if (gibShop.pad(gamepad)) gamepad = {...neutralPad(),density:gamepad.density};
   // The guest title owns the pad before world input, including held triggers.
   const titlePad = titleControls() && !xr && !film;
   const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
@@ -9396,10 +9397,12 @@ function step(now, xr) {
     guestLabels[watching ? 'watch' : scene.guestLogin]) || playLabel;
   if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
   tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror, watching);
+  const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !scene.bare && !scene.mirrored &&
+    !typing() && !dock && !radial.open && !deckOut() && !signal.shown && !scene.camera && !scene.replaying &&
+    !document.documentElement.classList.contains('rax-second-alone');
+  if (shopping) scene.gibShop = gibShop;
+  else gibShop.show(null);
   view.render(scene);
-  const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !down && sheetOpen &&
-    !typing() && !dock && !radial.open && !deckOut() && !xr && !scene.camera && !scene.replaying;
-  gibShop.show(shopping ? view.gib.frame : null, controlMode());
   if (bootCover && ((connected && snapshot) || signal.shown)) {
     bootCover = false;
     requestAnimationFrame(()=>document.documentElement.classList.add('rax-ready'));

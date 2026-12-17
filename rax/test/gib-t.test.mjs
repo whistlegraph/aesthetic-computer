@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { gibT } from '../gib-t-product.mjs';
+import { gibGrid, gibHud } from '../midlife-view.mjs';
+import { qrcode, ErrorCorrectLevel } from '../qr.mjs';
+
+const sizes = Object.keys(gibT.variants);
+const item = {price:'$'+gibT.cents/100,sizes,size:'5XL',open:true,input:'pad',tv:true};
+const cells = qrcode('https://aesthetic.computer/api/gib-t/pay/'+'f'.repeat(40)+'/5XL',
+  {errorCorrectLevel:ErrorCorrectLevel.M}).modules;
+const inside = (b,outer) => b.x>=outer.x && b.y>=outer.y &&
+  b.x+b.w<=outer.x+outer.w && b.y+b.h<=outer.y+outer.h;
+const overlap = (a,b) => a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h;
+
+test('Gib T fits the camera safe area with separate targets at each density',()=>{
+  for (const [W,H,pixelScale,inset] of [
+    [640,360,3,13], [320,360,3,9], [320,180,3,9], [240,135,2,8], // TV and split
+    [195,422,2,10], [130,282,3,6], [98,211,4,6], [422,195,2,10], // phone
+    [960,540,2,4], [480,300,2,4], [260,160,2,4], [160,100,3,4], [60,38,8,4],
+  ]) for (const input of ['pad','touch','keys']) for (const state of [
+    {open:false}, {message:'Checkout unavailable. Try again.'}, {cells,pay:input!=='pad'},
+  ]) {
+    const layout = {W,H,pixelScale,safeX:inset,safeY:inset};
+    const grid = gibGrid(layout,state.open!==false,!!state.cells);
+    const {targets,region,mesh,unit} = gibHud(grid,{...item,...state,input,tv:input==='pad'});
+    const {safeX:x,safeY:y} = grid;
+    const id = [W,H,input,region.id].join('/');
+    assert.ok(inside(region,{x,y,w:grid.W-2*x,h:grid.H-2*y}),id);
+    const boxes = Object.values(targets).flat();
+    for (const [i,box] of boxes.entries()) {
+      assert.ok(box.w>0 && box.h>0 && inside(box,region),id);
+      assert.ok(Object.values(box).every(Number.isInteger),id);
+      assert.ok(!boxes.slice(0,i).some(other=>overlap(box,other)),id);
+    }
+    if (state.cells) {
+      assert.equal(targets.qr.w,targets.qr.h);
+      assert.equal(targets.qr.w%(cells.length+8),0,'whole modules with a four module quiet zone');
+      assert.equal(!!targets.action,state.pay);
+    } else if (state.open!==false) assert.equal(targets.sizes.length,sizes.length);
+    // Project the actual text, badges and panel vertices back to the HUD.
+    for (let i=0;i<mesh.length;i+=6) {
+      const px = grid.W/2-mesh[i], py = grid.H/2-mesh[i+1];
+      if (px<region.x || px>region.x+region.w || py<region.y || py>region.y+region.h+2*unit)
+        assert.fail(id+' clipped at '+px+','+py);
+    }
+  }
+});
+
+test('TV enlarges the offer and keeps the FF1 grid at HD and 4K',()=>{
+  for (const pixelScale of [3,6]) {
+    const layout = {W:640,H:360,safeX:13,safeY:13,pixelScale};
+    assert.equal(gibGrid(layout,true,false),layout);
+    const button = options => gibHud(layout,{...item,open:false,...options}).targets.offer;
+    assert.equal(button({}).h,2*button({input:'keys',tv:false}).h);
+    assert.equal(button({}).x+button({}).w/2,layout.W/2);
+  }
+});

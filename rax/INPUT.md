@@ -326,10 +326,13 @@ Space or A rises. C, Shift, Left Ctrl or B dives. On touch, hold to swim and
 drag to steer. Swim forward through the ring within four seconds or you
 respawn. Inside, you can float until you swim back out through the same ring.
 
-Tap **Gib T**, press F or E, or use controller X to preview your death frame
-on a shirt. Tap the picture to enlarge it. On a controller, choose a size
-with D-pad left or right, then press A for a checkout QR code. B or Escape
-returns to swimming. Only Checkout uploads the frame.
+Inside the ring, tap **Buy Gib T**, press F or E, or use controller X to
+preview your death frame on a shirt. Tap the picture or press X again to
+enlarge it. Tap a size, use the arrow keys, or press D-pad left or right.
+On a controller, A selects M if you haven't picked a size. Once you've
+picked one, press A or choose **Checkout** to upload the frame. On TV or
+with a controller, scan the QR code on a phone to pay. B or Escape backs
+out of the enlarged view or returns to swimming.
 
 | Input | Edge | Body on foot |
 | --- | --- | --- |
