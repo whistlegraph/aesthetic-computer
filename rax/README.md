@@ -27,7 +27,7 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
-**Obby.** Press F at the butterfly stone by the north mirror. Each landing draws one stroke and plays the matching [sung syllable and note from *butterfly cosplayer pop!*](sounds/CREDITS.md) through the moving platform. Hit the center for full volume. The rim plays at 28%. The speaker cone and the air around it move with the voice. Reduce Motion keeps the sound and steady lights. After 30 seconds with nobody standing on a stone, the spiral folds away.
+**Obby.** Press F at the butterfly stone by the north mirror. Each landing draws one stroke of *Butterfly Cosplayer*. [@jeffrey’s AesthetiVox update voice](sounds/CREDITS.md) sings its syllable through the moving platform. Hit the center for full volume. The rim plays at 28%. The speaker cone and the air around it move with the voice. Reduce Motion keeps the sound and steady lights. The spiral folds away when someone wins or after 30 seconds with no feet or hands on the stones.
 
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
@@ -179,7 +179,9 @@ faster shards. Walk off an edge or run into the side of a stone to catch it with
 You have 2.2 seconds to pull up. Hold Jump for 0.45 seconds to fill the bar or press Duck to drop.
 A long fall starts with a yelp. A lower pad can catch you. Fall onto the red spikes on the
 pool bottom and you gib. People walking below can watch the lights safely.
-When the last player leaves the stones, everyone gets the same 30-second countdown.
+The first person to land on the crystal stone wins. The spikes sink immediately.
+After 2.4 seconds the spiral folds from the top down. Press the butterfly again to start a fresh climb.
+If everyone leaves before the summit, a shared 30-second countdown starts.
 Land on a stone or grab a rim to cancel it. At zero the spiral folds away from the top down.
 
 The carvings come from two Whistlegraphs. [Butterfly Cosplayer](https://whistlegraph.org/imab)

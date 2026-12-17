@@ -1,7 +1,7 @@
 import { HZ } from './world.mjs';
 import { butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 import { model, tint } from './paint.mjs';
-import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, padVolume, stoneAt, stoneRise } from './obby.mjs';
+import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, padVolume, spikeRise, stoneAt, stoneRise } from './obby.mjs';
 import { band, stonePlug } from './stone-plug.mjs';
 import { edgePoint } from './obby-shapes.mjs';
 
@@ -301,7 +301,7 @@ export function obbyStones(texture) {
     if (wall?.i!==demo.i || wall.phase!==demo.phase)
       wall = {...demo,mesh:button(texture,demo)};
     north.press(draw,wall.mesh,depth);
-    const rise = stoneRise(run,tick,0);
+    const rise = spikeRise(run,tick);
     if (rise===1 || (!still && rise>0)) draw(bed ??= model(spikeBed),0,-.75*(1-rise),0);
     const held = heldPads(run);
     for (let i=0; i<STONES.length; i++) {
@@ -317,7 +317,7 @@ export function obbyStones(texture) {
           r*Math.cos(a),a-angle,0,.22+.78*t);
         continue;
       }
-      const down = held.has(i+1), next = held.has(i) || (!i && !run.steps.length);
+      const down = held.has(i+1), next = run.summitAt==null && (held.has(i) || (!i && !run.steps.length));
       const voice=speakers?.get(i+1);
       const key = (down || next || voice) && (keys[i] ??= keyLight(stone,...lamps[heat>.55 ? 3 : i%3]));
       if (down) {
@@ -364,8 +364,7 @@ export function obbyStones(texture) {
           const a = turn*j/12+age, r = .4+age*2.3;
           draw(gem,x+r*Math.sin(a),y+1.4+age*(5-age*3.4),z+r*Math.cos(a),a,age,.33*(1-age/1.6));
         }
-      } else if (!run.steps.some(([,n])=>n===STONES.length)) {
-        // Keep the summit clear at eye level until the last climber leaves.
+      } else if (run.summitAt==null && !run.steps.some(([,n])=>n===STONES.length)) {
         draw(gem,x,y+1.4+(still ? 0 : .1*Math.sin(tick/22)),z,still ? 0 : tick/45);
       }
     }

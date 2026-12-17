@@ -22,7 +22,7 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   browser = await chromium.launch({args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
-  const page = await browser.newPage({viewport:{width:600,height:400},hasTouch:true});
+  const page = await browser.newPage({viewport:capture ? {width:600,height:400} : {width:360,height:240},hasTouch:true});
   const errors = [];
   page.on('pageerror', e=>{errors.push(e.message); console.error(e.stack);});
   await page.addInitScript(()=>{
@@ -40,8 +40,8 @@ try {
   match.now=()=>Date.UTC(2026,11,13);
   const index=await page.evaluate(()=>raxDebug().seat);
   const seat=match.seats[index];
-  const until=async (condition,label)=>{
-    for(let i=0;i<1000;i++){
+  const until=async (condition,label,seconds=20)=>{
+    for(let i=0;i<seconds*50;i++){
       if (condition(seat.player)) return;
       await delay(20);
     }
@@ -153,8 +153,10 @@ try {
   await climb(1,down=>finger.send('Input.dispatchTouchEvent',{type:down?'touchStart':'touchEnd',
     touchPoints:down?[{x:jump.x+jump.w/2,y:jump.y+jump.h/2}]:[]}), 'touch');
   await page.waitForFunction(()=>!!raxSfx.screamBuffer);
-  await walk(20);
-  await until(p=>!p.obbyGrip && p.vy<0,'slip off the summit');
+  await walk(18);
+  // The grip expires in movement ticks. A slow portrait view at half
+  // speed can spend more than 20 wall seconds sending those 132 inputs.
+  await until(p=>!p.obbyGrip && p.vy<0,'slip from a high stone before the summit',60);
   await page.waitForFunction(meter,false);
   await page.waitForFunction(()=>yelped);
   await until(p=>p.onGround || !p.alive,'land after a long fall');

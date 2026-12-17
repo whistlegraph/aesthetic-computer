@@ -1,6 +1,6 @@
 import { STONES, stoneAt } from './obby.mjs';
 
-// Each second of the mono bank holds one sung stroke and its Pop note.
+// One second of @jeffrey's AesthetiVox voice per Whistlegraph stroke.
 // Measure before panning so someone across the bowl
 // sees the same cone excursion as the person who landed on the stone.
 const frames = 60;

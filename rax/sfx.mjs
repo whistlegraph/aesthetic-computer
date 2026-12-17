@@ -2421,8 +2421,8 @@ export class Sfx {
       const rise = cue === 'rise', finish = cue === 'summit';
       const hz = padHz(step);
       const sung = !rise && this.obbySpeakers?.strike(step,place,strength,.55*MASTER);
-      // The sampled strike already has the xylophone. Keep a pitched
-      // attack for the rising stones and while the bank is unavailable.
+      // Play the sung note alone. Keep the synth for the rising stones
+      // and for landings while the voice bank is unavailable.
       if (!sung) {
         this.noise(.065,{place,volume:rise ? .018 : .031*strength,from:1200,to:230});
         this.voice(hz,rise ? .18 : finish ? .9 : .33,

@@ -131,12 +131,14 @@ test('the switch sinks into the bank, each stone rises, and the crystal clears t
   wire.steps=[[0,STONES.length,401]];
   assert.ok(frame(402).length>settled.length);
   const lit = frame(402,true);
-  assert.equal(lit.length,STONES.length+3);
+  assert.equal(lit.length,STONES.length+2);
+  assert.ok(frame(413)[1].pose[1]<0,'spikes sink immediately on a win');
+  assert.equal(frame(425).some(d=>d.mesh===settled[1].mesh),false);
   assert.deepEqual(lit.at(-1).pose.slice(0,3),lit.at(-2).pose);
   assert.notEqual(lit.at(-1).mesh,settled.at(-1).mesh);
   assert.equal(frame(401+2*HZ,true).at(-1).mesh,lit.at(-1).mesh);
   wire.steps=[];
-  assert.equal(frame(401+3*HZ,true).at(-1).mesh,settled.at(-1).mesh);
+  assert.equal(frame(401+2*HZ,true).at(-1).mesh,settled.at(-2).mesh,'no second crystal');
 });
 
 test('the whole mesh clears the bank throughout the rise, full sway and retreat',()=>{
@@ -257,6 +259,66 @@ test('the underside stops a jump and a second jump without awarding a landing', 
 });
 
 const idle = {yaw:0,pitch:0,fwd:0,right:0,buttons:0};
+
+test('the first summit finishes the shared climb, drops everyone safely and rearms the switch',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  const run=match.obby, other=match.join(), partner=match.seats[other];
+  match.tick=6*HZ;
+  function land(s,stone) {
+    const {x,y,z}=stoneAt(stone,run,match.tick);
+    Object.assign(s.player,{x,z,y:y+CFG.eyeHeight,vy:0,onGround:true,skyEntry:false,
+      obbyRide:undefined,obbyGrip:undefined});
+  }
+  land(visitor,STONES.at(-1));
+  land(partner,STONES[0]);
+  match.step();
+  const {summitAt,until}=run, end=summitAt+2.4*HZ;
+  assert.equal(summitAt,match.tick);
+  assert.equal(settledStones(run,end),STONES.length);
+  assert.equal(settledStones(run,end+1),STONES.length-1);
+  const won=match.snapshot().obby;
+  assert.equal(won.winner,seat);
+  assert.equal(run.snapshot([partner]).winner,-1,'a vacated seat cannot pass on the win');
+  const card=(s,t)=>obbyObjective(won,s,match.seats[s].player,t);
+  assert.equal(card(seat,end-1).won,true);
+  assert.equal(obbyObjective({...won,steps:[]},seat,visitor.player,end-1).won,true,'jumping keeps the result');
+  assert.equal(card(other,end-1).action,'Complete');
+  assert.equal(card(seat,end),null);
+  assert.equal(obbyObjective(won,10,{...start,alive:true},summitAt),null);
+  assert.equal(obbyResetSeconds({...won,steps:[]},end),null);
+  const tooth=POOL_SPIKES[0], falling={...tooth,alive:true,y:CFG.eyeHeight};
+  assert.equal(spikeHit({...falling,y:3},falling,run,summitAt,visitor),null);
+  Object.assign(partner.player,{onGround:false,obbyGrip:{n:1,u:0,age:3,pull:0,vault:0}});
+  match.step();
+  assert.ok(partner.player.obbyGrip);
+  assert.equal(run.until,until);
+  land(partner,STONES.at(-1));
+  match.step();
+  assert.equal(match.snapshot().obby.winner,seat);
+  assert.equal(run.summitAt,summitAt);
+  assert.equal(run.until,until);
+  match.leave(other);
+  let seq=0;
+  while (match.tick<until) {
+    assert.equal(match.obby,run);
+    assert.equal(run.until,until);
+    match.input(seat,[{...idle,seq:++seq}]);
+    match.step();
+    assert.ok(visitor.player.alive);
+  }
+  assert.ok(!match.snapshot().obby);
+  assert.equal(visitor.deaths ?? 0,0);
+  assert.ok(visitor.player.onGround && !visitor.player.obbyRide && !visitor.player.obbyGrip);
+  Object.assign(visitor.player,start);
+  assert.ok(match.pressObby(seat));
+  const fresh=match.snapshot().obby;
+  assert.equal(fresh.startedAt,until);
+  assert.equal(fresh.summitAt,undefined);
+  assert.equal(fresh.winner,undefined);
+  assert.deepEqual(fresh.steps,[]);
+  assert.equal(obbyResetSeconds(fresh,until),30);
+});
 
 test('a low flower blocks walking through, even when it settles around a bystander',()=>{
   const {match,seat,visitor}=origin();
@@ -630,10 +692,10 @@ test('a lower pad saves a fall, then letting go over the spike bed gibs once and
   match.pressObby(seat);
   match.tick=6*HZ;
   const run=match.obby;
-  const top=stoneAt(STONES.at(-1),run,match.tick);
+  const top=stoneAt(STONES.at(-2),run,match.tick);
   Object.assign(visitor.player,{x:top.x,z:top.z,y:top.y+CFG.eyeHeight});
   match.step();
-  assert.equal(obbyStep(match.snapshot().obby,seat),STONES.length);
+  assert.equal(obbyStep(match.snapshot().obby,seat),STONES.length-1);
   const first=stoneAt(STONES[0],run,match.tick);
   Object.assign(visitor.player,{x:first.x,z:first.z,y:4+CFG.eyeHeight,onGround:false,vy:-4});
   for(let j=0;j<HZ && !visitor.player.onGround;j++) match.step();

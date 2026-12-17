@@ -1,6 +1,6 @@
 // The north wall and spiral are in the ship's coordinates.
-// Only the press, the expiry and each climber's foothold go over the wire.
-import { CFG, HZ, carryPad, eyeHeightOf, overLedge } from './world.mjs';
+// The room sends the press, expiry, footholds and first summit landing.
+import { CFG, HZ, SCHEME_CELEBRATION, carryPad, eyeHeightOf, overLedge } from './world.mjs';
 import { BOWL_COURT } from './skate-bowl.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { padOutline } from './obby-shapes.mjs';
@@ -61,7 +61,7 @@ const ease = t => t*t*(3-2*t);
 // The room's deadline also drives a spectator's or late arrival's clock.
 // Keep it quiet during a normal jump between stones. Zero means folding.
 export function obbyResetSeconds(run,tick) {
-  if (!run || run.hanging || tick>=run.until || run.steps.some(([, ,at])=>at!=null)) return null;
+  if (!run || run.summitAt!=null || run.hanging || tick>=run.until || run.steps.some(([, ,at])=>at!=null)) return null;
   const left = run.until-fold-tick;
   if (run.steps.length && left>(OBBY_IDLE_SECONDS-1)*HZ) return null;
   return Math.min(OBBY_IDLE_SECONDS, Math.max(0, Math.ceil(left/HZ)));
@@ -72,7 +72,7 @@ export function buttonDepth(run, tick) {
   return ease(clamp(Math.min(tick-run.startedAt,run.until-tick)/press));
 }
 
-// Time runs back down the spiral when an unused course folds away.
+// Time runs back down the spiral after a win or an idle timeout.
 function phase(run, tick) {
   return Math.min((tick-run.startedAt-press-travel)/stagger,
     (run.until-tick-press-travel)/retreat);
@@ -80,6 +80,9 @@ function phase(run, tick) {
 export function stoneRise(run, tick, i) {
   const t = Math.min(tick-run.startedAt-press-i*stagger,run.until-tick-press-i*retreat);
   return ease(clamp(t/travel));
+}
+export function spikeRise(run,tick) {
+  return run.summitAt==null ? stoneRise(run,tick,0) : ease(clamp(1-(tick-run.summitAt)/travel));
 }
 export function settledStones(run, tick) {
   return run ? Math.max(0, Math.min(STONES.length, 1+Math.floor(phase(run,tick)))) : 0;
@@ -138,7 +141,7 @@ export const POOL_SPIKES = Array.from({length:10},(_,row)=>{
 // Only a fall from the course arms the teeth. Visitors, fresh spawns and
 // a climber caught by a lower stone can watch the lights from below.
 export function spikeHit(before,p,run,tick,visit) {
-  if (!run || !p.alive || before.skyEntry || p.skyEntry || p.obbyRide || p.obbyGrip || p.swimming || p.boat ||
+  if (!run || run.summitAt!=null || !p.alive || before.skyEntry || p.skyEntry || p.obbyRide || p.obbyGrip || p.swimming || p.boat ||
       (!before.obbyRide && !run.steps.has(visit)) || stoneRise(run,tick,0)<1) return null;
   const feet=p.y-eyeHeightOf(p), from=before.y-eyeHeightOf(before);
   if (feet>=from || feet>.75 || Math.hypot(p.x,p.z)>BOWL_COURT) return null;
@@ -159,6 +162,7 @@ export class Obby {
   }
   step({seats,tick}) {
     const count = settledStones(this,tick);
+    let occupied=false;
     for (const s of seats) {
       if (!s) continue;
       let p = s.player;
@@ -170,7 +174,7 @@ export class Obby {
         const grip=p.obbyGrip;
         if (grip && grip.n<=count) {
           s.player=carryGrip(p,stoneBox(STONES[grip.n-1],this,tick),CFG.eyeHeight);
-          this.until=tick+lifetime;
+          occupied=true;
         }
         if (prior) prior.air = true;
         continue;
@@ -180,12 +184,18 @@ export class Obby {
       if (riding && riding<=count) s.player = p = carryPad(p,stoneBox(STONES[riding-1],this,tick));
       const n = foothold(p,count,this,tick);
       if (!n) { this.steps.delete(s); continue; }
-      this.until = tick+lifetime;
+      occupied=true;
       if (prior?.n === n && !prior.air) continue;
-      if (n === STONES.length) this.summitAt = tick;
+      if (n === STONES.length && this.summitAt==null) {
+        this.summitAt=tick;
+        this.winner=s;
+        this.until=tick+SCHEME_CELEBRATION+fold;
+      }
       const stone=STONES[n-1];
       this.steps.set(s,{n,landed:tick,strength:padStrength(stone,stoneAt(stone,this,tick),p)});
     }
+    // Once someone wins, even a second landing or grip can't reopen the course.
+    if (occupied && this.summitAt==null) this.until=tick+lifetime;
   }
   snapshot(seats) {
     const steps = [];
@@ -201,7 +211,8 @@ export class Obby {
       if (!step.air && step.strength<1) row.push(step.strength);
       steps.push(row);
     });
-    return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt, ...(hanging && {hanging})};
+    return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt,
+      ...(this.winner && {winner:seats.indexOf(this.winner)}), ...(hanging && {hanging})};
   }
 }
 

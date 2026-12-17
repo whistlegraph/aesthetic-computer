@@ -4161,7 +4161,7 @@ function connect(adopt = null) {
         if (n > settledStones(last,snapshot.tick)) sfx.obby('rise', stoneAt(STONES[n-1],run,data.tick), n);
         for (const [step,at] of heldPads(run)) {
           if (!(at>snapshot.tick && data.tick-at<HZ/2)) continue;
-          const finish = step===STONES.length && run.steps.some(([who,n,t])=>who===seat && n===step && t===at);
+          const finish = seat>=0 && run.winner===seat && run.summitAt===at && step===STONES.length;
           sfx.obby(finish ? 'summit' : 'land', stoneAt(STONES[step-1],run,at), step,padVolume(run,step,at));
         }
       }

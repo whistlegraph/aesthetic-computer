@@ -2,12 +2,13 @@
 // the same spiral rise, including the climber's landing and summit.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, CFG, HZ } from '../world.mjs';
 import { STONES, OBBY_BUTTON, POOL_SPIKES, padHz, stoneAt } from '../obby.mjs';
 
-const app = createRaxServer({guests:true, listHandles:async()=>['tester'],
+const app = createRaxServer({guests:true, debugClock:'film', listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 const capture = process.env.OBBY_CAPTURE;
 const touch = process.env.OBBY_INPUT === 'touch';
@@ -28,6 +29,7 @@ try {
     if (!viewer) await page.addInitScript(()=>{
       window.acTOKEN='tester';
       localStorage.setItem('ac:fps-hud','1');
+      localStorage.setItem('rax:debug-until',String(Date.now()+180000));
     });
     // Supply the film camera only for captures. A regular guest follows
     // the player in orbit, which overrides the chosen observation point.
@@ -143,17 +145,41 @@ try {
   await shot('garden',{x:-3.1,y:6.2,z:2.1,yaw:-52,pitch:-37});
   await shot('meadow',{x:-4.8,y:7.3,z:-.2,yaw:-119,pitch:-28});
   await shot('inferno',{x:4.8,y:31.8,z:.2,yaw:61,pitch:-28});
+  const deaths = match.seats[seat].deaths || 0;
   for (const i of [0,STONES.length-1]) {
+    if (i) {
+      // Two software WebGL views can take over a second per frame.
+      // Give both cameras time to see the winning stone before it folds.
+      await actor.evaluate(()=>window.raxStatsPanel(true));
+      await actor.keyboard.press('Shift+Backslash');
+      await actor.waitForFunction(()=>raxDebug().simulationRate===.5);
+      await actor.evaluate(()=>window.raxStatsPanel(false));
+    }
     place(stoneAt(STONES[i],match.obby,match.tick));
-    for (const page of [actor,viewer])
-      await page.waitForFunction(([seat,n])=>raxDebug().obby?.steps.some(([s,k])=>s===seat && k===n),
-        [seat,i+1],{timeout:6000});
-    await actor.waitForFunction(cue=>cues.includes(cue),i?'summit':'land');
-    await actor.waitForFunction(timerVisible,false);
-    await actor.waitForFunction(([n,hz])=>{
-      const v = window.padVoices?.get('pad:'+n);
-      return v?.gain.gain.value>.01 && Math.abs(v.osc.frequency.value-hz)<.5;
-    },[i+1,padHz(i+1)],{timeout:9000});
+    // Read the transient summit state and its voice in the same frame.
+    // A sequence of browser round trips can outlast the celebration.
+    const results=await Promise.all([actor,viewer].map(async page=>{
+      const handle=await page.waitForFunction(({seat,n,hz,actor,cue})=>{
+        const run=raxDebug().obby;
+        if (!run?.steps.some(([s,k])=>s===seat && k===n)) return false;
+        if (actor) {
+          const v=window.padVoices?.get('pad:'+n);
+          if (!cues.includes(cue) || !(v?.gain.gain.value>.01 && Math.abs(v.osc.frequency.value-hz)<.5)) return false;
+          if (document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='obby-reset')) return false;
+        }
+        return [run.winner,run.summitAt,run.until];
+      },{seat,n:i+1,hz:padHz(i+1),actor:page===actor,cue:i?'summit':'land'},{timeout:10000}).catch(async error=>{
+        const info=await page.evaluate(()=>({run:raxDebug().obby,cues,held:[...padVoices.keys()]}));
+        throw Error((page===actor?'climber':'viewer')+' landing '+(i+1)+' '+JSON.stringify(info),{cause:error});
+      });
+      return handle.jsonValue();
+    }));
+    if (i) {
+      const [winner,summitAt,until]=results[0];
+      assert.equal(winner,seat);
+      assert.ok(summitAt>start && until-summitAt<5*HZ);
+      assert.deepEqual(results[1],results[0]);
+    }
     if (i===0) {
       await shot('glow',{x:-3.5,y:4.6,z:3.8,yaw:-50,pitch:-26});
       const partner = match.join();
@@ -190,20 +216,43 @@ try {
     const keys=await page.evaluate(()=>syllables.map(v=>v[0]));
     assert.deepEqual(keys,capture?[1,2,4,STONES.length]:[1,2,STONES.length]);
   }
-  assert.equal(match.obby.startedAt,start);
-  // Miss the climb and fall between the pads onto a red point in the pool.
+  // Both clients return to free play even if the winner never moves.
+  for (const page of [actor,viewer])
+    await page.waitForFunction(()=>!raxDebug().obby && padVoices.size===0,null,{timeout:15000});
+  await actor.waitForFunction(y=>raxDebug().alive && raxDebug().player.y<=y+.05,CFG.eyeHeight);
+  // The client predicts the landing ahead of the input reaching the room.
+  for (let i=0;i<500 && !match.seats[seat].player.onGround;i++) await delay(20);
+  const {onGround,alive,y,vy,obbyRide,obbyGrip}=match.seats[seat].player;
+  assert.ok(alive && onGround && !obbyRide && !obbyGrip,JSON.stringify({alive,onGround,y,vy,obbyRide,obbyGrip}));
+  assert.equal(match.seats[seat].deaths || 0,deaths);
+  assert.equal(await actor.evaluate(()=>cues.filter(c=>c==='summit').length),1);
+  assert.ok(!match.obby);
+  await shot('won');
+
+  // Start fresh at the same switch. An unfinished course still has its
+  // hazards and the cancellable idle countdown.
+  place({...approach(10.05),y:0});
+  await actor.waitForFunction(({x,z})=>Math.hypot(raxDebug().player.x-x,raxDebug().player.z-z)<.5,approach(10.05));
+  await actor.evaluate(yaw=>raxLook({yaw,pitch:0}),yaw);
+  await actor.waitForFunction(hasHint);
+  await press();
+  for (const page of [actor,viewer])
+    await page.waitForFunction(t=>{
+      const run=raxDebug().obby;
+      return run?.startedAt>t && run.summitAt==null && !run.steps.length && raxDebug().tick-run.startedAt>60;
+    },start);
+  const again=match.obby.startedAt;
+  place(stoneAt(STONES[0],match.obby,match.tick));
+  await actor.waitForFunction(()=>padVoices.has('pad:1'));
   const spike = POOL_SPIKES.find(p=>Math.hypot(p.x,p.z)>5 && p.z>4);
-  const deaths = match.seats[seat].deaths || 0;
-  Object.assign(match.seats[seat].player,{x:spike.x,y:STONES.at(-1).y+CFG.eyeHeight,z:spike.z,
+  Object.assign(match.seats[seat].player,{x:spike.x,y:STONES[0].y+CFG.eyeHeight,z:spike.z,
     vx:0,vy:0,vz:0,onGround:false,obbyRide:undefined});
-  // The fall from the summit advances on the climber's input clock. Allow for
-  // software GL running two views, especially with screenshots enabled.
   await actor.waitForFunction(()=>!raxDebug().obby?.steps.length);
   await actor.waitForFunction(()=>padVoices.size===0,null,{timeout:8000});
   assert.equal(match.seats[seat].deaths,deaths+1);
   assert.ok(match.events.some(e=>e.type==='hit' && e.seat===seat && e.item==='spike'));
   assert.ok(match.events.some(e=>e.type==='gib' && e.seat===seat && e.item==='spike' && e.kind==='blast'));
-  assert.equal(match.obby.startedAt,start);
+  assert.equal(match.obby.startedAt,again);
   await actor.waitForFunction(timerVisible,true);
   const until=match.obby.until;
   for (const page of [actor,viewer])
@@ -218,7 +267,7 @@ try {
   await actor.waitForFunction(timerVisible,false);
   await shot('reset');
   assert.deepEqual(errors,[]);
-  console.log('OBBY switch, shared ascent, sampled syllables, edge and centre gains, sustained chord, summit and spike death passed in Chrome with',process.env.OBBY_INPUT || 'F');
+  console.log('OBBY AesthetiVox, shared summit, safe fold, replay, spike death and idle reset passed in Chrome with',process.env.OBBY_INPUT || 'F');
 } finally {
   await browser?.close();
   await app.close();

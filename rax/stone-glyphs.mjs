@@ -1,7 +1,7 @@
 // Butterfly Cosplayer (whistlegraph.org/imab). One stone per mark, keeping
 // bends inside their strokes. Syllable, ink start/end in ms, simplified trace
 // and optional vocal pickup in ms. Checked against the score in obby.test.mjs.
-const butterfly = [
+export const butterfly = [
   ["I'm",0,927,[71,226,72,241,67,258,62,270,57,271,30,258,18,247,9,234,1,207,0,176,4,163,20,150,51,144]], // lower left wing
   ["a",959,1816,[51,144,46,144,31,131,9,98,9,73,15,62,33,52,56,52,83,64,102,86]], // upper left wing
   ["but",1917,2444,[102,86,105,41,99,0]], // head, left edge

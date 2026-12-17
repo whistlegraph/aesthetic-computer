@@ -116,7 +116,7 @@ test('loading is shared, a missed attack is never replayed, and failed requests 
   assert.equal(s.strike(n,place,1,.5),false);
 });
 
-test('the Pop mallet plays without a second synthetic attack',()=>{
+test('an AesthetiVox syllable plays without a second synthetic attack',()=>{
   const synth={voice:assert.fail,noise:assert.fail,obbySpeakers:{strike:()=>true}};
   Sfx.prototype.obby.call(synth,'land',place,n);
 });

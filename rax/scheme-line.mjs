@@ -1,7 +1,7 @@
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
-import { HZ, SCHEME_LEAD } from './world.mjs';
+import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
 import { atObby, STONES } from './obby.mjs';
 import { butterflyFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
@@ -28,6 +28,13 @@ export function schemeHeadline(run, result, heldGun) {
 export function obbyObjective(run,seat,player,tick=Infinity,still=false) {
   if (!run || seat < 0 || !player?.alive) return null;
   const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
+  if (run.summitAt!=null) {
+    const age=tick-run.summitAt, won=run.winner===seat;
+    if (age>=SCHEME_CELEBRATION || (!won && !n && !player.obbyGrip)) return null;
+    const butterfly=butterflyFrame(STONES.length,age/HZ,still);
+    return {name:'OBBY', progress:STONES.length+'/'+STONES.length, count:0, won, butterfly,
+      syllable:butterfly.syllable, action:won ? 'Summit' : 'Complete'};
+  }
   if (n ? !STONES[n-1] : !atObby(player)) return null;
   const won = n === STONES.length;
   const start = n ? landed : run.startedAt;

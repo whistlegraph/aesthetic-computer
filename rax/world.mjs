@@ -31,6 +31,7 @@ export const HZ = 60;
 export const DT = 1 / HZ;
 export const PAX_PULL_TICKS = Math.round(.9 * HZ);
 export const SCHEME_LEAD = 3 * HZ;
+export const SCHEME_CELEBRATION = Math.round(2.4 * HZ);
 export const DEBUG_RATES = Object.freeze([1, 0.5, 0.25, 0.125]);
 export const INTERP_TICKS = 6;
 // 🔔 How many ticks an event is still news. The page drops older ones, so a snapshot carries only these (2026-12-14: the last 32 rode every snapshot

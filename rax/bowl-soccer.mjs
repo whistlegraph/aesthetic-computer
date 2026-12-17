@@ -2,7 +2,7 @@
 // its position so a late arrival, a second camera and a tape see the same play.
 import { BALL, createBowlBall } from './ball.mjs';
 import { flagstones } from './flagstones.mjs';
-import { CFG, DT, STAGE_HALF, SCHEME_LEAD } from './world.mjs';
+import { CFG, DT, STAGE_HALF, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
 
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 
@@ -175,7 +175,7 @@ export function createBowlSoccer(match) {
       } else if (phase === 'close') {
         opening = 1 - ease(age / ticks(.3));
         if (!opening) { change('scored'); cue = 'goal'; }
-      } else if (phase === 'scored' && age >= ticks(winner === null ? .55 : 2.4)) {
+      } else if (phase === 'scored' && age >= (winner === null ? ticks(.55) : SCHEME_CELEBRATION)) {
         lastTouch = winner = null;
         kicker = undefined;
         cleared = false;
