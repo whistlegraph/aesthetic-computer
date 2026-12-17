@@ -380,9 +380,12 @@ function wallStone() {
   if (balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
   return null;
 }
+let flowerPressUntil = 0;
 function pressWallStone() {
   const stone = wallStone();
-  return !!stone && send({type:stone+'-open', in:room});
+  const sent = !!stone && send({type:stone+'-open', in:room});
+  if (sent && stone === 'flower') flowerPressUntil = performance.now()+2500;
+  return sent;
 }
 let sentSeq = 0; // The newest command handed to the socket.
 // 🏢 The tower as the server tells it here ({ count, top, here, yours }), the
@@ -4173,10 +4176,10 @@ function connect(adopt = null) {
     if (data.flower && snapshot && !replay && !deathShow) {
       if (data.flower.startedAt !== snapshot.flower?.startedAt && data.tick/HZ-data.flower.startedAt < .5)
         sfx.obby('press', FLOWER_BUTTON);
-      // Only turn the person who just used the stone. Other players keep
-      // their own view and can press it later to help with the remaining ink.
-      if (player && seat >= 0 && !isFlowerGun(heldItem()?.id) &&
+      // Everyone gets a loan at launch. Only turn the player who pressed.
+      if (player && seat >= 0 && performance.now()<flowerPressUntil && !isFlowerGun(heldItem()?.id) &&
           data.items?.some(it => it.holder === seat && isFlowerGun(it.id))) {
+        flowerPressUntil = 0;
         const parts = flowerTargets(data.flower, Math.max(data.tick/HZ,data.flower.startedAt+1));
         const target = parts.find(p => p.exposed && p.id === 'flower:top') || parts.find(p => p.exposed);
         if (target && !inHeadset) {

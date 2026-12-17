@@ -1,5 +1,5 @@
 // node rax/test/freaky-flower-browser.mjs
-// Walk up to the south stone in Origin. A second player joins mid-fight.
+// Walk up to the south stone in Origin. One press equips both players.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -116,13 +116,23 @@ try {
   };
   const loans = () => [...m.items.values()].filter(it=>isFlowerGun(it.id));
   assert.ok(!m.flower);
+  const b = await enter('leaf');
   await approach(a,0);
+  Object.assign(m.seats[1].player,{x:1.8,y:CFG.eyeHeight,z:-8,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
+  await b.waitForFunction(()=>Math.abs(raxDebug().player.z+8)<.35);
+  const otherYaw = await b.evaluate(()=>rax.state().you.yaw);
   await snap('stone');
   await press(a,input);
   await snap('start');
   assert.deepEqual(await a.evaluate(()=>rax.state().flower),
     {number:1,total:16,title:'First Freak',stage:'petals'});
-  assert.equal(loans().length,1);
+  const hasScheme = page => page.waitForFunction(() =>
+    rax.state().you.holding?.startsWith('house-ff80-smg-') &&
+    document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='scheme'),null,{timeout:5000});
+  await Promise.all([hasScheme(a),hasScheme(b)]);
+  assert.deepEqual(loans().map(it=>it.holder).sort(),[0,1]);
+  assert.equal(await b.evaluate(()=>rax.state().you.yaw),otherYaw);
+  await b.evaluate(()=>rax.look('flower:top'));
   const yaw = await a.evaluate(() => rax.state().you.yaw);
   assert.ok(Math.abs((yaw+540)%360-180)<10,'turned into the bowl, yaw '+yaw);
   assert.equal((await parts(a)).filter(p => p.exposed).length, 3);
@@ -133,11 +143,7 @@ try {
   await a.waitForFunction(() => !!raxDebug().flower?.ball,null,{timeout:5000});
   await snap('fireball');
   await breakPart(a,'flower:right');
-  const b = await enter('leaf');
-  assert.equal(loans().length,1);
-  await approach(b,.83);
-  await press(b,'click');
-  assert.equal(loans().length,2);
+  await waitFor(b,'flower:right',0);
   assert.deepEqual((await parts(b)).map(p => p.id).sort(), ['flower:face','flower:left','flower:stem','flower:top']);
   await breakPart(b,'flower:left');
   await waitFor(a,'flower:left',0);
@@ -161,6 +167,7 @@ try {
     null,{timeout:10000})));
   assert.deepEqual(m.flower.hp,flowerStats(m.flower).hp);
   for (const page of [a,b]) assert.ok(await page.evaluate(() => window.dodges>0));
+  await Promise.all([hasScheme(a),hasScheme(b)]);
   await snap('second');
   await b.evaluate(()=>rax.drop());
   await b.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
@@ -173,7 +180,7 @@ try {
   assert.ok(m.seats[0].player.health>0);
   assert.deepEqual(errors, []);
   assert.equal(m.flower.number,2);
-  console.log('FF 0–2 •',input,'• stone, turn, two players, fireballs, dodges, five breaks, next flower, solo tracking');
+  console.log('FF 0–2 •',input,'• stone, turn, two loans, shared scoreboard, fireballs, dodges, five breaks, next flower, solo tracking');
 } catch (error) {
   const match = app.rooms.get(STAGE)?.match;
   console.error('Recent events', match?.events.slice(-10).map(e=>[e.tick,e.type,e.target]));

@@ -174,11 +174,13 @@ The board shows the chain beside your bops. Goals come first and bops break ties
 Both totals carry across serves until you leave. Return to the stone to check the standings and serve again.
 
 Approach the pink Freaky Flowers sign on the south wall empty-handed.
-Press the stone to face First Freak and borrow a gun. Hold fire and press Tab to
-track the three outer parts, the face, then the stem. Friends can press the same stone to help.
+One press faces you toward First Freak and gives every player a flower gun.
+The FF card shows the number, name and countdown to the next flower.
+Hold fire and press Tab to track the three outer parts, the face, then the stem.
 When the rising note sounds or the mouth glows, take a short step sideways.
 Later flowers send fireballs down both sides. Slip between them. Breaking the face stops new shots.
-Keep the gun to advance through all 16 flowers. Press X to return it early.
+Keep the gun through all 16 flowers. Press X to sit out and get your old item back.
+Press the stone to rejoin or start playing after a late arrival.
 If everyone falls, press the stone within a minute to retry that flower.
 With the accessible controls, walk to **flower stone**, then choose **Use**.
 Choose **Step left** or **Step right** when you hear the warning.

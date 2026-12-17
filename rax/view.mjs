@@ -9,7 +9,7 @@ import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-mo
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { drawSchemeCard } from './scheme-scroll.mjs';
-import { ballObjective, obbyObjective, schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
+import { ballObjective, flowerObjective, obbyObjective, schemeHeadline, schemeDisplay, centeredNumber, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
@@ -78,7 +78,7 @@ import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
 import { flowerSocket, flowerStone } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
-import { FLOWER_COUNT, FLOWER_KIND, drawFlower, flowerStage, flowerStats, flowerTitle, isFlowerGun, nextFlower, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
+import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, nextFlower, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
@@ -9904,28 +9904,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (statusPane?.mesh) labelOverlay(statusPane.mesh, W, H);
+    const flowerHud = flower && (seat<0 || isFlowerGun(holding?.id) ||
+      (flowerStage(flower)==='down' && (atFlower(me) || flower.clearedBy?.includes(seat))));
+    const flowerCard = flowerHud && flowerObjective(flower,worldTime);
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
-      const flowerHud = flower && (isFlowerGun(holding?.id) || (flowerStage(flower)==='down' &&
-        seat>=0 && (atFlower(me) || flower.clearedBy?.includes(seat))));
-      if (roomHud && flowerHud && !bare && !fallingNow && !replaying && !prompt?.open) encounterPanels.push(place => {
+      // A charge can target any split, even when the room is shared.
+      if (flowerHud && !flowerCard?.count && !bare && !fallingNow && !replaying && !prompt?.open) encounterPanels.push(place => {
         const stage = flowerStage(flower), left = flower.hp.slice(0,3).filter(Boolean).length;
         const seconds = Math.max(1,Math.ceil(resetAt(flower)-worldTime));
-        const won = stage==='down' && worldTime-flower.hit[4]<.85;
-        const next = stage==='down' && !won && nextFlower(flower), number = next || flower.number;
-        const prefix = number ? 'ff '+number+'/'+FLOWER_COUNT+'  ' : '';
-        const action = stage==='petals' ? 'break '+left+(left===1 ? ' petal' : ' petals') :
+        const label = stage==='petals' ? 'break '+left+(left===1 ? ' petal' : ' petals') :
           stage==='face' ? 'break the face' : stage==='stem' ? 'cut the stem' :
-          won && nextFlower(flower) ? 'flower down' :
-          seconds>RESET_SECONDS-3 ? (number ? 'all clear' : 'flower down') : 'stone in '+seconds+'s';
+          nextFlower(flower) ? 'flower down' :
+          seconds>RESET_SECONDS-3 ? (flower.number ? 'all clear' : 'flower down') : 'stone in '+seconds+'s';
         const groups = stage==='petals' ? [0,1,2] : stage==='face' ? [3] : stage==='stem' ? [4] : [];
-        const u = hud.unit, intro = number && (next || worldTime-flower.startedAt<1.3);
-        const title = intro && flowerTitle(number).toLowerCase();
-        const label = prefix+(intro && (smallWidth(prefix+title)+8)*u<W ? title : next ? 'in '+seconds+'s' : action);
+        const u = hud.unit;
         const at = place('flower', (Math.max(48,smallWidth(label))+4)*u, (groups.length ? 16 : 10)*u);
         if (!at) return;
         const x = at.x+at.w/2-W/2, y = H/2-at.y-u;
@@ -10460,7 +10457,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     let objective;
     const climb = !offline && obby && obbyObjective(obby,seat,me,worldTime*HZ,reducedMotion?.matches);
-    if (climb) {
+    if (flowerCard && !fallingNow) {
+      objective = flowerCard;
+    } else if (climb) {
       objective = climb;
     } else if (!offline && (soccer?.scheme==='soccer' || (serveOffer && (soccer?.scores?.length || soccer?.bops?.length)))) {
       objective=ballObjective(soccer,members,seat,trainingTick,combos);
@@ -10475,7 +10474,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       objective={name:'WAVE',progress:waveGoal.sub?.replace(/^wave /,'') || (waveGoal.tag==='clock'?'1':waveGoal.count+' HP'),action:waveGoal.tag==='clock'?'Get ready':waveGoal.sub?waveGoal.count:waveGoal.text,
         count:waveGoal.tag==='clock'?Number(waveGoal.count):0};
     }
-    const nextScheme = objective && (objective.name + ':' + (objective.name==='RAX BALL' ? soccer.startedAt : objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));
+    const nextScheme = objective && (objective.name + ':' + (
+      objective.name==='FF' ? objective.progress : objective.name==='RAX BALL' ? soccer.startedAt :
+      objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));
     if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
     const showScheme = !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial;
     if (objective && showScheme) {

@@ -178,15 +178,18 @@ scaling keep the pixel edges sharp. Resizing is supported.
 In Origin, walk up to the pink-rimmed stone on the south wall with empty hands.
 [FF 0, *Title Sign*](https://aesthetic.computer/ff~0) marks the start.
 Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
-The stone turns you toward the flower and lends you an SMG. Shoot the three outer
-parts in any order, then the face, then the stem. Tab tracks exposed parts.
+The stone turns you toward the flower and gives everyone in Origin a flower SMG.
+The FF card shows the number and name, then counts down to the next flower.
+Shoot the three outer parts in any order, then the face, then the stem.
+Tab tracks exposed parts.
 When the mouth lights up, sidestep. FF 5 adds a shot on one flank and FF 9 fires
 a three-way spread. Breaking the face stops new shots.
 
-Friends can press the same stone to join. Only borrowers can take fireball damage.
 Each victory restores one hit of health and the next flower grows after 3.5 seconds.
-Press X to return the gun. If the team falls, press the stone within a minute
-to retry the current flower. A minute without a hit ends an idle fight.
+Press X to sit out and get your previous item back. Only players holding a flower
+gun take fireball damage. Press the same stone to join late or come back in.
+If the team falls, press the stone within a minute to retry the current flower.
+A minute without a hit ends an idle fight.
 After [FF 16, *Snack Back*](https://aesthetic.computer/ff~16), the stone rearms in 12 seconds.
 
 The [stroke selections](bin/flower-strokes.mjs) isolate each flower from its Wand scene.

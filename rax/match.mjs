@@ -68,6 +68,7 @@ export const SCATTER = 7, SCATTER_SPREAD = 0.075, SCATTER_CLIP = 6, SCATTER_SECO
 export const RAIL_CLIP = 4, RAIL_SECONDS = 1.2, RAIL_RANGE = 64;
 // 🚀 A rox (armory.mjs): its rockets, the time before the next, and the part of its own blast its shooter is hurt by (a jump off one costs half).
 export const ROCKET_CLIP = 5, ROCKET_SECONDS = 0.8, ROCKET_SELF = 0.5, ROCKET_KNOCK = 20; // (its throw, metres a second at the burst's middle: any other blast's is 15)
+const readyForFlower = p => p.alive && !p.skyEntry && !p.seaTicks && !p.frozen;
 const clipOf = (it) => (it.rocket ? ROCKET_CLIP : it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 const AUTO_TICKS = Math.round(HZ * AUTO_SECONDS);
@@ -158,6 +159,8 @@ export class Match {
     this.until = 0;
     this.winner = null;
     this.seats = Array(MAX_PLAYERS).fill(null);
+    this.flowerWaiting = new Set();
+    this.flowerGuns = [];
     this.rockets = [];
     this.nadeEffects = [];
     this.events = [];
@@ -976,32 +979,69 @@ export class Match {
       this.parkBikes();
     }
   }
-  // Only a press in reach can start a run or borrow a shooter. A second
-  // player's press joins the same sculpture, with all damage intact.
+  // The first press arms the court. Later presses let one person join
+  // or come back in without disturbing anyone else.
   pressFlower(seat) {
     const s = this.seats[seat], p = s?.player;
     if (!this.slab?.ship || this.stageScheme !== 'practice' || !atFlower(p) ||
         this.held(seat) || s.grab || (this.flower && flowerStage(this.flower) === 'down')) return false;
-    this.flower ??= plantFlower(this.tick/HZ,this.flowerRetry?.until>this.tick ? this.flowerRetry.number : 1);
-    this.flowerRetry = null;
-    const id = FLOWER_GUN + seat;
-    if (!this.items.has(id)) {
-      const gun = houseSmg({id, x:p.x, z:p.z});
-      this.setFlowerGuns([...(this.flowerGuns || []),gun]);
-    }
-    Object.assign(this.items.get(id), this.hand(p), {holder:seat,awayUntil:0,justGrabbed:true});
+    if (!this.flower) {
+      this.flower = plantFlower(this.tick/HZ,this.flowerRetry?.until>this.tick ? this.flowerRetry.number : 1);
+      this.flowerRetry = null;
+      for (const other of this.seats) if (other) this.flowerWaiting.add(other);
+    } else this.flowerWaiting.add(s);
+    this.lendFlowerGuns();
     return true;
   }
+  lendFlowerGuns() {
+    // A player still arriving from the sky or respawning gets their turn
+    // on landing. Keep the seat object so a replacement never inherits it.
+    const ready = [...this.flowerWaiting].filter(s=>readyForFlower(s.player));
+    if (!ready.length) return;
+    const guns = [];
+    for (const {player:p} of ready) {
+      const id = FLOWER_GUN + p.seat;
+      if (!this.items.has(id)) guns.push(houseSmg({id,x:p.x,z:p.z}));
+    }
+    // Rebuild and broadcast the room's models once, even for a full court.
+    if (guns.length) this.setFlowerGuns(this.flowerGuns.concat(guns));
+    for (const s of ready) {
+      this.flowerWaiting.delete(s);
+      const p = s.player, seat = p.seat, held = this.held(seat);
+      if (held) {
+        s.flowerStowed = held;
+        this.release(held,p,0,0);
+        Object.assign(held,{awayUntil:Infinity,y:-50});
+        delete s.drawNade;
+        this.chalking[seat] = false;
+      }
+      Object.assign(this.items.get(FLOWER_GUN+seat),this.hand(p),{holder:seat,awayUntil:0,justGrabbed:true});
+    }
+  }
   setFlowerGuns(guns) {
+    if (!guns.length) {
+      this.flowerWaiting.clear();
+      for (const gun of this.flowerGuns) {
+        const it = this.items.get(gun.id);
+        if (it?.holder >= 0) this.returnFlowerGun(it);
+      }
+    }
     this.flowerGuns = guns;
     if (this.onFlowerGuns) this.onFlowerGuns(guns);
     else this.setObjects((this.tapeObjects || []).filter(o => !isFlowerGun(o.id)).concat(guns));
   }
   returnFlowerGun(it) {
-    const s = this.seats[it.holder];
-    if (s) delete s.autoFire;
+    const seat = it.holder, s = this.seats[seat];
     // Keep its model until the run ends, but never leave a pickup on the court.
     Object.assign(it,{holder:-1,awayUntil:Number.MAX_SAFE_INTEGER,y:-50});
+    if (!s) return;
+    delete s.autoFire;
+    const held = s.flowerStowed;
+    delete s.flowerStowed;
+    if (held && this.items.get(held.id) === held) {
+      Object.assign(held,this.hand(s.player),{holder:seat,awayUntil:0,justGrabbed:true,vx:0,vy:0,vz:0});
+      if (!s.player.alive) this.release(held,s.player,0,0);
+    }
   }
   clearFlower(retry=null) {
     // A wipe or a returned loan between fights leaves a short checkpoint.
@@ -1010,7 +1050,7 @@ export class Match {
     if (!this.flower) return;
     this.flower = this.flowerPose = null;
     this.bullets = this.bullets.filter(b => !isFlowerGun(b.weaponId));
-    if (this.flowerGuns?.length) this.setFlowerGuns([]);
+    if (this.flowerGuns.length) this.setFlowerGuns([]);
   }
   flowerPlayers() {
     // Only the stone's borrowers participate. A skater can pass through
@@ -1018,8 +1058,7 @@ export class Match {
     const players = [];
     this.seats.forEach((s,seat) => {
       const p = s?.player;
-      if (p?.alive && !p.skyEntry && !p.seaTicks && !p.frozen &&
-          this.items.get(FLOWER_GUN+seat)?.holder === seat) players.push(p);
+      if (p && readyForFlower(p) && this.items.get(FLOWER_GUN+seat)?.holder === seat) players.push(p);
     });
     return players;
   }
@@ -2295,6 +2334,7 @@ export class Match {
     if (watch && this.seats[seat]) this.unwear(watch,this.seats[seat].player);
     this.removeBowlBoard(seat);
     if (this.flower) {
+      this.flowerWaiting.delete(this.seats[seat]);
       const gun = this.held(seat);
       if (isFlowerGun(gun?.id)) this.returnFlowerGun(gun);
       this.bullets = this.bullets.filter(b => b.owner !== seat || !isFlowerGun(b.weaponId));
@@ -2389,6 +2429,7 @@ export class Match {
     this.tick++;
     if (this.obby && this.tick >= this.obby.until) this.obby = null;
     if (this.flower) {
+      if (this.flowerWaiting.size) this.lendFlowerGuns();
       if (this.tick >= Math.round(resetAt(this.flower)*HZ)) {
         const next=flowerStage(this.flower)==='down' && nextFlower(this.flower);
         if (next && this.flowerPlayers().length) this.flower=plantFlower(this.tick/HZ,next);
@@ -3338,8 +3379,9 @@ export class Match {
     const chalk = this.stageScheme && this.chalk.some(strokes => strokes.length) ? this.chalk : null;
     const chalkStock = [];
     for (const it of this.items.values()) {
-      if (it.kind === 'chalk' && (it.chalkLeft < 1 || it.awayUntil > this.tick)) {
-        chalkStock.push({id:it.id, left:it.chalkLeft ?? 1, wait:Math.max(0,it.awayUntil-this.tick)});
+      if (it.kind === 'chalk') {
+        const wait = it.awayUntil === Infinity ? 0 : Math.max(0,it.awayUntil-this.tick);
+        if (it.chalkLeft < 1 || wait) chalkStock.push({id:it.id, left:it.chalkLeft ?? 1, wait});
       }
     }
     const towerMat = this.stageScheme === 'tower-trampoline';

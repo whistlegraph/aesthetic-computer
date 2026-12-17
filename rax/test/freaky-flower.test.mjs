@@ -5,6 +5,7 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { STAGE, STAGE_HALF, CFG, HZ, roofBoxes } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
+const { houseSmg } = await import('../armory.mjs');
 const { command } = await import('../net.mjs');
 const { actorRay } = await import('../boss-shape.mjs');
 const { lockDirection, sightDirection, moving } = await import('../hitboxes.mjs');
@@ -198,6 +199,8 @@ test('Origin stays quiet until a nearby live player presses. Never grow a solid 
   Object.assign(q,atStone,{z:5.72});
   assert.ok(m.pressFlower(0));
   assert.equal(m.pressFlower(0),false);
+  assert.ok(isFlowerGun(m.held(1)?.id));
+  assert.deepEqual(m.flowerPlayers().map(p=>p.seat),[0,1]);
   assert.equal(m.flowerParts().length,0);
   assert.deepEqual(draw(m.flower,m.tick/HZ),[]);
   const bud = draw(m.flower,m.tick/HZ+.5)[0];
@@ -210,7 +213,7 @@ test('Origin stays quiet until a nearby live player presses. Never grow a solid 
   m.step();
   assert.ok(m.walls.includes(flowerFoot));
   const current=m.flower;
-  assert.equal(m.pressFlower(1),true);
+  assert.equal(m.pressFlower(1),false);
   assert.equal(m.flower,current);
   assert.ok(isFlowerGun(m.held(1).id));
   m.leave(1);
@@ -220,6 +223,89 @@ test('Origin stays quiet until a nearby live player presses. Never grow a solid 
   assert.ok(!m.flower);
   assert.equal(m.pressFlower(0),false);
   assert.equal(m.held(0),null);
+});
+
+test('a single press equips every occupied seat in one broadcast and leaves opt-outs alone', () => {
+  const m=origin(), all=[0];
+  for (let seat; (seat=m.join())>=0;) all.push(seat);
+  const updates=[];
+  m.onFlowerGuns=guns=>{updates.push(guns.length); m.setObjects(guns);};
+  assert.ok(m.pressFlower(0));
+  assert.deepEqual(updates,[all.length]);
+  assert.deepEqual(m.flowerPlayers().map(p=>p.seat),all);
+  assert.equal(new Set(all.map(i=>m.held(i).id)).size,all.length);
+  assert.ok(all.every(i=>isFlowerGun(m.held(i).id)));
+  const other=m.seats[1];
+  m.useItem(other,{drop:true});
+  assert.ok(!m.held(1));
+  m.flower={...m.flower,hp:[0,0,0,0,0],hit:Array(5).fill(m.tick/HZ)};
+  m.tick=Math.round(resetAt(m.flower)*HZ)-1;
+  m.step();
+  assert.equal(m.flower.number,2);
+  assert.equal(m.held(1),null);
+  assert.deepEqual(updates,[all.length]);
+  Object.assign(other.player,atStone);
+  assert.ok(m.pressFlower(1));
+  assert.ok(isFlowerGun(m.held(1).id));
+  assert.deepEqual(updates,[all.length]);
+  m.clearFlower();
+  assert.deepEqual(updates,[all.length,0]);
+  assert.equal(m.items.size,0);
+});
+
+test('a loan waits for landing, never transfers to a replacement, and late arrivals can join', () => {
+  const m=origin(), landing=m.join(true), leaving=m.join(true);
+  assert.ok(m.pressFlower(0));
+  assert.equal(m.held(landing),null);
+  assert.equal(m.held(leaving),null);
+  m.leave(leaving);
+  assert.equal(m.join(),leaving);
+  Object.assign(m.seats[landing].player,atStone,{x:1.6});
+  m.step();
+  assert.ok(isFlowerGun(m.held(landing)?.id));
+  assert.equal(m.held(leaving),null);
+  Object.assign(m.seats[leaving].player,atStone,{x:-1.6});
+  assert.ok(m.pressFlower(leaving));
+  assert.ok(isFlowerGun(m.held(leaving)?.id));
+  assert.equal(m.flowerWaiting.size,0);
+});
+
+test('the borrowed SMG stows one carried item, then restores or drops it exactly once', () => {
+  for (const exit of ['drop','finish','idle','scheme','death','leave']) {
+    const m=origin(), seat=m.join(), s=m.seats[seat];
+    Object.assign(s.player,atStone,{x:1.5});
+    m.setObjects([houseSmg({id:'old',x:-2,z:4})]);
+    const old=m.items.get('old');
+    Object.assign(old,{holder:seat,ammo:7});
+    s.autoFire={gun:old};
+    if (exit==='finish') m.flowerRetry={number:FLOWER_COUNT,until:HZ};
+    assert.ok(m.pressFlower(0));
+    const gun=m.held(seat);
+    assert.ok(isFlowerGun(gun.id));
+    assert.equal(s.autoFire,undefined);
+    assert.ok(old.awayUntil>m.tick && old.holder<0);
+    assert.equal(m.snapshot().items.find(it=>it.id==='old').away,true);
+    m.step();
+    if (exit==='drop') m.useItem(s,{drop:true,use:true});
+    if (exit==='finish') {
+      m.flower.hp=[0,0,0,0,1];
+      m.hitFlower({flowerPart:4,id:'flower:stem'},{x:0,y:1,z:5,owner:0},{x:0,y:0,z:1});
+      assert.deepEqual(m.flower.clearedBy,[0,seat]);
+    }
+    if (exit==='idle') { m.tick=IDLE_SECONDS*HZ-1; m.step(); }
+    if (exit==='scheme') m.setStageScheme('flying-heads');
+    if (exit==='death') { m.damage(seat,100,-1); m.stepItems(); }
+    if (exit==='leave') m.leave(seat);
+    const dropped=exit==='death' || exit==='leave';
+    assert.equal(m.held(seat),dropped ? null : old,exit);
+    assert.equal(s.flowerStowed,undefined,exit);
+    assert.equal(old.holder,dropped ? -1 : seat,exit);
+    assert.equal(old.ammo,7,exit);
+    assert.equal(old.awayUntil,0,exit);
+    assert.ok(old.y>0,exit);
+    assert.ok(gun.holder<0,exit);
+    assert.equal([...m.items.values()].filter(it=>it.holder===seat).length,dropped ? 0 : 1);
+  }
 });
 
 test('the loan passes through friends, cannot be thrown at them, and expires when abandoned', () => {

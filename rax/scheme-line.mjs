@@ -5,6 +5,7 @@ import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
 import { atObby, STONES } from './obby.mjs';
 import { butterflyFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
+import { FLOWER_COUNT, flowerStage, flowerTitle, nextFlower, resetAt } from './freaky-flower.mjs';
 
 const phases = {
   approach: ['approach', 'Meet', 0x83c6ff, 'drone'],
@@ -44,6 +45,19 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false) {
     action:won ? 'Summit' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
+// Keep the fallen flower's name through the hit, then use the scheme
+// countdown to introduce the next sculpture while the old pieces drop.
+export function flowerObjective(flower,time) {
+  if (!flower?.number) return null;
+  const down = flowerStage(flower)==='down';
+  const next = down && nextFlower(flower);
+  const preview = next && time-flower.hit[4]>=.85;
+  const number = preview ? next : flower.number;
+  const won = down && !next;
+  return {name:'FF', progress:number+'/'+FLOWER_COUNT, action:flowerTitle(number),
+    count:preview ? Math.max(1,Math.ceil(resetAt(flower)-time)) : 0, result:won, won};
+}
+
 export function ballObjective(panel,members,seat,tick,combos=[]) {
   const {winner,phase,lastTouch,startedAt,endedAt,scores}=panel;
   const ready=phase==='ready', done=['drop','close','scored'].includes(phase);
@@ -68,6 +82,7 @@ export function ballObjective(panel,members,seat,tick,combos=[]) {
 
 // One reading order, with a different material and ink for each activity.
 const themes = {
+  FF: {paper:'scoreboard', icon:'flower', title:0xff99cf, score:0xffdc67, time:0x79f6d5, ink:0xfff2ed, shade:0x17142a},
   OBBY: {paper:'scoreboard', icon:'butterfly', title:0xffedba, score:0xffcb55, time:0x79f6d5, ink:0xf4ead6, shade:0x17142a},
   'RAX BALL': {paper:'court', title:0xfff4d4, score:0xffce64, time:0x69f3df, ink:0xe6f0ff},
   TRAIN: {paper:'notebook', icon:'drone', title:0x162f70, score:0xb72f54, time:0x1d5681, ink:0x153761, shade:0xb8d4e6},
