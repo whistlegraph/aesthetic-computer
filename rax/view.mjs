@@ -5952,13 +5952,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
-              // The pad and its woofer share the same moving acoustic origin.
-              // Project the face we can see. The normal lens pass leaves HUD
-              // ink and the centre of the drawing out of the pressure wave.
-              const at=projector.project(x,y+(eye.y<y ? -.59 : .04),z,.12);
+              // Only the down-firing cone moves the air. Keep the pen still
+              // in a climber's view, especially when holding a chord.
+              if (eye.y>=y) return;
+              const at=projector.project(x,y-.59,z,.12);
               if (!at || Math.abs(at.x)>1.45 || Math.abs(at.y)>1.45) return;
               const reach=Math.min(1.12,1.13*radius/at.depth);
-              const push=1.5*level*Math.min(1,7/at.depth);
+              const push=.64*level*Math.min(1,7/at.depth);
               if (push>.04) warbleSeen.push([at.x,at.y,reach,push]);
             } : null);
         }
@@ -10512,16 +10512,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
     const showScheme = !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial;
     if (objective && showScheme) {
-      const u=hud.unit, court=objective.name==='RAX BALL', gap=court ? 6 : 0;
+      const u=hud.unit, court=objective.name==='RAX BALL', obbyCard=objective.name==='OBBY', gap=court ? 6 : 0;
       const x=promptX+gap*u;
       let y=promptY+((cornerRows+buildLines.length)*10+3+gap)*u;
       // On phones, start below the clock so the whole board fits beside the action.
-      if (court && clockBox && clockBox.x<x+166*u) y=Math.max(y,clockBox.y+clockBox.h+2*u);
+      if ((court || obbyCard) && clockBox && clockBox.x<x+166*u) y=Math.max(y,clockBox.y+clockBox.h+2*u);
       // Keep the centre open and leave room for the right-hand performance chart.
       const height=Math.max(20*u,Math.floor(Math.min(H*(court ? .38 : .32),H/2-y-8*u)));
       const right=Math.min(W-hud.safeX,...hudPack.taken
         .filter(r=>r.x>x && r.y<y+height && r.y+r.h>y).map(r=>r.x-2*u));
-      const width=Math.max(0,Math.min(right-x,Math.max(208*u,Math.floor(W*.5))));
+      const width=Math.max(0,Math.min(right-x,Math.max((obbyCard ? 270 : 208)*u,Math.floor(W*.5))));
       const painting=court && soccer.painting;
       const credit=painting && '#'+painting.code+' '+painting.artist;
       const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ObbySpeakers, coneLevels } from '../obby-speakers.mjs';
-import { STONES, stoneAt } from '../obby.mjs';
+import { MELODY, padHz, STONES, stoneAt } from '../obby.mjs';
 import { Sfx, obbyTones } from '../sfx.mjs';
 
 const run={startedAt:0}, n=18;
@@ -125,11 +125,45 @@ test('one vowel follows the strongest foot until the last one leaves, then finis
   assert.equal(s.voices.size,0);
 });
 
+test('both backing parts sing the intended intervals and loop in step with the lead',()=>{
+  const s=instrument(), rate=s.bank.sampleRate;
+  const expected={60:[3/4,5/4],62:[2/3,5/6],64:[4/5,6/5],65:[3/4,5/4],67:[2/3,5/6],72:[5/8,3/4]};
+  for (const stone of STONES) {
+    const {n}=stone, pcm=s.bank.getChannelData();
+    // A pure sung note isolates the two resampled fundamentals.
+    for (let j=0;j<rate;j++) pcm[(n-1)*rate+j]=Math.sin(2*Math.PI*padHz(n)*j/rate);
+    s.strike(n,stone,1);
+    const {src,harmony}=s.voices.get(n);
+    const frequency=4/(src.loopEnd-src.loopStart);
+    const samples=harmony.buffer.getChannelData();
+    const amplitude=ratio=>{
+      const cycles=frequency*ratio*harmony.buffer.duration;
+      assert.ok(Math.abs(cycles-Math.round(cycles))<1e-9);
+      let sin=0,cos=0;
+      for (let j=0;j<samples.length;j++) {
+        const phase=2*Math.PI*cycles*j/samples.length;
+        sin+=samples[j]*Math.sin(phase);
+        cos+=samples[j]*Math.cos(phase);
+      }
+      return 2*Math.hypot(sin,cos)/samples.length;
+    };
+    const [first,second]=stone.summit ? [5/4,3/2] : expected[MELODY[n-1]];
+    assert.ok(Math.abs(amplitude(first)-.28)<.02 && Math.abs(amplitude(second)-.22)<.02);
+    assert.ok(amplitude(1)<.005,'only the lead sings the melody');
+    s.clear();
+  }
+});
+
 test('a brief tap plays the original ending and a reset silences all looping voices',()=>{
   const s=instrument(), a=s.sfx.audio;
   s.strike(11,place,1);
   const tap=s.voices.get(11);
+  assert.equal(tap.harmony.began[0],tap.start+tap.src.loopStart);
+  assert.ok(tap.blend.gain.target[1]>tap.harmony.began[0]);
   s.sync({...run,steps:[]});
+  assert.equal(tap.blend.gain.cleared,a.currentTime);
+  assert.equal(tap.blend.gain.target[0],0);
+  assert.ok(tap.harmony.stopped<tap.harmony.began[0]);
   assert.equal(tap.src.loop,false);
   assert.equal(tap.released,0);
   a.currentTime+=.3;
@@ -137,10 +171,12 @@ test('a brief tap plays the original ending and a reset silences all looping voi
   s.strike(11,place,1);
   const again=s.voices.get(11);
   assert.equal(tap.src.buffer,again.src.buffer);
+  assert.equal(tap.harmony.buffer,again.harmony.buffer);
   assert.equal(again.src.loop,true);
   s.sync(null);
   assert.equal(s.voices.size,0);
   assert.ok(again.src.stopped);
+  assert.ok(again.harmony.stopped);
   s.sync(false,420); // No active course while watching a replay.
   assert.equal(s.voices.size,0);
 });
@@ -154,6 +190,8 @@ test('re-striking a plate fades the old voice and its cleanup cannot cut the new
   old.src.onended();
   assert.equal(s.voices.get(n),latest);
   assert.equal(old.src.dest,null);
+  assert.equal(old.harmony.dest,null);
+  assert.equal(old.blend.dest,null);
   assert.equal(old.gain.dest,null);
   assert.equal(old.pan.dest,null);
   for (let i=0;i<9;i++) s.strike(i+1,STONES[i],1);
@@ -162,6 +200,24 @@ test('re-striking a plate fades the old voice and its cleanup cannot cut the new
   s.sfx.ready=false;
   assert.equal(s.frame(run,417),null);
   assert.equal(s.voices.size,0);
+});
+
+test('a revoiced chord keeps a held key when a released tail can give up its place',()=>{
+  const s=instrument();
+  const steps=STONES.slice(0,8).map(({n})=>[n,n,400,1]);
+  s.sync({...run,steps},401);
+  const first=s.voices.get(1), last=s.voices.get(8);
+  assert.equal(first.harmony.dest,first.blend);
+  assert.equal(first.blend.dest,first.gain);
+  assert.equal(first.harmony.began[0],first.start);
+  s.sync({...run,steps:steps.slice(0,-1)},405);
+  assert.ok(last.harmony.stopped);
+  s.strike(9,STONES[8],1);
+  assert.equal(s.voices.get(1),first);
+  assert.equal(first.harmony.stopped,undefined);
+  assert.equal(s.voices.has(8),false);
+  s.clear();
+  assert.ok(first.harmony.stopped);
 });
 
 test('a cached bank from the longer climb cannot shift the syllables',async t=>{

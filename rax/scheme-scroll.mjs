@@ -2,37 +2,49 @@ import {hintSpans,drawSpans,spanWidth} from './highlight.mjs';
 import { drawSchemeLine } from './scheme-line.mjs';
 import { drawRaxballBoard } from './raxball-board.mjs';
 import { SYMBOLS, symbolSquares } from './symbols.mjs';
-import { padGlyph, penStroke } from './stone-glyphs.mjs';
+import { IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 
 // Pixel version of the inlay. The climber can read it even when looking
 // ahead to the next jump. Keep the two tiny eyes a pixel apart.
-function drawButterfly(stamp,cx,cy,frame) {
+function drawButterfly(stamp,cx,cy,frame,size=24) {
+  const thick=Math.round(size/26), shift=Math.floor(thick/2);
   function trace(path,color,layer) {
+    const dot=(x,y)=>stamp(x-shift,y-shift,thick,thick,color,layer);
     let x,y;
     for (const [u,v] of path) {
       // Widen the head slightly at this resolution so each eye and the
       // mouth get a row of breathing room inside its outline.
       const head=v>.24 && Math.abs(u)<.08, face=head && v<.48 && Math.abs(u)<.035;
-      const column=head ? Math.max(-3,Math.min(3,Math.round(u*60))) : Math.round(u*30);
-      const a=cx+(face ? Math.sign(u) : column);
-      // Reserve one pixel above the feet for the last bend of the body.
-      const b=cy+(v<-.14 ? Math.round(2-v*20) : -Math.round(v*(face ? 21.5 : 24)));
-      if (x==null) stamp(a,b,1,1,color,layer);
+      let a=cx+Math.round(u*size), b=cy-Math.round(v*size);
+      if (size===24) {
+        const column=head ? Math.max(-3,Math.min(3,Math.round(u*60))) : Math.round(u*30);
+        a=cx+(face ? Math.sign(u) : column);
+        // Reserve a pixel above the feet for the last bend of the body.
+        b=cy+(v<-.14 ? Math.round(2-v*20) : -Math.round(v*(face ? 21.5 : 24)));
+      } else if (head) {
+        const eye=shift+1, half=Math.max(eye+thick+1,Math.round(size*.09));
+        a=cx+Math.sign(u)*(face ? eye : half);
+        const top=cy-Math.round(.5*size);
+        if (v>.48) b=top;
+        if (face) b=top+(v>.43 ? thick+1 : Math.max(2*(thick+1),Math.round(size*.13)));
+      }
+      if (x==null) dot(a,b);
       else {
         const steps=Math.max(Math.abs(a-x),Math.abs(b-y));
         for(let k=1;k<=steps;k++)
-          stamp(x+Math.round((a-x)*k/steps),y+Math.round((b-y)*k/steps),1,1,color,layer);
+          dot(x+Math.round((a-x)*k/steps),y+Math.round((b-y)*k/steps));
       }
       x=a; y=b;
     }
     return [x,y];
   }
+  if (size>24 && frame.phase<1) trace(IMAB[frame.i],0x9f558e,5);
   for(const path of padGlyph(frame.i-1)) trace(path,0xffefa7,4);
   const [x,y]=trace(penStroke(frame),0xff89c6,3);
   if(frame.phase<1) {
-    stamp(x-1,y,3,1,0xff89c6,2);
-    stamp(x,y-1,1,3,0xff89c6,2);
-    stamp(x,y,1,1,0xffffff,1);
+    stamp(x-thick,y-shift,2*thick+1,thick,0xff89c6,2);
+    stamp(x-shift,y-thick,thick,2*thick+1,0xff89c6,2);
+    stamp(x-shift,y-shift,thick,thick,0xffffff,1);
   }
 }
 
@@ -46,7 +58,14 @@ export function drawSchemeCard(rect, card, left, top, open = 1) {
   const edge = 0x121429, light = 0xffefab;
   const band = (x,y,bw,bh,color,layer=6) =>
     rect(left+x*u,top-(y+bh)*u,layer*.000001,bw*u,bh*u,color);
-  if (theme.paper === 'notebook') {
+  if (card.traceSize) {
+    const edge=card.won ? 0xffcb55 : 0x8bfbe2;
+    band(3,0,w-6,h,0x11132b,12);
+    band(0,3,w,h-6,0x11132b,12);
+    band(2,2,w-4,h-4,0x211e41,10);
+    band(1,3,2,h-6,edge,8);
+    if (inset/u>card.traceSize) band(inset/u-6,6,1,h-12,0x554771,8);
+  } else if (theme.paper === 'notebook') {
     // A folded page, narrow red margin and the wire through each punched hole.
     band(2,4,w-3,h-4,0x172744,13);
     band(1,3,w-3,h-4,0x5986a9,12);
@@ -96,8 +115,9 @@ export function drawSchemeCard(rect, card, left, top, open = 1) {
   };
   const stamp = (x,y,bw,bh,ink,layer) =>
     clipped(left+x*u,top-(y+bh)*u,layer*.000001,bw*u,bh*u,ink);
-  const cx=theme.paper==='scoreboard' ? 19 : 18, cy=Math.floor(height/2);
-  if (theme.paper==='scoreboard') {
+  const cx=card.traceSize ? Math.floor(inset/u/2)-1 : theme.paper==='scoreboard' ? 19 : 18;
+  const cy=Math.floor(height/2);
+  if (theme.paper==='scoreboard' && !card.traceSize) {
     const seal = (r,dy,ink,layer) => {
       stamp(cx-r+4,cy-r+dy,2*r-8,2*r,ink,layer);
       stamp(cx-r+2,cy-r+2+dy,2*r-4,2*r-4,ink,layer);
@@ -118,13 +138,16 @@ export function drawSchemeCard(rect, card, left, top, open = 1) {
   if (digit) {
     drawSchemeLine(clipped,digit,left+cx*u+digit.offset,top-(cy-11)*u,edge,u);
   } else if (card.butterfly) {
-    drawButterfly(stamp,cx,cy,card.butterfly);
+    drawButterfly(stamp,cx,cy,card.butterfly,card.traceSize);
   } else {
     const icon = card.won ? 'trophy' : theme.icon;
     const rows=SYMBOLS[icon];
     symbolSquares(icon,theme.paper==='marquee' ? 0xff5999 : light,(x,y,color)=>stamp(cx-rows[0].length+2*x,cy-rows.length+2*y,2,2,color,3));
   }
-  const titleTop = top-9*u, taskTop = titleTop-title.height-u;
+  const gap=card.traceSize ? 3*u : u;
+  const textHeight=title.height+task.height+(caption?.height || 0)+gap;
+  const margin=card.traceSize ? Math.round((card.height-textHeight)/(2*u))*u : 9*u;
+  const titleTop = top-margin, taskTop = titleTop-title.height-gap;
   const ink = (line,y) => drawSchemeLine(clipped,line,left+inset,y,theme.shade,u);
   ink(title,titleTop);
   ink(task,taskTop);

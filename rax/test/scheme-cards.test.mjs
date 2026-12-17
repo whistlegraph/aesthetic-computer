@@ -78,6 +78,28 @@ test('the obby badge draws one mark per stone, keeping both eyes and the mouth s
   }
 });
 
+test('the enlarged Obby card fits the stroke and syllable through every landing',()=>{
+  for (const unit of [1,2]) for (const [w,h] of [[131,96],[127,68],[172,82],[200,66],[270,82],[316,98],[480,155]]) {
+    const layouts=new Set();
+    for (const {n} of STONES) {
+      const objective=obbyObjective({steps:[[0,n,0]]},0,{alive:true},4);
+      const card=schemeDisplay({...objective,width:w*unit,height:h*unit,unit});
+      assert.ok(card.traceSize>=38 && card.task.unit>=2*unit);
+      assert.ok(card.width<=w*unit && card.height<=h*unit);
+      assert.equal(card.task.spans[0].text.trim(),objective.syllable);
+      assert.equal(card.title.spans[1].text,objective.progress);
+      layouts.add([card.width,card.height,card.inset,card.title.unit,card.task.unit].join());
+      const colors=new Set();
+      drawSchemeCard((x,y,z,width,height,ink)=>{
+        assert.ok(x>=0 && x+width<=card.width && y>=-card.height && y+height<=0);
+        if (x<card.inset) colors.add(ink);
+      },card,0,0);
+      assert.ok(colors.has(0xffffff) && colors.has(0x9f558e),'nib and untraced path');
+    }
+    assert.equal(layouts.size,1,'card stays put at '+w+' x '+h);
+  }
+});
+
 test('each activity has its own material, readable type and a steady score through launch', () => {
   for (const [activity,paper] of activities) {
     const layout = ticks => schemeDisplay({...activity,elapsedTicks:ticks,width:208,height:63,unit:1});

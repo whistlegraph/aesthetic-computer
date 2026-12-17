@@ -6,15 +6,15 @@ import { perform, readWhistlegraph, resample } from '../../aesel/media/whistlegr
 // Use the public Origin bowl, as in bowl-ball.test.mjs.
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { STAGE, STAGE_HALF, CFG, HZ, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
+const { STAGE, STAGE_HALF, CFG, HZ, SCHEME_CELEBRATION, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
-const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, settledStones,
+const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
   obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
-const { edgePoint, padContact } = await import('../obby-shapes.mjs');
+const { edgePoint, insideOutline, padContact } = await import('../obby-shapes.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
 const { flagstones } = await import('../flagstones.mjs');
 const { bankGlass } = await import('../glass.mjs');
@@ -139,6 +139,67 @@ test('the switch sinks into the bank, each stone rises, and the crystal clears t
   assert.equal(frame(401+2*HZ,true).at(-1).mesh,lit.at(-1).mesh);
   wire.steps=[];
   assert.equal(frame(401+2*HZ,true).at(-1).mesh,settled.at(-2).mesh,'no second crystal');
+});
+
+test('each pen follows the score towards the next jump and finishes in midair',()=>{
+  const render=obbyStones(), wire=new Obby(0).snapshot([]);
+  for (const [i,stone] of STONES.entries()) {
+    function drawing(landed) {
+      wire.steps=[[0,stone.n,landed]];
+      const layers=[];
+      render((mesh,x,y)=>{ if (y===stone.y) layers.push(mesh); },wire,504,false);
+      return layers[1];
+    }
+    const mark=drawing(500);
+    const score=obbyObjective(wire,0,{alive:true},504);
+    const [u,v]=penStroke(score.butterfly).at(-1);
+    const to=STONES[i+1] ?? stone, from=stone.summit ? STONES[i-1] : stone;
+    const dx=to.x-from.x, dz=to.z-from.z;
+    // Centre of the tip's diamond, in the pad's local coordinates.
+    const x=(mark.at(-36)+mark.at(-24))/2, z=(mark.at(-34)+mark.at(-22))/2;
+    const scale=Math.hypot(x,z)/Math.hypot(u,v)/Math.hypot(dx,dz);
+    assert.ok(Math.hypot(x-scale*(dx*v-dz*u),z-scale*(dz*v+dx*u))<1e-5,score.syllable);
+    const full=drawing(null);
+    assert.equal(full.length,(IMAB[i].length-1)*36);
+    for (const ink of [mark,full]) for (let j=0;j<ink.length;j+=6)
+      assert.ok(insideOutline(stone.outline,ink[j],ink[j+2]),score.syllable);
+  }
+});
+
+test('the butterfly leads a replayable breakup at the exact loss of each foothold',()=>{
+  const render=obbyStones(), run=new Obby(0), last=STONES.at(-1);
+  const seats=[{player:{alive:true,x:last.x,y:last.y+CFG.eyeHeight,z:last.z,onGround:true}}];
+  run.step({seats,tick:600});
+  const wire=run.snapshot(seats), first=stoneFoldAt(wire,STONES.length-1);
+  assert.equal(first,600+SCHEME_CELEBRATION);
+  wire.steps=[]; // Everyone can see the finish, even if the winner leaves.
+  const checked=new Set();
+  function frame(tick,still=false) {
+    const poses=[];
+    render((mesh,...pose)=>{
+      if (!checked.has(mesh)) {
+        assert.ok(mesh.length && mesh.every(Number.isFinite));
+        checked.add(mesh);
+      }
+      assert.ok(pose.every(Number.isFinite));
+      poses.push(pose);
+    },wire,tick,still);
+    return poses;
+  }
+  const leader=frame(first-3).at(-1);
+  assert.ok(leader[1]>last.y+2 && leader[5]>4);
+  const opening=frame(first+8);
+  assert.equal(opening.filter(p=>p[6]!=null && p[5]===1 && Math.abs(p[1]-last.y)<.6).length,7);
+  for (const [i,stone] of STONES.entries()) {
+    const fold=stoneFoldAt(wire,i);
+    assert.equal(settledStones(wire,fold),i+1);
+    assert.equal(settledStones(wire,fold+1),i);
+    assert.ok(frame(fold).some(p=>p.length===3 && p[1]===stone.y));
+    assert.ok(!frame(fold+1).some(p=>p.length===3 && p[1]===stone.y));
+    assert.equal(frame(fold+1,true).length,i+1,'only the button and solid pads');
+  }
+  assert.equal(frame(wire.until).length,1);
+  assert.deepEqual(frame(first+8),opening);
 });
 
 test('the whole mesh clears the bank throughout the rise, full sway and retreat',()=>{

@@ -91,6 +91,9 @@ const themes = {
 
 // Heading, instruction and frame in whole HUD pixels, largest first.
 const sizes = [[6,5,3],[4,4,2],[4,3,2],[3,3,1],[3,2,1],[2,2,1],[2,1,1],[1,1,1]];
+// Reserve the longest line and the two-digit count for the whole climb.
+// The pen gets the full height of the card, independent of the type size.
+const obbySizes = [[5,4,104],[4,3,86],[3,3,76],[3,2,66],[2,2,56]];
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
@@ -117,6 +120,29 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   const note = credit && span(credit,board ? 0xadbfdb : 0x68452e);
   const headingWidth = lineWidth(header,regular), actionWidth = lineWidth(instruction,regular);
   const creditWidth = note ? lineWidth([note],regular) : 0;
+  if (name==='OBBY' && butterfly) {
+    for (const [head,body,h] of obbySizes) {
+      const inset=Math.ceil(h*.9)*unit;
+      const letters=Math.max(Math.max(40,headingWidth)*head,Math.max(63,actionWidth)*body);
+      const w=inset+(letters+10)*unit;
+      if (w>width || h*unit>height) continue;
+      score.x=Math.floor(letters/head)-lineWidth([score],regular);
+      if (syllable) label.x=Math.floor(letters/body)-lineWidth([label],regular);
+      return {title:row(header,head*unit),task:row(instruction,body*unit),
+        rows:[],digit:null,inset,width:w,height:h*unit,frame:unit,theme,won,butterfly,traceSize:h-18};
+    }
+    // A phone with the performance panel open has room vertically.
+    // Stack the syllable and altitude instead of shrinking the drawing.
+    for (const [head,body,caption,h,inset,size] of [[2,3,2,80,46,48],[2,2,1,64,42,42],[1,2,1,56,42,38]]) {
+      const title=row(header,head*unit);
+      const task=syllable ? row([span(syllable,0xff9bd3)],body*unit) : row([label],unit);
+      const detail=syllable ? row([label],caption*unit) : null;
+      const w=(inset+(head===2 ? 80 : 63)+5)*unit;
+      if (w>width || h*unit>height || Math.max(title.width,task.width,detail?.width || 0)>w-inset*unit-5*unit) continue;
+      return {title,task,caption:detail,rows:[],digit:null,inset:inset*unit,
+        width:w,height:h*unit,frame:unit,theme,won,butterfly,traceSize:size};
+    }
+  }
   // Leave enough paper for the full instruction when a short result replaces it.
   for (const [head,body,frame] of sizes) {
     if (theme.paper==='court') break;

@@ -78,8 +78,12 @@ function phase(run, tick) {
     (run.until-tick-press-travel)/retreat);
 }
 export function stoneRise(run, tick, i) {
-  const t = Math.min(tick-run.startedAt-press-i*stagger,run.until-tick-press-i*retreat);
+  const t = Math.min(tick-run.startedAt-press-i*stagger,stoneFoldAt(run,i)-tick+travel);
   return ease(clamp(t/travel));
+}
+// A pad can split only once it stops supporting a climber.
+export function stoneFoldAt(run,i) {
+  return run.until-press-travel-i*retreat;
 }
 export function spikeRise(run,tick) {
   return run.summitAt==null ? stoneRise(run,tick,0) : ease(clamp(1-(tick-run.summitAt)/travel));

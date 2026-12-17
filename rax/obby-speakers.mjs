@@ -1,10 +1,36 @@
-import { STONES, heldPads, padHz, stoneAt, padVolume } from './obby.mjs';
+import { MELODY, STONES, heldPads, padHz, stoneAt, padVolume } from './obby.mjs';
 
 // Center of each sung vowel in imab-pop.mp3, in ms within its one-second slot.
 const vowels = [
   396,414,188,155,288,389,78,257,209,352,
   272,406,549,286,104,146,410,149,207,318,
 ];
+
+// The melody is the middle number. Keep the two softer voices close
+// to it, opening out to a root-position C major chord on "room".
+const voicings = {
+  60: [3,4,5], // G C E
+  62: [4,6,5], // G D B
+  64: [4,5,6], // C E G
+  65: [3,4,5], // C F A
+  67: [4,6,5], // C G E
+  72: [5,8,6], // E C G
+};
+
+function harmony(audio,rate,wave,i) {
+  const [a,lead,b]=STONES[i].summit ? [5,4,6] : voicings[MELODY[i]];
+  // Resample only the steady vowel. Fit whole repeats of all three
+  // parts into the same sample count so the chord cannot drift or beat.
+  const buffer=audio.createBuffer(1,wave.length*lead,rate);
+  const out=buffer.getChannelData(0);
+  function read(t) {
+    const k=Math.floor(t);
+    return wave[k]+(wave[(k+1)%wave.length]-wave[k])*(t-k);
+  }
+  for (let j=0;j<out.length;j++)
+    out[j]=.28*read(j*a%out.length/lead)+.22*read(j*b%out.length/lead);
+  return buffer;
+}
 
 function note(audio,bank,i) {
   // Give the note its own end so releasing the loop can never sing the
@@ -37,7 +63,17 @@ function note(audio,bank,i) {
     const mix=.5+.5*Math.cos(Math.PI*Math.max(-j,0,j-size)/fade);
     x[a+j]+=mix*(wave[(j+size)%size]-x[a+j]);
   }
-  return {buffer,loopStart:a/rate,loopEnd:(a+size)/rate,level:coneLevel(energy,size)};
+  return {buffer,harmony:harmony(audio,rate,wave,i),
+    loopStart:a/rate,loopEnd:(a+size)/rate,level:coneLevel(energy,size)};
+}
+
+function liftHarmony(v,t) {
+  // A tap can end before the scheduled swell, including before the
+  // first sample. Cancel that attack too, so it can't sound after lift.
+  const level=v.blend.gain;
+  level.cancelScheduledValues(t);
+  level.setTargetAtTime(0,t,.012);
+  v.harmony.stop(t+.084);
 }
 
 // One second of @jeffrey's AesthetiVox voice per Whistlegraph stroke.
@@ -96,6 +132,8 @@ export class ObbySpeakers {
     if (!v) return;
     this.voices.delete(n);
     const t=this.sfx.audio.currentTime;
+    if (v.src.loop) liftHarmony(v,t);
+    v.gain.gain.cancelScheduledValues(t);
     v.gain.gain.setTargetAtTime(0,t,.004);
     v.src.stop(t+.024);
   }
@@ -120,6 +158,7 @@ export class ObbySpeakers {
       if (!strength) {
         v.released=Math.max(0,t-v.start)+v.offset;
         v.src.loop=false;
+        liftHarmony(v,t);
       } else if (strength!==v.strength) {
         v.strength=strength;
         v.gain.gain.setTargetAtTime(this.volume*strength,t,.012);
@@ -138,7 +177,10 @@ export class ObbySpeakers {
     if (!this.bank || !this.sfx.ready || !STONES[n-1]) return false;
     const a=this.sfx.audio;
     this.release(n);
-    if (this.voices.size>=8) this.release(this.voices.keys().next().value);
+    if (this.voices.size>=8) {
+      const keys=[...this.voices.keys()];
+      this.release(keys.find(k=>!this.holding(k)) ?? keys[0]);
+    }
     const src=a.createBufferSource(), gain=a.createGain(), pan=this.sfx.positionedOutput(place,3);
     const key=this.notes[n-1] ??= note(a,this.bank,n-1);
     src.buffer=key.buffer;
@@ -150,11 +192,23 @@ export class ObbySpeakers {
     gain.gain.value=joining ? 0 : this.volume*strength;
     if (joining) gain.gain.setTargetAtTime(this.volume*strength,start,.012);
     src.connect(gain).connect(pan);
-    const v={src,gain,pan,start,offset,strength,released:Infinity};
+    // A single envelope and panner follow the strongest foot. Only the
+    // lead pronounces the word. The chord fades in behind its vowel.
+    const harmony=a.createBufferSource(), blend=a.createGain();
+    harmony.buffer=key.harmony;
+    harmony.loop=true;
+    blend.gain.value=0;
+    const vowel=start+key.loopStart-offset;
+    blend.gain.setTargetAtTime(1,vowel+(joining ? 0 : .04),.07);
+    harmony.connect(blend).connect(gain);
+    harmony.start(vowel);
+    const v={src,harmony,blend,gain,pan,start,offset,strength,released:Infinity};
     this.voices.set(n,v);
     src.onended=()=>{
       if (this.voices.get(n)===v) this.voices.delete(n);
       src.disconnect();
+      harmony.disconnect();
+      blend.disconnect();
       gain.disconnect();
       if (pan.positionX || pan.setPosition) pan.disconnect();
     };
