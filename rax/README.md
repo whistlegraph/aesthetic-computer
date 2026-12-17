@@ -162,8 +162,10 @@ and follow the arrows to the crystal 27.2 metres above the bowl. Each landing dr
 stroke in pink on the stone and in your score badge. The last three add the eyes and mouth.
 Release movement to brake on the moss. Each stone lights up underneath and holds a note while you stand on it.
 Stand on different stones together to play chords. The flower pads give way to smaller,
-faster shards. A lower pad can catch you. Fall onto the red spikes on the pool bottom
-and you gib. People walking below can watch the lights safely.
+faster shards. Walk off an edge and you catch it with both hands. You have 2.2 seconds
+to pull yourself back up. Hold Jump for 0.45 seconds to fill the bar or press Duck to drop.
+A long fall starts with a yelp. A lower pad can catch you. Fall onto the red spikes on the
+pool bottom and you gib. People walking below can watch the lights safely.
 When the last player steps off, everyone gets the same 30-second countdown.
 Land on a stone to cancel the reset. At zero the spiral folds away from the top down.
 

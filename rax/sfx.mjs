@@ -56,6 +56,9 @@ export function edgeProximity(roof, x, z) {
   return distance >= 0 ? unit(1 - distance / 1.8) : 0;
 }
 
+// At this speed gravity has pulled a player down just over five metres.
+// Normal jumps and even a full double jump to the pad below stay quiet.
+const YELP_SPEED = 17;
 // Zero starts the voice at the lip. At splashdown waterCry takes over.
 export function fallDepth(p, drop, ship = false) {
   if (!p?.alive) return null;
@@ -63,7 +66,10 @@ export function fallDepth(p, drop, ship = false) {
   if (p.swimming) return null;
   if (!ship) return p.y < -2.6 && p.vy < -8 ? unit(-p.y / drop) : null;
   if (p.onGround || p.skyEntry || p.climb || p.boat || p.leapt || p.wings) return null;
-  if (Math.hypot(p.x, p.z) <= WALK.outer) return null;
+  if (Math.hypot(p.x, p.z) <= WALK.outer) {
+    if (p.obbyGrip || p.trampoline || p.trampolineBeat || p.balloon || p.bike || !(p.vy <= -YELP_SPEED)) return null;
+    return unit((-p.vy-YELP_SPEED)/20);
+  }
   // A passing trough can leave a swimmer briefly airborne below the deck.
   if (p.y < WALK.y && p.vy >= -8) return null;
   return unit((WALK.y + CFG.eyeHeight - p.y) / (WALK.y - SHIP_SEA.level));
@@ -1004,7 +1010,8 @@ export class Sfx {
       const contour = this.lastCry == null ? Math.floor(Math.random() * 3) : (this.lastCry + 1 + Math.floor(Math.random() * 2)) % 3;
       this.lastCry = contour;
       const pitch = .88 + Math.random() * .34;
-      const attack = [.025, .055, .14][contour];
+      const yelp = speed>=YELP_SPEED;
+      const attack = yelp ? .018 : [.025, .055, .14][contour];
       src.buffer = this.screamBuffer;
       src.loop = true;
       src.loopStart = .48 + Math.random() * .38;
@@ -1018,7 +1025,7 @@ export class Sfx {
       src.connect(gain).connect(out);
       src.onended = () => { shake.stop(); shake.disconnect(); amount.disconnect(); gain.disconnect(); if (out !== this.output) out.disconnect(); };
       src.start(t, .04 + Math.random() * .38); shake.start(t);
-      voice = { src, gain, out, pitch, contour, started: t, attack }; this.screams.set(key, voice);
+      voice = { src, gain, out, pitch, contour, started: t, attack, yelp }; this.screams.set(key, voice);
     }
     if (at && voice.out.positionX) {
       voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
@@ -1026,7 +1033,9 @@ export class Sfx {
     const age = t - voice.started, d = unit(depth), rush = unit((speed - 8) / 32);
     const bend = voice.contour === 0 ? .30 * Math.sin(Math.min(age * 3, Math.PI)) :
       voice.contour === 1 ? .15 * Math.sin(age * 11) * Math.exp(-age * .7) : -.22 * Math.exp(-age * 3);
-    voice.src.playbackRate.setTargetAtTime(voice.pitch * (1.06 + bend - .40 * d + .07 * rush), t, .065);
+    // Catch the breath high, then open the same voice into a longer cry.
+    const yip = voice.yelp ? .31*Math.sin(Math.PI*Math.min(1,age/.235)) : 0;
+    voice.src.playbackRate.setTargetAtTime(voice.pitch * (1.06 + bend + yip - .40 * d + .07 * rush), t, yip ? .022 : .065);
     if (age >= voice.attack) {
       const breakInVoice = voice.contour === 1 ? 1 - .42 * Math.max(0, Math.sin(age * 10)) ** 4 : 1;
       voice.gain.gain.setTargetAtTime(MASTER * (.28 + .13 * rush + .07 * d) * breakInVoice, t, .045);
@@ -2163,6 +2172,12 @@ export class Sfx {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08 * MASTER, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
     o.connect(g).connect(this.output); o.start(t); o.stop(t + 0.19);
     this.noise(0.03, { volume: 0.02, from: 2600, to: 900 });
+  }
+  // Two palms slap the moss just apart.
+  catchRim() {
+    this.noise(.074,{volume:.058,from:1650,to:310});
+    this.noise(.085,{at:.042,volume:.041,from:2200,to:520});
+    this.voice(168,.115,{volume:.043,slide:.52,sweep:.06});
   }
   // A soft puff and two rising notes that settle a fifth apart.
   doubleJump(place = null) {

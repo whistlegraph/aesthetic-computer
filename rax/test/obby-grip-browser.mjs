@@ -1,0 +1,127 @@
+// A real Origin client walks off the stone. The room decides whether
+// the hands held, while the page draws the meter and plays the voice.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+import { CFG, HZ, STAGE } from '../world.mjs';
+import { STONES, Obby, stoneAt } from '../obby.mjs';
+import { playButtons, touchButtons } from '../touch.mjs';
+
+const stateDir = await mkdtemp(join(tmpdir(), 'rax-obby-grip-'));
+const capture = process.env.OBBY_CAPTURE;
+const app = createRaxServer({stateDir,guests:true,debugClock:'film',listHandles:async()=>['tester'],
+  verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
+let browser;
+try {
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  browser = await chromium.launch({args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  const page = await browser.newPage({viewport:{width:600,height:400},hasTouch:true});
+  const errors = [];
+  page.on('pageerror', e=>{errors.push(e.message); console.error(e.stack);});
+  await page.addInitScript(()=>{
+    window.acTOKEN='tester';
+    localStorage.setItem('ac:fps-hud','1');
+    localStorage.setItem('rax:debug-until',String(Date.now()+180000));
+    const pad=window.pad={id:'Xbox Wireless Controller', mapping:'standard',connected:true,index:0,
+      axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
+    Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
+  });
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/?debug&gl=1&grain=0&lens=0&fovea=0');
+  await page.waitForFunction(()=>window.raxDebug?.().player && raxDebug().seat>=0);
+  const {match}=app.rooms.get(STAGE);
+  match.lastWash=null;
+  match.now=()=>Date.UTC(2026,11,13);
+  const index=await page.evaluate(()=>raxDebug().seat);
+  const seat=match.seats[index];
+  const until=async (condition,label)=>{
+    for(let i=0;i<1000;i++){
+      if (condition(seat.player)) return;
+      await delay(20);
+    }
+    const {x,y,z,vy,onGround,obbyGrip,obbyRide,alive}=seat.player;
+    assert.fail(label+' '+JSON.stringify({x,y,z,vy,onGround,obbyGrip,obbyRide,alive,errors}));
+  };
+  const shot=async name=>{
+    if(capture) await page.screenshot({path:join(capture,name+'.png')});
+  };
+  await page.keyboard.press('Shift+Backslash');
+  await page.waitForFunction(()=>raxDebug().simulationRate===.5);
+  await page.evaluate(()=>{
+    document.querySelector('#game').setAttribute('data-inspect-hud','');
+    window.raxStatsPanel(false);
+    void raxSfx.wake();
+    window.cues=[];
+    for(const name of ['jump','doubleJump','catchRim','hop']) {
+      const play=raxSfx[name].bind(raxSfx);
+      raxSfx[name]=(...args)=>{ if (!args[0]) cues.push(name); return play(...args); };
+    }
+    const scream=raxSfx.fallScream.bind(raxSfx);
+    window.yelped=false;
+    raxSfx.fallScream=(...args)=>{
+      const playing=scream(...args);
+      if(raxSfx.screams?.get('own')?.yelp) window.yelped=true;
+      return playing;
+    };
+  });
+  match.obby=new Obby(match.tick-6*HZ);
+  const place=n=>{
+    const {x,y,z}=stoneAt(STONES[n-1],match.obby,match.tick);
+    Object.assign(seat.player,{x,z,y:y+CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,
+      skyEntry:false,obbyRide:undefined,obbyGrip:undefined});
+  };
+  const meter=visible=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='obby-grip')===visible;
+  async function walk(n) {
+    place(n);
+    await until(p=>p.obbyRide?.[0]===n,'landing on '+n);
+    await page.waitForFunction(([i,n])=>raxDebug().obby?.steps.some(([s,k])=>s===i && k===n),[index,n]);
+    await page.evaluate(()=>{raxLook({yaw:0,pitch:0});cues.length=0;});
+    await page.keyboard.down('w');
+    await until(p=>p.obbyGrip?.n===n,'catch '+n);
+    await page.keyboard.up('w');
+    await until(p=>p.obbyGrip?.age>=17,'hanging');
+    await page.waitForFunction(meter,true);
+  }
+  async function climb(n,button,label) {
+    await walk(n);
+    await shot(label+'-hang');
+    await button(true);
+    await until(p=>p.obbyGrip?.pull>=7,'pull');
+    await shot(label);
+    await until(p=>p.onGround && p.obbyRide?.[0]===n,'climb '+label);
+    await button(false);
+    await page.waitForFunction(meter,false);
+    assert.deepEqual(await page.evaluate(()=>cues.splice(0)),['catchRim','hop'],label);
+    assert.equal(await page.evaluate(()=>yelped),false);
+    console.log(label,'caught, climbed and played the grip cues');
+  }
+  await climb(13,down=>page.keyboard[down?'down':'up']('Space'),'keyboard');
+  await climb(19,down=>page.evaluate(pressed=>{
+    pad.buttons[0]={pressed,value:Number(pressed)};
+  },down),'xbox');
+  const viewport={width:320,height:540};
+  await page.setViewportSize(viewport);
+  const jump=touchButtons('play',viewport.width,viewport.height,{context:playButtons({body:true})})[0];
+  const finger=await page.context().newCDPSession(page);
+  await climb(1,down=>finger.send('Input.dispatchTouchEvent',{type:down?'touchStart':'touchEnd',
+    touchPoints:down?[{x:jump.x+jump.w/2,y:jump.y+jump.h/2}]:[]}), 'touch');
+  await page.waitForFunction(()=>!!raxSfx.screamBuffer);
+  await walk(20);
+  await until(p=>!p.obbyGrip && p.vy<0,'slip off the summit');
+  await page.waitForFunction(meter,false);
+  await page.waitForFunction(()=>yelped);
+  await until(p=>p.onGround || !p.alive,'land after a long fall');
+  await page.waitForFunction(()=>!raxSfx.screams?.has('own'));
+  assert.deepEqual(errors,[]);
+  console.log('Yelped on a long fall and stopped on landing');
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(stateDir,{recursive:true,force:true});
+}

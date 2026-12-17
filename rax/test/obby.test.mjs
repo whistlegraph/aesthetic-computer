@@ -12,7 +12,9 @@ const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, s
   obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
-const { Sfx, obbyTones } = await import('../sfx.mjs');
+const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
+const { GRIP, gripPose } = await import('../obby-grip.mjs');
+const { edgePoint } = await import('../obby-shapes.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
 const { flagstones } = await import('../flagstones.mjs');
 const { bankGlass } = await import('../glass.mjs');
@@ -251,6 +253,55 @@ test('a jumper can pass up through a stone, while a sky entry falls past it', ()
 });
 
 const idle = {yaw:0,pitch:0,fwd:0,right:0,buttons:0};
+
+test('a double jump at the apex from the first flower to the floor stays below the yelp threshold',()=>{
+  const {match,visitor}=origin();
+  const run=new Obby(0), tick=6*HZ, at=stoneAt(STONES[0],run,tick);
+  const first={...visitor.player,...at,y:at.y+CFG.eyeHeight,onGround:true};
+  const jump={...idle,buttons:1,jumpPressed:true};
+  let p=move(first,jump,[],0,obbyWalls(match.walls,run,tick),false,null,STAGE_HALF);
+  assert.ok(p.airJump && p.vy>0);
+  let second=false;
+  for(let i=0;i<2*HZ && !p.onGround;i++){
+    const press=!second && p.vy<=0;
+    p=move(p,press ? jump : idle,[],i/HZ,match.walls,false,null,STAGE_HALF);
+    if(press) {
+      assert.ok(p.airJump===false && p.vy>0);
+      second=true;
+    }
+    assert.equal(fallDepth(p,100,true),null);
+  }
+  assert.ok(second && p.onGround && Math.abs(p.y-CFG.eyeHeight)<.01);
+});
+
+test('a long fall inside the bowl yelps once, grows into a scream and stops on landing',()=>{
+  const {match,visitor}=origin();
+  const sfx=new Sfx(), calls=[];
+  sfx.fallScream=(depth,seat,where)=>calls.push({depth,seat,where});
+  sfx.stopScream=seat=>calls.push({seat,stop:true});
+  let p={...visitor.player,x:6,z:2,y:STONES.at(-1).y+CFG.eyeHeight,vy:0,onGround:false};
+  for(const flag of ['skyEntry','wings','obbyGrip','balloon','bike','trampolineBeat','swimming','onGround']) {
+    assert.equal(fallDepth({...p,vy:-24,[flag]:true},100,true),null,flag);
+  }
+  let last=null,starts=0;
+  for(let tick=0;tick<2*HZ && !p.onGround;tick++) {
+    p=move(p,idle,[],tick/HZ,match.walls,false,null,STAGE_HALF);
+    const depth=fallDepth(p,100,true);
+    if(p.vy>-17) assert.equal(depth,null);
+    if(depth!==null) {
+      if(last===null) starts++;
+      assert.ok(depth>=(last ?? 0));
+      sfx.otherFalls([p,p],0,100,true);
+      assert.equal(calls.at(-1).where,p);
+      assert.equal(calls.at(-1).seat,1);
+    }
+    last=depth;
+  }
+  assert.ok(p.onGround && last===null && starts===1 && calls.at(-1).depth>.9);
+  sfx.otherFalls([p,p],0,100,true);
+  assert.deepEqual(calls.at(-1),{seat:1,stop:true});
+});
+
 test('a moving pad carries a rider on a star point once per tick, even with missing or batched inputs', () => {
   const {match,seat,visitor} = origin();
   match.pressObby(seat);
@@ -340,7 +391,7 @@ test('pool spikes stay on the bottom, spare bystanders and spawns and catch a fa
   }
 });
 
-test('a lower pad saves a fall, then walking off into the spike bed gibs once and respawns', () => {
+test('a lower pad saves a fall, then letting go over the spike bed gibs once and respawns', () => {
   const {match,seat,visitor}=origin();
   match.pressObby(seat);
   match.tick=6*HZ;
@@ -355,10 +406,14 @@ test('a lower pad saves a fall, then walking off into the spike bed gibs once an
   assert.equal(obbyStep(match.snapshot().obby,seat),1);
   assert.ok(visitor.player.alive);
   const yaw=Math.atan2(-first.x,-first.z)*180/Math.PI;
+  let caught = false;
   for(let seq=1;seq<=HZ && visitor.player.alive;seq++) {
-    match.input(seat,[{...idle,seq,yaw,fwd:1}]);
+    const grip = visitor.player.obbyGrip;
+    if (grip) caught = true;
+    match.input(seat,[{...idle,seq,yaw,fwd:1,buttons:grip?.age>=16 ? 2 : 0}]);
     match.step();
   }
+  assert.ok(caught);
   assert.ok(!visitor.player.alive && visitor.player.gibbed);
   assert.equal(visitor.deaths,1);
   assert.ok(match.events.some(e=>e.type==='hit' && e.item==='spike' && e.seat===seat));
@@ -372,6 +427,119 @@ test('a lower pad saves a fall, then walking off into the spike bed gibs once an
   assert.ok(visitor.player.alive);
   assert.equal(visitor.deaths,1);
   assert.equal(match.obby,run);
+});
+
+test('palms sit on both sides of every flower, notch and star tip, with a safe landing inside',()=>{
+  for(const stone of STONES) {
+    const {outline,radius}=stone;
+    const pad={outline,x:0,z:0,xMin:-radius,xMax:radius,zMin:-radius,zMax:radius};
+    for(let i=0;i<2*outline.length;i++) {
+      const g={n:stone.n,u:i/(2*outline.length),age:GRIP.catch,pull:0,vault:0};
+      const pose=gripPose(g,stone);
+      const [x,z]=edgePoint(outline,g.u);
+      for(const [px,pz] of [pose.left,pose.right]) {
+        assert.ok(overLedge(pad,{x:px,z:pz}));
+        assert.ok(!overLedge(pad,{x:px*1.001,z:pz*1.001}));
+        assert.ok(Math.hypot(x-px,z-pz)<=.265001);
+      }
+      assert.ok(pose.nx*x+pose.nz*z<0);
+      assert.ok(Math.hypot(pose.left[0]-pose.right[0],pose.left[1]-pose.right[1])>.22);
+      const up=gripPose({...g,pull:GRIP.pull,vault:GRIP.vault},stone);
+      assert.ok(overLedge(pad,up) && up.drop===0);
+    }
+  }
+});
+
+test('every Whistlegraph rim catches a step, follows the moving stone and lets both hands pull up', () => {
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  let seq=0;
+  const step = (cmd={}) => {
+    match.input(seat,[{...idle,...cmd,seq:++seq}]);
+    match.step();
+    return visitor.player;
+  };
+  for (const stone of STONES) {
+    const at=stoneAt(stone,match.obby,match.tick+1);
+    const [x,z]=stone.outline[0];
+    visitor.player={...visitor.player,x:at.x+x*.94,y:at.y+CFG.eyeHeight,z:at.z+z*.94,
+      vx:0,vy:0,vz:0,onGround:true,obbyRide:undefined};
+    let p=step();
+    const yaw=Math.atan2(x,z)*180/Math.PI;
+    assert.equal(p.obbyRide?.[0],stone.n);
+    for(let i=0;i<30 && !p.obbyGrip;i++) p=step({yaw,fwd:1});
+    assert.equal(p.obbyGrip?.n,stone.n,'step off '+stone.n);
+    assert.ok(!p.obbyRide && !p.onGround && p.alive);
+    const caught=match.snapshot().players[seat].obbyGrip;
+    assert.deepEqual(caught,p.obbyGrip);
+    for(let i=0;i<20;i++) p=step();
+    assert.equal(caught.age,0,'new steps preserve earlier snapshots');
+    const rel=()=> {
+      const c=stoneAt(stone,match.obby,match.tick);
+      return [visitor.player.x-c.x,visitor.player.z-c.z];
+    };
+    const [rx,rz]=rel();
+    for(let j=0;j<4;j++) {
+      match.step();
+      const [xx,zz]=rel();
+      assert.ok(Math.hypot(rx-xx,rz-zz)<1e-6);
+    }
+    assert.deepEqual(match.snapshot().obby.steps,[[seat,stone.n,null]]);
+    assert.equal(obbyResetSeconds(match.snapshot().obby,match.tick),null);
+    for(let i=0;i<10;i++) p=step({buttons:1});
+    const raised=p.obbyGrip.pull;
+    assert.ok(raised>0 && !p.onGround);
+    for(let i=0;i<5;i++) p=step();
+    assert.ok(p.obbyGrip.pull<raised);
+    for(let i=0;i<HZ && !p.onGround;i++) p=step({buttons:1});
+    assert.ok(p.onGround && !p.obbyGrip && p.alive);
+    assert.equal(p.obbyRide[0],stone.n);
+    assert.equal(obbyStep(match.snapshot().obby,seat),stone.n);
+    assert.ok(step({buttons:1}).onGround,'holding through the recovery does not jump');
+    step();
+  }
+});
+
+test('a grip expires once, drops on Duck, and never steals an intentional jump',()=>{
+  const {match,visitor,seat}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const stone=STONES.at(-1), at=stoneAt(stone,match.obby,match.tick);
+  const [x,z]=stone.outline[0], yaw=Math.atan2(x,z)*180/Math.PI;
+  const start={...visitor.player,x:at.x+.99*x,y:at.y+CFG.eyeHeight,z:at.z+.99*z,
+    vx:7*Math.sin(yaw*Math.PI/180),vz:7*Math.cos(yaw*Math.PI/180),vy:0,onGround:true};
+  const step=(p,buttons=0,extra={})=>move(p,{...idle,yaw,fwd:1,buttons,...extra},[],0,match.walls,false,null,STAGE_HALF);
+  const held=step(start);
+  assert.ok(held.obbyGrip);
+  const jumped=step(start,1);
+  assert.ok(!jumped.obbyGrip && jumped.airJump && jumped.vy>0);
+  assert.ok(!step(start,0,{dashPressed:true}).obbyGrip);
+  assert.ok(!step(start,2).obbyGrip);
+  assert.ok(!step(held,2).obbyGrip);
+  assert.ok(!step(held,0,{rag:true}).obbyGrip);
+  const gone=move(held,idle,[],0,[],false,null,STAGE_HALF);
+  assert.ok(!gone.obbyGrip && gone.vy<0);
+  let p=held, ticks=0;
+  while(p.obbyGrip && ticks<4*HZ) {p=step(p); ticks++;}
+  assert.equal(ticks,GRIP.hold);
+  assert.ok(p.vy<0 && !p.obbyGrip);
+  for(let j=0;j<10;j++) {
+    p=step(p);
+    assert.ok(!p.obbyGrip);
+  }
+  // A full pull on the last tick wins. Starting one tick later misses.
+  let last=held;
+  for(let i=0;i<GRIP.hold-GRIP.pull;i++) last=step(last);
+  let late=step(last);
+  for(let i=0;i<GRIP.pull;i++) {
+    last=step(last,1);
+    late=step(late,1);
+  }
+  assert.equal(last.obbyGrip.pull,GRIP.pull);
+  assert.ok(!late.obbyGrip && late.vy<0);
+  for(let i=0;i<GRIP.vault;i++) last=step(last);
+  assert.ok(last.onGround && last.obbyRide[0]===stone.n && !last.obbyGrip);
 });
 
 test('one landing per Whistlegraph mark in order, with the original Pop melody and pickup',async()=>{

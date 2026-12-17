@@ -183,7 +183,7 @@ const assets = new Map([
     'kidlisp-wall', 'roz-wallpaper', 'radio-visualizer',
     'screen-lod',
     'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback', 'raxball-board',
-    'obby', 'obby-shapes', 'obby-stones', 'obby-speakers', 'stone-glyphs',
+    'obby', 'obby-grip', 'obby-shapes', 'obby-stones', 'obby-speakers', 'stone-glyphs',
     'bang-nade',
     'balloons', 'balloon-props', 'stage-flag',
     'weather',

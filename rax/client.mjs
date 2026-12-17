@@ -655,7 +655,7 @@ let matSoundPhase = null;
 function queueJump() {
   // Two taps can arrive before the next physics step. Send each on its own
   // tick and let the predicted takeoff decide whether the second one sounds.
-  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat) sfx.jump();
+  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat && !player?.obbyGrip) sfx.jump();
   const onFoot = player?.onGround && (!player.bike || (bikeQueued && skating())) && !flat();
   jumpPresses = Math.min(jumpPresses + 1, onFoot ? 2 : 1);
 }
@@ -8670,6 +8670,8 @@ function step(now, xr) {
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
       if (player.alive && before.airJump && player.airJump === false) sfx.doubleJump();
+      if (player.obbyGrip && !before.obbyGrip) sfx.catchRim();
+      if (player.obbyGrip?.vault===1 && !before.obbyGrip?.vault) sfx.hop();
       if (player.alive && !player.monowheel && !player.bike && !!player.duck !== !!before.duck) sfx.crouch(!!player.duck); // (knees down, knees up: 2026-12-06, @jeffrey: "and can we make sure jump has a sound too / and crouch")
       const speed = Math.hypot(player.vx, player.vz);
       if (player.alive && speed >= 9 && !fastKickHeld) { kick.speed(); fastKickHeld = true; }

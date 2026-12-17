@@ -4,6 +4,7 @@ import { CFG, HZ, STAGE_HALF, carryPad, eyeHeightOf, overLedge } from './world.m
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { padOutline } from './obby-shapes.mjs';
+import { carryGrip } from './obby-grip.mjs';
 import { flagstones } from './flagstones.mjs';
 
 // Half a radian to the right of north leaves the silvered tiles intact.
@@ -151,7 +152,7 @@ export const POOL_SPIKES = Array.from({length:10},(_,row)=>{
 // Only a fall from the course arms the teeth. Visitors, fresh spawns and
 // a climber caught by a lower stone can watch the lights from below.
 export function spikeHit(before,p,run,tick,visit) {
-  if (!run || !p.alive || before.skyEntry || p.skyEntry || p.obbyRide || p.swimming || p.boat ||
+  if (!run || !p.alive || before.skyEntry || p.skyEntry || p.obbyRide || p.obbyGrip || p.swimming || p.boat ||
       (!before.obbyRide && !run.steps.has(visit)) || stoneRise(run,tick,0)<1) return null;
   const feet=p.y-eyeHeightOf(p), from=before.y-eyeHeightOf(before);
   if (feet>=from || feet>.75 || Math.hypot(p.x,p.z)>BOWL_COURT) return null;
@@ -178,6 +179,13 @@ export class Obby {
       if (!p?.alive || p.skyEntry || p.swimming) { this.steps.delete(s); continue; }
       const prior = this.steps.get(s);
       if (!p.onGround) {
+        // Drift with the stone even between packets. Hanging keeps the
+        // course open without sounding a note or claiming a new landing.
+        const grip=p.obbyGrip;
+        if (grip && grip.n<=count) {
+          s.player=carryGrip(p,stoneBox(STONES[grip.n-1],this,tick),CFG.eyeHeight);
+          this.until=tick+lifetime;
+        }
         if (prior) prior.air = true;
         continue;
       }

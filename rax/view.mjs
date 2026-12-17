@@ -29,7 +29,8 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { bowlLights } from './bowl-light.mjs';
 import { raxballFrame, burstMesh, raxballRival, matchPointers } from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
-import { OBBY_BUTTON, OBBY_IDLE_SECONDS, obbyResetSeconds } from './obby.mjs';
+import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, obbyResetSeconds } from './obby.mjs';
+import { GRIP, gripPose } from './obby-grip.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
@@ -4726,6 +4727,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const lens = deviceFlies ? deviceLens(deviceOut) : { rise: 1, glide: 1 }, deviceCam = lens.glide;
     let lensOver = null; // (🎬 where the picture meets the device over the head, device.mjs deviceOver: its flight climbs to the same place)
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
+    // Walking off usually leaves the player's eyes facing away from
+    // both hands. Frame the catch without changing their aim or zoom.
+    const gripShot = me?.alive && me.obbyGrip && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
+      ? gripPose(me.obbyGrip,STONES[me.obbyGrip.n-1]) : null;
+    if (gripShot) third=true;
     const overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true) : null;
     let ownRaise = 0, pulse = null;
     if (me) {
@@ -4923,6 +4929,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (third && boomOrbit) {
         const w = Math.min(1, Math.abs(boomOrbit) / 45) * deviceCam; // (🛸 in the head there is no body to look at)
         for (const k of ['x', 'y', 'z']) aim[k] += (origin[k] - aim[k]) * w;
+      }
+      if (gripShot) {
+        const {nx,nz}=gripShot;
+        // Look in from the court on the lowest flowers. The opposite
+        // shoulder can put the camera inside the steep bank.
+        const side=me.obbyGrip.n<=3 && me.x*nz-me.z*nx>0 ? -1.65 : 1.65;
+        eye={x:me.x-2.25*nx+side*nz, y:me.y+.85, z:me.z-2.25*nz-side*nx};
+        aim={x:me.x+.16*nx,y:me.y-.61,z:me.z+.16*nz};
+        shotTarget=null;
       }
       if (third && !xr && me.landingDeath && !me.alive) {
         const torso = gore.cameraTargets().find(t => t.seat === seat && t.tick === me.landingDeath.tick);
@@ -5226,7 +5241,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.shiftY = f * (1 - (2 * box.y + box.h) / H);
       }
     } else { screenFrame = null; frameLayoutKey = ''; }
-    const zoom = orbit <= 0 ? 1 + (nearZoom - 1) * (1 - wristK) : 1;
+    const zoom = !gripShot && orbit <= 0 ? 1 + (nearZoom - 1) * (1 - wristK) : 1;
     projector.sx *= zoom;
     projector.sy *= zoom;
     // 📼 (No tape takes the picture any more, and nothing is painted round one: a death's own was drawn small in the middle of a dark set, with the room put away for it, until 2026-11-30. Every tape is on the wrist's screen now, in the room: wristTapeInset.)
@@ -7100,8 +7115,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 👀 A head turns before its body (2026-12-10, @jeffrey: "heads don't really turn left or right"): where a body looks, its head looks at once, and the body comes round
       // after it only once the head has turned past 35° on it, on a spring, as people turn eyes, then head, then trunk. Facing where it goes when it moves, or where its gun
       // points when it holds one; not through its own eye, nor on a bike, a board, a wall, a balloon or mid-trick. (Its look stays the aim's: `lookYaw`.)
+      const rim = p.obbyGrip && p.alive ? gripPose(p.obbyGrip,STONES[p.obbyGrip.n-1]) : null;
+      if (rim) p={...p,yaw:Math.atan2(rim.nx,rim.nz)*180/Math.PI,pitch:12-30*rim.effort};
       const aimYaw = p.yaw;
-      if (!p.bike && !p.monowheel && !p.balloon && !Number.isFinite(p.climbYaw) && (far || i !== seat || third)) {
+      if (!rim && !p.bike && !p.monowheel && !p.balloon && !Number.isFinite(p.climbYaw) && (far || i !== seat || third)) {
         const held = !far && (gripOf.get(i) || items?.some(it => it.holder === i && it.kind === 'shoot'));
         const turned = bodyYawOf(far ? `far:${far.name || i}` : i, p, now, !!held || !!p.footTrick || Math.hypot(p.vx || 0, p.vz || 0) > 0.8);
         if (turned !== p.yaw) p = { ...p, yaw: turned, lookYaw: p.lookYaw ?? aimYaw };
@@ -7157,6 +7174,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           (i !== seat || !(docked || deviceOut || wristIn || deckIn || asleep)) &&
           !gripOf.has(i) && !items?.some(it => it.holder === i), reducedMotion?.matches);
         if (edge) rig = {...rig, lean:rig.lean+edge.lean, tilt:rig.tilt+edge.tilt};
+        if (rim) rig={...rig,lean:.04+.05*rim.effort+.22*Math.sin(Math.PI*rim.vault),tilt:0,hip:0,amp:0,slide:0};
         const still = 1 - rig.amp, floorY = base + CFG.eyeHeight - eyeHeightOf(p); // (the ground under it: the feet stand there whatever the body's bob)
         // 👁️ Through its own eye the body is drawn where its head's eyes are the eye (2026-11-29): its eyes are 20 cm ahead of its neck, and its head goes forward and to a side as it leans, so the body is set back and aside by that much. Looking down, the chest is under the chin and the legs stride out in front. (The body stood with its middle on the eye: looking down was looking into the top of its own chest.)
         const eyeAt = [p.x, p.y, p.z]; // ⌚ (where this body's own eye is: its wrist's screen is turned to it)
@@ -7169,14 +7187,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const surface = p.swimming ? waterAt(p) : -Infinity;
         const swimmingUnder = p.swimming && p.y < surface;
         const tread = p.swimming && treadOf(rig, p, surface, i);
-        const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
+        const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8 ||
+          ship && !p.seaTicks && p.vy<0 && fallDepth(p,TOWER_DROP,true)!==null;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
         if (writing) {
           rig = {...rig, lean:rig.lean + writing.lean, tilt:rig.tilt + writing.tilt};
           base -= writing.sink;
         }
-        const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY, tread);
+        const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall || !!rim, floorY, tread);
         if (!far && !asleep && p.alive && onBubbles) waterMotion.wade(i,stand.legs);
         if (!far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
           rig.gait.heardAt=now;
@@ -7303,7 +7322,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
         const hipDeg = (skating ? deckYaw * 180 / Math.PI + 82 : p.yaw) - rig.hip * 180 / Math.PI, hipRight = direction(hipDeg - 90), legYaw = hipDeg * Math.PI / 180;
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
-        const heldGrip = !flail && !far && !riders.get(i) && gripOf.get(i);
+        const heldGrip = !rim && !flail && !far && !riders.get(i) && gripOf.get(i);
         const fitting = p.tabFit && !heldGrip && !(i === seat && (deckIn || deviceOut || wristIn));
         const pull = watch && !xr && !reducedMotion?.matches
           ? p.paxPull ? paxPullPose(p.paxPull/PAX_PULL_TICKS)
@@ -7373,6 +7392,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
               want[1] = floorY + 0.29 - 0.16 * reachBeat;
               want[2] += wall.z * 0.33;
             }
+            if (rim) {
+              const swing = reducedMotion?.matches ? 0 : Math.sin(p.obbyGrip.age*.2)*side;
+              const tuck = rim.caught*(1-rim.vault), kick=.12+.14*swing+.1*rim.effort;
+              want[0]-=ahead.x*kick*tuck;
+              want[2]-=ahead.z*kick*tuck;
+              want[1]+=tuck*(p.obbyGrip.n===1 ? .68 : .12+.09*swing+.16*rim.effort)
+                +.32*Math.sin(Math.PI*rim.vault);
+            }
             const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
             posedLimb(loose, flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
             if (planted) {
@@ -7411,7 +7438,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // ⌚ The left arm comes up to be read (2026-11-29): with its deck out (the room says whose: `decks`; this body's own as soon as it is asked for, and for as long as the eye is in at it) the forearm is brought across in front of the chest, the elbow out and low, the screen on it turned up to the wearer's own eye. It comes up and goes down over a fifth of a second or so.
           let up = 0;
-          if (watch && side === -1 && !flail) {
+          if (watch && side === -1 && !flail && !rim) {
             const mine = !far && i === seat, out = !far && (p.filmWrist || decks.includes(i) || (mine && deckIn && !replaying));
             rig.raise = (rig.raise || 0) + ((out ? 1 : 0) - (rig.raise || 0)) * Math.min(1, (rig.dt || 0.016) * 9);
             up = Math.max(rig.raise, mine && !replaying ? wristIn : 0); up = up * up * (3 - 2 * up);
@@ -7504,6 +7531,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           }
           reachGrip(to, heldGrip, side, 1 - up);
+          // Keep each hand on its own piece of the rim as the shoulders
+          // rise. The elbows point out and down under load.
+          const rimHand = rim && rim.vault<.68;
+          if (rimHand) {
+            const [x,z]=side===1 ? rim.right : rim.left;
+            const contact=Math.min(1,(.68-rim.vault)/.24);
+            to[0]+=(p.x+x-rim.x-.055*rim.nx-to[0])*contact;
+            to[1]+=(base+rim.drop+.028-to[1])*contact;
+            to[2]+=(p.z+z-rim.z-.055*rim.nz-to[2])*contact;
+            pole[0]=right.x*side-.6*ahead.x; pole[1]=-.85; pole[2]=right.z*side-.6*ahead.z;
+          }
           // 🦴 The shoulder rides its collarbone (spine.mjs girdle): up as the arm goes up, forward as the hand goes ahead; the top of the trunk over it goes too.
           if (!attachedGrip(grip)) {
             const [rise, fwd] = girdle(to[0] - S[0], to[1] - S[1], to[2] - S[2], ahead.x, ahead.z, flesh.rc || 0);
@@ -7570,7 +7608,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = watch && side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          if (fingertip) {
+          if (rimHand) {
+            drawPart(f.fist,wrist[0]+.06*rim.nx,wrist[1]+.01,wrist[2]+.06*rim.nz,yaw);
+          } else if (fingertip) {
             bone(f.pointingHand, wrist, fingertip, drawPart);
           } else if (attached) {
             const { x, y, z, yaw, pitch } = grip.pose;
@@ -8376,7 +8416,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const guideOver = spectator ? now - (dronedAt ?? now) >= INTRO_MS : me?.alive && !learning;
-      const showHeld = guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep &&
+      const showHeld = guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep && !me?.obbyGrip &&
         !prompt.open && !saying && !wallCode && !replaying && !radial && !deckIn && !wristPreview &&
         !scheme?.legend && !debugHold && !densityHeld && !chalkMode;
       const captions = heldControlHints(recentControls, now, input,
@@ -9402,7 +9442,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }));
       hudOverlay('touch-tricks', mesh, W, H);
     }
-    const hint = spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
+    const hint = me?.obbyGrip || spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch && !(touch.stick && touch.look) ? (touch.stick ? '2nd finger looks' : 'drag to move') : null;
     if (hint && me && !watchOnly && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
@@ -9477,8 +9517,26 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // sticks as rings with the knob where the thumb has it (left moves the
     // eye, right, in cyan, turns it), and everything on it that can be
     // pressed as a dark square that lights while held.
+    const gripMeter = me?.alive && me.obbyGrip && !bare && !replaying && !deckIn && !xr && !prompt.open
+      ? me.obbyGrip : null;
+    if (gripMeter) {
+      const u=hud.unit, w=66*u, y=-Math.round(H*.29), left=-w/2;
+      const label=input==='touch' && !freeCursor ? 'HOLD JUMP' : input==='pad' ? 'HOLD A' : 'HOLD SPACE';
+      const remaining=1-gripMeter.age/GRIP.hold, done=gripMeter.pull===GRIP.pull;
+      const color=done ? 0x5bffd0 : remaining<.35 ? 0xff679c : 0xffd561;
+      const m=model(({rect:raw,small})=>{
+        const rect=flip(raw);
+        rect(left-3*u,y-5*u,.000004,w+6*u,21*u,0x0d122a);
+        small(done ? 'UP!' : label,0,y+13*u,0,u,done ? color : PAPER);
+        rect(left,y,.000003,w,4*u,0x384469);
+        rect(left,y,.000002,Math.round(w*gripMeter.pull/GRIP.pull),4*u,0x5bffd0);
+        rect(left+w-2*u,y-u,.000001,2*u,6*u,PAPER);
+        if (!done) rect(left,y-3*u,.000002,Math.round(w*remaining),2*u,color);
+      });
+      hudOverlay('obby-grip',m,W,H);
+    }
     if (!hold && !deckIn && wristIn > 0) hold = { label: 'wrist', progress: wristIn };
-    if (hold && !xr) {
+    if (hold && !gripMeter && !xr) {
       const unit = hud.unit, w = 40 * unit, h = 3 * unit, y = -Math.round(H * 0.14);
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);

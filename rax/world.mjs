@@ -16,6 +16,7 @@ import { holeAt } from './cuts.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
+import { catchRim, stepGrip } from './obby-grip.mjs';
 import { clearSpin } from './spin.mjs';
 import { descent, swim } from './midlife.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable, jumpsOffBoard } from './bike.mjs';
@@ -742,6 +743,11 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (!player.alive) return player.midlife
     ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
+  if (player.obbyGrip) {
+    const pad = fixed.find(b=>b.obby===player.obbyGrip.n);
+    player = stepGrip(player,cmd,pad,CFG.eyeHeight);
+    if (player.obbyGrip || player.onGround) return player;
+  }
   if (player.obbyRide) player = carryPad(player,fixed.find(b=>b.obby===player.obbyRide[0]));
   const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&
     !player.balloon && !player.swimming && !player.boat;
@@ -1183,6 +1189,14 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.z = next.vz = 0;
     next.duck = duck;
     if (duck && !next.onGround) next.vy -= DIVE * DT;
+  }
+  // Catch only a foot that actually walked off this stone. A jump, dash,
+  // deliberate duck or a fall past a different petal stays airborne.
+  if (support?.obby && grounded && footwork && !riding && !next.onGround && next.vy<=0 &&
+      !under(support,next) && !(cmd.buttons&2) && !cmd.rag && !next.limp && !next.prone &&
+      !next.layout && !next.balloon && !next.wings && !next.skyEntry && !next.trampoline) {
+    clearFootwork(next);
+    return catchRim(next,support,CFG.eyeHeight);
   }
   const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-b.yMax)<.02);
   if (pad) next.obbyRide = [pad.obby,pad.shift];

@@ -6,7 +6,7 @@ function moveControl(input,stickless) {
 }
 
 export function movementHints(p, input, {still, learning, tried = {}, equipped, locked, touchScheme, stickless} = {}) {
-  if (!p?.alive || p.bike || p.boat || p.balloon || p.seaTicks || p.frozen || p.limp || p.skyEntry) return [];
+  if (!p?.alive || p.obbyGrip || p.bike || p.boat || p.balloon || p.seaTicks || p.frozen || p.limp || p.skyEntry) return [];
   const pad = input === 'pad';
   if (input === 'touch') return still ? [touchScheme === 'sticks' ? 'drag to move' : 'tap to move'] : [];
   if (!pad && input !== 'keys') return [];
@@ -27,7 +27,7 @@ export function movementHints(p, input, {still, learning, tried = {}, equipped, 
 // shorter than the time needed to read the next move.
 export function touchTricks(p, action) {
   if (!p?.alive || p.sitting || p.seaTicks || p.swimming || p.frozen || p.boat ||
-      p.balloon || p.skyEntry || p.trampoline || p.trampolineBeat) return [];
+      p.balloon || p.skyEntry || p.trampoline || p.trampolineBeat || p.obbyGrip) return [];
   if (p.monowheel?.type === 'skateboard')
     return p.onGround && (action === 'duck' || action === 'ollie') ? ['Hold Duck for a higher ollie'] : [];
   if (p.bike || p.monowheel) return [];
@@ -45,7 +45,7 @@ export function touchTricks(p, action) {
 }
 
 export function trickHints(p, input, touchScheme, locked, wall = true, stickless = false) {
-  if (!p?.alive || p.sitting) return [];
+  if (!p?.alive || p.sitting || p.obbyGrip) return [];
   const pad = input === 'pad', keys = input === 'keys';
   if (p.monowheel?.type === 'skateboard') {
     const ride = p.monowheel;
