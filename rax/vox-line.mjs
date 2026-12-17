@@ -1,25 +1,37 @@
-// 🗣️ A chat line in its speaker's own voice. The room asks AC's /api/say for
-// the line once (the `jeffrey` voice: his ElevenLabs clone on eleven_v4), with
-// the time of every word, and hands every screen the audio's address and that
-// timing table (lib/vox.mjs). The same line asked again is the same answer.
+// One render per voice and filtered line, shared by every screen in the room.
+import { createHash, randomUUID } from 'node:crypto';
 import { voxWords } from '../system/public/aesthetic.computer/lib/vox.mjs';
 
-// Whose lines are voiced: the handles /api/say has a consented voice for.
-export const VOICED = new Set(['jeffrey']);
 const SAY = process.env.RAX_SAY_URL || 'https://aesthetic.computer/api/say';
-const KEPT = 64;
-const said = new Map(); // delivery + text → Promise<{ audio, words, duration } | null>
-const chatDelivery = { speed: 0.92, style: 0.08, stability: 0.75 };
-export const voiceRequested = text => said.has('chat:' + text);
+const chatDelivery = { speed: .92, style: .08, stability: .75 };
+const KEPT = 64, LIFETIME = 5 * 60 * 1000;
+const STOCK = [
+  'neutral:0', 'neutral:1', 'neutral:2', 'male:0', 'male:1',
+  'male:2', 'female:0', 'female:1', 'female:2', 'male:3',
+];
+
+// Only a handle established by the room can select a personal voice. Guests
+// keep their stock voice by drone name, with the seat for an unnamed guest.
+export function chatVoice({ handle, name, seat }) {
+  const account = handle?.toLowerCase();
+  if (account === 'jeffrey') return { provider: 'jeffrey', ...chatDelivery };
+  const key = account || 'guest:' + (name?.toLowerCase() || seat);
+  const index = createHash('sha256').update(key).digest().readUInt32BE() % STOCK.length;
+  return { provider: 'eleven', voice: STOCK[index], format: 'room' };
+}
 
 // What /api/say sent back, as the room tells it: null when it cannot be played.
 export function voiceFrom(reply) {
   const audio = typeof reply?.url === 'string' && /^https:\/\/[a-z0-9.-]+\.aesthetic\.computer\//.test(reply.url) ? reply.url : null;
-  const words = voxWords(reply?.alignment);
+  return timed(audio, reply?.alignment);
+}
+
+function timed(audio, alignment) {
+  const words = voxWords(alignment);
   if (!audio || !words.length) return null;
   // Keep the provider's uneven letter timing. Match by time and text so
   // omitted delivery directions never shift the following word's alignment.
-  const { characters, character_start_times_seconds: starts } = reply.alignment;
+  const { characters, character_start_times_seconds: starts } = alignment;
   let cursor = 0;
   for (const word of words) {
     while (cursor < starts.length && starts[cursor] < word.s - .00051) cursor++;
@@ -34,25 +46,79 @@ export function voiceFrom(reply) {
   return { audio, words, duration: words.at(-1).e };
 }
 
+async function render(text, spec, ask, signal, local) {
+  // Legacy /api/say archives every POST but refuses PUT. A rolling release
+  // cannot accidentally send a temporary line to the public archive.
+  const res = await ask(SAY, {
+    method: spec.format === 'room' ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: text, ...spec, withTimestamps: true }), signal,
+  });
+  if (!res.ok) return null;
+  const reply = await res.json();
+  const bytes = typeof reply?.audio === 'string' && reply.audio.length <= 1024 * 1024
+    ? Buffer.from(reply.audio, 'base64') : null;
+  const voice = spec.format === 'room' ? bytes?.length && timed(local, reply.alignment) : voiceFrom(reply);
+  return voice ? { voice, bytes } : null;
+}
+
+// Only the unguessable /vox/ address and timings travel on the movement
+// socket. The same MP3 serves the initial download and stock voice replays.
+export function createChatVoices(ask) {
+  const said = new Map(), clips = new Map(), closed = new AbortController();
+  function forget(key, entry) {
+    if (said.get(key) !== entry) return;
+    said.delete(key);
+    clips.delete(entry.id);
+    clearTimeout(entry.timer);
+  }
+  function request(message, present = () => true) {
+    const spec = chatVoice(message);
+    const key = JSON.stringify([spec.provider, spec.voice, message.text]);
+    if (said.has(key)) return { line: said.get(key).line };
+    if (closed.signal.aborted) return { line: Promise.resolve(null) };
+    if (said.size >= KEPT) {
+      const oldest = [...said].find(([, entry]) => entry.timer);
+      if (!oldest) return { line: Promise.resolve(null) };
+      forget(...oldest);
+    }
+    const entry = { id: randomUUID() };
+    said.set(key, entry);
+    const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(25000)]);
+    entry.line = render(message.text, spec, ask, signal, 'vox/' + entry.id).catch(() => null).then(result => {
+      if (!result || !present() || signal.aborted) {
+        forget(key, entry);
+        return null;
+      }
+      entry.bytes = result.bytes;
+      entry.timer = setTimeout(() => forget(key, entry), LIFETIME).unref();
+      return result.voice;
+    });
+    clips.set(entry.id, entry);
+    return { voiceId: entry.id, line: entry.line };
+  }
+  async function clip(id) {
+    const entry = clips.get(id);
+    return entry && await entry.line ? entry.bytes : null;
+  }
+  function close() {
+    closed.abort();
+    for (const [key, entry] of said) forget(key, entry);
+  }
+  return { request, clip, close };
+}
+
+// The release announcer and sound baker have their own delivery and cache.
+const said = new Map();
 export function voiceLine(text, ask = fetch, receive = null, chat = true) {
   const key = (chat ? 'chat:' : 'release:') + text;
   if (said.has(key)) return said.get(key);
-  const line = (async () => {
-    const res = await ask(SAY, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: text, provider: 'jeffrey', withTimestamps: true, ...(chat && chatDelivery) }),
-      signal: AbortSignal.timeout(25000),
-    });
-    if (!res.ok) throw new Error(`say ${res.status}`);
-    const reply = await res.json(), voice = voiceFrom(reply);
-    if (!voice) return null;
-    // /api/say already returns the exact MP3 used for these timestamps.
-    // Hand it to this request only. Replays keep using the cached URL.
-    if (typeof reply.audio === 'string' && reply.audio.length <= 512 * 1024)
-      receive?.(Buffer.from(reply.audio, 'base64'));
-    return voice;
-  })().catch((error) => { console.warn('🗣️ voice:', error?.message || error); said.delete(key); return null; });
+  const spec = { provider: 'jeffrey', ...(chat && chatDelivery) };
+  const line = render(text, spec, ask, AbortSignal.timeout(25000)).then(result => {
+    if (result?.bytes?.length) receive?.(result.bytes);
+    return result?.voice || null;
+  }).catch(() => null);
   said.set(key, line);
+  line.then(voice => { if (!voice && said.get(key) === line) said.delete(key); });
   if (said.size > KEPT) said.delete(said.keys().next().value);
   return line;
 }

@@ -77,7 +77,7 @@ import { ASKS } from './ask-word.mjs';
 import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
 import { releaseSpeech } from './release-follow.mjs';
 import { installedRelease } from './release-record.mjs';
-import { voiceLine, voiceRequested, VOICED, releaseRecording } from './vox-line.mjs';
+import { createChatVoices, releaseRecording } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
 import { gibTKey, issueGibT, phoneProof } from './gib-t-ticket.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
@@ -339,6 +339,7 @@ export function createRaxServer({
   stateDir,
   builderToken = process.env.RAX_BUILDER_TOKEN,
   verifyIdentity = verifyAccount,
+  sayFetch = (...args) => fetch(...args),
   resolveHandleColors = handleColors,
   // 🧹 Who keeps the ground nobody owns: the plaza and the blocks' commons.
   keeper = process.env.RAX_KEEPER || 'jeffrey',
@@ -744,7 +745,7 @@ export function createRaxServer({
   const diagnostics = createDiagnostics({ enabled: diagnosticsEnabled, write: diagnosticWrite });
   // One short-lived ticket per voiced chat line. The room can wait for it on
   // HTTP while synthesis runs, without queuing MP3s ahead of game snapshots.
-  const speech = new Map();
+  const speech = createChatVoices(sayFetch);
   const recording = releaseRecording();
   // Elapsed time to the timed MP3, including storage. No line or session data.
   const voiceService = { requests:0, failures:0, totalMs:0, maxMs:0 };
@@ -1272,10 +1273,10 @@ export function createRaxServer({
       return;
     }
     if (req.method === 'GET' && path.startsWith('/vox/')) {
-      const bytes = await speech.get(path.slice(5));
+      const bytes = await speech.clip(path.slice(5));
       if (!bytes?.length) return void res.writeHead(404, { 'Cache-Control':'no-store' }).end();
       res.writeHead(200, { 'Content-Type':'audio/mpeg', 'Content-Length':bytes.length,
-        'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff' }).end(bytes);
+        'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff', 'Access-Control-Allow-Origin':'*' }).end(bytes);
       return;
     }
     if (req.method === 'GET' && path.startsWith(paintPath())) {
@@ -2070,30 +2071,27 @@ export function createRaxServer({
   // Derive the identity and mouth exclusively from the current player.
   function sayInRoom(room, member, text, source) {
     const who = room.public(member);
-    const speaks = VOICED.has(String(who.handle || '').toLowerCase());
-    const message = { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) };
-    if (speaks && !voiceRequested(message.text)) message.voiceId = randomUUID();
-    for (const client of room.clients.keys()) send(client, message);
-    if (!speaks) return;
-    const { voiceId } = message, requested = performance.now();
-    let bytes;
-    const ready = voiceLine(message.text, fetch, b => { bytes = b; }).then(voice => {
-      if (voiceId) {
-        const ms = Math.round(performance.now() - requested);
-        voiceService.requests++;
-        if (!voice) voiceService.failures++;
-        voiceService.totalMs += ms;
-        voiceService.maxMs = Math.max(voiceService.maxMs, ms);
-      }
-      if (!voice || room.sessions.get(member.ws) !== member || member.seat !== who.seat || member.handle !== who.handle) return null;
-      const voiced = { type: 'voiced', seat: who.seat, text: message.text, voiceId, ...voice };
-      for (const client of room.clients.keys()) send(client, voiced);
-      return bytes;
+    const present = () => room.sessions.get(member.ws) === member && member.seat === who.seat && member.handle === who.handle;
+    const message = { type: 'said', lineId: randomUUID(), seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) };
+    const requested = performance.now();
+    const { voiceId, line } = speech.request(message, present);
+    const listeners = [...room.clients.keys()];
+    if (voiceId) message.voiceId = voiceId;
+    for (const client of listeners) send(client, message);
+    if (voiceId) line.then(voice => {
+      const ms = Math.round(performance.now() - requested);
+      voiceService.requests++;
+      if (!voice) voiceService.failures++;
+      voiceService.totalMs += ms;
+      voiceService.maxMs = Math.max(voiceService.maxMs, ms);
     });
-    if (voiceId) {
-      speech.set(voiceId, ready);
-      setTimeout(() => speech.delete(voiceId), 30000).unref();
-    }
+    // Synthesize in parallel, then release in chat order to the listeners
+    // who were here for the text. A cached answer cannot beat its question.
+    room.voiceTail = Promise.all([room.voiceTail, line]).then(([, voice]) => {
+      if (!voice || !present()) return;
+      const voiced = { type: 'voiced', lineId: message.lineId, seat: who.seat, text, voiceId, ...voice };
+      for (const client of listeners) if (room.clients.has(client)) send(client, voiced);
+    });
   }
   // One frame for a whole room: serialize once, then hand the same text to
   // every socket (the relay's lesson — per-socket stringify scales with the room).
@@ -3306,9 +3304,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         };
         if (agentLane.mission(member, text, { source: data.voice === true ? 'voice' : 'chat', room: key, heard })) return;
         if (member.seat < 0) return;
+        const here = room, { seat, handle } = member;
         void chatFilter().then(clean => {
-          if (room.sessions.get(ws) === member && member.seat >= 0)
-            sayInRoom(room, member, clean(text));
+          if (room === here && here.sessions.get(ws) === member && member.seat === seat && member.handle === handle)
+            sayInRoom(here, member, clean(text));
         });
         return;
       }
@@ -4327,6 +4326,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     pairing,
     ready,
     async close() {
+      speech.close();
       for (const feed of radioFeeds.values()) closeStation(feed);
       for (const feed of new Set(radioFeeds.values())) for (const out of feed.captions?.clients || []) out.end();
       linking = false;

@@ -12,6 +12,7 @@ const ACCOUNTS = { 'amy-token': { sub: 'auth0|amy', handle: 'amy' }, 'bo-token':
 
 test('an agent connects to its own signed-in tab without a prompt', async () => {
   const app = createRaxServer({
+    sayFetch: async () => ({ ok: false }),
     keeper: 'amy',
     verifyIdentity: async (token) => {
       if (ACCOUNTS[token]) return ACCOUNTS[token];

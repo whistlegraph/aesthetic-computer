@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { voiceFrom, voiceLine, releaseRecording } from '../vox-line.mjs';
+import { chatVoice, createChatVoices, voiceFrom, voiceLine, releaseRecording } from '../vox-line.mjs';
 import { voxWordAt, voxTokenize, voxWords } from '../../system/public/aesthetic.computer/lib/vox.mjs';
 import { episodeInk } from '../episode-hud.mjs';
 import { glyphRows } from '../handle-font.mjs';
@@ -131,4 +131,81 @@ test('arriving screens share one timed release recording, including a failed req
   assert.equal(await record('Now you can jump.'), null);
   assert.equal(await record('Now you can jump.'), null);
   assert.equal(calls, 2);
+});
+
+test('a handle or guest name keeps its stock voice when the seat changes', () => {
+  assert.deepEqual(chatVoice({ handle: 'JeFfReY' }), { provider: 'jeffrey', speed:.92, style:.08, stability:.75 });
+  assert.equal(chatVoice({ name: 'jeffrey' }).provider, 'eleven');
+  assert.equal(chatVoice({ handle: 'prutti' }).provider, 'eleven');
+  assert.deepEqual(chatVoice({ handle: 'NOVA', name: 'cat', seat: 0 }), chatVoice({ handle: 'nova', seat: 3 }));
+  assert.deepEqual(chatVoice({ name: 'cat', seat: 1 }), chatVoice({ name: 'cat', seat: 5 }));
+  assert.notEqual(chatVoice({ seat: 0 }).voice, chatVoice({ seat: 1 }).voice);
+  const pool = new Set(Array.from({ length: 200 }, (_, i) => chatVoice({ handle: 'player' + i }).voice));
+  assert.equal(pool.size, 10);
+  for (const voice of pool) assert.match(voice, /^(male:[0-3]|(neutral|female):[0-2])$/);
+});
+
+test('identical words share one render per voice, including while loading', async () => {
+  const calls = [], methods = [];
+  const voices = createChatVoices(async (_, options) => {
+    const call = JSON.parse(options.body);
+    calls.push(call);
+    methods.push(options.method);
+    return { ok: true, json: async () => call.provider === 'jeffrey' ? reply :
+      { audio: Buffer.from(call.voice).toString('base64'), alignment } };
+  });
+  const say = handle => voices.request({ handle, text }).line;
+  const [a, b, c, d] = await Promise.all(['jeffrey', 'nova', 'NOVA', 'kip'].map(say));
+  assert.equal(a.audio, reply.url);
+  assert.equal(b, c);
+  assert.equal(await say('nova'), b);
+  assert.notEqual(b.audio, d.audio);
+  assert.deepEqual(b.words, a.words);
+  assert.deepEqual(calls[0], { from: text, provider: 'jeffrey', withTimestamps: true, speed:.92, style:.08, stability:.75 });
+  assert.deepEqual(methods, ['POST', 'PUT', 'PUT']);
+  for (const [i, line] of [[1, b], [2, d]]) {
+    assert.equal(calls[i].provider, 'eleven');
+    assert.equal(calls[i].withTimestamps, true);
+    assert.equal(calls[i].format, 'room');
+    assert.equal((await voices.clip(line.audio.slice(4))).toString(), calls[i].voice);
+  }
+});
+
+test('unplayable lines can be tried again and temporary clips expire', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const responses = [null, { audio: 'YWJj', alignment: null }, { audio: 'YWJj', alignment }];
+  const voices = createChatVoices(async () => {
+    const result = responses.shift();
+    return { ok: !!result, json: async () => result };
+  });
+  const line = { name: 'pico', text };
+  assert.equal(await voices.request(line).line, null);
+  assert.equal(await voices.request(line).line, null);
+  const played = await voices.request(line).line;
+  assert.equal((await voices.clip(played.audio.slice(4))).toString(), 'abc');
+  t.mock.timers.tick(300001);
+  assert.equal((await voices.clip(played.audio.slice(4))), null);
+});
+
+test('the voice cache bounds concurrent renders and releases audio on eviction and shutdown', async () => {
+  const gate = Promise.withResolvers();
+  let calls = 0;
+  const voices = createChatVoices(async () => {
+    calls++;
+    await gate.promise;
+    return { ok: true, json: async () => ({ audio: 'YWJj', alignment }) };
+  });
+  const say = i => voices.request({ seat: 0, text: 'line ' + i }).line;
+  const pending = Array.from({ length: 64 }, (_, i) => say(i));
+  assert.equal(await say(64), null);
+  assert.equal(say(0), pending[0]);
+  assert.equal(calls, 64);
+  gate.resolve();
+  const [first, second] = await Promise.all(pending);
+  const last = await say(64);
+  assert.equal((await voices.clip(first.audio.slice(4))), null);
+  assert.ok((await voices.clip(second.audio.slice(4))));
+  assert.ok((await voices.clip(last.audio.slice(4))));
+  voices.close();
+  assert.equal((await voices.clip(last.audio.slice(4))), null);
 });

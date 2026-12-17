@@ -25,7 +25,8 @@ async function until(fn) {
 
 async function room(t) {
   const stateDir = await mkdtemp(join(tmpdir(),'ask-worker-'));
-  const app = createRaxServer({stateDir,keeper:'keeper',listHandles:async () => [],
+  const app = createRaxServer({
+    sayFetch: async () => ({ ok: false }), stateDir,keeper:'keeper',listHandles:async () => [],
     verifyIdentity:async token => ['keeper','guest'].includes(token) && {sub:'account:'+token,handle:token}});
   await app.ready;
   app.server.listen(0,'127.0.0.1');

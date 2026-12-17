@@ -13,7 +13,8 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-agent-browser-'));
-const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
+const app = createRaxServer({
+  sayFetch: async () => ({ ok: false }), guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
   verifyIdentity: async (token) => ({ handle: token, sub: `account:${token}` }) });
 await app.ready;
 app.server.listen(0, '127.0.0.1');

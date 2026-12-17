@@ -501,6 +501,14 @@ routes retain their existing query rules. It is a standalone game entry, not an
 AC disk. Deploy committed, pushed `main` with `ac-deploy`, then verify the health
 response, browser assets and two-player connection at the public URL.
 
+## Chat voices
+
+With sound on, room chat plays from each character in order with timed captions. @jeffrey keeps his own voice. Other players and seated guests keep one of ten stock ElevenLabs voices by handle or drone name. Press the speaker beside a line to replay or stop it.
+
+Live speech uses credits for each new render. Rax keeps up to 64 renders in memory for five minutes. Deploy `/api/say` before Rax. Stock voices use `PUT` with the `room` format so AC skips the public audio archive and sayings log. Older servers reject these requests and chat stays readable.
+
+`node rax/test/vox-chat-browser.mjs` plays two recorded chat lines in Chromium without using ElevenLabs credits.
+
 ## In words and calls
 
 rax can be read and played without eyes or a mouse (`agent.mjs`). Beside the

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPEECH_HOLD } from '../hud.mjs';
 import { voxArp } from '../vox-arp.mjs';
-import { decodeVoice } from '../vox-fetch.mjs';
+import { voiceURL, decodeVoice } from '../vox-fetch.mjs';
 
 function level(samples, rate, hz) {
   const amp = f => samples.reduce((sum, x, i) => sum + x * f(i * 2 * Math.PI * hz / rate), 0);
@@ -47,7 +47,7 @@ test('only seated host playback gets the harmony, exactly once across replays', 
   const mixes = [], volumes = [];
   const playback = runInNewContext(source + '\nvoxPlay', {
     window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
-    seat: -1, player: null, snapshot: null, voxTokenize: () => [],
+    seat: -1, player: null, snapshot: null, members: [], room: undefined,
     decodeVoice,
     sfx: { ready: true, audio: { decodeAudioData: () => Promise.resolve({
       numberOfChannels: 1, sampleRate: 48000, getChannelData: () => new Float32Array(1000),
@@ -71,7 +71,7 @@ test('only natural completion leaves a brief caption, with no playing voice', as
   let seconds = .4;
   const player = runInNewContext(source + '\n({ voxPlay, voxFrame, tail: () => captionTail, voice: () => voxLine })', {
     window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
-    seat: -1, player: null, snapshot: null, voxTokenize: () => [], chatLog: [line],
+    seat: -1, player: null, snapshot: null, members: [], room: undefined, chatLog: [line],
     voxWordAt: () => 0, SPEECH_HOLD,
     decodeVoice,
     sfx: { ready: true, audio: { decodeAudioData: async () => ({ duration: .6 }) },
@@ -101,7 +101,7 @@ test('out-of-order speech leaves replay available without interrupting a newer l
   const chatLog = ['first', 'second'].map(voiceId => ({seat:0, text:'line', voiceId}));
   const plays = [];
   const deliver = runInNewContext('(data) => { ' + source + ' }', {
-    CHAT_MAX:140, chatLog, performance, voxPlay:line => plays.push(line.voiceId),
+    CHAT_MAX:140, chatLog, performance, room:undefined, socket:{}, sfx:{ready:true}, voiceURL, voxLine:null, voxQueue:[], voxPlay:line => plays.push(line.voiceId),
   });
   for (const voiceId of ['second', 'first']) deliver({
     type:'voiced', seat:0, text:'line', voiceId,

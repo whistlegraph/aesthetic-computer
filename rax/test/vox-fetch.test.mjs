@@ -5,7 +5,7 @@ import test from 'node:test';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL } from '../world.mjs';
-import { voiceAhead, decodeVoice } from '../vox-fetch.mjs';
+import { voiceURL, voiceAhead, decodeVoice } from '../vox-fetch.mjs';
 
 const id = '62a3c76a-084b-4f24-a29d-c9114bfcd844';
 const url = 'https://art.aesthetic.computer/tts-cache/jeffrey/test.mp3';
@@ -59,10 +59,6 @@ test('a room can download the timed audio while the speaker is waiting, without 
   assert.ok(module.ok);
   assert.match(await module.text(), /export function voiceAhead/);
   const speaker = await open('speaker-token'), listener = await open('listener-token');
-  listener.ws.send(JSON.stringify({type:'say', text:'ordinary', voiceId:id}));
-  const ordinary = await wait(() => speaker.messages.find(m => m.type === 'said'));
-  assert.equal(ordinary.voiceId, undefined);
-  assert.equal(started, 0);
   speaker.ws.send(JSON.stringify({type:'say', text:'hello'}));
   const line = await wait(() => listener.messages.find(m => m.type === 'said' && m.text === 'hello'));
   assert.ok(line.voiceId);
@@ -144,4 +140,12 @@ test('a stalled room download falls back to the original MP3', async t => {
   });
   assert.equal(await decodeVoice(context, url, voiceAhead(socket, id, base)), 'decoded');
   assert.equal(aborted, true);
+});
+
+test('room audio resolves only known clip paths relative to the movement socket', () => {
+  const socket = 'wss://room.test/rax/play?room=studio';
+  assert.equal(voiceURL(url, socket), url);
+  assert.equal(voiceURL('vox/' + id, socket), 'https://room.test/rax/vox/' + id);
+  for (const bad of ['../vox/' + id, 'vox/' + id + '?token=1', '//evil.test', 'https://example.com/file', undefined])
+    assert.equal(voiceURL(bad, socket), null);
 });

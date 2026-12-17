@@ -17,9 +17,9 @@ import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
-import { voiceAhead, decodeVoice } from './vox-fetch.mjs';
+import { voiceURL, voiceAhead, decodeVoice } from './vox-fetch.mjs';
 import { SPEECH_HOLD, guestViewHint } from './hud.mjs';
-import { voxTokenize, voxWordAt } from './vox.mjs';
+import { voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
 import { DEVICE, deviceUnfold, outsideView, scoreNote } from './device.mjs';
@@ -1268,16 +1268,22 @@ function showDepartures(next) {
   departures = next;
 }
 let chatLog = []; // { at, handle, name, colors, text, vox }
-// 🗣️ A line said aloud (2026-12-12, @jeffrey: "so what i enter is what i say"): the room sends a voiced handle's line back with its audio and word times (server.mjs `voiced`, vox-line.mjs).
-// It plays once as it arrives, from its speaker's mouth; the chip after the line in the chat plays it again (a press while it plays stops it).
-let voxLine = null; // { line, seat, words, wordIndex, voice (sfx.speech) }: the one line being said
+// A busy room speaks in chat order. Manual replay still takes effect immediately.
+let voxLine = null;
+const voxQueue = [];
 const liveComments = commentVoice(window);
 let muteLiveComments = false;
-document.addEventListener('visibilitychange', () => { if (document.hidden) liveComments.stop(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { liveComments.stop(); voxLeave(); } });
 const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
 let captionTail = null, voiceTiming = null;
 function voxStop() { voxLine?.voice?.stop(); voxLine = captionTail = null; }
-const voxMouth = (at) => {
+function voxLeave() {
+  voxStop();
+  voxQueue.length = 0;
+}
+const voxMouth = line => {
+  const at = line.seat, speaker = members.find(m => m.seat === at);
+  if (line.room !== room || !speaker || (line.handle ? speaker.handle !== line.handle : speaker.handle || speaker.name !== line.name)) return null;
   const p = at === seat ? player : snapshot?.players?.[at];
   return p ? { x: p.x, y: p.y - 0.12, z: p.z } : null; // (the mouth, under the eyes)
 };
@@ -1286,7 +1292,9 @@ async function voxPlay(line, saidAt = null) {
   if (!line?.vox) return;
   if (voxLine?.line === line) return voxStop();
   voxStop();
-  const my = voxLine = { line, seat: line.seat, words: line.vox.words, tokens: voxTokenize(line.text), wordIndex: -1, voice: null };
+  const index = voxQueue.indexOf(line);
+  if (index >= 0) voxQueue.splice(index, 1);
+  const my = voxLine = { line, words: line.vox.words, wordIndex: -1, voice: null };
   const url = line.vox.audio;
   // Let the speaker hear one voice. Other seats and LIVE keep the harmony.
   const quiet = line.seat >= 0 && line.handle?.toLowerCase() === 'jeffrey';
@@ -1305,7 +1313,7 @@ async function voxPlay(line, saidAt = null) {
     const buffer = await voxBuffers.get(key);
     if (voxLine !== my) return;
     my.duration = buffer.duration;
-    my.voice = sfx.speech(buffer, voxMouth(my.seat), { volume: quiet ? .56 : 1 });
+    my.voice = sfx.speech(buffer, voxMouth(line), { volume: quiet ? .56 : 1 });
     if (!my.voice) voxLine = null;
     else if (saidAt != null) voiceTiming = {
       waitForWordsMs: Math.round(line.at - saidAt),
@@ -1320,7 +1328,14 @@ async function voxPlay(line, saidAt = null) {
 function voxFrame(now) {
   if (captionTail && (now >= captionTail.until || !chatLog.includes(captionTail.line))) captionTail = null;
   const v = voxLine;
-  if (!v?.voice) return;
+  if (!v) {
+    while (voxQueue.length) {
+      const next = voxQueue.shift();
+      if (next.room === room && chatLog.includes(next)) return void voxPlay(next, next.saidAt);
+    }
+    return;
+  }
+  if (!v.voice) return;
   const t = v.voice.time();
   if (!chatLog.includes(v.line)) return voxStop();
   if (t < 0) {
@@ -1336,7 +1351,7 @@ function voxFrame(now) {
   v.frameAt = now;
   v.wordIndex = voxWordAt(v.words, t);
   v.seconds = t;
-  const mouth = voxMouth(v.seat);
+  const mouth = voxMouth(v.line);
   if (mouth) v.voice.at(mouth);
 }
 const SEAT_NOTICE_MS = 12000; let seatIdleAt = null, seatIdleForced = false; // 🪑 when the room last let this screen's idle seat go
@@ -1737,6 +1752,7 @@ const playVitals = (beat, inhale, bpm, innerPulse, monitor, panic) => sfx.vitals
 // 🪟 One window sounds (2026-12-05, @jeffrey: "resource sharing across multiple windows"): with four of the Mac app's open on one room, each ran the whole of the room's sound and the room was heard four times over. The windows of one origin share a lock (Web Locks); the one last focused takes it from whichever has it, and the rest are quiet with their sound's clock stopped. One that closes hands it to the next in line. (`?sound=all` or no Web Locks: every window sounds, as before.)
 let soundsHere = true, soundTurn = 0, soundQueued = null;
 function soundLost() {
+  voxLeave();
   soundsHere = false;
   sfx.quiet();
   sfx.audio?.suspend?.().catch(() => {});
@@ -3217,6 +3233,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   for (const id of screenFingers.keys()) endScreenFinger(id, null);
   liftPieceKeys();
   notepatScreen.leave();
+  voxLeave();
   room = to;
   if (riding) {
     // 🛗 The car leaves at once and the next floor is already known: the
@@ -3992,7 +4009,7 @@ function connect(adopt = null) {
     if (data.type === 'said' && typeof data.text === 'string' &&
         !(data.source === 'tiktok' && muteLiveComments)) {
       chatLog = [...chatLog, { at: performance.now(), room, handle: data.handle || null, name: data.name || null,
-        voiceId: data.voiceId, ahead: sfx.ready && data.voiceId ? voiceAhead(socket.url, data.voiceId) : null,
+        lineId: data.lineId, voiceId: data.voiceId, ahead: sfx.ready && data.voiceId ? voiceAhead(socket.url, data.voiceId) : null,
         source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
       if (data.source === 'tiktok' && seat >= 0 && selfMember?.handle === 'jeffrey' && sfx.ready && !voxLine)
         liveComments.say(data, sfx.masterVolume?.gain.value);
@@ -4004,18 +4021,22 @@ function connect(adopt = null) {
         void partChat.say(data.text, { x: player.x + mid.x, y: player.y + mid.y, z: player.z + mid.z });
       }
     }
-    if (data.type === 'voiced' && typeof data.text === 'string' && typeof data.audio === 'string' && /^https:\/\/[a-z0-9.-]+\.aesthetic\.computer\//.test(data.audio) && Array.isArray(data.words)) {
-      const line = chatLog.findLast(l => l.seat === data.seat && l.text === data.text.slice(0, CHAT_MAX) &&
-        l.voiceId === data.voiceId && !l.vox);
+    if (data.type === 'voiced' && typeof data.text === 'string' && Array.isArray(data.words)) {
+      const line = chatLog.findLast(l => l.room === room && l.seat === data.seat && l.text === data.text.slice(0, CHAT_MAX) &&
+        l.lineId === data.lineId && l.voiceId === data.voiceId && !l.vox);
+      const audio = voiceURL(data.audio, socket.url);
       const words = data.words.filter(w => Number.isFinite(w?.s) && Number.isFinite(w?.e)).slice(0, 80);
-      if (line && words.length) {
-        line.vox = { audio: data.audio, words };
-        // Slow synthesis of an earlier line must not cut off a newer one.
-        // Keep its speaker chip available for a manual replay.
-        if (!chatLog.slice(chatLog.indexOf(line) + 1).some(l => l.seat === line.seat && l.vox)) {
-          const saidAt = line.at;
-          line.at = performance.now(); // (shown for as long again, now that it is said)
-          void voxPlay(line, saidAt);
+      if (line && audio && words.length) {
+        line.vox = { audio, words };
+        // An older room can still send an earlier clip after a later one.
+        if (sfx.ready && !chatLog.slice(chatLog.indexOf(line) + 1).some(l => l.room === room && l.seat === line.seat && l.vox)) {
+          line.saidAt = line.at;
+          line.at = performance.now();
+          if (!voxLine && !voxQueue.length) void voxPlay(line, line.saidAt);
+          else {
+            if (voxQueue.length >= 8) voxQueue.shift();
+            voxQueue.push(line);
+          }
         }
       }
     }
@@ -4422,6 +4443,7 @@ function connect(adopt = null) {
     bowlTransfer?.abort();
     setMissionBoard(null);
     garden.disconnected();
+    voxLeave();
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
     if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; sentAway = true; return; } // (🚪 sent away by the keeper: no coming back on its own)
@@ -9039,7 +9061,7 @@ function step(now, xr) {
   const update = updateCaption(now);
   const episodeHud = captionsVisible ? episodeGraphics(crew, episodePicture.tick, HZ, feedCamera ? crew.filmedAt : undefined)
     : xr || !sheetOpen || !sheetShown || down ? null
-    : speaking ? { text: speaking.line.text, speaker: speaking.line.handle ? '@' + speaking.line.handle : 'someone', said: speaking.word }
+    : speaking ? { text: speaking.line.text, speaker: speaking.line.handle ? '@' + speaking.line.handle : speaking.line.name || (speaking.line.seat >= 0 ? 'guest ' + (speaking.line.seat + 1) : 'someone'), said: speaking.word }
     : !prompt.open && !film && !replay ? update : null;
   announceEpisode(episodeHud);
   currentTake = feedCamera ? crew?.take : null;

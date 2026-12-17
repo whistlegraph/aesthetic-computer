@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import WebSocket from 'ws';
+import { createRaxServer } from '../server.mjs';
+import { PROTOCOL } from '../world.mjs';
+
+async function waitFor(check) {
+  for (let i = 0; i < 500; i++) {
+    const result = check();
+    if (result) return result;
+    await delay(10);
+  }
+  assert.fail('Timed out waiting for ' + check);
+}
+
+test('a room hears its players and guests once each, in the voice the server selects', async t => {
+  const requests = [], clients = [], gate = Promise.withResolvers();
+  const remote = 'https://art.aesthetic.computer/tts-cache/jeffrey/test.mp3';
+  const app = createRaxServer({
+    prefix: '/rax', guests: true, listHandles: async () => [], resolveHandleColors: async () => null,
+    verifyIdentity: async handle => ({ handle, sub: 'test:' + handle }),
+    sayFetch: async (_, { body }) => {
+      const request = JSON.parse(body);
+      requests.push(request);
+      if (requests.length === 1) await gate.promise; // the first render is the slowest
+      const chars = [...request.from];
+      const alignment = { characters: chars, character_start_times_seconds: chars.map((_, i) => i * .1),
+        character_end_times_seconds: chars.map((_, i) => (i + 1) * .1) };
+      return { ok: true, json: async () => request.provider === 'jeffrey' ? { url: remote, alignment }
+        : { audio: Buffer.from(request.voice).toString('base64'), alignment } };
+    },
+  });
+  t.after(async () => {
+    gate.resolve();
+    for (const c of clients) c.ws.terminate();
+    await app.close();
+  });
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const host = '127.0.0.1:' + app.server.address().port;
+  async function enter(handle, room = 'studio') {
+    const ws = new WebSocket('ws://' + host + '/rax/play?' + new URLSearchParams({
+      protocol: PROTOCOL, room, ...(handle && { account: '1' }),
+    }));
+    const peer = { ws, said: [], voiced: [], send: m => ws.send(JSON.stringify(m)) };
+    clients.push(peer);
+    ws.on('message', raw => {
+      const msg = JSON.parse(raw);
+      if (msg.type === 'said' || msg.type === 'voiced') peer[msg.type].push(msg);
+      if (msg.type === 'welcome' || msg.type === 'role') peer.seat = msg.seat;
+    });
+    await once(ws, 'open');
+    if (handle) peer.send({ type: 'account', accessToken: handle });
+    await waitFor(() => peer.seat >= 0);
+    return peer;
+  }
+  const keeper = await enter('jeffrey'), nova = await enter('nova'), guest = await enter();
+  const other = await enter(null, 'elsewhere');
+  const say = { type: 'say', text: '  hello\n there   ', handle: 'jeffrey', voice: 'jeffrey', voiceId: 'fake', seat: keeper.seat };
+  nova.send(say);
+  nova.send(say); // rate limited
+  keeper.send(say);
+  guest.send({ ...say, text: 'hello fuck there' });
+  await waitFor(() => guest.said.length === 3 && requests.length === 3);
+  assert.equal(guest.voiced.length, 0, 'speech synthesis never holds back text');
+  assert.equal(requests.filter(r => r.provider === 'jeffrey').length, 1);
+  assert.equal(requests.filter(r => r.provider === 'eleven').length, 2);
+  assert.equal(requests.find(r => r.from === 'hello ____ there').provider, 'eleven');
+  const fromNova = guest.said.find(m => m.seat === nova.seat);
+  assert.equal(fromNova.handle, 'nova');
+  assert.match(fromNova.voiceId, /^[a-f0-9-]{36}$/);
+  assert.equal(new Set(guest.said.map(m => m.lineId)).size, 3);
+  const late = await enter();
+  gate.resolve();
+  await waitFor(() => [keeper, nova, guest].every(p => p.voiced.length === 3));
+  assert.deepEqual(guest.voiced, keeper.voiced);
+  assert.deepEqual(nova.voiced, keeper.voiced);
+  assert.deepEqual(keeper.voiced.map(m => m.lineId), keeper.said.map(m => m.lineId));
+  for (const line of keeper.said) {
+    const voiced = keeper.voiced.find(m => m.lineId === line.lineId);
+    assert.equal(voiced.seat, line.seat);
+    assert.equal(voiced.text, line.text);
+    assert.equal(voiced.words.map(w => w.w).join(' '), line.text);
+    if (line.handle === 'jeffrey') assert.equal(voiced.audio, remote);
+    else {
+      assert.match(voiced.audio, /^vox\/[a-f0-9-]{36}$/);
+      const res = await fetch('http://' + host + '/rax/' + voiced.audio);
+      assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+      assert.match(res.headers.get('cache-control'), /no-store/);
+      assert.equal(await res.text(), requests.find(r => r.provider === 'eleven' && r.from === line.text).voice);
+    }
+  }
+  assert.equal((await fetch('http://' + host + '/rax/vox/unknown.mp3')).status, 404);
+  assert.deepEqual(other.said, []);
+  assert.deepEqual(other.voiced, []);
+  assert.deepEqual(late.said, []);
+  assert.deepEqual(late.voiced, []);
+  assert.equal(requests.length, 3);
+});
