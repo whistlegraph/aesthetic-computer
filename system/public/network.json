@@ -606,6 +606,41 @@
       ]
     },
     {
+      "url": "https://rax.ac/",
+      "title": "Rax · Random Access XYZ",
+      "summary": "Skate a marble bowl at sea, play Raxball and climb a spiral of singing stones.",
+      "llms": "https://rax.ac/llms.txt",
+      "aliases": [
+        "www.rax.ac"
+      ],
+      "id": "rax",
+      "access": "Watch as a guest or sign in with an Aesthetic Computer handle to play.",
+      "endpoints": [],
+      "note": "Watch as a guest or sign in with an Aesthetic Computer handle to play.",
+      "resources": [
+        {
+          "title": "Website",
+          "url": "https://rax.ac/",
+          "description": "Public entry point."
+        },
+        {
+          "title": "How to play Rax",
+          "url": "https://rax.ac/about",
+          "description": "Gameplay trailer and first steps with a friend."
+        },
+        {
+          "title": "Player’s manual",
+          "url": "https://rax.ac/manual",
+          "description": "Skating, Raxball, Obby and drawing on the marble."
+        },
+        {
+          "title": "Controls",
+          "url": "https://rax.ac/io",
+          "description": "Keyboard, controller and touch layouts."
+        }
+      ]
+    },
+    {
       "url": "https://sotce.net/",
       "title": "Sotce Net",
       "summary": "Sotce's writing, diary pages and community.",

@@ -15,10 +15,23 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const read = file => fs.readFileSync(path.join(root, file), "utf8");
 const event = path => ({ httpMethod: "GET", path, headers: { host: "aesthetic.computer" } });
 
+test("Rax publishes its own guide and the directory links every public game page", () => {
+  const rax = properties.find(p => p.host === "rax.ac");
+  assert.equal(rax.appServed, true);
+  const pages = [...read("rax/meta/sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.deepEqual(rax.links.map(([, url]) => url), pages);
+  const sitemap = read("system/public/sitemap.html");
+  for (const url of pages) assert.ok(sitemap.includes(`href="${url}"`));
+  const caddy = read("lith/Caddyfile");
+  assert.match(caddy, /@machine_host host [^\n]* rax\.ac /);
+  assert.doesNotMatch(caddy, /@machine_readme \{\s+host [^\n]* rax\.ac /);
+  assert.ok(read("system/public/llms.txt").includes("https://rax.ac/about"));
+});
+
 test("product discovery retains purpose, access and only selected public interfaces", async () => {
   const json = JSON.parse((await apiDocs(event("/api-docs.json"), {})).body);
   assert.deepEqual(json.products, publicProducts);
-  assert.deepEqual(json.products.map(p => p.id).sort(), ["choir", "mime", "nopaint", "oskiewar", "sotce-net"]);
+  assert.deepEqual(json.products.map(p => p.id).sort(), ["choir", "mime", "nopaint", "oskiewar", "rax", "sotce-net"]);
   const directory = JSON.parse(read("system/public/network.json"));
   for (const product of publicProducts) {
     const entry = directory.properties.find(p => p.id === product.id);
@@ -73,7 +86,7 @@ test("installing private pieces and new handlers cannot change generated discove
   const files = [
     "private-products.json", "shared/private-product-paths.mjs", "shared/public-products.mjs",
     "utilities/public-piece-catalog.mjs", "utilities/machine-properties.mjs",
-    "utilities/sitemap.template.html", "utilities/update-sitemap.mjs",
+    "utilities/sitemap.template.html", "utilities/update-sitemap.mjs", "utilities/llms-native-mac.md",
     "utilities/generate-llms-txt.mjs", "utilities/generate-machine-manifests.mjs",
     "system/netlify/functions/docs.js", "system/netlify/functions/api-docs.mjs",
     "system/backend/http.mjs", "system/public/aesthetic.computer/lib/helpers.mjs",

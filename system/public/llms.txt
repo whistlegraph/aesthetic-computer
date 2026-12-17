@@ -16,6 +16,7 @@ KidLisp pieces use short codes: https://aesthetic.computer/${code}
 - [Painting](https://aesthetic.computer/painting): Digital painting viewer and tool
 - [List](https://aesthetic.computer/list): Browse published pieces and commands
 - [About](https://aesthetic.computer/about): Interactive guide explaining the platform
+- [Rax · Random Access XYZ](https://rax.ac/) — [How to play](https://rax.ac/about), [player’s manual](https://rax.ac/manual) and [controls](https://rax.ac/io)
 
 ## Creative Tools
 

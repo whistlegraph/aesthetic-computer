@@ -23,6 +23,9 @@ for (const p of properties) {
 }
 const link = ([name, url, description]) => `- [${name}](${url}): ${description}`;
 const hosts = [...hostMap.keys()].sort();
+// Rax serves /llms.txt from its own release. Advertise that route without
+// shadowing it with a second copy under system/public.
+const staticHosts = hosts.filter(host => !hostMap.get(host).appServed);
 const start = "# generated:machine-discovery:start";
 const end = "# generated:machine-discovery:end";
 const snippet = `${start}
@@ -31,12 +34,12 @@ const snippet = `${start}
 (machine_discovery) {
     map {host} {machine_readme_file} {
         default ""
-${hosts.map(h => `        ~(?i)^${h.replaceAll(".", "[.]")}$ ${hostMap.get(h).file || `machine/${hostMap.get(h).host}.txt`}`).join("\n")}
+${staticHosts.map(h => `        ~(?i)^${h.replaceAll(".", "[.]")}$ ${hostMap.get(h).file || `machine/${hostMap.get(h).host}.txt`}`).join("\n")}
     }
     @machine_host host ${hosts.join(" ")}
     header @machine_host +Link "</llms.txt>; rel=\\"describedby\\"; type=\\"text/plain\\""
     @machine_readme {
-        host ${hosts.join(" ")}
+        host ${staticHosts.join(" ")}
         path /llms.txt
     }
     handle @machine_readme {
@@ -114,6 +117,7 @@ if (probe) {
   caddy = caddy.includes(start) ? caddy.replace(new RegExp(`${start}[\\s\\S]*?${end}`), snippet) : `${snippet}\n\n${caddy}`;
   await output("lith/Caddyfile", caddy);
   for (const p of properties) {
+    if (p.appServed) continue;
     if (p.file) {
       try {await readFile(new URL(p.file, publicRoot));}
       catch (error) {

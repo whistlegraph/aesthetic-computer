@@ -46,6 +46,19 @@ export const publicProducts = [
     endpoints: [],
   },
   {
+    id: "rax",
+    title: "Rax · Random Access XYZ",
+    url: "https://rax.ac/",
+    summary: "Skate a marble bowl at sea, play Raxball and climb a spiral of singing stones.",
+    access: "Watch as a guest or sign in with an Aesthetic Computer handle to play.",
+    resources: [
+      { title: "How to play Rax", url: "https://rax.ac/about", description: "Gameplay trailer and first steps with a friend." },
+      { title: "Player’s manual", url: "https://rax.ac/manual", description: "Skating, Raxball, Obby and drawing on the marble." },
+      { title: "Controls", url: "https://rax.ac/io", description: "Keyboard, controller and touch layouts." },
+    ],
+    endpoints: [],
+  },
+  {
     id: "oskiewar",
     title: "oskiewar",
     url: "https://oskiewar.com/",
