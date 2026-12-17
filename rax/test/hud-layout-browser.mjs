@@ -64,6 +64,20 @@ try {
   await page.waitForFunction(() => window.frame);
   for (const [width,height] of [[465,388],[320,520],[880,460],[392,300]]) {
     await page.setViewportSize({width,height});
+    for (const [local, other] of [['nofo', 'jeffrey'], ['jeffrey', 'nofo']]) {
+      const self = {seat:0, handle:local, owner:'local'};
+      const {hudRegions} = await page.evaluate(extra => frame({stats:false, extra}), {
+        self, members:[self, {seat:1, handle:other, owner:'visitor'}], battery:null,
+      });
+      const handle = hudRegions.find(r => r.id === 'handle');
+      const peers = hudRegions.find(r => r.id === 'peers');
+      if (process.env.RAX_HUD_CAPTURE && width === 880)
+        await page.screenshot({path:process.env.RAX_HUD_CAPTURE+'-'+local+'.png', clip:{x:0,y:height-72,width:360,height:72}});
+      // Both names have an f reaching row zero. The handle hit box starts
+      // four units above the origin and the top of that row is one unit up.
+      const unit = hudRegions.find(r => r.id === 'portrait').w / 28;
+      assert.equal(peers.y, handle.y + 3*unit, JSON.stringify({width,local,handle,peers}));
+    }
     for (const input of ['keys', 'touch', 'pad']) {
       const { grid, hudRegions } = await page.evaluate(extra => frame({ stats:false, extra }), {
         watchOnly:true, guestHint:guestViewHint(input), input, me:null, seat:-1, face:null,

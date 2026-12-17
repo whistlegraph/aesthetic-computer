@@ -8866,6 +8866,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             let label = ('+ ' + name).slice(0, 22), set = textSet(label, keepCase);
             while (label.length > 2 && left + peerEye + set.width * unit > W / 2 - hud.safeX) set = textSet(label = label.slice(0, -1), keepCase);
             if (label.length > 2) {
+              // text lifts glyphs one unit above handleText. Match the local
+              // name's ink while keeping the guest eye on its own baseline.
+              const peerY = ownTag.baseline - (labels[0].handle ? unit : 0);
               for (const [i, { ch, cell }] of set.letters.entries()) {
                 if (peerEye && i === 1) {
                   drawEyeAvatar(flip(worldRect), left + cell * unit, ownTag.baseline, unit);
@@ -8873,8 +8876,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 }
                 const center = left + (cell + 2.5) * unit;
                 const ink = keepCase && i > 0 ? handleInk(peer.colors, i - 1) : PAPER;
-                text(ch, center + unit, ownTag.baseline - unit, 0.000002, unit, INK, keepCase);
-                text(ch, center, ownTag.baseline, 0, unit, ink, keepCase);
+                text(ch, center + unit, peerY - unit, 0.000002, unit, INK, keepCase);
+                text(ch, center, peerY, 0, unit, ink, keepCase);
               }
               left += set.width * unit + 4 * unit;
             }
