@@ -61,6 +61,7 @@ export class Resident {
     this.bytes = 0;
     this.frameNo = 0;
     this.count = 0;
+    this.sheetIndex = -1;
     this.instances = new Float32Array(INSTANCE_FLOATS * 256);
     this.gaps = [];
     this.draws = []; // [record, …] for this frame, in order
@@ -79,6 +80,7 @@ export class Resident {
     this.frameNo++;
     this.count = 0;
     this.draws.length = 0;
+    this.sheetIndex = -1;
     this.faces = 0;
     this.captured = false;
   }
@@ -95,27 +97,38 @@ export class Resident {
   // A shape to draw, turned to the eye by `m` (project.mjs modelToView: three rows of four). False: draw it in the page this time.
   // `skin` and `worn` (project.mjs `worn`): the shape's textures, and the layers they stand on now.
   // `sky`: 1 and up for a layer of the sky, which is drawn at a depth of its own at the far end (view.mjs), not at its corners'.
-  add(shape, m, lift, blue, p, skin = null, worn = null, sky = 0, ocean = 0) {
+  add(shape, m, lift, blue, p, skin = null, worn = null, sky = 0, ocean = 0, sheet = false) {
     if (!this.ready || shape.length < RESIDENT_LEAST * 18) return false;
-    let k = this.kept.get(shape);
+    if (sheet && this.sheetIndex >= 0) return false;
+    let k = sheet ? this.pool : this.kept.get(shape);
     // A posed body has a fixed topology and cloth UVs. Its positions and
     // colours change every frame, so sampling them for stillness wastes work.
-    const pose = !!(shape.posed && this.device && skin && worn);
-    const print = ocean || (pose ? worn.mark : skin
+    const pose = !!(shape.posed && (this.device || this.gl) && skin && worn);
+    const print = sheet || ocean || (pose ? worn.mark : skin
       ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark
       : fingerprint(shape));
     if (!k) {
       k = { print, since: this.frameNo, buffer: null, group: null, tris: Math.floor(shape.length / 18), bytes: 0, used: 0, skin, skinned: false };
-      this.kept.set(shape, k);
-      if (!ocean && !pose) return false;
+      if (sheet) this.pool = k;
+      else this.kept.set(shape, k);
+      if (!ocean && !pose && !sheet) return false;
     }
-    if (pose) {
+    if (sheet) {
+      // One buffer per camera. The shoreline and mirror cut can change
+      // the triangle count, moving the UVs directly after the last face.
+      if (shape !== k.source || skin !== k.skin) {
+        if (k.buffer && shape.byteLength + skin.byteLength > k.bytes) this.drop(k);
+        if (k.buffer) this.updateMesh(k, shape, skin);
+        k.source = shape;
+        k.skin = skin;
+        k.tris = shape.length / 18;
+      }
+    } else if (pose) {
       // A second pose in one pass must not overwrite the queued first draw.
       if (k.buffer && k.used === this.frameNo) return false;
       if (k.buffer) {
-        this.device.queue.writeBuffer(k.buffer, 0, shape);
-        if (k.print !== print || k.skin !== skin)
-          this.device.queue.writeBuffer(k.buffer, shape.byteLength, wornSkin(k.tris, skin, worn));
+        const changed = k.print !== print || k.skin !== skin;
+        this.updateMesh(k, shape, changed ? wornSkin(k.tris, skin, worn) : null);
       }
       k.skin = skin;
       k.print = print;
@@ -131,6 +144,10 @@ export class Resident {
       if (this.frameNo - k.since < RESIDENT_STILL) return false;
     }
     if (!k.buffer && !this.upload(shape, k, skin, worn)) return false;
+    if (sheet) {
+      this.sheetIndex = this.count;
+      this.sheetAt = this.scene.triangleCount;
+    }
     k.used = this.frameNo;
     if (!this.captured) this.capture(p);
     const at = this.count * INSTANCE_FLOATS;
@@ -150,6 +167,19 @@ export class Resident {
     this.count++;
     this.faces += k.tris;
     return true;
+  }
+  // The lens packs HUD triangles after the world. Recover the sheet's
+  // insertion point in that same world order, even across a merged HUD run.
+  sheetStart(hudRuns) {
+    if (this.sheetIndex < 0) return null;
+    let at = this.sheetAt;
+    if (hudRuns) for (let i = 0; i < hudRuns.length && hudRuns[i] < this.sheetAt; i += 2)
+      at -= Math.min(this.sheetAt, hudRuns[i + 1]) - hudRuns[i];
+    return at;
+  }
+  updateMesh(k, shape, skin) {
+    this.device.queue.writeBuffer(k.buffer, 0, shape);
+    if (skin) this.device.queue.writeBuffer(k.buffer, shape.byteLength, skin);
   }
   // A hidden run on the last instance. Keep the full shape's face count
   // in the instance so both shaders still find its texture coordinates.
@@ -179,12 +209,15 @@ export class Resident {
   }
   drop(k) {
     if (!k.buffer) return;
-    k.buffer.destroy();
+    this.releaseMesh(k);
+    // Unlike the WeakMap keys, the pool record lives through the dry season.
+    if (k === this.pool) k.source = k.skin = null;
     k.buffer = k.group = null;
     this.bytes -= k.bytes;
     k.bytes = 0;
     this.live.delete(k);
   }
+  releaseMesh(k) { k.buffer.destroy(); }
   // The least lately drawn go first, until `room` more bytes fit; and any not drawn for ten seconds go anyway.
   evict(room = 0) {
     const order = [...this.live].sort((a, b) => a.used - b.used);
@@ -212,9 +245,10 @@ export class Resident {
     return true;
   }
   // ✏️ Into a pass whose pipeline and group 0 are already set.
-  encode(pass) {
+  encode(pass, sheet = false) {
     pass.setBindGroup(1, this.frameGroup);
     for (let i = 0; i < this.draws.length; i++) {
+      if ((i === this.sheetIndex) !== sheet) continue;
       const k = this.draws[i];
       pass.setBindGroup(2, k.group);
       const gap = this.gaps[i];
@@ -244,6 +278,7 @@ export class ResidentGL extends Resident {
     const data = new Float32Array(rows * SHAPE_ROW * 4);
     data.set(shape);
     if (worked) data.set(worked, shape.length);
+    if (shape.posed || this.pool === k) k.stream = data;
     k.buffer = gl.createTexture();
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, k.buffer);
@@ -252,26 +287,35 @@ export class ResidentGL extends Resident {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, SHAPE_ROW, rows, 0, gl.RGBA, gl.FLOAT, data);
     gl.activeTexture(gl.TEXTURE0);
   }
-  drop(k) {
-    if (!k.buffer) return;
+  updateMesh(k, shape, skin) {
+    // The final row of positions may also contain the first UVs. Keep the
+    // padded texture around so a partial upload preserves that shared row.
+    const {gl} = this, data = k.stream;
+    data.set(shape);
+    if (skin) data.set(skin, shape.length);
+    const rows = Math.ceil((shape.length + (skin?.length || 0)) / (SHAPE_ROW * 4));
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, k.buffer);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SHAPE_ROW, rows, gl.RGBA, gl.FLOAT, data);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  releaseMesh(k) {
+    k.stream = null;
     this.gl.deleteTexture(k.buffer);
-    k.buffer = k.group = null;
-    this.bytes -= k.bytes;
-    k.bytes = 0;
-    this.live.delete(k);
   }
   flush() {
     if ((this.frameNo & 255) === 0) this.evict();
     return this.count > 0;
   }
   // ✏️ With RESIDENT_VERTEX_GL's program in use (`at`: its uniforms), texture unit 4 free.
-  draw(at) {
+  draw(at, sheet = false) {
     const gl = this.gl;
     gl.uniform4fv(at['frame[0]'], this.frameData, 0, 20);
     gl.uniform1i(at.shapeData, 4);
     gl.activeTexture(gl.TEXTURE4);
     gl.bindSampler(4, null);
     for (let i = 0; i < this.draws.length; i++) {
+      if ((i === this.sheetIndex) !== sheet) continue;
       const k = this.draws[i];
       gl.bindTexture(gl.TEXTURE_2D, k.buffer);
       gl.uniform4fv(at['inst[0]'], this.instances, i * INSTANCE_FLOATS, INSTANCE_FLOATS);
@@ -282,7 +326,7 @@ export class ResidentGL extends Resident {
     }
     gl.activeTexture(gl.TEXTURE0);
   }
-  forget() { this.live.clear(); this.bytes = 0; this.kept = new WeakMap(); } // (a lost context took every texture with it)
+  forget() { this.live.clear(); this.bytes = 0; this.pool = null; this.kept = new WeakMap(); } // (a lost context took every texture with it)
   destroy() { for (const k of [...this.live]) this.drop(k); }
 }
 
@@ -332,7 +376,7 @@ void main() {
     vec4 v = vec4(f[k], f[k + 1], f[k + 2], 1.);
     p[j] = vec3(dot(inst[0], v), dot(inst[1], v), dot(inst[2], v));
     c[j] = vec3(f[k + 3], f[k + 4], f[k + 5]);
-    uv[j] = worn >= 0. ? vec2(g[so + 1 + j * 2], g[so + 2 + j * 2]) : vec2(0.);
+    uv[j] = (worn >= 0. || worn == ${OCEAN_SURFACE}.) ? vec2(g[so + 1 + j * 2], g[so + 2 + j * 2]) : vec2(0.);
   }
   vec3 q[4]; vec3 qc[4]; vec2 quv[4];
   int kept = 0;
@@ -395,7 +439,7 @@ void main() {
   vec3 colour = qc[ids[corner]];
   float w = 1. / max(1e-4, z[corner]);
   vTex = vec4(0., 0., w, worn);
-  if (worn >= 0.) vTex = vec4(quv[ids[corner]] * w, w, worn);
+  if (worn >= 0. || worn == ${OCEAN_SURFACE}.) vTex = vec4(quv[ids[corner]] * w, w, worn);
   vec3 bent = bendSea(mine, vTex);
   vWave = bent.z;
   gl_Position = vec4((bent.xy - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)

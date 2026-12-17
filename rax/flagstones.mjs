@@ -41,10 +41,16 @@ const mineral = (i, k) => palette[Math.floor(hash(i, k, 8) * palette.length)];
 
 // The integer band stores the grain direction. The fractional tile repeats
 // normally, while renderers can recover the ground coordinates for wheel marks.
-export function flagstoneGround(u, v) {
-  const band = Math.round(u / 64), angle = band * Math.PI / 8;
+const angles = Array.from({length:16}, (_, i) => i * Math.PI / 8);
+const grainCos = angles.map(Math.cos), grainSin = angles.map(Math.sin);
+export function flagstoneGround(u, v, out = [0, 0], at = 0) {
+  const band = Math.round(u / 64);
+  const cos = grainCos[band] ?? Math.cos(band * Math.PI / 8);
+  const sin = grainSin[band] ?? Math.sin(band * Math.PI / 8);
   const x = (u - band * 64) * 1.7, z = v * 1.7;
-  return [Math.cos(angle) * x + Math.sin(angle) * z, -Math.sin(angle) * x + Math.cos(angle) * z];
+  out[at] = cos * x + sin * z;
+  out[at + 1] = -sin * x + cos * z;
+  return out;
 }
 
 export function flagstoneGroundShader(wgsl) {
@@ -154,8 +160,8 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     const tinted = (c) => { const r = Math.min(255, Math.round(((c >> 16) & 255) * warm)); return (r << 16) | (c & 0xffff); };
     const mid = tinted(middle), rimInk = tinted(edge), face = tinted(base);
     const onBank = rOf(Math.hypot(cu, cv)) > court - size;
-    const band = Math.floor(16 * hash(seed.i, seed.k, 5)), angle = band * Math.PI / 8;
-    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const band = Math.floor(16 * hash(seed.i, seed.k, 5));
+    const cos = grainCos[band], sin = grainSin[band];
     const center = [cu, cv];
     const joint = new Set(poly);
     const push = (vertices, colors) => {

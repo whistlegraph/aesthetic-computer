@@ -73,3 +73,24 @@ test('mirrored geometry ends on the top plane, including interpolated colour and
   assert(on >= 2);
   assert(skinOf(result).includes(0.5));
 });
+
+test('mixed mirror cuts preserve face order, shared edges and adjacent texture runs', () => {
+  const heights = [[1,1,1], [0,2,2], [-1,0,-1], [1,-1,-1], [1,-1,1], [0,0,0], [2,2,1], [1,2,3]];
+  const mesh = new Float32Array(heights.flatMap((ys,t) =>
+    ys.flatMap((y,j) => [t, y, j, t / 8, j / 2, 1])));
+  setSkin(mesh, new Float32Array(heights.flatMap((_,t) => [t, 0,0, 1,0, 0,1])));
+  const result = aboveDeck(mesh, 0, 0), uv = skinOf(result);
+  const order = [0, 1, 3, 4, 4, 6, 7];
+  assert.equal(result.length, order.length * 18);
+  assert.equal(uv.length, order.length * 7);
+  for (const [t, original] of order.entries()) {
+    assert.equal(uv[t * 7], original);
+    for (const i of [0, 6, 12]) {
+      assert.equal(result[t * 18 + i], original);
+      assert.ok(result[t * 18 + i + 1] >= 0);
+    }
+  }
+  assert.deepEqual([...uv.subarray(14, 21)], [3, 0,.5, 0,0, .5,0]);
+  assert.deepEqual(result.slice(-36), mesh.slice(-36));
+  assert.deepEqual(uv.slice(-14), skinOf(mesh).slice(-14));
+});

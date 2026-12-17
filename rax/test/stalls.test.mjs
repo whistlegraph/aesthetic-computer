@@ -173,6 +173,15 @@ test('pace rows validate totals and quality and retain only performance fields',
   assert.equal(stallRow({ cause: 'render', gap: 80, qualityLevel: 2 }).qualityLevel, 2);
 });
 
+test('software draws retain the renderer label without admitting arbitrary backend strings', () => {
+  for (const backend of ['webgpu', 'webgl2', 'canvas2d', 'unknown']) {
+    const expected = backend === 'unknown' ? undefined : backend;
+    const pace = { fps: 26, watchedMs: 5000, below60Ms: 5000, qualityLevel: 0, backend };
+    assert.equal(framePaceRow(pace).backend, expected);
+    assert.equal(stallRow({cause: 'render', gap: 80, backend}).backend, expected);
+  }
+});
+
 test('pace averages fresh watched draws, keeps GPU peak and clears each interval', () => {
   const sent = [], s = new Stalls({ send: m => sent.push(m) });
   const context = { backend: 'webgpu', qualityLevel: 4 };

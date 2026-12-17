@@ -117,6 +117,7 @@ export class Projector {
   // any size was last frame (planet.mjs); a frame that showed none keeps
   // what it had.
   frame() {
+    this.poolSheet = null;
     if (this.nearest < Infinity) this.range = depthRange(this.nearest);
     this.nearest = Infinity;
     this.horizon = this.planet ? sight(this.planet, this.eye.y - this.ground) : Infinity;
@@ -768,21 +769,23 @@ export class Projector {
     const flat = still && !(skin && this.textures);
     // 🧱 A shape that stays as it is, where the flat path would draw it, is the card's to draw (resident.mjs): only where it stands goes over.
     // 🖼️ (One that wears textures goes too, its skin beside it: 2026-12-05. `raxResidentSkins = false` keeps those in the page.)
-    // Only the versioned water grid can stream its UVs. Foam, spray and the WebGL
-    // renderer keep the CPU path, even when they share the ocean material.
+    // The offshore grid updates in place. Each pool sample gets a new mesh,
+    // drawn after the swimmers. Loose foam and spray still use the CPU path.
     const ocean = this.ocean?.vertices === vertices && this.resident?.device && this.textures && skin === this.ocean.skin ? this.ocean.revision : 0;
-    const dressed = skin && skin[0] !== GLASS_SURFACE && (skin[0] !== OCEAN_SURFACE || ocean) && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS;
+    const sheet = vertices === this.poolSheet && skin?.[0] === OCEAN_SURFACE && !!this.textures;
+    const water = ocean || sheet;
+    const dressed = skin && skin[0] !== GLASS_SURFACE && (skin[0] !== OCEAN_SURFACE || water) && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS;
     if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
         this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
         !(this.skyLayer && skin) &&
-        this.resident.add(vertices, m, lift, this.blueMark, this, skin, skin && !ocean ? this.worn(skin) : null, this.skyLayer || 0, ocean)) {
+        this.resident.add(vertices, m, lift, this.blueMark, this, skin, skin && !water ? this.worn(skin) : null, this.skyLayer || 0, ocean, sheet)) {
       if (fixed && vertices.length >= MIN_SKIP * 18) {
         const pieces = piecesOf(vertices), stretch = this.stretch || 1;
         if (pieces) trimArena(this.resident, pieces, m, Math.abs(scale), this.sx * stretch, this.sy * stretch, this.shiftX || 0, this.shiftY || 0);
       }
       // The grid surrounds the viewer out to the horizon. Use the full
       // depth range without rescanning every vertex for a bounding box.
-      if (ocean) this.nearest = Math.min(this.nearest, SPLIT);
+      if (water) this.nearest = Math.min(this.nearest, SPLIT);
       else if (!this.skyLayer) this.nearestOf(vertices, m, this.resident.last);
       this.lift = 0;
       return;

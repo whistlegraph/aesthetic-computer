@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rax · Final frames</title>
+<style>
+  * { box-sizing:border-box }
+  :root { color-scheme:dark; --lime:#a8ffb9; --pink:#ff9ad7; --edge:#3c3c49; --dim:#b9b8cb }
+  body { margin:0; padding:clamp(14px,3.5vw,54px); color:#f8f7ff; background:#101019; font:15px/1.45 system-ui,sans-serif }
+  main { margin:auto; max-width:1272px }
+  header,nav,.modes,.pair,dl,footer { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+  header,footer,dl { justify-content:space-between }
+  header { margin-bottom:22px }
+  h1 { margin:0; font-size:clamp(21px,3vw,29px); letter-spacing:-.045em }
+  h1 span { color:var(--lime) }
+  button,select { font:inherit; font-weight:550; color:inherit; background:#20202d; border:1px solid var(--edge); border-radius:6px; padding:8px 13px; cursor:pointer }
+  button:hover,select:hover { border-color:#908ea8 }
+  button[aria-pressed=true] { background:var(--lime); border-color:var(--lime); color:#11171a }
+  section { display:grid; grid-template-columns:minmax(0,960px) minmax(260px,1fr); gap:24px; align-items:start }
+  figure { margin:0; min-width:0 }
+  #picture { position:relative; background:#070710; --x:50% }
+  canvas { width:100%; display:block; image-rendering:pixelated }
+  #slide { position:absolute; margin:0; inset:0; width:100%; height:100%; opacity:0; cursor:ew-resize; touch-action:pan-y }
+  #picture:focus-within { outline:2px solid var(--lime); outline-offset:3px }
+  #bar { position:absolute; left:var(--x); top:0; bottom:0; border-left:2px solid white; box-shadow:0 0 0 1px #0007; pointer-events:none }
+  #bar:after { content:'◂ ▸'; position:absolute; background:white; color:#181826; font-weight:900; top:50%; transform:translate(-50%,-50%); white-space:nowrap; padding:6px 8px; border-radius:6px }
+  .pair { justify-content:space-between; margin-top:10px; color:var(--dim); font-size:14px }
+  .pair b:first-child,.choices > div:first-child label { color:var(--lime) }
+  .pair b:last-child,.choices > div:last-child label { color:var(--pink) }
+  .modes,nav { gap:5px }
+  .modes button { flex:1; white-space:nowrap; padding:7px 5px }
+  label { display:grid; grid-template-columns:27px 1fr; align-items:center; font-weight:700; margin:19px 0 7px }
+  select { width:100%; padding:8px; color:white }
+  output { display:block; white-space:pre-line; padding-left:27px }
+  output,dd,#size { font:14px/1.55 ui-monospace,monospace }
+  hr { border:0; border-top:1px solid var(--edge); margin:21px 0 14px }
+  dl { display:grid; grid-template-columns:1fr auto; margin:0; gap:10px; color:var(--dim) }
+  dd { margin:0; text-align:right; color:white }
+  footer { margin-top:25px; padding-top:14px; border-top:1px solid var(--edge); font-size:13px; color:var(--dim) }
+  #size { font-size:13px }
+  @media (max-width:960px) {
+    section { display:block } aside { margin-top:17px }
+    .choices { display:grid; grid-template-columns:1fr 1fr; gap:15px }
+  }
+  @media (max-width:590px) {
+    button { padding:7px 10px } nav { width:100% } nav button { flex:1 }
+    .choices { display:block } .pair { font-size:12px }
+  }
+</style>
+<main>
+  <header><h1><span>Rax</span> / Final frames</h1><nav aria-label="Scene"></nav></header>
+  <section>
+    <figure>
+      <div id="picture">
+        <canvas aria-label="Frame comparison"></canvas>
+        <input id="slide" type="range" min="0" max="100" value="50" step=".1" aria-label="Reveal A over B">
+        <div id="bar"></div>
+      </div>
+      <figcaption class="pair"><b id="left"></b><span id="size"></span><b id="right"></b></figcaption>
+    </figure>
+    <aside>
+      <div class="modes" role="group" aria-label="Comparison">
+        <button>Split</button><button>Diff ×8</button><button>A</button><button>B</button>
+      </div>
+      <div class="choices">
+        <div><label>A<select id="a"></select></label><output id="ta"></output></div>
+        <div><label>B<select id="b"></select></label><output id="tb"></output></div>
+      </div>
+      <hr>
+      <dl>
+        <dt>Pixels changed</dt><dd id="changed"></dd>
+        <dt>Pixels over 6</dt><dd id="over"></dd>
+        <dt>Mean RGB error</dt><dd id="mean"></dd>
+        <dt>Peak channel error</dt><dd id="max"></dd>
+      </dl>
+    </aside>
+  </section>
+  <footer><span id="note"></span><span id="chrome"></span></footer>
+</main>
+<script id="data" type="application/json"><!--captures--></script>
+<script>
+/* comparison */
+const {scenes, note, chrome, viewport:{width,height}} = JSON.parse(document.getElementById('data').textContent);
+const names = {webgpu:'WebGPU', webgl2:'WebGL 2', canvas2d:'Canvas 2D'};
+const $ = id => document.getElementById(id);
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d', {willReadFrequently:true});
+canvas.width = width;
+canvas.height = height;
+const modes = [...document.querySelectorAll('.modes button')];
+let scene = 'wave', mode = 0, version = 0, frames;
+const tabs = Object.keys(scenes).map(key => {
+  const button = document.createElement('button');
+  button.textContent = key[0].toUpperCase() + key.slice(1);
+  button.onclick = () => { scene = key; loadFrames(); };
+  document.querySelector('nav').append(button);
+  return button;
+});
+const nameOf = shot => names[shot.backend] + (shot.reference ? ' · before' : '');
+for (const [i,id] of ['a','b'].entries()) {
+  scenes[scene].shots.forEach((shot,j) => $(id).add(new Option(nameOf(shot), j)));
+  $(id).selectedIndex = i;
+  $(id).onchange = loadFrames;
+}
+$('chrome').textContent = 'Chrome ' + chrome;
+$('note').textContent = [note,'The HUD uses a fixed 60 Hz clock.'].filter(Boolean).join(' ');
+function display() {
+  modes.forEach((button,i) => button.setAttribute('aria-pressed', mode === i));
+  $('bar').hidden = $('slide').hidden = mode !== 0;
+  if (!frames) return;
+  const [a,b,diff] = frames;
+  if (mode !== 0) return ctx.putImageData([null,diff,a,b][mode],0,0);
+  const x = Math.round(width * $('slide').value / 100);
+  ctx.putImageData(b,0,0);
+  if (x) ctx.putImageData(a,0,0,0,0,x,height);
+  $('picture').style.setProperty('--x', 100*x/width+'%');
+}
+modes.forEach((button,i) => button.onclick = () => { mode = i; display(); });
+$('slide').oninput = display;
+async function loadFrames() {
+  const request = ++version, {count, shots} = scenes[scene];
+  tabs.forEach((button,i) => button.setAttribute('aria-pressed', Object.keys(scenes)[i] === scene));
+  const pair = [shots[$('a').value], shots[$('b').value]];
+  const decoded = await Promise.all(pair.map(async shot => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + shot.image;
+    await image.decode();
+    return image;
+  }));
+  if (version !== request) return;
+  const images = decoded.map(image => {
+    ctx.drawImage(image,0,0);
+    return ctx.getImageData(0,0,width,height);
+  });
+  $('size').textContent = width + ' × ' + height + ' · ' + count + (count === 1 ? ' player' : ' players');
+  pair.forEach((shot,i) => {
+    const t = shot.timing, cpu = t?.cpuMs;
+    $(i ? 'right' : 'left').textContent = (i ? 'B / ' : 'A / ') + nameOf(shot);
+    const grid = shot.width && shot.height ? shot.width + ' × ' + shot.height : '';
+    const rate = [grid, t && t.fps + ' FPS'].filter(Boolean).join(' · ');
+    $(i ? 'tb' : 'ta').textContent = rate + (cpu ? '\nCPU ' + cpu.p50 + ' ms · p95 ' + cpu.p95 + ' ms' : '');
+  });
+  const [a,b] = images, diff = ctx.createImageData(width,height);
+  const {changed, over6, mae, max, pixels} = compareFrames(a,b,diff);
+  $('changed').textContent = changed.toLocaleString();
+  $('over').textContent = over6.toLocaleString() + ' · ' + (100*over6/pixels).toFixed(3) + '%';
+  $('mean').textContent = mae.toFixed(5);
+  $('max').textContent = max;
+  frames = [a,b,diff];
+  display();
+}
+loadFrames();
+</script>
+</html>

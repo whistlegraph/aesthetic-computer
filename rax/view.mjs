@@ -3875,12 +3875,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let slowDevice = false;
   let tileSample = null;
   let tileWall = null, tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
-  let tileBackdrop;
+  let tileBackdrop, tileResident;
   const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
     const wall = tileView && made === tileWall;
     if (wall && tileBackdrop) made = tileBackdrop;
     const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, wall);
-    if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll, wall);
+    if (!kept) return;
+    // Reuse the fixed bank cut and whole models eligible in the eye (the
+    // mat, rigid parts and posed swimmers). Other cuts and the changing
+    // handrail keep their original path.
+    if (wall || (kept === made && projector.resident)) mirrorView.resident = tileResident;
+    try { mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll, wall); }
+    finally { mirrorView.resident = null; }
   };
   // 🪞 The mirror's eye is under the court, so whatever stands under the court (the floors of the tower below, seen since its offices were opened) stood between it and the glass and showed in the reflection as if the roof were open. Only what is over the court is drawn for it, cut along the court (platform-material.mjs aboveDeck); a cut is kept for as long as its thing stands as it did, as the tower's do. (2026-12-04, @jeffrey: "the reflection … we can see through from the roof")
   const MIRROR_FLOOR = 0.002, mirrorCuts = new WeakMap();
@@ -5608,7 +5614,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         mirrorView = new Projector(mirrorSurface.scene);
         mirrorView.textures = key => textures.resolve(key);
       }
-      mirrorSurface.scene.beginFrame();
+      const resident = mirrorSurface.beginFrame();
+      tileResident = tileView && globalThis.raxResident !== false ? resident : null;
       if (!tileView) glassFrame = glassCrop(projector); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
       glassCamera(mirrorView, projector, glassFrame, tileView, tileView ? bowlLevel(course.wash.age) : 0);
       if (roomSky) mirrorView.replaySky(roomSky);
@@ -5994,7 +6001,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 The floor's live reflection drew the whole world a second time (~46 fps where it was ~58 without, 2026-12-04, @jeffrey: "can we get the fps to 60 … maybe we should simplify the floor underneath"): off; the floor keeps its gloss of the sky. ?mirror (or raxMirror = true) brings it back.
     const mirrorVisible = !blueprint && !glassDrawing && !tileView && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
       backend !== 'canvas2d' && eye.y > 0 && eye.y < 75 && Math.hypot(eye.x, eye.z) < half + 45;
-    bankDrawing = !blueprint && globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
+    // Only the marble bowl samples BANK_LAYER. Flagstones have their own glass pass.
+    bankDrawing = !BARE_STAGE && !blueprint && globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
       eye.y > 0 && eye.y < 75 && Math.hypot(eye.x,eye.z)<half+45));
     if (bankDrawing) bankReflection ??= new BankReflection(undefined,textures.picture);
     if (!mirrorVisible) mirrorReady = false;
@@ -6007,7 +6015,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         mirrorView = new Projector(mirrorSurface.scene);
         mirrorView.textures = key => textures.resolve(key);
       }
-      mirrorSurface.scene.beginFrame();
+      mirrorSurface.beginFrame();
       mirrorCamera(mirrorView, projector);
       mirrorView.replaySky(roomSky);
     }
@@ -8109,8 +8117,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (tileView && waterSheet && incomingWave(course.wash).age >= 4) {
         // Composite the same surface after the swimmers in each view. The
         // retained pool fits inside the glass, but the incoming wave can cross it.
-        if (course.surge || course.wash.age < FULL_AT) glassOnly(waterSheet);
-        else mirrorView.draw(waterSheet,0,0,0,0,0,1,0);
+        const reflected = course.surge || course.wash.age < FULL_AT
+          ? beyondGlass(waterSheet, glassSide, 0, 0, 0, 0, 0, 1, 0, true) : waterSheet;
+        if (reflected) {
+          mirrorView.resident = tileResident;
+          mirrorView.poolSheet = reflected;
+          try { mirrorView.draw(reflected); } finally { mirrorView.resident = null; }
+        }
         lens.sx = -mirrorView.sx;
         lens.sy = mirrorView.sy;
         metal = shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5, -1, mirrorView);
@@ -12739,7 +12752,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const [mesh,x,y,z,angle] of obbyLights) draw(mesh,x,y,z,angle,0,1,0,false);
     obbyLights.length=0;
     // Composite the translucent sheet over the court, its paint and swimmers.
-    if (waterSheet) draw(waterSheet,0,0,0,0,0,1,0,false);
+    if (waterSheet) {
+      projector.poolSheet = waterSheet;
+      draw(waterSheet,0,0,0,0,0,1,0,false);
+    }
     // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.
     if (ship && orbit < 1 && !xr?.mixed && !blueprint)
       drawWaterFire(draw,course,windSeconds,clamp((sunNow?.y ?? 1)*3+.22,0,1));
@@ -13003,7 +13019,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       reflectedMist, lostLens:!!lostLens, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
-      glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
+      glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount,
+        residentFaces: tileResident?.faces || 0, at: Math.round(glassShown) } : null,
       wristDisplays, wristRange, scanning, scanStrokes, zoomStage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
       bare, blueprint, tvMode, worldGlass: host.optics?.worldGlass,
       tool: 'hands',

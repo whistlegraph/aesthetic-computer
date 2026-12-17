@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chromium } from 'playwright';
+import { launchChrome, finishRenderPage } from './render-fixture.mjs';
 import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 
@@ -15,7 +15,15 @@ window.sample=async(radius,angle,side,color,displace)=>{
   const cam={x:x-dx,y:y-dy,z:z-dz,yaw:Math.atan2(dx,dz)*180/Math.PI,pitch:Math.asin(dy/l)*180/Math.PI};
   view.stage([{model:model(({box})=>box(0,0,0,1,1,1,color,color,color)),
     x:x+(dx-2*dot*nx)*travel-rz*displace,y:y+(dy-2*dot*n)*travel,z:z+(dz-2*dot*nz)*travel+rx*displace}]);
-  for(let i=0;i<3;i++){view.render({players:[],seat:-1,camera:cam,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',bare:true,shadows:false,sunAt:.34});await new Promise(requestAnimationFrame);}
+  for(let i=0;i<3;i++){
+    // Finish the time-sliced trace on this camera before comparing its centre ray.
+    performance.now=()=>1000;
+    try {
+      view.render({players:[],seat:-1,camera:cam,half:STAGE_HALF,roomKey:STAGE,roof:true,
+        stageScheme:'practice',bare:true,shadows:false,sunAt:.34,windSeconds:Date.UTC(2026,11,13)/1000+95});
+    } finally { delete performance.now; }
+    await new Promise(requestAnimationFrame);
+  }
   return document.querySelector('#game').raxStats.backend;
 };`;
 const app = createRaxServer({ guests: true });
@@ -24,9 +32,14 @@ try {
   await app.ready;
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu'] });
+  browser = await launchChrome();
   for (const engine of ['webgpu', 'webgl2', 'canvas2d']) {
     const page = await browser.newPage({ viewport: { width: 600, height: 360 } });
+    // Exercise the marble bank explicitly. The default floor is flagstone.
+    await page.addInitScript(() => {
+      globalThis.process = {env: {RAX_FULL_STAGE: '1'}};
+      globalThis.raxMirror = true;
+    });
     page.on('pageerror', (e) => console.error(e.message));
     if (engine === 'canvas2d')
       await page.addInitScript(() => {
@@ -82,7 +95,7 @@ try {
       assert(tint[0] - tint[1] > 35, 'model lands on reflected centre ray');
       assert(Math.abs(tint[2] - tint[3]) < 12, 'moving object off reflected ray clears the centre');
     }
-    await page.close();
+    await finishRenderPage(page);
   }
 } finally {
   await browser?.close();

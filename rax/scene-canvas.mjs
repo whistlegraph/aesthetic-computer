@@ -20,7 +20,9 @@ const smoothstep = (a, b, v) => {
 };
 
 // Only one of two adjacent triangles owns pixels exactly on their common edge.
-const topLeft = (x, y, winding) => y === 0 ? x * winding > 0 : y * winding < 0;
+// Repeated additions can put a shared edge a few ulps above or below
+// zero. Give only the top-left triangle that narrow band.
+const edgeLimit = (x, y, winding) => (y === 0 ? x * winding > 0 : y * winding < 0) ? -1e-12 : 1e-12;
 
 export class CanvasScene {
   constructor(canvas, options) {
@@ -39,7 +41,10 @@ export class CanvasScene {
     this.canvas.width = w;
     this.canvas.height = h;
     this.image = this.context.createImageData(w, h);
+    const { data } = this.image;
+    this.rgba = new Uint32Array(data.buffer, data.byteOffset, w * h);
     this.depth = new Float32Array(w * h);
+    this.waveRays = null;
   }
 
   setPlatformPaint(source) { this.platformPaint=source; }
@@ -131,9 +136,9 @@ export class CanvasScene {
     marks?.fill(0);
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
     const wireR = blueprintInk[0]*255 - red, wireG = blueprintInk[1]*255 - green, wireB = blueprintInk[2]*255 - blue;
-    for (let p = 0; p < data.length; p += 4) {
-      data[p] = red; data[p + 1] = green; data[p + 2] = blue; data[p + 3] = 255;
-    }
+    // Clamp once in the native byte order and copy four channels per pixel.
+    data[0] = red; data[1] = green; data[2] = blue; data[3] = 255;
+    this.rgba.fill(this.rgba[0], 1);
     const waves = blueprint ? null : worldWaves || lens;
     if (blueprint) daylight = false;
     const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.warble?.length);
@@ -143,7 +148,8 @@ export class CanvasScene {
     }
     this.depth.fill(Infinity);
     const { vertices, uvs, triangleCount } = this.scene;
-    const smokeColor = new Float32Array(4);
+    const { depth: depthBuffer, worldNear } = this, keepNear = spatial || daylight;
+    const smokeColor = new Float32Array(4), stoneUV = new Float64Array(6);
     for (let tri = 0, run = 0; tri < triangleCount; tri++) {
       if (worldOnly && tri === hudRuns?.[run]) {
         tri = hudRuns[run+1]-1;
@@ -161,6 +167,7 @@ export class CanvasScene {
       const x1 = Math.min(width - 1, Math.floor(Math.max(ax, bx, cx) - 0.5));
       const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5));
       const y1 = Math.min(height - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
+      if (x0 > x1 || y0 > y1) continue;
       const du = (by - cy) / area, dv = (cy - ay) / area;
       // Barycentric coordinates times the triangle altitudes give edge
       // distances in pixels, as in the GPU blueprint shaders.
@@ -175,22 +182,26 @@ export class CanvasScene {
         weight = smoothstep(2, 6, Math.min(hu, hv, hw));
       }
       const winding = Math.sign(area);
-      const edgeU = topLeft(cx - bx, cy - by, winding);
-      const edgeV = topLeft(ax - cx, ay - cy, winding);
-      const edgeW = topLeft(bx - ax, by - ay, winding);
+      const edgeU = edgeLimit(cx - bx, cy - by, winding);
+      const edgeV = edgeLimit(ax - cx, ay - cy, winding);
+      const edgeW = edgeLimit(bx - ax, by - ay, winding);
       const tag = vertices[a+5] > 15.5 ? 16 : 0;
       const uv = tri * 12, textured = vertices[a+5]-tag > 7.5;
       const ball = tag && vertices[a+5]-tag-(textured?8:0)>3.5;
       const blueMark = tag + (ball ? 4 : 0) + (textured ? 8 : 0);
       const layer=Math.round(uvs[uv+3]),onStone=textured && layer===stoneLayer;
       const picture = !blueprint && textured && this.pictures[layer];
-      // Recover paint coordinates at the corners, before the pixel loop.
-      const stonePaint = picture && layer === flagstoneLayer && (night || game || this.bowlPaint?.tiles.size)
-        ? [uv, uv+4, uv+8].map(k => {
-            const depth = uvs[k+2];
-            const [x,z] = flagstoneGround(uvs[k]/depth, uvs[k+1]/depth);
-            return [(x/28+.5)*depth, (z/28+.5)*depth];
-          }) : null;
+      // Share one set of corner coordinates across the thousands of stone
+      // faces that need paint or pool lighting. Keep full precision for UVs.
+      const stonePaint = picture && layer === flagstoneLayer && (night || game || this.bowlPaint?.tiles.size);
+      if (stonePaint) {
+        for (let j = 0; j < 6; j += 2) {
+          const k = uv + j * 2, depth = uvs[k + 2];
+          flagstoneGround(uvs[k] / depth, uvs[k + 1] / depth, stoneUV, j);
+          stoneUV[j] = (stoneUV[j] / 28 + .5) * depth;
+          stoneUV[j + 1] = (stoneUV[j + 1] / 28 + .5) * depth;
+        }
+      }
       const opacityMark = vertices[a + 3] > 1.5 ? Math.floor(vertices[a + 3] * 0.5 + 0.25) : 0;
       const smoke = vertices[a + 3] < -8;
       const code = -vertices[a + 3] - 8, flow = Math.floor(code) / 24, strength = (code - Math.floor(code) - .125) / .75;
@@ -198,28 +209,47 @@ export class CanvasScene {
       const portalBit = vertices[a+4] > 7.5 ? 8 : 0;
       const screenMark = vertices[a+4]-portalBit > 3.5 ? 4 : 0;
       const cut = portalBit && portalNear && !screenMark && !opacityMark && !smoke;
+      // Keep the same vertex values for the whole span, even after writing
+      // the depth and color buffers in the inner loop.
+      const az = vertices[a + 2], bz = vertices[b + 2], cz = vertices[c + 2];
+      const ar = vertices[a + 3], br = vertices[b + 3], cr = vertices[c + 3];
+      const ag = vertices[a + 4], bg = vertices[b + 4], cg = vertices[c + 4];
+      const ab = vertices[a + 5], bb = vertices[b + 5], cb = vertices[c + 5];
+      const near0 = uvs[uv + 2], near1 = uvs[uv + 6], near2 = uvs[uv + 10];
       for (let y = y0; y <= y1; y++) {
         const dy = y + 0.5 - cy, dx = x0 + 0.5 - cx;
         let u = du * dx + (cx - bx) * dy / area, v = dv * dx + (ax - cx) * dy / area;
-        for (let x = x0; x <= x1; x++, u += du, v += dv) {
+        // Step to the left edges with the same additions as the inner
+        // loop so shared edges keep their exact subpixel coverage.
+        let x = x0;
+        if (u < edgeU) {
+          if (du <= 0) continue;
+          do { u += du; v += dv; x++; } while (u < edgeU && x <= x1);
+        }
+        if (v < edgeV) {
+          if (dv <= 0) continue;
+          do { u += du; v += dv; x++; } while (v < edgeV && x <= x1);
+        }
+        for (; x <= x1; x++, u += du, v += dv) {
+          if (u < edgeU || v < edgeV) break;
           const w = 1 - u - v;
-          if (u < 0 || v < 0 || w < 0 || (u === 0 && !edgeU) || (v === 0 && !edgeV) || (w === 0 && !edgeW)) continue;
+          if (w < edgeW) { if (du >= 0 && dv >= 0) break; continue; }
           const index = y * width + x;
-          const z = Math.fround(u * vertices[a + 2] + v * vertices[b + 2] + w * vertices[c + 2]);
-          if (z > this.depth[index]) continue;
-          if (cut && portalNear[index] && u*uvs[uv+2]+v*uvs[uv+6]+w*uvs[uv+10] > portalNear[index]) continue;
+          const z = Math.fround(u * az + v * bz + w * cz);
+          if (z > depthBuffer[index]) continue;
+          const invZ = u * near0 + v * near1 + w * near2;
+          if (cut && portalNear[index] && invZ > portalNear[index]) continue;
           if (wire) {
-            this.depth[index] = z;
+            depthBuffer[index] = z;
             const at = index * 4;
             const edge = Math.min(u*hu, v*hv, w*hw);
-            const invZ = u*uvs[uv+2] + v*uvs[uv+6] + w*uvs[uv+10];
             const line = (1 - smoothstep(0, 1, edge)) * weight * (.26 + .74 * smoothstep(.002, .09, invZ));
             data[at] = red + wireR*line; data[at+1] = green + wireG*line; data[at+2] = blue + wireB*line;
             continue;
           }
-          let r = (u * vertices[a + 3] + v * vertices[b + 3] + w * vertices[c + 3] - 2 * opacityMark) * 255;
-          let g = (u * vertices[a + 4] + v * vertices[b + 4] + w * vertices[c + 4] - screenMark - portalBit) * 255;
-          let bl = (u * vertices[a + 5] + v * vertices[b + 5] + w * vertices[c + 5] - blueMark) * 255;
+          let r = (u * ar + v * br + w * cr - 2 * opacityMark) * 255;
+          let g = (u * ag + v * bg + w * cg - screenMark - portalBit) * 255;
+          let bl = (u * ab + v * bb + w * cb - blueMark) * 255;
           let alpha = materialAlpha;
           if (smoke) {
             cloudPixel(flow, strength, g / 255, bl / 255, x, y, smokeColor);
@@ -228,16 +258,15 @@ export class CanvasScene {
             r = smokeColor[0] * 255; g = smokeColor[1] * 255; bl = smokeColor[2] * 255;
           }
           if (picture) {
-            const invZ = u * uvs[uv + 2] + v * uvs[uv + 6] + w * uvs[uv + 10];
             let s = (u * uvs[uv] + v * uvs[uv + 4] + w * uvs[uv + 8]) / invZ;
             let t = (u * uvs[uv + 1] + v * uvs[uv + 5] + w * uvs[uv + 9]) / invZ;
-            const bowl=Math.round(uvs[uv+3])===roofLayer && s>2.5;
+            const bowl=layer===roofLayer && s>2.5;
             if (bowl) s-=4;
             const slab=onStone?Math.min(8,Math.max(0,Math.floor(s*.5))):0;
             let pu=onStone?s-2*slab:s*(15/28)+.5,pv=onStone?t:t*(15/28)+.5;
             if (stonePaint) {
-              pu = (u*stonePaint[0][0] + v*stonePaint[1][0] + w*stonePaint[2][0])/invZ;
-              pv = (u*stonePaint[0][1] + v*stonePaint[1][1] + w*stonePaint[2][1])/invZ;
+              pu = (u*stoneUV[0] + v*stoneUV[2] + w*stoneUV[4])/invZ;
+              pv = (u*stoneUV[1] + v*stoneUV[3] + w*stoneUV[5])/invZ;
             }
             if (onStone && deckRows){const k=108+4*slab;s=(deckRows[k]*pu+deckRows[k+1])*.52;t=(deckRows[k+2]*pv+deckRows[k+3])*.52;}
             if (s < -0.001 || t < -0.001 || s > 1.001 || t > 1.001) { s -= Math.floor(s); t -= Math.floor(t); }
@@ -318,13 +347,16 @@ export class CanvasScene {
             r*=1-.31*night; g*=1-.25*night; bl*=1-.085*night;
             if (stonePaint) { r+=glow[0]; g+=glow[1]; bl+=glow[2]; }
           }
-          this.depth[index] = z;
-          if (spatial || daylight) this.worldNear[index] = z < -.5 || screenMark ? -1
-            : u * uvs[uv + 2] + v * uvs[uv + 6] + w * uvs[uv + 10];
+          depthBuffer[index] = z;
+          if (keepNear) worldNear[index] = z < -.5 || screenMark ? -1 : invZ;
           const p = index * 4;
-          data[p] += (r - data[p]) * alpha;
-          data[p + 1] += (g - data[p + 1]) * alpha;
-          data[p + 2] += (bl - data[p + 2]) * alpha;
+          if (alpha === 1) {
+            data[p] = r; data[p+1] = g; data[p+2] = bl;
+          } else {
+            data[p] += (r - data[p]) * alpha;
+            data[p + 1] += (g - data[p + 1]) * alpha;
+            data[p + 2] += (bl - data[p + 2]) * alpha;
+          }
         }
       }
     }
@@ -417,12 +449,39 @@ export class CanvasScene {
   warpWorld(waves) {
     const {width, height, data} = this.image;
     const {radioSource, radioProject = [0,0,0,0], bang, sx, sy, lens = 0} = waves;
+    const [ox, oy] = radioProject;
+    const bangReach = bang?.[3] ? bang[3] + (.30 + bang[3] * .06) : 0;
+    let left = 0, right = width, top = 0, bottom = height;
+    // A radial lens keeps rays on their side of the optical axis. A single
+    // source wholly on one side cannot displace pixels on the other side.
+    if (!waves.warble?.length && !!radioSource !== !!bangReach && sx > 0 && sy > 0 && lens < 1) {
+      const [x, y, z, radius] = radioSource || bang;
+      const r = radioSource ? radius : bangReach;
+      if (z + r <= 0) return;
+      const cx = (1 + ox * sx) * width / 2, cy = (1 - oy * sy) * height / 2;
+      if (x >= r) left = Math.max(0, Math.floor(cx));
+      if (x <= -r) right = Math.min(width, Math.ceil(cx));
+      if (y <= -r) top = Math.max(0, Math.floor(cy));
+      if (y >= r) bottom = Math.min(height, Math.ceil(cy));
+    }
     if (this.wavePicture?.length !== data.length) this.wavePicture = new Uint8ClampedArray(data.length);
     const src = this.wavePicture;
     src.set(data);
     const near = this.worldNear, storm = Math.min(1, .8 * (waves.radio?.delay || 0) + (waves.radio?.uneven || 0));
     const bass = waves.warbleBass?.[0] || 0, level = waves.warbleBass?.[1] || 0;
     const time = waves.time ?? performance.now() / 1000;
+    // A screen pixel's ray only changes with the projection. Depth, the
+    // speaker and the wavefront can move without solving the lens again.
+    // Fill on demand and keep doubles so sampling rounds to the same pixel.
+    let factors;
+    if (lens && (radioSource || bangReach)) {
+      const rays = this.waveRays ??= { factors: new Float64Array(width * height) };
+      if (rays.sx !== sx || rays.sy !== sy || rays.ox !== ox || rays.oy !== oy || rays.lens !== lens) {
+        rays.factors.fill(0);
+        Object.assign(rays, {sx, sy, ox, oy, lens});
+      }
+      factors = rays.factors;
+    }
     // Tabulate the radial pulse once per source, outside the software pixel loop.
     const rings = (waves.warble || []).map(([x,y,reach,push], index) => {
       const pulse = new Float32Array(129);
@@ -434,20 +493,30 @@ export class CanvasScene {
       }
       return {x,y,reach:Math.abs(reach),solid:reach<0,pulse,swirlX:Math.cos(time*7.3+index),swirlY:Math.sin(time*5.1+index)};
     });
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
       const i = y * width + x;
       if (near[i] <= .00001) continue;
       const z = 1 / near[i];
-      if ((!radioSource || Math.abs(z - radioSource[2]) > radioSource[3]) && !bang?.[3] && !rings.length) continue;
-      const qx = (2 * (x + .5) / width - 1) / sx - radioProject[0];
-      const qy = (1 - 2 * (y + .5) / height) / sy - radioProject[1];
-      const r = Math.hypot(qx,qy), k = lens && r ? unlens(r, lens) / r : 1;
+      const radioHere = radioSource && Math.abs(z - radioSource[2]) < radioSource[3];
+      const bangHere = bangReach && Math.abs(z - bang[2]) < bangReach;
+      if (!radioHere && !bangHere && !rings.length) continue;
+      const qx = (2 * (x + .5) / width - 1) / sx - ox;
+      const qy = (1 - 2 * (y + .5) / height) / sy - oy;
+      let k = 1;
+      if (factors && (radioHere || bangHere)) {
+        k = factors[i];
+        if (!k) {
+          const r = Math.hypot(qx,qy);
+          factors[i] = k = r ? unlens(r, lens) / r : 1;
+        }
+      }
       const rayX = qx * k, rayY = qy * k;
       let offsetX = 0, offsetY = 0;
-      if (radioSource) {
+      if (radioHere) {
         const dx = rayX * z - radioSource[0], dy = rayY * z - radioSource[1], dz = z - radioSource[2];
-        const dist = Math.hypot(dx,dy,dz);
-        if (dist < radioSource[3] && dist > .001) {
+        const d2 = dx*dx + dy*dy + dz*dz;
+        if (d2 < radioSource[3]*radioSource[3] && d2 > .001**2) {
+          const dist = Math.hypot(dx,dy,dz);
           const travel = radioTravel(dist, storm, radioProject[2], radioProject[3], waves.radio?.uneven || 0, waves.radio?.innerRadius) / dist;
           const invZ = 1 / Math.max(.1,z + dz * travel);
           const nx = (rayX * z + dx * travel) * invZ, ny = (rayY * z + dy * travel) * invZ;
@@ -456,7 +525,7 @@ export class CanvasScene {
           offsetY -= (ny * bend - qy) * sy * height * .5;
         }
       }
-      if (bang?.[3]) {
+      if (bangHere) {
         const dx = rayX * z - bang[0], dy = rayY * z - bang[1], dz = z - bang[2];
         const front = 1 - smoothstep(0, .30 + bang[3] * .06, Math.abs(Math.hypot(dx, dy, dz) - bang[3]));
         const lx = dx - rayX * dz, ly = dy - rayY * dz;
@@ -466,7 +535,7 @@ export class CanvasScene {
         offsetY -= ly * push;
       }
       for (const ring of rings) {
-        const dx = qx + radioProject[0] - ring.x/sx, dy = qy + radioProject[1] - ring.y/sy;
+        const dx = qx + ox - ring.x/sx, dy = qy + oy - ring.y/sy;
         const rr = dx*dx + dy*dy;
         if (rr >= ring.reach*ring.reach || rr < 1e-10) continue;
         const r = Math.sqrt(rr), k = r/ring.reach, push = ring.pulse[Math.round(k*128)];

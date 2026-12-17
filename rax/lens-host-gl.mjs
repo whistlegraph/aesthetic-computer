@@ -1142,12 +1142,19 @@ export class LensScene3DGL {
     const target = Object.create(this), { gl } = this;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
     target.scene = replayScene(this.scene, mirror);
+    // Replay targets must not inherit the main camera's pending draws.
+    target.resident = mirror && this.residentProgram ? new ResidentGL(gl, target.scene) : null;
     target.layers = [{}, {}];
     target.undertow = target.filmMap = null;
     target.filmWidth = target.filmHeight = 0;
     target.outputFrame = gl.createFramebuffer();
     return {
       scene: target.scene, size: target.canvas, flipY: true,
+      beginFrame() {
+        target.scene.beginFrame();
+        target.resident?.begin();
+        return target.resident;
+      },
       present: (frame, layer) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, target.outputFrame);
         if (mirror) {
@@ -1162,7 +1169,7 @@ export class LensScene3DGL {
         target.scalesDirty = this.scalesDirty;
         target.present(frame);
       },
-      destroy() { target.releaseLayers(); gl.deleteFramebuffer(target.outputFrame); },
+      destroy() { target.resident?.destroy(); target.releaseLayers(); gl.deleteFramebuffer(target.outputFrame); },
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
@@ -1185,7 +1192,8 @@ export class LensScene3DGL {
       });
     gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.DITHER);
     // (The world's fragments are drawn by two programs, the page's stream and the kept shapes (resident.mjs), and each is told the same.)
-    const residents = this.isPrintTarget ? this.resident?.count : !this.outputFrame && this.residentProgram && !!this.resident?.flush();
+    const residents = this.isPrintTarget ? this.resident?.count : this.residentProgram && !!this.resident?.flush();
+    const sheet = residents ? this.resident.sheetStart(hudRuns) : null;
     const dress = (P) => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindSampler(0, null);
@@ -1267,7 +1275,16 @@ export class LensScene3DGL {
       gl.uniform1f(this.worldProgram.at.zoom, zooms[n]);
       gl.uniform2fv(this.worldProgram.at.detailCenter, n && l.detailCenter || [0, 0]);
       gl.bindVertexArray(this.worldArray);
-      if (worldCount) gl.drawArrays(gl.TRIANGLES, 0, worldCount * 3);
+      const first = sheet ?? worldCount;
+      if (first) gl.drawArrays(gl.TRIANGLES, 0, first * 3);
+      if (sheet !== null) {
+        gl.useProgram(this.residentProgram.made);
+        gl.bindVertexArray(this.noArray);
+        this.resident.draw(this.residentProgram.at, true);
+        gl.useProgram(this.worldProgram.made);
+        gl.bindVertexArray(this.worldArray);
+        if (worldCount > sheet) gl.drawArrays(gl.TRIANGLES, sheet * 3, (worldCount - sheet) * 3);
+      }
       if (cast) {
         // The shadows' solids: no colour, no depth written; a face behind the scene counts up or down by which way it faces.
         gl.disable(gl.BLEND);

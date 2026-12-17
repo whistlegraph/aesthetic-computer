@@ -153,7 +153,7 @@ const colorOf = (color) => {
 };
 
 // Models contain only solid triangles. Text uses Oskiewar's exact block glyphs.
-const modelScratch = []; let modelDepth = 0; // (the buffers models grow in, by depth: model, below)
+const modelScratch = [], skinScratch = []; let modelDepth = 0;
 export function model(build, decorateRects) {
   // Written straight into a growing float buffer: overlays rebuild every
   // frame, and per-vertex arrays and spreads made them a garbage storm that
@@ -180,14 +180,18 @@ export function model(build, decorateRects) {
   // screen blends between corners, so a gradient costs what a flat face does.
   // 🖼️ `skin` ({ texture: key, uv: [[u, v] a corner] }) lays a texture over
   // it, multiplied by the colour (white shows the texture as it is).
-  let skin = null, skinned = 0; // (made only once a triangle is skinned)
-  const skinRoom = () => {
-    const want = (n / 18 + 1) * SKIN_FLOATS;
-    if (!skin) { skin = new Float32Array(Math.max(want, (data.length / 18) * SKIN_FLOATS)).fill(-1); return; }
-    if (want <= skin.length) return;
-    const grown = new Float32Array(Math.max(skin.length * 2, want)).fill(-1);
-    grown.set(skin);
-    skin = grown;
+  // The arena can leave a large vertex buffer behind. Grow texture scratch
+  // independently and clear only the gaps between textured triangles.
+  let skin = skinScratch[level], skinEnd = 0;
+  const skinRoom = (at, size) => {
+    const end = at + size;
+    if (!skin || end > skin.length) {
+      const grown = new Float32Array(Math.max(skin ? skin.length * 2 : 256, end));
+      if (skinEnd) grown.set(skin.subarray(0, skinEnd));
+      skin = skinScratch[level] = grown;
+    }
+    if (at > skinEnd) skin.fill(-1, skinEnd, at);
+    skinEnd = end;
   };
   const tri = (a, b, c, color, wear = null) => {
     const each = Array.isArray(color), ink = each ? null : colorOf(color);
@@ -195,12 +199,11 @@ export function model(build, decorateRects) {
     // The sea carries continuous slope and foam attributes in its colour slots.
     const ocean = wear?.texture === OCEAN_SURFACE;
     if (wear && (wear.texture >= 0 || ocean)) {
-      skinRoom();
       const at = (n / 18) * SKIN_FLOATS, uv = wear.uv || [[0, 0], [1, 0], [1, 1]];
+      skinRoom(at, SKIN_FLOATS);
       skin[at] = wear.texture;
       for (let k = 0; k < 3; k++) { skin[at + 1 + k * 2] = uv[k][0]; skin[at + 2 + k * 2] = uv[k][1]; }
-      skinned++;
-    } else if (skin) { skinRoom(); skin[(n / 18) * SKIN_FLOATS] = -1; }
+    }
     vertex(a[0], a[1], a[2], ocean ? color[0] : each ? colorOf(color[0]) : ink);
     vertex(b[0], b[1], b[2], ocean ? color[1] : each ? colorOf(color[1]) : ink);
     vertex(c[0], c[1], c[2], ocean ? color[2] : each ? colorOf(color[2]) : ink);
@@ -303,7 +306,10 @@ export function model(build, decorateRects) {
   }
   const made = data.slice(0, n);
   if (built.length) BOXES.set(made, built);
-  if (skinned) setSkin(made, skin.slice(0, (n / 18) * SKIN_FLOATS));
+  if (skinEnd) {
+    skinRoom((n / 18) * SKIN_FLOATS, 0); // Include trailing rectangles and text.
+    setSkin(made, skin.slice(0, skinEnd));
+  }
   return made;
   } finally { modelDepth--; }
 }

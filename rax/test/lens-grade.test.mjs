@@ -42,3 +42,77 @@ test('the print curve preserves black, shadow detail and the white point', () =>
     }
   }
 });
+
+test('software scanlines cover a shared diagonal once in either winding', () => {
+  const context = {createImageData: (width, height) =>
+    ({width, height, data: new Uint8ClampedArray(width * height * 4)}), putImageData() {}};
+  const host = new CanvasScene({getContext: () => context}, {maxTriangles: 2});
+  host.resize(8, 8);
+  const corners = [[-.75,-.75], [.75,-.75], [.75,.75], [-.75,.75]];
+  for (const winding of [1, -1]) for (let start = 0; start < 3; start++) {
+    const data = host.scene.vertices;
+    let at = 0;
+    for (const tri of [[0,1,2], [0,2,3]]) for (let i = 0; i < 3; i++) {
+      const [x,y] = corners[tri[(start + i * winding + 3) % 3]];
+      data.set([x, y, .25, 3, 0, 0], at); // Red at 42% opacity reveals a double hit.
+      at += 6;
+    }
+    host.scene.triangleCount = 2;
+    host.present({clear: [0, .5, 0, 1]});
+    for (let i = 0; i < 64; i++) {
+      const inside = i % 8 > 0 && i % 8 < 7 && i >= 8 && i < 56;
+      assert.deepEqual([...host.image.data.subarray(4*i, 4*i+4)], inside ? [107,74,0,255] : [0,128,0,255]);
+      assert.equal(host.depth[i], inside ? .25 : Infinity);
+    }
+  }
+  // The right edge of a three-pixel name stroke runs through a pixel
+  // centre. Stepping by thirds must leave that centre to its neighbour.
+  host.resize(480, 270);
+  host.beginFrame();
+  const stroke = [[202.5,111], [199.5,110], [202.5,110]];
+  host.scene.vertices.set(stroke.flatMap(([x,y]) => [x/240-1, 1-y/135, -.99, 1, 0, 0]));
+  host.scene.triangleCount = 1;
+  host.present({clear: [0,0,0,1]});
+  assert.equal(host.image.data[4 * (480 * 110 + 201)], 255);
+  assert.equal(host.image.data[4 * (480 * 110 + 202)], 0);
+});
+
+test('software waves reuse only the same projection, including after a resize', () => {
+  const make = () => Object.assign(Object.create(CanvasScene.prototype), {
+    canvas: {}, context: {createImageData: (width, height) =>
+      ({width, height, data: new Uint8ClampedArray(width * height * 4)})},
+  });
+  const scene = make();
+  function picture(target, waves, w, h, depth) {
+    target.resize(w, h);
+    target.worldNear = new Float32Array(w * h).fill(1 / depth);
+    const data = target.image.data;
+    for (let i = 0; i < data.length; i++) data[i] = (i * 73 + (i >> 4)) & 255;
+    target.warpWorld(waves);
+    return data.slice();
+  }
+  const base = {sx: .8, sy: 1.2, lens: .8, time: 3, unit: 1 / 80,
+    radioProject: [0,0,.9,1], radioSource: [1,0,4,5.5], radio: {delay: 1}, bang: [0,0,4,2]};
+  const first = picture(scene, base, 80, 60, 4);
+  assert.notDeepEqual(first, picture(make(), {...base, radioSource: null, bang: null}, 80, 60, 4));
+  for (const change of [
+    {radioProject: [0,0,.2,7], radioSource: [-1,1,3,5.5]},
+    {lens: .35}, {sx: .6}, {sy: .96}, {radioProject: [.4,0,.6,1]}, {radioProject: [0,.2,.6,1]},
+    {warble: [[.1, .2, -.6, 2]], bang: null, radioSource: null},
+    {lens: 0}, {},
+  ]) {
+    const waves = {...base, ...change};
+    assert.deepEqual(picture(scene, waves, 80, 60, 3), picture(make(), waves, 80, 60, 3));
+  }
+  assert.deepEqual(picture(scene, base, 60, 80, 4), picture(make(), base, 60, 80, 4));
+  assert.deepEqual(picture(scene, base, 80, 60, 4), first);
+  for (const sign of [-1, 1]) {
+    const source = [2 * sign, -2 * sign, 4, 1.5];
+    for (const field of [{radioSource: source, bang: null}, {radioSource: null, bang: source}]) {
+      const waves = {...base, ...field, radioProject: [.23,-.28,.9,1]};
+      // A zero-amplitude ring forces the full-screen scan.
+      const full = {...waves, warble: [[0,0,.2,0]]};
+      assert.deepEqual(picture(scene, waves, 81, 63, 4), picture(make(), full, 81, 63, 4));
+    }
+  }
+});

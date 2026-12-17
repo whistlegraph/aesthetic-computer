@@ -1360,10 +1360,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       this.residentReady = device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: residentModule, entryPoint: 'residentVertex' },
         fragment: { module: residentModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] }, primitive, depthStencil: depth })
         .then((pipe) => {
-          this.residentPipe = pipe;
-          this.resident = new Resident(device, this.scene);
-          this.resident.useLayouts(pipe.getBindGroupLayout(1), pipe.getBindGroupLayout(2));
-          this.bindWorldLayers();
+          this.attachResident(pipe);
           return pipe;
         }, (error) => console.warn('🧱 resident shapes off:', error?.message || error));
     });
@@ -1403,6 +1400,12 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers, this.gooHudPipe);
     this.bindWorldLayers();
   }
+  attachResident(pipe) {
+    this.residentPipe = pipe;
+    this.resident = new Resident(this.device, this.scene);
+    this.resident.useLayouts(pipe.getBindGroupLayout(1), pipe.getBindGroupLayout(2));
+    this.bindWorldLayers();
+  }
   bindWorldLayers() {
     const {device,worldPipe,markPipe,solidPipe} = this;
     const mirror = !this.isReplayTarget && this.mirrorView || this.noMirror;
@@ -1411,7 +1414,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
       layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
       layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
-      layer.resident = this.residentPipe && !this.isReplayTarget ? device.createBindGroup({ layout: this.residentPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
+      layer.resident = this.resident ? device.createBindGroup({ layout: this.residentPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
     }
   }
   toggleWorldGlass() {
@@ -1432,10 +1435,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // 🧱 Every view of a split keeps its still shapes on the card, as the first does (2026-12-06: measured on jastow with four views, the first spent 0.2 ms a frame on the world and each of the others 1.5, turning the same arena in the page). Each camera has its own keeper, for its own scene and its own page's shapes; the pipeline is the first view's.
     this.residentReady?.then((pipe) => {
       if (!pipe || camera.released) return;
-      camera.residentPipe = pipe;
-      camera.resident = new Resident(this.device, camera.scene);
-      camera.resident.useLayouts(pipe.getBindGroupLayout(1), pipe.getBindGroupLayout(2));
-      camera.bindWorldLayers();
+      camera.attachResident(pipe);
     });
     return camera;
   }
@@ -1472,6 +1472,9 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // before the main view writes its geometry, including in split screen.
     const target = Object.create(this);
     target.isReplayTarget = true;
+    // The mirror has a different camera and submits before the eye. Never
+    // flush the eye's pending instances into it or into a wrist recording.
+    target.resident = null;
     target.filmMap = null;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
     target.scene = replayScene(this.scene, mirror);
@@ -1482,6 +1485,13 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     return {
       scene: target.scene,
       size: target.canvas,
+      beginFrame() {
+        target.scene.beginFrame();
+        // The pipeline may finish compiling after the first reflection.
+        if (mirror && target.residentPipe && !target.resident) target.attachResident(target.residentPipe);
+        target.resident?.begin();
+        return target.resident;
+      },
       present: (frame, layer) => {
         if (mirror) {
           const [width,height] = reflectionSize(this.canvas.width,this.canvas.height,frame.tiles);
@@ -1498,7 +1508,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         target.scalesDirty = this.scalesDirty;
         LensScene3D.prototype.present.call(target, { ...frame, worldOnly: true });
       },
-      destroy() { target.depth?.destroy(); target.releaseLayers(); },
+      destroy() { target.resident?.destroy(); target.depth?.destroy(); target.releaseLayers(); },
     };
   }
   // The textures the world is drawn into, each with its own depth: made again when a size changes.
@@ -1579,7 +1589,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, 0, 0, 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();
-    const residents = this.isPrintTarget ? this.resident?.count : !worldOnly && !!this.resident?.flush();
+    const residents = this.isPrintTarget ? this.resident?.count : (!worldOnly || this.isReplayTarget) && !!this.resident?.flush();
+    const sheet = residents ? this.resident.sheetStart(hudRuns) : null;
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     for (const layer of fovea ? this.layers : [this.layers[0]]) {
@@ -1590,7 +1601,20 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       // 🧱 (The resident shapes first, the page's after: what is drawn over them, the see-through and the smoke, is still laid over what is there.)
       if (residents && layer.resident) { pass.setPipeline(this.residentPipe); pass.setBindGroup(0, layer.resident); this.resident.encode(pass); }
       scene.goo?.encode(pass, layer);
-      if (worldCount) { pass.setPipeline(this.worldPipe); pass.setBindGroup(0, layer.world); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.draw(worldCount * 3); }
+      if (worldCount) {
+        pass.setPipeline(this.worldPipe); pass.setBindGroup(0, layer.world);
+        pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer);
+        const first = sheet ?? worldCount;
+        if (first) pass.draw(first * 3);
+      }
+      if (sheet !== null) {
+        pass.setPipeline(this.residentPipe); pass.setBindGroup(0, layer.resident);
+        this.resident.encode(pass, true);
+        if (worldCount > sheet) {
+          pass.setPipeline(this.worldPipe); pass.setBindGroup(0, layer.world);
+          pass.draw((worldCount - sheet) * 3, 1, sheet * 3);
+        }
+      }
       if (cast && this.solidPipe && this.markPipe) {
         pass.setPipeline(this.solidPipe); pass.setBindGroup(0, layer.solid); pass.setVertexBuffer(0, this.buffer); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(cast.count * 3, 1, shadowFirst * 3);
         pass.setPipeline(this.markPipe); pass.setBindGroup(0, layer.mark); pass.setVertexBuffer(0, this.cover); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(3);

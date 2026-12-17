@@ -386,8 +386,9 @@ link is doing.** The world arrives when it arrives; you never wait for it.
 `match.mjs` is the transport-independent match; `server.mjs` supplies rooms,
 WebSockets and an explicit static-file allowlist. `client.mjs` handles input and
 network state; `view.mjs` draws through Oskiewar's shared scene contract (`xbox/live/scene3d.mjs`).
-The new shared `scene3d-webgpu.mjs` host uses one bounded vertex buffer, one
-render pass and one triangle draw per frame, with a real depth buffer.
+The eye and the bank mirror each keep their own GPU geometry and depth buffer.
+Both reuse the stone mesh and update posed swimmers in place. The translucent
+water draws after the swimmers in both views.
 Rax tries WebGPU, then WebGL 2. If both fail, a 2D canvas draws the same
 projected world and HUD with a software depth buffer and textured triangles.
 The software path uses a lower resolution and omits lens effects and shadows.
@@ -502,6 +503,7 @@ passenger and replacement balloon snapshots at the same server tick.
 npm run test:rax
 npm run test:rax:browser
 npm run test:rax:render
+npm run test:rax:frames -- --frames 120 --out tmp/rax/frames
 npm run test:rax:rig
 ```
 
@@ -516,10 +518,27 @@ then writes screenshots to ignored `tmp/rax/`. It opens a test browser window
 for real mouse capture, using installed Chrome on macOS or Playwright Chromium
 elsewhere. `RAX_HEADLESS=1` is available where headless pointer lock works.
 
-The render check requires WebGPU-capable Chrome. It verifies the actual backend,
-compares identical WebGPU/WebGL frames, checks depth occlusion after resize,
-and captures both cameras and portrait/wide layouts. Its local CPU submission
-timings exclude GPU completion and display latency; they are not a speedup claim.
+Both render checks use headless Chrome with WebGPU. If headless Chrome on
+Linux selects a software adapter, use `xvfb-run -a env RAX_XVFB=1 npm run test:rax:frames`
+for a private display. The render check compares WebGPU and
+WebGL 2 through the shared replay lens, checks depth occlusion after resize
+and captures both cameras and portrait/wide layouts.
+
+The frames check captures the live lens, reflections and HUD in four scenes
+on WebGPU, WebGL 2 and Canvas 2D. Open `tmp/rax/frames/index.html` for a split
+view and an 8× RGB difference image. Each run also writes PNGs and
+`frames.json`. To compare with a previous run add `--against tmp/rax/frames`
+and use a different `--out` directory. `over6` counts pixels with a change
+greater than six in any RGB channel. The live renderers have different optics.
+
+Omit `--frames` for images alone. With timing enabled, FPS comes from browser
+animation frame intervals after 30 warmup frames. CPU time covers drawing
+and submission and excludes asynchronous GPU completion and display latency.
+The captured HUD uses a fixed 60 Hz clock.
+Add `--ff1` to exercise the 1280 × 720 console layout in local Chrome,
+including the WebGPU shared display. The GPU grid is 640 × 360 and Canvas
+uses its TV limit of 427 × 240. This writes to `tmp/rax/frames-ff1`
+by default and leaves any live FF1 session alone.
 
 ## Movement over UDP
 
@@ -627,6 +646,15 @@ submissions). These peaks can occur on different frames. FPS and quality
 describe the end of the interval.
 Compare successive samples
 from the same connection, since their time counters are cumulative.
+
+`npm run rax:pace` groups the live history by renderer, weights interval
+costs by fresh draws and separates samples ending below 55 FPS, at 55–59 FPS
+and at 60 FPS or higher. It reports counter changes within each connection
+without printing identifiers. GPU and present peaks are medians of interval
+maxima. GPU time includes waiting for the queue completion callback, sampled
+every sixth WebGPU draw. Stall counts come from a separate history.
+Use `RAX_PACE_URL` for another server's stalls endpoint or
+`npm run --silent rax:pace -- --json` for machine-readable output.
 
 The stall counter also checks whether a callback submitted a scene. On the
 first successful draw after skipped callbacks, a `draw` report records the

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { launchChrome, importMap, finishRenderPage } from './render-fixture.mjs';
 import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 
@@ -9,12 +9,7 @@ const app = createRaxServer({ guests: true, prefix: '/rax' });
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
 const base = `http://127.0.0.1:${app.server.address().port}/rax/`;
-// 🐧 Linux Chrome offers WebGPU only when asked, and headless it gets SwiftShader (software)
-// and loses its device: run it headful in a private display there, the real GPU's
-// (on jastow: `xvfb-run -a -s "-screen 0 1920x1080x24" node rax/test/render.mjs`).
-const linux = process.platform === 'linux';
-const browser = await chromium.launch({ channel: 'chrome', headless: !linux,
-  args: ['--enable-unsafe-webgpu', ...(linux ? ['--enable-gpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] : [])] });
+const browser = await launchChrome();
 const shots = new URL('../../tmp/rax/', import.meta.url);
 await mkdir(shots, { recursive: true });
 const errors = [],
@@ -22,11 +17,16 @@ const errors = [],
 const pixelDensity = 1.875;
 const fixture = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;width:100%;height:100%;image-rendering:pixelated}</style>
-<canvas id="game"></canvas><script type="importmap">{"imports":{"/system/public/aesthetic.computer/lib/pmove.mjs":"./pmove.mjs","/system/public/aesthetic.computer/lib/gamepad.mjs":"./gamepad.mjs","/system/public/aesthetic.computer/lib/note-colors.mjs":"./note-colors.mjs"}}</script>
+<canvas id="game"></canvas>${importMap}
 <script type="module">
 import {createView} from './view.mjs';import {spawn} from './world.mjs';
 window.view=await createView(document.getElementById('game'));
-window.state={shadows:false,me:spawn(0),players:[spawn(0),spawn(1)],scores:[3,7],status:'FIRST TO 10'};
+// Compare the shared replay lens here. The live eye adds different
+// optics on each GPU (final-frames.mjs). Expire the toggle hint first.
+performance.now = () => -3000;
+view.toggleWorldGlass?.();
+delete performance.now;
+window.state={windSeconds:Date.UTC(2026,11,13)/1000+95,shadows:false,me:spawn(0),players:[spawn(0),spawn(1)],scores:[3,7],status:'FIRST TO 10'};
 state.joinURL='https://rax.example.com/?room=studio';
 state.members=[{seat:0,handle:'Jeffrey',colors:null}];
 state.connection={label:'12 MS',bars:4};
@@ -34,7 +34,7 @@ state.prompt={open:false,text:'',cursor:0};
 state.players[1].z=3;
 // Capture the same breathing and idle animation phase on both backends.
 performance.now = () => 1000;
-view.render(state);
+view.render({...state, replaying: true});
 delete performance.now;
 window.ready=true;
 </script>`;
@@ -101,7 +101,7 @@ try {
       view.render(state);
       return {parked, flying, standalone: bounds()};
     });
-    assert.deepEqual(orbitSizes.parked, [0, 0, 1280, 800, 1280, 800], 'the globe resolves two backing pixels per prompt grid pixel');
+    assert.deepEqual(orbitSizes.parked, [0, 0, 1280, 800, 640, 400], 'the globe shares the prompt’s two-CSS-pixel grid');
     assert.deepEqual(orbitSizes.flying, orbitSizes.standalone, 'the host and standalone resolve the same world at the same logical density');
     assert.deepEqual(orbitSizes.flying, orbitSizes.parked, 'the globe and the flight share one pixel grid');
     const spin = await page.evaluate(async () => {
@@ -174,7 +174,7 @@ try {
     assert.ok(before.length > 10, 'fence visible from the approach');
     assert.deepEqual(after, before, 'fence stays on the shared edge');
     // Both the white pad dot and the cyan brackets share a pixel boundary.
-    await page.evaluate(() => view.render({ ...state, pointerSource: 'pad' }));
+    await page.evaluate(() => view.render({ ...state, players: [state.me], pointerSource: 'pad', items: [{ holder: 0, kind: 'shoot' }] }));
     const cursor = PNG.sync.read(await page.screenshot({ clip: { x: 600, y: 360, width: 80, height: 80 } }));
     function center(r, g, b, inset = 0) {
       const xs = [], ys = [];
@@ -192,8 +192,9 @@ try {
       await page.evaluate(floorAim => {
         performance.now = () => 1000;
         try {
-          view.render({ ...state, input: 'touch', pointerSource: 'touch', floorAim, sunAt: .5,
-            me: { ...state.me, x: 1, z: 0, yaw: 0, pitch: -55 } });
+          // Keep the skater's animated hands and feet outside the floor sample.
+          view.render({ ...state, players: [], seat: -1, me: null, input: 'touch', pointerSource: 'touch', floorAim,
+            sunAt: .5, camera: { x: 1, y: 1.65, z: 0, yaw: 0, pitch: -55 } });
         } finally { delete performance.now; }
       }, floorAim);
       return page.screenshot({ clip: { x: 480, y: 400, width: 320, height: 200 } });
@@ -234,7 +235,7 @@ try {
           const c = document.getElementById('game');
           return c.width === Math.ceil(width / density) && c.height === Math.ceil(height / density);
         },
-        { width, height, density: pixelDensity },
+        { width, height, density: Math.round(pixelDensity) },
       );
       await page.evaluate(() => view.render(state));
       await page.screenshot({
@@ -273,7 +274,7 @@ try {
       view.render(state);
     });
     await page.screenshot({ path: new URL(`flat-${backend}-near.png`, shots).pathname });
-    await context.close();
+    await finishRenderPage(page);
   }
   // A browser without either GPU API still draws the world on a 2D canvas.
   {
@@ -300,9 +301,9 @@ try {
     const before = await page.screenshot({ path: new URL('flat-canvas2d.png', shots).pathname });
     await page.evaluate(() => view.render({ ...state, me: { ...state.me, yaw: 90 } }));
     assert.ok(!before.equals(await page.screenshot()), 'turning the camera changes the software frame');
-    await context.close();
+    await finishRenderPage(page);
   }
-  // The flat picture, exact colours: the two cards must agree.
+  // The flat picture, with the same lens on each card.
   const differing = (a, b, by) => {
     let changed = 0;
     for (let i = 0; i < a.data.length; i += 4)
@@ -331,14 +332,14 @@ try {
       await page.evaluate((change) => {
         performance.now = () => 1000;
         try {
-          const next = { ...state, shadows: true, ...change, me: { ...state.me, ...(change.me || {}) } };
+          const next = { ...state, replaying: true, shadows: true, ...change, me: { ...state.me, ...(change.me || {}) } };
           for (let i = 0; i < 3; i++) view.render(next); // (the shadows' reach settles over a few frames)
         } finally { delete performance.now; }
       }, change);
       await page.waitForTimeout(50);
       whole.push([name, PNG.sync.read(await page.screenshot({ path: new URL(`whole-${backend}-${name}.png`, shots).pathname }))]);
     }
-    await context.close();
+    await finishRenderPage(page);
   }
   const wholeDifference = {};
   for (let i = 0; i < whole.length / 2; i++) {
@@ -354,7 +355,7 @@ try {
   await page.route('**/rax/depth-test', (r) =>
     r.fulfill({
       contentType: 'text/html',
-      body: `<style>body{margin:0}canvas{display:block}</style><canvas></canvas><script type="module">
+      body: `<style>body{margin:0}canvas{display:block}</style><canvas></canvas>${importMap}<script type="module">
   import {WebGPUOskiewarScene3D} from './engine/scene3d-webgpu.mjs';
   window.host=await WebGPUOskiewarScene3D.create(document.querySelector('canvas'));
   window.draw=size=>{host.resize(size,size);host.beginFrame();
@@ -388,7 +389,7 @@ try {
     assert.deepEqual([...png.data.subarray(at, at + 4)], [255, 0, 0, 255]);
   }
   await page.evaluate(() => host.destroy());
-  await page.close();
+  await finishRenderPage(page);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ report, imageDifference: ratio, wholeDifference }, null, 2));
   await writeFile(

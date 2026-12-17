@@ -150,8 +150,12 @@ try {
     x: desktop.x + pair.x * pixel, y: desktop.y + pair.y * pixel,
     width: pair.w * pixel, height: pair.h * pixel,
   }}));
-  const slash = inkBounds(badge, [255, 131, 198]), digits = inkBounds(badge, [128, 244, 207]);
-  const lastDigits = inkBounds(badge, [169, 223, 255]);
+  // The address changes all three inks together at sunrise and sunset.
+  const night = inkBounds(badge, [255, 131, 198]);
+  const slash = night ?? inkBounds(badge, [212, 38, 127]);
+  const digits = inkBounds(badge, night ? [128, 244, 207] : [12, 143, 108]);
+  const lastDigits = inkBounds(badge, night ? [169, 223, 255] : [44, 111, 214]);
+  assert(slash && digits && lastDigits, 'the address palette is visible under the QR');
   assert(lastDigits.left > digits.right, 'the second pair has its own space and color');
   const mark = raxMarkTiny({suffix:'.ac'});
   assert(Math.abs((lastDigits.right + 1 - slash.left)/pixel - mark.w) <= 1, 'the address spans the rax.ac mark');
@@ -164,7 +168,6 @@ try {
   await tv.waitForFunction(()=>document.querySelector('#game').raxStats.tvMode);
   await tv.evaluate(()=>window.testPads.length=0);
   await tv.waitForFunction(()=>!document.querySelector('#game').raxStats.tvMode);
-  await tv.close();
   assert.deepEqual(errors, []);
   console.log('Cross-origin Rax connects and draws with gamepads blocked.');
 } finally {
@@ -184,6 +187,5 @@ function inkBounds(image, color) {
     bounds.top = Math.min(bounds.top, y);
     bounds.bottom = Math.max(bounds.bottom, y);
   }
-  assert(bounds.right >= 0, 'the requested ink is visible under the QR');
-  return bounds;
+  return bounds.right >= 0 ? bounds : null;
 }

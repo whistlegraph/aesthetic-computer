@@ -100,15 +100,16 @@ window.poolSample = async () => {
   const previous = Projector.prototype.draw;
   let frame, sheet;
   Projector.prototype.draw = function(mesh, x, y, z, ...rest) {
-    const before = this.scene.triangleCount;
+    const before = this.scene.triangleCount, residentBefore = this.resident?.faces || 0;
     const result = draw.call(this, mesh, x, y, z, ...rest);
-    const count = this.scene.triangleCount - before;
+    const count = this.scene.triangleCount - before + (this.resident?.faces || 0) - residentBefore;
     if (this.forward[2] < 0) {
       if (mesh.posed && count) frame.bodies++;
       if (mesh.posed && z > 9) frame.self = count;
       if (skinOf(mesh)?.[0] === OCEAN_SURFACE && count) {
         sheet = mesh;
         frame.waterAfterSelf = frame.self > 0;
+        frame.residentWater = this.resident?.sheetIndex >= 0;
       }
       frame.full = this.scene.triangleCount >= this.scene.maxTriangles;
     } else if (sheet && mesh === sheet) frame.shared = true;
@@ -205,6 +206,7 @@ try {
     assert.equal(shot.bodies, shot.seats, 'every swimmer is reflected');
     assert.ok(shot.self > 0, 'the last seat sees its own body');
     assert.equal(shot.waterAfterSelf, shot.wet);
+    if (shot.wet) assert.equal(shot.residentWater, true, 'the reflected sheet reached the GPU');
     assert.equal(shot.shared, shot.wet, 'both cameras see the same water');
   }
 } finally {

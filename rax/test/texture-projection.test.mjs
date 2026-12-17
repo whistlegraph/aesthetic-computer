@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Projector } from '../project.mjs';
 import { Resident, ResidentGL } from '../resident.mjs';
-import { setSkin, SKIN_FLOATS, GLASS_SURFACE, OCEAN_SURFACE, SMOOTH_SURFACE } from '../skin.mjs';
+import { setSkin, skinOf, SKIN_FLOATS, GLASS_SURFACE, OCEAN_SURFACE, SMOOTH_SURFACE } from '../skin.mjs';
+import { model, PAPER } from '../paint.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 
 const corners = (points, colors) => new Float32Array(points.flatMap((p, i) => [...p, ...colors[i]]));
@@ -17,7 +18,35 @@ function setup(maxTriangles = 4096) {
 }
 const RGB = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 
-test('only the versioned ocean grid streams its UVs, with one upload per water sample', () => {
+test('reused skin scratch isolates nested models and clears untextured gaps and trailing text', () => {
+  const face = (tri, key) => tri(...RGB, PAPER, key === undefined ? null : {texture: key});
+  const filled = model(({tri}) => {
+    for (let i = 0; i < 90; i++) face(tri, 9);
+  });
+  let child;
+  const mixed = model(({tri, rect, text}) => {
+    face(tri);
+    face(tri, 3);
+    child = model(({tri}) => { face(tri, 2); face(tri, 7); });
+    rect(0, 0, 0, 1, 1, PAPER);
+    face(tri, 8);
+    text('water'.repeat(6), 0, 0, 0, 1, PAPER);
+  });
+  const skin = skinOf(mixed);
+  assert.equal(skin.length, mixed.length / 18 * SKIN_FLOATS);
+  assert(skin.length > 228 * SKIN_FLOATS);
+  for (let i = 0; i < skin.length / SKIN_FLOATS; i++) {
+    const key = i === 1 ? 3 : i === 4 ? 8 : null;
+    const values = skin.subarray(i * SKIN_FLOATS, (i + 1) * SKIN_FLOATS);
+    if (key) assert.deepEqual([...values], [key, 0, 0, 1, 0, 1, 1]);
+    else assert(values.every(v => v === -1));
+  }
+  assert.equal(skinOf(filled)[SKIN_FLOATS], 9);
+  assert.equal(skinOf(child)[SKIN_FLOATS], 7);
+  assert.equal(skinOf(model(({tri}) => face(tri))), null);
+});
+
+test('the versioned offshore grid streams its UVs once per water sample', () => {
   const { scene, p } = setup(100);
   const vertices = new Float32Array(48 * 18), skin = new Float32Array(48 * 7);
   for (let i = 0; i < 48; i++) {
@@ -58,6 +87,74 @@ test('only the versioned ocean grid streams its UVs, with one upload per water s
   resident.device = null;
   frame();
   assert.equal(scene.triangleCount, 48, 'WebGL retains CPU ocean projection');
+});
+
+test('pool sheets follow swimmers, move UVs when shrinking, grow and expire', () => {
+  const {scene, p} = setup(500);
+  const resident = new Resident(null, scene), writes = [];
+  resident.ready = true;
+  resident.device = {queue: {writeBuffer(buffer, at, src) {
+    writes.push(at);
+    buffer.data.set(src, at / 4);
+  }}};
+  let allocations = 0;
+  resident.store = (k, shape, skin, bytes) => {
+    allocations++;
+    const data = new Float32Array(bytes / 4);
+    data.set(shape);
+    data.set(skin, shape.length);
+    k.buffer = {data, destroy() {}};
+  };
+  Object.assign(p, {resident, card: true, textures: () => -1});
+  function sheet(n) {
+    const mesh = new Float32Array(n * 18), skin = new Float32Array(n * SKIN_FLOATS);
+    for (let i = 0; i < n; i++) {
+      mesh.set(corners([[-1,0,2], [0,1,4], [0,0,2]], RGB), i * 18);
+      skin.set([OCEAN_SURFACE, 0, 0, 1, 0, 1, 1], i * SKIN_FLOATS);
+    }
+    setSkin(mesh, skin);
+    return mesh;
+  }
+  function frame(mesh) {
+    scene.beginFrame(); resident.begin();
+    scene.triangleCount = 12; // Six world faces and six HUD faces so far.
+    p.poolSheet = mesh;
+    p.draw(mesh);
+    assert.equal(scene.triangleCount, 12);
+    assert.equal(resident.sheetStart([2, 6, 10, 15, 18, 22]), 6);
+    assert.equal(resident.sheetStart(null), 12);
+    const draws = [];
+    const pass = {setBindGroup() {}, draw(n) { draws.push(n); }};
+    resident.encode(pass);
+    assert.deepEqual(draws, [], 'the opaque pass must leave the sheet out');
+    resident.encode(pass, true);
+    assert.deepEqual(draws, [mesh.length / 18 * 6]);
+  }
+  const first = sheet(80);
+  frame(first);
+  frame(first);
+  assert.deepEqual(writes, []);
+  const small = sheet(48);
+  frame(small);
+  assert.deepEqual(writes, [0, small.byteLength]);
+  assert.equal(resident.last.buffer.data[small.length], OCEAN_SURFACE);
+  assert.equal(allocations, 1);
+  p.draw(small);
+  assert.equal(scene.triangleCount, 12 + 48, 'a second draw leaves the queued sheet intact');
+  frame(sheet(90));
+  assert.equal(allocations, 2);
+  assert.equal(resident.live.size, 1);
+  resident.begin();
+  assert.equal(resident.sheetStart([]), null);
+  resident.frameNo += 600;
+  resident.evict();
+  assert.equal(resident.bytes, 0);
+  assert.equal(resident.pool.source, null);
+  assert.equal(resident.pool.skin, null);
+  frame(small);
+  assert.equal(allocations, 3, 'another tide can reuse the record after eviction');
+  resident.destroy();
+  assert.equal(resident.bytes, 0);
 });
 
 test('WebGPU streams posed body colours and positions, reusing cloth until its layer moves', () => {
@@ -110,9 +207,53 @@ test('WebGPU streams posed body colours and positions, reusing cloth until its l
   frame();
   assert.equal(allocations, 2);
   assert.equal(resident.last.buffer.data[1], .75);
-  p.resident = new ResidentGL({}, scene);
+});
+
+test('WebGL updates pose texture rows without overwriting cloth or a queued pose', () => {
+  const {scene, p} = setup(1024);
+  // Positions end partway through row one. The skin reaches row two.
+  const count = 400, mesh = new Float32Array(count * 18), skin = new Float32Array(count * SKIN_FLOATS);
+  for (let i = 0; i < count; i++) {
+    mesh.set(corners([[-1, 0, 2], [0, 1, 4], [0, 0, 2]], RGB), i * 18);
+    skin.set([7, 0, 0, 1, 0, 1, 1], i * SKIN_FLOATS);
+  }
+  mesh.posed = true;
+  setSkin(mesh, skin);
+  const rows = [];
+  let layer = 2, texels, allocations = 0;
+  const gl = {
+    activeTexture() {}, bindTexture() {}, texParameteri() {}, deleteTexture() {},
+    createTexture() { allocations++; return {}; },
+    texImage2D(...args) { texels = args.at(-1).slice(); },
+    texSubImage2D(target, level, x, y, width, height, format, type, data) {
+      rows.push(height);
+      texels.set(data.subarray(0, width * height * 4));
+    },
+  };
+  const resident = new ResidentGL(gl, scene);
+  Object.assign(p, {resident, card: true, textures: () => layer});
+  function frame() { scene.beginFrame(); resident.begin(); p.draw(mesh); }
   frame();
-  assert.equal(scene.triangleCount, 48, 'the WebGL path never streams storage buffers');
+  assert.equal(resident.faces, count);
+  assert.equal(scene.triangleCount, 0);
+  mesh[1] = .25;
+  frame();
+  assert.equal(texels[1], .25);
+  assert.equal(texels[mesh.length], 2);
+  mesh[1] = .75;
+  p.draw(mesh);
+  assert.equal(scene.triangleCount, count);
+  assert.equal(texels[1], .25);
+  layer = 4;
+  frame();
+  assert.equal(texels[1], .75);
+  assert.equal(texels[mesh.length + (count - 1) * SKIN_FLOATS], 4);
+  assert.deepEqual(rows, [1, 2]);
+  assert.equal(allocations, 1);
+  resident.drop(resident.last);
+  frame();
+  assert.equal(allocations, 2);
+  assert.equal(texels[1], .75);
 });
 
 test('intact and clipped faces share texture lookups only within one run of one draw', () => {

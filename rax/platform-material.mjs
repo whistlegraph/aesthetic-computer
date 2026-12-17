@@ -182,18 +182,42 @@ export function acrossPlane(mesh, nx, ny, nz, offset, x = 0, y = 0, z = 0, yaw =
     r = bound.r * Math.abs(scale);
   if (mid + r <= 0) return null;
   if (mid - r >= 0) return mesh;
-  const skin = skinOf(mesh),
-    output = [],
-    uv = [];
-  for (let i = 0; i < mesh.length; i += 18) {
-    const d = [0, 6, 12].map((j) => h(mesh[i + j], mesh[i + j + 1], mesh[i + j + 2]));
-    if (d.every((value) => value <= 0)) continue;
-    const k = (i / 18) * SKIN_FLOATS;
-    if (d.every((value) => value >= 0)) {
-      for (let j = 0; j < 18; j++) output.push(mesh[i + j]);
-      if (skin) for (let j = 0; j < SKIN_FLOATS; j++) uv.push(skin[k + j]);
+  // A rotating strip can have thousands of faces and only a handful
+  // across the cut. Count first so both output buffers fit exactly, then
+  // copy uncut runs without materializing corners or UVs in JS arrays.
+  const faces = mesh.length / 18, kind = new Uint8Array(faces);
+  let count = 0;
+  for (let t = 0, i = 0; t < faces; t++, i += 18) {
+    const d0 = h(mesh[i], mesh[i + 1], mesh[i + 2]);
+    const d1 = h(mesh[i + 6], mesh[i + 7], mesh[i + 8]);
+    const d2 = h(mesh[i + 12], mesh[i + 13], mesh[i + 14]);
+    if (d0 <= 0 && d1 <= 0 && d2 <= 0) continue;
+    if (d0 >= 0 && d1 >= 0 && d2 >= 0) {
+      kind[t] = 1;
+      count++;
+    } else {
+      kind[t] = 2;
+      // Clipping one positive corner yields a triangle, two yield a quad.
+      count += (d0 > 0) + (d1 > 0) + (d2 > 0);
+    }
+  }
+  if (!count) return null;
+  const skin = skinOf(mesh), clipped = new Float32Array(count * 18);
+  const uv = skin && new Float32Array(count * SKIN_FLOATS);
+  const range = (source, from, to) => source.subarray ? source.subarray(from, to) : source.slice(from, to);
+  let written = 0;
+  for (let t = 0; t < faces; t++) {
+    if (!kind[t]) continue;
+    const i = t * 18, k = t * SKIN_FLOATS;
+    if (kind[t] === 1) {
+      const first = t;
+      while (kind[t + 1] === 1) t++;
+      clipped.set(range(mesh, i, (t + 1) * 18), written * 18);
+      if (skin) uv.set(range(skin, k, (t + 1) * SKIN_FLOATS), written * SKIN_FLOATS);
+      written += t + 1 - first;
       continue;
     }
+    const d = [0, 6, 12].map((j) => h(mesh[i + j], mesh[i + j + 1], mesh[i + j + 2]));
     const row = (j) => [
       mesh[i + 6 * j],
       mesh[i + 6 * j + 1],
@@ -216,16 +240,16 @@ export function acrossPlane(mesh, nx, ny, nz, offset, x = 0, y = 0, z = 0, yaw =
       if (d[j] > 0) polygon.push(row(j));
     }
     for (let j = 1; j < polygon.length - 1; j++) {
-      if (skin) uv.push(skin[k]);
+      let at = written * 18, st = written * SKIN_FLOATS;
+      if (skin) uv[st++] = skin[k];
       for (const v of [polygon[0], polygon[j], polygon[j + 1]]) {
-        output.push(v[0], v[1], v[2], v[3], v[4], v[5]);
-        if (skin) uv.push(v[6], v[7]);
+        for (let n = 0; n < 6; n++) clipped[at++] = v[n];
+        if (skin) { uv[st++] = v[6]; uv[st++] = v[7]; }
       }
+      written++;
     }
   }
-  if (!output.length) return null;
-  const clipped = new Float32Array(output);
-  if (skin) setSkin(clipped, new Float32Array(uv));
+  if (skin) setSkin(clipped, uv);
   return clipped;
 }
 

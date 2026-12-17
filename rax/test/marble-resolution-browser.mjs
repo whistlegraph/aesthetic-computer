@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chromium } from 'playwright';
+import { launchChrome, finishRenderPage } from './render-fixture.mjs';
 import { createRaxServer } from '../server.mjs';
 
 const app=createRaxServer({guests:true});
 let browser;
 try {
   await app.ready;app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
-  browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu']});
+  browser=await launchChrome();
   for(const gl of [false,true]){
     const page=await browser.newPage();
     await page.route('**/mirror-resolution*',r=>r.fulfill({contentType:'text/html',body:'<canvas></canvas>'}));
@@ -43,7 +43,11 @@ try {
       }
       const samples=[];
       for(const [w,h] of [[430,320],[850,500]]){
-        host.resize(w,h);mirror.scene.beginFrame();
+        host.resize(w,h);
+        await host.residentReady;
+        const resident = mirror.beginFrame();
+        if (!resident || resident === host.resident || resident.scene !== mirror.scene || wrist.beginFrame())
+          throw new Error('the mirror must own its camera data independently of the eye and wrist');
         const count=384;
         for(let i=0;i<count;i++){
           const rgb=i%2?[236,36,22]:[24,36,236],x=i/count,y=(i+1)/count;
@@ -61,6 +65,6 @@ try {
     assert.deepEqual(samples.map(s=>[s.width,s.height]),[[512,512],[1024,576]]);
     for(const s of samples) assert.ok(s.transitions>=379 && s.atlas===256 && s.layers===64 && s.wrist===256,JSON.stringify(s));
     console.log((gl?'FF1 WebGL2':'WebGPU')+' resolved '+samples.map(s=>s.transitions).join('/')+' adjacent color changes at 512 and 1024 pixels.');
-    await page.close();
+    await finishRenderPage(page);
   }
 } finally {await browser?.close();await app.close();}
