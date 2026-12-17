@@ -11,8 +11,8 @@ import { ballObjective, schemeHeadline, schemeDisplay, centeredNumber, drawSchem
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
-import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
-import { poseSkateboard, skateTip, DECK_UP, skateFoot, surfaceBank } from './skateboard-model.mjs';
+import { boardType, isRollerSkates, isRideBoard, wheelGrade } from './monowheel.mjs';
+import { poseSkateboard, skateTip, DECK_UP, skateFoot, rollerFoot, surfaceBank } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource,skimboardGeometry} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
@@ -236,7 +236,8 @@ const SKATE_LEGEND = {
   pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] or [R3] ollie / [L3] jump off', '[B] hold: duck', '[Y] step off'],
   touch: [],
 };
-const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
+const ROLLER_LEGEND = {...SKATE_LEGEND, keys:SKATE_LEGEND.keys.filter(row => row[0]?.[1] !== 'KeyC')};
+const rideLegend = p => p.monowheel?.skates ? ROLLER_LEGEND : p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
 const BIKE_LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' fly / mouse aim'],
@@ -319,7 +320,7 @@ function legendRows(input, held = {}, table = LEGEND) {
   const profile = input === 'pad' && PROFILES[padLayoutShown()];
   const own = profile && (table === LEGEND ? sticklessLegend(profile) : (table === DRONE_LEGEND || table === CONSOLE_DRONE_LEGEND) ? sticklessDrone(profile) : null);
   const lines = own || table[input] || table.keys;
-  const available = held.context?.wrist === false && [LEGEND, LAB_LEGEND, SKATE_LEGEND, WHEEL_LEGEND].includes(table)
+  const available = held.context?.wrist === false && [LEGEND, LAB_LEGEND, SKATE_LEGEND, ROLLER_LEGEND, WHEEL_LEGEND].includes(table)
     ? lines.flatMap(row => {
         if (row === 'hold [X]: [L] wrist / [R] zoom') return ['hold [X]: [R] zoom'];
         if (row === '[Y] ride or camera' && held.context.vehicle) return ['[Y] ' + held.context.vehicle];
@@ -3405,7 +3406,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return lay;
   }
   let skimboard;
-  const boardShoulderYaw = p => p.yaw + (p.monowheel.type === 'skateboard' ? 26 : 82);
+  const boardShoulderYaw = p => p.yaw + (p.monowheel.skates ? 0 : p.monowheel.type === 'skateboard' ? 26 : 82);
   const boardDeckHeight = ride => ride.type === 'skateboard' ? DECK_UP + .014 + (ride.flip ? .16 * Math.sin(Math.PI * ride.flip) : 0) : .367;
   function drawBike(p, i, base, now, handle, since = -1, renderBike = draw) {
     if (p.monowheel) {
@@ -4018,7 +4019,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const b of live.balls || []) fd(ballFor(), b.x, b.y, b.z, Math.atan2(b.vx, b.vz), worldTime * Math.hypot(b.vx, b.vz) / BALL.r);
     for (const d of live.drones || []) fd(droneModel(), d.x, d.y, 0, Math.sign(d.dir) * Math.PI / 2);
     for (const [index, b] of (live.bikes || []).entries()) {
-      const rider = live.players[b[5]], bike = rider || { x: b[1], y: b[2], z: b[3], yaw: b[4], monowheel:isRideBoard(b) ? {type:boardType(b)} : null };
+      const rider = live.players[b[5]], bike = rider || { x: b[1], y: b[2], z: b[3], yaw: b[4], monowheel:isRideBoard(b) ? {type:boardType(b), skates:isRollerSkates(b)} : null };
       drawBike(bike.bikeTurn ? { ...bike, yaw: bike.yaw + bike.bikeTurn } : bike, b[5] < 0 ? index : b[5], bike.y - CFG.eyeHeight, now, null, b[6], fd);
     }
     const positions = new Map((live.items || []).map(it => [it.id, it]));
@@ -6560,7 +6561,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     for(const row of bikes) {
       const vehicle=boardObject(row,boardType(row),CFG.eyeHeight);
-      if(vehicle && (!vehicle.id.startsWith('bike-@') || seat<0 || vehicle.id.slice(6)===self?.handle?.toLowerCase()))
+      if(vehicle?.code && (!vehicle.id.startsWith('bike-@') || seat<0 || vehicle.id.slice(6)===self?.handle?.toLowerCase()))
         codeTags.push({...vehicle,y:vehicle.box.yMax,weapon:true,compact:true});
     }
     // 👂 While a drone holds its lens (the scan, below), each sound source is named over it as a $label is (2026-12-09, @jeffrey: "with the labels working like how $ labels work"): in a face for how near it is, faded at the eye, kept clear of the HUD, the crosshair and each other; the one aimed at by whose it is and what, in white, the rest by their one word in their ring's colour.
@@ -6716,7 +6717,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     bikes.forEach((b, n) => {
       if (b[5] >= 0) return;
       const ownedBy = typeof b[0] === 'string' && b[0].startsWith('bike-@') ? b[0].slice(6) : null;
-      const render=()=>drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0, monowheel:isRideBoard(b) ? {type:boardType(b)} : null }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
+      const render=()=>drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0, monowheel:isRideBoard(b) ? {type:boardType(b), skates:isRollerSkates(b)} : null }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
       if (boardType(b) === 'skateboard') return render();
       if(!ownedBy || seat<0 || ownedBy===self?.handle?.toLowerCase()) {
         ringPickup(b[0],render);
@@ -7227,14 +7228,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
             const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + (flail ? 0.2 : 0)), p.z + hipRight.z * 0.125 * side + go.z * reach];
             let planted;
-            if (skating) {
+            if (p.monowheel?.skates) {
+              const foot = rollerFoot(eyeAt[0], boardGround, eyeAt[2], deckYaw, p.monowheel.slope || 0, lay.bank, p.monowheel, side);
+              want[0] = foot[0]; want[1] = foot[1]; want[2] = foot[2];
+            } else if (skating) {
               const foot = skateFoot(eyeAt[0], boardGround, eyeAt[2], deckYaw, p.monowheel.slope || 0, lay.bank, lay.tip, p.monowheel, side, legYaw);
               want[0] = foot.ankle[0]; want[1] = foot.ankle[1]; want[2] = foot.ankle[2];
               if (p.onGround && !(side < 0 && p.monowheel.stroke)) planted = foot;
               else want[1] += boardDeckHeight(p.monowheel) - DECK_UP - .014;
             }
             // 🦶 A push (skateboard.mjs stroke): the back foot steps off beside the deck, down to the ground, back past the tail and up again.
-            const stroke = side === -1 && p.monowheel?.stroke;
+            const stroke = side === -1 && !p.monowheel?.skates && p.monowheel?.stroke;
             if (stroke) {
               const sweep = Math.min(1, Math.max(0, (stroke - .1) / .7)), down = Math.min(1, 1.6 * Math.sin(Math.PI * Math.min(1, stroke / .9)));
               const along = .15 - .65 * sweep + .125; // (from where the foot stood, .125 behind the middle)
@@ -7252,7 +7256,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (planted) {
               const [nx, ny, nz] = planted.normal;
               drawPart(f.shoe, ankle[0]-.075*nx, ankle[1]-.075*ny, ankle[2]-.075*nz, legYaw, planted.pitch, 1, planted.roll);
-            } else drawPart(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
+            } else if (!p.monowheel?.skates) drawPart(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
           }
           const real = !far && riders.get(i)?.hands.find((h) => h.side === (side === 1 ? 'right' : 'left'))?.fingers[0][0];
           if (real) {

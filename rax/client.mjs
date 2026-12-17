@@ -1344,6 +1344,7 @@ const dropsBoard = () => dropQueued && ridingBoard() && !holding() && !wearing()
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
   if (seat < 0 || !player?.alive || player.balloon) return null;
+  if (player.monowheel?.skates) return 'take off skates';
   if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
   if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
   if (atPool() && (player.swimming || player.boat)) return player.boat ? 'leave skimboard' : 'ride skimboard';

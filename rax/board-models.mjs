@@ -1,4 +1,5 @@
 // Each published KidLisp object and each in-game mesh use these same model parts.
+import { isRollerSkates } from './monowheel.mjs';
 import { SKATE } from './skateboard.mjs';
 import { sourceFrame, sourceGeometry } from './object-language.mjs';
 import { objectSkin, setSkin } from './skin.mjs';
@@ -125,14 +126,14 @@ export function boardMeshes(type, turbo) {
 export function boardObject(row, type, eyeHeight) {
   if (!row || row[5] >= 0) return null;
   const [id, x, riderY, z, yaw, rider] = row,
-    asset = BOARD_ASSETS[type] || {name:'Cabin hoverbike',code:'te7'};
+    asset = isRollerSkates(id) ? {name:'Roller skates'} : BOARD_ASSETS[type] || {name:'Cabin hoverbike',code:'te7'};
   const base = riderY - eyeHeight,
     angle = (yaw * Math.PI) / 180;
-  const length = !type ? 1.15 : type === 'monowheel' ? .71 : .56, width = type ? .23 : .38;
+  const length = isRollerSkates(id) ? .22 : !type ? 1.15 : type === 'monowheel' ? .71 : .56, width = isRollerSkates(id) ? .28 : type ? .23 : .38;
   const dx = Math.abs(Math.sin(angle)) * length + Math.abs(Math.cos(angle)) * width;
   const dz = Math.abs(Math.cos(angle)) * length + Math.abs(Math.sin(angle)) * width;
   const yMin=type ? base : base-.65;
-  const yMax=base+(!type ? 1.88 : type==='monowheel' ? asset.radius*2 : .22);
+  const yMax=base+(isRollerSkates(id) ? .41 : !type ? 1.88 : type==='monowheel' ? asset.radius*2 : .22);
   return {
     id,
     vehicle: true,

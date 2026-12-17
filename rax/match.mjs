@@ -10,11 +10,11 @@ import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { cameraLenses, sprayEye } from './flyover.mjs';
 import { wetSpray } from './bowl-paint.mjs';
-import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
+import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
-import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
+import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
   HZ, DRONE_RESPAWN_MS, SCHEME_LEAD, PAX_PULL_TICKS,
@@ -108,6 +108,14 @@ function coastingBoard(b, rider) {
 }
 
 const floatDepth = item => item.kind === 'skimboard' ? 0 : item.kind === 'chalk' ? .04 : .21;
+
+// Stagger lanes so chalk and paint from consecutive waves can coexist.
+// Even the outermost pair stays inside the handrail during arrival.
+function rimDrop(cycle, slot) {
+  const a = slot * Math.PI / 5 + .18 * Math.sin(cycle * 2.4 + slot * 4);
+  const radius = WALK.inner + 1 + .35 * Math.cos(cycle + slot * 3);
+  return {a, radius, x:Math.sin(a)*radius, z:Math.cos(a)*radius};
+}
 
 function bikeRow(b, tick) {
   // A slow current can move a loose deck just a few mm per tick.
@@ -441,34 +449,32 @@ export class Match {
   }
 
   // Raxball gets fresh cans every wave. Other courts alternate chalk and paint.
-  washAshore(cycle, seconds) {
+  washAshore(cycle) {
     const chalk = !this.soccer && cycle % 2 === 0;
     const kind = chalk ? 'chalk' : 'spraypaint';
     const cargo = (this.waveItems || []).filter(o => (!this.soccer && o.item !== kind) || this.items.get(o.id)?.holder >= 0);
-    const angle = Math.PI + voyage(seconds).wash.angle + .35*Math.sin(cycle*2.4);
     const drops = [];
-    // Replace loose decks each wave. Riders keep theirs.
-    if (this.soccer || chalk) this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
-    if (this.soccer || (chalk && !this.count)) {
-      const bearing = chalk ? angle : angle + Math.PI;
-      const id = `skateboard-wave-${cycle}`, radius = 4.5 + 1.2*Math.sin(cycle);
-      const home = {x:Math.sin(bearing)*radius, z:Math.cos(bearing)*radius, y:CFG.eyeHeight, yaw:bearing*180/Math.PI + 90};
+    // Replace only loose wave gear. Keep worn pairs and borrowed decks.
+    this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0 || (!this.soccer && !chalk && !isRollerSkates(b)));
+    const park = (kind, slot) => {
+      const {a, radius, x, z} = rimDrop(cycle, slot);
+      const id = `${kind}-wave-${cycle}`;
+      const home = {x, z, y:walkTop(x,z) + CFG.eyeHeight, yaw:a*180/Math.PI + 90};
       this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999, washed:true});
-      drops.push({id, a:bearing, radius, lane:0, board:true});
-    }
+      drops.push({id, a, radius, lane:0, board:true});
+    };
+    if (this.soccer || (chalk && !this.count)) park('skateboard', 5);
+    park('skates', 2);
     if (this.soccer) {
-      // The skimboard rides the water until a swimmer takes it or the bowl drains.
-      const id = 'skimboard-wave-' + cycle, a = angle + Math.PI/2, radius = 5;
-      this.skim = {id, kind:'skimboard', holder:-1, x:Math.sin(a)*radius, z:Math.cos(a)*radius,
-        y:0, vx:0, vz:0, spin:0};
-      drops.push({id, a, radius, lane:1});
+      // The skimboard needs swimming depth. Moor it beside the bank.
+      const {a} = rimDrop(cycle, 9), radius = BOWL_COURT + 1.6;
+      this.skim = {id:'skimboard-wave-' + cycle, kind:'skimboard', holder:-1,
+        x:Math.sin(a)*radius, z:Math.cos(a)*radius, y:bowlLevel(WASH_AT), vx:0, vz:0, spin:0};
     }
     const batch = chalk ? chalkFor(STAGE) : waveSprays(this.soccer ? 2*cycle : cycle, cargo);
     const start = chalk ? (cycle / 2 * 3) % batch.length : 0;
     for (const lane of [-1, 0, 1]) {
-      const a = angle + lane*.62 + (chalk ? Math.PI : 0);
-      const radius = 4.5 + 1.2*Math.sin(cycle + lane*2);
-      const x = Math.sin(a)*radius, z = Math.cos(a)*radius;
+      const {a, radius, x, z} = rimDrop(cycle, (lane+1)*3 + (chalk ? 1 : 0));
       const id = `${chalk ? 'chalk' : 'spray'}-wave-${cycle}-${lane+1}`;
       cargo.push({...batch.at((start+lane+1) % batch.length), id, x, z});
       drops.push({id, a, radius, lane, board:false});
@@ -486,29 +492,27 @@ export class Match {
     this.items.delete(id);
     this.washedWrist=null;
     if (this.random() >= .2) return;
-    const a=voyage(seconds).wash.angle + Math.PI, radius=5;
-    this.washedWrist={id,item:'wrist',x:Math.sin(a)*radius,z:Math.cos(a)*radius};
+    const {a,radius,x,z}=rimDrop(tide(seconds-WASH_AT).cycle, 8);
+    this.washedWrist={id,item:'wrist',x,z};
     this.setObjects(this.tapeObjects);
     (this.backwash ??= []).push({id,a,radius,lane:0});
   }
 
   driftAshore(age) {
+    if (this.skim) this.skim.y = Math.max(bowlLevel(WASH_AT + age), bowlHeight(this.skim.x, this.skim.z, this.half));
     if (!this.backwash) return;
     for (const {id, a, radius, lane, board} of this.backwash) {
-      const item = board ? this.bikes.find(b => b.id === id) : this.skim?.id === id ? this.skim : this.items.get(id);
+      const item = board ? this.bikes.find(b => b.id === id) : this.items.get(id);
       if (!item || item.drifting === false) continue;
       if (item.rider >= 0 || item.holder >= 0 || item.wearer >= 0) { item.drifting = false; continue; }
       const t = clamp(age / (7 + lane*.45), 0, 1);
-      const r = radius + (13.5-radius)*(1-t)**2;
-      const angle = a + (.32 + lane*.12)*Math.sin(Math.PI*t);
+      const r = radius + (WALK.railAt-.6-radius)*(1-t)**2;
+      const angle = a + (.08 + lane*.02)*Math.sin(Math.PI*t);
       const x = Math.sin(angle)*r, z = Math.cos(angle)*r;
       const lift = (1-t*t)*(.34 + .055*Math.sin(age*6 + lane));
       item.x = x;
       item.z = z;
-      // Pickup runs before drainDrops. Keep the incoming cargo at its
-      // visible height while the scripted backwash is still moving it.
-      const water = bowlLevel(WASH_AT + age) - (board ? .08 : floatDepth(item));
-      item.y = Math.max(bowlHeight(x,z,this.half) + lift, water) + (board ? CFG.eyeHeight : 0);
+      item.y = walkTop(x,z) + lift + (board ? CFG.eyeHeight : 0);
       if (board) item.yaw = item.home.yaw + 130*(1-t);
       item.drifting = t < 1;
     }
@@ -580,7 +584,6 @@ export class Match {
     for (const b of this.bikes) {
       if ((b.washed || b.bowlSeat != null) && b.rider < 0) sweep(b,true);
     }
-    if (this.skim) sweep(this.skim,false);
     for (const skim of this.looseSkims) if (!skim.offshore) sweep(skim,false);
     const wrist=this.items.get('bowl-wrist');
     if (wrist?.wearer < 0) sweep(wrist,false);
@@ -1926,7 +1929,7 @@ export class Match {
     if (this.soccer && this.stageScheme === 'practice') return;
     if (!BARE_STAGE || !PLAIN_ROOF || (this.stageScheme !== 'practice' && this.stageScheme !== TRAINING)) return;
     if (this.bikes.some(b => b.bowlSeat === seat)) return;
-    this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
+    this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0 || isRollerSkates(b));
     const {x, z, yaw} = spawnPoint(seat, this.half);
     const f = direction(yaw);
     const home = {x:x + 2.55*f.x + .85*f.z, z:z + 2.55*f.z - .85*f.x, y:CFG.eyeHeight, yaw};
@@ -1979,7 +1982,7 @@ export class Match {
   }
   releaseBike(b, p) {
     Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: -1, vy: 0, lidAt: this.tick });
-    if (p.monowheel?.type === 'skateboard') b.coast = coastingBoard(b, p);
+    if (p.monowheel?.type === 'skateboard' && !p.monowheel.skates) b.coast = coastingBoard(b, p);
   }
 
   // Each tick, follow the rider, coast or fall. Lost vehicles return home.
@@ -2137,7 +2140,7 @@ export class Match {
       if (this.lastWash != null && wash > this.lastWash) {
         this.cleanBowl({ wave: true });
         if (this.stageScheme === 'practice') {
-          if (this.soccer || this.onWaveItems) this.washAshore(wash, seaSeconds-age);
+          if (this.soccer || this.onWaveItems) this.washAshore(wash);
           this.washWrist(seaSeconds-age);
         }
       }

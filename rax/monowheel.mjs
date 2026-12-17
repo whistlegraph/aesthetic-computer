@@ -7,9 +7,12 @@ export const WHEEL_BAYS = [
   { id: 'skateboard-1', x: -7, z: 4.2, yaw: 0 },
 ];
 export const isMonowheel = (board) => boardType(board) === 'monowheel';
+const rideId = board => typeof board === 'string' ? board : Array.isArray(board) ? board[0] : board?.id;
+export const isRollerSkates = board => !!rideId(board)?.startsWith('skates-');
 export const boardType = (board) => {
-  const id = typeof board === 'string' ? board : Array.isArray(board) ? board[0] : board?.id;
-  return id?.startsWith('monowheel-') ? 'monowheel' : id?.startsWith('skateboard-') ? 'skateboard' : null;
+  const id = rideId(board);
+  if (id?.startsWith('monowheel-')) return 'monowheel';
+  return id?.startsWith('skateboard-') || isRollerSkates(id) ? 'skateboard' : null;
 };
 export const isRideBoard = (b) => !!boardType(b);
 export const WHEEL_RADIUS = 0.28; // m, tire radius

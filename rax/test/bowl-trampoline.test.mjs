@@ -9,6 +9,7 @@ const { ObjectStore } = await import('../object-store.mjs');
 const { BARE_STAGE, STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, direction, move, spawn, spawnPoint, skyEntry, roofBoxes } = await import('../world.mjs');
 const { Trampoline, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
 const { WASH_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DRAIN_RADIUS, arrival, matOpening, bowlSurface } = await import('../bowl-ship.mjs');
+const { WALK, walkTop } = await import('../bowl-walk.mjs');
 const dry = WASH_END-WASH_AT;
 const { BOWL_COURT } = await import('../skate-bowl.mjs');
 const { reconcile } = await import('../net.mjs');
@@ -265,7 +266,7 @@ test('a handover adds no board and leaving keeps another player on a borrowed bo
   assert.equal(m.bikes.length,0);
 });
 
-test('chalk arrives with the water, floats, draws, and stays out of Flying Heads', async () => {
+test('chalk arrives on the rim, draws, and stays out of Flying Heads', async () => {
   const {m,store,advance} = await waveMatch();
   const {sampleWaveItems} = await import('../net.mjs');
   const {CHALK_COLORS} = await import('../bowl-chalk.mjs');
@@ -283,12 +284,13 @@ test('chalk arrives with the water, floats, draws, and stays out of Flying Heads
   const b = m.snapshot();
   const shown = sampleWaveItems([a,b],a.tick+.5).find(o=>o.id===stick.id);
   assert.ok(Math.abs(shown.x-(x+stick.x)/2)<1e-6);
-  Object.assign(m.seats[seat].player,body(stick.x+1.2,stick.z),{y:3.03,swimming:true,onGround:false});
+  Object.assign(m.seats[seat].player,body(stick.x,stick.z),{y:WALK.y+CFG.eyeHeight});
   advance(0,3+2/HZ);
   assert.equal(stick.holder,seat);
   advance(0,10);
   for (let i=10*HZ+1;i<=dry*HZ;i++) advance(0,i/HZ);
-  assert.ok(Math.abs(Math.hypot(second.x,second.z)-DRAIN_RADIUS-.08)<.1 && second.y<.05);
+  assert.ok(second.y===walkTop(second.x,second.z) && second.y>=WALK.y);
+  Object.assign(m.seats[seat].player,body(3,0));
   m.addChalk(seat,{x:3,y:0,z:0},stick);
   assert.equal(m.chalk[seat].at(-1).at(-1).color,stick.chalkColor);
   const left = stick.chalkLeft;
@@ -324,14 +326,14 @@ test('breakers deliver cans without duplicating or taking player skateboards', a
   const drift = m.bikes[0];
   assert.ok(drift.id.startsWith('skateboard-') && drift.y > CFG.eyeHeight + 2);
   advance(0,4);
-  assert.ok(drift.y > CFG.eyeHeight && Math.hypot(drift.x,drift.z)<10);
+  assert.ok(drift.y > CFG.eyeHeight && Math.hypot(drift.x,drift.z)>WALK.inner);
   advance(0,9);
   assert.ok(drift.y > CFG.eyeHeight + 2);
   assert.equal(wave.broadcasts,1);
   const seat = m.join();
-  assert.equal(m.bikes.length,1);
+  assert.equal(m.bikes.filter(b=>b.bowlSeat!=null).length,1);
   assert.ok(!m.bikes.includes(drift));
-  const board = m.bikes[0];
+  const board = m.bikes.find(b=>b.bowlSeat===seat);
   Object.assign(m.seats[seat].player,body(board.x,board.z),{vz:2});
   m.input(seat,[{seq:1, yaw:0, pitch:0, buttons:0, fwd:1, right:0, bike:true}]);
   advance(0,dry+1); // mount on the dry court
@@ -344,17 +346,17 @@ test('breakers deliver cans without duplicating or taking player skateboards', a
   assert.ok(cargo(store.objects(STAGE)).every(o=>o.item==='spraypaint' && o.geometry));
   advance(1,10);
   const can = cargo(m.items.values())[0], painter = m.join();
-  Object.assign(m.seats[painter].player,{x:can.x+1.35, z:can.z, y:can.y+.69, swimming:true, onGround:false});
+  Object.assign(m.seats[painter].player,body(can.x,can.z),{seat:painter,y:can.y+CFG.eyeHeight});
   advance(1,11);
   assert.equal(can.holder,painter);
   m.setObjects(store.objects(STAGE));
   assert.equal(m.items.get(can.id),can);
   advance(2,9);
-  assert.equal(m.bikes.length,2);
+  assert.equal(m.bikes.filter(b=>b.bowlSeat!=null).length,2);
   assert.equal(cargo(m.items.values()).length,3);
   assert.equal(can.holder,painter);
   advance(3,9);
-  assert.equal(m.bikes.length,2);
+  assert.equal(m.bikes.filter(b=>b.bowlSeat!=null).length,2);
   assert.equal(board.rider,-1);
   assert.equal(m.bikes[0],board);
   assert.equal(cargo(m.items.values()).length,4);
@@ -363,7 +365,7 @@ test('breakers deliver cans without duplicating or taking player skateboards', a
   assert.equal(cargo(m.snapshot().items).length,4);
 });
 
-test('incoming wave gear crosses the bank without snapping down to the water', async () => {
+test('wave gear settles smoothly on the rim', async () => {
   for (const cycle of [0,1]) {
     const {m,advance} = await waveMatch();
     advance(cycle,-.1);
@@ -371,7 +373,7 @@ test('incoming wave gear crosses the bank without snapping down to the water', a
     for (let i=0;i<HZ;i++) {
       advance(cycle,i/HZ);
       const heights = (cycle ? cargo(m.items.values()) : m.bikes).map(o=>o.y);
-      assert.equal(heights.length,cycle ? 3 : 1);
+      assert.equal(heights.length,cycle ? 3 : 2);
       if (i>HZ*.35) heights.forEach((y,j)=>{
         assert.ok(Math.abs(y-previous[j])<.13, 'vertical step '+(y-previous[j]));
       });
@@ -459,7 +461,7 @@ test('the mat closes under the next crest, then springs while the outer pool is 
   for (const age of [WASH_END,SEA_PERIOD-.01,0,arrival(0)-1]) assert.equal(matOpening(age),1);
 });
 
-test('the drain gathers floating gear around the grate and leaves it on the dry court', async () => {
+test('the drain gathers gear dropped in the water around the grate and leaves it on the dry court', async () => {
   const {m,store,advance} = await waveMatch();
   const radius = o => Math.hypot(o.x,o.z);
   const drain = (cycle,from,to) => {
@@ -468,7 +470,9 @@ test('the drain gathers floating gear around the grate and leaves it on the dry 
   advance(0,-.1);
   advance(0,.1);
   advance(0,DRAIN_AT-WASH_AT);
-  const board = m.bikes[0], start = {...board};
+  const board = m.bikes[0];
+  Object.assign(board,{x:5,z:0,y:2.47+CFG.eyeHeight});
+  const start = {...board};
   drain(0,DRAIN_AT,DRAIN_AT+5);
   assert.ok(board.y>CFG.eyeHeight+1 && board.yaw!==start.yaw && radius(board)<radius(start));
   drain(0,DRAIN_AT+5,WASH_END);
@@ -478,6 +482,7 @@ test('the drain gathers floating gear around the grate and leaves it on the dry 
   advance(1,.1);
   advance(1,DRAIN_AT-WASH_AT);
   const [can,...loose] = cargo(m.items.values());
+  for (const [i,o] of [can,...loose].entries()) Object.assign(o,{x:5,z:(i-1)*3,y:2.34});
   drain(1,DRAIN_AT,DRAIN_AT+3);
   assert.ok(can.y>1 && radius(can)<radius(can.home));
   const seat = m.join();
@@ -496,14 +501,14 @@ test('the drain gathers floating gear around the grate and leaves it on the dry 
   assert.equal(can.holder,-1, 'the burning front makes the carrier drop the can');
 });
 
-test('a swimmer can take a floating can while it is still drifting in', async () => {
+test('a player can take a can still settling on the rim', async () => {
   const {m,advance} = await waveMatch();
   const seat = m.join();
   advance(1,-.1);
   advance(1,4);
   const can = cargo(m.items.values())[0];
   assert.ok(can.drifting && can.y>2);
-  Object.assign(m.seats[seat].player,body(can.x,can.z),{y:3.03,swimming:true,onGround:false});
+  Object.assign(m.seats[seat].player,body(can.x,can.z),{y:WALK.y+CFG.eyeHeight});
   advance(1,4+1/HZ);
   assert.equal(can.holder,seat);
   advance(1,5);

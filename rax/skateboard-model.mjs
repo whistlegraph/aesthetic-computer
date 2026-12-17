@@ -93,7 +93,7 @@ function place(x, y, z, cy, sy, cp, sp, cr, sr, lx, ly, lz) {
 // `surfaceBank`: how far the board is turned over about its length for the ground's grade along it and across it (to the +x of its own frame, the heading turned 90°).
 export const surfaceBank = (along, across) => Math.asin(across / Math.hypot(1, along, across));
 // (`tip`: the leading end lifted, radians, with the other truck kept on the ground: the weight back on the tail.)
-export const skateTip = ride => ride.braking
+export const skateTip = ride => ride.skates ? 0 : ride.braking
   ? Math.sign(ride.speed) * .2 * (1 - Math.abs(ride.slide || 0))
   : .24 * (ride.tailLoad || 0);
 const tipLift = (tip) => Math.abs(TRUCKS[0] * Math.sin(tip));
@@ -118,8 +118,41 @@ export function skateFoot(x, ground, z, heading, slope, bank, tip, ride, side, s
     roll: -Math.asin(Math.max(-1, Math.min(1, cs*normal[0] - sn*normal[2]))) };
 }
 
+// The same ankle target drives the leg and its boot, including on a bank.
+const ANKLE = DECK_UP + .014 + .075;
+export function rollerFoot(x, ground, z, heading, slope, bank, ride, side) {
+  const stride = Math.sin((ride.stroke || 0) * Math.PI * 2);
+  return deckSpot(x, ground, z, heading, slope, bank, 0, -side*(.15+.035*Math.abs(stride)), ANKLE, side*.14*stride);
+}
+
+let boot;
+function poseRollers(draw, x, ground, z, heading, slope, ride, bank) {
+  boot ??= model(({box}) => {
+    const mint = 0x40efbe, berry = 0xff4787, milk = 0xfff4dc;
+    box(0, .158, 0, .19, .038, .37, 0x24203b);
+    box(0, .22, .008, .18, .094, .35, milk, 0xfad4be);
+    box(0, .30, -.06, .18, .14, .2, mint, 0x21b79e);
+    box(0, .38, -.06, .20, .048, .22, berry);
+    for (let i=0; i<3; i++) box(0, .275+i*.03, .105-i*.03, .145, .021, .055, berry);
+    box(0, .10, .178, .085, .08, .06, 0xffba29);
+  });
+  const {wheel} = skateParts();
+  const cy = Math.cos(heading), sy = Math.sin(heading), cp = Math.cos(-slope), sp = Math.sin(-slope);
+  const cr = Math.cos(bank), sr = Math.sin(bank);
+  for (const side of [-1, 1]) {
+    const [ax, ay, az] = rollerFoot(x, ground, z, heading, slope, bank, ride, side);
+    const [bx, by, bz] = place(ax, ay, az, cy, sy, cp, sp, cr, sr, 0, -ANKLE, 0);
+    draw(boot, bx, by, bz, heading, -slope, 1, bank);
+    for (const dz of [-.105,.105]) for (const dx of [-.08,.08]) {
+      const [wx, wy, wz] = place(bx, by, bz, cy, sy, cp, sp, cr, sr, dx, R, dz);
+      draw(wheel, wx, wy, wz, heading, (ride.roll || 0)-slope, 1, bank);
+    }
+  }
+}
+
 // `ride`: the rider's monowheel state (a parked board has only its type). `bank`, `tip`: as above.
 export function poseSkateboard(draw, x, ground, z, heading, slope, ride, bank = 0, tip = 0) {
+  if (ride.skates) return poseRollers(draw, x, ground, z, heading, slope, ride, bank);
   const p = skateParts();
   const lean = ride.lean || 0, turn = (ride.flip || 0) * 2 * Math.PI, kind = TRICKS[ride.trick || 'left'];
   const flip = turn * kind.roll, pitch = -(slope + tip), roll = bank + lean * .23 + flip;

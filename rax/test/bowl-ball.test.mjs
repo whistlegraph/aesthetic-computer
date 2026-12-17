@@ -93,7 +93,7 @@ test('a new player sees the closed panel and an empty court', {timeout:8000}, as
     match.step();
     const board=match.bikes.find(b=>b.washed);
     const seat=match.join();
-    Object.assign(match.seats[seat].player,{x:board.x,y:CFG.eyeHeight,z:board.z,vx:1,vy:0,vz:0,onGround:true,skyEntry:false,swimming:false});
+    Object.assign(match.seats[seat].player,{x:board.x,y:board.y,z:board.z,vx:1,vy:0,vz:0,onGround:true,skyEntry:false,swimming:false});
     match.input(seat,[{seq:1,yaw:0,pitch:0,fwd:1,right:0,bike:true,buttons:0}]);
     match.step();
     assert.equal(board.rider,seat);

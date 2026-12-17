@@ -7,7 +7,7 @@ import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep }
 import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, drainCurrent, boardWaterline } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
-import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
+import { isRideBoard, isRollerSkates, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
@@ -774,7 +774,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     const rad = yaw * Math.PI / 180, speed = boardType(board) === 'skateboard' ? Math.max(-SKATE.top, Math.min(SKATE.top, (player.vx || 0) * Math.sin(rad) + (player.vz || 0) * Math.cos(rad))) : 0;
     return clearFootwork({...player, x,y,z,yaw, pitch:0, vx:0,vy:0,vz:0, sitting:false, bike:true, onGround:true,
       ...(player.swimming && {swimming:false, poolJump:false}),
-      monowheel:{type:boardType(board),speed, lean:0, charge:0, turbo:false, roll:0}});
+      monowheel:{type:boardType(board), ...(isRollerSkates(board) ? {skates:true} : {}), speed, lean:0, charge:0, turbo:false, roll:0}});
   }
   if (riding && !wheel) {
     if (!player.bike) player = clearFootwork({ ...player, sitting: false });

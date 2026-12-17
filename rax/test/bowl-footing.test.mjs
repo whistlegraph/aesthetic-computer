@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { walkBoxes } from '../bowl-walk.mjs';
 import { Match } from '../match.mjs';
 import { CFG, DT, PAX_PULL_TICKS, move, slabOf, spawn, STAGE_HALF as half } from '../world.mjs';
 import { bowlHeight, footing, strideScale } from '../skate-bowl.mjs';
@@ -147,8 +148,8 @@ test('the bowl starts empty and a wash can bring one wearable, never a second',(
   assert.ok(item.drifting && Math.hypot(item.x,item.z)>5);
   m.driftAshore(8);
   assert.ok(!item.drifting);
-  m.setWalls(walls);
-  Object.assign(m.seats[a].player,{x:item.x,z:item.z,y:item.y+.5,swimming:true,onGround:false});
+  m.setWalls([...walls,...walkBoxes()]);
+  Object.assign(m.seats[a].player,{x:item.x,z:item.z,y:item.y+CFG.eyeHeight,swimming:false,onGround:true});
   m.stepItems();
   assert.ok(m.hasWrist(a));
   m.washWrist(130);

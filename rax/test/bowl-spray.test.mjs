@@ -188,7 +188,7 @@ test('every wave brings a skateboard to occupied bowls and preserves riders',()=
   deck.rider=seat;
   m.washAshore(2,2*SEA_PERIOD);
   m.washAshore(3,3*SEA_PERIOD);
-  assert.deepEqual(m.bikes.filter(b=>b.washed).map(b=>b.id),[deck.id,'skateboard-wave-3']);
+  assert.deepEqual(m.bikes.filter(b=>b.washed).map(b=>b.id),[deck.id,'skateboard-wave-3','skates-wave-3']);
   assert.equal(deck.rider,seat);
 });
 

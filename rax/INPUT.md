@@ -157,7 +157,9 @@ Press the indicated button to serve. The hint disappears when the countdown star
 Run into the ball to kick it. The first player to kick it back through the hatch wins.
 RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. In RAX BALL, kick the ball back into the same stone. The last player to kick it scores. The corner shows the clock, last kick and standings. Land on another player to bop them. During play you bounce high enough to chain bops automatically. Steer away to land. The scoreboard counts each hit once and shows the current chain beside it. Bops break ties on goals. Both totals carry across serves until you leave. Return to the stone to see the standings and serve again.
 
-In modes with skateboards, walk onto a board to ride it.
+Walk onto a skateboard or a pair of roller skates to ride.
+Waves scatter pickups around the rim. Look for the pink and mint
+boots there. Skates turn tighter than a board. Press B to step off.
 
 Spray deliveries alternate between rainbow and zebra cans. Rainbow fades through colors. Zebra paints black and white stripes.
 

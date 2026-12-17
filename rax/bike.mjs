@@ -9,6 +9,8 @@
 // pointed at one and flown there, across the blocks as a walk does, and
 // comes to rest hovering on it (world.mjs `move` keeps it out of the ball).
 // (world.mjs's own `direction`, kept here so world.mjs can import this file.)
+import { boardType } from './monowheel.mjs';
+
 const direction = (yaw, pitch = 0) => {
   const y = (yaw * Math.PI) / 180, p = (pitch * Math.PI) / 180;
   return { x: Math.sin(y) * Math.cos(p), y: Math.sin(p), z: Math.cos(y) * Math.cos(p) };
@@ -141,7 +143,7 @@ export function boardable(bikes, p, allowed) {
   return isSkateboard(best) ? null : best;
 }
 
-const isSkateboard = b => (Array.isArray(b) ? b[0] : b?.id)?.startsWith('skateboard-');
+const isSkateboard = b => boardType(b) === 'skateboard';
 // Space sends the existing dismount and fresh jump together. A plain dismount
 // still steps to the side, and an ollie keeps the rider on the deck.
 export const jumpsOffBoard = (p, cmd) =>

@@ -162,7 +162,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
   // Both ends of the deck have the same throttle. Preserve faster downhill rolls.
   if (footing && drive && !opposing && Math.abs(grade) <= .18 && !cmd.duck) {
     const gap = SKATE.pushTop * Math.abs(fwd) - Math.abs(speed);
-    if (gap > 0) speed += drive * Math.min(gap, Math.min(gap * SKATE.pushRate, SKATE.pushAccel) * dt);
+    if (gap > 0) speed += drive * Math.min(gap, Math.min(gap * SKATE.pushRate, SKATE.pushAccel * (old.skates ? 1.2 : 1)) * dt);
   }
   // 🦶 The foot pushes for as long as it is on the ground.
   if (shove) {
@@ -204,12 +204,12 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
   }
   // 🌀 Carving: as fast as the wheels hold at this speed, never faster than a kickturn.
   const v = Math.abs(speed);
-  const rate = p.onGround ? Math.min(SKATE.kickturn, SKATE.carveG / Math.max(v, .1) / rad) : SKATE.airTurn;
+  const rate = p.onGround ? Math.min(SKATE.kickturn, SKATE.carveG * (old.skates ? 1.35 : 1) / Math.max(v, .1) / rad) : SKATE.airTurn;
   const maxTurn = rate * dt;
   let turn = (!p.onGround && old.flip > 0 && old.flip < 1) ? 0 : -maxTurn * Math.max(-1, Math.min(1, right * 1.15)) * (fakie ? -1 : 1) * (1 - Math.abs(slide)); // (side-on in a slide it goes on the way it was going)
   // At walking speed a kickturn takes a weight transfer. Each stroke unloads
   // the front truck, swings the deck, then sets the front wheels down again.
-  const slow = p.onGround && !pipe?.air && !stroke && !braking && !(cmd.buttons & 1)
+  const slow = !old.skates && p.onGround && !pipe?.air && !stroke && !braking && !(cmd.buttons & 1)
     ? Math.max(0, 1 - v / 2) : 0;
   const pivoting = slow > 0 && Math.abs(right) > .08;
   const pivotPhase = pivoting ? ((old.pivotPhase || 0) + dt / SKATE.pivotStroke) % 1 : 0;
@@ -235,7 +235,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
   let flip = old.flip || 0, flips = old.flips || 0, flipSeq = old.flipSeq, trick = old.trick || 'left';
   const wasOut = !!old.out, out = stick >= SKATE.flick ? true : stick < .3 ? false : wasOut;
   const flick = !p.onGround && out && !wasOut ? flicked(fwd, right) : cmd.flip ? 'left' : null;
-  if (flick && !p.onGround && !bail && (!flip || flip >= 1)) {
+  if (!old.skates && flick && !p.onGround && !bail && (!flip || flip >= 1)) {
     if (flip >= 1 && flick === trick) flips++; else if (flip >= 1) flips = 0;
     flip = 1e-3; flipSeq = cmd.seq; trick = flick;
   }
@@ -244,7 +244,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
   const a = yaw * rad, glide = !p.onGround && !pipe;
   return {
     state: {
-      type: 'skateboard',
+      type: 'skateboard', ...(old.skates ? {skates:true} : {}),
       ...(pipe ? { pipe } : {}),
       ...(escape ? { escape } : {}),
       ...(freed ? { freed: old.pipe } : {}),
