@@ -44,17 +44,32 @@ export function tapAngles(from, to, yaw, pitch) {
     pitch: Math.atan2(to.y - from.y, Math.hypot(dx, dz)) * 180 / Math.PI - pitch,
   };
 }
-export function touchButtons(mode, width, height, { context = [], inset = 0 } = {}) {
+// The installed app identifies itself as Aesthetic on both devices.
+// iPad Safari can report a Mac when requesting desktop sites.
+export function appleTouchDevice(iphone, {userAgent, platform, maxTouchPoints}) {
+  if (iphone) return 'iphone';
+  if (userAgent === 'Aesthetic' || /iPad/.test(userAgent) ||
+      (platform === 'MacIntel' && maxTouchPoints > 1)) return 'ipad';
+  return null;
+}
+export function touchButtons(mode, width, height, { context = [], inset = 0, device, rightInset = 0 } = {}) {
   if (!buttons[mode]) return [];
   const caps = [...buttons[mode], ...context];
   const play = mode === 'play', large = play && Math.min(width, height) >= 600;
-  const gap = large ? 12 : play ? 9 : 6, margin = large ? 20 : 10;
+  if (!caps.length) return [];
+  const apple = play && device, tablet = device === 'ipad';
+  const margin = large ? 20 : 10;
+  const bottom = apple ? Math.max(12, (tablet ? 24 : 28) - inset) : margin;
+  const edge = apple ? Math.max(12, (tablet ? 28 : 22) - rightInset) : margin;
+  // Tighten the gaps before shrinking the caps on a narrow four-button row.
+  const gap = apple && width >= 340 ? (tablet ? 16 : 12) : large ? 12 : play ? 9 : 6;
   const wide = caps.length === 1 && caps[0].label;
   const w = Math.min(wide ? (large ? 176 : 148) : large ? 80 : play ? 68 : 62,
     Math.floor((width - 2 * margin + gap) / Math.max(1, caps.length)) - gap);
   const h = wide ? (large ? 54 : 46) : play ? w : 36;
+  const right = Math.min(edge, width - margin - caps.length*w - (caps.length-1)*gap);
   return caps.map((b, i) => ({
-    ...b, x: width - margin - w - i * (w + gap), y: height - inset - margin - h, w, h,
+    ...b, x: width - right - w - i * (w + gap), y: height - inset - bottom - h, w, h,
   }));
 }
 // 👆 How long a finger stays put before it is a hold: the body runs toward it while it is down (tap scheme).
@@ -88,7 +103,7 @@ export class TouchPad {
     return buttons.find(b => x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 3 && y <= b.y + b.h + 3);
   }
   // Returns the button the touch landed on, if any.
-  down({ pointerId: id, clientX: x, clientY: y, pointerType }, width, height, now, menu = false, buttons = [], flight = false) {
+  down({ pointerId: id, clientX: x, clientY: y, pointerType }, width, height, now, menu = false, buttons = [], flight = false, scheme = this.scheme) {
     this.active = true;
     this.fingerInput = pointerType === 'touch';
     this.lastButton = null;
@@ -98,7 +113,7 @@ export class TouchPad {
       return hit;
     }
     if (menu) return void this.menu.set(id, { x, y });
-    if (this.scheme === 'tap') {
+    if (scheme === 'tap') {
       // ☝️ One finger looks (or, held, runs); a second, with it, pinches. A third is the client's (the trigger).
       const first = this.look || this.run;
       if (!first && !this.pinch) this.look = { id, x, y, sx: x, sy: y, at: now, far: 0, flight };

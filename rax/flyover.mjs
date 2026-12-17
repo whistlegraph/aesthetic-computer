@@ -222,17 +222,25 @@ export function guestHop(from, to, elapsed, previousYaw = from.yaw) {
 
 export const guestEyeKey = ({mode,subject}) => mode === 'overview' ? mode : mode + subject;
 
-// A shared shot has one lens, even when several guests are looking through it.
+// Smooth local zoom, with only sixteenth steps sent to the room.
+export const guestZoom = z => Number.isFinite(z) ? Math.max(.5, Math.min(4, z)) : 1;
+export const sharedZoom = z => Math.round(guestZoom(z)*16)/16;
+
+// A shot has one physical lens. Its largest magnification sets the size
+// for everyone who sees, paints or hits it, independent of roster order.
 export function* guestLenses(guests, playerAt, seconds, half, offline) {
-  const seen = new Set();
+  const views = new Map();
   for (const m of guests) {
     if (!m.guestView || m.seat >= 0 || m.handle) continue;
     const key = guestEyeKey(m.guestView);
-    if (seen.has(key) || offline?.has(key)) continue;
-    seen.add(key);
-    const {mode,subject} = m.guestView, body = playerAt(subject);
+    if (offline?.has(key)) continue;
+    const current = views.get(key);
+    if (!current || (m.guestView.zoom ?? 1) > (current.zoom ?? 1)) views.set(key, m.guestView);
+  }
+  for (const [key, {mode,subject,zoom}] of views) {
+    const body = playerAt(subject);
     const {x,y,z,yaw,pitch} = guestShot(mode,body?.alive ? body : null,seconds,half,subject);
-    yield {key,x,y,z,yaw,pitch,r:EYE_RADIUS};
+    yield {key,x,y,z,yaw,pitch,r:EYE_RADIUS*Math.sqrt(guestZoom(zoom))};
   }
 }
 
@@ -253,9 +261,9 @@ export function sprayEye(origin, end, guests, playerAt, seconds, half, offline) 
     const {key}=shot;
     const x=shot.x-origin.x, y=shot.y-origin.y, z=shot.z-origin.z;
     const t=x*ux+y*uy+z*uz;
-    if (t<=0 || t-EYE_RADIUS>length || t>=(first?.t ?? Infinity)) continue;
+    if (t<=0 || t-shot.r>length || t>=(first?.t ?? Infinity)) continue;
     const rx=t*ux-x, ry=t*uy-y, rz=t*uz-z;
-    const radius=EYE_RADIUS+sprayRadius(t,end.pressure)*.65;
+    const radius=shot.r+sprayRadius(t,end.pressure)*.65;
     const d2=rx*rx+ry*ry+rz*rz;
     if (d2>=radius*radius) continue;
     const depth=Math.sqrt(radius*radius-d2);
@@ -263,7 +271,7 @@ export function sprayEye(origin, end, guests, playerAt, seconds, half, offline) 
     const a=shot.yaw*Math.PI/180, b=shot.pitch*Math.PI/180;
     const ahead=nx*Math.sin(a)+nz*Math.cos(a);
     const normal=[nx*Math.cos(a)-nz*Math.sin(a),ny*Math.cos(b)-ahead*Math.sin(b),ny*Math.sin(b)+ahead*Math.cos(b)];
-    first={key,t,normal,tip:{...end,air:true,x:shot.x+nx*EYE_RADIUS,y:shot.y+ny*EYE_RADIUS,z:shot.z+nz*EYE_RADIUS}};
+    first={key,t,normal,tip:{...end,air:true,x:shot.x+nx*shot.r,y:shot.y+ny*shot.r,z:shot.z+nz*shot.r}};
   }
   return first;
 }

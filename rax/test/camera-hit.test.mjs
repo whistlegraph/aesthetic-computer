@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
-import { cameraLenses, guestShot } from '../flyover.mjs';
+import { cameraLenses, guestShot, sharedZoom, sprayEye } from '../flyover.mjs';
 import { HZ, DRONE_RESPAWN_MS, STAGE_HALF } from '../world.mjs';
 import { shotContact } from '../hitboxes.mjs';
 import { houseSmg } from '../armory.mjs';
@@ -63,4 +63,23 @@ test('a wall blocks the hit and missing the gold sphere leaves the shot live',()
   m.setWalls([]);
   m.railShot({...lens,y:lens.y+1,x:lens.x+.21},down,seat);
   assert.equal(m.offlineEyes.size,0);
+});
+
+test('the largest zoom on a shared shot sets one radius for aim and paint', () => {
+  const {m,p,seat,guests,lens} = court();
+  const size = list => cameraLenses(list,()=>p,0,m.half).find(l=>l.key==='chase0').r;
+  const base = size(guests);
+  guests[1].guestView.zoom = sharedZoom(9);
+  assert.equal(size(guests),base*2);
+  assert.equal(size(guests.slice().reverse()),base*2);
+  const from = {...lens,x:lens.x+base*1.5,y:lens.y+1};
+  const contact = m.lensContact(from,down,2);
+  assert.equal(contact.lens.key,'chase0');
+  const hit = sprayEye(from,{...from,y:lens.y-1},guests,()=>p,0,m.half);
+  assert.ok(Math.abs(Math.hypot(hit.tip.x-lens.x,hit.tip.y-lens.y,hit.tip.z-lens.z)-base*2)<1e-6);
+  guests[1].guestView.zoom = sharedZoom(0);
+  assert.equal(size(guests),base);
+  assert.ok(size(guests.slice(1)) < base);
+  assert.equal(sharedZoom('4'),1);
+  assert.equal(sharedZoom(1.49),1.5);
 });

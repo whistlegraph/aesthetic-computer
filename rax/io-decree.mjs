@@ -59,7 +59,7 @@ function cap({name,color,w,h,x,y}) {
 // Use the same button placement, colours and labels as the game.
 function glass([id, , state], tablet) {
   const [w,h,inset] = tablet ? [1024,768,20] : [844,390,21];
-  const caps = touchButtons('play', w, h, {context:playButtons(state), inset});
+  const caps = touchButtons('play', w, h, {context:playButtons(state), inset, device:tablet ? 'ipad' : 'iphone'});
   const unit = tablet ? 1.26 : 1;
   const gestures = state.docked ? ['tap to press', 'drag on panel'] :
     [state.skate ? 'hold to steer' : 'tap to walk', 'drag to look'];

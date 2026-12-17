@@ -1,7 +1,7 @@
 import { pullSeconds, pullPose } from './midlife.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { makeGuestTitle, titleLayout, padLayout as titlePadLayout } from './guest-title.mjs';
-import { guestShot, guestEyeKey } from './flyover.mjs';
+import { guestLenses, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
 import { DEVICE, BEATS, paxPullPose, soundPaxPull, tabFitPose, soundTabFit, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
@@ -3507,24 +3507,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   function drawGoldEye(shot, eye, seconds, paint, reflectionOnly = false) {
     const { x, y, z, yaw, pitch } = shot;
+    const radius = shot.r ?? EYE_RADIUS, scale = radius / EYE_RADIUS;
     const dx = eye.x - x, dy = eye.y - y, dz = eye.z - z;
     const distance = Math.hypot(dx, dy, dz);
-    if (distance <= .55) return false;
+    if (distance <= .55*scale) return false;
     const detail = distance < 3 && !reflectionOnly ? 32 : distance < 10 ? 20 : 12;
     const mesh = goldEyeMesh(detail, paint);
     if (reflectionOnly) {
-      reflect(mesh, x, y, z, yaw * Math.PI / 180, -pitch * Math.PI / 180, 1, 0);
+      reflect(mesh, x, y, z, yaw * Math.PI / 180, -pitch * Math.PI / 180, scale, 0);
       return false;
     }
-    draw(mesh, x, y, z, yaw * Math.PI / 180, -pitch * Math.PI / 180, 1, 0, false);
+    draw(mesh, x, y, z, yaw * Math.PI / 180, -pitch * Math.PI / 180, scale, 0, false);
 
     // The glint rides the upper left of the sphere as the viewer moves.
     const r = projector.right, u = projector.up;
-    const offset = i => EYE_RADIUS * (-.59*r[i] + .59*u[i] - .82*projector.forward[i]);
+    const offset = i => radius * (-.59*r[i] + .59*u[i] - .82*projector.forward[i]);
     const phase = seconds * 2.8 + x * .4;
     const flash = .50 + .54 * Math.pow(.5 + .5 * Math.sin(phase), 6);
     draw(eyeStar, x + offset(0), y + offset(1), z + offset(2),
-      Math.atan2(dx,dz), -Math.atan2(dy, Math.hypot(dx,dz)), EYE_RADIUS * flash, .12*Math.sin(phase), false);
+      Math.atan2(dx,dz), -Math.atan2(dy, Math.hypot(dx,dz)), radius * flash, .12*Math.sin(phase), false);
     return true;
   }
   // Piloted drones keep their rotors and running lights.
@@ -7604,18 +7605,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // where their camera looks and never enters the list of piloted drones.
     if (liveReflection || (roomKey === STAGE && !watchOnly && self?.seat >= 0 && !replaying && !episodeCamera)) {
       const shown = new Map();
+      for (const shot of guestLenses(members, i => i === seat ? me : players[i], windSeconds, half, offlineEyes)) {
+        if (drawGoldEye(shot, eye, windSeconds, eyePaint.get(shot.key), liveCamera)) shown.set(shot.key, shot);
+      }
       for (const m of members) {
         if (!m.guestView || m.seat >= 0 || m.handle) continue;
-        const { mode, subject } = m.guestView;
-        const key = guestEyeKey(m.guestView);
-        if (offlineEyes?.has(key)) continue;
-        if (!shown.has(key)) {
-          const body = subject === seat ? me : players[subject];
-          const shot = guestShot(mode, body?.alive ? body : null, windSeconds, half, subject);
-          shown.set(key, drawGoldEye(shot, eye, windSeconds, eyePaint.get(key), liveCamera) ? shot : null);
-        }
-        const shot = shown.get(key);
-        if (shot) tags.push({ guestEye: true, label: m.name || 'guest', x: shot.x, y: shot.y, z: shot.z });
+        const shot = shown.get(guestEyeKey(m.guestView));
+        if (shot) tags.push({ guestEye: true, label: m.name || 'guest', x: shot.x, y: shot.y, z: shot.z, radius: shot.r });
       }
     }
     // 🚁 Piloted quadcopters, hovering with a small bob,
@@ -8844,7 +8840,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         for (const box of tagCover) if (rayBox(eye, dir, box, d) < d - .3) return null;
         const x = Math.round(s.x * W / 2), y = Math.round(s.y * H / 2);
         if (t.guestEye) {
-          const radius = Math.ceil(EYE_RADIUS * projector.sx * W / (2 * s.depth));
+          const radius = Math.ceil((t.radius ?? EYE_RADIUS) * projector.sx * W / (2 * s.depth));
           const reach = (t.platforms ? 7*t.platforms.length : t.label.length * 3 + 3) * unit;
           const gap = radius + 2 * unit + reach;
           const side = x + gap + reach <= W/2 - hud.safeX ? 1 : -1;

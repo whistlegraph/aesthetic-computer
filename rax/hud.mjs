@@ -341,7 +341,7 @@ export function serveHint(input) {
 
 export function guestViewHint(source) {
   if (source === 'pad') return '[Y] change view';
-  if (source === 'touch') return 'Tap to change view';
+  if (source === 'touch') return null;
   return 'Click or {V} to change view';
 }
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { renderDecree } from '../io-decree.mjs';
 import { touchArt, pressedArt } from '../touch-art.mjs';
-import { playButtons, touchButtons, TouchPad } from '../touch.mjs';
+import { playButtons, touchButtons, TouchPad, appleTouchDevice } from '../touch.mjs';
 import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT } from '../controller.mjs';
 
 const here = (name) => new URL(`../${name}`, import.meta.url);
@@ -189,7 +189,7 @@ test('gold eye gives the active device a change-view hint and its own controls',
     ['Change view', 'Click the world or press V', 'Tap Y', 'Tap the gold eye or the world'],
     ['Return to Prompt', 'Press Escape or click the upper-left corner', 'Hold START', 'Tap the upper-left corner'],
   ]);
-  assert.equal(guestViewHint('touch'), 'Tap to change view');
+  assert.equal(guestViewHint('touch'), null);
   assert.equal(guestViewHint('mouse'), 'Click or {V} to change view');
   assert.equal(guestViewHint('pad'), '[Y] change view');
   assert.match(readFileSync(here('manual.mjs'), 'utf8'), /Change view as a gold eye/);
@@ -328,4 +328,26 @@ test('only a tap on Hop changes the spectator view', () => {
   press();
   assert.equal(pad.up(finger(350),100).act,'hop');
   assert.deepEqual(pad.sample(390,844,120).events,[]);
+});
+
+test('Apple touch margins use the physical device, respect safe edges and fit four caps', () => {
+  assert.equal(appleTouchDevice(true,{userAgent:'Aesthetic'}),'iphone');
+  assert.equal(appleTouchDevice(false,{userAgent:'Aesthetic'}),'ipad');
+  assert.equal(appleTouchDevice(false,{userAgent:'iPad'}),'ipad');
+  assert.equal(appleTouchDevice(false,{platform:'MacIntel',maxTouchPoints:5}),'ipad');
+  assert.equal(appleTouchDevice(false,{platform:'MacIntel',maxTouchPoints:0}),null);
+  const context = playButtons({body:true,skate:true,face:true});
+  const offsets = (device,w,h,inset=0,rightInset=0) => {
+    const caps = touchButtons('play',w-rightInset,h,{context,device,inset,rightInset});
+    const [a,b] = caps;
+    assert.ok(caps.at(-1).x >= 10);
+    return [w-a.x-a.w,h-a.y-a.h,a.w,a.x-b.x-b.w];
+  };
+  assert.deepEqual(offsets('iphone',390,844),[22,28,68,12]);
+  assert.deepEqual(offsets('iphone',320,568),[11,28,68,9]);
+  assert.deepEqual(offsets('iphone',844,390,21,47),[59,33,68,12]);
+  assert.deepEqual(offsets('ipad',1024,768,20),[28,32,80,16]);
+  assert.deepEqual(offsets('ipad',390,844),[28,24,68,16]);
+  assert.deepEqual(offsets(null,390,844),[10,10,68,9]);
+  assert.deepEqual(offsets(null,1024,768),[20,20,80,12]);
 });

@@ -126,6 +126,10 @@ try {
         self:{seat:-1, name:'eye'}, members:[], third:false, legend:false,
       });
       const hint = hudRegions.find(r => r.id === 'guest-view');
+      if (input === 'touch') {
+        assert.equal(hint, undefined);
+        continue;
+      }
       assert.ok(hint && hint.x >= 0 && hint.y >= 0 && hint.x + hint.w <= grid.width &&
         hint.y + hint.h <= grid.height, JSON.stringify({ width, height, input, hint }));
     }

@@ -110,6 +110,19 @@ try {
     assert.deepEqual(await state(), { ghostOf: subject, focus: null, lock: null });
   };
   await checkShot('orbit');
+  const pinch = async (start, end, zoom) => {
+    await touch('touchStart', 100);
+    await touch('touchStart', 100, start);
+    await touch('touchMove', 100, end);
+    await touch('touchEnd');
+    await page.waitForFunction(z=>Math.abs(raxDebug().eyeZoom-z)<.01,zoom,{timeout:5000});
+    for (let i=0; i<100 && (shared?.zoom ?? 1)!==zoom; i++) await page.waitForTimeout(50);
+    assert.equal(shared.zoom ?? 1, zoom);
+    assert.equal(await page.evaluate(()=>raxDebug().guestMode), 'orbit');
+  };
+  await pinch(200,300,2);
+  if (process.env.RAX_EYE_CAPTURE) await page.screenshot({ path: process.env.RAX_EYE_CAPTURE + '-zoom.png' });
+  await pinch(300,200,1);
   if (process.env.RAX_EYE_CAPTURE) await page.screenshot({ path: process.env.RAX_EYE_CAPTURE + '-touch.png' });
   await tapEye();
   await checkShot('chase');

@@ -42,9 +42,11 @@ Each press hops to the next view. Turn on Reduce Motion to skip the hop animatio
 
 The SVG crosshair follows a mouse or trackpad. Keep the center clear on touchscreens. On other screens, center the crosshair until the mouse moves.
 
-Show the change-view hint for the current device. The gold eye MUST leave the mouse free. It MUST NOT take a seat, steer a drone or select a target.
+On touchscreens, show only the gold eye button. Spread two fingers to zoom in. Pinch to zoom out. Each viewer controls their own zoom. The shared eye grows with the highest zoom on that shot.
 
-The title, login code, chat, wrist, menus and Prompt take priority. A tap on a link or another control MUST only activate that control. A drag, a second finger or a canceled touch MUST NOT change the view.
+Show the change-view hint for the mouse and controller. The gold eye MUST leave the mouse free. It MUST NOT take a seat, steer a drone or select a target.
+
+The title, login code, chat, wrist, menus and Prompt take priority. A tap on a link or another control MUST only activate that control. A drag, a pinch or a canceled touch MUST NOT select another camera.
 
 ### Player controls and platform layouts
 

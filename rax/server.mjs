@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { attachSocketRoute } from '../lith/socket-routing.mjs';
+import { sharedZoom } from './flyover.mjs';
 import { Room, keepsSeat, microphoneAllowed } from './room.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
@@ -2923,9 +2924,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             !['orbit', 'chase', 'overview'].includes(data.mode) ||
             !Number.isInteger(data.subject) || data.subject < -1 || data.subject >= MAX_PLAYERS ||
             now - (member.guestViewAt ?? -Infinity) < 100) return;
-        if (member.guestView?.mode === data.mode && member.guestView.subject === data.subject) return;
+        const zoom = sharedZoom(data.zoom);
+        if (member.guestView?.mode === data.mode && member.guestView.subject === data.subject &&
+            (member.guestView.zoom ?? 1) === zoom) return;
         member.guestViewAt = now;
-        member.guestView = { mode: data.mode, subject: data.subject };
+        member.guestView = { mode: data.mode, subject: data.subject, ...(zoom !== 1 && { zoom }) };
         room.broadcast();
         return;
       }

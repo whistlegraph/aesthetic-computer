@@ -31,7 +31,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, cameraLenses, flyover, guestHop, guestShot, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
+import { actionShot, cameraLenses, flyover, guestHop, guestShot, guestZoom, sharedZoom, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -93,7 +93,7 @@ import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
-import { TouchPad, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, appleTouchDevice, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
@@ -205,7 +205,7 @@ const pagePointer = Object.assign(document.createElement('img'), { src: './preci
 const playLabel = canvas.getAttribute('aria-label');
 const guestLabels = {
   title: 'Rax gold eye. Scan the code under raX to log in.',
-  watch: 'Rax gold eye. Tap the Hop eye, tap or click the world, press V, or tap Y on a controller to change view. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
+  watch: 'Rax gold eye. Tap the gold eye, tap or click the world, press V, or tap Y on a controller to change view. Pinch to zoom. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
 };
 pagePointer.setAttribute('aria-hidden', 'true');
 Object.assign(pagePointer.style, { position: 'fixed', left: '0', top: '0', width: '24px', height: '24px', pointerEvents: 'none', zIndex: '4', display: 'none' });
@@ -1599,7 +1599,8 @@ const tvMode = () => !!(consoleMode || controller.id);
 const radial = new Radial();
 const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
 // Use the touch HUD before the first gesture on a phone.
-const touchDefault = iphoneDisplay || (COARSE && !window.matchMedia?.('(any-pointer: fine)').matches);
+const touchDevice = appleTouchDevice(iphoneDisplay, navigator);
+const touchDefault = !!touchDevice || (COARSE && !window.matchMedia?.('(any-pointer: fine)').matches);
 touch.active = touchDefault;
 // 🎥 On a phone the body is seen from behind to begin with (2026-12-01, @jeffrey: "default to a 3rd person view"): a tap order is easier to follow with the body in the picture. A pinch brings the camera in, all the way to the eye.
 if (touch.active && touch.scheme === 'tap') third = true;
@@ -1866,7 +1867,7 @@ let freecam = { ...DRONE_HOME };
 // Passive cameras never publish a drone. A guest stays with one live player until they leave.
 let ghostOf = -1, watchOnly = false;
 let guestMode = 'orbit', guestViewAt = -Infinity;
-let guestPose = null, hopping = null;
+let guestPose = null, hopping = null, eyeZoom = 1;
 const liveSubject = m => m.seat >= 0 && !m.idle && snapshot?.players[m.seat]?.alive;
 // A missing roster is normal while opening or reconnecting. Never infer
 // permission to pilot a drone from the absence of a player or a handle.
@@ -2898,7 +2899,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
-    ghostOf, guestMode, guestHopping: !!hopping, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -4819,6 +4820,7 @@ const shownButtons = (includeShortcut = true) => {
   const keyboardUp = mode === 'typing';
   const caps = touchButtons(mode, canvas.clientWidth - rightInset, keyboardUp ? visibleHeight() : canvas.clientHeight, {
     context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : mode === 'play' ? playCaps() : [],
+    device: touchDevice, rightInset,
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
   const shortcut = includeShortcut && showMouseLookShortcut() && view.mouseLookBounds();
@@ -4995,7 +4997,12 @@ canvas.addEventListener('pointerdown', (e) => {
   const watching = guestControls();
   guestClick = watching && e.pointerType === 'mouse' && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
   if (watching && !e.isPrimary) {
-    touch.reset();
+    // Only a world contact can start a pinch. Cancel a pending Hop instead.
+    if (e.pointerType === 'touch' && touch.look && !touch.pressed.size) {
+      e.preventDefault();
+      captureFinger(e.pointerId);
+      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), false, [], false, 'tap');
+    } else touch.reset();
     return;
   }
   if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -5054,7 +5061,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (guestInBowl()) {
     if (watching && !view.chatVoxAt(e.offsetX,e.offsetY)) {
       captureFinger(e.pointerId);
-      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), false, [], false, 'tap');
     }
     return;
   }
@@ -7493,11 +7500,12 @@ function step(now, xr) {
     selectFloor(gamepad.floorDirection > 0 ? 'up' : 'down', now - padFloorStart);
     padFloorRepeat = now + (gamepad.dup || gamepad.ddown ? 300 : 140);
   } else if (!gamepad.floorDirection || !riding) padFloorRepeat = 0;
-  const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now, !deckOut());
+  const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now, !deckOut() && !guestInBowl());
   if (touch.look?.flight && (seat < 0 || player?.midlife) && sheetOpen && !down && !away && !resting && !document.hidden && !typing() && !radial.open && !dock && !deckOut()) pad.fwd = 1;
   if (pad.run && !radial.open) runToward(pad.run.x, pad.run.y, now);
   if (!touch.pinch) pinchCaught = false;
-  else if (pad.zoom) pinchBoom(pad.zoom);
+  if (pad.zoom && guestControls()) eyeZoom = guestZoom(eyeZoom * Math.exp(pad.zoom));
+  else if (touch.pinch && pad.zoom) pinchBoom(pad.zoom);
   for (const event of pad.events) {
     if (event.type === 'run-end' && tapWalk?.run) tapWalk = null;
     if (event.type === 'tap' && !event.menu && !radial.open) {
@@ -7916,6 +7924,7 @@ function step(now, xr) {
   // Keep the initial sky camera until the room resolves a cold entry.
   const bowlGuest = ghost && room === STAGE && (!entryView || !!gate || (connected && selfMember && !joining()));
   if (!bowlGuest || globalThis.liveSubjectSeat) guestPose = hopping = null;
+  if (!bowlGuest || globalThis.liveSubjectSeat) eyeZoom = 1;
   if (bowlGuest && locked()) document.exitPointerLock();
   if (bowlGuest && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
@@ -7983,10 +7992,10 @@ function step(now, xr) {
     if (!globalThis.liveSubjectSeat) guestPose = spectatorShot;
     ({ yaw, pitch } = spectatorShot);
     Object.assign(freecam, { x: spectatorShot.x, y: spectatorShot.y, z: spectatorShot.z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
-    const shared = selfMember?.guestView;
+    const shared = selfMember?.guestView, zoom = sharedZoom(eyeZoom);
     if (connected && selfMember && !selfMember.handle && !joining() &&
-        (shared?.mode !== guestMode || shared.subject !== ghostOf) && now - guestViewAt >= 200) {
-      if (send({ type: 'guest-view', in: room, mode: guestMode, subject: ghostOf })) guestViewAt = now;
+        (shared?.mode !== guestMode || shared.subject !== ghostOf || (shared.zoom ?? 1) !== zoom) && now - guestViewAt >= 200) {
+      if (send({ type: 'guest-view', in: room, mode: guestMode, subject: ghostOf, zoom })) guestViewAt = now;
     }
     droneRoll = 0;
     touring = null;
@@ -9127,7 +9136,7 @@ function step(now, xr) {
     debug: !!scheme() && debugBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleEffect: seat < 0 ? smooth(droneIdleWeight) : 0,
-    camera: useMirror ? null : bowlGuest ? spectatorShot : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: useMirror ? null : bowlGuest ? (eyeZoom === 1 ? spectatorShot : { ...spectatorShot, focalLength: spectatorShot.focalLength * eyeZoom }) : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     mirrored: useMirror,
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),
@@ -9362,7 +9371,7 @@ function step(now, xr) {
     },
   };
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
-  const watching = !scene.bare && !!scene.guestHint;
+  const watching = !scene.bare && guestControls();
   const label = !scene.bare && (scene.mirrorHint ? 'Rax is playing on another screen. Tap Play here, press Q or hold Y to take control.' :
     guestLabels[watching ? 'watch' : scene.guestLogin]) || playLabel;
   if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
