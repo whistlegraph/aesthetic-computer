@@ -9,7 +9,7 @@ delete process.env.NODE_TEST_CONTEXT;
 const { STAGE, STAGE_HALF, CFG, HZ, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
 const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, settledStones,
-  obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz, obbyResetSeconds } = await import('../obby.mjs');
+  obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
 const { Sfx, obbyTones } = await import('../sfx.mjs');
@@ -450,6 +450,65 @@ test('each engraving and pitch is distinct, and two players sharing one pad hold
   assert.deepEqual(obbyTones(wire,445).map(v=>v.key),['pad:1','pad:2']);
   wire.steps=[[1,2,null]];
   assert.deepEqual(obbyTones(wire,446),[]);
+});
+
+test('the volume falls from the moving centre to every edge, including leaf and star notches',()=>{
+  for (const stone of STONES) {
+    const c=stoneAt(stone,{startedAt:30},512);
+    assert.equal(padStrength(stone,c,c),1);
+    let [a,b]=stone.outline.at(-1);
+    for (const [x,z] of stone.outline) {
+      for (const [u,v] of [[x,z],[(x+a)/2,(z+b)/2]]) {
+        const hit=r=>padStrength(stone,c,{x:c.x+u*r,z:c.z+v*r});
+        assert.equal(hit(.5),.64);
+        assert.equal(hit(1),.28);
+        assert.equal(hit(1.05),.28);
+        assert.ok(hit(.2)>hit(.4) && hit(.6)>hit(.8));
+      }
+      a=x; b=z;
+    }
+  }
+});
+
+test('a moving stone remembers first contact until lift-off and shares the loudest held note',()=>{
+  const run=new Obby(0), stone=STONES[17], seats=[{},{}];
+  const snap=()=>run.snapshot(seats);
+  const [dx,dz]=stone.outline[1];
+  const put=(s,t,r)=>{
+    const {x,y,z}=stoneAt(stone,run,t);
+    s.player={alive:true,x:x+dx*r,y:y+CFG.eyeHeight,z:z+dz*r,onGround:true};
+  };
+  const step=tick=>run.step({seats,tick});
+  put(seats[0],400,.5); step(400);
+  assert.deepEqual(snap().steps,[[0,18,400,.64]]);
+  const soft=obbyTones(snap(),400)[0].gain();
+  put(seats[0],401,0); put(seats[1],401,0); step(401);
+  assert.deepEqual(snap().steps,[[0,18,400,.64],[1,18,401]]);
+  assert.equal(padVolume(snap(),18,400),.64);
+  assert.equal(padVolume(snap(),18),1);
+  assert.equal(soft,obbyTones(snap(),401)[0].gain()*.64);
+  seats[1].player.onGround=false; step(402);
+  assert.equal(padVolume(snap(),18),.64);
+  assert.equal(padVolume(snap(),18,401),0);
+  put(seats[1],412,.9); step(412);
+  assert.equal(padVolume(snap(),18,412),.30);
+  assert.equal(padVolume(snap(),18),.64);
+});
+
+test('the sounding cone moves with its stone after takeoff and stays still under reduced motion',()=>{
+  const render=obbyStones(), run=new Obby(0).snapshot([]);
+  const speakers=new Map([[18,{age:.33,level:.71}]]);
+  run.steps=[[0,18,null]];
+  const pressure=[];
+  const draw=(t,still)=>render(()=>{},run,t,still,[],speakers,(...args)=>pressure.push(args));
+  draw(420,true);
+  assert.deepEqual(pressure,[]);
+  draw(420,false);
+  draw(438,false);
+  assert.deepEqual(pressure,[420,438].map(t=>{
+    const stone=STONES[17], {x,y,z}=stoneAt(stone,run,t);
+    return [x,y,z,stone.radius,.71];
+  }));
 });
 
 test('climbers keep their own step in air, extend the course and leave it to reset', () => {

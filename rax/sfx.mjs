@@ -1,5 +1,6 @@
 import { takeoffCards, hzOf } from './device.mjs';
-import { STONES, heldPads, padHz, stoneAt } from './obby.mjs';
+import { STONES, heldPads, padHz, padVolume, stoneAt } from './obby.mjs';
+import { ObbySpeakers } from './obby-speakers.mjs';
 import { WaterSynth, ringDrain } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { shower } from './meteors.mjs';
@@ -321,6 +322,7 @@ export class Sfx {
     this.clock = clock;
     this.parts = new Map();
     this.scheduledSpeech = new Set();
+    this.obbySpeakers = new ObbySpeakers(this);
   }
   // The entire speaker mix passes through here, including radio and replays.
   // Keep the clip recorder upstream and the limiter downstream.
@@ -466,6 +468,7 @@ export class Sfx {
     g.linearRampToValueAtTime(0, t + 0.52);
   }
   quiet() {
+    this.obbySpeakers.clear();
     for (const voice of this.scheduledSpeech) voice.stop();
     this.boardRev();
     this.wheelMotor();
@@ -2374,19 +2377,22 @@ export class Sfx {
     this.voice(1200, 0.06, { volume: 0.04, type: 'square' });
     this.voice(600, 0.25, { slide: 0.5, volume: 0.04, at: 0.04 });
   }
-  obby(cue, place, step) {
+  obby(cue, place, step, strength=1) {
     if (cue === 'press') {
       this.noise(.29,{place,volume:.093,from:1250,to:155});
       this.voice(112,.26,{place,type:'sine',volume:.14,slide:.42});
     } else {
       const rise = cue === 'rise', finish = cue === 'summit';
       const hz = padHz(step);
-      // A soft wooden knock as each pad rises. The notes sustain on contact.
-      this.noise(.065,{place,volume:rise ? .018 : .031,from:1200,to:230});
+      const sung = !rise && this.obbySpeakers?.strike(step,place,strength,.55*MASTER);
+      // Leave space for the consonant. The wooden attack and held pitch
+      // also work while the bank loads or when audio assets are offline.
+      const level = strength*(sung ? .30 : 1);
+      this.noise(.065,{place,volume:rise ? .018 : .031*level,from:1200,to:230});
       this.voice(hz,rise ? .18 : finish ? .9 : .33,
-        {place,type:'sine',volume:rise ? .042 : .123,attack:.004});
-      if (!rise) this.voice(hz*2.01,.23,{place,type:'sine',volume:.043,attack:.002});
-      if (finish) this.voice(hz*.75,1.1,{place,type:'sine',volume:.064,at:.075});
+        {place,type:'sine',volume:rise ? .042 : .123*level,attack:.004});
+      if (!rise) this.voice(hz*2.01,.23,{place,type:'sine',volume:.043*level,attack:.002});
+      if (finish) this.voice(hz*.75,1.1,{place,type:'sine',volume:.064*strength,at:.075});
     }
   }
   soccer(cue, {x, y = .2, z, vx = 0, vy = 0, vz = 0, panels}) {
@@ -2703,9 +2709,10 @@ export function obbyTones(run,tick) {
   for (const n of heldPads(run).keys()) {
     const stone = STONES[n-1];
     const {x,y,z} = stoneAt(stone,run,tick);
+    const level=padVolume(run,n);
     sources.push({key:'pad:'+n, kind:'pad', x,y,z,
       wave:stone.heat>.5 ? 'triangle' : 'sine',
-      frequency:()=>padHz(n), gain:()=>.44-.12*stone.heat});
+      frequency:()=>padHz(n), gain:()=>level*(.30-.14*stone.heat)});
   }
   return sources;
 }

@@ -1,7 +1,7 @@
 import { HZ } from './world.mjs';
 import { butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 import { model, tint } from './paint.mjs';
-import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, stoneAt, stoneRise } from './obby.mjs';
+import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, padVolume, stoneAt, stoneRise } from './obby.mjs';
 import { edgePoint } from './obby-shapes.mjs';
 
 const gold = 0xffcb55, light = 0xffef9e, shadow = 0x392937;
@@ -158,6 +158,49 @@ function stoneFace(stone,i) {
   return {at,project};
 }
 
+// A flat target under the drawing, with a down-firing speaker facing the
+// pool. The rubber surround stays bolted to the moving slab.
+const circle=(radius,y)=>Array.from({length:20},(_,i)=>{
+  const a=turn*i/20;
+  return [Math.sin(a)*radius,y,Math.cos(a)*radius];
+});
+function speaker({quad,tri},stone,seam) {
+  const ring=(r,y)=>circle(r*stone.radius,y);
+  const rim=ring(.4,.004), rubber=ring(.36,.006), paper=ring(.30,.005), cap=ring(.115,.006);
+  band(quad,rim,rubber,i=>i%5===0 ? 0xe9f8fa : tint(seam,.74));
+  band(quad,rubber,paper,[0x12162a,0x12162a,0x595367,0x595367]);
+  band(quad,paper,cap,i=>[0x1a1a34,0x1a1a34,tint(seam,.39+.18*Math.cos(i*turn/20)),0x555673]);
+  const lip=ring(.49,-.424), surround=ring(.45,-.48), inner=ring(.37,-.455), dome=ring(.17,-.43);
+  band(quad,lip,surround,i=>i%5 ? seam : 0xf6ffff);
+  band(quad,surround,inner,0x101427);
+  band(quad,inner,dome,[0x58657e,0x58657e,0x151a30,0x151a30]);
+  for(let j=0;j<cap.length;j++) {
+    const k=(j+1)%cap.length;
+    tri(cap[j],cap[k],[0,.007,0],[0x121a31,0x121a31,seam]);
+    tri(dome[k],dome[j],[0,-.50,0],[0x525971,0x525971,seam]);
+  }
+}
+
+// The voice drives the cone, the level bars around the target and the
+// air above or below it. Keep the inlaid drawing readable at the centre.
+function diaphragm(stone,ink,level) {
+  return model(({quad,tri})=>{
+    const ring=(r,h)=>circle(stone.radius*r,h);
+    const lip=ring(.45,-.515), inside=ring(.38,-.535), dome=ring(.155,-.54-.12*level);
+    band(quad,lip,inside,[ink,ink,0x19142c,0x19142c]);
+    band(quad,inside,dome,[0x12162b,0x12162b,0x677795,0x677795]);
+    const center=[0,-.60-.13*level,0];
+    for(let j=0;j<20;j++) {
+      const k=(j+1)%20;
+      tri(dome[k],dome[j],center,[ink,ink,0xfffbeb]);
+      const a=j*turn/20, b=a+turn/26;
+      const at=(a,r)=>[r*stone.radius*Math.sin(a),.009,r*stone.radius*Math.cos(a)];
+      const r=.4+.123*level*(j%2 ? .56 : 1);
+      quad(at(a,.358),at(b,.358),at(b,r),at(a,r),[0xffffff,0xffffff,ink,ink]);
+    }
+  });
+}
+
 function slab(stone, i, texture) {
   const {summit,heat} = stone;
   const hot = heat>=.54;
@@ -185,6 +228,7 @@ function slab(stone, i, texture) {
     }
     if (heat<.72) meadow(tri,stone,i,turf);
     if (heat>.25) basalt({tri,quad},stone,i);
+    speaker({tri,quad},stone,seam);
     const {at,project}=stoneFace(stone,i);
     engrave(quad,project,padGlyph(i-1),light,shadow,false,.68);
     engrave(quad,project,[IMAB[i]],0xff9bd3,shadow,false,.78);
@@ -209,14 +253,16 @@ function keyLight(stone,ink,base) {
     band(quad,face,rim,[ink,ink,white,white]);
     band(quad,rim,ring(1.012,-.126),[white,white,ink,ink]);
     band(quad,ring(1.012,-.126),ring(.98,-.166),[ink,ink,base,base]);
-    // A wide faceted lantern facing the pool. The bright border and core
-    // stay visible from below, even when motion is reduced.
-    const lip=ring(1.003,-.28), outer=ring(.93,-.415), lens=ring(.66,-.475);
+    // Leave the speaker exposed in the middle of the lantern. Its frame
+    // follows the stone's outline on the outside and the cone on the inside.
+    const lip=ring(1.003,-.28), outer=ring(.93,-.415);
+    const lens=stone.outline.map(([x,z])=>{
+      const k=.46*stone.radius/Math.hypot(x,z);
+      return [x*k,-.51,z*k];
+    });
     band(quad,ring(1.003,-.17),lip,[base,base,ink,ink]);
     band(quad,lip,outer,[ink,ink,white,white]);
-    band(quad,outer,lens,[white,white,ink,ink]);
-    for (let j=0;j<lens.length;j++)
-      tri([0,-.56,0],lens[(j+1)%lens.length],lens[j],[white,white,ink]);
+    band(quad,outer,lens,[ink,ink,base,base]);
   });
   const wave = model(({quad})=>{
     const crest = ring(.94,0);
@@ -244,7 +290,7 @@ function keyLight(stone,ink,base) {
     for (let j=0;j<rim.length;j++)
       tri([0,.013,0],rim[j],rim[(j+1)%rim.length],[white,ink,ink]);
   }),2);
-  return {lit,wave,rays,spill};
+  return {lit,wave,rays,spill,ink,cones:[]};
 }
 
 // One drift of sparks per hot stone, shared across the last turn.
@@ -277,7 +323,7 @@ export function obbyStones(texture) {
   const lamps = [[0xffe653,0x67aa33],[0x62ffef,0x148685],[0xffa2e7,0xa34e9c],[0xff9919,0xb5223c]];
   const slabs = [], keys = [];
   let bed, wall;
-  return (draw,run,tick,still,lights) => {
+  return (draw,run,tick,still,lights,speakers,pressure) => {
     const depth = .53*buttonDepth(run,tick);
     if (!run) return draw(ready,0,0,0);
     const demo = butterflyFrame(0,(tick-run.startedAt)/HZ,still);
@@ -301,7 +347,8 @@ export function obbyStones(texture) {
         continue;
       }
       const down = held.has(i+1), next = held.has(i) || (!i && !run.steps.length);
-      const key = (down || next) && (keys[i] ??= keyLight(stone,...lamps[heat>.55 ? 3 : i%3]));
+      const voice=speakers?.get(i+1);
+      const key = (down || next || voice) && (keys[i] ??= keyLight(stone,...lamps[heat>.55 ? 3 : i%3]));
       if (down) {
         draw(key.lit,x,y,z);
         const frame=butterflyFrame(i+1,(tick-held.get(i+1))/HZ,still);
@@ -321,6 +368,15 @@ export function obbyStones(texture) {
           const swivel = still ? 0 : .16*Math.sin((tick-held.get(i+1))/HZ*2.4);
           lights.push([key.rays,x,y,z,swivel]);
         }
+      }
+      if (!still && (down || voice)) {
+        const age=voice?.age ?? Math.max(0,tick-held.get(i+1))/HZ;
+        const heldLevel=down ? padVolume(run,i+1) : 0;
+        const level=voice?.level ?? heldLevel*.64*Math.exp(-age*5);
+        const excursion=Math.min(1,level+heldLevel*(.07+.05*Math.cos(age*28)));
+        const index=Math.round(excursion*10);
+        draw(key.cones[index] ??= diaphragm(stone,key.ink,index/10),x,y,z);
+        if (excursion>.08) pressure?.(x,y,z,radius,excursion);
       }
       if (!still && (down || next)) {
         const phase = Math.max(0,tick-(held.get(i+1) ?? held.get(i) ?? run.startedAt))/(HZ*1.24)%1;

@@ -117,6 +117,22 @@ function foothold(p, count, run, tick) {
   return overLedge(stoneBox(STONES[n-1],run,tick),p) ? n : 0;
 }
 
+// Distance along the ray from the moving centre to the actual edge. A
+// star's notch and its long point should be equally soft at their ends.
+export function padStrength(stone,centre,p) {
+  const x=p.x-centre.x, z=p.z-centre.z;
+  let [ax,az]=stone.outline.at(-1);
+  for (const [bx,bz] of stone.outline) {
+    const a=ax*z-az*x, b=x*bz-z*bx;
+    if (a>=-1e-8 && b>=-1e-8) {
+      const t=clamp((a+b)/(ax*bz-az*bx));
+      return Math.round(100-72*t*t*(3-2*t))/100;
+    }
+    ax=bx; az=bz;
+  }
+  return .28;
+}
+
 // Ten staggered rows on the pool bottom. Leave the mat and the approach
 // to the switch open. Teeth rise together while the first stone unfolds.
 export const POOL_SPIKES = Array.from({length:10},(_,row)=>{
@@ -173,14 +189,20 @@ export class Obby {
       this.until = tick+lifetime;
       if (prior?.n === n && !prior.air) continue;
       if (n === STONES.length) this.summitAt = tick;
-      this.steps.set(s,{n,landed:tick});
+      const stone=STONES[n-1];
+      this.steps.set(s,{n,landed:tick,strength:padStrength(stone,stoneAt(stone,this,tick),p)});
     }
   }
   snapshot(seats) {
     const steps = [];
     seats.forEach((s,i) => {
       const step = this.steps.get(s);
-      if (step) steps.push([i,step.n,step.air ? null : step.landed]);
+      if (!step) return;
+      const row=[i,step.n,step.air ? null : step.landed];
+      // Centre hits keep the original three-field row. Latch the pressure
+      // at touchdown so sliding across the stone never changes a note.
+      if (!step.air && step.strength<1) row.push(step.strength);
+      steps.push(row);
     });
     return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt};
   }
@@ -197,4 +219,13 @@ export function heldPads(run) {
   for (const [,n,at] of run.steps)
     if (at != null && at > (down.get(n) ?? -1)) down.set(n,at);
   return down;
+}
+
+// Share one sustained voice between feet. A second soft landing shouldn't
+// silence a louder key that's still held down.
+export function padVolume(run,n,landing) {
+  let level=0;
+  for (const [,step,at,strength=1] of run.steps)
+    if (step===n && at!=null && (landing==null || at===landing)) level=Math.max(level,strength);
+  return level;
 }

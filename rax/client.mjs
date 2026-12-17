@@ -124,7 +124,7 @@ import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
 import { BowlPlayback, visibleBall } from './raxball-playback.mjs';
-import { atObby, obbyWalls, OBBY_BUTTON, STONES, settledStones, stoneAt } from './obby.mjs';
+import { atObby, obbyWalls, OBBY_BUTTON, STONES, heldPads, padVolume, settledStones, stoneAt } from './obby.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
@@ -4085,15 +4085,16 @@ function connect(adopt = null) {
     }
     if (data.obby && snapshot && !replay && !deathShow) {
       const run = data.obby, last = snapshot.obby;
+      sfx.obbySpeakers.prepare();
       if (run.startedAt !== last?.startedAt) {
         if (data.tick-run.startedAt < HZ/2) sfx.obby('press', OBBY_BUTTON);
       } else {
         const n = settledStones(run,data.tick);
         if (n > settledStones(last,snapshot.tick)) sfx.obby('rise', stoneAt(STONES[n-1],run,data.tick), n);
-        for (const [who,step,at] of run.steps) {
+        for (const [step,at] of heldPads(run)) {
           if (!(at>snapshot.tick && data.tick-at<HZ/2)) continue;
-          const finish = who === seat && step === STONES.length;
-          sfx.obby(finish ? 'summit' : 'land', stoneAt(STONES[step-1],run,at), step);
+          const finish = step===STONES.length && run.steps.some(([who,n,t])=>who===seat && n===step && t===at);
+          sfx.obby(finish ? 'summit' : 'land', stoneAt(STONES[step-1],run,at), step,padVolume(run,step,at));
         }
       }
     }
@@ -9370,6 +9371,7 @@ function step(now, xr) {
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: (then || snapshot)?.obby,
+    padSpeakers: sfx.obbySpeakers.frame(!then && !deathShow && snapshot?.obby,tick),
     trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
     pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,
     trainingResult:(then || snapshot)?.trainingResults?.[seat],

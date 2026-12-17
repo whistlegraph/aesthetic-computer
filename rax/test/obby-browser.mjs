@@ -43,6 +43,14 @@ try {
       const obby = raxSfx.obby.bind(raxSfx);
       window.cues = [];
       raxSfx.obby = (...args) => { cues.push(args[0]); obby(...args); };
+      const speakers = raxSfx.obbySpeakers, strike = speakers.strike.bind(speakers);
+      window.syllables = [];
+      speakers.strike = (...args) => {
+        const ok = strike(...args);
+        const voice = speakers.voices.get(args[0]);
+        syllables.push([args[0],args[2],ok,voice?.gain.gain.value,voice?.pan.panningModel]);
+        return ok;
+      };
       const {SpatialTones} = await import('./sfx.mjs');
       const update = SpatialTones.prototype.update;
       SpatialTones.prototype.update = function(...args) {
@@ -122,6 +130,14 @@ try {
   await shot('countdown');
   await shot('rising',{...approach(4),y:2.75,yaw:yaw-19,pitch:0});
   await viewer.waitForFunction(t=>raxDebug().tick>=t && cues.includes('rise'),start+5*HZ,{timeout:16000});
+  for (const page of [actor,viewer]) {
+    await page.waitForFunction(()=>raxSfx.obbySpeakers.bank,null,{timeout:5000});
+    assert.ok(await page.evaluate(()=>{
+      const {levels,bank}=raxSfx.obbySpeakers;
+      return bank.numberOfChannels===1 && Math.abs(bank.duration-25)<.05 &&
+        Array.from({length:25},(_,i)=>Math.max(...levels.slice(i*60,i*60+60))).every(peak=>peak>.4);
+    }));
+  }
   await shot('spiral',{x:0,y:28,z:-32,yaw:0,pitch:-16});
   await shot('spikes',{x:0,y:1.65,z:1.8,yaw:24,pitch:-13});
   await shot('garden',{x:-3.1,y:6.2,z:2.1,yaw:-52,pitch:-37});
@@ -141,8 +157,20 @@ try {
     if (i===0) {
       await shot('glow',{x:-3.5,y:4.6,z:3.8,yaw:-50,pitch:-26});
       const partner = match.join();
-      place(stoneAt(STONES[1],match.obby,match.tick),partner);
+      const edge=stoneAt(STONES[1],match.obby,match.tick);
+      edge.x+=.9*STONES[1].outline[0][0];
+      edge.z+=.9*STONES[1].outline[0][1];
+      place(edge,partner);
       await actor.waitForFunction(()=>padVoices.has('pad:1') && padVoices.has('pad:2'));
+      for (const page of [actor,viewer]) {
+        await page.waitForFunction(()=>syllables.length>=2,null,{timeout:4000});
+        const [full,soft]=await page.evaluate(()=>syllables);
+        assert.deepEqual(full.slice(0,3),[1,1,true]);
+        assert.equal(full[4],'HRTF');
+        assert.equal(soft[0],2);
+        assert.ok(Math.abs(soft[1]-.30)<.025 && soft[2]);
+        assert.ok(Math.abs(soft[3]/full[3]-soft[1])<.001);
+      }
       await actor.evaluate(()=>window.firstTone = padVoices.get('pad:1').osc);
       if (capture) {
         place(stoneAt(STONES[3],match.obby,match.tick),partner);
@@ -158,6 +186,10 @@ try {
     await shot(i?'summit':'first');
   }
   assert.ok(!await viewer.evaluate(()=>cues.includes('summit')));
+  for (const page of [actor,viewer]) {
+    const keys=await page.evaluate(()=>syllables.map(v=>v[0]));
+    assert.deepEqual(keys,capture?[1,2,4,25]:[1,2,25]);
+  }
   assert.equal(match.obby.startedAt,start);
   // Miss the climb and fall between the pads onto a red point in the pool.
   const spike = POOL_SPIKES.find(p=>Math.hypot(p.x,p.z)>5 && p.z>4);
@@ -185,7 +217,7 @@ try {
   await actor.waitForFunction(timerVisible,false);
   await shot('reset');
   assert.deepEqual(errors,[]);
-  console.log('OBBY switch, shared ascent, sustained chord, summit and spike death passed in Chrome with',process.env.OBBY_INPUT || 'F');
+  console.log('OBBY switch, shared ascent, sampled syllables, edge and centre gains, sustained chord, summit and spike death passed in Chrome with',process.env.OBBY_INPUT || 'F');
 } finally {
   await browser?.close();
   await app.close();

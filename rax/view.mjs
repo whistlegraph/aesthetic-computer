@@ -4294,7 +4294,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
     reveal = null, deathRise = null, // ⏳ ({ left, of } in ms while a death is watched: the count to standing again)
-    blare = null, ears = null, // 🌊 (ears: this page's own headphones, each side's loudness and the bass: sfx.mjs phonesEars)
+    blare = null, ears = null, padSpeakers = null, // 🌊 (ears: this page's own headphones, each side's loudness and the bass: sfx.mjs phonesEars)
     // 🪽 (death-show.mjs: how far round the fallen body the world is in yet; whether it may stand again)
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
     replayHeld = false, replayWhole = false, decks = [], wristFrames = null, shareWrist = null, wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
@@ -5848,7 +5848,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           drawCovers(draw, soccer, raxball);
           drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches,
-            projector.card || backend==='canvas2d' ? obbyLights : null);
+            projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
+            !xr && obby ? (x,y,z,radius,level)=>{
+              // The pad and its woofer share the same moving acoustic origin.
+              // Project the face we can see. The normal lens pass leaves HUD
+              // ink and the centre of the drawing out of the pressure wave.
+              const at=projector.project(x,y+(eye.y<y ? -.59 : .04),z,.12);
+              if (!at || Math.abs(at.x)>1.45 || Math.abs(at.y)>1.45) return;
+              const reach=Math.min(1.12,1.13*radius/at.depth);
+              const push=1.5*level*Math.min(1,7/at.depth);
+              if (push>.04) warbleSeen.push([at.x,at.y,reach,push]);
+            } : null);
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
