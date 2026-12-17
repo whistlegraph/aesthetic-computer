@@ -69,7 +69,7 @@ import { AgentLane } from './agent-lane.mjs';
 import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { AskTapes, MAX_BYTES as ASK_AUDIO_MAX, audioKey, spacesStore, wavSeconds } from './ask-audio.mjs';
 import { ASKS } from './ask-word.mjs';
-import { possessionCaller, raxballVoice } from './raxball-voice.mjs';
+import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
 import { releaseSpeech } from './release-follow.mjs';
 import { voiceLine, voiceRequested, VOICED, releaseRecording } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
@@ -2242,7 +2242,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           map.onStroke = (...args) => sendStroke(opened, map, ...args);
         if (BARE_STAGE && PLAIN_ROOF) {
           opened.bowlBall = createBowlSoccer(opened.match);
-          opened.callPossession = possessionCaller(ballVoice, HZ);
+          opened.match.onPlayerBop = (attacker, target) =>
+            opened.match.stageScheme === 'practice' && opened.bowlBall.playerBop(attacker, target);
+          opened.callPlay = ballCommentary(ballVoice, HZ);
           opened.match.soccer = true;
           store.waveItems = [];
           opened.match.onWaveItems = items => {
@@ -3760,9 +3762,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (active) {
           const b = room.bowlBall.ball;
           const panels = room.bowlBall.panels;
-          room.callPossession(panels, room.members[panels.lastTouch]?.handle, tick);
+          room.callPlay(panels, room.members, tick);
           // Match the room ping clock, even when the film clock is slowed.
-          if (panels.possessionCall || (panels.cue && panels.cue !== 'kick')) panels.cueAt = Date.now();
+          if (panels.bopCall || panels.possessionCall || (panels.cue && panels.cue !== 'kick')) panels.cueAt = Date.now();
           // The scorer is a seat whose original visit still owns the touch.
           if ((panels.cue === 'net' || panels.cue === 'goal') && panels.winner != null)
             panels.winnerCall = ballVoice.winner(room.members[panels.winner]?.handle);

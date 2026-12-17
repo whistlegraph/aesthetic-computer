@@ -37,7 +37,7 @@ try {
       window.calls = [];
       const speech = raxSfx.speech.bind(raxSfx);
       raxSfx.speech = (...args) => {
-        if (args[2]?.spatial === false) {
+        if (Number.isFinite(args[2]?.when)) {
           const voice = speech(...args);
           if (!voice) return voice;
           const call = { when: args[2].when, duration: args[0].duration };

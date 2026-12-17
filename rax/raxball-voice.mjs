@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 
 const calls = new Map(Object.entries({
-  ready: 'Ready.', set: 'Set.', go: 'Go!', goal: 'Goal!', reset: 'Reset.',
+  ready: 'Ready.', set: 'Set.', go: 'Go!', goal: 'Goal!', reset: 'Reset.', bop: 'Bop!',
 }));
 
 async function renderSample(spoken) {
@@ -41,15 +41,23 @@ export function raxballVoice(render = renderSample) {
     if (bank.size > 64) bank.delete(bank.keys().next().value);
     return entry.clip;
   }
+  const valid = handle => typeof handle === 'string' && handle.length <= 16 && /^[a-z0-9]+([._][a-z0-9]+)*$/i.test(handle);
+  const say = handle => handle.replace(/[._]/g, ' ');
   function named(handle, prefix, ending) {
-    if (!handle || handle.length > 16 || !/^[a-z0-9]+([._][a-z0-9]+)*$/i.test(handle)) return;
+    if (!valid(handle)) return;
     const key = prefix + handle;
-    prepare(key, handle.replace(/[._]/g, ' ') + ending);
+    prepare(key, say(handle) + ending);
     return key;
   }
   return {
     winner: handle => named(handle, 'win-', ' wins.'),
     possession: handle => named(handle, 'has-', ' has the ball!'),
+    bop(attacker, target) {
+      if (!valid(attacker) || !valid(target)) return 'bop';
+      const key = 'bop-' + attacker + '-' + target;
+      prepare(key, say(attacker) + ' bopped ' + say(target) + '!');
+      return key;
+    },
     get(key) {
       return calls.has(key) ? prepare(key, calls.get(key)) : bank.get(key)?.clip;
     },
@@ -58,14 +66,21 @@ export function raxballVoice(render = renderSample) {
 
 // The scoring rule gives possession to the last touch. Let quick deflections
 // settle before spending a render, and never announce the same run twice.
-export function possessionCaller(voice, hz) {
-  let holder, due, next = 0;
-  return (panels, handle, tick) => {
+export function ballCommentary(voice, hz) {
+  let holder, due, next = 0, nextBop = 0;
+  return (panels, members, tick) => {
     if (panels.phase !== 'play') {
       holder = due = undefined;
-      next = 0;
+      next = nextBop = 0;
       return;
     }
+    if (panels.bop && tick >= nextBop) {
+      const { attacker, target } = panels.bop;
+      panels.bopCall = voice.bop(members[attacker]?.handle, members[target]?.handle);
+      nextBop = tick + 3 * hz;
+      next = Math.max(next, nextBop);
+    }
+    const handle = members[panels.lastTouch]?.handle;
     if (panels.lastTouch == null || !handle) {
       holder = due = undefined;
       return;

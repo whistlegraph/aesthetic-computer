@@ -269,9 +269,10 @@ export class Match {
     for (const o of this.seats) {
       if (!o || o === s || this.tick < (o.bopRest || 0) || !lands(a, o.player)) continue;
       const q = o.player;
-      // Outside the arena the head stays put. Hold jump for a higher
-      // arc that clears its rest, then aim the next landing as usual.
-      a.vy = !this.arena && (input.buttons & 1) ? BOP.multiBounce : BOP.bounce;
+      // A live Raxball hit always clears the other player's recovery time.
+      // In free play the same longer arc still requires holding jump.
+      const rally = this.onPlayerBop?.(s, o);
+      a.vy = !this.arena && (rally || (input.buttons & 1)) ? BOP.multiBounce : BOP.bounce;
       a.onGround = false;
       this.chain(s);
       o.bopRest = this.tick + BOP.rest;

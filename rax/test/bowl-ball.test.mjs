@@ -340,3 +340,37 @@ test('both hemispheres and every equatorial strip carry the painting', async () 
     for (let j=1;j<7;j++) assert.ok(skin[o+j]>=-64 && skin[o+j]<=-63);
   }
 });
+
+test('Raxball rebounds without held jump and counts landings, not triangular combo points', async () => {
+  const { Match } = await import('../match.mjs');
+  const match = new Match();
+  match.join();
+  match.join();
+  for (let i=0; i<3*HZ; i++) match.step();
+  const game = createBowlSoccer({seats:match.seats, now:()=>dry, ballBodies:()=>[]});
+  match.onPlayerBop = game.playerBop;
+  const [s, target] = match.seats;
+  assert.equal(game.playerBop(s,target),false);
+  assert.ok(game.open({alive:true,x:SERVE.x,z:SERVE.z,y:3.03}));
+  for (let i=0; i<6*HZ; i++) game.step();
+  assert.equal(game.panels.phase,'play');
+  Object.assign(s.player, {x:target.player.x,z:target.player.z,y:target.player.y+1.9,vy:-3,onGround:false});
+  let contacts = 0;
+  for (let i=0; i<3*HZ && contacts<3; i++) {
+    for (const seat of [0,1]) match.input(seat,[{seq:match.seats[seat].ack+1,buttons:0,fwd:0,right:0,yaw:0,pitch:0}]);
+    match.step();
+    const changed = game.step();
+    if (game.panels.bop) {
+      assert.ok(changed);
+      assert.deepEqual(game.panels.bop,{attacker:0,target:1});
+      assert.deepEqual(game.panels.bops,[[0,++contacts]]);
+    }
+  }
+  assert.deepEqual([contacts,s.combo,s.pending],[3,3,6]);
+  game.step();
+  assert.equal(game.panels.bop,undefined);
+  assert.equal(game.panels.scores,undefined);
+  match.leave(0);
+  match.join();
+  assert.equal(game.panels.bops,undefined);
+});

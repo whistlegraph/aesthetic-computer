@@ -21,17 +21,18 @@ export function schemeHeadline(run, result, heldGun) {
   return {phase,action:(needsGun?'Pick up':verb)+' '+object,color,icon};
 }
 
-export function ballObjective(panel,members,seat,tick) {
+export function ballObjective(panel,members,seat,tick,combos=[]) {
   const {winner,phase,lastTouch,startedAt,endedAt,scores}=panel;
   const ready=phase==='ready', done=['drop','close','scored'].includes(phase);
-  const totals=new Map(scores);
+  const totals=new Map(scores), hits=new Map(panel.bops);
   const leaders=members.filter(m=>m.seat>=0).map(m=>({
     seat:m.seat, name:m.handle ? '@'+m.handle : 'P'+(m.seat+1),
     own:m.seat===seat, goals:totals.get(m.seat) || 0,
-  })).sort((a,b)=>b.goals-a.goals || a.seat-b.seat);
+    bops:hits.get(m.seat) || 0, chain:phase==='play' ? combos[m.seat]?.[0] || 0 : 0,
+  })).sort((a,b)=>b.goals-a.goals || b.bops-a.bops || a.seat-b.seat);
   leaders.forEach((p,i)=>{
     const prior=leaders[i-1];
-    p.rank=prior?.goals===p.goals ? prior.rank : i+1;
+    p.rank=prior?.goals===p.goals && prior.bops===p.bops ? prior.rank : i+1;
   });
   const who=id=>id===seat ? 'You' : leaders.find(p=>p.seat===id)?.name || 'P'+(id+1);
   const action=done ? (winner==null ? 'No goal' : who(winner)+' scored!') :
@@ -43,7 +44,7 @@ export function ballObjective(panel,members,seat,tick) {
 
 // One reading order, with a different material and ink for each activity.
 const themes = {
-  'RAX BALL': {paper:'parchment', icon:'soccer', title:0x392033, score:0x8e2943, time:0x245454, ink:0x392a28, shade:0xe3b677},
+  'RAX BALL': {paper:'scoreboard', icon:'soccer', title:0xfff4d4, score:0xffce64, time:0x69f3df, ink:0xe6f0ff, shade:0x101329},
   TRAIN: {paper:'notebook', icon:'drone', title:0x162f70, score:0xb72f54, time:0x1d5681, ink:0x153761, shade:0xb8d4e6},
   WAVE: {paper:'marquee', icon:'head', title:0xffcd46, score:0xff85be, time:0x82edff, ink:0x8bfff6, shade:0x602481},
 };
@@ -65,22 +66,37 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   const score = span(progress, pulse ? 0x00785a : theme.score);
   const header = [span(name+' ',theme.title), score];
   if (elapsedTicks != null) header.push(span('  '+timer,theme.time));
-  const label = span(action,result ? (won ? 0x006642 : 0x912142) : theme.ink);
-  const note = credit && span(credit,0x68452e);
+  const board = theme.paper==='scoreboard';
+  const label = span(action,!result ? theme.ink : board ? (won ? theme.time : 0xff93ae) : (won ? 0x006642 : 0x912142));
+  const note = credit && span(credit,board ? 0xadbfdb : 0x68452e);
   // Keep the top places and the local player's actual rank on short screens.
   const standings=(limit,room,bare=false)=>{
     const visible=leaders.slice(0,Math.min(4,Math.max(0,limit)));
     const mine=leaders.find(p=>p.own);
     if(visible.length>1 && mine && !visible.includes(mine)) visible[visible.length-1]=mine;
+    if (!visible.length) return [];
+    const measure = t=>lineWidth([{text:t}],regular);
+    const column = fn=>Math.max(...visible.map(p=>measure(fn(p))));
+    const rankWidth=column(p=>p.rank+'. ');
+    const chain=p=>p.chain>1 ? ' x'+p.chain : '';
+    const compact=room/unit < rankWidth+column(p=>p.goals+' goals')+column(p=>p.bops+' bops'+chain(p))+40;
+    const goals=p=>p.goals+(compact?'G':p.goals===1?' goal':' goals');
+    const hits=p=>p.bops+(compact?'B':p.bops===1?' bop':' bops')+chain(p);
+    const nameRoom=Math.floor(room/unit)-rankWidth-column(goals)-column(hits)-8;
+    if (nameRoom<5) return [];
+    const goalX=rankWidth+Math.min(nameRoom,column(p=>p.name))+4;
+    const bopX=goalX+column(goals)+4;
     return visible.map(p=>{
       const rank=span(p.rank+'. ',bare?THEME.number:theme.score);
-      const player=span(p.name,bare?(p.own?THEME.string:THEME.head):(p.own?0x006642:theme.ink));
-      const goals=span('  '+p.goals+(p.goals===1?' goal':' goals'),bare?THEME.number:theme.time);
-      const line=()=>row([rank,player,goals],unit);
-      if (line().width>room) goals.text='  '+p.goals;
-      while (player.text && line().width>room) player.text=player.text.slice(0,-1);
-      return line();
-    }).filter(r=>r.width<=room);
+      let name=p.name;
+      while (name && measure(name)>nameRoom) name=name.slice(0,-1);
+      const player=span(name,bare?(p.own?THEME.string:THEME.head):(p.own?theme.score:theme.ink));
+      const line=row([rank,{...player,x:rankWidth},
+        {...span(goals(p),bare?THEME.number:theme.time),x:goalX},
+        {...span(hits(p),p.chain>1?0xffed79:0xff9ac6),x:bopX}],unit);
+      line.own=p.own;
+      return line;
+    });
   };
   const headingWidth = lineWidth(header,regular), actionWidth = lineWidth([label],regular);
   const creditWidth = note ? lineWidth([note],regular) : 0;
@@ -113,11 +129,13 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   // Put the leader and goal count beside the clock instead of losing the board.
   if (leaders.length && height<30*unit) {
     const first=leaders[0];
-    const leader=span('  1. '+(first.own?'You':first.name)+' '+first.goals,THEME.number);
+    const tally=first.goals+'G '+first.bops+'B';
+    const leader=span('  1. '+(first.own?'You':first.name)+' '+tally,THEME.number);
     const compact=[span('BALL',THEME.head)];
     if (!digit && elapsedTicks!=null) compact.push(span(' '+timer,THEME.dim));
     compact.push(leader);
-    if(row(compact,unit).width>room) leader.text='  1. P'+(first.seat+1)+' '+first.goals;
+    if(row(compact,unit).width>room && compact.length===3) compact.splice(1,1);
+    if(row(compact,unit).width>room) leader.text=' P'+(first.seat+1)+' '+tally;
     if(row(compact,unit).width<=room) bareTitle=compact;
   }
   const fit = (s,color) => {
@@ -210,6 +228,7 @@ const regular = {height:HEIGHT,letters:Object.fromEntries(Object.entries(glyphs)
 function lineWidth(spans,{letters}) {
   let width=0;
   for (const span of spans) {
+    if (span.x != null) width=span.x;
     for (const ch of span.text) width+=(letters[ch] || letters['?']).advance;
   }
   return width+1; // The shadow extends a pixel beyond the ink.
@@ -222,6 +241,7 @@ export function drawSchemeLine(rect,line,left,top,shadow,shift=line.unit) {
     rect(pen+x*u,top-(y+1)*u,0,w*u,u,color);
   };
   for (const span of line.spans) {
+    if (span.x != null) pen=left+span.x*u;
     for (const ch of span.text) {
       const glyph=letters[ch] || letters['?'];
       for (const [x,y,w] of glyph.strokes) stroke(x,y,w,span.color);

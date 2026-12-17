@@ -7,7 +7,7 @@ import { HZ, SCHEME_LEAD } from '../world.mjs';
 
 const ball = {name:'RAX BALL', progress:'0/1', action:'Kick it back in first', credit:'#ugv @jeffrey'};
 const activities = [
-  [ball,'parchment'],
+  [ball,'scoreboard'],
   [{name:'TRAIN',progress:'3/12',action:'Meet Sprout'}, 'notebook'],
   [{name:'WAVE',progress:'3',action:'8 left',count:0}, 'marquee'],
 ];
@@ -101,4 +101,21 @@ test('short splits keep the bare countdown and score, and a win replaces the sea
   const inks=new Set();
   drawSchemeCard((x,y,z,w,h,ink)=>inks.add(ink),win,0,0);
   assert.ok(inks.has(0xffe066));
+});
+
+test('bops break goal ties, the live chain stays beside its count and score columns line up',()=>{
+  const members=[{seat:0,handle:'jeffrey'},{seat:1,handle:'nofo'},{seat:2,handle:'abcdefghijklmno'}];
+  const panel={phase:'play',startedAt:0,scores:[[0,1],[1,1]],bops:[[0,11],[1,12],[2,32]]};
+  const score=ballObjective(panel,members,0,5*HZ,[0,[3,6],0]);
+  assert.deepEqual(score.leaders.map(p=>p.seat),[1,0,2]);
+  for (const [width,height] of [[240,110],[160,40],[116,40]]) {
+    const card=schemeDisplay({...score,width,height,unit:1});
+    const [first,second]=card.rows;
+    assert.ok(card.width<=width && card.height<=height);
+    assert.equal(first.spans[2].x,second.spans[2].x);
+    assert.equal(first.spans[3].x,second.spans[3].x);
+    assert.match(first.spans[3].text,/^12( bops|B) x3$/);
+    assert.match(second.spans[3].text,/^11( bops|B)$/);
+    assert.ok(second.own);
+  }
 });

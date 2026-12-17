@@ -155,7 +155,7 @@ On a controller, it shows **RT** or the equivalent button (**C** on an M30).
 
 Press the indicated button to serve. The hint disappears when the countdown starts or you leave the stone.
 Run into the ball to kick it. The first player to kick it back through the hatch wins.
-RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. In RAX BALL, kick the ball back into the same stone. The last player to kick it scores. The corner shows the clock, last kick and standings. Goals carry across serves until you leave. Return to the stone to see the standings and serve again.
+RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. In RAX BALL, kick the ball back into the same stone. The last player to kick it scores. The corner shows the clock, last kick and standings. Land on another player to bop them. During play you bounce high enough to chain bops automatically. Steer away to land. The scoreboard counts each hit once and shows the current chain beside it. Bops break ties on goals. Both totals carry across serves until you leave. Return to the stone to see the standings and serve again.
 
 In modes with skateboards, walk onto a board to ride it.
 
@@ -523,7 +523,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 - A jump is a press. A held button MUST NOT jump again when the body lands.
 - After a jump off the home roof, steer into the building wall to catch it. Keep pressing inward to climb and pull over the rim. Add sideways movement to traverse. Release or steer away to drop.
 - A held jump counts in the air, where it climbs a ledge, and on a bike.
-- Outside the Botbop arena, hold jump as you land on a head to bounce high enough to bop it again. Release for a normal bounce or steer away to land and bank the combo.
+- Outside the Botbop arena and active RAX BALL play, hold jump as you land on a head to bounce high enough to bop it again. Release for a normal bounce or steer away to land and bank the combo.
 - NOTE: the height of one jump is 10² / (2 x 28) = 1.79 m. This value is calculated, not measured.
 
 ### 8.5 Lens and trigger

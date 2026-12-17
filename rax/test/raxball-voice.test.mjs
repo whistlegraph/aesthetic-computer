@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { SERVE } from '../bowl-soccer.mjs';
 import { ballBuffer, ballCalls, ballHarmony } from '../ball-calls.mjs';
-import { possessionCaller, raxballVoice } from '../raxball-voice.mjs';
+import { ballCommentary, raxballVoice } from '../raxball-voice.mjs';
 
 test('only fixed calls and verified players render, once across concurrent listeners', async () => {
   const texts = [];
@@ -22,8 +23,11 @@ function match({ latency = 0, clips = {} } = {}) {
   const sfx = { audio: {currentTime:0}, ready: true, limiter: {}, masterVolume: {gain: {value: 1}},
     clock: () => 100000 + sfx.audio.currentTime * 1000,
     speakerTime: () => sfx.audio.currentTime - latency,
-    speech({key, duration}, at, {spatial, when}) {
-      assert.equal(spatial, false);
+    speech({key, duration}, at, {spatial, when, volume, refDistance}) {
+      assert.equal(spatial, true);
+      assert.equal(at, SERVE);
+      assert.equal(refDistance, 6);
+      assert.ok(volume > 0 && volume < .4);
       assert.ok(when >= sfx.audio.currentTime);
       const slot = {key, when, end:when + duration};
       assert.ok(slots.every(s => s.end <= when));
@@ -99,7 +103,7 @@ test('the bright arpeggio follows the words and keeps their last 50 milliseconds
   const rate = 24000;
   const original = Float32Array.from({length:rate}, (_,i) => .25 * Math.sin(2*Math.PI*117*i/rate));
   const pitches = [220,277.18,329.63,440,369.99];
-  for (const [key, expected] of Object.entries({ready:[0], set:[1], go:[2], goal:[3], 'win-nofo':[2,3], 'has-nofo':[2,4,1,2], reset:[0]})) {
+  for (const [key, expected] of Object.entries({'bop-nofo-jeffrey':[1,2,3], ready:[0], set:[1], go:[2], goal:[3], 'win-nofo':[2,3], 'has-nofo':[2,4,1,2], reset:[0]})) {
     const samples = original.slice();
     ballHarmony(key, samples, expected.map((_,i) => i/expected.length), rate);
     expected.forEach((note, i) => {
@@ -190,10 +194,10 @@ test('a late winner cannot stall reset or start after a new serve', () => {
 test('one cached call per holder, ignoring deflections, repeat kicks, guests and rapid changes', async () => {
   const lines = [];
   const bank = raxballVoice(async text => { lines.push(text); return { mp3:text }; });
-  const call = possessionCaller(bank, 60);
+  const call = ballCommentary(bank, 60);
   function touch(tick, handle, seat = 0, kick = false) {
     const panels = { phase:'play', lastTouch:seat, cue:kick ? 'kick' : null };
-    call(panels, handle, tick);
+    call(panels, {[seat]:{handle}}, tick);
     return panels.possessionCall;
   }
   assert.equal(bank.possession('some sentence'), undefined);
@@ -226,4 +230,30 @@ test('commentary waits its turn, expires on a pass, and never queues behind a go
   send({phase:'drop',cue:'net',winnerCall:'win-nofo'}, 24200);
   send({phase:'scored',cue:'goal',winnerCall:'win-nofo'}, 24820);
   assert.deepEqual(heard(), ['has-nofo','goal','win-nofo']);
+});
+
+test('one sung bop per burst, cached by both handles, with no stale calls after a goal', async () => {
+  const lines = [];
+  const voice = raxballVoice(async text => { lines.push(text); return {mp3:text}; });
+  const call = ballCommentary(voice,60);
+  const members = [{handle:'nofo'},{handle:'jeffrey'}];
+  const {send, heard} = match();
+  const hit = tick => {
+    const p = {phase:'play',bop:{attacker:1,target:0},lastTouch:1};
+    call(p,members,tick);
+    send(p,tick*1000/60);
+    return p.bopCall;
+  };
+  assert.equal(voice.get('bop-jeffrey-nofo'),undefined);
+  assert.equal(hit(0),'bop-jeffrey-nofo');
+  assert.equal(hit(52),undefined);
+  assert.equal(hit(104),undefined);
+  assert.equal(hit(180),'bop-jeffrey-nofo');
+  assert.equal((await voice.get('bop-jeffrey-nofo')).mp3,'jeffrey bopped nofo!');
+  assert.deepEqual(lines,['jeffrey bopped nofo!']);
+  assert.equal(voice.bop('nofo',null),'bop');
+  assert.equal(voice.bop('a/b','jeffrey'),'bop');
+  send({phase:'play',bopCall:'bop',cueAt:100000},4100);
+  send({phase:'drop',cue:'net'},4300);
+  assert.deepEqual(heard(),['bop-jeffrey-nofo','bop-jeffrey-nofo','goal']);
 });

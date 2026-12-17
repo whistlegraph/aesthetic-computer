@@ -10181,8 +10181,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const soccer=balls[0]?.panels;
     let objective;
-    if (!offline && (soccer?.scheme==='soccer' || (serveOffer && soccer?.scores?.length))) {
-      objective=ballObjective(soccer,members,seat,trainingTick);
+    if (!offline && (soccer?.scheme==='soccer' || (serveOffer && (soccer?.scores?.length || soccer?.bops?.length)))) {
+      objective=ballObjective(soccer,members,seat,trainingTick,combos);
     } else if (activeDrill || (result && now-drillResultAt<6000)) {
       const run=activeDrill?training:trainingResult;
       const heldGun=items?.some(it=>it.holder===training?.seat && it.kind==='shoot');
@@ -10197,7 +10197,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const nextScheme = objective && (objective.name + ':' + (objective.name==='RAX BALL' ? soccer.startedAt : activeDrill ? training.startedAt : ''));
     if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
     if (objective && !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial) {
-      const u=hud.unit, x=promptX, y=promptY+((cornerRows+buildLines.length)*10+3)*u;
+      const u=hud.unit, gap=objective.name==='RAX BALL' ? 6 : 0;
+      const x=promptX+gap*u, y=promptY+((cornerRows+buildLines.length)*10+3+gap)*u;
       // Keep the centre open and leave room for the right-hand performance chart.
       const height=Math.max(20*u,Math.floor(Math.min(H*.32,H/2-y-8*u)));
       const right=Math.min(W-hud.safeX,...hudPack.taken
@@ -10224,7 +10225,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       const {card,mesh}=schemeInk;
       hudOverlay('scheme',mesh,W,H,!card.frame,card.frame ? undefined : {spacing:0});
-      cornerRows+=Math.ceil((card.height+3*u)/(10*u));
+      cornerRows+=Math.ceil((card.height+(3+gap)*u)/(10*u));
     }
     if (gauge && Number.isFinite(gauge.rpm) && !bare) {
       const { unit } = hud;

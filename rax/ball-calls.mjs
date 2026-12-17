@@ -1,10 +1,12 @@
+import { SERVE } from './bowl-soccer.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceBuffer } from './release-voice.mjs';
 import { HZ, SCHEME_LEAD } from './world.mjs';
 
 // A rising A major arpeggio, with a little skip on “has the ball”.
 const notes = { ready: [57], set: [61], go: [64], goal: [69], reset: [57] };
-const melodyFor = key => notes[key] || (key.startsWith('has-') ? [64, 66, 61, 64] : [64, 69]);
+const melodyFor = key => notes[key] || (key.startsWith('bop') ? [61, 64, 69] :
+  key.startsWith('has-') ? [64, 66, 61, 64] : [64, 69]);
 
 // Keep the quieter local harmony for browsers without the WASM singer.
 export function ballHarmony(key, pcm, starts, rate) {
@@ -20,11 +22,31 @@ export function ballHarmony(key, pcm, starts, rate) {
   });
 }
 
-export function ballBuffer(key, data, signal, onDecoded) {
-  return voiceBuffer(data, signal, {
+export async function ballBuffer(key, data, signal, onDecoded) {
+  const audio = await voiceBuffer(data, signal, {
     melody: melodyFor(key), onDecoded,
     fallback: (pcm, starts, rate) => ballHarmony(key, pcm, starts, rate),
   });
+  // Echo short calls with a tiny three-note pluck inside the take. No
+  // separate timers or extra voices to drift across a delayed serve.
+  if (data.starts.length === 1) {
+    const pcm = audio.getChannelData(0), rate = audio.sampleRate;
+    const start = Math.round((data.starts[0] + .025) * rate);
+    const step = Math.min(Math.round(.085 * rate), Math.floor((pcm.length - start - .05 * rate) / 3));
+    const root = melodyFor(key)[0];
+    const arp = [57,61,64,69,73,76].filter(note => note >= root).slice(0,3);
+    if (step > .035 * rate) {
+      for (const [i, note] of arp.entries()) {
+        const hz = 440 * 2 ** ((note - 69) / 12);
+        for (let j = 0; j < step; j++) {
+          const t = j / step;
+          pcm[start + i * step + j] += .018 * Math.sin(2 * Math.PI * hz * j / rate) *
+            Math.min(1, 14 * t) * (1 - t) ** 2;
+        }
+      }
+    }
+  }
+  return audio;
 }
 
 const clips = new Map();
@@ -101,9 +123,10 @@ export function ballCalls(sfx, prepare = load, available = () => true) {
         continue;
       }
       // Give a new name a short chance to sing, then use the full take.
-      const buffer = clip.buffer || (now - at >= (notes[key] ? -150 : 250) && clip.decoded);
+      const wait = notes[key] ? -150 : key.startsWith('bop') ? life - 300 : 250;
+      const buffer = clip.buffer || (now - at >= wait && clip.decoded);
       if (!buffer || when > current + 3.1) break;
-      const voice = sfx.speech(buffer, null, { spatial: false, when });
+      const voice = sfx.speech(buffer, SERVE, { spatial: true, volume: .38, refDistance: 6, when });
       if (!voice) break;
       pending.delete(key);
       booked.set(key, { voice, start: when, end: when + buffer.duration });
@@ -154,6 +177,10 @@ export function ballCalls(sfx, prepare = load, available = () => true) {
       // A slow first-time render must not read out the previous result.
       pending.clear();
       add('reset', now, 1400);
+    } else if (panels.phase === 'play' && panels.bopCall) {
+      if (comment) cancel(comment.key);
+      comment = null;
+      add(panels.bopCall, event, 2200);
     } else if (panels.phase === 'play' && panels.possessionCall && panels.lastTouch != null) {
       comment = { key: panels.possessionCall, seat: panels.lastTouch };
       add(comment.key, event, 3000);

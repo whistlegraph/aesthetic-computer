@@ -53,21 +53,32 @@ export function createBowlSoccer(match) {
   let phase = 'ready', age = 0, opening = 0, cue, entry, cleared = false;
   let startedAt = 0;
   // A visit survives respawns. A replacement in the same seat starts fresh.
-  const goals = new WeakMap();
+  const goals = new WeakMap(), bops = new WeakMap();
+  let pendingBop, bop;
   let lastTouch = null, kicker, winner = null;
   const touch = () => match.seats && match.seats[lastTouch] !== kicker ? null : lastTouch;
   const change = next => { phase = next; age = 0; };
   return {
     ball,
     get kicked() { return cue === 'kick'; },
+    playerBop(attacker, target) {
+      if (phase !== 'play') return false;
+      bops.set(attacker, (bops.get(attacker) || 0) + 1);
+      // Count simultaneous hits, but give the announcer only one line.
+      pendingBop ??= { attacker, target };
+      return true;
+    },
     get panels() {
-      const scores = [];
+      const scores = [], hits = [];
       match.seats?.forEach((visit,seat) => {
         if (goals.has(visit)) scores.push([seat,goals.get(visit)]);
+        if (bops.has(visit)) hits.push([seat,bops.get(visit)]);
       });
       const current=touch();
       return { phase, serve:opening, goal:opening,
         ...(scores.length && {scores}),
+        ...(hits.length && {bops:hits}),
+        ...(bop && {bop}),
         ...(phase !== 'ready' && {scheme:'soccer', lastTouch:current,
           winner:current===winner ? winner : null, startedAt, painting:ballGallery[painting],
           ...(entry && {endedAt:entry.tick})}),
@@ -81,7 +92,13 @@ export function createBowlSoccer(match) {
       return true;
     },
     step() {
-      cue = null;
+      cue = bop = null;
+      if (pendingBop) {
+        const attacker = match.seats.indexOf(pendingBop.attacker);
+        const target = match.seats.indexOf(pendingBop.target);
+        if (attacker >= 0 && target >= 0) bop = {attacker, target};
+        pendingBop = null;
+      }
       if (phase === 'ready') return false;
       age++;
       if (phase === 'countdown') {
@@ -120,7 +137,7 @@ export function createBowlSoccer(match) {
           change('drop');
           cue = 'net';
         }
-        return moving || phase === 'drop';
+        return moving || !!bop || phase === 'drop';
       } else if (phase === 'drop') {
         const t = age / ticks(.32);
         // Sink in front of the stone before sliding through it.

@@ -403,6 +403,7 @@ try {
   const serve = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
     const { ballCalls } = await import('/ball-calls.mjs');
+    const { SERVE } = await import('/bowl-soccer.mjs');
     const rate = 48000, audio = new OfflineAudioContext(2, 4 * rate, rate);
     window.AudioContext = function () { return audio; };
     const sfx = new Sfx();
@@ -412,17 +413,35 @@ try {
     await sfx.protected;
     sfx.frame();
     const buffer = audio.createBuffer(1, rate / 2, rate);
-    buffer.getChannelData(0).fill(.05);
+    const samples = buffer.getChannelData(0);
+    for (let i=0; i<samples.length; i++) samples[i] = .05 * Math.sin(2*Math.PI*1200*i/rate);
+    audio.listener.positionX.value = SERVE.x;
+    audio.listener.positionY.value = SERVE.y;
+    audio.listener.positionZ.value = SERVE.z + 3;
     ballCalls(sfx, () => ({buffer}))({phase:'countdown',cue:'open',startedAt:100}, 0, 112);
+    // Walk across the opening, then back away during Set.
+    const L = audio.listener;
+    L.positionX.setValueAtTime(SERVE.x + 3, .15);
+    L.positionX.setValueAtTime(SERVE.x - 3, .30);
+    L.positionX.setValueAtTime(SERVE.x, .55);
+    L.positionZ.setValueAtTime(SERVE.z + 24, 1);
+    L.positionZ.setValueAtTime(SERVE.z + 3, 2);
     sfx.masterVolume.gain.setValueAtTime(0, 3.2);
     const rendered = await audio.startRendering();
     return [0,1].map(channel => {
       const pcm = rendered.getChannelData(channel);
-      return [.1, .48, .65, 1.28, 1.32, 1.78, 1.82, 2.78, 2.82, 3.18, 3.25].map(t => pcm[Math.round(t*rate)] > .01);
+      return [.1, .22, .42, .65, 1.28, 1.34, 1.78, 1.84, 2.78, 2.84, 3.18, 3.25].map(t => {
+        const i = Math.round(t * rate);
+        return Math.sqrt(pcm.subarray(i, i+480).reduce((n,x)=>n+x*x,0)/480);
+      });
     });
   });
-  for (const channel of serve)
-    assert.deepEqual(channel, [true,true,false,false,true,true,false,false,true,true,false]);
+  console.log('cave speaker', serve);
+  assert.ok(serve[0][1] > serve[1][1] && serve[0][2] < serve[1][2]);
+  for (const channel of serve) {
+    assert.ok(channel[0] > 3 * channel[5] && channel[0] < .04);
+    assert.deepEqual(channel.map(v=>v>.001), [true,true,true,false,false,true,true,false,false,true,true,false]);
+  }
   // The title camera can move across the room while an update is playing.
   // Sample both sides of that jump through the actual protected stereo mix.
   for (const fallback of [false, true]) {
