@@ -12291,14 +12291,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawObjectLabels?.(blocked);
       drawWorldNames?.(blocked);
     }
-    if (titleMode && pairAt && !bare && !titleSign) {
+    if (titleMode === 'scan' && pairAt && !bare) {
       const {rect:box} = pairAt;
-      const scan = titleMode === 'scan';
-      const scale = scan ? Math.max(1,Math.floor(Math.min(H/128,W/180))) : hud.unit;
+      const scale = Math.max(1,Math.floor(Math.min(H/128,W/180)));
       const x = Math.round(box.x+box.w/2-W/2);
       const y = Math.round(H/2-box.y-box.h-5*hud.unit);
-      const spans = hintSpans(scan ? '[B] back' : titleMode === 'watch' ? '[A] log in' : '[B] watch', 0xfff6df);
-      if (!scan && !reducedMotion?.matches && now % 1200 < 360) spans[0].lit = true;
+      const spans = hintSpans('[B] back', 0xfff6df);
       const key = [JSON.stringify(spans),x,y,scale].join('/');
       if (guestTitleMesh?.key!==key) guestTitleMesh = {key, mesh:model(({rect,small,text})=>{
         drawSpans({rect:flip(rect),text,small},spans,x,y-3*scale,scale,{tiny:true,shadow:INK});

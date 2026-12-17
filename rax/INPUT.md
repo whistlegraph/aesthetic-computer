@@ -19,11 +19,11 @@ An action MUST use the same equipment checks and produce the same result across 
 
 ### Golden eye title and pairing
 
-The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under RAX to sign in. A leaves the title in place. Enter enlarges the code. B or Backspace returns to the title, then to watching. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
+The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under RAX to sign in. A and B leave the title in place. Enter enlarges the code. B or Backspace closes the enlarged code. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
 ### Gold eye spectator controls
 
-In Origin, a guest with a gold eye can watch the bowl without a seat. On the controller title, press B or Backspace to watch.
+In Origin, a guest with a gold eye can watch the bowl without a seat. The view controls below apply outside TV mode.
 
 | Action | Keyboard and mouse | Standard controller | Touch |
 | --- | --- | --- | --- |
@@ -248,7 +248,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | --- | --- |
 | Bowl radio and Bell Garden | On foot, aim at the stone and tap RB or press F to enter. The radio has the Aesel board. B or RB leaves. |
 | RAX BALL | At the R stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
-| Golden eye at the bowl | B returns to the title or hides it to watch. A enlarges the login code only while watching. Tap Y to cycle views of live players, like V on keys. |
+| Golden eye at the bowl | The TV title stays open. B closes the enlarged code. |
 | Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Hold Y and push the left stick up or down to zoom the drone lens. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Duck on the crown to hang underneath again. |

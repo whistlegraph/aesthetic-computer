@@ -68,9 +68,8 @@ try {
   assert.equal(title.tvMode,true);
   assert.equal(title.code.parent,'guest-title');
   assert.ok(Math.abs(title.code.x+title.code.w/2-title.grid.width/2)<=1);
-  // Watching moves the sign-in code back under the TV strip.
   await artwork.locator('#game').press('Backspace');
-  await artwork.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='guest-view'));
+  await artwork.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const layout = await artwork.evaluate(() => {
     const {grid, hudRegions} = document.querySelector('#game').raxStats;
     const pair = hudRegions.find(r => r.id === 'pair');
@@ -80,8 +79,9 @@ try {
   const safeRight = 4 + Math.max(4, Math.ceil(Math.min(layout.grid.width,layout.grid.height)*.025));
   await artwork.waitForFunction(()=>getComputedStyle(document.documentElement,'::after').opacity==='0' ||
     !document.documentElement.classList.contains('rax-boot'));
-  assert.ok(layout.pair.y >= layout.strip.y + layout.strip.h && layout.pair.y < layout.grid.height / 4);
-  assert.equal(layout.grid.width - layout.pair.x - layout.pair.w, safeRight);
+  assert.equal(layout.pair.parent, 'guest-title');
+  assert.ok(Math.abs(layout.pair.x+layout.pair.w/2-layout.grid.width/2)<=1);
+  assert.ok(layout.pair.y >= layout.strip.y + layout.strip.h);
   assert.ok(Math.abs(layout.grid.width - layout.strip.x - layout.strip.w - safeRight) <= 3, JSON.stringify(layout));
   const game = await artwork.locator('#game').boundingBox();
   if (process.env.RAX_FF1_HUD_CAPTURE) await page.screenshot({path: process.env.RAX_FF1_HUD_CAPTURE, clip: game});
@@ -100,17 +100,6 @@ try {
     for (let x = scale / 2; x < strip.width - scale; x += scale)
       if (matches(x, y, 255) && matches(x + scale, y + scale, 24)) shadows++;
   assert(shadows >= 14, 'the rendered status glyphs have one-pixel shadows: ' + shadows);
-  const badge = PNG.sync.read(await page.screenshot({clip: {
-    x: game.x + layout.pair.x * scale, y: game.y + layout.pair.y * scale,
-    width: layout.pair.w * scale, height: layout.pair.h * scale,
-  }}));
-  const slash = inkBounds(badge, [255, 131, 198]), digits = inkBounds(badge, [128, 244, 207]);
-  const lastDigits = inkBounds(badge, [169, 223, 255]);
-  assert(lastDigits.left > digits.right, 'the second pair has its own space and color');
-  const mark = raxMarkTiny({suffix:'.ac'});
-  assert(Math.abs((lastDigits.right + 1 - slash.left)/scale - mark.w) <= 1, 'the address spans the rax.ac mark');
-  assert(digits.left - slash.right >= 2 * scale, 'the slash stands apart from the digits');
-  assert(digits.top > badge.width && digits.bottom < badge.height, 'the full address sits under the QR');
   const people = new URL('/people', artwork.url()).href;
   const ff1 = async () => (await (await fetch(people)).json()).ff1Sessions;
   await artwork.waitForFunction(() => window.rax?.state().you?.name && localStorage.getItem('rax-owner'));
@@ -125,6 +114,7 @@ try {
   const mixerRequests = [];
   tv.on('request', req => { if (new URL(req.url()).port === '18789') mixerRequests.push(req.url()); });
   await tv.addInitScript(() => {
+    localStorage.setItem('ac:fps-hud', '1');
     window.testPads = [];
     Object.defineProperty(navigator, 'getGamepads', {value: () => window.testPads});
   });
@@ -146,6 +136,26 @@ try {
   // The same browser outside the kiosk keeps the small code until a pad appears.
   await tv.goto('http://127.0.0.1:'+app.server.address().port+'/');
   await tv.waitForFunction(()=>document.querySelector('#game')?.raxStats?.tvMode===false);
+  await tv.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='pair') &&
+    !document.documentElement.classList.contains('rax-boot'));
+  const {grid,pair} = await tv.evaluate(()=>{
+    const {grid,hudRegions} = document.querySelector('#game').raxStats;
+    return {grid,pair:hudRegions.find(r=>r.id==='pair')};
+  });
+  assert.ok(pair.y < grid.height / 4 && pair.x > grid.width / 2);
+  const desktop = await tv.locator('#game').boundingBox();
+  const pixel = desktop.width / grid.width;
+  const badge = PNG.sync.read(await tv.screenshot({clip: {
+    x: desktop.x + pair.x * pixel, y: desktop.y + pair.y * pixel,
+    width: pair.w * pixel, height: pair.h * pixel,
+  }}));
+  const slash = inkBounds(badge, [255, 131, 198]), digits = inkBounds(badge, [128, 244, 207]);
+  const lastDigits = inkBounds(badge, [169, 223, 255]);
+  assert(lastDigits.left > digits.right, 'the second pair has its own space and color');
+  const mark = raxMarkTiny({suffix:'.ac'});
+  assert(Math.abs((lastDigits.right + 1 - slash.left)/pixel - mark.w) <= 1, 'the address spans the rax.ac mark');
+  assert(digits.left - slash.right >= 2 * pixel, 'the slash stands apart from the digits');
+  assert(digits.top > badge.width && digits.bottom < badge.height, 'the full address sits under the QR');
   await tv.evaluate(()=>window.testPads.push({
     id:'Xbox Wireless Controller',index:0,connected:true,mapping:'standard',
     axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0})),

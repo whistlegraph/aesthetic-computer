@@ -161,41 +161,28 @@ try {
     await page.waitForFunction(()=>!document.querySelector('#game').raxStats.hudRegions);
   };
   // Wait for the pad to be polled before checking the title, including on release.
-  for (const pressed of [true,false]) {
-    const mode = await page.evaluate(async pressed=>{
-      Object.assign(pad.buttons[0],{pressed,value:Number(pressed)});
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      return raxDebug().guestLogin;
-    },pressed);
-    assert.equal(mode,'title');
-  }
+  const pressTitleButton = async button=>{
+    for (const pressed of [true,false]) {
+      const mode = await page.evaluate(async ({button,pressed})=>{
+        Object.assign(pad.buttons[button],{pressed,value:Number(pressed)});
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return raxDebug().guestLogin;
+      },{button,pressed});
+      assert.equal(mode,'title');
+    }
+  };
+  await pressTitleButton(1);
+  await pressTitleButton(0);
   await checkTitle('title');
-  for(const [mode,b] of [['scan','Enter'],['title',1],['watch',1],['scan',0]]) {
-    if (b==='Enter') {
-      await page.keyboard.press(b);
-      await waitFor(mode);
-    } else {
-      await page.evaluate(i=>Object.assign(pad.buttons[i],{pressed:true,value:1}),b);
-      await waitFor(mode);
-      await page.evaluate(i=>Object.assign(pad.buttons[i],{pressed:false,value:0}),b);
-      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    }
-    if (mode!=='watch') await checkTitle(mode);
-    else {
-      await page.evaluate(()=>raxStatsPanel(true));
-      await page.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='guest-view'));
-      await page.evaluate(()=>raxStatsPanel(false));
-      await page.evaluate(async()=>{
-        for (const pressed of [true,false]) {
-          Object.assign(pad.buttons[3],{pressed,value:Number(pressed)});
-          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        }
-      });
-      await page.waitForFunction(()=>raxDebug().guestMode==='overview' && !raxDebug().locked);
-    }
-    if(process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+mode+'.png'});
-    assert.equal(await page.evaluate(()=>raxDebug().seat),-1);
-  }
+  await page.keyboard.press('Enter');
+  await waitFor('scan');
+  await checkTitle('scan');
+  if(process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+'scan.png'});
+  await pressTitleButton(1);
+  await pressTitleButton(1);
+  await page.keyboard.press('Backspace');
+  await checkTitle('title');
+  assert.equal(await page.evaluate(()=>raxDebug().seat),-1);
   await page.route('**/prompt*',route=>route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
   await page.evaluate(()=>{
     window.dings=0;
@@ -217,7 +204,7 @@ try {
   assert.ok(await page.evaluate(()=>pans.some(node=>node.pan.value<-.8)));
   await page.evaluate(()=>Object.assign(pad.buttons[9],{pressed:false,value:0}));
   assert.deepEqual(errors,[]);
-  console.log('Golden eye title, scan, back, watch and reopen passed.');
+  console.log('Golden eye title stays open through A, B and Backspace.');
 } finally {
   await browser?.close();
   await app.close();

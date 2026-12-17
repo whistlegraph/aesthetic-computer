@@ -199,7 +199,7 @@ let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightT
 const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
 const playLabel = canvas.getAttribute('aria-label');
 const guestLabels = {
-  title: 'Rax gold eye. Scan the code under RAX to log in. Press Enter to enlarge it. Press B or Backspace to watch.',
+  title: 'Rax gold eye. Scan the code under RAX to log in. Press Enter to enlarge it.',
   scan: 'Rax login. Scan the code to log in. Press B or Backspace to return to the title.',
   watch: 'Rax gold eye. Tap or click the world, press V, or tap Y on a controller to change view. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
 };
@@ -2022,7 +2022,7 @@ function keepTV(owner,grant) {
   } catch {}
 }
 let guestLogin = 'title', guestPair = null;
-const titleControls = () => guestInBowl() && tvMode() && sheetOpen && !globalThis.liveSubjectSeat && guestLogin !== 'watch';
+const titleControls = () => guestInBowl() && tvMode() && sheetOpen && !globalThis.liveSubjectSeat;
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
 let members = [], roomSpectators = 0;
 const wristFrames = new Map();
@@ -5344,7 +5344,7 @@ document.addEventListener('keydown', (e) => {
   if (!glassShortcut && titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
     if (!e.repeat && guestPair && !guestPair.userCode) {
       if (e.code === 'Enter' || e.code === 'NumpadEnter') guestLogin = 'scan';
-      if (e.code === 'Backspace') guestLogin = guestLogin === 'scan' ? 'title' : 'watch';
+      if (e.code === 'Backspace') guestLogin = 'title';
     }
     e.preventDefault();
     return;
@@ -7307,16 +7307,7 @@ function step(now, xr) {
   const sticksNow = sheetOpen && !!(gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY);
   if ((!sfx.ready && ((sticksNow && !sticksMoving) || (gamepad.startHeld && holds.start.since == null))) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
   sticksMoving = sticksNow;
-  if (!guestInBowl() || !tvMode() || !sheetOpen) guestLogin = 'title';
-  else if (guestPair && !guestPair.userCode && !typing() && !radial.open && !down && !xr && !film) {
-    if (gamepad.select && guestLogin === 'watch') {
-      guestLogin = 'scan';
-      gamepad.jump = gamepad.select = gamepad.hold = false;
-    } else if (gamepad.cancel) {
-      guestLogin = guestLogin === 'scan' ? 'title' : 'watch';
-      gamepad.cancel = gamepad.backHeld = false;
-    }
-  }
+  if (!titleControls() || (titlePad && gamepad.cancel)) guestLogin = 'title';
   if (titlePad) gamepad.select = gamepad.cancel = false;
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
   // Tapping Start opens wrist history. Holding it leaves for the prompt.
@@ -7367,8 +7358,7 @@ function step(now, xr) {
         if (canSwitch) { if (seat >= 0) takeDrone(); else takeBody(); }
       } else if (gamepad.cameraRelease) {
         cameraHeldAt = null;
-        if (guestInBowl() && padCameraRelease && guestLogin !== 'scan') {
-          guestLogin = 'watch';
+        if (guestControls() && padCameraRelease) {
           nextGuestShot();
         } else if (seat < 0) {} // (🚁 no view from behind a drone, 2026-12-10, @jeffrey: "make sure drones can't go into third person anymore")
         else if (vehicleAction()) bikeQueued = true;
