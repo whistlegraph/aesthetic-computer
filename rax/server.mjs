@@ -44,6 +44,7 @@ import { kioskPlan } from './kiosks-plan.mjs';
 import { isArena, LEDGES } from './bop.mjs';
 import { handleColors } from './handle-style.mjs';
 import { BowlPaintStore } from './bowl-paint-store.mjs';
+import { pageTiles } from './bowl-stream.mjs';
 // 📦 The most a snapshot may be and still go down the datagram lane whole (2026-12-14: 964 bytes in a quiet room).
 const SNAPSHOT_DATAGRAM = 1150;
 import { ObjectStore } from './object-store.mjs';
@@ -146,6 +147,7 @@ const assets = new Map([
     'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
     'pool-view',
     'paint',
+    'bowl-stream', 'bowl-drop',
     'project',
     'presentation',
     'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',
@@ -946,6 +948,21 @@ export function createRaxServer({
   // checkpoint happens to reuse the same tile revision numbers.
   const paintBoot = randomUUID();
   const paintPath = () => '/bowl-paint/' + paintBoot + '/' + paintStore.map.epoch + '/';
+  function resumePaint(cursor) {
+    cursor.loadingUntil = 0;
+    cursor.scan = null;
+    cursor.revision = -1;
+  }
+  function confirmPages(cursor, pages) {
+    if (!Array.isArray(pages) || pages.length > pageTiles.length) return;
+    for (const index of pages) {
+      if (!Number.isInteger(index) || !pageTiles[index]) continue;
+      for (const id of pageTiles[index]) {
+        const tile = paintStore.map.tiles.get(id);
+        if (tile?.rev <= cursor.offered) cursor.tiles.set(id, tile.rev);
+      }
+    }
+  }
   // Deliver accepted brush samples in the simulation tick, even with a
   // bulk paint packet in flight. Only replay over an exact known base.
   // Missing tiles and congested sockets catch up through sendPaint.
@@ -970,7 +987,17 @@ export function createRaxServer({
     if (!cursor || cursor.epoch !== map.epoch) {
       cursor = { tiles: new Map(), revision: -1, restored: 0, scan: null, reset: true, epoch: map.epoch };
       cursors.set(map, cursor);
+      // Let a page-aware client start with a whole preview. Don't flash a
+      // handful of full-resolution tiles while its first frame is loading.
+      if (ws.paintPages && map === paintStore.map && map.tiles.size > 8) {
+        cursor.offered = map.revision;
+        cursor.loadingUntil = performance.now() + 5000;
+      }
     }
+    // Only pause the old pixels, and only after the client opts in. New
+    // marks, movement and the other surfaces never wait on an HTTP request.
+    if (cursor.loadingUntil && performance.now() >= cursor.loadingUntil) resumePaint(cursor);
+    const through = cursor.loadingUntil ? cursor.offered : cursor.restored;
     // Skip a full repaint after a wave. Only advance tiles for which this
     // client already has the exact input. Missed edits still travel normally.
     let wash;
@@ -998,19 +1025,25 @@ export function createRaxServer({
       const next = cursor.scan.next();
       if (next.done) { cursor.scan = null; break; }
       const [id, tile] = next.value;
-      if (tile.rev <= cursor.restored || tile.rev === cursor.tiles.get(id)) continue;
+      if (tile.rev <= through || tile.rev === cursor.tiles.get(id)) continue;
+      // If a wave arrived in flight, its pre-wave pixels are already in
+      // the pages. Send the wash once those exact pixels are confirmed.
+      if (cursor.loadingUntil && tile.rev === map.wash?.revision && map.wash.before.get(id) <= through) continue;
       const row = map.packet(id);
       rows.push(row);
       bytes += row[2].length;
       cursor.tiles.set(id, tile.rev);
     }
     if (!rows.length && !cursor.reset && !wash) return false;
-    // Keep sending live tiles until the browser confirms a complete download.
-    // Old clients and failed downloads continue on the original paced stream.
-    if (cursor.reset && map === paintStore.map && map.tiles.size > rows.length)
+    // The old single gzip snapshot and paced stream remain valid for clients
+    // that do not know the separate, cacheable pages.
+    if (cursor.reset && map === paintStore.map && map.tiles.size > rows.length) {
+      cursor.offered = map.revision;
       cursor.snapshot = paintPath() + map.revision;
+    }
     send(ws, { type: map.square ? 'platform-paint' : 'bowl-paint', reset: cursor.reset,
-      snapshot: cursor.reset ? cursor.snapshot : undefined, wash, ack, tiles: rows });
+      snapshot: cursor.reset ? cursor.snapshot : undefined,
+      pages: cursor.reset && cursor.snapshot && ws.paintPages ? paintStore.manifest() : undefined, wash, ack, tiles: rows });
     cursor.reset = false;
     return true;
   }
@@ -1237,13 +1270,22 @@ export function createRaxServer({
         'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff' }).end(bytes);
       return;
     }
-    if (req.method === 'GET' && path.startsWith(paintPath()) && /^\d+$/.test(path.slice(paintPath().length))) {
-      const { revision, bytes } = paintStore.snapshot();
+    if (req.method === 'GET' && path.startsWith(paintPath())) {
+      const request = /^(?:(preview|page\/(\d{1,2})(?:\/since\/([1-9]\d*))?)\/)?(\d+)(\.webp)?$/.exec(path.slice(paintPath().length));
+      if (!request) return res.writeHead(404).end();
+      const [, kind, index, since, version, webp] = request;
+      if (webp && kind !== 'preview') return res.writeHead(404).end();
+      const part = !kind ? paintStore.snapshot() : kind === 'preview' ? paintStore.preview(!!webp)
+        : paintStore.page(Number(index), Number(version), Number(since || 0));
+      if (!part || part.revision < Number(version)) return res.writeHead(404).end();
       // Painting may have continued between the invitation and this request.
-      const cache = path === paintPath() + revision ? 'private, max-age=60, immutable' : 'no-store';
+      // Never cache those newer pixels under an older version's address.
+      const cache = part.revision !== Number(version) ? 'no-store'
+        : kind ? 'private, max-age=86400, immutable' : 'private, max-age=60, immutable';
       try {
-        const compressed = await bytes;
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip',
+        const compressed = await part.bytes;
+        res.writeHead(200, { 'Content-Type': webp ? 'image/webp' : kind ? 'application/octet-stream' : 'application/json',
+          ...(!webp && { 'Content-Encoding': 'gzip' }), 'Content-Length': compressed.length,
           'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' }).end(compressed);
       } catch { res.writeHead(503).end(); }
       return;
@@ -2326,6 +2368,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const webAccount = !nativeAccount && url.searchParams.get('account') === '1';
     // 🎬 watch=1 looks on without ever taking a seat (a film's camera).
     const watching = url.searchParams.get('watch') === '1';
+    ws.paintPages = url.searchParams.get('paint') === 'pages';
     let cameraChallenge = watching && key === STAGE && url.searchParams.get('camera') === 'tiktok'
       ? randomBytes(24).toString('hex') : null;
     let cameraVerified = false;
@@ -2869,6 +2912,20 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           // No base means no incremental strokes either. Re-enabling starts
           // from a fresh map instead of assuming skipped edits were seen.
           if (!cursor.platform) cursors.delete(room.match.platformPaint);
+          if (cursor.snapshot && data.snapshot === cursor.snapshot && cursor.epoch === paintStore.map.epoch) {
+            cursor.loadingUntil = performance.now() + 60000;
+            confirmPages(cursor, data.pages);
+          }
+        }
+        return;
+      }
+      if (data?.type === 'bowl-resume') {
+        const map = room.match.bowlPaint, cursor = paintCursors.get(ws)?.get(map);
+        if (cursor?.snapshot && data.snapshot === cursor.snapshot && cursor.epoch === map.epoch) {
+          // A failed page should not cost another trip for the successful ones.
+          confirmPages(cursor, data.pages);
+          cursor.snapshot = null;
+          resumePaint(cursor);
         }
         return;
       }
@@ -2878,6 +2935,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             Number.isSafeInteger(data.revision) && data.revision > 0 && data.revision <= map.revision) {
           cursor.restored = data.revision;
           cursor.snapshot = null;
+          cursor.loadingUntil = 0;
+          if (map.wash?.revision > data.revision) cursor.lastWash = null;
         }
         return;
       }

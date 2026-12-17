@@ -16,13 +16,14 @@ test('restores pace new tiles, preserve edits and reuse the previous atlas acros
   const atlas = new Uint8Array(2*half), expected = new Uint8Array(atlas.length);
   let writes = 0, clears = 0;
   const uploads = new BowlUploads(true, () => { atlas.fill(0); clears++; });
-  function put(target, x, y, bytes) {
-    for (let r=0; r<T; r++)
-      target.set(bytes.subarray(4*r*T, 4*(r+1)*T), 4*((y+r)*BOWL_SIZE+x));
+  function put(target, x, y, bytes, w=T, h=w) {
+    assert.equal(bytes.length,4*w*h);
+    for (let r=0; r<h; r++)
+      target.set(bytes.subarray(4*r*w, 4*(r+1)*w), 4*((y+r)*BOWL_SIZE+x));
   }
   function draw(now) {
     writes = 0;
-    uploads.update(map, (x,y,bytes) => { writes++; put(atlas,x,y,bytes); }, now);
+    uploads.update(map, (x,y,bytes,w,h) => { writes++; put(atlas,x,y,bytes,w,h); }, now);
     return writes;
   }
   function check(high) {
@@ -50,7 +51,7 @@ test('restores pace new tiles, preserve edits and reuse the previous atlas acros
   check(false);
 
   map.applyWash({revision:3,ids:[...map.tiles.keys()]},100);
-  assert.equal(draw(100),map.tiles.size);
+  assert.equal(draw(100),1,'one upload to the unused half of the atlas');
   assert.equal(uploads.washMix,0);
   check(true);
   assert.equal(draw(1100),0);
@@ -66,7 +67,7 @@ test('restores pace new tiles, preserve edits and reuse the previous atlas acros
   // A tile arriving between the last draw and the next wash needs both halves.
   map.install(0,{rev:5,bytes:pixels(4)});
   map.applyWash({revision:6,ids:[...map.tiles.keys()]},2300);
-  assert.equal(draw(2300),map.tiles.size+1);
+  assert.equal(draw(2300),2,'one upload and the missing pre-wave tile');
   assert.equal(uploads.washMix,1);
   check(false);
   map.clear();

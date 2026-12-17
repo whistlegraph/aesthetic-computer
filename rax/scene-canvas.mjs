@@ -6,7 +6,7 @@ import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { flagstoneGround } from './flagstones.mjs';
 import { stoneGlow, unlit } from './bowl-light.mjs';
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
-import { washWeight, isSprayInk } from './bowl-texture.mjs';
+import { canvasInk, paintUniforms, PAINT_VECTORS, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
 import { unlens } from './planet.mjs';
@@ -43,9 +43,12 @@ export class CanvasScene {
   }
 
   setPlatformPaint(source) { this.platformPaint=source; }
-  setBowlPaint(source) {
+  paintFx = new Float32Array(PAINT_VECTORS*4);
+  sample = new Float32Array(4);
+  setBowlPaint(source, drop) {
     this.bowlPaint=source;
-    this.washMix=washWeight(source);
+    paintUniforms(this.paintFx, source, drop);
+    this.movingInk = this.paintFx[0] > 0 || this.paintFx[2] < 1;
   }
 
   beginFrame() { this.scene.beginFrame(); }
@@ -283,13 +286,11 @@ export class CanvasScene {
               const tile=pigment.tiles.get(id);
               if (tile) {
                 const k=((y & 31)*PAINT_TILE+(x & 31))*4, b=tile.bytes;
-                const wash=this.washMix && pigment.fade?.tiles.get(id);
-                const aged=wash && wash.after;
-                if (aged && (aged===b || (aged[k]===b[k] && aged[k+1]===b[k+1] && aged[k+2]===b[k+2] && aged[k+3]===b[k+3]))) {
-                  const old=wash.before, m=this.washMix, a=(b[k+3]+(old[k+3]-b[k+3])*m)/255;
-                  r+=(b[k]+(old[k]-b[k])*m-r)*a;
-                  g+=(b[k+1]+(old[k+1]-b[k+1])*m-g)*a;
-                  bl+=(b[k+2]+(old[k+2]-b[k+2])*m-bl)*a;
+                if (!onStone && (this.movingInk || (this.paintFx[1] && tile.rev > 0))) {
+                  const ink = this.sample;
+                  canvasInk(ink,this.paintFx,pigment,id,x,y,b,k);
+                  const a=ink[3]/255;
+                  r+=(ink[0]-r)*a; g+=(ink[1]-g)*a; bl+=(ink[2]-bl)*a;
                 } else {
                   const a=b[k+3]/255;
                   if (!onStone && a && isSprayInk(b[k]<<16 | b[k+1]<<8 | b[k+2])) {

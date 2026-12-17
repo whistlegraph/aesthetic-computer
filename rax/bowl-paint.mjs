@@ -113,12 +113,14 @@ export function wetSpray(owner, point, time, continuous) {
   if (wet.dose > .55 && wet.dose > before) return [wet.x,wet.z,before,wet.dose];
 }
 
+export const settledAlpha = (id, pixel) => 64 + Math.floor(32 * hash(id, pixel, 17));
+
 function weatherTile(id, b) {
   let changed = false;
   for (let i = 0; i < b.length; i += 4) {
     const a = b[i + 3];
     if (!a) continue;
-    const residue = 64 + Math.floor(32 * hash(id, i / 4, 17));
+    const residue = settledAlpha(id, i / 4);
     if (a > residue) {
       b[i + 3] = Math.max(residue, Math.round(a * .72));
       changed = true;
@@ -406,7 +408,7 @@ export class BowlPaint {
       const pending = this.pending?.get(id);
       const base = pending ? pending.original : this.tiles.get(id);
       if (base && base.rev >= revision) continue;
-      if (base) pass.tiles.set(id, {bytes:base.bytes.slice()});
+      if (base?.rev > 0) pass.tiles.set(id, {bytes:base.bytes.slice()});
       targets.push(id);
     }
     if (!targets.length) return;
@@ -431,7 +433,7 @@ export class LocalBowlPaint extends BowlPaint {
       const pending = this.pending.get(id);
       const visible = this.tiles.get(id);
       const tile = pending ? pending.original : visible;
-      if (!tile || tile.rev >= revision) continue;
+      if (!tile || tile.rev <= 0 || tile.rev >= revision) continue;
       const before = tile.bytes, after = before.slice();
       weatherTile(id, after);
       tiles.set(id, {before, after});
@@ -442,6 +444,7 @@ export class LocalBowlPaint extends BowlPaint {
       } else this.tiles.set(id, {rev:revision, bytes:after});
     }
     if (!tiles.size) return;
+    this.detail = null;
     this.fade = {start:now, tiles};
     this.revision = Math.max(this.revision, revision);
     this.generation++;
@@ -463,16 +466,30 @@ export class LocalBowlPaint extends BowlPaint {
     const saved = new BowlPaint();
     for (const row of rows)
       if (!Array.isArray(row) || !saved.apply(row)) return 0;
-    for (const [id, tile] of saved.tiles) {
+    this.mergeTiles(saved.tiles);
+    return saved.revision;
+  }
+  // Publish a validated region together. A temporary overview has rev 0
+  // and must never win over a server tile or a pending local spray.
+  mergeTiles(tiles) {
+    for (const [id, tile] of tiles) {
       const preview = this.pending.get(id);
       const previous = preview ? preview.original : this.tiles.get(id);
       if (previous && previous.rev >= tile.rev) continue;
-      if (preview) preview.original = tile;
+      if (preview) {
+        // Only the predicted stroke needs to stay. Resolve the untouched
+        // pixels underneath it even if its acknowledgement is still away.
+        if (previous?.rev === 0) {
+          const visible = this.tiles.get(id);
+          copyUnchanged(visible.bytes, previous.bytes, tile.bytes);
+          visible.rev = --this.previewRevision;
+        }
+        preview.original = tile;
+      }
       else this.tiles.set(id, tile);
+      this.revision = Math.max(this.revision, tile.rev);
     }
-    this.revision = Math.max(this.revision, saved.revision);
     this.generation++;
-    return saved.revision;
   }
   preview(at, point, color, seed, distance, seq) {
     const last = this.last;
@@ -525,7 +542,9 @@ export class LocalBowlPaint extends BowlPaint {
   }
   clear() {
     super.clear();
-    this.fade = null;
+    this.fade = this.detail = null;
+    this.loading = this.previewed = false;
+    this.regions = this.restoredThrough = undefined;
     this.pending.clear();
     this.last=null;
   }

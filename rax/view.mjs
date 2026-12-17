@@ -20,6 +20,8 @@ import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-mod
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
+import { bowlFocus } from './bowl-stream.mjs';
+import { fallingInk } from './bowl-drop.mjs';
 import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
@@ -489,7 +491,7 @@ import {
   TOWER_HALF,
   SCREEN,
   TILE_COLORS,
-  CFG,
+  CFG, SKY_ENTRY_HEIGHT, spawnPoint,
   direction,
   muzzleOf, muzzleAt,
   wallsOf, rayBox, roofBoxes,
@@ -3154,6 +3156,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   resize();
   let lastBalloonCut = -Infinity;
   let flashPulse = null;
+  let paintStart = 0;
   let seaLead = 0, seaLife = null, seaTime = null, seaSky = null, entryGap = null, flowTime = 0;
   const drops = new Map();
   const cloudFalls = new Map();
@@ -5286,7 +5289,26 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const towerMat = roomKey === STAGE && stageScheme === 'tower-trampoline';
     const combatRoof = roomKey === STAGE && stageScheme === 'flying-heads';
     const paintedBowl=roomKey===STAGE && bowlPaint;
-    host.setBowlPaint?.(paintedBowl || null);
+    if (paintedBowl?.loading) {
+      const tip = chalkLocal.at(-1) || sprayAim;
+      paintedBowl.focus = bowlFocus(eye, {x:f[0], y:f[1], z:f[2]}, me?.alive ? me : eye, tip);
+    }
+    // The camera sees the new sky a little before the server returns a
+    // swimmer. Follow the actual fall, including fast dives and slow motion.
+    const falling = camera || (seaMix && !returning ? seaSky : seat >= 0 && me);
+    let paintDrop = null;
+    if (paintedBowl && falling?.skyEntry && !reducedMotion?.matches &&
+        !xr && !orbit && !replaying && !mirrored && !watchOnly && !blueprint) {
+      const landing = spawnPoint(falling.seat ?? Math.max(0, seat), half);
+      const distance = clamp((falling.y - CFG.eyeHeight) / SKY_ENTRY_HEIGHT, 0, 1);
+      const fall = (1-distance)**.72;
+      // On a cold join, begin at the rim when the first pixels arrive.
+      // Limit the catch-up rate if the connection stalls until touchdown.
+      if (!paintedBowl.tiles.size) paintStart = Math.min(.5, fall);
+      const progress = Math.max(0, (fall-paintStart)/(1-paintStart));
+      paintDrop = {x:landing.x, z:landing.z, progress, eyeY:eye.y};
+    } else paintStart = 0;
+    host.setBowlPaint?.(paintedBowl || null, paintDrop);
     const raisedDecks = combatRoof && !BARE_STAGE;
     host.setPlatformPaint?.(raisedDecks ? platformPaint : null);
     const radioSeen = practice && !xr && !reducedMotion?.matches
@@ -7004,6 +7026,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
     const showDrops = ship && !replaying && !blueprint && !xr && !reducedMotion?.matches;
+    if (paintDrop && paintedBowl.tiles.size && host.scene.triangleCount < host.scene.maxTriangles * .9) {
+      // Only this eye sees its falling pigment. Keep it out of replays,
+      // mirrors, the other split screen and the shared stroke stream.
+      projector.draw(model(({tri}) => fallingInk(paintedBowl, paintDrop, eye, tri)));
+    }
     if (showDrops && returnStones && lensNow?.seaBend && (seaMix || returning)) {
       const shards = model(({tri}) => stoneShards(returnStones, lensNow.seaFront, lensNow.seaBend, tri));
       draw(shards,0,0,0,0,0,1,0,false);
@@ -12859,6 +12886,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
+      paintDrop: paintDrop?.progress, paintLoading: !!paintedBowl?.loading,
       reflectedMist, lostLens:!!lostLens, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,

@@ -372,6 +372,25 @@ into the shared triangle stream. The GPU hosts add textures, material shading an
 Third person shows a body with hands; first person draws no arms or hands, only the aim point and anything held. Collision and network authority
 remain independent of rendering.
 
+The bowl and walkway share a 1216 × 1216 paint texture. On a busy roof,
+`bowl-stream.mjs` starts with a 152 × 152 WebP preview. If sharp or the
+browser decoder is unavailable, the same grid travels as gzip. Preview
+pixels have revision zero and never serve as a base for shared strokes.
+
+The browser downloads exact RGBA regions of up to 6 × 6 tiles, starting
+near the sight and the player's feet. Turning or aiming a brush changes
+the next request. Each region has its own cache address and sharpens into
+its neighbours. When up to a quarter of a region changes, a single patch
+updates the cached pixels. Larger edits replace the whole region.
+The socket carries live edits, waves and missing tiles. Reconnecting keeps
+verified regions until a scrub or server restart invalidates them. The
+disk checkpoint remains `bowl-paint-v1.json.gz`.
+
+During a sky entry or respawn dive, paint lands grain by grain from the
+rim to the player's landing spot. The effect is local to the falling view
+and follows its altitude even when the whole painting is cached. Reduced
+motion skips the drop effect.
+
 New objects use the shared Oskiewar object dialect in `xbox/live/object-lisp.mjs`.
 `object-language.mjs` admits a bounded subset, then compiles with that existing
 compiler. Retained mesh/sketch handles and placements feed the WebGPU triangle
@@ -457,6 +476,11 @@ Both paths carry sequence-numbered inputs. The UDP copy can arrive first and inc
 The server also sends the other bodies over UDP on every tick, or on every second tick when more than four are sent. Each body is a 13-number row: seat, step, position, velocity, yaw, pitch, crouch, flags and life. The page receives the eight bodies nearest to it (`net.mjs` `bodyRows`, `BodyTracks`). Each body has its own track. A datagram extends a track only past the newest tick in it. The snapshot for the same tick replaces the datagram's entry. A lost TCP packet therefore does not hold up the other bodies. Corrections and bodies share a 24 KiB/s application payload budget per player, with a 7,000-byte burst allowance. A signed-in drone can also open the lane while 48 or fewer lanes are open. Complete snapshots, events, inventory and replay continue over WebSocket.
 
 Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playtest. Run `node rax/test/netcode-watch.mjs` to compare how evenly a remote body is drawn on simulated links, with and without the datagrams. `window.raxMovement()` in the Rax frame reports channel state, packets sent, and newer corrections accepted.
+
+Run `node rax/test/bowl-stream-browser.mjs` to check WebP, preview fallback
+and cache reuse. Run `node rax/test/bowl-paint-browser.mjs` to check paint
+uploads, clearing, regional detail, sky drops and reduced motion on WebGPU,
+WebGL 2 and Canvas 2D.
 
 ### The wire (`wire.mjs`)
 

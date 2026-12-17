@@ -1,0 +1,431 @@
+// HTTP carries the old paint. The game socket still owns live edits, waves,
+// and the fallback for a missing page. Tile IDs stay the same on disk.
+import { BOWL_SIZE, BOWL_SPAN, LocalBowlPaint, PAINT_HALF, PAINT_TILE, PAINT_TILES, paintSlot, settledAlpha } from './bowl-paint.mjs';
+import { WALK } from './bowl-walk.mjs';
+import { bowlPaintRay } from './skate-bowl.mjs';
+
+// A page covers 5.25 m of marble. Centre the grid on the court so a
+// landing at the origin needs just one page. The walkway shares its bank's
+// page even though the two have completely different tile IDs on disk.
+const across = BOWL_SIZE / PAINT_TILE;
+export const PAGE_SIDE = 6, PAGE_TILES = PAGE_SIDE ** 2;
+export const PAGE_GRID = Math.ceil(across / PAGE_SIDE);
+export const PAGE_PAD = (PAGE_GRID * PAGE_SIDE - across) / 2;
+export const PAGE_COUNT = PAGE_GRID ** 2;
+const span = PAGE_SIDE * BOWL_SPAN / across;
+const pageIndex = new Uint8Array(PAINT_TILES);
+export const pageTiles = Array.from({length: PAGE_COUNT}, () => []);
+for (let id = 0; id < PAINT_TILES; id++) {
+  const slot = paintSlot(id);
+  const col = Math.floor((slot % across + PAGE_PAD) / PAGE_SIDE);
+  const row = Math.floor((Math.floor(slot / across) + PAGE_PAD) / PAGE_SIDE);
+  const page = row * PAGE_GRID + col;
+  pageTiles[page].push(id);
+  pageIndex[id] = page;
+}
+export const pageOf = id => pageIndex[id];
+
+// The sight can hit the sloping bank well before it would hit a flat
+// floor. A gaze into the sky still favours the ground ahead of the rider.
+export function bowlFocus(eye, ray, rider = eye, tip) {
+  // A free cursor can paint well away from the camera's centre.
+  if (tip && !tip.air && tip.platform == null)
+    return {x:tip.x, z:tip.z, feetX:rider.x, feetZ:rider.z, brush:true};
+  const hit = bowlPaintRay(eye, ray, 80, PAINT_HALF, WALK);
+  const t = hit?.t ?? 5;
+  return {x: eye.x + ray.x * t, z: eye.z + ray.z * t, feetX: rider.x, feetZ: rider.z};
+}
+
+export function nextRegion(queue, focus) {
+  const {x, z, feetX, feetZ} = focus || {x:0, z:0, feetX:0, feetZ:0};
+  let best = Infinity, index = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const page = queue[i][0];
+    const cx = (page % PAGE_GRID + .5 - PAGE_GRID / 2) * span;
+    const cz = (Math.floor(page / PAGE_GRID) + .5 - PAGE_GRID / 2) * span;
+    const look = (cx-x)**2 + (cz-z)**2, feet = (cx-feetX)**2 + (cz-feetZ)**2;
+    const score = Math.min(look, feet + (focus?.brush ? .6 : .2) * span**2);
+    if (score < best) { best = score; index = i; }
+  }
+  return queue.splice(index, 1)[0];
+}
+
+const pixels = PAINT_TILE ** 2, header = 10; // uint16 id, float64 revision
+export const RECORD_BYTES = header + 4 * pixels;
+const samples = 4, step = PAINT_TILE / samples;
+export const PREVIEW_SIZE = BOWL_SIZE / step; // 152x152 including the walkway
+const width = PREVIEW_SIZE;
+export const PREVIEW_BYTES = width * width * 4;
+function previewCorner(id) {
+  const slot = paintSlot(id);
+  return [slot % across * samples, Math.floor(slot / across) * samples];
+}
+
+// Waves leave most old pixels at a known, position-dependent opacity.
+// Exchange that value with 1 so gzip sees long runs. The same swap undoes
+// it, including marks whose actual opacity was 1.
+function swapAlpha(id, pixel, alpha) {
+  const settled = settledAlpha(id, pixel);
+  return alpha === settled ? 1 : alpha === 1 ? settled : alpha;
+}
+
+// A page has a small directory followed by four byte planes. Predict each
+// colour from its previous pixel, sharing the green delta across channels.
+// The typed arrays wrap modulo 256 in both directions.
+export function packPage(tiles) {
+  const count = tiles.length, out = new Uint8Array(count * RECORD_BYTES);
+  const directory = new DataView(out.buffer), plane = count * pixels;
+  let pos = count * header;
+  for (let i = 0; i < count; i++) {
+    const [id, {rev, bytes}] = tiles[i];
+    directory.setUint16(i * header, id);
+    directory.setFloat64(i * header + 2, rev);
+    let r = 0, g = 0, b = 0;
+    for (let j = 0; j < bytes.length; j += 4, pos++) {
+      const green = bytes[j + 1] - g;
+      out[pos] = bytes[j] - r - green;
+      out[pos + plane] = green;
+      out[pos + 2 * plane] = bytes[j + 2] - b - green;
+      out[pos + 3 * plane] = swapAlpha(id, j / 4, bytes[j + 3]);
+      r = bytes[j];
+      g = bytes[j + 1];
+      b = bytes[j + 2];
+    }
+  }
+  return out;
+}
+
+export function unpackPage(data, [page, revision, expected], since = 0) {
+  const count = data.length / RECORD_BYTES;
+  if (!Number.isInteger(count) || count < expected || count > PAGE_TILES) throw Error('Incomplete paint page');
+  const directory = new DataView(data.buffer, data.byteOffset, data.byteLength), plane = count * pixels;
+  const tiles = new Map();
+  let pos = count * header, latest = 0;
+  for (let i = 0; i < count; i++) {
+    const id = directory.getUint16(i * header), rev = directory.getFloat64(i * header + 2);
+    if (id >= PAINT_TILES || pageOf(id) !== page || tiles.has(id) ||
+        !Number.isSafeInteger(rev) || rev <= since) throw Error('Invalid paint tile');
+    latest = Math.max(latest, rev);
+    const bytes = new Uint8Array(pixels * 4);
+    let r = 0, g = 0, b = 0;
+    for (let j = 0; j < bytes.length; j += 4, pos++) {
+      const green = data[pos + plane];
+      bytes[j] = r += data[pos] + green;
+      bytes[j + 1] = g += green;
+      bytes[j + 2] = b += data[pos + 2 * plane] + green;
+      bytes[j + 3] = swapAlpha(id, j / 4, data[pos + 3 * plane]);
+    }
+    tiles.set(id, {rev, bytes});
+  }
+  // A brush can add tiles between the offer and GET, but never remove one
+  // without changing the epoch (and therefore the URL).
+  if (latest < revision) throw Error('Stale paint page');
+  return tiles;
+}
+
+// Average premultiplied colour so a thin stroke isn't darkened by the
+// transparent marble around it. The stored pixels use straight alpha.
+export function sampleTile(source, out, id) {
+  const [left, top] = previewCorner(id);
+  for (let y = 0; y < PAINT_TILE; y += step) for (let x = 0; x < PAINT_TILE; x += step) {
+    let r = 0, g = 0, b = 0, a = 0;
+    for (let j = 0; j < step; j++) {
+      let k = ((j + y) * PAINT_TILE + x) * 4;
+      for (let i = 0; i < step; i++, k += 4) {
+        const w = source[k + 3];
+        r += source[k] * w;
+        g += source[k + 1] * w;
+        b += source[k + 2] * w;
+        a += w;
+      }
+    }
+    let at = ((top + y / step) * width + left + x / step) * 4;
+    out[at++] = a ? Math.round(r / a) : 0;
+    out[at++] = a ? Math.round(g / a) : 0;
+    out[at++] = a ? Math.round(b / a) : 0;
+    out[at++] = Math.round(a / (step * step));
+  }
+}
+
+// Interpolate across tile boundaries, including the seam at the walkway.
+// One sample per 2x2 block keeps the first frame cheap. Weight by alpha
+// to keep a faint line bright against clear stone.
+export function showPreview(paint, grid) {
+  if (grid.length !== PREVIEW_BYTES) throw Error('Incomplete paint preview');
+  for (let id = 0; id < PAINT_TILES; id++) {
+    if (paint.tiles.has(id)) continue;
+    const [left, top] = previewCorner(id);
+    let coverage = 0;
+    for (let y = top; y < top + samples; y++)
+      for (let x = left; x < left + samples; x++) coverage |= grid[(y * width + x) * 4 + 3];
+    if (!coverage) continue;
+    const bytes = new Uint8ClampedArray(pixels * 4), tile = new Uint32Array(bytes.buffer);
+    for (let y = 0; y < PAINT_TILE; y += 2) {
+      const v = Math.max(0, Math.min(width - 1, top + (y+1) / step - .5));
+      const row = Math.floor(v), fy = v - row;
+      for (let x = 0; x < PAINT_TILE; x += 2) {
+        const u = Math.max(0, Math.min(width - 1, left + (x+1) / step - .5));
+        const col = Math.floor(u), fx = u - col;
+        const a = (row * width + col) * 4, b = col + 1 < width ? a + 4 : a;
+        const c = row + 1 < width ? a + width * 4 : a, d = c + b - a;
+        const wa = (1-fx)*(1-fy)*grid[a+3], wb = fx*(1-fy)*grid[b+3];
+        const wc = (1-fx)*fy*grid[c+3], wd = fx*fy*grid[d+3], alpha = wa + wb + wc + wd;
+        if (!alpha) continue;
+        const i = y * PAINT_TILE + x;
+        for (let k = 0; k < 3; k++)
+          bytes[4*i+k] = (wa*grid[a+k] + wb*grid[b+k] + wc*grid[c+k] + wd*grid[d+k]) / alpha;
+        bytes[4*i+3] = alpha;
+        tile[i+1] = tile[i+PAINT_TILE] = tile[i+PAINT_TILE+1] = tile[i];
+      }
+    }
+    // Revision zero is display-only. Even the earliest real tile wins.
+    paint.tiles.set(id, {rev: 0, bytes: new Uint8Array(bytes.buffer)});
+  }
+  paint.previewed = true;
+  paint.generation++;
+}
+
+// Only this temporary grid goes through a browser colour conversion.
+// The exact tiles always decode directly into the shared pixel format.
+async function previewGrid(bytes) {
+  const bitmap = await createImageBitmap(new Blob([bytes], {type:'image/webp'}));
+  try {
+    if (bitmap.width !== width || bitmap.height !== width) throw Error('Invalid paint preview');
+    const canvas = new OffscreenCanvas(width, width);
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(0, 0, width, width).data;
+  } finally { bitmap.close(); }
+}
+
+// Remember the old colours only for display. An incoming stroke, local
+// prediction or wash immediately takes precedence over the transition.
+export function mergeRegion(paint, index, tiles, now = performance.now()) {
+  const detail = paint.detail;
+  if (detail) {
+    detail.arrived[index] = now;
+    for (const [id, tile] of tiles) {
+      const old = paint.tiles.get(id);
+      if (old?.rev === 0) detail.tiles.set(id, {before:old.bytes, after:tile.bytes});
+    }
+  }
+  paint.mergeTiles(tiles);
+}
+
+// A reconnect to the same server and scrub epoch can keep its last picture.
+// Never carry an unconfirmed spray across a change of input session.
+export function openBowl(previous, snapshot) {
+  const base = snapshot?.slice(0, snapshot.lastIndexOf('/') + 1);
+  if (base && previous?.base === base && (previous.restoredThrough || previous.regions)) {
+    previous.expire(Infinity);
+    previous.last = previous.fade = previous.detail = null;
+    previous.loading = false;
+    return previous;
+  }
+  const paint = new LocalBowlPaint();
+  paint.base = base;
+  return paint;
+}
+
+// Bound memory and time *without progress*, rather than cutting off a
+// healthy slow transfer at a deadline measured from the first byte.
+async function download(url, limit, signal, retry = false, idle = 10000) {
+  signal.throwIfAborted();
+  const request = new AbortController();
+  const abort = () => request.abort();
+  signal.addEventListener('abort', abort, {once: true});
+  let timer = setTimeout(abort, idle);
+  try {
+    const response = await fetch(url, {signal: request.signal, cache: retry ? 'reload' : 'force-cache'});
+    if (!response.ok) throw Error('Paint HTTP ' + response.status);
+    const reader = response.body.getReader();
+    const data = new Uint8Array(limit);
+    let length = 0;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) return data.subarray(0, length);
+      data.set(value, length);
+      length += value.length;
+      clearTimeout(timer);
+      timer = setTimeout(abort, idle);
+    }
+  } catch (error) {
+    abort();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+// A cache entry or a response can be incomplete. Validate before returning
+// and bypass the cache on the second try.
+async function readPart(url, limit, signal, decode, idle) {
+  for (const retry of [false, true]) {
+    try {
+      const bytes = await download(url, limit, signal, retry, idle);
+      if (!signal.aborted) return await decode(bytes);
+    } catch {
+      if (signal.aborted) break;
+    }
+  }
+  return null;
+}
+
+async function loadPreview(url, revision, signal) {
+  const path = 'preview/' + revision;
+  if (globalThis.createImageBitmap && globalThis.OffscreenCanvas) {
+    try {
+      const bytes = await download(new URL(path + '.webp', url), PREVIEW_BYTES, signal, false, 3000);
+      return await previewGrid(bytes);
+    } catch { /* No native encoder or decoder. Use the raw grid. */ }
+  }
+  return readPart(new URL(path, url), PREVIEW_BYTES, signal, data => {
+    if (data.length !== PREVIEW_BYTES) throw Error('Incomplete paint preview');
+    return data;
+  }, 3000);
+}
+
+// A sparse revision names a complete cached region plus the tiles
+// changed since it. A reconnect can already have that base in memory.
+// Validate both parts before publishing either. If the server has moved
+// on, fetch a self-contained page from the ordinary address.
+async function readRegion(url, page, paint, signal) {
+  const [index, version, count, since, oldCount, changed] = page;
+  const request = (path, revision, n, after = 0) =>
+    readPart(new URL('page/' + index + '/' + path, url), PAGE_TILES * RECORD_BYTES, signal,
+      data => unpackPage(data, [index, revision, n], after));
+  if (since) {
+    const retained = paint.regions[index] >= since || paint.restoredThrough >= since;
+    const base = retained ? null : await request(since, since, oldCount);
+    if (base?.size >= count && [...base.values()].some(tile => tile.rev >= version)) return base;
+    if (base || retained) {
+      const patch = await request('since/' + since + '/' + version, version, changed, since);
+      if (patch && retained) return patch;
+      if (patch) {
+        for (const [id, tile] of patch)
+          if ((base.get(id)?.rev || 0) < tile.rev) base.set(id, tile);
+        if (base.size >= count) return base;
+      }
+    }
+  }
+  return request(version, version, count);
+}
+
+async function headStart(request, ms) {
+  let timer;
+  try {
+    await Promise.race([request, new Promise(resolve => { timer = setTimeout(resolve, ms); })]);
+  } finally { clearTimeout(timer); }
+}
+
+export async function loadBowl(socket, paint, {snapshot, pages}, signal, platform = true) {
+  if (signal.aborted) return;
+  const send = message => {
+    if (!signal.aborted && socket.readyState === 1) socket.send(JSON.stringify(message));
+  };
+  const streaming = snapshot && Array.isArray(pages) && pages.length > 0;
+  const ready = {type: 'bowl-wash-ready', strokes: true, platform, snapshot: streaming ? snapshot : undefined};
+  send(ready);
+  if (!snapshot) return;
+  const url = new URL('.' + snapshot, socket.url);
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  if (!streaming) {
+    // During a rolling deploy an older server still offers the JSON file
+    // and keeps sending the same tiles on the socket until acknowledged.
+    try {
+      const response = await fetch(url, {signal});
+      if (!response.ok) return;
+      const rows = await response.json();
+      if (signal.aborted) return;
+      const revision = paint.restore(rows);
+      if (revision) send({type: 'bowl-restored', snapshot, revision});
+    } catch { /* The socket continues. */ }
+    return;
+  }
+
+  const revision = Number(snapshot.slice(snapshot.lastIndexOf('/') + 1));
+  const loaded = [], queue = [];
+  // A dropped connection can interrupt the transfer between any two
+  // regions. Keep the confirmed pixels as long as the epoch matches.
+  paint.regions ??= new Float64Array(PAGE_COUNT);
+  for (const page of pages) {
+    if (page[1] <= paint.restoredThrough || page[1] <= paint.regions[page[0]]) loaded.push(page[0]);
+    else queue.push(page);
+  }
+  let failures = 0, confirmed = 0, lastReady = performance.now(), lanes = 4;
+  paint.loading = true;
+  function finish() {
+    paint.loading = false;
+    if (!paint.detail) return;
+    const {arrived} = paint.detail;
+    paint.detail.finished = performance.now();
+    // Release feathered edges even when the socket must repair a neighbour.
+    for (let i=0; i<arrived.length; i++)
+      if (arrived[i] === Infinity) arrived[i] = paint.detail.finished;
+  }
+  signal.addEventListener('abort', finish, {once:true});
+  function startDetail() {
+    if (paint.fade) return;
+    const arrived = new Float64Array(PAGE_COUNT).fill(-Infinity);
+    for (const [index] of pages) arrived[index] = Infinity;
+    for (const index of loaded) arrived[index] = -Infinity;
+    paint.detail = {arrived, tiles:new Map()};
+  }
+  if (pages.length > 1 && !paint.restoredThrough && queue.length) {
+    if (paint.previewed) startDetail();
+    else {
+      // A stalled preview mustn't delay the area under the brush.
+      const preview = loadPreview(url, revision, signal).then(grid => {
+        if (!grid || signal.aborted || !paint.loading) return;
+        showPreview(paint, grid);
+        startDetail();
+      });
+      await headStart(preview, 350);
+    }
+  }
+
+  async function fetchRegion() {
+    const page = nextRegion(queue, paint.focus), [index, version] = page;
+    const part = await readRegion(url, page, paint, signal);
+    if (!part) { failures++; return; }
+    if (signal.aborted) return;
+    // A wave temporarily needs the other texture half. Resume sharpening
+    // later arrivals as soon as the water has finished with it.
+    if (paint.previewed && !paint.detail && !paint.restoredThrough) startDetail();
+    mergeRegion(paint, index, part);
+    paint.regions[index] = version;
+    loaded.push(index);
+    // Confirm the focal patch immediately. The room can replay live
+    // strokes on it while the rest of the raster is still in flight.
+    const now = performance.now();
+    if (loaded.length < pages.length && (!confirmed || now-lastReady >= 250)) {
+      send({...ready, pages:loaded.slice(confirmed)});
+      confirmed = loaded.length;
+      lastReady = now;
+    }
+  }
+  async function fetchPages() {
+    while (!signal.aborted && queue.length && failures < 3) await fetchRegion();
+  }
+  // Give the first region the connection to itself for up to one
+  // 100 kB transfer at 2 Mbps. A cache hit releases the other lanes at once.
+  if (!signal.aborted && queue.length) {
+    const start = performance.now(), count = loaded.length;
+    const first = fetchRegion();
+    await headStart(first, 450);
+    // A cache hit or fast link can serve several pages between frames.
+    // Keep a cold, bandwidth-limited join responsive to turns.
+    if (loaded.length > count && performance.now()-start < 250) lanes = 12;
+    await Promise.all([first.then(fetchPages), ...Array.from({length:Math.min(lanes-1,queue.length)}, fetchPages)]);
+  }
+  if (signal.aborted) return;
+  signal.removeEventListener('abort', finish);
+  finish();
+  if (loaded.length === pages.length) {
+    paint.restoredThrough = revision;
+    send({type: 'bowl-restored', snapshot, revision});
+  } else {
+    send({type: 'bowl-resume', snapshot, pages: loaded});
+  }
+}

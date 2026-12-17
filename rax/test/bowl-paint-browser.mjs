@@ -7,8 +7,9 @@ import { createRaxServer } from '../server.mjs';
 const app = createRaxServer({ guests: true, listHandles: async () => [] });
 let browser;
 const fixture = `import {createView} from './view.mjs';
-import {STAGE,STAGE_HALF} from './world.mjs';
-import {BowlPaint, LocalBowlPaint, PAINT_TILE} from './bowl-paint.mjs';
+import {STAGE,STAGE_HALF,CFG,skyEntry,spawn} from './world.mjs';
+import {BowlPaint,LocalBowlPaint,PAINT_TILE,PAINT_TILES} from './bowl-paint.mjs';
+import {PAGE_COUNT,PAGE_GRID,mergeRegion,pageTiles} from './bowl-stream.mjs';
 // Exercise the WebGPU paint pipeline on headless software adapters too.
 if (!location.search) {
   const {LensScene3D}=await import('./lens-host.mjs');
@@ -19,7 +20,7 @@ if (!location.search) {
     return host;
   };
 }
-const view=await createView(document.querySelector('#game'));let paint=new BowlPaint();
+const view=await createView(document.querySelector('#game'));let paint=new BowlPaint(), detail;
 window.draw=async(mode)=>{
   if(mode===5) {
     const local = new LocalBowlPaint();
@@ -40,10 +41,34 @@ window.draw=async(mode)=>{
   }
   if(mode===2) paint=new BowlPaint();
   if(mode===3) paint.spray({x:-15.2,z:-.7},{x:-15.2,z:.7},0xff00ff,71,1.7);
+  if(mode==='sky') {
+    paint=new LocalBowlPaint();
+    const pink = new Uint8Array(new Uint32Array(1024).fill(0xffff00ff).buffer);
+    for(let id=0; id<PAINT_TILES; id++) paint.tiles.set(id,{rev:1,bytes:pink});
+    paint.generation++;
+  }
+  if(mode==='soft') {
+    const blue = new Uint8Array(new Uint32Array(1024).fill(0xffff2211).buffer);
+    detail = new Map(paint.tiles);
+    paint.detail={arrived:new Float64Array(PAGE_COUNT).fill(Infinity),tiles:new Map()};
+    for(let id=0; id<PAINT_TILES; id++) paint.tiles.set(id,{rev:0,bytes:blue});
+    paint.generation++;
+  }
+  if(mode==='region' || mode==='sharp') {
+    // First the middle and a clipped rectangular edge, then the rest
+    // of the atlas. Fixed ages also work on slow software GPUs.
+    for(const [i, ids] of pageTiles.entries()) {
+      if (mode==='region' && i!==Math.floor(PAGE_COUNT/2) && i!==Math.floor(PAGE_GRID/2)) continue;
+      mergeRegion(paint,i,new Map(ids.map(id=>[id,detail.get(id)])),-Infinity);
+    }
+  }
+  const player = typeof mode === 'string' ? skyEntry(spawn(0,2,STAGE_HALF),mode==='dive') : null;
+  if (player && mode!=='sky') player.y = CFG.eyeHeight+15;
+  if (player && mode!=='sky' && mode!=='dive') delete player.skyEntry;
   // Hold the tide between waves so foam never covers the test mark.
-  const camera=(mode===3||mode===4) ? {x:-15.2,y:6.1,z:-.65,yaw:0,pitch:-72} : {x:0,y:4.6,z:8.1,yaw:0,pitch:-41};
-  for(let i=0;i<6;i++){
-    view.render({players:[],seat:-1,me:null,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,windSeconds:Date.UTC(2026,11,13)/1000+72,worldTime:10,bare:true,shadows:false,bowlPaint:paint});
+  const camera=player ? null : (mode===3||mode===4) ? {x:-15.2,y:6.1,z:-.65,yaw:0,pitch:-72} : {x:0,y:4.6,z:8.1,yaw:0,pitch:-41};
+  for(let i=0;i<(player ? 3 : 6);i++){
+    view.render({players:player?[player]:[],seat:player?0:-1,me:player,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,windSeconds:Date.UTC(2026,11,13)/1000+72,worldTime:10,bare:true,shadows:false,bowlPaint:paint});
     await new Promise(requestAnimationFrame);
   }
   return document.querySelector('#game').raxStats.backend;
@@ -112,6 +137,15 @@ try {
     assert(sprayed > deck + 30, backend + ' shows spray on the walkway');
     assert(painted > clean + 50, backend + ' shows the bank mark');
     assert(reset <= clean + 5, backend + ' clears the old source');
+    const sky = await count('sky'), dive = await count('dive'), jump = await count('jump');
+    const soft = await count('soft'), region = await count('region'), sharp = await count('sharp');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const reduced = await count('sky');
+    console.log(backend, {sky, dive, jump, soft, region, sharp, reduced});
+    assert(dive > sky+1000 && dive < jump*.95, backend+' reveals part of the paint during a respawn dive');
+    assert(reduced > sky+1000, backend+' skips the entry effect with reduced motion');
+    assert(soft < jump*.05 && region > soft+100 && region < jump*.35 && sharp > jump*.95,
+      backend+' develops the preview one region at a time');
     assert.deepEqual(errors, []);
     await page.close();
   }

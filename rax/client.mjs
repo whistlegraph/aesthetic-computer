@@ -7,6 +7,7 @@ import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
+import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
@@ -1111,23 +1112,7 @@ function chooseThird(value) {
   if (value) releaseAim();
   third = value;
 }
-let bowlPaint = null, platformPaint = null;
-function restoreBowl(socket, paint, snapshot) {
-  const url = new URL('.' + snapshot, socket.url);
-  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
-  // Deliver the parsed body in one callback. During entry a frame can be
-  // expensive to wait through between receiving headers and reading the body.
-  const request = new XMLHttpRequest();
-  request.open('GET', url);
-  request.responseType = 'json';
-  request.timeout = 10000;
-  request.onload = () => {
-    if (request.status !== 200 || socket !== ws || socket.readyState !== WebSocket.OPEN || paint !== bowlPaint) return;
-    const revision = paint.restore(request.response);
-    if (revision) socket.send(JSON.stringify({ type: 'bowl-restored', snapshot, revision }));
-  };
-  request.send(); // On failure the incremental stream simply keeps going.
-}
+let bowlPaint = null, platformPaint = null, bowlTransfer = null;
 let chalkStrokes = [[], []],
   chalkVersion = 0,
   chalkLocal = [], chalkPointer = null, chalkEdges = [],
@@ -3253,7 +3238,7 @@ const warm = new Map(); // room → { socket, words, ready }
 function warmUp(to) {
   if (warm.has(to) || warm.size >= 3) return;
   const url = playURL(to, import.meta.url);
-  url.search = new URLSearchParams({ room: to, protocol: PROTOCOL, wait: '1', ...(accountExpected() ? { account: '1' } : {}) });
+  url.search = new URLSearchParams({ room: to, protocol: PROTOCOL, paint: 'pages', wait: '1', ...(accountExpected() ? { account: '1' } : {}) });
   const entry = { socket: new WebSocket(url), words: [], ready: false };
   warm.set(to, entry);
   entry.socket.onmessage = (e) => {
@@ -3408,6 +3393,7 @@ function episodeCommand(text) {
   return true;
 }
 function dropPicture(keepMotion = false) {
+  bowlTransfer?.abort();
   bowlPlayback.reset();
   if (balls[0]?.panels) balls = [];
   showDepartures([]);
@@ -3453,6 +3439,7 @@ let entryView = null;
 const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
   !visitGarden && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function connect(adopt = null) {
+  bowlTransfer?.abort();
   setMicIdentity(null);
   bootMark('connect');
   const url = playURL(room, import.meta.url); // (a room kept on another box opens there: world.mjs ROOM_HOSTS)
@@ -3464,6 +3451,7 @@ function connect(adopt = null) {
     url.searchParams.set('entry','sky');
     entryView = skyEntry(spawn(0,1,half()));
   } else entryView = null;
+  url.searchParams.set('paint', 'pages');
   unseat(false, stale === room); // 🧊 (back after an outage: the last picture stays until the room's welcome)
   flightStarted = !entryView && sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
   flightLanded = null;
@@ -3863,11 +3851,17 @@ function connect(adopt = null) {
         if (!platformPaint || data.reset) platformPaint = new BowlPaint(true);
         for (const row of data.tiles) if (Array.isArray(row)) platformPaint.apply(row);
       } else {
-        if (!bowlPaint || data.reset) bowlPaint = new LocalBowlPaint();
-        if (data.reset && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'bowl-wash-ready', strokes:true, platform:!BARE_STAGE}));
+        if (data.reset) {
+          bowlTransfer?.abort();
+          bowlTransfer = new AbortController();
+          bowlPaint = openBowl(bowlPaint, data.snapshot);
+          const eye = player || entryView;
+          if (eye) bowlPaint.focus = bowlFocus(eye, direction(eye.yaw, eye.pitch));
+        }
+        bowlPaint ??= new LocalBowlPaint();
         if (data.wash) bowlPaint.applyWash(data.wash);
         for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row, data.ack);
-        if (data.reset && data.snapshot) restoreBowl(socket, bowlPaint, data.snapshot);
+        if (data.reset) void loadBowl(socket, bowlPaint, data, bowlTransfer.signal, !BARE_STAGE);
       }
     }
     if (data.type === 'chalk-ops' && Array.isArray(data.ops)) {
@@ -4305,6 +4299,7 @@ function connect(adopt = null) {
     calls(null);
     lane.close();
     if (socket !== ws) return;
+    bowlTransfer?.abort();
     setMissionBoard(null);
     garden.receive({type:'oskie-end'});
     agentFlight.reset(); // (the room ends an agent's lane with the socket)

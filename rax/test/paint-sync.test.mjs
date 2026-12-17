@@ -7,6 +7,7 @@ import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, HOME_ROOM } from '../world.mjs';
 import { tide, SEA_PERIOD, WASH_AT } from '../bowl-ship.mjs';
 import { LocalBowlPaint, PAINT_TILE } from '../bowl-paint.mjs';
+import { openBowl, loadBowl } from '../bowl-stream.mjs';
 
 async function until(check) {
   const deadline = Date.now() + 5000;
@@ -245,4 +246,143 @@ test('bare clients skip platform paint, keep live bowl edits and can request the
     for (const ws of sockets) ws.terminate();
     await app.close();
   }
+});
+
+// Exercise the actual client download with the same prefixed socket and
+// HTTP URLs used under Lith. Only the test server delays or loses pages.
+async function streamingRoom(t, intercept, interceptPreview) {
+  const app = createRaxServer({prefix:'/rax', guests:true, listHandles:async () => []});
+  const view = {rows:[], washes:[], resets:0};
+  const sockets = [];
+  t.after(async () => {
+    view.transfer?.abort();
+    for (const socket of sockets) socket.terminate();
+    await app.close();
+  });
+  await app.ready;
+  app.server.removeListener('request', app.handle);
+  app.server.on('request', (req, res) => {
+    if (req.url.includes('/preview/') && interceptPreview?.(res)) return;
+    const page = /\/page\/(\d+)\//.exec(req.url);
+    if (page && intercept(Number(page[1]), res)) return;
+    void app.handle(req, res);
+  });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const host = '127.0.0.1:' + app.server.address().port + '/rax';
+  const url = 'ws://' + host + '/play?room=' + HOME_ROOM + '&protocol=' + PROTOCOL + '&watch=1';
+  const seed = new WebSocket(url);
+  sockets.push(seed);
+  await once(seed, 'message');
+  const match = app.rooms.get(HOME_ROOM).match, map = match.bowlPaint;
+  match.now = () => Date.UTC(2026, 11, 13, 0, 0, 45);
+  for (const col of [-3, 1, 7]) for (let x = 0; x < 4; x++)
+    map.pixel((col+x) * PAINT_TILE, 0, 0xf00080 + x * 8, 255);
+  map.finish();
+  const ws = new WebSocket(url + '&paint=pages');
+  sockets.push(ws);
+  ws.on('message', raw => {
+    const msg = JSON.parse(raw);
+    if (msg.type !== 'bowl-paint') return;
+    if (msg.reset) {
+      view.resets++;
+      view.transfer?.abort();
+      view.transfer = new AbortController();
+      view.paint = openBowl(view.paint, msg.snapshot);
+      view.offer = msg;
+    }
+    if (msg.wash) { view.washes.push(msg.wash); view.paint.applyWash(msg.wash); }
+    for (const row of msg.tiles) { view.rows.push(row[0]); view.paint.apply(row); }
+    if (msg.reset) view.done = loadBowl(ws, view.paint, msg, view.transfer.signal);
+  });
+  await until(() => view.resets);
+  return {match, map, view, base:new URL('./', 'http://' + host + view.offer.snapshot)};
+}
+
+function samePixels(paint, map) {
+  assert.equal(paint.tiles.size, map.tiles.size);
+  for (const [id, tile] of map.tiles) {
+    assert.equal(paint.tiles.get(id).rev, tile.rev, 'revision of tile ' + id);
+    assert.deepEqual(paint.tiles.get(id).bytes, tile.bytes, 'pixels of tile ' + id);
+  }
+}
+
+test('regions sharpen independently, preserving an edit and a wave during download', async t => {
+  const release = new Map();
+  const {match, map, view} = await streamingRoom(t, (index, res) => {
+    const end = res.end.bind(res);
+    res.end = bytes => { release.set(index, () => end(bytes)); return res; };
+  });
+  await until(() => release.size === 3);
+  assert.equal(view.paint.tiles.size, 12);
+  assert.ok([...view.paint.tiles.values()].every(tile => tile.rev === 0));
+  release.get(1)();
+  await until(() => view.paint.tiles.get(1).rev === 1);
+  release.get(2)();
+  await until(() => view.paint.tiles.get(7).rev === 1);
+  assert.equal(view.paint.tiles.get(0).rev, 0, 'slow region still shows the preview');
+  assert.equal(view.paint.restoredThrough, undefined);
+  assert.equal(view.paint.detail.tiles.size, 8);
+  map.pixel(0, 0, 0x11ddff, 255);
+  map.finish();
+  await until(() => view.paint.tiles.get(0).rev === map.revision);
+  assert.deepEqual(view.paint.tiles.get(0).bytes, map.tiles.get(0).bytes);
+  match.cleanBowl({wave:true});
+  await until(() => view.washes.length === 1);
+  for (const id of [0, 1, 2, 3, 4])
+    assert.ok(view.washes[0].ids.includes(id), 'the live edit and confirmed region can wash right away');
+  assert.equal(view.paint.detail, null, 'the wave owns the second layer');
+  release.get(0)();
+  await view.done;
+  await until(() => view.washes.length === 2);
+  const washed = view.washes.flatMap(wash => wash.ids);
+  assert.equal(washed.length, map.tiles.size);
+  assert.deepEqual(new Set(washed), new Set(map.tiles.keys()), 'the room ages each tile exactly once');
+  samePixels(view.paint, map);
+  assert.deepEqual(view.rows, [0], 'unchanged tiles never compete with movement on the socket');
+});
+
+test('a corrupt page retries in isolation and the socket repairs only a missing page', async t => {
+  const attempts = [0, 0, 0];
+  let previews = 0;
+  const {map, view} = await streamingRoom(t, (index, res) => {
+    attempts[index]++;
+    if (index === 1) return res.writeHead(503).end();
+    if (index === 2 && attempts[index] === 1) return res.writeHead(200).end('short');
+  }, res => ++previews === 1 && res.writeHead(503).end());
+  await view.done;
+  assert.equal(previews, 2);
+  assert.deepEqual(attempts, [1, 2, 2]);
+  await until(() => view.rows.length === 4);
+  assert.deepEqual(view.rows, [1, 2, 3, 4]);
+  samePixels(view.paint, map);
+});
+
+test('cleaning during a page request aborts the old painting and invalidates its addresses', async t => {
+  let release;
+  const {match, view, base} = await streamingRoom(t, (index, res) => {
+    if (index !== 2) return;
+    const end = res.end.bind(res);
+    res.end = bytes => { release = () => end(bytes); return res; };
+  });
+  await until(() => release);
+  const old = view.done;
+  assert.equal(view.paint.tiles.size, 12);
+  const preview = new URL('preview/' + match.bowlPaint.revision, base);
+  const page = new URL('page/0/' + view.offer.pages[0][1], base);
+  const response = await fetch(page);
+  assert.match(response.headers.get('cache-control'), /private, .*immutable/);
+  await response.arrayBuffer();
+  match.bowlPaint.pixel(1, 0, 0xffffff, 255);
+  match.bowlPaint.finish();
+  const changed = await fetch(page);
+  assert.equal(changed.headers.get('cache-control'), 'no-store');
+  await changed.arrayBuffer();
+  match.cleanBowl();
+  await until(() => view.resets === 2);
+  release();
+  await old;
+  assert.equal(view.paint.tiles.size, 0);
+  assert.equal(view.paint.restoredThrough, undefined);
+  for (const url of [preview, page]) assert.equal((await fetch(url)).status, 404);
 });

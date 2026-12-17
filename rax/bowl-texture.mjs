@@ -1,5 +1,8 @@
-import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, paintSlot } from './bowl-paint.mjs';
-import { RAINBOW, RAINBOW_CAN, SPRAY_INK, sprayColors, sprayInk } from './skate-bowl.mjs';
+import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, PAINT_HALF, BOWL_SIZE, BOWL_SPAN, paintSlot } from './bowl-paint.mjs';
+import { PAGE_COUNT, PAGE_GRID, PAGE_PAD, PAGE_SIDE, pageOf, pageTiles } from './bowl-stream.mjs';
+import { WALK } from './bowl-walk.mjs';
+import { inkGrain, inkImpact } from './bowl-drop.mjs';
+import { bowlHeight, RAINBOW, RAINBOW_CAN, SPRAY_INK, sprayColors, sprayInk } from './skate-bowl.mjs';
 
 const finishes = new Set([...sprayColors, SPRAY_INK]);
 for (let i=0;i<RAINBOW.length*10;i++) finishes.add(sprayInk(RAINBOW_CAN,i));
@@ -47,6 +50,135 @@ export function sprayShader(wgsl) {
   }`;
 }
 
+// Two control vectors, followed by a float for each 6x6 region. No
+// textures need rewriting as a drop, regional fade or wave advances.
+export const PAINT_VECTORS = 2 + Math.ceil(PAGE_COUNT / 4);
+const sharpenMs = 380;
+export function paintUniforms(out, source, drop, now = performance.now()) {
+  out[0] = washWeight(source, now);
+  if (source?.detail && now - source.detail.finished >= sharpenMs) source.detail = null;
+  out[1] = Number(!!source?.detail);
+  out[2] = drop?.progress ?? 1;
+  out[3] = drop?.eyeY ?? 0;
+  out[4] = drop?.x ?? 0;
+  out[5] = drop?.z ?? 0;
+  if (source?.detail) {
+    const {arrived} = source.detail;
+    for (let i = 0; i < arrived.length; i++)
+      out[8+i] = Math.min(1, Math.max(0, (now-arrived[i])/sharpenMs));
+  }
+}
+
+function previousBytes(source, id, bytes) {
+  const entry = source.detail.tiles.get(id);
+  return entry?.after === bytes ? entry.before : bytes;
+}
+
+// Both GPU passes use the same atlas coordinates, even at different
+// resolutions. The seed is fixed to the stone so the grains don't swim
+// when the player turns. The canvas path below uses the same clock.
+export function bowlInkShader(wgsl) {
+  const f = wgsl ? 'let' : 'float', i = wgsl ? 'let' : 'int', u = wgsl ? 'let' : 'uint';
+  const v2 = wgsl ? 'vec2f' : 'vec2', v3 = wgsl ? 'vec3f' : 'vec3', v4 = wgsl ? 'vec4f' : 'vec4';
+  const vec = wgsl ? 'let' : v2, int = wgsl ? 'i32' : 'int', uint = wgsl ? 'u32' : 'uint';
+  const table = wgsl ? 'layer.paintFx' : 'paintFx';
+  const sample = wgsl ? 'textureSampleLevel(bowlPigment,pixel,' : 'textureLod(bowlPigment,';
+  return `
+  ${wgsl ? 'fn inkGrain(p: vec2f) -> f32' : 'float inkGrain(vec2 p)'} {
+    ${u} a = (${uint}(p.x) * 73856093u) ^ (${uint}(p.y) * 19349663u);
+    ${u} b = (a ^ (a >> 15u)) * 2246822507u;
+    return ${wgsl ? 'f32' : 'float'}((b ^ (b >> 13u)) & 65535u) / 65535.;
+  }
+  ${wgsl ? 'fn inkRegion(n: i32) -> f32' : 'float inkRegion(int n)'} {
+    ${i} k = clamp(n,0,${PAGE_COUNT-1});
+    return ${table}[2+k/4][k%4];
+  }
+  ${wgsl ? 'fn inkDetail(cell: vec2f, seed: f32) -> f32' : 'float inkDetail(vec2 cell, float seed)'} {
+    ${vec} grid = (cell + ${PAGE_PAD*PAINT_TILE+.5}) / ${PAGE_SIDE*PAINT_TILE}.;
+    ${i} n = ${int}(grid.x) + ${int}(grid.y)*${PAGE_GRID};
+    ${vec} d = fract(grid) - .5;
+    // Ease into a neighbour that is still soft instead of showing a
+    // rectangular boundary while the next region is on the wire.
+    ${i} x = ${int}(sign(d.x));
+    ${i} y = ${int}(sign(d.y))*${PAGE_GRID};
+    ${vec} gap = ${v2}(.5) - abs(d);
+    ${f} across = max(inkRegion(n+x), smoothstep(0.,.27,gap.x));
+    ${f} down = max(inkRegion(n+y), smoothstep(0.,.27,gap.y));
+    ${f} corner = max(inkRegion(n+x+y), smoothstep(0.,.27,length(gap)));
+    return smoothstep(.28*seed,.72+.28*seed,min(inkRegion(n),min(across*down,corner)));
+  }
+  ${wgsl ? 'fn bowlInk(ground: vec2f, relativeY: f32, coord: vec2f, pigment: vec4f) -> vec4f' : 'vec4 bowlInk(vec2 ground, float relativeY, vec2 coord, vec4 pigment)'} {
+    ${wgsl ? 'var' : v4} ink = pigment;
+    ${wgsl ? 'let' : v4} fx = ${table}[0];
+    ${vec} cell = floor(coord * ${v2}(${BOWL_SIZE}.,${BOWL_SIZE*2}.));
+    if (fx.y > .5) {
+      ${f} amount = inkDetail(cell,inkGrain(cell));
+      ink = mix(${sample}coord+${v2}(0.,.5),0.),ink,amount);
+    }
+    if (fx.z < 1. && ink.a > 0.) {
+      ${vec} landing = ${table}[1].xy;
+      ${f} seed = inkGrain(cell);
+      ${f} cluster = inkGrain(floor(cell/8.));
+      ${f} reach = min(1.,length(ground-landing)/(${WALK.outer}+length(landing)));
+      ${f} height = clamp((fx.w+relativeY)/${WALK.y},0.,1.);
+      ${f} age = fx.z - (.842 - .645*reach - .084*height + .15*(seed-.5) + .055*(cluster-.5));
+      ${f} wet = (1.-smoothstep(.003,.067,age)) * (.55+.45*seed);
+      ${wgsl ? 'let' : v3} flash = mix(${v3}(.08,.94,1.),${v3}(1.,.14,.68),smoothstep(.31,.69,cluster));
+      return ${v4}(mix(ink.rgb,flash,wet*.79),min(1.,ink.a*(1.+2.1*wet))*smoothstep(0.,.014,age));
+    }
+    return ink;
+  }`;
+}
+
+function smooth(t) {
+  return t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
+}
+
+const pageWidth = PAGE_SIDE * PAINT_TILE;
+function edgeWeight(gap, fx, n) {
+  return Math.max(fx[8+Math.min(PAGE_COUNT-1, Math.max(0,n))], smooth(gap/.27));
+}
+const pageOffset = at => (at + .5 + PAGE_PAD * PAINT_TILE) % pageWidth / pageWidth - .5;
+
+// The software rasterizer calls this only while the pigment is moving.
+// Reuse one sample per camera even when the marble fills the entire screen.
+export function canvasInk(out, fx, source, id, x, y, bytes, k) {
+  const cx = x + PAINT_PAD, cy = y + PAINT_PAD;
+  const seed = inkGrain(cx, cy);
+  let mix = 0, old = bytes;
+  if (fx[1]) {
+    const tile = source.detail.tiles.get(id);
+    if (tile?.after === bytes) {
+      const n = pageOf(id);
+      const dx = pageOffset(cx), dy = pageOffset(cy), ix = Math.sign(dx), iy = Math.sign(dy)*PAGE_GRID;
+      const gx = .5-Math.abs(dx), gy = .5-Math.abs(dy);
+      const edges = edgeWeight(gx,fx,n+ix)*edgeWeight(gy,fx,n+iy);
+      const t = Math.min(fx[8+n], edges, edgeWeight(Math.hypot(gx,gy),fx,n+ix+iy));
+      mix = 1-smooth((t-.28*seed)/.72);
+      old = tile.before;
+    }
+  } else if (fx[0]) {
+    const wash = source.fade.tiles.get(id), aged = wash?.after;
+    if (aged && (aged === bytes || (aged[k] === bytes[k] && aged[k+1] === bytes[k+1] &&
+        aged[k+2] === bytes[k+2] && aged[k+3] === bytes[k+3]))) {
+      mix = fx[0];
+      old = wash.before;
+    }
+  }
+  for (let c = 0; c < 4; c++) out[c] = bytes[k+c] + (old[k+c]-bytes[k+c])*mix;
+  if (fx[2] >= 1 || !out[3]) return;
+  const wx = (cx+.5-BOWL_SIZE/2)*BOWL_SPAN/BOWL_SIZE, wz = (cy+.5-BOWL_SIZE/2)*BOWL_SPAN/BOWL_SIZE;
+  const height = Math.hypot(wx,wz) > PAINT_HALF ? WALK.y : bowlHeight(wx,wz,PAINT_HALF);
+  const cluster = inkGrain(cx>>3,cy>>3);
+  const age = fx[2] - inkImpact(wx,wz,height,seed,cluster,fx[4],fx[5]);
+  const wet = (1-smooth((age-.003)/.064)) * (.55+.45*seed);
+  const tint = smooth((cluster-.31)/.38);
+  out[0] += (255*(.08+.92*tint)-out[0])*wet*.79;
+  out[1] += (255*(.94-.80*tint)-out[1])*wet*.79;
+  out[2] += (255*(1-.32*tint)-out[2])*wet*.79;
+  out[3] = Math.min(255,out[3]*(1+2.1*wet))*smooth(age/.014);
+}
+
 // Fade during the two seconds the incoming breaker fills the bowl.
 export function washWeight(source, now = performance.now()) {
   if (!source?.fade) return 0;
@@ -55,7 +187,7 @@ export function washWeight(source, now = performance.now()) {
   return 1 - t*t*(3-2*t);
 }
 
-const JOIN_TILES = 256;
+const JOIN_TILES = 256, BULK_TILES = 128;
 
 // One transparent atlas per viewing camera. A full state replacement may
 // delete tiles, including when a spectator walks to another room.
@@ -64,10 +196,18 @@ export class BowlUploads {
     this.scrub = scrub;
     this.walkway = walkway;
   }
-  // Both GPU hosts consume the upload immediately and can reuse one tile.
-  updateMetal(source, write) {
+  // Mark metallic pixels only in the GPU copy. Tile bytes belong to the
+  // shared painting, but an assembled rectangle is already a private copy.
+  updateMetal(source, write, drop) {
     this.scratch ??= new Uint8Array(this.clear.length);
-    this.update(source,(x,y,bytes)=>write(x,y,flakeTile(bytes,this.scratch)));
+    let prepared;
+    this.update(source, (x,y,bytes,w,h) => {
+      if (bytes.length === this.scratch.length) write(x,y,flakeTile(bytes,this.scratch),w,h);
+      else {
+        if (bytes !== prepared) prepared = flakeTile(bytes,bytes);
+        write(x,y,prepared,w,h);
+      }
+    }, undefined, drop);
   }
   source = null;
   generation = -1;
@@ -75,26 +215,31 @@ export class BowlUploads {
   clear = new Uint8Array(PAINT_TILE * PAINT_TILE * 4);
   washMix = 0;
   upper = false;
-  update(source, write, now) {
+  uniforms = new Float32Array(PAINT_VECTORS*4);
+  update(source, write, now, drop) {
     // Only the shader weight changes between frames, not the atlas.
-    const weight = washWeight(source, now);
+    paintUniforms(this.uniforms,source,drop,now);
+    const weight = this.uniforms[0];
+    const detail = this.walkway && source?.detail;
+    const preview = detail && detail !== this.detail;
+    this.detail = detail;
     const start = source?.fade && this.fade !== source.fade;
     this.fade = source?.fade;
     const replace = source !== this.source;
     // The old image is already resident. Switch which half holds the new
     // colour and reuse the old half as the start of the fade.
-    if (replace) this.upper = false;
+    if (replace || preview) this.upper = false;
     else if (start && this.walkway) this.upper = !this.upper;
     this.washMix = this.upper ? 1 - weight : weight;
-    if (!start && source === this.source && source?.generation === this.generation) return;
-    const progressive = this.walkway && !this.fade && (!replace || !this.seen.size);
+    if (!start && !preview && !replace && source?.generation === this.generation) return;
+    const progressive = this.walkway && !this.fade && !detail && (!replace || !this.seen.size);
     const size = this.walkway ? BOWL_SIZE : PAINT_SIZE;
     const across = size / PAINT_TILE;
     const tile = (id, bytes, offset = 0) => {
       const slot = this.walkway ? paintSlot(id) : id;
-      write((slot % across) * PAINT_TILE, Math.floor(slot / across) * PAINT_TILE + offset, bytes);
+      write((slot % across) * PAINT_TILE, Math.floor(slot / across) * PAINT_TILE + offset, bytes, PAINT_TILE);
     };
-    if (this.scrub && !source?.tiles.size && this.seen.size > JOIN_TILES) {
+    if (this.scrub && !source?.tiles.size && this.seen.size > BULK_TILES) {
       // A complete scrub needs both halves blank, including on the next wave.
       this.scrub();
       this.seen.clear();
@@ -108,15 +253,35 @@ export class BowlUploads {
       }
       if (replace) this.seen.clear();
     }
-    let added = 0;
+    // Both halves start with the preview. A late first draw may already
+    // include exact regions, so recover their soft pixels for the back layer.
+    // On a wave the previous layer is still resident. Upload just the
+    // washed side, then repair any edits that missed the preceding frame.
+    const full = this.walkway && (replace || preview || start) && source?.tiles.size > BULK_TILES;
+    if (full) {
+      const atlas = bowlAtlas(source);
+      write(0,this.upper ? size : 0,atlas,size);
+      if (detail) write(0,size,detail.tiles.size ? bowlAtlas(source,true) : atlas,size);
+    }
+    if (detail) this.washed = true;
+    let added = 0, regionsToWrite;
     for (const [id, entry] of source?.tiles || []) {
       const last = this.seen.get(id);
       // Pace only new tiles in a bulk restore. Edits to visible tiles and
       // local predictions (negative revisions) still arrive immediately.
-      if (progressive && !last && entry.rev > 0 && ++added > JOIN_TILES) continue;
+      if (!full && progressive && !last && entry.rev > 0 && ++added > JOIN_TILES) continue;
       const changed = !last || last.rev !== entry.rev || last.bytes !== entry.bytes;
-      if (!changed && !start) continue;
-      if (changed || this.walkway) tile(id, entry.bytes, this.upper ? size : 0);
+      if (!changed && !start && !preview) continue;
+      // A sharpening page needs one rectangular write. A new mark or
+      // prediction must appear immediately in both copies of the texture.
+      if (!full) {
+        if (detail && !preview && last?.rev === 0 && detail.tiles.get(id)?.after === entry.bytes) {
+          (regionsToWrite ??= new Set()).add(pageOf(id));
+        } else {
+          tile(id, entry.bytes, this.upper ? size : 0);
+          if (detail) tile(id, previousBytes(source,id,entry.bytes),size);
+        }
+      }
       if (this.fade) {
         this.washed = true;
         const before = source.beforeWash(id,entry.bytes);
@@ -125,8 +290,38 @@ export class BowlUploads {
       }
       this.seen.set(id, {rev:entry.rev, bytes:entry.bytes});
     }
+    if (regionsToWrite) for (const index of regionsToWrite) {
+      const area = regions[index];
+      write(area.x,area.y,bowlAtlas(source,false,area),area.width,area.height);
+    }
     this.source = source;
     this.epoch = source?.epoch;
     this.generation = added > JOIN_TILES ? -1 : source?.generation;
   }
+}
+
+// Edge regions are clipped by the walkway. A region on a single edge is
+// rectangular, so use the actual row pitch for both the copy and upload.
+const regions = pageTiles.map((ids, index) => {
+  const left = (index % PAGE_GRID * PAGE_SIDE - PAGE_PAD)*PAINT_TILE;
+  const top = (Math.floor(index/PAGE_GRID) * PAGE_SIDE - PAGE_PAD)*PAINT_TILE;
+  const x = Math.max(0,left), y = Math.max(0,top);
+  return {ids, x, y, width:Math.min(BOWL_SIZE,left+pageWidth)-x, height:Math.min(BOWL_SIZE,top+pageWidth)-y};
+});
+
+function bowlAtlas(source, before = false, area = {}) {
+  const {x = 0, y = 0, width = BOWL_SIZE, height = BOWL_SIZE, ids} = area;
+  const atlas = new Uint32Array(width * height);
+  const across = BOWL_SIZE / PAINT_TILE;
+  for (const id of ids || source?.tiles.keys() || []) {
+    const entry = source.tiles.get(id);
+    if (!entry) continue;
+    const slot = paintSlot(id);
+    const bytes = before ? previousBytes(source, id, entry.bytes) : entry.bytes;
+    const pixels = new Uint32Array(bytes.buffer, bytes.byteOffset, PAINT_TILE * PAINT_TILE);
+    let dst = (Math.floor(slot / across)*PAINT_TILE - y) * width + slot%across*PAINT_TILE - x;
+    for (let i = 0; i < pixels.length; i += PAINT_TILE, dst += width)
+      for (let col = 0; col < PAINT_TILE; col++) atlas[dst + col] = pixels[i + col];
+  }
+  return new Uint8Array(atlas.buffer);
 }

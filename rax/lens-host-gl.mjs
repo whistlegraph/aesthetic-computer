@@ -23,7 +23,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 import { DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { bowlLightShader, unlit } from './bowl-light.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
-import { BowlUploads, sprayShader } from './bowl-texture.mjs';
+import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
@@ -81,6 +81,7 @@ uniform vec4 glassCrop; // 🪞 (glass.mjs glassCrop)
 uniform sampler2D mirrorPicture;
 uniform sampler2D bowlPigment;
 uniform float washMix, flakeTime;
+uniform vec4 paintFx[${PAINT_VECTORS}];
 uniform sampler2D deckPigment;
 uniform int stone;
 uniform highp int flagstone;
@@ -128,7 +129,9 @@ ${glassShader(false)}
 ${cloudShader(false)}
 ${oceanShader(false)}
 ${seaWireShader(false)}
+${bowlInkShader(false)}
 void main() {
+  float deposited = 0.;
   vec3 wireWidth = vec3(0.);
   if (seaBend > 0.) wireWidth = fwidth(vEdge);
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
@@ -285,6 +288,10 @@ void main() {
       if (flakes && paint.a > .01) {
         paint = vec4(lacquer(paint.rgb,ground,eyePoint,cross(stoneDX,stoneDY),lamp,flakeTime),paint.a);
       }
+      if (paintFx[0].y > .5 || paintFx[0].z < 1.) {
+        paint = bowlInk(ground,dot(eyePoint,up),coord,paint);
+        if (paintFx[0].z < 1.) { deposited = smoothstep(0.,.52,paint.a); }
+      }
       c=mix(c,paint.rgb,paint.a);
     }
     if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
@@ -295,7 +302,7 @@ void main() {
   if (abs(vTex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(vTex.xy / invZ, c, eyePoint, up, east, lamp, sky, zenith, seaEye, max(length(uvDX),length(uvDY))); }
   if (seaBend > 0.) {
     vec3 wire = seaWire(c, vEdge, wireWidth, vWave);
-    if (vTex.w != ${OCEAN_SURFACE}. && c.r < 1.5) c = wire;
+    if (vTex.w != ${OCEAN_SURFACE}. && c.r < 1.5) c = mix(wire,c,deposited);
   }
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
@@ -904,7 +911,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','flakeTime','washMix','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','flakeTime','washMix','paintFx[0]','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1195,6 +1202,7 @@ export class LensScene3DGL {
       gl.uniform1i(P.at.bowlPigment,2);
       gl.uniform1f(P.at.flakeTime,(l.time ?? performance.now()/1000) % 1000);
       gl.uniform1f(P.at.washMix,this.bowlUploads.washMix);
+      gl.uniform4fv(P.at['paintFx[0]'],this.bowlUploads.uniforms);
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
       gl.uniform1i(P.at.deckPigment,3);
       gl.uniform1i(P.at.stone,stoneLayer);
@@ -1435,12 +1443,12 @@ export class LensScene3DGL {
       gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,PAINT_TILE,PAINT_TILE,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
     });
   }
-  setBowlPaint(source) {
+  setBowlPaint(source, drop) {
     const {gl}=this;
-    this.bowlUploads.updateMetal(source,(x,y,bytes)=>{
+    this.bowlUploads.updateMetal(source,(x,y,bytes,width,height=width)=>{
       gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
-      gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,PAINT_TILE,PAINT_TILE,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
-    });
+      gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,width,height,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+    }, drop);
   }
   destroy() {
     const { gl } = this;

@@ -8,16 +8,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
-// The generic test world exposes the historical open city. This fixture needs
-// the shipped round rooftop and its real server-side room size.
+// Use the round roof with its chalk rack and CLEAN pad. The bare ship
+// carries spray cans instead, so a chalk pickup would never complete.
 const runner = process.env.NODE_TEST_CONTEXT;
+const fullStage = process.env.RAX_FULL_STAGE;
 delete process.env.NODE_TEST_CONTEXT;
+process.env.RAX_FULL_STAGE = '1';
 const { Match } = await import('../match.mjs');
 const { chalkFor } = await import('../armory.mjs');
 const { STAGE, STAGE_HALF, CFG, PROTOCOL, roofBoxes } = await import('../world.mjs');
 const { bowlHeight, bowlChalkPoint } = await import('../skate-bowl.mjs');
 const { createRaxServer } = await import('../server.mjs');
 if (runner !== undefined) process.env.NODE_TEST_CONTEXT = runner;
+if (fullStage === undefined) delete process.env.RAX_FULL_STAGE;
+else process.env.RAX_FULL_STAGE = fullStage;
 
 const chalkSticks = chalkFor(STAGE);
 const [chalk, coral] = chalkSticks;

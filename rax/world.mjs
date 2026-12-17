@@ -590,9 +590,10 @@ export function spawnPoint(seat, half = WORLD) {
 
 // A fall returns the new body to open air above its normal landing spot.
 export const SKY_ENTRY_PITCH = -72;
+export const SKY_ENTRY_HEIGHT = 30;
 const DIVE_SPEED = 22;
 export function skyEntry(landing, reborn = false) {
-  const entry = { ...landing, y: landing.y + 30, vy: -3, pitch: SKY_ENTRY_PITCH, onGround: false, skyEntry: true };
+  const entry = { ...landing, y: landing.y + SKY_ENTRY_HEIGHT, vy: -3, pitch: SKY_ENTRY_PITCH, onGround: false, skyEntry: true };
   return reborn ? { ...entry, reborn:true, vy:-DIVE_SPEED } : entry;
 }
 
