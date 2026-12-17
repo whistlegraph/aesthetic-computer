@@ -20,7 +20,8 @@ test('idle, held movement from the fall, and stale input cannot enter',()=>{
   close(gap.y,s.y);
   close(gap.z,run(s,null,.15).z);
   close(run(s,null,drop+1).z,gap.z);
-  assert.equal(run(s,idle,20).y,s.y);
+  assert.equal(run(s,null,drop+.4).phase,'return');
+  assert.equal(run(s,idle,drop).phase,'return');
 });
 test('a late stroke can still reach the entrance, missing it cannot',()=>{
   const late=run(descent(),idle,warning+.6);
@@ -33,7 +34,7 @@ test('a late stroke can still reach the entrance, missing it cannot',()=>{
   assert.equal(run(near,towardGate,.4).phase,'hall');
   const miss=run(late,{fwd:1,right:-1},4);
   assert.ok(miss.x<0 && miss.z<gate.z);
-  assert.equal(run(miss,idle,drop+.1).phase,'swim');
+  assert.equal(run(miss,idle,drop+.1).phase,'return');
 });
 test('swim in and back out through the same opening to respawn',()=>{
   const inside=run(swim(descent(),idle,dt),forward,3);
@@ -73,9 +74,10 @@ test('each axis moves independently from entry, diagonals share one speed',()=>{
   close(Math.hypot(diagonal.x,diagonal.y-start.y,diagonal.z),2.5);
   const analog=run(start,{right:.1,fwd:.4},.5);
   close(analog.x,.25); close(analog.z,1);
-  assert.equal(run(start,{buttons:2},2).phase,'swim');
+  assert.equal(run(start,{buttons:2},2).phase,'sink');
   const raised=run(start,{buttons:1},.5);
-  assert.equal(run(raised,idle,10).y,raised.y);
+  assert.ok(run(raised,idle,1).y<raised.y);
+  assert.equal(run(raised,idle,drop).phase,'return');
 });
 test('the camera, stroke and strafe agree when looking away from the gate',()=>{
   const start=swim(descent(),idle,dt);
@@ -95,4 +97,18 @@ test('the camera, stroke and strafe agree when looking away from the gate',()=>{
   drawMidlife({look(){},camera,draw(){}},start,1,0,true,turn);
   const back=run(moved,{...turn,fwd:-1},.5);
   close(back.x,0); close(back.y,start.y); close(back.z,0);
+});
+
+test('one stroke cannot reserve the entrance, looking around does not count',()=>{
+  const start=swim(descent(),idle,dt);
+  const stroke=swim(start,forward,dt);
+  const looking={yaw:135,pitch:20,right:.05};
+  const almost=run(stroke,looking,drop-dt);
+  assert.equal(almost.phase,'sink');
+  assert.ok(almost.idle>=warning);
+  assert.equal(swim(almost,looking,dt).phase,'return');
+  const resumed=swim(almost,{buttons:1},dt);
+  assert.equal(resumed.idle,0);
+  assert.equal(run(resumed,idle,drop-dt).phase,'sink');
+  assert.equal(run(resumed,idle,drop).phase,'return');
 });

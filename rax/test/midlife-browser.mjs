@@ -48,6 +48,16 @@ try {
   await delay(1600);
   fall();
   await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
+  // Even after a real stroke, waiting outside the opening misses it.
+  await page.keyboard.down('w');
+  await wait(()=>state()?.z>.4);
+  await page.keyboard.up('w');
+  await wait(()=>state()?.idle>1);
+  await wait(()=>seat.player.life===life+2);
+  assert.equal(await page.evaluate(()=>window.chimes),2);
+  await delay(1600);
+  fall();
+  await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
   // Back away immediately, change depth without moving forward, then
   // swim through the ring. The arrow stroke must not also turn the eye.
   await page.keyboard.down('s');
@@ -73,9 +83,9 @@ try {
   await wait(()=>Math.abs(state()?.yaw-180)<.5);
   await shot('exit');
   await page.keyboard.down('w');
-  await wait(()=>seat.player.life===life+2);
+  await wait(()=>seat.player.life===life+3);
   await page.keyboard.up('w');
-  assert.equal(await page.evaluate(()=>window.chimes),1);
+  assert.equal(await page.evaluate(()=>window.chimes),2);
   assert.deepEqual(errors,[]);
-  console.log('Idle return, single chime, mouse look, reverse, rise, dive, swim, rest and return through the entrance passed.');
+  console.log('Idle return before and after a stroke, one chime per miss, mouse look, reverse, rise, dive, swim, rest and return through the entrance passed.');
 } finally {await browser.close();await app.close();}

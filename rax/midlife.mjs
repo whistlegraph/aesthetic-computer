@@ -3,7 +3,7 @@ export const gate = { x: .95, z: 11, radius: 1.65 };
 export const chamber = { width: 7, height: 5, end: 27 };
 export const drop = 4, warning = drop - 1.15;
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-export const descent = () => ({ phase:'sink', x:0, y:0, z:0, ready:false });
+export const descent = () => ({ phase:'sink', x:0, y:0, z:0, idle:0, ready:false });
 
 // Match the Rax camera. Yaw decreases to the right and the scene mirrors x.
 export function swimAxes(yaw = 0, pitch = 0) {
@@ -36,15 +36,17 @@ export function swim(state, command, dt) {
   const r = drive ? s.side : 0;
 
   const up = fresh ? s.vertical : 0;
-  // Unattended falls still return to play. The first deliberate stroke
-  // cancels the descent, so a swimmer can stop and look around.
+  // Only crossing the ring makes it safe to float. A short packet gap
+  // stops propulsion before it counts as letting go.
   if (s.phase === 'sink') {
-    if (!drive && !up) {
-      s.y -= dt;
-      if (s.y <= -drop) s.phase='return';
+    if (drive || up) s.idle = 0;
+    else {
+      if (s.ready && s.age < .35 && (moving || s.vertical)) return s;
+      s.idle += dt;
+      s.y = Math.max(-6,s.y-dt);
+      if (s.idle >= drop-1e-6) s.phase='return';
       return s;
     }
-    s.phase='swim';
   }
   const {forward,right} = swimAxes(s.yaw,s.pitch);
   const dx = f*forward.x + r*right.x, dz = f*forward.z + r*right.z;

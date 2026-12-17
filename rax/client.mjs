@@ -7609,7 +7609,7 @@ function step(now, xr) {
   } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
   const swim = seat >= 0 && player?.midlife;
   if (!swim) swimChimed = false;
-  if (swim?.phase === 'sink' && swim.y <= -swimWarning && !swimChimed) {
+  if (swim?.phase === 'sink' && swim.idle >= swimWarning && !swimChimed) {
     swimChimed = true;
     sfx.midlifeChime();
   }
