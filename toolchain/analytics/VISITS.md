@@ -121,6 +121,14 @@ connection count. Historical walks carry no input evidence. A null count
 means the window contains no audience observations. The web visit milestone
 `rax_entered` counts sheet opens separately.
 
+On Lith, `node rax/walks-cli.mjs --sources --hours 168` groups the last
+seven days of foreground connections and first controls by referrer. It
+reads the existing index and returns counts only. `noReferrer` means the
+first observation recorded no referring host. `unrecorded` means the field
+was missing or the first observation predates the available lookback.
+`search` covers recognized search hosts and cannot establish a query,
+ranking or unique person. The report includes AC and standalone Rax.
+
 ## Storage and privacy
 
 `network-visits` stores one document per property + random visit UUID. A

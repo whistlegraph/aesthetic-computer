@@ -111,6 +111,39 @@ test('the production socket and report deduplicate guest profiles and handles an
   assert.equal(report.distinctGuestProfilesWithInput, 1);
   assert.equal(report.distinctSignedInHandlesWithInput, 1);
   assert.equal(report.unidentifiedConnectionsWithInput, 0);
+  assert.equal(report.bySource, undefined);
+  const aggregate = execFileSync(process.execPath, ['rax/walks-cli.mjs', '--sources', '--hours', '24'],
+    { env: { ...process.env, RAX_STATE_DIR: dir }, encoding: 'utf8' });
+  assert.doesNotMatch(aggregate, /example\.org|"visits"|"people"|"handle"|"drone"|test-account/);
+  assert.deepEqual(JSON.parse(aggregate).bySource, {
+    other: { measuredConnections: 3, connectionsWithInput: 2 },
+    noReferrer: { measuredConnections: 2, connectionsWithInput: 2 },
+  });
+});
+
+test('source coverage follows the first observation and counts each connection once', () => {
+  const rows = [
+    { t: 7, v: 'a', e: 'seen', referrerHost: 'google.co.uk' },
+    { t: 10, v: 'a', e: 'control' },
+    { t: 11, v: 'a', e: 'control', referrerHost: 'rax.ac' },
+    { t: 12, v: 'b', e: 'seen', referrerHost: 'bing.com' },
+    { t: 12, v: 'c', e: 'control', referrerHost: 'aesthetic.computer' },
+    { t: 12, v: 'd', e: 'seen', referrerHost: 'rax.ac' },
+    { t: 14, v: 'e', e: 'seen', referrerHost: null },
+    { t: 15, v: 'f', e: 'control' },
+    { t: 16, v: 'g', e: 'control', referrerHost: 'google.com.example.org' },
+    { t: 20, v: 'd', e: 'control' },
+  ].map(row => JSON.stringify(row));
+  const options = { sources: true };
+  assert.deepEqual(walkAudience(rows, 10, 20, options).bySource, {
+    search: { measuredConnections: 2, connectionsWithInput: 1 },
+    aestheticComputer: { measuredConnections: 1, connectionsWithInput: 1 },
+    rax: { measuredConnections: 1, connectionsWithInput: 0 },
+    noReferrer: { measuredConnections: 1, connectionsWithInput: 0 },
+    unrecorded: { measuredConnections: 1, connectionsWithInput: 1 },
+    other: { measuredConnections: 1, connectionsWithInput: 1 },
+  });
+  assert.equal(walkAudience(rows, 25, 30, options).bySource, null);
 });
 
 test('window boundaries use observation time and legacy rows carry no coverage', () => {

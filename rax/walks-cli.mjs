@@ -5,6 +5,7 @@
 //   node rax/walks-cli.mjs --json [--hours 24] [--visit <id>] [--points 600]
 //     the same as JSON (the analytics MCP's rax_walks): visits in the window,
 //     or one visit with its path thinned to at most `points` samples.
+//   node rax/walks-cli.mjs --sources --hours 168   aggregate referrers, no visit records
 // Reads RAX_STATE_DIR (default ~/.local/share/rax), where the server writes.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,20 +15,22 @@ import { readMotion, readWalks, walkAudience } from './walks.mjs';
 const dir = join(stateHome(), 'walks');
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const json = args.includes('--json');
-const want = flag('--path') || flag('--visit') || null;
+const sources = args.includes('--sources');
+const json = sources || args.includes('--json');
+const want = sources ? null : flag('--path') || flag('--visit') || null;
 const hours = want ? 35 * 24 : Number(json ? flag('--hours') : args[0]) || 24;
 const points = Math.max(2, Math.min(5000, Number(flag('--points')) || 600));
 const until = Date.now(), since = until - hours * 3600000;
-const summaryOnly = args.includes('--audience');
-const first = new Date(since).toISOString().slice(0, 10);
+const summaryOnly = sources || args.includes('--audience');
+// Look back a day for the first observation of connections spanning the cutoff.
+const first = new Date(since - (sources ? 86400000 : 0)).toISOString().slice(0, 10);
 const names = (await readdir(dir).catch(() => [])).filter((n) => n.slice(0, 10) >= first).sort();
 const lines = [], motion = new Map();
 for (const name of names) {
   if (name.endsWith('.jsonl')) lines.push(...(await readFile(join(dir, name), 'utf8')).split('\n'));
   if (!summaryOnly && name.endsWith('.motion')) readMotion(await readFile(join(dir, name)), motion);
 }
-const audience = walkAudience(lines, since, until);
+const audience = walkAudience(lines, since, until, { sources });
 const audienceNote = 'Foreground Rax observations on lith. First control per connection, attributed at input time. Guest profiles can reconnect, share a browser, clear storage or sign in. Handles and profiles can overlap. Null means no coverage in this window.';
 const visits = summaryOnly ? [] : readWalks(lines, motion).filter((v) => v.end >= since);
 const row = (v) => ({ visit: v.id, room: v.room, who: v.who, ...(v.drone && { drone: v.drone }), ...(v.surface && { surface: v.surface }), guest: v.guest, seated: v.seated,

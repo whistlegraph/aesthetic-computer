@@ -196,17 +196,35 @@ export function readMotion(buffer, into = new Map()) {
   return into;
 }
 
+// The first foreground observation carries the host, even if the first
+// control comes later. Older records omit the field. Keep those separate
+// from browsers that sent no referrer, and never publish individual hosts.
+function referralGroup(host) {
+  if (!host) return 'noReferrer';
+  if (/(^|\.)aesthetic\.computer$/.test(host)) return 'aestheticComputer';
+  if (/(^|\.)rax\.ac$/.test(host)) return 'rax';
+  if (/^google\.(?:[a-z]{2,3}|(?:co|com)\.[a-z]{2})$/.test(host) ||
+      ['bing.com', 'search.brave.com', 'search.yahoo.com', 'duckduckgo.com',
+        'ecosia.org', 'yandex.ru', 'yandex.com'].includes(host)) return 'search';
+  return 'other';
+}
+
 // Count observations by the time of the event, including input on a
 // connection opened before the reporting window. No motion files are needed.
-export function walkAudience(lines, since, until) {
+export function walkAudience(lines, since, until, { sources = false } = {}) {
   const measured = new Set(), controls = new Set(), guests = new Set(), handles = new Set();
+  const referrals = sources ? new Map() : null;
   const legacyGuests = new Set(), namedPrefixes = new Set();
   let unidentified = 0;
   for (const line of lines) {
     let row;
     try { row = JSON.parse(line); } catch { continue; }
-    if (!row?.v || !Number.isFinite(row.t) || row.t < since || row.t >= until ||
+    if (!row?.v || !Number.isFinite(row.t) || row.t >= until ||
         (row.e !== 'seen' && row.e !== 'control')) continue;
+    if (referrals && Object.hasOwn(row, 'referrerHost') && !referrals.has(row.v)) {
+      referrals.set(row.v, referralGroup(row.referrerHost));
+    }
+    if (row.t < since) continue;
     measured.add(row.v);
     if (row.e !== 'control' || controls.has(row.v)) continue;
     controls.add(row.v);
@@ -216,7 +234,15 @@ export function walkAudience(lines, since, until) {
     else unidentified++;
   }
   for (const prefix of legacyGuests) if (!namedPrefixes.has(prefix)) guests.add(prefix);
+  const bySource = {};
+  if (referrals) for (const id of measured) {
+    const source = referrals.get(id) ?? 'unrecorded';
+    const bucket = bySource[source] ??= { measuredConnections: 0, connectionsWithInput: 0 };
+    bucket.measuredConnections++;
+    if (controls.has(id)) bucket.connectionsWithInput++;
+  }
   return {
+    ...(sources && { bySource: measured.size ? bySource : null }),
     measuredConnections: measured.size,
     connectionsWithInput: measured.size ? controls.size : null,
     distinctGuestProfilesWithInput: measured.size ? guests.size : null,
