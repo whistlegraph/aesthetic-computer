@@ -463,7 +463,11 @@ export function createRaxServer({
   let roundResetAt = 0, reloadAt = 0;
   const runningScheme = () => Array.from(rooms).some(([key, room]) =>
     (schemeFor(key) && room.match.count > 0) || !!room.match.training ||
-    (room.match.count > 0 && room.match.stageScheme === 'practice' && room.bowlBall?.panels.scheme === 'soccer') || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
+    (room.match.count > 0 && room.match.stageScheme === 'practice' && room.bowlBall?.panels.scheme === 'soccer') ||
+    // The guns carry through the countdown. Returning the last one opens
+    // the release window without waiting for the abandoned flower to fade.
+    (room.match.flower && room.match.flowerPlayers().length>0) ||
+    (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
 
   const connections = new Set();
   // Only these two fixed feeds need a same-origin stream for Web Audio.

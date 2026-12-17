@@ -115,7 +115,9 @@ try {
     await waitFor(page,id,0);
   };
   const loans = () => [...m.items.values()].filter(it=>isFlowerGun(it.id));
+  const active = async () => (await (await fetch(new URL('/release-window',url))).json()).active;
   assert.ok(!m.flower);
+  assert.equal(await active(),false);
   const b = await enter('leaf');
   await approach(a,0);
   Object.assign(m.seats[1].player,{x:1.8,y:CFG.eyeHeight,z:-8,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
@@ -131,6 +133,7 @@ try {
     document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='scheme'),null,{timeout:5000});
   await Promise.all([hasScheme(a),hasScheme(b)]);
   assert.deepEqual(loans().map(it=>it.holder).sort(),[0,1]);
+  assert.equal(await active(),true);
   assert.equal(await b.evaluate(()=>rax.state().you.yaw),otherYaw);
   await b.evaluate(()=>rax.look('flower:top'));
   const yaw = await a.evaluate(() => rax.state().you.yaw);
@@ -161,6 +164,7 @@ try {
   assert.equal(m.seats[0].kills, 1);
   assert.equal(m.seats[1].kills || 0, 0);
   await snap('down');
+  assert.equal(await active(),true);
   assert.equal(loans().length,2);
   await Promise.all([a,b].map(page => page.waitForFunction(() =>
     rax.state().flower?.number===2 && rax.state().nearby.some(p=>p.kind==='flower' && p.exposed),
@@ -171,6 +175,7 @@ try {
   await snap('second');
   await b.evaluate(()=>rax.drop());
   await b.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
+  assert.equal(await active(),true);
   // A solo player can also finish by tracking only the exposed parts.
   await a.keyboard.press('Tab');
   await a.keyboard.down('KeyF');
@@ -180,6 +185,9 @@ try {
   assert.ok(m.seats[0].player.health>0);
   assert.deepEqual(errors, []);
   assert.equal(m.flower.number,2);
+  await a.evaluate(()=>rax.drop());
+  await a.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
+  assert.equal(await active(),false);
   console.log('FF 0–2 •',input,'• stone, turn, two loans, shared scoreboard, fireballs, dodges, five breaks, next flower, solo tracking');
 } catch (error) {
   const match = app.rooms.get(STAGE)?.match;
