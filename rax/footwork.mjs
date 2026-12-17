@@ -5,6 +5,7 @@ import { clearSpin } from './spin.mjs';
 // reconciliation all run the same landing windows and movement impulses.
 export const FOOTWORK = Object.freeze({
   landingWindow: 14, jumpBuffer: 5, slideSpeed: 6.5, slideTicks: 33,
+  dashTicks: 15, dashSpeed: 18, dashLift: 5.5, apexSpeed: 5, airLift: 8,
   wallSpeed: 4, wallTicks: 27, backflipTicks: 51, tuckedTurnTicks: 30,
   layoutSlow: 1.8, // 🤸 Let go of crouch mid-flip: the body opens out straight (a layout) and, opened, turns this much slower, as an open body does; a direction held as it opens twists it once round its own length
   layoutHold: 8, // (tucked at least this many ticks before letting go: a quick tap of crouch is the tucked flip it always was)
@@ -61,6 +62,9 @@ export function clearFootwork(p, wings = false) {
   endPose(p);
   endChain(p);
   delete p.footButtons;
+  delete p.dashHeld;
+  delete p.dashTap;
+  delete p.airJump;
   delete p.footBuffer;
   delete p.wallSpent;
   delete p.footAward;
@@ -105,6 +109,35 @@ export function wallBeside(p, obstacles, radius) {
   return false;
 }
 
+// Track direction edges even when dodging is disabled. Missing commands
+// age the tap window without releasing held directions.
+function dashDirection(p, cmd, eligible) {
+  const held = p.dashHeld || 0;
+  const down = (value, bit) => value >= ((held & bit) ? .3 : .65) ? bit : 0;
+  const keys = cmd.noInput ? held :
+    down(cmd.fwd, 1) | down(-cmd.fwd, 2) | down(cmd.right, 4) | down(-cmd.right, 8);
+  if (keys) p.dashHeld = keys;
+  else delete p.dashHeld;
+
+  const press = keys & ~held, tap = p.dashTap;
+  delete p.dashTap;
+  if (!eligible) return 0;
+  if (press) {
+    if (press === tap?.dir) return press;
+    if (!(press & (press - 1))) p.dashTap = { dir: press, left: FOOTWORK.dashTicks };
+  } else if (tap?.left > 1) p.dashTap = { dir: tap.dir, left: tap.left - 1 };
+  return 0;
+}
+
+function dash(p, cmd, cfg, dir) {
+  const yaw = (cmd.yaw ?? p.yaw) * Math.PI / 180;
+  const forward = dir === 1 ? 1 : dir === 2 ? -1 : 0;
+  const right = dir === 4 ? 1 : dir === 8 ? -1 : 0;
+  p.vx = FOOTWORK.dashSpeed * (forward * Math.sin(yaw) - right * Math.cos(yaw));
+  p.vz = FOOTWORK.dashSpeed * (forward * Math.cos(yaw) + right * Math.sin(yaw));
+  cfg.jumpVelocity = FOOTWORK.dashLift;
+}
+
 // p and cfg belong to this invocation of world.move. Apply impulses before
 // pmove so horizontal sweeps, gravity and ceilings process every boost.
 export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
@@ -117,6 +150,10 @@ export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
     if (buttons) p.footButtons = buttons;
     else delete p.footButtons;
   }
+  const mobile = !swimming && !crouch && !cmd.rag && !cmd.bike && !p.limp && !p.prone &&
+    !p.layout && !p.balloon && !p.skyEntry && !p.trampoline && !p.trampolineBeat && !p.footTrick;
+  const dir = dashDirection(p, cmd, mobile && grounded && !jump && !p.footBuffer);
+  if (!mobile || grounded || p.vy <= 0 || p.wings > 0) delete p.airJump;
   if (p.footTrick) p.footFrames++;
   delete p.glide;
   if (swimming) {
@@ -148,6 +185,7 @@ export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
     const wall = runningWall(p, cfg, cmd);
     if (wall && !['backflip', 'frontflip', 'sideflip', 'triple jump'].includes(p.footTrick)) {
       if (p.footTrick !== 'wall run') {
+        delete p.airJump;
         startPose(p, 'wall run', cmd);
         p.wallSpent = true;
         endChain(p);
@@ -223,13 +261,21 @@ export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
     wingAir(p, cfg);
     if (p.wings > 0 && held && p.vy < 0) glide(p, cfg);
     flutter(p, cfg, held, jump);
+    // A fresh press late in the rise adds one jump. Falling presses still buffer a landing.
+    if (jump && p.airJump && p.vy <= FOOTWORK.apexSpeed) {
+      p.vy = FOOTWORK.airLift;
+      delete p.airJump;
+      delete p.footBuffer;
+    }
     if (jump && p.vy < 0 && !flapped) p.footBuffer = FOOTWORK.jumpBuffer;
     else if (p.footBuffer && !--p.footBuffer) delete p.footBuffer;
     return buttons;
   }
   delete p.wallSpent;
   endWings(p);
-  if (jump || p.footBuffer) {
+  if (dir) dash(p, cmd, cfg, dir);
+  if (dir || jump || p.footBuffer) {
+    if (mobile && !(p.wings > 0)) p.airJump = true;
     delete p.footBuffer;
     if (running && !crouch) {
       p.hopChain = p.hopWindow > 0 && p.hopChain < FOOTWORK.hopChain ? p.hopChain + 1 : 1;
@@ -247,6 +293,7 @@ export function prepareFootwork(p, cmd, cfg, dt, swimming = false) {
 
 // Land only after the rest of world.move has resolved platforms and ceilings.
 export function landFootwork(p, prevGround) {
+  if (p.onGround) delete p.airJump;
   if (!p.onGround || prevGround) return;
   if (p.hopChain && p.hopChain < FOOTWORK.hopChain) p.hopWindow = FOOTWORK.landingWindow;
   else endChain(p);

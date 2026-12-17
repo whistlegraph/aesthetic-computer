@@ -947,7 +947,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const swimTurns = afloat && player.swimming && !player.boat && !wheel && !flat &&
     !player.frozen && !cmd.rag && !body.balloon && !player.seaTicks;
   const buttons = footwork || swimTurns ? prepareFootwork(body, cmd, cfg, DT, swimTurns) : cmd.buttons;
-  clearSpin(body); // Clear saved spins. Repeated lateral taps are plain strafes.
+  clearSpin(body); // Legacy spins never turn a directional dodge.
   const skating = wheel && player.monowheel.type === 'skateboard';
   if (!footwork && !swimTurns) clearFootwork(body, skating);
   if (skating) boardWings(body, cmd, cfg); // 🛹🦋 (the bag flies on a board too: footwork.mjs)
