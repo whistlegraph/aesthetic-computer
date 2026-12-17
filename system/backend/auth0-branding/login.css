@@ -203,6 +203,23 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--base-focus-colo
 }
 .ac-switch { width: 100%; min-height: 56px; padding: 12px 16px; margin-top: 12px; border: 1px solid var(--secondary-button-border-color); border-radius: var(--button-border-radius); background: var(--input-background-color); color: var(--secondary-button-text-color); font: inherit; cursor: pointer; }
 
+/* Account creation lives on the identifier screen. Keep the password and
+   email-code submissions separate, with one prominent action. */
+[data-ac-screen="login-password"] #ac-login-stage :is(
+  #ulp-container-form-footer-start + div:has(> p:only-child > a[href*="/u/signup"]),
+  p:has(> a[href*="/u/signup"]), a[href*="/u/signup"]
+) {
+  display: none;
+}
+[data-ac-screen="login-password"] #ac-login-stage button.ac-switch {
+  margin-top: 0; padding: 10px;
+  border: 0; box-shadow: none; background: transparent;
+  color: var(--link-color); text-decoration: underline; text-underline-offset: .18em;
+}
+[data-ac-screen="login-password"] #ac-login-stage button.ac-switch:hover {
+  text-decoration-thickness: 2px;
+}
+
 /* Like Aesel's SignInPanelLayout: lay out once, fit the whole card. The
    challenge iframe scales with its parent; its contents and controls stay intact.
    Without the script the ordinary responsive, scrollable page still works. */

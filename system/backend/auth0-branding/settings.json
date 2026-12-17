@@ -129,10 +129,9 @@
     },
     "login-password": {
       "login-password": {
-        "title": "Password",
+        "title": "Aesthetic.Computer",
         "description": " ",
-        "footerText": " ",
-        "footerLinkText": "Create account"
+        "buttonText": "Log In"
       }
     },
     "signup-password": {
@@ -176,7 +175,7 @@
   "partials": {
     "login-password": {
       "login-password": {
-        "form-footer-start": "<form method=\"post\" data-form-secondary=\"true\"><input type=\"hidden\" name=\"state\" value=\"{{state}}\"><input type=\"hidden\" name=\"connection\" value=\"email\"><button type=\"submit\" data-action-button-secondary=\"true\" class=\"ac-switch\">Email a code</button></form>"
+        "form-footer-start": "<form method=\"post\" data-form-secondary=\"true\"><input type=\"hidden\" name=\"state\" value=\"{{state}}\"><input type=\"hidden\" name=\"connection\" value=\"email\"><button type=\"submit\" data-action-button-secondary=\"true\" class=\"ac-switch\">Email me a code instead</button></form>"
       }
     },
     "signup-password": {

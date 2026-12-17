@@ -131,6 +131,47 @@ try {
     assert.ok(await signIn.locator(selector).evaluate(el => el === document.activeElement), selector);
   }
   assert.equal(await signIn.locator('input').inputValue(), 'test@example.invalid');
+  // The password step has its own secondary POST. Hiding the adjacent signup
+  // row must leave password reset, validation and connection switching intact.
+  const password = settings.text['login-password']['login-password'];
+  const switchForm = settings.partials['login-password']['login-password']['form-footer-start'];
+  const passwordPage = html.replace(' ac-device', '').replace('{{ prompt.screen.name | escape }}', 'login-password')
+    .replace(/(<div id="ac-login-stage">)[\s\S]*?<main>/, '$1<main>')
+    .replace(widget, `<main><section class="_prompt-box-outer">
+      <header id="screen-header"><h1>${password.title}</h1></header>
+      <form data-form-primary method="post"><a href="/u/login/identifier">Edit</a>
+        <label>Password<input type="password" name="password" required></label>
+        <p><a href="/u/login/password-reset-start">Reset password</a></p>
+        <button data-action-button-primary type="submit">${password.buttonText}</button></form>
+      <div id="ulp-container-form-footer-start">${switchForm}</div>
+      <div><p>New here? <a href="/u/signup/identifier">Create account</a></p></div>
+      <div id="ulp-container-form-footer-end"></div></section></main>`);
+  let samples = 0;
+  await signIn.route('**/handle?for=all&colors=true', r => { samples++; return r.abort(); });
+  await signIn.setContent(passwordPage);
+  assert.equal(await signIn.getByRole('heading', { name: 'Aesthetic.Computer' }).count(), 1);
+  assert.equal(await signIn.locator('a[href*="/u/signup"]').isVisible(), false);
+  assert.equal(await signIn.locator('.ac-signup-crowd').count(), 0);
+  assert.equal(await signIn.getByRole('button', { name: 'Log In', exact: true }).count(), 1);
+  const switchButton = signIn.getByRole('button', { name: 'Email me a code instead' });
+  assert.equal(await switchButton.evaluate(el => getComputedStyle(el).boxShadow), 'none');
+  await signIn.locator('a[href="/u/login/identifier"]').focus();
+  for (const selector of ['input[type=password]', 'a[href*="password-reset"]', '[data-action-button-primary]', '.ac-switch']) {
+    await signIn.keyboard.press('Tab');
+    assert.ok(await signIn.locator(selector).evaluate(el => el === document.activeElement), selector);
+  }
+  await signIn.evaluate(() => document.addEventListener('submit', event => {
+    event.preventDefault();
+    const data = new FormData(event.target);
+    window.submitted = [event.target.method, data.get('connection'), data.get('state'), data.has('password')];
+  }));
+  await signIn.keyboard.press('Enter');
+  assert.deepEqual(await signIn.evaluate(() => window.submitted), ['post', 'email', '{{state}}', false]);
+  await signIn.locator('input[type=password]').fill('test');
+  await signIn.keyboard.press('Enter');
+  assert.deepEqual(await signIn.evaluate(() => window.submitted), ['post', null, null, true]);
+  assert.equal(samples, 0);
+  console.log('Password login, keyboard order, reset link and independent email code form passed.');
   const { text } = JSON.parse(await readFile(new URL('settings.json', here), 'utf8'));
   const flow = text['device-flow'];
   const confirmation = flow['device-code-confirmation'];

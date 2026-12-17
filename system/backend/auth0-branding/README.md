@@ -5,27 +5,33 @@ Live source for the `aesthetic` tenant at `hi.aesthetic.computer`.
 The AC browser client's `login-id` screen shows public subscriber and AC handle
 totals below Create account. If either lookup fails, the totals stay hidden.
 The Create account row moves below the social providers when the expected
-widget structure is present.
+widget structure is present. The password screen omits the row and the public
+handle request. Log In submits the password. Email me a code instead uses a
+separate form, so it works even when the password field is empty.
+
 The shared device-flow prompt pairs TVs and computers. Its code screens
 frame the logo as a TV. The successful event alone gets a Pals TV in
 place of the checkmark. Pairing keeps the application name, code, warning
 and Cancel action. Denials keep Auth0’s original error notice.
 
-The Log In label lives in the English `login-id` text block. A template-only
-update leaves that label unchanged. The optional post-handle card also requires
+Both `login-id` and `login-password` use their English text blocks for Log In.
+The email-code label lives in the `login-password` form footer partial.
+A template-only update leaves those labels unchanged. The post-handle card also requires
 the AC client and the [ask-handle Action](../auth0-forms/ask-handle.js).
 The Action marks the ID token only when the hosted form finishes. AC verifies
 support again after checkout before showing the color editor.
 
-After an explicit login, verified returning accounts see their Rax preview
-above their handle. The left pal wears the handle colors and the translucent
-right pal waves and tugs their hand. Enter is the default.
+On a hosted return, AC keeps the sign-in backdrop over the first piece frames
+while it checks the account. Verified returning accounts see “Welcome back”
+above the ghost on the right. The left pal wears the handle colors. Enter is
+the default. Hover or focus the handle for a hint, then tap or press it to
+edit colors as a subscriber or see the optional subscription.
 The left pal uses the game's face and handle-specific hair on both cards.
 Its eyes follow the pointer across the card and backdrop.
 Without saved colors, the pal and handle ease between sample colors every
 three seconds. Editing or starting checkout keeps the colors on screen.
-Reduced motion keeps both pals and the palette still. Subscribers can preview
-and edit colors before saving. Others see the $8 per month offer.
+Reduced motion keeps both pals and the palette still. New accounts see
+“Welcome!” and can enter for free or subscribe for $8 per month.
 Restored sessions skip this step. The signup and welcome cards run on AC after the Auth0 callback.
 Custom amounts and existing subscriptions continue to work.
 Run `node --test system/tests/signup{,-handle,-browser}.test.mjs` for the flow.
