@@ -28,6 +28,7 @@ const swatches = {
   'ugv':'t9vW1tvW29vb27fbt9bb29bb29vb29u3t9a3t7fb29vb29u317e3s9ay29vb29u327eyt9bW0tbb29u329ey1tbS1tvb27fb27e3sre329vb27fb29u3t7e3t7e3t9vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb',
 };
 export function ballSwatch(code) {
+  if (!Object.hasOwn(swatches,code)) return null;
   const cells = atob(swatches[code]);
   const paint = (pixels,w,h) => {
     for (let y=0;y<h;y++) for (let x=0;x<w;x++) {

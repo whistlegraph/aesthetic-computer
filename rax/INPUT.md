@@ -158,12 +158,17 @@ Another tab mirrors
 the same view until you click or move there.
 
 In the practice bowl, approach the carved figure in the west wall.
-When the hatch is ready, the HUD shows **O** or **/** on a keyboard.
+When the hatch is ready, click or press **F**, **O** or **/** on a keyboard.
 On a controller, it shows **RT** or the equivalent button (**C** on an M30).
 
 Press the indicated button to serve. The hint disappears when the countdown starts or you leave the stone.
-Run into the ball to kick it. The first player to kick it back through the hatch wins.
-RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress below XYZ. In RAX BALL, kick the ball back into the same stone. The last player to kick it scores. The corner shows the clock, last kick and standings. Land on another player to bop them. During play you bounce high enough to chain bops automatically. Steer away to land. The scoreboard counts each hit once and shows the current chain beside it. Bops break ties on goals. Both totals carry across serves until you leave. Return to the stone to see the standings and serve again.
+RAX BALL and wrist Train share a 3, 2, 1 countdown. Run into the ball to kick it through the hatch.
+The last player to touch it scores. Mint arrows track the ball, gold points to the hatch and pink marks opponents.
+
+The blue pointer marks your row. The mint strip follows the last kick and turns gold for a goal.
+Land on another player to bop them. Each bop bounces you high enough to chain another. Steer away to land.
+The board shows the chain beside your bops. Goals come first and bops break ties.
+Both totals carry across serves until you leave. Return to the stone to check the standings and serve again.
 
 In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
 Watch the wall draw the butterfly or jump right in. Each step draws one gesture at your pace.
@@ -319,7 +324,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
-| RAX BALL | At the R stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
+| RAX BALL | At the west stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | The TV title stays open for sign-in. |
 | Drone | Press X to enter or leave a display. Point at a nearby drone and press B to warp to it. From open space, B takes you home. RT boosts forward. Boost into a balloon to pop it. Hold Y and push the left stick to zoom. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
@@ -388,7 +393,7 @@ also opens the menu. The in-game build prompt stays on G.
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| F, O or / | press | Serve RAX BALL beside the ready R stone. In chat, these keys type text. |
+| F, O or / | press | Serve RAX BALL beside the west stone. In chat, these keys type text. |
 | M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
 | Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |

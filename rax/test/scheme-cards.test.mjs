@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ballObjective, obbyObjective, schemeDisplay } from '../scheme-line.mjs';
 import { drawSchemeCard } from '../scheme-scroll.mjs';
-import { model } from '../paint.mjs';
+import { handleInk, model, smallWidth } from '../paint.mjs';
 import { HZ, SCHEME_LEAD } from '../world.mjs';
 
 const ball = {name:'RAX BALL', progress:'0/1', action:'Kick it back in first', credit:'#ugv @jeffrey'};
 const activities = [
-  [ball,'scoreboard'],
+  [ball,'court'],
   [{name:'TRAIN',progress:'3/12',action:'Meet Sprout'}, 'notebook'],
   [{name:'WAVE',progress:'3',action:'8 left',count:0}, 'marquee'],
 ];
@@ -45,7 +45,7 @@ test('each activity has its own material, readable type and a steady score throu
     assert.ok(card.task.unit>=(activity===ball ? 1 : 2));
     assert.equal(card.task.spans[0].text,activity.action);
     assert.equal(card.title.spans[1].text,activity.progress);
-    if (activity===ball) assert.equal(card.caption.spans[0].text,ball.credit);
+    if (activity===ball) assert.equal(card.caption.spans.map(s=>s.text).join(' '),ball.credit);
     for (const tick of [0,HZ,2*HZ,SCHEME_LEAD]) {
       const now = layout(tick);
       assert.deepEqual([now.width,now.height,now.inset],[card.width,card.height,card.inset]);
@@ -69,7 +69,8 @@ test('ball players share standings, with tied ranks and the local seat visible',
     const card=schemeDisplay({...score,width,height,unit,credit:ball.credit});
     assert.ok(card.width<=width && card.height<=height);
     assert.ok(card.rows.length>=2);
-    assert.equal(card.rows[0].spans[2].text.trim(),'3 goals');
+    assert.equal(card.rows[0].spans[2].text,card.headers ? '3' : '3G');
+    assert.deepEqual(card.task.spans.map(s=>s.text),['LAST KICK','@player0']);
     assert.equal(card.rows.at(-1).spans[1].text,'@player5');
     assert.ok(card.title.spans.some(s=>s.text.includes('0:02')));
     if(card.frame) {
@@ -80,6 +81,7 @@ test('ball players share standings, with tied ranks and the local seat visible',
   }
   const ready=ballObjective({phase:'ready',scores:state.scores},members,5,1000);
   assert.equal(ready.count,0);
+  assert.equal(ready.action,'Serve again');
   assert.equal(ready.elapsedTicks,null);
   const tiny=schemeDisplay({...score,width:106,height:20,unit:1});
   assert.ok(tiny.width<=106 && tiny.height<=20);
@@ -91,7 +93,8 @@ test('RAX BALL stays compact on wide screens at either HUD density',()=>{
     const card = schemeDisplay({...ball,width:960*unit,height:320*unit,unit,elapsedTicks:0});
     assert.deepEqual([card.frame,card.title.unit,card.task.unit,card.caption.unit],[unit,2*unit,unit,unit]);
     assert.ok(card.width<=240*unit && card.height<=55*unit);
-    assert.equal(card.digit.unit,3*unit);
+    assert.equal(card.digit.unit,card.title.unit);
+    assert.ok(card.digit.unit>=2*unit);
   }
 });
 
@@ -115,7 +118,7 @@ test('the whole animated mesh stays inside the claimed HUD rectangle at each den
   }
 });
 
-test('short splits keep the bare countdown and score, and a win replaces the seal with a trophy',()=>{
+test('short splits keep the bare countdown and score, and a win turns the clock gold',()=>{
   const small=schemeDisplay({...ball,width:100,height:22,unit:1,elapsedTicks:0});
   assert.ok(!small.frame && small.height<=22 && small.width<=100);
   assert.equal(small.digit.spans[0].text,'3');
@@ -124,7 +127,8 @@ test('short splits keep the bare countdown and score, and a win replaces the sea
   assert.equal(win.digit,null);
   const inks=new Set();
   drawSchemeCard((x,y,z,w,h,ink)=>inks.add(ink),win,0,0);
-  assert.ok(inks.has(0xffe066));
+  assert.equal(win.title.spans.at(-1).color,0xffd561);
+  assert.ok(inks.has(win.accent));
 });
 
 test('bops break goal ties, the live chain stays beside its count and score columns line up',()=>{
@@ -138,8 +142,69 @@ test('bops break goal ties, the live chain stays beside its count and score colu
     assert.ok(card.width<=width && card.height<=height);
     assert.equal(first.spans[2].x,second.spans[2].x);
     assert.equal(first.spans[3].x,second.spans[3].x);
-    assert.match(first.spans[3].text,/^12( bops|B) x3$/);
-    assert.match(second.spans[3].text,/^11( bops|B)$/);
+    assert.equal(first.spans[3].text,card.headers ? '12' : '12B');
+    assert.equal(first.spans[4].text,'x3');
+    assert.notEqual(first.spans[4].color,first.spans[3].color);
+    assert.equal(second.spans[3].text,card.headers ? '11' : '11B');
+    assert.equal(second.spans.length,4);
     assert.ok(second.own);
+  }
+});
+
+test('the court follows the winning handle, its saved palette and the painting through the round',()=>{
+  const colors=[{r:242,g:99,b:217},{r:114,g:255,b:222},{r:0,g:0,b:2}];
+  const members=[{seat:0,handle:'jeffrey',colors},{seat:1,handle:'fox'},{seat:2},{seat:3,handle:'bird'}];
+  const layout=(phase,winner=null)=>schemeDisplay({
+    ...ballObjective({phase,startedAt:0,lastTouch:phase==='play'?0:null,winner,
+      scores:[[1,3],[0,2]]},members,2,phase==='countdown'?HZ:5*HZ),
+    width:240,height:140,unit:1,credit:ball.credit,
+  });
+  const play=layout('play'), goal=layout('scored',0), miss=layout('close'), count=layout('countdown');
+  assert.equal(new Set([play.accent,goal.accent,miss.accent,count.accent]).size,4);
+  assert.deepEqual(play.headers.spans.map(s=>s.text),['PLAYER','GOALS','BOPS']);
+  assert.ok(play.pitch>=14);
+  assert.equal(play.rows.length,4);
+  const [lead,active,own]=play.rows;
+  assert.ok(lead.lead && active.active && own.own);
+  assert.equal(new Set(play.rows.map(r=>r.stripe)).size,4);
+  assert.equal(active.stripe,play.accent);
+  assert.equal(own.spans[1].text,'P3');
+  assert.equal(own.spans[1].inks,undefined);
+  assert.equal(lead.spans[1].inks[0],handleInk(null,0));
+  assert.equal(lead.spans[1].inks[1],handleInk(null,1));
+  const saved=active.spans[1].inks;
+  assert.deepEqual(saved.slice(0,2),[handleInk(colors,0),handleInk(colors,1)]);
+  assert.notEqual(saved[2],handleInk(colors,2),'a very dark letter stays visible');
+  assert.deepEqual(play.task.spans[1].inks,saved);
+  assert.deepEqual(play.caption.spans[1].inks,saved);
+  assert.deepEqual(goal.task.spans.map(s=>s.text),['GOAL','@jeffrey']);
+  assert.equal(goal.rows[1].stripe,goal.accent);
+  assert.equal(miss.task.spans[0].text,'No goal');
+  assert.equal(count.digit.spans[0].text,'2');
+  const ink=new Set();
+  drawSchemeCard((x,y,z,w,h,color)=>ink.add(color),play,0,0);
+  for (const color of [...saved,...play.rows.map(r=>r.stripe)]) assert.ok(ink.has(color));
+});
+
+test('long names and chains clear both number columns and the clock at every density',()=>{
+  const members=Array.from({length:16},(_,seat)=>({seat,handle:'longplayername'+seat}));
+  const score=ballObjective({phase:'play',startedAt:0,lastTouch:0,
+    scores:[[0,120],[1,12],[2,1]],bops:[[0,101],[1,36]]},members,15,785*HZ,[[12],[3]]);
+  for (const unit of [1,2]) for (const [w,h] of [[78,40],[116,64],[160,100],[208,134]]) {
+    const card=schemeDisplay({...score,width:w*unit,height:h*unit,unit,credit:ball.credit});
+    assert.equal(card.rows.at(-1).own,true);
+    assert.ok(card.width<=w*unit && card.height<=h*unit);
+    for (const line of [card.task,card.headers,...card.rows,card.caption].filter(Boolean)) {
+      let end=0;
+      for (const {text,x,wide} of line.spans) {
+        assert.ok(text.length && x>=end,`${text} overlaps on ${w}x${h}`);
+        end=x+(wide ? text.length*6+Number(text.startsWith('@')) : smallWidth(text)+1);
+        assert.ok(end<=card.width/unit);
+      }
+    }
+    for (const open of [0,.45,1]) drawSchemeCard((x,y,z,bw,bh)=>{
+      assert.ok(x>=0 && y+bh<=0 && x+bw<=card.width && -y<=card.height);
+      assert.ok(bw>0 && bh>0 && !(x%unit || y%unit || bw%unit || bh%unit));
+    },card,0,0,open);
   }
 });

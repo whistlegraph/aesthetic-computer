@@ -172,7 +172,7 @@ const assets = new Map([
     'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'kidlisp-wall', 'roz-wallpaper',
     'screen-lod',
-    'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback',
+    'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback', 'raxball-board',
     'obby', 'obby-shapes', 'obby-stones', 'stone-glyphs',
     'bang-nade',
     'balloons', 'balloon-props', 'stage-flag',

@@ -10276,19 +10276,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const nextScheme = objective && (objective.name + ':' + (objective.name==='RAX BALL' ? soccer.startedAt : objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));
     if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
     if (objective && !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial) {
-      const u=hud.unit, gap=objective.name==='RAX BALL' ? 6 : 0;
-      const x=promptX+gap*u, y=promptY+((cornerRows+buildLines.length)*10+3+gap)*u;
+      const u=hud.unit, court=objective.name==='RAX BALL', gap=court ? 6 : 0;
+      const x=promptX+gap*u;
+      let y=promptY+((cornerRows+buildLines.length)*10+3+gap)*u;
+      // On phones, start below the clock so the whole board fits beside the action.
+      if (court && clockBox && clockBox.x<x+166*u) y=Math.max(y,clockBox.y+clockBox.h+2*u);
       // Keep the centre open and leave room for the right-hand performance chart.
-      const height=Math.max(20*u,Math.floor(Math.min(H*.32,H/2-y-8*u)));
+      const height=Math.max(20*u,Math.floor(Math.min(H*(court ? .38 : .32),H/2-y-8*u)));
       const right=Math.min(W-hud.safeX,...hudPack.taken
         .filter(r=>r.x>x && r.y<y+height && r.y+r.h>y).map(r=>r.x-2*u));
       const width=Math.max(0,Math.min(right-x,Math.max(208*u,Math.floor(W*.5))));
-      const painting=objective.name==='RAX BALL' && soccer.painting;
+      const painting=court && soccer.painting;
       const credit=painting && '#'+painting.code+' '+painting.artist;
       const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);
       // Rebuild only when the visible second, pen, task or layout changes.
       const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
-        objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,objective.playing,
+        objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
         objective.butterfly?.i,objective.butterfly?.phase,Math.floor((objective.elapsedTicks || 0)/HZ)]);
       if (schemeInk?.key!==key) {
         const card=schemeDisplay({...objective,credit,width,height,unit:u});

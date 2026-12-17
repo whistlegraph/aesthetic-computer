@@ -101,7 +101,7 @@ function glyphFaces(rows, width, xoff, top, mask) {
   });
   return rects;
 }
-const smallGlyphs = Object.fromEntries(Object.entries(chunky).map(([ch, glyph]) => {
+export const smallGlyphs = Object.fromEntries(Object.entries(chunky).map(([ch, glyph]) => {
   const [width, height, xoff, yoff, advance, rows] = glyph;
   return [ch, { advance, rects: glyphFaces(rows, width, xoff, yoff + height - 8, col => 0x80 >> col) }];
 }));
@@ -118,7 +118,7 @@ export const askFaces = glyphFaces([
   0b00100000000,
 ], 11, 0, 0, col => 1 << (10 - col));
 smallGlyphs[ASK_MARK] = { advance: 12, rects: askFaces };
-const textGlyphs = Object.fromEntries(Object.entries(glyphRows).map(([ch, rows]) =>
+export const textGlyphs = Object.fromEntries(Object.entries(glyphRows).map(([ch, rows]) =>
   [ch, glyphFaces(rows, 6, 0, 0, col => 1 << col)]));
 
 export const smallWidth = (value) => {

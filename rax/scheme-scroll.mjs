@@ -1,5 +1,6 @@
 import {hintSpans,drawSpans,spanWidth} from './highlight.mjs';
 import { drawSchemeLine } from './scheme-line.mjs';
+import { drawRaxballBoard } from './raxball-board.mjs';
 import { SYMBOLS, symbolSquares } from './symbols.mjs';
 import { padGlyph, penStroke } from './stone-glyphs.mjs';
 
@@ -38,6 +39,7 @@ function drawButterfly(stamp,cx,cy,frame) {
 // Coordinates inside the scroll start at its top left. The rolls move over
 // fixed ink, so the text never stretches or shifts while the paper opens.
 export function drawSchemeCard(rect, card, left, top, open = 1) {
+  if (card.theme.paper === 'court') return drawRaxballBoard(rect,card,left,top,open);
   const { frame:u, theme, title, task, caption, digit, inset } = card;
   const w = card.width/u, height = card.height/u;
   const h = theme.paper==='marquee' ? height : Math.round(15+(height-15)*(1-(1-open)**3));
@@ -126,15 +128,7 @@ export function drawSchemeCard(rect, card, left, top, open = 1) {
   const ink = (line,y) => drawSchemeLine(clipped,line,left+inset,y,theme.shade,u);
   ink(title,titleTop);
   ink(task,taskTop);
-  let y=taskTop-task.height;
-  for(const row of card.rows) {
-    const stripe = (top-y)/u;
-    stamp(35,stripe,w-41,9,row.own ? 0x3d4059 : 0x101d36,8);
-    if (row.own) stamp(35,stripe,1,9,0xffce64,7);
-    ink(row,y);
-    y-=row.height;
-  }
-  if (caption) ink(caption,y);
+  if (caption) ink(caption,taskTop-task.height);
 }
 
 // Keep the former drill API for clients draining across a release.
