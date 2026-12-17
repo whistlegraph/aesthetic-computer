@@ -255,6 +255,16 @@ victim, claim a hit, supply a position or choose their simulation delta.
 | Stalls | Prediction runs `HORIZON` commands ahead of the last acknowledgement, then waits |
 | Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input, local-player reconciliation, and confirmed ball kicks and stops. Ball updates carry a world tick so late copies cannot rewind playback. |
 
+Each WebSocket receives full JSON at 60 Hz. With `permessage-deflate`, the
+server can reuse recent snapshots and ball updates on that connection.
+Only those messages and large public paint and chalk updates enter the
+compression history. Private replies bypass compression. Incoming messages
+use independent dictionaries. Reconnecting starts fresh. Clients can request
+`server_no_context_takeover` or decline compression.
+
+Run `node --test rax/test/snapshot-compression.test.mjs` to compare socket
+bytes, check identical snapshots in all three modes and verify movement acknowledgements.
+
 ### Local first
 
 This is the rule every change to movement, rooms and the network is checked
@@ -897,9 +907,9 @@ Start a local server with `RAX_DEBUG_REGIONS=cliffs npm run rax` to open the Div
 
 ## Toward unirax
 
-One room now holds sixteen players. Measured on a local server (2026-11-08): twelve sockets each
-held a seat at 61 snapshots a second; a snapshot was about 2.5 KB, so each client receives about
-150 KB/s, and the room sends about 1.8 MB/s in total. Snapshots are serialized once per room per tick.
+One room now holds sixteen players. Snapshots are serialized once per room per tick.
+In a local test on 2026-11-08, twelve sockets each held a seat at 61 snapshots
+a second. Each snapshot was about 2.5 KB, or 150 KB/s per client before compression.
 
 A single shared world for everyone ("unirax") needs four more things, in this order:
 

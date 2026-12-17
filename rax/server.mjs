@@ -1731,10 +1731,11 @@ export function createRaxServer({
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 8192,
-    // Keep 60 Hz snapshots from filling a slow downlink. Small messages
-    // bypass zlib and each frame starts with an independent dictionary.
+    // Reuse the previous ticks on the way out. Only public room state
+    // enters this socket's dictionary (see writeFrame). A client
+    // can still request server_no_context_takeover or skip deflate.
     perMessageDeflate: {
-      serverNoContextTakeover: true, clientNoContextTakeover: true,
+      clientNoContextTakeover: true,
       threshold: 512, zlibDeflateOptions: { level: 1, memLevel: 7 },
     },
   });
@@ -1871,7 +1872,8 @@ export function createRaxServer({
         return;
       }
       if (satellite && m?.type === 'to' && typeof m.linkId === 'string' && typeof m.text === 'string') {
-        for (const room of rooms.values()) for (const [ws, member] of room.sessions) if (member.linkId === m.linkId && ws.readyState === WebSocket.OPEN) { ws.send(m.text); return; }
+        for (const room of rooms.values()) for (const [ws, member] of room.sessions)
+          if (member.linkId === m.linkId && ws.readyState === WebSocket.OPEN) return sendText(ws, m.text);
         return;
       }
       // 🌐 A round in over a seam to a room this host keeps.
@@ -1961,6 +1963,13 @@ export function createRaxServer({
       ),
     );
   attach(server);
+  // With context takeover, ws ignores its size threshold. Keep grants,
+  // identity, chat, and other private replies out even when they are large.
+  const publicBulk = new Set(['bowl-paint', 'platform-paint', 'chalk', 'chalk-ops']);
+  const writeFrame = (ws, text, type) => {
+    const compress = type === 'snapshot' || type === 'ball' || (text.length >= 512 && publicBulk.has(type));
+    ws.send(text, { compress });
+  };
   const send = (ws, data) => {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 256 * 1024) {
@@ -1982,7 +1991,7 @@ export function createRaxServer({
       for (const id of ids) ws.diagnosticJobs.set(id, now);
       while (ws.diagnosticJobs.size > 32) ws.diagnosticJobs.delete(ws.diagnosticJobs.keys().next().value);
     }
-    ws.send(JSON.stringify(data));
+    writeFrame(ws, JSON.stringify(data), data.type);
   };
   // Broadcast speech independently of the private Aesel receipt.
   // Derive the identity and mouth exclusively from the current player.
@@ -2017,13 +2026,13 @@ export function createRaxServer({
   // every socket (the relay's lesson — per-socket stringify scales with the room).
   // Players plus as many watchers again.
 const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
-  const sendText = (ws, text) => {
+  const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 256 * 1024) {
       ws.close(1013, 'Connection too slow');
       return;
     }
-    ws.send(text);
+    writeFrame(ws, text, type);
   };
   // Only the observers who were here when the last screen left see the launch.
   // A disconnect has a short grace period for a reload or a network handoff.
@@ -3794,7 +3803,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const early = (kicked || stopped) && tick - (room.lastFastBall ?? -Infinity) >= 3;
       if (early) room.lastFastBall = tick;
       for (const ws of room.clients.keys()) {
-        sendText(ws, word);
+        sendText(ws, word, state.type);
         if (!early || !ws.movementPeer?.ready()) continue;
         const packet = JSON.stringify({ ball: state, epoch: ws.movementEpoch, room: key });
         if (Buffer.byteLength(packet) <= 1200) ws.movementPeer.send(packet);
@@ -4053,7 +4062,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           const lane = ws.movementPeer;
           if (datagram && lane?.snapshot && ws.movementEpoch)
             lane.snapshot('{"epoch":' + ws.movementEpoch + ',"room":' + JSON.stringify(key) + ',"snapshot":' + datagram + '}');
-          sendText(ws, snap);
+          sendText(ws, snap, state.type);
         }
         if (room.match.bowlPaint && room.match.tick % 3 === 0)
           for (const [ws,seat] of room.clients) sendRoomPaint(ws, room.match, seat);
