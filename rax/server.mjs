@@ -135,10 +135,12 @@ const fixedAssets = new Map([
   ['/browser-modules.mjs', ['browser-modules.mjs','text/javascript']],
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
   ['/tablet-voice.mjs', ['tablet-voice.mjs','text/javascript']],
-  // The garden uses the same installed engine and sandbox as the AC player.
+  // The stone uses the same sandbox and .oskie format as the AC player.
   ...['format', 'runtime', 'engine-runtime', 'screen-fx', 'webgpu-scene'].map(name =>
     [`/oskie/${name}.mjs`, [`../system/public/oskie/${name}.mjs`, 'text/javascript']]),
   ['/oskie/examples/bell-garden.oskie', ['../system/public/oskie/examples/bell-garden.oskie', 'application/vnd.aesthetic.oskie+json']],
+  ['/oskie/examples/island-crisis.oskie', ['../system/public/oskie/examples/island-crisis-engine-455.oskie', 'application/vnd.aesthetic.oskie+json']],
+  ['/oskie/examples/cop.oskie', ['pieces/cop.mjs', 'application/vnd.aesthetic.oskie+json']],
   ...['oskiewar-engine.js','scene3d.mjs','scene3d-webgl.mjs','oskiewar-sfx.mjs'].map(name =>
     [`/oskie/engine/${name}`, [`../xbox/live/${name}`, 'text/javascript']]),
   ['/oskie/engine/ComicRelief-Regular.woff2', ['../system/public/papers.aesthetic.computer/foundry/fonts/ComicRelief-Regular.woff2', 'font/woff2']],
@@ -1705,6 +1707,13 @@ export function createRaxServer({
     }
     try {
       let body = await readFile(resolve(here, asset[0]));
+      // Package the same source the game tests exercise. The panel runs it
+      // only in the opaque player, exactly like a dropped cartridge.
+      if (path === '/oskie/examples/cop.oskie') body=JSON.stringify({
+        format:'ac.oskiewar.game',version:1,
+        manifest:{slug:'cop',title:'COP',author:'Aesthetic.Computer',mode:'own',runtime:'ac-game-1',entry:'game.mjs'},
+        files:{'game.mjs':{type:'text/javascript',text:String(body)}},
+      });
       // 🏷️ The page names each of its modules by the file's content hash, in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
       if (asset[0] === 'index.html') {
         const page = await servedPage();

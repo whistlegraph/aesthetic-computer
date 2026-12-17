@@ -116,9 +116,11 @@ The wrist and tabletop radio share a muted, six-frame-per-second rendering of @j
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.
 
-**Bell Garden** sits high on the southwest wall of the Origin bowl, about 23 metres from the radio. Enter `rax bell-garden` at the prompt, open [the local panel](http://127.0.0.1:8787/~bell-garden), or aim at the stone and press F. Walk with WASD, the arrows, the left stick, or a held pointer. Ring all eight bells to hear the chord and start another round. In a focused Oskie game both sticks and game buttons go to the game. View or Escape steps away and pauses it.
+**COP** is the rail shooter on the southwest stone in Origin. Aim at the stone and press F, enter `rax cop` at the prompt or open [rax.ac/~cop](https://rax.ac/~cop). Fire to start a 33-second ride. Tag 24 flying drones by clicking, dragging, aiming with the arrows and pressing Space, or steering either stick and pressing RT. Each consecutive hit adds 100 points to the next hit up to 500. Letting a drone fly past resets the streak. Fire again after the score appears to replay.
 
-At the stone, drop a local `.oskie` file or press Ctrl+O (Cmd+O on Mac). The panel starts with [Bell Garden](../system/public/oskie/examples/bell-garden.oskie). Signed-in players share the panel in Origin. View or Escape releases it for the next player.
+The stone also plays [Island Crisis](https://rax.ac/~island-crisis) by Artur Matveichenkov and [Bell Garden](https://rax.ac/~bell-garden). Enter `rax island-crisis` or `rax bell-garden`. Drop a local `.oskie` file onto a focused stone or press Ctrl+O (Cmd+O on Mac). Signed-in players share the picture and sound in Origin. View or Escape steps away and releases the stone.
+
+[Download COP](https://rax.ac/oskie/examples/cop.oskie) to play it in a standalone AC player. The server packages [the game module](pieces/cop.mjs) directly, so the file always contains the tested source.
 
 Rax requests one picture per draw while you play. The sandbox keeps one render in flight and skips obsolete requests if it falls behind. Keep game rules, input and sound in `sim(api)`, which runs at 60 Hz. To show motion between steps on faster displays, save the previous pose in `sim` and mix it with the current pose in `paint(api, alpha = 1)`. Use `previous + (current - previous) * alpha`. See [Bell Garden's camera and walk](../aesel/media/oskie/bell-garden.oskie.mjs).
 
@@ -129,6 +131,8 @@ The file stays in the player's sandbox. Other players receive pictures and spati
 The panel plays `ac-game-1` and self-contained `oskiewar-1` games. Oskiewar games need the [installed engine](../docs/private-products.md#local-work). Overlays that depend on the external fight script need the standalone player.
 
 ```sh
+node rax/test/cop-browser.mjs              # mouse, touch, keys, controller and replay
+RAX_ISLAND=1 node rax/test/cop-browser.mjs # Island Crisis cartridge
 node rax/test/oskie-timing-browser.mjs     # 30 to 144 Hz, input and slow frames
 node rax/test/oskie-panel-browser.mjs      # Bell Garden, file changes and recovery
 node rax/test/oskie-webgpu-browser.mjs     # WebGPU screen

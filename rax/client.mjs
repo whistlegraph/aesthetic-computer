@@ -53,7 +53,7 @@ import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
-import { oskiePiece, oskiePad } from './pieces/oskie-panel.mjs';
+import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { windChimes } from './pool-view.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
@@ -193,8 +193,8 @@ const consoleMode = query.has('console') ? query.get('console') !== '0' : (windo
 const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a finger, not a mouse
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
 // The address lands at a screen in Origin. Keep the same room and seat.
-const gardenAddress = 'bell-garden';
-let visitGarden = askedRoom === gardenAddress;
+const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis']]);
+let visitGarden = stoneGames.has(askedRoom);
 const requestedRoom = visitGarden ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
@@ -478,14 +478,16 @@ const pool = poolPiece({
   },
 });
 const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Panel', piece:pool, ...POOL_PANEL, crisp:true });
-const garden = oskiePiece({
-  url:new URL('./oskie/examples/bell-garden.oskie', import.meta.url), title:'Bell Garden',
+const stoneGame = slug => oskiePiece({
+  url:new URL('./oskie/examples/'+slug+'.oskie', import.meta.url), title:stoneGames.get(slug),
+  viewport:slug==='island-crisis' ? wideScreen : undefined,
   face:OSKIE_PANEL, sound:() => sfx, renderer:canvas.dataset.engine,
   send:data => room === STAGE && send({...data,in:room}),
   writable:() => ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 8192,
   status:gardenStatus,
   safe:{left:.23,right:.62,top:.1,bottom:.78,scale:1.75},
 });
+let garden = stoneGame(visitGarden ? askedRoom : 'cop');
 const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
 function gardenStatus(text) {
   scrollback.push({at:performance.now(),seat:-1,name:'Oskie',text});
@@ -3225,8 +3227,15 @@ function placePath() {
   return ONE_ROOM && room === PLAZA ? `/rax~${PLAZA_WORD}` : inWorld(room) ? '/rax/' : `/rax~${room}`;
 }
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false) {
-  visitGarden = to === gardenAddress;
-  if (visitGarden) to = STAGE;
+  visitGarden = stoneGames.has(to);
+  if (visitGarden) {
+    if (garden.title!==stoneGames.get(to)) {
+      garden=stoneGame(to);
+      gardenPanel.renew({piece:garden});
+      gardenPanel.label=garden.title;
+    }
+    to = STAGE;
+  }
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
   // 🚶 The body goes on between the two rooms (held): it keeps walking by its
@@ -4602,7 +4611,7 @@ canvas.addEventListener('click', (e) => {
     guestClick = null;
     return;
   }
-  if (!locked() && canSpray()) return;
+  if (!locked() && (canSpray() || keyPanel()===gardenPanel)) return;
   if (!locked() && !touchy(e) && e.button === 0 && pressWallStone()) return;
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
@@ -5331,7 +5340,7 @@ function updateXRContacts(xr, base) {
 function tellScreenFinger(f, name, hit) {
   f.x = hit?.x ?? -1; f.y = hit?.y ?? -1;
   if (f.panel) {
-    if (f.panel.texturedFace && hit) {
+    if ((f.panel.texturedFace || f.panel===gardenPanel) && hit) {
       const point = {x:hit.x, y:hit.y};
       if (dock?.face === f.panel) dock.cursor = point;
       f.panel.cursor = {...point, down:name!=='lift'};
@@ -5360,6 +5369,12 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
+  if (!locked() && !freeCursor && e.pointerType==='mouse' && e.button===0 &&
+      keyPanel()===gardenPanel && beginScreenFinger(e)) {
+    e.preventDefault();
+    void sfx.wake();
+    return;
+  }
   if (chalkPointer && canSpray() && e.pointerType==='touch' && !capDrag) {
     capDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
     captureFinger(e.pointerId);
@@ -5520,7 +5535,7 @@ canvas.addEventListener('pointermove', (e) => {
     wristCursor = view.wristPoint(e.offsetX, e.offsetY, true) || wristCursor;
     reel.pointer('draw', wristCursor); return;
   }
-  if (touchy(e) && !trackScreenFinger(e)) touch.move(e, canvas.clientWidth, canvas.clientHeight);
+  if (!trackScreenFinger(e) && touchy(e)) touch.move(e, canvas.clientWidth, canvas.clientHeight);
 });
 // The prompt and its room share an origin. Subscribe in the visible top-level page on phones.
 const motionHost = hosted && document.referrer && new URL(document.referrer).origin === location.origin ? window.parent : window;
@@ -5576,9 +5591,9 @@ canvas.addEventListener('pointerup', (e) => {
     if (view.headsetHit(e.offsetX, e.offsetY) === mode) void headset.enter(mode);
     return;
   }
-  if (!touchy(e)) return;
   if (e.pointerType === 'touch') enablePhoneLook();
   if (trackScreenFinger(e, true)) return;
+  if (!touchy(e)) return;
   if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; return; }
   const had = [!!touch.stick, !!touch.look];
   touchButton(touch.up(e, performance.now()), false);
@@ -5592,8 +5607,8 @@ canvas.addEventListener('pointercancel', (e) => {
   if (releaseChalkPointer(e.pointerId,true)) return;
   if (e.pointerId === reelPointer) { endReelPointer('ui:cancel-interactions'); return; }
   if (headsetTap?.id === e.pointerId) headsetTap = null;
-  if (!touchy(e)) return;
   endScreenFinger(e.pointerId, null);
+  if (!touchy(e)) return;
   if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; }
   const had = [!!touch.stick, !!touch.look];
   const held = touch.cancel(e);
@@ -5714,6 +5729,11 @@ document.addEventListener('mousemove', (e) => {
       if (point) { wristCursor = point; if (reelPointer === 'mouse') reel.pointer('draw', point); }
     } else if (!freeCursor && deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
     mouseAt = e.target === canvas ? { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() } : null;
+    if (mouseAt && dock?.face===gardenPanel && dock.way>0 && !screenFingers.size) {
+      const eye=view.aimOrigin(), ray=view.aimRay(mouseAt.x,mouseAt.y);
+      const hit=eye && ray && panelHit(gardenPanel,eye,ray,Infinity);
+      if (hit) dock.cursor={x:hit.x,y:hit.y};
+    }
     return;
   }
   if (prompt.open) return;

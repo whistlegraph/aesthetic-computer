@@ -204,6 +204,12 @@ When everyone leaves an unfinished climb, the OBBY RESET bar counts down 30 seco
 Land on a stone or grab its rim to cancel the countdown.
 At zero, the spiral folds down from the summit and the spikes sink into the pool.
 
+Press F at the COP stone on the southwest wall or enter `rax cop`.
+Fire to start. Click or drag over drones, use arrows and Space, or aim
+with either stick and fire with RT. Tag all 24 before the ride ends.
+Fire again to replay. Escape or View leaves the stone.
+Enter `rax island-crisis` or `rax bell-garden` for those games.
+
 Walk onto a skateboard or a pair of roller skates to ride.
 Waves scatter pickups around the rim. Look for the pink and mint
 boots there. Skates turn tighter than a board. Press B to step off.

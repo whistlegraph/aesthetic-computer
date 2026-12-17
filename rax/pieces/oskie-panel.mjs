@@ -11,7 +11,28 @@ export function oskiePad({ LS, RS }, pressed) {
     leftX:LS[0], leftY:-LS[1], rightX:RS[0], rightY:-RS[1]};
 }
 
-export function oskiePiece({url, title, face, safe, sound, send, writable, status, renderer}) {
+// A widescreen cartridge must draw entirely inside the angled stone.
+// The same rectangle maps presses back into its 1080-unit coordinates.
+export const wideScreen=Object.freeze({x:60,y:61,width:144,height:81});
+function insetPicture(view, width, height) {
+  const pixels=new Uint8ClampedArray(width*height*4);
+  for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+    const row=y-view.y, col=x-view.x, i=(y*width+x)*4;
+    const edge=Math.max(-row,-col,col-view.width+1,row-view.height+1);
+    pixels[i]=edge===1 ? 91 : 10;
+    pixels[i+1]=edge===1 ? 217 : 19;
+    pixels[i+2]=edge===1 ? 227 : 35;
+    pixels[i+3]=255;
+  }
+  return frame=>{
+    const stride=4*view.width;
+    for (let row=0;row<view.height;row++)
+      pixels.set(frame.subarray(row*stride,(row+1)*stride),4*((row+view.y)*width+view.x));
+    return pixels;
+  };
+}
+
+export function oskiePiece({url, title, face, safe, viewport, sound, send, writable, status, renderer}) {
   const keys = new Set(), pendingKeys = new Set(), pendingButtons = new Set();
   const clock = pictureClock(), queued = [];
   let cartridge, remote, sharing=false, lastPicture, lastSent, watching, watchedAt, grid, fps=PREVIEW_FPS;
@@ -20,6 +41,7 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
     if (send({type:'oskie-watch',fps:rate})) { watching=rate; watchedAt=now ?? performance.now(); }
   }
   function release() {
+    pendingPress=null;
     keys.clear();
     pendingKeys.clear();
     pendingButtons.clear();
@@ -42,9 +64,15 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
     release();
     dirty=true;
   }
-  let session, picture, dirty = true, playing = false;
+  let session, picture, pendingPress, dirty = true, playing = false;
   let failures = 0, retryAt = 0;
   const {cols:width, rows:height} = face;
+  const full={x:0,y:0,width,height};
+  function point({x,y,down}) {
+    const v=session?.view || full;
+    const active=x>=v.x && x<v.x+v.width && y>=v.y && y<v.y+v.height && (!face.contains || face.contains(x,y));
+    return {active,down:!!(active && down),x:(x-v.x)*1080/v.height,y:(y-v.y)*1080/v.height};
+  }
   // Trace the same dark lip as the radio, inside the glass. Cache the edge
   // pixels so painting a frame never involves scanning the whole mask.
   let rim;
@@ -97,7 +125,7 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
     close();
     if (cartridge) {
       cartridge=null;
-      status?.('Game stopped. Returning to Bell Garden.');
+      status?.('Game stopped. Returning to '+title+'.');
       return;
     }
     playing = active;
@@ -159,7 +187,7 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
   }
   // Only one step can be in flight. A slow cartridge may skip a draw,
   // but it can immediately pick up the newest request when it finishes.
-  function step(s, {now,pointer,pad}) {
+  function step(s, {now,pointer,pad,focused}) {
     const elapsed = !picture ? 1000/60 : s.last == null ? 0 : Math.min(100, Math.max(0,now-s.last));
     const ticks = (s.remainder || 0) + elapsed * .06;
     const steps = Math.round(ticks);
@@ -171,7 +199,7 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
     for (const code of keys) pendingKeys.add(code);
     // Nearest-tick scheduling keeps alternating 16.6/16.7 ms frames even.
     // Paint can interpolate the last two states on faster displays.
-    s.port.postMessage({type:'step', elapsed, steps, alpha:s.remainder+.5, keys:[...pendingKeys],
+    s.port.postMessage({type:'step', elapsed, steps, focused, alpha:s.remainder+.5, keys:[...pendingKeys],
       pointer:s.press || pointer, pad:pad ? {...pad,down:[...pendingButtons]} : null});
     if (steps) { pendingButtons.clear(); pendingKeys.clear(); s.press=null; }
   }
@@ -190,14 +218,19 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
     }
     if (session !== s) return;
     watchStartup(s);
-    const {workerDocument} = await loadModule('./oskie-worker.mjs');
+    const v=s.view=viewport && !cartridge ? viewport : full;
+    const inset=v===full ? null : insetPicture(v,width,height);
+    const {workerDocument,eventDocument} = await loadModule('./oskie-worker.mjs');
     let sandbox = workerDocument, engineSources;
     if (bundle.manifest.runtime !== 'ac-game-1') {
       loadDrums(s);
       const engine = await loadModule('../oskie/engine-runtime.mjs');
       engineSources = s.sources || await engine.loadEngineSources(bundle.manifest,{panel:true});
-      s.engineWorker = !s.document && typeof Worker === 'function';
-      if (s.engineWorker) {
+      s.engineWorker = !inset && !s.document && typeof Worker === 'function';
+      if (inset) {
+        const {createPanelScene} = await loadModule('./oskie-scene.mjs');
+        sandbox = nonce => eventDocument(nonce,engine.engineSource(createPanelScene),buttons);
+      } else if (s.engineWorker) {
         s.bundle=bundle; s.sources=engineSources;
         const {createPanelScene} = await loadModule('./oskie-scene.mjs');
         sandbox = nonce => workerDocument(nonce,engine.engineSource(createPanelScene));
@@ -216,9 +249,9 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
       }
       if (data?.type !== 'pixels' || !s.pending) return;
       s.pending = false;
-      if (!(data.pixels instanceof Uint8ClampedArray) || data.pixels.length !== width*height*4)
+      if (!(data.pixels instanceof Uint8ClampedArray) || data.pixels.length !== v.width*v.height*4)
         return fail(s,'Unexpected frame size');
-      picture = data.pixels;
+      picture = inset ? inset(data.pixels) : data.pixels;
       s.bundle = s.sources = null;
       failures = retryAt = 0;
       dirty = true;
@@ -255,7 +288,7 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
     frame.srcdoc = sandbox(crypto.getRandomValues(new Uint32Array(4)).join(''));
     frame.addEventListener('load', () => {
       if (session === s) frame.contentWindow.postMessage({type:'start', bundle, engineSources, renderer,
-        panel:{width,height,safe}}, '*', [port2]);
+        panel:{width:v.width,height:v.height,safe:inset ? undefined : safe}}, '*', [port2]);
     }, {once:true});
     document.body.append(frame);
   }
@@ -302,6 +335,11 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
     },
     act({event}) {
       if (remote) return;
+      // A click can begin and end between two draws of the room.
+      if (event.is('touch') && event.device!=='remote') {
+        const contact=point({...event,down:true});
+        if (contact.active) pendingPress=contact;
+      }
       if (event.is('keyboard:down')) {
         keys.add(event.code);
         pendingKeys.add(event.code);
@@ -317,8 +355,9 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
       if (remote && performance.now()<remote.until) return;
       endRemote();
       if (!focused) { keys.clear(); pendingKeys.clear(); }
-      const active = pen.x>=0 && pen.y>=0 && pen.x<width && pen.y<height && (!face.contains || face.contains(pen.x,pen.y));
-      const down = !passive && pen.down && active;
+      const pointer=point(pen);
+      if (passive) pendingPress=null;
+      const down = !passive && (pointer.down || !!pendingPress);
       if (!playing && (focused || down)) retryAt = 0;
       if (playing && !focused && !down) stop();
       playing = focused || down;
@@ -339,9 +378,10 @@ export function oskiePiece({url, title, face, safe, sound, send, writable, statu
         s.last = s.next = s.press = null;
         if (s.pending || picture) return;
       }
-      const pointer={active,down,x:pen.x*1080/height,y:pen.y*1080/height};
-      if (down) s.press=pointer;
-      const request={now,pointer,pad:focused && pad};
+      if (passive) pointer.down=false;
+      if (down) s.press=pendingPress || pointer;
+      pendingPress=null;
+      const request={now,pointer,pad:focused && pad,focused};
       if (s.pending) s.next=request;
       else step(s,request);
     },

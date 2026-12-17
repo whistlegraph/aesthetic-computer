@@ -46,7 +46,10 @@ try {
     if (r.url().includes('/oskie/')) files.push([new URL(r.url()).pathname,r.status()]);
   });
   const capture = (name,clip) => process.env.ART_CAPTURE && page.screenshot({path:process.env.ART_CAPTURE+'.'+name+'.png',clip});
-  await page.goto(base+'/?debug&gl=1&room='+STAGE);
+  await page.goto(base+'/~bell-garden?debug&gl=1');
+  await page.waitForFunction(()=>window.raxDebug?.().dock?.t===1);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>!raxDebug().dock);
   await faceStone(app,page,OSKIE_PANEL);
   await page.evaluate(x => {
     raxSfx.wake();
@@ -99,7 +102,10 @@ try {
   await touch.detach();
   // Simulate a hung sandbox while the player is still inside the stone.
   await page.evaluate(() => { window.hangGame=true; });
-  await page.waitForFunction(el=>!el.isConnected,iframe,{timeout:15000});
+  await page.waitForFunction(el=>!el.isConnected,iframe,{timeout:15000}).catch(async error=>{
+    console.error(errors,await page.evaluate(()=>({hang:window.hangGame,frames:gameFrames,steps:gameSteps,dock:raxDebug().dock?.t,focus:raxDebug().focus,inside:raxDebug().inside?.id,seat:raxDebug().seat})));
+    throw error;
+  });
   await page.evaluate(() => { window.gamePixels=null; });
   await page.waitForSelector('iframe[title="Bell garden"]',{state:'attached'});
   await page.waitForFunction(() => window.gamePixels?.[(180*256+128)*4+1]>50);

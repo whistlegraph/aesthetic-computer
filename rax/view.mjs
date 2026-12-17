@@ -8368,9 +8368,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
       // Locked on, the top-right controls become the lock's own, row for
       // row in the hand in use (2026-11-08).
+      const stoneHint = name => name==='COP'
+        ? input==='touch' ? 'tap or drag to fire' : pad ? '[LS] aim / [RT] fire / [BACK] leave' : 'click or arrows + space'
+        : name==='Island Crisis'
+        ? pad ? '[LS] move / [RS] aim / [RT] fire' : '{w}{a}{s}{d} move / click to fire'
+        : input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O';
       const screenHint = docked && focusObject
         ? focusObject.id === 'panel:oskie-panel'
-          ? [named(focusObject), input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O'].join('\n')
+          ? [named(focusObject), stoneHint(named(focusObject))].join('\n')
           : [named(focusObject),
             ...(touchTargeting ? [focusObject.panel ? 'tap: pat' : ''] : [
               ...(pad ? ['[LS] look / [L3] 2x zoom'] : []),
