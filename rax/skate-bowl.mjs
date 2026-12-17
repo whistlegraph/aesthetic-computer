@@ -128,6 +128,16 @@ export function bowlRay(o, d, max, half) {
 export const BOWL_CHALK_REACH = 4.5;
 export const SPRAY_REACH = 10;
 export const SPRAY_INK = 0xff167d;
+// Each wave brings one of each nozzle. The can keeps its nozzle when dropped.
+const washNozzles = [
+  {name:'acid', ink:0xbaff38, radius:.18, push:0},
+  {name:'pressure washer', ink:0x65deff, radius:.24, push:.28},
+  {name:'wide rinse', ink:0xc6f7ff, radius:.36, push:0},
+];
+export function washNozzle(id) {
+  const lane = /^spray-wave-\d+-([012])$/.exec(id)?.[1];
+  return washNozzles[lane ?? 1];
+}
 // Pattern IDs stay outside the packed RGB range.
 export const RAINBOW_CAN = -1, ZEBRA_CAN = -2;
 // The can, the room and the paint renderer share the same swatches.

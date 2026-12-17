@@ -25,7 +25,7 @@ import { fallingInk } from './bowl-drop.mjs';
 import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
-import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
+import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
 import { bowlLights } from './bowl-light.mjs';
 import { raxballFrame, burstMesh, raxballRival, matchPointers } from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
@@ -6471,7 +6471,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const wind=airAt(weather,tip.x+(place?.x || 0),tip.y,tip.z+(place?.z || 0),windSeconds,{day:sun(phase())});
             const previous = sprayCloud.nozzles.get(object.id);
             const elapsed = previous ? Math.max(0,Math.min(100,now-previous.time)) : 16;
-            if (course) bowlDye.spray(start,tip,ink,course.wash.age,elapsed*.012*(tip.pressure ?? 1));
+            if (course && !tip.washing) bowlDye.spray(start,tip,ink,course.wash.age,elapsed*.012*(tip.pressure ?? 1));
             sprayCloud.emit(now,object.id,start,tip,radius,
               {color:ink,side:tint(ink,.76),top:mixInk(ink,0xffffff,.42)},wind,sprayHalf);
           }
@@ -8301,7 +8301,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const named = (o) => (!ship && o.code ? `$${o.code}` : o.name || o.geometry?.name || "object");
       const verb = holding && ({ shoot: 'shoot', poke: 'poke', throw: 'throw', spraypaint: 'spray' }[holding.item] || 'use');
       const carry = holding && !docked && !deckIn && !wristPreview
-        ? spraying ? null : holding.item === 'chalk'
+        ? spraying ? (pad || input === 'touch' ? null : `hold {l} + spray: ${washNozzle(sprayCan.id).name}`) : holding.item === 'chalk'
           ? pad ? '[RT] draw' : third && freeCursor && pointerSource==='mouse' ? 'drag a chalk path' : 'drag to draw'
           : pad
           ? `[RT] ${verb} / [X] drop`

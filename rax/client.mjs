@@ -5,7 +5,7 @@ import { promptLayer, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
-import { bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
+import { bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, sprayInk, canRideAndPaint, washNozzle } from './skate-bowl.mjs';
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { bowlFocus, loadBowl, openBowl } from './bowl-stream.mjs';
 import { preloadBowl } from './bowl-cache.mjs';
@@ -8629,6 +8629,7 @@ function step(now, xr) {
     const trailStep = chalkTrail.step(player,yaw+boomOrbit,now,point=>
       chalkContact({...point,y:bowlHeight(point.x,point.z,half())},false));
     const jumpQueued = jumpPresses > 0;
+    const washing = canSpray() && keys.has('KeyL') && !dropQueued && !pendingScheme && !screenHasControls;
     const c = {
       seq: ++seq,
       yaw: freeWalk || player?.monowheel ? (yaw + boomOrbit + 360) % 360 : yaw,
@@ -8663,13 +8664,16 @@ function step(now, xr) {
         if (can?.kind==='spraypaint') {
           const hit=sprayEye(player,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half(),offlineEyes);
           const tip=hit?.tip ?? at;
-          if (!tip.air) {
+          if (washing) {
+            // Only the room has the complete source pixels for a pressure pass.
+            if (bowlPaint) bowlPaint.last=null;
+          } else if (!tip.air) {
             const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
             bowlPaint ??= new LocalBowlPaint();
             if (!chalkLocal.length || chalkLocal.at(-1).air) bowlPaint.last=null;
             bowlPaint.preview(now,at,sprayInk(can.sprayColor,seq),sentSeq+seat,range,seq);
           }
-          chalkLocal = [{...tip,ink:sprayInk(can.sprayColor,seq)}];
+          chalkLocal = [{...tip,ink:washing ? washNozzle(can.id).ink : sprayInk(can.sprayColor,seq), ...(washing ? {washing:true} : {})}];
           sfx.spray(at.pressure ?? 1);
           return at;
         }
@@ -8686,6 +8690,10 @@ function step(now, xr) {
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
       ...(flipQueued && skating() ? { flip: true } : {}),
     };
+    if (washing && c.chalk) {
+      c.use = true;
+      c.repeatUse = true;
+    }
     if (dashQueued) {
       if (playing && bodyCameraControls() && !pendingScheme && !c.bike && !player.bike && !jumpQueued)
         Object.assign(c, dashQueued, { dashPressed: true });

@@ -9,7 +9,44 @@ import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, tram
 import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { cameraLenses, sprayEye } from './flyover.mjs';
-import { wetSpray } from './bowl-paint.mjs';
+import { wetSpray, PAINT_HALF, PAINT_SIZE, PAINT_TILE, keyOf } from './bowl-paint.mjs';
+import { washNozzle } from './skate-bowl.mjs';
+
+// Use ordinary tile edits so peers receive the exact displaced pigment, even
+// when they have not loaded the source tile yet.
+function washPaint(paint, p, point, nozzle) {
+  const scale = PAINT_SIZE / (2 * PAINT_HALF);
+  const cx = (point.x + PAINT_HALF) * scale, cz = (point.z + PAINT_HALF) * scale;
+  const radius = nozzle.radius * Math.sqrt(Math.min(1, Math.max(0, point.pressure ?? 1)));
+  if (!(radius > 0) || Math.hypot(point.x,point.z) > PAINT_HALF) return;
+  const dx = point.x-p.x, dz = point.z-p.z, distance = Math.hypot(dx,dz);
+  const shift = nozzle.push * scale * radius / nozzle.radius;
+  const du = Math.round(shift * (distance > .001 ? dx/distance : 0));
+  const dv = Math.round(shift * (distance > .001 ? dz/distance : 1));
+  const moved = [];
+  const width = Math.ceil(radius * scale);
+  let changed = false;
+  for (let v=Math.max(0,Math.floor(cz)-width);v<=Math.min(PAINT_SIZE-1,Math.floor(cz)+width);v++) {
+    for (let u=Math.max(0,Math.floor(cx)-width);u<=Math.min(PAINT_SIZE-1,Math.floor(cx)+width);u++) {
+      const id = keyOf(u,v), bytes = paint.tiles.get(id)?.bytes;
+      const i = ((v%PAINT_TILE)*PAINT_TILE + u%PAINT_TILE)*4;
+      if (!bytes?.[i+3]) continue;
+      const x = (u+.5)/scale-PAINT_HALF, z = (v+.5)/scale-PAINT_HALF;
+      if (Math.hypot(x,z)>PAINT_HALF || Math.hypot(x-point.x,z-point.z,bowlHeight(x,z,PAINT_HALF)-point.y)>radius) continue;
+      if (nozzle.push) {
+        if (Math.hypot(x+du/scale,z+dv/scale)>PAINT_HALF) continue;
+        moved.push([u+du,v+dv,bytes[i]<<16 | bytes[i+1]<<8 | bytes[i+2],bytes[i+3]]);
+      }
+      // Register the edit before clearing RGBA so finish advances this tile's revision.
+      paint.pixel(u,v,0,255);
+      paint.tiles.get(id).bytes.fill(0,i,i+4);
+      changed = true;
+    }
+  }
+  // Read the whole footprint before depositing anything into overlapping pixels.
+  for (const pixel of moved) paint.pixel(...pixel);
+  if (changed) paint.finish();
+}
 import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
@@ -386,14 +423,15 @@ export class Match {
     if (boxes.some(b => !b.slab && rayBox(p,dir,b,before) < before)) return null;
     return {x,y,z,...(at.pressure != null ? {pressure:at.pressure} : {}),...(board ? {platform:board.wavePlatform} : {})};
   }
-  spray(can, p, point, seq = this.tick) {
+  spray(can, p, point, seq = this.tick, washing = false) {
     if (!point || point.platform) { delete can.sprayTip; return; }
-    const ink = sprayInk(can.sprayColor, seq);
+    const nozzle = washing && washNozzle(can.id);
+    const ink = nozzle ? nozzle.ink : sprayInk(can.sprayColor, seq);
     const hit = this.guestSessions && sprayEye(p,point,this.guestSessions(),
       i=>this.seats[i]?.player,this.now()/1000,this.half,this.offlineEyes);
     if (hit) {
       point=hit.tip;
-      if (can.lastLens!==hit.key || this.tick-can.lensAt>=HZ/5) {
+      if (!nozzle && (can.lastLens!==hit.key || this.tick-can.lensAt>=HZ/5)) {
         this.emit('eye-paint',{key:hit.key,normal:hit.normal,ink});
         can.lastLens=hit.key;
         can.lensAt=this.tick;
@@ -403,14 +441,15 @@ export class Match {
     const gap = last ? Math.hypot(last.x-point.x,last.y-point.y,last.z-point.z) : Infinity;
     // A release clears the tip immediately. Keep nearby samples joined
     // through a slow frame, but break after a stall or handoff.
-    const join = gap < 1.5 && last.air === point.air && can.painter === p.seat && this.tick-can.tipAt < HZ;
+    const join = gap < 1.5 && !!last.washing === !!nozzle && last.air === point.air && can.painter === p.seat && this.tick-can.tipAt < HZ;
     can.tipAt = this.tick;
     if (join && gap < .035 && this.tick-can.paintAt < HZ/18) return;
     const range = Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z);
-    if (!point.air) this.bowlPaint.spray(join ? last : null,point,ink,this.tick+p.seat,range,
+    if (!point.air && nozzle) washPaint(this.bowlPaint,p,point,nozzle);
+    else if (!point.air) this.bowlPaint.spray(join ? last : null,point,ink,this.tick+p.seat,range,
       wetSpray(can,point,this.tick/HZ,join));
     can.painter = p.seat;
-    can.sprayTip = {...point, ink};
+    can.sprayTip = {...point, ink, ...(nozzle ? {washing:true} : {})};
     can.paintAt = this.tick;
   }
   addChalk(seat, at, stick = null) {
@@ -2733,7 +2772,7 @@ export class Match {
             if (point) { stick.chalkTip = point; stick.tipAt = this.tick; }
             else delete stick.chalkTip;
           }
-          if (stick?.kind === 'spraypaint') this.spray(stick,p,point,c.seq);
+          if (stick?.kind === 'spraypaint') this.spray(stick,p,point,c.seq,!!(c.use && c.repeatUse && !c.drop));
           else if (point) this.addChalk(p.seat, point, stick?.kind === 'chalk' ? stick : null);
           this.chalking[p.seat] = !!point && stick?.kind !== 'spraypaint';
         }
