@@ -11,7 +11,7 @@ import { isSprayInk, flakeTile } from '../bowl-texture.mjs';
 import {sprayFor,waveSprays} from '../armory.mjs';
 import {sourceFrame} from '../object-language.mjs';
 import {CFG, HZ, MAX_PLAYERS, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
-import {SPRAY_INK, SPRAY_REACH, bowlHeight, RAINBOW_CAN, sprayInk} from '../skate-bowl.mjs';
+import {SPRAY_INK, SPRAY_REACH, bowlHeight, RAINBOW_CAN, ZEBRA_CAN, sprayInk} from '../skate-bowl.mjs';
 import {SEA_PERIOD, WASH_AT, breaker} from '../bowl-ship.mjs';
 
 function coverage(paint) {
@@ -61,7 +61,7 @@ test('each can has its own model and paints its own pigment',()=>{
       const {bytes}=m.bowlPaint.tiles.values().next().value;
       const i=bytes.findIndex((v,j)=>j%4===3 && v>0);
       assert.ok(i>=3);
-      assert.equal(bytes[i-3]<<16 | bytes[i-2]<<8 | bytes[i-1],o.sprayColor);
+      assert.equal(bytes[i-3]<<16 | bytes[i-2]<<8 | bytes[i-1],sprayInk(o.sprayColor,m.tick));
     }
   }
   assert.equal(colors.size,6);
@@ -260,10 +260,36 @@ test('air spray stops at solids, coats the shared eye and breaks a wet stroke',(
   assert.equal(from,null);
 });
 
-test('all 34 cans, including every rainbow step, share the metallic finish', () => {
-  const colors = Array.from({length:12}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
-  assert.equal(new Set(colors).size, 34);
-  for (const color of [0,0xffffff,0xc0c0c0,0xff976b,0x00cdfb,0xba78ff,RAINBOW_CAN]) assert.ok(colors.includes(color));
+test('spray drops alternate zebra and rainbow, skipping patterns already held', () => {
+  for (const offset of [0,1]) { // Raxball and the alternating chalk court
+    for (let i=0;i<34;i++) {
+      const colors = waveSprays(2*i+offset,[]).map(o=>o.sprayColor);
+      assert.equal(colors[1],i%2 ? RAINBOW_CAN : ZEBRA_CAN);
+      assert.ok(colors[0]>=0 && colors[2]>=0 && colors[0]!==colors[2]);
+    }
+  }
+  const zebra={sprayColor:ZEBRA_CAN}, rainbow={sprayColor:RAINBOW_CAN};
+  assert.equal(waveSprays(1,[zebra])[1].sprayColor,RAINBOW_CAN);
+  assert.equal(waveSprays(3,[rainbow])[1].sprayColor,ZEBRA_CAN);
+  const solids=waveSprays(3,[zebra,rainbow]);
+  assert.equal(solids.length,3);
+  assert.ok(solids.every(o=>o.sprayColor>=0));
+});
+
+test('zebra sprays alternating bands with hard black and white edges', () => {
+  const m=new Match(), can=waveSprays(1,[])[1];
+  m.bowlPaint=new BowlPaint();
+  for (const seq of [0,11,12,23,24]) {
+    m.tick=seq;
+    m.spray(can,{seat:0,x:0,y:1,z:0},{x:seq/10,y:0,z:1});
+    assert.equal(can.sprayTip.ink,seq>=12 && seq<24 ? 0xffffff : 0);
+  }
+});
+
+test('all 35 cans, including every rainbow step, share the metallic finish', () => {
+  const colors = Array.from({length:17}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
+  assert.equal(new Set(colors).size, 35);
+  for (const color of [0,0xffffff,0xc0c0c0,0xff976b,0x00cdfb,0xba78ff,RAINBOW_CAN,ZEBRA_CAN]) assert.ok(colors.includes(color));
   for (const color of colors) assert.ok(isSprayInk(sprayInk(color)));
   for (let i=0;i<70;i++) assert.ok(isSprayInk(sprayInk(RAINBOW_CAN,i)));
   assert.equal(sprayFor(STAGE)[0].sprayColor, colors[0]);

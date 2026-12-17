@@ -155,6 +155,8 @@ RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress belo
 
 In modes with skateboards, walk onto a board to ride it.
 
+Spray deliveries alternate between rainbow and zebra cans. Rainbow fades through colors. Zebra paints black and white stripes.
+
 Walk over a spray can to pick it up. Drag on the marble with
 a mouse or finger. In mouse-look, hold the left button and turn. F, E or
 RT also spray. The crosshair shows the can’s color. The ring on the ground

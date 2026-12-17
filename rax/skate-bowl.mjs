@@ -128,13 +128,14 @@ export function bowlRay(o, d, max, half) {
 export const BOWL_CHALK_REACH = 4.5;
 export const SPRAY_REACH = 10;
 export const SPRAY_INK = 0xff167d;
-export const RAINBOW_CAN = -1; // Outside the packed RGB range.
+// Pattern IDs stay outside the packed RGB range.
+export const RAINBOW_CAN = -1, ZEBRA_CAN = -2;
 // The can, the room and the paint renderer share the same swatches.
 export const sprayColors = [
   0xff1493, 0x40e0d0, 0xffd700,
   0x8a2be2, 0x7cfc00, 0xff4500,
   0x000000, 0xffffff, 0xc0c0c0,
-  0x1e90ff, RAINBOW_CAN, 0xff69b4,
+  0x1e90ff, 0xff69b4,
   0xff976b, 0x4133f5, 0x00ebaa, // copper, cobalt, malachite
   0x2e8b57, 0xff8c00, 0xff00ff,
   0x87cefa, 0x008080, 0xff0000,
@@ -146,6 +147,8 @@ export const sprayColors = [
 ];
 export const RAINBOW = [0xff2048, 0xff8700, 0xffdf00, 0x36e740, 0x00dfff, 0x315cff, 0xbf3dff];
 export function sprayInk(color = SPRAY_INK, seq = 0) {
+  // A hard edge every fifth of a second at 60 input samples per second.
+  if (color === ZEBRA_CAN) return Math.floor(seq / 12) % 2 ? 0xffffff : 0;
   if (color !== RAINBOW_CAN) return color;
   const t = seq / 10, i = Math.floor(t), f = t - i;
   const a = RAINBOW[i % RAINBOW.length], b = RAINBOW[(i+1) % RAINBOW.length];

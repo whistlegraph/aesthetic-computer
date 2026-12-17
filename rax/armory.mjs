@@ -1,4 +1,4 @@
-import { RAINBOW, RAINBOW_CAN, sprayColors } from './skate-bowl.mjs';
+import { RAINBOW, RAINBOW_CAN, ZEBRA_CAN, sprayColors } from './skate-bowl.mjs';
 import { CHALK_COLORS } from './bowl-chalk.mjs';
 import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX, GEAR_TABLE, gearSlotX } from './stage-furniture.mjs';
 import { PHONE_INKS } from './phones.mjs';
@@ -290,19 +290,26 @@ export function nadesFor(room) {
 // Upright aerosol can. The last band is the crimp, above it the nozzle.
 export function waveSprays(cycle, held) {
   const used = new Set(held.map(can => can.sprayColor));
-  const start = Math.floor(cycle / 2) * 3 % sprayColors.length;
-  return sprayColors.slice(start).concat(sprayColors.slice(0, start))
-    .filter(color => !used.has(color)).slice(0, 3).map(sprayCan);
+  // Regular courts alternate chalk and paint. Raxball passes twice the
+  // wave number, so both advance one step per spray delivery.
+  const drop = Math.floor(cycle / 2);
+  const start = drop * 2 % sprayColors.length;
+  const colors = sprayColors.slice(start).concat(sprayColors.slice(0, start))
+    .filter(color => !used.has(color)).slice(0, 3);
+  const patterns = drop % 2 ? [RAINBOW_CAN, ZEBRA_CAN] : [ZEBRA_CAN, RAINBOW_CAN];
+  const pattern = patterns.find(color => !used.has(color));
+  return (pattern === undefined ? colors : [colors[0], pattern, colors[1]]).map(sprayCan);
 }
 
 const sprayModels = new Map();
+const zebraBands = [0, 0xffffff, 0, 0xffffff, 0, 0xffffff, 0];
 function sprayCan(sprayColor) {
-  const rainbow = sprayColor === RAINBOW_CAN;
+  const bands = sprayColor === RAINBOW_CAN ? RAINBOW : sprayColor === ZEBRA_CAN ? zebraBands : null;
   const channels = c => [c >> 16, c >> 8 & 255, c & 255];
-  const rgb = channels(rainbow ? RAINBOW[0] : sprayColor);
-  const stripes = rainbow ? RAINBOW.map((c,i) => {
+  const rgb = channels(bands?.[0] ?? sprayColor);
+  const stripes = bands ? bands.map((c,i) => {
     const lo = (.02 + i*.035).toFixed(3), hi = (.055 + i*.035).toFixed(3);
-    return `(ink ${channels(c).join(' ')}) (slab -.071 ${lo} -.071 .071 ${hi} .071)`;
+    return `(ink ${channels(c).join(' ')}) (slab -.079 ${lo} -.079 .079 ${hi} .079)`;
   }).join(' ') : '';
   const shade = rgb.map(c => `(+ ${Math.floor(c*.50)} (* ${(c*.07).toFixed(2)} i))`).join(' ');
   const shine = rgb.map(c => Math.round(c*.46+135)).join(' ');
