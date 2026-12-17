@@ -1576,6 +1576,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) retr
 // 📡 No signal (no-signal.mjs; 2026-12-06, @jeffrey: "i dont even see why we should load the world while offline"): no socket open past its grace and no picture held, so no world is drawn. `signal`: { since, shown, cutAt }, stepped each frame.
 let signal = { since: null, shown: false, cutAt: null }, socketAt = 0, openedAfter = 0; // (`socketAt`: when the socket now held was asked for; `openedAfter`: how many sockets had been asked for when one last opened)
 const controller = new Controller({ doubleView: !!view.toggleWorldGlass });
+// A kiosk can show the code before the browser exposes the first gamepad.
+const tvMode = () => !!(consoleMode || controller.id);
 const radial = new Radial();
 const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
 const lookLine = document.createElement('span');
@@ -2020,7 +2022,7 @@ function keepTV(owner,grant) {
   } catch {}
 }
 let guestLogin = 'title', guestPair = null;
-const titleControls = () => guestInBowl() && controller.id && sheetOpen && !globalThis.liveSubjectSeat && guestLogin !== 'watch';
+const titleControls = () => guestInBowl() && tvMode() && sheetOpen && !globalThis.liveSubjectSeat && guestLogin !== 'watch';
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
 let members = [], roomSpectators = 0;
 const wristFrames = new Map();
@@ -7305,7 +7307,7 @@ function step(now, xr) {
   const sticksNow = sheetOpen && !!(gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY);
   if ((!sfx.ready && ((sticksNow && !sticksMoving) || (gamepad.startHeld && holds.start.since == null))) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
   sticksMoving = sticksNow;
-  if (!guestInBowl() || !controller.id || !sheetOpen) guestLogin = 'title';
+  if (!guestInBowl() || !tvMode() || !sheetOpen) guestLogin = 'title';
   else if (guestPair && !guestPair.userCode && !typing() && !radial.open && !down && !xr && !film) {
     if (gamepad.select && guestLogin === 'watch') {
       guestLogin = 'scan';
@@ -9061,7 +9063,8 @@ function step(now, xr) {
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
     pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
-    guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && controller.id ? guestLogin : null,
+    tvMode: tvMode(),
+    guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? guestLogin : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,
     controller: controller.id,
     padLayout: controller.layout,

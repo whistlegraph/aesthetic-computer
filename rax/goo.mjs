@@ -18,7 +18,7 @@ export class GooPass {
       { binding: 8, resource: { buffer: this.buffer } },
     ] });
     for (const layer of layers) layer.goo = bind(pipeline, layer);
-    if (hudPipeline) this.hudGroup = bind(hudPipeline, layers[0]);
+    this.world = layers[0];
   }
   begin() { this.count = this.hudCount = this.area = 0; }
   // HUD fields grow from the other end. They share the work budget, but
@@ -72,8 +72,26 @@ export class GooPass {
       this.device.queue.writeBuffer(this.buffer, i * 4, this.data, i, this.hudCount * STRIDE);
     }
   }
+  encodeHudGL(gl, program) {
+    const { made, at } = program;
+    gl.useProgram(made);
+    gl.uniform1i(at.world, 0);
+    for (let i = LIMIT - this.hudCount; i < LIMIT; i++) {
+      gl.uniform4fv(at['field[0]'], this.data, i * STRIDE, STRIDE);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
   encodeHud(pass) {
     if (!this.hudCount) return;
+    // The wide world layer is complete before the HUD pass. A resize replaces its view.
+    if (this.world && this.reflection !== this.world.view) {
+      this.reflection = this.world.view;
+      this.hudGroup = this.device.createBindGroup({ layout: this.hudPipeline.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: { buffer: this.world.zoom } },
+        { binding: 8, resource: { buffer: this.buffer } },
+        { binding: 9, resource: this.reflection },
+      ] });
+    }
     pass.setPipeline(this.hudPipeline);
     pass.setBindGroup(0, this.hudGroup);
     pass.draw(6, this.hudCount, 0, LIMIT - this.hudCount);
@@ -91,13 +109,13 @@ export class GooPass {
 // The original orb triangles stay available on WebGL and at the field limit.
 export function overlayGoo(projector, vertices, width, height, x, y, scale, centerY = 0) {
   if (projector.immersive || projector.worldOnly || !vertices.volumes?.length) return;
-  const pass = projector.scene.goo;
+  const pass = projector.scene.goo ?? projector.scene.hudGoo;
   const distance = 20;
   const m = [1,0,0,0, 0,1,0,-centerY, 0,0,1,distance];
   const camera = { sx: 2 * scale * distance / width, sy: 2 * scale * distance / height,
     shiftX: 2 * x / width - 1, shiftY: 1 - 2 * y / height };
   for (const field of vertices.volumes) {
-    if (pass?.hudPipeline && pass.add(field, m, 1, camera, true)) continue;
+    if ((pass?.hudPipeline || projector.scene.hudGoo) && pass.add(field, m, 1, camera, true)) continue;
     const mesh = vertices.slice(field.start, field.end);
     for (let i = 0; i < mesh.length; i += 6) {
       const z = distance + mesh[i+2], k = scale * distance / z;
@@ -105,9 +123,69 @@ export function overlayGoo(projector, vertices, width, height, x, y, scale, cent
       mesh[i+1] = height / 2 - y + k * (mesh[i+1] - centerY);
       mesh[i+2] = z * .0001;
     }
-    projector.overlay(mesh, width, height);
+    projector.overlay(mesh, width, height, true, .375);
   }
 }
+
+// WebGL only needs the two title fields. Use the same packed bounds and
+// spheres as WebGPU, one small rectangle per field. Here texture Y points up.
+export const gooVertexGL = `#version 300 es
+uniform vec4 field[21];
+out vec2 at;
+void main() {
+  at = mix(field[0].xy, field[0].zw, vec2(gl_VertexID & 1, gl_VertexID >> 1));
+  gl_Position = vec4(at,0.,1.);
+}`;
+export const gooFragmentGL = `#version 300 es
+precision highp float;
+uniform vec4 field[21];
+uniform sampler2D world;
+in vec2 at;
+out vec4 color;
+vec4 sampleField(vec3 p) {
+  float k = field[2].z;
+  vec3 offset = p - field[5].xyz;
+  vec4 hit = vec4(normalize(offset),length(offset)-field[5].w);
+  for (int i=1; i<int(field[2].w); i++) {
+    vec4 ball = field[5+i*2];
+    vec3 delta = p - ball.xyz;
+    float d = length(delta) - ball.w;
+    float h = clamp(.5+.5*(hit.w-d)/k,0.,1.);
+    hit = mix(hit,vec4(normalize(delta),d),h);
+    hit.w -= k*h*(1.-h);
+  }
+  return hit;
+}
+void main() {
+  vec4 camera = field[1];
+  vec3 ray = normalize(vec3((at-camera.zw)/camera.xy,1.));
+  float travel = field[2].x/ray.z, gap = field[2].z;
+  vec3 n = vec3(0.);
+  for (int i=0; i<56 && travel*ray.z<=field[2].y; i++) {
+    vec4 hit = sampleField(ray*travel);
+    float d = abs(hit.w);
+    if (d < max(.00004,travel*.00018)) {
+      n = normalize(hit.xyz);
+      gap = 0.;
+      break;
+    }
+    gap = min(gap,d);
+    travel += d;
+  }
+  if (gap >= field[2].z) discard;
+  if (gap > 0.) {
+    float glow = 1.-gap/field[2].z;
+    color = vec4(.84,.96,1.,.17*glow*glow);
+    return;
+  }
+  vec3 reflected = reflect(ray,n);
+  float fresnel = pow(1.-clamp(dot(-ray,n),0.,1.),3.);
+  vec3 through = textureLod(world,(at-n.xy*camera.xy*.021)*.5+.5,0.).rgb;
+  vec3 mirror = textureLod(world,reflected.xy*.44+.5,0.).rgb;
+  float glint = pow(max(0.,dot(reflected,normalize(vec3(-.48,.69,-.53)))),48.);
+  vec3 light = vec3(.83,.96,1.)*(.035+.48*fresnel+glint);
+  color = vec4(mix(through,mirror,.18+.58*fresnel)+light,.60+.38*fresnel);
+}`;
 
 export const gooShader = `
 struct GooBall { sphere: vec4f, ink: vec4f }
@@ -158,7 +236,7 @@ fn gooSample(id: u32, p: vec3f, shade: bool) -> GooHit {
 struct GooPixel {
   @location(0) color: vec4f, @location(1) screen: vec4f, @builtin(frag_depth) depth: f32
 }
-// For the marquee a near miss supplies a coloured halo. The world path
+// For the marquee a near miss supplies a soft rim. The world path
 // still discards every miss, including the pixels behind a portal.
 struct GooTrace { travel: f32, gap: f32 }
 fn gooTrace(id: u32, ray: vec3f, halo: bool) -> GooTrace {
@@ -182,6 +260,12 @@ fn gooSurface(hit: GooHit, p: vec3f, material: f32, lamp: vec3f) -> vec3f {
   if (material <= ${GLOSS_SURFACE}.) { color = objectFinish(color, n, p, lamp, material); }
   return color;
 }
+@group(0) @binding(9) var gooWorld: texture_2d<f32>;
+fn gooWorldAt(at: vec2f) -> vec3f {
+  let size = vec2i(textureDimensions(gooWorld));
+  let uv = at * vec2f(.5,-.5) + .5;
+  return textureLoad(gooWorld, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - 1), 0).rgb;
+}
 @fragment fn gooHudFragment(in: GooRay) -> @location(0) vec4f {
   let ray = normalize(in.ray);
   let trace = gooTrace(in.id, ray, true);
@@ -191,10 +275,18 @@ fn gooSurface(hit: GooHit, p: vec3f, material: f32, lamp: vec3f) -> vec3f {
   let hit = gooSample(in.id, p, true);
   if (trace.gap > 0.) {
     let glow = 1. - trace.gap / reach;
-    return vec4f(hit.ink, .58 * glow * glow);
+    return vec4f(.84,.96,1., .17 * glow * glow);
   }
-  let color = gooSurface(hit, p, fields[in.id].style.z, normalize(vec3f(.65,.52,-.55)));
-  return vec4f(color, 1.);
+  let camera = fields[in.id].camera;
+  let at = in.ray.xy * camera.xy + camera.zw;
+  let n = normalize(hit.gradient);
+  let reflected = reflect(ray, n);
+  let fresnel = pow(1. - clamp(dot(-ray,n), 0., 1.), 3.);
+  let through = gooWorldAt(at - n.xy * camera.xy * .021);
+  let mirror = gooWorldAt(reflected.xy * .88);
+  let glint = pow(max(0., dot(reflected, normalize(vec3f(-.48,.69,-.53)))), 48.);
+  let light = vec3f(.83,.96,1.) * (.035 + .48 * fresnel + glint);
+  return vec4f(mix(through, mirror, .18 + .58 * fresnel) + light, .60 + .38 * fresnel);
 }
 @fragment fn gooFragment(in: GooRay) -> GooPixel {
   let id = in.id;

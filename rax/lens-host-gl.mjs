@@ -1,4 +1,5 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
+import { GooPass, gooVertexGL, gooFragmentGL } from './goo.mjs';
 import { lensScales } from './screen-lod.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
@@ -913,6 +914,8 @@ export class LensScene3DGL {
       gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,4,gl.FLOAT,false,64,i*16); gl.vertexAttribDivisor(i,1);
     }
     gl.bindVertexArray(null);
+    this.scene.hudGoo = new GooPass();
+    this.gooProgram = program(gl, gooVertexGL, gooFragmentGL, ['field[0]', 'world']);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'pulse', 'filmMap', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
@@ -1021,7 +1024,7 @@ export class LensScene3DGL {
     this.canvas.width = width;
     this.canvas.height = height;
   }
-  beginFrame() { this.scene.beginFrame(); }
+  beginFrame() { this.scene.beginFrame(); this.scene.hudGoo?.begin(); }
   triangle(...values) { return this.scene.triangle(...values); }
   // The pictures the world is drawn into, each with its own depth: made again when a size changes.
   room(sizes) {
@@ -1292,6 +1295,14 @@ export class LensScene3DGL {
       gl.bufferSubData(gl.ARRAY_BUFFER,0,strokes.data,0,strokes.count*16);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,strokes.count);
     }
+    if (scene.hudGoo?.hudCount && !this.outputFrame) {
+      // The lens left its wide picture on texture unit zero.
+      gl.bindVertexArray(this.noArray);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      scene.hudGoo.encodeHudGL(gl, this.gooProgram);
+      gl.disable(gl.BLEND);
+    }
     for (let unit = 0; unit < 10; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
     if (hudCount) {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
@@ -1358,6 +1369,7 @@ export class LensScene3DGL {
     this.fences = [];
     this.releaseLayers();
     gl.deleteTexture(this.mirrorTexture);
+    gl.deleteProgram(this.gooProgram.made);
     gl.deleteVertexArray(this.strokeArray); gl.deleteProgram(this.strokeProgram.made); gl.deleteBuffer(this.strokeBuffer);
     gl.deleteTexture(this.pictures);
     for (const buffer of [this.buffer, this.uvBuffer, this.cover]) gl.deleteBuffer(buffer);

@@ -4159,7 +4159,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    guestLogin = null, guestHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
+    tvMode = false, guestLogin = null, guestHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
@@ -8418,7 +8418,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...clockTime,
       ];
       const widthOf = parts => parts.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < parts.length - 1 ? part.gap : 0), 0);
-      return fitTopRight(line, clockTime, available, widthOf, hud.unit); // (hud-strips.mjs)
+      // Keep a single TV at the far edge of the shared strip, even when the time drops out.
+      if (!tvMode || available < 9 * hud.unit) return fitTopRight(line, clockTime, available, widthOf, hud.unit);
+      const fit = fitTopRight(line, clockTime, available - 13 * hud.unit, widthOf, hud.unit);
+      const parts = fit.line.slice();
+      if (parts.length) parts[parts.length - 1] = { ...parts.at(-1), gap: 4 };
+      parts.push({ symbol: 'tv', label: 'TV mode', c: 0xfff2c7, w: 9, gap: 0 });
+      return { line: parts, wide: widthOf(parts) };
     })();
     if (tv && !secondPlayer && (now - statusPaintAt >= 120 || tv.raxStatusStrip?.width !== statusWidth || tv.raxStatusStrip?.available !== available)) {
       statusPaintAt = now;
@@ -12630,7 +12636,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
       wristDisplays, wristRange, scanning, scanStrokes, zoomStage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
-      bare, blueprint, worldGlass: host.optics?.worldGlass,
+      bare, blueprint, tvMode, worldGlass: host.optics?.worldGlass,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',
       camera: camera || null,

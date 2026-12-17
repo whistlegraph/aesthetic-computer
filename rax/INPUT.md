@@ -19,7 +19,7 @@ An action MUST use the same equipment checks and produce the same result across 
 
 ### Golden eye title and pairing
 
-The title owns the controller. Scan the QR under RAX to sign in. A leaves the title in place. Enter enlarges the code. B or Backspace returns to the title, then to watching. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
+The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under RAX to sign in. A leaves the title in place. Enter enlarges the code. B or Backspace returns to the title, then to watching. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
 ### Gold eye spectator controls
 

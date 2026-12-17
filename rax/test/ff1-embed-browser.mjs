@@ -61,6 +61,16 @@ try {
   assert.equal(await artwork.evaluate(() => typeof window.testMicCaption), 'undefined');
   await artwork.evaluate(() => dispatchEvent(new CustomEvent('ac:caption',{detail:{text:'blocked'}})));
   assert.equal(await artwork.evaluate(() => document.querySelector('#game')?.raxStats?.hudRegions?.some(r=>r.id==='profile-mic')), false);
+  const title = await artwork.evaluate(()=>{
+    const {grid, hudRegions, tvMode} = document.querySelector('#game').raxStats;
+    return {grid, tvMode, code:hudRegions.find(r=>r.id==='pair')};
+  });
+  assert.equal(title.tvMode,true);
+  assert.equal(title.code.parent,'guest-title');
+  assert.ok(Math.abs(title.code.x+title.code.w/2-title.grid.width/2)<=1);
+  // Watching moves the sign-in code back under the TV strip.
+  await artwork.locator('#game').press('Backspace');
+  await artwork.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='guest-view'));
   const layout = await artwork.evaluate(() => {
     const {grid, hudRegions} = document.querySelector('#game').raxStats;
     const pair = hudRegions.find(r => r.id === 'pair');
@@ -133,6 +143,16 @@ try {
   await tv.waitForFunction(statusIncludes, 'add a pad to splitscreen');
   assert.equal(await tv.evaluate(()=>performance.timeOrigin),started,'the page stays mounted through a controller change');
   assert.deepEqual(mixerRequests, []);
+  // The same browser outside the kiosk keeps the small code until a pad appears.
+  await tv.goto('http://127.0.0.1:'+app.server.address().port+'/');
+  await tv.waitForFunction(()=>document.querySelector('#game')?.raxStats?.tvMode===false);
+  await tv.evaluate(()=>window.testPads.push({
+    id:'Xbox Wireless Controller',index:0,connected:true,mapping:'standard',
+    axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0})),
+  }));
+  await tv.waitForFunction(()=>document.querySelector('#game').raxStats.tvMode);
+  await tv.evaluate(()=>window.testPads.length=0);
+  await tv.waitForFunction(()=>!document.querySelector('#game').raxStats.tvMode);
   await tv.close();
   assert.deepEqual(errors, []);
   console.log('Cross-origin Rax connects and draws with gamepads blocked.');

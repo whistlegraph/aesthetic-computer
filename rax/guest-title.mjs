@@ -13,28 +13,29 @@ const margin = 4;
 const ink = 0x210c22;
 const lamps = [0xff4679, 0xffad37, 0xffeb61, 0x45ffde, 0x5dadff, 0xf579ff];
 
-// A pair of lava lamps, in the same units and object dialect as Raxbox.
+// A pair of glass columns, in the same units and object dialect as Raxbox.
 // Each droplet can separate from the column and merge back into it.
 const lava = `
-; Twin lights
+; Twin glass columns
 (let t (* tau (/ time 6)))
 (material gloss)
+(ink 221 245 255)
 (goo .55
-  (ink 255 44 114) (orb -3.15 4.08 .1 .79 6)
-  (ink 255 125 24) (move (* .20 (sin t)) (* .32 (cos t)) .06 (orb -3.44 5.04 0 .61 6))
-  (ink 255 223 46) (move (* .29 (cos t)) (* .65 (sin t)) (* .44 (cos t)) (orb -3.6 6.29 0 .38))
-  (ink 255 42 171) (move .12 (* .37 (sin t)) .15 (orb -3.28 3.03 0 .52 6))
-  (ink 213 69 255) (move (* .34 (cos t)) (* .54 (cos t)) -.22 (orb -3.41 1.94 0 .36))
-  (ink 255 177 65) (move .16 (* .35 (sin t)) .2 (orb -4.45 4.36 0 .24))
-  (ink 255 106 158) (move (* .32 (cos t)) (* .54 (sin t)) 0 (orb -4.06 2.69 0 .17)))
+  (orb -3.15 4.08 .1 .79 6)
+  (move (* .20 (sin t)) (* .32 (cos t)) .06 (orb -3.44 5.04 0 .61 6))
+  (move (* .29 (cos t)) (* .65 (sin t)) (* .44 (cos t)) (orb -3.6 6.29 0 .38))
+  (move .12 (* .37 (sin t)) .15 (orb -3.28 3.03 0 .52 6))
+  (move (* .34 (cos t)) (* .54 (cos t)) -.22 (orb -3.41 1.94 0 .36))
+  (move .16 (* .35 (sin t)) .2 (orb -4.45 4.36 0 .24))
+  (move (* .32 (cos t)) (* .54 (sin t)) 0 (orb -4.06 2.69 0 .17)))
 (goo .55
-  (ink 31 161 255) (orb 3.19 4.17 .12 .81 6)
-  (ink 47 255 203) (move (* .23 (sin t)) (* .27 (sin t)) .1 (orb 3.45 5.2 0 .59 6))
-  (ink 123 255 54) (move (* .2 (cos t)) (* .65 (cos t)) (* .38 (sin t)) (orb 3.57 6.42 0 .36))
-  (ink 90 77 255) (move .1 (* .4 (cos t)) .21 (orb 3.25 3.04 0 .61 6))
-  (ink 208 63 255) (move (* .35 (cos t)) (* .53 (sin t)) -.19 (orb 3.56 1.81 0 .39))
-  (ink 56 255 234) (move -.2 (* .52 (cos t)) 0 (orb 4.56 4.46 0 .25))
-  (ink 255 89 203) (move (* .22 (cos t)) (* .54 (sin t)) .2 (orb 4.06 2.8 0 .16)))`;
+  (orb 3.19 4.17 .12 .81 6)
+  (move (* .23 (sin t)) (* .27 (sin t)) .1 (orb 3.45 5.2 0 .59 6))
+  (move (* .2 (cos t)) (* .65 (cos t)) (* .38 (sin t)) (orb 3.57 6.42 0 .36))
+  (move .1 (* .4 (cos t)) .21 (orb 3.25 3.04 0 .61 6))
+  (move (* .35 (cos t)) (* .53 (sin t)) -.19 (orb 3.56 1.81 0 .39))
+  (move -.2 (* .52 (cos t)) 0 (orb 4.56 4.46 0 .25))
+  (move (* .22 (cos t)) (* .54 (sin t)) .2 (orb 4.06 2.8 0 .16)))`;
 let shape;
 
 // Reserve the title and its lamps together before placing any world labels.

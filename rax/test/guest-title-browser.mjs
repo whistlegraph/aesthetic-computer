@@ -1,7 +1,7 @@
 // A real console guest using one standard controller and a local pairing code.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { joinCode } from '../hud.mjs';
@@ -16,7 +16,8 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   browser = await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined,
-    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',
+      ...(process.env.RAX_TITLE_GPU ? ['--enable-unsafe-webgpu','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface','--use-vulkan=swiftshader'] : [])]});
   const page = await browser.newPage({viewport:{width:640,height:360}});
   const errors=[];
   let cells;
@@ -26,12 +27,21 @@ try {
     if (message.type === 'pair' && message.code) cells = joinCode(PAIR_URL + message.code, ErrorCorrectLevel.L);
   }));
   page.on('pageerror',e=>errors.push(e.message));
+  if (process.env.RAX_TITLE_CAPTURE) page.on('console',m=>{
+    if (/rax frame|validation error|invalid shader|invalid render|invalid texture|invalid commandbuffer/i.test(m.text())) errors.push(m.text().slice(0,600));
+  });
+  // Let the headless software adapter exercise the FF1 WebGPU path.
+  if (process.env.RAX_TITLE_GPU) await page.addInitScript(()=>{
+    Object.defineProperties(GPUAdapter.prototype,{
+      info:{get:()=>({})},isFallbackAdapter:{get:()=>false},
+    });
+  });
   await page.addInitScript(()=>{
     if (window !== top) return;
     localStorage.setItem('rax:pad-lock','on');
-    window.pad={connected:true,id:'Xbox Wireless Controller',index:0,mapping:'standard',
+    window.pad={connected:false,id:'Xbox Wireless Controller',index:0,mapping:'standard',
       axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
-    Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
+    Object.defineProperty(navigator,'getGamepads',{value:()=>pad.connected?[pad]:[]});
   });
   // Hold the game module so even a fast browser shows its loading surface.
   const entry = 'http://127.0.0.1:'+app.server.address().port+'/?console=ff1&debug&grain=0';
@@ -57,18 +67,27 @@ try {
   },mode,{timeout:15000});
   await waitFor('title');
   await page.waitForFunction(()=>document.documentElement.classList.contains('rax-ready'));
+  // FF1 identifies the screen even before the browser reports a pad.
+  assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.tvMode),true);
+  await page.waitForFunction(()=>document.querySelector('#rax-tv-status-description')?.textContent.includes('TV mode'));
   await firstPaint(true);
+  await page.evaluate(()=>{pad.connected=true;});
   await waitFor('title');
   await page.waitForFunction(()=>document.documentElement.classList.contains('rax-ready'));
   // A display shortcut still works over the guest title without entering the room.
-  if (await page.evaluate(()=>document.querySelector('#game').raxStats.backend==='webgpu')) {
-    await page.evaluate(async()=>{
+  const engine = await page.evaluate(()=>document.querySelector('#game').raxStats.backend);
+  console.log('Guest title renderer:',engine);
+  if (process.env.RAX_TITLE_GPU) assert.equal(engine,'webgpu');
+  if (engine==='webgpu') {
+    // Software WebGPU can take longer than the double-tap interval per frame.
+    if (process.env.RAX_TITLE_GPU) await page.keyboard.press('Shift+p');
+    else await page.evaluate(async()=>{
       for (const pressed of [true,false,true,false]) {
         Object.assign(pad.buttons[8],{pressed,value:Number(pressed)});
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
       }
     });
-    const glass = on=>page.waitForFunction(on=>document.querySelector('#game').raxStats.worldGlass===on,on);
+    const glass = on=>page.waitForFunction(on=>document.querySelector('#game').raxStats?.worldGlass===on,on);
     await glass(false);
     await page.keyboard.press('Shift+p');
     await glass(true);
@@ -94,7 +113,22 @@ try {
     const pitch = qr.w / (cells.length + 8);
     assert.ok(Number.isInteger(pitch));
     const box = await page.locator('#game').boundingBox();
-    const shot = PNG.sync.read(await page.screenshot());
+    const capture = process.env.RAX_TITLE_CAPTURE;
+    // In headless Chromium a software WebGPU adapter can present a black
+    // compositor frame. Read the FF1 display canvas on the same animation frame.
+    const pixels = process.env.RAX_TITLE_GPU ? Buffer.from(await page.evaluate(()=>new Promise(resolve=>{
+      requestAnimationFrame(()=>{
+        const source=document.querySelector('canvas[data-rax-display]');
+        const copy=document.createElement('canvas');
+        copy.width=innerWidth; copy.height=innerHeight;
+        const ctx=copy.getContext('2d');
+        ctx.imageSmoothingEnabled=false;
+        ctx.drawImage(source,0,0,copy.width,copy.height);
+        resolve(copy.toDataURL().split(',')[1]);
+      });
+    })),'base64') : await page.screenshot();
+    if (capture) writeFileSync(capture+'title.png',pixels);
+    const shot = PNG.sync.read(pixels);
     for (let row=-4;row<cells.length+4;row++) for (let col=-4;col<cells.length+4;col++) {
       const x = Math.floor(box.x+(qr.x+(col+4.5)*pitch)*box.width/grid.width);
       const y = Math.floor(box.y+(qr.y+(row+4.5)*pitch)*box.height/grid.height);
