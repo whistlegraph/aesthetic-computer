@@ -132,9 +132,15 @@ The renderer follows canvas resizes, adapts portrait camera framing and draws
 without antialiasing. Solid triangle faces, geometric bitmap letters and pixelated canvas
 scaling keep the pixel edges sharp. Resizing is supported.
 
-In Origin, walk north to the stone with a gold spiral. Click, tap, press F or squeeze RT.
+In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
 The stone slides into the wall and 25 steps rise in two turns. Jump to your right
-and follow the arrows to the crystal 34 metres above the bowl.
+and follow the arrows to the crystal 34 metres above the bowl. Release movement to brake
+on the moss. Each stone glows and holds a note while you stand on it. Stand on different
+stones together to play chords. Higher up, the stones get smaller and move faster.
+Aim for the gap between the red spikes. Touching one kills you.
+
+The carvings come from two Whistlegraphs. [Butterfly Cosplayer](https://whistlegraph.org/imab)
+opens the climb. [Lately When I Fly](https://whistlegraph.org/l8ly) marks the Rax Ball hatch and ball.
 
 Walk up to the RAX BALL dispenser in the courtyard to roll out a ball. Step away
 and return for another. Everyone nearby can kick the balls across park boundaries.

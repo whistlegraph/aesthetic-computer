@@ -699,6 +699,15 @@ export function wadeWeight(depth) {
 const deckAfloat = (sea, x, y, z) => sea &&
   Math.max(0, y - CFG.eyeHeight) <= boardWaterline(sea.wash.age, x, z) + .02;
 
+// Store the last displacement, so replaying or batching commands on the
+// same moving pad carries its rider exactly once, without adding velocity.
+export function carryPad(p, pad) {
+  if (!pad || !p.onGround || !p.alive || p.obbyRide?.[0] !== pad.obby ||
+      Math.abs(p.y-eyeHeightOf(p)-pad.yMax) > .03) return p;
+  const delta = pad.shift-p.obbyRide[1];
+  return delta ? {...p,x:p.x+delta*pad.nx,z:p.z+delta*pad.nz,obbyRide:[pad.obby,pad.shift]} : p;
+}
+
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds) {
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
@@ -716,6 +725,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (!player.alive) return player.midlife
     ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
+  if (player.obbyRide) player = carryPad(player,fixed.find(b=>b.obby===player.obbyRide[0]));
   const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&
     !player.balloon && !player.swimming && !player.boat;
   if (player.freeWalk && !freeWalk) {
@@ -899,6 +909,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   };
   lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
+  // Moss grips when you let go. A run-up and a jump keep their normal speed.
+  if (support?.obby && !cmd.fwd && !cmd.right && !wheel && !afloat) cfg.groundFriction *= 1.3;
   // Ease toward terminal speed in the air. Contact with the deck ends
   // the descent, with no altitude-dependent braking above it.
   if (body.reborn && body.skyEntry && body.vy < 0 && slab?.ship) {
@@ -1154,6 +1166,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.duck = duck;
     if (duck && !next.onGround) next.vy -= DIVE * DT;
   }
+  const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-b.yMax)<.02);
+  if (pad) next.obbyRide = [pad.obby,pad.shift];
+  else if (next.obbyRide) delete next.obbyRide;
   return next;
 }
 

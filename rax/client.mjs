@@ -95,7 +95,7 @@ import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
 import { TouchPad, appleTouchDevice, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
-import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
+import { Sfx, SpatialTones, obbyTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
@@ -123,7 +123,7 @@ import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
-import { atObby, obbyWalls, obbyStep, OBBY_BUTTON, STONES, settledStones } from './obby.mjs';
+import { atObby, obbyWalls, OBBY_BUTTON, STONES, settledStones, stoneAt } from './obby.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
@@ -4072,9 +4072,13 @@ function connect(adopt = null) {
       if (run.startedAt !== last?.startedAt) {
         if (data.tick-run.startedAt < HZ/2) sfx.obby('press', OBBY_BUTTON);
       } else {
-        const n = settledStones(run,data.tick), step = obbyStep(run,seat);
-        if (n > settledStones(last,snapshot.tick)) sfx.obby('rise', STONES[n-1], n);
-        if (step && step !== obbyStep(last,seat)) sfx.obby(step === STONES.length ? 'summit' : 'land', STONES[step-1], step);
+        const n = settledStones(run,data.tick);
+        if (n > settledStones(last,snapshot.tick)) sfx.obby('rise', stoneAt(STONES[n-1],run,data.tick), n);
+        for (const [who,step,at] of run.steps) {
+          if (!(at>snapshot.tick && data.tick-at<HZ/2)) continue;
+          const finish = who === seat && step === STONES.length;
+          sfx.obby(finish ? 'summit' : 'land', stoneAt(STONES[step-1],run,at), step);
+        }
       }
     }
     snapshot = data;
@@ -8943,6 +8947,7 @@ function step(now, xr) {
         if (/^z\d+$/.test(b.id) && now - b.at < 1500) enemies.push([b.id, b.x, b.y, b.z]);
       }
       const sources = headTones(enemies);
+      if (listening && snapshot?.obby?.steps.length) sources.push(...obbyTones(snapshot.obby,tick));
       for (const [id, d] of drones) if (now - d.at < 1500) {
         sources.push({ key: 'rotor:' + id, x: d.x, y: d.y, z: d.z, wave: 'triangle', frequency: rotorFrequency, gain: rotorGain });
       }

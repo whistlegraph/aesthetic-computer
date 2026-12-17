@@ -55,7 +55,7 @@ export function ballObjective(panel,members,seat,tick,combos=[]) {
 
 // One reading order, with a different material and ink for each activity.
 const themes = {
-  OBBY: {paper:'scoreboard', icon:'spiral', title:0xffedba, score:0xffcb55, time:0x79f6d5, ink:0xf4ead6, shade:0x17142a},
+  OBBY: {paper:'scoreboard', icon:'butterfly', title:0xffedba, score:0xffcb55, time:0x79f6d5, ink:0xf4ead6, shade:0x17142a},
   'RAX BALL': {paper:'scoreboard', icon:'soccer', title:0xfff4d4, score:0xffce64, time:0x69f3df, ink:0xe6f0ff, shade:0x101329},
   TRAIN: {paper:'notebook', icon:'drone', title:0x162f70, score:0xb72f54, time:0x1d5681, ink:0x153761, shade:0xb8d4e6},
   WAVE: {paper:'marquee', icon:'head', title:0xffcd46, score:0xff85be, time:0x82edff, ink:0x8bfff6, shade:0x602481},

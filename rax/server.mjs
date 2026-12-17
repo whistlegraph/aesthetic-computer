@@ -172,7 +172,7 @@ const assets = new Map([
     'kidlisp-wall', 'roz-wallpaper',
     'screen-lod',
     'ball', 'bowl-soccer', 'soccer-panels',
-    'obby', 'obby-stones',
+    'obby', 'obby-stones', 'stone-glyphs',
     'bang-nade',
     'balloons', 'balloon-props', 'stage-flag',
     'weather',

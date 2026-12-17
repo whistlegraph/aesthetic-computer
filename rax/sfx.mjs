@@ -1,4 +1,5 @@
 import { takeoffCards, hzOf } from './device.mjs';
+import { STONES, heldPads, padHz, stoneAt } from './obby.mjs';
 import { WaterSynth, ringDrain } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { shower } from './meteors.mjs';
@@ -2377,15 +2378,15 @@ export class Sfx {
     if (cue === 'press') {
       this.noise(.29,{place,volume:.093,from:1250,to:155});
       this.voice(112,.26,{place,type:'sine',volume:.14,slide:.42});
-    } else if (cue === 'summit') {
-      [392,494,587,784,1175].forEach((hz,i) =>
-        this.voice(hz,.7,{at:.09*i,type:'sine',volume:.065,attack:.006}));
     } else {
-      const rise = cue === 'rise', i = step-1;
-      const note = [0,2,4,7,9][i%5] + 12*(rise ? Math.floor(i/10) : Math.floor(i/5)%2);
-      this.noise(.09,{place,volume:rise ? .031 : .056,from:760,to:135});
-      this.voice((rise?98:392)*2**(note/12),rise ? .23 : .38,
-        {place,type:'sine',volume:rise ? .058 : .087,slide:.99});
+      const rise = cue === 'rise', finish = cue === 'summit';
+      const hz = padHz(step);
+      // A soft wooden knock as each pad rises. The notes sustain on contact.
+      this.noise(.065,{place,volume:rise ? .018 : .031,from:1200,to:230});
+      this.voice(hz,rise ? .18 : finish ? .9 : .33,
+        {place,type:'sine',volume:rise ? .042 : .123,attack:.004});
+      if (!rise) this.voice(hz*2.01,.23,{place,type:'sine',volume:.043,attack:.002});
+      if (finish) this.voice(hz*.75,1.1,{place,type:'sine',volume:.064,at:.075});
     }
   }
   soccer(cue, {x, y = .2, z, vx = 0, vy = 0, vz = 0, panels}) {
@@ -2688,6 +2689,20 @@ export class Sfx {
   }
 }
 
+// The knock belongs to the landing. The sustained sound belongs to the
+// stone, including for listeners arriving in the middle of a chord.
+export function obbyTones(run,tick) {
+  const sources = [];
+  for (const n of heldPads(run).keys()) {
+    const stone = STONES[n-1];
+    const {x,y,z} = stoneAt(stone,run,tick);
+    sources.push({key:'pad:'+n, kind:'pad', x,y,z,
+      wave:stone.heat>.5 ? 'triangle' : 'sine',
+      frequency:()=>padHz(n), gain:()=>.44-.12*stone.heat});
+  }
+  return sources;
+}
+
 // Objects that sing: each (tone ...) is an oscillator placed in the room,
 // panned and attenuated from where you stand. Only the nearest few play.
 export class SpatialTones {
@@ -2777,7 +2792,7 @@ export class SpatialTones {
       // Square and saw are loud for their amplitude; even them out.
       // 👂 (A held tone has its gain here: the aimed-at one up, the rest down. A looking drone's rotor tone is the drone itself, marked once.)
       const sightId = s.key.replace(/^rotor:/, 'eye:'), raw = hold(s.gain(time, beat), [0, 4]);
-      if (sightOpen()) heard(sightId, s.key.startsWith('rotor:') ? 'drone' : 'enemy', s, Math.min(1, raw / 2), { word: s.kind && s.kind !== 'head' ? String(s.kind).replace(/-/g, ' ') : '', can: true });
+      if (sightOpen()) heard(sightId, s.kind==='pad' ? 'sound' : s.key.startsWith('rotor:') ? 'drone' : 'enemy', s, Math.min(1, raw / 2), { word: s.kind && s.kind !== 'head' ? String(s.kind).replace(/-/g, ' ') : '', can: true });
       const level = raw * sightMix(sightId) * (s.wave === 'sine' || s.wave === 'triangle' ? 0.25 : 0.1);
       // Short time constants so strikes and steps land crisply on the beat.
       glide(v.gain.gain, level, 0.008, 0.0005);

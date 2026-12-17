@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, CFG, HZ } from '../world.mjs';
-import { STONES, OBBY_BUTTON } from '../obby.mjs';
+import { STONES, OBBY_BUTTON, padHz, stoneAt } from '../obby.mjs';
 
 const app = createRaxServer({guests:true, listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
@@ -38,11 +38,17 @@ try {
     await page.goto(base+(viewer?'&film':''));
     await page.waitForFunction(()=>window.raxDebug?.().tick > 5);
     console.log('Joined',viewer?'viewer':'climber');
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       void raxSfx.wake();
       const obby = raxSfx.obby.bind(raxSfx);
       window.cues = [];
       raxSfx.obby = (...args) => { cues.push(args[0]); obby(...args); };
+      const {SpatialTones} = await import('./sfx.mjs');
+      const update = SpatialTones.prototype.update;
+      SpatialTones.prototype.update = function(...args) {
+        update.apply(this,args);
+        window.padVoices = new Map([...this.voices].filter(([key])=>key.startsWith('pad:')));
+      };
     });
     return page;
   }
@@ -63,6 +69,7 @@ try {
   };
   const yaw = OBBY_BUTTON.bearing*180/Math.PI;
   const approach = r=>({x:r*Math.sin(OBBY_BUTTON.bearing),z:r*Math.cos(OBBY_BUTTON.bearing)});
+  await shot('ballgate',{x:-9.45,y:1.72,z:0,yaw:-90,pitch:-1});
   await shot('bank',{...approach(6.3),y:2.1,yaw:yaw+12,pitch:-4});
   const actor = await join(false);
   await actor.waitForFunction(()=>raxDebug().seat >= 0 && raxDebug().player?.x != null);
@@ -77,8 +84,8 @@ try {
       pad.buttons[7]={pressed:false,value:0};
     };
   });
-  const place = ({x,y,z}) => Object.assign(match.seats[seat].player, {x,z,y:y+CFG.eyeHeight,
-    vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
+  const place = ({x,y,z},who=seat) => Object.assign(match.seats[who].player, {x,z,y:y+CFG.eyeHeight,
+    vx:0,vy:0,vz:0,onGround:true,skyEntry:false,obbyRide:undefined});
   const press = async () => {
     const {width,height} = actor.viewportSize();
     if (touch) return actor.touchscreen.tap(width/2,height/2);
@@ -111,20 +118,44 @@ try {
   await shot('rising',{...approach(4),y:2.75,yaw:yaw-19,pitch:0});
   await viewer.waitForFunction(t=>raxDebug().tick>=t && cues.includes('rise'),start+5*HZ,{timeout:16000});
   await shot('spiral',{x:0,y:28,z:-32,yaw:0,pitch:-16});
+  await shot('meadow',{x:-4.8,y:7.3,z:-.2,yaw:-119,pitch:-28});
+  await shot('inferno',{x:4.8,y:31.8,z:.2,yaw:61,pitch:-28});
   for (const i of [0,STONES.length-1]) {
-    place(STONES[i]);
+    place(stoneAt(STONES[i],match.obby,match.tick));
     for (const page of [actor,viewer])
       await page.waitForFunction(([seat,n])=>raxDebug().obby?.steps.some(([s,k])=>s===seat && k===n),
         [seat,i+1],{timeout:6000});
     await actor.waitForFunction(cue=>cues.includes(cue),i?'summit':'land');
+    await actor.waitForFunction(([n,hz])=>{
+      const v = window.padVoices?.get('pad:'+n);
+      return v?.gain.gain.value>.01 && Math.abs(v.osc.frequency.value-hz)<.5;
+    },[i+1,padHz(i+1)],{timeout:9000});
+    if (i===0) {
+      await shot('glow',{x:-3.5,y:4.6,z:3.8,yaw:-50,pitch:-26});
+      const partner = match.join();
+      place(stoneAt(STONES[1],match.obby,match.tick),partner);
+      await actor.waitForFunction(()=>padVoices.has('pad:1') && padVoices.has('pad:2'));
+      await actor.evaluate(()=>window.firstTone = padVoices.get('pad:1').osc);
+      match.leave(partner);
+      await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.osc);
+    }
     if (capture) await actor.evaluate(pos=>raxLook(pos),
       i ? {yaw:yaw+165,pitch:-42} : {yaw:yaw-123,pitch:-15});
     await shot(i?'summit':'first');
   }
   assert.ok(!await viewer.evaluate(()=>cues.includes('summit')));
   assert.equal(match.obby.startedAt,start);
+  const ledge = STONES[1], spike = ledge.spikes[1];
+  const deaths = match.seats[seat].deaths || 0;
+  const at = stoneAt(ledge,match.obby,match.tick+1);
+  place({x:at.x+spike.x,y:ledge.y,z:at.z+spike.z});
+  await actor.waitForFunction(()=>!raxDebug().obby?.steps.length,null,{timeout:8000});
+  await actor.waitForFunction(()=>padVoices.size===0,null,{timeout:8000});
+  assert.equal(match.seats[seat].deaths,deaths+1);
+  assert.ok(match.events.some(e=>e.type==='hit' && e.seat===seat && e.item==='spike'));
+  assert.equal(match.obby.startedAt,start);
   assert.deepEqual(errors,[]);
-  console.log('OBBY switch, shared ascent, personal landings and summit passed in Chrome with',process.env.OBBY_INPUT || 'F');
+  console.log('OBBY switch, shared ascent, sustained chord, summit and spike death passed in Chrome with',process.env.OBBY_INPUT || 'F');
 } finally {
   await browser?.close();
   await app.close();

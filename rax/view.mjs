@@ -9693,7 +9693,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           pen += (part.w + part.gap) * unit;
         } else if (part.symbol) {
           // 🔋🇺🇸 (A symbol stands where the letters do: a letter's top row is the one over `top`, so the battery and the flag, drawn in their own top seven rows, are put one up, on the digits' middle and not one row under it: 2026-11-29, @jeffrey: "the battery up top should be more vertically centered".)
-          const head = top + unit;
+          const head = part.symbol === 'tv' ? centeredTop(9) : top + unit;
           drawSymbol(rect, part.symbol, pen, head, unit, part.c ?? 0xffffff, shadow);
           // 🔋 (A cell is as full as the machine's own: of its inside, six columns by five rows, as many columns from the left in its level's colour and the rest dark, so an empty one still reads as a cell; and while it charges, a white bolt over both.)
           if (Number.isFinite(part.level)) {

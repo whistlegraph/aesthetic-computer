@@ -2,28 +2,18 @@ import { model } from './paint.mjs';
 import { setSkin, skinOf, SKIN_FLOATS } from './skin.mjs';
 import { BALL } from './ball.mjs';
 import { SERVE, wallPoint } from './bowl-soccer.mjs';
+import { engrave, L8LY } from './stone-glyphs.mjs';
 
 const plum = 0x321452, citrus = 0xffed65, mint = 0x5affde, flame = 0xff5124;
 const letter = ['#####.','##..##','##..##','#####.','####..','##.##.','##..##'];
-const grin = [
-  '..oo...oo..',
-  '..oo...oo..',
-  '..oo...oo..',
-  '...........',
-  '#.........#',
-  '.##.....##.',
-  '..#######..',
-  '....###....',
-];
-function mark(quad, project, ink, rows = letter, outline = 0) {
+function mark(quad, project, ink) {
   const at = (x,y) => {
-    const v = rows.length/2-y;
-    return project(x-rows[0].length/2+(rows===letter ? .15*v : 0),v);
+    const v = letter.length/2-y;
+    return project(x-letter[0].length/2+.15*v,v);
   };
-  rows.forEach((row,y) => {
+  letter.forEach((row,y) => {
     for (let x=0; x<row.length; x++) if (row[x]!=='.')
-      quad(at(x-outline,y-outline),at(x+1+outline,y-outline),
-        at(x+1+outline,y+1+outline),at(x-outline,y+1+outline),outline ? plum : row[x]==='o' ? mint : ink);
+      quad(at(x,y),at(x+1,y),at(x+1,y+1),at(x,y+1),ink);
   });
 }
 
@@ -76,15 +66,15 @@ export function raxBall(shellKey,paintingKey) {
           quad(at(a,u),at(b,u),at(b,v),at(a,v),print ? 0xffffff : cap[k] ?? inks[j]);
         }
       }
-      // The smile faces into the bowl when the hatch opens.
+      // The hatch's Whistlegraph faces into the bowl as the ball leaves.
       if (side<0 && paintingKey!=null) continue;
       const pixel = side>0 ? .083 : .098;
       const project = lift => (h,v) => {
         const y=v*pixel, z=-side*h*pixel;
         return [side*r*Math.sqrt(lift-y*y-z*z),r*y,r*z];
       };
-      if (paintingKey!=null) mark(quad,project(1.011),plum,grin,.22);
-      mark(quad,project(paintingKey!=null ? 1.023 : 1.015),citrus,side>0 ? grin : letter);
+      if (side>0) engrave(quad,(u,v,h)=>project(1.009+.011*h)(u*11.7,v*11.7),L8LY,citrus,plum,true);
+      else mark(quad,project(1.015),citrus);
     }
   });
   if (shellKey!=null) {
@@ -174,8 +164,7 @@ export function stoneCover(texture) {
   const lid = model(({quad}) => {
     band(quad,rim(.951,-.073),rim(.89,-.015),0x766960,texture);
     band(quad,rim(.89,-.015),rim(.56,face,true),[0x948b82,0x948b82,0xaaa08e,0xaaa08e],texture);
-    // Cut a V into the cap. The lip stays flush with the stone, including
-    // the mouth and two eye cuts inside the ring.
+    // Cut a V around the cap, enclosing the same sign as the ball.
     const outer = rim(.56,face,true);
     const rays = [];
     outer.forEach((p,i)=>{
@@ -200,15 +189,14 @@ export function stoneCover(texture) {
       }
     };
     const seams = shift=>a=>Math.abs(Math.cos(2*a+shift))<.16 ? .028 : 0;
-    const smile = a=>Math.abs(a)<1.13 ? .039 : 0;
-    const eyes = a=>Math.abs(Math.abs(a)-2.31)<.18 ? .04 : 0;
     let prev = rays.map(r=>r.pt);
     for (const [r,cut,ink=stone] of [[.414],[.385,()=>.043,0xd5c4a3],[.364,()=>.043],[.34,seams(0),0x827365],[.311,seams(.14)],[.29,seams(.31)],
-      [.265],[.237,smile],[.212,smile],[.19],[.163,eyes],[.11,eyes],[.084],[0]]) {
+      [.265],[0]]) {
       const next = ring(r,cut);
       bevel(prev,next,ink);
       prev=next;
     }
+    engrave(quad,(u,v,h)=>wallPoint(center-.51*v,face+.005+.007*h,-.51*u),L8LY,0xfff1be,dark);
   });
   const ends=edge.map(p=>p[2]), travel=Math.max(...ends)-Math.min(...ends)+.05;
   return (draw,panels,t) => {

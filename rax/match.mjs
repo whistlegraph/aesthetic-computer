@@ -14,7 +14,7 @@ import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, 
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
-import { Obby, atObby, obbyWalls } from './obby.mjs';
+import { Obby, atObby, obbyWalls, spikeHit } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
@@ -2146,10 +2146,7 @@ export class Match {
     if (this.cuts.length && cutsDone(this.cuts, this.tick).length !== this.cutsNow.length) this.cutsNow = cutsDone(this.cuts, this.tick);
     if (this.adds.length && cutsDone(this.adds, this.tick).length !== this.addsNow.length) this.addsNow = cutsDone(this.adds, this.tick);
     this.tick++;
-    if (this.obby) {
-      if (this.tick >= this.obby.until) this.obby = null;
-      else this.obby.step(this);
-    }
+    if (this.obby && this.tick >= this.obby.until) this.obby = null;
     for (const [key,until] of this.offlineEyes) if (this.tick >= until) this.offlineEyes.delete(key);
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     const course = seaSeconds == null ? null : voyage(seaSeconds);
@@ -2283,6 +2280,17 @@ export class Match {
             // Each stroke in a batch starts with the same remaining breath.
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
             p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
+            const spike = this.obby && spikeHit(before,p,this.obby,this.tick);
+            if (spike) {
+              s.player = p;
+              this.emit('hit',{seat:p.seat,attacker:-1,item:'spike',dmg:p.health,at:spike});
+              this.damage(p.seat,p.health,-1,true);
+              if (!p.alive) {
+                this.obby.steps.delete(s);
+                p.vx = p.vy = p.vz = 0;
+                s.last = {};
+              }
+            }
             if (course && !before.boat && p.boat) {
               // B can launch a fresh board. Only a nearby pickup consumes a loose one.
               s.skimId = takeSkim?.id ?? `skimboard-ride-${++this.nextSkim}`;
@@ -2454,6 +2462,7 @@ export class Match {
       )
         shots.push(s);
     }
+    this.obby?.step(this);
     for (const d of this.drones) stepDrone(d, this.tick);
     if (this.waves) this.aimHeads();
     const running = this.phase === 'playing' || this.phase === 'waiting';

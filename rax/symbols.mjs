@@ -31,7 +31,7 @@ export const SYMBOLS = {
   rocket: ['............', 'kk########kk', 'kk##rr####kk', '..##...##...', '..##...##...', '.##.........', '............', '............'], // 🚀 (a rox: one fat tube, flared at both ends, its band, two grips)
   railgun: ['............', 'gg######gggg', '##cccccccccc', '..######gggg', '..##........', '.##.........', '............', '............'],
   shotgun: ['............', 'ww########gg', 'www#######..', '.www..ww....', '..ww..ww....', '...w........', '............', '............'],
-  spiral: ['..yyyyy..', '.y.....y.', 'y..###..y', 'y.#...#.y', 'y.#.y.#.y', 'y.#.###.y', 'y..#....y', '.y..yyyy.', '..yy.....'],
+  butterfly: ['...yyy...', 'yy.yky.yy', 'y.yyyyy.y', 'y..y.y..y', '.yyy.yyy.', 'y..yyy..y', 'yyy#.#yyy', '...#.#...', '...###...'],
   soccer: ['...kkk...', '.ooogooo.', '.oogkgoo.', 'kogkkkgok', 'kogkkkgok', 'kookkkook', '.ogooogo.', '.kgooogk.', '...ggg...'],
   trophy: ['.yyyyyyy.', 'yyoyyygyy', 'y.yyyyg.y', 'yyoyyygyy', '..yyyyg..', '....y....', '...yyy...', '..yyyyy..'],
   // Twin rotors, camera light and landing feet, seen from the front.
@@ -66,7 +66,7 @@ export const SYMBOLS = {
   'pat-hand-1': ['........', '.#.#.#..', '...#....', '...##...', '..####..', '.#####..', '.#####..', '..###...'],
   'pat-mouse-0': ['.######.', '#..#...#', '#..#...#', '########', '#......#', '#......#', '#......#', '.######.'],
   'pat-mouse-1': ['.######.', '####...#', '####...#', '########', '#......#', '#......#', '#......#', '.######.'],
-  tv: ['..#...#..', '...#.#...', '.#######.', '#klkkkkt#', '#lkkkkkt#', '#kkkkkkr#', '.#######.', '..#...#..'],
+  tv: ['..#...#..', '.#######.', '#klkkkkt#', '#lkkkkkt#', '#kkkkkkt#', '#kkkkkkt#', '#kkkkkkr#', '.#######.', '..#...#..'],
   // a controller, two grips and its buttons: one is plugged in
   pad: ['........', '.######.', '########', '#k#gg#r#', '########', '###..###', '##....##', '........'],
   // a tooth with two roots: Brass Molar

@@ -2,6 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ROW, ASK_ICON_W, placeSpans, topLeft, footRows, askRows } from '../hud-strips.mjs';
+import { SYMBOLS } from '../symbols.mjs';
+
+test('the status TV fills a square with a seven-row case between the antenna and feet',()=>{
+  assert.equal(SYMBOLS.tv.length,9);
+  assert.ok(SYMBOLS.tv.every(row=>row.length===9));
+  assert.ok(SYMBOLS.tv.slice(1,-1).every(row=>row.replaceAll('.','').length>=7));
+});
 
 test('a place is x,y,z in its axes\' colours with dim commas, to a tenth, or whole on a tall screen', () => {
   const inks = { x: 'red', y: 'green', z: 'blue' };
