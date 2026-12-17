@@ -5391,7 +5391,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (depth) seaLife = seaTime = null;
       projector.frame();
       host.resident?.begin();
-      drawMidlife(projector, depth || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches);
+      drawMidlife(projector, depth || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches, me);
       if (lensNow) Object.assign(lensNow, {
         sx:projector.sx, sy:projector.sy, water:0, dof:0, blur:null,
         flow:0, spray:null, crossing:depth ? 0 : seaMix,

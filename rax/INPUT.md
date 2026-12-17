@@ -264,6 +264,12 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 
 ## 6. Keys and Mouse
 
+In Midlife, release movement after the fall to start swimming. WASD, the arrows
+or the left stick swim relative to the view. Aim with the mouse or right stick.
+Space or A rises. C, Shift, Left Ctrl or B dives. On touch, hold to swim and
+drag to steer. Stroke level to hold depth. Release to sink toward respawn.
+Inside the airlock, release movement again before walking to the lift.
+
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |

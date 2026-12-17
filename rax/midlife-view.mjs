@@ -1,5 +1,5 @@
 import { model } from './paint.mjs';
-import { gate, lift, warning } from './midlife.mjs';
+import { gate, lift, warning, swimAxes } from './midlife.mjs';
 
 const gold = 0xffdf93, pearl = 0xffffde, aqua = 0x73ffef, ink = 0x062844;
 const hull = model(({box}) => {
@@ -77,7 +77,7 @@ const fish = model(({box})=>{
   box(.17,.025,-.08,.04,.04,.02,aqua);
 });
 
-export function drawMidlife(p, state, aspect, time, still) {
+export function drawMidlife(p, state, aspect, time, still, look = state) {
   const {phase,x,y,z} = state;
   const opening = phase==='lock' ? Math.min(1,state.time/.55) : 0;
   const walk = phase==='hall';
@@ -87,14 +87,20 @@ export function drawMidlife(p, state, aspect, time, still) {
   p.look();
   p.planet=0;
   p.shiftX=p.shiftY=0;
-  const target = walk ? -lift.x : -gate.x;
-  const pan = walk ? .35 : .65;
-  p.camera(eye,{x:eye.x+(target-eye.x)*pan,y:eye.y,z:eye.z+Math.max(3,(walk?lift.z:gate.z)-eye.z)},aspect,0,72);
+  if (phase==='sink') {
+    const {forward} = swimAxes(look.yaw,look.pitch);
+    p.camera(eye,{x:eye.x-forward.x,y:eye.y+forward.y,z:eye.z+forward.z},aspect,0,72);
+  } else {
+    const target = walk ? -lift.x : -gate.x;
+    const pan = walk ? .35 : .65;
+    p.camera(eye,{x:eye.x+(target-eye.x)*pan,y:eye.y,z:eye.z+Math.max(3,(walk?lift.z:gate.z)-eye.z)},aspect,0,72);
+  }
   if (walk || opening) p.draw(hall);
   if (!walk) {
     p.draw(hull);
     doors.forEach((door,i)=>p.draw(door,-gate.x+(i?1:-1)*2*opening,0,gate.z+.4));
-    for(let i=0;i<150;i++) p.draw(mote,12*Math.sin(i*17),((i*3.73+t*.53)%16)-8,i*7.13%11);
+    // Keep parallax visible when facing out to sea or swimming backward.
+    for(let i=0;i<380;i++) p.draw(mote,20*Math.sin(i*17),((i*3.73+t*.53)%23)-10,(i*7.13%34)-23);
     // The only instruction hangs in the water just beneath the opening.
     if (phase==='sink') {
       const pulse = !still && y<=-warning ? 1+.12*Math.sin(10*t) : 1;
@@ -103,7 +109,7 @@ export function drawMidlife(p, state, aspect, time, still) {
   }
   for (let i=0;i<16;i++) {
     const u = (t*.85+i*1.13)%25-12;
-    p.draw(fish,u,(walk?3.65:2.7)+Math.sin(i*13)+.16*Math.sin(3*t+i),walk?26:7+i%3);
+    p.draw(fish,u,(walk?3.65:2.7)+Math.sin(i*13)+.16*Math.sin(3*t+i),walk?26:(i%2 ? 7+i%3 : -11+i%5));
   }
 }
 const hint = model(({box,text})=>{

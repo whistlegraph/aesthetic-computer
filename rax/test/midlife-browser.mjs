@@ -36,15 +36,30 @@ try {
   await wait(()=>state()?.ready);
   await delay(1200);
   await shot('depth');
+  await page.waitForFunction(()=>!!document.pointerLockElement);
+  await page.mouse.move(310,120,{steps:3});
+  await wait(()=>state()?.yaw>180 && state()?.pitch>0);
   await wait(()=>state()?.y < -3);
   await shot('warning');
   await wait(()=>seat.player.life===life+1);
   assert.equal(await page.evaluate(()=>window.chimes),1);
   await delay(1600);
   fall();
-  await wait(()=>state()?.ready);
-  await delay(300);
+  await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
+  // Back away immediately, change depth without moving forward, then
+  // swim to the airlock. The arrow stroke must not also turn the eye.
+  await page.keyboard.down('s');
+  await wait(()=>state()?.z < -.5);
+  await page.keyboard.up('s');
+  await page.keyboard.down('Space');
+  await wait(()=>state()?.y > .6);
+  await page.keyboard.up('Space');
+  await page.keyboard.down('c');
+  await wait(()=>state()?.vertical===-1 && state().y < .1);
+  await page.keyboard.up('c');
   await page.keyboard.down('ArrowUp');
+  await wait(()=>state()?.z > 0);
+  assert.ok(Math.abs(state().pitch)<.1 && Math.abs(state().yaw)<.1);
   await wait(()=>state()?.phase==='lock');
   await page.keyboard.up('ArrowUp');
   await wait(()=>state()?.phase==='hall' && state().ready);
@@ -58,5 +73,5 @@ try {
   await page.keyboard.up('w');
   assert.equal(await page.evaluate(()=>window.chimes),1);
   assert.deepEqual(errors,[]);
-  console.log('Idle return, single chime, swim, airlock, hall and lift passed.');
+  console.log('Idle return, single chime, mouse look, reverse, rise, dive, swim, airlock, hall and lift passed.');
 } finally {await browser.close();await app.close();}

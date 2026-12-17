@@ -5047,7 +5047,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   const had = [!!touch.stick, !!touch.look];
-  const flight = e.pointerType === 'touch' && seat < 0 && !typing() && !radial.open && !dock && !deckOut();
+  const flight = e.pointerType === 'touch' && (seat < 0 || player?.midlife) && !typing() && !radial.open && !dock && !deckOut();
   touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, shownButtons(), flight), true);
   fingerSound(had);
   if (first) void capture();
@@ -6943,6 +6943,7 @@ function applyPrediction() {
   prediction = null;
   const carried = !player && !!held;
   const changedLife = !player || own.life !== player.life;
+  const enteringWater = own.midlife?.phase === 'sink' && player?.midlife?.phase !== 'sink';
   if (changedLife) {
     fastKickHeld = false;
 
@@ -6969,7 +6970,10 @@ function applyPrediction() {
   const back = changedLife && !carried && outageLook?.room === room && Date.now() - outageLook.at < 10 * 60000 ? outageLook : null; // 🧊 (set down again after an outage, wherever the room puts it: looking where it looked)
   if (changedLife && outageLook) { outageLook = null; try { sessionStorage.removeItem('rax-look'); } catch {} }
   if (back?.wrist && own.alive && !own.bike) raiseKeptWrist(back.wrist); // ⌚ (and its wrist up as it was)
-  if (changedLife && own.skyEntry) {
+  if (enteringWater) {
+    // Face the entrance on arrival, independent of the direction of the fall.
+    yaw = pitch = 0;
+  } else if (changedLife && own.skyEntry) {
     if (lockOn) selectTarget(null);
     yaw = own.yaw;
     pitch = SKY_ENTRY_PITCH;
@@ -7431,7 +7435,7 @@ function step(now, xr) {
   } else if (!gamepad.floorDirection || !riding) padFloorRepeat = 0;
   const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now, !deckOut());
   updateLookLine(lookLine, touch.fingerInput && !prompt.open && sheetOpen && !away && !down ? touch.look : null);
-  if (touch.look?.flight && seat < 0 && sheetOpen && !down && !away && !resting && !document.hidden && !typing() && !radial.open && !dock && !deckOut()) pad.fwd = 1;
+  if (touch.look?.flight && (seat < 0 || player?.midlife) && sheetOpen && !down && !away && !resting && !document.hidden && !typing() && !radial.open && !dock && !deckOut()) pad.fwd = 1;
   if (pad.run && !radial.open) runToward(pad.run.x, pad.run.y, now);
   if (!touch.pinch) pinchCaught = false;
   else if (pad.zoom) pinchBoom(pad.zoom);
@@ -7731,7 +7735,7 @@ function step(now, xr) {
     const turnX = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')),
       turnY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
     // (Slower with the lens closed, as the stick and the mouse are; not at a screen, where the arrows are its pointer.)
-    const arrowDt = Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
+    const arrowDt = swim && !dock ? 0 : Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
     yaw = (yaw - turnX * LOOK.arrowYaw * arrowDt + 360) % 360;
     pitch = clamp(pitch - turnY * LOOK.arrowPitch * arrowDt, -85, 85);
     if (player?.monowheel?.type === 'skateboard' && player.alive && !xr && !dock && !lockOn && !deckOut() && !radial.open && !replay && !lockGlide && !reducedMotion.matches) {
@@ -8336,7 +8340,12 @@ function step(now, xr) {
     if (player?.midlife) {
       // Only direct strokes count here. In particular, discard any tap path
       // or chalk trail still heading across the bowl.
-      const steering = !typing() && !dock && !xr && sheetOpen && !document.hidden;
+      const steering = !typing() && !dock && !xr && sheetOpen && !document.hidden && !radial.open && !deckOut();
+      const rise = keys.has('Space') || gamepad.hold;
+      const dive = shiftHeld || keys.has('ControlLeft') || keys.has('KeyC') || gamepad.backHeld;
+      c.buttons = steering ? Number(rise) | (Number(dive) << 1) : 0;
+      c.yaw = yaw;
+      c.pitch = pitch;
       c.fwd = steering ? clamp(keyFwd + Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')) + gamepad.fwd + pad.fwd,-1,1) : 0;
       c.right = steering ? clamp(keyRight + Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + gamepad.right + pad.right,-1,1) : 0;
     }
@@ -9028,7 +9037,7 @@ function step(now, xr) {
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
     me: useMirror ? shownPlayers[mirrorBody] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
-      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
+      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !player.midlife && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
