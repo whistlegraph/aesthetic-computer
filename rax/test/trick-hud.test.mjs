@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Projector } from '../project.mjs';
 import { direction, rayBox } from '../world.mjs';
-import { backflipPose, headUp, firstPersonFlip, unbankSight, movementHints, trickHints, trickResult, TRICK_SHOWN_MS } from '../trick-hud.mjs';
+import { backflipPose, headUp, firstPersonFlip, unbankSight, movementHints, touchTricks, trickHints, trickResult, TRICK_SHOWN_MS } from '../trick-hud.mjs';
 import { FOOTWORK } from '../footwork.mjs';
 
 const player = { life: 1, alive: true, onGround: true, vx: 0, vz: 0 };
@@ -131,4 +131,17 @@ test('idle movement survives onboarding and flips repeat the current movement bi
   assert.deepEqual(trickHints(swim,'touch'),[]);
   assert.deepEqual(movementHints(player,'pad',{still:true,stickless:true}),['[DV] / [L] / [R] move']);
   assert.deepEqual(trickHints(swim,'pad',null,false,true,true),['[B] + [DV] / [L] / [R] flip']);
+});
+
+test('touch tips follow the Duck combo and the current ride', () => {
+  assert.deepEqual(touchTricks(player,null),[]);
+  assert.deepEqual(touchTricks(player,'duck'),['Double-tap Duck to go prone','Triple-tap Duck to go limp']);
+  assert.match(touchTricks({...player,onGround:false},'duck')[0],/lay out/);
+  assert.deepEqual(touchTricks({...player,prone:true,postureWindow:8},'duck'),['Tap Duck again to go limp']);
+  assert.deepEqual(touchTricks({...player,prone:true},null),['Tap Duck to stand']);
+  assert.deepEqual(touchTricks({...player,limp:true},null),['Tap Duck to stand']);
+  assert.deepEqual(touchTricks({...player,bike:true,monowheel:{type:'skateboard'}},'duck'),['Hold Duck for a higher ollie']);
+  assert.deepEqual(touchTricks({...player,swimming:true},'duck'),[]);
+  assert.match(touchTricks(player,'jump')[0],/near the top/);
+  assert.match(touchTricks({...player,wings:2},'jump')[0],/glide/);
 });

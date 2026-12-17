@@ -102,7 +102,8 @@ try {
   };
   for (const size of [{width:390,height:844}, {width:1024,height:768}]) {
     await page.setViewportSize(size);
-    await touch(size.width/2, size.height/2);
+    // Switch to touch without tapping the keypad under the crosshair.
+    await touch(size.width*.18, size.height*.35);
     await aim();
     await tap('focus');
     await docked();
@@ -114,11 +115,35 @@ try {
     await page.waitForFunction(() => !raxDebug().dock);
     const duck = await page.waitForFunction(() => raxDebug().touchButtons.find(b => b.name === 'duck'));
     const {x,y,w,h} = await duck.jsonValue();
-    await cdp.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x:x+w/2,y:y+h/2}]});
+    assert.equal(w,h);
+    const capture = async name=>{
+      if (process.env.RAX_TOUCH_CAPTURE) await page.screenshot({path:join(process.env.RAX_TOUCH_CAPTURE,size.width+'-'+name+'.png')});
+    };
+    await capture('idle');
+    // Start in the new upper portion of the square, above the old hit area.
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x:x+w/2,y:y+5}]});
     await waitDuck(true);
+    await capture('duck');
     await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
     await waitDuck(false);
-    console.log('Touch focus, zoom, back and hold to duck passed at', size);
+    const body = () => app.rooms.get('lobby').match.seats[seat].player;
+    const waitPose = async test => {
+      for (let i=0;i<80;i++) {
+        if (test(body())) return;
+        await page.waitForTimeout(50);
+      }
+      assert.fail('Did not reach '+test);
+    };
+    await waitPose(p=>!p.postureWindow);
+    // Deliver both taps within the 17-tick window even on a software GPU.
+    const start = {type:'touchStart',touchPoints:[{x:x+w/2,y:y+h/2}]};
+    const end = {type:'touchEnd',touchPoints:[]};
+    await Promise.all([start,end,start,end].map(e=>cdp.send('Input.dispatchTouchEvent',e)));
+    await waitPose(p=>p.prone && !p.postureWindow);
+    await capture('prone');
+    await touch(x+w/2,y+h/2);
+    await waitDuck(false);
+    console.log('Touch focus, zoom, back, duck, prone and stand passed at', size);
   }
   assert.deepEqual(errors, []);
 } catch (error) {

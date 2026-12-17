@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { renderDecree } from '../io-decree.mjs';
-import { touchArt } from '../touch-art.mjs';
+import { touchArt, pressedArt } from '../touch-art.mjs';
 import { playButtons, touchButtons, TouchPad } from '../touch.mjs';
 import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT } from '../controller.mjs';
 
@@ -234,7 +234,9 @@ test('each play action has its own pixel drawing inside the button', () => {
   const names = new Set(states.flatMap(playButtons).map(b => b.name));
   assert.deepEqual(new Set(touchArt.keys()), names);
   assert.equal(new Set([...touchArt.values()].map(runs => JSON.stringify(runs))).size, names.size);
-  for (const [name,runs] of touchArt) {
+  assert.deepEqual(new Set(pressedArt.keys()), names);
+  for (const name of names) assert.notDeepEqual(pressedArt.get(name),touchArt.get(name),name);
+  for (const [name,runs] of [...touchArt,...pressedArt]) {
     assert.ok(runs.length, name);
     for (const {x,y,w,color} of runs) {
       assert.ok(x >= 0 && y >= 0 && w > 0 && x+w <= 20 && y < 14, name);
@@ -249,7 +251,9 @@ test('touch caps fit above the home indicator and keep each finger through a res
   for (const [w,h] of [[320,568],[844,390],[768,1024],[1024,768]]) {
     const caps = touchButtons('play',w,h,{context,inset:34});
     caps.forEach((b,i) => {
-      assert.ok(b.w >= 44 && b.h >= 44 && b.x >= 0 && b.y >= 0 && b.x+b.w <= w && b.y+b.h <= h-34);
+      assert.equal(b.w,Math.min(w,h)>=600 ? 80 : 68);
+      assert.equal(b.h,b.w);
+      assert.ok(b.x >= 0 && b.y >= 0 && b.x+b.w <= w && b.y+b.h <= h-34);
       if (i) assert.ok(b.x+b.w+8 < caps[i-1].x);
       const e = {pointerId:i,clientX:b.x+b.w/2,clientY:b.y+b.h/2,pointerType:'touch'};
       assert.equal(pad.down(e,w,h,0,false,caps), b);
@@ -258,6 +262,13 @@ test('touch caps fit above the home indicator and keep each finger through a res
     touchButtons('play',h,w,{context});
     caps.forEach((b,i) => assert.equal(pad.cancel({pointerId:i}), b));
     assert.equal(pad.pressed.size,0);
+    assert.equal(pad.lastButton,null);
+    const duck=caps.find(b=>b.name==='duck');
+    const e={pointerId:8,clientX:duck.x+5,clientY:duck.y+5,pointerType:'touch'};
+    assert.equal(pad.down(e,w,h,1,false,caps),duck);
+    assert.equal(pad.up(e,10),duck);
+    assert.equal(pad.pressed.size,0);
+    assert.deepEqual(pad.state().lastButton,{name:'duck',at:10});
   }
 });
 

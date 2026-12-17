@@ -58,7 +58,7 @@ import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
 import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREEN_Z, STOREY, ATRIUM, SLAB, LEG, storeyOf, storeyAt, heightOf, LOBBY_FRONT, DOOR, DOOR_HEIGHT, PLANTERS, PLANTER, roofSolids, standsOn } from './elevator.mjs';
 import { RENDER_SECTIONS as SECTIONS } from './stalls.mjs';
 import { coarseLimbs, limbRows, objectProxyScale, WORLD_SCALES, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
-import { touchArt } from './touch-art.mjs';
+import { touchArt, pressedArt } from './touch-art.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
@@ -111,7 +111,7 @@ import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { DEPARTURE_MS, departureLabel, departureTrail } from './departure.mjs';
 import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
-import { movementHints, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
+import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
 import { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
@@ -9190,7 +9190,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       : (freeCursor ? 'click ' : 'tap ') + vehicleName + ' to ride');
     const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
-    const hint = spraying ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
+    const lastButton = touch?.lastButton;
+    const touchAction = touchButtons.find(b => b.held)?.name ??
+      (lastButton && now - lastButton.at < 3000 ? lastButton.name : null);
+    const tips = !bare && !watchOnly && !mirrored && !replaying && !radial && !scheme?.flat &&
+      touchButtons.some(b => b.name === 'duck') ? touchTricks(me, touchAction) : [];
+    if (tips.length) {
+      const { unit } = hud, first = touchButtons[0];
+      const wide = Math.max(...tips.map(smallWidth)) * unit;
+      const x = Math.max(hud.safeX, Math.round((first.x + first.w) * pixel - wide)) + wide/2 - W/2;
+      const y = H/2 - Math.round(first.y * pixel) + (tips.length * 10 + 3)*unit;
+      const mesh = model(({ small }) => tips.forEach((line, i) => {
+        small(line, x+unit, y-(10*i+1)*unit, .000002, unit, INK);
+        small(line, x, y-10*i*unit, 0, unit, i ? PAPER : 0xffe066);
+      }));
+      hudOverlay('touch-tricks', mesh, W, H);
+    }
+    const hint = spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch && !(touch.stick && touch.look) ? (touch.stick ? '2nd finger looks' : 'drag to move') : null;
     if (hint && me && !watchOnly && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
@@ -9210,12 +9226,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const at = (x, y) => [x * pixel - W / 2, H / 2 - y * pixel];
         // The phone's buttons: a cap in the action's colour, pressed in while held.
         for (const b of touchButtons) {
+          // A fast tap can start and finish between two renders. Let the
+          // pressed drawing linger briefly without extending the input.
+          const pressed = b.held || (lastButton?.name === b.name && now - lastButton.at < 110);
           const [x, top] = at(b.x, b.y),
             w = b.w * pixel,
             h = b.h * pixel,
-            sink = b.held ? unit : 0;
-          const sprite = touchArt.get(b.name);
-          const fill = b.held || b.hovered ? PAPER : b.color;
+            sink = pressed ? unit : 0;
+          const sprite = (pressed ? pressedArt : touchArt).get(b.name);
+          const fill = pressed || b.hovered ? PAPER : b.color;
           if (!sprite) {
             rect(x + unit, top - h - unit, 0.000004, w, h, INK);
             rect(x + sink, top - h - sink, 0.000003, w, h, fill);

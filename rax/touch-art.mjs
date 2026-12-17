@@ -112,6 +112,78 @@ for (const zoom of ['1x', '2x']) {
   ]], [5,3,digit], [10,4,['#.#','.#.','#.#']]];
 }
 
+// The second drawing is the downstroke. Keep the idle silhouette legible
+// until the finger lands, then change the pose as well as sinking the cap.
+const tuck = [
+  '#w#......#w#',
+  '.#rr####rr#',
+  '..##rrrr##',
+  '.#cc####cc#',
+  '.####..####',
+];
+const pressed = {
+  'play here': [[2,6,tuck], [4,1,pal], [15,3,['#','##','####','#####','####','##','#']]],
+  jump: [[1,5,tuck], [3,0,pal], [14,0,up], [2,10,['#...........#','..#..#.#..#','.#........#','....####']]],
+  'jump off': [[8,5,tuck], [10,0,pal], [2,0,['...####','....###','...####','..##..#','.##','##']], [0,11,board],
+    [14,10,['..##','##','...##']]],
+  duck: [[2,4,down], [2,10,[
+    '....##########',
+    '..##rrrrrr##rr##',
+    '.#cc#######w##cc#',
+    '.################',
+  ]], [8,5,pal]],
+  ollie: [[3,5,tuck], [5,0,pal], [0,6,[
+    '...................#',
+    '.................##',
+    '...............###r#',
+    '.............##..##',
+    '...........##',
+    '#........##',
+    '.########',
+    '...#r#',
+  ]]],
+  focus: [[1,1,[
+    '####..........####',
+    '#................#',
+    '#................#',
+    '.....#......#',
+    '...#.########.#',
+    '..##############',
+    '...##bbbbbbbb##',
+    '.....########',
+    '#................#',
+    '#................#',
+    '####..........####',
+  ]]],
+  drop: [[0,0,[
+    '....##',
+    '...#cc#########',
+    '..#ccccccccccc#',
+    '##cccc########',
+    'r#ccc#',
+    'r#cc#',
+    '####',
+  ]], [6,8,['#######','#wwwyy#','#wyyyy#','#yyyyr#','#yyrrr#','#######']], [14,7,down]],
+  back: [[0,1,[
+    '....#......########',
+    '...##......#wwwwvv#',
+    '..###......#wwwlvv#',
+    '.####......#wwllvv#',
+    '#########..#wwllvv#',
+    '#########..#wwlcvv#',
+    '.####......#wwllvv#',
+    '..###......#wwllvv#',
+    '...##......#wwwlvv#',
+    '....#......#wwwwvv#',
+    '...........########',
+  ]]],
+};
+for (const zoom of ['1x','2x']) {
+  const shift = zoom === '1x' ? -2 : 1;
+  pressed[zoom] = poses[zoom].map(([x,y,rows]) => [x+shift,y,rows]);
+  pressed[zoom].push([shift < 0 ? 15 : 0,0,['.#.','###','.#.']]);
+}
+
 // Composite once, then batch adjacent pixels of each colour into a single face.
 function sprite(layers) {
   const grid = Array.from({length:14}, () => Array(20).fill('.'));
@@ -128,4 +200,6 @@ function sprite(layers) {
   });
   return runs;
 }
-export const touchArt = new Map(Object.entries(poses).map(([name,layers]) => [name,sprite(layers)]));
+const drawings = source => new Map(Object.entries(source).map(([name,layers]) => [name,sprite(layers)]));
+export const touchArt = drawings(poses);
+export const pressedArt = drawings(pressed);

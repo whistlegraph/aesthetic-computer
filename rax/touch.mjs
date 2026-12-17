@@ -49,9 +49,9 @@ export function touchButtons(mode, width, height, { context = [], inset = 0 } = 
   const play = mode === 'play', large = play && Math.min(width, height) >= 600;
   const gap = large ? 12 : play ? 9 : 6, margin = large ? 20 : 10;
   const wide = caps.length === 1 && caps[0].label;
-  const w = Math.min(wide ? (large ? 176 : 148) : large ? 80 : play ? 66 : 62,
+  const w = Math.min(wide ? (large ? 176 : 148) : large ? 80 : play ? 68 : 62,
     Math.floor((width - 2 * margin + gap) / Math.max(1, caps.length)) - gap);
-  const h = large ? 54 : play ? 46 : 36;
+  const h = wide ? (large ? 54 : 46) : play ? w : 36;
   return caps.map((b, i) => ({
     ...b, x: width - margin - w - i * (w + gap), y: height - inset - margin - h, w, h,
   }));
@@ -83,6 +83,7 @@ export class TouchPad {
     this.run = null; // (tap scheme) the held finger the body runs toward
     this.pinch = null; // (tap scheme) { a, b, d }: two fingers and how far apart they were last
     this.menu = new Map();
+    this.lastButton = null;
     this.pressed = new Map(); // Pointer id to the button under it.
     this.dx = this.dy = 0;
     this.zoom = 0; // (tap scheme) the pinch since the last sample: log of how much further apart, so apart is +
@@ -98,6 +99,7 @@ export class TouchPad {
   down({ pointerId: id, clientX: x, clientY: y, pointerType }, width, height, now, menu = false, buttons = [], flight = false) {
     this.active = true;
     this.fingerInput = pointerType === 'touch';
+    this.lastButton = null;
     const hit = this.buttonAt(buttons, x, y);
     if (hit) {
       this.pressed.set(id, hit);
@@ -162,6 +164,7 @@ export class TouchPad {
     const held = this.pressed.get(id);
     if (held) {
       this.pressed.delete(id);
+      this.lastButton = { name: held.name, at: now };
       return held;
     }
     if (this.menu.has(id)) {
@@ -225,6 +228,7 @@ export class TouchPad {
     return this.active
       ? {
           scheme: this.scheme,
+          lastButton: this.lastButton,
           stick: this.stick && { ox: this.stick.ox, oy: this.stick.oy, x: this.stick.x, y: this.stick.y },
           look: this.look && { x: this.look.x, y: this.look.y },
           run: this.run && { x: this.run.x, y: this.run.y },

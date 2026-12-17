@@ -23,6 +23,27 @@ export function movementHints(p, input, {still, learning, tried = {}, equipped, 
   return [];
 }
 
+// Show the next gesture above the touch row. An ordinary tap is much
+// shorter than the time needed to read the next move.
+export function touchTricks(p, action) {
+  if (!p?.alive || p.sitting || p.seaTicks || p.swimming || p.frozen || p.boat ||
+      p.balloon || p.skyEntry || p.trampoline || p.trampolineBeat) return [];
+  if (p.monowheel?.type === 'skateboard')
+    return p.onGround && (action === 'duck' || action === 'ollie') ? ['Hold Duck for a higher ollie'] : [];
+  if (p.bike || p.monowheel) return [];
+  if (p.limp || p.layout || p.prone) {
+    if (p.postureWindow && !p.limp) return ['Tap Duck again to go limp'];
+    return [p.onGround ? 'Tap Duck to stand' : 'Tap Duck to straighten'];
+  }
+  if (action === 'duck') return [
+    p.onGround ? 'Double-tap Duck to go prone' : 'Double-tap Duck to lay out',
+    'Triple-tap Duck to go limp',
+  ];
+  if (action === 'jump' && p.wings > 0) return ['Hold Jump to glide'];
+  if (action === 'jump') return ['Tap Jump again near the top'];
+  return [];
+}
+
 export function trickHints(p, input, touchScheme, locked, wall = true, stickless = false) {
   if (!p?.alive || p.sitting) return [];
   const pad = input === 'pad', keys = input === 'keys';

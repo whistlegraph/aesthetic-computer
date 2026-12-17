@@ -385,14 +385,22 @@ The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add
 ### iPhone and iPad
 
 Use the shorter viewport edge after rotation or split view. Below 600 CSS pixels, use the iPhone layout.
-Buttons measure 66 by 46 pixels with a 10 pixel margin. The iPad layout uses 80 by 54 pixels and a 20 pixel margin.
+Use 68 pixel squares with a 10 pixel margin on iPhone. Use 80 pixel squares with a 20 pixel margin on iPad.
+
+Keep Play here wide enough for its label.
+Change the sprite on press. Keep the pose for 110 ms after release. End the input immediately.
+
 Keep the row above the home indicator and inside the right safe area. Anchor the primary action under the right thumb.
 
 If another screen controls your player in the bowl, tap **Play here** to take control. Keep the colors unchanged. Hide the zoom bar and the microphone start hint while you watch.
 
 Leave the rest of the view free to steer or add a second finger.
 
-On foot, tap the pal in the air to jump. Hold the down arrow to duck and release it to stand.
+On foot, tap the pal in the air to jump. Tap Jump again near the top for a second jump.
+
+Hold the down arrow to duck and release it to stand. Double-tap Duck to go prone or lay out in the air. Triple-tap Duck to go limp. Tap Duck again to stand after the combo ends.
+
+Show the next moves above the buttons during a press and for three seconds after release.
 On a skateboard, tap the rider above the empty board to jump off. Tap the rider on the tilted board to ollie. Hold Duck to load the jump.
 When the player aims at a display, show the Focus eye in place of the Drop hand.
 
