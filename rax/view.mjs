@@ -1132,6 +1132,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const drawCovers = stoneCover(flagstoneMaterial);
   const drawObby = obbyStones(flagstoneMaterial);
+  const obbyLights = [];
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true } = {}) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -3241,6 +3242,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const was = e.zombie ? null : lastPose.get(e.seat), fresh = was && performance.now() - was.at < 1500; // (a zombie shares a seat's colour, not its pose)
       // (A fall's pieces go up off the street, not on down into it at the speed it hit: its burst points up and the fall's speed is left out.)
       const body = fresh ? (e.fell ? { ...was, vy: 0 } : was) : { x: e.at.x, base: e.at.y - 0.9, z: e.at.z, yaw: 0, pitch: 0 };
+      // The last rendered pose may still be several metres above the spikes.
+      if (e.item==='spike') return gore.gib(e,{...body,x:e.at.x,base:e.at.y-.9,z:e.at.z,vy:0});
       gore.gib(e.fell ? { ...e, dir: { x: 0, y: 1, z: 0 } } : e, body);
       // (Meat thrown out round it, that falls and lands: gore.mjs firework. A blast's body is already all pieces. Until 2026-11-28 a puff of squares that curled upward.)
       if (e.kind !== 'blast') gore.firework({ x: e.at.x, y: e.at.y + 0.3, z: e.at.z }, { dir: e.dir, count: 5, blood: 0, speed: 5, parts: ['meat'], seat: e.seat, sound: 0 });
@@ -5839,7 +5842,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const panels = balls[0]?.panels;
           const burst = reducedMotion?.matches ? -1 : (trainingTick-panels?.startedAt-SCHEME_LEAD)/HZ;
           drawCovers(draw, panels, burst);
-          drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches);
+          drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches,
+            projector.card || backend==='canvas2d' ? obbyLights : null);
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
@@ -12531,6 +12535,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (!blueprint && waterMotion.particles.length)
       draw(model(mesh=>waterMotion.paint(mesh,projector)),0,0,0,0,0,1,0,false);
+    // Light falling through the climbers and onto the pool floor.
+    for (const [mesh,x,y,z,angle] of obbyLights) draw(mesh,x,y,z,angle,0,1,0,false);
+    obbyLights.length=0;
     // Composite the translucent sheet over the court, its paint and swimmers.
     if (waterSheet) draw(waterSheet,0,0,0,0,0,1,0,false);
     // Lay the translucent offshore plumes over the sky and sea, behind nearby spray.

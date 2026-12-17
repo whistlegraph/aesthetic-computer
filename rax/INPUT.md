@@ -167,8 +167,8 @@ RAX BALL and wrist Train show a shared 3, 2, 1 countdown, goal and progress belo
 
 In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
 Jump along the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
-of the faster stones near the top. The red spikes kill on contact.
-Each of the 25 stones glows and holds its note underfoot. Your count shows the last stone you landed on.
+of the faster stones near the top. Catch a lower stone or risk falling onto the spikes on the pool floor.
+Each of the 25 stones shines down and holds a note underfoot. Your count shows the last stone you landed on.
 The spiral stays up while anyone is climbing, then sinks back into the bowl.
 
 Walk onto a skateboard or a pair of roller skates to ride.

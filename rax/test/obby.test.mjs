@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 // Use the public Origin bowl, as in bowl-ball.test.mjs.
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { STAGE, STAGE_HALF, CFG, HZ, roofBoxes, move, eyeHeightOf } = await import('../world.mjs');
+const { STAGE, STAGE_HALF, CFG, HZ, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
-const { OBBY_BUTTON, STONES, MELODY, spikeHit, Obby, buttonDepth, stoneRise, settledStones,
+const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, settledStones,
   obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { IMAB, L8LY, padGlyph } = await import('../stone-glyphs.mjs');
@@ -110,28 +110,82 @@ test('the switch sinks into the bank, each stone rises, and the crystal clears t
   };
   assert.equal(frame(0).length,1);
   const rising = frame(20);
-  assert.equal(rising.length,2);
+  assert.equal(rising.length,3);
   const [x,y,z] = rising[0].pose;
   assert.ok(x*OBBY_BUTTON.x+z*OBBY_BUTTON.z>0 && y<0);
-  assert.ok(rising[1].pose[1] < STONES[0].y);
+  assert.ok(rising[1].pose[1]<0,'teeth rise from the pool');
+  assert.ok(rising[2].pose[1] < STONES[0].y);
   assert.equal(frame(20,true).length,1);
   const settled = frame(400,true);
-  assert.equal(settled.length,STONES.length+2);
+  assert.equal(settled.length,STONES.length+3);
   for (const [i,stone] of STONES.entries()) {
     const {x,y,z} = stoneAt(stone,wire,400);
-    assert.deepEqual(settled[i+1].pose,[x,y,z]);
-    assert.ok(settled[i+1].mesh.every(Number.isFinite));
+    assert.deepEqual(settled[i+2].pose,[x,y,z]);
+    assert.ok(settled[i+2].mesh.every(Number.isFinite));
   }
   wire.summitAt=401;
   wire.steps=[[0,STONES.length,401]];
   assert.ok(frame(402).length>settled.length);
   const lit = frame(402,true);
-  assert.equal(lit.length,STONES.length+2);
+  assert.equal(lit.length,STONES.length+3);
   assert.deepEqual(lit.at(-1).pose.slice(0,3),lit.at(-2).pose);
   assert.notEqual(lit.at(-1).mesh,settled.at(-1).mesh);
   assert.equal(frame(401+2*HZ,true).at(-1).mesh,lit.at(-1).mesh);
   wire.steps=[];
   assert.equal(frame(401+3*HZ,true).at(-1).mesh,settled.at(-1).mesh);
+});
+
+test('the whole mesh clears the bank throughout the rise, full sway and retreat',()=>{
+  const render=obbyStones(), wire=new Obby(0).snapshot([]);
+  const bounds=new Map();
+  function check(tick) {
+    render((mesh,x,y,z,yaw,pitch,scale=1)=>{
+      if (!bounds.has(mesh)) return;
+      const {width,low,stone}=bounds.get(mesh);
+      // The most distant corner and the lowest vertex do not even need
+      // to be the same one. This bound also covers every rotation.
+      const distance = (scale===1 ? stone.track+stone.sway : Math.hypot(x,z))+scale*width;
+      const height=bowlHeight(Math.min(distance,STAGE_HALF),0,STAGE_HALF);
+      assert.ok(y+scale*low>height+.15,'stone '+stone.n+' at tick '+tick);
+    },wire,tick,false);
+  }
+  let i=-2;
+  render(mesh=>{
+    const stone=STONES[i++];
+    if (!stone) return;
+    let width=0,low=0;
+    for(let j=0;j<mesh.length;j+=6) {
+      width=Math.max(width,Math.hypot(mesh[j],mesh[j+2]));
+      low=Math.min(low,mesh[j+1]);
+    }
+    bounds.set(mesh,{width,low,stone});
+  },wire,400,true);
+  assert.equal(bounds.size,STONES.length);
+  for(let t=0;t<=320;t++) { check(t); check(wire.until-t); }
+});
+
+test('each shape is distinct and the bright underside and beams follow pressed notes only',()=>{
+  const render=obbyStones(), wire=new Obby(0).snapshot([]);
+  const signatures=STONES.map(s=>s.outline.map(([x,z])=>Math.round(100*Math.hypot(x,z)/s.radius)).join());
+  assert.equal(new Set(signatures).size,STONES.length);
+  const frame = tick => {
+    const meshes=[], lights=[];
+    render((mesh,...pose)=>meshes.push({mesh,pose}),wire,tick,true,lights);
+    return {meshes,lights};
+  };
+  const before=frame(400);
+  assert.equal(before.lights.length,0);
+  wire.steps=[[0,4,401],[1,4,402],[2,5,null]];
+  const {meshes,lights}=frame(403);
+  assert.equal(lights.length,2);
+  assert.equal(meshes.length,before.meshes.length+1);
+  const lamp=meshes[6], pos=stoneAt(STONES[3],wire,403);
+  assert.deepEqual(lamp.pose,[pos.x,pos.y,pos.z]);
+  assert.ok(lamp.mesh.some((v,j)=>j%6===1 && v<-.5));
+  assert.deepEqual(lights[0].slice(1),[pos.x,0,pos.z]);
+  assert.deepEqual(lights[1].slice(1),[pos.x,pos.y,pos.z,0]);
+  wire.steps=[[0,4,null]];
+  assert.equal(frame(404).lights.length,0);
 });
 
 for (const delay of [0,73,207]) test('movement and prediction agree on all 25 jumps after '+delay+' extra ticks', () => {
@@ -162,7 +216,7 @@ for (const delay of [0,73,207]) test('movement and prediction agree on all 25 ju
       if (t>takeoff && visitor.player.onGround) break;
     }
     for (let t=0;t<21;t++) advance({yaw,pitch:0,fwd:0,right:0,buttons:0});
-    assert.ok(visitor.player.alive,'cleared spikes on '+(i+1));
+    assert.ok(visitor.player.alive,'alive on '+(i+1));
     assert.ok(visitor.player.onGround,'landed on '+(i+1));
     assert.ok(Math.abs(visitor.player.y-eyeHeightOf(visitor.player)-target.y)<.01);
     assert.equal(obbyStep(match.snapshot().obby,seat),i+1);
@@ -195,14 +249,14 @@ test('a jumper can pass up through a stone, while a sky entry falls past it', ()
 });
 
 const idle = {yaw:0,pitch:0,fwd:0,right:0,buttons:0};
-test('a moving pad carries a rider beside a thorn once per tick, even with missing or batched inputs', () => {
+test('a moving pad carries a rider on a star point once per tick, even with missing or batched inputs', () => {
   const {match,seat,visitor} = origin();
   match.pressObby(seat);
   match.tick=6*HZ;
-  const stone=STONES.at(-2), tip=stone.spikes[1];
+  const stone=STONES.at(-2), [dx,dz]=stone.outline[0];
   const point = tick => {
     const p=stoneAt(stone,match.obby,tick);
-    return {x:p.x+tip.x-.402*stone.nx,z:p.z+tip.z-.402*stone.nz};
+    return {x:p.x+dx*.94,z:p.z+dz*.94};
   };
   Object.assign(visitor.player,point(match.tick+1),{y:stone.y+CFG.eyeHeight});
   let seq=0;
@@ -244,32 +298,73 @@ test('releasing the controls on moss stops a slide sooner than on a bare platfor
   assert.ok(moss>.6*bare && moss<.85*bare);
 });
 
-test('spike tips follow their stones, kill on contact and leave a clear jump above and below', () => {
+test('a foot can catch a petal or a point but passes through the cutout beside it',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  for(const stone of STONES) {
+    const b=match.walls.find(b=>b.obby===stone.n);
+    for(const [x,z] of stone.outline) {
+      assert.ok(overLedge(b,{x:b.x+x*.98,z:b.z+z*.98}));
+      assert.ok(!overLedge(b,{x:b.x+x*1.02,z:b.z+z*1.02}));
+    }
+    const [x,z]=stone.outline.reduce((a,b)=>Math.hypot(...a)<Math.hypot(...b)?a:b);
+    const fall = scale=>move({...visitor.player,x:b.x+scale*x,z:b.z+scale*z,
+      y:stone.y+CFG.eyeHeight+.04,onGround:false,vy:-6},idle,[],0,match.walls,false,null,STAGE_HALF);
+    assert.equal(fall(.92).obbyRide[0],stone.n);
+    assert.equal(fall(1.08).onGround,false);
+  }
+});
+
+test('pool spikes stay on the bottom, spare bystanders and spawns and catch a falling climber', () => {
   const {match,seat,visitor}=origin();
   match.pressObby(seat);
   match.tick=6*HZ;
   const run=match.obby, tick=match.tick+1;
-  assert.equal(STONES[0].spikes.length,0);
-  assert.ok(STONES[1].spikes.length<STONES.at(-2).spikes.length);
-  for (const stone of STONES) {
-    const c=stoneAt(stone,run,tick);
-    const p={...visitor.player,x:c.x,y:c.y+CFG.eyeHeight,z:c.z};
-    assert.equal(spikeHit(p,p,run,tick),null);
-    for (const tip of stone.spikes) {
-      const foot={...p,x:c.x+tip.x,z:c.z+tip.z};
-      assert.ok(spikeHit(foot,foot,run,tick));
-      assert.equal(spikeHit({...foot,skyEntry:true},foot,run,tick),null);
-      assert.equal(spikeHit({...foot,y:foot.y-.2},foot,run,tick),null);
-      const high={...foot,y:foot.y+tip.h+.01};
-      assert.equal(spikeHit(high,high,run,tick),null);
-    }
+  assert.ok(POOL_SPIKES.length>300);
+  assert.ok(STONES.every(s=>!s.spikes));
+  for (const {x,z,h,r} of POOL_SPIKES) {
+    const d=Math.hypot(x,z);
+    assert.ok(d-r>1.8 && d+r<BOWL_COURT);
+    assert.ok(h<STONES[0].y-.56);
+    const before={...visitor.player,x,z,y:CFG.eyeHeight+1,onGround:false};
+    const after={...before,y:CFG.eyeHeight+.2};
+    assert.equal(spikeHit(before,after,run,tick,visitor),null);
+    before.obbyRide=[1,0];
+    assert.ok(spikeHit(before,after,run,tick,visitor));
+    assert.equal(spikeHit(before,after,run,2,visitor),null);
+    assert.equal(spikeHit({...before,skyEntry:true},after,run,tick,visitor),null);
+    assert.equal(spikeHit(before,{...after,swimming:true},run,tick,visitor),null);
   }
-  const ledge=STONES.at(-2), at=stoneAt(ledge,run,tick), tip=ledge.spikes[1];
-  Object.assign(visitor.player,{x:at.x+tip.x,y:at.y+CFG.eyeHeight,z:at.z+tip.z});
+});
+
+test('a lower pad saves a fall, then walking off into the spike bed gibs once and respawns', () => {
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const run=match.obby;
+  const top=stoneAt(STONES.at(-1),run,match.tick);
+  Object.assign(visitor.player,{x:top.x,z:top.z,y:top.y+CFG.eyeHeight});
   match.step();
-  assert.ok(!visitor.player.alive);
+  assert.equal(obbyStep(match.snapshot().obby,seat),25);
+  const first=stoneAt(STONES[0],run,match.tick);
+  Object.assign(visitor.player,{x:first.x,z:first.z,y:4+CFG.eyeHeight,onGround:false,vy:-4});
+  for(let j=0;j<HZ && !visitor.player.onGround;j++) match.step();
+  assert.equal(obbyStep(match.snapshot().obby,seat),1);
+  assert.ok(visitor.player.alive);
+  const yaw=Math.atan2(-first.x,-first.z)*180/Math.PI;
+  for(let seq=1;seq<=HZ && visitor.player.alive;seq++) {
+    match.input(seat,[{...idle,seq,yaw,fwd:1}]);
+    match.step();
+  }
+  assert.ok(!visitor.player.alive && visitor.player.gibbed);
   assert.equal(visitor.deaths,1);
-  assert.ok(match.events.some(e=>e.item==='spike' && e.seat===seat));
+  assert.ok(match.events.some(e=>e.type==='hit' && e.item==='spike' && e.seat===seat));
+  const gibs=match.events.filter(e=>e.type==='gib' && e.seat===seat);
+  assert.equal(gibs.length,1);
+  assert.equal(gibs[0].kind,'blast');
+  assert.equal(gibs[0].item,'spike');
+  assert.ok(gibs[0].hit.y<.8 && gibs[0].dir.y>0);
   assert.deepEqual(match.snapshot().obby.steps,[]);
   for (let j=0;j<6*HZ && !visitor.player.alive;j++) match.step();
   assert.ok(visitor.player.alive);

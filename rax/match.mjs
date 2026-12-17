@@ -2280,13 +2280,18 @@ export class Match {
             // Each stroke in a batch starts with the same remaining breath.
             const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
             p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
-            const spike = this.obby && spikeHit(before,p,this.obby,this.tick);
+            const spike = this.obby && spikeHit(before,p,this.obby,this.tick,s);
             if (spike) {
               s.player = p;
               this.emit('hit',{seat:p.seat,attacker:-1,item:'spike',dmg:p.health,at:spike});
               this.damage(p.seat,p.health,-1,true);
               if (!p.alive) {
                 this.obby.steps.delete(s);
+                p.gibbed = true;
+                s.combatRespawn = true; // Respawn here, even on a host with a roof transfer.
+                this.emit('gib',{seat:p.seat,attacker:-1,kind:'blast',item:'spike',zone:'legs',
+                  at:{x:p.x,y:p.y-eyeHeightOf(p)+.9,z:p.z},hit:spike,dir:{x:0,y:1,z:0}});
+                delete p.landingHit;
                 p.vx = p.vy = p.vz = 0;
                 s.last = {};
               }

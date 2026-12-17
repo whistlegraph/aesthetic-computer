@@ -138,9 +138,10 @@ scaling keep the pixel edges sharp. Resizing is supported.
 In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
 The stone slides into the wall and 25 steps rise in two turns. Jump to your right
 and follow the arrows to the crystal 34 metres above the bowl. Release movement to brake
-on the moss. Each stone glows and holds a note while you stand on it. Stand on different
-stones together to play chords. Higher up, the stones get smaller and move faster.
-Aim for the gap between the red spikes. Touching one kills you.
+on the moss. Each stone lights up underneath and holds a note while you stand on it.
+Stand on different stones together to play chords. The flower pads give way to smaller,
+faster shards. A lower pad can catch you. Fall onto the red spikes on the pool bottom
+and you gib. People walking below can watch the lights safely.
 
 The carvings come from two Whistlegraphs. [Butterfly Cosplayer](https://whistlegraph.org/imab)
 opens the climb. [Lately When I Fly](https://whistlegraph.org/l8ly) marks the Rax Ball hatch and ball.

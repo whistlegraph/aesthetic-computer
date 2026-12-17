@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE, CFG, HZ } from '../world.mjs';
-import { STONES, OBBY_BUTTON, padHz, stoneAt } from '../obby.mjs';
+import { STONES, OBBY_BUTTON, POOL_SPIKES, padHz, stoneAt } from '../obby.mjs';
 
 const app = createRaxServer({guests:true, listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
@@ -22,7 +22,7 @@ try {
   const errors = [];
   async function join(viewer) {
     const viewport = touch && !viewer ? {width:320,height:540}
-      : capture ? {width:512,height:368} : {width:360,height:240};
+      : capture ? {width:600,height:400} : {width:360,height:240};
     const page = await browser.newPage({viewport,hasTouch:touch && !viewer,
       reducedMotion:viewer ? 'reduce' : 'no-preference'});
     if (!viewer) await page.addInitScript(()=>{
@@ -118,6 +118,8 @@ try {
   await shot('rising',{...approach(4),y:2.75,yaw:yaw-19,pitch:0});
   await viewer.waitForFunction(t=>raxDebug().tick>=t && cues.includes('rise'),start+5*HZ,{timeout:16000});
   await shot('spiral',{x:0,y:28,z:-32,yaw:0,pitch:-16});
+  await shot('spikes',{x:0,y:1.65,z:1.8,yaw:24,pitch:-13});
+  await shot('garden',{x:-3.1,y:6.2,z:2.1,yaw:-52,pitch:-37});
   await shot('meadow',{x:-4.8,y:7.3,z:-.2,yaw:-119,pitch:-28});
   await shot('inferno',{x:4.8,y:31.8,z:.2,yaw:61,pitch:-28});
   for (const i of [0,STONES.length-1]) {
@@ -136,6 +138,12 @@ try {
       place(stoneAt(STONES[1],match.obby,match.tick),partner);
       await actor.waitForFunction(()=>padVoices.has('pad:1') && padVoices.has('pad:2'));
       await actor.evaluate(()=>window.firstTone = padVoices.get('pad:1').osc);
+      if (capture) {
+        place(stoneAt(STONES[3],match.obby,match.tick),partner);
+        await viewer.waitForFunction(()=>raxDebug().obby.steps.some(([,n])=>n===4));
+        await shot('under',{x:-3.3,y:1.7,z:-3.55,yaw:-137,pitch:37});
+        await shot('rays',{x:-.6,y:1.55,z:-.6,yaw:-137,pitch:12});
+      }
       match.leave(partner);
       await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.osc);
     }
@@ -145,14 +153,18 @@ try {
   }
   assert.ok(!await viewer.evaluate(()=>cues.includes('summit')));
   assert.equal(match.obby.startedAt,start);
-  const ledge = STONES[1], spike = ledge.spikes[1];
+  // Miss the climb and fall between the pads onto a red point in the pool.
+  const spike = POOL_SPIKES.find(p=>Math.hypot(p.x,p.z)>5 && p.z>4);
   const deaths = match.seats[seat].deaths || 0;
-  const at = stoneAt(ledge,match.obby,match.tick+1);
-  place({x:at.x+spike.x,y:ledge.y,z:at.z+spike.z});
-  await actor.waitForFunction(()=>!raxDebug().obby?.steps.length,null,{timeout:8000});
+  Object.assign(match.seats[seat].player,{x:spike.x,y:STONES.at(-1).y+CFG.eyeHeight,z:spike.z,
+    vx:0,vy:0,vz:0,onGround:false,obbyRide:undefined});
+  // The full 34 m fall advances on the climber's input clock. Allow for
+  // software GL running two views, especially with screenshots enabled.
+  await actor.waitForFunction(()=>!raxDebug().obby?.steps.length);
   await actor.waitForFunction(()=>padVoices.size===0,null,{timeout:8000});
   assert.equal(match.seats[seat].deaths,deaths+1);
   assert.ok(match.events.some(e=>e.type==='hit' && e.seat===seat && e.item==='spike'));
+  assert.ok(match.events.some(e=>e.type==='gib' && e.seat===seat && e.item==='spike' && e.kind==='blast'));
   assert.equal(match.obby.startedAt,start);
   assert.deepEqual(errors,[]);
   console.log('OBBY switch, shared ascent, sustained chord, summit and spike death passed in Chrome with',process.env.OBBY_INPUT || 'F');

@@ -699,6 +699,22 @@ export function wadeWeight(depth) {
 const deckAfloat = (sea, x, y, z) => sea &&
   Math.max(0, y - CFG.eyeHeight) <= boardWaterline(sea.wash.age, x, z) + .02;
 
+// A broad box finds nearby ledges. A cut stone only catches a foot over
+// one of its visible triangles, including on its points and petals.
+export function overLedge(b,p) {
+  const inBox = p.x>=b.xMin && p.x<=b.xMax && p.z>=b.zMin && p.z<=b.zMax;
+  if (!inBox || !b.outline) return inBox;
+  const x=p.x-b.x, z=p.z-b.z;
+  let [ax,az]=b.outline.at(-1);
+  for (const [bx,bz] of b.outline) {
+    if (ax*z-az*x>=-1e-8 && x*bz-z*bx>=-1e-8 &&
+        (bx-ax)*(z-az)-(bz-az)*(x-ax)>=-1e-8) return true;
+    ax=bx;
+    az=bz;
+  }
+  return false;
+}
+
 // Store the last displacement, so replaying or batching commands on the
 // same moving pad carries its rider exactly once, without adding velocity.
 export function carryPad(p, pad) {
@@ -763,7 +779,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
   const boxes = objectBoxes(objects, time),
     feet = player.y - eyeHeightOf(player);
-  const under = (b, p) => p.x >= b.xMin && p.x <= b.xMax && p.z >= b.zMin && p.z <= b.zMax;
+  const under = overLedge;
   // 🦆 Ducking (flat rooms): ledges let the body through, a fall is faster,
   // and on the ground the head is lower (bop.mjs).
   const duck = flat && !!cmd.duck;

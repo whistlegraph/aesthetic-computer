@@ -1,7 +1,8 @@
 import { HZ } from './world.mjs';
 import { engrave, IMAB, padGlyph } from './stone-glyphs.mjs';
 import { model, tint } from './paint.mjs';
-import { OBBY_BUTTON, STONES, SPIRAL, buttonDepth, heldPads, stoneAt, stoneRise } from './obby.mjs';
+import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, stoneAt, stoneRise } from './obby.mjs';
+import { edgePoint } from './obby-shapes.mjs';
 
 const gold = 0xffcb55, light = 0xffef9e, shadow = 0x392937;
 const turn = Math.PI*2;
@@ -56,12 +57,13 @@ const petals = [0xfffcdf,0xffb4d9,0xffe679,0x81dbff,0xffb679];
 function meadow(tri,stone,i,[leaf,shade,tip]) {
   let state = 77153*(i+1);
   const noise = () => (state = Math.imul(state,1664525)+1013904223 >>> 0)/4294967296;
-  const r=stone.radius, bloom=petals[i%petals.length];
+  const {outline}=stone, bloom=petals[i%petals.length];
   const density = Math.ceil(56*(1-stone.heat));
   for (let j=0;j<density;j++) {
     // Scatter the high grass along the perimeter. Leave the sign clear.
-    const a = turn*(j+noise())/density, dx=Math.cos(a), dz=Math.sin(a);
-    const d = r*(.63+.28*noise())/Math.max(Math.abs(dx),Math.abs(dz));
+    const [u,v] = edgePoint(outline,(j+noise())/density), reach = Math.hypot(u,v);
+    const dx = u/reach, dz = v/reach;
+    const d = reach*(.71+.22*noise());
     const x = d*dx, z = d*dz;
     const size = .065+noise()*.115;
     for (let k=-1;k<=1;k++) {
@@ -86,25 +88,24 @@ function meadow(tri,stone,i,[leaf,shade,tip]) {
     }
   }
   // Soft overhanging tufts can be read from below, before the next jump.
-  for (let k=0;k<4;k++) {
-    const dx=Math.round(Math.cos(k*turn/4)), dz=Math.round(Math.sin(k*turn/4));
-    for (let j=0;j<18;j++) {
-      const u=r*(j-8.5)/10, x=dx*r-dz*u,z=dz*r+dx*u;
-      const h=.12+noise()**2*.23;
-      tri([x-.14*dz,-.06,z+.14*dx],[x+.14*dz,-.06,z-.14*dx],
-        [x+dx*.045,-h,z+dz*.045],[leaf,noise()<.3?tip:leaf,shade]);
-    }
+  for (let j=0;j<80;j++) {
+    const [x,z]=edgePoint(outline,j/80), [u,v]=edgePoint(outline,(j+1)/80);
+    const h=.12+noise()**2*.23;
+    tri([x,-.045,z],[u,-.045,v],[(x+u)*.519,-h,(z+v)*.519],
+      [leaf,noise()<.3?tip:leaf,shade]);
   }
 }
 
 // Black crusts split along the edge of the landing. Fissures end before
-// the engraved sign. The ivory-tipped spikes are the only lethal surface.
+// the engraved sign.
 function basalt({tri,quad},stone,i) {
-  const {radius:r,heat} = stone;
-  for (let j=0;j<Math.ceil(14*heat);j++) {
-    const a=turn*(j+Math.sin(i*3+j)*.21)/Math.ceil(14*heat)+i*.93;
-    const dx=Math.cos(a), dz=Math.sin(a), reach=r/Math.max(Math.abs(dx),Math.abs(dz));
-    const p=(d,u,h)=>[dx*d*reach-dz*u,h,dz*d*reach+dx*u];
+  const count = Math.ceil(14*stone.heat);
+  for (let j=0;j<count;j++) {
+    const t=(j+.27+Math.sin(i*3+j)*.21)/count;
+    const p=(d,u,h)=>{
+      const [x,z]=edgePoint(stone.outline,1+t+u*.09);
+      return [x*d,h,z*d];
+    };
     const length=.62+.1*Math.sin(i+j*4);
     const ink = j%2 ? 0xff4419 : 0xff8721;
     quad(p(.93,-.074,.004),p(.77,.045,.004),p(.77,.142,.004),p(.93,.065,.004),
@@ -118,13 +119,14 @@ function basalt({tri,quad},stone,i) {
   }
 }
 
-function thorns({tri,quad},spikes) {
-  for (const {x,z,h,r} of spikes) {
-    const ring = (w,y) => Array.from({length:6},(_,i)=>[x+w*Math.sin(turn*i/6),y,z+w*Math.cos(turn*i/6)]);
-    const root=ring(r*1.16,.004), collar=ring(r,.125), rim=ring(r*.47,h*.63);
-    band(quad,root,collar,j=>j%2 ? 0x461432 : 0x811332);
-    band(quad,collar,rim,j=>[0xff5540,0xfd113d,0x9e1234,0xc40e39,0xff2843,0xff7854][j]);
-    for(let j=0;j<6;j++) tri(rim[j],rim[(j+1)%6],[x,h,z],[0xff5840,0xff9172,0xffffce]);
+// One floor mesh, raised as a unit. Its centres, reach and heights are
+// the same red teeth that the match checks on a missed jump.
+function spikeBed({tri,quad}) {
+  for (const {x,z,h,r} of POOL_SPIKES) {
+    const ring = (w,y) => [[x+w,y,z],[x,y,z+w],[x-w,y,z],[x,y,z-w]];
+    const foot=ring(r,.003), rim=ring(r*.33,h*.67);
+    band(quad,foot,rim,j=>[0x691332,0xba1330,0xff2e31,0xfd6035][j]);
+    for(let j=0;j<4;j++) tri(rim[j],rim[(j+1)%4],[x,h,z],[0xff6451,0xffc176,0xfffee6]);
   }
 }
 
@@ -136,13 +138,10 @@ function slab(stone, i, texture) {
   const [stoneInk,shade] = turf;
   const seam = summit ? light : hot ? 0xff4717 : heat>.2 ? 0xff9833 : [gold,0x7bfad4,0xffafdc][i%3];
   // A broken arris above a vein of colour. Keep the walkable surface flat.
-  const corner = .12+.035*(i%3);
-  const outline = [[-1+corner,-1],[.79,-1],[1,-.78],[1,1-corner],
-    [.85,1],[-.82,1],[-1,.82],[-1,-1+corner]];
-  const ring = (scale,y,rough=0) => outline.map(([x,z],j) =>
-    [x*r*scale,y+rough*Math.sin(i*3+j*5),z*r*scale]);
+  const ring = (scale,y,rough=0) => stone.outline.map(([x,z],j) =>
+    [x*scale,y+rough*Math.sin(i*3+j*5),z*scale]);
   return model(({quad,tri}) => {
-    const top = ring(.94,0), edge = ring(1,-.074);
+    const top = ring(.95,0), edge = ring(1,-.055);
     const vein = ring(.99,-.19,.024), line = ring(.99,hot ? -.29 : -.234,.024), low = ring(.91,-.36,.047);
     band(quad,top,edge,k=>tint(stoneInk,.67+.18*Math.cos(k*.78+i)));
     band(quad,edge,vein,k=>tint(hot ? 0x351830 : 0x8d7569,.85+.24*Math.cos(k*.78)));
@@ -158,7 +157,6 @@ function slab(stone, i, texture) {
     }
     if (heat<.72) meadow(tri,stone,i,turf);
     if (heat>.25) basalt({tri,quad},stone,i);
-    thorns({tri,quad},stone.spikes);
     if (summit) engrave(quad,(u,v,h)=>[-2.5*u,.012+.01*h,2.5*v],IMAB,light,shadow);
     else {
       // Cut one chevron towards the next foothold, even on the bends.
@@ -166,9 +164,9 @@ function slab(stone, i, texture) {
       const a = Math.atan2(next.x-stone.x,next.z-stone.z), dx = Math.sin(a), dz = Math.cos(a);
       const at = (x,z,h) => [r*(dz*x+dx*z),h,r*(dx*x-dz*z)];
       engrave(quad,(u,v,h)=>at(.62*u,.61*v-.075,.011+.01*h),padGlyph(i),light,shadow);
-      for (const [b,h,color] of [[.07,.006,0x4b3840],[0,.014,light]]) for (const sign of [-1,1]) {
-        const x = (.33+b)*sign;
-        quad(at(0,.76+b,h),at(x,.5+b,h),at(x,.35-b,h),at(0,.61-b,h),color);
+      for (const [b,h,color] of [[.04,.006,0x4b3840],[0,.014,light]]) for (const sign of [-1,1]) {
+        const x = (.29+b)*sign;
+        quad(at(0,.68+b,h),at(x,.46+b,h),at(x,.32-b,h),at(0,.54-b,h),color);
       }
     }
   });
@@ -176,12 +174,8 @@ function slab(stone, i, texture) {
 
 // A lit key changes the surface under the engraving. A separate expanding
 // band makes a quiet pulse, and points out the next jump across the gap.
-function keyLight(ink,base) {
-  const ring = (size,h)=>Array.from({length:24},(_,i)=>{
-    const dx=Math.sin(i*turn/24), dz=Math.cos(i*turn/24);
-    const d = size/Math.max(.78,Math.abs(dx),Math.abs(dz));
-    return [dx*d,h,dz*d];
-  });
+function keyLight(stone,ink,base) {
+  const ring = (scale,h)=>stone.outline.map(([x,z])=>[x*scale,h,z*scale]);
   const white=0xffffed;
   const lit = model(({tri,quad})=>{
     const face=ring(.89,.001), rim=ring(1.012,-.025);
@@ -189,13 +183,42 @@ function keyLight(ink,base) {
     band(quad,face,rim,[ink,ink,white,white]);
     band(quad,rim,ring(1.012,-.126),[white,white,ink,ink]);
     band(quad,ring(1.012,-.126),ring(.98,-.166),[ink,ink,base,base]);
+    // A wide faceted lantern facing the pool. The bright border and core
+    // stay visible from below, even when motion is reduced.
+    const lip=ring(1.003,-.28), outer=ring(.93,-.415), lens=ring(.66,-.475);
+    band(quad,ring(1.003,-.17),lip,[base,base,ink,ink]);
+    band(quad,lip,outer,[ink,ink,white,white]);
+    band(quad,outer,lens,[white,white,ink,ink]);
+    for (let j=0;j<lens.length;j++)
+      tri([0,-.56,0],lens[(j+1)%lens.length],lens[j],[white,white,ink]);
   });
   const wave = model(({quad})=>{
     const crest = ring(.94,0);
     band(quad,ring(.84,0),crest,[ink,ink,white,white]);
     band(quad,crest,ring(.98,0),[white,white,ink,ink]);
   });
-  return {lit,wave};
+  // The Rax lens reads transparency in eighths from the red channel.
+  // Put the shafts through the late pass so players remain visible in them.
+  const lightThrough = (mesh,eighths)=>{
+    for (let j=3;j<mesh.length;j+=6) mesh[j]+=2*(1+eighths);
+    return mesh;
+  };
+  const length = Math.min(4.6,stone.y-.58);
+  const rays = lightThrough(model(({quad})=>{
+    const at=(a,d)=>[Math.sin(a)*stone.radius*(.56+.54*d),-.47-length*d,
+      Math.cos(a)*stone.radius*(.56+.54*d)];
+    for (let j=0;j<24;j++) {
+      const a=j*turn/24, b=a+.145, d=.65+.35*Math.cos(j*8)**2;
+      quad(at(a,0),at(b,0),at(b-.046,d),at(a+.046,d),[white,white,ink,ink]);
+    }
+  }),1);
+  const spill = lightThrough(model(({tri,quad})=>{
+    const rim = ring(.78,.013);
+    band(quad,rim,ring(1.17,.013),[ink,ink,base,base]);
+    for (let j=0;j<rim.length;j++)
+      tri([0,.013,0],rim[j],rim[(j+1)%rim.length],[white,ink,ink]);
+  }),2);
+  return {lit,wave,rays,spill};
 }
 
 // One drift of sparks per hot stone, shared across the last turn.
@@ -225,33 +248,42 @@ function crystal() {
 export function obbyStones(texture) {
   const ready = button(texture,light), pressed = button(texture,0x7fffe1);
   const gem = crystal(), sparks = embers();
-  const keys = [keyLight(0xffe653,0x67aa33),keyLight(0x62ffef,0x148685),
-    keyLight(0xffa2e7,0xa34e9c),keyLight(0xff9919,0xb5223c)];
-  const slabs = [];
-  return (draw,run,tick,still) => {
+  const lamps = [[0xffe653,0x67aa33],[0x62ffef,0x148685],[0xffa2e7,0xa34e9c],[0xff9919,0xb5223c]];
+  const slabs = [], keys = [];
+  let bed;
+  return (draw,run,tick,still,lights) => {
     const depth = .53*buttonDepth(run,tick);
     draw(run ? pressed : ready,nx*c*depth,-s*depth,nz*c*depth);
     if (!run) return;
+    const rise = stoneRise(run,tick,0);
+    if (rise===1 || (!still && rise>0)) draw(bed ??= model(spikeBed),0,-.75*(1-rise),0);
     const held = heldPads(run);
     for (let i=0; i<STONES.length; i++) {
       const t = stoneRise(run,tick,i);
       if (t<=0 || (still && t<1)) break;
-      const stone=STONES[i], {angle,summit,radius,heat} = stone;
+      const stone=STONES[i], {angle,summit,track,radius,heat} = stone;
       const {x,y,z,shift} = stoneAt(stone,run,tick);
       slabs[i] ??= slab(stone,i,texture);
       if (t===1) draw(slabs[i],x,y,z);
       else {
-        const a = angle+.48*(1-t), r = (SPIRAL.radius+shift)*(.67+.33*t);
-        draw(slabs[i],SPIRAL.x+r*Math.sin(a),y-Math.min(y+.38,4.5)*(1-t),
-          SPIRAL.z+r*Math.cos(a),a-angle,0,.22+.78*t);
+        const a = angle+.38*(1-t), r = (track+shift)*(.76+.24*t);
+        draw(slabs[i],r*Math.sin(a),y-Math.min(y-.96,4.5)*(1-t),
+          r*Math.cos(a),a-angle,0,.22+.78*t);
         continue;
       }
       const down = held.has(i+1), next = held.has(i) || (!i && !run.steps.length);
-      const key = keys[heat>.55 ? 3 : i%3];
-      if (down) draw(key.lit,x,y,z,0,0,radius);
+      const key = (down || next) && (keys[i] ??= keyLight(stone,...lamps[heat>.55 ? 3 : i%3]));
+      if (down) {
+        draw(key.lit,x,y,z);
+        if (lights) {
+          lights.push([key.spill,x,0,z]);
+          const swivel = still ? 0 : .16*Math.sin((tick-held.get(i+1))/HZ*2.4);
+          lights.push([key.rays,x,y,z,swivel]);
+        }
+      }
       if (!still && (down || next)) {
         const phase = Math.max(0,tick-(held.get(i+1) ?? held.get(i) ?? run.startedAt))/(HZ*1.24)%1;
-        if (phase<.86) draw(key.wave,x,y+.008,z,0,0,radius*(down ? .18+.9*phase : .58+.43*phase));
+        if (phase<.86) draw(key.wave,x,y+.008,z,0,0,down ? .18+.9*phase : .58+.43*phase);
       }
       if (!still && heat>.55) {
         const lift = tick/HZ*.83+i*2.3;

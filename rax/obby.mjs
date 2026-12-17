@@ -1,7 +1,9 @@
 // The north wall and both turns of the climb are in the ship's coordinates.
 // Only the press, the expiry and each climber's foothold go over the wire.
-import { HZ, STAGE_HALF, carryPad, eyeHeightOf } from './world.mjs';
+import { CFG, HZ, STAGE_HALF, carryPad, eyeHeightOf, overLedge } from './world.mjs';
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
+import { BOWL_TRAMPOLINE } from './trampoline.mjs';
+import { padOutline } from './obby-shapes.mjs';
 import { flagstones } from './flagstones.mjs';
 
 // Half a radian to the right of north leaves the silvered tiles intact.
@@ -31,33 +33,21 @@ export const MELODY = Object.freeze([
 ]);
 export const padHz = n => 440*2**((MELODY[n-1]-69)/12);
 
-// Safe first landing. Thorns alternate flanks, then close in from both
-// sides. Drawing and collision both read these local tip positions.
-function edgeSpikes(i,nx,nz,radius) {
-  if (!i || i===2*perTurn || i===5 || i===11) return [];
-  const side = [1,-1,-1,1,-1,1][i%6] * (i>=12 ? -1 : 1);
-  const offsets = i<4 ? [-.24,.24] : [-.47,0,.47];
-  return (i<17 ? [side] : [1,-1]).flatMap(sign => {
-    const d = sign*(radius-.36);
-    return offsets.map((offset,k)=>({
-      x:nx*d+nz*offset, z:nz*d-nx*offset,
-      h:.56+i*.021+(k===1 ? .29 : .07*((i+k)%3)), r:.205,
-    }));
-  });
-}
-// Leave room for a running jump and the slide after landing. The first
-// stone is a shorter hop to the right as you face the switch.
-export const SPIRAL = Object.freeze({x:.18*Math.sin(bearing), z:.18*Math.cos(bearing), radius:9.9});
+// Keep the first flower entirely above the flat court, even at full sway.
+// The next few jumps spiral out as they clear the bank.
+const outerTrack = 9.2;
 export const STONES = Array.from({length:2*perTurn+1}, (_,i) => {
   const angle = bearing - .32 - i*2*Math.PI/perTurn;
   const nx = Math.sin(angle), nz = Math.cos(angle);
-  const x = SPIRAL.x + SPIRAL.radius*nx, z = SPIRAL.z + SPIRAL.radius*nz;
+  const track = Math.min(outerTrack,7.9+.33*i);
+  const x = track*nx, z = track*nz;
   const y = (i+1)*rise, summit = i === 2*perTurn;
   const climb = i/(2*perTurn), heat = Math.min(1, Math.max(0,(i-6)/13));
   const radius = summit ? 2.25 : 2.11-.42*climb;
   const sway = summit ? 0 : .06+.85*climb**1.65;
   const speed = 2*Math.PI/((6-3.4*climb)*HZ);
-  return {x,y,z,n:i+1,angle,nx,nz,radius,heat,sway,speed,summit,spikes:edgeSpikes(i,nx,nz,radius)};
+  const outline = padOutline(i,radius,angle-Math.PI/2-Math.PI/perTurn);
+  return {x,y,z,n:i+1,angle,nx,nz,track,radius,heat,sway,speed,summit,outline};
 });
 
 // The server, prediction, sound and drawing all use the same room clock.
@@ -68,8 +58,8 @@ export function stoneAt(stone,run,tick) {
 
 function stoneBox(stone,run,tick) {
   const {x,y,z,shift} = stoneAt(stone,run,tick);
-  const {nx,nz,radius:r,n} = stone;
-  return {platform:true,obby:n,shift,nx,nz,xMin:x-r,xMax:x+r,zMin:z-r,zMax:z+r,yMin:y-.42,yMax:y};
+  const {nx,nz,radius:r,n,outline} = stone;
+  return {platform:true,obby:n,shift,nx,nz,x,z,outline,xMin:x-r,xMax:x+r,zMin:z-r,zMax:z+r,yMin:y-.42,yMax:y};
 }
 
 const press = 9, stagger = 11, travel = 24, retreat = 6;
@@ -111,32 +101,35 @@ export function obbyWalls(walls, run, tick) {
 function foothold(p, count, run, tick) {
   const feet = p.y-eyeHeightOf(p), n = Math.round(feet/rise);
   if (n < 1 || n > count || Math.abs(feet-n*rise) > .03) return 0;
-  const box = stoneBox(STONES[n-1],run,tick);
-  return p.x >= box.xMin && p.x <= box.xMax && p.z >= box.zMin && p.z <= box.zMax ? n : 0;
+  return overLedge(stoneBox(STONES[n-1],run,tick),p) ? n : 0;
 }
 
-// Sweep the feet between commands. A normal jump can clear the points,
-// and a climb up through the underside never meets a hidden hazard.
-export function spikeHit(before,p,run,tick) {
-  if (!run || !p.alive || before.skyEntry || p.skyEntry) return null;
-  const feet = p.y-eyeHeightOf(p), from = before.y-eyeHeightOf(before);
-  const n = Math.floor((Math.min(feet,from)+.025)/rise);
-  if (n<1 || n>settledStones(run,tick)) return null;
-  const stone = STONES[n-1], center = stoneAt(stone,run,tick);
-  if (Math.abs(p.x-center.x)>stone.radius+1 || Math.abs(p.z-center.z)>stone.radius+1) return null;
-  // Sweep in the moving stone's frame. A rider standing just beside a
-  // thorn should never be swept into it by the pad's own displacement.
-  if (before.obbyRide?.[0]===n) before = carryPad(before,stoneBox(stone,run,tick));
-  const dx = p.x-before.x, dz = p.z-before.z;
-  const distance2 = dx*dx+dz*dz;
-  for (const spike of stone.spikes) {
-    const x=center.x+spike.x, z=center.z+spike.z;
-    const t=distance2 ? clamp(((x-before.x)*dx+(z-before.z)*dz)/distance2) : 1;
-    const height = from+(feet-from)*t-stone.y;
-    if (height>spike.h) continue;
-    const reach=.19+spike.r*(1-clamp(height/spike.h));
-    if (Math.hypot(x-before.x-t*dx,z-before.z-t*dz)<=reach)
-      return {x,y:stone.y+spike.h,z};
+// Ten staggered rows on the pool bottom. Leave the mat and the approach
+// to the switch open. Teeth rise together while the first stone unfolds.
+export const POOL_SPIKES = Array.from({length:10},(_,row)=>{
+  const inner = BOWL_TRAMPOLINE.half+.46, outer = BOWL_COURT-.28;
+  const radius = inner+(outer-inner)*row/9, count = Math.ceil(2*Math.PI*radius/.86);
+  const tips = [];
+  for (let j=0;j<count;j++) {
+    const a=(j+.5*(row%2))*Math.PI*2/count;
+    const x=radius*Math.sin(a), z=radius*Math.cos(a);
+    if (radius>8 && Math.cos(a-bearing)>.991) continue;
+    tips.push({x,z,h:.52+.22*Math.sin(j*12.3+row*7.9)**2,r:.245});
+  }
+  return tips;
+}).flat();
+
+// Only a fall from the course arms the teeth. Visitors, fresh spawns and
+// a climber caught by a lower stone can watch the lights from below.
+export function spikeHit(before,p,run,tick,visit) {
+  if (!run || !p.alive || before.skyEntry || p.skyEntry || p.obbyRide || p.swimming || p.boat ||
+      (!before.obbyRide && !run.steps.has(visit)) || stoneRise(run,tick,0)<1) return null;
+  const feet=p.y-eyeHeightOf(p), from=before.y-eyeHeightOf(before);
+  if (feet>=from || feet>.75 || Math.hypot(p.x,p.z)>BOWL_COURT) return null;
+  for (const {x,z,h,r} of POOL_SPIKES) {
+    if (feet>h || Math.abs(x-p.x)>CFG.playerRadius+r || Math.abs(z-p.z)>CFG.playerRadius+r) continue;
+    const reach = CFG.playerRadius+r*(1-clamp(feet/h));
+    if ((x-p.x)**2+(z-p.z)**2<=reach*reach) return {x,y:h,z};
   }
   return null;
 }
