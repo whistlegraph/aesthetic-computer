@@ -69,7 +69,10 @@ export class AskRunner {
     const active = this.current(), open = this.queue.list('open');
     const waiting = open.filter(a => !a.run);
     const manual = open.filter(a => ['manual','login'].includes(a.run?.phase) && a.run.owner === this.owner);
+    // Keep a failed run in the audit trail, but stop reporting it as a
+    // current failure once someone has finished the ask by hand.
     const last = this.queue.list('all').findLast(a => a.run?.owner === this.owner &&
+      !(a.status === 'done' && a.run.phase === 'failed') &&
       a.settledAt && this.queue.now()-a.settledAt < 45*60000);
     const history = [...manual,last].filter(Boolean).sort((a,b) => (b.settledAt ?? b.at)-(a.settledAt ?? a.at));
     const rows = [active,...waiting.slice(0,5),...history].filter(Boolean).slice(0,5);

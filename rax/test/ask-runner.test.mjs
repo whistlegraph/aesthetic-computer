@@ -207,6 +207,17 @@ test('a typed keeper retry reuses one ask and cannot replay a release',async t =
   assert.equal(worker.all('lane:deploy').length,1);
 });
 
+test('manual completion clears a failed ask from the board and keeps its worker history',async t => {
+  const s=await setup(t);
+  const {id}=await s.ask();
+  await s.report({id,phase:'failed',reason:'model',detail:'source limit'});
+  assert.equal(s.board().asks[0].status,'failed');
+  s.queue.settle(id,'done',{note:'Completed manually'});
+  s.lane.missions.runner.show();
+  assert.equal(s.queue.get(id).run.phase,'failed');
+  assert.deepEqual(s.board()?.asks ?? [],[]);
+});
+
 test('a new manual ask is visible ahead of an older release',async t => {
   const s = await setup(t);
   let now = 1000;
