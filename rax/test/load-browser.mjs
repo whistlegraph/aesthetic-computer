@@ -9,7 +9,9 @@ import { populatedRoom } from './load-fixture.mjs';
 const rows = [], errors = [];
 const app = createRaxServer({ guests: true, prefix: '/rax', diagnosticsEnabled: true, diagnosticWrite: r => rows.push(r) });
 await app.ready;
-app.store.data.rooms.lobby = process.env.RAX_ROOM_FIXTURE
+// Keep the measured object count independent of Origin and the public plaza's fixtures.
+const room = 'load-browser';
+app.store.data.rooms[room] = process.env.RAX_ROOM_FIXTURE
   ? JSON.parse(await readFile(process.env.RAX_ROOM_FIXTURE, 'utf8')).rooms.lobby : populatedRoom();
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
@@ -35,12 +37,12 @@ try {
       }
     };
   });
-  await page.goto(base + '/rax/');
+  await page.goto(base + '/rax/~' + room);
   await page.waitForFunction(() => document.querySelector('canvas')?.raxStats?.objects.length === 11);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.locator('#game').focus();
-  const seat = app.rooms.get('lobby').match.seats[0];
+  const seat = app.rooms.get(room).match.seats[0];
   const start = { ...seat.player };
   await page.keyboard.down('KeyD');
   await delay(1800);
@@ -65,7 +67,7 @@ try {
   assert.equal(rows.filter(r => r.event === 'connection.closed').length, 0, 'no spontaneous disconnect');
   // A real relay disconnect must reload, reconnect and recover movement.
   const oldSession = samples[0].session;
-  for (const socket of app.rooms.get('lobby').clients.keys()) socket.terminate();
+  for (const socket of app.rooms.get(room).clients.keys()) socket.terminate();
   await page.waitForFunction(() => document.querySelector('canvas')?.raxStats?.connection?.samples >= 2 &&
     document.querySelector('canvas')?.raxStats?.objects.length === 11, {}, { timeout: 15000 });
   for (let i = 0; i < 100 && !rows.some(r => r.event === 'client.sample' && r.session !== oldSession); i++) await delay(100);
