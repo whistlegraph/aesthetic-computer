@@ -435,6 +435,8 @@ export function createRaxServer({
     });
   }
   const satellite = Array.isArray(onlyRooms) && onlyRooms.length > 0;
+  const relayRevision = /^[a-f0-9]{7,40}$/.test(process.env.RAX_SATELLITE_REVISION)
+    ? process.env.RAX_SATELLITE_REVISION : 'local';
   // Where a room is kept, when not here (null: here).
   if (oneRoom && !satellite) roomHosts = {}; // (🏠 one room: nothing is kept on another box)
   const keptAt = (room) => (satellite ? (onlyRooms.includes(room) ? null : homeHost) : roomHosts[room] || null);
@@ -1204,8 +1206,8 @@ export function createRaxServer({
     }
     if (req.method === 'GET' && path.startsWith('/release-voice/')) {
       // Only the installed release can choose the words spoken in this voice.
-      const page = await servedPage();
-      const text = path === '/release-voice/' + page.build && releaseSpeech(await servedCommit(page));
+      const page = !satellite && await servedPage();
+      const text = page && path === '/release-voice/' + page.build && releaseSpeech(await servedCommit(page));
       const clip = text && await recording(text);
       res.writeHead(clip ? 200 : 404, { 'Content-Type':'application/json', 'Cache-Control':'no-store' })
         .end(JSON.stringify(clip || null));
@@ -1306,10 +1308,10 @@ export function createRaxServer({
       return;
     }
     if (path === '/health' && req.method === 'GET') {
-      const page = await servedPage();
-      const { revision, version, build, sha } = page;
-      observeBuild(build);
-      const commit = await servedCommit(page);
+      // The satellite serves sockets only. Its bundle has no index.html or page release.
+      const page = satellite ? null : await servedPage();
+      if (page) observeBuild(page.build);
+      const commit = page && await servedCommit(page);
       res
         .writeHead(200, {
           'Content-Type': 'application/json',
@@ -1321,9 +1323,10 @@ export function createRaxServer({
             building: builders.jobs.size,
             persistent: !!stateDir, // false means the room dies with the process
             protocol: PROTOCOL,
-            revision: revision.trim(),
+            revision: page?.revision ?? relayRevision,
             // A Rax-only deploy can precede the full site's revision.
-            version, pageRevision: sha, pageBuild: build, lifecycle: { ...lifecycle }, epoch: Date.now(), commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
+            version: page?.version ?? relayRevision.slice(0, 10), pageRevision: page?.sha ?? null, pageBuild: page?.build ?? null,
+            lifecycle: { ...lifecycle }, epoch: Date.now(), commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
           }),
         );
       return;

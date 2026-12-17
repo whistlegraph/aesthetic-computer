@@ -3,7 +3,7 @@
 #   rax/satellite/deploy.sh <ssh-host-or-ip> <dns-name> [rooms]
 #   ALSO=rax-nj.aesthetic.computer rax/satellite/deploy.sh session-server.aesthetic.computer nj.rax.ac east
 # (ALSO: older names the box keeps answering to; <dns-name> is the one it is known by.)
-# The box gets Node 22 (if it has none), the satellite bundled into one file
+# The box gets Node 22 (if it has none), the satellite and its modules
 # (rax/satellite.mjs: esbuild of rax/server.mjs and what it reads) under
 # /opt/rax-satellite, a systemd unit on 127.0.0.1:8786, and a Caddy site for
 # <dns-name> with an automatic certificate. The site is its own file,
@@ -15,16 +15,15 @@ set -euo pipefail
 HOST=$1; NAME=$2; ROOMS=${3:-east}; SITE=$NAME${ALSO:+, $ALSO}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$(mktemp -d)
+trap 'rm -rf -- "$OUT"' EXIT
 # The box's key: SSH_KEY, else the session-server's own (session-server/deploy.fish), else ssh's default.
 KEY=${SSH_KEY:-$HOME/.ssh/session_server}
 KEYARG=""; [ -f "$KEY" ] && KEYARG="-i $KEY"
 SSH="ssh $KEYARG -o StrictHostKeyChecking=accept-new root@$HOST"
 SCP="scp -q $KEYARG"
 
-# One file: rax and everything it imports from the repo; ws and obscenity are installed on the box.
-"$ROOT/system/node_modules/.bin/esbuild" "$ROOT/rax/satellite.mjs" --bundle --platform=node --format=esm \
-  --target=node22 --packages=external --outfile="$OUT/satellite.mjs" --log-level=warning
-COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)
+"$ROOT/rax/satellite/build.sh" "$OUT"
+COMMIT=$(git -C "$ROOT" rev-parse HEAD)
 
 $SSH 'bash -s' <<REMOTE
 set -e
@@ -49,7 +48,7 @@ if ! command -v caddy >/dev/null; then
   apt-get update -qq && apt-get install -y -qq caddy >/dev/null
   : > /etc/caddy/Caddyfile
 fi
-mkdir -p /opt/rax-satellite/rax /opt/rax-satellite/lith /opt/rax-satellite/bin /var/lib/rax-satellite
+mkdir -p /opt/rax-satellite/rax/parts /opt/rax-satellite/lith /opt/rax-satellite/bin /var/lib/rax-satellite
 # (A copy of the one binary: the service runs as nobody, who cannot reach into /root.)
 install -m 755 "\$NODEBIN" /opt/rax-satellite/bin/node
 chown nobody:nogroup /var/lib/rax-satellite
@@ -60,16 +59,18 @@ cd /opt/rax-satellite
 [ -d node_modules/obscenity ] || npm install --silent obscenity@0.4 >/dev/null
 REMOTE
 
+# Upload the content-addressed modules before the entry point that imports them.
+$SCP "$OUT"/parts/*.mjs root@$HOST:/opt/rax-satellite/rax/parts/
 $SCP "$OUT/satellite.mjs" root@$HOST:/opt/rax-satellite/rax/satellite.mjs
-rm -rf "$OUT"
 
 $SSH 'bash -s' <<REMOTE
 set -e
 cat > /etc/systemd/system/rax-satellite.service <<UNIT
 [Unit]
-Description=rax satellite ($ROOMS) $COMMIT
+Description=rax satellite ($ROOMS) ${COMMIT:0:10}
 After=network.target
 [Service]
+Environment=RAX_SATELLITE_REVISION=$COMMIT
 Environment=RAX_PORT=8786 RAX_ONLY_ROOMS=$ROOMS RAX_STATE=/var/lib/rax-satellite RAX_ORIGINS=aesthetic.computer,www.aesthetic.computer,rax.ac RAX_SELF_HOST=$NAME RAX_HOME_HOST=aesthetic.computer RAX_LINK_FROM=${LINK_FROM:-209.38.133.33}
 WorkingDirectory=/opt/rax-satellite
 ExecStart=/opt/rax-satellite/bin/node rax/satellite.mjs
@@ -98,4 +99,8 @@ systemctl is-active rax-satellite
 journalctl -u rax-satellite -n 3 --no-pager -o cat
 REMOTE
 echo "→ https://$NAME/rax/health"
-curl -s -m 10 "https://$NAME/rax/health" | head -c 300; echo
+curl -fsS -m 10 "https://$NAME/rax/health" | node -e '
+  const health = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+  if (health.name !== "rax" || health.revision !== process.argv[1]) throw Error("unexpected satellite revision");
+  console.log(health.version, health.protocol);
+' "$COMMIT"

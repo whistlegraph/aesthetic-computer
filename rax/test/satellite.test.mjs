@@ -2,29 +2,49 @@
 // rooms, which used to hide a production-only rejection of the east seat.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { findPackageJSON } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import WebSocket from 'ws';
 import { PROTOCOL } from '../world.mjs';
 
-test('a standalone satellite accepts east and keeps Origin out', {timeout: 15000}, async t => {
+test('a standalone satellite accepts east and keeps Origin out', { timeout: 15000 }, t => checkSatellite(t, false));
+test('the packaged satellite streams snapshots with only its deployed dependencies', {
+  timeout: 15000,
+  skip: !existsSync(new URL('../../system/node_modules/.bin/esbuild', import.meta.url)) && 'install system dependencies to test the bundle',
+}, t => checkSatellite(t, true));
+
+async function checkSatellite(t, bundled) {
   const dir = await mkdtemp(join(tmpdir(), 'rax-east-'));
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../satellite.mjs', import.meta.url))], {
-    env: { ...process.env, RAX_PORT: '0', RAX_STATE: dir, RAX_ONE_ROOM: '1', RAX_ONLY_ROOMS: 'east' },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  let child;
   t.after(async () => {
-    if (child.exitCode === null && !child.signalCode) {
+    if (child && child.exitCode === null && !child.signalCode) {
       const exited = once(child, 'exit');
       child.kill();
       await exited;
     }
     await rm(dir, {recursive: true, force: true});
+  });
+  let entry = fileURLToPath(new URL('../satellite.mjs', import.meta.url));
+  if (bundled) {
+    const output = join(dir, 'rax');
+    execFileSync(fileURLToPath(new URL('../satellite/build.sh', import.meta.url)), [output]);
+    await mkdir(join(dir, 'node_modules'));
+    for (const name of ['ws', 'obscenity'])
+      await symlink(dirname(findPackageJSON(name, import.meta.url)), join(dir, 'node_modules', name), 'junction');
+    entry = join(output, 'satellite.mjs');
+  }
+  const revision = '0123456789abcdef'.repeat(2) + 'fedcba98';
+  child = spawn(process.execPath, [entry], {
+    cwd: dir,
+    env: { RAX_PORT: '0', RAX_STATE: dir, RAX_ONE_ROOM: '1', RAX_ONLY_ROOMS: 'east', RAX_SATELLITE_REVISION: revision },
+    stdio: ['ignore', 'pipe', 'inherit'],
   });
   let port;
   for await (const line of createInterface({input: child.stdout})) {
@@ -32,22 +52,35 @@ test('a standalone satellite accepts east and keeps Origin out', {timeout: 15000
     if (port) break;
   }
   assert.ok(Number(port) > 0);
+  const base = `http://127.0.0.1:${port}/rax`;
+  const health = await (await fetch(base + '/health')).json();
+  assert.equal(health.protocol, PROTOCOL);
+  assert.equal(health.revision, revision);
+  assert.equal(health.version, revision.slice(0, 10));
+  assert.equal(health.pageBuild, null);
+  assert.equal((await fetch(base + '/release-voice/absent')).status, 404);
   const joinRoom = room => new WebSocket(`ws://127.0.0.1:${port}/rax/play?protocol=${PROTOCOL}&watch=1&room=${room}`);
   const east = joinRoom('east');
   try {
-    const welcome = new Promise((resolve, reject) => {
+    let extension, welcomed;
+    east.once('upgrade', res => { extension = res.headers['sec-websocket-extensions']; });
+    const snapshot = new Promise((resolve, reject) => {
       east.on('message', raw => {
         const message = JSON.parse(raw);
-        if (message.type === 'welcome') resolve(message.room);
+        if (message.type === 'welcome') welcomed = message.room;
+        if (message.type === 'snapshot') resolve(message);
       });
       east.once('error', reject);
       east.once('close', () => reject(Error('east rejected')));
     });
-    assert.equal(await welcome, 'east');
+    assert.ok(Number.isSafeInteger((await snapshot).tick));
+    assert.equal(welcomed, 'east');
+    assert.match(extension, /permessage-deflate/);
+    assert.doesNotMatch(extension, /server_no_context_takeover/);
     const [code, reason] = await once(joinRoom('origin'), 'close');
     assert.equal(code, 1008);
     assert.equal(String(reason), 'Not kept here');
   } finally {
     east.terminate();
   }
-});
+}
