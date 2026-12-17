@@ -8,7 +8,7 @@
 //     use(), drop(), jump(), say(), stop(), and rax.help.
 // Everything here reads the client's own state and writes the client's own
 // inputs (a held stick, a yaw, a queued press): the server sees a player.
-import { isFlowerGun } from './freaky-flower.mjs';
+import { FLOWER_COUNT, flowerStage, flowerTitle, isFlowerGun } from './freaky-flower.mjs';
 const deg = (rad) => (rad * 180) / Math.PI;
 const round = (n, to = 10) => Math.round(n * to) / to;
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -82,6 +82,9 @@ export function createAgentSurface({ canvas, read, act }) {
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
+      ...(w.flowerRetry && {flowerRetry:w.flowerRetry}),
+      ...(w.flower?.number && {flower:{number:w.flower.number,total:FLOWER_COUNT,
+        title:flowerTitle(w.flower.number),stage:flowerStage(w.flower)}}),
       ...(w.flower?.charge && w.flower.charge.seat === w.seat && {dodgeAt:w.flower.charge.at}),
       nearby,
       said: w.said,
@@ -95,6 +98,8 @@ export function createAgentSurface({ canvas, read, act }) {
   function describe(s = state()) {
     const lines = [];
     lines.push(`${s.place}. ${s.connected ? '' : 'Not connected. '}You are ${s.you.name || 'a guest'}${s.you.seated ? '' : ', looking on'}, facing ${s.you.facing}.`);
+    if (s.flowerRetry) lines.push(`Press the flower stone to retry flower ${s.flowerRetry}.`);
+    if (s.flower) lines.push(`Flower ${s.flower.number} of ${s.flower.total}, ${s.flower.title}, ${s.flower.stage}.`);
     if (s.dodgeAt != null) lines.push('Fireball! Sidestep now.');
     if (s.notice) lines.push(s.notice);
     const by = (kind) => s.nearby.filter((t) => t.kind === kind);

@@ -8,10 +8,10 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { FLOWER_HP, flowerStage, isFlowerGun } from '../freaky-flower.mjs';
+import { flowerStats, flowerStage, isFlowerGun } from '../freaky-flower.mjs';
 import { STAGE, CFG } from '../world.mjs';
 
-const stateDir = await mkdtemp(join(tmpdir(),'rax-ff80-'));
+const stateDir = await mkdtemp(join(tmpdir(),'rax-flowers-'));
 const app = createRaxServer({stateDir, guests:true, listHandles:async () => ['petal','leaf'],
   verifyIdentity:async token => ({handle:token,sub:'account:'+token})});
 const input = process.env.FLOWER_INPUT || 'keys';
@@ -85,7 +85,7 @@ try {
     await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>resolve())));
   }
   const snap = async name => {
-    if (capture) await a.screenshot({path:join(capture,'ff80-'+name+'.png')});
+    if (capture) await a.screenshot({path:join(capture,'ff-'+name+'.png')});
   };
   const parts = page => page.evaluate(() => rax.state().nearby.filter(p => p.kind === 'flower'));
   const waitFor = (page,id,hp) => page.waitForFunction(({id,hp}) =>
@@ -101,7 +101,14 @@ try {
     // Reacquire the moving ribbon as we strafe. Let the final rounds
     // travel before moving on to the next part.
     for (let n=0;n<part.hp*5;n++) {
-      if (!(await parts(page)).some(p => p.id===id)) return;
+      const current=(await parts(page)).find(p=>p.id===id);
+      if (!current) return;
+      // Leave the cut to the second shooter. Extra face rounds can hit
+      // the stem through the hole when the two line up during a turn.
+      if (id==='flower:face' && current.hp<=4) {
+        await delay(520);
+        if (!(await parts(page)).some(p=>p.id===id)) return;
+      }
       await page.evaluate(id => { if (rax.look(id).ok) rax.use(); },id);
       await delay(125);
     }
@@ -113,6 +120,8 @@ try {
   await snap('stone');
   await press(a,input);
   await snap('start');
+  assert.deepEqual(await a.evaluate(()=>rax.state().flower),
+    {number:1,total:16,title:'First Freak',stage:'petals'});
   assert.equal(loans().length,1);
   const yaw = await a.evaluate(() => rax.state().you.yaw);
   assert.ok(Math.abs((yaw+540)%360-180)<10,'turned into the bowl, yaw '+yaw);
@@ -120,7 +129,7 @@ try {
   await fire(a,'flower:face');
   for (let i=0; i<400 && !m.events.some(e => e.type === 'ricochet'); i++) await delay(20);
   assert.ok(m.events.some(e => e.type === 'ricochet'));
-  assert.equal(m.flower.hp[3], FLOWER_HP[3]);
+  assert.equal(m.flower.hp[3], flowerStats(m.flower).hp[3]);
   await a.waitForFunction(() => !!raxDebug().flower?.ball,null,{timeout:5000});
   await snap('fireball');
   await breakPart(a,'flower:right');
@@ -146,13 +155,15 @@ try {
   assert.equal(m.seats[0].kills, 1);
   assert.equal(m.seats[1].kills || 0, 0);
   await snap('down');
-  assert.equal(loans().length,0);
-  await Promise.all([a,b].map(page => page.waitForFunction(() => !raxDebug().flower,null,{timeout:18000})));
-  assert.ok(!m.flower);
+  assert.equal(loans().length,2);
+  await Promise.all([a,b].map(page => page.waitForFunction(() =>
+    rax.state().flower?.number===2 && rax.state().nearby.some(p=>p.kind==='flower' && p.exposed),
+    null,{timeout:10000})));
+  assert.deepEqual(m.flower.hp,flowerStats(m.flower).hp);
   for (const page of [a,b]) assert.ok(await page.evaluate(() => window.dodges>0));
-  await approach(a,0);
-  await press(a,'use');
-  assert.deepEqual(m.flower.hp,FLOWER_HP);
+  await snap('second');
+  await b.evaluate(()=>rax.drop());
+  await b.waitForFunction(()=>!rax.state().you.holding,null,{timeout:3000});
   // A solo player can also finish by tracking only the exposed parts.
   await a.keyboard.press('Tab');
   await a.keyboard.down('KeyF');
@@ -161,7 +172,8 @@ try {
   assert.equal(m.seats[0].kills,2);
   assert.ok(m.seats[0].player.health>0);
   assert.deepEqual(errors, []);
-  console.log('FF 80 •',input,'• stone, turn, two players, aimed fireballs, dodges, all five breaks, stone rearmed, solo tracking');
+  assert.equal(m.flower.number,2);
+  console.log('FF 0–2 •',input,'• stone, turn, two players, fireballs, dodges, five breaks, next flower, solo tracking');
 } catch (error) {
   const match = app.rooms.get(STAGE)?.match;
   console.error('Recent events', match?.events.slice(-10).map(e=>[e.tick,e.type,e.target]));
@@ -171,7 +183,7 @@ try {
       return {seat:d?.seat,x:d?.player?.x,z:d?.player?.z,y:d?.player?.y,held:d?.holding,flower:d?.flower,
         hints:document.querySelector('#game')?.raxStats?.hudRegions?.map(r=>r.id)};
     }));
-    if (capture) await page.screenshot({path:join(capture,'ff80-failed-'+browser.contexts().indexOf(context)+'.png')});
+    if (capture) await page.screenshot({path:join(capture,'ff-failed-'+browser.contexts().indexOf(context)+'.png')});
   }
   throw error;
 } finally {

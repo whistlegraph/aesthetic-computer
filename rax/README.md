@@ -175,15 +175,22 @@ The renderer follows canvas resizes, adapts portrait camera framing and draws
 without antialiasing. Solid triangle faces, geometric bitmap letters and pixelated canvas
 scaling keep the pixel edges sharp. Resizing is supported.
 
-In Origin, walk up to the pink-rimmed flower stone on the south wall with your hands free.
-Click, tap, press F or squeeze RT to grow [Freaky Flower 80, *Low Poly*](https://aesthetic.computer/ff~80).
-The stone turns you toward the flower and lends you an SMG that only hits the flower.
-Shoot the three petals in any order, then the face, then the stem. Tab tracks exposed parts.
-When its mouth lights up, sidestep. Each fireball flies at the spot where you stood
-when the glow began. A hit costs 36 health. Breaking the face stops new shots.
-Friends can press the same stone to join. Only players holding a loaned gun can get hit.
-The stone resets on a solo knockout or 12 seconds after the stem breaks.
-If nobody lands a hit for a minute, the flower and its loaned guns disappear.
+In Origin, walk up to the pink-rimmed stone on the south wall with empty hands.
+[FF 0, *Title Sign*](https://aesthetic.computer/ff~0) marks the start.
+Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
+The stone turns you toward the flower and lends you an SMG. Shoot the three outer
+parts in any order, then the face, then the stem. Tab tracks exposed parts.
+When the mouth lights up, sidestep. FF 5 adds a shot on one flank and FF 9 fires
+a three-way spread. Breaking the face stops new shots.
+
+Friends can press the same stone to join. Only borrowers can take fireball damage.
+Each victory restores one hit of health and the next flower grows after 3.5 seconds.
+Press X to return the gun. If the team falls, press the stone within a minute
+to retry the current flower. A minute without a hit ends an idle fight.
+After [FF 16, *Snack Back*](https://aesthetic.computer/ff~16), the stone rearms in 12 seconds.
+
+The [stroke selections](bin/flower-strokes.mjs) isolate each flower from its Wand scene.
+Run `node rax/bin/bake-flowers.mjs` from the repository root to rebuild the meshes.
 
 In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
 The wall slowly draws *Butterfly Cosplayer* as 20 steps rise. Jump to your right

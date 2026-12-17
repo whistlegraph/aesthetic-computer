@@ -14,12 +14,14 @@ const { SERVE } = await import('../bowl-soccer.mjs');
 const { flagstones } = await import('../flagstones.mjs');
 const { bowlHeight, BOWL_COURT } = await import('../skate-bowl.mjs');
 const {
-  FLOWER_HP, FIRE_DAMAGE, FIRE_SPEED, RESET_SECONDS, IDLE_SECONDS, drawFlower, fireballAt, flowerFoot, flowerFrame, isFlowerGun, trackFlower,
+  FLOWER_COUNT, FLOWER_HP, RESET_SECONDS, IDLE_SECONDS, flowerStats, flowerTitle, fireDirections, drawFlower, fireballAt, flowerFoot, flowerFrame, isFlowerGun, trackFlower,
   flowerStage, flowerTargets, plantFlower, resetAt, strikeFlower,
 } = await import('../freaky-flower.mjs');
-const { WINDUP, flowerRig, flowerPose, flowerRelief } = await import('../flower-rig.mjs');
+const { flowerRig, flowerPose, flowerRelief } = await import('../flower-rig.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
+const firstHP = flowerStats({number:1}).hp;
+const legacy = startedAt => ({startedAt,hp:[...FLOWER_HP],hit:Array(5).fill(null)});
 const atStone = {x:0, y:CFG.eyeHeight, z:-10.05, onGround:true, skyEntry:false, vx:0, vy:0, vz:0};
 function origin() {
   const m = new Match();
@@ -48,7 +50,7 @@ test('the planted Wand ribbons and their hit triangles agree through a full flap
   let original=0;
   flowerRelief(mesh => original+=mesh.length/18);
   assert.equal(original,218);
-  const f = plantFlower(-1), initial = flowerTargets(f, 0);
+  const f = legacy(-1), initial = flowerTargets(f, 0);
   for (const t of [0, .18, .4, .84, 1.15, 1.56]) {
     const parts = flowerTargets(f, t), calls = draw(f, t);
     assert.equal(calls.reduce((n,c) => n+c.mesh.length/18, 0), original+8); // white above and below the pupils
@@ -80,7 +82,7 @@ test('the planted Wand ribbons and their hit triangles agree through a full flap
 test('petals can break in any order, protected ink stops shots and falling ink lets them through', () => {
   const m = room(), eye = m.seats[0].player;
   const before = m.snapshot();
-  assert.deepEqual(before.flower.hp, FLOWER_HP);
+  assert.deepEqual(before.flower.hp, firstHP);
   assert.equal(m.gunSafeFor(0), false);
   assert.ok(m.walls.includes(flowerFoot));
   const shoot = part => m.railShot(eye, sightDirection(part,eye), 0, 'test-rail');
@@ -100,7 +102,7 @@ test('petals can break in any order, protected ink stops shots and falling ink l
   assert.equal(flowerStage(m.flower), 'face');
   assert.equal(m.flowerTarget(face.id).id, 'flower:face');
   assert.equal(strikeFlower(m.flower, 4, 0), m.flower);
-  assert.deepEqual(before.flower.hp, FLOWER_HP);
+  assert.deepEqual(before.flower.hp, firstHP);
   for (let n=0; n<face.max; n++) shoot(face);
   assert.equal(flowerStage(m.flower), 'stem');
   assert.equal(m.flowerParts().length, 1);
@@ -113,10 +115,10 @@ test('petals can break in any order, protected ink stops shots and falling ink l
   assert.equal(m.events.filter(e => e.type === 'bossdown').length, 1);
   assert.ok(draw(m.flower, m.tick/HZ+.4).length > 5);
   assert.deepEqual(draw(m.flower, m.tick/HZ+4), []);
-  assert.equal(resetAt(m.flower), m.tick/HZ+RESET_SECONDS);
+  assert.equal(resetAt(m.flower), m.tick/HZ+3.5);
 });
 
-test('the loan clears the flower by sight or lock, then the stone rearms without auto-spawning', () => {
+test('the loan clears First Freak by sight or lock, then carries through the pause into Simple Screamer', () => {
   for (const locked of [false,true]) {
     const m = room();
     const gun = [...m.items.values()].find(it => it.holder === 0);
@@ -138,7 +140,7 @@ test('the loan clears the flower by sight or lock, then the stone rearms without
       m.input(0,[{seq,yaw,pitch,fwd:0,right:m.tick<until ? side : 0,use:true,...(locked && {lock:part.id})}]);
       m.step();
     }
-    assert.ok(dodges>=3);
+    assert.ok(dodges>=1);
     assert.equal(m.seats[0].player.health,100);
     assert.ok(gun.ammo>0 && gun.ammo<=full);
     assert.equal(m.seats[0].kills, 1);
@@ -147,14 +149,12 @@ test('the loan clears the flower by sight or lock, then the stone rearms without
     while (m.tick < end-1) m.step();
     assert.equal(flowerStage(m.flower), 'down');
     assert.equal(m.pressFlower(0), false);
-    assert.equal(m.held(0), null);
+    assert.equal(m.held(0),gun);
     m.step();
     assert.equal(m.walls.includes(flowerFoot), false);
-    assert.equal(m.flower, null);
-    Object.assign(m.seats[0].player,atStone);
-    assert.equal(m.pressFlower(0), true);
-    assert.deepEqual(m.flower.hp, FLOWER_HP);
-    assert.equal(m.held(0).ammo,full);
+    assert.equal(m.flower.number,2);
+    assert.deepEqual(m.flower.hp,flowerStats(m.flower).hp);
+    assert.equal(m.held(0),gun);
     assert.equal(m.gunSafeFor(0), false);
   }
 });
@@ -232,7 +232,7 @@ test('the loan passes through friends, cannot be thrown at them, and expires whe
   for(let i=0;i<=HZ;i++) m.step();
   assert.equal(m.seats[1].player.health,health);
   assert.equal(m.bullets.length,0);
-  assert.deepEqual(m.flower.hp,FLOWER_HP);
+  assert.deepEqual(m.flower.hp,firstHP);
   gun.ammo=1;
   shot();
   assert.ok(gun.ammo>1);
@@ -250,7 +250,7 @@ test('the loan passes through friends, cannot be thrown at them, and expires whe
 });
 
 test('the pupils lead the head, blink and flinch without detaching from the painted whites', () => {
-  const f = plantFlower(0);
+  const f = legacy(0);
   const eyes = (x,time,flower=f) => {
     const rig = flowerRig(flowerPose({...flower,gaze:{x,y:6,z:-5,yaw:0,pitch:0}},time),time);
     const {mesh,ends} = rig.part(3);
@@ -277,7 +277,7 @@ test('the pupils lead the head, blink and flinch without detaching from the pain
 });
 
 test('the stem can turn all the way around and gather above a player without hiding the face', () => {
-  let f=plantFlower(0);
+  let f=legacy(0);
   for (const d of [15,2,1]) for (const angle of [0,1.2,2.9,-2.9,-1.2]) {
     const eye={...atStone,seat:0,x:.13+d*Math.sin(angle),z:5.73-d*Math.cos(angle)};
     for (let i=0;i<120;i++) f=trackFlower(f,[eye],0,1/HZ);
@@ -312,22 +312,24 @@ test('a fireball leaves the animated mouth, flies straight to the warned spot an
   m.seats[0].player.x=2;
   until(m,()=>m.flower.ball);
   const {ball}=m.flower;
-  assert.ok(Math.abs(ball.at-aim.at-WINDUP)<1e-6);
+  assert.ok(Math.abs(ball.at-aim.at-aim.windup)<1/HZ);
   assert.equal(m.flower.gaze.x,2);
   assert.equal(warned.charge.x,0);
   assert.ok(!warned.ball);
   const mouth=flowerRig(flowerPose(m.flower,ball.at),ball.at).mouth;
   assert.ok(Math.hypot(ball.x-mouth.x,ball.y-mouth.y,ball.z-mouth.z)<.001);
   const distance=Math.hypot(aim.x-ball.x,aim.y-ball.y,aim.z-ball.z);
-  const at=fireballAt(ball,ball.at+distance/FIRE_SPEED);
+  const at=fireballAt(ball,ball.at+distance/ball.speed);
   assert.ok(Math.hypot(at.x-aim.x,at.y-aim.y,at.z-aim.z)<.0001);
   until(m,()=>!m.flower.ball);
   assert.equal(m.seats[0].player.health,100);
   assert.ok(m.events.some(e=>e.type==='flowerpop'));
 });
 
-test('holding fire in place loses the fight on the third hit, then the stone is ready again', () => {
+test('holding fire in place loses the last fight, then the stone retries that flower', () => {
   const m=room();
+  m.flower=plantFlower(0,FLOWER_COUNT);
+  const stats=flowerStats(m.flower);
   let hits=0, last=100;
   for(let seq=1;seq<=10*HZ && m.flower;seq++) {
     const eye=m.seats[0].player, part=m.flowerParts().find(t=>t.exposed);
@@ -337,12 +339,13 @@ test('holding fire in place loses the fight on the third hit, then the stone is 
     m.step();
     const hp=m.seats[0].player.health;
     if (hp!==last) {
-      assert.equal(hp,Math.max(0,last-FIRE_DAMAGE));
+      assert.equal(hp,Math.max(0,last-stats.damage));
       last=hp;
       hits++;
     }
   }
-  assert.equal(hits,3);
+  assert.equal(hits,Math.ceil(100/stats.damage));
+  assert.equal(m.snapshot().flowerRetry,FLOWER_COUNT);
   assert.equal(m.flower,null);
   assert.equal(m.held(0),null);
   assert.equal(m.seats[0].deaths,1);
@@ -351,7 +354,9 @@ test('holding fire in place loses the fight on the third hit, then the stone is 
   until(m,()=>m.seats[0].player.alive);
   Object.assign(m.seats[0].player,atStone);
   assert.ok(m.pressFlower(0));
-  assert.deepEqual(m.flower.hp,FLOWER_HP);
+  assert.equal(m.flower.number,FLOWER_COUNT);
+  assert.equal(m.snapshot().flowerRetry,undefined);
+  assert.deepEqual(m.flower.hp,stats.hp);
 });
 
 test('the flower alternates between borrowers, ignores spectators and keeps going after a teammate falls', () => {
@@ -398,4 +403,155 @@ test('late joiners see the same falling pieces and older recordings can use hit 
   assert.ok(!expired.breaks);
   assert.ok(m.flower.breaks);
   assert.deepEqual(draw(expired,when+4),draw(m.flower,when+4));
+});
+
+test('FF 0 is the sign. All 16 living rigs put the locks on visible, breakable paint', () => {
+  assert.equal(FLOWER_COUNT,16);
+  assert.equal(flowerTitle(0),'Title Sign');
+  assert.equal(flowerTitle(1),'First Freak');
+  assert.equal(flowerTitle(16),'Snack Back');
+  const eye={...atStone,seat:0};
+  for (let number=1;number<=FLOWER_COUNT;number++) {
+    let f=plantFlower(0,number);
+    for (let j=0;j<HZ;j++) f=trackFlower(f,[eye],j/HZ,1/HZ);
+    const stats=flowerStats(f);
+    if (number>1) {
+      const prev=flowerStats({number:number-1});
+      assert.ok(stats.hp.reduce((a,b)=>a+b)>prev.hp.reduce((a,b)=>a+b));
+      assert.ok(stats.wait<prev.wait && stats.windup<prev.windup);
+      assert.ok(stats.damage>prev.damage && stats.speed>prev.speed);
+    }
+    for (const time of [1,1.7,2.2]) {
+      const parts=flowerTargets(f,time), meshes=draw(f,time);
+      assert.equal(parts.length,5);
+      for (const [i,part] of parts.entries()) {
+        const v=part.collider.mesh, ink=meshes[i].mesh;
+        assert.equal(part.max,stats.hp[i]);
+        assert.equal(ink.length,2*v.length);
+        for (let j=0;j<v.length;j++) assert.equal(v[j],ink[j+(j-j%3)]);
+        const dir=sightDirection(part,eye), d=actorRay(eye,dir,part);
+        assert.ok(Number.isFinite(d),'FF '+number+' '+part.name);
+        if (part.exposed) for (const other of parts)
+          assert.ok(actorRay(eye,dir,other)>=d-.001,'FF '+number+' '+part.name+' behind '+other.name);
+      }
+    }
+  }
+});
+
+test('one stone press and a dodging borrower can beat the complete series in order', () => {
+  const m=origin();
+  assert.ok(m.pressFlower(0));
+  const gun=m.held(0), starts=[], clears=[], volleys=new Map();
+  let sign=1, until=0, lastCharge, lastShot, end;
+  for (let seq=1;seq<210*HZ && m.flower;seq++) {
+    const {number,charge,ball}=m.flower;
+    if (number!==starts.at(-1)) {
+      starts.push(number);
+      assert.equal(number,starts.length);
+      assert.equal(m.held(0),gun);
+      assert.deepEqual(m.flower.hp,flowerStats(m.flower).hp);
+      assert.ok(!charge && !ball);
+    }
+    if (charge && charge.at!==lastCharge) {
+      lastCharge=charge.at;
+      sign=-sign;
+      until=m.tick+Math.round(.25*HZ); // same length as an accessible sidestep
+    }
+    if (ball && ball.at!==lastShot) {
+      lastShot=ball.at;
+      const dirs=fireDirections(ball);
+      assert.equal(dirs.length,number<5 ? 1 : number<9 ? 2 : 3);
+      for (const {x,y,z} of dirs) assert.ok(Math.abs(Math.hypot(x,y,z)-1)<1e-6);
+      volleys.set(number,(volleys.get(number)||0)+1);
+    }
+    const target=m.flowerParts().find(part=>part.exposed);
+    const player=m.seats[0].player;
+    assert.ok(player.alive,'died on FF '+number);
+    const dir=target && sightDirection(target,player);
+    m.input(0,[{seq,yaw:dir ? Math.atan2(dir.x,dir.z)*180/Math.PI : 0,
+      pitch:dir ? Math.asin(dir.y)*180/Math.PI : 0,fwd:0,right:m.tick<until ? sign : 0,
+      use:!!target,lock:target?.id}]);
+    m.step();
+    if (m.flower && flowerStage(m.flower)==='down' && clears.at(-1)!==number) {
+      clears.push(number);
+      if (number===FLOWER_COUNT) assert.deepEqual(m.snapshot().flower.clearedBy,[0]);
+      assert.equal(m.seats[0].kills,number);
+      assert.equal(m.held(0),number===FLOWER_COUNT ? null : gun);
+      end=m.tick;
+    }
+  }
+  assert.deepEqual(starts,Array.from({length:FLOWER_COUNT},(_,i)=>i+1));
+  assert.deepEqual(clears,starts);
+  assert.equal(volleys.size,FLOWER_COUNT);
+  assert.ok(volleys.get(16)>volleys.get(1));
+  assert.equal(m.flower,null);
+  assert.equal(m.tick,end+HZ*RESET_SECONDS);
+  assert.ok(!m.items.has(gun.id));
+  Object.assign(m.seats[0].player,atStone);
+  assert.ok(m.pressFlower(0));
+  assert.equal(m.flower.number,1);
+});
+
+test('returning the last loan during a pause holds the next flower for one minute', () => {
+  for (const action of ['resume','leave','expire','scheme']) {
+    const m=room();
+    for (const part of m.flowerParts()) for (let i=0;i<part.max;i++)
+      m.hitFlower(part,{x:part.x,y:part.y,z:part.z,owner:0},{x:0,y:0,z:1});
+    m.useItem(m.seats[0],{drop:true,use:true});
+    assert.equal(m.held(0),null);
+    m.tick=Math.round(resetAt(m.flower)*HZ)-1;
+    m.step();
+    assert.equal(m.flower,null);
+    assert.equal(m.snapshot().flowerRetry,2);
+    if (action==='leave') { m.leave(0); m.join(); }
+    if (action==='expire') m.tick+=IDLE_SECONDS*HZ;
+    if (action==='scheme') { m.setStageScheme('flying-heads'); m.setStageScheme('practice'); }
+    Object.assign(m.seats[0].player,atStone);
+    assert.ok(m.pressFlower(0));
+    assert.equal(m.flower.number,action==='resume' ? 2 : 1);
+  }
+});
+
+test('a spread sweeps each path, spares bystanders and only hits each borrower once', () => {
+  const m=room(), buddy=m.join(), onlooker=m.join();
+  Object.assign(m.seats[buddy].player,atStone,{x:.45});
+  assert.ok(m.pressFlower(buddy));
+  m.flower=plantFlower(0,16);
+  until(m,()=>m.flower.ball);
+  const ball=m.flower.ball;
+  const [main,side]=fireDirections(ball);
+  const spot=dir=>fireballAt(ball,ball.at+(-10.05-ball.z)/dir.z/ball.speed,dir);
+  const to=spot(side), center=spot(main);
+  assert.ok(Math.abs(to.x-center.x)>3);
+  Object.assign(m.seats[buddy].player,atStone,{x:to.x});
+  Object.assign(m.seats[onlooker].player,atStone,{z:-8});
+  until(m,()=>!m.flower.ball);
+  const after=100-flowerStats(m.flower).damage;
+  assert.equal(m.seats[0].player.health,after);
+  assert.equal(m.seats[buddy].player.health,after);
+  assert.equal(m.seats[onlooker].player.health,100);
+  assert.equal(m.events.filter(e=>e.type==='flowerpop').length,3);
+});
+
+test('each living sculpture tracks with its own eye strokes and blinks', async () => {
+  const {flowerModel}=await import('../flower-cast.mjs');
+  for (let number=1;number<=FLOWER_COUNT;number++) {
+    const f=plantFlower(0,number), face=flowerModel(number).parts[3];
+    const eye=(side,x,t)=>{
+      // Hold the neck still between gaze samples to isolate the eye motion.
+      const gaze={x,y:5,z:-4,yaw:0,pitch:0};
+      const {mesh}=flowerRig(flowerPose({...f,gaze},t),t).part(3);
+      const pupil='pupil'+side;
+      const ink=face.runs.some(r=>r.name===pupil) ? pupil : 'eye'+side;
+      const first=face.runs.findIndex(r=>r.name===ink), last=face.runs.findLastIndex(r=>r.name===ink);
+      const v=mesh.subarray(face.ends[first-1],face.ends[last]);
+      const xs=v.filter((_,i)=>i%6===0), ys=v.filter((_,i)=>i%6===1);
+      return {x:(Math.min(...xs)+Math.max(...xs))*.5,height:Math.max(...ys)-Math.min(...ys)};
+    };
+    for (const side of ['L','R']) {
+      const left=eye(side,-3,1.5), right=eye(side,3,1.5), shut=eye(side,3,1.7);
+      assert.ok(right.x>left.x+.01,'FF '+number+' gaze '+side);
+      assert.ok(shut.height<right.height*.35,'FF '+number+' blink '+side);
+    }
+  }
 });

@@ -1,6 +1,6 @@
 import { model, tint } from './paint.mjs';
 import { FLOWER_BUTTON } from './bank-stone.mjs';
-import { flowerRelief } from './flower-rig.mjs';
+import { sculpture } from './flower-cast.mjs';
 import { resetAt } from './freaky-flower.mjs';
 
 export function band(quad, a, b, ink) {
@@ -52,16 +52,14 @@ const south = stonePlug(FLOWER_BUTTON,0xf79ac6);
 export const flowerSocket = south.socket;
 
 export function flowerStone(texture) {
-  // Compress the same painted triangles into a shallow relief. Preserve
-  // their front-to-back order, especially the eyes, teeth and motion marks.
+  // FF 0 is the title sign. Flatten the original lettering onto the button.
   const relief = south.plug(texture, ({tri,face}) => {
-    flowerRelief(mesh => {
-      const point = i => face(.16*mesh[i]+.11,.16*mesh[i+1]-.64,.82+(8-mesh[i+2])*.013);
-      for (let i=0;i<mesh.length;i+=18) {
-        const rgb = k => Math.round(mesh[i+k]*255);
-        tri(point(i),point(i+6),point(i+12),rgb(3)<<16 | rgb(4)<<8 | rgb(5));
-      }
-    });
+    for (const {color,points,indices} of sculpture(0).sign) {
+      const ink=color.reduce((a,c)=>(a<<8)|Math.round(c*255),0);
+      const v=points.map(([x,y,z])=>face(-1.84*x+.05,1.84*y+.025,.86+z*.12));
+      for (let i=0;i<indices.length;i+=3)
+        tri(v[indices[i]],v[indices[i+1]],v[indices[i+2]],ink);
+    }
   });
   return (draw,flower,time) => {
     const t = flower ? Math.max(0, Math.min(1,(time-flower.startedAt)*6,(resetAt(flower)-time)*4)) : 0;

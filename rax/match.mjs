@@ -47,8 +47,8 @@ import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
 import { RACK_RETURN_SECONDS, chalkFor, houseSmg, waveSprays } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
-import { FIRE_DAMAGE, FIRE_RADIUS, FIRE_SPEED, FLOWER_GUN, FLOWER_KIND, fireballAt, flowerFoot, flowerFrame, flowerSize,
-  flowerStage, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, plantFlower, resetAt, strikeFlower, trackFlower } from './freaky-flower.mjs';
+import { FIRE_RADIUS, FLOWER_GUN, FLOWER_KIND, IDLE_SECONDS, fireballAt, fireDirections, flowerFoot, flowerFrame, flowerSize,
+  flowerStage, flowerStats, flowerTargets, flowerWalls, inFlowerFoot, isFlowerGun, nextFlower, plantFlower, resetAt, strikeFlower, trackFlower } from './freaky-flower.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
 import { EMOTES, EMOTE_MOST } from './emotes.mjs';
@@ -982,7 +982,8 @@ export class Match {
     const s = this.seats[seat], p = s?.player;
     if (!this.slab?.ship || this.stageScheme !== 'practice' || !atFlower(p) ||
         this.held(seat) || s.grab || (this.flower && flowerStage(this.flower) === 'down')) return false;
-    this.flower ??= plantFlower(this.tick/HZ);
+    this.flower ??= plantFlower(this.tick/HZ,this.flowerRetry?.until>this.tick ? this.flowerRetry.number : 1);
+    this.flowerRetry = null;
     const id = FLOWER_GUN + seat;
     if (!this.items.has(id)) {
       const gun = houseSmg({id, x:p.x, z:p.z});
@@ -1002,15 +1003,16 @@ export class Match {
     // Keep its model until the run ends, but never leave a pickup on the court.
     Object.assign(it,{holder:-1,awayUntil:Number.MAX_SAFE_INTEGER,y:-50});
   }
-  clearFlower() {
+  clearFlower(retry=null) {
+    // A wipe or a returned loan between fights leaves a short checkpoint.
+    // An empty room, a scheme change and the last victory clear it.
+    this.flowerRetry = retry ? {number:retry,until:this.tick+IDLE_SECONDS*HZ} : null;
     if (!this.flower) return;
     this.flower = this.flowerPose = null;
     this.bullets = this.bullets.filter(b => !isFlowerGun(b.weaponId));
     if (this.flowerGuns?.length) this.setFlowerGuns([]);
   }
-  stepFlower() {
-    if (flowerStage(this.flower) === 'down') return;
-    const now = this.tick/HZ;
+  flowerPlayers() {
     // Only the stone's borrowers participate. A skater can pass through
     // either line of fire without stopping a shot or taking damage.
     const players = [];
@@ -1019,7 +1021,11 @@ export class Match {
       if (p?.alive && !p.skyEntry && !p.seaTicks && !p.frozen &&
           this.items.get(FLOWER_GUN+seat)?.holder === seat) players.push(p);
     });
-    const last = this.flower;
+    return players;
+  }
+  stepFlower() {
+    if (flowerStage(this.flower) === 'down') return;
+    const now = this.tick/HZ, players=this.flowerPlayers(), last=this.flower;
     this.flower = trackFlower(last,players,now,DT);
     const {charge,ball} = this.flower;
     if (charge && charge !== last.charge) this.emit('flowercharge', {seat:charge.seat});
@@ -1028,28 +1034,35 @@ export class Match {
       this.emit('flowerspit', {seat:ball.seat,at:fireballAt(ball,now)});
       return;
     }
-    const from = fireballAt(ball,now-DT), dir = ball.dir, step = FIRE_SPEED*DT;
-    const surface = surfaceHit(from,dir,step,this.objects,now,this.half,this.open,this.slab,this.roundSolids(from));
-    let distance = surface?.t ?? Infinity, victim;
-    for (const p of players) {
-      const box = bodyBox(p);
-      for (const axis of ['x','y','z']) {
-        box[axis+'Min'] -= FIRE_RADIUS;
-        box[axis+'Max'] += FIRE_RADIUS;
+    // Sweep each seed separately. A close-range fan can hit each player
+    // once, even where all three paths still overlap at the mouth.
+    const live=[], struck=[...(ball.struck || [])];
+    for (const dir of fireDirections(ball)) {
+      const from=fireballAt(ball,now-DT,dir), step=ball.speed*DT;
+      const surface=surfaceHit(from,dir,step,this.objects,now,this.half,this.open,this.slab,this.roundSolids(from));
+      let distance=surface?.t ?? Infinity, victim;
+      for (const p of players) {
+        if (struck.includes(p.seat)) continue;
+        const box=bodyBox(p);
+        for (const axis of ['x','y','z']) {
+          box[axis+'Min'] -= FIRE_RADIUS;
+          box[axis+'Max'] += FIRE_RADIUS;
+        }
+        const d=rayBox(from,dir,box,step);
+        if (d<distance) { distance=d; victim=p; }
       }
-      const d = rayBox(from,dir,box,step);
-      if (d < distance) { distance=d; victim=p; }
+      if (!Number.isFinite(distance) && now-ball.at<2.35) { live.push(dir); continue; }
+      this.emit('flowerpop',{at:along(from,dir,Math.min(distance,step))});
+      if (!victim) continue;
+      struck.push(victim.seat);
+      this.hit(victim,-1,flowerStats(this.flower).damage,dir,3.5,FLOWER_KIND);
+      if (!victim.alive) this.returnFlowerGun(this.items.get(FLOWER_GUN+victim.seat));
     }
-    if (!Number.isFinite(distance) && now-ball.at < 2.35) return;
-    this.flower = {...this.flower};
-    delete this.flower.ball;
-    this.emit('flowerpop', {at:along(from,dir,Math.min(distance,step))});
-    if (!victim) return;
-    this.hit(victim,-1,FIRE_DAMAGE,dir,3.5,FLOWER_KIND);
-    if (!victim.alive) {
-      this.returnFlowerGun(this.items.get(FLOWER_GUN+victim.seat));
-      if (players.length === 1) this.clearFlower();
-    }
+    if (!players.some(p=>p.alive)) { this.clearFlower(this.flower.number); return; }
+    if (live.length===1+(ball.flanks?.length || 0)) return;
+    this.flower={...this.flower};
+    if (!live.length) delete this.flower.ball;
+    else this.flower.ball={...ball,dir:live[0],flanks:live.slice(1),struck};
   }
   pressObby(seat) {
     if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
@@ -1238,7 +1251,9 @@ export class Match {
     if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
     const h = muzzleAt(p, it.muzzle, c.sight); // (out of the barrel's end, where the model shows its hole)
     // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
-    const g = (c.lock && this.lockAim(c.lock, p, f, h, it.rail ? Infinity : ROUND_SPEED)) || sightDirection(c.sight, h) || this.aimFrom(p, f, h);
+    const locked = c.lock && this.lockAim(c.lock,p,f,h,it.rail ? Infinity : ROUND_SPEED);
+    const g = locked || sightDirection(c.sight,h) || this.aimFrom(p,f,h);
+    const follow = locked && isFlowerGun(it.id) && this.flower?.number && c.lock.startsWith('flower:');
     // 🚀 A rox sends a rocket out of its mouth, the way the aim goes: it flies straight, bursts on what it meets (stepRockets, explode) and throws every body near, its own shooter too.
     if (it.rocket) {
       this.rockets.push({ ...h, dir: g, owner: p.seat, born: this.tick, id: ++this.eventId, rox: true, weaponId: it.id });
@@ -1264,7 +1279,7 @@ export class Match {
         d = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
       }
       this.bullets.push({ ...h, vx: d.x * ROUND_SPEED, vy: d.y * ROUND_SPEED, vz: d.z * ROUND_SPEED, owner: p.seat, born: this.tick,
-        safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally, weaponId:it.id });
+        safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally, weaponId:it.id, ...(follow && {follow:c.lock}) });
     }
     while (this.bullets.length > 36) this.bullets.shift();
     this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
@@ -1540,7 +1555,13 @@ export class Match {
     const down = flowerStage(next) === 'down';
     this.emit(down ? 'bossdown' : 'bossstage', {kind:FLOWER_KIND, part:index, attacker:b.owner, at});
     if (!down) return;
-    this.setFlowerGuns([]);
+    if (nextFlower(next)) {
+      // Surviving borrowers carry their loan through the short intermission.
+      for (const p of this.flowerPlayers()) p.health=Math.min(100,p.health+flowerStats(next).damage);
+    } else {
+      this.flower={...next,clearedBy:this.flowerPlayers().map(p=>p.seat)};
+      this.setFlowerGuns([]);
+    }
     this.streak(b);
     const seat = this.seats[b.owner];
     if (seat) seat.kills = (seat.kills || 0) + 1;
@@ -2027,7 +2048,16 @@ export class Match {
       b.dead = true;
       return;
     }
-    const dir = {x:b.vx/ROUND_SPEED, y:b.vy/ROUND_SPEED, z:b.vz/ROUND_SPEED};
+    // A locked loan round follows its moving triangle until it breaks.
+    // The shot still has to reach paint, and cannot turn back after a miss.
+    let dir={x:b.vx/ROUND_SPEED, y:b.vy/ROUND_SPEED, z:b.vz/ROUND_SPEED};
+    if (b.follow) {
+      const aim=sightDirection(this.flowerTarget(b.follow),b);
+      if (aim && aim.x*dir.x+aim.y*dir.y+aim.z*dir.z>.85) {
+        dir=aim;
+        b.vx=aim.x*ROUND_SPEED; b.vy=aim.y*ROUND_SPEED; b.vz=aim.z*ROUND_SPEED;
+      } else delete b.follow;
+    }
     let at = ROUND_SPEED*DT, part = null;
     for (const p of this.flowerParts()) {
       const d = actorRay(b,dir,p,at);
@@ -2359,8 +2389,11 @@ export class Match {
     this.tick++;
     if (this.obby && this.tick >= this.obby.until) this.obby = null;
     if (this.flower) {
-      if (this.tick >= Math.round(resetAt(this.flower)*HZ)) this.clearFlower();
-      else if (!this.flower.rooted && flowerSize(this.flower,this.tick/HZ) === 1 &&
+      if (this.tick >= Math.round(resetAt(this.flower)*HZ)) {
+        const next=flowerStage(this.flower)==='down' && nextFlower(this.flower);
+        if (next && this.flowerPlayers().length) this.flower=plantFlower(this.tick/HZ,next);
+        else this.clearFlower(next);
+      } else if (!this.flower.rooted && flowerSize(this.flower,this.tick/HZ) === 1 &&
           !this.seats.some(s => s?.player.alive && inFlowerFoot(bodyBox(s.player))))
         this.flower = {...this.flower,rooted:true};
     }
@@ -3408,6 +3441,7 @@ export class Match {
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
       ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),
+      ...(this.flowerRetry?.until>this.tick && {flowerRetry:this.flowerRetry.number}),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,

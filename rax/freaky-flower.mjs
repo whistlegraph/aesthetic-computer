@@ -1,15 +1,34 @@
-// ff 80 • Low Poly. The simulation and the view pose the same painted ribbons.
+// FF 0 is the sign on the stone. The simulation and the view always pose
+// the same painted strokes for each of the sixteen living sculptures.
+import { FLOWER_COUNT } from './flower-cast.mjs';
+export { FLOWER_COUNT, flowerTitle } from './flower-cast.mjs';
 import { WINDUP, flowerPose, flowerRig, parts as names } from './flower-rig.mjs';
 
+// Retain the original event and loan identifiers for recordings.
 export const FLOWER_KIND = 'ff80';
 export const FLOWER_GUN = 'house-ff80-smg-';
 export const RESET_SECONDS = 12, IDLE_SECONDS = 60;
 export const isFlowerGun = id => !!id?.startsWith(FLOWER_GUN);
-// Three good bursts for the petals. The stone keeps the magazine topped up.
-export const FLOWER_HP = [12, 12, 12, 18, 6];
 const FACE = 3, STEM = 4, FALL_SECONDS = 3.5;
+export const FIRE_SPEED = 13, FIRE_RADIUS = .35, FIRE_DAMAGE = 36;
+export const FLOWER_HP = [12, 12, 12, 18, 6]; // unnumbered FF 80 tapes
 
-export const plantFlower = startedAt => ({startedAt, hp:[...FLOWER_HP], hit:names.map(() => null)});
+// The first few fights teach the dodge. Add an alternating flank on FF 5,
+// both flanks on FF 9, then narrow the gaps as the volleys speed up.
+const rounds=Array.from({length:FLOWER_COUNT+1},(_,n)=>{
+  if (!n) return {hp:FLOWER_HP,speed:FIRE_SPEED,damage:FIRE_DAMAGE,windup:WINDUP,wait:1.15,first:1.1};
+  const k=n-1, petal=4+Math.ceil(k/2);
+  return {
+    hp:[petal,petal,petal,8+k,3+Math.floor(k/3)],
+    speed:10.5+.6*k, damage:24+2*k, windup:1.05-.032*k,
+    wait:1.38-.058*k, first:1.25-.022*k,
+  };
+});
+export const flowerStats = f => rounds[f.number || 0];
+export const nextFlower = f => f.number && f.number<FLOWER_COUNT ? f.number+1 : null;
+export const plantFlower = (startedAt,number=1) => ({
+  startedAt,number,hp:[...rounds[number].hp],hit:names.map(() => null),
+});
 export function flowerSize(f, time) {
   const t = Math.max(0, Math.min(1, (time - f.startedAt - .14) / .68));
   return t*t*(3-2*t);
@@ -18,7 +37,7 @@ export function flowerStage({hp}) {
   if (hp[0] || hp[1] || hp[2]) return 'petals';
   return hp[FACE] ? 'face' : hp[STEM] ? 'stem' : 'down';
 }
-export const resetAt = f => flowerStage(f) === 'down' ? f.hit[STEM] + RESET_SECONDS :
+export const resetAt = f => flowerStage(f) === 'down' ? f.hit[STEM] + (nextFlower(f) ? FALL_SECONDS : RESET_SECONDS) :
   Math.max(f.startedAt,...f.hit) + IDLE_SECONDS;
 export function strikeFlower(f, part, seconds) {
   if (!f.hp[part] || flowerStage(f) !== (part < FACE ? 'petals' : names[part])) return f;
@@ -43,11 +62,30 @@ export function flowerFrame(f,time) {
   return frame;
 }
 
-export const FIRE_SPEED = 13, FIRE_RADIUS = .35, FIRE_DAMAGE = 36;
-export const fireballAt = (ball,time) => {
-  const d = Math.max(0,time-ball.at)*FIRE_SPEED;
-  return {x:ball.x+d*ball.dir.x, y:ball.y+d*ball.dir.y, z:ball.z+d*ball.dir.z};
+export function fireDirections(ball) {
+  return ball.flanks ? [ball.dir,...ball.flanks] : [ball.dir];
+}
+export const fireballAt = (ball,time,dir=ball.dir) => {
+  const d = Math.max(0,time-ball.at)*(ball.speed ?? FIRE_SPEED);
+  return {x:ball.x+d*dir.x, y:ball.y+d*dir.y, z:ball.z+d*dir.z};
 };
+
+export function flowerVolley(f,aim,mouth,time) {
+  const x=aim.x-mouth.x, y=aim.y-mouth.y, z=aim.z-mouth.z;
+  const horizontal=Math.hypot(x,z)||1;
+  const direction=offset=>{
+    const dx=x-z*offset/horizontal, dz=z+x*offset/horizontal;
+    const d=Math.hypot(dx,y,dz)||1;
+    return {x:dx/d,y:y/d,z:dz/d};
+  };
+  const ball={...mouth,at:time,seat:aim.seat,dir:direction(0),speed:flowerStats(f).speed};
+  if (f.number>=5) {
+    const gap=4.65-.09*Math.max(0,f.number-9);
+    ball.flanks=f.number>=9 ? [direction(-gap),direction(gap)] :
+      [direction(f.volley%2 ? -gap : gap)];
+  }
+  return ball;
+}
 
 // The eyes lead. Bend the stem behind them and take turns in seat order.
 // Commit to a spot at the start of the inhale. Movement after that can dodge.
@@ -73,26 +111,25 @@ export function trackFlower(f,players,time,dt) {
   const nod = Math.max(-1.15, Math.atan2(aim.y-5.95,Math.max(.1,reach+pull-3.6)));
   const gaze = {seat:p.seat, x:p.x,y:p.y,z:p.z, tuck:tuck+dt*8*(pull-tuck),
     yaw:yaw+dt*Math.max(-3,Math.min(3,turn*6)), pitch:pitch+dt*6*(nod-pitch)};
-  const next = {...f,gaze};
+  const next = {...f,gaze}, stats=flowerStats(f);
   if (f.charge && aim !== f.charge) delete next.charge;
   if (next.charge) {
-    if (time+1e-6 < aim.at+WINDUP || f.ball) return next;
+    if (time+1e-6 < aim.at+(aim.windup ?? WINDUP) || f.ball) return next;
     const mouth = flowerRig(flowerPose(next,time),time).mouth;
-    const dx=aim.x-mouth.x, dy=aim.y-mouth.y, dz=aim.z-mouth.z;
-    const d=Math.hypot(dx,dy,dz) || 1;
-    next.ball = {...mouth,at:time,seat:p.seat,dir:{x:dx/d,y:dy/d,z:dz/d}};
+    next.ball = flowerVolley(f,aim,mouth,time);
+    next.volley = (f.volley||0)+1;
     next.spit = time;
     next.last = p.seat;
     delete next.charge;
   } else {
-    const ready = f.spit == null ? f.startedAt+1.1 : f.spit+(flowerStage(f)==='face' ? .86 : 1.15);
-    if (time+1e-6 >= ready && Math.abs(turn)<.32 && reach<26)
-      next.charge = {at:time,seat:p.seat,x:p.x,y:p.y-.62,z:p.z};
+    const ready = f.spit == null ? f.startedAt+stats.first : f.spit+stats.wait*(flowerStage(f)==='face' ? .75 : 1);
+    if (!f.ball && time+1e-6 >= ready && Math.abs(turn)<.32 && reach<26)
+      next.charge = {at:time,windup:stats.windup,seat:p.seat,x:p.x,y:p.y-.62,z:p.z};
   }
   return next;
 }
 
-function target(part, index, exposed) {
+function target(part, index, exposed, max) {
   const v = part.mesh, mesh = new Float32Array(v.length/2);
   const box = {xMin:Infinity, yMin:Infinity, zMin:Infinity, xMax:-Infinity, yMax:-Infinity, zMax:-Infinity};
   for (let k=0,j=0; k<v.length; k+=6,j+=3) {
@@ -106,17 +143,17 @@ function target(part, index, exposed) {
   const [x,y,z] = part.anchor;
   const name = names[index];
   return {id:'flower:'+name, name:index<FACE ? name+' petal' : name,
-    flowerPart:index, exposed, max:FLOWER_HP[index], material:'glass',
+    flowerPart:index, exposed, max, material:'glass',
     x, y, z, box, collider:{box,mesh}};
 }
 
 export function flowerTargets(f, time) {
   // Keep the opening gesture free of hits until the sculpture is in place.
-  if (flowerSize(f,time) < 1) return [];
+  if (flowerSize(f,time) < 1 || !f.hp[STEM]) return [];
   const stage = flowerStage(f), targets = [];
   const rig = flowerRig(flowerPose(f,time),time);
   names.forEach((name,i) => {
-    if (f.hp[i]) targets.push(target(rig.part(i), i, stage === (i < FACE ? 'petals' : name)));
+    if (f.hp[i]) targets.push(target(rig.part(i), i, stage === (i < FACE ? 'petals' : name), flowerStats(f).hp[i]));
   });
   return targets;
 }
@@ -159,7 +196,7 @@ function fragments(f,i) {
 function fall(draw, f, i, age) {
   const pieces=fragments(f,i);
   for (const [j,piece] of pieces.entries()) {
-    const t = age - (i===STEM ? (pieces.length-j)*.012 : 0);
+    const t = age - (i===STEM ? (pieces.length-j)*Math.min(.012,.48/pieces.length) : 0);
     const u = Math.max(0,t), k = i*13+j*7;
     const {x,y} = piece;
     const vx = i===0 ? 2 : i===2 ? -2 : 1.7*Math.sin(k+1);

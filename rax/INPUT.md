@@ -85,7 +85,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
-| Wake or join FF 80 at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
+| Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
 | Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
 | Return to Prompt | Hold Start | Escape | Tap upper left | Tap upper left |
@@ -173,11 +173,13 @@ Land on another player to bop them. Each bop bounces you high enough to chain an
 The board shows the chain beside your bops. Goals come first and bops break ties.
 Both totals carry across serves until you leave. Return to the stone to check the standings and serve again.
 
-Approach the pink flower stone on the south wall empty-handed. Press it to face the flower and borrow a gun.
-Fire at the three petals, the face, then the stem. Tab tracks exposed parts.
-When you hear the rising note or see the mouth glow, step sideways to dodge the fireball.
-Breaking the face stops new shots. Press X to return the gun early.
-Anyone can press the same stone to help. The stone resets 12 seconds after the stem breaks.
+Approach the pink Freaky Flowers sign on the south wall empty-handed.
+Press the stone to face First Freak and borrow a gun. Hold fire and press Tab to
+track the three outer parts, the face, then the stem. Friends can press the same stone to help.
+When the rising note sounds or the mouth glows, take a short step sideways.
+Later flowers send fireballs down both sides. Slip between them. Breaking the face stops new shots.
+Keep the gun to advance through all 16 flowers. Press X to return it early.
+If everyone falls, press the stone within a minute to retry that flower.
 With the accessible controls, walk to **flower stone**, then choose **Use**.
 Choose **Step left** or **Step right** when you hear the warning.
 

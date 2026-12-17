@@ -78,7 +78,7 @@ import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
 import { flowerSocket, flowerStone } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
-import { FLOWER_HP, FLOWER_KIND, drawFlower, flowerStage, isFlowerGun, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
+import { FLOWER_COUNT, FLOWER_KIND, drawFlower, flowerStage, flowerStats, flowerTitle, isFlowerGun, nextFlower, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
@@ -9910,15 +9910,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const everyone = members.filter((m) => (m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner));
       // 📐 (As many as a quarter of the screen's height holds, ten at the most; the rest are a number.)
       const fits = Math.max(1, Math.min(10, Math.floor((H * 0.25) / (10 * hud.unit)) - 1)), others = everyone.slice(0, fits);
-      const flowerHud = flower && (isFlowerGun(holding?.id) || (flowerStage(flower) === 'down' && seat >= 0 && atFlower(me)));
+      const flowerHud = flower && (isFlowerGun(holding?.id) || (flowerStage(flower)==='down' &&
+        seat>=0 && (atFlower(me) || flower.clearedBy?.includes(seat))));
       if (roomHud && flowerHud && !bare && !fallingNow && !replaying && !prompt?.open) encounterPanels.push(place => {
         const stage = flowerStage(flower), left = flower.hp.slice(0,3).filter(Boolean).length;
         const seconds = Math.max(1,Math.ceil(resetAt(flower)-worldTime));
-        const label = stage === 'petals' ? 'break ' + left + (left === 1 ? ' petal' : ' petals') :
-          stage === 'face' ? 'break the face' : stage === 'stem' ? 'cut the stem' :
-          seconds > RESET_SECONDS-3 ? 'flower down' : 'stone in ' + seconds + 's';
-        const groups = stage === 'petals' ? [0,1,2] : stage === 'face' ? [3] : stage === 'stem' ? [4] : [];
-        const u = hud.unit, at = place('flower', (smallWidth(label)+4)*u, (groups.length ? 16 : 10)*u);
+        const won = stage==='down' && worldTime-flower.hit[4]<.85;
+        const next = stage==='down' && !won && nextFlower(flower), number = next || flower.number;
+        const prefix = number ? 'ff '+number+'/'+FLOWER_COUNT+'  ' : '';
+        const action = stage==='petals' ? 'break '+left+(left===1 ? ' petal' : ' petals') :
+          stage==='face' ? 'break the face' : stage==='stem' ? 'cut the stem' :
+          won && nextFlower(flower) ? 'flower down' :
+          seconds>RESET_SECONDS-3 ? (number ? 'all clear' : 'flower down') : 'stone in '+seconds+'s';
+        const groups = stage==='petals' ? [0,1,2] : stage==='face' ? [3] : stage==='stem' ? [4] : [];
+        const u = hud.unit, intro = number && (next || worldTime-flower.startedAt<1.3);
+        const title = intro && flowerTitle(number).toLowerCase();
+        const label = prefix+(intro && (smallWidth(prefix+title)+8)*u<W ? title : next ? 'in '+seconds+'s' : action);
+        const at = place('flower', (Math.max(48,smallWidth(label))+4)*u, (groups.length ? 16 : 10)*u);
         if (!at) return;
         const x = at.x+at.w/2-W/2, y = H/2-at.y-u;
         const ink = stage === 'petals' ? 0x64ffdf : stage === 'face' ? 0xff8fce : 0xffde6d;
@@ -9932,7 +9940,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const start = x + (groups.length === 1 ? 0 : (i-1)*17*u) - width/2;
             rect(start-u,y-14*u,.000002,width+2*u,5*u,INK);
             rect(start,y-13*u,.000001,width,3*u,0x454155);
-            if (flower.hp[i]) rect(start,y-13*u,0,width*flower.hp[i]/FLOWER_HP[i],3*u,aimed ? PAPER : ink);
+            if (flower.hp[i]) rect(start,y-13*u,0,width*flower.hp[i]/flowerStats(flower).hp[i],3*u,aimed ? PAPER : ink);
           }
         });
         meshPlate('flower', panel);

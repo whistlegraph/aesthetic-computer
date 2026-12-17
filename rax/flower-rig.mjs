@@ -1,5 +1,6 @@
-// ff 80 • skin the Wand ribbons once for both rendering and ray tests.
+// Skin the Wand strokes once for both rendering and ray tests.
 // Coordinates are in the bind pose. +X is screen left from the south stone.
+import { flowerModel } from './flower-cast.mjs';
 import { ff80 } from './ff80-mesh.mjs';
 
 export const parts = ['left', 'top', 'right', 'face', 'stem'];
@@ -73,14 +74,14 @@ export function flowerRelief(draw) {
 
 export function flowerPose(f,time) {
   const age=f.spit == null ? Infinity : Math.max(0,time-f.spit);
-  const heat=f.charge ? clamp((time-f.charge.at)/WINDUP) : clamp(1-age/.09);
+  const heat=f.charge ? clamp((time-f.charge.at)/(f.charge.windup ?? WINDUP)) : clamp(1-age/.09);
   const kick=age < .33 ? Math.sin(age*Math.PI/.33) : 0;
   const blink=(time-f.startedAt)%3.1;
   const wink=Math.max(0,1-Math.abs(blink-1.7)/.105);
   // A severed petal makes both eyes flinch.
   let flinch=0;
   for (let i=0;i<3;i++) if (!f.hp[i]) flinch=Math.max(flinch,1-Math.abs(time-f.hit[i]-.075)/.085);
-  return {gaze:f.gaze,heat,kick,blink:Math.max(wink,flinch)};
+  return {number:f.number,gaze:f.gaze,heat,kick,blink:Math.max(wink,flinch)};
 }
 
 // Slide the original dark stripe across each eye. The bordering whites
@@ -110,7 +111,10 @@ function expression(head,{gaze,heat,kick,blink}) {
   return [face[0], ...eye(face.slice(1,4),head,gaze,open), ...eye(face.slice(4,7),head,gaze,open), ...teeth];
 }
 
-export function flowerRig({gaze,heat,kick,blink},time) {
+export function flowerRig(pose,time) {
+  if (pose.number) return seriesRig(pose,time);
+  // Unnumbered recordings use the original Low Poly sculpture (FF 80).
+  const {gaze,heat,kick,blink}=pose;
   const pulse=Math.sin(time*2.7), sway=Math.sin(time*1.9);
   const stalk=bone(root,[.13,2,5.73],gaze?.yaw || 0,.018*pulse,.028*sway);
   // Gather the loop behind the foot when someone runs underneath.
@@ -135,5 +139,64 @@ export function flowerRig({gaze,heat,kick,blink},time) {
       marks:i===2 ? paint(marks,move).mesh : null};
   }
   const [x,y,z]=head.at([-.12,5.56,1.54]);
+  return {part,mouth:{x,y,z}};
+}
+
+// Blink the original lids, whites and pupils about the same center. When
+// there is no separate pupil, the whole ink mark follows the player.
+function lookAt(head,eye,gaze,open) {
+  const {mid,width,whole}=eye, pos=head.at(mid);
+  const to=gaze ? [gaze.x-pos[0],gaze.y-pos[1],gaze.z-pos[2]] : [0,0,0];
+  const look=axis=>Math.max(-1,Math.min(1,3.8*dot(to,axis)/Math.max(.5,-dot(to,head.Z))));
+  const dx=width*.36*look(head.X), dy=width*.26*look(head.Y);
+  const move=track=>([x,y,z])=>head.at([x+(track ? dx : 0),
+    mid[1]+(y-mid[1]+(track ? dy : 0))*open,z]);
+  return [move(whole),move(true)];
+}
+
+function seriesRig({number,gaze,heat,kick,blink},time) {
+  const model=flowerModel(number), {neck,mouth}=model;
+  const sway=Math.sin(time*1.85+number), breath=Math.sin(time*2.6);
+  const stalk=bone(root,[.13,0,5.73],gaze?.yaw||0,.015*breath,.023*sway);
+  const bend=bone(stalk,[.13,2.8,4.8],0,.035*(heat-kick),-.015*sway,gaze?.tuck);
+  const head=bone(bend,neck,0,(gaze?.pitch||0)+.08*heat-.13*kick,.037*Math.sin(time*2.1));
+  const gape=Math.max(heat,kick);
+  const open=.06+.94*(1-blink)*(1-.22*heat);
+  const jaw=bone(head,mouth,0,-.09*gape,.035*kick);
+  const [x,y,z]=head.at(mouth);
+  function part(i,flash=false) {
+    const {points,indices,runs,ends,aim}=model.parts[i];
+    let move, expression;
+    if (i===4) {
+      move=p=>{
+        const high=p[4] ? mix(bend.at(p),head.at(p),p[4]) : bend.at(p);
+        return p[3]===1 ? high : mix(p,high,p[3]);
+      };
+    } else if (i===3) {
+      const [l,r]=model.eyes.map(e=>lookAt(head,e,gaze,open));
+      expression={face:head.at,eyeL:l[0],eyeR:r[0],pupilL:l[1],pupilR:r[1],
+        jaw:([x,y,z])=>jaw.at([x,y+(y-mouth[1])*.21*gape-.046*gape,z])};
+    } else {
+      const side=1-i, wave=Math.sin(time*(2.6+.37*i)+i);
+      const petal=bone(head,neck,.045*side*wave,side ? 0 : .065*wave,
+        .048*wave+side*(.065*heat-.1*kick));
+      move=petal.at;
+    }
+    const posed=[], mesh=new Float32Array(indices.length*6);
+    let j=0,k=0;
+    for (const {name,color,until,end} of runs) {
+      const apply=move||expression[name];
+      while (posed.length<until) posed.push(apply(points[posed.length]));
+      const rgb=flash ? color.map(c=>.7+.3*c) : color;
+      while (j<end) {
+        const p=posed[indices[j++]];
+        mesh[k++]=p[0]; mesh[k++]=p[1]; mesh[k++]=p[2];
+        mesh[k++]=rgb[0]; mesh[k++]=rgb[1]; mesh[k++]=rgb[2];
+      }
+    }
+    const a=aim*6;
+    const anchor=[0,1,2].map(k=>(mesh[a+k]+mesh[a+k+6]+mesh[a+k+12])/3);
+    return {mesh,ends,anchor};
+  }
   return {part,mouth:{x,y,z}};
 }

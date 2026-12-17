@@ -342,6 +342,7 @@ export function obbyHint(input) {
 
 export function flowerHint(input, action) {
   const use = input === 'pad' ? '[RT]' : input === 'keys' ? 'Click or {F}' : 'Tap';
+  if (typeof action === 'number') return use + ' to retry ff ' + action;
   return use + (action === 'join' ? ' to join fight' : ' to wake flower');
 }
 
@@ -360,7 +361,8 @@ export function guestViewHint(source) {
 function controlAction(key, c) {
   if (key === 'R3') key = 'A';
   if (c.disabled) return null;
-  if ((c.soccer || c.obby || c.flower) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT')) return c.flower || (c.obby ? 'raise' : 'serve');
+  if ((c.soccer || c.obby || c.flower) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT'))
+    return typeof c.flower === 'number' ? 'retry' : c.flower || (c.obby ? 'raise' : 'serve');
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';
