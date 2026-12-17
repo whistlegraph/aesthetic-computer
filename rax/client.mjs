@@ -3615,7 +3615,7 @@ function connect(adopt = null) {
     if (state.bodies) {
       if (socket !== ws || socket.readyState !== WebSocket.OPEN || state.epoch !== movementEpoch || state.room !== room || held || passage) return false;
       const at = performance.now(), sim = simulationTime(at);
-      for (const [s, step] of bodyTracks.datagram(state.tick, state.bodies, seat)) bodies.hear(s, step, sim);
+      for (const [s, step] of bodyTracks.datagram(state.tick, state.bodies, seat)) bodies.hear(s, step, sim, bodyTracks.track(s).at(-1).players[s]);
       wire.datagram('bodies', state.tick, at);
       return false;
     }

@@ -3,6 +3,7 @@ import { clamp, HZ, INTERP_TICKS } from './world.mjs';
 const axes = ['x', 'y', 'z'];
 // Waiting for another player and active play both advance the same local body.
 export const predictsMovement = phase => phase === 'waiting' || phase === 'playing';
+const PROJECTION_SPEED = 12; // m/s, matching the horizontal cap in net.mjs interpolate
 export const AHEAD_TICKS = 12; // a fifth of a second of a walk carried on past the newest snapshot
 
 // Presentation alone runs between simulation ticks. Never feed these positions
@@ -81,6 +82,7 @@ export class SnapshotClock {
     this.tick = this.latest = this.at = this.sampledAt = undefined;
     this.late = 0;
     this.ahead = 0;
+    this.vx = this.vz = this.life = undefined;
   }
 
   // How far behind the newest word the picture plays, in ticks: the usual
@@ -91,11 +93,29 @@ export class SnapshotClock {
     return INTERP_TICKS + Math.min(30, this.late || 0);
   }
 
-  receive(tick, now) {
+  receive(tick, now, pose) {
     if (this.latest !== undefined && tick <= this.latest) return;
-    // What was guessed while the wire was quiet has been lived: playback goes
-    // on from there, not back over ticks the picture has already shown.
-    if (this.ahead) { this.tick = Math.min(tick, this.tick + this.ahead); this.ahead = 0; }
+    // A turn or a stop invalidates the old direction. Do not project that
+    // walk again in the new direction when only a few steps arrive.
+    let scale = 1;
+    if (this.own && pose) {
+      if (this.ahead) {
+        const change = Math.hypot(pose.vx - this.vx, pose.vz - this.vz);
+        const speed = Math.hypot(this.vx, this.vz);
+        if (pose.life !== this.life || !pose.alive || !(change < speed / 2)) this.ahead = 0;
+        else if (speed > PROJECTION_SPEED) scale = PROJECTION_SPEED / speed;
+      }
+      this.vx = pose.vx; this.vz = pose.vz; this.life = pose.life;
+    }
+    // Credit only the steps confirmed so far. A partial batch can end
+    // behind the position already shown on a walking body's clock.
+    if (this.ahead) {
+      // Fast riders were projected at the sprint cap. Spend the distance
+      // actually drawn, then convert any remainder back to projection time.
+      const shown = this.tick + this.ahead * scale;
+      this.tick = Math.min(tick, shown);
+      this.ahead = this.own ? Math.min(AHEAD_TICKS, (shown - this.tick) / scale) : 0;
+    }
     if (this.latest !== undefined && now - this.at < 2000)
       this.late = Math.max((this.late || 0) * 0.995, ((now - this.at) * HZ) / 1000 - (this.own ? 1 : tick - this.latest));
     this.latest = tick;
@@ -118,6 +138,13 @@ export class SnapshotClock {
       this.tick = Math.max(this.tick, target);
     } else {
       const rate = 1 + clamp((target - this.tick) * 0.1, -0.1, 0.1);
+      if (this.own) {
+        // Spend the frame once, even when it spans the last known step.
+        const shown = this.tick + (this.ahead || 0) + elapsed * HZ * rate;
+        this.tick = Math.min(this.latest, shown);
+        this.ahead = Math.min(AHEAD_TICKS, shown - this.tick);
+        return this.tick;
+      }
       this.tick = Math.min(this.latest, this.tick + elapsed * HZ * rate);
     }
     // 🕰️ Out of snapshots: how far past the newest the picture has run, for
@@ -142,7 +169,15 @@ export class RemoteEase {
     s.ex *= decay; s.ez *= decay;
     if (s.guessed && !guessed) {
       const ex = s.x - p.x, ez = s.z - p.z;
-      if (Math.hypot(ex, ez) < 2) { s.ex = ex; s.ez = ez; } else s.ex = s.ez = 0;
+      const gap = Math.hypot(ex, ez);
+      if (gap > 0 && gap < 2 && p.alive !== false) {
+        // Allow one ordinary forward step on the recovery frame.
+        // Ease the remaining error without crossing a stop or a turn.
+        const forward = -(ex * (p.vx || 0) + ez * (p.vz || 0)) / gap;
+        const step = clamp(forward, 0, PROJECTION_SPEED) * clamp(seconds, 0, .05);
+        const keep = Math.max(0, 1 - step / gap);
+        s.ex = ex * keep; s.ez = ez * keep;
+      } else s.ex = s.ez = 0;
     }
     s.guessed = guessed;
     s.x = p.x + s.ex; s.z = p.z + s.ez;
@@ -229,16 +264,16 @@ export class SeatClocks {
     if (!Array.isArray(moves)) return void this.seats.clear(); // (a server that does not count them: the tick's clock is used)
     for (let seat = 0; seat < moves.length; seat++) {
       if (!players?.[seat]) { this.seats.delete(seat); continue; }
-      this.hear(seat, moves[seat], now);
+      this.hear(seat, moves[seat], now, players[seat]);
     }
   }
   // One body's step, from either lane (net.mjs BodyTracks). A new body in the
   // seat counts from nothing; a step or a second back is only the socket
   // bringing what a datagram already had.
-  hear(seat, step, now) {
+  hear(seat, step, now, pose) {
     let c = this.seats.get(seat);
     if (!c || (c.latest !== undefined && step < c.latest - HZ)) { c = new SnapshotClock(true); c.reset(); this.seats.set(seat, c); }
-    c.receive(step, now);
+    c.receive(step, now, pose);
   }
   // Where in its own steps this body is shown now, or null to use the tick's clock.
   sample(seat, now) {

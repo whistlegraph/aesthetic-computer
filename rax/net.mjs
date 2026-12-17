@@ -133,8 +133,15 @@ export function interpolate(history, tick, seat, ahead = 0, own = false, carry =
     const a = history[j];
     const p = a.players[seat], q = b.players[seat];
     const ticks = key(b) - key(a);
-    if (p && q && ticks > 0 && ticks <= 6 && p.life === q.life && q.alive && p.alive) {
-      let vx = (q.x - p.x) / ticks, vz = (q.z - p.z) / ticks;
+    if (p && q && p.life === q.life && q.alive && p.alive) {
+      // A late input batch can advance more than six steps. A long hold can
+      // fill the entire track with the same step. In both cases the last
+      // reported velocity is a better tangent than a stale position pair.
+      const measured = ticks > 0 && ticks <= 6;
+      if (!measured && !(own && (ticks > 6 || (ticks === 0 && history.length >= TRACK)) &&
+          Number.isFinite(q.vx) && Number.isFinite(q.vz))) return q;
+      let vx = measured ? (q.x - p.x) / ticks : q.vx / HZ;
+      let vz = measured ? (q.z - p.z) / ticks : q.vz / HZ;
       const speed = Math.hypot(vx, vz);
       if (speed > GUESS_SPEED) { vx *= GUESS_SPEED / speed; vz *= GUESS_SPEED / speed; }
       return { ...q, x: q.x + vx * ahead, z: q.z + vz * ahead };
