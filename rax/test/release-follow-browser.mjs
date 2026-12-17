@@ -33,6 +33,12 @@ try {
       return name === 'webgl2' ? null : get.call(this, name, ...args);
     };
     window.sung = [];
+    window.notes = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (data, ...rest) {
+      if (data?.pcm && data.key === String(data.id)) window.notes.push([data.midi, data.milliseconds]);
+      return post.call(this, data, ...rest);
+    };
     // Other 24 kHz sounds (including title audio) can play at the same time.
     const clips = new WeakSet();
     const decode = OfflineAudioContext.prototype.decodeAudioData;
@@ -74,7 +80,7 @@ try {
   await page.route('**/release-voice/*', route => {
     requests.push(scene);
     if (scene !== 'c') return route.fulfill({ status:503 });
-    return route.fulfill({ json:{ text:'Now the banks rise.', mp3, starts:[0,.25,.5,.75] } });
+    return route.fulfill({ json:{ text:'Now the banks rise.', mp3, starts:[0,.12,.5,.75] } });
   });
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
@@ -138,6 +144,8 @@ try {
   await page.waitForFunction(() => window.sung.length);
   await page.waitForTimeout(1300);
   assert.deepEqual(await page.evaluate(() => window.sung), [true]);
+  assert.deepEqual(await page.evaluate(() => window.notes.map(([pitch]) => pitch)), [55,59,62,55]);
+  assert.equal(await page.evaluate(() => window.notes[0][1]), 250);
   assert.deepEqual(requests, ['b','c']);
   assert.equal(loads,4,'one additional navigation for the combined release');
   assert.deepEqual(await spoken(), expected);

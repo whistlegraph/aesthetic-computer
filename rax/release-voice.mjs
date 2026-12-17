@@ -18,8 +18,10 @@ async function sing(pcm, starts, signal) {
         worker.onmessage = ({ data }) => resolve(data.samples);
         worker.onerror = event => { event.preventDefault(); reject(event); };
         signal.onabort = reject;
+        // singer_render_glyph accepts 250–4000 ms. For a quick syllable,
+        // fade the sustained harmony at the next onset, leaving speech intact.
         worker.postMessage({ id:i, key:String(i), pcm:pcm.slice(start, end), midi,
-          milliseconds:Math.round((end - start) * 1000 / rate) });
+          milliseconds:Math.max(250, Math.min(4000, Math.round((end - start) * 1000 / rate))) });
       });
       // The vocoder may skip a very soft or unvoiced word.
       if (!samples) continue;
