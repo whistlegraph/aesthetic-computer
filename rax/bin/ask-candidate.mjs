@@ -12,7 +12,8 @@ import { currentSetting, editSetting, settings } from '../ask-settings.mjs';
 const run = promisify(execFile);
 const hash = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
 const zero = '0'.repeat(40);
-const fail = reason => { throw Object.assign(new Error(reason),{reason}); };
+const fail = (reason,detail) => { throw Object.assign(new Error(reason),{reason,detail}); };
+const failedStage = new Map([[21,'regression'],[22,'suite'],[23,'browser']]);
 
 // Simple, explicit asks need no external inference. A provider may choose
 // another supported value but never gets a shell, checkout or Git access.
@@ -158,10 +159,12 @@ export async function candidateAdapter({
     // The peer comes only from operator configuration, never from chat.
     if (peer) {
       if (!/^[a-z0-9][a-z0-9.-]{0,128}$/i.test(peer)) fail('scope');
-      await command('/usr/bin/tailscale',['ping','--c=1','--timeout=5s','--until-direct=false',peer]);
+      await command('/usr/bin/tailscale',['ping','--c=1','--timeout=5s','--until-direct=false',peer])
+        .catch(() => fail('tests','peer'));
     }
     const count = check ? await check(rev) :
-      Number(await command('bash',['rax/bin/ask-check.sh',rev],{timeout:660000}));
+      Number(await command('bash',['rax/bin/ask-check.sh',rev],{timeout:660000})
+        .catch(error => fail('tests',failedStage.get(error.code))));
     if (!Number.isSafeInteger(count) || count < 1 || count >= 99999) fail('tests');
     if (await current() !== base) fail('stale');
     await git('update-ref',refs(id).tested,rev);

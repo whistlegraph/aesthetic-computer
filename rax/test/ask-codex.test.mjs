@@ -14,7 +14,7 @@ function fixture() {
   const value = {key:'radius',to:6};
   let connected = !['off','login','bad-url'].includes(mode);
   createInterface({input:process.stdin}).on('line',line => {
-    const {id,method,params:p} = JSON.parse(line);
+    const {id,method,params:p,result} = JSON.parse(line);
     const reply = result => send({id,result});
     switch (method) {
       case 'initialize':
@@ -32,7 +32,7 @@ function fixture() {
         assert.equal(p.config['features.shell_tool'],false);
         assert.equal(p.config['features.apps'],false);
         assert.equal(p.config.web_search,'disabled');
-        assert.deepEqual(p.dynamicTools,[]);
+        assert.deepEqual(p.dynamicTools.map(t=>t.name),mode === 'query' ? ['rax_read'] : []);
         return reply({model:mode === 'fallback' ? 'different' : p.model,modelProvider:p.modelProvider,
           thread:{id:'ask',ephemeral:p.ephemeral},approvalPolicy:p.approvalPolicy,
           sandbox:{type:'readOnly',networkAccess:mode === 'network'}});
@@ -51,6 +51,7 @@ function fixture() {
         assert.equal(p.outputSchema.additionalProperties,false);
         assert.deepEqual(p.outputSchema.properties.key.enum,['radius',null]);
         reply({turn:{id:'one'}});
+        if (mode === 'query') return send({id:9,method:'item/tool/call',params:{threadId:'ask',tool:'rax_read',arguments:{}}});
         if (mode === 'hang') return;
         if (mode === 'request') return send({id:9,method:'item/commandExecution/requestApproval',params:{}});
         if (mode === 'reroute') return notify('model/rerouted',{toModel:'other'});
@@ -59,6 +60,14 @@ function fixture() {
         notify('item/completed',{item:{type:'agentMessage',phase:'final_answer',text:JSON.stringify(answer)}});
         notify('item/completed',{threadId:'other',item:{type:'agentMessage',text:'ignore'}});
         return notify('turn/completed',{turn:{status:mode === 'failure' ? 'failed' : 'completed'}});
+      case undefined:
+        assert.equal(mode,'query');
+        assert.equal(id,9);
+        assert.equal(result.success,false);
+        assert.match(result.contentItems[0].text,/listed file/);
+        assert.doesNotMatch(JSON.stringify(result),/private/);
+        notify('item/completed',{item:{type:'agentMessage',text:JSON.stringify(value)}});
+        return notify('turn/completed',{turn:{status:'completed'}});
       default: assert.fail(method);
     }
   });
@@ -103,4 +112,15 @@ test('provider mistakes, failed turns, mismatched models and tool requests canno
 
 test('cancelling a stalled Codex reply closes the bridge',async () => {
   await assert.rejects(run('hang',AbortSignal.timeout(300)),{reason:'model'});
+});
+
+test('a bad source query gets safe feedback, but the lookup limit still ends the turn',async () => {
+  const read = code => codexTurn({
+    model:'gpt-6.3-astra',content:{task:'please extend the radio',options:[{key:'radius'}]},
+    signal:AbortSignal.timeout(5000),tools:[{name:'rax_read'}],
+    call:()=>{throw Object.assign(Error('private'),{code});},
+  },{command:process.execPath,args:['--input-type=commonjs','-e','('+fixture.toString()+')()','query']});
+  assert.deepEqual(JSON.parse((await read('RAX_BAD_QUERY')).text),{key:'radius',to:6});
+  await assert.rejects(read('RAX_SOURCE_LIMIT'),{detail:'source limit'});
+  await assert.rejects(read('unexpected'),{detail:'no answer'});
 });

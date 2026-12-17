@@ -82,8 +82,9 @@ test('a passing report deploys the exact candidate once and only a verified rele
   assert.equal(first.status,'done');
   assert.equal(first.note,'live '+rev.slice(0,10));
   assert.equal(worker.last('lane:job').id,second.id);
-  await report({id:second.id,phase:'failed',reason:'tests'});
+  await report({id:second.id,phase:'failed',reason:'tests',detail:'arbitrary output'});
   assert.equal(second.status,'failed');
+  assert.equal(second.run.detail,undefined);
   assert.equal(board().asks[0].reason,'tests');
 });
 
@@ -176,6 +177,34 @@ test('retry only stale tests, twice at most, never a release',async t => {
   assert.equal(s.worker.all('lane:job').length,4);
   assert.equal(s.worker.all('lane:deploy').length,1);
   assert.equal(s.queue.get(next).status,'failed');
+});
+
+test('a typed keeper retry reuses one ask and cannot replay a release',async t => {
+  const {keeper,guest,queue,lane,worker,ask,report} = await setup(t);
+  const {id} = await ask();
+  const line = 'aesel retry '+id.slice(0,6);
+  await report({id,phase:'failed',reason:'scope',detail:'review'});
+  assert.equal(lane.mission(guest,line),false);
+  assert.equal(lane.mission(keeper,line,{source:'voice'}),true);
+  assert.equal(queue.get(id).run.phase,'manual');
+  const retry = async () => {
+    assert.equal(lane.mission(keeper,line),true);
+    await lane.missions.runner.pending;
+    assert.equal(queue.list('all').length,1);
+  };
+  await retry();
+  assert.equal(worker.last('lane:job').id,id);
+  await report({id,phase:'testing',rev,base,files,change});
+  await report({id,phase:'failed',rev,reason:'tests',detail:'browser'});
+  await retry();
+  assert.equal(queue.get(id).run.phase,'working');
+  await report({id,phase:'testing',rev,base,files,change});
+  await report({id,phase:'tested',rev,checks});
+  await report({id,phase:'failed',rev,reason:'verify'});
+  await retry();
+  assert.equal(queue.get(id).run.reason,'verify');
+  assert.equal(worker.all('lane:job').length,3);
+  assert.equal(worker.all('lane:deploy').length,1);
 });
 
 test('a new manual ask is visible ahead of an older release',async t => {

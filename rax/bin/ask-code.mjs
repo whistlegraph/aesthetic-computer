@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { codeFiles, gameplay, regression } from '../ask-code.mjs';
 
-const reject = repair => { throw Object.assign(Error('Unsupported gameplay change'),{reason:'scope',repair}); };
+const reject = (repair,detail) => { throw Object.assign(Error('Unsupported gameplay change'),{reason:'scope',repair,detail}); };
 
 // Read blobs together from the fetched tree. No worktree, filters, or links.
 export function readGame(root,base) {
@@ -37,10 +37,10 @@ export async function proposeGame(coder,root,base,task,reference) {
     }
   };
   let edits;
-  try { edits = await coder({task,reference,sources,writable,validate}); }
+  try { edits = await coder({task,reference,sources,writable,validate,onDecline:detail=>reject(undefined,detail)}); }
   catch (error) {
     if (error?.reason === 'scope') throw error;
-    throw Object.assign(Error('Code proposal failed'),{reason:error?.reason === 'login' ? 'login' : 'model'});
+    throw Object.assign(Error('Code proposal failed'),{reason:error?.reason === 'login' ? 'login' : 'model',detail:error?.detail});
   }
   return applyEdits(edits,sources);
 }

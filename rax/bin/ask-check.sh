@@ -33,7 +33,7 @@ isolated=(sudo -n /usr/bin/systemd-run --wait --pipe --quiet --collect
   -p RestrictSUIDSGID=yes -p 'TemporaryFileSystem=/run:ro'
   -p 'InaccessiblePaths=-/opt/ac -/mnt -/srv -/media -/var/lib -/var/log -/etc/aesthetic-computer -/etc/ssh'
   -p "BindReadOnlyPaths=$dir:/work" -p WorkingDirectory=/work
-  -E HOME=/tmp -E RAX_CHROME_CHANNEL=chrome -- /usr/local/bin/node)
+  -E HOME=/tmp -E RAX_CHROME_CHANNEL=chrome -E RAX_ASK_SOFTWARE_GL=1 -- /usr/local/bin/node)
 tests=(rax/test/{bowl-walk,bowl-footing,skate-bowl,flagstones,radio-field,skateboard,oskie-panel,panel,dock,pool-panel}.test.mjs
        rax/test/{bowl-chalk,chalk-trail,monowheel,water-motion,skate-coast}.test.mjs)
 # A code ask adds exactly one new test. Run it separately so skipped tests
@@ -42,13 +42,15 @@ added=$(git diff --no-renames --diff-filter=A --name-only "$1^" "$1" -- rax/test
 extra=0
 if [[ -n $added ]]; then
   [[ $added =~ ^rax/test/[a-z][a-z0-9-]{1,55}\.test\.mjs$ ]]
-  tests+=(rax/test/{bowl-ball,bowl-trampoline,pool}.test.mjs)
-  "${isolated[@]}" --test --test-reporter=tap "$added" > "$stage/regression"
+  tests+=(rax/test/{bowl-ball,bowl-trampoline,bowl-ship,meteors,pool}.test.mjs)
+  # Only the trusted wrapper identifies a failed stage. Never forward output
+  # from a candidate, including its test names or exception messages.
+  "${isolated[@]}" --test --test-reporter=tap "$added" > "$stage/regression" || exit 21
   extra=$(awk '/^# pass [0-9]+$/ {print $3}' "$stage/regression")
-  [[ $extra =~ ^[1-9][0-9]*$ ]]
+  [[ $extra =~ ^[1-9][0-9]*$ ]] || exit 21
 fi
-"${isolated[@]}" --test --test-concurrency=2 --test-reporter=tap "${tests[@]}" > "$stage/results"
+"${isolated[@]}" --test --test-concurrency=2 --test-reporter=tap "${tests[@]}" > "$stage/results" || exit 22
 passed=$(awk '/^# pass [0-9]+$/ {print $3}' "$stage/results")
-[[ $passed =~ ^[1-9][0-9]*$ ]]
-"${isolated[@]}" rax/test/oskie-panel-browser.mjs > "$stage/browser"
+[[ $passed =~ ^[1-9][0-9]*$ ]] || exit 22
+"${isolated[@]}" rax/test/oskie-panel-browser.mjs > "$stage/browser" || exit 23
 echo "$((passed+extra+1))"

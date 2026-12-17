@@ -75,15 +75,25 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
   };
   const done = Promise.withResolvers();
   const stop = () => { done.resolve(null); engine.close(); };
-  let answer;
+  let answer, detail = 'no answer';
   engine.on('fatal',stop);
   engine.on('protocolError',stop);
   engine.on('request',({method,id,params:p}) => {
-    if (!call || method !== 'item/tool/call' || !engine.threadId || p?.threadId !== engine.threadId) return stop();
+    if (!call || method !== 'item/tool/call' || !engine.threadId || p?.threadId !== engine.threadId ||
+        !tools.some(t=>t.name === p.tool)) return stop();
     try {
       const text = call(p.tool,p.arguments);
       engine.respond(id,{success:true,contentItems:[{type:'inputText',text}]});
-    } catch { stop(); }
+    } catch (error) {
+      // A typo in a bounded source lookup shouldn't discard an entire turn.
+      // The failed call still consumes its allowance. Never echo arguments.
+      if (error?.code === 'RAX_BAD_QUERY' && ['rax_read','rax_search'].includes(p.tool)) {
+        const text = 'Invalid source query. Use a listed file and 1-based inclusive lines, or search for 1 to 120 literal characters.';
+        return engine.respond(id,{success:false,contentItems:[{type:'inputText',text}]});
+      }
+      if (error?.code === 'RAX_SOURCE_LIMIT') detail = 'source limit';
+      stop();
+    }
   });
   engine.on('notification',({method,params:p}) => {
     if (method === 'model/rerouted') return stop();
@@ -103,7 +113,8 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
     if (account?.type !== 'chatgpt') throw Object.assign(Error('Codex needs a ChatGPT login'),{reason:'login'});
     await engine.startTurn(JSON.stringify(content));
     const text = await done.promise;
-    if (typeof text !== 'string' || !text || text.length > limit) throw Error('No Codex decision');
+    if (typeof text !== 'string' || !text || text.length > limit)
+      throw Object.assign(Error('No Codex decision'),{detail:signal.aborted ? 'timeout' : detail});
     return {text};
   } finally {
     signal.removeEventListener('abort',stop);

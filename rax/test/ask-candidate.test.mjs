@@ -253,6 +253,24 @@ test('game changes require a code grant, exact edits and a new test, even after 
   }
 });
 
+test('the worker distinguishes a declined review from an empty initial proposal',async t => {
+  const {raxCoder} = await import('../../aesel/src/rax-coding.mjs');
+  const {options} = await fixture(t);
+  const patch = [
+    {file:'radio-field.mjs',before:'RADIUS = 5.5;',after:'RADIUS = 6;'},
+    {file:'test/fade.test.mjs',before:'',after:"import test from 'node:test';\ntest('fade',()=>{});\n"},
+  ];
+  for (const edit of [true,false]) {
+    const coder = raxCoder({model:'fixture',turn:async ({content})=>({
+      text:JSON.stringify(content.patch ? {approve:false,reason:'private'} :
+        {edits:edit && !content.revision ? patch : []}),
+    })});
+    const adapter = await candidateAdapter({...options,coder});
+    await assert.rejects(adapter.prepare(id,'radio fade',{code:true}),
+      {reason:'scope',detail:edit ? 'review' : 'no edits'});
+  }
+});
+
 test('a mismatched edit goes back to libaesel once and only the repaired patch reaches review',async t => {
   const {raxCoder} = await import('../../aesel/src/libaesel.mjs');
   const {git,options} = await fixture(t);

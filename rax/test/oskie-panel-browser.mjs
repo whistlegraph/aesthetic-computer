@@ -21,10 +21,12 @@ try {
   browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
     args:['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader']});
   const page = await browser.newPage({viewport:{width:1080,height:720}});
-  // Use the Linux app's normal pixel size on software-rendered test hosts.
-  if (process.platform === 'linux') await page.addInitScript(() => {
-    if (window === top) sessionStorage.setItem('ac-density','2');
-  });
+  // The isolated worker has no GPU. Render fewer world pixels on SwiftShader
+  // while keeping the viewport, cartridge pixels and input checks the same.
+  const software = process.env.RAX_ASK_SOFTWARE_GL === '1';
+  if (process.platform === 'linux') await page.addInitScript(density => {
+    if (window === top) sessionStorage.setItem('ac-density',density);
+  },software ? '4' : '2');
   const errors = [], files = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.text().startsWith('Oskie panel:')) errors.push(m.text()); });

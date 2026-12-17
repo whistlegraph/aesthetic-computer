@@ -165,6 +165,28 @@ test('unsupported asks stay open and a release serving the wrong revision fails 
   assert.equal((await (await request('/'+unsupported.id)).json()).ask.status,'open');
 });
 
+test('the private board distinguishes declined review and browser failure without disclosing output',async t => {
+  const {signIn,start,request} = await room(t);
+  const keeper = await signIn('keeper'), guest = await signIn('guest');
+  const manual = (await (await request('','POST',{task:'new idea'})).json()).ask;
+  const failed = (await (await request('','POST',{task})).json()).ask;
+  start({
+    prepare:async id=>{
+      if (id === manual.id) throw Object.assign(Error('private'),{reason:'scope',detail:'review'});
+      return candidate;
+    },
+    test:async()=>{throw Object.assign(Error('private'),{detail:'browser'});},
+    deploy:async()=>assert.fail('untested candidate'),
+  });
+  assert.equal((await keeper.receive('manual')).reason,'review');
+  assert.equal((await keeper.receive('failed')).reason,'browser');
+  const saved = (await (await request('/'+failed.id)).json()).ask;
+  assert.equal(saved.run.reason,'tests');
+  assert.equal(saved.run.detail,'browser');
+  assert.doesNotMatch(JSON.stringify(saved),/private/);
+  assert.equal(guest.board(),undefined);
+});
+
 test('libaesel uses the signed-in handle and a same-author reference through release',async t => {
   const {raxCoding} = await import('../../aesel/src/libaesel.mjs');
   const {signIn,request,start} = await room(t);

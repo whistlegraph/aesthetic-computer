@@ -17,3 +17,12 @@ export function codeFiles(files) {
     new Set(files).size === files.length && files.every(f=>gameplay.has(f) || regression(f)) &&
     files.filter(regression).length === 1;
 }
+
+// Only fixed labels can cross the worker boundary. Test output, model
+// replies and exception messages stay off the private board and journal.
+const details = new Map([
+  ['tests', ['peer','regression','suite','browser']],
+  ['scope', ['review','no edits','edit mismatch']],
+  ['model', ['source limit','timeout','no answer']],
+]);
+export const askDetail = (reason,detail) => details.get(reason)?.includes(detail) ? detail : undefined;

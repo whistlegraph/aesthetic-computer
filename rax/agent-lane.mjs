@@ -279,6 +279,15 @@ export class AgentLane {
       });
       return true;
     }
+    const retry = /^retry(?:\s+([a-f0-9]{6}|[a-f0-9]{16}))?$/i.exec(task);
+    if (retry) {
+      const id = retry[1]?.toLowerCase();
+      if (!id || source !== 'chat') note('Type aesel retry and the six-character ask ID');
+      else if (!live || !lane.runner) note('Worker offline');
+      else if (lane.runner.retry(id)) note(`${Ask} ${id.slice(0,6)} queued again`);
+      else note('No matching ask available to retry');
+      return true;
+    }
     if (/^(?:status|deploy|skip)(?:\s+[a-f0-9]{6,40})?$/i.test(task)) {
       const ask = live && lane.runner?.current();
       this.syncBoard(member);

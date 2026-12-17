@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { freshSession } from '../../shared/ac-token.mjs';
 import { RAX_AGENT_URL } from '../../aesel/src/rax-link.mjs';
 import { describeChange } from '../ask-settings.mjs';
+import { askDetail } from '../ask-code.mjs';
 
 const valid = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
 const jobID = s => typeof s === 'string' && /^[a-f0-9]{16}$/.test(s);
@@ -67,8 +68,10 @@ export function askWorker({ machine = hostname().split('.')[0], token, adapter, 
       report('live',{rev});
     } catch (error) {
       if (['model','stale','scope','interrupted','login'].includes(error?.reason)) reason = error.reason;
-      log(id.slice(0,6),reason);
-      report('failed',{reason,rev});
+      if (!own(ws)) return; // the new listener owns the checkpoint
+      const detail = askDetail(reason,error?.detail);
+      log(id.slice(0,6),reason,...(detail ? [detail] : []));
+      report('failed',{reason,rev,...(detail && {detail})});
     }
   }
 

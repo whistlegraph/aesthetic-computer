@@ -532,6 +532,13 @@ six-character ID to refer to it. The worker reads one unambiguous match by
 the same handle. A separate Codex thread reviews the edits. An ask that
 doesn't pass review after one revision stays **manual**.
 
+The board names the stage that stopped an ask. **Manual · review** means
+the reviewer declined the change. **Failed · browser** means the browser
+check failed. Type `aesel retry 1abcde` with your ask's six-character ID
+to retry a manual ask or one that failed during preparation, inference or
+tests. This keeps its original ID. A release that may have already pushed
+cannot be retried this way.
+
 From Node, use the same private queue with the signed-in AC session.
 Rax verifies the bearer and requires the keeper for submission and lookup.
 

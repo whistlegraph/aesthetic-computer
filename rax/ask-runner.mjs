@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describeChange } from './ask-settings.mjs';
+import { askDetail } from './ask-code.mjs';
 
 const revision = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
 const reasons = new Set(['prepare','model','scope','tests','stale','release','verify','interrupted']);
@@ -76,7 +77,7 @@ export class AskRunner {
       const work = ask.run;
       const held = this.paused && ask === active && work.phase !== 'deploying';
       return { id:ask.id.slice(0,6), summary:this.title(ask.task), status:held ? 'paused' : work?.phase || 'queued',
-        ...(work?.reason && { reason:work.reason }),
+        ...((work?.detail || work?.reason) && { reason:work.detail || work.reason }),
         ...(work?.rev && { revision:work.rev.slice(0,10) }),
         ...(work?.checks && { checks:work.checks }),
         ...(work?.change && { change:describeChange(work.change,work.files) }),
@@ -86,6 +87,21 @@ export class AskRunner {
 
   canCode(ask) {
     return !!this.codeHandle && ask.from?.toLowerCase() === this.codeHandle.toLowerCase();
+  }
+
+  // A keeper can retry an ask that stopped before publishing. Never replay a
+  // release, even when verification failed or the connection was interrupted.
+  retry(prefix) {
+    if (!this.connected() || !/^(?:[a-f0-9]{6}|[a-f0-9]{16})$/.test(prefix)) return false;
+    const hits = this.queue.list('all').filter(a => a.id.startsWith(prefix) && a.run?.owner === this.owner);
+    if (hits.length !== 1) return false;
+    const [ask] = hits, run = ask.run;
+    if (run.checks || (run.change?.key === 'code' && !this.canCode(ask))) return false;
+    if (!(ask.status === 'open' && run.phase === 'manual') &&
+        !(ask.status === 'failed' && run.phase === 'failed' && ['prepare','model','tests'].includes(run.reason))) return false;
+    if (!this.queue.settle(ask.id,'open').ask) return false;
+    void this.receive();
+    return true;
   }
 
   // Only an explicit, unambiguous ID from this handle can add context.
@@ -155,6 +171,7 @@ export class AskRunner {
       this.send({ type:'lane:deploy', id:ask.id, rev:work.rev, base:work.base });
       return;
     }
+    const detail = askDetail(m.reason,m.detail);
     if (m.phase === 'live' && work.phase === 'deploying' && work.rev === m.rev) {
       if (!await this.write(ask, { ...work, phase:'live' }, 'done')) return;
     } else if (m.phase === 'failed' && m.reason === 'stale' && work.phase === 'testing' &&
@@ -169,9 +186,9 @@ export class AskRunner {
       if (!await this.write(ask, {owner:this.owner,phase:'login'},'open')) return;
     } else if (m.phase === 'failed' && m.reason === 'scope' && work.phase === 'working') {
       // A different Aesel can still take this one via the normal queue.
-      if (!await this.write(ask, {owner:this.owner,phase:'manual'},'open')) return;
+      if (!await this.write(ask, {owner:this.owner,phase:'manual',...(detail && {detail})},'open')) return;
     } else if (m.phase === 'failed' && reasons.has(m.reason) && (!work.rev || m.rev === work.rev)) {
-      if (!await this.write(ask, { ...work, phase:'failed', reason:m.reason }, 'failed')) return;
+      if (!await this.write(ask, { ...work, phase:'failed', reason:m.reason, ...(detail && {detail}) }, 'failed')) return;
     } else return;
     this.sent = null;
     this.send({ type:'lane:settled', id:ask.id, status:ask.status });
