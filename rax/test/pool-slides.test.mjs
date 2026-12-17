@@ -87,6 +87,10 @@ test('the radio stays on a plain background when idle and after leaving a tab', 
   assert.equal(station,'ac');
   piece.receive({waiting:0,asks:[]},performance.now());
   panel.step();
+  assert.equal(piece.surface,'radio'); // An empty feed leaves the station visible.
+  panel.act('touch',160,194);
+  panel.act('lift',160,194);
+  panel.step();
   const asksShown=panel.pixels.slice();
   panel.act('move',-1,-1);
   panel.step();

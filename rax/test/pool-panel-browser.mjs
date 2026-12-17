@@ -38,6 +38,11 @@ try {
     args:['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({viewport:{width:720,height:480}});
   page.on('pageerror', e => errors.push(e.message));
+  // Only the film server normally supplies this module. Keep the test
+  // camera under raxLook control instead of entering spectator orbit.
+  await page.route('**/film/stage.mjs*', route => route.fulfill({
+    contentType:'application/javascript', body:'export const stage = () => ({camera(){},frame(){}});'
+  }));
   await page.route('**/radio-now/*', route => route.fulfill({json:{title:'Test'}}));
   await page.route('**/radio-stream.mjs*', route => route.fulfill({
     contentType:'application/javascript',

@@ -152,7 +152,7 @@ function control(x,y,tab,privateFeed) {
 }
 export function poolPiece(radio) {
   const queue = askQueue();
-  let tab = 'radio', privateFeed = false, pressed, volume = 100, asksPage;
+  let tab = 'radio', privateFeed = false, pressed, volume = radio.initialVolume ?? 100, asksPage;
   let dirty = true, next = 0;
   return {
     get surface() { return tab; },
@@ -179,6 +179,7 @@ export function poolPiece(radio) {
         if (station) radio.tune(station.id === radio.current()?.id ? null : station.id);
       } else if (id === 'up' || id === 'down') {
         volume = Math.max(0,Math.min(100,volume+(id === 'up' ? 10 : -10)));
+        radio.saveVolume?.(volume);
       } else tab = id;
     },
     paint({wipe,ink,text,screen}) {

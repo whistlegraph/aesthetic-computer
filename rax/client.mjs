@@ -378,7 +378,17 @@ const carPad = panels.mount({
     },
   },
 });
-// The rooftop dial follows the world's saved station.
+// Stations belong to the room. Speaker levels belong to the listener.
+function radioVolume(source) {
+  try {
+    const kept = localStorage.getItem(`rax:${source}-volume`);
+    if (kept !== null && Number.isFinite(Number(kept))) return clamp(Number(kept), 0, 100);
+  } catch {}
+  return 100;
+}
+function saveRadioVolume(source, volume) {
+  try { localStorage.setItem(`rax:${source}-volume`, String(volume)); } catch {}
+}
 let towerChannel = BARE_STAGE ? null : wristStations[0], towerSamples = null;
 const roomRadio = {
   wallpaper: paintRozWallpaper,
@@ -402,6 +412,8 @@ const towerDialPanel = panels.mount({
 });
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC,
+  initialVolume: radioVolume('pool'),
+  saveVolume: volume => saveRadioVolume('pool', volume),
   signal() {
     const station = towerChannel?.id === 'ac' ? 'rax-radio' : towerChannel?.id;
     return { radioWave: sfx.radioWave(radioPreview(sfx.radios, null, towerChannel), performance.now(), 10),
@@ -6199,11 +6211,7 @@ function subtitleNow() {
   }
   return null;
 }
-let radioChannel = null, wristVolume = 100;
-try {
-  const kept = localStorage.getItem('rax:wrist-volume');
-  if (kept !== null && Number.isFinite(Number(kept))) wristVolume = clamp(Number(kept), 0, 100);
-} catch {}
+let radioChannel = null, wristVolume = radioVolume('wrist');
 try { radioChannel = wristStations.find(s => s.id === localStorage.getItem('rax:wrist-radio')) || null; } catch {}
 function wristButtons() {
   if (!deckOut()) return [];
@@ -6327,7 +6335,7 @@ function wristAction(id) {
   else if (hit.id === 'replay' && lastTape) { wristOut = false; replay = lastTape; replay.held = true; replay.autoClose = false; if (!replay.posted && accountExpected()) void saveReelTape(replay); }
   else if (id === 'volume-up' || id === 'volume-down') {
     wristVolume = clamp(wristVolume + (id === 'volume-up' ? 10 : -10), 0, 100);
-    try { localStorage.setItem('rax:wrist-volume', String(wristVolume)); } catch {}
+    saveRadioVolume('wrist', wristVolume);
   }
   else if (id.startsWith('tune:')) {
     const station = wristStations.find(s => s.id === id.slice(5));

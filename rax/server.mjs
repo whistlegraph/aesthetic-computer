@@ -795,6 +795,9 @@ export function createRaxServer({
     tower = new TowerStore(stateDir), // 🏢 who holds which floor (tower.mjs)
     loaded = Promise.all([Promise.all([paintStore.load(),platformStore.load()]), store.load(), geography.load(), tower.load(), scores.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
       .then((r) => { diagnostics.setRevision(r.trim()); stallRevision = r.trim().slice(0, 10); }).catch(() => {})]);
+  // The pool and rooftop remember separate stations, including an explicit Off.
+  const stationKey = BARE_STAGE ? 'poolStation' : 'towerStation';
+  const savedStation = () => store.data[stationKey] ?? (BARE_STAGE ? 'off' : 'ac');
   // 📋 Who came before the scores were kept, once: the handles the geography holds and everyone the walks still index.
   void loaded.then(() => scores.backfill({ geography: geography.geography, walks: stateDir && resolve(stateDir, 'walks') }))
     .catch((e) => console.warn('[rax] the scores were not filled from the walks', e?.message));
@@ -2396,7 +2399,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const pressing = new Map();
     const sendPanels = () => send(ws, {
       type: 'panels', kept: kiosks.of(key),
-      towerStation: BARE_STAGE ? room.poolStation ?? 'off' : store.data.towerStation ?? 'ac',
+      towerStation: BARE_STAGE && key !== STAGE ? 'off' : savedStation(),
     });
     // A landed or hovering drone can operate the face in front of it. A docked
     // camera stands back by the panel's size (dockPose), particularly at Notepat.
@@ -3220,16 +3223,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const now = Date.now();
         if (now - (member.tunedAt || 0) < 200) return;
         member.tunedAt = now;
-        // The bowl starts quiet each session. Leave the saved rooftop station alone.
-        if (BARE_STAGE) {
-          room.poolStation = data.station;
-          for (const client of room.clients.keys())
-            send(client, { type:'tower-station', towerStation:room.poolStation });
-          return;
-        }
-        void store.transact(d => { d.towerStation = data.station; }).then(() => {
+        void store.transact(d => { d[stationKey] = data.station; }).then(() => {
           for (const client of rooms.get(STAGE)?.clients.keys() || [])
-            send(client, { type: 'tower-station', towerStation: store.data.towerStation });
+            send(client, { type: 'tower-station', towerStation: savedStation() });
         }).catch(() => {});
         return;
       }

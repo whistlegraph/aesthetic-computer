@@ -8,8 +8,10 @@ import { bowlLevel, DRAIN_AT } from '../bowl-ship.mjs';
 import { poolPiece } from '../pieces/pool-panel.mjs';
 
 const stations = ['ac','kpbj','r8dio'].map(id => ({ id, label:id }));
-function listener(room) {
+function listener(room, preferences = {}) {
   const piece = poolPiece({
+    initialVolume: preferences.volume,
+    saveVolume: volume => preferences.volume = volume,
     clock:() => 0, signal:() => ({}), stations:() => stations,
     status:() => room.station || 'off',
     current:() => stations.find(s => s.id === room.station),
@@ -118,4 +120,15 @@ test('private asks page survives tab changes, and goes away on disconnect', () =
   assert.notDeepEqual(a.panel.pixels,privateFace);
   a.tap(86,68);
   assert.equal(room.station,null);
+});
+
+test('pool volume and mute follow one listener across reloads', () => {
+  const room = {station:'kpbj'}, device = {};
+  const a = listener(room, device);
+  a.tap(46,164);
+  assert.equal(listener(room, device).piece.volume,.9);
+  for (let i=0; i<9; i++) a.tap(46,164);
+  assert.equal(listener(room, device).piece.volume,0);
+  assert.equal(listener(room).piece.volume,1);
+  assert.equal(room.station,'kpbj');
 });
