@@ -398,6 +398,31 @@ try {
   assert.ok(cry.sweep > 1.5*cry.release, 'air surges again as the last stones settle');
   assert.ok(cry.hum[0] > .08 && cry.hum[1] > .04 && cry.hum[2] > .02 && cry.hum[3] < cry.hum[2]/4);
   assert.ok(cry.boom > .12 && cry.boom < 1 && cry.resonance.every(x => x > .001));
+  // A stalled main thread sends no game frames between open and pop.
+  // Inspect the actual stereo samples after the limiter, including Go's tail.
+  const serve = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const { ballCalls } = await import('/ball-calls.mjs');
+    const rate = 48000, audio = new OfflineAudioContext(2, 4 * rate, rate);
+    window.AudioContext = function () { return audio; };
+    const sfx = new Sfx();
+    sfx.heal = sfx.loadScream = () => {};
+    Object.defineProperty(sfx, 'ready', { get: () => true });
+    await sfx.wake();
+    await sfx.protected;
+    sfx.frame();
+    const buffer = audio.createBuffer(1, rate / 2, rate);
+    buffer.getChannelData(0).fill(.05);
+    ballCalls(sfx, () => ({buffer}))({phase:'countdown',cue:'open',startedAt:100}, 0, 112);
+    sfx.masterVolume.gain.setValueAtTime(0, 3.2);
+    const rendered = await audio.startRendering();
+    return [0,1].map(channel => {
+      const pcm = rendered.getChannelData(channel);
+      return [.1, .48, .65, 1.28, 1.32, 1.78, 1.82, 2.78, 2.82, 3.18, 3.25].map(t => pcm[Math.round(t*rate)] > .01);
+    });
+  });
+  for (const channel of serve)
+    assert.deepEqual(channel, [true,true,false,false,true,true,false,false,true,true,false]);
   // The title camera can move across the room while an update is playing.
   // Sample both sides of that jump through the actual protected stereo mix.
   for (const fallback of [false, true]) {

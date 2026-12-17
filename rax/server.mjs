@@ -3761,6 +3761,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           const b = room.bowlBall.ball;
           const panels = room.bowlBall.panels;
           room.callPossession(panels, room.members[panels.lastTouch]?.handle, tick);
+          // Match the room ping clock, even when the film clock is slowed.
+          if (panels.possessionCall || (panels.cue && panels.cue !== 'kick')) panels.cueAt = Date.now();
           // The scorer is a seat whose original visit still owns the touch.
           if ((panels.cue === 'net' || panels.cue === 'goal') && panels.winner != null)
             panels.winnerCall = ballVoice.winner(room.members[panels.winner]?.handle);

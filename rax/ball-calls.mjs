@@ -36,75 +36,129 @@ function load(key) {
     if (clips.size > 64) clips.delete(clips.keys().next().value);
     // A slow singer should not cost us a call. Keep the decoded take
     // available until the sung one is ready, then retain only that one.
-    fetch(new URL('./raxball-voice/' + key, import.meta.url), { signal })
+    let decoded;
+    clip.decoding = new Promise(resolve => { decoded = resolve; });
+    clip.ready = fetch(new URL('./raxball-voice/' + key, import.meta.url), { signal })
       .then(res => res.ok ? res.json() : Promise.reject())
-      .then(data => ballBuffer(key, data, signal, buffer => { clip.decoded = buffer; }))
+      .then(data => ballBuffer(key, data, signal, buffer => { clip.decoded = buffer; decoded(); }))
       .then(buffer => { clip.buffer = buffer; delete clip.decoded; })
-      .catch(() => { clip.failed = true; clips.delete(key); });
+      .catch(() => { clip.failed = true; clips.delete(key); decoded(); });
   }
   return clips.get(key);
 }
 
-// Feed only the clock's accepted ball packets. Cues are one tick long.
-// Let every take finish, even if a fast goal arrives while Go is playing.
-export function ballCalls(sfx, prepare = load) {
-  let phase, playing, comment, counting = false, queue = [];
+// A packet announces a play, not a metronome beat. Book the serve on Web
+// Audio's clock so neither a missing packet nor a late onended delays Go.
+export function ballCalls(sfx, prepare = load, available = () => true) {
+  let phase, comment;
+  const pending = new Map(), booked = new Map();
+
   function add(key, at, life) {
-    queue.push({ key, clip: prepare(key), at, until: at + life });
+    const clip = prepare(key);
+    const call = { clip, at, life };
+    pending.set(key, call);
+    // A new handle can finish rendering while the ball is at rest.
+    if (!clip.buffer) {
+      const retry = () => { if (pending.get(key) === call) play(performance.now()); };
+      clip.decoding?.then(retry);
+      clip.ready?.then(retry);
+    }
   }
-  return (panels, now, busy) => {
+  function cancel(key) {
+    pending.delete(key);
+    const slot = booked.get(key);
+    if (slot && slot.start > sfx.audio.currentTime) {
+      slot.voice.stop();
+      booked.delete(key);
+    }
+  }
+  function clear() {
+    pending.clear();
+    for (const key of booked.keys()) cancel(key);
+    comment = null;
+  }
+  function play(now) {
+    if (!available() || (sfx.masterVolume && !sfx.masterVolume.gain.value)) {
+      // A chat line or mute can begin after the countdown was scheduled.
+      for (const key of booked.keys()) cancel(key);
+      return;
+    }
+    if (!pending.size) return;
+    if (!sfx.audio && sfx.audible()) void sfx.wake();
+    if (!sfx.ready || !sfx.limiter || !sfx.masterVolume.gain.value) return;
+    const current = sfx.audio.currentTime, speaker = sfx.speakerTime(now);
+    let next = current + .005;
+    for (const [key, slot] of booked) {
+      if (slot.end <= current || slot.voice.time() < 0) booked.delete(key);
+      else next = Math.max(next, slot.end + .025);
+    }
+    for (const [key, call] of pending) {
+      const { clip, at, life } = call;
+      const target = speaker + (at - now) / 1000;
+      const when = Math.max(next, target);
+      if (clip.failed || when > target + life / 1000) {
+        pending.delete(key);
+        continue;
+      }
+      // Give a new name a short chance to sing, then use the full take.
+      const buffer = clip.buffer || (now - at >= (notes[key] ? -150 : 250) && clip.decoded);
+      if (!buffer || when > current + 3.1) break;
+      const voice = sfx.speech(buffer, null, { spatial: false, when });
+      if (!voice) break;
+      pending.delete(key);
+      booked.set(key, { voice, start: when, end: when + buffer.duration });
+      next = when + buffer.duration + .025;
+    }
+  }
+  return (panels, now, tick, rate = 1) => {
     if (!panels) {
-      counting = false;
+      clear();
       phase = null;
-      comment = null;
-      queue.length = 0;
       return;
     }
     if (!phase) for (const key of Object.keys(notes)) prepare(key);
-    // A delayed name must never follow a pass or hold up a goal.
-    if (comment && (panels.phase !== 'play' || panels.lastTouch !== comment.seat ||
-        now >= comment.until || comment.clip.failed)) comment = null;
-    if (panels.phase === 'play' && panels.possessionCall && panels.lastTouch != null) {
-      const key = panels.possessionCall;
-      comment = { key, seat: panels.lastTouch, clip: prepare(key), at: now, until: now + 10000 };
+    // The same room UTC as the server ping. A backed-up socket can
+    // deliver many consecutive snapshots at once, all with old ticks.
+    const lag = Number.isFinite(panels.cueAt) ? sfx.clock() - panels.cueAt : NaN;
+    const stamped = lag >= 0;
+    const event = stamped ? now - lag : now;
+    if (comment && (panels.phase !== 'play' || panels.lastTouch !== comment.seat)) {
+      cancel(comment.key);
+      comment = null;
     }
     if (panels.cue === 'open') {
-      counting = false;
-      const half = SCHEME_LEAD * 500 / HZ;
-      queue.length = 0;
-      add('ready', now, half);
-      add('set', now + half, half);
+      clear();
+      const step = 1000 / (HZ * rate);
+      const age = tick != null && Number.isFinite(panels.startedAt) ? Math.max(0, tick - panels.startedAt) : 0;
+      const start = stamped ? event - step : now - age * step;
+      const serve = start + SCHEME_LEAD * step;
+      add('ready', start, 500);
+      add('set', (start + serve) / 2, 450);
+      add('go', serve, 600);
     } else if (panels.cue === 'pop') {
-      // A stalled tab can receive open and pop in the same task. If
-      // Ready actually played, finish the count in order. Otherwise
-      // skip the missed countdown (e.g. the player only just unmuted).
-      if (counting && queue[0]?.key === 'set') {
-        queue[0].at = now;
-        queue[0].until = now + 6000;
-      } else queue.length = 0;
-      add('go', now, counting ? 8000 : 1800);
+      cancel('ready');
+      cancel('set');
+      // If the countdown was missed, or the actual launch came early,
+      // play Go now. A take already underway or finished is never repeated.
+      if (!booked.has('go') || booked.get('go').start > sfx.audio.currentTime + .06) {
+        cancel('go');
+        add('go', event, 1000);
+      }
     } else if (panels.cue === 'net') {
-      add('goal', now, counting ? 10000 : 3000);
+      clear();
+      add('goal', event, 1800);
       if (panels.winnerCall) prepare(panels.winnerCall);
     } else if (panels.cue === 'goal' && panels.winnerCall) {
-      add(panels.winnerCall, now, 10000);
+      add(panels.winnerCall, event, 2200);
     } else if (phase === 'scored' && panels.phase === 'ready') {
-      add('reset', now, 10000);
+      // A slow first-time render must not read out the previous result.
+      pending.clear();
+      add('reset', now, 1400);
+    } else if (panels.phase === 'play' && panels.possessionCall && panels.lastTouch != null) {
+      comment = { key: panels.possessionCall, seat: panels.lastTouch };
+      add(comment.key, event, 3000);
     }
     phase = panels.phase;
-    while (queue.length && (queue[0].until <= now || queue[0].clip.failed)) queue.shift();
-    const call = queue[0] || comment;
-    if (!call || busy || playing?.time() >= 0) return;
-    if (!sfx.audio && sfx.audible()) void sfx.wake();
-    const { key, clip, at } = call;
-    // Allow a new name a little longer than the time-critical cues.
-    const buffer = clip.buffer || ((notes[key] || now - at >= 1500) && clip.decoded);
-    if (at > now || !buffer || !sfx.ready || !sfx.limiter || !sfx.masterVolume.gain.value) return;
-    playing = sfx.speech(buffer, null, { spatial: false });
-    if (playing) {
-      counting = key === 'ready' || key === 'set' || key === 'go';
-      if (call === comment) comment = null;
-      else queue.shift();
-    }
+    play(now);
   };
 }

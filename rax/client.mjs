@@ -3392,12 +3392,13 @@ function connect(adopt = null) {
   predictionTick = -1;
   wire.reset();
   let ballClock = new BallClock();
-  const calls = ballCalls(sfx);
+  const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !secondPlayer);
   function receiveBalls(data) {
     const at = ballClock.sample(data.tick, simulationTime(performance.now()));
     if (at === null) return;
     if (data.panels?.cue && !replay && !deathShow) sfx.soccer(data.panels.cue, data);
-    if (!secondPlayer) calls(replay || deathShow ? null : data.panels, performance.now(), !!voxLine);
+    const now = performance.now();
+    calls(replay || deathShow || secondPlayer ? null : data.panels, now, matClock.tick(now), simulationRate);
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || [])].map(b => ({ ...b, at }));
   }
   const lane = movement = movementChannel(socket, state => {
@@ -4178,6 +4179,7 @@ function connect(adopt = null) {
     stalls.handled(data.type, performance.now() - messageAt);
   };
   socket.onclose = (e) => {
+    calls(null);
     lane.close();
     if (socket !== ws) return;
     setMissionBoard(null);

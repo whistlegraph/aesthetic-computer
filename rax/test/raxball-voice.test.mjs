@@ -16,62 +16,83 @@ test('only fixed calls and verified players render, once across concurrent liste
   assert.deepEqual(texts, ['the cat 1 wins.', 'Goal!']);
 });
 
-function match() {
-  const heard = [];
-  let done = true;
-  const sfx = { audio: {}, ready: true, limiter: {}, masterVolume: {gain: {value: 1}},
-    speech(buffer, at, options) {
-      assert.equal(done, true);
-      assert.equal(options.spatial, false);
-      heard.push(buffer);
-      done = false;
-      return { time: () => done ? -1 : 0 };
+function match({ latency = 0, clips = {} } = {}) {
+  const slots = [];
+  let busy = false;
+  const sfx = { audio: {currentTime:0}, ready: true, limiter: {}, masterVolume: {gain: {value: 1}},
+    clock: () => 100000 + sfx.audio.currentTime * 1000,
+    speakerTime: () => sfx.audio.currentTime - latency,
+    speech({key, duration}, at, {spatial, when}) {
+      assert.equal(spatial, false);
+      assert.ok(when >= sfx.audio.currentTime);
+      const slot = {key, when, end:when + duration};
+      assert.ok(slots.every(s => s.end <= when));
+      slots.push(slot);
+      // Simulate a delayed onended callback, even after the audio has finished.
+      return { time: () => 0, stop: () => {
+        assert.ok(when > sfx.audio.currentTime);
+        slots.splice(slots.indexOf(slot), 1);
+      }};
     } };
-  const send = ballCalls(sfx, key => ({buffer: key}));
-  return { heard, sfx, finish: () => { done = true; }, send };
+  const calls = ballCalls(sfx, key => clips[key] ?? {buffer: {key, duration: key.startsWith('has-') ? 1.6 : .8}}, () => !busy);
+  function send(panels, now = 0, blocked = false, tick = null, rate = 1) {
+    busy = blocked;
+    sfx.audio.currentTime = now / 1000;
+    calls(panels, now, tick, rate);
+  }
+  return { slots, sfx, send, heard: () => slots.map(s => s.key) };
 }
 
-test('short countdown and score, no overlap even with a fast goal or delayed winner', () => {
-  const {send, finish, heard} = match();
-  send({phase:'ready'}, 0);
-  assert.deepEqual(heard, []);
-  send({phase:'countdown',cue:'open'}, 100);
-  finish();
-  send({phase:'countdown'}, 1599);
-  assert.deepEqual(heard, ['ready']);
-  send({phase:'countdown'}, 1600);
-  finish();
-  send({phase:'pop', cue:'pop'}, 3100);
-  send({phase:'play',cue:'kick'}, 3300);
-  send({phase:'drop',cue:'net',winnerCall:'win-nofo'}, 3400);
-  finish();
-  send({phase:'close'}, 3800);
-  send({phase:'scored',cue:'goal',winnerCall:'win-nofo'}, 4020);
-  finish();
-  send({phase:'scored'}, 4300);
-  send({phase:'ready'}, 6420);
-  finish();
-  send({phase:'ready'}, 6920);
-  send({phase:'ready'}, 7420);
-  assert.deepEqual(heard, ['ready','set','go','goal','win-nofo','reset']);
+test('serve follows room ticks and speaker latency even without another packet', () => {
+  for (const latency of [.01, .12]) {
+    const {send, slots, heard} = match({latency});
+    send({phase:'ready'}, 0);
+    send({phase:'countdown',cue:'open',startedAt:600}, 1200, false, 612);
+    assert.deepEqual(heard(), ['ready','set','go']);
+    assert.ok(Math.abs(slots[1].when + latency - 2.5) < 1e-6);
+    assert.ok(Math.abs(slots[2].when + latency - 4) < 1e-6);
+    send({phase:'pop',cue:'pop'}, 4300);
+    send({phase:'drop',cue:'net',winnerCall:'win-nofo'}, 4500);
+    send({phase:'scored',cue:'goal',winnerCall:'win-nofo'}, 5120);
+    send({phase:'ready'}, 7520);
+    assert.deepEqual(heard(), ['ready','set','go','goal','win-nofo','reset']);
+  }
+});
+
+test('a queued open uses server UTC even when old snapshots hide the delay', () => {
+  const {send, heard, slots} = match({latency:.05});
+  send({phase:'countdown', cue:'open', startedAt:60, cueAt:100000}, 900, false, 61);
+  assert.deepEqual(heard(), ['set','go']);
+  assert.ok(Math.abs(slots[1].when + .05 - (3 - 1/60)) < .001);
+  send({phase:'pop', cue:'pop', cueAt:102983}, 4100);
+  send({phase:'play',lastTouch:1,possessionCall:'has-nofo',cueAt:104100}, 8100);
+  assert.deepEqual(heard(), ['set','go']);
+});
+
+test('chat starting during the count releases future slots, leaving Go on launch', () => {
+  const {send, heard} = match();
+  send({phase:'countdown',cue:'open'}, 0);
+  send({phase:'countdown'}, 1100, true);
+  send({phase:'pop',cue:'pop'}, 3000);
+  assert.deepEqual(heard(), ['ready','go']);
 });
 
 test('no stale countdown after mute, replay, late arrival or a new socket', () => {
-  const {send, sfx, heard, finish} = match();
+  const {send, sfx, heard} = match();
   sfx.masterVolume.gain.value = 0;
   send({phase:'countdown',cue:'open'}, 0);
   sfx.masterVolume.gain.value = 1;
   send({phase:'pop',cue:'pop'}, 3000);
-  finish();
   send({phase:'drop',cue:'net'}, 4000, true);
-  send(null);
+  send(null, 4100);
   send({phase:'ready'}, 6000);
+  send({phase:'countdown',cue:'open'}, 7000);
+  send(null, 7400);
   send({phase:'play'}, 10000);
   send({phase:'drop',cue:'net'}, 11000);
-  finish();
   send({phase:'scored',cue:'goal'}, 11620);
   send({phase:'ready'}, 12200);
-  assert.deepEqual(heard, ['go','goal','reset']);
+  assert.deepEqual(heard(), ['go','ready','goal','reset']);
 });
 
 test('the bright arpeggio follows the words and keeps their last 50 milliseconds intact', () => {
@@ -146,18 +167,24 @@ test('AesthetiVox sings bright short vowels and preserves attacks, endings and t
   }
 });
 
-test('a stalled client finishes a started countdown when game packets arrive together', () => {
-  const {send, finish, heard} = match();
+test('a stalled client skips missed beats and corrects an early launch without chopping Ready', () => {
+  const {send, heard, slots} = match();
   send({phase:'countdown',cue:'open'}, 0);
   send({phase:'pop',cue:'pop'}, 180);
-  finish();
-  send({phase:'drop',cue:'net'}, 4800);
-  send({phase:'scored',cue:'goal',winnerCall:'win-nofo'}, 4900);
-  for (const t of [5800,6800,7800,9300]) {
-    finish();
-    send({phase:'ready'}, t);
-  }
-  assert.deepEqual(heard, ['ready','set','go','goal','win-nofo','reset']);
+  assert.deepEqual(heard(), ['ready','go']);
+  assert.ok(slots[1].when < 1);
+  send({phase:'countdown',cue:'open',startedAt:100}, 5800, false, 268);
+  assert.deepEqual(heard(), ['ready','go','go']);
+  assert.equal(slots[2].when, 6);
+});
+
+test('a late winner cannot stall reset or start after a new serve', () => {
+  const {send, heard} = match({clips:{'win-nofo':{}}});
+  send({phase:'drop',cue:'net',winnerCall:'win-nofo'}, 1000);
+  send({phase:'scored',cue:'goal',winnerCall:'win-nofo'}, 1620);
+  send({phase:'ready'}, 4020);
+  send({phase:'countdown',cue:'open'}, 4200);
+  assert.deepEqual(heard(), ['goal','reset','set','go']);
 });
 
 test('one cached call per holder, ignoring deflections, repeat kicks, guests and rapid changes', async () => {
@@ -187,18 +214,16 @@ test('one cached call per holder, ignoring deflections, repeat kicks, guests and
 });
 
 test('commentary waits its turn, expires on a pass, and never queues behind a goal', () => {
-  const {send,finish,heard} = match();
+  const {send,heard} = match();
   const has = {phase:'play',lastTouch:0,possessionCall:'has-nofo'};
   send(has, 0);
   send({phase:'play',lastTouch:0,cue:'kick'}, 500);
-  finish();
   send(has, 6000, true);
   send({phase:'play',lastTouch:1}, 6100);
   send(has, 12000, true);
-  send({phase:'play',lastTouch:0}, 22500);
+  send({phase:'play',lastTouch:0}, 15100);
   send(has, 24000, true);
   send({phase:'drop',cue:'net',winnerCall:'win-nofo'}, 24200);
-  finish();
   send({phase:'scored',cue:'goal',winnerCall:'win-nofo'}, 24820);
-  assert.deepEqual(heard, ['has-nofo','goal','win-nofo']);
+  assert.deepEqual(heard(), ['has-nofo','goal','win-nofo']);
 });

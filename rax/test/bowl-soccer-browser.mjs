@@ -36,11 +36,18 @@ try {
       window.cues = [];
       window.calls = [];
       const speech = raxSfx.speech.bind(raxSfx);
-      let last;
       raxSfx.speech = (...args) => {
         if (args[2]?.spatial === false) {
-          calls.push({ overlap: last?.time() >= 0, duration: args[0].duration });
-          return last = speech(...args);
+          const voice = speech(...args);
+          if (!voice) return voice;
+          const call = { when: args[2].when, duration: args[0].duration };
+          calls.push(call);
+          const stop = voice.stop;
+          voice.stop = () => {
+            if (call.when > raxSfx.audio.currentTime && calls.includes(call)) calls.splice(calls.indexOf(call), 1);
+            stop();
+          };
+          return voice;
         }
         return speech(...args);
       };
@@ -113,7 +120,8 @@ try {
       await page.waitForFunction(() => calls.length >= 6, null, {timeout: 12000});
       const spoken = await page.evaluate(() => calls.splice(0));
       assert.equal(spoken.length, 6);
-      assert.ok(spoken.every(call => !call.overlap && call.duration > 0));
+      assert.ok(spoken.every((call, i) => call.duration > 0 && Number.isFinite(call.when) &&
+        (!i || call.when >= spoken[i-1].when + spoken[i-1].duration)));
       const cues = await page.evaluate(()=>window.cues.splice(0));
       assert.deepEqual(cues.filter(c=>c!=='kick'),['open','pop','net','goal']);
     }

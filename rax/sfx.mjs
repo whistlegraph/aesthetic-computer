@@ -291,14 +291,18 @@ export function radioPreview(radios, selected, tower) {
   return radio?.playing && radio.volume > 0 && radio.channel === (selected || tower) ? radio : null;
 }
 
-// Convert a speaker deadline to the audio context's render timeline. Keep
-// adjacent blocks touching while gently correcting small clock differences.
-export function radioTiming(audio, utc, clock, next, duration, limiterFrames, now = performance.now()) {
+// Context time of the sample reaching the speakers now, before the limiter.
+function speakerTime(audio, limiterFrames, now) {
   const stamp = audio.getOutputTimestamp?.();
   const rendered = stamp?.performanceTime > 0 && now - stamp.performanceTime < 1000
     ? stamp.contextTime + (now - stamp.performanceTime) / 1000
     : audio.currentTime - (audio.outputLatency || 0) - (audio.baseLatency || 0);
-  const target = rendered + (utc - clock) / 1000 - limiterFrames / audio.sampleRate;
+  return rendered - limiterFrames / audio.sampleRate;
+}
+
+// Keep adjacent blocks touching while gently correcting small clock differences.
+export function radioTiming(audio, utc, clock, next, duration, limiterFrames, now = performance.now()) {
+  const target = speakerTime(audio, limiterFrames, now) + (utc - clock) / 1000;
   if (!Number.isFinite(target) || target > audio.currentTime + 12) return null;
   const earliest = Math.max(audio.currentTime + .005, next);
   if (next >= audio.currentTime + .005 && Math.abs(next - target) < .025) {
@@ -315,6 +319,7 @@ export class Sfx {
     this.audible = audible;
     this.clock = clock;
     this.parts = new Map();
+    this.scheduledSpeech = new Set();
   }
   // The entire speaker mix passes through here, including radio and replays.
   // Keep the clip recorder upstream and the limiter downstream.
@@ -374,7 +379,11 @@ export class Sfx {
         this.output.connect(this.dryGain).connect(this.monitor);
         this.output.connect(this.wetFilter).connect(this.wetGain).connect(this.monitor);
         this.monitor.connect(this.mix);
-        this.protected = protectOutput(a, this.paperMix(a, this.mix), volume, count => { this.stopped = (this.stopped || 0) + count; },
+        // Scheduled words must survive a slow frame fading the simulation.
+        // Keep the paper filter, limiter, master volume and explicit quiet().
+        this.speakerMix = a.createGain();
+        this.mix.connect(this.speakerMix);
+        this.protected = protectOutput(a, this.paperMix(a, this.speakerMix), volume, count => { this.stopped = (this.stopped || 0) + count; },
           this.output, ({ id, channels }) => {
             if (this.pendingClip?.id !== id) return;
             const buffer = a.createBuffer(2, channels[0].length, a.sampleRate);
@@ -456,6 +465,7 @@ export class Sfx {
     g.linearRampToValueAtTime(0, t + 0.52);
   }
   quiet() {
+    for (const voice of this.scheduledSpeech) voice.stop();
     this.boardRev();
     this.wheelMotor();
     this.stopRadio();
@@ -1360,15 +1370,18 @@ export class Sfx {
     p.connect(output);
     return p;
   }
+  speakerTime(now) {
+    return speakerTime(this.audio, this.limiter?.bufferSize || 128, now);
+  }
   // 🗣️ A spoken line from a mouth that moves (client.mjs voxPlay): → { at(point), time(), stop() }. `time()` is the seconds said so far, -1 once it is over.
   // A mouth within half a metre of the ear (your own, through your own eyes) is heard in the head, with no side to it.
   // An update belongs to the screen. Keep it centered through camera jumps
   // and out of the room recording, with the same limiter and master volume.
-  speech(buffer, at = null, { spatial = true, volume = 1 } = {}) {
+  speech(buffer, at = null, { spatial = true, volume = 1, when } = {}) {
     if (!this.ready || !buffer) return null;
     const a = this.audio, src = a.createBufferSource(), gain = a.createGain(), pan = spatial && a.createPanner ? a.createPanner() : null;
     let over = false;
-    const began = a.currentTime + 0.03;
+    const began = when ?? a.currentTime + 0.03;
     src.buffer = buffer;
     gain.gain.value = 0.9 * MASTER * volume;
     if (pan) Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 3, maxDistance: 80, rolloffFactor: 1.2 });
@@ -1386,16 +1399,27 @@ export class Sfx {
       // announcement first so a right-only speaker also gets the line.
       gain.channelCountMode = 'explicit';
       gain.channelCount = 2;
-      gain.connect(this.monitor);
+      gain.connect(when == null ? this.monitor : this.speakerMix);
     } else if (pan) gain.connect(pan).connect(this.output);
     else gain.connect(this.output);
-    src.onended = () => { over = true; src.disconnect(); gain.disconnect(); pan?.disconnect(); };
-    src.start(began);
-    return {
+    const voice = {
       at: place,
       time: () => over ? -1 : Math.max(0, a.currentTime - began),
-      stop: () => { if (over) return; over = true; try { src.stop(); } catch {} },
+      stop: () => {
+        if (over) return;
+        over = true;
+        this.scheduledSpeech.delete(voice);
+        try { src.stop(); } catch {}
+      },
     };
+    src.onended = () => {
+      over = true;
+      this.scheduledSpeech.delete(voice);
+      src.disconnect(); gain.disconnect(); pan?.disconnect();
+    };
+    src.start(began);
+    if (when != null) this.scheduledSpeech.add(voice);
+    return voice;
   }
   sampleOutput(at) {
     const gain = this.audio.createGain();
