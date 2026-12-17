@@ -1,0 +1,105 @@
+import { raxMarkSVG } from './rax-mark.mjs';
+import { playButtons, touchButtons } from './touch.mjs';
+
+const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const modes = [
+  ['aim', 'On foot', {body:true, face:true}, 'RB · focus', 'L3 · jump', 'A · jump'],
+  ['display', 'In a display', {docked:true}, 'RB · leave', 'L3 · 2×', 'A · press'],
+  ['board', 'Skateboard', {body:true, skate:true}, 'Y · step off', 'L3 · jump off', 'A · ollie'],
+];
+
+function controller([id, , , right, left, bottom]) {
+  return `<svg viewBox="0 0 520 322" aria-hidden="true">
+    <path d="M122 80 Q124 53 169 53 H351 Q396 53 398 80" stroke="#84819a" fill="none" stroke-width="12"/>
+    <path d="M119 82 Q142 52 194 75 Q260 89 326 75 Q378 52 401 82
+      Q433 117 452 246 Q454 301 409 275 L344 221 H176 L111 275 Q66 301 68 246 Q87 117 119 82Z" fill="#34344b" stroke="#777991" stroke-width="3"/>
+    <g stroke="#121323" fill="#676b86" stroke-width="7">
+      <circle cx="150" cy="128" r="31" fill="#9de6ff"/><circle cx="312" cy="183" r="29"/>
+      <path d="M193 154h21v19h19v21h-19v19h-21v-19h-19v-21h19Z"/>
+    </g>
+    <circle cx="260" cy="115" r="14" fill="#dfd7f7"/>
+    <g font-size="17" fill="#151622" text-anchor="middle">
+      ${[[368,162,'#b0e9ab','A'],[399,131,'#ff9078','B'],[337,131,'#8be2ff','X'],[368,100,'#ffe066','Y']].map(([x,y,c,k]) =>
+        `<circle cx="${x}" cy="${y}" r="17" fill="${c}"/><text x="${x}" y="${y+6}">${k}</text>`).join('')}
+    </g>
+    <g fill="none" stroke-width="3">
+      <path d="M150 128H39V49" stroke="#9de6ff"/>
+      <path d="M${id === 'board' ? '368 100' : '354 54'}V42H477" stroke="#ffe066"/>
+      <path d="M368 173V242L327 285" stroke="#b0e9ab"/>
+    </g>
+    <g font-size="23" font-weight="bold">
+      <text x="18" y="33" fill="#9de6ff">${left}</text>
+      <text text-anchor="end" x="500" y="28" fill="#ffe066">${right}</text>
+      <text x="320" y="309" text-anchor="end" fill="#b0e9ab">${bottom}</text>
+    </g></svg>`;
+}
+
+// Use the same button placement, colours and labels as the game.
+function glass([id, , state], tablet) {
+  const [w,h,inset] = tablet ? [1024,768,20] : [844,390,21];
+  const caps = touchButtons('play', w, h, {context:playButtons(state), inset});
+  const unit = tablet ? 1.26 : 1;
+  const gestures = state.docked ? ['tap to press', 'drag on panel'] :
+    [state.skate ? 'hold to steer' : 'tap to walk', 'drag to look'];
+  return `<svg viewBox="-12 -12 ${w+24} ${h+24}" aria-hidden="true">
+    <rect width="${w}" height="${h}" rx="48" stroke="#84819a" stroke-width="10" fill="#202335"/>
+    <g transform="translate(${w/2} ${h*.43}) scale(${unit})" text-anchor="middle">
+      <path d="M-16 0H16M0 -16V16" stroke="#c2c2d9" stroke-width="4"/>
+      <g fill="#fff2dc" font-size="29">
+        <text x="-211" y="63">${gestures[0]}</text><text x="211" y="63">${gestures[1]}</text>
+      </g>
+      <g stroke="#9de6ff" fill="none" stroke-width="5">
+        <circle cx="-211" cy="-21" r="29"/><circle cx="-211" cy="-21" r="11" fill="#9de6ff"/>
+        <circle cx="168" cy="-21" r="15"/><path d="M184 -21H266m-20 -20 20 20-20 20"/>
+      </g>
+    </g>
+    ${caps.map(b => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#${b.color.toString(16)}"/>
+      <text text-anchor="middle" fill="#151622" font-size="${tablet ? 24 : 21}" x="${b.x+b.w/2}" y="${b.y+b.h/2+7}">${b.name}</text>`).join('')}
+    <rect x="${w*.38}" y="${h-15}" rx="4" width="${w*.24}" height="7" fill="#c4c6de"/>
+  </svg>`;
+}
+
+const css = `
+*{box-sizing:border-box}
+body{max-width:112em;margin:auto;padding:2vw 3vw 5vw;background:#11121e;color:#f9f3de;font:clamp(16px,1vw,23px)/1.38 system-ui,sans-serif}
+header,nav,.choices{display:flex;align-items:center;flex-wrap:wrap;gap:1em}
+header{justify-content:space-between}h1{font-size:clamp(36px,3vw,72px);letter-spacing:-.04em;color:#fff5dd}
+a,summary{color:#9de6ff;text-underline-offset:.18em}summary{cursor:pointer;margin:1em 0}
+input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.choices{gap:.4em;margin:1.3em 0 1em}
+label{padding:.45em .8em;cursor:pointer;background:#292a40;color:#cccde6;border-radius:4px}
+label:hover{background:#424160}
+${modes.map(([id])=>`#${id}:checked~.choices [for="${id}"]{background:#ffe066;color:#191623}
+#${id}:focus-visible~.choices [for="${id}"]{outline:3px solid white;outline-offset:3px}
+#${id}:checked~.layouts .${id}{display:grid}`).join('\n')}
+figure{margin:0;min-width:0}figcaption{font-weight:700;font-size:1.15em}
+.layouts{display:grid;grid-template-columns:1fr 1.12fr 1fr;gap:3vw;margin-bottom:1.4em}
+.device{display:none;height:clamp(220px,21vw,510px);place-items:center}
+.device svg{width:100%;height:100%;min-height:0;background:transparent;font-family:ui-monospace,monospace;font-weight:bold}
+.scroll{overflow-x:auto}table{width:100%;min-width:50em;border-collapse:collapse;font-size:1em}
+th,td{padding:.52em .6em;border-bottom:1px solid #36374d;text-align:left}
+thead th{color:#9de6ff;background:#24263a}tbody th{color:#fff4d8}td{color:#dedcf1}
+td:first-of-type{color:#ffe066}tr:hover{background:#24263a}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+@media(max-width:820px){.layouts{grid-template-columns:1fr}.device{height:min(67vw,340px)}.choices{font-size: .86em}label{padding:.5em}body{padding:1em}}
+`;
+
+export function renderDecree(source) {
+  const rows = source.split('### Player controls and platform layouts\n')[1].trimStart().split('\n\n')[0]
+    .split('\n').map(row => row.split('|').slice(1,-1).map(s => escape(s.trim())));
+  const [head, , ...body] = rows;
+  const figures = ['Xbox','iPhone','iPad'].map((name,i) =>
+    `<figure><figcaption>${name}</figcaption>${modes.map(mode =>
+      `<div class="device ${mode[0]}">${i ? glass(mode,i===2) : controller(mode)}</div>`).join('')}</figure>`);
+  return `<!doctype html><html lang="en"><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax IO Decree</title>
+  <link rel="stylesheet" href="./manual.css"><style>${css}</style>
+  <body><header><h1>${raxMarkSVG({em:true})} IO Decree</h1><nav><a href="./">Play Rax</a><a href="./manual">Manual</a><a href="#full">Full decree</a></nav></header>
+  <main>${modes.map(([id],i)=>`<input type="radio" name="scene" id="${id}" ${i?'':'checked'}>`).join('')}
+  <div class="choices">${modes.map(([id,name])=>`<label for="${id}">${name}</label>`).join('')}</div>
+  <div class="layouts">${figures.join('')}</div>
+  <div class="scroll" tabindex="0"><table aria-label="Player controls"><thead><tr>${head.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead>
+  <tbody>${body.map(([name,...cells])=>`<tr><th scope="row">${name}</th>${cells.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  <details><summary>Full decree · INPUT.md</summary><pre id="full">${escape(source.slice(source.indexOf('# The Rax')))}</pre></details>
+  </main></body></html>`;
+}

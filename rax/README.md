@@ -48,7 +48,9 @@ Everyone connected to that server shares the speed. Physics still advances in 1/
 On foot, the chart shows ground contact, horizontal and vertical speed, ticks since takeoff through landing,
 and horizontal speed gained over the hop. The last hop stays up until the next takeoff.
 Press B or D-pad left while swimming at the surface to skim across the flooded bowl. Hold B as you jump over the rail to catch the swell outside. Press again to swim, or jump off with Space.
-Walk or run onto a free skateboard. Hold S or pull back to brake, then roll backward. Press Space to jump off with your momentum, or B or Y to step aside.
+See the [IO decree and device layouts](https://rax.ac/io) for the full controls.
+
+Walk or run onto a free skateboard. Hold S or pull back to brake, then roll backward. Press Space, click L3 or tap Off to jump off with your momentum. Press keyboard B or controller Y to step aside.
 To ollie, tap S twice or flick W then S or S then W within 0.25 seconds. The same flicks work on the stick. Controller A also ollies.
 For hops and skating, blue traces the last second of travel. The forecast shows half a second of rolling or up to one second of flight with your current input. Crossbars mark 0.2 seconds.
 The pink line follows the front truck and the blue line follows the rear. The white line shows the surface normal.
@@ -94,13 +96,12 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
 **Controller.** Tap Y beside a free vehicle to board it, or tap Y while riding to get off. Elsewhere a tap switches first and third person. When eligible, hold Y for 0.7 seconds and release to switch between your body and drone. Hold Y and push the left stick up to bring the camera closer or down to back out. D-pad left and keyboard B also board or leave a vehicle. A jumps. Squeeze LT to zoom up to 2.5×. Screens sharpen and objects gain detail as they would if you walked closer. A drone enters an aimed screen with X or keyboard F.
-Tap RB to toggle auto-lock in a body or a drone. Hold RB for 180 ms to acquire a nearby enemy. The right stick moves the reticle within
+Aim at a display on foot and tap RB to enter. Elsewhere, tap RB to toggle auto-lock. Hold RB for 180 ms to acquire a nearby enemy. The right stick moves the reticle within
 the selected target. Releasing the stick leaves it in place. While focused on a screen, tilt the left stick to look around and release it to recenter the view. Click the stick to toggle an extra 2× zoom. It combines with LT for up to 5× and resets when you leave the screen. RT presses or holds
 at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets or moves between screens. On the east-side tabletop radio, D-pad up/down selects a station and A or RT tunes it for the room. B or RB leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
 RT uses the item in hand, including a poke; a gun's trigger breaks at 0.62 of its travel and
 resets at 0.30. Press X to drop an item or board. Hold RT and press X to throw an item. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, D-pad up/down selects a floor. With View held, D-pad up/down changes picture density. WebGPU starts with world glass on. It sharpens the center and softens the edges. Faint floaters drift after a turn, most visibly against bright sky or water. Reduced motion keeps them still. The HUD stays sharp. Double-tap View or press Shift+P to toggle it. Hold View alone for 600 ms and release to toggle fullscreen. A tap steps camera distance in third person and toggles fullscreen elsewhere.
-Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
-camera's distance. Hold L3 and R3 together for 600 ms to toggle debug; R3 alone does nothing. Tap LB on foot to raise or lower your left wrist. Typing on
+Push the left stick to the rim to sprint. Click L3 to jump on foot or jump off a skateboard. Hold L3 and R3 together for 600 ms to toggle debug; R3 alone does nothing. Tap LB on foot to raise or lower your left wrist. Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.
 
 Aim a drone at another drone in the same room and press **B** on the keyboard or gamepad. You can also hold RB to target a nearby drone when no enemy is in reach, then press B. Your camera warps behind the other pilot, or beside it if that space is occupied, and takes its heading and pitch. Each pilot keeps control of their own drone. If the target leaves during the warp, you stay put. Aim into open space with no lock and press B to warp home.

@@ -31,6 +31,7 @@ import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
 import { objectBoxes, distantBoxes } from './objects.mjs';
 import { worldMap, peopleNow } from './map.mjs';
 import { raxMarkSVG } from './rax-mark.mjs';
+import { renderDecree } from './io-decree.mjs';
 import { manual, renderManual } from './manual.mjs';
 import { WEATHER_URL, CLEAR, weatherAt, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
@@ -1205,6 +1206,11 @@ export function createRaxServer({
       res.writeHead(allowed ? 204 : 403, {'Cache-Control':'no-store'}).end();
       return;
     }
+    if (req.method === 'GET' && path === '/io') {
+      const page = renderDecree(await readFile(resolve(here, 'INPUT.md'), 'utf8'));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(page);
+      return;
+    }
     if (req.method === 'GET' && path === '/manual.json') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(manual));
       return;
@@ -1220,7 +1226,7 @@ export function createRaxServer({
     if (req.method === 'GET' && path === '/manual') {
       const nav = manual.sections.map(s => `<a href="#${s.id}">${s.name}</a>`).join(' ');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(
-        `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax player’s manual</title><link rel="canonical" href="https://rax.ac/manual"><meta name="description" content="Controls and activities in Rax, a free multiplayer virtual world in your browser. Learn to ride a skateboard, draw in chalk and play with friends."><link rel="stylesheet" href="./manual.css"><body><header><h1 aria-label="raxdocs">${raxMarkSVG({ em: true })}docs</h1><nav aria-label="Manual"><a href="./">Play Rax</a> <a href="./about">How to join</a> ${nav}</nav></header><main id="manual">${renderManual()}</main><footer><a href="./manual.json">Manual data</a></footer></body></html>`);
+        `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax player’s manual</title><link rel="canonical" href="https://rax.ac/manual"><meta name="description" content="Controls and activities in Rax, a free multiplayer virtual world in your browser. Learn to ride a skateboard, draw in chalk and play with friends."><link rel="stylesheet" href="./manual.css"><body><header><h1 aria-label="raxdocs">${raxMarkSVG({ em: true })}docs</h1><nav aria-label="Manual"><a href="./">Play Rax</a> <a href="./about">How to join</a> <a href="./io">IO decree</a> ${nav}</nav></header><main id="manual">${renderManual()}</main><footer><a href="./manual.json">Manual data</a></footer></body></html>`);
       return;
     }
     if (req.method === 'GET' && /^\/\d{4}$/.test(path)) {

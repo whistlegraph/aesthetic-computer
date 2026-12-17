@@ -1,16 +1,27 @@
 import { LOOK } from './controller.mjs';
-// During play, the whole screen is a gesture surface (TouchPad's schemes, below). Only an open editor, a bike and
-// the wrist need buttons, positioned above the keyboard or the home indicator.
+// Keep play controls contextual. The rest of the glass stays available for gestures.
 const B = (name, code, key, color) => ({ name, code, key, color });
 const buttons = {
   typing: [B('send', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b)],
   // Chalk in the air: hold draw and look around, then build what you drew.
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
-  // 🛵 Playing: the cabin bike's cap (bike.mjs), and on it a held up and down.
   play: [],
 };
-// (No cap to get on one: the corner of the play surface is the thumb's own, 2026-11-28. A body already on a bike keeps the three, so it can come down and get off.)
-// (The ride's own bike / up / down buttons at the foot right are gone: 2026-12-05, @jeffrey: "the 'down up bike' buttons … should be deprecated / deleted".)
+export function playButtons({ body, skate, held, face, docked, extended }) {
+  const action = (name, color, act) => ({ name, color, act });
+  if (docked) return [
+    action('back', 0xff9078, 'leave'),
+    action(extended ? '1x' : '2x', 0x8be2ff, 'zoom'),
+  ];
+  const caps = body ? [
+    B(skate ? 'off' : 'jump', 'Space', ' ', 0xffe066),
+    B('duck', 'ShiftLeft', 'Shift', 0xb0e9ab),
+  ] : [];
+  if (skate) caps.push(action('ollie', 0xffb764, 'ollie'));
+  if (face) caps.push(action('focus', 0x8be2ff, 'focus'));
+  else if (held) caps.push(B('drop', 'KeyX', 'x', 0xff9078));
+  return caps;
+}
 // 👆 A tap: a finger down and up again inside TAP_MS that went nowhere (TAP_PX). It still began a stick or a look, which did nothing in that time.
 export const TAP_MS = 280, TAP_PX = 12;
 // 👆 Walking to a tapped place: the stick that takes a body looking along `yaw` (degrees) straight toward `to`, whichever way it faces. (A step right at yaw 0 goes to -x: world.mjs move.)
@@ -33,8 +44,14 @@ export function tapAngles(from, to, yaw, pitch) {
 }
 export function touchButtons(mode, width, height, { context = [], inset = 0 } = {}) {
   if (!buttons[mode]) return [];
-  return [...buttons[mode], ...context].map((b, i) => ({
-    ...b, x: width - 10 - 62 - i * 68, y: height - inset - 10 - 36, w: 62, h: 36,
+  const caps = [...buttons[mode], ...context];
+  const play = mode === 'play', large = play && Math.min(width, height) >= 600;
+  const gap = large ? 12 : play ? 9 : 6, margin = large ? 20 : 10;
+  const w = Math.min(large ? 80 : play ? 66 : 62,
+    Math.floor((width - 2 * margin + gap) / Math.max(1, caps.length)) - gap);
+  const h = large ? 54 : play ? 46 : 36;
+  return caps.map((b, i) => ({
+    ...b, x: width - margin - w - i * (w + gap), y: height - inset - margin - h, w, h,
   }));
 }
 // 👆 How long a finger stays put before it is a hold: the body runs toward it while it is down (tap scheme).

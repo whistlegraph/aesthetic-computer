@@ -17,6 +17,11 @@ test('held inputs stack, releases linger 850 ms, and an unrelated sustained cont
 test('each gesture keeps the context it began in; screens, drones, rack and riding use their own verbs', () => {
   const sample = (key, context) => heldControlHints({}, 0, 'pad', [key], context).map(r => r.action);
   assert.deepEqual(sample('X', {drone: true}), []);
+  assert.deepEqual(sample('RB', {screen:true}), ['enter screen']);
+  assert.deepEqual(sample('RB', {docked:true}), ['leave screen']);
+  assert.deepEqual(sample('L3', {docked:true}), ['zoom']);
+  assert.deepEqual(sample('L3', {board:'skateboard',bike:true}), ['jump off']);
+  assert.deepEqual(sample('L3', {board:'monowheel',bike:true}), ['jump']);
   assert.deepEqual(sample('X', {drone: true, screen: true}), ['enter screen']);
   assert.deepEqual(sample('X', {drone: true, docked: true}), ['leave screen']);
   assert.deepEqual(sample('B', {drone: true, peer: true, locked: true}), ['warp to drone']);

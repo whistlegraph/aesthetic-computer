@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { playButtons, touchButtons, TouchPad } from '../touch.mjs';
 import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT } from '../controller.mjs';
 
 const here = (name) => new URL(`../${name}`, import.meta.url);
@@ -168,7 +169,7 @@ test('the IO decree separates body camera, spectator and free flight controls', 
   const canvas = readFileSync(here('index.html'), 'utf8');
   const rows = table('### Player controls');
   assert.deepEqual(rows.find(r=>r[0]==='Pull camera back').slice(1),
-    ['Wheel down past 1×','Y + left stick down','Pinch together']);
+    ['Y + left stick down','Wheel down past 1×','Pinch together','Pinch together']);
   assert.match(client, /else if \(padCameraRelease\) chooseThird\(!third\)/);
   assert.doesNotMatch(client, /KeyV[^\n]*chooseThird|idlePlayerCamera/);
   assert.match(client, /guestInBowl\(\).*KeyV.*nextGuestShot/);
@@ -199,8 +200,46 @@ test('RAX BALL shows the serve keys before use and names the active controller b
   assert.equal(serveHint('pad'), '[RT] serve RAX BALL');
   assert.equal(padHint(serveHint('pad'), 'm30'), '[C] serve RAX BALL');
   assert.equal(serveHint('touch'), null);
-  assert.deepEqual(table('### Player controls').find(r => r[0].includes('RAX BALL')).slice(1,3), ['F, O or /', 'RT']);
+  assert.deepEqual(table('### Player controls').find(r => r[0].includes('RAX BALL')).slice(1,3), ['RT', 'F, O or /']);
   assert.match(table('### 5.3').find(r => r[0] === 'RAX BALL')[1], /RT/);
   assert.match(table('## 6. Keys').find(r => r[0] === 'F, O or /')[2], /RAX BALL/);
   assert.match(readFileSync(here('index.html'),'utf8'), /F, O or slash to serve RAX BALL/);
+});
+
+test('platform layouts cover each play button on both sizes of glass', () => {
+  const rows = table('### Player controls and platform layouts');
+  for (const row of rows) assert.equal(row.length, 5);
+  for (const [action, xbox, key, cap] of [
+    ['Focus a display', 'RB', 'F', 'focus'], ['Leave a display', 'B', 'Escape', 'back'],
+    ['Zoom in a display', 'L3', 'Z', '2x'], ['Ollie', 'A', 'S', 'ollie'],
+    ['Jump off', 'L3', 'Space', 'off'], ['Drop held item', 'X', 'X', 'drop'],
+  ]) {
+    const [,pad,keys,phone,tablet] = rows.find(([name]) => name === action);
+    assert.ok(pad.includes(xbox) && keys.includes(key));
+    for (const label of [phone, tablet]) assert.ok(label.toLowerCase().includes(cap));
+  }
+  const names = state => playButtons(state).map(b => b.name);
+  assert.deepEqual(names({body:false}), []);
+  assert.deepEqual(names({body:true,held:true}), ['jump','duck','drop']);
+  assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['off','duck','ollie','focus']);
+  assert.deepEqual(names({body:true,docked:true,skate:true}), ['back','2x']);
+  assert.deepEqual(names({docked:true,extended:true}), ['back','1x']);
+});
+
+test('touch caps fit above the home indicator and keep each finger through a resize', () => {
+  const pad = new TouchPad();
+  const context = playButtons({body:true,skate:true,face:true});
+  for (const [w,h] of [[320,568],[844,390],[768,1024],[1024,768]]) {
+    const caps = touchButtons('play',w,h,{context,inset:34});
+    caps.forEach((b,i) => {
+      assert.ok(b.w >= 44 && b.h >= 44 && b.x >= 0 && b.y >= 0 && b.x+b.w <= w && b.y+b.h <= h-34);
+      if (i) assert.ok(b.x+b.w+8 < caps[i-1].x);
+      const e = {pointerId:i,clientX:b.x+b.w/2,clientY:b.y+b.h/2,pointerType:'touch'};
+      assert.equal(pad.down(e,w,h,0,false,caps), b);
+    });
+    assert.equal(pad.look,null);
+    touchButtons('play',h,w,{context});
+    caps.forEach((b,i) => assert.equal(pad.cancel({pointerId:i}), b));
+    assert.equal(pad.pressed.size,0);
+  }
 });

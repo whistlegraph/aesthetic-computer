@@ -92,7 +92,7 @@ import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
-import { TouchPad, TAP_PX, TOUCH_LOOK_GAIN, updateLookLine, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, TAP_PX, TOUCH_LOOK_GAIN, updateLookLine, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
@@ -594,6 +594,15 @@ const screenFingers = new Map(); // Browser pointer id → captured screen and p
 const matClock = new MatClock();
 let matSoundPhase = null;
 function queueJump() { jumpQueued = true; }
+// A skateboard needs the dismount and jump edges in the same movement command.
+function jumpFromFeet() {
+  if (skating()) {
+    tapWalk = null;
+    bikeQueued = true;
+  }
+  queueJump();
+  if (!player?.trampolineBeat) sfx.jump();
+}
 let l3DownAt = 0; // 🦘 (when the left stick was last clicked in: a click jumps, a hold let go steps the camera)
 const agentLink = { room: null, socket: null, agents: 0, tryAt: 0 };
 function linkAgents(handle, now) {
@@ -1607,8 +1616,8 @@ function useControls(source) {
     tapWalk = tapShot = null;
     sightDrag = null;
     clearMouseHover();
-  } else if (source === 'mouse') {
-    touch.active = freeCursor;
+  } else {
+    touch.active = source === 'touch' || freeCursor;
   }
 }
 let lastPadButtons = 0;
@@ -2487,6 +2496,7 @@ function nearestEnemy(drones = false) {
   if (drones && drone && best?.id.startsWith('balloon:') && (drone.peer || droneNear < nearest)) return drone;
   return best || drone;
 }
+const aimedDisplay = () => !lockOn && focusObject && faceOf(focusObject.id);
 function pressLock() {
   if (dock) comeOut();
   else selectTarget(lockOn ? null : focusObject?.id || null);
@@ -4612,7 +4622,7 @@ const sampleAudience = startRaxAudience(window, {
   socket: () => ws && !ws.left && ws.readyState <= WebSocket.OPEN ? ws : null,
   send: message => ws?.audienceIdentified && send(message),
 });
-const touchMode = () => (seat < 0 || down || radial.open ? null : chalkMode ? 'chalk' : typing() ? 'typing' : canBike() ? 'play' : null);
+const touchMode = () => (down || radial.open ? null : chalkMode ? 'chalk' : typing() ? 'typing' : 'play');
 // 👆 A tap on the play surface is an order, as in a game of units: a place on the ground, and the body walks there; a gun lying loose, and it walks on to it (which takes it up); a head, with a gun in hand, and it turns to the head and fires. A stick moved, or a second tap, replaces the order.
 let tapWalk = null, tapShot = null, railFocus = null, manualLookUntil = 0;
 // A selected enemy takes priority. Keep the current wave target until another is clearly closer.
@@ -4745,7 +4755,7 @@ function tapWalkStep(now, elapsed, stick) {
   const s = tapSteer(player, yaw, tapWalk), ease = Math.min(1, far / 0.8 + 0.35);
   return { fwd: s.fwd * ease, right: s.right * ease };
 }
-// 🛵 Where a bike may be ridden (bike.mjs), so its touch cap shows only there.
+// 🛵 Where a bike may be ridden (bike.mjs).
 const canBike = () => !!player && rideable(fixedBoxes(), flat(), player);
 // The home bar's inset, measured once from a probe (env() has no script API).
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
@@ -4784,12 +4794,19 @@ const visibleHeight = () => {
 const ringCap = { name: 'ring', color: 0x9be7a0, act: () => { softKeys.blur(); openRadial(); } };
 const activeTouchMode = () => touch.active && (touchMode() || (freeCursor ? 'play' : null));
 const showMouseLookShortcut = () => false; // (no 'click to look' button: the sight is double-clicked to lock in, 2026-12-03, @jeffrey: "the whole click to look on bottom right we can disable now")
+function playCaps() {
+  if (pointerSource !== 'touch' || !sheetOpen || guestInBowl() || down || radial.open || deckOut() || fixedCamera() || inHeadset) return [];
+  const body = seat >= 0 && player?.alive;
+  if (seat >= 0 && !body) return [];
+  return playButtons({ body, skate: skating(), held: body && holding(), face: aimedDisplay(),
+    docked: dock?.way > 0, extended: dock?.extended });
+}
 const shownButtons = (includeShortcut = true) => {
   const mode = activeTouchMode();
   if (!mode) return [];
   const keyboardUp = mode === 'typing';
   const caps = touchButtons(mode, canvas.clientWidth - rightInset, keyboardUp ? visibleHeight() : canvas.clientHeight, {
-    context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : [],
+    context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : mode === 'play' ? playCaps() : [],
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
   const shortcut = includeShortcut && showMouseLookShortcut() && view.mouseLookBounds();
@@ -4832,6 +4849,14 @@ function fingerSound([stick, look]) {
 }
 function touchButton(button, isDown) {
   if (!button || button.mouseLook) return; // Mouse capture belongs to the canvas click.
+  if (typeof button.act === 'string') {
+    if (isDown || !playCaps().some(b => b.act === button.act)) return;
+    if (button.act === 'leave') comeOut();
+    if (button.act === 'zoom') dock.extended = !dock.extended;
+    if (button.act === 'focus') pressLock();
+    if (button.act === 'ollie') popBoard();
+    return;
+  }
   if (button.act) return void (isDown || button.act());
   pressKey(isDown ? 'keydown' : 'keyup', button.code, button.key);
   if (isDown) return;
@@ -5170,6 +5195,7 @@ function releaseInput({ keepKeys = false } = {}) {
   panels.release();
   yardQuiet();
   if (keepKeys) return;
+  touch.reset();
   liftPieceKeys();
   keys.clear();
   posturePresses = 0;
@@ -5546,11 +5572,7 @@ document.addEventListener('keydown', (e) => {
   // Keep short taps even when both edges arrive between simulation frames.
   if (!e.repeat && skating() && player.onGround && (e.code === 'KeyS' || e.code === 'KeyW') &&
       ollie.tap(e.code === 'KeyS' ? -1 : 1, performance.now())) popBoard();
-  if (seat >= 0 && e.code === 'Space' && !e.repeat) {
-    if (skating()) bikeQueued = true;
-    queueJump();
-    if (!player?.trampolineBeat) sfx.jump();
-  }
+  if (seat >= 0 && e.code === 'Space' && !e.repeat && !dock && !wristControls()) jumpFromFeet();
   if (guestInBowl() && e.code === 'KeyV' && !e.repeat && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) nextGuestShot();
   if (e.code === 'KeyY' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !dock) keyY.down = keyY.pressed = true;
   // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and B warps.
@@ -5563,9 +5585,8 @@ document.addEventListener('keydown', (e) => {
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
     if (wristControls()) { if (deckOut()) pressWrist(); }
     else if (selectSchemeRow(schemeScreenChoice())) e.preventDefault();
-    else if (dock || focusObject?.panel) pressLock(); // (a screen first: one that hangs on a wall is still gone in to)
+    else if (dock || aimedDisplay()) pressLock();
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
-    else if (focusObject && faceOf(focusObject.id)) pressLock();
     else if (officeFists()) punchQueued |= 2;
     else if (canSpray()) {
       if (!firingKeys.size) chalkEdges.push(markOnBowl(sprayPointer()));
@@ -7205,7 +7226,7 @@ function step(now, xr) {
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
-    screen: !!(focusObject?.panel || focusObject?.screen), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
+    screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
     soccer: canServeBall(),
     spray: canSpray(), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
@@ -7489,10 +7510,8 @@ function step(now, xr) {
     }
     if (!gamepad.focusHeld && combatHoldAt !== null) {
       if (!combatHeld && padFocused) {
-        // On foot the two bowl stones offer RB to go in. A drone uses X.
-        const atStone = seat >= 0 && !lockOn && (focusObject?.id === 'panel:pool-panel' ||
-          focusObject?.id === 'panel:oskie-panel');
-        if (dock || atStone) pressLock();
+        // Aimed displays take the tap. Hold still targets an enemy. A drone uses X.
+        if (dock || (seat >= 0 && aimedDisplay())) pressLock();
         else {
           padLockMode = !padLockMode;
           try { localStorage.setItem('rax:pad-lock', padLockMode ? 'on' : 'off'); } catch {}
@@ -7742,7 +7761,8 @@ function step(now, xr) {
     // 🦘 The left stick clicked in is a jump too, the thumb never leaving the stick (2026-12-06, @jeffrey: "can we explore l3 thumbstick clicking in being jump / as opposed to the camera controls it is now"). The camera's step is that stick held in half a second and let go.
     if (gamepad.zoomClick) l3DownAt = now;
     const stickJump = gamepad.zoomClick && bodyCameraControls() && !screenHasControls;
-    if (seat >= 0 && (gamepad.jump || stickJump) && !dock && !radial.open) {
+    if (stickJump && skating()) jumpFromFeet();
+    else if (seat >= 0 && (gamepad.jump || stickJump) && !screenHasControls && !radial.open) {
       queueJump();
       if (!player?.trampolineBeat) sfx.jump();
     }
@@ -8251,7 +8271,7 @@ function step(now, xr) {
         1,
       ) * aimPace,
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
-      buttons: jumpQueued || (((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
+      buttons: jumpQueued || (!screenHasControls && ((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (throwQueued || ((nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety)) && !screenHasControls,
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),

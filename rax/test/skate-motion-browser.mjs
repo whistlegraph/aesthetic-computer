@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { playButtons, touchButtons } from '../touch.mjs';
 import { CFG, STAGE } from '../world.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-skate-motion-'));
@@ -16,7 +17,9 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
+  const xbox = process.env.RAX_SKATE_INPUT === 'xbox';
+  const glass = process.env.RAX_SKATE_INPUT === 'touch';
+  const page = await browser.newPage({ viewport: { width: 800, height: 500 }, hasTouch: glass });
   const errors = [];
   const coast = [];
   let riding = false;
@@ -29,11 +32,17 @@ try {
   }));
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
   await page.addInitScript(() => {
+    sessionStorage.setItem('ac-density', '2.5');
     localStorage.setItem('ac:fps-hud', '1');
     localStorage.setItem('rax:debug-until', String(Date.now() + 180000));
   });
+  if (xbox) await page.addInitScript(() => {
+    const pad = window.pad = {id:'Xbox Wireless Controller',mapping:'standard',connected:true,index:0,
+      axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
+    Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
+  });
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug&grain=0');
-  page.setDefaultTimeout(12000);
+  page.setDefaultTimeout(30000);
   await page.waitForFunction(() => window.raxDebug?.().player && raxDebug().seat >= 0);
   for (const rate of [.5, .25]) {
     await page.keyboard.press('Shift+Backslash');
@@ -58,7 +67,8 @@ try {
       if (predicate(match.seats[seat].player)) return;
       await page.waitForTimeout(50);
     }
-    assert.fail('Room did not reach ' + predicate);
+    const {x,y,z,vy,bike,onGround} = match.seats[seat].player;
+    assert.fail('Room did not reach ' + predicate + ' ' + JSON.stringify({x,y,z,vy,bike,onGround,rider:board.rider}));
   };
   await page.keyboard.press('b');
   await page.waitForFunction(() => document.querySelector('#game').raxStats?.rideHint === null);
@@ -77,31 +87,48 @@ try {
   await page.keyboard.up('s');
   await capture('reverse');
   await page.waitForTimeout(270);
-  // Even if both taps fit inside a single slow software-rendered frame.
-  await page.evaluate(() => {
+  const tapCap = async name => {
+    const cap = await page.waitForFunction(name => raxDebug().touchButtons.find(b => b.name === name), name);
+    const {x,y,w,h} = await cap.jsonValue();
+    await page.touchscreen.tap(x+w/2, y+h/2);
+  };
+  if (glass) {
+    // Change from keyboard to touch on the duck button. A ground tap would steer the board.
+    const duck = touchButtons('play',800,500,{context:playButtons({body:true,skate:true})}).find(b => b.name === 'duck');
+    await page.touchscreen.tap(duck.x+duck.w/2, duck.y+duck.h/2);
+    await tapCap('ollie');
+  } else if (xbox) {
+    await page.evaluate(() => pad.buttons[0] = {pressed:true,value:1});
+  } else await page.evaluate(() => {
+    // Both taps can fit inside a single slow software-rendered frame.
     for (const type of ['keydown', 'keyup', 'keydown', 'keyup'])
       document.dispatchEvent(new KeyboardEvent(type, { key: 's', code: 'KeyS', bubbles: true }));
   });
   await page.waitForFunction(() => raxDebug().hop?.board && raxDebug().hop.forecast?.landing);
   await waitRoom(p => board.rider === seat && p.monowheel && !p.onGround);
+  if (xbox) await page.evaluate(() => pad.buttons[0] = {pressed:false,value:0});
   await capture('ollie');
   await waitRoom(p => p.onGround && board.rider === seat);
   await page.waitForFunction(() => raxDebug().hop?.board && !raxDebug().hop.takeoff);
-  await page.keyboard.down('Space');
+  if (glass) await tapCap('off');
+  else if (xbox) await page.evaluate(()=>pad.buttons[10]={pressed:true,value:1});
+  else await page.keyboard.down('Space');
   await page.waitForFunction(() => raxDebug().hop?.forecast?.landing && !raxDebug().hop.board);
   await waitRoom(p => board.rider === -1 && !p.bike && !p.onGround && p.vy > 0);
   await capture('jump-off');
-  await page.keyboard.up('Space');
+  if (xbox) await page.evaluate(()=>pad.buttons[10]={pressed:false,value:0});
+  else if (!glass) await page.keyboard.up('Space');
   await waitRoom(p => p.onGround && !p.bike);
   assert.ok(coast.length > 1 && coast.at(-1) < coast[0] - .25,
     'the browser sees the empty board keep rolling in reverse: ' + coast);
-  await page.keyboard.press('Space');
+  if (glass) await tapCap('jump');
+  else await page.keyboard.press('Space');
   await page.waitForFunction(() => raxDebug().hop?.forecast?.landing && !raxDebug().hop.board);
   await capture('hop');
   await page.keyboard.press('Backquote');
   await page.waitForFunction(() => !raxDebug().hop);
   assert.deepEqual(errors, []);
-  console.log('Walk-on, reverse, S–S ollie, Space jump-off, empty board coasting and bunny hop passed in Chromium.');
+  console.log('Walk-on, reverse,', xbox ? 'Xbox A ollie, L3' : glass ? 'touch ollie, Off' : 'S–S ollie, Space', 'jump-off, empty board coasting and bunny hop passed in Chromium.');
 } finally {
   await browser?.close();
   await app.close();

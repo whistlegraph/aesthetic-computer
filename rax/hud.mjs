@@ -360,9 +360,9 @@ function controlAction(key, c) {
       case 'w': return skate ? 'push' : 'drive';
       case 's': return skate ? 'brake / reverse' : 'reverse';
       case 'a': case 'd': return skate ? 'carve' : 'steer';
-      case 'space': return skate ? 'jump off' : 'jump';
-      case 'A': case 'L3':
-        return key === 'A' && c.panel ? 'push' : skate ? 'ollie' : 'jump';
+      case 'space': case 'L3': return skate ? 'jump off' : 'jump';
+      case 'A':
+        return c.panel ? 'push' : skate ? 'ollie' : 'jump';
       case 'B': case 'shift':
         if (key === 'B' && c.locked) return 'release';
         return skate ? 'duck' : c.pipeAir ? 'break out' : 'pump';
@@ -380,13 +380,13 @@ function controlAction(key, c) {
     case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.fists ? (c.stage ? 'grab / punch' : 'punch') : c.stage ? 'grab' : null;
     case 'LT': return 'zoom';
     case 'z': return 'zoom';
-    case 'RB': return c.docked ? 'leave screen' : c.gun ? 'hunt' : 'watch'; // (the lock is a watch with empty hands and a hunt over a gun, 2026-12-12)
+    case 'RB': return c.docked ? 'leave screen' : !c.drone && c.screen ? 'enter screen' : c.gun ? 'hunt' : 'watch'; // (the lock is a watch with empty hands and a hunt over a gun, 2026-12-12)
     case 'caps': return c.gun ? 'hunt' : 'watch';
     case 'A': return c.docked || c.panel ? 'push' : c.drone ? (c.locked ? 'orbit' : null) : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'space': return c.drone ? null : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
       c.locked ? 'release' : c.bike ? 'down' : 'duck';
-    case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'drop' : null;
+    case 'X': case 'x': return c.docked ? (c.drone ? 'leave screen' : null) : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'drop' : null;
     case 'Y': return c.vehicle || (c.drone ? (c.canTake ? 'hold to take body' : null) : c.wrist === false ? null : 'camera');
     case 'L3': return c.docked ? 'zoom' : c.drone || c.bike ? null : 'jump';
     case 'BACK': return c.third && !c.drone && !c.docked ? 'camera distance' : 'full screen';

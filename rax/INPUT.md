@@ -36,18 +36,37 @@ The SVG crosshair follows the free mouse. It stays at the center for touch and c
 
 The title, login code, chat, wrist, menus and Prompt take priority. A tap on a link or another control MUST only activate that control. A drag, a second finger or a canceled touch MUST NOT change the view.
 
-### Player controls
+### Player controls and platform layouts
 
-| Action | Keyboard and mouse | Standard controller | Touch |
-| --- | --- | --- | --- |
-| Move | WASD | Left stick | Tap ground or drag movement stick |
-| Look | Mouse or arrows | Right stick | Drag |
-| Open the equipped wrist | Hold R or tap Tab without a target | Hold LB | Tap the watch |
-| Pull camera back | Wheel down past 1× | Y + left stick down | Pinch together |
-| Bring camera in | Wheel up | Y + left stick up | Spread fingers |
-| Drop equipment | X | X | No dedicated gesture |
-| Serve RAX BALL at the R stone | F, O or / | RT | Click or tap |
-| Change between body and free drone when eligible | Q or hold Y | Hold Y for 0.7 s and release | No dedicated gesture |
+| Action | Xbox | Keyboard and mouse | iPhone | iPad |
+| --- | --- | --- | --- | --- |
+| Focus a display | Aim + tap RB | Aim + F or E | Aim + focus | Aim + focus |
+| Zoom in a display | Click L3 for 2×, squeeze LT | Wheel or hold Z | Tap 2x or 1x | Tap 2x or 1x |
+| Press a panel | Right stick + A or RT | Point + click | Touch the panel | Touch the panel |
+| Leave a display | B or RB | Escape or F | Back | Back |
+| Ride a skateboard | Walk onto it | Walk onto it | Tap the board | Tap the board |
+| Ollie | A | Tap S twice | Ollie | Ollie |
+| Jump off | Click L3 | Space | Off | Off |
+| Step off | Tap Y | B | — | — |
+| Move | Left stick | WASD | Tap ground or hold to run | Tap ground or hold to run |
+| Look | Right stick | Mouse or arrows | Drag | Drag |
+| Jump | A or L3 | Space | Jump | Jump |
+| Duck | Tap B, hold on a board | Hold Shift | Hold duck | Hold duck |
+| Pull camera back | Y + left stick down | Wheel down past 1× | Pinch together | Pinch together |
+| Bring camera in | Y + left stick up | Wheel up | Spread fingers | Spread fingers |
+| Drop held item | Tap X | Tap X | Drop | Drop |
+| Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
+| Serve RAX BALL at the R stone | RT | F, O or / | Tap the stone | Tap the stone |
+| Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
+| Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
+| Return to Prompt | Hold Start | Escape | Tap upper left | Tap upper left |
+
+A dash means no dedicated control. Close the current display or menu first to return to Prompt.
+
+The Xbox column uses standard gamepad positions. On PlayStation use Cross, Circle, Square and Triangle for A, B, X and Y.
+Use R1 for RB and L2 for LT. On a standard Nintendo layout use button positions. The bottom button acts as A.
+
+On an M30, Z focuses, C presses, X + Y gives the L3 click and X + R zooms. Tap X alone to drop.
 
 A player who pulls the camera back still controls the body. A free drone moves independently.
 The wheel is the only direct mouse or keyboard control for third person.
@@ -142,17 +161,17 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
-| A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B while ducking to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. |
+| A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Choose in a menu. |
+| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B while ducking to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap Off. The board rolls on. |
 | X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
-| RB | 5 | focus | press | Tap: watch on or off (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
+| RB | 5 | focus | press | Tap to enter an aimed display in a body or to leave a display. Otherwise toggle watch (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Serve RAX BALL at the ready R stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
-| L3 | 10 | zoomClick | press | Jump, as A. It no longer latches the sprint, steps the camera distance, or zooms and orbits with the right stick (2026-12-06). |
+| L3 | 10 | zoomClick | press | Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, jump. |
 | R3 | 11 | none | none | Nothing. Reserved (section 11). |
 | DUP | 12 | dup | press | Opens Train in drone mode over the bowl. |
 | DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
@@ -236,7 +255,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | --- | --- | --- | --- |
 | X, carrying gear or riding a board | drop once | no repeat | — |
 | B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
-| RB | auto-lock on or off | lock on to the nearest enemy | 180 ms |
+| RB | enter or leave a display, otherwise toggle auto-lock | lock on to the nearest enemy | 180 ms |
 | START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
 | Y | ride a nearby vehicle, step off, or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 
@@ -246,10 +265,11 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 
 | Context | Difference from the body on foot |
 | --- | --- |
-| Bowl radio and Bell Garden | On foot, aim at the stone and tap RB or press F to enter. The radio has the Aesel board. B or RB leaves. |
+| Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves. |
+| Skateboard | A ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
 | RAX BALL | At the R stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | The TV title stays open for sign-in. |
-| Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Hold Y and push the left stick up or down to zoom the drone lens. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
+| Drone | X enters an aimed display. Outside a display tap RB for auto-lock or hold RB to target an enemy. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Hold Y and push the left stick up or down to zoom the drone lens. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Duck on the crown to hang underneath again. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. Tap Y or DLEFT to get off. |
@@ -281,7 +301,7 @@ respawn. Inside, you can float until you swim back out through the same ring.
 | Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
-| Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
+| Space | press | Jump off a skateboard or jump on foot. Held in the air: climb a ledge. On a bike: go up. |
 | Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. Only a drone can left-click to watch the nearest target. Click again to release. |
 | Middle mouse button | press | Toggle tracking as a drone or with a gun. Empty-handed clicks leave tracking unchanged. It does not fire. |
 | Free mouse look control | Drag or double-click | Drag the mint brackets (the crosshair with a gun) to choose a spot. Double-click anywhere in the world to face that spot and resume mouse-look. |
@@ -327,6 +347,21 @@ respawn. Inside, you can float until you swim back out through the same ring.
 
 The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
 
+### iPhone and iPad
+
+Use the shorter viewport edge after rotation or split view. Below 600 CSS pixels, use the iPhone layout.
+Buttons measure 66 by 46 pixels with a 10 pixel margin. The iPad layout uses 80 by 54 pixels and a 20 pixel margin.
+Keep the row above the home indicator and inside the right safe area. Anchor the primary action under the right thumb.
+
+Leave the rest of the view free to steer or add a second finger.
+
+Show Jump and Duck on foot. On a skateboard, replace Jump with Off and add Ollie.
+Off jumps clear of the board. When the player aims at a display, show Focus in place of Drop.
+
+Inside a display show only Back and the next zoom level. Touch the panel directly to use it.
+A button owns its finger until release. Cancel releases held keys and discards taps.
+Hide play buttons on the title, in menus and on controller input.
+
 ### 7.1 Tap
 
 In drone view, touch the world to fly forward. Drag that finger to look as you fly. Lifting it releases the throttle.
@@ -346,7 +381,7 @@ The bowl starts in first person without a wrist. On the home stage, the camera e
 | Your own watch, in first person | tap | Open the wrist. |
 | Tap on the open wrist | tap | Press there. Drag outside the wrist to look around. Tap outside to close it. |
 | Finger on a screen | hold | Touch that screen. |
-| Bike buttons | press, hold | Shown only on a bike: off, up, down. |
+| Lower right | press, hold | Use the iPhone and iPad controls above. |
 | Top left block | tap | Go to the prompt. |
 
 ### 7.2 Sticks
@@ -362,7 +397,7 @@ The bowl starts in first person without a wrist. On the home stage, the camera e
 | Tap on a drone or enemy | tap | Lock on and follow it. An equipped gun fires once. |
 | Finger on a screen | hold | Touch that screen. |
 | Device motion | analog | Turn the eye (gyro). |
-| Bike buttons | press, hold | Shown only on a bike: off, up, down. |
+| Lower right | press, hold | Use the iPhone and iPad controls above. |
 | Top left block | tap | Go to the prompt. |
 
 ## 8. Numbers
@@ -423,7 +458,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Stop from a sprint | 0.81 m | test/gait.test.mjs | `stops in 0.81 m` |
 
 - WASD moves at full speed while standing. Alt walks upright. Hold C or either Shift to duck.
-- The latch of L3 gives the full speed in each direction of the stick.
+- Push the left stick to its rim for full speed.
 - The pace with a gun applies only when the item in hand is a gun.
 
 ### 8.4 Jump
@@ -522,15 +557,15 @@ Pad:
 | Aim | LT | LT | LT | LT | LT | LT, analog | Same |
 | Fire | RT | RT | RT | RT | RT | RT | Same |
 | Jump | A | A | A | A | A | A | Same |
-| Sprint | L3 | L3 | L3 | L3 | L3 | L3 latch, or the rim | Same. The rim is more. |
+| Sprint | L3 | L3 | L3 | L3 | L3 | Left stick rim | Analog |
 | Duck | B | R3 | B | B | B | B tap | Same as CoD |
-| Reload | X | X | X | X | X | none. X tap in hand is empty. | Reserved |
+| Reload | X | X | X | X | X | none. X drops gear. | Reserved |
 | Melee | R3 | Y | R3 | R3 | RB | none. R3 is empty. | Reserved |
 | Weapon change | Y | LB, RB | Y | Y | Y | none. Y boards a vehicle or changes the camera. | Different. Rax has one item in hand and two views. |
 | Build | none | B | none | none | none | none | G opens the build prompt on a keyboard. |
 | Ping | D-pad up | D-pad left | RB | D-pad up | none | none | Reserved |
 | Menu | Menu | Menu | Menu | Menu | Menu | START tap: wrist `$` tab | Same place |
-| Map, scores | View | View | View | View | View | Hold RB, select Front or Scores | Front shows the live forward camera. Orbit circles your character. |
+| Map, scores | View | View | View | View | View | Hold LB and select Map or Scores | Requires a wrist. |
 
 Keys and mouse:
 
@@ -546,7 +581,7 @@ Keys and mouse:
 | Interact | F | E | E | E | E | E | F, E | Same |
 | Melee | V | F | V | F | C | none | none | Reserved |
 | Weapon change | wheel, 1 2 | wheel, 1 to 5 | wheel | wheel, V | wheel, 1 2 3 | wheel, 1 to 5 | none. The wheel is the lens. | Different |
-| Drop | none | none | none | none | none | G | X held | Different |
+| Drop | none | none | none | none | none | G | Tap X | Different |
 | Chat | Enter | Enter | Enter | Y | Enter | Y | Enter, T | Same |
 | Scores | Tab | Tab | Tab | Tab | Tab | Tab | Hold R, select Scores | On the wrist. |
 | Menu | Esc | Esc | Esc | Esc | Esc | Esc | Esc opens Prompt | Different. Rax has no pause. |
@@ -595,9 +630,15 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 - Keys have no full screen for a body. The pad has no chat.
 - No person played this layout before the decree was written. The numbers of section 8 come from the code, not from play.
 
+### Drone practice
+
+The west wall panel serves the ball and receives it. Drone training requires the wrist. Sign in to start a scheme by menu or throw. Hold Y (keyboard Q) for drone mode, open Train with D-pad Up (T), move left/right between fields, change Weapon or Gibs with up/down, then choose Start. The drone approaches in blue, dispenses the weapon in yellow, takes position in orange and turns red to attack. A thrown gun that hits a drone piloted from another screen on your account also starts a scheme with that gun. The scheme headline above the crosshair shows the drone, Gib count and next action when the phase changes. Between events it settles to elapsed time and one action. A body hit scores one Gib. Each fan can be knocked off separately, weakening lift and steering. Losing the last fan also counts as a Gib. Each Gib chimes and brings back the headline. The result shows the final score for six seconds. A winning drone returns and spins in its normal finish. A solo win stows it until you hold Y or press Q. Other pilots keep their drones. When your magazine empties, the drone returns in yellow with a fresh weapon. The kill count carries over. Dying ends the scheme. Reopen Train to restart or finish.
+
 ### Skateboards and monowheels
 
-The west wall panel serves the ball and receives it. Drone training requires the wrist. Sign in to start a scheme by menu or throw. Hold Y (keyboard Q) for drone mode, open Train with D-pad Up (T), move left/right between fields, change Weapon or Gibs with up/down, then choose Start. The drone approaches in blue, dispenses the weapon in yellow, takes position in orange and turns red to attack. A thrown gun that hits a drone piloted from another screen on your account also starts a scheme with that gun. The scheme headline above the crosshair shows the drone, Gib count and next action when the phase changes. Between events it settles to elapsed time and one action. A body hit scores one Gib. Each fan can be knocked off separately, weakening lift and steering. Losing the last fan also counts as a Gib. Each Gib chimes and brings back the headline. The result shows the final score for six seconds. A winning drone returns and spins in its normal finish. A solo win stows it until you hold Y or press Q. Other pilots keep their drones. When your magazine empties, the drone returns in yellow with a fresh weapon. The kill count carries over. Dying ends the scheme. Reopen Train to restart or finish. In the full practice setup, two monowheels and a skateboard park on the west side. Approach one and tap **Y**, D-pad left or keyboard **B** to ride. The view stays as it was: first person, or third person while your device is out. Scroll down to extend the wrist camera or up to dock it. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
+In the full practice setup, two monowheels and a skateboard park on the west side. Walk onto the skateboard. To mount a monowheel, tap **Y**, D-pad left or keyboard **B** nearby.
+
+The view stays as it was: first person, or third person while your device is out. Scroll down to extend the wrist camera or up to dock it. Tap **Y**, D-pad left or keyboard **B** to step off either board. A tap on a loose board also walks over and mounts it.
 
 On a monowheel, point the left stick or **WASD** toward your destination on screen. The monowheel carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
 
@@ -607,11 +648,11 @@ On the skateboard, hold the left stick forward or **W** to push at a steady cade
 
 The stick tilts the board. Push it left or right to lean and carve. At a standstill, hold left or right to shift weight onto the tail, lift the nose and pivot in short strokes. Rolling turns widen with speed. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
 
-Hold controller **B** or **Shift** to duck. Duck before an ollie to jump higher.
+Hold controller **B** or **Shift** to duck. Duck before an ollie to jump higher. Use **A**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap Off. The board rolls on.
 
 In the air, flick the stick out from the middle to do a trick: left for a kickflip, right for a heelflip, back for a 360 shove-it, forward for a 360 flip. Keyboard **C** also does a kickflip. Land the trick all the way round and it counts. A trick caught half way is a bail: you lose most of your speed and cannot push for a moment.
 
-On the skateboard, go off the lip of the bowl at any angle and the board locks to the bowl. As the climb slows, the rider looks into the landing and the board turns underneath. The nose levels near the apex and points back down the bank on descent. The board carries its sideways speed along the rim. In the air the camera eases toward the landing line. Manual orbit takes priority, and reduced motion keeps the camera manual. Press **A** or **Space** again in the air to break the lock and fly out over the edge.
+On the skateboard, go off the lip of the bowl at any angle and the board locks to the bowl. As the climb slows, the rider looks into the landing and the board turns underneath. The nose levels near the apex and points back down the bank on descent. The board carries its sideways speed along the rim. In the air the camera eases toward the landing line. Manual orbit takes priority, and reduced motion keeps the camera manual. Press **A** again in the air to break the lock and fly out over the edge.
 
 On a monowheel, ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. On a monowheel, stick input along the pipe pushes or brakes. Press **B** or **Shift** during an air to break out and carve freely.
 

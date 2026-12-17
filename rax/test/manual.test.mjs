@@ -12,6 +12,13 @@ test('the mounted Rax server serves the same current and retired schemes as read
   const base = new URL(`http://127.0.0.1:${app.server.address().port}/rax/`);
   const [guide, index] = await Promise.all(['manual', 'manual.json'].map(path => fetch(new URL(path, base))));
   assert.equal(guide.status, 200);
+  const decree = await fetch(new URL('io', base));
+  assert.equal(decree.status, 200);
+  const controls = await decree.text();
+  assert.match(controls, /Rax IO Decree/);
+  for (const device of ['Xbox', 'iPhone', 'iPad']) assert.ok(controls.includes('<figcaption>' + device + '</figcaption>'));
+  assert.match(controls, /Jump off<\/th><td>Click L3/);
+  assert.match(controls, /How to Change This Decree/);
   assert.equal(index.headers.get('access-control-allow-origin'), '*');
   const html = await guide.text();
   const { sections } = await index.json();

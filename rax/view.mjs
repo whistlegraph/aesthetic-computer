@@ -230,7 +230,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
     [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' duck'], [['c', 'KeyC'], ' kickflip in air'], ['wheel: camera'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie', '[B] hold: duck', '[Y] step off'],
+  pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie / [L3] jump off', '[B] hold: duck', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
@@ -7995,10 +7995,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lockVerb = holding?.item === 'shoot' ? 'hunt' : 'watch', padLock = '[RB] ' + lockVerb;
       const trackHint = holding?.item === 'shoot' ? '{tab} hunt nearest' : spectator ? 'click: watch nearest' : '{caps} watch nearest';
       const whose = (o) =>
-        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint : o.panel || o.screen
-          ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
-        : o.wall && holding?.item === 'shoot' ? 'drop gun to build' : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
-          ? pad ? `[${spectator && !o.far ? 'X' : 'RB'}] ${o.far ? lockVerb : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
+        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint : o.panel || o.screen || (o.wall && !o.far)
+          ? touchTargeting ? 'focus' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
+        : o.wall ? pad ? padLock : trackHint
           : spectator ? pad ? padLock : trackHint : o.owner === owner && holding?.item !== 'shoot'
             ? pad ? padLock : '{g} change / ' + trackHint
             : pad ? padLock : trackHint;
@@ -8010,7 +8009,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ? focusObject.id === 'panel:oskie-panel'
           ? [named(focusObject), input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [B] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O'].join('\n')
           : [named(focusObject),
-            ...(input === 'touch' ? [focusObject.panel ? 'tap: pat' : 'leave'] : [
+            ...(touchTargeting ? [focusObject.panel ? 'tap: pat' : ''] : [
               ...(pad ? ['[LS] look / [L3] 2x zoom'] : []),
               pad ? '[RS] point / [A] or [RT] pat' : focusObject.panel ? '{enter} or click: pat' : '',
               pad ? '[DH] next / [B] leave' : '{[} {]} next / {esc} leave',

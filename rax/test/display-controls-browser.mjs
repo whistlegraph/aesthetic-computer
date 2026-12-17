@@ -1,0 +1,103 @@
+// node rax/test/display-controls-browser.mjs
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+import { CFG } from '../world.mjs';
+import { CAR_PAD } from '../elevator.mjs';
+
+const stateDir = await mkdtemp(join(tmpdir(), 'rax-display-'));
+const app = createRaxServer({ stateDir, guests: true, oneRoom: false, listHandles: async () => [] });
+let browser, page;
+try {
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  browser = await chromium.launch();
+  page = await browser.newPage({ viewport: { width: 640, height: 400 } });
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+  await page.addInitScript(() => {
+    sessionStorage.setItem('ac-density', '2.5');
+    localStorage.setItem('rax:debug-until', String(Date.now() + 180000));
+    const pad = window.pad = { id: 'Xbox Wireless Controller', mapping: 'standard', connected: true, index: 0,
+      axes: [0,0,0,0], buttons: Array.from({length:17}, () => ({ pressed:false, value:0 })) };
+    Object.defineProperty(navigator, 'getGamepads', { value: () => pad.connected ? [pad] : [] });
+  });
+  const press = async i => {
+    for (const pressed of [true, false]) await page.evaluate(([i,pressed]) => {
+      pad.buttons[i] = { pressed, value:Number(pressed) };
+      return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }, [i,pressed]);
+  };
+  await page.goto('http://127.0.0.1:' + app.server.address().port + '/?room=lobby&debug&grain=0');
+  await page.waitForFunction(() => window.raxDebug?.().player && raxDebug().seat >= 0);
+  const seat = await page.evaluate(() => raxDebug().seat);
+  const player = app.rooms.get('lobby').match.seats[seat].player;
+  const {x,y,z,yaw} = CAR_PAD;
+  const pitch = Math.atan2(y - CFG.eyeHeight, 2) * 180 / Math.PI;
+  Object.assign(player, { x, y:CFG.eyeHeight, z:z-2, yaw, pitch,
+    vx:0, vy:0, vz:0, onGround:true, life:player.life+1 });
+  const aim = () => page.waitForFunction(pose => {
+    raxLook(pose);
+    return raxDebug().focus === 'panel:car-pad';
+  }, {yaw,pitch});
+  const docked = () => page.waitForFunction(() => raxDebug().dock?.id === 'panel:car-pad' && raxDebug().dock.t === 1);
+  const zoom = factor => page.waitForFunction(n => {
+    const {fov,dock} = raxDebug();
+    return dock && Math.abs(fov / dock.to.zoom - n) < .05;
+  }, factor);
+  await page.waitForFunction(z => Math.abs(raxDebug().player.z - z) < .01, z-2);
+  await aim();
+  await press(5);
+  await docked();
+  await press(10);
+  await zoom(2);
+  await press(10);
+  await zoom(1);
+  await press(1);
+  await page.waitForFunction(() => !raxDebug().dock);
+  console.log('Xbox RB entered the lift keypad, L3 zoomed both ways and B left.');
+  await page.evaluate(() => pad.connected = false);
+  // Switch the same live player to touch without changing the first-person camera.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled:true });
+  const touch = async (x,y) => {
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x,y}]});
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  };
+  const tap = async name => {
+    const cap = await page.waitForFunction(name => raxDebug().touchButtons.find(b => b.name === name), name);
+    const {x,y,w,h} = await cap.jsonValue();
+    await touch(x+w/2,y+h/2);
+  };
+  for (const size of [{width:390,height:844}, {width:1024,height:768}]) {
+    await page.setViewportSize(size);
+    await touch(size.width/2, size.height/2);
+    await aim();
+    await tap('focus');
+    await docked();
+    await tap('2x');
+    await zoom(2);
+    await tap('1x');
+    await zoom(1);
+    await tap('back');
+    await page.waitForFunction(() => !raxDebug().dock);
+    console.log('Touch focus, zoom and back passed at', size);
+  }
+  assert.deepEqual(errors, []);
+} catch (error) {
+  console.error(await page?.evaluate(() => {
+    const {player,focus,lock,panels,dock,fov,pointerSource,touchButtons,origin,forward} = window.raxDebug?.() || {};
+    return {origin,forward,tracking:localStorage.getItem('rax:pad-lock'),xyz:[player?.x,player?.y,player?.z],focus,lock,panels,dock:dock?.id,fov,pointerSource,touchButtons};
+  }));
+  throw error;
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(stateDir, { recursive:true, force:true });
+}
