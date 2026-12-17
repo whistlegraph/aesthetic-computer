@@ -1,3 +1,4 @@
+import { exitTarget } from './prompt-layer.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { HOLD_MS } from './controller.mjs';
 import { tint } from './paint.mjs';
@@ -397,7 +398,7 @@ function controlAction(key, c) {
     case 'Y': return c.vehicle || (c.drone ? (c.canTake ? 'hold to take body' : null) : c.wrist === false ? null : 'camera');
     case 'L3': return c.docked ? 'zoom' : c.drone || c.bike ? null : 'dash';
     case 'BACK': return c.third && !c.drone && !c.docked ? 'camera distance' : 'full screen';
-    case 'START': return c.wrist === false ? 'hold for prompt' : 'wrist history';
+    case 'START': return c.wrist === false ? 'hold for ' + exitTarget : 'wrist history';
     case 'tab': return c.locked ? 'release' : c.gun ? 'hunt' : !c.drone && c.wrist !== false ? 'wrist' : null;
     case 'LB': case 'r': return !c.drone && !c.bike && !c.docked && c.wrist !== false ? 'wrist' : null;
     case 'D<': return c.docked || c.locked ? 'previous target' : c.vehicle || null;
@@ -415,7 +416,7 @@ function controlAction(key, c) {
         c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
     case 'enter': return c.panel ? 'push' : null;
     case '[': case ']': return c.locked || c.docked ? 'switch target' : null;
-    case 'esc': return c.docked ? 'leave screen' : 'prompt';
+    case 'esc': return c.docked ? 'leave screen' : exitTarget;
     default: return null;
   }
 }
@@ -436,7 +437,7 @@ export function heldControlHints(memory, now, input, controls, context) {
     if (!action) continue;
     let long = null;
     if (key === 'RB' && !context.docked) long = [180, 'target nearest'];
-    if (key === 'START') long = [HOLD_MS.leave, 'to prompt'];
+    if (key === 'START') long = [HOLD_MS.leave, 'to ' + exitTarget];
     if (key === 'Y' && (context.drone ? context.canTake : context.canChooseDrone)) long = [HOLD_MS.drone, context.drone ? 'take body' : 'become drone'];
     memory.controls.set(key, { action, held: true, since: now, last: now, long });
   }

@@ -206,10 +206,13 @@ let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightT
 // 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there").
 // Draw the unlocked pointer on the page so macOS key repeats cannot hide a stationary cursor.
 const pagePointer = Object.assign(document.createElement('img'), { src: './precise.svg', alt: '' });
-const playLabel = canvas.getAttribute('aria-label');
+const gameLabel = canvas.getAttribute('aria-label');
+const playLabel = window.raxSteam ? gameLabel
+  .replace('Escape returns to the prompt', 'Escape opens the game menu')
+  .replace('return to the prompt', 'open the game menu') : gameLabel;
 const guestLabels = {
   title: 'Rax gold eye. Scan the code under raX to log in.',
-  watch: 'Rax gold eye. Tap the gold eye, tap or click the world, press V, or tap Y on a controller to change view. Pinch to zoom. Tap the upper-left corner, press Escape or hold Start to return to Prompt.',
+  watch: 'Rax gold eye. Tap the gold eye, tap or click the world, press V, or tap Y on a controller to change view. Pinch to zoom. Tap the upper-left corner, press Escape or hold Start to ' + (window.raxSteam ? 'open the game menu.' : 'return to Prompt.'),
 };
 pagePointer.setAttribute('aria-hidden', 'true');
 Object.assign(pagePointer.style, { position: 'fixed', left: '0', top: '0', width: '24px', height: '24px', pointerEvents: 'none', zIndex: '4', display: 'none' });
@@ -309,6 +312,12 @@ window.addEventListener('keydown', e => {
   e.stopImmediatePropagation();
   if (!e.repeat) {
     if (leaveScreen()) return;
+    if (window.raxSteam && prompt.open) {
+      prompt.key(e);
+      radial.close();
+      releaseInput();
+      return;
+    }
     agentFlight.key('Escape');
     if (chat.open && !liftLine) clearSayDraft();
     leave();

@@ -6,7 +6,18 @@
 // prompt's page is another site's and keeps nothing here). The prompt loads
 // at it, hears it with every word sent down, and says a change of its own
 // back up (`setDensity`); a grid laid at another density is a stale one.
+// In Steam the launcher owns the menu. The game may ask to open it, but
+// only input inside that isolated menu can select an action.
+export const exitTarget = globalThis.raxSteam === true ? 'menu' : 'prompt';
+
 export function promptLayer({resume,cover,enter,grid,toggleChart,independentDensity = false,density = () => undefined,setDensity = () => {}}) {
+  if (exitTarget === 'menu') {
+    return {
+      show() { window.dispatchEvent(new Event('rax:menu')); },
+      restore() { return false; },
+      warm() {}, chart() {}, retune() {},
+    };
+  }
   const origin = /^(localhost|127\.0\.0\.1|aesthetic\.computer)$/.test(location.hostname)
     ? location.origin : 'https://aesthetic.computer';
   let frame, open = false, piece = false, previous, chartBox = null, paperGrid;
