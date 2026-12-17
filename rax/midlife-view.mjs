@@ -3,7 +3,7 @@ import { keyOf } from './textures.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
 import { drawQr } from './hud.mjs';
-import { gate, chamber, swimAxes, pullSeconds } from './midlife.mjs';
+import { gate, chamber, shaft, swimAxes, pullSeconds } from './midlife.mjs';
 
 // A single opening seen from both sides. Fade the light into the wall.
 const threshold = model(({quad})=>{
@@ -33,16 +33,82 @@ const room = model(({quad})=>{
 });
 const mote = model(({box})=>box(0,0,0,.03,.03,.03,0x4c8796));
 
+// Warm light falls through the ceiling. The second hole opens onto the
+// sky. Connect each rim to the four corners without a hidden solid floor.
+function deckWithHole(hole, outside) {
+  return model(({quad})=>{
+    const {x,y,z,radius} = hole;
+    const wide=outside ? 38 : shaft.width;
+    const near=outside ? -38 : shaft.back, far=outside ? 38 : shaft.end;
+    const corners=[[-wide,near],[wide,near],[wide,far],[-wide,far]];
+    const point=(a,r)=>[-x+r*Math.cos(a),y,z+r*Math.sin(a)];
+    const edge=(side,i)=>{
+      const a=corners[side], b=corners[(side+1)%4], t=i/24;
+      return [a[0]+t*(b[0]-a[0]),y,a[1]+t*(b[1]-a[1])];
+    };
+    const bands=outside
+      ? [[0,0xfffcda],[.08,0xffd45a],[.16,0xff4736],[.31,0xdb1758],[.72,0x77163e],[1.32,0x300e31]]
+      : [[0,0xfff4c2],[.07,0xffc988],[.13,0xff7542],[.26,0xab284b],[.61,0x631b4e],[1,0x321634]];
+    for(let k=0;k<4;k++) for(let i=0;i<24;i++) {
+      const a=edge(k,i), b=edge(k,i+1);
+      const angle=p=>Math.atan2(p[2]-z,p[0]+x);
+      const row=p=>bands.map(([r])=>point(angle(p),radius+r)).concat([p]);
+      const A=row(a), B=row(b);
+      for(let j=0;j<bands.length;j++){
+        const c=bands[j][1], d=bands[j+1]?.[1] ?? 0x130d24;
+        quad(A[j],B[j],B[j+1],A[j+1],[c,c,d,d]);
+      }
+      const lip=p=>[p[0],y-.36,p[2]];
+      quad(A[0],B[0],lip(B[0]),lip(A[0]),[0xffb74d,0xffb74d,0xba175a,0xba175a]);
+    }
+  });
+}
+const ceiling=deckWithHole(shaft.entry,true), floor=deckWithHole(shaft.exit,false);
+const walls=model(({quad,box})=>{
+  const {width:w,end,back,exit:{y}}=shaft;
+  const panel=(a,b)=>quad([a[0],0,a[1]],[b[0],0,b[1]],[b[0],y,b[1]],[a[0],y,a[1]],
+    [0x5f123e,0x5f123e,0x120c22,0x120c22]);
+  panel([-w,end],[w,end]);
+  panel([-w,back],[w,back]);
+  for(const x of [-w,w]) {
+    panel([x,back],[x,end]);
+    for(let z=back+.6;z<end;z+=2)
+      box(x,-3.6,z,.12,7.17,.075,0x762352,0xe03854,0x462043);
+  }
+  for(let i=0;i<3;i++) {
+    const d=3.8+i*.47, color=[0xffb967,0xfb484c,0x982848][i];
+    for(const side of [-1,1]) box(side*d,-3.6,end-.09,.052,6.2,.052,color);
+  }
+});
+const ember=model(({box})=>box(0,0,0,.024,.083,.024,0xffbb52,0xff512c,0xffdd86));
+
+function drawFall(p,s,aspect,time,look,display) {
+  const t=Math.min(1,Math.max(0,(s.y+5)/6));
+  const pitch=Math.max(-89,(look.pitch||0)-54*t*t*(3-2*t));
+  const {forward:f}=swimAxes(look.yaw,pitch);
+  const eye={x:-s.x,y:s.y,z:s.z};
+  p.camera(eye,{x:eye.x-f.x,y:s.y+f.y,z:s.z+f.z},aspect,0,78);
+  p.draw(ceiling);
+  p.draw(walls);
+  p.draw(floor);
+  if(display) p.draw(display.mesh,0,-3.77+.12*Math.sin(time),shaft.end-1,.065*Math.sin(.76*time),0,.83);
+  for(let i=0;i<104;i++){
+    const h=(i*4.37+time*(.52+.08*(i%7)))%18-9;
+    p.draw(ember,5.9*Math.cos(i*1.31),h,-3+i*3.95%15,0,0,.34+(i%9)*.09);
+  }
+}
+
 export function drawMidlife(p, state, aspect, time, still, look = state, display = null) {
+  p.look();
+  p.planet=0;
+  p.shiftX=p.shiftY=0;
+  if (state.kind==='air') return drawFall(p,state,aspect,still?0:time,look,display);
   const {x,y,z} = state;
   const eye = {x:-x,y,z};
   const pull = still ? 0 : (state.pull || 0)/pullSeconds;
   const tilt = pull*pull*(3-2*pull);
   const pitch = state.phase ? look.pitch ?? 0 : 0;
-  const {forward} = swimAxes(state.phase ? look.yaw : 0,pitch-(pitch+66)*tilt);
-  p.look();
-  p.planet=0;
-  p.shiftX=p.shiftY=0;
+  const {forward} = swimAxes(state.phase ? look.yaw : 0,pitch);
   p.camera(eye,{x:eye.x-forward.x,y:y+forward.y,z:z+forward.z},aspect,0,72+12*tilt);
   p.draw(room);
   p.draw(threshold);
@@ -58,6 +124,30 @@ export function drawMidlife(p, state, aspect, time, still, look = state, display
     p.draw(display.mesh,0,.14*drift,chamber.end-.8,.065*drift,0,1,.02*drift);
   }
   for(let i=0;i<120;i++) p.draw(mote,17*Math.sin(i*17),((i*3.73+t*.17)%18)-9,(i*7.13%46)-19);
+}
+
+// Reuse only the world and projection from the last ocean frame. Print
+// every part at the full raster size, independent of the live quality tier.
+export function printScene(frame,width,waterTime=0) {
+  const {sx,sy}=frame.worldWaves||{};
+  // The nose and chin are a first-person camera aid made of world
+  // triangles. Exclude them only on the print, keeping the live pass intact.
+  let {hudRuns}=frame;
+  if (frame.cameraFace) {
+    hudRuns=Array.from(hudRuns||[]);
+    const i=hudRuns.findIndex((start,index)=>index%2===0 && start>frame.cameraFace[0]);
+    hudRuns.splice(i<0?hudRuns.length:i,0,...frame.cameraFace);
+  }
+  return { ...frame, hudRuns, worldOnly:true, strokes:null, overlay:null, flight:0,
+    worldWaves:null, stillWater:waterTime && !frame.lens ? {sx,sy,time:waterTime} : null,
+    lens:frame.lens && { ...frame.lens, baseWidth:width, hudWidth:width,
+      aa:1, over:1, worldScale:1, fovea:0, smooth:true, qualityLevel:0,
+      saveSea:false, crossing:0, spray:null, pulse:null, lost:null, ring:null, flight:0,
+      flow:frame.lens.flow||waterTime,
+      blur:null, dof:0, bokeh:0, scan:0, idle:0, chroma:0, grain:0, dither:0,
+      squint:0, readingDisplay:false, paperCorner:null,
+    },
+  };
 }
 
 // An unlisted, local texture. It must never join the stills in a death tape.
@@ -82,22 +172,26 @@ export function gibDisplay(textures) {
       frame = null;
       changed = true;
     },
-    // Called in the same task as present(), before the GPU discards the buffer.
-    capture(surface, seat, life, room) {
-      let source;
-      try { source = surface(); } catch { return; }
-      if (!source.width || !source.height) return;
-      const canvas = document.createElement('canvas');
-      const k = Math.min(1,2048/Math.max(source.width,source.height));
-      canvas.width = Math.round(source.width*k);
-      canvas.height = Math.round(source.height*k);
-      const g = canvas.getContext('2d',{alpha:false});
+    // Render before beginFrame reuses the scene. Never fall back to a
+    // screenshot, which could expose HUD text or another player's view.
+    capture(host, scene, seat, life, room, {kind='water',area,waterTime}={}) {
+      if (!host.canvas.width || !host.canvas.height) return;
+      const patch = area ?? placement(host.canvas.width,host.canvas.height);
+      const {width,height} = patch;
+      let canvas;
       try {
-        g.drawImage(source,0,0,canvas.width,canvas.height);
-        g.getImageData(0,0,1,1); // Skip a tainted surface without breaking play.
-      } catch { return; }
-      const patch = placement(canvas.width,canvas.height);
-      frame = { seat, life, room, canvas, patch, mesh:garment(texture,patch) };
+        const source = host.renderPrint(printScene(scene,width,waterTime),width,height);
+        if (source?.width!==width || source.height!==height) return;
+        canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const g = canvas.getContext('2d',{alpha:false});
+        g.drawImage(source,0,0);
+      } catch (error) {
+        console.warn('Gib T render unavailable',error?.name);
+        return;
+      }
+      frame = { seat, life, room, kind, canvas, patch, mesh:garment(texture,patch) };
       changed = true;
       textures.resolve(texture);
     },
@@ -157,7 +251,7 @@ export function gibGrid(layout, open, qr, dpr = 1) {
 // The same integer boxes place the HUD ink and the accessible controls.
 // The shirt proof itself keeps the original, full-resolution local frame.
 export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
-  const {tv, input, price, open, sizes, size, pending, message, cells, pay} = state;
+  const {tv, input, price, open, sizes, size, pending, message, cells, pay, localOnly, focusName, focusIndex} = state;
   const across = W-2*safeX, tall = H-2*safeY;
   const mint = 0xa8f4df, paper = 0xf4fff9, gold = 0xffdf90, sea = 0x092635, ink = 0x04141e;
   const targets = {};
@@ -186,14 +280,15 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     };
     if (!open) {
       const key = input === 'pad' ? '[X] ' : input === 'touch' ? '' : '{F} ';
-      const spans = hintSpans(key+'Buy Gib T',paper);
-      const pw = smallWidth(price)+10, width = smallSpanWidth(spans,1)+pw+16;
+      const spans = hintSpans(key+(localOnly ? 'View print' : 'Buy Gib T'),paper);
+      const pw = localOnly ? 0 : smallWidth(price)+10, width = smallSpanWidth(spans,1)+pw+16;
       u = Math.min(u,Math.max(1,Math.floor(across/width)),Math.max(1,Math.floor(tall/80)));
       const b = center(width*u,22*u);
       b.y = H-safeY-b.h-Math.max(3*u,Math.round(tall*.05));
       region = {id:'gib-offer',...b};
       targets.offer = b;
       panel(b);
+      if (localOnly) { line(spans,b); return; }
       const tag = {x:b.x+b.w-(pw+3)*u, y:b.y+3*u, w:pw*u, h:b.h-6*u};
       fill(tag.x,tag.y,tag.w,tag.h,gold);
       label(price,tag.x+5*u,tag.y+4*u,ink);
@@ -201,6 +296,16 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       return;
     }
     const back = input === 'pad' ? '[B] Back' : input === 'touch' ? 'Back' : '{esc} Back';
+    if (state.enlarged) {
+      u = Math.min(u,Math.max(1, Math.floor(tall/100)));
+      const b = center(across,tall-2*u);
+      region = {id:'gib-print',...b};
+      panel(b);
+      targets.proof = {x:b.x+u,y:b.y+u,w:b.w-2*u,h:b.h-24*u};
+      targets.close = {x:b.x+u,y:b.y+b.h-23*u,w:b.w-2*u,h:22*u};
+      line(hintSpans(back,focusName==='close'?gold:mint),targets.close);
+      return;
+    }
     if (cells) {
       // Whole modules with four clear modules on all sides. The QR replaces
       // the entire picker so a shared TV never needs to open a browser tab.
@@ -213,9 +318,10 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       panel(b);
       const q = targets.qr = {...center(side,side),y:b.y+21*u};
       drawQr(rect,cells,q.x-W/2,H/2-q.y,{module:pitch,size:side,margin:4});
-      const title = 'Scan to pay';
-      label(title,Math.floor((W-smallWidth(title)*2*u)/2),b.y+3*u,mint,2*u);
-      line(hintSpans('Gib T   '+size+'   '+price,gold),{x:b.x,y:q.y+side,w:b.w,h:14*u});
+      const title = 'Scan for sizes';
+      const font = smallWidth(title)*2*u <= b.w-4*u ? 2*u : u;
+      label(title,Math.floor((W-smallWidth(title)*font)/2),b.y+Math.floor((20*u-8*font)/2),mint,font);
+      line(hintSpans('Gib T   '+price+'   10 min',gold),{x:b.x,y:q.y+side,w:b.w,h:14*u});
       const foot = {x:b.x+4*u,y:q.y+side+14*u,w:b.w-8*u,h:21*u};
       targets.close = {...foot,w:tv ? foot.w : Math.floor(foot.w/2)};
       line(hintSpans(back),targets.close);
@@ -250,31 +356,42 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     const what = y+(compact ? 26 : 40)*u;
     label('Your death frame',left,what);
     label('Black Bella + Canvas 3001',left,what+10*u,0xb3dce2);
-    const row = what+(compact ? 23 : 26)*u, bh = (compact ? 16 : 21)*u;
-    const bw = Math.floor((width-8*u)/5);
-    const boxes = targets.sizes = [];
-    sizes.forEach((value,i)=>{
-      const n = i<5 ? 5 : sizes.length-5;
-      const delta = Math.floor((width-(bw+2*u)*n+2*u)/2);
-      const button = {x:left+delta+(i%5)*(bw+2*u),y:row+Math.floor(i/5)*(bh+2*u),w:bw,h:bh};
-      boxes.push(button);
-      const chosen = value === size, focus = input === 'pad' && value === (size || 'M');
-      box(button,chosen ? mint : ink,focus ? gold : chosen ? mint : 0x497b8e);
-      line(hintSpans(value,chosen ? ink : paper),button);
-    });
-    const terms = row+bh*2+(compact ? 6 : 8)*u;
-    label('Printed by Printful',left,terms,0xb3dce2);
-    label('US shipping included, tax extra',left,terms+10*u,0xb3dce2);
-    const action = targets.action = {x:left,y:terms+(compact ? 22 : 26)*u,w:width,h:(compact ? 18 : 22)*u};
-    const enabled = !pending && (size || pay);
+    const action = targets.action = {x:left,y:y+controls-(compact?34:40)*u,w:width,h:(compact?18:23)*u};
+    if (tv) {
+      label('Printed by Printful',left,what+24*u,0xb3dce2);
+      label('US shipping included',left,what+34*u,0xb3dce2);
+      label('Tax extra',left,what+44*u,0xb3dce2);
+      line(hintSpans('Pick size on phone',mint), {x:left,y:action.y-21*u,w:width,h:17*u});
+    } else {
+      const row = what+(compact?22:26)*u, gap=2*u;
+      const bw = Math.floor((width-2*gap)/3);
+      const bh = Math.floor((action.y-14*u-row-2*gap)/3);
+      const boxes = targets.sizes = [];
+      sizes.forEach((value,i)=>{
+        const button = {x:left+(i%3)*(bw+gap),y:row+Math.floor(i/3)*(bh+gap),w:bw,h:bh};
+        boxes.push(button);
+        const chosen = value===size;
+        box(button,chosen?mint:ink,focusIndex===i?gold:chosen?mint:0x497b8e);
+        line(hintSpans(value,chosen?ink:paper),button);
+      });
+      line(hintSpans('US shipping incl. + tax',0xb3dce2),{x:left,y:action.y-14*u,w:width,h:14*u});
+    }
+    const enabled = !pending && (tv || size || pay);
     fill(action.x,action.y,width,action.h,enabled ? gold : 0x235064);
-    const caption = pending ? 'Preparing...' : pay ? 'Open Stripe' : size ? 'Checkout' : 'Choose size';
-    const pad = input === 'pad' && !pay && !pending;
-    const button = pad && !size ? 'Select M' : caption;
-    line(hintSpans((pad ? '[A] ' : '')+button+'   '+price,enabled ? ink : paper),action);
-    const padGuide = '[DH] Size   [X] '+(state.enlarged ? 'Shirt' : 'Zoom')+'   [B] Back';
-    const guide = message || (input === 'pad' ? padGuide : input === 'keys' ? '{←} {→} Size    {esc} Back' : '');
-    if (guide) line(hintSpans(guide,message ? gold : mint),{x:left,y:action.y+action.h,w:width,h:14*u});
+    const caption = pending ? 'Preparing...' : pay ? 'Open Stripe' : tv ? 'Send to phone' : size ? 'Checkout' : 'Choose size';
+    const pad = input === 'pad' && enabled;
+    line(hintSpans((pad ? '[A] ' : '')+caption+'   '+price,enabled ? ink : paper),action);
+    const guide = message || (input === 'pad' ? '[X] Zoom   [B] Back' : input === 'keys' ? '{Z} Zoom   {esc} Back' : 'Tap shirt to zoom');
+    line(hintSpans(guide,message ? gold : mint),{x:left,y:action.y+action.h,w:width,h:14*u});
+    // Gamepad navigation does not always trigger CSS :focus-visible.
+    if (focusName === 'close' || focusName === 'proof' || focusName === 'buy' || focusName === 'pay') {
+      const r = focusName==='close' ? targets.close : focusName==='proof' ? targets.proof : action;
+      const c = r===action ? paper : gold;
+      fill(r.x,r.y,r.w,u,c,0);
+      fill(r.x,r.y+r.h-u,r.w,u,c,0);
+      fill(r.x,r.y,u,r.h,c,0);
+      fill(r.x+r.w-u,r.y,u,r.h,c,0);
+    }
   }, decorateRects);
   return {mesh,targets,region,unit:u};
 }

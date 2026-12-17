@@ -28,20 +28,46 @@ A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl
 
 Clearing the bowl’s outer rail speeds up your heartbeat. In first person the edges pulse red as you sink, flash once at flatline, then pulse cyan as you drop back in. Turn on Reduce Motion on your device to keep the sound without the pulses or flash.
 
-**Gib T** captures your last ocean view before Midlife, including the HUD.
-Swim through the ring and tap **Buy Gib T**, press F or use controller X.
-The preview follows the game's pixel density and stays in your pane during
-split-screen play. Choose a size and select **Checkout** to upload the frame.
-On TV or with a controller, scan the QR code on your phone to pay.
+On the guest title, select **Steam** or press X on TV. Press B to return
+to sign-in. [rax.ac/steam](https://rax.ac/steam) shows the gameplay trailer
+until Steam lists raX publicly. It then opens the store page. The server
+checks the listing on demand and shares the result for three minutes.
 
-The signed Stripe completion at `/api/mug` sends the paid shirt to Printful.
-Unpaid files expire after five days and paid files after 30 days. Rax and
-Lith share `RAX_GIB_T_SECRET` or derive a key from `RAX_BUILDER_TOKEN`.
+The **Gib Room** has two entrances. You can steer as soon as either appears.
+Swim through the ring within four seconds of flatline, then swim back out
+to respawn. After any other death, move forward into the first hole.
+Drop through the hole in the floor to return. Miss the entrance to respawn
+as usual.
 
-Run `node --test rax/test/gib-t.test.mjs system/tests/gib-t.test.mjs` and
-`node rax/test/gib-t-browser.mjs` from the repository root to check layout,
-checkout and gameplay without placing an order. On a WebGPU machine, run
-`GIB_T_FF1=1 node rax/test/gib-t-browser.mjs` for TV and split-screen play.
+**Gib T** renders a fresh print without the HUD. In water it keeps your
+camera’s aspect ratio within 1800 × 2250 pixels. On land it reconstructs the
+impact from the last pose, hit and flying parts at 1800 × 2250. Press F, E,
+controller X or tap Gib T to preview the shirt.
+The D-pad, left stick and arrows move focus. A, R3 or Enter selects. X, L3 or Z
+shows the print. B or Escape returns one level.
+
+On TV, **Send to phone** uploads the frame and shows a ten-minute QR code.
+Scan it to choose the size on your phone. **Continue to Stripe** starts
+checkout. On the web, choose a size in the game. **Checkout** uploads the
+frame and opens Stripe. Only the signed paid webhook at `/api/mug` can send
+an order to Printful. Unpaid files expire after five days and paid files
+after 30 days. Rax and Lith share `RAX_GIB_T_SECRET` or derive a key from
+`RAX_BUILDER_TOKEN`. In the Steam launcher (`window.raxSteam`), **View print**
+opens the artwork locally. It has no purchase controls or QR handoff.
+
+Run these checks from the repository root. They use a simulated checkout.
+With `zbarimg` on PATH the TV test also decodes the rendered QR code.
+
+```sh
+node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-room.test.mjs
+node rax/test/gib-t-browser.mjs
+GIB_T_AIR=1 node rax/test/gib-t-browser.mjs
+GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
+GIB_T_SPLIT=1 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs
+GIB_T_STEAM=1 node rax/test/gib-t-browser.mjs
+GIB_T_STEAM=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
+GIB_T_AIR=landing node rax/test/gib-t-browser.mjs
+```
 
 Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs` to publish a revision under the original KidLisp code as a child. The bowl keeps the original tag and renders the checked-in shape.
 
@@ -445,10 +471,9 @@ operations are not established by this scaffold.
 
 Input, prediction and camera placement share the display deadline. The
 server advances the world at 60 Hz. For death replays the client keeps a
-rolling demo of snapshots, camera poses and rendered geometry. Death tapes keep the live body poses, equipped items, debris and static material textures. The camera follows the fallen body for up to 1.5 seconds after impact. On death the 3D wrist
+rolling demo of snapshots, camera poses and rendered geometry. Death tapes keep the live body poses, equipped items, debris and static material textures. A mirror crash can leave a tape on the wrist while you steer into the Gib Room. When you watch a replay, the 3D wrist
 hosts AC’s `video` disk. Its playhead drives the demo camera and recorded
-stereo audio, including reverse playback. The same wrist stays open through
-respawn. For a signed-in player, Rax uploads a portrait preview and scene
+stereo audio, including reverse playback. For a signed-in player, Rax uploads a portrait preview and scene
 data in the background. Its `!code` appears at the upper left of the wrist. Tap the film to pause or resume. Drag the film to scratch or the red rail to seek. The wrist and the uploaded preview target 30 fps. Oven renders at 180 × 320 and enlarges each pixel sixfold for the public 1080 × 1920 video. The replay shows recorded health and first-person sights. The ZIP includes the opening frame’s transparent HUD as `replay-stamp.svg` for printing or reuse.
 
 After a missed frame, input commands still travel in order. Prediction

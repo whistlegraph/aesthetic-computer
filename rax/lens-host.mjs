@@ -1401,6 +1401,34 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     });
     return camera;
   }
+  // The live pass has submitted, so this seat's geometry, textures and
+  // resident instances are still current. Give the still its own camera
+  // attachments. It never reads the screen or the FF1 compositor.
+  renderPrint(frame, width, height) {
+    const {device,format} = this;
+    if (Math.max(width,height)>device.limits.maxTextureDimension2D) return null;
+    const target = Object.create(this);
+    target.canvas = document.createElement('canvas');
+    target.scene = Object.create(this.scene);
+    target.bind = target.depth = target.filmMap = target.mapRaster = null;
+    target.isPrintTarget = true;
+    target.allocateLayers();
+    try {
+      if (this.scene.goo?.count) {
+        target.scene.goo.count = this.scene.goo.count;
+        target.scene.goo.data.set(this.scene.goo.data);
+      }
+      target.resize(width,height);
+      const context = target.canvas.getContext('webgpu');
+      context.configure({device,format,alphaMode:'opaque'});
+      target.outputView = context.getCurrentTexture().createView();
+      LensScene3D.prototype.present.call(target,frame);
+      return target.canvas;
+    } finally {
+      target.depth?.destroy();
+      target.releaseLayers();
+    }
+  }
   replayTarget({mirror = false} = {}) {
     // Share material textures, pipelines and upload buffers. Each pass submits
     // before the main view writes its geometry, including in split screen.
@@ -1513,7 +1541,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, 0, 0, 0, flakeTime]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();
-    const residents = !worldOnly && !!this.resident?.flush();
+    const residents = this.isPrintTarget ? this.resident?.count : !worldOnly && !!this.resident?.flush();
     const encoder = device.createCommandEncoder();
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     for (const layer of fovea ? this.layers : [this.layers[0]]) {
@@ -1749,17 +1777,6 @@ export async function createSplitDisplay(layout, options) {
     host.canvas = canvas;
     const camera = { image: null };
     cameras[index] = camera;
-    // The layout canvas is transparent on FF1. Composite just this seat
-    // into a fresh surface so another player's view never ends up in a print.
-    host.captureFrame = () => {
-      const copy = document.createElement('canvas');
-      copy.width = camera.image.width;
-      copy.height = camera.image.height;
-      const target = copy.getContext('webgpu');
-      target.configure({ device, format, alphaMode:'opaque' });
-      composite(target,[camera],camera,copy.width,copy.height,performance.now());
-      return copy;
-    };
     const present = host.present.bind(host);
     host.present = (frame) => {
       if (cameras[index] !== camera) return;

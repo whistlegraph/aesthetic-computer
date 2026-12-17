@@ -88,14 +88,23 @@ try {
   await first.waitForFunction(() => window.pulses.some(p => p.index === 0 && p.duration === 650));
   assert.equal(await first.locator('#game').evaluate(c => c.clientWidth), 480);
   assert.ok(await first.evaluate(() => window.pulses.some(p => p.index === 0 && p.duration === 650)));
+  // The second player can steer on the first drop. Miss the entrance.
+  const fallen=match.seats[two];
+  assert.equal(fallen.player.midlife.kind,'air');
+  const life=fallen.player.life;
+  await first.evaluate(() => { window.pads[0].axes[0] = -.85; });
+  for(let n=0;n<100 && !(fallen.player.midlife?.x<-.5);n++) await page.waitForTimeout(30);
+  assert.ok(fallen.player.midlife.x<-.5);
+  assert.equal(fallen.player.midlife.phase,'fall');
+  await first.evaluate(() => { window.pads[0].axes[0] = 0; });
+  assert.equal(await second.evaluate(() => document.querySelector('#game').raxStats.deathWristRise),0);
   match.seats[two].player.respawnAt = match.tick;
   assert.equal(await second.locator('#game').evaluate(c => c.clientWidth), 480);
-  // Respawn leaves the death recording open. B returns this rider to free look.
-  await second.waitForFunction(() => window.rax.state().you.health > 0 &&
-    document.querySelector('#game').raxStats.deathWristRise > 0);
-  await first.evaluate(() => { window.pads[0].buttons[1] = {pressed:true,value:1}; });
-  await second.waitForFunction(() => document.querySelector('#game').raxStats.deathWristRise === 0);
-  await first.evaluate(() => { window.pads[0].buttons[1] = {pressed:false,value:0}; });
+  // Free look resumes without dismissing a wrist replay or pressing B.
+  await second.waitForFunction(() => window.rax.state().you.health > 0);
+  assert.equal(fallen.player.life,life+1);
+  assert.equal(await second.evaluate(() => document.querySelector('#game').raxStats.deathWristRise),0);
+  assert.equal(await second.locator('#gib-offer').isVisible(),false);
   const yaw = frame => frame.evaluate(() => window.rax.state().you.yaw);
   const [firstYaw, secondYaw] = await Promise.all([yaw(first), yaw(second)]);
   await first.evaluate(() => { window.pads[0].axes[2] = 0.8; });
@@ -143,7 +152,10 @@ try {
   await tv.reload();
   await tv.waitForFunction(() => window.rax?.state().connected).catch(error => { throw new Error([error.message, ...errors].join(' | ')); });
   await checkRaster(tv, { css: [3840, 2160], grid: [768, 432] });
-  await tv.close();
+  // Give the renderer back before testing the first context. Disposing
+  // a second incognito context here can terminate the browser on macOS.
+  await tv.goto('about:blank');
+  await page.bringToFront();
   await nativePads(page, app.server.address().port);
   await idleSeats(page);
   assert.deepEqual(errors, []);

@@ -1,9 +1,11 @@
 // Stripe delivers signed completions to /api/mug. This endpoint creates
 // sessions and serves expiring artwork, and never initiates fulfillment.
 import Stripe from 'stripe';
-import { gibTKey, readGibT } from '../../../rax/gib-t-ticket.mjs';
+import { gibTKey, readGibT, issueGibPhone, readGibPhone, phoneSeconds } from '../../../rax/gib-t-ticket.mjs';
 import { gibT } from '../../../rax/gib-t-product.mjs';
-import { frames, beginCheckout, sizes, frameId, maxBytes, stripeURL } from '../../backend/gib-t.mjs';
+import { frames, beginCheckout, saveGibFrame, sizes, frameId, maxBytes, stripeURL, origin } from '../../backend/gib-t.mjs';
+
+import { phonePage } from '../../backend/gib-t-phone.mjs';
 
 const headers = { 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff',
   'Referrer-Policy':'no-referrer', 'X-Robots-Tag':'noindex, nofollow' };
@@ -13,10 +15,45 @@ function reply(statusCode, value, extra = {}) {
 }
 function finish(paid) {
   const title = paid ? 'Thanks for ordering a Gib T.' : 'Checkout canceled.';
-  return reply(200, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gib T · Rax</title>
+  return reply(200, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gib T · raX</title>
     <style>body{margin:0;display:grid;min-height:100dvh;place-items:center;background:#061a29;color:#dffff4;font:18px/1.5 ui-monospace,monospace}main{padding:24px;max-width:26em}a{color:#ffe787}</style>
-    <main><h1>${title}</h1><p>Close this tab to return to Midlife.</p><a href="https://rax.ac/">Open Rax</a></main></html>`,
+    <main><h1>${title}</h1><p>You can close this tab.</p><a href="https://rax.ac/">Open raX</a></main></html>`,
     { 'Content-Type':'text/html; charset=utf-8', 'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" });
+}
+
+function choosePage(status, record, error) {
+  return reply(status,phonePage(record,error),{
+    'Content-Type':'text/html; charset=utf-8',
+    'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self' https://pay.aesthetic.computer https://checkout.stripe.com; frame-ancestors 'none'; base-uri 'none'",
+  });
+}
+
+// A scan (including a scanner's link preview) only reads the proof.
+// A size and an explicit form POST are required to contact Stripe.
+async function onPhone(event, token, { stripe, key, collection, ready }) {
+  const grant = readGibPhone(token,key);
+  if (!grant) return choosePage(410);
+  if (!['GET','HEAD','POST'].includes(event.httpMethod)) return reply(405,{error:'Method unavailable'});
+  const store = await collection();
+  const saved = await store.findOne({ _id:frameId(grant), expiresAt:{ $gt:new Date() } },
+    { projection:{ hash:1, preview:1, checkout:1 }, promoteBuffers:true });
+  if (!saved?.preview) return choosePage(410);
+  if (event.httpMethod !== 'POST') return choosePage(200,saved);
+  const type = event.headers?.['content-type']?.split(';')[0];
+  const body = event.isBase64Encoded ? Buffer.from(event.body,'base64').toString() : String(event.body ?? event.rawBody ?? '');
+  const form = new URLSearchParams(body);
+  const size = form.get('size');
+  if (type !== 'application/x-www-form-urlencoded' || body.length > 64 ||
+      form.getAll('size').length !== 1 || !sizes.includes(size)) return choosePage(400,saved,'Choose one size.');
+  if (ready) {
+    try {
+      const result = await beginCheckout({ store, stripe, grant, size, saved, direct:true });
+      if (stripeURL(result.url)) return reply(303,'',{ Location:result.url });
+      if (result.status === 409) return choosePage(409,saved,'Checkout closed for this size.');
+    } catch { /* Never print a checkout URL, upload grant or phone token in the log. */ }
+  }
+  // Lith retains 5xx bodies for diagnostics. Keep the proof out of them.
+  return choosePage(503,{},'Checkout unavailable. Try again.');
 }
 
 export function createGibTHandler({ stripe, key, collection = frames, ready = true }) {
@@ -25,6 +62,8 @@ export function createGibTHandler({ stripe, key, collection = frames, ready = tr
     const route = path.replace(/^\/(?:api|\.netlify\/functions)\/gib-t(?=\/|$)/,'');
     const missing = () => reply(404,{ error:'Frame unavailable' });
     try {
+      const phone = /^\/choose\/([\w-]+)$/.exec(route);
+      if (phone) return await onPhone(event,phone[1],{ stripe, key, collection, ready });
       if (method === 'GET' || method === 'HEAD') {
         if (route === '/thanks' || route === '/back') return finish(route === '/thanks');
         if (!route) return reply(ready ? 200 : 503, { available:ready, cents:gibT.cents, sizes });
@@ -50,11 +89,16 @@ export function createGibTHandler({ stripe, key, collection = frames, ready = tr
       if (method !== 'POST') return reply(405,{ error:'POST required' });
       if (!ready) return reply(503,{ error:'Gib T checkout is offline.' });
       const grant = readGibT(/^Bearer (\S+)$/.exec(event.headers?.authorization)?.[1], key);
-      if (!grant) return reply(403,{ error:'Open the Gib T again in Midlife.' });
+      if (!grant) return reply(403,{ error:'Open Gib T again in the Gib Room.' });
       const size = route.slice(1);
       const bytes = event.isBase64Encoded ? Buffer.from(event.body,'base64') : event.rawBody;
-      if (!sizes.includes(size) || event.headers?.['content-type'] !== 'image/png' ||
+      if ((!sizes.includes(size) && route !== '/phone') || event.headers?.['content-type'] !== 'image/png' ||
           !Buffer.isBuffer(bytes) || bytes.length > maxBytes) return reply(400,{ error:'Choose a size and a valid frame.' });
+      if (route === '/phone') {
+        const {error,status} = await saveGibFrame({ store:await collection(), grant, bytes });
+        if (error) return reply(status,{error});
+        return reply(200,{ url:origin+'/choose/'+issueGibPhone(grant,key), expiresIn:phoneSeconds });
+      }
       const result = await beginCheckout({ store:await collection(), stripe, grant, size, bytes });
       return reply(result.status || 200,result);
     } catch {

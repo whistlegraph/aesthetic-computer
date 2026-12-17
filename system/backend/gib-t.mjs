@@ -1,4 +1,4 @@
-// One entry to Midlife can upload one frame. Checkout and print files use
+// One visit to the Gib Room can upload one frame. Checkout and print files use
 // different capabilities. Neither goes into the public +prints collection.
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
@@ -34,7 +34,7 @@ export async function printFiles(bytes) {
   const input = sharp(bytes, { limitInputPixels:2048*2048, failOn:'warning' });
   const { format, width, height, pages } = await input.metadata();
   if (format !== 'png' || pages > 1 || width < 48 || height < 48 ||
-      width > 2048 || height > 2048 || Math.max(width,height) > 5*Math.min(width,height)) throw Error('Invalid frame');
+      width > 2048 || height > gibT.height-gibT.dpi || Math.max(width,height) > 5*Math.min(width,height)) throw Error('Invalid frame');
   const p = placement(width,height);
   // Preserve Rax pixels and the entire field of view. Strip uploaded metadata.
   const frame = await input.flatten({background:'#000'}).resize(p.width,p.height,
@@ -68,7 +68,7 @@ export function checkoutParams(id, size) {
 
 // Bind the amount, artwork and size to the server-created Checkout Session.
 // A browser redirect has no authority to place an order.
-export async function beginCheckout({ store, stripe, grant, size, bytes, now = Date.now() }) {
+export async function saveGibFrame({ store, grant, bytes, now = Date.now() }) {
   const id = frameId(grant), hash = frameId(bytes);
   const projection = { hash:1, checkout:1 };
   let saved = await store.findOne({ _id:id }, { projection });
@@ -84,11 +84,26 @@ export async function beginCheckout({ store, stripe, grant, size, bytes, now = D
     }
   }
   if (saved?.hash !== hash) return { status:409, error:'This life already has a different frame.' };
+  return { saved };
+}
+
+// Only the signed phone route may reuse a saved frame without another upload.
+export async function beginCheckout({ store, stripe, grant, size, saved, bytes, direct = false, now = Date.now() }) {
+  if (!sizes.includes(size)) return { status:400, error:'Choose a shirt size.' };
+  if (!saved) {
+    const result = await saveGibFrame({ store, grant, bytes, now });
+    if (result.error) return result;
+    saved = result.saved;
+  }
+  const id = frameId(grant), hash = saved.hash;
+  if (saved._id !== id || !hash) throw Error('Frame unavailable');
   const previous = saved.checkout?.[size];
+  let checkoutURL = previous?.url;
   if (!previous) {
     const session = await stripe.checkout.sessions.create(checkoutParams(id,size),
       { idempotencyKey:productType+':'+id+':'+size });
     if (!stripeURL(session.url)) throw Error('Checkout unavailable');
+    checkoutURL = session.url;
     const updated = await store.updateOne({ _id:id, hash, ['checkout.'+size]:{ $exists:false } }, { $set:{
       ['checkout.'+size]:{ id:session.id, url:session.url, expires:session.expires_at*1000, cents:gibT.cents },
     }});
@@ -97,7 +112,8 @@ export async function beginCheckout({ store, stripe, grant, size, bytes, now = D
   } else if (previous.expires <= now || previous.state || previous.cents !== gibT.cents) {
     return { status:409, error:'Checkout closed for this size.' };
   }
-  return { url:origin+'/pay/'+grant+'/'+size };
+  if (!stripeURL(checkoutURL)) throw Error('Checkout unavailable');
+  return { url:direct ? checkoutURL : origin+'/pay/'+grant+'/'+size };
 }
 
 export function printfulOrder(session) {

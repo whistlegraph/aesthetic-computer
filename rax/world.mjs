@@ -17,6 +17,7 @@ import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
 import { clearSpin } from './spin.mjs';
+import { descent, swim } from './midlife.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable, jumpsOffBoard } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
@@ -670,8 +671,11 @@ function plunge(player, next) {
   next.pitch = next.sinkPitch + (-87 - next.sinkPitch) * easeDive(turn);
 }
 
-function sink(player) {
+function sink(player, cmd) {
   const next = clearFootwork({ ...player, seaTicks: player.seaTicks + 1, swimming: true, onGround: false });
+  // The ring starts to show before flatline. Give the swimmer control
+  // as soon as the surface stroke ends, while the body is still sinking.
+  next.midlife = swim(player.midlife ?? descent(SINK_TICKS*DT), cmd, DT);
   delete next.leapt;
   delete next.poolJump;
   plunge(player, next);
@@ -710,7 +714,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     delete player.trampoline;
     delete player.trampolineBeat;
   }
-  if (!player.alive) return { ...player };
+  if (!player.alive) return player.midlife
+    ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
   const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&
     !player.balloon && !player.swimming && !player.boat;
   if (player.freeWalk && !freeWalk) {
@@ -723,7 +728,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (hung.length) fixed = fixed.filter((b) => !b.ball);
   // 🌊 Water among the room's solids (the inner sea's POOL, or the cliff's basin: dive.mjs): a body in it swims.
   const water = fixed.find((b) => b.water) || null, poolRoom = !!water;
-  if (slab?.ship && !player.leapt && player.seaTicks >= SWIM_TICKS) return sink(player);
+  if (slab?.ship && !player.leapt && player.seaTicks >= SWIM_TICKS) return sink(player,cmd);
   if (slab?.towerOffice) {
     // Keep distant office furniture out of the repeated per-body contact and
     // ledge passes. Include the reach of a climb and the full upcoming stride.

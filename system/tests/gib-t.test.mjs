@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import Stripe from 'stripe';
 import { gibT, placement } from '../../rax/gib-t-product.mjs';
-import { gibTKey, issueGibT, readGibT } from '../../rax/gib-t-ticket.mjs';
+import { gibTKey, issueGibT, readGibT, issueGibPhone, readGibPhone, phoneSeconds } from '../../rax/gib-t-ticket.mjs';
 import { createGibTHandler } from '../netlify/functions/gib-t.mjs';
 import { checkoutParams, frameId, fulfillGibT, origin, printFiles, printfulClient, printfulOrder,
   productType, stripeURL } from '../backend/gib-t.mjs';
@@ -67,7 +67,7 @@ function fixture(record = { _id:id, checkout:{ M:{id:session.id,cents:gibT.cents
   return {store, stripe, printful, live:true, calls};
 }
 
-test('a ticket is private to one Midlife visit and expires',()=>{
+test('a ticket is private to one Gib Room visit and expires',()=>{
   const member={}, now=Date.now();
   for(const phase of ['sink','pull','return',undefined]) {
     assert.equal(issueGibT(member,{...swimmer,midlife:{phase}},key),null);
@@ -87,8 +87,27 @@ test('a ticket is private to one Midlife visit and expires',()=>{
   assert.notEqual(gibTKey({RAX_BUILDER_TOKEN:'test'}),'test');
 });
 
+test('only a dead player inside either Gib Room can request a print for that visit',()=>{
+  const member={seat:0,room:{key:'origin'}};
+  const dry={alive:false,life:3,midlife:{kind:'air',phase:'hall',tick:98}};
+  const grant=p=>readGibT(issueGibT(member,p,key),key);
+  for(const phase of ['fall','enter','exit','return'])
+    assert.equal(grant({...dry,midlife:{...dry.midlife,phase}}),null);
+  assert.equal(grant({...dry,alive:true}),null);
+  assert.equal(grant({...swimmer,alive:true}),null);
+  assert.equal(grant({...dry,midlife:{phase:'hall'}}),null);
+  const water=grant(swimmer),air=grant(dry);
+  assert.ok(air && water && air!==water);
+  assert.equal(grant(dry),air);
+  member.room.key='street';
+  const street=grant(dry);
+  assert.notEqual(street,air);
+  member.seat=1;
+  assert.notEqual(grant(dry),street);
+});
+
 test('print file preserves all four corners and pads transparently, landscape and portrait',async()=>{
-  for (const [w,h] of [[160,90],[90,160],[96,96]]) {
+  for (const [w,h] of [[160,90],[90,160],[96,96],[1800,2250]]) {
     const data=Buffer.alloc(w*h*3,37);
     const corners=[[0,0],[w-1,0],[0,h-1],[w-1,h-1]];
     corners.forEach(([x,y],i)=>data[(y*w+x)*3]=90+30*i);
@@ -105,7 +124,7 @@ test('print file preserves all four corners and pads transparently, landscape an
     });
     assert.equal((await sharp(preview).metadata()).width,480);
   }
-  for (const input of [Buffer.from('<svg/>'),await png(12,12),await png(2049,500)]) {
+  for (const input of [Buffer.from('<svg/>'),await png(12,12),await png(2049,500),await png(900,2251)]) {
     await assert.rejects(()=>printFiles(input));
   }
 });
@@ -217,4 +236,72 @@ test('the registered mug webhook verifies signatures and the sticker handler ign
     assert.equal((await handler({...event,body:body+' '})).statusCode,400);
     assert.equal((await handler(event)).statusCode,200);
   }
+});
+
+test('the phone grant expires, cannot upload, and cannot be altered or reused with another key',()=>{
+  const grant = '4a'.repeat(20), at = Date.UTC(2026,11,13);
+  const code = issueGibPhone(grant,key,at);
+  assert.equal(readGibPhone(code,key,at),grant);
+  assert.equal(readGibPhone(code,key,at+phoneSeconds*1000),null);
+  assert.equal(readGibPhone(code,randomBytes(32),at),null);
+  assert.equal(readGibPhone('b'+code.slice(1),key,at),null);
+  assert.equal(readGibPhone(code.slice(1),key,at),null);
+  assert.equal(readGibPhone(code,null,at),null);
+  assert.equal(readGibT(code,key,at),null);
+  assert.equal(readGibPhone(issueGibT({},swimmer,key,at),key,at),null);
+});
+
+test('the TV saves once, the phone chooses the size, only an explicit POST starts Stripe',async()=>{
+  const {store,stripe,calls}=fixture(null);
+  const handler=createGibTHandler({stripe,key,collection:async()=>store});
+  const ticket=issueGibT({},swimmer,key);
+  const upload={httpMethod:'POST',path:'/api/gib-t/phone',
+    headers:{'content-type':'image/png',authorization:'Bearer '+ticket},rawBody:await png(240,128)};
+  assert.equal((await handler({...upload,headers:{}})).statusCode,403);
+  const result=await handler(upload);
+  assert.equal(result.statusCode,200);
+  assert.equal((await handler({...upload,rawBody:await png(240,128,'#111')})).statusCode,409);
+  const {url,expiresIn}=JSON.parse(result.body);
+  assert.equal(expiresIn,600);
+  assert.ok(url.startsWith(origin+'/choose/'));
+  const path=new URL(url).pathname, token=path.split('/').pop();
+  const scan={httpMethod:'GET',path};
+  const phone=await handler(scan);
+  assert.equal(phone.statusCode,200);
+  assert.ok(phone.headers['Content-Type'].startsWith('text/html'));
+  assert.equal(phone.headers['Referrer-Policy'],'no-referrer');
+  assert.match(phone.headers['Cache-Control'],/no-store/);
+  assert.ok(!phone.body.includes(ticket) && !phone.body.includes(token));
+  assert.match(phone.body,/data:image\/png;base64,/);
+  assert.equal((phone.body.match(/type="radio"/g)||[]).length,9);
+  assert.equal((await handler({...scan,httpMethod:'HEAD'})).statusCode,200);
+  const expired=await handler({...scan,path:path.slice(0,-2)});
+  assert.equal(expired.statusCode,410);
+  assert.match(expired.body,/Send to phone in the Gib Room/);
+  assert.equal((await handler({...upload,headers:{...upload.headers,authorization:'Bearer '+token}})).statusCode,403);
+  const submit={httpMethod:'POST',path,headers:{'content-type':'application/x-www-form-urlencoded'},body:'size=2XL'};
+  for(const body of ['','size=XXS','size=S&size=L','size=__proto__','size=1%3Cscript%3E']) {
+    assert.equal((await handler({...submit,body})).statusCode,400);
+  }
+  assert.equal((await handler({...submit,headers:{}})).statusCode,400);
+  const offline=createGibTHandler({stripe,key,collection:async()=>store,ready:false});
+  const retry=await offline(submit);
+  assert.equal(retry.statusCode,503);
+  assert.match(retry.body,/Checkout unavailable/);
+  assert.match(retry.body,/form method="post"/);
+  assert.doesNotMatch(retry.body,/data:image|<img/);
+  assert.ok(!retry.body.includes(ticket) && !retry.body.includes(token));
+  assert.equal(calls.length,0);
+  const first=await handler(submit);
+  assert.equal(first.statusCode,303);
+  assert.deepEqual(await handler(submit),first);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].params.metadata.size,'2XL');
+  assert.equal(calls[0].params.metadata.frame,frameId(readGibT(ticket,key)));
+  assert.equal(calls[0].params.line_items[0].price_data.unit_amount,gibT.cents);
+  assert.equal(first.headers.Location,stripeLink);
+  await store.updateOne({_id:frameId(readGibT(ticket,key))},{$set:{expiresAt:new Date(0)}});
+  assert.equal((await handler(scan)).statusCode,410);
+  assert.equal((await handler(submit)).statusCode,410);
+  assert.equal(calls.length,1);
 });

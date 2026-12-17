@@ -117,6 +117,31 @@ test('the sea pulls an idle player straight under without crouching', () => {
   assert.deepEqual(reconcile(p, cmds, 0, [], 0, walls, false, null, STAGE_HALF).player,q);
 });
 
+test('a held stroke moves through the dissolve, flatline and the ring without a neutral packet', () => {
+  const match = new Match({now:()=>Date.UTC(2026,11,13)});
+  match.half = STAGE_HALF;
+  match.setWalls(walls);
+  const seat = match.join(), s = match.seats[seat];
+  s.player = {...swimmer(), swimming:true, seaTicks:SWIM_TICKS};
+  let z=0;
+  for (let i=0;i<3*HZ;i++) {
+    const c=input(i+1,{fwd:1,pitch:0});
+    const prediction = reconcile(s.player,[c],i,[],i,walls,false,null,STAGE_HALF).player;
+    match.input(seat,[c]);
+    match.step();
+    const p=s.player;
+    assert.deepEqual(p.midlife,prediction.midlife);
+    assert.ok(p.midlife.z>z);
+    z=p.midlife.z;
+    if (i===SINK_TICKS-1) {
+      assert.ok(p.drowned && Math.abs(p.midlife.elapsed)<1e-6);
+      assert.ok(z>6);
+    }
+  }
+  assert.equal(s.player.midlife.phase,'hall');
+  assert.equal(s.deaths,1);
+});
+
 test('one drowning, a short hold in the light, then a new life above the bowl', () => {
   const match = new Match();
   // Keep an overtopping wave from turning the landing into a swim.

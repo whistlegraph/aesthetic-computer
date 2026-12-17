@@ -1,4 +1,4 @@
-import { descent, drop as sinkSeconds, swim } from './midlife.mjs';
+import { approachingEntry, drop as sinkSeconds, falling } from './midlife.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
 import { CUT, cutBox, addBox, cutsDone, rebuilt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
@@ -287,6 +287,7 @@ export class Match {
       this.emit('bop', { seat: q.seat, attacker: a.seat, combo: s.combo, points: s.pending, at: { x: q.x, y: q.y + 0.2, z: q.z } });
       if (this.arena) {
         q.alive = false;
+        q.midlife = falling(this.tick);
         q.respawnAt = this.tick + HZ;
         o.pending = o.combo = 0; // bopped out of the air: the chain is lost
       }
@@ -2033,6 +2034,11 @@ export class Match {
     if (!s) return;
     // (lingerUntil: a death being watched from heaven is let go with the screen that watched it, else a body handed to nobody, a drone taken mid-fall, stayed down the whole LINGER_MOST: 2026-12-05, @jeffrey: "i just swapped to drone while dying / falling and now my body got stuck … please make sure that can't happen")
     Object.assign(s, { ack: 0, queue: [], last: {}, lingerUntil: 0 });
+    // A new driver has no access to the previous driver's private print.
+    if (!s.player.alive && s.player.midlife) {
+      delete s.player.midlife;
+      s.player.respawnAt = this.tick + 1;
+    }
     clearFootwork(s.player);
     clearBikeTricks(s.player);
     s.player.inputEpoch = (s.player.inputEpoch || 0) + 1;
@@ -2188,7 +2194,9 @@ export class Match {
       // Only acknowledge an input after running it, including a clumped first packet.
       if (s.queue.length) s.budget = Math.min(INPUT_GRACE + 1, s.budget + 0.05);
       let p = s.player;
-      if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt && !(s.lingerUntil > this.tick)) {
+      if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') &&
+          this.tick >= p.respawnAt && !(s.lingerUntil > this.tick) &&
+          !(this.tick-p.respawnAt < .35*HZ && approachingEntry(p.midlife))) {
         s.lingerUntil = 0;
         if (p.gibbed && this.roofBound && !p.roofAsked && !p.cloudFall && !s.combatRespawn) {
           // Up to the roof (the server moves the seat after this tick); if it
@@ -2213,13 +2221,6 @@ export class Match {
       if (s.skimCooldown && (!course || this.tick >= s.skimCooldown.until)) delete s.skimCooldown;
       if (!course || !p.alive || !p.boat) delete s.skimId;
       const breath = this.slab?.ship && p.alive ? p.seaTicks || 0 : 0;
-      if (p.midlife) {
-        const midlife = swim(p.midlife, commands.at(-1), 1/HZ);
-        // Keep the original fall deadline until the swimmer gets inside.
-        const respawnAt = midlife.phase === 'sink' ? p.respawnAt
-          : this.tick + (midlife.phase === 'return' ? 1 : 2);
-        p = { ...p, midlife, respawnAt };
-      }
       if (p.midlife || breath >= SWIM_TICKS) commands = [commands.at(-1) || null];
       p.cooldown = Math.max(0, p.cooldown - 1);
       let fire = false;
@@ -2376,13 +2377,14 @@ export class Match {
           if (p.alive && this.slab?.ship && sinkPhase(p) >= 1) {
             // Count the fall without a street impact, replay or roof transfer.
             p = { ...p, fell:true, drowned:true, health:0, alive:false, vx:0, vy:0, vz:0,
-              midlife:descent(), respawnAt:this.tick + Math.round(sinkSeconds * HZ) };
+              respawnAt:this.tick + Math.round(sinkSeconds * HZ) };
             this.deaths.push({ seat:p.seat, attacker:-1, fell:true });
             s.deaths = (s.deaths || 0) + 1;
             s.last = {};
           } else if (p.alive && (p.y < FALL_Y || cloudFall)) {
             const impactSpeed = Math.max(0, -p.vy); // Speed into the street before the body stops.
             p = { ...p, fell: true, y: cloudFall ? p.y : FALL_Y, ...(cloudFall ? {cloudFall:true} : {}), health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + Math.round(HZ * (cloudFall ? 1.25 : 2.5)) };
+            p.midlife = falling(this.tick);
             this.deaths.push({ seat: p.seat, attacker: -1, fell: true });
             s.deaths = (s.deaths || 0) + 1;
             this.emit('frag', { seat: p.seat, attacker: -1, ...(cloudFall ? {cloudFall:true, at:{x:p.x,y:p.y,z:p.z}} : {}) });
@@ -2418,6 +2420,11 @@ export class Match {
         fire ||= !!c?.fire;
       }
       if (breath && !commands.length) p = { ...p, seaTicks:breath + 1 };
+      // Crossing the ring on the last available tick still beats the deadline.
+      if (!p.alive && p.midlife && p.midlife.phase !== 'sink' && p.midlife.phase !== 'fall') {
+        if (p.midlife.kind === 'air') s.deathWatched = true;
+        p = { ...p, respawnAt:this.tick + (p.midlife.phase === 'return' ? 1 : 2) };
+      }
       s.player = p;
       // The crest moves on the room clock even while input is stalled.
       if (front && p.alive && p.onGround && !p.swimming && !p.boat && oilContact(front, p.x, p.z))
@@ -2942,6 +2949,7 @@ export class Match {
     p.health = Math.max(0, p.health - amount);
     if (p.health) return;
     p.alive = false;
+    p.midlife = falling(this.tick);
     this.seats[seat].combatRespawn = this.stageScheme === 'flying-heads';
     p.respawnAt = this.tick + (this.waves ? this.waveRespawnTicks() : HZ); // (at the stage every death is seen again before the body stands: client.mjs replay)
     const killer = this.seats[attacker]?.player;

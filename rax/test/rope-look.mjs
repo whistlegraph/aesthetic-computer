@@ -25,7 +25,7 @@ try {
     await route.fulfill({ response, body });
   });
   if (slowShots) await page.addInitScript(() => {
-    localStorage.setItem('rax-stats', '1');
+    if (window.top===window) localStorage.setItem('rax-stats', '1');
   });
   page.on('console', msg => {
     if (/validation error|INVALID_OPERATION|error while parsing WGSL/i.test(msg.text())) errors.push(msg.text().slice(0,600));
@@ -39,6 +39,8 @@ try {
   } } catch {} }));
   await page.goto(`http://127.0.0.1:${app.server.address().port}/rax/?debug${process.env.RAX_GL ? "&gl" : ""}`);
   await page.locator('canvas#game').waitFor({ state: 'visible' });
+  // Measure the portrait on a clean frame without opening the stats chart.
+  await page.locator('canvas#game').evaluate(canvas=>canvas.setAttribute('data-inspect-hud',''));
   for (let k = 0; k < 400 && !snap?.players?.some(Boolean); k++) await delay(50);
   await delay(3000);
   await page.locator('canvas#game').click();
@@ -57,9 +59,18 @@ try {
   const calm = Date.UTC(2026, 11, 13);
   room.match.now = () => calm;
   const portrait = async name => {
+    const {grid,box}=await page.locator('#game').evaluate(canvas=>{
+      const {grid,hudRegions}=canvas.raxStats;
+      return {grid,box:hudRegions?.find(r=>r.id==='portrait')};
+    });
+    assert.ok(box,'the player portrait occupies a HUD region');
     const {width, height, data} = PNG.sync.read(await page.screenshot({path: `${out}/${name}.png`}));
     const colors = new Map();
-    for (let y=height-52; y<height-24; y++) for (let x=0; x<32; x++) {
+    const x0=Math.max(0,Math.floor(box.x*width/grid.width));
+    const y0=Math.max(0,Math.floor(box.y*height/grid.height));
+    const x1=Math.min(width,Math.ceil((box.x+box.w)*width/grid.width));
+    const y1=Math.min(height,Math.ceil((box.y+box.h)*height/grid.height));
+    for (let y=y0; y<y1; y++) for (let x=x0; x<x1; x++) {
       const color = data.readUIntBE((y*width+x)*4, 3);
       colors.set(color, (colors.get(color) || 0) + 1);
     }

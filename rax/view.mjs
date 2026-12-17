@@ -1,6 +1,7 @@
-import { pullSeconds, pullPose } from './midlife.mjs';
+import { pullSeconds } from './midlife.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
-import { makeGuestTitle, titleLayout, padLayout as titlePadLayout } from './guest-title.mjs';
+import { renderImpact } from './gib-print.mjs';
+import { makeGuestTitle, titleLayout, padLayout as titlePadLayout, steamCard, steamControl } from './guest-title.mjs';
 import { guestLenses, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
@@ -780,6 +781,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: DYE_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const gib = gibDisplay(textures);
+  let impactRecord = null;
   const shirtKey = keyOf('fn:shirtqr:225');
   // Jeffrey's Butterfly Cosplayer drawing, from pop/hellsine/assets/whistlegraph-butterfly.png.
   const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', import.meta.url));
@@ -2995,7 +2997,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperRightCells = 0, paperBottomCells = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
-  let guestHintMesh, guestSign;
+  let guestHintMesh, guestSign, steamBounds;
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const addressInkAt = (i,day=false) => day
     ? (i===0 ? 0xd4267f : i<=2 ? 0x0c8f6c : 0x2c6fd6)
@@ -4166,7 +4168,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    tvMode = false, guestLogin = null, titleInput = null, guestHint = null, mirrorHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
+    tvMode = false, guestLogin = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
@@ -4184,7 +4186,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
-    members = [], tagMembers = members, departures = [],
+    members = [], tagMembers = members, departures = [], gibEvent = null,
     self = null,
     connection,
     joinURL,
@@ -4380,6 +4382,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       wheelDevice = null;
     }
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
+    steamBounds = null;
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
     const readingDisplay = wristOpen || !!(docked && !xr && !bare);
@@ -4642,6 +4645,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pendingGridSize = null;
     }
     host.beginFrame();
+    let cameraFace;
     hudRuns.length = 0;
     hudStrokes.count = 0;
     projector.hudRuns = !xr && backend !== 'canvas2d' ? hudRuns : null;
@@ -5060,8 +5064,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const crossing = ship && !blueprint && !xr && !orbit && !replaying && !camera &&
       !third && seat >= 0 && backend !== 'canvas2d' && me;
     if (gib.frame && (gib.frame.seat !== seat || gib.frame.life !== me?.life ||
-        gib.frame.room !== roomKey || (!me.midlife && !me.seaTicks))) gib.clear();
-    const rawSink = crossing && !me.midlife ? sinkPhase(me) : 0;
+        gib.frame.room !== roomKey || (!me.midlife && !me.seaTicks) ||
+        (gib.frame.kind==='air') !== (me.midlife?.kind==='air'))) gib.clear();
+    if (impactRecord && (impactRecord.life!==me?.life || impactRecord.seat!==seat ||
+        impactRecord.room!==roomKey || me?.midlife?.kind!=='air')) impactRecord=null;
+    const rawSink = crossing && me.alive ? sinkPhase(me) : 0;
     const returning = crossing && me.reborn && me.skyEntry;
     // Keep the wake moving even while the saved water frame dissolves.
     const flowing = crossing && (me.seaTicks || me.drowned || returning) && !reducedMotion?.matches;
@@ -5070,7 +5077,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Capture the eye on its way down through the opening. Keep that
     // shorter dissolve running across the change of life and camera.
     const pull = crossing && me.midlife?.pull;
-    const beforeSpawn = pull ? .38 : .78*dive + seaHold;
+    const beforeSpawn = pull ? .1 : .78*dive + seaHold;
     let sunk = 0, saveSea = false, seaMix = 0;
     if (pull || rawSink || (returning && seaLife === me.life-1)) {
       const target = returning ? worldTime-me.respawnTick/HZ :
@@ -5342,13 +5349,44 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Dissolve the last ocean frame into the submerged concourse.
     const depth = seat >= 0 && !xr && !replaying && !camera && me?.midlife;
-    if ((depth && !seaMix) || (seaMix && !returning && !me.drowned)) {
+    if (depth && (!me.alive || seaMix || (!crossing && (gib.frame || sinkPhase(me) > .35)))) {
       // The software ocean tint belongs to the previous frame.
       if (canvas.style.filter) canvas.style.filter = '';
       projector.frame();
       host.resident?.begin();
-      const swimmer = pull ? pullPose(depth,seaTime+pullSeconds) : depth;
-      drawMidlife(projector, swimmer || {x:0,y:1-seaMix,z:0}, aspect, now/1000, reducedMotion?.matches, me, gib.frame);
+      if (depth.kind==='air' && !gib.frame) {
+        // Keep the last pose with its impact, even after the short-lived
+        // socket event disappears. Do the full print pass only on entry.
+        if (!impactRecord || impactRecord.tick!==depth.tick ||
+            (gibEvent && !impactRecord.drawn && impactRecord.event.kind==='impact')) {
+          const was=lastPose.get(seat);
+          const body=was && performance.now()-was.at<1500 ? was : {
+            x:me.x,base:me.y-CFG.eyeHeight,z:me.z,yaw:me.yaw,pitch:me.pitch,
+            vx:me.vx,vy:me.vy,vz:me.vz,
+          };
+          const hit=gibEvent ?? me.landingDeath;
+          const event=hit ? {...hit,seat,kind:hit.kind||'landing'} : {
+            tick:depth.tick,seat,kind:'impact',at:{x:me.x,y:me.y-.8,z:me.z},
+            dir:{x:me.vx,y:me.vy,z:me.vz},
+          };
+          impactRecord={body,event,seat,tick:depth.tick,room:roomKey,life:me.life};
+        }
+        if (depth.phase==='hall' && !impactRecord.drawn) {
+          impactRecord.drawn=true;
+          const figure=fighterFor(seat,members.find(m=>m.seat===seat)?.colors);
+          try {
+            renderImpact(host,gib,impactRecord.event,impactRecord.body,figure,goreModels,me.life,roomKey);
+          } catch (error) {
+            console.warn('Gib T impact unavailable',error?.name);
+          } finally {
+            host.beginFrame();
+            hudRuns.length=0;
+          }
+        }
+      }
+      // Draw the live stroke through both dissolves. The first visible
+      // opening already has a position, heading and a moving camera.
+      drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, gib.frame);
       // Midlife presents before the ordinary HUD. Use this camera's logical
       // pixels, even when its world is supersampled or shares the TV.
       const shop = gibShop?.show(depth?.phase === 'hall' && W>1 && H>1 ? gib.frame : null, {
@@ -5365,9 +5403,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (lensNow) Object.assign(lensNow, {
         sx:projector.sx, sy:projector.sy, water:0, dof:0, blur:null,
-        flow:0, spray:null, crossing:depth ? 0 : seaMix,
+        flow:0, spray:null, crossing:pull && seaMix ? .001 : seaMix,
       });
-      if (host.present({clear:[.012,.082,.16,1],lens:lensNow,hudRuns:projector.hudRuns}) !== false) onSubmit?.();
+      const clear=depth.kind==='air' ? (depth.y<0 ? [1,.61,.27,1] : [.12,.025,.15,1]) : [.012,.082,.16,1];
+      if (host.present({clear,lens:lensNow,hudRuns:projector.hudRuns}) !== false) onSubmit?.();
       return;
     }
     if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
@@ -7091,8 +7130,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           deckReceiver=null;
           bankDrawing = false; mirrorDrawing = false; // The camera-space chin is only for the direct first-person view.
           const hold = glassHold; glassHold = true;
+          const first=host.scene.triangleCount;
           draw(f.lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
             eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible * growth(form,.66) / projector.sy);
+          if (first<host.scene.triangleCount) cameraFace=[first,host.scene.triangleCount];
           glassHold = hold;
           bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
@@ -8579,6 +8620,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let titleSign;
     const haveJoinPatch = (!bare || idleCamera) && !xr && !radial && layoutJoinPatch(layoutWidth,layoutHeight);
     if (!titleSign) guestSign = null;
+    const steam = steamMode && (titleSign || steamMode === 'link') &&
+      !bare && !blueprint && !xr && !radial && !replaying && !mirrorHint && !wristOpen &&
+      !pair?.userCode && !pair?.checking && !pair?.needsHandle &&
+      steamControl(hudPack,W,H,steamMode,pixelScale);
+    if (steam) {
+      const {x,y,w,h} = steam.at;
+      const sx = pointerBox.width/W, sy = pointerBox.height/H;
+      steamBounds = {mode:steamMode,left:pointerBox.left+x*sx,top:pointerBox.top+y*sy,width:w*sx,height:h*sy};
+    }
 
     // Ask rows can change without a keystroke. Place cancel independently of the cached text.
     if (typing) {
@@ -9705,6 +9755,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats) textPlate('clock', clockInk);
         labelOverlay(m, W, H);
       }
+      if (steam) projector.overlay(steam.mesh,W,H);
       if (titleSign) titleSign(projector, now, reducedMotion?.matches, titleInput);
       else if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
@@ -9720,14 +9771,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const matrix = login || inviteCode;
         const unit = hud.unit;
         if (login && showTitle && !bare) {
-          const layout = titleLayout(hudPack, W, H, matrix, hud);
+          const scan = steamMode === 'scan';
+          const card = scan ? steamCard : pair;
+          const cells = scan ? joinCode(card.url, ErrorCorrectLevel.L) : matrix;
+          const layout = titleLayout(hudPack, W, H, cells, hud, card.address);
           if (layout) {
-            pairAt = { rect: layout.rect };
-            if (stats || inspectHud) hudParts.push({id:'pair', parent:'guest-title', ...layout.qr});
+            if (!scan) pairAt = { rect: layout.rect };
+            if (stats || inspectHud) hudParts.push({id:scan?'steam-qr':'pair', parent:'guest-title', ...layout.qr});
             const { x, y, w, h } = layout.at;
             const padAt = titleInput && titlePadLayout(hudPack,W,H);
-            const key = [pair.url, pair.address, pair.number, W, H, x, y, w, h, padAt?.x, padAt?.y, padAt?.u].join(':');
-            if (guestSign?.key !== key) guestSign = {key, draw:makeGuestTitle(W, H, layout, matrix, pair, padAt)};
+            const key = [card.url, card.address, card.number, W, H, x, y, w, h, padAt?.x, padAt?.y, padAt?.u].join(':');
+            if (guestSign?.key !== key) guestSign = {key, draw:makeGuestTitle(W, H, layout, cells, card, padAt)};
             titleSign = guestSign.draw;
             return true;
           }
@@ -12655,12 +12709,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
-    // The ocean hold is the last complete view of this life, before the
-    // ring fades in. Other cameras have no dissolve, so take the final dive.
-    if (!gib.frame && ship && seat >= 0 && me?.alive && !xr && !replaying && !camera &&
-        (saveSea && rawSink || !crossing && sinkPhase(me) >= .9)) {
-      gib.capture(() => host.captureFrame?.() ?? canvas, seat, me.life, roomKey);
+    else {
+      const sceneFrame = { blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
+      if (host.present(sceneFrame) === false) return;
+      if (!gib.frame && ship && seat >= 0 && me?.alive && !replaying && !camera &&
+          (saveSea && rawSink || !crossing && sinkPhase(me) >= .22)) {
+        gib.capture(host,{...sceneFrame,cameraFace},seat,me.life,roomKey,{waterTime:me.seaTicks/HZ});
+      }
     }
     const presentMs = performance.now() - presentAt;
     onSubmit?.();
@@ -12863,6 +12918,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     },
     // The camera's eye and the unit ray through a CSS point on the canvas,
     // so a free mouse aims where it points instead of at the view's centre.
+    steamBounds: () => steamBounds,
     hudPixel: () => canvas.clientWidth / Math.max(1, layoutWidth),
     gunPose: id => displayedGuns.get(id)?.renderPose || displayedGuns.get(id)?.pose,
     aimOrigin() {

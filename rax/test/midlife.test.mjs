@@ -9,8 +9,12 @@ function run(s,cmd,seconds) {
   return s;
 }
 const forward={fwd:1}, idle={fwd:0};
-test('idle, held movement from the fall, and stale input cannot enter',()=>{
-  for (const input of [idle,forward,{buttons:1},{buttons:2},null]) {
+test('held movement works on the first tick, while idle or stale input cannot enter',()=>{
+  close(swim(descent(),forward,dt).z,5*dt);
+  close(swim(descent(),{right:-1},dt).x,-5*dt);
+  close(swim(descent(),{buttons:1},dt).y,5*dt);
+  assert.equal(run(descent(),forward,3).phase,'hall');
+  for (const input of [idle,{buttons:1},{buttons:2},null]) {
     const s=run(descent(),input,drop+.05);
     assert.equal(s.phase,'return');
     assert.equal(s.z,0);
@@ -59,14 +63,18 @@ test('swim in and back out through the same opening to respawn',()=>{
 });
 
 test('the exit carries the swimmer clear and accelerates downward until respawn',()=>{
-  const start={...descent(),phase:'hall',ready:true,z:gate.z+.01};
+  const start={...descent(),phase:'hall',z:gate.z+.01};
   const out=swim(start,{fwd:-1},dt);
   assert.equal(out.phase,'pull');
   assert.ok(out.z<gate.z && out.z>gate.z-.1);
-  const early=run(out,null,.4), late=run(early,{buttons:1,fwd:1},.4);
+  const early=run(out,null,.4), late=run(early,null,.4);
   assert.ok(early.z<gate.z-1 && late.z<early.z);
   assert.ok(early.y<out.y && early.y-late.y>2*(out.y-early.y));
-  assert.deepEqual(late,run(out,null,.8));
+  const steered=run(early,{buttons:1,right:1},.4);
+  assert.ok(steered.x>late.x+1 && steered.y>late.y+1);
+  assert.ok(run(early,{fwd:-1},.4).z<late.z-1);
+  drawMidlife({look(){},camera(eye,aim){close(aim.y-eye.y,.5)},draw(){}},
+    steered,1,0,false,{pitch:30,yaw:45});
   const between=pullPose(early,.425), next=pullPose(late,.425);
   assert.ok(between.y<early.y && between.y>late.y);
   close(between.y,next.y); close(between.z,next.z);

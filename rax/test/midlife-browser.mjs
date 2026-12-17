@@ -17,6 +17,21 @@ try {
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/rax/?debug&gl');
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0);
   await page.locator('#game').click();
+  await page.locator('#game').evaluate(async canvas=>{
+    if(document.pointerLockElement===canvas) return;
+    try { await canvas.requestPointerLock(); }
+    catch(error) {
+      // Same headless Chrome fallback as pool-panel-browser. Only emulate
+      // the lock. Mouse deltas still go through the game and the socket.
+      if(error.name!=='WrongDocumentError') throw error;
+      let locked=null;
+      const set=value=>{ locked=value; document.dispatchEvent(new Event('pointerlockchange')); };
+      Object.defineProperty(document,'pointerLockElement',{get:()=>locked});
+      document.exitPointerLock=()=>set(null);
+      canvas.requestPointerLock=async()=>set(canvas);
+      await canvas.requestPointerLock();
+    }
+  });
   await page.evaluate(()=>{
     window.chimes=0;
     const s=window.raxSfx, play=s.midlifeChime.bind(s);
@@ -35,7 +50,7 @@ try {
   await delay(1600);
   const life=seat.player.life;
   fall();
-  await wait(()=>state()?.ready);
+  await wait(()=>state()?.elapsed>=0);
   await delay(1200);
   await shot('depth');
   await page.waitForFunction(()=>!!document.pointerLockElement);
@@ -47,7 +62,7 @@ try {
   assert.equal(await page.evaluate(()=>window.chimes),1);
   await delay(1600);
   fall();
-  await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
+  await wait(()=>state()?.pitch===0 && state().yaw===0);
   // Hold forward the whole way but miss the opening to the right.
   await page.keyboard.down('d');
   await page.keyboard.down('w');
@@ -59,7 +74,7 @@ try {
   assert.equal(await page.evaluate(()=>window.chimes),2);
   await delay(1600);
   fall();
-  await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
+  await wait(()=>state()?.pitch===0 && state().yaw===0);
   // Cross before the deadline. The arrow stroke must not turn the eye.
   await page.keyboard.down('ArrowUp');
   await wait(()=>state()?.z > 1);
@@ -82,7 +97,10 @@ try {
   await delay(4300);
   assert.equal(state()?.z,rest);
   await shot('hall');
-  await page.mouse.move(310+180/LOOK.mouse,120,{steps:10});
+  // A locked pointer can keep turning beyond the edge of the viewport.
+  await page.evaluate(dx=>{
+    for(let i=0;i<10;i++) document.dispatchEvent(new MouseEvent('mousemove',{movementX:dx}));
+  },18/LOOK.mouse);
   await wait(()=>Math.abs(state()?.yaw-180)<.5);
   await shot('exit');
   await page.keyboard.down('w');

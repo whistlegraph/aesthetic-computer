@@ -1065,6 +1065,43 @@ export class LensScene3DGL {
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error('WebGL 2 picture incomplete');
     });
   }
+  renderPrint(frame, width, height) {
+    const {gl} = this;
+    if (gl.isContextLost() || Math.max(width,height)>gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
+    const target = Object.create(this);
+    target.canvas = {width,height};
+    target.layers = [{},{}];
+    target.undertow = target.filmMap = target.mapRaster = null;
+    target.outputFrame = gl.createFramebuffer();
+    target.isPrintTarget = true;
+    const texture = gl.createTexture();
+    try {
+      if (!target.outputFrame || !texture) return null;
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,width,height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,target.outputFrame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) return null;
+      if (target.present(frame)===false) return null;
+      // The framebuffer starts at the lower left. Flip whole scanlines.
+      const bytes = new Uint8Array(width*height*4), stride = width*4;
+      gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d',{alpha:false});
+      const image = ctx.createImageData(width,height);
+      for (let y=0;y<height;y++)
+        image.data.set(bytes.subarray(y*stride,(y+1)*stride),(height-1-y)*stride);
+      ctx.putImageData(image,0,0);
+      return canvas;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.deleteFramebuffer(target.outputFrame);
+      gl.deleteTexture(texture);
+      target.releaseLayers();
+    }
+  }
   replayTarget({mirror = false} = {}) {
     const target = Object.create(this), { gl } = this;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
@@ -1112,7 +1149,7 @@ export class LensScene3DGL {
       });
     gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.DITHER);
     // (The world's fragments are drawn by two programs, the page's stream and the kept shapes (resident.mjs), and each is told the same.)
-    const residents = !this.outputFrame && this.residentProgram && !!this.resident?.flush();
+    const residents = this.isPrintTarget ? this.resident?.count : !this.outputFrame && this.residentProgram && !!this.resident?.flush();
     const dress = (P) => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindSampler(0, null);

@@ -18,7 +18,8 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
     [195,422,2,10], [130,282,3,6], [98,211,4,6], [422,195,2,10], // phone
     [960,540,2,4], [480,300,2,4], [260,160,2,4], [160,100,3,4], [60,38,8,4],
   ]) for (const input of ['pad','touch','keys']) for (const state of [
-    {open:false}, {message:'Checkout unavailable. Try again.'}, {cells,pay:input!=='pad'},
+    {open:false}, {open:false,localOnly:true}, {message:'Unavailable. Try again.'},
+    {cells,pay:input!=='pad'}, {enlarged:true}, {focusName:'buy'}, {focusName:'close'},
   ]) {
     const layout = {W,H,pixelScale,safeX:inset,safeY:inset};
     const grid = gibGrid(layout,state.open!==false,!!state.cells);
@@ -36,7 +37,10 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
       assert.equal(targets.qr.w,targets.qr.h);
       assert.equal(targets.qr.w%(cells.length+8),0,'whole modules with a four module quiet zone');
       assert.equal(!!targets.action,state.pay);
-    } else if (state.open!==false) assert.equal(targets.sizes.length,sizes.length);
+    } else if (state.open!==false) {
+      if (state.enlarged || input==='pad') assert.equal(targets.sizes,undefined);
+      else assert.equal(targets.sizes.length,sizes.length);
+    }
     // Project the actual text, badges and panel vertices back to the HUD.
     for (let i=0;i<mesh.length;i+=6) {
       const px = grid.W/2-mesh[i], py = grid.H/2-mesh[i+1];

@@ -54,7 +54,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { BARE_STAGE, HZ, DT, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { BARE_STAGE, HZ, DT, SWIM_TICKS, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch, browserFamily } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
@@ -160,6 +160,7 @@ const chalkTrail = new ChalkTrail();
 const canvas = view.canvas,
   keys = new Set();
 const gibShop = createGibShop({
+  localOnly:window.raxSteam===true,
   canvas, send:message=>send(message), release:()=>releaseInput(), resume:()=>void capture(), useControls,
 });
 const query = new URLSearchParams(location.search);
@@ -297,6 +298,11 @@ function leaveScreen() {
 }
 window.addEventListener('keydown', e => {
   if (gibShop.key(e)) return;
+  if ((e.target === steamLink || e.target === steamSwitch) &&
+      (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) {
+    e.stopImmediatePropagation();
+    return;
+  }
   if (!sheetOpen || inHeadset || (e.code !== 'Escape' && e.key !== 'Escape')) return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -2058,6 +2064,25 @@ function keepTV(owner,grant) {
     localStorage.setItem('rax:tv-grant',grant);
   } catch {}
 }
+// The renderer owns placement and ink. The browser owns link semantics,
+// keyboard focus and the actual tap target, including in a split screen.
+const steamLink = document.getElementById('steam-link');
+const steamSwitch = document.getElementById('steam-switch');
+let steamQR = false, steamPressed = false;
+steamSwitch.onclick = () => { steamQR = !steamQR; };
+function showSteamControl(bounds) {
+  const active = bounds && (bounds.mode === 'link' ? steamLink : steamSwitch);
+  steamLink.hidden = active !== steamLink;
+  steamSwitch.hidden = active !== steamSwitch;
+  if (active !== steamSwitch) steamQR = steamPressed = false;
+  if (!active) return;
+  const {left,top,width,height,mode} = bounds;
+  Object.assign(active.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
+  if (active === steamSwitch) {
+    const label = mode === 'scan' ? 'Back to sign-in' : 'Show the raX Steam QR code';
+    if (active.ariaLabel !== label) active.ariaLabel = label;
+  }
+}
 let guestPair = null;
 const titleControls = () => guestInBowl() && tvMode() && sheetOpen && !globalThis.liveSubjectSeat;
 let joinURL = null; // (set once the world's shape is known, below: addressOf)
@@ -3499,6 +3524,10 @@ function connect(adopt = null) {
     }
     if (data.type === 'seat-idle') {
       seatIdleAt = performance.now(); // (said on its own plate at the foot of the screen: view.mjs seatNotice)
+      // Only an actual server expiry can release a shared bowl seat. Keep
+      // the first pad's right to rejoin with A while another pad plays.
+      if (ff1Player && !secondPlayer && room===STAGE && tvWindow().raxLocalSlots?.length>1)
+        localIdleBody=room;
       if (ff1Player) (tvWindow().raxSeatLetGo ??= {})[localSeat] = true; // (🪑 and its half of a split screen closes: pair-desk.mjs)
     }
     if (data.type === 'welcome' && stale) {
@@ -5410,6 +5439,11 @@ if (hosted || nativePane) window.addEventListener('keydown', e => {
 document.addEventListener('keydown', (e) => {
   const glassShortcut = view.toggleWorldGlass && e.code === 'KeyP' && e.shiftKey;
   if (!glassShortcut && titleControls() && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey && e.code !== 'Escape') {
+    if (!steamSwitch.hidden && e.code === 'Tab') return;
+    if (!e.repeat && !steamSwitch.hidden) {
+      if (e.code === 'KeyX') steamQR = !steamQR;
+      else if (e.code === 'KeyB') steamQR = false;
+    }
     if (announcement && !sfx.ready) void sfx.wake();
     e.preventDefault();
     return;
@@ -6514,12 +6548,21 @@ function openDeathWrist(event,data) {
   // 🚫 No replay of a death (2026-12-06, @jeffrey: "can we not have replay anymore"): the body is down a moment, then drops from the sky at its spawn (match.mjs deathWatched). ?deathreplay brings the watching back.
   // 🪞 (But a crash through the glass is shown, and slowly: 2026-12-12, @jeffrey: "and i wish it shuled the replay in slow mo??"; glass.mjs.)
   const mirrorCrash = data.events.some(e => e.type === 'gib' && e.mirror && e.seat === seat && e.tick === event.tick);
+  const falling = data.players[seat]?.midlife?.kind==='air' && !query.has('deathreplay');
   if (!hasWrist() || (!query.has('deathreplay') && !mirrorCrash)) { send({ type: 'linger' }); send({ type: 'rise' }); return; }
   replay = { at: performance.now(), tick: event.tick, impact: data.players[seat], life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.filter(frame => frame.players[seat]?.life === data.players[seat]?.life), full: false };
   replay.held = true; replay.slow = mirrorCrash;
   replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON, replay.slow);
   wristTab = 'replay';
   pendingDeaths.add(replay);
+  // Keep the crash on the wrist without taking control of the falling player.
+  if (falling) {
+    replay.held = false;
+    replay = null;
+    send({type:'linger'});
+    send({type:'rise'});
+    return;
+  }
   const fell = data.players[seat];
   if (!wristXr && fell && !query.has('nodeathshow')) {
     replay.show = true;
@@ -6630,7 +6673,7 @@ function soundGib(event, at) {
   if (event.fell) sfx.streetHit(at, event.impactSpeed);
   else sfx.blast();
 }
-const downed = () => seat >= 0 && player?.alive === false && !!snapshot?.heads;
+const downed = () => seat >= 0 && player?.alive === false && !player.midlife && !!snapshot?.heads;
 // 🔥 More than one ended by one shot, in the upper-left status line (match.mjs streak): two is a double kill, and on.
 const STREAKS = ['double kill', 'multi kill', 'mega kill', 'giga kill', 'tera kill', 'rax kill'];
 let streakNote = null;
@@ -6659,15 +6702,16 @@ function holdOn(label, since, ms, now = performance.now()) {
   if (step !== holdStep) { holdStep = step; if (step < 5) sfx.ringMove(step * 2); else sfx.ringPick(4); }
   return progress >= 1;
 }
-let localIdleBody = false;
+let localIdleBody = null;
 if (ff1Player && !secondPlayer) {
   window.addEventListener('rax-local-idle', () => {
     if (room === STAGE) return;
-    localIdleBody = true; // (🪑 the room has let the seat go by now, or does as this is heard: A takes the body again either way)
+    localIdleBody = room;
     if (hasWrist()) send({type:'take-drone'});
   });
   window.addEventListener('rax-local-return', () => {
-    if (localIdleBody) { localIdleBody = false; takeBody(); }
+    if (localIdleBody===room) takeBody();
+    localIdleBody = null;
   });
 }
 function canChooseDrone() {
@@ -7005,7 +7049,7 @@ function applyPrediction() {
   prediction = null;
   const carried = !player && !!held;
   const changedLife = !player || own.life !== player.life;
-  const enteringWater = own.midlife?.phase === 'sink' && player?.midlife?.phase !== 'sink';
+  const wasSwimming = !!player?.midlife;
   if (changedLife) {
     fastKickHeld = false;
 
@@ -7032,8 +7076,9 @@ function applyPrediction() {
   const back = changedLife && !carried && outageLook?.room === room && Date.now() - outageLook.at < 10 * 60000 ? outageLook : null; // 🧊 (set down again after an outage, wherever the room puts it: looking where it looked)
   if (changedLife && outageLook) { outageLook = null; try { sessionStorage.removeItem('rax-look'); } catch {} }
   if (back?.wrist && own.alive && !own.bike) raiseKeptWrist(back.wrist); // ⌚ (and its wrist up as it was)
-  if (enteringWater) {
+  if (player.midlife && !wasSwimming) {
     // Face the entrance on arrival, independent of the direction of the fall.
+    if (lockOn) selectTarget(null);
     yaw = pitch = 0;
   } else if (changedLife && own.skyEntry) {
     if (lockOn) selectTarget(null);
@@ -7253,7 +7298,7 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = false; // The rim sprints. L3 dashes.
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
-  if (gibShop.pad(gamepad)) gamepad = {...neutralPad(),density:gamepad.density};
+  if (gibShop.pad(gamepad)) gamepad = { ...neutralPad(), density:gamepad.density, densityHeld:gamepad.densityHeld };
   // The guest title owns the pad before world input, including held triggers.
   const titlePad = titleControls() && !xr && !film;
   const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
@@ -7263,6 +7308,14 @@ function step(now, xr) {
   const gardenActive = !titlePad && dock?.face === gardenPanel;
   let cartridgePad = null;
   if (titlePad) {
+    // X on release, so the four-button fullscreen chord keeps its meaning.
+    if (!steamSwitch.hidden && padFocused && analog) {
+      const x = 1 << BUTTON.X;
+      if (pressed & x) steamPressed = true;
+      if (padButtons & ~x) steamPressed = false;
+      if (pressed & (1 << BUTTON.B)) steamQR = false;
+      if (steamPressed && !(padButtons & x)) { steamQR = !steamQR; steamPressed = false; }
+    } else steamPressed = false;
     if (titleInput) {
       if (pressed) {
         titleBumpAt = now;
@@ -8450,15 +8503,15 @@ function step(now, xr) {
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
-    if (player?.midlife) {
+    if (player?.midlife || (player?.seaTicks >= SWIM_TICKS && !player.leapt)) {
       // Only direct strokes count here. In particular, discard any tap path
       // or chalk trail still heading across the bowl.
       const steering = !gibShop.open && !typing() && !dock && !xr && sheetOpen && !document.hidden && !radial.open && !deckOut();
       const rise = keys.has('Space') || gamepad.hold;
       const dive = shiftHeld || keys.has('ControlLeft') || keys.has('KeyC') || gamepad.backHeld;
       c.buttons = steering ? Number(rise) | (Number(dive) << 1) : 0;
-      c.yaw = yaw;
-      c.pitch = pitch;
+      c.yaw = player.midlife ? yaw : 0;
+      c.pitch = player.midlife ? pitch : 0;
       c.fwd = steering ? clamp(keyFwd + Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')) + gamepad.fwd + pad.fwd,-1,1) : 0;
       c.right = steering ? clamp(keyRight + Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')) + gamepad.right + pad.right,-1,1) : 0;
     }
@@ -8474,6 +8527,10 @@ function step(now, xr) {
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
+      if (player.midlife && !before.midlife) {
+        if (lockOn) selectTarget(null);
+        yaw = pitch = 0;
+      }
       predictedTrampoline?.step(snapshot.players, 1/HZ, player);
       if (player.monowheel && !before.monowheel) {
         // 🛸 On a board the picture is what it was (2026-12-06, @jeffrey: "first person on vehicles should be the default / unless ur drones out"): through the rider's own eye with the device docked, from behind with it out. Getting on no longer lets it out.
@@ -9152,7 +9209,7 @@ function step(now, xr) {
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
     me: useMirror ? shownPlayers[mirrorBody] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
-      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !player.midlife && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
+      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && player.alive && !xr ? player.pitch : pitch, swimLook: player.midlife && {yaw,pitch}, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
@@ -9177,6 +9234,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { colour: selfMember?.handle ? ownPadColour : undefined, battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && ((sheetOpen && sheetShown) || blueprint),
+    inspectHud: raxDebug && canvas.hasAttribute('data-inspect-hud'),
     missionBoard,
     agents: agentLink.agents, agentFlying: agentFlight.flying(), agentWorking: agentFlight.working(missionBoard), roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
@@ -9387,6 +9445,8 @@ function step(now, xr) {
     poolSurface: poolPanel.hidden ? null : pool.surface,
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
     bare: !!feedCamera || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film,
+    gibEvent:player?.midlife?.kind==='air' && view.gib.frame?.kind!=='air'
+      ? snapshot?.events?.find(e=>e.type==='gib' && !e.zombie && e.seat===seat && e.tick===player.midlife.tick) : null,
     held: {
       keys: [...keys],
       pad: controller.layout !== 'standard' ? controller.held : heldPadControls,
@@ -9398,16 +9458,28 @@ function step(now, xr) {
   };
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
   const watching = !scene.bare && guestControls();
-  const label = !scene.bare && (scene.mirrorHint ? 'Rax is playing on another screen. Tap Play here, press Q or hold Y to take control.' :
-    guestLabels[watching ? 'watch' : scene.guestLogin]) || playLabel;
-  if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
+  if (!window.raxSteam && !scene.bare && !scene.replaying && !film && !xr && !down &&
+      !typing() && !deckOut() && !dock && !signal.shown && !globalThis.liveSubjectSeat &&
+      !document.documentElement.classList.contains('rax-second-alone')) {
+    if (titleControls()) scene.steamMode = steamQR ? 'scan' : 'title';
+    else if (watching) scene.steamMode = 'link';
+  }
   tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror, watching);
-  const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !scene.bare && !scene.mirrored &&
+  const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !down && sheetOpen && !xr && !scene.bare && !scene.mirrored &&
     !typing() && !dock && !radial.open && !deckOut() && !signal.shown && !scene.camera && !scene.replaying &&
     !document.documentElement.classList.contains('rax-second-alone');
   if (shopping) scene.gibShop = gibShop;
   else gibShop.show(null);
   view.render(scene);
+  const steamControl = scene.steamMode && view.steamBounds();
+  showSteamControl(steamControl);
+  const approach = !scene.bare && seat>=0 && player?.midlife?.phase;
+  const roomLabel = approach==='fall' ? 'Move forward to drop into the Gib Room.' :
+    approach==='sink' ? 'Swim through the ring to enter the Gib Room.' : '';
+  const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
+  const label = gibShop.label || roomLabel || steamLabel || (!scene.bare && (scene.mirrorHint ? 'Rax is playing on another screen. Tap Play here, press Q or hold Y to take control.' :
+    guestLabels[watching ? 'watch' : scene.guestLogin])) || playLabel;
+  if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
   if (bootCover && ((connected && snapshot) || signal.shown)) {
     bootCover = false;
     requestAnimationFrame(()=>document.documentElement.classList.add('rax-ready'));

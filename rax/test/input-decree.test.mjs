@@ -314,6 +314,32 @@ test('a connected FF1 voice session reserves long R3 holds and lets taps choose'
   set(BUTTON.R3,0); assert.equal(at(1540).jump,false);
 });
 
+test('menu focus takes a single step per tilt, preserves columns and never selects', async () => {
+  const {menuStep, menuStick} = await import('../menu-controls.mjs');
+  const step = menuStick();
+  assert.equal(step({fwd:1}),null,'discard a held swim stroke on entry');
+  assert.equal(step({right:0}),null);
+  assert.equal(step({right:.8}),'Right');
+  assert.equal(step({right:.96}),null);
+  assert.equal(step({right:.44}),null);
+  assert.equal(step({right:.12}),null);
+  assert.equal(step({fwd:-.9}),'Down');
+  for(const [name, key] of [['Left','dleft'],['Right','dright'],['Up','dup'],['Down','ddown']]) {
+    assert.equal(step({[key]:true}),name);
+  }
+  const rows=[['shirt'],['XS','S','M'],['L','XL','2XL'],['3XL','4XL','5XL'],['Checkout'],['Back']];
+  assert.equal(menuStep(rows,'M','Right'),'M');
+  assert.equal(menuStep(rows,'M','Down'),'2XL');
+  assert.equal(menuStep(rows,'2XL','Left'),'XL');
+  assert.equal(menuStep(rows,'5XL','Down'),'Checkout');
+  assert.equal(menuStep(rows,'Checkout','Up',2),'5XL');
+  assert.equal(menuStep(rows,'Back','Down'),'Back');
+  assert.equal(menuStep(rows,'shirt','Up'),'shirt');
+  assert.match(decree,/Move menu focus \| D-pad or left stick/);
+  assert.match(decree,/Select a menu item \| A or R3 \| Enter, Space or click/);
+  assert.match(decree,/Go back one level \| B \| Escape or Backspace/);
+});
+
 test('only a tap on Hop changes the spectator view', () => {
   const pad = new TouchPad();
   const caps = touchButtons('play',390,844,{context:playButtons({guest:true})});

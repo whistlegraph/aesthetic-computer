@@ -7,8 +7,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { createRaxServer } from '../server.mjs';
-import { STAGE, STAGE_RACK } from '../world.mjs';
+
+// Use the fixture with the equipment rack. The live bowl has no gun pad.
+process.env.RAX_FULL_STAGE = '1';
+const { createRaxServer } = await import('../server.mjs');
+const { STAGE, STAGE_RACK } = await import('../world.mjs');
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-free-walk-'));
 process.env.RAX_BOWL_WRIST = 'attached';
@@ -77,6 +80,9 @@ try {
         assert(errorAngle(to.rendered, from.rendered) < 6, 'the rendered centre ray kept its heading');
       }
       const facing = free ? wanted : to.camera;
+      // Let the predicted turn travel to the room before checking its pose.
+      for (let i=0; i<15 && errorAngle(match.seats[seat].player.yaw,facing)>=18; i++)
+        await page.waitForTimeout(16);
       const authoritative = match.seats[seat].player;
       assert(errorAngle(authoritative.yaw, facing) < 18, 'authoritative facing: ' + JSON.stringify({facing, actual: authoritative.yaw}));
       assert(errorAngle(to.yaw, facing) < 14, 'local facing: ' + JSON.stringify({facing, to}));
@@ -100,6 +106,9 @@ try {
   await page.keyboard.up('w');
   await scrollCamera(page);
   await page.waitForFunction(() => raxDebug().third);
+  // The wheel stops just behind the head. Step out with View.
+  await tap(8);
+  await page.waitForFunction(() => raxDebug().boomLength > 1);
   await page.keyboard.down('w');
   await page.waitForFunction(() => raxDebug().third && raxDebug().player.freeWalk);
   await page.keyboard.up('w');
@@ -148,8 +157,22 @@ try {
   finally { await button(7, false); }
   await move(0, .75, 180, false);
   await move(0, 0, 180, false, false, ['s']);
+  // The first stroke must work even when the hit interrupted an armed
+  // third-person view. Keep holding the same key through the fall.
+  assert.ok(await page.evaluate(() => raxDebug().third));
+  const before = match.seats[seat].player.life;
+  await page.keyboard.down('w');
+  match.damage(seat,1000,-1);
+  try {
+    for (let i=0; i<100 && match.seats[seat].player.midlife?.phase!=='hall'; i++)
+      await page.waitForTimeout(25);
+    const p = match.seats[seat].player;
+    assert.equal(p.life,before);
+    assert.equal(p.midlife?.phase,'hall');
+    await page.locator('#gib-offer').waitFor({state:'visible'});
+  } finally { await page.keyboard.up('w'); }
   assert.deepEqual(errors, []);
-  console.log('Third-person WASD and pad movement turns the body, keeps the camera independent, and switches back to aiming with a gun.');
+  console.log('Third-person free walk, aim and a held stroke into the Gib Room passed.');
 } finally {
   await browser?.close();
   await app.close();

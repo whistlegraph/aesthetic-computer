@@ -4,10 +4,10 @@ import { model, smallWidth, tint } from './paint.mjs';
 import { raxMark, raxMarkTiny } from './rax-mark.mjs';
 import { parseSource, sourceFrame } from './object-language.mjs';
 import { overlayGoo } from './goo.mjs';
+import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
 
 const word = raxMark({ glitch: 0, shadow: false });
 const domain = raxMarkTiny({ suffix: '.ac' });
-const addressWidth = domain.w + 1 + smallWidth('/0000');
 const margin = 4;
 const ink = 0x210c22;
 const lamps = [0xff4679, 0xffad37, 0xffeb61, 0x45ffde, 0x5dadff, 0xf579ff];
@@ -37,9 +37,41 @@ const lava = `
   (move (* .22 (cos t)) (* .54 (sin t)) .2 (orb 4.06 2.8 0 .16)))`;
 let shape;
 
+
+// The TV has one code. Switching to Steam only replaces the visible sign,
+// leaving the live sign-in ticket on its existing device connection.
+export const steamCard = { url:'https://rax.ac/steam', address:'steam' };
+
+export function steamControl(pack, W, H, mode, pixelScale) {
+  const web = mode === 'link';
+  const spans = hintSpans(web ? 'Steam' : mode === 'scan' ? '[B] Sign in' : '[X] rax.ac/steam',0xebfaff);
+  const unit = web ? Math.min(2,Math.max(1,Math.round(2/pixelScale))) : W>=600 && H>=300 ? 2 : 1;
+  const width = Math.ceil(smallSpanWidth(spans,unit));
+  const w = width + (web ? 24 : 13)*unit;
+  const h = Math.max(18*unit,Math.min(30*unit,Math.ceil(44/pixelScale)));
+  const at = pack.reserve('steam-link','bl',w,h);
+  if (!at) return null;
+  const left = at.x-W/2, top = H/2-at.y;
+  const mesh = model(({rect:raw,small,text})=>{
+    const rect = (x,y,z,w,h,c)=>raw(-x-w,y,z,w,h,c);
+    const dot = (x,y)=>rect(left+x*unit,top-Math.floor((h-7*unit)/2)-(y+1)*unit,0,unit,unit,0x88e6ff);
+    rect(left,top-h,.000006,w,h,0x87e4ff);
+    rect(left+unit,top-h+unit,.000005,w-2*unit,h-2*unit,0x101b36);
+    drawSpans({rect,small,text},spans,left+6*unit+width/2,top-Math.floor((h-8*unit)/2)-unit,
+      unit,{tiny:true,shadow:null});
+    if (web) {
+      const x = Math.round(width/unit)+11;
+      for(let i=0;i<7;i++) dot(x+i,6-i);
+      for(let i=0;i<5;i++) { dot(x+2+i,0); dot(x+6,i); }
+    }
+  });
+  return { at, mesh };
+}
+
 // Reserve the title and its lamps together before placing any world labels.
 // A narrow split view drops the wings before shrinking the QR.
-export function titleLayout(pack, W, H, cells, hud) {
+export function titleLayout(pack, W, H, cells, hud, address = '0000') {
+  const addressWidth = domain.w + 1 + smallWidth('/'+address);
   const across = W - 2 * hud.safeX, tall = H - 2 * hud.safeY;
   const n = cells.length + 2 * margin;
   for (let pitch = Math.floor(Math.min(across * .84, H * .47) / n); pitch >= 1; pitch--) {

@@ -93,16 +93,22 @@ try {
     await glass(true);
     await waitForTitle();
   }
-  const checkCode = async (name='title') => {
+  const checkCode = async (name='title',steam=false) => {
+    const expected = steam ? joinCode('https://rax.ac/steam',ErrorCorrectLevel.L) : cells;
     const {grid, hudRegions} = await page.evaluate(() => {
       const {grid, hudRegions} = document.querySelector('#game').raxStats;
       return {grid, hudRegions};
     });
-    const codes = hudRegions.filter(r=>r.id === 'pair');
-    assert.equal(codes.length,1, 'one sign-in code per view');
+    const codes = hudRegions.filter(r=>r.id === 'pair' || r.id === 'steam-qr');
+    assert.equal(codes.length,1, 'one scannable code per view');
+    assert.equal(codes[0].id,steam?'steam-qr':'pair');
+    assert.ok(hudRegions.some(r=>r.id === 'steam-link'));
+    assert.ok(await page.locator('#steam-switch').isVisible());
+    assert.ok(await page.locator('#steam-link').isHidden());
     const sign = hudRegions.find(r=>r.id === 'guest-title');
     assert.ok(sign, 'the QR stays on the raX title');
-    assert.equal(await page.locator('#game').getAttribute('aria-label'), 'Rax gold eye. Scan the code under raX to log in.');
+    assert.equal(await page.locator('#game').getAttribute('aria-label'), steam ?
+      'Scan for raX on Steam. Press B to return to sign-in.' : 'Rax gold eye. Scan the code under raX to log in.');
     const qr = codes[0];
     assert.equal(qr.parent,sign.id);
     const pad = hudRegions.find(r=>r.id==='title-pad');
@@ -111,7 +117,7 @@ try {
     assert.ok(Math.abs(qr.x+qr.w/2-grid.width/2)<=1 && qr.w===qr.h && qr.w>grid.height/3);
     assert.ok(!hudRegions.some(r=>r.id==='guest-title-hint' || r.id==='invite'));
     assert.ok(cells, 'the local room sent the code being drawn');
-    const pitch = qr.w / (cells.length + 8);
+    const pitch = qr.w / (expected.length + 8);
     assert.ok(Number.isInteger(pitch));
     const box = await page.locator('#game').boundingBox();
     const capture = process.env.RAX_TITLE_CAPTURE;
@@ -130,12 +136,12 @@ try {
     })),'base64') : await page.screenshot();
     if (capture) writeFileSync(capture+name+'.png',pixels);
     const shot = PNG.sync.read(pixels);
-    for (let row=-4;row<cells.length+4;row++) for (let col=-4;col<cells.length+4;col++) {
+    for (let row=-4;row<expected.length+4;row++) for (let col=-4;col<expected.length+4;col++) {
       const x = Math.floor(box.x+(qr.x+(col+4.5)*pitch)*box.width/grid.width);
       const y = Math.floor(box.y+(qr.y+(row+4.5)*pitch)*box.height/grid.height);
       const i = 4*(y*shot.width+x);
       const light = (shot.data[i]+shot.data[i+1]+shot.data[i+2])/3;
-      assert.ok(cells[row]?.[col] ? light<40 : light>215, 'fixed QR or quiet zone at '+[col,row]);
+      assert.ok(expected[row]?.[col] ? light<40 : light>215, 'fixed QR or quiet zone at '+[col,row]);
     }
   };
   const checkTitle = async ()=>{
@@ -181,6 +187,17 @@ try {
   await pressTitleButton(0);
   await pressTitleButton(11);
   assert.equal(await page.evaluate(()=>bumps),3);
+  await page.evaluate(()=>raxStatsPanel(true));
+  await pressTitleButton(2);
+  await page.waitForFunction(()=>document.querySelector('#game').ariaLabel.startsWith('Scan for raX'));
+  await checkCode('steam',true);
+  await pressTitleButton(1);
+  await checkCode('restored');
+  await page.locator('#steam-switch').click();
+  await page.waitForFunction(()=>document.querySelector('#game').ariaLabel.startsWith('Scan for raX'));
+  await page.keyboard.press('x');
+  await page.waitForFunction(()=>document.querySelector('#game').ariaLabel.startsWith('Rax gold eye'));
+  assert.equal(page.context().pages().length,1, 'TV stays on the same page');
   await checkTitle();
   await page.evaluate(()=>{
     for (const b of [10,11]) Object.assign(pad.buttons[b],{pressed:true,value:1});

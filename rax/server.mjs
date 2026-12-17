@@ -34,6 +34,7 @@ import { worldMap, peopleNow } from './map.mjs';
 import { raxMarkSVG } from './rax-mark.mjs';
 import { renderDecree } from './io-decree.mjs';
 import { manual, renderManual } from './manual.mjs';
+import { steamAvailability, steamStore } from './steam-store.mjs';
 import { WEATHER_URL, CLEAR, weatherAt, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
 import { atriumRoof, aloft, storeyWindows, towerSides, SLAB, clearOfCar, altitude, floorsNear, rideSeconds, rideEase, shutTicks, ROOF, roofOf, roofNumber, roofWalls, storeyAt, storeyOf, PARAPET } from './elevator.mjs';
@@ -230,7 +231,7 @@ const assets = new Map([
     'dive', // 🤿 the cliff over deep water: its measurements and drawing
     'solids',
     'sky',
-    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product',
+    'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'sea-return', 'gib-t', 'gib-t-product', 'gib-print', 'menu-controls',
     'shadow',
     'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
     'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
@@ -330,6 +331,7 @@ const tvCameraKeys = [
 
 export function createRaxServer({
   cameraKeys = tvCameraKeys,
+  steamListed = steamAvailability(),
   ballVoice = raxballVoice(),
   prefix = '',
   // The mount it answered at before a rename: pages are sent on to `prefix`
@@ -1198,6 +1200,21 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    if ((req.method === 'GET' || req.method === 'HEAD') && (path === '/steam' || path === '/steam/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      if (satellite) {
+        // A socket relay has no copy of the public pages.
+        res.writeHead(302, { Location:'https://rax.ac/steam' }).end();
+      } else if (await steamListed()) {
+        res.writeHead(302, { Location:steamStore }).end();
+      } else {
+        const preview = await readFile(new URL('./meta/steam.html', import.meta.url));
+        res.writeHead(200, { 'Content-Type':'text/html; charset=utf-8', 'Content-Length':preview.length })
+          .end(req.method === 'HEAD' ? undefined : preview);
+      }
+      return;
+    }
     if (req.method === 'GET' && path.startsWith('/raxball-voice/')) {
       const clip = await ballVoice.get(path.slice('/raxball-voice/'.length));
       res.writeHead(clip ? 200 : 404, { 'Content-Type':'application/json',

@@ -64,6 +64,15 @@ export class CanvasScene {
     return width * height * 4;
   }
 
+  renderPrint(frame,width,height) {
+    const target = Object.create(this);
+    target.canvas = this.canvas.ownerDocument.createElement('canvas');
+    target.context = target.canvas.getContext('2d',{alpha:false});
+    target.image = target.portalNear = target.worldNear = null;
+    target.resize(width,height);
+    target.present(frame);
+    return target.canvas;
+  }
   replayTarget() {
     const target = new CanvasScene(this.canvas.ownerDocument.createElement('canvas'), { maxTriangles: 32768 });
     target.pictures = this.pictures;
@@ -107,7 +116,7 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ clear, blueprint = false, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
+  present({ clear, blueprint = false, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0, worldOnly=false, hudRuns, stillWater }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const flakeTime = lens?.time ?? performance.now()/1000;
     const { data, width, height } = this.image;
@@ -126,8 +135,14 @@ export class CanvasScene {
     this.depth.fill(Infinity);
     const { vertices, uvs, triangleCount } = this.scene;
     const smokeColor = new Float32Array(4);
-    for (let tri = 0; tri < triangleCount; tri++) {
+    for (let tri = 0, run = 0; tri < triangleCount; tri++) {
+      if (worldOnly && tri === hudRuns?.[run]) {
+        tri = hudRuns[run+1]-1;
+        run += 2;
+        continue;
+      }
       const a = tri * 18, b = a + 6, c = b + 6;
+      if (worldOnly && vertices[a+2] < -.5) continue;
       const ax = (1 + vertices[a]) * width / 2, ay = (1 - vertices[a + 1]) * height / 2;
       const bx = (1 + vertices[b]) * width / 2, by = (1 - vertices[b + 1]) * height / 2;
       const cx = (1 + vertices[c]) * width / 2, cy = (1 - vertices[c + 1]) * height / 2;
@@ -296,10 +311,54 @@ export class CanvasScene {
     if (daylight) this.drawDaylight(darkOutline);
     if (spatial) this.warpWorld(waves);
     if (lens) this.gradeReplay(lens, clear);
+    if (stillWater) this.drawStillWater(stillWater);
     if (waves?.pulse) this.drawPulse(...waves.pulse);
     if (lens?.flight > 0 || flight > 0) this.drawFlight(lens?.flight || flight, lens?.time);
     overlay?.(this.image);
     this.context.putImageData(this.image, 0, 0);
+  }
+
+  // A single exposure of seaFlow in sea-return.mjs for software prints.
+  // Shade the rays once, then visit only the pixels inside each bubble.
+  drawStillWater({sx,sy,time:t}) {
+    if (!(sx>0 && sy>0)) return;
+    const {width:w,height:h,data}=this.image;
+    const dx=2/(w*sx), dy=2/(h*sy);
+    const wake=smoothstep(0,.13,t), water=wake*(1-smoothstep(.69,1.93,t));
+    for(let row=0,i=0;row<h;row++){
+      const y=(h*.5-row-.5)*dy, wave=4*y+2.6*t+Math.sin(3*y-3*t);
+      for(let col=0;col<w;col++,i+=4) {
+        const x=(col+.5-w*.5)*dx, rr=x*x+y*y, beams=Math.sin(11*x+wave);
+        const light=water*(.43+.57/(1+3*rr)+.09*beams+.055*Math.sin(19*Math.sqrt(rr)-15*t+beams));
+        const shaft=255*Math.max(0,beams)*Math.max(0,Math.sin(5*x-4*y+t*3));
+        data[i]+=light*(.03*shaft+.028*(255-data[i]));
+        data[i+1]+=light*(.16*shaft+.42*(255-data[i+1]));
+        data[i+2]+=light*(.06*shaft+.6*(255-data[i+2]));
+      }
+    }
+    const fract=v=>v-Math.floor(v);
+    for(const offset of [0,3.33,7.67]) {
+      const cycle=1.02*t+.16*t*t+offset, age=fract(cycle), scale=7.4-6.4*age;
+      const ox=17.3*Math.floor(cycle), oy=5.7*Math.floor(cycle);
+      const gain=255*wake*(1-smoothstep(1.18,2.75,t))*smoothstep(0,.16,age)*(1-smoothstep(.78,1,age));
+      if(!gain) continue;
+      for(let v=Math.floor(oy-scale/sy);v<=oy+scale/sy;v++)
+        for(let u=Math.floor(ox-scale/sx);u<=ox+scale/sx;u++){
+          const seed=fract(Math.sin(17.7*u+43.3*v)*4321.7), phase=seed*31+age*8;
+          const cx=w*.5+(u+.3+.4*fract(11*seed)+.075*Math.sin(phase)-ox)/(dx*scale);
+          const cy=h*.5-(v+.3+.4*fract(19*seed)+.075*Math.cos(phase*.8)-oy)/(dy*scale);
+          const size=(.026+.145*seed**3)/scale, wobble=.11*Math.sin(phase);
+          const rx=size/(dx*(1+wobble)), ry=size/(dy*(1-wobble));
+          for(let j=Math.max(0,Math.floor(cy-1.1*ry));j<Math.min(h,cy+1.1*ry);j++)
+            for(let i=Math.max(0,Math.floor(cx-1.1*rx));i<Math.min(w,cx+1.1*rx);i++) {
+              const x=(i+.5-cx)/rx, y=(cy-j-.5)/ry, d=Math.sqrt(x*x+y*y);
+              const rim=1-smoothstep(.025,.25,Math.abs(d-.82));
+              const shine=1-smoothstep(.06,.38,Math.sqrt((x+.36)**2+(y-.48)**2));
+              const value=gain*(.48*rim+shine+.09*(1-smoothstep(.6,1,d))), k=4*(j*w+i);
+              data[k]+=.72*value; data[k+1]+=value; data[k+2]+=value;
+            }
+        }
+    }
   }
 
   // Software fallback for pulseGlass. Keep the HUD clear on the CPU too.

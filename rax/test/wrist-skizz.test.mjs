@@ -42,5 +42,7 @@ test('⌚ the wrist is kept with the look through an outage, and raised again fo
   assert.match(client, /outageLook = \{ room, yaw, pitch, at: Date\.now\(\), wrist: wristOut && !replay\?\.held \? \{ tab: wristTab, page: wristPage, x: wristCursor\.x, y: wristCursor\.y, zoom: wristMagnification, wheel: wheelZoom \} : null \};/);
   assert.match(client, /if \(back\?\.wrist && own\.alive && !own\.bike\) raiseKeptWrist\(back\.wrist\);/);
   assert.match(client, /if \(locked\(\) && !\(snapshot && wristOut\)\) document\.exitPointerLock\(\);/, 'the mouse stays the wrist\'s pointer');
-  assert.match(client, /wristSkizz: \(skizzNow = skizzOf\(now, lostOf\(now\)\)\)/, 'the face\'s signal goes by the same quiet as the picture\'s');
+  assert.match(client, /const loss = lostOf\(now\);/);
+  assert.match(client, /silence: roomDistortion\(loss, now,/);
+  assert.match(client, /wristSkizz: \(skizzNow = skizzOf\(now, loss\)\)/, 'the face\'s signal goes by the same quiet as the picture\'s');
 });

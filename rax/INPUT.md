@@ -21,6 +21,8 @@ An action MUST use the same equipment checks and produce the same result across 
 
 The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under raX to sign in. A, R3, B, Enter and Backspace leave the title in place. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
+Press X or select **rax.ac/steam** to show the Steam QR code. Press B or X to restore sign-in. Show one code at a time. A web guest can select **Steam** to open the page in a new tab. Hide these controls in the Steam launcher and during play.
+
 Show the connected controller at bottom right. Mirror both sticks, stick clicks, the D-pad, trigger pressure and buttons.
 The left stick and D-pad move the glass. The right stick adjusts its spread and height.
 
@@ -56,6 +58,11 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Zoom in a display | Click L3 for 2×, squeeze LT | Wheel or hold Z | Tap 2x or 1x | Tap 2x or 1x |
 | Press a panel | Right stick + A, R3 or RT | Point + click | Touch the panel | Touch the panel |
 | Leave a display | B or RB | Escape or F | Back | Back |
+| Open Gib T in the Gib Room | X | F or E | Tap Gib T | Tap Gib T |
+| Move menu focus | D-pad or left stick | Arrows or Tab | Tap the option | Tap the option |
+| Select a menu item | A or R3 | Enter, Space or click | Tap | Tap |
+| Inspect the print | L3 | Z or click the shirt | Tap the shirt | Tap the shirt |
+| Go back one level | B | Escape or Backspace | Back | Back |
 | Play an Oskie game | Both sticks and game buttons | Game keys | Touch the game | Touch the game |
 | Leave an Oskie game | View | Escape | Back | Back |
 | Ride a skateboard | Walk onto it | Walk onto it | Tap the board | Tap the board |
@@ -185,9 +192,9 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
-| A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. Tap B to release a lock. With empty hands, aim at your build, hold RB and hold B for 600 ms to remove it. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
-| X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
+| A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Select the item in focus. |
+| B | 1 | cancel | press | Go back one menu level. On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. Tap B to release a lock. With empty hands, aim at your build, hold RB and hold B for 600 ms to remove it. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
+| X | 2 | prompt | press | Open Gib T in the Gib Room. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
@@ -195,12 +202,12 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | RT | 7 | rt | analog | Serve RAX BALL at the ready R stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
-| L3 | 10 | zoomClick | press | Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
+| L3 | 10 | zoomClick | press | Inspect the Gib T print. Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
 | R3 | 11 | jump | press | Same as A for jump, ollie, select, press and hold. With an active FF1 voice connection, a tap acts on release and a 1.2 s hold toggles voice. |
-| DUP | 12 | dup | press | Opens Train in drone mode over the bowl. |
-| DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |
-| DLEFT | 14 | dleft | press | With a lock, select the previous target. Otherwise board a nearby vehicle or step off. |
-| DRIGHT | 15 | dright | press | Open the wrist’s `$` tab. With a lock, select the next combat target. |
+| DUP | 12 | dup | press | Move menu focus up. Open Train in drone mode over the bowl. |
+| DDOWN | 13 | ddown | press | Move menu focus down. On foot, reserve this for Ping (section 11). |
+| DLEFT | 14 | dleft | press | Move menu focus left. With a lock, select the previous target. Otherwise board a nearby vehicle or step off. |
+| DRIGHT | 15 | dright | press | Move menu focus right. Open the wrist’s `$` tab. With a lock, select the next combat target. |
 | HOME | 16 | none | none | Nothing. A tap belongs to Slab (rule R9). |
 
 Sticks:
@@ -252,7 +259,7 @@ Hold duck alone in midair to tuck or in water to dive. In water, hold B with the
 
 Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the axis. Hold both controls through a turn to start another if you have enough airtime. Change direction between turns to mix flips. Centre the stick or release WASD to finish in a tuck.
 
-The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. The death camera follows the intact body for four seconds. The trampoline absorbs the fall.
+The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. After a fatal landing, you have four seconds to enter the Gib Room. The trampoline absorbs the fall.
 
 ### Tower arrangements
 
@@ -299,6 +306,8 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 
 | Context | Difference from the body on foot |
 | --- | --- |
+| Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
+| Gib Room | X opens Gib T. Press X again or L3 to toggle the print. Select Send to phone for a QR code. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
@@ -320,21 +329,44 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 - NOTE: Standalone (rax.ac, the FF1), held START lays the prompt over the game, and a press of START on that prompt returns to the game, signed in or not (`rax-sheet.mjs` `overGame`).
 - NOTE: A pad that has no sticks has its own layout (`PROFILES` in `rax/controller.mjs`). X doubles as a modifier there, so a solo tap drops on release.
 
+### 5.4 Menu focus
+
+Use the game pixel grid for the menu and its focus outline.
+One D-pad press or one tilt of the left stick moves focus one step.
+Center the stick before the next step. Keep focus at the edge of a row.
+A or R3 selects the item in focus. B goes back one level.
+
+A menu owns the controls until it closes. Discard held A and B on exit.
+Keep View + D-pad up or down for pixel density. The gold eye title and
+a game inside a display keep their own controls.
+
 ## 6. Keys and Mouse
 
-In Midlife, release movement after the fall to start swimming. WASD, the arrows
-or the left stick swim relative to the view. Aim with the mouse or right stick.
-Space or A rises. C, Shift, Left Ctrl or B dives. On touch, hold to swim and
-drag to steer. Swim forward through the ring within four seconds or you
-respawn. Inside, you can float until you swim back out through the same ring.
+### Gib Room
 
-Inside the ring, tap **Buy Gib T**, press F or E, or use controller X to
-preview your death frame on a shirt. Tap the picture or press X again to
-enlarge it. Tap a size, use the arrow keys, or press D-pad left or right.
-On a controller, A selects M if you haven't picked a size. Once you've
-picked one, press A or choose **Checkout** to upload the frame. On TV or
-with a controller, scan the QR code on a phone to pay. B or Escape backs
-out of the enlarged view or returns to swimming.
+Steer from the first stroke or fall. Use WASD, the arrows or the left stick.
+Aim with the mouse or right stick. On touch, hold to move and drag to steer.
+
+In water, swim through the ring within four seconds of flatline. Space or A
+lifts you. C, Shift, Left Ctrl or B takes you down. Swim back out to return.
+
+After any other death, move forward to drop through the first hole. Space or
+A jumps from a ledge. C, Shift, Left Ctrl or B speeds up the fall. Drop
+through the hole in the floor to return. Miss the first hole to respawn as usual.
+
+In either room, press F, E or controller X to see your print on a Gib T.
+Press X or L3 on the controller, press Z or click the shirt to inspect the print. Use the arrows or Tab to
+move focus. Press Enter or Space to select. Escape or Backspace goes back
+one level. The menu keeps each key press out of the game.
+
+On Steam, **View print** opens the local image. Press B or Escape to return.
+
+On TV, select **Send to phone** to upload the frame. Scan the QR code
+within ten minutes. Select a size on the phone and tap **Continue to Stripe**.
+On the web, select a size in the game. **Checkout** uploads the frame and
+opens Stripe. A preview or a scan alone cannot start a payment.
+
+### On foot
 
 | Input | Edge | Body on foot |
 | --- | --- | --- |
@@ -387,6 +419,8 @@ out of the enlarged view or returns to swimming.
 - NOTE: A piece that takes the keyboard gets each key before rax. Only Escape and Tab stay with rax.
 
 ## 7. Glass
+
+In the Gib Room, tap Gib T to open the menu. Tap the shirt to inspect the print. Tap a size to select it. Tap Back to return one level.
 
 The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
 
@@ -666,6 +700,8 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 - It checks the chords, the latch, the hold times and the trigger.
 
 The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, `sticklessDrone`) and in each scheme (`rax/bop.mjs`).
+
+Use `node rax/test/gib-t-browser.mjs` for web controls. Set `GIB_T_FF1=1` for the TV and phone test. Both tests use a local Stripe fixture.
 
 ## 13. How to Change This Decree
 

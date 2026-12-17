@@ -16,6 +16,9 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.equal(decree.status, 200);
   const controls = await decree.text();
   assert.match(controls, /Rax IO Decree/);
+  assert.ok(controls.includes('Open Gib T in the Gib Room</th><td>X</td><td>F or E'));
+  assert.ok(controls.includes('Move menu focus</th><td>D-pad or left stick'));
+  assert.ok(controls.includes('Select a menu item</th><td>A or R3'));
   for (const device of ['Xbox', 'iPhone', 'iPad']) assert.ok(controls.includes('<figcaption>' + device + '</figcaption>'));
   assert.match(controls, /Jump off<\/th><td>Click L3/);
   assert.equal(controls.match(/<use href="#touch-jump-off"/g)?.length, 4); // Two screens and two keys.
@@ -24,6 +27,8 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.equal(index.headers.get('access-control-allow-origin'), '*');
   const html = await guide.text();
   const { sections } = await index.json();
+  assert.match(html, /Drop through the hole in the floor to return/);
+  assert.match(html, /swim forward through the ring/);
   assert.match(html, /Hold C, Shift or Left Ctrl to duck/);
   assert.doesNotMatch(JSON.stringify(sections), /\bcrouch(?:es|ed|ing)?\b/i);
   const roof = sections.filter(s => s.room === 'origin');
