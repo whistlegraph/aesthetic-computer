@@ -2571,6 +2571,10 @@ export class Sfx {
     this.voice(784,.32,{pan:-.85,volume:.055,type:'sine',attack:.004,hold:.035});
     this.voice(1568,.19,{pan:-.85,volume:.022,type:'sine',at:.015});
   }
+  titleBump() {
+    this.voice(185, .12, {type:'sine', volume:.052, slide:.48, attack:.002});
+    this.voice(370, .045, {type:'triangle', volume:.014, slide:.56});
+  }
   ringMove(slot) {
     this.voice(note(slot), 0.035, { volume: 0.012, type: 'sine' });
   }

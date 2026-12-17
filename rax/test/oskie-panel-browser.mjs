@@ -29,6 +29,14 @@ try {
   await page.addInitScript(density => {
     if (window !== top || location.protocol !== 'http:') return;
     window.acTOKEN = 'garden-test';
+    window.pad = {id:'Xbox Wireless Controller',mapping:'standard',connected:true,index:0,
+      axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
+    Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function(data,...rest) {
+      if (data?.type==='step') window.gameInput = data.pad;
+      return post.call(this,data,...rest);
+    };
     if (density) sessionStorage.setItem('ac-density',density);
   },process.platform === 'linux' ? software ? '4' : '2' : null);
   const errors = [], files = [];
@@ -98,8 +106,24 @@ try {
     document.querySelector('canvas')?.getContext('2d').getImageData(128,180,1,1).data[1]>50,null,{polling:100});
   assert.match(errors.shift(),/Game frame stopped responding/);
   assert.equal(attempts,5);
-  await page.keyboard.press('Escape');
+  // Unlike a regular stone, B, RB and both sticks belong to the game.
+  await page.evaluate(() => {
+    pad.axes=[.75,-.42,-.48,.65];
+    for (const b of [0,1,5,7,10,14]) pad.buttons[b]={pressed:true,value:1};
+  });
+  await page.waitForFunction(()=>window.gameInput?.down.includes('B'));
+  const mapped=await page.evaluate(()=>gameInput);
+  assert.deepEqual(mapped.down,['A','B','RightShoulder','RightTrigger','LeftStick','ArrowLeft']);
+  assert.ok(mapped.leftX>0 && mapped.leftY>0 && mapped.rightX<0 && mapped.rightY<0);
+  assert.equal(await page.evaluate(()=>raxDebug().dock.t),1);
+  await page.evaluate(()=>{
+    pad.axes.fill(0);
+    pad.buttons[8]={pressed:true,value:1};
+  });
   await page.waitForFunction(() => !raxDebug().dock);
+  await page.evaluate(()=>pad.buttons.forEach(b=>Object.assign(b,{pressed:false,value:0})));
+  await page.waitForTimeout(450);
+  assert.equal(await page.evaluate(()=>!!document.fullscreenElement),false);
   assert.ok(await page.evaluate(() => !raxDebug().inside && raxDebug().sheetOpen));
   // A second cartridge checks that rendering and input belong to the runtime.
   await page.route('**/oskie/examples/bell-garden.oskie', route => route.fulfill({json:starterEngineGame()}));
@@ -119,8 +143,13 @@ try {
   const frozen = await wheel.evaluate(() => document.querySelector('canvas').toDataURL());
   await page.waitForFunction(() => raxDebug().dock.t === 1);
   assert.equal(await wheel.evaluate(() => document.querySelector('canvas').toDataURL()),frozen);
+  await page.keyboard.press(']');
+  await page.waitForFunction(() => raxDebug().inside?.id === 'oskie-panel' && raxDebug().dock?.t === 1);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !raxDebug().dock);
+  assert.ok(await page.evaluate(() => !raxDebug().inside && raxDebug().sheetOpen));
   assert.deepEqual(errors,[]);
-  console.log('Bell Garden, spatial note, escape, direct entry, second .oskie and pause passed.');
+  console.log('Bell Garden, spatial note, controller input, View and Escape exits, direct entry, second .oskie and pause passed.');
 } finally {
   await browser?.close();
   await app.close();

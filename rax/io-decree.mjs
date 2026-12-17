@@ -9,6 +9,7 @@ const modes = [
 ];
 
 function controller([id, , , right, left, bottom]) {
+  const b = id === 'board' ? 'hold duck' : id === 'aim' ? 'toggle duck' : 'leave';
   return `<svg viewBox="0 0 520 322" aria-hidden="true">
     <path d="M122 80 Q124 53 169 53 H351 Q396 53 398 80" stroke="#84819a" fill="none" stroke-width="12"/>
     <path d="M119 82 Q142 52 194 75 Q260 89 326 75 Q378 52 401 82
@@ -25,11 +26,13 @@ function controller([id, , , right, left, bottom]) {
     <g fill="none" stroke-width="3">
       <path d="M150 128H39V49" stroke="#9de6ff"/>
       <path d="M${id === 'board' ? '368 100' : '354 54'}V42H477" stroke="#ffe066"/>
+      <path d="M416 131H476V282" stroke="#ff9078"/>
       <path d="M368 173V242L327 285" stroke="#b0e9ab"/>
     </g>
     <g font-size="23" font-weight="bold">
       <text x="18" y="33" fill="#9de6ff">${left}</text>
       <text text-anchor="end" x="500" y="28" fill="#ffe066">${right}</text>
+      <text x="514" y="309" text-anchor="end" fill="#ff9078" font-size="20">B · ${b}</text>
       <text x="320" y="309" text-anchor="end" fill="#b0e9ab">${bottom}</text>
     </g></svg>`;
 }
@@ -53,6 +56,8 @@ function glass([id, , state], tablet) {
         <circle cx="168" cy="-21" r="15"/><path d="M184 -21H266m-20 -20 20 20-20 20"/>
       </g>
     </g>
+    ${caps.filter(b=>b.name==='duck').map(b=>`<text text-anchor="middle" fill="#b0e9ab" font-size="22"
+      x="${b.x+b.w/2}" y="${b.y-9}">hold</text>`).join('')}
     ${caps.map(b => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#${b.color.toString(16)}"/>
       <text text-anchor="middle" fill="#151622" font-size="${tablet ? 24 : 21}" x="${b.x+b.w/2}" y="${b.y+b.h/2+7}">${b.name}</text>`).join('')}
     <rect x="${w*.38}" y="${h-15}" rx="4" width="${w*.24}" height="7" fill="#c4c6de"/>

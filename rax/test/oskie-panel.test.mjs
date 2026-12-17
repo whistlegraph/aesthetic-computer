@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { oskiePad } from '../pieces/oskie-panel.mjs';
 import { panelAxes, panelHit } from '../panel.mjs';
 import { BANK_INSETS, OSKIE_INSET, OSKIE_PANEL, POOL_PANEL, poolFaces, WALK } from '../bowl-walk.mjs';
 import { flagstones } from '../flagstones.mjs';
@@ -43,4 +44,14 @@ test('the garden occupies its own stone on the southwest bank, across the bowl f
       assert.equal(panelHit(POOL_PANEL,eye,dir),null);
     }
   }
+});
+
+test('Oskie receives gamepad axes and buttons except host navigation', () => {
+  const sticks = {LS:[-.3,.6],RS:[.8,-.4]};
+  assert.deepEqual(oskiePad(sticks,Array(17).fill(true)), {
+    connected:true, leftX:-.3, leftY:-.6, rightX:.8, rightY:.4,
+    down:['A','B','X','Y','LeftShoulder','RightShoulder','LeftTrigger','RightTrigger',
+      'Menu','LeftStick','RightStick','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
+  });
+  assert.deepEqual(oskiePad(sticks,{8:true}).down,[]);
 });

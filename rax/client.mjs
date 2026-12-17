@@ -46,7 +46,7 @@ import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
-import { oskiePiece } from './pieces/oskie-panel.mjs';
+import { oskiePiece, oskiePad } from './pieces/oskie-panel.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
@@ -83,7 +83,7 @@ import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { idleSleep, livePaperPacer, APP_PAPER_FPS, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
-import { readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
+import { BUTTON, readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { droneAxes } from '../system/public/aesthetic.computer/lib/drone-controls.mjs';
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam, peerWarpPose, PeerWarpHint, FLOOR } from './freecam.mjs';
@@ -5576,7 +5576,11 @@ document.addEventListener('keydown', (e) => {
   }
   // (A letter is rax's too — C's lens, F, Q — and one left to the page is an error ding on every repeat in AC's Mac app.)
   if (CONTROL_KEYS.includes(e.code) || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) e.preventDefault();
-  if (!e.repeat && ['KeyC','ControlLeft','ShiftLeft','ShiftRight'].includes(e.code) && !typing() && !chalkMode && !dock && player?.alive && !player.bike && !flat()) posturePresses++;
+  if (!e.repeat && ['KeyC','ControlLeft','ShiftLeft','ShiftRight'].includes(e.code) && !typing() && !chalkMode && !dock && player?.alive && !player.bike && !flat()) {
+    // A held key (including touch Duck) takes over a latched pad crouch.
+    posturePresses++;
+    crouchToggled = false; sitPressAt = null; sitQueued = false;
+  }
   if (e.code !== 'KeyZ' || !e.repeat) keys.add(e.code);
   // Keep short taps even when both edges arrive between simulation frames.
   if (!e.repeat && skating() && player.onGround && (e.code === 'KeyS' || e.code === 'KeyW') &&
@@ -6611,6 +6615,7 @@ const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares acros
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
 let billboardAsked = false;
 let screamStep = -1; // 😱 the last sixteenth a falling body's scream sounded on
+let titleBumpAt = -Infinity, gardenReleasing = false;
 let startProgress = 0, holdMeter = null, holdStep = -1, throwHint = null;
 // 🧱 The build prompt, from the keys (G): for a thing of yours that is aimed at, or for a new one.
 function beginBuild() {
@@ -7226,9 +7231,33 @@ function step(now, xr) {
   if (gibShop.pad(gamepad)) gamepad = neutralPad();
   // The guest title owns the pad before world input, including held triggers.
   const titlePad = titleControls() && !xr && !film;
+  const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
+  const pressed = padFocused ? padButtons & ~lastPadButtons : 0;
+  const analog = gamepad.analog;
+  const titleInput = titlePad && analog ? { ...analog, buttons:padButtons, bump:0 } : null;
+  const gardenActive = !titlePad && dock?.face === gardenPanel;
+  let cartridgePad = null;
   if (titlePad) {
-    const {select,cancel,startHeld,worldGlass} = gamepad;
-    gamepad = {...neutralPad(),select,cancel,startHeld,worldGlass};
+    if (titleInput) {
+      if (pressed) {
+        titleBumpAt = now;
+        if (sfx.ready) sfx.titleBump();
+        else void sfx.wake().then(() => sfx.titleBump());
+      }
+      titleInput.bump = Math.max(0, 1 - (now-titleBumpAt)/320);
+    }
+    const {startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld} = gamepad;
+    gamepad = {...neutralPad(),startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld};
+  } else if (gardenActive || gardenReleasing) {
+    // The cartridge owns both sticks and every game button. Consume View here,
+    // including its delayed release, before Rax can see a tap or double tap.
+    controller.viewDownAt = controller.viewTapAt = null;
+    if (gardenActive && dock.way > 0 && keyPanel() === gardenPanel && analog) {
+      if (pressed & (1 << BUTTON.VIEW)) comeOut();
+      else cartridgePad = oskiePad(analog, controller.previous);
+    }
+    gardenReleasing = !!padButtons || !!(analog && (analog.LT > .06 || analog.RT > .06));
+    gamepad = neutralPad();
   }
   const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
   keyXPressed = false;
@@ -7285,7 +7314,6 @@ function step(now, xr) {
     if (!down) Object.assign(gamepad, { right: xr.right, fwd: xr.fwd || (xr.walkPinch && !screenFingers.size ? 0.42 : 0), jump: xr.jump });
   }
   // A held button or a resting stick must not take control back from a moving mouse.
-  const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
   let padMoved = false;
   [gamepad.right, gamepad.fwd, gamepad.lookX, gamepad.lookY, gamepad.lt, gamepad.rt].forEach((axis, i) => {
     if (!axis) lastPadAxes[i] = 0;
@@ -7333,7 +7361,6 @@ function step(now, xr) {
   const sticksNow = sheetOpen && !!(gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY);
   if ((!sfx.ready && ((sticksNow && !sticksMoving) || (gamepad.startHeld && holds.start.since == null))) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
   sticksMoving = sticksNow;
-  if (titlePad) gamepad.select = gamepad.cancel = false;
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
   // Tapping Start opens wrist history. Holding it leaves for the prompt.
   {
@@ -7399,7 +7426,7 @@ function step(now, xr) {
   // 📏 View tapped behind a body steps the camera's distance (2026-12-06: L3 was that, and is the jump now); anywhere else it fills the screen, as it did.
   if (gamepad.swap && seat >= 0 && third && player?.alive && !dock && !wristControls() && !typing()) { boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0]; keepBoom(); }
   else if (gamepad.fullscreen || gamepad.swap) fullScreen();
-  // 🧰 Start and Select held together show and hide the debugging layer, as ` does (the right stick alone is nothing: controller.mjs): the frame meter, where you stand in metres, the hitboxes (hitboxes.mjs), and the fences on the lines between rooms.
+  // 🧰 Holding L3 and R3 toggles the debugging layer: the frame meter, where you stand in metres, the hitboxes (hitboxes.mjs), and the fences on the lines between rooms.
   if (debugStep < 0) debugLabel = statsShown ? 'hide debug' : 'show debug';
   // 🖥️ A + B + X + Y held is full screen (controller.mjs), on the same meter and clicks.
   if (debugStep < 0) fullLabel = document.fullscreenElement || document.webkitFullscreenElement ? 'leave full screen' : 'full screen';
@@ -7591,7 +7618,7 @@ function step(now, xr) {
     else if (!chalkMode && !typing() && !dock && !flat() && !wristInput && seat >= 0 && player?.alive && !player.bike) {
       posturePresses++;
       sitPressAt = now;
-      if (player.trampoline || player.layout || player.prone) {
+      if (player.trampoline || player.swimming || player.layout || player.prone) {
         crouchToggled = sitWasCrouched = false;
       } else if (!player.onGround) sitWasCrouched = false;
       else if (!crouchToggled) { crouchToggled = true; sitWasCrouched = false; }
@@ -8225,7 +8252,7 @@ function step(now, xr) {
     if (!gamepad.backHeld) {
       if (sitWasCrouched && sitPressAt !== Infinity) crouchToggled = false;
       sitPressAt = null;
-    } else if (now - sitPressAt >= 550 && player?.onGround && !player.trampoline && !player.prone && !walkFwd && !walkRight) {
+    } else if (now - sitPressAt >= 550 && player?.onGround && !player.trampoline && !player.swimming && !player.prone && !walkFwd && !walkRight) {
       sitQueued = true;
       sitPressAt = Infinity;
     }
@@ -8233,7 +8260,7 @@ function step(now, xr) {
   if (player?.sitting && (walkFwd || walkRight || jumpQueued || ['KeyW','KeyA','KeyS','KeyD','Space'].some(k => keys.has(k)))) {
     posturePresses = 0; crouchToggled = false; sitPressAt = null; sitQueued = false;
   }
-  const padCrouch = player?.onGround && !player.trampoline ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
+  const padCrouch = player?.onGround && !player.trampoline && !player.swimming ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
   const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (padCrouch || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
   const keyFwd = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
   const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
@@ -8847,7 +8874,7 @@ function step(now, xr) {
     }
     const at = displayed || freecam;
     const near = Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
-    garden.tick(now,near,keyPanel() === gardenPanel && padFocused,gardenPanel.pen,pads.length ? gamepad : null);
+    garden.tick(now,near,keyPanel() === gardenPanel && padFocused,gardenPanel.pen,cartridgePad);
   }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
@@ -9078,6 +9105,7 @@ function step(now, xr) {
     gate: seat < 0 ? gate : null,
     pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
     tvMode: tvMode(),
+    titleInput,
     guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,
     controller: controller.id,
@@ -9297,7 +9325,7 @@ function step(now, xr) {
       pad: controller.layout !== 'standard' ? controller.held : heldPadControls,
       logical: heldPadControls,
       analog: gamepad.analog,
-      context: watchOnly ? null : hintContext,
+      context: watchOnly || gardenActive || gardenReleasing ? null : hintContext,
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   };

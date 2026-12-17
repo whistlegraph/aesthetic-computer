@@ -39,9 +39,9 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
-**Bell Garden** sits high on the southwest wall of the Origin bowl, about 23 metres from the radio. Enter `rax bell-garden` at the prompt, open [the local panel](http://127.0.0.1:8787/~bell-garden), or aim at the stone and press F. Walk with WASD, the arrows, the left stick, or a held pointer. Ring all eight bells to hear the chord and start another round. Escape steps away and pauses your game.
+**Bell Garden** sits high on the southwest wall of the Origin bowl, about 23 metres from the radio. Enter `rax bell-garden` at the prompt, open [the local panel](http://127.0.0.1:8787/~bell-garden), or aim at the stone and press F. Walk with WASD, the arrows, the left stick, or a held pointer. Ring all eight bells to hear the chord and start another round. In a focused Oskie game both sticks and game buttons go to the game. View or Escape steps away and pauses it.
 
-At the stone, drop a local `.oskie` file or press Ctrl+O (Cmd+O on Mac). The panel starts with [Bell Garden](../system/public/oskie/examples/bell-garden.oskie). Signed-in players share the panel in Origin. Escape releases it for the next player. The file stays in the player's sandbox. Other browsers receive sampled pictures and spatial sound cues together, up to ten times per second. They never run the game code.
+At the stone, drop a local `.oskie` file or press Ctrl+O (Cmd+O on Mac). The panel starts with [Bell Garden](../system/public/oskie/examples/bell-garden.oskie). Signed-in players share the panel in Origin. View or Escape releases it for the next player. The file stays in the player's sandbox. Other browsers receive sampled pictures and spatial sound cues together, up to ten times per second. They never run the game code.
 
 The panel plays `ac-game-1` and self-contained `oskiewar-1` games. Oskiewar games need the [installed engine](../docs/private-products.md#local-work). Overlays that depend on the external fight script need the standalone player. Run `node rax/test/oskie-panel-browser.mjs` for the default game and `node rax/test/oskie-share-browser.mjs` for two-browser playback.
 
@@ -79,7 +79,7 @@ Every binding and every number that defines the feel is laid down in
 
 Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Guns rise on the center deck. The surrounding platforms change height with each wave. Step off a platform to land and fight on the roof below. Going over the building edge into the clouds costs one life. You drop back into the same wave from above, looking down at the deck. A team defeated in combat returns to balloon practice.
 
-WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to duck and release to stand. Hold C with WASD in the air or while swimming to flip. Keep holding to link turns. The mouse aims, the left button
+WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. On foot, tap B to toggle duck or hold B still for 550 ms to sit. Hold C, Shift, Left Ctrl or the touch Duck button to duck and release to stand. On a skateboard hold B, Shift or Duck. Hold C with WASD in the air or while swimming to flip. Keep holding to link turns. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. Caps Lock tracks the nearest eligible target until switched off. F or E
 enters a screen or uses the item in hand. Press X to drop an item or board. G opens

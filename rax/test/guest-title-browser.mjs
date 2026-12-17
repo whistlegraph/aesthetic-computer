@@ -93,7 +93,7 @@ try {
     await glass(true);
     await waitForTitle();
   }
-  const checkCode = async () => {
+  const checkCode = async (name='title') => {
     const {grid, hudRegions} = await page.evaluate(() => {
       const {grid, hudRegions} = document.querySelector('#game').raxStats;
       return {grid, hudRegions};
@@ -105,6 +105,8 @@ try {
     assert.equal(await page.locator('#game').getAttribute('aria-label'), 'Rax gold eye. Scan the code under RAX to log in.');
     const qr = codes[0];
     assert.equal(qr.parent,sign.id);
+    const pad = hudRegions.find(r=>r.id==='title-pad');
+    assert.ok(pad && pad.x>qr.x+qr.w && pad.y>grid.height/2);
     assert.ok(qr.y > sign.y + sign.h*.2 && qr.y + qr.h < sign.y + sign.h);
     assert.ok(Math.abs(qr.x+qr.w/2-grid.width/2)<=1 && qr.w===qr.h && qr.w>grid.height/3);
     assert.ok(!hudRegions.some(r=>r.id==='guest-title-hint' || r.id==='invite'));
@@ -126,7 +128,7 @@ try {
         resolve(copy.toDataURL().split(',')[1]);
       });
     })),'base64') : await page.screenshot();
-    if (capture) writeFileSync(capture+'title.png',pixels);
+    if (capture) writeFileSync(capture+name+'.png',pixels);
     const shot = PNG.sync.read(pixels);
     for (let row=-4;row<cells.length+4;row++) for (let col=-4;col<cells.length+4;col++) {
       const x = Math.floor(box.x+(qr.x+(col+4.5)*pitch)*box.width/grid.width);
@@ -170,9 +172,31 @@ try {
       assert.equal(mode,'title');
     }
   };
+  await page.evaluate(()=>{
+    window.bumps=0;
+    const bump=raxSfx.titleBump.bind(raxSfx);
+    raxSfx.titleBump=()=>{bumps++; bump();};
+  });
   await pressTitleButton(1);
   await pressTitleButton(0);
+  assert.equal(await page.evaluate(()=>bumps),2);
   await checkTitle();
+  await page.evaluate(()=>{
+    for (const b of [10,11]) Object.assign(pad.buttons[b],{pressed:true,value:1});
+  });
+  await page.waitForFunction(()=>localStorage.getItem('ac:fps-hud')==='1');
+  await page.evaluate(()=>{
+    for (const b of [10,11]) Object.assign(pad.buttons[b],{pressed:false,value:0});
+    pad.axes=[.7,-.7,-.7,.7];
+    for (const b of [0,4,7,13]) Object.assign(pad.buttons[b],{pressed:true,value:1});
+  });
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await checkCode('pressed');
+  await page.evaluate(()=>{
+    pad.axes.fill(0);
+    for (const b of pad.buttons) Object.assign(b,{pressed:false,value:0});
+    raxStatsPanel(false);
+  });
   // Remotes can send Enter for the same button as gamepad A.
   for (const key of ['Enter','NumpadEnter','Backspace']) {
     await page.keyboard.press(key);
@@ -185,6 +209,7 @@ try {
   await page.route('**/prompt*',route=>route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
   await page.evaluate(()=>{
     window.dings=0;
+    window.startDown=performance.now();
     window.pans=[];
     const pan=AudioContext.prototype.createStereoPanner;
     AudioContext.prototype.createStereoPanner=function(){
@@ -193,13 +218,15 @@ try {
       return node;
     };
     const ding=raxSfx.promptDing.bind(raxSfx);
-    raxSfx.promptDing=()=>{ dings++; ding(); };
+    raxSfx.promptDing=()=>{ dings++; window.holdMs=performance.now()-startDown; ding(); };
     Object.assign(pad.buttons[9],{pressed:true,value:1});
   });
-  await page.waitForFunction(()=>raxDebug().startProgress>.18 && raxDebug().startProgress<1);
+  // A software renderer can span the entire hold in one frame.
+  await page.waitForFunction(()=>window.dings || (raxDebug().startProgress>.18 && raxDebug().startProgress<1));
   if(process.env.RAX_TITLE_CAPTURE) await page.screenshot({path:process.env.RAX_TITLE_CAPTURE+'hold.png'});
   await page.waitForFunction(()=>history.state?.raxPrompt);
   assert.equal(await page.evaluate(()=>dings),1);
+  assert.ok(await page.evaluate(()=>holdMs>=650));
   assert.ok(await page.evaluate(()=>pans.some(node=>node.pan.value<-.8)));
   await page.evaluate(()=>Object.assign(pad.buttons[9],{pressed:false,value:0}));
   assert.deepEqual(errors,[]);

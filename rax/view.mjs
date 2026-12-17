@@ -1,6 +1,6 @@
 import { pullSeconds, pullPose } from './midlife.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
-import { makeGuestTitle, titleLayout } from './guest-title.mjs';
+import { makeGuestTitle, titleLayout, padLayout as titlePadLayout } from './guest-title.mjs';
 import { guestShot, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
@@ -146,7 +146,7 @@ export const LEGEND = {
   // Keep these rows in sync with the Rax IO Decree (INPUT.md).
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
-    [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' duck'],
+    [['space', 'Space'], ' jump / hold ', ['shift', ['ShiftLeft', 'ShiftRight']], ' duck'],
     ['wheel: camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
@@ -172,7 +172,7 @@ export const LEGEND = {
     'zoom in: eye, then gun sights',
     '[RT] use / [X] drop',
     '[RB] watch / go in',
-    '[B] duck / hold to sit',
+    '[B] toggle duck / hold to sit',
     'locked: [D<][D>] switch',
     'locked: tap [B] release',
     'locked: hold [B] remove',
@@ -229,7 +229,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 }
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
-    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' duck'], [['c', 'KeyC'], ' kickflip in air'], ['wheel: camera'], [['b', 'KeyB'], ' step off']],
+    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], ['hold ', ['shift', ['ShiftLeft', 'ShiftRight']], ' duck'], [['c', 'KeyC'], ' kickflip in air'], ['wheel: camera'], [['b', 'KeyB'], ' step off']],
   pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie / [L3] jump off', '[B] hold: duck', '[Y] step off'],
   touch: [],
 };
@@ -4160,7 +4160,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
     gate = null, // 'account' | 'handle': what a visitor needs before a seat.
-    tvMode = false, guestLogin = null, guestHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
+    tvMode = false, guestLogin = null, titleInput = null, guestHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
     call = null, // 📞 the words being said this moment (voice.mjs `saying`): the speaker's picture and the words, top left
@@ -8010,7 +8010,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const mine = focusObject && focusObject.owner === owner;
       const screenHint = docked && focusObject
         ? focusObject.id === 'panel:oskie-panel'
-          ? [named(focusObject), input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [B] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O'].join('\n')
+          ? [named(focusObject), input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O'].join('\n')
           : [named(focusObject),
             ...(touchTargeting ? [focusObject.panel ? 'tap: pat' : ''] : [
               ...(pad ? ['[LS] look / [L3] 2x zoom'] : []),
@@ -9609,7 +9609,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats) textPlate('clock', clockInk);
         labelOverlay(m, W, H);
       }
-      if (titleSign) titleSign(projector, now, reducedMotion?.matches);
+      if (titleSign) titleSign(projector, now, reducedMotion?.matches, titleInput);
       else if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
         const frame = Math.floor(now / 140) % fuzz.length;
@@ -9629,8 +9629,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pairAt = { rect: layout.rect };
             if (stats || inspectHud) hudParts.push({id:'pair', parent:'guest-title', ...layout.qr});
             const { x, y, w, h } = layout.at;
-            const key = [pair.url, pair.address, pair.number, W, H, x, y, w, h].join(':');
-            if (guestSign?.key !== key) guestSign = {key, draw:makeGuestTitle(W, H, layout, matrix, pair)};
+            const padAt = titleInput && titlePadLayout(hudPack,W,H);
+            const key = [pair.url, pair.address, pair.number, W, H, x, y, w, h, padAt?.x, padAt?.y, padAt?.u].join(':');
+            if (guestSign?.key !== key) guestSign = {key, draw:makeGuestTitle(W, H, layout, matrix, pair, padAt)};
             titleSign = guestSign.draw;
             return true;
           }

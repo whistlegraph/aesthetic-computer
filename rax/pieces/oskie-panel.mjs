@@ -2,8 +2,17 @@
 // in the AC player's opaque sandbox. Only pixels and sound cues come back.
 import { FRAME_MS, HOLD_MS, packPicture, readPicture, soundCues } from '../oskie-stream.mjs';
 
+// Match the engine's gamepad() names and its up-positive Y convention.
+// View belongs to the host, including on a game that also reads Menu.
+const buttons = ['A','B','X','Y','LeftShoulder','RightShoulder','LeftTrigger','RightTrigger',
+  null,'Menu','LeftStick','RightStick','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+export function oskiePad({ LS, RS }, pressed) {
+  return {connected:true, down:buttons.filter((name,i) => name && pressed[i]),
+    leftX:LS[0], leftY:-LS[1], rightX:RS[0], rightY:-RS[1]};
+}
+
 export function oskiePiece({url, title, face, safe, sound, send, status, renderer}) {
-  const keys = new Set();
+  const keys = new Set(), pendingButtons = new Set();
   let cartridge, remote, sharing=false, last=-Infinity, queued=[];
   let lastPicture, lastSent;
   function stop() {
@@ -235,6 +244,9 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
       if (event.is('keyboard:up')) keys.delete(event.code);
     },
     tick(now, near, focused, pen, pad) {
+      // Keep short presses between cartridge frames, including while a step is in flight.
+      if (!focused || !pad || remote) pendingButtons.clear();
+      else for (const name of pad.down) pendingButtons.add(name);
       if (remote && performance.now()<remote.until) return;
       endRemote();
       if (!focused) keys.clear();
@@ -265,7 +277,8 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
       s.pending = true;
       s.port.postMessage({type:'step', elapsed, keys:[...keys],
         pointer:{active,down,x:pen.x*1080/height,y:pen.y*1080/height},
-        pad:focused && pad ? {connected:true,down:[],leftX:pad.right,leftY:pad.fwd,rightX:0,rightY:0} : null});
+        pad:focused && pad ? {...pad, down:[...pendingButtons]} : null});
+      pendingButtons.clear();
     },
     paint({screen,wipe,ink,write,plot}) {
       if (!dirty) return false;
@@ -278,6 +291,6 @@ export function oskiePiece({url, title, face, safe, sound, send, status, rendere
       }
       trim(ink,plot);
     },
-    leave() { endRemote(); close(); cartridge=null; },
+    leave() { pendingButtons.clear(); endRemote(); close(); cartridge=null; },
   };
 }

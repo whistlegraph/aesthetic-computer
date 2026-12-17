@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createPack, joinCode } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
 import { GooPass } from '../goo.mjs';
-import { titleLayout, makeGuestTitle } from '../guest-title.mjs';
+import { titleLayout, makeGuestTitle, padLayout } from '../guest-title.mjs';
 
 const pair = { url: 'https://rax.ac/pair#preview', address: '9411' };
 const cells = joinCode(pair.url, ErrorCorrectLevel.L);
@@ -87,4 +87,34 @@ test('the world and HUD share a limited buffer without painting each other’s f
   pass.encode(render,{});
   pass.encodeHud(render);
   assert.deepEqual(draws,[[6,23],[6,1,0,23]]);
+});
+
+test('each controller input lights its own pixels without moving the code', () => {
+  const pack = createPack(640,360,hud);
+  const layout = titleLayout(pack,640,360,cells,hud);
+  const at = padLayout(pack,640,360);
+  assert.ok(at.x > layout.qr.x+layout.qr.w && at.y>180);
+  assert.deepEqual(pack.overlaps(), []);
+  const draw = makeGuestTitle(640,360,layout,cells,pair,at);
+  const goo = new GooPass(null,null,null,{});
+  const render = (input, still=false) => {
+    goo.begin();
+    const meshes = [];
+    draw({scene:{goo},overlay:m=>meshes.push(m)},0,still,
+      {buttons:0,LS:[0,0],RS:[0,0],LT:0,RT:0,...input});
+    const [pad,lights,code] = meshes;
+    return {pad,lights,code,fields:goo.data.slice()};
+  };
+  const idle=render({});
+  for (let i=0;i<17;i++) {
+    const pressed=render({buttons:1<<i,LT:Number(i===6),RT:Number(i===7),bump:1});
+    assert.notDeepEqual(pressed.pad,idle.pad,'button '+i);
+    assert.notDeepEqual(pressed.lights,idle.lights);
+    assert.equal(pressed.code,idle.code);
+  }
+  for (const input of [{LS:[1,-1]},{RS:[-1,1]},{buttons:1<<12}]) {
+    assert.notDeepEqual(render(input).fields,idle.fields);
+    assert.deepEqual(render(input,true).fields,idle.fields);
+  }
+  assert.notDeepEqual(render({RT:.3}).pad,render({RT:.8}).pad);
 });

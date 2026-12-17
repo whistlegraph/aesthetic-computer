@@ -28,12 +28,13 @@ try {
       axes: [0,0,0,0], buttons: Array.from({length:17}, () => ({ pressed:false, value:0 })) };
     Object.defineProperty(navigator, 'getGamepads', { value: () => pad.connected ? [pad] : [] });
   });
-  const press = async i => {
-    for (const pressed of [true, false]) await page.evaluate(([i,pressed]) => {
-      pad.buttons[i] = { pressed, value:Number(pressed) };
-      return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-    }, [i,pressed]);
-  };
+  // Keep taps to one frame, even on a slow software GPU.
+  const press = i => page.evaluate(async i => {
+    pad.buttons[i] = {pressed:true,value:1};
+    await new Promise(requestAnimationFrame);
+    pad.buttons[i] = {pressed:false,value:0};
+    await new Promise(requestAnimationFrame);
+  },i);
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?room=lobby&debug&grain=0');
   await page.waitForFunction(() => window.raxDebug?.().player && raxDebug().seat >= 0);
   const seat = await page.evaluate(() => raxDebug().seat);
@@ -62,6 +63,30 @@ try {
   await press(1);
   await page.waitForFunction(() => !raxDebug().dock);
   console.log('Xbox RB entered the lift keypad, L3 zoomed both ways and B left.');
+  // Read the authoritative pose after each input, including pad-to-key handoff.
+  const waitDuck = async wanted => {
+    const state = () => app.rooms.get('lobby').match.seats[seat].player;
+    for (let i=0; i<100; i++) {
+      const target = wanted ? CFG.crouchEyeHeight : CFG.eyeHeight;
+      if (Math.abs(state().y-target)<.01 && !state().sitting && !state().prone) return;
+      await page.waitForTimeout(100);
+    }
+    assert.fail('Expected duck='+wanted+', got '+JSON.stringify({
+      eyeHeight:state().y,sitting:state().sitting,prone:state().prone,onGround:state().onGround
+    }));
+  };
+  // Space taps apart to avoid the lie-flat trick.
+  for (const wanted of [true,false,true]) {
+    await page.waitForTimeout(500);
+    await press(1);
+    await waitDuck(wanted);
+  }
+  await page.waitForTimeout(500);
+  await page.keyboard.down('Shift');
+  await waitDuck(true);
+  await page.keyboard.up('Shift');
+  await waitDuck(false);
+  console.log('B toggled duck. Releasing Shift stood up after a pad crouch.');
   await page.evaluate(() => pad.connected = false);
   // Switch the same live player to touch without changing the first-person camera.
   const cdp = await page.context().newCDPSession(page);
@@ -87,7 +112,13 @@ try {
     await zoom(1);
     await tap('back');
     await page.waitForFunction(() => !raxDebug().dock);
-    console.log('Touch focus, zoom and back passed at', size);
+    const duck = await page.waitForFunction(() => raxDebug().touchButtons.find(b => b.name === 'duck'));
+    const {x,y,w,h} = await duck.jsonValue();
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x:x+w/2,y:y+h/2}]});
+    await waitDuck(true);
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+    await waitDuck(false);
+    console.log('Touch focus, zoom, back and hold to duck passed at', size);
   }
   assert.deepEqual(errors, []);
 } catch (error) {

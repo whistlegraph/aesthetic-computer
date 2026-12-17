@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { renderDecree } from '../io-decree.mjs';
 import { playButtons, touchButtons, TouchPad } from '../touch.mjs';
 import { Controller, BUTTON, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap, GAIT } from '../controller.mjs';
 
@@ -142,7 +143,7 @@ test('the legends say what the decree says: no button named that it does not bin
   const legend = view.slice(view.indexOf('export const LEGEND'), view.indexOf('// Each action has its own colour'));
   for (const gone of ['hold [X] drop', 'hold: drop', "[RB] lock or go in / [B] remove", "['x', 'KeyX'], ' prompt'", "['x', 'KeyX'], ' paint", "[X] push", "'[START] prompt / [D>] $ menu / [DV] density'"]) assert.ok(!legend.includes(gone), `the legend no longer says ${gone}`);
   for (const said of ['[RT] use / [X] drop', "['x', 'KeyX'], ' drop'", 'hold [B] remove', '[A] or [L3] jump', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' duck'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' prompt'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
-  assert.ok(legend.includes('[B] duck / hold to sit'));
+  assert.ok(legend.includes('[B] toggle duck / hold to sit'));
   assert.doesNotMatch(legend, /\bcrouch\b/i);
   assert.ok(!legend.includes('[DV] density'), 'density is only offered while View is held');
   assert.match(view, /if \(densityHeld[^\n]*\) \{[^}]*rows\.push\([^\n]*\[DV\] density/);
@@ -242,4 +243,15 @@ test('touch caps fit above the home indicator and keep each finger through a res
     caps.forEach((b,i) => assert.equal(pad.cancel({pointerId:i}), b));
     assert.equal(pad.pressed.size,0);
   }
+});
+
+test('the decree distinguishes toggle and held duck for all four layouts', () => {
+  const rows = table('### Player controls and platform layouts');
+  const html = renderDecree(decree);
+  for (const label of ['B · toggle duck','B · hold duck','B · leave']) assert.ok(html.includes(label));
+  assert.equal(html.match(/>hold<\/text>/g).length,4); // two touch layouts, on foot and riding
+  assert.deepEqual(rows.find(([name]) => name === 'Duck on foot').slice(1),
+    ['Tap B to toggle','Hold C, Shift or Left Ctrl','Hold Duck','Hold Duck']);
+  assert.deepEqual(rows.find(([name]) => name === 'Duck on a skateboard').slice(1),
+    ['Hold B','Hold Shift','Hold Duck','Hold Duck']);
 });

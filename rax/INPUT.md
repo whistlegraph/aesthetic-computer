@@ -21,6 +21,14 @@ An action MUST use the same equipment checks and produce the same result across 
 
 The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under RAX to sign in. A, B, Enter and Backspace leave the title in place. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
 
+Show the connected controller at bottom right. Mirror both sticks, stick clicks, the D-pad, trigger pressure and buttons.
+The left stick and D-pad move the glass. The right stick adjusts its spread and height.
+
+A button press sounds once and lights the QR frame. Keep the code fixed. With reduced motion, the glass stays still.
+
+Hold L3 + R3 for 600 ms to toggle performance stats. Hold Start for 700 ms to return to Prompt.
+View + D-pad up or down changes density. Hold all four face buttons for fullscreen.
+
 ### Gold eye spectator controls
 
 In Origin, a guest with a gold eye can watch the bowl without a seat. The view controls below apply outside TV mode.
@@ -44,6 +52,8 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Zoom in a display | Click L3 for 2×, squeeze LT | Wheel or hold Z | Tap 2x or 1x | Tap 2x or 1x |
 | Press a panel | Right stick + A or RT | Point + click | Touch the panel | Touch the panel |
 | Leave a display | B or RB | Escape or F | Back | Back |
+| Play an Oskie game | Both sticks and game buttons | Game keys | Touch the game | Touch the game |
+| Leave an Oskie game | View | Escape | Back | Back |
 | Ride a skateboard | Walk onto it | Walk onto it | Tap the board | Tap the board |
 | Ollie | A | Tap S twice | Ollie | Ollie |
 | Jump off | Click L3 | Space | Off | Off |
@@ -51,7 +61,10 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Move | Left stick | WASD | Tap ground or hold to run | Tap ground or hold to run |
 | Look | Right stick | Mouse or arrows | Drag | Drag |
 | Jump | A or L3 | Space | Jump | Jump |
-| Duck | Tap B, hold on a board | Hold Shift | Hold duck | Hold duck |
+| Duck on foot | Tap B to toggle | Hold C, Shift or Left Ctrl | Hold Duck | Hold Duck |
+| Duck on a skateboard | Hold B | Hold Shift | Hold Duck | Hold Duck |
+| Sit still on foot | Hold B for 550 ms | — | — | — |
+| Lie flat / go limp | Double / triple tap B | Double / triple tap a duck key | Double / triple tap Duck | Double / triple tap Duck |
 | Pull camera back | Y + left stick down | Wheel down past 1× | Pinch together | Pinch together |
 | Bring camera in | Y + left stick up | Wheel up | Spread fingers | Spread fingers |
 | Drop held item | Tap X | Tap X | Drop | Drop |
@@ -162,7 +175,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B while ducking to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap Off. The board rolls on. |
+| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap Off. The board rolls on. |
 | X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
@@ -215,6 +228,13 @@ Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to l
 | Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
 | Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
 
+On foot, tap B once to stay down. Tap it again after the trick window to stand.
+Hold B at rest for 550 ms to sit. Walk or jump to get up.
+
+On a keyboard or touch screen, hold the duck control and release it to stand.
+Two quick presses lie flat. Three go limp. Tap again to stand.
+On a skateboard, hold B, Shift or Duck. Release to stand.
+
 Hold duck alone in midair to tuck or in water to dive. In water, hold B with the left stick or C with WASD to link flips. Release either control to finish the series.
 
 Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the axis. Hold both controls through a turn to start another if you have enough airtime. Change direction between turns to mix flips. Centre the stick or release WASD to finish in a tuck.
@@ -254,9 +274,11 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Button | Tap | Hold | Hold time |
 | --- | --- | --- | --- |
 | X, carrying gear or riding a board | drop once | no repeat | — |
+| B, on foot without a lock | toggle duck | sit while still | 550 ms |
+| B, on a skateboard | — | duck until release | — |
 | B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
 | RB | enter or leave a display, otherwise toggle auto-lock | lock on to the nearest enemy | 180 ms |
-| START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
+| START, standalone | toggle wrist history | go to the prompt | `HOLD_MS.leave` |
 | Y | ride a nearby vehicle, step off, or change the camera | become a drone; as a drone, take your body back | `HOLD_MS.drone` |
 
 - The trigger of a gun has travel (section 8.5). It is not a tap and not a hold.
@@ -265,7 +287,8 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 
 | Context | Difference from the body on foot |
 | --- | --- |
-| Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves. |
+| Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
+| Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
 | RAX BALL | At the R stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
 | Golden eye at the bowl | The TV title stays open for sign-in. |
@@ -360,7 +383,8 @@ Keep the row above the home indicator and inside the right safe area. Anchor the
 
 Leave the rest of the view free to steer or add a second finger.
 
-Show Jump and Duck on foot. On a skateboard, replace Jump with Off and add Ollie.
+Show Jump and Duck on foot. Hold Duck to duck and release it to stand.
+On a skateboard, replace Jump with Off and add Ollie. Hold Duck to load the jump.
 Off jumps clear of the board. When the player aims at a display, show Focus in place of Drop.
 
 Inside a display show only Back and the next zoom level. Touch the panel directly to use it.
@@ -462,7 +486,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Sprint from rest | 10 m/s in 7 ticks | test/gait.test.mjs | `a sprint is 10 m/s in seven ticks` |
 | Stop from a sprint | 0.81 m | test/gait.test.mjs | `stops in 0.81 m` |
 
-- WASD moves at full speed while standing. Alt walks upright. Hold C or either Shift to duck.
+- WASD moves at full speed while standing. Alt walks upright. Hold C, Left Ctrl or either Shift to duck.
 - Push the left stick to its rim for full speed.
 - The pace with a gun applies only when the item in hand is a gun.
 
@@ -563,7 +587,7 @@ Pad:
 | Fire | RT | RT | RT | RT | RT | RT | Same |
 | Jump | A | A | A | A | A | A | Same |
 | Sprint | L3 | L3 | L3 | L3 | L3 | Left stick rim | Analog |
-| Duck | B | R3 | B | B | B | B tap | Same as CoD |
+| Duck | B | R3 | B | B | B | Tap B to toggle on foot | Hold B on a skateboard |
 | Reload | X | X | X | X | X | none. X drops gear. | Reserved |
 | Melee | R3 | Y | R3 | R3 | RB | none. R3 is empty. | Reserved |
 | Weapon change | Y | LB, RB | Y | Y | Y | none. Y boards a vehicle or changes the camera. | Different. Rax has one item in hand and two views. |

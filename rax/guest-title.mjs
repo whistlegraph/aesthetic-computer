@@ -2,7 +2,6 @@
 // KidLisp volumes move. The code is a fixed grid with four clear modules.
 import { model, smallWidth, tint } from './paint.mjs';
 import { raxMark, raxMarkTiny } from './rax-mark.mjs';
-import { drawQr } from './hud.mjs';
 import { parseSource, sourceFrame } from './object-language.mjs';
 import { overlayGoo } from './goo.mjs';
 
@@ -75,7 +74,18 @@ function paintCode(W, H, layout, cells, pair) {
   const { qr, pitch, font, cx } = layout;
   return model(({ rect, small }) => {
     const paint = (x,y,z,w,h,c) => rect(-x-w,y,z,w,h,c);
-    drawQr(paint, cells, qr.x-W/2, H/2-qr.y, { module:pitch, size:qr.w, margin });
+    // Like AC share, shade by cell. Keep the full scan margin light, but
+    // use two rows of tinted pixels around the smaller white border.
+    const light = [0xfffdf2,0xfffaa8,0xffecfa,0xd6fffa];
+    const dark = [0x09051a,0x280d37,0x151329,0x2d0738];
+    const n = cells.length + margin*2;
+    for (let y=0; y<n; y++) for (let x=0; x<n; x++) {
+      const edge = Math.min(x,y,n-1-x,n-1-y);
+      const shade = ((x*73 ^ y*151 ^ x*y*37) >>> 2) & 3;
+      const color = edge < 2 ? [0xeadcff,0xffdcf5,0xffedaa,0xccfaff][shade] :
+        edge < margin ? 0xfffdf5 : (cells[y-margin][x-margin] ? dark : light)[shade];
+      paint(qr.x-W/2+x*pitch, H/2-qr.y-(y+1)*pitch, 0, pitch, pitch, color);
+    }
     const suffix = pair.address ? '/' + pair.address : String(pair.number ?? '');
     const left = cx - W/2 - Math.round(((pair.address ? domain.w+1 : 0) + smallWidth(suffix))*font/2);
     const top = H/2 - layout.at.y - layout.at.h + 8*font;
@@ -99,7 +109,7 @@ function paintCode(W, H, layout, cells, pair) {
   });
 }
 
-function lights(W, H, layout, frame) {
+function lights(W, H, layout, frame, bump, still) {
   const { at, cx, qr, rim, scale, rise, wings } = layout;
   const phase = frame / 32;
   return model(({rect, quad}) => {
@@ -122,8 +132,9 @@ function lights(W, H, layout, frame) {
     const x = qr.x-rim, y = qr.y-rim, a = qr.w+2*rim;
     const edge = Math.max(1,Math.floor(rim/5));
     fill(x,y+edge,a,a+edge,ink,.000006);
-    fill(x,y,a,a,0xe62268,.000005);
-    fill(x+edge,y+edge,a-2*edge,a-2*edge,0x5c092d,.000004);
+    const push = still ? 0 : Math.round(edge*bump);
+    fill(x-push,y-push,a+2*push,a+2*push,bump ? 0xfff5b2 : 0xe62268,.000005);
+    fill(x+edge,y+edge,a-2*edge,a-2*edge,bump ? 0xc53781 : 0x5c092d,.000004);
     fill(x+rim-edge,y+rim-edge,a-2*(rim-edge),a-2*(rim-edge),0xffc459,.000003);
     const step = Math.max(1,Math.round((a-rim)/(1.25*rim)));
     const bulb = Math.max(1,Math.floor(rim*.54));
@@ -131,7 +142,8 @@ function lights(W, H, layout, frame) {
       const t = Math.round(i*(a-rim)/step);
       const dx = [t,a-rim,a-rim-t,0][side], dy = [0,t,a-rim,a-rim-t][side];
       const bx = x+dx+Math.floor((rim-bulb)/2), by = y+dy+Math.floor((rim-bulb)/2);
-      const n = i+side*step, hot = (n-frame+32)%4 === 0;
+      const n = i+side*step, hot = (n-frame+32)%4 === 0 ||
+        (bump > 0 && (still || Math.abs((n%step)/step - (1-bump)) < .22));
       fill(bx,by,bulb,bulb,hot ? 0xfffaca : lamps[Math.floor(n*6/(4*step))],.000002);
       if (hot && bulb>2) {
         fill(bx-1,by+1,bulb+2,bulb-2,0xffffff);
@@ -150,20 +162,94 @@ function lights(W, H, layout, frame) {
   });
 }
 
-export function makeGuestTitle(W, H, layout, cells, pair) {
+// The controller lives on the same integer grid as the rest of the HUD.
+export function padLayout(pack, W, H) {
+  for (let u=Math.max(1,Math.round(Math.min(W/260,H/148))); u>=1; u--) {
+    const at = pack.reserve('title-pad','br',62*u,38*u);
+    if (at) return {...at,u};
+  }
+}
+
+function padMesh(W,H,{x,y,u},buttons,lx,ly,rx,ry,lt,rt) {
+  return model(({rect}) => {
+    let depth = .0005;
+    const box = (i,j,w,h,c) => rect(W/2-x-(i+w)*u,H/2-y-(j+h)*u,depth-=.000001,w*u,h*u,c);
+    const on = i => buttons & (1<<i);
+    const bright = 0xffef8b, rim = 0xd8dcff, base = 0x373151, slot = 0x130d27;
+    const disc = (i,j,r,c) => {
+      box(i-r+1,j-r,2*r-1,2*r+1,c);
+      box(i-r,j-r+1,2*r+1,2*r-1,c);
+    };
+    // Stepped grips, with a narrow dark edge against a bright sky.
+    for (const [d,c] of [[2,slot],[1,rim],[0,base]]) {
+      box(10-d,7-d,42+2*d,20+2*d,c);
+      for (let k=0;k<5;k++) for (const side of [0,1]) {
+        const a=8-k, w=10+Math.min(k,4-k)*2;
+        box((side ? 62-a-w : a)-d,9+k*5-d,w+2*d,6+2*d,c);
+      }
+    }
+    for (const [i,x,level] of [[0,10,lt],[1,41,rt]]) {
+      box(x-1,0,13,5,slot);
+      box(x,1,11,3,base);
+      if (level) box(x,1,level,3,0x72fbed);
+      box(x-2,5,15,3,slot);
+      box(x-1,5,13,2,on(4+i) ? bright : 0x9398c5);
+    }
+    for (const [i,j,dx,dy,b] of [[14,15,lx,ly,10],[37,23,rx,ry,11]]) {
+      disc(i,j,5,slot);
+      disc(i+dx,j+dy,3,on(b) ? bright : dx || dy ? 0x72fbed : 0x969bc6);
+      box(i+dx-1,j+dy-1,3,3,on(b) ? 0xff8435 : base);
+    }
+    for (const [i,j,b] of [[23,21,12],[23,27,13],[20,24,14],[26,24,15]]) {
+      box(i-2,j-2,5,5,slot);
+      box(i-1,j-1,3,3,on(b) ? bright : rim);
+    }
+    for (const [i,j,b,c] of [[48,20,0,0x77e492],[53,15,1,0xff6e89],[43,15,2,0x6ac2ff],[48,10,3,0xffd76b]]) {
+      disc(i,j,3,on(b) ? 0xffffff : slot);
+      disc(i,j,2,on(b) ? 0xffffff : c);
+      if (on(b)) box(i-1,j-1,3,3,c);
+    }
+    disc(30,11,2,on(16) ? bright : 0x8881aa);
+    box(21,14,6,4,slot);
+    box(22,15,4,2,on(8) ? bright : rim);
+    box(34,14,6,4,slot);
+    for (let k=0;k<3;k++) box(35,14+2*k,4,1,on(9) ? bright : rim);
+    if (on(17)) box(29,17,3,2,bright);
+  });
+}
+
+export function makeGuestTitle(W, H, layout, cells, pair, padAt) {
   const code = paintCode(W, H, layout, cells, pair);
   const { qr, cx, wings } = layout;
-  let last, marquee;
+  let last, marquee, lastPad, pad;
   if (wings) shape ??= parseSource(lava);
-  return (projector, now, still) => {
+  return (projector, now, still, input) => {
     const frame = still ? 0 : Math.floor(now * 32 / 3000) % 32;
-    if (frame !== last) {
-      marquee = lights(W, H, layout, frame);
-      last = frame;
+    const bump = Math.ceil((input?.bump || 0)*8)/8;
+    const state = frame + bump*32;
+    if (state !== last) {
+      marquee = lights(W, H, layout, frame, bump, still);
+      last = state;
+    }
+    if (input && padAt) {
+      const {buttons,LS,RS,LT,RT} = input;
+      const pose = [buttons,...LS.map(v=>Math.round(3*v)),...RS.map(v=>Math.round(3*v)),
+        Math.ceil(LT*11),Math.ceil(RT*11)];
+      if (!lastPad || pose.some((v,i)=>v!==lastPad[i])) {
+        pad = padMesh(W,H,padAt,...pose);
+        lastPad = pose;
+      }
+      projector.overlay(pad,W,H);
     }
     if (wings) {
       const { vertices } = sourceFrame(shape, still ? 0 : now/1000);
-      overlayGoo(projector, vertices, W, H, cx, qr.y+qr.h/2, qr.w/5.6, 4.1);
+      const move = input && !still;
+      const d = i => Number(!!(input.buttons & (1<<i)));
+      const dx = move ? input.LS[0]+d(15)-d(14) : 0;
+      const dy = move ? input.LS[1]+d(13)-d(12) : 0;
+      const scale = move ? 1 + input.RS[0]*.10 + bump*.045 : 1;
+      overlayGoo(projector, vertices, W, H, cx+dx*qr.w*.047,
+        qr.y+qr.h/2+(dy+(move ? input.RS[1] : 0))*qr.h*.08, qr.w*scale/5.6, 4.1);
     }
     projector.overlay(marquee, W, H);
     projector.overlay(code, W, H);
