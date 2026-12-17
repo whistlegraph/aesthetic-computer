@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { bootTelemetryUpdate, writeBootTelemetry } from "../backend/boot-telemetry.mjs";
 import { createBootDiagnostics } from "../public/aesthetic.computer/lib/boot-diagnostics.mjs";
+import { cleanSearch, present as presentParams } from "../public/aesthetic.computer/lib/params.mjs";
 
 // Evaluate the small Mongo expression subset against a document to exercise
 // out-of-order delivery; no database, live telemetry, or browser is involved.
@@ -92,15 +93,29 @@ test("resource timing exports only fixed public core labels, bounded, without UR
 test("a hanging batched log request does not prevent the completion POST",async()=>{
   const source=readFileSync(new URL("../public/aesthetic.computer/boot.mjs",import.meta.url),"utf8");
   const section=source.slice(source.indexOf("const bootTelemetry = (() => {"),source.indexOf("bootTelemetry.start();"));
-  const phases=[],timeouts=[];
+  const phases=[],timeouts=[],requests=[];
+  const location = new URL("https://synthetic.invalid/?tv&state=private-state&code=private-code&session-aesthetic=private-session");
   const context=vm.createContext({crypto:{randomUUID:()=>"synthetic"},Date,Math,Intl,AbortController,
-    navigator:{userAgent:"synthetic"},location:{hostname:"synthetic.invalid"},document:{},
+    navigator:{userAgent:"synthetic"},location,URL,cleanSearch,presentParams,document:{},
     window:{},performance:{now:()=>1},bootStartTime:0,setTimeout:(fn,ms)=>{if(ms===10000)timeouts.push(fn);return timeouts.length;},clearTimeout(){},
     bootDiagnostics:{snapshot:()=>({}),finish:()=>({}),resources:()=>[]},
-    fetch:async(_url,opts)=>{const {phase}=JSON.parse(opts.body);phases.push(phase);if(phase==="log")await new Promise((_,reject)=>opts.signal.addEventListener("abort",()=>reject(new Error("aborted"))));},
+    fetch:async(_url,opts)=>{
+      requests.push(opts);
+      const {phase}=JSON.parse(opts.body);
+      phases.push(phase);
+      if(phase==="log")await new Promise((_,reject)=>opts.signal.addEventListener("abort",()=>reject(new Error("aborted"))));
+    },
   });
   vm.runInContext(section+'bootTelemetry.enqueue("synthetic"); globalThis.completion=bootTelemetry.complete({elapsedTotal:1});',context);
   assert.deepEqual(phases,["log","complete"]);
+  for (const request of requests) {
+    const {meta} = JSON.parse(request.body);
+    assert.equal(meta.href, "https://synthetic.invalid/?tv");
+    assert.equal(meta.search, "?tv");
+    assert.doesNotMatch(request.body, /private-/);
+    assert.equal(request.referrerPolicy, "no-referrer");
+  }
+  assert.equal(location.searchParams.get("code"), "private-code");
   for(const timeout of timeouts)timeout();
   await context.completion;
 });
@@ -137,6 +152,7 @@ test("blank init disk cannot finish boot telemetry before the requested piece",(
   const handler=source.slice(start,source.indexOf('    // 🎨 Hide boot canvas',start));
   const marks=[],timers=[];let successes=0;
   const context=vm.createContext({type:"disk-loaded-and-booted",currentPiece:null,
+    accountActivity:{ready(){}},
     perf:{markBoot:mark=>marks.push(mark),printReport(){}},
     window:{acBOOT_SUCCESS:()=>successes++,waitForPreload:false},
     restoreWalletSession:async()=>{},setTimeout:fn=>timers.push(fn)});

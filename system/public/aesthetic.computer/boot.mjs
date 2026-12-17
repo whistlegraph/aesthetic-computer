@@ -224,14 +224,17 @@ const bootTelemetry = (() => {
     }
     return null;
   };
+  // The first log can run before Auth0 consumes the callback. Redact both
+  // copies of the query without changing the URL the SDK needs to read.
+  const address = typeof location !== "undefined" && location.href ? new URL(location.href) : null;
+  if (address) address.search = cleanSearch(address.search, { drop: ["auth"] });
   const meta = {
     bootId,
     startedAt: new Date().toISOString(),
-    href: typeof location !== "undefined" ? location.href : null,
+    href: address?.href ?? null,
     host: typeof location !== "undefined" ? location.host : null,
     path: typeof location !== "undefined" ? location.pathname : null,
-    // The query as written, minus auth callbacks and session tokens: telemetry never carries a credential.
-    search: typeof location !== "undefined" ? cleanSearch(location.search, { drop: ["auth"] }) : null,
+    search: address?.search ?? null,
     params: typeof location !== "undefined" ? presentParams(location.search) : [], // names only
     hash: typeof location !== "undefined" ? location.hash : null,
     referrer: document?.referrer || null,
@@ -267,6 +270,7 @@ const bootTelemetry = (() => {
     try {
       await fetch("/api/boot-log", {
         method: "POST",
+        referrerPolicy: "no-referrer",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bootId,
