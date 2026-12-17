@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import WebSocket from 'ws';
 
 const dry = Date.UTC(2026,11,13);
@@ -36,6 +39,87 @@ test('a kick climbs the bank, rolls back and floats through a wash', () => {
   time = 0;
   for (let i=0; i<240; i++) sim.step();
   assert.ok(sim.still());
+});
+
+test('resuming a serve preserves the countdown, hatch travel and launch velocity', () => {
+  const run = tick => ({tick,seats:[],ballBodies:()=>[],now:()=>dry});
+  const room = run(900);
+  const game = createBowlSoccer(room);
+  assert.equal(game.flight(),null);
+  assert.ok(game.open({x:-10.2,y:CFG.eyeHeight,z:SERVE.z,alive:true}));
+  for (const i of [HZ,3*HZ+2,4*HZ]) {
+    while (room.tick-900 < i) { room.tick++; game.step(); }
+    const saved = game.flight();
+    const other = run(0), copy = createBowlSoccer(other);
+    copy.resume({...saved,x:NaN});
+    assert.equal(copy.panels.phase,'ready');
+    copy.resume(JSON.parse(JSON.stringify(saved)));
+    assert.deepEqual(copy.flight(),saved);
+    assert.equal(copy.panels.serve,game.panels.serve);
+    assert.equal(copy.panels.cue,undefined);
+    // The new room starts counting at zero.
+    assert.equal(other.tick-copy.panels.startedAt,i);
+    other.tick++; room.tick++;
+    game.step(); copy.step();
+    assert.deepEqual(copy.ball,game.ball);
+    assert.equal(copy.panels.phase,game.panels.phase);
+  }
+});
+
+test('an empty room and a server restart keep the same ball, never a former kicker', {timeout:12000}, async t => {
+  const stateDir = await mkdtemp(join(tmpdir(),'raxball-'));
+  let app, ws;
+  async function start() {
+    app = createRaxServer({guests:true,stateDir,listHandles:async()=>[]});
+    await app.ready;
+    app.server.listen(0,'127.0.0.1');
+    await once(app.server,'listening');
+  }
+  function joinBowl() {
+    ws = new WebSocket('ws://127.0.0.1:'+app.server.address().port+'/play?'+originQuery);
+    return new Promise((resolve,reject)=>{
+      ws.on('error',reject);
+      ws.on('message',raw=>{
+        const data = JSON.parse(raw);
+        if (data.type==='ball') resolve(data);
+      });
+    });
+  }
+  t.after(async()=>{
+    ws?.close();
+    await app?.close();
+    await rm(stateDir,{recursive:true});
+  });
+  await start();
+  assert.equal((await joinBowl()).panels.phase,'ready');
+  const {match,bowlBall:game}=app.rooms.get(STAGE);
+  match.now=()=>dry;
+  const seat = match.join();
+  assert.ok(game.open({x:-10.2,y:CFG.eyeHeight,z:SERVE.z,alive:true}));
+  for(let i=0;i<4*HZ;i++) game.step();
+  const painting = game.panels.painting;
+  Object.assign(game.ball,{x:3,z:-2,y:BALL.r,vx:0,vy:0,vz:0});
+  match.ballBodies=()=>[{seat,x:2.5,z:-2,y:CFG.eyeHeight,vx:3,vz:0}];
+  game.step();
+  assert.equal(game.panels.lastTouch,seat);
+  match.ballBodies=()=>[];
+  Object.assign(game.ball,{x:3,z:-2,y:BALL.r,vx:0,vy:0,vz:0});
+  const check = b => {
+    assert.equal(b.panels.phase,'play');
+    assert.equal(b.panels.lastTouch,null);
+    assert.deepEqual(b.panels.painting,painting);
+    assert.equal(b.panels.cue,undefined);
+    assert.equal(b.x,3); assert.equal(b.z,-2);
+    assert.ok(Number.isInteger(b.roomTick) && Number.isFinite(b.wash));
+  };
+  for (const reboot of [false,true]) {
+    const closed = once([...app.rooms.get(STAGE).clients.keys()][0],'close');
+    ws.close();
+    await closed;
+    assert.equal(app.rooms.has(STAGE),false);
+    if (reboot) { await app.close(); await start(); }
+    check(await joinBowl());
+  }
 });
 
 test('a new player sees the closed panel and an empty court', {timeout:8000}, async () => {

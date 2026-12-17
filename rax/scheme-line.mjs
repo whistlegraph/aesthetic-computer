@@ -52,7 +52,7 @@ export function ballObjective(panel,members,seat,tick,combos=[]) {
   const who=id=>id===seat ? 'You' : leaders.find(p=>p.seat===id)?.name || 'P'+(id+1);
   const action=done ? (winner==null ? 'No goal' : who(winner)+' scored!') :
     lastTouch!=null ? 'Last kick  '+who(lastTouch) : 'Kick back into stone';
-  return {name:'RAX BALL',progress:ready?'Ready':winner==null?'0/1':'1/1',result:done,
+  return {name:'RAX BALL',playing:phase==='play',progress:ready?'Ready':winner==null?'0/1':'1/1',result:done,
     count:ready?0:undefined,elapsedTicks:ready?null:(endedAt ?? tick)-startedAt,
     won:done && winner!=null,action,leaders};
 }
@@ -70,7 +70,7 @@ const sizes = [[6,5,3],[4,4,2],[4,3,2],[3,3,1],[3,2,1],[2,2,1],[2,1,1],[1,1,1]];
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
-export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, syllable}) {
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, playing=false, leaders=[], butterfly, syllable}) {
   const elapsed = Math.max(0, elapsedTicks || 0);
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
@@ -121,7 +121,7 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   // Keep the ball score close to the HUD's own type. Larger paper,
   // seals and digits would cover the playfield on wide displays.
   for (const [head,body,frame] of sizes) {
-    if (board && (head > 2 || body > 1 || frame > 1)) continue;
+    if (board && (head > (playing ? 1 : 2) || body > 1 || frame > 1)) continue;
     const u = frame*unit, inset = 38*u;
     const letters = Math.max(headingWidth*head, Math.max(76,actionWidth)*body, creditWidth*frame);
     const base=17 + Math.ceil(9*(head+body)/frame) + (note ? 9 : 0);

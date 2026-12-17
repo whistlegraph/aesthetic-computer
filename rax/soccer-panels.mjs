@@ -199,8 +199,17 @@ export function stoneCover(texture) {
     engrave(quad,(u,v,h)=>wallPoint(center-.51*v,face+.005+.007*h,-.51*u),L8LY,0xfff1be,dark);
   });
   const ends=edge.map(p=>p[2]), travel=Math.max(...ends)-Math.min(...ends)+.05;
-  return (draw,panels,t) => {
-    if (t>=0 && t<.76 && ['pop','play'].includes(panels?.phase)) {
+  // The winning stone keeps its own irregular outline. The warm inner
+  // edge stays visible as the lid slides back and when the pool fills.
+  const trim = model(({quad}) => {
+    band(quad,rim(1.09,.035),rim(1.04,.04),[0xc4470a,0xc4470a,0xff9d26,0xff9d26]);
+    band(quad,rim(1.04,.04),rim(.956,.04),[0xffb319,0xffb319,0xfffaca,0xfffaca]);
+    band(quad,rim(.956,.04),rim(.95,-.19),[0xffef80,0xffef80,flame,flame]);
+  });
+  return (draw,panels,game) => {
+    if (game) draw(trim,0,0,0,0,0,1,0,false);
+    const t = game?.pop;
+    if (game?.play && !game.still && t>=0 && t<.76) {
       const scraps = model(({quad})=>{
         for (let i=0;i<36;i++) {
           const a=i*2.39996, reach=.32+(1+i%5*.59)*t;

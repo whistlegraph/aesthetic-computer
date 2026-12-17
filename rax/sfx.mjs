@@ -2392,10 +2392,17 @@ export class Sfx {
   soccer(cue, {x, y = .2, z, vx = 0, vy = 0, vz = 0, panels}) {
     const place = {x, y, z};
     if (cue === 'kick') {
-      const hit = Math.min(1, Math.hypot(vx, vy, vz) / 12);
-      this.voice(135 + 55*hit, .18, {place, volume:.08 + .12*hit, slide:.42, type:'sine'});
-      this.voice(370, .085, {place, volume:.025 + .04*hit, slide:.56});
-      this.voice(1250, .032, {place, volume:.015 + .035*hit, slide:.28});
+      if (!this.ready) return;
+      // One spatial source for the strike, compressed air and resonating
+      // shell. A dribble stays light, a hard shot rings across the bowl.
+      const hit = Math.min(1, Math.hypot(vx, vy, vz) / 13);
+      const bus = this.positionedOutput(place, 4);
+      this.noise(.046,{bus, volume:.064+.115*hit, from:2300+4400*hit, to:420});
+      this.voice(173+68*hit,.16+.085*hit,{bus,volume:.11+.137*hit,sweep:.065,slide:.39,
+        attack:.002,hold:.017,type:'sine'});
+      this.voice(363+104*hit,.12,{bus,volume:.036+.048*hit,attack:.002,slide:.59,sweep:.043});
+      if (hit > .38) this.voice(835+250*hit,.16,{bus,volume:.045*(hit-.38),at:.009,
+        attack:.004,slide:.82,type:'sine'});
     } else if (cue === 'open') {
       this.noise(.24,{place,volume:.085,from:680,to:140});
       this.voice(105,.29,{place,volume:.13,slide:.48,type:'sine'});

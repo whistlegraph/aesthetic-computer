@@ -40,6 +40,17 @@ test('day wears the day room and a blue sky; night the night room, dark, with st
   assert.ok(light(skyColor(noon, 0)) > light(skyColor(noon, 1.4)), 'paler at the horizon than overhead');
 });
 
+test('the midnight fade keeps twilight and noon intact, including at the day boundary', () => {
+  for (const t of [.21,.25,.5,.75,.79]) assert.ok(skyAt(t).midnight<1e-10);
+  for (const t of [0,.04,.96,1]) assert.equal(skyAt(t).midnight,1);
+  assert.ok(skyAt(.84).midnight < skyAt(.9).midnight);
+  for (let i=0; i<STEPS/2; i++) {
+    const n = skyAt(i/STEPS).midnight;
+    assert.ok(Math.abs(n-skyAt(1-i/STEPS).midnight)<1e-10);
+    assert.ok(Math.abs(n-skyAt((i+1)/STEPS).midnight)<.022);
+  }
+});
+
 test('the sky never jumps: neighbouring pictures differ by little', () => {
   const far = (a, b) => Math.max(...[16, 8, 0].map((s) => Math.abs(((a >> s) & 255) - ((b >> s) & 255))));
   for (let n = 0; n < STEPS; n++) {

@@ -61,6 +61,31 @@ export function createBowlSoccer(match) {
   return {
     ball,
     get kicked() { return cue === 'kick'; },
+    // Use the room's flight checkpoint. Time pauses with an empty bowl.
+    // A returning ball has no owner. A finished shot stays in the hatch.
+    flight() {
+      if (phase !== 'play' && phase !== 'countdown' && phase !== 'pop') return null;
+      const {x,y,z,vx,vy,vz} = ball;
+      return {phase, age, elapsed:match.tick-startedAt, cleared, art:ballGallery[painting].code,
+        x,y,z,vx,vy,vz};
+    },
+    resume(saved) {
+      if (!saved || phase !== 'ready' || !['countdown','pop','play'].includes(saved.phase)) return;
+      const {x,y,z,vx,vy,vz,elapsed} = saved;
+      if (![x,y,z,vx,vy,vz].every(Number.isFinite) || Math.hypot(x,z)>STAGE_HALF ||
+          y < -1 || y > 100 || Math.hypot(vx,vy,vz)>100 ||
+          !Number.isSafeInteger(elapsed) || elapsed<0 || !Number.isSafeInteger(saved.age) || saved.age<0 ||
+          (saved.phase==='countdown' && saved.age>=SCHEME_LEAD) ||
+          (saved.phase==='pop' && saved.age>ticks(1))) return;
+      const original = ballGallery.findIndex(p => p.code === saved.art);
+      if (original>=0) painting = original;
+      Object.assign(ball, {x,y,z,vx,vy,vz});
+      phase = saved.phase;
+      age = saved.age;
+      startedAt = match.tick-elapsed;
+      cleared = saved.cleared === true;
+      opening = phase === 'countdown' ? ease(Math.min(1,age/ticks(.22))) : 1;
+    },
     playerBop(attacker, target) {
       if (phase !== 'play') return false;
       bops.set(attacker, (bops.get(attacker) || 0) + 1);

@@ -123,6 +123,7 @@ import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
+import { BowlPlayback, visibleBall } from './raxball-playback.mjs';
 import { atObby, obbyWalls, OBBY_BUTTON, STONES, settledStones, stoneAt } from './obby.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -363,6 +364,7 @@ let held = null;
 let crossing = null, crossedFrom = null, crossedAt = -Infinity;
 // ⚽ The park's ball as last heard, in this room's metres, and when.
 let balls = [];
+const bowlPlayback = new BowlPlayback();
 function wallStone() {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
@@ -3393,6 +3395,8 @@ function episodeCommand(text) {
   return true;
 }
 function dropPicture(keepMotion = false) {
+  bowlPlayback.reset();
+  if (balls[0]?.panels) balls = [];
   showDepartures([]);
   showDeck.stop();
   camera.stop(Error('Left the recording room'));
@@ -3470,12 +3474,15 @@ function connect(adopt = null) {
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !secondPlayer);
   function receiveBalls(data) {
-    const at = ballClock.sample(data.tick, simulationTime(performance.now()));
+    const now = performance.now(), sim = simulationTime(now);
+    const at = ballClock.sample(data.tick, sim);
     if (at === null) return;
-    if (data.panels?.cue && !replay && !deathShow) sfx.soccer(data.panels.cue, data);
-    const now = performance.now();
-    calls(replay || deathShow || secondPlayer ? null : data.panels, now, matClock.tick(now), simulationRate);
-    balls = data.type === 'balls-away' ? [] : [data, ...(data.others || [])].map(b => ({ ...b, at }));
+    data.at = at;
+    const tick = matClock.tick(now) ?? data.roomTick ?? snapshot?.tick;
+    const sound = bowlPlayback.receive(balls[0], data, sim, tick, seat);
+    if (sound && data.panels?.cue && !replay && !deathShow) sfx.soccer(data.panels.cue, data);
+    calls(replay || deathShow || secondPlayer ? null : data.panels, now, tick, simulationRate);
+    balls = data.type === 'balls-away' ? [] : [data, ...(data.others || []).map(b => ({ ...b, at }))];
   }
   const lane = movement = movementChannel(socket, state => {
     // 📦 A whole snapshot off the datagram lane, ahead of the socket: the same handler takes it, and its copy on the
@@ -3535,6 +3542,7 @@ function connect(adopt = null) {
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
       movementEpoch = data.movementEpoch || 0;
       ballClock = new BallClock();
+      bowlPlayback.reset();
       calls(null);
       predictionTick = -1;
       prediction = null;
@@ -4109,7 +4117,7 @@ function connect(adopt = null) {
       const pov = seat >= 0 && eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null;
       const previousFrame = replayLog.at(-1);
       if (previousFrame && data.tick <= previousFrame.tick) replayLog = [];
-      const tapeFrame = { ...data, pov, members, objects, visual: replayLog.at(-1)?.visual, balls: balls.filter(b => simAt - b.at < 4000).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
+      const tapeFrame = { ...data, pov, members, objects, visual: replayLog.at(-1)?.visual, balls: balls.filter(b => visibleBall(b, simAt)).map(b => ({ ...b, ...ballAt(b, (simAt - b.at) / 1000) })) };
       replayLog.push(tapeFrame);
       while (replayLog.length > 1 && replayLog[1].tick < data.tick - (REPLAY_BACK + .5) * HZ) replayLog.shift();
       // 🎞️ (The replay keeps its own: what the room said up to the death and a moment past it, and nothing after. The log goes on forgetting its oldest, and a replay read from it lost its beginning a little more each time round, then stopped being shown at all: 2026-11-28.)
@@ -8596,6 +8604,13 @@ function step(now, xr) {
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       const seaSeconds = roomTimeAtTick(snapshot, worldTick)/1000;
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
+      if (balls[0]?.panels && !replay && !deathShow && !player.midlife && !player.skyEntry) {
+        // Catch a sudden increase in ping before the running average settles.
+        const trip = Math.max(connection.rtt || 0, connection.timeSamples.at(-1)?.trip || 0);
+        const shot = bowlPlayback.touch(balls[0], player, seat, simNow, matClock.tick(now) ?? snapshot.tick,
+          trip * simulationRate);
+        if (shot) sfx.soccer('kick', shot);
+      }
       if (player.midlife && !before.midlife) {
         if (lockOn) selectTarget(null);
         yaw = pitch = 0;
@@ -9225,7 +9240,8 @@ function step(now, xr) {
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
     beyond: !archived && sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).
-    balls: archived ? archived.balls || [] : balls.filter(b => simNow - b.at < 4000).map(b => {
+    balls: archived ? archived.balls || [] : balls.filter(b => visibleBall(b, simNow)).map(b => {
+      if (b.panels) return bowlPlayback.frame(b,simNow,matTick ?? b.roomTick ?? snapshot?.tick);
       const at = ballAt(b, (simNow - b.at) / 1000), own = lift && b.lift !== undefined && Math.abs((b.g || 0) - b.lift) < 0.01;
       return { ...b, ...at, y: own ? at.y - b.lift + lift : at.y };
     }),

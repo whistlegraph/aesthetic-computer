@@ -25,6 +25,7 @@ import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockInd
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
 import { createBowlSoccer } from './bowl-soccer.mjs';
+import { tide } from './bowl-ship.mjs';
 import { createDispenser, DISPENSER_WALL, MAX_BALLS, carry as carryBall, liftOf } from './ball.mjs';
 import { readFileSync as readBall } from 'node:fs';
 import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from 'node:fs/promises';
@@ -171,7 +172,7 @@ const assets = new Map([
     'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'kidlisp-wall', 'roz-wallpaper',
     'screen-lod',
-    'ball', 'bowl-soccer', 'soccer-panels',
+    'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback',
     'obby', 'obby-shapes', 'obby-stones', 'stone-glyphs',
     'bang-nade',
     'balloons', 'balloon-props', 'stage-flag',
@@ -2261,7 +2262,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         for (const map of [paintStore.map, platformStore.map])
           map.onStroke = (...args) => sendStroke(opened, map, ...args);
         if (BARE_STAGE && PLAIN_ROOF) {
-          opened.bowlBall = createBowlSoccer(opened.match);
+          opened.bowlBall = opened.match.bowlBall = createBowlSoccer(opened.match);
           opened.match.onPlayerBop = (attacker, target) =>
             opened.match.stageScheme === 'practice' && opened.bowlBall.playerBop(attacker, target);
           opened.callPlay = ballCommentary(ballVoice, HZ);
@@ -2331,6 +2332,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const dropIn = key === STAGE && BARE_STAGE && !watching && !waiting && !passageAsked &&
       url.searchParams.get('entry') === 'sky';
     const member = room.add(ws, nativeAccount || webAccount || watching || waiting, dropIn);
+    if (room.bowlBall) room.ballJoin = true;
     member.country = ws.country || null;
     // 🚁 drone=1: this screen looks on by choice (it left as a drone and comes back as one). It is given no body until it asks (`take-body`), even when it is the handle's only screen.
     member.drone = url.searchParams.get('drone') === '1';
@@ -2503,6 +2505,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       member.look = null;
       room = next;
       room.adopt(member);
+      if (room.bowlBall) room.ballJoin = true;
       furnish();
       arrived = true;
       passing = false;
@@ -3767,8 +3770,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const active = stage?.bowlBall && stage.match.stageScheme === 'practice';
     const rolling = active && stage.bowlBall.step();
     const due = moved || stopped || ++ballTick % 30 === 0;
-    const changed = stage?.bowlBall && (rolling || stage.ballMoving || !!active !== seeingBalls.has(stage));
-    if (stage?.bowlBall) stage.ballMoving = rolling;
+    const settled = stage?.ballMoving && !rolling;
+    const changed = stage?.bowlBall && (rolling || settled || stage.ballJoin || !!active !== seeingBalls.has(stage));
+    if (stage?.bowlBall) {
+      stage.ballMoving = rolling;
+      stage.ballJoin = false;
+    }
     if (!due && !changed) return;
     const positions = satellite
       ? (Date.now() - farBallsHeard.at < 1500 ? farBallsHeard.balls : []).map((b, id) => ({ b, id: b.id ?? id, at: cellOf(b.room) }))
@@ -3789,7 +3796,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           // The scorer is a seat whose original visit still owns the touch.
           if ((panels.cue === 'net' || panels.cue === 'goal') && panels.winner != null)
             panels.winnerCall = ballVoice.winner(room.members[panels.winner]?.handle);
-          visible.push({ id: 0, panels, x: r(b.x), y: r(b.y), z: r(b.z), vx: r(b.vx), vy: r(b.vy), vz: r(b.vz) });
+          visible.push({ id: 0, panels, roomTick:room.match.tick,
+            ...(panels.phase === 'play' && {wash:r(tide(room.match.now()/1000).age)}),
+            x: r(b.x), y: r(b.y), z: r(b.z), vx: r(b.vx), vy: r(b.vy), vz: r(b.vz) });
           kicked = room.bowlBall.kicked;
         }
       } else for (const { b, id, at } of positions) {
@@ -3812,7 +3821,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const [first, ...others] = visible;
       const state = { type: 'ball', tick, ...first, ...(others.length ? { others } : {}) };
       const word = JSON.stringify(state);
-      const early = (kicked || stopped) && tick - (room.lastFastBall ?? -Infinity) >= 3;
+      const urgent = room.bowlBall ? (settled || first.panels.cue || first.panels.bop) : kicked || stopped;
+      const early = urgent && tick - (room.lastFastBall ?? -Infinity) >= 3;
       if (early) room.lastFastBall = tick;
       for (const ws of room.clients.keys()) {
         sendText(ws, word, state.type);

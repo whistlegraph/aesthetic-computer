@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BALL, bowlAt, createBowlBall } from '../ball.mjs';
+import { BowlPlayback, visibleBall } from '../raxball-playback.mjs';
+import { raxballFrame, matchPointers, burstMesh } from '../raxball-effects.mjs';
+import { createPack } from '../hud-pack.mjs';
+import { Projector } from '../project.mjs';
+import { tide } from '../bowl-ship.mjs';
+import { CFG, HZ } from '../world.mjs';
+import { Sfx } from '../sfx.mjs';
+
+const dry = Date.UTC(2026,11,13);
+const sample = (props={},panels={}) => ({id:0,x:1,y:BALL.r,z:0,vx:0,vy:0,vz:0,at:0,roomTick:300,
+  panels:{scheme:'soccer',startedAt:0,phase:'play',lastTouch:null,...panels},...props});
+const runner = {alive:true,x:.45,z:0,y:CFG.eyeHeight,vx:6,vz:0};
+
+test('the picture follows the room over the bank, a bounce and rising water', () => {
+  for (const [wash,x,y,vx,vy] of [[0,12.9,3,16,2],[0,1,.45,-1,-7],[13,3,.41,5,0]]) {
+    let time=dry+wash*1000;
+    const sim = createBowlBall({now:()=>time,ballBodies:()=>[]});
+    Object.assign(sim.ball,{x,y,z:0,vx,vy,vz:0});
+    const start = {...sim.ball,wash:tide(time/1000).age};
+    for(let i=1;i<=15;i++) {
+      time+=1000/HZ;
+      sim.step();
+      const shown=bowlAt(start,i/HZ);
+      for (const key of ['x','y','z','vx','vy','vz'])
+        assert.ok(Math.abs(sim.ball[key]-shown[key])<1e-5,key+' at step '+i);
+    }
+    assert.deepEqual(bowlAt(start,10),bowlAt(start,.25),'a long silence holds one position');
+  }
+});
+
+test('a kick is immediate, survives older samples and confirms once without changing the score', () => {
+  const view = new BowlPlayback(), b=sample();
+  view.receive(null,b,0,300,0);
+  const hit = view.touch(b,runner,0,0,300,150);
+  assert.equal(hit.vx,9);
+  assert.equal(view.touch(b,runner,0,10,301,150),undefined);
+  const early = view.frame(b,20,301);
+  assert.ok(early.x>b.x && early.contacts.kick);
+  assert.equal(early.panels.lastTouch,null);
+  assert.equal(b.vx,0,'prediction leaves the packet alone');
+  const late=sample({at:20,roomTick:301});
+  view.receive(b,late,90,305,0);
+  const moving=view.frame(late,100,306);
+  assert.ok(moving.x>early.x);
+  const echo=sample({...bowlAt(hit,1/HZ),at:115,roomTick:307},{cue:'kick',lastTouch:0});
+  assert.equal(view.receive(late,echo,140,308,0),false);
+  const shown=view.frame(echo,140,308);
+  assert.equal(shown.contacts.kick.tick,early.contacts.kick.tick);
+  assert.equal(shown.panels.lastTouch,0);
+  const other=sample({at:145,roomTick:309},{cue:'kick',lastTouch:1});
+  assert.equal(view.receive(echo,other,150,309,0),true);
+  assert.equal(view.frame(other,150,309).contacts.kick.tick,309);
+});
+
+test('two-way delay slows a confirmed shot briefly without reversing it or keeping a lead', () => {
+  const view=new BowlPlayback(),b=sample();
+  view.receive(null,b,0,300,0);
+  const hit=view.touch(b,{...runner,vx:10},0,0,300,200);
+  // The room first sees the input six ticks later. Its samples take
+  // another six ticks to reach the client, including the kick itself.
+  let prior=b, x=0;
+  for (let i=0;i<=50;i++) {
+    const now=i*1000/HZ, tick=300+i;
+    if (i>=12) {
+      const state=sample({...(i===12 ? hit : bowlAt(prior,1/HZ)),at:now,roomTick:tick-6},
+        {lastTouch:0,...(i===12 && {cue:'kick'})});
+      assert.equal(view.receive(prior,state,now,tick,0),i!==12);
+      prior=state;
+    }
+    const shown=view.frame(prior,now,tick);
+    assert.ok(shown.x>x,'still rolling forward at step '+i);
+    x=shown.x;
+  }
+  assert.ok(Math.abs(x-bowlAt(prior,6/HZ).x)<.001,'back on the room clock');
+});
+
+test('local misses ease back, stale balls hold, new phases and visits clear previews', () => {
+  const view=new BowlPlayback(),b=sample();
+  view.receive(null,b,0,300,0);
+  assert.ok(!view.touch(b,{...runner,alive:false},0,0,300,10));
+  assert.ok(!view.touch(b,runner,-1,0,300,10));
+  assert.ok(!view.touch(b,runner,0,850,351,10));
+  assert.ok(view.touch(b,runner,0,0,300,15));
+  const pending=view.frame(b,65,304);
+  const miss=sample({at:100,roomTick:306});
+  view.receive(b,miss,100,306,0);
+  const correction=view.frame(miss,100,306);
+  assert.ok(correction.x>1 && correction.x<pending.x);
+  for(let i=7;i<=30;i++) view.frame(miss,i*1000/HZ,300+i);
+  assert.ok(Math.abs(view.frame(miss,510,331).x-1)<.001);
+  assert.ok(visibleBall(miss,5500));
+  assert.ok(!visibleBall({at:100},5500),'the courtyard has its own expiry');
+  assert.ok(view.touch(miss,runner,0,600,336,15));
+  const drop=sample({x:-12.7,y:.2},{phase:'drop',endedAt:336});
+  view.receive(miss,drop,605,336,0);
+  assert.equal(view.frame(drop,605,336).y,.2);
+  assert.equal(view.pending,null);
+  view.reset();
+  assert.equal(view.frame(b,700,342).contacts,undefined);
+});
+
+test('a rejected preview cannot swallow a different strike from the same seat', () => {
+  const view = new BowlPlayback(), b = sample();
+  view.receive(null,b,0,300,0);
+  assert.ok(view.touch(b,runner,0,0,300,15));
+  const miss = sample({at:100,roomTick:306});
+  view.receive(b,miss,100,306,0);
+  const kick = sample({at:200,roomTick:312},{cue:'kick',lastTouch:0});
+  assert.equal(view.receive(miss,kick,200,312,0),true);
+  assert.equal(kick.contacts.kick.tick,312);
+});
+
+test('single-sample flashes and bops expire on the room clock, without false celebrations', () => {
+  const view=new BowlPlayback();
+  const kick=sample({}, {cue:'kick',lastTouch:0,bop:{target:1}});
+  const b=sample();
+  view.receive(null,kick,0,300,1);
+  view.receive(kick,b,15,301,1);
+  const play=raxballFrame(b,304,false);
+  assert.ok(play.kick>.5 && burstMesh(play,[runner,runner]).length>0);
+  const still=raxballFrame(b,304,true);
+  assert.equal(still.kick,0);
+  assert.equal(burstMesh(still,[runner,runner]),undefined);
+  assert.equal(raxballFrame(b,340,false).kick,0);
+  assert.equal(raxballFrame(sample({},{phase:'ready'}),300,false),null);
+  const finish=winner=>raxballFrame(sample({},{phase:'drop',winner,endedAt:300}),310,false);
+  assert.equal(finish(null).wave,0);
+  assert.ok(finish(0).wave>0 && burstMesh(finish(0),[]).length>0);
+});
+
+test('pointers track the lens and avoid the scoreboard, own seat and inactive rivals', () => {
+  const w=320,h=200, camera=new Projector({});
+  camera.camera({x:0,y:1.7,z:0},{x:0,y:1.7,z:1},w/h);
+  const hud={safeX:4,safeY:4,unit:1}, pack=createPack(w,h,hud);
+  pack.claim('score',{x:0,y:0,w:110,h:50});
+  const players=[runner,{...runner,x:-2,z:6},{...runner,midlife:true},{...runner,alive:false}];
+  const draw = (x,z) => matchPointers(raxballFrame(sample({x,z}),320,false),camera,players,0,w,h,hud,pack,[]);
+  const on=draw(0,6);
+  assert.equal(on.spots.filter(s=>s.id==='raxball-ball').length,2);
+  assert.equal(on.spots.filter(s=>s.id==='raxball-rival').length,1);
+  const off=draw(2,-4);
+  assert.ok(off.spots.some(s=>s.id==='raxball-ball-edge' && s.x<20));
+  const below = sample({x:0,z:.25,contacts:{kick:{tick:318}}});
+  const flash = matchPointers(raxballFrame(below,320,false),camera,players,0,w,h,hud,pack,[]);
+  assert.ok(flash.spots.some(s=>s.id==='raxball-kick'));
+  const still = matchPointers(raxballFrame(below,320,true),camera,players,0,w,h,hud,pack,[]);
+  assert.ok(!still.spots.some(s=>s.id==='raxball-kick'));
+  for (const {spots} of [on,off,draw(-2,-4),flash,still]) {
+    for (const box of spots) {
+      assert.ok(pack.clear(box));
+      assert.ok(box.x>=4 && box.y>=4 && box.x+box.w<=w-4 && box.y+box.h<=h-4);
+    }
+  }
+});
+
+test('the kick shares one spatial source and a hard shot has a stronger attack and ring', () => {
+  const strike = vx => {
+    const parts=[], sources=[], bus={};
+    Sfx.prototype.soccer.call({
+      ready:true, positionedOutput(place) { sources.push(place); return bus; },
+      voice(hz,d,opts) { parts.push({hz,d,...opts}); },
+      noise(d,opts) { parts.push({d,...opts}); },
+    },'kick',{x:2,y:3,z:4,vx});
+    assert.deepEqual(sources,[{x:2,y:3,z:4}]);
+    assert.ok(parts.every(p=>p.bus===bus && p.d<.3 && p.volume>0));
+    return parts;
+  };
+  const soft=strike(1), hard=strike(16);
+  assert.ok(hard.length>soft.length && hard[0].volume>soft[0].volume);
+  assert.ok(hard[1].attack<=.003 && hard[1].slide<1);
+});

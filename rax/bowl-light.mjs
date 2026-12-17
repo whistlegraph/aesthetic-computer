@@ -1,0 +1,82 @@
+import { BOWL_COURT, BOWL_LIP } from './skate-bowl.mjs';
+import { SERVE } from './bowl-soccer.mjs';
+
+// World pass only. The screen mask, HUD and drawing stored in the bowl keep
+// their own inks. The same seven floats feed both layers of both GPU lenses.
+export const unlit = [0, 0, 0, 0, 0, 0, 0];
+export function bowlLights(midnight, game) {
+  const ball = game?.ball;
+  return [midnight, game?.power || 0, game?.wave || 0,
+    ball?.x || 0, ball?.y || 0, ball?.z || 0, ball ? 1 + game.kick : 0];
+}
+
+// The software rasterizer already knows each stone's deck coordinates.
+// A smaller footprint avoids reconstructing eye rays in its pixel loop.
+export function stoneGlow(out,x,z,lights) {
+  const [night,game,wave,bx,by,bz,ball] = lights;
+  const r = Math.sqrt(x*x+z*z);
+  const axis = Math.min(Math.abs(x),Math.abs(z)), diag = Math.abs(Math.abs(x)-Math.abs(z))*.7071;
+  const side = Math.min(axis,diag), edge = r-BOWL_LIP, line = r-BOWL_COURT;
+  const bank = 1/(1+.48*side*side+edge*edge);
+  const strip = Math.abs(edge+.1)<.05 ? (side<.6 ? 128*night : 0)+game*160 : 0;
+  const reflected = 30/(1+.09*r*r) + 44/(1+.3*side*side+.25*(r-9)**2);
+  const strength = night*(71*bank+reflected) + game*78*bank + strip + game*120/(1+line*line*280);
+  const cool = Math.min(1,Math.max(0,.5+.5*(diag-axis)));
+  const goal = game ? Math.hypot(x-SERVE.x,z-SERVE.z) : 0;
+  const gold = game * (110/(1+goal*goal) + (wave ? 156*Math.max(0,1-Math.abs(goal-wave)) : 0));
+  const glow = ball ? ball*104/(1+3*((bx-x)**2+by**2+(bz-z)**2)) : 0;
+  out[0] = strength*(.5+.5*game)*(1-.80*cool) + gold + .14*glow;
+  out[1] = strength*(.4-.33*game+(.32+.6*game)*cool) + .54*gold + glow;
+  out[2] = strength*(1-.44*game*(1-cool)) + .075*gold + .73*glow;
+}
+
+// The nearest of eight lights under the coping is on an axis or a diagonal.
+// Work in deck metres so their pools follow the raft, even as it rolls.
+export function bowlLightShader(wgsl) {
+  const v = wgsl ? 'vec3f' : 'vec3', f = wgsl ? 'let' : 'float';
+  const color = wgsl ? 'let' : v, mutable = wgsl ? 'var' : v;
+  const signature = wgsl
+    ? 'fn courtLight(ink: vec3f, p: vec3f, stone: bool, night: f32, game: f32, wave: f32, orb: vec4f) -> vec3f'
+    : 'vec3 courtLight(vec3 ink, vec3 p, bool stone, float night, float game, float wave, vec4 orb)';
+  return signature + ` {
+    ${mutable} lit = ink * (${v}(1.) - ${v}(.31, .25, .085) * night);
+    if (stone) {
+      ${f} r = length(p.xz);
+      ${f} axial = min(abs(p.x),abs(p.z));
+      ${f} diagonal = abs(abs(p.x)-abs(p.z))*.707107;
+      ${f} side = min(axial,diagonal);
+      ${f} bank = 1.-smoothstep(.25,3.6,abs(r-${BOWL_LIP}));
+      ${f} lamp = 1./(1.+.48*side*side+.38*(4.-p.y)*(4.-p.y));
+      ${f} pool = 1.-smoothstep(0.,4.5,side);
+      ${f} cool = smoothstep(-1.,1.,diagonal-axial);
+      ${color} moon = mix(${v}(.48,.42,1.),${v}(.32,.72,1.),cool);
+      ${color} neon = mix(${v}(1.,.065,.56),${v}(.02,.98,1.),cool);
+      ${color} hue = mix(moon,neon,game);
+      ${f} key = 1.-smoothstep(.34,.60,side);
+      ${f} edge = abs(p.y-3.76)+max(0.,r-${BOWL_LIP});
+      ${f} strip = 1.-smoothstep(.035,.10,edge);
+      ${f} line = abs(r-${BOWL_COURT});
+      ${f} court = 1.-smoothstep(.012,.065,line);
+      // Reflections reach the flat of the bowl. Fill the centre softly
+      // between the pools without lifting the surrounding ocean.
+      ${f} bounce = pool*(1.-smoothstep(1.,5.,abs(r-9.)));
+      ${f} spill = (bank*lamp*.47 + bounce*.22 + .12/(1.+.09*r*r)) * night;
+      lit += (ink + ${v}(.34)) * hue * (spill + game * (.48*bank*lamp + .18/(1.+line*line*6.)));
+      lit += (hue + ${v}(.28)) * bank * strip * (.49*night*key + game*(.72+.35*key));
+      lit += neon * game * (.53*court + .22/(1.+edge*edge*30.)*bank);
+    }
+    if (game > 0.) {
+      ${color} toGoal = p - ${v}(${SERVE.x},${SERVE.y},${SERVE.z});
+      ${f} d = length(toGoal);
+      ${f} crest = 1.-smoothstep(.06,1.25,abs(d-wave));
+      ${f} gold = .45/(1.+1.7*d*d) + step(.001,wave)*crest*.65;
+      lit += ${v}(1.,.54,.075)*game*gold;
+      if (orb.w > 0.) {
+        ${color} delta = p - orb.xyz;
+        ${f} halo = orb.w/(1.+3.2*dot(delta,delta));
+        lit += ${v}(.14,1.,.73)*halo*(.42+ink*.6);
+      }
+    }
+    return lit;
+  }`;
+}

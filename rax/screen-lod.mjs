@@ -85,11 +85,18 @@ export function lensScales(lens, {width, height}, mapped = false) {
   const wide = over * (lens.worldScale || 1);
   if (!fovea) return {aa, fovea, sizes:[wide * grid, 1 / Math.max(width, height)]};
   let detail = wide * (mapped || lens.smooth ? grid : 1) * fovea;
+  const core = !!lens.core && !lens.readingDisplay && !lens.bokeh && !lens.daylight && !lens.blueprint;
   if (lens.readingDisplay) {
     const crop = over * fovea;
     detail = Math.max(crop, Math.min(2 * crop, 2560 / width, 1600 / height));
+  } else if (core && aa === 1) {
+    // The crop is in the *wide* picture. Buy actual output samples in
+    // the middle, independent of HUD density. Scale back before dropping
+    // the wide image another tier. A zoom or explicit AA may already win.
+    const density = [1.8, 1.35, 1][lens.qualityLevel || 0] || 0;
+    detail = Math.max(detail, Math.min(density * over * fovea, 2048 / width, 1280 / height));
   }
-  return {aa, fovea, sizes:[wide * .5 * grid, detail]};
+  return {aa, fovea, core, sizes:[wide * .5 * grid, detail]};
 }
 
 // Distance is already corrected for zoom. Keep close objects at full detail.

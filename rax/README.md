@@ -20,6 +20,9 @@ npm run rax
 
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
+
+**Raxball.** Stand beside the smiling stone in the west bank and click or press F to serve. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
+
 Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. AesthetiVox sings the countdown, goal, winning handle and reset on a rising A major arpeggio. It occasionally calls who has the ball, based on the last kick. The server reuses recordings through the shared voice cache. Guests play without a spoken name.
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
@@ -348,6 +351,10 @@ render pass and one triangle draw per frame, with a real depth buffer.
 Rax tries WebGPU, then WebGL 2. If both fail, a 2D canvas draws the same
 projected world and HUD with a software depth buffer and textured triangles.
 The software path uses a lower resolution and omits lens effects and shadows.
+
+The world dims around Los Angeles midnight. Lights under the coping spill onto the bowl floor. Both GPU renderers draw extra samples in the middle of the view and soften motion toward the edges. The center resolution scales down under load. The HUD and in-world screens keep their own pixels.
+
+`raxball-playback.mjs` previews a local kick using the same contact, bank and water physics as the room. The room owns possession and scoring. An unfinished serve or ball in play pauses when the room empties. The room checkpoint keeps the ball and its painting across restarts without assigning a former player's kick or points to a new occupant.
 
 `presentation.mjs` keeps displayed movement separate from physics. Local position
 interpolation adds one simulation tick (16.7 ms) of visual delay. Corrections over

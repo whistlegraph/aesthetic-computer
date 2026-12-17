@@ -118,7 +118,11 @@ export function ballCalls(sfx, prepare = load, available = () => true) {
       const { clip, at, life } = call;
       const target = speaker + (at - now) / 1000;
       const when = Math.max(next, target);
-      if (clip.failed || when > target + life / 1000) {
+      // A quick re-serve can arrive while Reset is still sounding. Fit a
+      // fresh Ready in the gap only if Set can keep its original beat.
+      const afterReset = key === 'ready' && booked.has('reset') && now-at <= life &&
+        clip.buffer && when + clip.buffer.duration + .12 <= speaker + (pending.get('set')?.at-now)/1000;
+      if (clip.failed || (!afterReset && when > target + life / 1000)) {
         pending.delete(key);
         continue;
       }

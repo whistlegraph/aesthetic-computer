@@ -1,6 +1,4 @@
-// 🌞 rax's sky: one clock for the whole world, so everyone at the tower
-// sees the same sun. A day runs faster than a real one (DAY_MS), counted
-// from the epoch, with nothing to store or send: any two clients agree.
+// 🌞 One Los Angeles clock for the whole world.
 //
 // The phase runs 0 … 1 over a day: 0 is midnight, 0.25 sunrise, 0.5 noon,
 // 0.75 sunset. The sun rises in the east (+x), crosses the south (-z), where
@@ -62,8 +60,15 @@ export function skyAt(t) {
   const length = Math.hypot(raw.x, raw.y, raw.z);
   const sun = { x: raw.x / length, y: raw.y / length, z: raw.z / length };
   const high = Math.min(1, Math.max(0, sun.y / 0.5)); // 0 on the horizon, 1 well up
+  // Start after twilight, hold through midnight and ease out before dawn.
+  // Use the sky's stretched hours so the fade follows the season too.
+  const dark = Math.min(1, Math.max(0, (.21 - Math.min(t, 1 - t)) / .15));
+  const midnight = dark * dark * (3 - 2 * dark);
   return {
-    zenith: mix(a.zenith, b.zenith, f), mid: mix(a.mid, b.mid, f), horizon: mix(a.horizon, b.horizon, f),
+    midnight,
+    zenith: mix(mix(a.zenith, b.zenith, f), 0x030516, midnight),
+    mid: mix(mix(a.mid, b.mid, f), 0x0a0b25, midnight),
+    horizon: mix(mix(a.horizon, b.horizon, f), 0x191438, midnight),
     sun, moon: { x: -sun.x, y: -sun.y, z: -sun.z },
     sunColor: mix(0xff8a4a, 0xfff4c8, high),
     day: t >= 0.25 && t < 0.75, // which of the two rooms the ground wears

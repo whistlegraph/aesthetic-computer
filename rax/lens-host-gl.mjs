@@ -21,6 +21,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
 import { DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
+import { bowlLightShader, unlit } from './bowl-light.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads, sprayShader } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
@@ -90,6 +91,8 @@ uniform vec2 scales[${TEXTURE_LAYERS}];
 uniform float metal; // ✨ the texture layer that is metal this frame (-1: none), and what it shines by (lens-host.mjs Layer)
 uniform vec2 scale, shift;
 uniform vec3 up, east, lamp, seaEye;
+uniform float midnight, gameLight, goalWave;
+uniform vec4 ballLight;
 uniform vec4 sky;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outScreen;
@@ -115,6 +118,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
   return clamp(m, vec3(0.), vec3(1.));
 }
 ${flagstoneLightShader(false)}
+${bowlLightShader(false)}
 ${flagstoneGroundShader(false)}
 ${ballRubberShader(false)}
 ${marbleNormalShader(false)}
@@ -181,6 +185,8 @@ void main() {
     outScreen = vec4(step(.06, outColor.r - outColor.b), hi, 0., (nv - hi) * 255.);
     return;
   }
+  bool matchInk = c.b > 15.5;
+  if (matchInk) c.b -= 16.;
   bool textured = c.b > 7.5;
   if (textured) c.b -= 8.;
   float ring = 0.; // ✏️ (lens-host.mjs: a blue over 3.5, under the texture's 8, is a shape the lens rings)
@@ -294,10 +300,18 @@ void main() {
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
+  if (matchInk) outScreen.b = ring > .5 ? .82 : .64;
   outColor = vec4(c, 1.);
   if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
   if (screen < .5 && outColor.a >= .99)
     outColor.rgb += bevel * (vec3(.12, .20, .23) + .14 * outColor.rgb);
+  if (matchInk && ring > .5) {
+    float hit = smoothstep(1.48,1.98,ballLight.w);
+    outColor.rgb = mix(outColor.rgb*1.22+vec3(.03,.14,.115),vec3(.96,1.,.94),.87*hit);
+  } else if (screen < .5 && (midnight > 0. || gameLight > 0.)) {
+    vec3 p = seaEye + vec3(dot(eyePoint,east),dot(eyePoint,up),dot(eyePoint,cross(up,east)));
+    outColor.rgb = courtLight(outColor.rgb,p,textured && int(vTex.w+.5)==flagstone,midnight,gameLight,goalWave,ballLight);
+  }
 }`;
 // 🌑 The shade: where the stencil's count is not zero, the picture's fourth number is put out.
 const MARK_VERTEX = `#version 300 es
@@ -335,7 +349,7 @@ const LENS_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 at;
 uniform vec2 detailCenter;
-uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan, squint, filmGrain;
+uniform float sx, sy, wide, lens, fovea, foveated, idle, dither, time, glaze, height, focus, dof, mist, scan, squint, filmGrain;
 uniform float water;
 uniform sampler2D undertow;
 uniform vec4 crossing;
@@ -452,20 +466,22 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   // on small grids, where a few pixels can cover an entire face.
   float rows = size.y / (within ? max(fovea, .0001) : (fovea > 0. ? .5 : 1.));
   float blurScale = mix(.55, 1., smoothstep(320., 720., rows));
-  turn *= blurScale;
-  float travel = min(stroke, reach) * blurScale;
+  float gaze = sightline(rim);
+  float shutter = blurScale * (1. - .965*gaze);
+  turn *= shutter;
+  float travel = min(stroke, reach) * shutter;
   float off = max(0., abs(depth - focus) - .1 / max(1., dof));
   float fog = air(p, within) * step(1e-6, depth);
   if (bokeh > 0.) return mix(filmBlur(p, px, within, depth), haze, fog * mix(.85, .3, min(1., dof)));
   float blurred = fog * 1.5;
-  float sharpness = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
+  float sharpness = off * 5. + smoothstep(.62, 1.3, rim) * 3.2 + foveated*1.75*smoothstep(.40,1.,rim);
   float coc = blurScale * min(5. + 3. * max(0., dof - 1.), (sharpness + blurred) * dof);
   float share = blurred / max(sharpness + blurred, 1e-4);
   bool eye = firstPerson && surface.r < .5;
   // Luminance-only unsharp mask inside the focus band. Roll off near hard
   // outlines and while the shutter is smearing the image.
   float acuity = min(1., dof) * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
-  if (!eye && qualityLevel < 2. && acuity > .01 && fog < .3 && depth > .000001 && surface.r < .5) {
+  if (!eye && gaze < .001 && qualityLevel < 2. && acuity > .01 && fog < .3 && depth > .000001 && surface.r < .5) {
     vec2 tap = 1. / size;
     vec3 low = .25 * (look(p + vec2(tap.x, 0.), within) + look(p - vec2(tap.x, 0.), within)
       + look(p + vec2(0., tap.y), within) + look(p - vec2(0., tap.y), within));
@@ -476,6 +492,10 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   float aperture = coc * (1. - smoothstep(.5, 4., travel));
   bool fine = travel <= .35 && aperture <= .4;
   if (eye) aperture = eyeAperture(aperture, travel, carried, rim, blurScale, depth);
+  aperture *= 1. - .97*gaze;
+  if (within && gaze > .001 && surface.r < .5 && qualityLevel < 2. && travel <= .35 && aperture <= .4) {
+    c = resolveCore(p,px,size,c,gaze);
+  }
   if (travel > .35 || aperture > .4) {
     int budget = eye ? 6 : (travel > .35 ? 8 : 12);
     int taps = fine ? 4 : max(4, budget - 2 * int(qualityLevel));
@@ -644,6 +664,10 @@ void main() {
   bool within = fovea > 0. && max(abs(inner.x), abs(inner.y)) < .985;
   vec2 farWidth = fwidth(farAt);
   float detail = 1.;
+  if (within && foveated > .5) {
+    detail = cropWeight(inner);
+    within = detail > 0.;
+  }
   if (reading > .5) {
     vec2 edge = min(ndc - glassBounds.xy, glassBounds.zw - ndc) / max(2. * farWidth, vec2(.000001));
     detail = smoothstep(0., 3., min(edge.x, edge.y)) * masked(sharpAt, true);
@@ -735,7 +759,7 @@ void main() {
   }
   vec2 farBent = farAt + bend * farWidth;
   vec2 sharpBent = sharpAt + bend * farWidth / max(fovea, .0001);
-  float light = lit(within, within ? sharpBent : farBent);
+  float light = within ? mix(lit(false,farBent),lit(true,sharpBent),detail) : lit(false,farBent);
   // (Taken outside the branches: a slope asked for inside one is not promised to be right.)
   vec2 px0 = farWidth * (within ? 1. / max(fovea, .0001) : 1.);
   vec2 glide = qualityLevel < 2.5 ? vec2((straight.x * slide.z - slide.x) * sx, (slide.y - straight.y * slide.z) * sy) * .5 * wide : vec2(0.);
@@ -761,7 +785,11 @@ void main() {
     if (masked(p, within) > .5) { rgb = base; }
   } else {
     rgb = soft(within ? sharpBent : farBent, px0, within, length(at), glide);
-    if (within && detail < 1.) rgb = mix(soft(farBent, farWidth, false, length(at), glide), rgb, detail);
+    if (within && detail < 1.) {
+      vec3 wideColor = foveated > .5 && qualityLevel >= 2. ? look(farBent,false)
+        : soft(farBent, farWidth, false, length(at), glide);
+      rgb = mix(wideColor, rgb, detail);
+    }
     // 🌈 Red and blue apart: the wide lens's own toward the corners, and the radio's (lens-host.mjs).
     vec2 split = vec2(0.);
     float rim = length(at);
@@ -841,7 +869,7 @@ void main() {
     float tick = fract(floor(time * 24.) * .1307) * 512.;
     float speck = hash(floor(pos) + vec2(37., 17.) * tick) + hash(floor(pos) + vec2(11., 53.) * tick + .5) - 1.;
     float value = dot(rgb, vec3(.2126, .7152, .0722));
-    rgb += speck * filmGrain * max(0., 2.6 * value * (1. - value));
+    rgb += speck * filmGrain * (1. - .8*sightline(length(at))) * max(0., 2.6 * value * (1. - value));
   }
   rgb=mix(rgb,floor(rgb*31.+threshold)/31.,edge*dither);
   vec2 maskNdc=ndc+bend*farWidth*vec2(2.,-2.);
@@ -853,7 +881,8 @@ void main() {
     if (hudRing(cell)<.5) {
       float neighbor=max(max(hudRing(cell+dx*scale),hudRing(cell-dx*scale)),
                          max(hudRing(cell+dy*scale),hudRing(cell-dy*scale)));
-      rgb=mix(rgb,ring.rgb,step(.5,neighbor)*ring.a);
+      vec3 ink = neighbor > .73 ? vec3(.34,1.,.87) : vec3(1.,.20,.52);
+      rgb=mix(rgb,neighbor > .91 ? ring.rgb : ink,step(.5,neighbor)*ring.a);
     }
   }
   if (water > 0.) {
@@ -875,7 +904,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','flakeTime','washMix','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','flakeTime','washMix','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -929,7 +958,7 @@ export class LensScene3DGL {
     this.scene.hudGoo = new GooPass();
     this.gooProgram = program(gl, gooVertexGL, gooFragmentGL, ['field[0]', 'world']);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['firstPerson', 'blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['firstPerson', 'blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'foveated', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'pulse', 'filmMap', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -1130,11 +1159,11 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
+  present({ lights = unlit, strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
-    const {aa, fovea, sizes} = lensScales(l, this.canvas, this.mapRaster);
+    const {aa, fovea, core, sizes} = lensScales(l, this.canvas, this.mapRaster);
     this.room(sizes);
     this.worldPixels = { far: [this.layers[0].width, this.layers[0].height], middle: [this.layers[1].width, this.layers[1].height], fovea, center: l.detailCenter || [0, 0] }; // 🪡 (lens-host.mjs)
     const cast = this.shadows && shadow?.count > 0 && shadow.first + shadow.count === scene.triangleCount ? shadow : null;
@@ -1179,6 +1208,10 @@ export class LensScene3DGL {
       gl.uniform1f(w.seaBend, l.seaBend || 0);
       gl.uniform1f(w.seaFront, l.seaFront ?? 0);
       gl.uniform3fv(w.seaEye, m?.seaEye || [0,0,0]);
+      gl.uniform1f(w.midnight, lights[0]);
+      gl.uniform1f(w.gameLight, lights[1]);
+      gl.uniform1f(w.goalWave, lights[2]);
+      gl.uniform4f(w.ballLight, lights[3], lights[4], lights[5], lights[6]);
       gl.uniform1i(w.mirrorReady, mirrorReady ? 1 : 0); gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
       if (portal) {
         gl.uniform4fv(w.portalHead,portal,0,4);
@@ -1296,6 +1329,7 @@ export class LensScene3DGL {
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);
     gl.uniform4fv(u.screenBounds, l.screenBounds || [-1, -1, 1, 1]);
+    gl.uniform1f(u.foveated, Number(!!core));
     gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.filmGrain, l.grain || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform1f(u.squint, l.squint || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.flight, l.flight || 0);
     gl.uniform1f(u.time, (l.time ?? performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
@@ -1304,7 +1338,7 @@ export class LensScene3DGL {
     gl.uniform2f(u.blur, l.blur?.[0] || 0, l.blur?.[1] || 0); gl.uniform1f(u.focus, l.focus > 0 ? 1 / l.focus : 0); gl.uniform1f(u.dof, l.dof || 0); gl.uniform1f(u.bokeh, l.bokeh || 0);
     gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
     const shown = aa > 1 || l.smooth ? this.smooth : this.sampler; // (🫧 and a world drawn coarser than the buffer, read between its pixels)
-    [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, l.readingDisplay ? this.smooth : shown], [u.pictureLit, this.layers[0].picture, this.sampler],
+    [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, (core || l.readingDisplay) ? this.smooth : shown], [u.pictureLit, this.layers[0].picture, this.sampler],
       [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, shown], [u.middleMask, this.layers[1].mask, shown],
       [u.farAir, this.layers[0].mask, this.smooth], [u.middleAir, this.layers[1].mask, this.smooth],
       [u.undertow, this.undertow || this.layers[0].picture, this.smooth],

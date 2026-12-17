@@ -15,6 +15,26 @@ test('screen supersampling leaves the wide image on its own grid', () => {
   assert.equal(lensScales({...focus, aa:3}, {width:2560,height:1600}).sizes[1], 2.25);
 });
 
+test('the play lens buys detail in the core only and sheds it under load', () => {
+  const canvas = {width:960,height:540};
+  const lens = {baseWidth:640,wide:.625,over:1.6,fovea:.36,smooth:true};
+  const base = lensScales(lens,canvas);
+  const sharp = lensScales({...lens,core:true},canvas);
+  assert.equal(sharp.sizes[0],base.sizes[0]);
+  assert.ok(Math.abs(sharp.sizes[1]*lens.wide/lens.fovea - 1.8) < 1e-6);
+  let prior = sharp.sizes[1];
+  for (const qualityLevel of [1,2,3,4]) {
+    const scale = lensScales({...lens,core:true,qualityLevel,worldScale:1-qualityLevel*.1},canvas);
+    assert.ok(scale.sizes[1]<prior);
+    prior = scale.sizes[1];
+  }
+  for (const option of [{fovea:0},{bokeh:.02},{daylight:true},{blueprint:true},{readingDisplay:true},{aa:2}]) {
+    assert.deepEqual(lensScales({...lens,core:true,...option},canvas).sizes,lensScales({...lens,...option},canvas).sizes);
+  }
+  const large = lensScales({...lens,core:true},{width:3840,height:2160});
+  assert.ok(large.sizes[1]*3840<=2048 && large.sizes[1]*2160<=1280);
+});
+
 test('a screen sharpens and speeds up as the eye walks up to it', () => {
   const walk = [60, 30, 15, 6, 2, 1].map((d) => screenDetail(d));
   for (let i = 1; i < walk.length; i++) {

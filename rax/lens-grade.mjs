@@ -18,6 +18,34 @@ ${wgsl ? 'fn graded(c: vec3f, p: vec2f) -> vec3f' : 'vec3 graded(vec3 c, vec2 p)
   ${scalar} r = length(p * ${vec}(.9, 1.));
   return g * (1. - .22 * smoothstep(.55, 1.45, r));
 }
+// An ellipse in the flat picture. Fade out before the crop's four edges,
+// with no change in density at its corners. The screen reader owns its
+// own rectangular crop and never takes this path.
+${wgsl ? 'fn cropWeight(inner: vec2f) -> f32' : 'float cropWeight(vec2 inner)'} {
+  return 1. - smoothstep(.70, .98, length(inner));
+}
+${wgsl ? 'fn sightline(rim: f32) -> f32' : 'float sightline(float rim)'} {
+  return ${uniform}foveated * (1. - smoothstep(.19, .56, rim));
+}
+// Use a screen-pixel footprint even for a supersampled crop. Limit the
+// luma correction to the colours present, preserving flat inks and the
+// exact boundary between a bright sky and a dark silhouette.
+${wgsl ? 'fn resolveCore(p: vec2f, px: vec2f, size: vec2f, c: vec3f, amount: f32) -> vec3f'
+       : 'vec3 resolveCore(vec2 p, vec2 px, vec2 size, vec3 c, float amount)'} {
+  ${wgsl ? 'let' : vec} d = max(.89 / size, .70 * px);
+  ${wgsl ? 'let' : vec} dx = ${vec}(d.x, -.16*d.y);
+  ${wgsl ? 'let' : vec} dy = ${vec}(.16*d.x, d.y);
+  ${triple} a = ${wgsl ? 'glassLook' : 'look'}(p-dx,true);
+  ${triple} b = ${wgsl ? 'glassLook' : 'look'}(p+dx,true);
+  ${triple} e = ${wgsl ? 'glassLook' : 'look'}(p-dy,true);
+  ${triple} f = ${wgsl ? 'glassLook' : 'look'}(p+dy,true);
+  ${triple} mean = .25 * (a+b+e+f);
+  ${scalar} detail = dot(c-mean, ${rgb}(.2126,.7152,.0722));
+  ${triple} lo = min(c,min(min(a,b),min(e,f)));
+  ${triple} hi = max(c,max(max(a,b),max(e,f)));
+  ${triple} sharp = clamp(c + ${rgb}(clamp(1.18*detail,-.105,.105)),lo,hi);
+  return mix(c, sharp, amount);
+}
 // The hand travels with the eye. Limit its defocus and cover the
 // other side of a moving silhouette. Relax that coverage on a still
 // sightline. Keep stars small at rest, then let the shutter take over.

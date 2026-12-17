@@ -24,6 +24,8 @@ import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
+import { bowlLights } from './bowl-light.mjs';
+import { raxballFrame, burstMesh, raxballRival, matchPointers } from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { OBBY_BUTTON } from './obby.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
@@ -495,7 +497,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HORIZON, HZ, SCHEME_LEAD, PAX_PULL_TICKS, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HORIZON, HZ, PAX_PULL_TICKS, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, wadeWeight, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion, waveRadius, stoneSeeds, stoneShards } from './sea-return.mjs';
@@ -2590,7 +2592,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🪶 Anti-aliasing: the world drawn twice as fine each way as it is shown, and averaged (lens-host.mjs). ?aa=1 turns it off, ?aa=3 is finer still.
   const AA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('aa') ? Math.max(1, Math.min(3, Number(q.get('aa')) || 1)) : 1; })();
   // 👁️ How much of the picture, from its middle out, is drawn at full sharpness (lens-host.mjs); ?fovea=0 draws all of it so, ?fovea=0.3 a smaller middle.
-  const FOVEA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('fovea') ? Math.max(0, Math.min(0.9, Number(q.get('fovea')) || 0)) : 0.5; })();
+  const FOVEA = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('fovea') ? Math.max(0, Math.min(0.9, Number(q.get('fovea')) || 0)) : null; })();
   // 🎞️ Floaters in world glass, film grain otherwise (lens-host.mjs), not the HUD (2026-12-03, @jeffrey: "smoother, less pixelated … and more roughed up"): how strong at its strongest, in the middle greys. An FF1 has it lighter, its picture being drawn smaller and stretched to the TV; a headset none. ?grain=0 turns it off.
   const GRAIN = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null; return q?.has('grain') ? Math.max(0, Math.min(0.2, Number(q.get('grain')) || 0)) : 0.04; })();
   // 🌈 How far a wide lens parts red from blue at the picture's corners, in the screen's pixels (2026-12-03, @jeffrey: "and lens effects"): nothing in the middle half. ?chroma=0 takes it away.
@@ -5278,6 +5280,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📻 (?radio=0.8: the link as bad as that, for looking at the world's boil; its unevenness a little less.)
     const linkRadio = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
     const practice = stagePractice(roomKey, stageScheme);
+    const soccer = balls[0]?.panels;
+    const raxball = ship && practice && !blueprint && !orbit && !replaying
+      ? raxballFrame(balls[0], balls[0]?.shownTick ?? trainingTick, reducedMotion?.matches) : null;
     const towerMat = roomKey === STAGE && stageScheme === 'tower-trampoline';
     const combatRoof = roomKey === STAGE && stageScheme === 'flying-heads';
     const paintedBowl=roomKey===STAGE && bowlPaint;
@@ -5293,7 +5298,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = WORLD_SCALES[qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    const core = !parked && !headset && !orbit && !ff1Player && !replaying && !camera?.focalLength &&
+      !camera?.aperture && !daylight && !blueprint && !readingDisplay;
+    lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, core, fovea: parked || headset ? 0 : FOVEA ?? (core ? .36 : .5), aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, pulse, crossing:seaMix, scaleY:projector.sy, seaBend:motion?.bend ?? 0, form:returning ? bodyForm(me.y-CFG.eyeHeight) : rawSink ? 0 : 1, eyeY:eye.y, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE && !ship;
@@ -5839,9 +5846,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             draw(edge, 0, 0, 0, turn, 0, 1, 0, false);
             draw(marqueeMesh, 0, 0, 0, turn, 0, 1, 0, false);
           }
-          const panels = balls[0]?.panels;
-          const burst = reducedMotion?.matches ? -1 : (trainingTick-panels?.startedAt-SCHEME_LEAD)/HZ;
-          drawCovers(draw, panels, burst);
+          drawCovers(draw, soccer, raxball);
           drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null);
         }
@@ -5970,6 +5975,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     ballCasters.length = 0;
     const ballDt = ballSeen === null ? 0 : Math.min(0.1, (now - ballSeen) / 1000);
     ballSeen = now;
+    const matchInk = raxball && (lensNow || backend === 'canvas2d') && !daylight && !xr;
+    if (matchInk && lensNow && !bare) lensNow.ring ??= [0,1,1,1];
     function drawBall(ball) {
       const {id,x,y,z} = ball;
       if (!ballRoll.has(id)) ballRoll.set(id,rollingBall(ballFor()));
@@ -5978,7 +5985,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const mesh = ballRoll.get(id)(ball,ballDt,eye,lamp,day,skin);
       const recorded = filmActors ? mesh.slice() : mesh;
       if (filmActors) setSkin(recorded,skinOf(mesh));
+      projector.ringed = matchInk && raxball.ball === ball ? 'ball' : false;
       draw(mesh,x,y,z,0,0,1,0,false,recorded);
+      projector.ringed = false;
       if (casting && Math.hypot(x-eye.x, z-eye.z) < shadowReach * zoom) ballCasters.push(x, y, z);
     }
     if (courtyard) {
@@ -6002,6 +6011,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         continue;
       }
       drawBall(ball);
+    }
+    if (raxball) {
+      const burst = burstMesh(raxball, players, projector);
+      if (burst?.length) draw(burst,0,0,0,0,0,1,0,false);
     }
     filmActors = filmSample?.room;
     if (tower && !ledges) {
@@ -7028,7 +7041,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (p.bike && p.bikeTurn) p = { ...p, yaw: p.yaw + p.bikeTurn };
       const member = far ? null : members.find(m => m.seat === i);
       const f = fighterFor(i, far ? far.colors : member?.colors);
-      projector.ringed = !far && i !== seat && ringTarget('seat:' + i); // ✏️ (another body, aimed at or locked on to)
+      projector.ringed = !far && i !== seat && (ringTarget('seat:' + i) ||
+        (matchInk && !bare && raxballRival(p) ? 'rival' : false));
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       const lay = boardLayNow = p.monowheel?.type === 'skateboard' ? boardLay(p, far ? 'far:' + (far.name || i) : i, now) : null;
@@ -10242,7 +10256,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       lastDrillResult=trainingResult.endedAt;
       drillResultAt=now;
     }
-    const soccer=balls[0]?.panels;
     let objective;
     const climb = !offline && obby && obbyObjective(obby,seat,me,worldTime*HZ,reducedMotion?.matches);
     if (climb) {
@@ -10275,7 +10288,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);
       // Rebuild only when the visible second, pen, task or layout changes.
       const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
-        objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
+        objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,objective.playing,
         objective.butterfly?.i,objective.butterfly?.phase,Math.floor((objective.elapsedTicks || 0)/HZ)]);
       if (schemeInk?.key!==key) {
         const card=schemeDisplay({...objective,credit,width,height,unit:u});
@@ -12605,6 +12618,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('density', m, W, H, false, { avoid: [...nameBounds, ...markerObstacles] });
     }
     if (scanning) drawScanMarks();
+    if (raxball && objective?.name === 'RAX BALL' && !bare && !xr && !scanning &&
+        !daylight && !prompt?.open && !chat?.open && !wristOpen && !radial && !deckIn) {
+      const {mesh,spots} = matchPointers(raxball,projector,players,seat,W,H,hud,hudPack,
+        [...nameBounds,...markerObstacles,...hudParts]);
+      if (mesh.length) projector.overlay(mesh,W,H);
+      if (inspectHud || stats) hudParts.push(...spots);
+    }
     // 🌑 The shadow volumes go last in the stream; the host counts them in
     // its stencil and shades what lies inside (scene3d-webgpu.mjs).
     let shadow = null;
@@ -12770,7 +12790,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else {
-      const sceneFrame = { blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
+      const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball);
+      const sceneFrame = { lights, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return;
       if (!gib.frame && ship && seat >= 0 && me?.alive && !replaying && !camera &&
           (saveSea && rawSink || !crossing && sinkPhase(me) >= .22)) {

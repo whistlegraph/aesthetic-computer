@@ -4,6 +4,7 @@ import { BANK_LAYER } from './bank-reflection.mjs';
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
 import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { flagstoneGround } from './flagstones.mjs';
+import { stoneGlow, unlit } from './bowl-light.mjs';
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
 import { washWeight, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
@@ -116,10 +117,15 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ clear, blueprint = false, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0, worldOnly=false, hudRuns, stillWater }) {
+  present({ lights=unlit, clear, blueprint = false, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0, worldOnly=false, hudRuns, stillWater }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const flakeTime = lens?.time ?? performance.now()/1000;
     const { data, width, height } = this.image;
+    const [night,game] = lights, glow = [0,0,0];
+    const flash = .87*smoothstep(1.48,1.98,lights[6]);
+    if (game && this.matchMask?.length!==width*height) this.matchMask = new Uint8Array(width*height);
+    const marks = game ? this.matchMask : null;
+    marks?.fill(0);
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
     const wireR = blueprintInk[0]*255 - red, wireG = blueprintInk[1]*255 - green, wireB = blueprintInk[2]*255 - blue;
     for (let p = 0; p < data.length; p += 4) {
@@ -169,11 +175,14 @@ export class CanvasScene {
       const edgeU = topLeft(cx - bx, cy - by, winding);
       const edgeV = topLeft(ax - cx, ay - cy, winding);
       const edgeW = topLeft(bx - ax, by - ay, winding);
-      const uv = tri * 12, textured = vertices[a + 5] > 7.5;
+      const tag = vertices[a+5] > 15.5 ? 16 : 0;
+      const uv = tri * 12, textured = vertices[a+5]-tag > 7.5;
+      const ball = tag && vertices[a+5]-tag-(textured?8:0)>3.5;
+      const blueMark = tag + (ball ? 4 : 0) + (textured ? 8 : 0);
       const layer=Math.round(uvs[uv+3]),onStone=textured && layer===stoneLayer;
       const picture = !blueprint && textured && this.pictures[layer];
       // Recover paint coordinates at the corners, before the pixel loop.
-      const stonePaint = picture && layer === flagstoneLayer && this.bowlPaint?.tiles.size
+      const stonePaint = picture && layer === flagstoneLayer && (night || game || this.bowlPaint?.tiles.size)
         ? [uv, uv+4, uv+8].map(k => {
             const depth = uvs[k+2];
             const [x,z] = flagstoneGround(uvs[k]/depth, uvs[k+1]/depth);
@@ -207,7 +216,7 @@ export class CanvasScene {
           }
           let r = (u * vertices[a + 3] + v * vertices[b + 3] + w * vertices[c + 3] - 2 * opacityMark) * 255;
           let g = (u * vertices[a + 4] + v * vertices[b + 4] + w * vertices[c + 4] - screenMark - portalBit) * 255;
-          let bl = (u * vertices[a + 5] + v * vertices[b + 5] + w * vertices[c + 5] - (textured ? 8 : 0)) * 255;
+          let bl = (u * vertices[a + 5] + v * vertices[b + 5] + w * vertices[c + 5] - blueMark) * 255;
           let alpha = materialAlpha;
           if (smoke) {
             cloudPixel(flow, strength, g / 255, bl / 255, x, y, smokeColor);
@@ -266,7 +275,7 @@ export class CanvasScene {
               }
             }
             const pigment=onStone?this.platformPaint:(bowl || stonePaint)?this.bowlPaint:null;
-            if (pigment) {
+            if (pigment?.tiles.size) {
               const pad=onStone ? 0 : PAINT_PAD;
               const x=Math.min(PAINT_SIZE+pad-1,Math.max(-pad,Math.floor(pu*PAINT_SIZE)));
               const y=Math.min(PAINT_SIZE+pad-1,Math.max(-pad,Math.floor(pv*PAINT_SIZE)));
@@ -297,6 +306,16 @@ export class CanvasScene {
                 }
               }
             }
+            if (stonePaint && (night || game)) stoneGlow(glow,(pu-.5)*28,(pv-.5)*28,lights);
+          }
+          if (marks) marks[index] = tag ? (ball ? 2 : 1) : 0;
+          if (ball) {
+            r=(1-flash)*(1.22*r+8)+245*flash;
+            g=(1-flash)*(1.22*g+36)+255*flash;
+            bl=(1-flash)*(1.22*bl+29)+240*flash;
+          } else if ((night || game) && z>=-.5 && !screenMark) {
+            r*=1-.31*night; g*=1-.25*night; bl*=1-.085*night;
+            if (stonePaint) { r+=glow[0]; g+=glow[1]; bl+=glow[2]; }
           }
           this.depth[index] = z;
           if (spatial || daylight) this.worldNear[index] = z < -.5 || screenMark ? -1
@@ -307,6 +326,14 @@ export class CanvasScene {
           data[p + 2] += (bl - data[p + 2]) * alpha;
         }
       }
+    }
+    if (marks) for (let i=0; i<marks.length; i++) {
+      if (marks[i] || this.depth[i]<-.5) continue;
+      const mark = Math.max(i%width ? marks[i-1] : 0, (i+1)%width ? marks[i+1] : 0,
+        marks[i-width] || 0,marks[i+width] || 0);
+      if (!mark) continue;
+      const p=4*i;
+      data[p]=mark===2 ? 87 : 255; data[p+1]=mark===2 ? 255 : 51; data[p+2]=mark===2 ? 222 : 133;
     }
     if (daylight) this.drawDaylight(darkOutline);
     if (spatial) this.warpWorld(waves);

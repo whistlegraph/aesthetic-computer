@@ -541,6 +541,14 @@ export class Projector {
     bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y);
     bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y);
   }
+  // Both the resident meshes and streamed triangles carry the same tags.
+  // Bit 16 selects a Raxball ink, with bit 4 distinguishing the ball.
+  get blueMark() {
+    if (!this.marks) return 0;
+    if (this.ringed === 'ball') return 20;
+    if (this.ringed === 'rival') return 16;
+    return (this.ringed ? 4 : 0) + (this.kept ? 2 : 0);
+  }
   emit(ax, ay, z0, bx, by, z1, cx, cy, z2, k0, k1, k2, shade = 1, A = this.attr, skin = null, s = 0) {
     // Over budget: drop the rest of this frame's geometry, never throw
     // (a throw here stops the frame loop and freezes the game).
@@ -649,7 +657,7 @@ export class Projector {
     // second buffer, over their distance, so the card can undo the
     // perspective (u/z, v/z, 1/z, layer).
     // ✏️ A shape the lens rings (its outline, drawn in the picture round what is seen of it) has its blue lifted by 4 under the texture's 8.
-    const lift = this.lift, tex = this.layer >= 0 && !this.immersive ? 8 : 0, blue = tex + (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0); // (🔭 2: a thing the drone's scan leaves its own colours, 2026-11-30)
+    const lift = this.lift, tex = this.layer >= 0 && !this.immersive ? 8 : 0, blue = tex + this.blueMark; // (🔭 2: a thing the drone's scan leaves its own colours, 2026-11-30)
     if ((lift & 4) && this.screenBounds) {
       this.includeScreenPoint(ax, ay); this.includeScreenPoint(bx, by); this.includeScreenPoint(cx, cy);
     }
@@ -767,7 +775,7 @@ export class Projector {
     if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
         this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
         !(this.skyLayer && skin) &&
-        this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this, skin, skin && !ocean ? this.worn(skin) : null, this.skyLayer || 0, ocean)) {
+        this.resident.add(vertices, m, lift, this.blueMark, this, skin, skin && !ocean ? this.worn(skin) : null, this.skyLayer || 0, ocean)) {
       if (fixed && vertices.length >= MIN_SKIP * 18) {
         const pieces = piecesOf(vertices), stretch = this.stretch || 1;
         if (pieces) trimArena(this.resident, pieces, m, Math.abs(scale), this.sx * stretch, this.sy * stretch, this.shiftX || 0, this.shiftY || 0);

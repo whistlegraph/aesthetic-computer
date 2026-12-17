@@ -1,0 +1,213 @@
+import { eyeHeightOf, HZ, SCHEME_LEAD, STAGE_HALF } from './world.mjs';
+import { SERVE } from './bowl-soccer.mjs';
+import { BALL } from './ball.mjs';
+import { model } from './paint.mjs';
+
+const mint = 0x58ffda, pink = 0xff438e, gold = 0xffcc42;
+const party = [gold, mint, pink, 0x91aeff, 0xff762d, 0xfff8bd];
+const clamp = n => Math.max(0, Math.min(1, n));
+
+export const raxballRival = p => p?.alive && !p.midlife && !p.skyEntry && !p.seaTicks &&
+  Math.hypot(p.x,p.z) < STAGE_HALF+1;
+
+export function raxballFrame(sample, tick, still) {
+  const panel = sample?.panels;
+  if (panel?.scheme !== 'soccer' || panel.phase === 'ready') return null;
+  const {phase, winner} = panel;
+  const play = phase === 'play' || phase === 'pop';
+  const elapsed = Math.max(0, (tick-panel.startedAt)/HZ);
+  const pop = elapsed - SCHEME_LEAD/HZ;
+  const done = phase === 'drop' || phase === 'close' || phase === 'scored';
+  const scored = done && winner != null;
+  const end = done ? Math.max(0, (tick-panel.endedAt)/HZ) : -1;
+  const hit = sample.contacts;
+  const hitAge = h => h && play && !still ? Math.max(0,(tick-h.tick)/HZ) : -1;
+  const strike = hitAge(hit?.kick), bop = hitAge(hit?.bop);
+  const kick = strike < 0 ? 0 : clamp(1-strike/.42);
+  const power = still ? 1 : done ? clamp(((scored ? 2.96 : 1.10)-end)/.48)
+    : phase === 'countdown' ? .5 + .26*clamp(elapsed/3) + .22*(1-elapsed%1)**3 : .86 + .14*kick;
+  return {
+    phase, still, power, elapsed, pop, play, scored, end, winner,
+    ball:play ? sample : null, kick, strike, bop,
+    wave:scored && !still && end<1.7 ? end*17 : 0,
+  };
+}
+
+// A party streamer crossing the near plane can fill the entire screen.
+function coverage(camera,x,y,z) {
+  if (!camera) return 1;
+  const {eye,forward:f} = camera;
+  const depth = (x-eye.x)*f[0] + (y-eye.y)*f[1] + (z-eye.z)*f[2];
+  return clamp((depth-.45)/1.85);
+}
+
+// Two independent axes of rotation for each paper, with gravity in deck
+// space. A closed-form path keeps the same burst on a late or slow frame.
+function confetti(quad, age, camera) {
+  for (let i=0; i<152; i++) {
+    const t = age - (i%4)*.065;
+    if (t<0) continue;
+    const a = i*2.399963, spin = a+t*(6+i%9), tilt = 1.8*a+t*(4+i%7);
+    const x = SERVE.x+.3+(1.5+i%11*.53)*t;
+    const y = SERVE.y+(3.9+i%13*.49)*t-4.9*t*t;
+    const z = SERVE.z+Math.sin(a)*(1.4+i%5*.99)*t;
+    if (y<0) continue;
+    const w = (.074+.014*(i%5))*clamp(y*2)*coverage(camera,x,y,z);
+    if (!w) continue;
+    const dx = w*Math.cos(spin), dz = w*Math.sin(spin);
+    const at = (u,v) => [x+u*dx-v*dz*Math.cos(tilt), y+v*w*Math.sin(tilt), z+u*dz+v*dx*Math.cos(tilt)];
+    quad(at(-1,-.48),at(1,-.48),at(1,.48),at(-1,.48),party[i%party.length]);
+  }
+}
+
+function sparks(tri, origin, t, color, camera) {
+  const size = 1-t;
+  for (let i=0; i<18; i++) {
+    const a = i*2.399963, b = (i%7-3)*.38;
+    const r = .27+(.7+i%4*.22)*(1-size*size);
+    const at = (d,w) => [origin.x+d*Math.cos(a)*Math.cos(b)-w*Math.sin(a),
+      origin.y+d*Math.sin(b)+t*(.35-t*.5),origin.z+d*Math.sin(a)*Math.cos(b)+w*Math.cos(a)];
+    const w = size*coverage(camera,...at(r,0));
+    if (w) tri(at(r+.32*w,0),at(r,.064*w),at(r,-.064*w),[0xffffff,color,color]);
+  }
+}
+
+export function burstMesh(game, players, camera) {
+  if (game.still) return;
+  const partyTime = game.scored && game.end < 2.4;
+  const kicker = game.strike >= 0 && game.strike < .42 && game.ball.contacts.kick;
+  const target = game.bop >= 0 && game.bop < .5 && players[game.ball.contacts.bop.target];
+  if (!partyTime && !kicker && !target?.alive) return;
+  return model(({quad,tri}) => {
+    if (partyTime) confetti(quad, game.end, camera);
+    if (kicker) sparks(tri,kicker,game.strike/.42,mint,camera);
+    if (target?.alive) sparks(tri,target,game.bop/.5,pink,camera);
+  });
+}
+
+// Project through the same curved lens as the ball. Behind the eye, point
+// toward the shorter turn, with a stable choice for exactly half a turn.
+export function bearing(camera, target, W, H) {
+  const {x,y,z} = target, eye = camera.eye;
+  const p = camera.project(x,y,z);
+  if (p) return {x:W*(1+p.x)/2, y:H*(1-p.y)/2, depth:p.depth};
+  const along = v => (x-eye.x)*v[0]+(y-eye.y)*v[1]+(z-eye.z)*v[2];
+  const right = along(camera.right), behind = Math.max(.01,-along(camera.forward));
+  const turn = (right < -.001 ? -1 : 1)*(Math.abs(right)+behind);
+  return {x:W/2+turn, y:H/2-along(camera.up), depth:0};
+}
+
+// Arrows point inward at the subject, outward at the edge. Keep small
+// gestures attached to the world. Only edge arrows may slide past labels.
+export function matchPointers(game, camera, players, seat, W, H, hud, pack, avoid) {
+  const {unit:u,safeX,safeY} = hud;
+  const dark = 0x100b29;
+  const spots = [];
+  const mesh = model(({tri,quad}) => {
+    function arrow(kind,x,y,dx,dy,ink,scale=1,obstacles=avoid) {
+      const r = Math.ceil(6*scale*u), size = 2*r;
+      x = Math.round(x); y = Math.round(y);
+      const box = {id:'raxball-'+kind,x:x-r,y:y-r,w:size,h:size};
+      if (box.x<safeX || box.y<safeY || x+r>W-safeX || y+r>H-safeY ||
+          !pack.clear(box,{avoid:obstacles,spacing:u})) return false;
+      avoid.push(box);
+      spots.push(box);
+      const point = (a,b,z) => [W/2-x-(a*dx-b*dy)*scale*u,H/2-y-(a*dy+b*dx)*scale*u,z];
+      const wedge = (tip,back,w,notch,color,z) => {
+        const nose = point(tip,0,z), tail = point(notch,0,z);
+        tri(nose,point(back,w,z),tail,color);
+        tri(nose,tail,point(back,-w,z),color);
+      };
+      wedge(4.5,-3.8,4.5,-1.8,dark,.000002);
+      wedge(3,-2.45,3.3,-.45,ink,0);
+      return true;
+    }
+    function edge(kind,p,color,scale) {
+      const dx = p.x-W/2, dy = p.y-H/2, length = Math.hypot(dx,dy);
+      const pad = Math.ceil(6*scale*u)+u;
+      const a = W/2-safeX-pad, b = H/2-safeY-pad;
+      if (!length || a<0 || b<0) return;
+      const side = Math.abs(dx)*b >= Math.abs(dy)*a;
+      const k = side ? a/Math.abs(dx) : b/Math.abs(dy);
+      const x = W/2+k*dx, y = H/2+k*dy;
+      for (let i=0;i<=2*Math.ceil((side?H:W)/(6*u));i++) {
+        const slide = (i%2 ? -1 : 1)*Math.ceil(i/2)*6*u;
+        const cx = side?x:x+slide, cy = side?y+slide:y;
+        if (!arrow(kind+'-edge',cx,cy,dx/length,dy/length,color,scale)) continue;
+        // At one's feet the ball and impact can both be below the camera.
+        // Repeat the flash in the direction the ball left the picture.
+        if (kind === 'ball' && game.kick > .2) {
+          const clearance = pad + Math.ceil(6*game.kick*u) + (2+9*(1-game.kick))*u;
+          const gap = clearance * length / Math.max(Math.abs(dx),Math.abs(dy));
+          arrow('kick',cx-dx/length*gap,cy-dy/length*gap,dx/length,dy/length,mint,game.kick);
+        }
+        return;
+      }
+    }
+    const inside = p => p.depth>0 && p.x>=safeX && p.x<W-safeX && p.y>=safeY && p.y<H-safeY;
+    const radius = (p,r) => r*camera.sy*H/(2*Math.max(.1,p.depth));
+    const rivals = [];
+    if (game.play || game.phase==='countdown') players.forEach((player,i) => {
+      if (i===seat || !raxballRival(player)) return;
+      const p = bearing(camera,player,W,H);
+      const foot = inside(p) && bearing(camera,{...player,y:player.y-eyeHeightOf(player)},W,H);
+      rivals.push({p,foot,holder:game.ball?.panels.lastTouch===i});
+    });
+    if (game.ball) {
+      const p = bearing(camera,game.ball,W,H);
+      const ink = game.kick>.6 ? 0xffffff : mint;
+      const track = () => edge('ball',p,ink,1.34+.24*game.kick);
+      if (inside(p)) {
+        const r = radius(p,BALL.r)+(8+4*game.kick)*u;
+        // Leave room for the kicking leg. If surrounded, try above or
+        // below the ball before letting a chevron overlap a player.
+        const clear = [...avoid];
+        for (const {p,foot} of rivals) if (foot && foot.depth>0) {
+          const width = radius(p,.31);
+          clear.push({x:Math.min(p.x,foot.x)-width,y:p.y-width,
+            w:2*width+Math.abs(p.x-foot.x),h:foot.y-p.y+width});
+        }
+        const mark = (dx,dy,space=clear) => arrow('ball',p.x-r*dx,p.y-r*dy,dx,dy,ink,1.16,space);
+        const left = mark(1,0), right = mark(-1,0);
+        if (!left && !right && !mark(0,-1) && !mark(0,1) &&
+            !mark(1,0,avoid) && !mark(-1,0,avoid)) track();
+        const d = radius(p,BALL.r)+u;
+        avoid.push({x:p.x-d,y:p.y-d,w:d*2,h:d*2});
+      } else track();
+    }
+    if (game.play || game.phase==='countdown') {
+      const p = bearing(camera,SERVE,W,H);
+      if (inside(p)) {
+        const y = p.y-radius(p,1.13)-6*u;
+        if (arrow('goal',p.x,y,0,1,gold)) arrow('goal',p.x,y-12*u,0,1,gold,.73);
+      } else edge('goal',p,gold,1);
+      // Silhouettes already identify every rival in view. Track only the
+      // last kicker off-screen, so a busy court doesn't fill up the rim.
+      for (const {p,foot,holder} of rivals) {
+        if (!inside(p)) {
+          if (holder) edge('rival',p,pink,.89);
+          continue;
+        }
+        const tip = p.y-radius(p,.32)-6*u;
+        if (!arrow('rival',p.x,tip,0,1,pink,holder ? .91 : .72)) {
+          if (inside(foot)) arrow('rival',foot.x,foot.y+8*u+radius(foot,.06),0,-1,pink,holder ? .95 : .82);
+        }
+      }
+    }
+    // Two sprays at the edges are visible even facing away from the goal.
+    if (game.scored && !game.still && game.end<2.4) {
+      for (let i=0;i<116;i++) {
+        const t=game.end-(i%7)*.045;
+        if (t<=0) continue;
+        const a=i*2.399963, w=(1+i%3*.34)*u;
+        const x=(.025+t*(.05+.16*(1+Math.sin(a))*.5))*W + Math.sin(a+t*8)*4*u;
+        const y=H*(1.04-(1.35+.95*(.5+.5*Math.cos(a*2)))*t+1.08*t*t);
+        const cx=i%2 ? x : W-x, dx=Math.cos(a+t*5)*w, dy=Math.sin(a+t*5)*w;
+        const point=(s,v)=>[W/2-cx+s*dx-v*dy,H/2-y+s*dy+v*dx,0];
+        if (y<0 || y>H || !pack.clear({x:cx-2*w,y:y-2*w,w:4*w,h:4*w},{avoid,spacing:u})) continue;
+        quad(point(-1.5,-.6),point(1.5,-.6),point(1.5,.6),point(-1.5,.6),party[i%party.length]);
+      }
+    }
+  });
+  return {mesh,spots};
+}

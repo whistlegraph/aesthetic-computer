@@ -182,6 +182,18 @@ test('a stalled client skips missed beats and corrects an early launch without c
   assert.equal(slots[2].when, 6);
 });
 
+test('a short Ready fits after Reset without moving Set or Go on a fast re-serve', () => {
+  const {send,heard,slots} = match({latency:.075,clips:{
+    reset:{buffer:{key:'reset',duration:.51}}, ready:{buffer:{key:'ready',duration:.51}},
+  }});
+  send({phase:'scored'},0);
+  send({phase:'ready'},100);
+  send({phase:'countdown',cue:'open'},135);
+  assert.deepEqual(heard(),['reset','ready','set','go']);
+  assert.ok(Math.abs(slots[2].when-1.56)<.001);
+  assert.ok(Math.abs(slots[3].when-3.06)<.001);
+});
+
 test('a late winner cannot stall reset or start after a new serve', () => {
   const {send, heard} = match({clips:{'win-nofo':{}}});
   send({phase:'drop',cue:'net',winnerCall:'win-nofo'}, 1000);

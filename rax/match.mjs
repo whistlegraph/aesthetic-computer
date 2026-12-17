@@ -3093,8 +3093,10 @@ export class Match {
     }
     const towerMat = this.stageScheme === 'tower-trampoline';
     const bowlMat = this.trampoline?.geometry === BOWL_TRAMPOLINE && this.trampoline.active; // 🤸 (the bowl's mat is kept only while it moves: at rest it is made again as it was)
-    if (!towerMat && !bowlMat && !this.rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
+    const bowlBall = this.bowlBall?.flight();
+    if (!bowlBall && !towerMat && !bowlMat && !this.rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
     return {
+      ...(bowlBall && {bowlBall}),
       ...(towerMat ? {stageScheme:this.stageScheme,trampoline:this.trampoline.snapshot()} : {}),
       ...(bowlMat ? {trampoline:this.trampoline.snapshot()} : {}),
       ...(chalk ? { chalk } : {}),
@@ -3106,7 +3108,7 @@ export class Match {
     };
   }
   resume(kept) {
-
+    this.bowlBall?.resume(kept?.bowlBall);
     if (this.stageScheme && kept?.stageScheme === 'tower-trampoline') {
       this.setStageScheme(kept.stageScheme);
       if (Array.isArray(kept.trampoline) && !BARE_STAGE) this.trampoline = new Trampoline(kept.trampoline,TOWER_TRAMPOLINE);

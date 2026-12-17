@@ -104,6 +104,39 @@ function rollInBowl(b, age) {
   return water > floor;
 }
 
+// The bowl has no box obstacles. Take one fixed step before testing the
+// curved floor, coping and changing water level, in the room and in flight.
+function bowlStep(b, wash) {
+  b.vy -= G * DT;
+  b.x += b.vx * DT;
+  b.y += b.vy * DT;
+  b.z += b.vz * DT;
+  return rollInBowl(b, wash);
+}
+
+// Stop at a quarter second during a stall. Interpolate only the fractional
+// last step so the picture can move at the display's refresh rate.
+export function bowlAt(sample, seconds) {
+  const {x,y,z,vx,vy,vz} = sample;
+  const b = {x,y,z,vx,vy,vz};
+  const steps = Math.min(.25, Math.max(0,seconds)) / DT;
+  const wash = sample.wash ?? 0;
+  // Sleeping samples are shown for many frames. Leave them sleeping
+  // unless the tide can reach the ball during this short interval.
+  if (y === BALL.r && !vx && !vy && !vz && floatAt(b,wash) <= BALL.r &&
+      floatAt(b,wash + Math.ceil(steps)*DT) <= BALL.r) return b;
+  for (let i=1; i<=steps; i++) bowlStep(b, wash+i*DT);
+  const fraction = steps % 1;
+  if (fraction) {
+    const next = {...b};
+    bowlStep(next, wash+Math.ceil(steps)*DT);
+    b.x += (next.x-b.x)*fraction;
+    b.y += (next.y-b.y)*fraction;
+    b.z += (next.z-b.z)*fraction;
+  }
+  return b;
+}
+
 // Where a ray first meets a box grown by the ball's radius: { t, normal }.
 function meet(origin, dir, max, boxes) {
   let best = null;
@@ -127,6 +160,27 @@ function meet(origin, dir, max, boxes) {
   return best;
 }
 
+// A body meets the ball as a wall that moves: the ball leaves with the
+// body's speed and half as much again, and a little of it goes up.
+export function kickBall(ball, p, dx = 0, dz = 0, intermediate = false) {
+  const bx = p.x + dx, bz = p.z + dz, feet = p.y - CFG.eyeHeight;
+  if (ball.y - BALL.r > feet + 1.2 || ball.y + BALL.r < feet) return;
+  let nx = ball.x - bx, nz = ball.z - bz;
+  const d = Math.hypot(nx, nz);
+  if (d >= REACH) return;
+  const pace = Math.hypot(p.vx || 0, p.vz || 0);
+  if (d < 1e-4) { nx = pace ? p.vx / pace : 1; nz = pace ? p.vz / pace : 0; } else { nx /= d; nz /= d; }
+  const closing = ((p.vx || 0) - ball.vx) * nx + ((p.vz || 0) - ball.vz) * nz;
+  if (intermediate && closing <= 0) return;
+  ball.x = bx + nx * REACH;
+  ball.z = bz + nz * REACH;
+  if (closing <= 0) return;
+  ball.vx += nx * closing * KICK;
+  ball.vz += nz * closing * KICK;
+  ball.vy = Math.max(ball.vy, Math.min(6, closing * LOFT));
+  return true;
+}
+
 // neighbours(room) → { east, west, north, south } of open blocks (or null);
 // boxes(room) → what is solid there; bodies(room) → the players standing there;
 // below(room) → { room, dy } for a floor of the tower: what lies under its
@@ -135,37 +189,16 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
   const ball = { room: start.room, x: start.x, y: BALL.r, z: start.z, vx: 0, vy: 0, vz: 0, crossings: 0 };
   let kicked = false, kicker, afloat = false;
   const still = () => ball.y <= BALL.r + 0.001 && !ball.vx && !ball.vy && !ball.vz;
-  // A body meets the ball as a wall that moves: the ball leaves with the
-  // body's speed and half as much again, and a little of it goes up.
-  const kick = (p, dx, dz, intermediate = false) => {
-    const bx = p.x + dx, bz = p.z + dz, feet = p.y - CFG.eyeHeight;
-    if (ball.y - BALL.r > feet + 1.2 || ball.y + BALL.r < feet) return;
-    let nx = ball.x - bx, nz = ball.z - bz;
-    const d = Math.hypot(nx, nz);
-    if (d >= REACH) return;
-    const pace = Math.hypot(p.vx || 0, p.vz || 0);
-    if (d < 1e-4) { nx = pace ? p.vx / pace : 1; nz = pace ? p.vz / pace : 0; } else { nx /= d; nz /= d; }
-    const closing = ((p.vx || 0) - ball.vx) * nx + ((p.vz || 0) - ball.vz) * nz;
-    if (intermediate && closing <= 0) return;
-    ball.x = bx + nx * REACH;
-    ball.z = bz + nz * REACH;
-    if (closing <= 0) return;
-    ball.vx += nx * closing * KICK;
-    ball.vz += nz * closing * KICK;
-    ball.vy = Math.max(ball.vy, Math.min(6, closing * LOFT));
-    kicked = true;
-    return true;
-  };
   const contact = (p, dx, dz) => {
     // One impulse per runner and ball per world tick. Check only positions
     // the server simulated, so teleporting across a ball cannot kick it.
     if (p.kickSteps) {
       for (let i = 0; i < p.kickSteps.length - 1; i++) {
         const step = p.kickSteps[i];
-        if (step.life === p.life && kick(step, dx, dz, true)) { kicker = p.seat; return; }
+        if (step.life === p.life && kickBall(ball, step, dx, dz, true)) { kicked = true; kicker = p.seat; return; }
       }
     }
-    if (kick(p, dx, dz)) kicker = p.seat;
+    if (kickBall(ball, p, dx, dz)) { kicked = true; kicker = p.seat; }
   };
   return {
     ball,
@@ -188,6 +221,10 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
       if (riding && ++riding.ran >= riding.shut) delete ball.ride;
       const age = bowlAge?.();
       if (still() && (!bowlAge || floatAt(ball, age) <= BALL.r)) return !!riding || kicked;
+      if (bowlAge) {
+        afloat = bowlStep(ball, age);
+        return true;
+      }
       ball.vy -= G * DT;
       const speed = Math.hypot(ball.vx, ball.vy, ball.vz);
       const solid = riding ? [...boxes(ball.room), carDoor()] : boxes(ball.room);
@@ -203,10 +240,6 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
           const v = reflect({ x: ball.vx, y: ball.vy, z: ball.vz }, hit.normal, BOUNCE, 0.9);
           ball.vx = v.x; ball.vy = v.y; ball.vz = v.z;
         }
-      }
-      if (bowlAge) {
-        afloat = rollInBowl(ball, age);
-        return true;
       }
       if (ball.y <= BALL.r) {
         ball.y = BALL.r;
@@ -275,6 +308,10 @@ export class BallClock {
 export function ballAt(b, seconds) {
   // A hatch carries the ball below the normal extrapolation floor.
   if (b.panels && b.panels.phase !== 'play') return {x:b.x, y:b.y, z:b.z};
+  if (b.panels?.scheme === 'soccer') {
+    const {x,y,z} = bowlAt(b,seconds);
+    return {x,y,z};
+  }
   const t = Math.max(0, Math.min(1, seconds)), ground = (b.g || 0) + BALL.r;
   const y = b.y + b.vy * t - (b.y > ground + 0.001 || b.vy ? (G * t * t) / 2 : 0);
   return { x: b.x + b.vx * t, y: Math.max(ground, y), z: b.z + b.vz * t };
