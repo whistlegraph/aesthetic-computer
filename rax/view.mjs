@@ -8436,7 +8436,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!slots.length) {
         const policy = document.permissionsPolicy || document.featurePolicy;
         const blocked = !navigator.getGamepads || policy?.allowsFeature('gamepad') === false;
-        parts.push({ t: blocked ? 'Gamepad input unavailable' : 'connect a pad to join', c: PAPER });
+        parts.push({ t: blocked ? 'Gamepad input unavailable' : 'add a pad to splitscreen', c: PAPER });
       } else if (slots.length < 3) {
         // (Written with one view only: beside two it ran over the second view's own corner. Still said to a reader of the page.)
         parts.push({ t: slots.length > 1 ? '' : 'connect pad to splitscreen', say: 'connect pad to splitscreen', c: THEME.dim });

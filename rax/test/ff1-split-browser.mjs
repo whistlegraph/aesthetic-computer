@@ -177,7 +177,7 @@ async function nativePads(page, port) {
       const status = document.querySelector('#rax-tv-status-description')?.textContent || '';
       if (window.raxLocalSlots?.join() !== slots.join()) return false;
       if (!slots.every(seat => status.includes('P' + (seat + 1) + ' Xbox'))) return false;
-      if (!slots.length && !status.includes('connect a pad to join')) return false;
+      if (!slots.length && !status.includes('add a pad to splitscreen')) return false;
       if (slots.length && status.includes('connect pad to splitscreen') !== (slots.length < 3)) return false;
       const panes = [document.querySelector('#game'), ...document.querySelectorAll('iframe[data-rax-seat]')];
       return panes.length === boxes.length && boxes.every(([width, height], i) =>
