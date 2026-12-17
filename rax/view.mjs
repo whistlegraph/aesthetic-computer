@@ -5318,6 +5318,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       lensNow.crossing = seaMix;
     }
     if (lensNow) {
+      lensNow.firstPerson = tracking && !third && !headset && !docked && !deckIn && !replaying && me.alive;
       lensNow.still = !!reducedMotion?.matches;
       lensNow.turnX = turnX;
       lensNow.turnY = turnY;

@@ -1,5 +1,6 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
 import { lensScales } from './screen-lod.mjs';
+import { gradeShader } from './lens-grade.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
@@ -490,7 +491,7 @@ export class FloaterDrift {
 
 const LENS = `
 struct Floater { bounds: vec4f, info: vec4f, points: array<vec4f,${MAX_POINTS}> }
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, crossing: vec4f, pulse: vec2f, sun: f32, fibres: array<Floater,${FLOATERS.length}> }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32, squint: f32, water: f32, poolEye: vec4f, poolR: vec4f, poolU: vec3f, blueprint: f32, poolF: vec3f, radioInner: f32, poolBounds: vec4f, spray: vec2f, worldGlass: f32, firstPerson: f32, crossing: vec4f, pulse: vec2f, sun: f32, fibres: array<Floater,${FLOATERS.length}> }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -552,11 +553,11 @@ fn hudRing(ndc:vec2f)->f32 {
 fn ringed(at: vec2f, within: bool) -> f32 { return maskAt(at, within, nearest).b; }
 fn masked(at: vec2f, within: bool) -> f32 { return maskAt(at, within, nearest).r; }
 // 🌫️ What the eye has of a pixel: smeared along the way the camera turned this frame (u.blur, in the far picture's measure), and out of focus by how far its surface is from the one the eye is on (u.focus is 1 over that distance; u.dof how much of it there is). Nearness is beside the screens' mask.
-fn nearness(at: vec2f, within: bool) -> f32 {
-  let m = maskAt(at, within, nearest);
+fn inverseZ(m: vec4f) -> f32 {
   let g = m.g + m.a / 255.;
   return 2. * g * g;
 }
+fn nearness(at: vec2f, within: bool) -> f32 { return inverseZ(maskAt(at, within, nearest)); }
 // 🌫️ How much air is between the eye and a pixel's surface: none nearer than some forty metres, all of it by a kilometre, read straight off the stored root (whose steps are finest far off, where this is wanted). The cleared sky is all air. A screen has none, so it reads at any distance. (2026-11-29, @jeffrey: "i think distant elements could have some depth of field smoothing / atmospheric smoothing too")
 ${outlineShader(true)}
 ${returnShader(true)}
@@ -632,7 +633,8 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   else { c = look(at + offset, within); }
   var n = 1.;
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
-  let depth = nearness(at, within);
+  let surface = maskAt(at, within, nearest);
+  let depth = inverseZ(surface);
   // 🎥 The smear is the turn and the travel both, each thing by its own distance (2026-12-03, @jeffrey: "especially in 3rd person id say motion blur is less convincing"): a far thing moves on the screen by the turn alone, a near one by the travel too, so a camera swung round the body (u.pivot metres off) leaves the body still and streaks what is past it. What stands at the body's distance goes with it (the body, and a run's own motion, are carried), and what is nearer than a metre or so is the hands, carried with the eye, so they are not smeared by the turn either. The whole is held to u.reach pixels of the screen, however far in the lens is.
   let carried = 1. - smoothstep(1., 1.6, depth);
   let held = select(1., smoothstep(.1, .4, abs(1. - depth * u.pivot)), u.pivot > 0.);
@@ -662,7 +664,10 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   // Trade the sharpening taps for a small, tilted footprint. A stair step
   // has contrast on both axes. Give it more coverage than a straight edge.
   // The wider defocus and shutter kernels below already cover their edges.
-  let aperture = coc * (1. - smoothstep(.5, 4., travel));
+  var aperture = coc * (1. - smoothstep(.5, 4., travel));
+  let eye = u.firstPerson > .5 && surface.r < .5;
+  let fine = travel <= .35 && aperture <= .4;
+  if (eye) { aperture = eyeAperture(aperture, travel, carried, rim, blurScale, depth); }
   if (u.worldGlass > .5) {
     if (u.qualityLevel < 2. && travel <= .35 && aperture <= .4) {
       let radius = (.68 + .42 * peripheral) / size;
@@ -694,17 +699,14 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   }
   if (travel > .35 || aperture > .4) {
     let budget = select(12, 8, travel > .35);
-    let taps = max(4, select(budget, 6, u.worldGlass > .5) - 2 * i32(u.qualityLevel));
+    // The in-focus footprint already used four samples. Keep that budget.
+    let taps = select(max(4, select(budget, 6, u.worldGlass > .5) - 2 * i32(u.qualityLevel)), 4, fine);
     for (var i = 0; i < taps; i++) {
       let t = (f32(i) + .5) / f32(taps);
       var sampleAt = at + turn * t;
       if (aperture > .4) {
         if (u.worldGlass > .5) {
-          // Tilt and flatten the peripheral dabs. Opposite pairs keep
-          // the footprint centred at both the four and six sample budgets.
-          let brush = array<vec2f, 6>(vec2f(.48,.26), vec2f(-.48,-.26),
-            vec2f(.24,-.68), vec2f(-.24,.68), vec2f(.89,-.35), vec2f(-.89,.35));
-          sampleAt += brush[i] * aperture * px;
+          sampleAt += lensTap(i, eye && taps == 6) * aperture * px;
         } else {
           let a = f32(i) * 2.399963;
           sampleAt += vec2f(cos(a), sin(a)) * sqrt(t) * aperture * px;
@@ -729,7 +731,9 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   }
   // 🌫️ …and lays a little of the sky's own colour over it, so how far off a thing is reads from its colour too.
   // 🌫️ (lens-host-gl.mjs: in play a third of the way; looking on, most of the way.)
-  return mix(c / n, u.haze, mist * mix(.85, .3, u.dof));
+  let room = mix(c / n, u.haze, mist * mix(.85, .3, u.dof));
+  if (eye && surface.b < .15 && depth > .0001) { return roomAir(room, depth, u.haze, mist); }
+  return room;
 }
 fn hash(p: vec2f) -> f32 {
   var v = fract(vec3f(p.xyx) * .1031);
@@ -799,18 +803,7 @@ fn spill(at: vec2f, px: vec2f, within: bool) -> vec3f {
   }
   return sum / 8.;
 }
-// 🌍 The world outside the screens: a quiet print, not a screen. The shadows
-// lean cool and the lights warm, the colour is held back a little, the
-// darkest ink is lifted off black and the corners fall away.
-fn graded(c: vec3f, at: vec2f) -> vec3f {
-  let y = dot(c, vec3f(.299, .587, .114));
-  var g = mix(vec3f(y), c, .88);
-  g = g * mix(vec3f(.96, .99, 1.05), vec3f(1.04, 1.0, .95), smoothstep(.15, .85, y));
-  g = .035 + g * .965;
-  let r = length(at * vec2f(.9, 1.));
-  g *= 1. - .22 * smoothstep(.55, 1.45, r);
-  return clamp(g, vec3f(0.), vec3f(1.));
-}
+${gradeShader(true)}
 ${dropletShader(true)}
 struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @location(1) @interpolate(flat) capture: u32 }
 @vertex fn vertex(@builtin(vertex_index) i: u32, @builtin(instance_index) capture: u32) -> Out {
@@ -992,6 +985,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   // 🎥 What the eye's travel this frame (u.slide: right, up and ahead, in metres) does to a thing here one metre off: the sideways part moves it against the travel, the ahead part out from the middle. Not on the weakest card.
   let glide = select(vec2f(0.), vec2f((flat.x * u.slide.z - u.slide.x) * u.sx, (u.slide.y - flat.y * u.slide.z) * u.sy) * .5 * u.wide, u.qualityLevel < 2.5);
   var rgb: vec3f;
+  var worldGrade = 0.;
   if (u.daylight > .5) {
     let p = select(farBent, sharpBent, within);
     let px = 1. / vec2f(select(textureDimensions(picture),textureDimensions(middle),within));
@@ -1029,6 +1023,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     if (u.chroma > 0. && u.qualityLevel < 2. && rim > .55) { split = vec2f(in.at.x, -in.at.y) * u.chroma * u.unit * smoothstep(.55, 1.45, rim); }
     if (radioStrength > .02 && u.qualityLevel < 3.) { split += radioBend * .38; }
     if (dot(split, split) > .0625) {
+      let strength = smoothstep(.0625, .36, dot(split, split));
       let p = select(farBent, sharpBent, within);
       if (masked(p, within) < .5) {
         if (u.worldGlass > .5) {
@@ -1037,14 +1032,14 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
           let depth = nearness(p, within);
           let d = split * px0 * (1. + 1.4 * (1. - smoothstep(.035, .42, depth)));
           // Ease in from the quarter-pixel cutoff to avoid a ring on open sky.
-          let amount = .46 * smoothstep(.0625,.36,dot(split,split));
+          let amount = .46 * strength;
           rgb.r = mix(rgb.r, glassLook(p + d, within).r, amount);
           rgb.b = mix(rgb.b, glassLook(p - d, within).b, amount);
         } else {
           let d = split * px0;
           let raw = look(p, within);
-          rgb.r += look(p + d, within).r - raw.r;
-          rgb.b += look(p - d, within).b - raw.b;
+          rgb.r += (look(p + d, within).r - raw.r) * strength;
+          rgb.b += (look(p - d, within).b - raw.b) * strength;
         }
       }
     }
@@ -1062,6 +1057,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
       } else {
         rgb = rgb * mix(u.shade, vec3f(1.), light);
         rgb = mix(rgb, graded(rgb, in.at), u.glaze);
+        worldGrade = u.glaze;
       }
       // The screens' light falls a little way out over what is round them.
       if (nearScreen && u.qualityLevel < 3.) { rgb += spill(at, px, within) * .3 * u.glaze; }
@@ -1087,7 +1083,8 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   let cell = vec2u(in.position.xy) % 4u;
   let bayer = array<u32,16>(0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
   let threshold = (f32(bayer[cell.y*4u+cell.x]) + 0.5) / 16.;
-  let edge = clamp(length(fwidth(rgb)) * 6., 0., 1.);
+  let slope = length(fwidth(rgb));
+  let edge = clamp(slope * 6., 0., 1.);
   rgb *= 1. - .28*u.squint*smoothstep(.46,1.,abs(in.at.y));
   if (u.scan > 0.) {
     let value = dot(rgb, vec3f(.2126, .7152, .0722));
@@ -1129,7 +1126,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
     } else if (filmMask.r < .5) {
       let tick = fract(floor(u.time * 24.) * .1307) * 512.;
       let speck = hash(floor(in.position.xy) + vec2f(37., 17.) * tick) + hash(floor(in.position.xy) + vec2f(11., 53.) * tick + .5) - 1.;
-      rgb += speck * u.grain * (.25 + 3. * value * (1. - value));
+      rgb += speck * u.grain * max(0., 2.6 * value * (1. - value));
     }
   }
   rgb=mix(rgb,floor(rgb*31.+threshold)/31.,edge*u.dither);
@@ -1158,6 +1155,9 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   }
   if (u.crossing.w > 0.) { rgb = seaFlow(rgb, q, u.crossing.w); }
   if (u.pulse.x != 0. || u.pulse.y > 0.) { rgb = pulseGlass(rgb, screen, u.pulse); }
+  if (worldGrade > 0. && u.dither == 0.) {
+    rgb += vec3f(worldGrade * printNoise(in.position.xy, slope));
+  }
   return vec4f(rgb,1.);
 }`;
 
@@ -1502,7 +1502,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
-      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), 0, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
+      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), Number(!!l.blueprint), ...(l.poolF || [0,0,0]), l.radio?.innerRadius || 0, ...(l.poolBounds || [0,0,0,0]), l.spray ? 1/l.spray.width : 0, l.spray ? 1/l.spray.height : 0, Number(glass), Number(glass && !!l.firstPerson), this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea), l.flow || 0,
       l.pulse?.[0] || 0, l.pulse?.[1] || 0, l.floaterSun ?? .5, 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (glass && l.grain > 0) device.queue.writeBuffer(this.uniform,LENS_BYTES,this.drift.step(l));
     if ((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);

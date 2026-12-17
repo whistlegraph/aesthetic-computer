@@ -9,6 +9,7 @@ import { washWeight, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
 import { unlens } from './planet.mjs';
+import { gradeChannel } from './lens-grade.mjs';
 import { radioTravel } from './radio-field.mjs';
 import { cloudPixel } from './smoke.mjs';
 
@@ -484,9 +485,9 @@ export class CanvasScene {
         if (lens.glaze !== 0) {
           const luma = .299*r + .587*g + .114*blue, warm = smoothstep(.15, .85, luma / 255);
           const rim = this.rim[i];
-          r = (8.925 + (.12*luma + .88*r) * (.96 + .08*warm) * .965) * rim;
-          g = (8.925 + (.12*luma + .88*g) * (.99 + .01*warm) * .965) * rim;
-          blue = (8.925 + (.12*luma + .88*blue) * (1.05 - .1*warm) * .965) * rim;
+          r = gradeChannel(r, luma, -.04 + .09*warm) * rim;
+          g = gradeChannel(g, luma, -.01 + .01*warm) * rim;
+          blue = gradeChannel(blue, luma, .05 - .10*warm) * rim;
         }
         data[p] = r; data[p+1] = g; data[p+2] = blue;
       }

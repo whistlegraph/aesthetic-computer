@@ -1,6 +1,7 @@
 import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
 import { GooPass, gooVertexGL, gooFragmentGL } from './goo.mjs';
 import { lensScales } from './screen-lod.mjs';
+import { gradeShader } from './lens-grade.mjs';
 import { blueprintInk, outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
@@ -345,7 +346,7 @@ uniform vec4 poolEye, poolR, poolU, poolF, poolBounds;
 uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per dioptre (lens-host.mjs filmBlur)
 uniform vec2 blur;
 uniform float qualityLevel;
-uniform bool daylight, darkOutline, blueprint;
+uniform bool daylight, darkOutline, blueprint, firstPerson;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it may move
 uniform vec4 screenBounds, glassBounds;
@@ -378,11 +379,13 @@ float hudRing(vec2 ndc) {
   ivec2 cell=clamp(ivec2(uv*vec2(size)),ivec2(0),size-1);
   return within?texelFetch(middleMask,cell,0).b:texelFetch(farMask,cell,0).b;
 }
-float ringed(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).b : textureLod(farMask, turned(p), 0.).b; }
-float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).r : textureLod(farMask, turned(p), 0.).r; }
+vec4 maskAt(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.) : textureLod(farMask, turned(p), 0.); }
+float ringed(vec2 p, bool within) { return maskAt(p, within).b; }
+float masked(vec2 p, bool within) { return maskAt(p, within).r; }
 // 🌫️ The smear, the focus and the air (lens-host.mjs nearness, air and soft, line for line: the why is there). 2026-11-29.
-float rooted(vec2 p, bool within) { vec4 m = within ? textureLod(middleMask, turned(p), 0.) : textureLod(farMask, turned(p), 0.); return m.g + m.a / 255.; }
-float nearness(vec2 p, bool within) { float g = rooted(p, within); return 2. * g * g; }
+float inverseZ(vec4 m) { float g = m.g + m.a / 255.; return 2. * g * g; }
+float nearness(vec2 p, bool within) { return inverseZ(maskAt(p, within)); }
+${gradeShader(false)}
 ${outlineShader(false)}
 ${returnShader(false)}
 float air(vec2 p, bool within) {
@@ -437,7 +440,8 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   if (reading > .5 && within) return look(p, true);
   vec3 c = look(p + offset, within);
   float n = 1.;
-  float depth = nearness(p, within);
+  vec4 surface = maskAt(p, within);
+  float depth = inverseZ(surface);
   // 🎥 The turn and the travel, each thing by its own distance; the body and the hands carried (2026-12-03: lens-host.mjs soft).
   float carried = 1. - smoothstep(1., 1.6, depth);
   float held = pivot > 0. ? smoothstep(.1, .4, abs(1. - depth * pivot)) : 1.;
@@ -457,10 +461,11 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   float sharpness = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
   float coc = blurScale * min(5. + 3. * max(0., dof - 1.), (sharpness + blurred) * dof);
   float share = blurred / max(sharpness + blurred, 1e-4);
+  bool eye = firstPerson && surface.r < .5;
   // Luminance-only unsharp mask inside the focus band. Roll off near hard
   // outlines and while the shutter is smearing the image.
   float acuity = min(1., dof) * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
-  if (qualityLevel < 2. && acuity > .01 && fog < .3 && depth > .000001 && masked(p, within) < .5) {
+  if (!eye && qualityLevel < 2. && acuity > .01 && fog < .3 && depth > .000001 && surface.r < .5) {
     vec2 tap = 1. / size;
     vec3 low = .25 * (look(p + vec2(tap.x, 0.), within) + look(p - vec2(tap.x, 0.), within)
       + look(p + vec2(0., tap.y), within) + look(p - vec2(0., tap.y), within));
@@ -469,14 +474,21 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
     c += vec3(clamp(high, -.055, .055) * gain) * n;
   }
   float aperture = coc * (1. - smoothstep(.5, 4., travel));
+  bool fine = travel <= .35 && aperture <= .4;
+  if (eye) aperture = eyeAperture(aperture, travel, carried, rim, blurScale, depth);
   if (travel > .35 || aperture > .4) {
-    int taps = max(4, (travel > .35 ? 8 : 12) - 2 * int(qualityLevel));
+    int budget = eye ? 6 : (travel > .35 ? 8 : 12);
+    int taps = fine ? 4 : max(4, budget - 2 * int(qualityLevel));
     for (int i = 0; i < taps; i++) {
       float t = (float(i) + .5) / float(taps);
       vec2 sampleAt = p + turn * t;
       if (aperture > .4) {
-        float a = float(i) * 2.399963;
-        sampleAt += vec2(cos(a), sin(a)) * sqrt(t) * aperture * px;
+        if (eye) {
+          sampleAt += lensTap(i, taps == 6) * aperture * px;
+        } else {
+          float a = float(i) * 2.399963;
+          sampleAt += vec2(cos(a), sin(a)) * sqrt(t) * aperture * px;
+        }
       }
       // Continue a trail across the high-resolution inset into the wide picture.
       bool useMiddle = within && all(greaterThanEqual(sampleAt, vec2(.001))) && all(lessThanEqual(sampleAt, vec2(.999)));
@@ -494,7 +506,9 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
     }
   }
   // 🌫️ (Far off the land goes into the air: in play a third of the way, as the focus wants; looking on, where there is no focus, most of the way, so a block two hundred metres off is a pale shape on the horizon and not a black hole in the sky. 2026-11-30, @jeffrey.)
-  return mix(c / n, haze, fog * mix(.85, .3, dof));
+  vec3 room = mix(c / n, haze, fog * mix(.85, .3, dof));
+  if (eye && surface.b < .15 && depth > .0001) return roomAir(room, depth, haze, fog);
+  return room;
 }
 float hash(vec2 p) {
   vec3 v = fract(vec3(p.xyx) * .1031);
@@ -556,15 +570,6 @@ vec3 spill(vec2 p, vec2 px, bool within) {
     if (screen > 0.) { sum += look(p + d, within) * screen; }
   }
   return sum / 8.;
-}
-vec3 graded(vec3 c, vec2 p) {
-  float y = dot(c, vec3(.299, .587, .114));
-  vec3 g = mix(vec3(y), c, .88);
-  g = g * mix(vec3(.96, .99, 1.05), vec3(1.04, 1.0, .95), smoothstep(.15, .85, y));
-  g = .035 + g * .965;
-  float r = length(p * vec2(.9, 1.));
-  g *= 1. - .22 * smoothstep(.55, 1.45, r);
-  return clamp(g, vec3(0.), vec3(1.));
 }
 const int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
 void main() {
@@ -735,6 +740,7 @@ void main() {
   vec2 px0 = farWidth * (within ? 1. / max(fovea, .0001) : 1.);
   vec2 glide = qualityLevel < 2.5 ? vec2((straight.x * slide.z - slide.x) * sx, (slide.y - straight.y * slide.z) * sy) * .5 * wide : vec2(0.);
   vec3 rgb;
+  float worldGrade = 0.;
   if (daylight) {
     vec2 p = within ? sharpBent : farBent;
     vec2 px = 1. / vec2(within ? textureSize(middle,0) : textureSize(picture,0));
@@ -762,12 +768,13 @@ void main() {
     if (chroma > 0. && qualityLevel < 2. && rim > .55) split = vec2(at.x, -at.y) * chroma * unit * smoothstep(.55, 1.45, rim);
     if (radioStrength > .02 && qualityLevel < 3.) split += radioBend * .38;
     if (dot(split, split) > .0625) {
+      float strength = smoothstep(.0625, .36, dot(split, split));
       vec2 p = within ? sharpBent : farBent;
       if (masked(p, within) < .5) {
         vec2 d = split * px0;
         vec3 raw = look(p, within);
-        rgb.r += look(p + d, within).r - raw.r;
-        rgb.b += look(p - d, within).b - raw.b;
+        rgb.r += (look(p + d, within).r - raw.r) * strength;
+        rgb.b += (look(p - d, within).b - raw.b) * strength;
       }
     }
     if (glaze > 0.) {
@@ -782,6 +789,7 @@ void main() {
       } else {
         rgb = rgb * mix(shade, vec3(1.), light);
         rgb = mix(rgb, graded(rgb, at), glaze);
+        worldGrade = glaze;
       }
       // The screens' light falls a little way out over what is round them.
       if (nearScreen && qualityLevel < 3.) rgb += spill(p, px, within) * .3 * glaze;
@@ -806,7 +814,8 @@ void main() {
   // Quantize only mixed edge pixels. The ordered pattern stays on the paper grid.
   ivec2 cell = ivec2(pos) % 4;
   float threshold = (float(bayer[cell.y * 4 + cell.x]) + 0.5) / 16.;
-  float edge = clamp(length(fwidth(rgb)) * 6., 0., 1.);
+  float slope = length(fwidth(rgb));
+  float edge = clamp(slope * 6., 0., 1.);
   rgb *= 1. - .28*squint*smoothstep(.46,1.,abs(at.y));
   if (scan > 0.) {
     float value = dot(rgb, vec3(.2126, .7152, .0722));
@@ -832,7 +841,7 @@ void main() {
     float tick = fract(floor(time * 24.) * .1307) * 512.;
     float speck = hash(floor(pos) + vec2(37., 17.) * tick) + hash(floor(pos) + vec2(11., 53.) * tick + .5) - 1.;
     float value = dot(rgb, vec3(.2126, .7152, .0722));
-    rgb += speck * filmGrain * (.25 + 3. * value * (1. - value));
+    rgb += speck * filmGrain * max(0., 2.6 * value * (1. - value));
   }
   rgb=mix(rgb,floor(rgb*31.+threshold)/31.,edge*dither);
   vec2 maskNdc=ndc+bend*farWidth*vec2(2.,-2.);
@@ -860,6 +869,9 @@ void main() {
   }
   if (crossing.w > 0.) { rgb = seaFlow(rgb, q, crossing.w); }
   if (pulse.x != 0. || pulse.y > 0.) { rgb = pulseGlass(rgb, screen, pulse); }
+  if (worldGrade > 0. && dither == 0.) {
+    rgb += vec3(worldGrade * printNoise(pos, slope));
+  }
   outColor=vec4(rgb,1.);
 }`;
 
@@ -917,7 +929,7 @@ export class LensScene3DGL {
     this.scene.hudGoo = new GooPass();
     this.gooProgram = program(gl, gooVertexGL, gooFragmentGL, ['field[0]', 'world']);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['firstPerson', 'blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'pulse', 'filmMap', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -1219,6 +1231,7 @@ export class LensScene3DGL {
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
     gl.uniform1i(u.darkOutline, l.darkOutline ? 1 : 0);
     gl.uniform1i(u.daylight, l.daylight ? 1 : 0);
+    gl.uniform1i(u.firstPerson, l.firstPerson && !this.outputFrame && !l.daylight && !l.blueprint && !l.readingDisplay && !l.bokeh ? 1 : 0);
     gl.uniform1i(u.blueprint, l.blueprint ? 1 : 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     for (const key of ['poolEye', 'poolBounds']) gl.uniform4fv(u[key], l[key] || [0,0,0,0]);
