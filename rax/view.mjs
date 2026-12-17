@@ -12428,6 +12428,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       }
       if (p.texturedFace || !p.cursor || pointerSource === 'touch') continue;
+      if (p.id === 'pool-panel' && poolSurface === 'visualizer') continue;
       if (p.id === 'oskie-panel' && (!p.contains(p.cursor.x,p.cursor.y) ||
         (!p.cursor.down && p.cursor.x === p.cols/2 && p.cursor.y === p.rows/2))) continue;
       // The mouse: AC's one software cursor (lib/cursor-shape.mjs, the same mark a pad's stick moves on the prompt's paper), laid on the panel's own pixels a hair proud of the face: a soft dab of light, and over it a dot and four arms on their shadow; closed up and yellow while pressed.

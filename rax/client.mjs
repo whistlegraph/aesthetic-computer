@@ -447,11 +447,14 @@ const towerDialPanel = panels.mount({
 });
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC,
+  lastInput: () => inputAt,
   initialVolume: radioVolume('pool'),
   saveVolume: volume => saveRadioVolume('pool', volume),
-  signal() {
+  signal(hz = 10) {
+    const receiver = radioPreview(sfx.radios, null, towerChannel);
     const station = towerChannel?.id === 'ac' ? 'rax-radio' : towerChannel?.id;
-    return { radioWave: sfx.radioWave(radioPreview(sfx.radios, null, towerChannel), performance.now(), 10),
+    return { radioWave: sfx.radioWave(receiver, performance.now(), hz),
+      radioMeter: sfx.ready ? receiver?.meter : null,
       radioNow: station && nowPlaying?.station === station ? nowPlaying : null };
   },
 });
@@ -3004,6 +3007,9 @@ if (query.has('debug'))
     episodeTick: showDeck.elapsed,
     cameraMonitor: studioMonitor.diagnostics(),
     panels: panels.list.filter((p) => !p.hidden).map((p) => p.id),
+    poolSurface: poolPanel.hidden ? null : pool.surface,
+    poolFrame: poolPanel.frame,
+    poolCursor: poolPanel.cursor,
     cursorAim, sight: freeSight(),
     canvas: { w: canvas.width, h: canvas.height, cw: canvas.clientWidth, ch: canvas.clientHeight },
   });

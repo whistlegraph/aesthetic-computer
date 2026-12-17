@@ -2,6 +2,7 @@
 // volume and tab. Only a private feed of Aesel asks can open the Aesel page.
 import { poolSpan, POOL_PANEL } from '../bowl-walk.mjs';
 import { painter } from '../panel.mjs';
+import { radioVisualizer } from '../radio-visualizer.mjs';
 import { askQueue, paint as paintAsks } from './asks.mjs';
 
 // The public Mime boards resolve visibility. Only render pixels from AC.
@@ -137,7 +138,7 @@ function rowAt(y) {
     const i = Math.floor((y-55)/30);
     return {l:l+8, r:151-Math.floor((y-55)*.11), id:'station'+i};
   }
-  if (y >= 151 && y < 177) return {l:l+10,r:r-10,id:'volume'};
+  if (y >= 151 && y < 177) return {l:l+10,r:r-10,id:'volume',viz:144};
   if (y >= 182 && y < 207) return {l:l+10,r:r-10,id:'tabs'};
 }
 function control(x,y,tab,privateFeed) {
@@ -147,15 +148,21 @@ function control(x,y,tab,privateFeed) {
   if (!row || x < row.l || x >= row.r) return;
   if (row.id === 'tabs') return (privateFeed ? ['radio','clock','asks'] : ['radio','clock'])[Math.floor((x-row.l)/(row.r-row.l)*(privateFeed?3:2))];
   if (tab === 'clock') return;
-  if (row.id === 'volume') return x < (row.l+row.r)/2 ? 'down' : 'up';
+  if (row.id === 'volume') {
+    if (x >= row.viz) return 'visualizer';
+    if (x < row.viz-3) return x < (row.l+row.viz)/2 ? 'down' : 'up';
+    return;
+  }
   if ((y-55)%30 < 27) return row.id;
 }
 export function poolPiece(radio) {
   const queue = askQueue();
+  const viz = radioVisualizer(radio);
+  const timeNow = radio.now || (() => performance.now());
   let tab = 'radio', privateFeed = false, pressed, volume = radio.initialVolume ?? 100, asksPage;
   let dirty = true, next = 0;
   return {
-    get surface() { return tab; },
+    get surface() { return viz.active ? 'visualizer' : tab; },
     get volume() { return volume / 100; },
     receive(board, now) {
       queue.receive(board, now);
@@ -167,6 +174,11 @@ export function poolPiece(radio) {
       }
     },
     act({event:e}) {
+      if (viz.interact(e, timeNow())) {
+        dirty = true;
+        pressed = null;
+        return;
+      }
       if (!e.is('touch') && !e.is('lift')) return;
       dirty = true;
       const id = control(e.x,e.y,tab,privateFeed);
@@ -180,11 +192,20 @@ export function poolPiece(radio) {
       } else if (id === 'up' || id === 'down') {
         volume = Math.max(0,Math.min(100,volume+(id === 'up' ? 10 : -10)));
         radio.saveVolume?.(volume);
-      } else tab = id;
+      } else if (id === 'visualizer') viz.toggle(timeNow());
+      else tab = id;
     },
-    paint({wipe,ink,text,screen}) {
-      const now = performance.now();
+    paint(api) {
+      const {wipe,ink,text,screen} = api;
+      const now = timeNow();
       if (!dirty && now < next) return false;
+      const selected = radio.current();
+      const signal = tab === 'radio' ? radio.signal(viz.active ? 20 : 10) : null;
+      if (viz.paint(api, selected?.id, selected && volume ? signal : null, now)) {
+        dirty = false;
+        next = now + 50;
+        return;
+      }
       next = now + 100;
       if (tab === 'asks') {
         asksPage ??= painter(156,155);
@@ -192,7 +213,7 @@ export function poolPiece(radio) {
       }
       dirty = false;
       wipe(coal);
-      const selected = radio.current(), date = new Date(radio.clock());
+      const date = new Date(radio.clock());
       const time = date.toISOString().slice(11,16);
       const label = (str,x,y,size,color) => ink(color).write(str,{x:x-Math.floor(text.width(str,size)/2),y,size});
       const tabs = privateFeed ? ['Radio','Clock','Aesel'] : ['Radio','Clock'];
@@ -210,7 +231,8 @@ export function poolPiece(radio) {
             ink(active ? amber : '#284156').box(row.l+i*dx,y,dx-2,1);
           });
         } else if (tab === 'radio' && row.id === 'volume') {
-          ink('#203e50').box(row.l,y,row.r-row.l,1);
+          ink('#203e50').box(row.l,y,row.viz-row.l-3,1);
+          ink(pressed === 'visualizer' ? amber : viz.enabled ? mint : '#284156').box(row.viz,y,row.r-row.viz,1);
         } else if (tab === 'radio' && (y-55)%30 < 27) {
           const i = Math.floor((y-55)/30);
           const on = radio.stations()[i]?.id === selected?.id;
@@ -232,7 +254,7 @@ export function poolPiece(radio) {
         label('UTC',94,121,2,amber);
         return;
       }
-      const {radioWave,radioNow} = radio.signal();
+      const {radioWave,radioNow} = signal;
       const title = radioNow?.title || (selected ? radio.status() : 'OFF');
       let line = String(title).slice(0,22);
       while (line && text.width(line)>100) line=line.slice(0,-1);
@@ -250,9 +272,12 @@ export function poolPiece(radio) {
         label(station.label,(row.l+row.r)/2+2,y-4*size,size,
           selected?.id === station.id || pressed === row.id ? coal : '#f7f5e7');
       });
-      label('-',46,155,2,mint);
-      label('+',171,155,2,mint);
-      for (let i=0;i<10;i++) ink(i*10<volume ? mint : '#45606e').box(65+i*9,160-i/2,6,8+i/2);
+      label('-',42,155,2,mint);
+      label('+',127,155,2,mint);
+      for (let i=0;i<10;i++) ink(i*10<volume ? mint : '#45606e').box(55+i*6,160-i/2,4,8+i/2);
+      const row = rowAt(164);
+      label(viz.enabled ? 'Viz on' : 'Viz off', (row.viz+row.r)/2, 160, 1,
+        viz.enabled || pressed === 'visualizer' ? coal : '#fff5df');
     },
   };
 }

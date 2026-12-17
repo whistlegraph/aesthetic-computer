@@ -86,6 +86,10 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
+**Pool radio.** Tune any station on the east wall of the bowl. After eight idle seconds the controls fade into a live KidLisp visualizer. Move over the panel or tap once to wake it. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
+
+Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.
+
 **Bell Garden** sits high on the southwest wall of the Origin bowl, about 23 metres from the radio. Enter `rax bell-garden` at the prompt, open [the local panel](http://127.0.0.1:8787/~bell-garden), or aim at the stone and press F. Walk with WASD, the arrows, the left stick, or a held pointer. Ring all eight bells to hear the chord and start another round. In a focused Oskie game both sticks and game buttons go to the game. View or Escape steps away and pauses it.
 
 At the stone, drop a local `.oskie` file or press Ctrl+O (Cmd+O on Mac). The panel starts with [Bell Garden](../system/public/oskie/examples/bell-garden.oskie). Signed-in players share the panel in Origin. View or Escape releases it for the next player. The file stays in the player's sandbox. Other browsers receive sampled pictures and spatial sound cues together, up to ten times per second. They never run the game code.

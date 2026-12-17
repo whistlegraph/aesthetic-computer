@@ -230,7 +230,11 @@ export async function createKidLispScreen(source, { width, height, logical = LOG
         Object.assign(lisp.globalDef, { down: 1, penx: held.x, peny: held.y });
       }
     },
-    sim() { piece?.sim?.(api); },
+    sim(audio) {
+      piece?.sim?.(api);
+      // A host can give just this screen a receiver, after the usual input poll.
+      if (audio) lisp.updateAudioGlobals(audio);
+    },
     // One frame of the program; errors leave the last good frame.
     step(output = pixels) {
       try {

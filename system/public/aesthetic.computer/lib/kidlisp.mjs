@@ -2012,7 +2012,6 @@ class KidLisp {
   updateAudioGlobals(audioData) {
     if (audioData && typeof audioData === 'object') {
       if (typeof audioData.amp === 'number') {
-        if (this.frameCount % 60 === 0 && audioData.amp > 0) console.log("🔊 updateAudioGlobals amp:", audioData.amp);
         this.globalDef.amp = audioData.amp;
       }
       if (typeof audioData.leftAmp === 'number') {
@@ -4325,7 +4324,7 @@ class KidLisp {
               if (this.layer0.width === screen.width && this.layer0.height === screen.height) {
 
                 // 📊 Diagnostic: check layer0 has pixel data before compositing
-                if (this.frameCount % 8 === 0 && this.frameCount <= 64) {
+                if (globalThis.AC_KL_ENV_TRACE === true && this.frameCount % 8 === 0 && this.frameCount <= 64) {
                   let nonZero = 0;
                   const l0 = this.layer0.pixels;
                   const step = Math.max(1, (l0.length / 200) | 0);

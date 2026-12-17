@@ -179,7 +179,7 @@ const assets = new Map([
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'death-reel', 'demo-camera', 'reel-format', 'reel-player',
     'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
-    'kidlisp-wall', 'roz-wallpaper',
+    'kidlisp-wall', 'roz-wallpaper', 'radio-visualizer',
     'screen-lod',
     'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback', 'raxball-board',
     'obby', 'obby-shapes', 'obby-stones', 'obby-speakers', 'stone-glyphs',
