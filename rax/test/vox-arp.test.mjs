@@ -44,24 +44,24 @@ import { runInNewContext } from 'node:vm';
 test('only seated host playback gets the harmony, exactly once across replays', async () => {
   const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
   const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('function voxFrame('));
-  let passes = 0, plays = 0;
+  const mixes = [], volumes = [];
   const playback = runInNewContext(source + '\nvoxPlay', {
     window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
     seat: -1, player: null, snapshot: null, voxTokenize: () => [],
     decodeVoice,
     sfx: { ready: true, audio: { decodeAudioData: () => Promise.resolve({
       numberOfChannels: 1, sampleRate: 48000, getChannelData: () => new Float32Array(1000),
-    }) }, speech: () => { plays++; return { stop() {} }; } },
-    voxArp: () => passes++,
+    }) }, speech: (_, at, {volume}) => { volumes.push(volume); return { stop() {} }; } },
+    voxArp: (_, rate, midi, mix) => mixes.push(mix),
   });
   const line = { handle: 'jeffrey', seat: 0, vox: { audio: 'data:audio/mpeg;base64,AA==', words: [] }, text: 'hello' };
   await playback({ ...line, seat: -1 });
   await playback({ ...line, handle: 'viewer' });
-  assert.equal(passes, 0);
+  assert.deepEqual(mixes, []);
   await playback(line);
   await playback({ ...line });
-  assert.equal(passes, 1);
-  assert.equal(plays, 4);
+  assert.deepEqual(mixes, [.18]);
+  assert.deepEqual(volumes, [1, 1, .56, .56]);
 });
 
 test('only natural completion leaves a brief caption, with no playing voice', async () => {

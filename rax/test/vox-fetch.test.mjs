@@ -33,7 +33,7 @@ test('a room can download the timed audio while the speaker is waiting, without 
     if (new URL(address).origin === base) return originalFetch(address, init);
     if (init?.method !== 'POST') throw Error('unexpected download');
     started++;
-    assert.deepEqual(JSON.parse(init.body), {from:started === 1 ? 'hello' : 'goodbye', provider:'jeffrey', withTimestamps:true});
+    assert.deepEqual(JSON.parse(init.body), {from:started === 1 ? 'hello' : 'goodbye', provider:'jeffrey', withTimestamps:true, speed:.92, style:.08, stability:.75});
     return synthesis;
   });
   async function wait(check) {

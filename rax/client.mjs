@@ -1255,13 +1255,14 @@ async function voxPlay(line, saidAt = null) {
   const my = voxLine = { line, seat: line.seat, words: line.vox.words, tokens: voxTokenize(line.text), wordIndex: -1, voice: null };
   const url = line.vox.audio;
   // Let the speaker hear one voice. Other seats and LIVE keep the harmony.
-  const harmonize = line.seat >= 0 && line.seat !== seat && line.handle?.toLowerCase() === 'jeffrey';
+  const quiet = line.seat >= 0 && line.handle?.toLowerCase() === 'jeffrey';
+  const harmonize = quiet && line.seat !== seat;
   const key = harmonize ? 'arp:' + url : url;
   try {
     if (!sfx.ready) throw new Error('no sound yet');
     if (!voxBuffers.has(key)) {
       voxBuffers.set(key, decodeVoice(sfx.audio, url, line.ahead).then(buffer => {
-        if (harmonize) for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate);
+        if (harmonize) for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate, null, .18);
         return buffer;
       }));
       if (voxBuffers.size > 12) voxBuffers.delete(voxBuffers.keys().next().value);
@@ -1270,7 +1271,7 @@ async function voxPlay(line, saidAt = null) {
     const buffer = await voxBuffers.get(key);
     if (voxLine !== my) return;
     my.duration = buffer.duration;
-    my.voice = sfx.speech(buffer, voxMouth(my.seat));
+    my.voice = sfx.speech(buffer, voxMouth(my.seat), { volume: quiet ? .56 : 1 });
     if (!my.voice) voxLine = null;
     else if (saidAt != null) voiceTiming = {
       waitForWordsMs: Math.round(line.at - saidAt),

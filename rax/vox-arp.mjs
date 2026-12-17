@@ -3,7 +3,7 @@
 // each note borrows nearby pulses from the same word, under the original.
 const periods = [55, 59, 62, 67, 64, 62, 59, 62].map(m => 1 / (440 * 2 ** ((m - 69) / 12)));
 
-export function voxArp(samples, rate, midi) {
+export function voxArp(samples, rate, midi, mix = .58) {
   const period = midi == null ? null : 1 / (440 * 2 ** ((midi - 69) / 12));
   if (!(rate >= 8000 && rate <= 192000) || samples.length < rate * .02) return samples;
   const n = samples.length, band = new Float32Array(n);
@@ -37,7 +37,7 @@ export function voxArp(samples, rate, midi) {
       // Aligning positive crests biases the waveform. Remove that offset
       // and leave headroom for the broadcast mixer's voice gain.
       dc += dcCut * (harmony - dc);
-      const y = .84 * samples[i] + .16 * band[i] + .58 * (harmony - dc);
+      const y = .84 * samples[i] + .16 * band[i] + mix * (harmony - dc);
       samples[i] = Math.abs(y) < .75 ? y : Math.sign(y) * (.75 + .14 * Math.tanh((Math.abs(y) - .75) / .14));
     }
     start = end;

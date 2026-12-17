@@ -16,7 +16,18 @@ export function viewerName(value) {
   return name.trim();
 }
 
-// The relay has no comment IDs. Keep a short window across camera reconnects.
+// Only the authenticated camera supplies these public TikTok account IDs.
+// Never accept a display name, a user-supplied handle or a seat as proof.
+const hosts = new Map([
+  ['6747493538319287301', 'whistlegraph'],
+  ['7493858866959434757', 'rax.ac'],
+]);
+export function hostComment({ user, hostId, commentId }) {
+  return typeof user === 'string' && hosts.get(hostId) === user &&
+    typeof commentId === 'string' && /^\d{12,22}$/.test(commentId);
+}
+
+// Host events use their message ID. Guest rows still use label + text.
 // The signed camera's 700 ms rate limit bounds this to 172 entries.
 export function freshComments() {
   const recent = new Map();

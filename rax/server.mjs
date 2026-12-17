@@ -1,4 +1,4 @@
-import { freshComments, viewerName } from './tiktok-chat.mjs';
+import { freshComments, viewerName, hostComment } from './tiktok-chat.mjs';
 import { emoteOf } from './emotes.mjs';
 import { PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
@@ -1984,6 +1984,35 @@ export function createRaxServer({
     }
     ws.send(JSON.stringify(data));
   };
+  // A relayed line enters here, after all command, mic and agent handling.
+  // Derive the identity and mouth exclusively from the current player.
+  function sayInRoom(room, member, text, source) {
+    const who = room.public(member);
+    const speaks = VOICED.has(String(who.handle || '').toLowerCase());
+    const message = { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) };
+    if (speaks && !voiceRequested(message.text)) message.voiceId = randomUUID();
+    for (const client of room.clients.keys()) send(client, message);
+    if (!speaks) return;
+    const { voiceId } = message, requested = performance.now();
+    let bytes;
+    const ready = voiceLine(message.text, fetch, b => { bytes = b; }).then(voice => {
+      if (voiceId) {
+        const ms = Math.round(performance.now() - requested);
+        voiceService.requests++;
+        if (!voice) voiceService.failures++;
+        voiceService.totalMs += ms;
+        voiceService.maxMs = Math.max(voiceService.maxMs, ms);
+      }
+      if (!voice || room.sessions.get(member.ws) !== member || member.seat !== who.seat || member.handle !== who.handle) return null;
+      const voiced = { type: 'voiced', seat: who.seat, text: message.text, voiceId, ...voice };
+      for (const client of room.clients.keys()) send(client, voiced);
+      return bytes;
+    });
+    if (voiceId) {
+      speech.set(voiceId, ready);
+      setTimeout(() => speech.delete(voiceId), 30000).unref();
+    }
+  }
   // One frame for a whole room: serialize once, then hand the same text to
   // every socket (the relay's lesson — per-socket stringify scales with the room).
   // Players plus as many watchers again.
@@ -2898,16 +2927,21 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       // Only the current signed camera can relay a public TikTok comment.
-      // Never give an external name a Rax handle, a seat or a player's voice.
+      // An external label alone can never identify a speaker.
       if (data?.type === 'tv-chat') {
         if (!cameraVerified || room.tvEye?.ws !== ws || Date.now() - room.tvEye.at > 1200 ||
             typeof data.text !== 'string' || typeof data.user !== 'string' || now - saidAt < 700) return;
         const user = viewerName(data.user);
         const text = data.text.replace(/[\p{C}\s]+/gu,' ').trim().slice(0,140);
-        if (!user || !text || !freshComment(user, text, now)) return;
+        const host = room.tvEye.platforms.includes('tiktok') && hostComment(data);
+        if (!user || !text || !(host ? freshComment('#host', data.commentId, now) : freshComment(user, text, now))) return;
         saidAt = now;
         void chatFilter().then(clean => {
           if (room.tvEye?.ws !== ws || !room.sessions.has(ws)) return;
+          if (host && room.tvEye.platforms.includes('tiktok')) {
+            const speaker = [...room.sessions.values()].find(r => r.seat >= 0 && keepsSeat(r));
+            if (speaker) return sayInRoom(room, speaker, clean(text), 'tiktok-host');
+          }
           const message = { type: 'said', seat: -1, source: 'tiktok', name: 'TikTok @' + clean(user), text: clean(text) };
           for (const client of room.clients.keys()) send(client, message);
         });
@@ -3118,33 +3152,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         };
         if (agentLane.mission(member, text, { source: data.voice === true ? 'voice' : 'chat', room: key, heard })) return;
         if (member.seat < 0) return;
-        void chatFilter().then((clean) => {
-          if (!room.sessions.has(ws)) return;
-          const who = room.public(member);
-          const speaks = VOICED.has(String(who.handle || '').toLowerCase());
-          const message = { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text: clean(text) };
-          if (speaks && !voiceRequested(message.text)) message.voiceId = randomUUID();
-          for (const client of room.clients.keys()) send(client, message);
-          if (!speaks) return;
-          const { voiceId } = message, requested = performance.now();
-          let bytes;
-          const ready = voiceLine(message.text, fetch, b => { bytes = b; }).then(voice => {
-            if (voiceId) {
-              const ms = Math.round(performance.now() - requested);
-              voiceService.requests++;
-              if (!voice) voiceService.failures++;
-              voiceService.totalMs += ms;
-              voiceService.maxMs = Math.max(voiceService.maxMs, ms);
-            }
-            if (!voice || !room.sessions.has(ws) || member.seat !== who.seat || member.handle !== who.handle) return null;
-            const voiced = { type: 'voiced', seat: who.seat, text: message.text, voiceId, ...voice };
-            for (const client of room.clients.keys()) send(client, voiced);
-            return bytes;
-          });
-          if (voiceId) {
-            speech.set(voiceId, ready);
-            setTimeout(() => speech.delete(voiceId), 30000).unref();
-          }
+        void chatFilter().then(clean => {
+          if (room.sessions.get(ws) === member && member.seat >= 0)
+            sayInRoom(room, member, clean(text));
         });
         return;
       }

@@ -8,8 +8,20 @@ import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { originQuery } from '../spectator-state.mjs';
 
-test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 12000}, async () => {
+test('only a signed TV camera gets an eye and relays verified host speech without taking a seat', {timeout: 16000}, async t => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const deliveries = [];
+  const speechFetch = async (_, options) => {
+    const body = JSON.parse(options.body);
+    deliveries.push(body);
+    const characters = [...body.from];
+    return {ok:true, json:async () => ({
+      url:'https://art.aesthetic.computer/tts-cache/test.mp3',
+      alignment:{characters, character_start_times_seconds: characters.map((_, i) => i/10),
+        character_end_times_seconds: characters.map((_, i) => (i+1)/10)},
+    })};
+  };
+  t.mock.method(globalThis, 'fetch', speechFetch);
   const app = createRaxServer({ cameraKeys: [publicKey], guests: true, listHandles: async () => [] });
   const sockets = [];
   try {
@@ -19,12 +31,13 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     const connect = async (suffix = '', query = originQuery) => {
       const ws = new WebSocket('ws://127.0.0.1:' + app.server.address().port + '/play?' + query + suffix);
       sockets.push(ws);
-      const peer = {ws, chat:[], decks:[]};
+      const peer = {ws, chat:[], decks:[], voices:[]};
       ws.on('message', raw => {
         const msg = JSON.parse(raw);
         if (msg.type === 'deck' || msg.type === 'deck-down') peer.decks.push(msg);
         if (msg.type === 'tv-zoom') peer.zooms = msg.list;
         if (msg.type === 'said') peer.chat.push(msg);
+        if (msg.type === 'voiced') peer.voices.push(msg);
         if (msg.type === 'welcome' || msg.type === 'beyond') peer[msg.type] = msg;
       });
       await wait(() => peer.welcome);
@@ -104,6 +117,50 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     await wait(() => tv.zooms?.length);
     send(tv, pose);
     await wait(() => tv.zooms?.length === 0); // no more inputs
+    const room = app.rooms.get('origin');
+    const actor = [...room.sessions.values()].find(r => r.seat === seat);
+    const other = await connect('', originQuery.replace('&watch=1', ''));
+    const relay = (peer, user, hostId, commentId, text) => {
+      send(tv, pose);
+      peer.ws.send(JSON.stringify({type:'tv-chat', user, hostId, commentId, text, seat:99, handle:'fake'}));
+    };
+    const first = ['whistlegraph','6747493538319287301','1234567891234567890','hello room'];
+    const second = ['rax.ac','7493858866959434757','1234567891234567891','/wave'];
+    relay(tv, ...first);
+    await wait(() => other.chat.length === 1);
+    assert.equal(other.chat[0].seat, -1); // no signed-in host
+    Object.assign(actor, { signedIn:true, accountId:'test', handle:'jeffrey', colors:['blue'] });
+    await delay(720);
+    relay(fake, ...second);
+    relay(tv, 'rax.ac', '999', '1234567891234567892', 'copied name');
+    await wait(() => other.chat.length === 2);
+    assert.equal(other.chat[1].seat, -1);
+    assert.deepEqual(deliveries, []);
+    await delay(720);
+    first[2] = '1234567891234567893';
+    relay(tv, ...first);
+    await wait(() => other.voices.length === 1);
+    await delay(720);
+    relay(tv, ...first); // duplicate id cannot speak twice
+    relay(tv, ...second); // literal text, never an emote command
+    await wait(() => [other, player, tv].every(p => p.voices.length === 2));
+    for (const peer of [other, player, tv]) {
+      const said = peer.chat.filter(m => m.source === 'tiktok-host');
+      assert.equal(said.length, 2);
+      for (const [i, line] of said.entries()) {
+        assert.equal(line.handle, 'jeffrey');
+        assert.equal(line.seat, seat);
+        assert.deepEqual(line.colors, ['blue']);
+        assert.equal(peer.voices[i].seat, seat);
+        assert.equal(peer.voices[i].voiceId, line.voiceId);
+        assert.ok(peer.voices[i].words.length);
+      }
+    }
+    player.ws.send(JSON.stringify({type:'say',text:'quiet here'}));
+    await wait(() => other.voices.length === 3);
+    assert.deepEqual(deliveries.map(d => d.from), ['hello room','/wave','quiet here']);
+    assert.ok(deliveries.every(d => d.provider === 'jeffrey' && d.speed === .92 &&
+      d.style === .08 && d.stability === .75 && d.withTimestamps));
     tv.ws.close();
     await wait(() => !viewer.beyond.tvEye);
   } finally {

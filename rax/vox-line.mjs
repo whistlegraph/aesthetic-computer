@@ -8,8 +8,9 @@ import { voxWords } from '../system/public/aesthetic.computer/lib/vox.mjs';
 export const VOICED = new Set(['jeffrey']);
 const SAY = process.env.RAX_SAY_URL || 'https://aesthetic.computer/api/say';
 const KEPT = 64;
-const said = new Map(); // text → Promise<{ audio, words, duration } | null>
-export const voiceRequested = text => said.has(text);
+const said = new Map(); // delivery + text → Promise<{ audio, words, duration } | null>
+const chatDelivery = { speed: 0.92, style: 0.08, stability: 0.75 };
+export const voiceRequested = text => said.has('chat:' + text);
 
 // What /api/say sent back, as the room tells it: null when it cannot be played.
 export function voiceFrom(reply) {
@@ -33,12 +34,13 @@ export function voiceFrom(reply) {
   return { audio, words, duration: words.at(-1).e };
 }
 
-export function voiceLine(text, ask = fetch, receive = null) {
-  if (said.has(text)) return said.get(text);
+export function voiceLine(text, ask = fetch, receive = null, chat = true) {
+  const key = (chat ? 'chat:' : 'release:') + text;
+  if (said.has(key)) return said.get(key);
   const line = (async () => {
     const res = await ask(SAY, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: text, provider: 'jeffrey', withTimestamps: true }),
+      body: JSON.stringify({ from: text, provider: 'jeffrey', withTimestamps: true, ...(chat && chatDelivery) }),
       signal: AbortSignal.timeout(25000),
     });
     if (!res.ok) throw new Error(`say ${res.status}`);
@@ -49,8 +51,8 @@ export function voiceLine(text, ask = fetch, receive = null) {
     if (typeof reply.audio === 'string' && reply.audio.length <= 512 * 1024)
       receive?.(Buffer.from(reply.audio, 'base64'));
     return voice;
-  })().catch((error) => { console.warn('🗣️ voice:', error?.message || error); said.delete(text); return null; });
-  said.set(text, line);
+  })().catch((error) => { console.warn('🗣️ voice:', error?.message || error); said.delete(key); return null; });
+  said.set(key, line);
   if (said.size > KEPT) said.delete(said.keys().next().value);
   return line;
 }
@@ -63,7 +65,7 @@ export function releaseRecording(ask = fetch) {
     if (text !== last) {
       last = text;
       let mp3;
-      pending = voiceLine(text, ask, bytes => { mp3 = bytes.toString('base64'); })
+      pending = voiceLine(text, ask, bytes => { mp3 = bytes.toString('base64'); }, false)
         .then(voice => voice && { text, audio: voice.audio, mp3, starts: voice.words.map(word => word.s) });
     }
     return pending;

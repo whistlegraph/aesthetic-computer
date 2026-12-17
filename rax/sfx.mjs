@@ -1364,13 +1364,13 @@ export class Sfx {
   // A mouth within half a metre of the ear (your own, through your own eyes) is heard in the head, with no side to it.
   // An update belongs to the screen. Keep it centered through camera jumps
   // and out of the room recording, with the same limiter and master volume.
-  speech(buffer, at = null, { spatial = true } = {}) {
+  speech(buffer, at = null, { spatial = true, volume = 1 } = {}) {
     if (!this.ready || !buffer) return null;
     const a = this.audio, src = a.createBufferSource(), gain = a.createGain(), pan = spatial && a.createPanner ? a.createPanner() : null;
     let over = false;
     const began = a.currentTime + 0.03;
     src.buffer = buffer;
-    gain.gain.value = 0.9 * MASTER;
+    gain.gain.value = 0.9 * MASTER * volume;
     if (pan) Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 3, maxDistance: 80, rolloffFactor: 1.2 });
     const place = (p) => {
       if (!pan) return;
