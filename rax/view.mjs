@@ -27,7 +27,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { bowlLights } from './bowl-light.mjs';
 import { raxballFrame, burstMesh, raxballRival, matchPointers } from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
-import { OBBY_BUTTON } from './obby.mjs';
+import { OBBY_BUTTON, OBBY_IDLE_SECONDS, obbyResetSeconds } from './obby.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
@@ -2626,7 +2626,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
   let statusPane = null;
   let lastDrillResult = null, drillResultAt = -Infinity;
-  let schemeKey = null, schemeAt = -Infinity, schemeInk = null;
+  let schemeKey = null, schemeAt = -Infinity, schemeInk = null, obbyClock = null;
 
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   let panelTop = null;
@@ -10275,7 +10275,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const nextScheme = objective && (objective.name + ':' + (objective.name==='RAX BALL' ? soccer.startedAt : objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));
     if (nextScheme !== schemeKey) { schemeKey=nextScheme; schemeAt=now; schemeInk=null; }
-    if (objective && !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial) {
+    const showScheme = !bare && !xr && !replaying && !prompt?.open && !chat?.open && !wristOpen && !radial;
+    if (objective && showScheme) {
       const u=hud.unit, court=objective.name==='RAX BALL', gap=court ? 6 : 0;
       const x=promptX+gap*u;
       let y=promptY+((cornerRows+buildLines.length)*10+3+gap)*u;
@@ -10308,6 +10309,35 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const {card,mesh}=schemeInk;
       hudOverlay('scheme',mesh,W,H,!card.frame,card.frame ? undefined : {spacing:0});
       cornerRows+=Math.ceil((card.height+(3+gap)*u)/(10*u));
+    }
+    // A shared idle clock stays visible after stepping away from the button.
+    // Reserve it after the standings so the two games can run together.
+    const remaining = showScheme && !offline ? obbyResetSeconds(obby,worldTime*HZ) : null;
+    if (remaining!=null) {
+      const u=hud.unit, w=78*u, h=16*u;
+      const at=hudPack.reserve('obby-reset','tr',w,h);
+      if (at) {
+        const left=at.x-W/2, top=H/2-at.y;
+        if (obbyClock?.remaining!==remaining || obbyClock.left!==left || obbyClock.top!==top || obbyClock.u!==u) {
+          const color=remaining>10 ? 0x58ffda : remaining>5 ? 0xffd561 : 0xff74b6;
+          const mesh=model(({rect:raw,small})=>{
+            const rect=flip(raw);
+            rect(left,top-h,.000004,w,h,0x0e142e);
+            drawSymbol(rect,'butterfly',left+3*u,top-2*u,u,color,false);
+            const label=remaining ? 'OBBY RESET' : 'OBBY RESETTING';
+            small(label,left+(15+smallWidth(label)/2)*u,top-3*u,0,u,remaining ? 0xe0ebff : color);
+            if (remaining) {
+              const time=remaining+'s';
+              rect(left+57*u,top-13*u,.000003,21*u,13*u,color);
+              small(time,left+(67+smallWidth(time)%2/2)*u,top-3*u,0,u,0x090e22);
+              rect(left,top-h,.000003,w,2*u,0x303e5c);
+              rect(left,top-h,.000002,Math.round(w/u*remaining/OBBY_IDLE_SECONDS)*u,2*u,color);
+            }
+          });
+          obbyClock={remaining,left,top,u,mesh};
+        }
+        projector.overlay(obbyClock.mesh,W,H);
+      }
     }
     if (gauge && Number.isFinite(gauge.rpm) && !bare) {
       const { unit } = hud;

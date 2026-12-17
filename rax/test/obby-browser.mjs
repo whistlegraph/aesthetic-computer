@@ -73,6 +73,9 @@ try {
   await shot('bank',{...approach(6.3),y:2.1,yaw:yaw+12,pitch:-4});
   const actor = await join(false);
   await actor.waitForFunction(()=>raxDebug().seat >= 0 && raxDebug().player?.x != null);
+  await actor.evaluate(()=>document.querySelector('#game').setAttribute('data-inspect-hud',''));
+  const timerVisible=shown=>document.querySelector('#game').raxStats.hudRegions
+    ?.some(r=>r.id==='obby-reset')===shown;
   const seat = await actor.evaluate(()=>raxDebug().seat);
   if (process.env.OBBY_INPUT === 'pad') await actor.evaluate(()=>{
     const pad = {id:'Xbox Controller', connected:true, index:0, mapping:'standard',
@@ -115,6 +118,8 @@ try {
   await actor.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='scheme'));
   assert.equal(await actor.evaluate(hasHint),false);
   await actor.evaluate(()=>window.raxStatsPanel(false));
+  await actor.waitForFunction(timerVisible,true);
+  await shot('countdown');
   await shot('rising',{...approach(4),y:2.75,yaw:yaw-19,pitch:0});
   await viewer.waitForFunction(t=>raxDebug().tick>=t && cues.includes('rise'),start+5*HZ,{timeout:16000});
   await shot('spiral',{x:0,y:28,z:-32,yaw:0,pitch:-16});
@@ -128,6 +133,7 @@ try {
       await page.waitForFunction(([seat,n])=>raxDebug().obby?.steps.some(([s,k])=>s===seat && k===n),
         [seat,i+1],{timeout:6000});
     await actor.waitForFunction(cue=>cues.includes(cue),i?'summit':'land');
+    await actor.waitForFunction(timerVisible,false);
     await actor.waitForFunction(([n,hz])=>{
       const v = window.padVoices?.get('pad:'+n);
       return v?.gain.gain.value>.01 && Math.abs(v.osc.frequency.value-hz)<.5;
@@ -166,6 +172,18 @@ try {
   assert.ok(match.events.some(e=>e.type==='hit' && e.seat===seat && e.item==='spike'));
   assert.ok(match.events.some(e=>e.type==='gib' && e.seat===seat && e.item==='spike' && e.kind==='blast'));
   assert.equal(match.obby.startedAt,start);
+  await actor.waitForFunction(timerVisible,true);
+  const until=match.obby.until;
+  for (const page of [actor,viewer])
+    await page.waitForFunction(t=>raxDebug().obby?.until===t,until);
+  // Skip the quiet middle of the wait, keeping the final ticks and the fold.
+  if (!capture) match.obby.until-=26*HZ;
+  await actor.waitForFunction(ticks=>raxDebug().obby && raxDebug().obby.until-raxDebug().tick<ticks,8*HZ,{timeout:48000});
+  await shot('warning');
+  for (const page of [actor,viewer])
+    await page.waitForFunction(()=>!raxDebug().obby,null,{timeout:20000});
+  await actor.waitForFunction(timerVisible,false);
+  await shot('reset');
   assert.deepEqual(errors,[]);
   console.log('OBBY switch, shared ascent, sustained chord, summit and spike death passed in Chrome with',process.env.OBBY_INPUT || 'F');
 } finally {

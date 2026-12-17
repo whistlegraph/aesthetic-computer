@@ -9,7 +9,7 @@ delete process.env.NODE_TEST_CONTEXT;
 const { STAGE, STAGE_HALF, CFG, HZ, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
 const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, settledStones,
-  obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz } = await import('../obby.mjs');
+  obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
 const { Sfx, obbyTones } = await import('../sfx.mjs');
@@ -482,7 +482,61 @@ test('climbers keep their own step in air, extend the course and leave it to res
   assert.equal(match.pressObby(seat),true);
 });
 
-test('the wall action switches between raise and serve, the obby has no countdown', () => {
+test('a shared 30 second idle clock restarts on the last foot off, then folds from the top',()=>{
+  const {match,seat,visitor}=origin();
+  const other=match.join(), partner=match.seats[other];
+  assert.equal(obbyResetSeconds(null,match.tick),null);
+  assert.ok(match.pressObby(seat));
+  const run=match.obby, opened=run.startedAt;
+  const wire=()=>run.snapshot(match.seats);
+  const step=t=>{match.tick=t;run.step(match);return obbyResetSeconds(wire(),t);};
+  const stand=(s,i,t)=> {
+    const {x,y,z}=stoneAt(STONES[i],run,t);
+    Object.assign(s.player,{x,y:y+CFG.eyeHeight,z,onGround:true,skyEntry:false,obbyRide:undefined});
+  };
+  const off=s=>Object.assign(s.player,{x:0,y:CFG.eyeHeight,z:0,onGround:true,obbyRide:undefined});
+  assert.equal(step(opened),30);
+  assert.equal(step(opened+25*HZ),5);
+  const near=opened+30*HZ-1;
+  assert.equal(step(near),1);
+  assert.equal(settledStones(wire(),near),STONES.length);
+  stand(visitor,0,near);
+  assert.equal(step(near),null);
+  // A jump keeps the climber's progress but never holds a note or flashes the timer.
+  visitor.player.onGround=false;
+  assert.equal(step(near+1),null);
+  assert.equal(heldPads(wire()).size,0);
+  stand(visitor,1,near+32);
+  stand(partner,2,near+32);
+  assert.equal(step(near+32),null);
+  off(visitor);
+  for(let i=33;i<=40*HZ;i++) {
+    stand(partner,2,near+i);
+    assert.equal(step(near+i),null);
+    assert.equal(settledStones(wire(),match.tick),STONES.length);
+  }
+  const last=match.tick;
+  match.leave(other);
+  assert.equal(step(last+1),30);
+  const late=JSON.parse(JSON.stringify(wire()));
+  for(let i=1;i<=30;i++) {
+    const t=last+i*HZ;
+    assert.equal(step(t),30-i);
+    assert.equal(obbyResetSeconds(late,t),30-i);
+    assert.equal(settledStones(late,t),STONES.length);
+  }
+  assert.equal(settledStones(wire(),match.tick+1),STONES.length-1);
+  assert.equal(obbyResetSeconds(wire(),run.until-1),0);
+  match.tick=run.until-1;
+  match.step();
+  assert.equal(match.obby,null);
+  assert.ok(!match.walls.some(w=>w.obby));
+  Object.assign(visitor.player,{...start,skyEntry:false});
+  assert.ok(match.pressObby(seat));
+  assert.equal(obbyResetSeconds(match.snapshot().obby,match.tick),30);
+});
+
+test('the wall action switches between raise and serve, the obby needs no launch countdown', () => {
   assert.match(obbyHint('keys'),/\{F\}/);
   assert.match(obbyHint('touch'),/Tap/);
   assert.match(obbyHint('pad'),/RT/);

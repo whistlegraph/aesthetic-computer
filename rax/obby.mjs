@@ -63,9 +63,22 @@ function stoneBox(stone,run,tick) {
 }
 
 const press = 9, stagger = 11, travel = 24, retreat = 6;
-const idle = 75*HZ;
+export const OBBY_IDLE_SECONDS = 30;
+// 'until' is the end of the animation. Give climbers the full idle
+// interval before the first stone moves or loses its collision surface.
+const fold = press+travel+(STONES.length-1)*retreat;
+const lifetime = OBBY_IDLE_SECONDS*HZ+fold;
 const clamp = t => Math.max(0,Math.min(1,t));
 const ease = t => t*t*(3-2*t);
+
+// The room's deadline also drives a spectator's or late arrival's clock.
+// Keep it quiet during a normal jump between stones. Zero means folding.
+export function obbyResetSeconds(run,tick) {
+  if (!run || tick>=run.until || run.steps.some(([, ,at])=>at!=null)) return null;
+  const left = run.until-fold-tick;
+  if (run.steps.length && left>(OBBY_IDLE_SECONDS-1)*HZ) return null;
+  return Math.min(OBBY_IDLE_SECONDS, Math.max(0, Math.ceil(left/HZ)));
+}
 
 export function buttonDepth(run, tick) {
   if (!run) return 0;
@@ -138,7 +151,7 @@ export function spikeHit(before,p,run,tick,visit) {
 export class Obby {
   constructor(tick) {
     this.startedAt = tick;
-    this.until = tick+idle;
+    this.until = tick+lifetime;
     this.steps = new WeakMap();
   }
   step({seats,tick}) {
@@ -157,7 +170,7 @@ export class Obby {
       if (riding && riding<=count) s.player = p = carryPad(p,stoneBox(STONES[riding-1],this,tick));
       const n = foothold(p,count,this,tick);
       if (!n) { this.steps.delete(s); continue; }
-      if (this.until-tick < 30*HZ) this.until = tick+idle;
+      this.until = tick+lifetime;
       if (prior?.n === n && !prior.air) continue;
       if (n === STONES.length) this.summitAt = tick;
       this.steps.set(s,{n,landed:tick});

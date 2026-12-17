@@ -146,6 +146,8 @@ Release movement to brake on the moss. Each stone lights up underneath and holds
 Stand on different stones together to play chords. The flower pads give way to smaller,
 faster shards. A lower pad can catch you. Fall onto the red spikes on the pool bottom
 and you gib. People walking below can watch the lights safely.
+When the last player steps off, everyone gets the same 30-second countdown.
+Land on a stone to cancel the reset. At zero the spiral folds away from the top down.
 
 The carvings come from two Whistlegraphs. [Butterfly Cosplayer](https://whistlegraph.org/imab)
 opens the climb. [Lately When I Fly](https://whistlegraph.org/l8ly) marks the Rax Ball hatch and ball.

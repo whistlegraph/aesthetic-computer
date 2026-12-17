@@ -175,7 +175,8 @@ Watch the wall draw the butterfly or jump right in. Each step draws one gesture 
 Jump along the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
 of the faster stones near the top. Catch a lower stone or risk falling onto the spikes on the pool floor.
 Each of the 25 stones shines down and holds a note underfoot. Your count shows the last stone you landed on.
-The spiral stays up while anyone is climbing, then sinks back into the bowl.
+When everyone steps off, the OBBY RESET bar counts down 30 seconds. Land on any step to cancel it.
+At zero, the spiral folds down from the summit and the spikes sink into the pool.
 
 Walk onto a skateboard or a pair of roller skates to ride.
 Waves scatter pickups around the rim. Look for the pink and mint
