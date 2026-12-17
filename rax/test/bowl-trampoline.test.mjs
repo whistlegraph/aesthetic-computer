@@ -7,8 +7,8 @@ delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
 const { ObjectStore } = await import('../object-store.mjs');
 const { BARE_STAGE, STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, direction, move, spawn, spawnPoint, skyEntry, roofBoxes } = await import('../world.mjs');
-const { Trampoline, BOWL_MAT, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
-const { WASH_AT, DRAIN_AT, WASH_END, SEA_PERIOD } = await import('../bowl-ship.mjs');
+const { Trampoline, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
+const { WASH_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DRAIN_RADIUS, arrival, matOpening, bowlSurface } = await import('../bowl-ship.mjs');
 const dry = WASH_END-WASH_AT;
 const { BOWL_COURT } = await import('../skate-bowl.mjs');
 const { reconcile } = await import('../net.mjs');
@@ -42,7 +42,7 @@ function walker(p, bed = new Trampoline([], mat)) {
   return w;
 }
 
-test('the optional round mat fits inside the court when enabled', () => {
+test('the round mat fits inside the court', () => {
   assert.deepEqual([mat.x, mat.z, mat.height], [0, 0, 0]);
   assert.ok(2 * mat.half >= 3 && 2 * mat.half <= 4 && mat.half + mat.ring < BOWL_COURT / 2);
   assert.ok(mat.dip < mat.pit && mat.pit < 0.46, 'the pit does not come out under the disc');
@@ -166,28 +166,35 @@ test('a skateboard crosses the middle as if the mat were plain court', () => {
   }
 });
 
-test('the practice court stays solid at the drain even after resuming an old mat snapshot', () => {
-  assert.ok(BARE_STAGE && !BOWL_MAT);
-  assert.equal(trampolineGeometry('practice', BARE_STAGE), null);
+test('the practice court resumes with the centre mat on the shared wave clock', () => {
+  assert.ok(BARE_STAGE);
+  assert.equal(trampolineGeometry('practice', BARE_STAGE), mat);
+  assert.equal(trampolineGeometry('flying-heads', BARE_STAGE),null);
   const m = new Match();
-  m.now = () => Date.UTC(2026,11,13);
+  const epoch = Date.UTC(2026,11,13) + (DRAIN_AT+2)*1000;
+  m.now = () => epoch + m.tick*1000/HZ;
   m.half = H;
   m.setStageScheme('practice');
   m.setWalls(roof);
-  m.resume({trampoline: new Trampoline([], mat).snapshot()});
-  assert.equal(m.trampoline, null);
+  m.resume({trampoline:new Trampoline([],mat).snapshot()});
+  assert.equal(m.trampoline.geometry,mat);
   const seat = m.join();
-  Object.assign(m.seats[seat].player, body(0, 0));
+  const initial = body(0,0);
+  Object.assign(m.seats[seat].player,initial);
   m.phase = 'playing';
-  for (let seq = 1; seq <= HZ; seq++) {
-    m.input(seat, [{seq, yaw:0, pitch:0, fwd:0, right:0, buttons:0}]);
+  const commands = [];
+  for (let seq=1;seq<=HZ;seq++) {
+    const cmd={seq,yaw:0,pitch:0,fwd:0,right:0,buttons:0};
+    commands.push(cmd);
+    m.input(seat,[cmd]);
     m.step();
-    const p = m.seats[seat].player;
-    assert.ok(p.onGround && !p.trampoline && !p.trampolineBeat);
-    assert.equal(feet(p), 0);
   }
-  assert.equal(m.snapshot().trampoline, undefined);
-  assert.equal(m.flight()?.trampoline, undefined);
+  const actual = m.seats[seat].player;
+  assert.ok(actual.onGround && actual.trampoline && !actual.swimming);
+  assert.ok(feet(actual)<0 && m.snapshot().trampoline.length);
+  const predicted=reconcile(initial,commands,0,[],0,roof,false,null,H,null,new Trampoline([],mat),[],epoch).player;
+  assert.ok(Math.abs(predicted.y-actual.y)<.001);
+  assert.ok(predicted.trampoline);
 });
 
 test('the court is open where the mat is: no stone inside the pad, none lost outside it', () => {
@@ -281,7 +288,7 @@ test('chalk arrives with the water, floats, draws, and stays out of Flying Heads
   assert.equal(stick.holder,seat);
   advance(0,10);
   for (let i=10*HZ+1;i<=dry*HZ;i++) advance(0,i/HZ);
-  assert.ok(Math.hypot(second.x,second.z)<.55 && second.y<.05);
+  assert.ok(Math.abs(Math.hypot(second.x,second.z)-DRAIN_RADIUS-.08)<.1 && second.y<.05);
   m.addChalk(seat,{x:3,y:0,z:0},stick);
   assert.equal(m.chalk[seat].at(-1).at(-1).color,stick.chalkColor);
   const left = stick.chalkLeft;
@@ -418,7 +425,7 @@ test('wave cans glide between batches of four snapshots and pickups stay immedia
   assert.deepEqual(sampleWaveItems(history,tick-1),[]);
 });
 
-test('the centre mat releases swimmers and springs again after the pool drains', () => {
+test('the mat closes under the next crest, then springs while the outer pool is still deep', () => {
   const bed = new Trampoline([],mat);
   let p = body(0,0), tick = 0;
   function step(seconds, buttons=0) {
@@ -426,22 +433,30 @@ test('the centre mat releases swimmers and springs again after the pool drains',
     p = move(p,cmd,[],tick/HZ,roof,false,null,H,undefined,bed,Date.UTC(2026,11,13)/1000+seconds);
     bed.step([p],1/HZ);
   }
-  for (let i=0;i<HZ;i++) step(9+i/HZ);
+  for (let i=0;i<HZ;i++) step(4+i/HZ);
   assert.ok(p.trampoline);
-  for (let i=0;i<13*HZ;i++) step(10+i/HZ);
+  for (let i=5*HZ;i<23*HZ;i++) {
+    step(i/HZ);
+    if (i/HZ >= arrival(0)) assert.ok(!p.trampoline && !p.trampolineBeat);
+  }
   for (let i=0;i<HZ;i++) {
     step(23+i/HZ);
     assert.ok(!p.trampoline && !p.trampolineBeat);
   }
   assert.ok(p.swimming);
-  for (let i=0;i<(SEA_PERIOD-24)*HZ;i++) step(24+i/HZ);
+  for (let i=24*HZ;i<(DRAIN_AT+3)*HZ;i++) step(i/HZ);
+  assert.equal(matOpening(DRAIN_AT),0);
+  assert.equal(matOpening(DRAIN_AT+1.25),1);
+  assert.equal(bowlSurface(DRAIN_AT+3,mat.half,0),-Infinity);
+  assert.ok(bowlSurface(DRAIN_AT+3,5,0)>2);
   assert.ok(!p.swimming && p.trampoline);
   let peak = 0;
   for (let i=0;i<2*HZ;i++) {
-    step(SEA_PERIOD+i/HZ, i<20 ? 1 : 0);
+    step(DRAIN_AT+3+i/HZ, i<20 ? 1 : 0);
     peak = Math.max(peak,feet(p));
   }
   assert.ok(peak>2.5);
+  for (const age of [WASH_END,SEA_PERIOD-.01,0,arrival(0)-1]) assert.equal(matOpening(age),1);
 });
 
 test('the drain gathers floating gear around the grate and leaves it on the dry court', async () => {
@@ -457,7 +472,7 @@ test('the drain gathers floating gear around the grate and leaves it on the dry 
   drain(0,DRAIN_AT,DRAIN_AT+5);
   assert.ok(board.y>CFG.eyeHeight+1 && board.yaw!==start.yaw && radius(board)<radius(start));
   drain(0,DRAIN_AT+5,WASH_END);
-  assert.ok(radius(board)>=1 && radius(board)<1.2 && board.y===CFG.eyeHeight);
+  assert.ok(Math.abs(radius(board)-DRAIN_RADIUS-.65)<.1 && board.y===CFG.eyeHeight);
   assert.equal(m.snapshot().bikes[0][0],board.id);
 
   advance(1,.1);
@@ -472,7 +487,7 @@ test('the drain gathers floating gear around the grate and leaves it on the dry 
   assert.ok(loose.every(o=>!o.spin), 'settling cans do not start spinning');
   drain(1,DRAIN_AT+4,WASH_END);
   drain(1,WASH_END,SEA_PERIOD+4); // The next burning front reaches the rim after 4.7 s.
-  assert.ok(loose.every(o=>radius(o)>.4 && radius(o)<.55 && o.y>=0 && o.y<.05));
+  assert.ok(loose.every(o=>Math.abs(radius(o)-DRAIN_RADIUS-.08)<.1 && o.y>=0 && o.y<.05));
   assert.equal(can.holder,seat);
   const ids = [can,...loose].map(o=>o.id);
   assert.deepEqual(cargo(store.objects(STAGE)).map(o=>o.id),ids);
@@ -559,7 +574,7 @@ test('the current collects a loose player deck without losing it or its seat', a
   for (let i=9*HZ;i<=dry*HZ;i++) advance(0,i/HZ);
   assert.equal(m.bikes.length,1);
   assert.equal(m.bikes[0].bowlSeat,seat);
-  assert.ok(Math.hypot(deck.x,deck.z)<1.3 && deck.y===CFG.eyeHeight);
+  assert.ok(Math.abs(Math.hypot(deck.x,deck.z)-DRAIN_RADIUS-.65)<.1 && deck.y===CFG.eyeHeight);
 });
 
 test('the empty walkway ignores old button presses and shared waves still run', async () => {

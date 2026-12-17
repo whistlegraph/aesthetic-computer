@@ -12,7 +12,7 @@ import { cameraLenses, sprayEye } from './flyover.mjs';
 import { wetSpray } from './bowl-paint.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
+import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -543,7 +543,7 @@ export class Match {
   }
 
   // Resolve pickups and mounts first. Float the rest, then slow the spiral
-  // at the grate so the decks settle just outside the paint and chalk.
+  // at the grate so loose gear leaves the jumping surface clear.
   drainDrops(age) {
     const level = bowlLevel(age);
     if (!level) { this.skim = null; return; }
@@ -563,7 +563,7 @@ export class Match {
       const current = drainCurrent(age,item.x,item.z);
       if (current) {
         const r = Math.hypot(item.x,item.z);
-        const dt = DT * clamp((r - (board ? 1.1 : .45))*3,0,1);
+        const dt = DT * clamp((r - DRAIN_RADIUS - (board ? .65 : .08))*3,0,1);
         // Decks parked on the bank have farther to travel than wave cargo.
         const pull = r > 4 ? (1-4/r)*flow*.12 : 0;
         item.x += (current.x - pull*item.x)*dt;
@@ -572,7 +572,7 @@ export class Match {
       }
       const bed = bowlHeight(item.x,item.z,this.half);
       const water = board ? boardWaterline(age,item.x,item.z) :
-        drainSurface(level,flow,Math.hypot(item.x,item.z)) - floatDepth(item);
+        bowlSurface(age,item.x,item.z) - floatDepth(item);
       item.vy = 0;
       item.y = base + Math.max(bed,water);
     };

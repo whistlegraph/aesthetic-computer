@@ -62,7 +62,8 @@ test('side nozzle sprays at full depth and the clock clears after zero', () => {
   assert.deepEqual(mesh(paintJet,DYE_AT+.1),jet);
   assert.ok(mesh(paintJet,DYE_AT+5.1).length,'the last grains rebound');
   assert.equal(mesh(paintJet,FULL_AT+5.61).length,0);
-  assert.equal(mesh(paintPoolClock,FULL_AT-.1).length,0);
+  assert.equal(mesh(paintPoolClock,4).length,0);
+  assert.ok(mesh(paintPoolClock,FULL_AT-.1).length);
   assert.ok(mesh(paintPoolClock,DRAIN_AT).length);
   assert.equal(mesh(paintPoolClock,DRAIN_AT+1.1).length,0);
 });

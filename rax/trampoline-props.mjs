@@ -236,7 +236,15 @@ export function bowlTrampolineMat(state = []) {
       }
       const rim = [at(i,g.half,0), at(j,g.half,0)], edge = [at(i,pad,0), at(j,pad,0)];
       quad(nodes[rings][i],rim[0],rim[1],nodes[rings][j], i%2 ? 0x0b0e11 : 0x59676d);
-      quad(rim[0],edge[0],edge[1],rim[1], i%5 ? 0xc9744c : 0xffbd77);
+      // Recessed drain slots sit outside the springs. The rails stay
+      // level with the approach so a skateboard rolls over the rim.
+      const inner = g.half+.018, outer = pad-.022;
+      quad(rim[0],edge[0],edge[1],rim[1],0x081620);
+      for (const [r,s,ink] of [[g.half,inner,0x86a1a7],[outer,pad,0xb4c7bd]])
+        quad(at(i,r,.003),at(i,s,.003),at(j,s,.003),at(j,r,.003),ink);
+      for (const k of [i,i+.5])
+        quad(at(k,inner,.004),at(k+.1,outer,.004),at(k+.23,outer,.004),at(k+.13,inner,.004),
+          i%5 ? 0x7d959c : 0xffbb66);
     }
     const on = (a, r) => { const x = g.x + r*Math.sin(a), z = g.z + r*Math.cos(a); return [x, trampolineHeight(state,x,z,g) + MAT_LIFT, z]; };
     for (const [a0, a1, r0, r1, ink] of MAT_LETTERS) quad(on(a0,r0), on(a0,r1), on(a1,r1), on(a1,r0), ink); // 🔤

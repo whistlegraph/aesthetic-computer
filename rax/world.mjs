@@ -5,7 +5,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, drainCurrent, boardWaterline } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, openWater, deckWaterLevel, bowlSurface, matOpening, drainCurrent, boardWaterline } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -701,12 +701,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const WALLS = wallsOf(half);
   const slab = fixed.find((b) => b.slab) || null;
   const sea = slab?.ship && Number.isFinite(seaSeconds) ? voyage(seaSeconds) : null;
-  // A swimmer over the drain must not load the cloth or carry a pending bounce.
-  if (sea && trampoline?.geometry === BOWL_TRAMPOLINE) {
-    const age = sea.wash.age;
-    if (bowlSurface(age,player.x,player.z) > swimDepth)
-      trampoline = null;
-  }
+  // The closed counter supports feet at court height. Never carry a
+  // pending bounce through a wave, even before the pool is deep enough to swim.
+  if (sea && trampoline?.geometry === BOWL_TRAMPOLINE && matOpening(sea.wash.age) < 1)
+    trampoline = null;
   if ((player.trampoline || player.trampolineBeat) && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
     player = {...player};
     delete player.trampoline;

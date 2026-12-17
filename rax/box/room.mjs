@@ -5,7 +5,8 @@ import { W, H, D } from './space.mjs';
 import { WALK } from '../bowl-walk.mjs';
 import { bowlHeight, bowlRings } from '../skate-bowl.mjs';
 import { DYE_LAYER, bowlSurface, FULL_AT, DRAIN_AT, WASH_END, voyage, drainStrength } from '../bowl-ship.mjs';
-import { paintDrain, paintPoolClock, paintJet, paintDyePipe, paintWash, poolInk, BowlDye } from '../bowl-wash.mjs';
+import { poolCover, paintJet, paintDyePipe, paintWash, poolInk, BowlDye } from '../bowl-wash.mjs';
+import { bowlTrampolineMat } from '../trampoline-props.mjs';
 import { WaterSynth, ringDrain } from '../water-sfx.mjs';
 
 const side = 256;
@@ -113,7 +114,6 @@ export class Pool {
     lens.water=Math.max(0,Math.min(1,4*(level-eye.y)));
   }
   basin = model(mesh => {
-    paintDrain(mesh);
     const rings=[...bowlRings(WALK.inner),WALK.outer];
     for (let i=0;i<96;i++) {
       const vertex=(r,j)=>[Math.sin(j*Math.PI/48)*r,r>WALK.inner?WALK.y:bowlHeight(r,0,WALK.inner),Math.cos(j*Math.PI/48)*r];
@@ -129,9 +129,11 @@ export class Pool {
     course.wash.cycle=cycle;
     const ink=poolInk(cycle)[1];
     p.draw(this.basin);
+    p.draw(bowlTrampolineMat(),0,.002,0);
+    const cover = poolCover(age,ink);
+    if (cover) p.draw(cover);
     p.draw(model(mesh=>{
       paintDyePipe(mesh,ink);
-      paintPoolClock(mesh,age,ink);
       paintJet(mesh,age,ink);
     }));
     host.texture(DYE_LAYER,this.dye.picture(course.wash));

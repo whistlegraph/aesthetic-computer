@@ -1,6 +1,6 @@
 // Water contacts are reconstructed from the displayed bodies. This works
 // for predicted steps, interpolated neighbours and recordings alike.
-import { deckWaterLevel, waterSurface, bowlLevel, bowlSurface, drainCurrent, drainStrength, washRadius, WASH_AT, WASH_END } from './bowl-ship.mjs';
+import { deckWaterLevel, waterSurface, bowlLevel, bowlSurface, drainCurrent, drainStrength, DRAIN_RADIUS, washRadius, WASH_AT, WASH_END } from './bowl-ship.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { ANKLE } from './gait.mjs';
@@ -92,7 +92,7 @@ export class WaterMotion {
     const a = turn*rand(), radius = Math.min(11.5,washRadius(age));
     // The intake entrains short clusters of air near the surface.
     const inlet = rand()<.45*flow;
-    const r = inlet ? .25+2.6*rand() : radius*(rand()<.36 ? rand() : Math.sqrt(rand()));
+    const r = inlet ? DRAIN_RADIUS+.18+1.7*rand() : radius*(rand()<.36 ? rand() : Math.sqrt(rand()));
     const x = Math.sin(a)*r, z = Math.cos(a)*r;
     const level = bowlSurface(age,x,z), floor = bowlHeight(x,z,WALK.inner);
     if (level-floor < .055) return;
@@ -148,12 +148,13 @@ export class WaterMotion {
         p.x += ((current?.x || 0)+p.vx+.06*Math.sin(9*p.life+p.z))*dt;
         p.z += ((current?.z || 0)+p.vz+.06*Math.cos(8*p.life+p.x))*dt;
         const r = Math.hypot(p.x,p.z);
-        const sink = current ? flow*2.6/(1+12*r*r) : 0;
+        const inlet = Math.abs(r-DRAIN_RADIUS);
+        const sink = current ? flow*2.6/(1+12*inlet*inlet) : 0;
         p.y += (p.vy-sink)*dt;
         if (deck && r<WALK.inner && p.y<bowlHeight(p.x,p.z,WALK.inner)) continue;
         const level = waterAt(p);
         if (!Number.isFinite(level)) continue;
-        if (current && r<1.8) air += (1-r/1.8)*unit(p.size/.03);
+        if (current && inlet<1.8) air += (1-inlet/1.8)*unit(p.size/.03);
         if (p.y >= level-p.size*.3) {
           // A few beads break through, drift on the meniscus and pop.
           p.y = level;

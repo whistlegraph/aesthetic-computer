@@ -26,8 +26,8 @@ import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
-import { BowlDye, poolInk, SPRAY_END, paintPoolClock, paintDyePipe, paintJet, drawWaterFire, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { DYE_LAYER, FULL_AT, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
+import { BowlDye, poolInk, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { DYE_LAYER, FULL_AT, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -38,7 +38,7 @@ import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
-import { TRAMPOLINE, BOWL_TRAMPOLINE, BOWL_MAT, trampolineGeometry } from './trampoline.mjs';
+import { TRAMPOLINE, BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, trampolineShadow } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
@@ -1141,15 +1141,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         let court = stones;
         if (bowl) {
-          if (BOWL_MAT) court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
+          court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
           stoneSocket({quad});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
-        if (bowl) {
-          paintShip({box, quad});
-          if (!BOWL_MAT) paintDrain({quad,tri});
-        }
+        if (bowl) paintShip({box, quad});
       }
       else if (disc) {
         const rings = bowl ? [...new Set([0,...bowlRings(W),W])].sort((a,b)=>a-b) : [0,W];
@@ -2343,7 +2340,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => smokeModel(c, n));
   const sprayCloud = new SprayCloud();
   const bowlDye = new BowlDye();
-  let dyePipe, pipeInk, poolClock, clockAge;
+  let dyePipe, pipeInk;
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
@@ -5579,11 +5576,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(dyePipe);
       if (!blueprint && (course.surge || incomingWave(course.wash).age < WASH_END)) {
         dryCycle = undefined;
-        if (age < WASH_END && clockAge !== Math.floor(age)) {
-          clockAge = Math.floor(age);
-          poolClock = model(mesh => paintPoolClock(mesh, clockAge, ink));
-        }
-        if (age < WASH_END && poolClock.length) draw(poolClock);
         if (age >= FULL_AT && age <= SPRAY_END)
           draw(model(mesh => paintJet(mesh, age, ink)));
         // Reuse one sheet between eyes and high refresh frames.
@@ -6111,7 +6103,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
     // The bowl keeps the decks without the tower furnishings.
-    if (roomKey === STAGE && BARE_STAGE && BOWL_MAT) draw(bowlTrampolineMat(trampoline ?? []),0,0,0,0,0,1,0,false); // 🤸 (the mat sunk in the bowl's court)
+    if (roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme) {
+      const age = course && stageScheme === 'practice' ? course.wash.age : FULL_AT;
+      const open = matOpening(age) === 1;
+      draw(bowlTrampolineMat(open ? trampoline ?? [] : []),0,0,0,0,0,1,0,false);
+      const cover = poolCover(age, pipeInk ?? 0x80fff0);
+      if (cover) draw(cover);
+    }
     if (!(roomKey === STAGE && BARE_STAGE) && towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
     } else if (!(roomKey === STAGE && BARE_STAGE) && practice && trampoline != null) {

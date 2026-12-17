@@ -2,7 +2,7 @@ import { takeoffCards, hzOf } from './device.mjs';
 import { WaterSynth, ringDrain } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { shower } from './meteors.mjs';
-import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface, incomingWave, oilWave } from './bowl-ship.mjs';
+import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, drainStrength, drainSurface, DRAIN_RADIUS, incomingWave, oilWave } from './bowl-ship.mjs';
 import { seaDub, SINK_BPM } from './gait.mjs';
 import { CFG, sinkPhase, slabEdge } from './world.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
@@ -1882,7 +1882,7 @@ export class Sfx {
         voice.out = out;
       }
     }
-    const flow = drainStrength(age), depth = drainSurface(bowlLevel(age),flow,0);
+    const flow = drainStrength(age), depth = drainSurface(age,DRAIN_RADIUS+.7);
     voice.source.playbackRate.setTargetAtTime(.84+.24*flow-.08*depth+.045*Math.sin(age*3.7),t,.11);
     voice.filter.frequency.setTargetAtTime(4200 + 6800/(1 + 1.2*depth), t, .06);
     const level = voice.gain.gain;

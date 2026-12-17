@@ -1,5 +1,6 @@
 import { OCEAN_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
+import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
 
@@ -81,12 +82,21 @@ const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 export const bowlLevel = age => 2.55*smooth((age-FLOOD_AT)/(FULL_AT-FLOOD_AT))*retained(age);
 export const washRadius = age => WALK.outer * Math.min(1,Math.max(0,(WASH_END-age)/8))**.78;
 export const drainStrength = age => smooth((age-DRAIN_AT)/5)*smooth((WASH_END-age)/2);
-// A finite vortex core. Radial force balance gives v²/r = g dh/dr,
-// so the dip and the rotation weaken together as the grate takes air.
-const core = 1.8;
+// The iris closes as the incoming sheet reaches the mat. Draining
+// uncovers it again, and it stays open across the voyage clock's wrap.
+const core = BOWL_TRAMPOLINE.half;
+export const DRAIN_RADIUS = core + BOWL_TRAMPOLINE.ring / 2;
+export const matOpening = age => age < DRAIN_AT
+  ? smooth((arrival(0)-age)/.65) : smooth((age-DRAIN_AT)/1.25);
+// Draw down the centre all the way to the slotted rim. Beyond the
+// funnel, keep the shallower vortex that drives the rotating current.
 const head = (level, flow) => Math.min(.32, level*.16)*flow*flow;
-export const drainSurface = (level, flow, r) =>
-  level - head(level, flow)/(1 + r*r/(core*core));
+export function drainSurface(age, r) {
+  const level = bowlLevel(age);
+  if (age <= DRAIN_AT) return level;
+  const pool = level - head(level, drainStrength(age))/(1 + r*r/(core*core));
+  return pool * (1 - matOpening(age)*(1-smooth((r-DRAIN_RADIUS)/2.15)));
+}
 
 // Water retained above the marble. The outer sea never leaks up through
 // dry deck, even when a swell passes the rim.
@@ -95,7 +105,7 @@ export function bowlSurface(age, x, z) {
   if (!level) return -Infinity;
   const r = Math.hypot(x,z);
   if (r >= WALK.inner || r >= washRadius(age)) return -Infinity;
-  const y = drainSurface(level, drainStrength(age), r);
+  const y = drainSurface(age, r);
   return y > bowlHeight(x,z,WALK.inner) ? y : -Infinity;
 }
 

@@ -51,7 +51,7 @@ test('the same forward input speeds up as the water drains',()=>{
 
 test('a jump throws spray on takeoff and impact in deep or shallow water only',()=>{
   for (const start of [15,draining(.625),WASH_END]) {
-    let p = {...spawn(0),z:-.5};
+    let p = {...spawn(0),x:5,z:-.5};
     const w = new WaterMotion(()=>.41), hits = [];
     for (let i=0;i<115;i++) {
       const age = start+i*DT;
@@ -69,7 +69,7 @@ test('a jump throws spray on takeoff and impact in deep or shallow water only',(
 
 test('a footfall displaces water at the shoe, spreads and settles',()=>{
   const w = new WaterMotion(()=>.3), hits = [];
-  const p = {...spawn(0),z:0}, foot = {x:.5,z:0};
+  const p = {...spawn(0),x:5,z:0}, foot = {x:5.5,z:0};
   frame(w,0,draining(.65),hits);
   w.foot({...p,onGround:false},foot,1);
   assert.ok(!w.foot(p,{x:13.7,z:0},1));
@@ -77,10 +77,10 @@ test('a footfall displaces water at the shoe, spreads and settles',()=>{
   assert.equal(w.foot(p,foot,.3),true);
   assert.ok(hits[0].depth > 0);
   assert.equal(hits[0].x,foot.x);
-  assert.ok(w.wake.sample(.5,0)<0);
-  assert.equal(w.wake.sample(1.5,0),0);
+  assert.ok(w.wake.sample(5.5,0)<0);
+  assert.equal(w.wake.sample(6.5,0),0);
   frame(w,3,draining(.65)+.05,hits);
-  assert.ok(w.wake.sample(1.5,0)>0);
+  assert.ok(w.wake.sample(6.5,0)>0);
   w.foot(p,foot,1);
   assert.ok(hits[1].power>hits[0].power);
   for(let i=4;i<160;i+=4) frame(w,i,draining(.65)+i*DT,hits);
@@ -90,11 +90,11 @@ test('a footfall displaces water at the shoe, spreads and settles',()=>{
 test('the draining current carries bubbles around the intake and down the grate',()=>{
   const w = new WaterMotion(()=>.5);
   frame(w,0,DRAIN_AT+6,[]);
-  w.bubble(2,1,0,.03);
-  w.bubble(.06,.02,0,.015);
+  w.bubble(3.6,1,0,.03);
+  w.bubble(2.04,.02,0,.015);
   const [moving,sinking] = w.particles.slice(-2);
   frame(w,4,DRAIN_AT+6+4*DT,[]);
-  assert.ok(moving.x<2 && moving.z>0 && moving.y>1);
+  assert.ok(moving.x<3.6 && moving.z>0 && moving.y>1);
   assert.ok(!w.particles.includes(sinking));
   assert.equal(drainCurrent(WASH_END-1,6,0),null);
   frame(w,5,WASH_END,[]);
@@ -187,7 +187,8 @@ test('only air near a flowing intake drives the drain resonance',()=>{
   }
   assert.deepEqual(intake(15,20,.5),[]);
   assert.deepEqual(intake(DRAIN_AT+6,20,5),[]);
-  const [sparse] = intake(DRAIN_AT+6,2,.5), [dense] = intake(DRAIN_AT+6,20,.5);
+  assert.deepEqual(intake(DRAIN_AT+6,20,.5),[]);
+  const [sparse] = intake(DRAIN_AT+6,2,2.9), [dense] = intake(DRAIN_AT+6,20,2.9);
   assert.equal(dense.kind,'drain');
   assert.ok(dense.density>sparse.density && dense.power>sparse.power);
 });

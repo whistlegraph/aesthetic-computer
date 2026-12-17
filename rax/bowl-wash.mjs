@@ -2,10 +2,11 @@
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { fireColumn } from './smoke.mjs';
-import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
+import { FULL_AT, DRAIN_AT, DYE_AT, DYE_X, DYE_SIZE, SHIP_SEA, arrival, frontHeight, openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, bowlSurface, drainStrength, drainCurrent, drainSurface, DRAIN_RADIUS, matOpening, washRadius, WASH_END } from './bowl-ship.mjs';
 import { SprayCloud, sprayPeriod } from './spray-particles.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
-import { tint } from './paint.mjs';
+import { BOWL_TRAMPOLINE } from './trampoline.mjs';
+import { model, tint } from './paint.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { impactDepth, incomingWave, oilWave, oilFront } from './bowl-ship.mjs';
 
@@ -17,7 +18,7 @@ function smooth(t) {
 const point=(a,r,h)=>[Math.sin(a)*r,h,Math.cos(a)*r];
 const water=[0x104555,0x13586b,0x156d80,0x198392,0x2097a2,0x37b4b7,0x66cdd0,0x93ddd8,0xbfeee4,0xe7fff6];
 const shade=t=>water[Math.max(0,Math.min(water.length-1,Math.floor(t)))];
-const court=[0,.28,.65,1.15,1.9,3,4.4,6,7.6,9,...bowlRings(WALK.inner).slice(1),15,WALK.outer];
+const court=[0,.28,.65,1.15,DRAIN_RADIUS,2.1,2.4,2.8,3.2,3.6,4,4.4,6,7.6,9,...bowlRings(WALK.inner).slice(1),15,WALK.outer];
 const heights=court.map(r=>r>WALK.inner?WALK.y:bowlHeight(r,0,WALK.inner));
 export { WASH_END };
 
@@ -96,9 +97,9 @@ function pipeInk(wash,x,z,base) {
   return (channel(16)<<16)|(channel(8)<<8)|channel(0);
 }
 
-// The grate counts down in thirty sectors. Digits face the first seat.
+// The closed iris counts down in thirty sectors. Digits face the first seat.
 export function paintPoolClock({quad,tri}, age, ink) {
-  if (age<FULL_AT || age>DRAIN_AT+1) return;
+  if (matOpening(age)>0) return;
   const left=secondsLeft(age), light=left<=5?0xffbc35:0xfffdef;
   for (let i=0;i<30;i++) {
     const a=i*turn/30,b=a+turn/36;
@@ -160,7 +161,7 @@ export class BowlDye {
       const next=new Map();
       for (const cell of this.grid.values()) {
         const [,,,,x,z]=cell;
-        if (cell[3]<.002 || Math.hypot(x,z)>=washRadius(age) || bowlHeight(x,z,WALK.inner)>=bowlLevel(age)) continue;
+        if (cell[3]<.002 || !Number.isFinite(bowlSurface(age,x,z))) continue;
         const flow=drainCurrent(age,x,z);
         const dx=Math.tanh(flow?.x || 0)*dt, dz=Math.tanh(flow?.z || 0)*dt;
         this.add(next,x,z,cell,retain-4*spread-Math.abs(dx)-Math.abs(dz));
@@ -219,17 +220,40 @@ export class BowlDye {
   }
 }
 
-// A cast metal grate, flush with the court. The slots end inside the rim.
-export function paintDrain({quad,tri}) {
-  for(let i=0;i<40;i++) {
-    const a=i*turn/40,b=(i+1)*turn/40;
-    tri([0,.012,0],point(a,.44,.012),point(b,.44,.012),0x10212d);
-    for(const [inner,outer,y,color] of [[.44,.5,.013,0x263640],[.40,.47,.018,0x819297],[.38,.40,.019,0x45545e],[.08,.11,.02,0xaababc]]) {
-      quad(point(a,inner,y),point(a,outer,y),point(b,outer,y),point(b,inner,y),color);
+// Twelve curved shutter blades retract into the rim at the drain bell.
+// Only the opening animation and changes to the clock require a new mesh.
+let coverKey, cover;
+export function poolCover(age, ink) {
+  const open = matOpening(age);
+  if (open === 1) return null;
+  const key = [Math.ceil(open*90),secondsLeft(age),ink].join('/');
+  if (coverKey === key) return cover;
+  coverKey = key;
+  const radius = BOWL_TRAMPOLINE.half;
+  cover = model(({quad,tri}) => {
+    const at = (i,j) => {
+      const r = open + (1-open)*j/4;
+      return point(i*turn/48 + .72*(1-r) + .36*open, radius*r, .019);
+    };
+    for (let i=0;i<48;i++) {
+      for (let j=0;j<4;j++)
+        quad(at(i,j),at(i,j+1),at(i+1,j+1),at(i+1,j),
+          i%4===0 ? 0x152e40 : (i>>2)%2 ? 0x1d384a : 0x223e50);
+      if (open) {
+        const a = i*turn/48 + .72 - .36*open, b = a+turn/48;
+        const r = radius*open, outer = Math.min(radius,r+.038);
+        quad(point(a,r,.021),point(a,outer,.021),point(b,outer,.021),point(b,r,.021),ink);
+      }
     }
-    if(i%2===0) quad(point(a,.09,.019),point(a,.4,.019),point(b-.065,.4,.019),point(b,.09,.019),[0x596c77,0xb5c0bc,0x7a8c91,0x445362]);
-    tri([0,.019,0],point(a,.09,.019),point(b,.09,.019),0x3f535d);
-  }
+    if (!open) {
+      const scale = ([x,y,z]) => [x*2.45,y,z*2.45];
+      paintPoolClock({
+        quad:(a,b,c,d,color)=>quad(scale(a),scale(b),scale(c),scale(d),color),
+        tri:(a,b,c,color)=>tri(scale(a),scale(b),scale(c),color),
+      },age,ink);
+    }
+  });
+  return cover;
 }
 
 // Use radial tangents to light the steep face and the run-up on the bank.
@@ -403,6 +427,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
   const level=bowlLevel(t);
   const remaining=Math.max(0,Math.min(1,(WASH_END-t)/8));
   const radius=washRadius(t), flow=drainStrength(t);
+  const profile=court.map(r=>drainSurface(t,r));
 
   let prev;
   for(let i=0;i<=96;i++) {
@@ -421,14 +446,17 @@ export function paintWash({quad,tri},course,shaded=false,dye=null,wake=null) {
       const along=r*Math.cos(a), age=t-arrival(along);
       const edge=t<13 ? Math.exp(-((age-.42)**2)/.13) : 0;
       const retreat=smooth((radius+.5-r)/.65);
-      const fill=drainSurface(level,flow,r);
+      const fill=profile[j];
       // Once the crest has passed, the banks emerge where the actual
       // waterline meets the stone. Cap small waves in the last thin film.
       const surface=t<13 ? frontHeight(t,along,h,level) : fill;
       const chop=Math.min(.012*remaining,Math.max(0,surface-h)*.18)*ripples;
       const wave=wake && surface>h ? Math.max(-.22,Math.min(.22,wake.sample(u,v))) : 0;
       const y=(surface+chop+wave*Math.min(1,(surface-h)*4))*retreat+(h-.04)*(1-retreat);
-      const froth=flow*Math.exp(-r*r*1.6)*(.7+.25*ripples);
+      // Foam streaks turn with the current and wind tighter at the inlet.
+      const lip=r-DRAIN_RADIUS;
+      const froth=flow && lip>=0 && lip<3
+        ? flow*(1-lip/3)*(.9+.24*ripples+2.6*Math.max(0,Math.cos(6*angle+5*lip+4*t))**6) : 0;
       const foam=4.7*edge+.32*ripples+1.55*froth+Math.abs(wave)*13;
       let base=shade(3.7+foam);
       if (!shaded && y>h && t>DYE_AT) base=pipeInk(course.wash,u,v,base);

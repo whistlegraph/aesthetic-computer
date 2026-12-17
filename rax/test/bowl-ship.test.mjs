@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CFG, HZ, move, slabOf, spawn, STAGE_HALF, SWIM_TICKS } from '../world.mjs';
-import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, DRAIN_AT, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, DRAIN_AT, DRAIN_RADIUS, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
 import { Match } from '../match.mjs';
 import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
-import { BowlDye, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
+import { BowlDye, drawWaterFire, paintWash, poolCover, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
 import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
 import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
@@ -504,7 +504,29 @@ test('a crest overtops the rail and the receding water closes around the drain',
   assert.equal(extent(WASH_END).radius,0);
 });
 
-test('the bowl holds swimmers through the old drain time, then returns them to the court',()=>{
+test('the counter retracts and both water meshes leave the jumping surface clear',()=>{
+  const inner = mesh => {
+    let r=Infinity;
+    for(let i=0;i<mesh.length;i+=6) r=Math.min(r,Math.hypot(mesh[i],mesh[i+2]));
+    return r;
+  };
+  const cover=age=>poolCover(age,0x66ffff);
+  assert.equal(inner(cover(DRAIN_AT)),0);
+  const half=inner(cover(DRAIN_AT+.625));
+  assert.ok(half>.85 && half<.95);
+  assert.equal(cover(DRAIN_AT+1.25),null);
+  assert.equal(cover(SEA_PERIOD-.1),null);
+  assert.equal(inner(cover(WASH_AT)),0);
+  for (const shaded of [false,true]) {
+    let closest=Infinity;
+    paintWash({quad(...args) {
+      for (const [x,,z] of args.slice(0,4)) closest=Math.min(closest,Math.hypot(x,z));
+    }},voyage(start+DRAIN_AT+2),shaded);
+    assert.ok(Math.abs(closest-DRAIN_RADIUS)<.001);
+  }
+});
+
+test('swimmers near the centre find their footing as the funnel opens',()=>{
   const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true},...shipBoxes,...walkBoxes()];
   const step=(p,t,buttons=0,fwd=0)=>move(p,{seq:Math.round(t*HZ),yaw:0,pitch:0,fwd,right:0,buttons},
     [],t,walls,false,null,STAGE_HALF,undefined,undefined,start+t);
@@ -514,7 +536,8 @@ test('the bowl holds swimmers through the old drain time, then returns them to t
     const t=i/HZ;
     p=step(p,t,t>=15 && t<17 ? 2 : 0,t>=12 && t<13 ? 1 : 0);
     assert.equal(p.seaTicks,undefined);
-    if(t>=11 && t<=DRAIN_AT+7) assert.ok(p.swimming,`swimming at ${t}`);
+    if(t>=11 && t<=DRAIN_AT) assert.ok(p.swimming,`swimming at ${t}`);
+    if(t>=DRAIN_AT+2) assert.ok(!p.swimming && p.onGround);
     if(t===14) assert.ok(p.z>1);
     if(t===17) assert.ok(p.y<waterSurface(voyage(start+t),p.x,p.z) && p.y>=1.55);
     if(t===22) assert.ok(Math.abs(p.y-waterSurface(voyage(start+t),p.x,p.z)-.48)<.1);
@@ -532,14 +555,14 @@ test('the drain lowers the surface and carries swimmers around and inward, but t
   const course=voyage(start+DRAIN_AT+6);
   assert.ok(waterSurface(course,0,0)<waterSurface(course,0,4)-.2);
   const swim=fwd=>{
-    let p={...spawn(0),x:0,z:4,y:3.03,onGround:false,swimming:true};
+    let p={...spawn(0),x:0,z:5,y:3.03,onGround:false,swimming:true};
     for(let i=DRAIN_AT*HZ;i<=(DRAIN_AT+6)*HZ;i++) {
       p=move(p,{seq:i,yaw:0,pitch:0,fwd,right:0,buttons:0},[],i/HZ,walls,false,null,STAGE_HALF,null,null,start+i/HZ);
     }
     return p;
   };
   const drift=swim(0), escape=swim(1);
-  assert.ok(drift.swimming && drift.x < -1 && Math.hypot(drift.x,drift.z)<3.8);
+  assert.ok(drift.swimming && drift.x < -1 && Math.hypot(drift.x,drift.z)<4.8);
   assert.ok(!escape.swimming && escape.z>10);
 });
 
@@ -548,7 +571,7 @@ test('delayed socket snapshots and UDP corrections replay the same swimming heig
   const commands=Array.from({length:18},(_,i)=>({seq:i+1,fwd:1,right:0,buttons:0,yaw:0,pitch:0}));
   for (const age of [15,DRAIN_AT+6]) {
     const epoch=(start+age)*1000;
-    const player={...spawn(0),x:0,z:0,y:waterSurface(voyage(start+age),0,0)+.48,
+    const player={...spawn(0),x:0,z:5,y:waterSurface(voyage(start+age),0,5)+.48,
       vx:0,vy:0,vz:2.4,swimming:true,onGround:false};
     const packet={tick:120,epoch:1,players:[player],acks:[0]};
     const replay=s=>reconcile(s.players[0],commands,s.acks[0],[],s.tick,walls,false,null,
