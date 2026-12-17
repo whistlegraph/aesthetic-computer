@@ -367,6 +367,7 @@ import { padArt } from './pad-art.mjs';
 import { sightOpen, sightMarks, sightSources, sightHover, sightName, KINDS as SIGHT_KINDS } from './sound-sight.mjs';
 import { padColour, tintArt, markInk } from './pad-colour.mjs';
 
+import { PalHair, restingHair, wearsHair } from './hair.mjs';
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
 import { WRIST_CODE, WRIST_SOURCE } from './wrist-pickup.mjs';
@@ -1843,6 +1844,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const SOFT = avatarParts(LEG, ARM);
   const headInk = (p) => (p[1] < 1.77 ? PAPER : Math.abs(p[0]) < 0.02 && p[1] > 1.8 ? tint(BRAIN, 0.55) : p[1] > 1.86 ? 0xc58cff : BRAIN);
   // (Two bones and their joint, from a hip to a foot or a shoulder to a hand: gait.mjs jointOf.)
+  // Hair belongs to the handle. Several players can share a palette.
+  let palHair;
   const bodiesByPalette = new Map();
   function fighterFor(seat, colors) {
     const inks = colors?.length ? colors.map(c => typeof c === 'number' ? c : (c.r << 16) | (c.g << 8) | c.b) : null;
@@ -3956,7 +3959,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   // Raised screens render the recorded world from its own camera. Distant
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
-  const tapeBody = (fd, p, i, now, f, rigPrefix, grip) => {
+  const tapeBody = (fd, p, i, now, f, rigPrefix, grip, hair) => {
     if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
     if (p.spinTurn && !p.bike) p = { ...p, yaw: p.yaw + p.spinTurn }; // 🌀 (spin.mjs)
     if (p.monowheel) p = {...p, yaw:boardShoulderYaw(p), y:p.y+boardDeckHeight(p.monowheel)-boardCrouch(p)};
@@ -3973,6 +3976,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const headTilt = rig.tilt * .6 + AIM_HEAD.tilt * (grip?.raise || 0);
     const head = headOnNeck(p.x, base, p.z, {yaw, lean:rig.lean, tilt:rig.tilt}, {yaw, lean:headLean, tilt:headTilt});
     fd(f.head, ...head, yaw, headLean, 1, headTilt);
+    if (hair) fd(hair, ...head, yaw, headLean, 1, headTilt);
     fd(eyeFor(p, i, now, null, mouthPose(p, now), f.lightMouth), ...head, yaw, headLean, 1, headTilt);
     const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; fd(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
     for (const side of [-1, 1]) {
@@ -4056,7 +4060,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (live.forward && i === live.as) return;
       const corpse = !q?.alive && live.parts?.some(g => g.seat === i);
       const p = i === live.as && !corpse ? follow : q;
-      if (p?.alive && Number.isFinite(p.x)) tapeBody(fd, p, i, now, fighterFor(i, live.members?.find(m => m.seat === i)?.colors), rigPrefix);
+      if (p?.alive && Number.isFinite(p.x)) {
+        const member = live.members?.find(m => m.seat === i);
+        tapeBody(fd, p, i, now, fighterFor(i, member?.colors), rigPrefix, null, wearsHair(member) && restingHair());
+      }
     }); // (the one the tape follows is seen to its end: `me`, alive, in its own seat's place)
     for (const [id, hx, hy, hz, hyaw, kind, stage, age] of live.heads || []) {
       const formed = formedEnemy(age);
@@ -5466,6 +5473,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const talking = talker >= 0 && activeSpeechWord(vox) &&
       ((speaker === talker && speech) || overheadChat(chat, roomKey, members.find(m => m.seat === talker)))
       ? speechMouth(vox.line.vox.words[vox.word], vox.seconds) : null;
+    function liveHair(member, p, yaw, pitch, roll) {
+      if (!wearsHair(member)) return null;
+      if (reducedMotion?.matches || replaying || backend === 'canvas2d') return restingHair();
+      palHair ??= new PalHair(backend === 'webgpu' ? host.device : null);
+      const wind = weather && !p.swimming && airAt(weather, p.x+(place?.x || 0), p.y, p.z+(place?.z || 0),
+        windSeconds, {day:sun(phase())});
+      return palHair.pose(now, `${roomKey}:${member.seat}:${p.life}`, p, yaw, pitch, roll, wind);
+    }
     function liveFace(p, i, f, far = false) {
       const reaction = far || replaying ? null : face?.seat === i ? face : reactions.get(i);
       const mouth = mouthPose(p, now, reaction, worldTime * HZ, !far && i === talker ? talking : null);
@@ -7127,6 +7142,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           glassHold = hold;
           bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
+        const hair = far ? (far.name?.toLowerCase() === '@jeffrey' && restingHair())
+          : liveHair(member, p, aimYaw * Math.PI / 180, headNod(p), rig.tilt);
         if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed) {
           // The head mesh is rooted at the feet. Tilt it about the neck and lean
           // over the polished surface so the eyes can be seen past the chest.
@@ -7136,10 +7153,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const y = base + 1.52 * (1 - Math.cos(nod));
           if (bankDrawing) {
             bankReflection.add(f.head,x,y,z,trunkYaw,nod);
+            if (hair) bankReflection.add(hair,x,y,z,trunkYaw,nod);
             bankReflection.add(liveFace(p, i, f, far),x,y,z,trunkYaw,nod);
           }
           for (const camera of [mirrorDrawing && mirrorView, deckReceiver && deckView]) if(camera) {
             camera.draw(f.head,x,y,z,trunkYaw,nod);
+            if (hair) camera.draw(hair,x,y,z,trunkYaw,nod);
             camera.draw(liveFace(p, i, f, far),x,y,z,trunkYaw,nod);
           }
         }
@@ -7165,10 +7184,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (loose) [hx, hb, hz, headYaw, headLean, headTilt] = loose.blendFrame(loose.head, hx, hb, hz, headYaw, headLean, headTilt);
         const headSize = growth(form, .51);
         hb += chest*(1-headSize);
-        if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
+        if (headed) {
+          draw(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
+          if (hair) draw(hair, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
+        }
         // 🪞 The head is left out only for the eye that is in it. The glass sees the body from somewhere else, so there it keeps its head (and its eyes and phones) while the camera comes in to land. (2026-12-12, @jeffrey: "why does my head disappear when drone is close / if watching in mirror / while it is landing it pops off.")
         else if ((whole || tileView) && glassDrawing && !glassHold) {
           glassOnly(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt);
+          if (hair) glassOnly(hair, hx, hb, hz, headYaw, headLean, headSize, headTilt);
           glassOnly(liveFace(p, i, f, far), hx, hb, hz, headYaw, headLean, headSize, headTilt);
           if (p.phones) glassOnly(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         }
@@ -7650,7 +7673,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.ringed = false;
     glassHold = false;
     // 🪞 In the glass a body seen through its own eye is whole, head and all, where it stands (tapeBody: as a wrist's tape draws one), and nowhere else.
-    if (glassSelf && me && me.alive !== false) tapeBody(glassOnly, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'glass', gripOf.get(seat));
+    if (glassSelf && me && me.alive !== false) {
+      const member = members.find(m => m.seat === seat);
+      tapeBody(glassOnly, me, seat, now, fighterFor(seat, member?.colors), 'glass', gripOf.get(seat),
+        liveHair(member, me, me.yaw * Math.PI / 180, headNod(me), 0));
+    }
     section(5);
     for (const [key, mark] of eyePaint) if (now-mark.born >= lensLife) eyePaint.delete(key);
     if (offlineEyes) for (const key of offlineEyes) eyePaint.delete(key);
@@ -11578,11 +11605,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (Not the KidLisp walls: a billboard forty metres off is thousands of faces, and every one of them was turned, cut to the cam's little square and thrown away, each frame, to be a few pixels behind a head.)
       for (const o of objects)
         if (!o.item && o.geometry.format === OBJECT_FORMAT) fd(sourceFrame(o.geometry, worldTime).vertices, o.x, 0, o.z);
-      const fs = fighterFor(face.seat, members.find(m => m.seat === face.seat)?.colors);
+      const sitter = members.find(m => m.seat === face.seat);
+      const fs = fighterFor(face.seat, sitter?.colors);
+      const hair = liveHair(sitter, me, yawR, nod, rig?.tilt || 0);
       fd(fs.torso, me.x, base, me.z, yawR, lean);
       // (Its shoulders: the tops of its two upper arms, hanging from where the world hangs them.)
       for (const s of [-1, 1]) fd(fs.upperArm, me.x + ahead.z * 0.27 * s + ahead.x * NECK * Math.sin(lean) * 0.92, base + 1.27 * Math.cos(lean), me.z - ahead.x * 0.27 * s + ahead.z * NECK * Math.sin(lean) * 0.92, yawR, Math.PI / 2);
       fd(fs.head, ...headAt, yawR, nod);
+      if (hair) fd(hair, ...headAt, yawR, nod);
       fd(liveFace(me, face.seat, fs), ...headAt, yawR, nod);
       // Into the frame: clip each triangle to the cam's square (so big ones
       // keep correct depth and nothing spills), scale it into the portrait,
@@ -12996,6 +13026,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       deckSurface?.destroy();
       mirrorSurface?.destroy();
       replaySurface?.destroy();
+      palHair?.destroy();
       host.destroy();
     },
   };

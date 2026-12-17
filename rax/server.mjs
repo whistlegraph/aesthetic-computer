@@ -179,6 +179,7 @@ const assets = new Map([
     'mouse-sound', // 🖱️ the mouse heard (client.mjs)
     'highlight',
     'caller', // 📞 the speaker's picture and words, top left, while a line is said (view.mjs)
+    'hair',
     'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
     'pad-art', // 🎮 the drawing of the pad in the hand (view.mjs's controls)
     'death-reel', 'demo-camera', 'reel-format', 'reel-player',
