@@ -1570,11 +1570,12 @@ async function pollRelease() {
 void pollRelease();
 let parked = false; // The client closed the room's socket itself (back on the curtain).
 let sentAway = false; // 🚪 Told to keep out (4003/4005), as an FF1 artwork copy is once its own game window joins: nothing is left to show, so no frame is drawn (2026-12-14: it kept drawing at full rate under the game, 150% CPU and the GPU pinned).
-// 🧊 The picture is held through an outage (2026-12-06, @jeffrey: "when rax shuts down can my angle and such stay / like representationally so the image doesnt really change but it can go through its breakdown effects"). The socket closing under a body emptied the room at once and stood the eye at the seat's spawn, so the breakdown played over another picture. `stale`: the room whose last word is still drawn, from the close until that room's next welcome. `outageLook`: { room, yaw, pitch, at }, where the eye looked then, for the body set down after (kept for the tab, since a release loads the page again).
+// 🧊 The picture is held through an outage (2026-12-06, @jeffrey: "when rax shuts down can my angle and such stay / like representationally so the image doesnt really change but it can go through its breakdown effects"). The socket closing under a body emptied the room at once and stood the eye at the seat's spawn, so the breakdown played over another picture. `stale`: the room whose last word is still drawn, from the close until that room's next welcome. `outageLook`: { room, x, y, z, yaw, pitch, at }, the view held on this tab, for the body set down after (kept for the tab, since a release loads the page again).
 let stale = null, outageLook = (() => { try { const was = JSON.parse(sessionStorage.getItem('rax-look') || 'null'); return was && [was.yaw, was.pitch, was.at].every(Number.isFinite) ? was : null; } catch { return null; } })();
 function keepLook() {
   if (seat < 0 || !player) return;
-  outageLook = { room, yaw, pitch, at: Date.now(), wrist: wristOut && !replay?.held ? { tab: wristTab, page: wristPage, x: wristCursor.x, y: wristCursor.y, zoom: wristMagnification, wheel: wheelZoom } : null };
+  const {x, y, z} = player;
+  outageLook = { room, ...(player.alive && !player.skyEntry && {x,y,z}), yaw, pitch, at: Date.now(), wrist: wristOut && !replay?.held ? { tab: wristTab, page: wristPage, x: wristCursor.x, y: wristCursor.y, zoom: wristMagnification, wheel: wheelZoom } : null };
   try { sessionStorage.setItem('rax-look', JSON.stringify(outageLook)); } catch {}
 }
 // ⌚ And the wrist with it (2026-12-06, @jeffrey: "if rax reboots when ur radio is on screen it should keep that view and mouse position etc"): up on its radio when the room went, it is up again for the body set down after, on the tab and page it was on, its pointer where it was on the face and its lens as close. (A tape being watched is not kept: the tape went with the room.) `outageLook.wrist`, kept with the look, so a release's reload has it too; a page going away mid-outage says where the pointer got to.
@@ -1588,7 +1589,7 @@ function raiseKeptWrist(kept) {
   wristMagnification = clamp(Number(kept.zoom) || 1, 1, MAX_FOCUS_ZOOM); wheelZoom = clamp(Number(kept.wheel) || 0, 0, 1); readingLastFrame = true; // (focusStep: no new reading, so nothing to put back to 1)
   skizzBackAt = performance.now();
 }
-addEventListener('pagehide', () => { if (outageLook) keepLook(); });
+addEventListener('pagehide', () => { if (outageLook || (player?.alive && !player.skyEntry)) keepLook(); });
 // 📺 The wrist's own face loses its signal with the room (2026-12-06, @jeffrey: "ur radio screen should skizz out on connection / reload"; wrist.mjs wristSkizz, drawn by the view on the face's pixels): hardest as the socket goes and as the room answers again, a steady break-up between that grows with the quiet (`lost`, lostOf's), clean a second after the welcome.
 let skizzCutAt = -Infinity, skizzBackAt = -Infinity, skizzNow = 0;
 function skizzOf(now, lost) {
@@ -3442,8 +3443,8 @@ function unseat(keepMotion = false, keepPicture = false) {
   authState = null; joinAt = performance.now();
   joiningUntil = performance.now() + 7000;
 }
-// Cold entry is the same fall as a sky respawn. The preview looks
-// down from the spawn until the server supplies the first pose.
+// Hold the last view during a reload. On a first visit, look down from
+// the sky until the server supplies the first pose.
 let entryView = null;
 const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
   !visitGarden && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
@@ -3458,11 +3459,17 @@ function connect(adopt = null) {
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, mirror: '1', stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
   if (!adopt && coldBowl()) {
     url.searchParams.set('entry','sky');
-    entryView = skyEntry(spawn(0,1,half()));
+    // This tab's last view is only a camera while the server verifies
+    // the player. It is never sent as a requested player position.
+    const last = outageLook?.room === room && Date.now() - outageLook.at < 10 * 60000 ? outageLook : null;
+    entryView = last && [last.x,last.y,last.z].every(Number.isFinite)
+      ? {x:last.x, y:last.y, z:last.z, yaw:last.yaw, pitch:last.pitch}
+      : skyEntry(spawn(0,1,half()));
   } else entryView = null;
   url.searchParams.set('paint', 'pages');
   unseat(false, stale === room); // 🧊 (back after an outage: the last picture stays until the room's welcome)
-  flightStarted = !entryView && sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
+  const returning = stale === room && room === STAGE && seat >= 0 && player?.alive;
+  flightStarted = !entryView && !returning && sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
   flightLanded = null;
   notice = held ? '' : 'CONNECTING';
   // 🚶 Walking over a seam you are still you and the line is still the line:
@@ -3603,7 +3610,11 @@ function connect(adopt = null) {
     if (data.type === 'welcome' && stale) {
       // 🧊 The room is back: what was held of it goes. (Signing in again the page looks on for a moment first: from the eye the body had.)
       if (stale === room) {
-        if (data.seat < 0 && seat >= 0 && player && !held) { freecam = { x: player.x, y: player.y, z: player.z, yaw, pitch }; eyeCarried = true; }
+        if (data.seat < 0 && seat >= 0 && player && !held) {
+          freecam = { x: player.x, y: player.y, z: player.z, yaw, pitch };
+          eyeCarried = true;
+          if (room === STAGE && player.alive && !player.skyEntry) entryView = {...freecam};
+        }
         objects = []; members = []; selfMember = null;
         keepLook(); // (⌚ where the wrist's pointer got to while the room was gone)
         dropPicture();
@@ -8106,7 +8117,7 @@ function step(now, xr) {
   else if (!members.some(m => m.seat === ghostOf && liveSubject(m))) {
     ghostOf = members.find(liveSubject)?.seat ?? -1;
   }
-  // Keep the initial sky camera until the room resolves a cold entry.
+  // Keep the entry camera until the room resolves a cold entry.
   const bowlGuest = ghost && room === STAGE && (!entryView || !!gate || (connected && selfMember && !joining()));
   if (!bowlGuest || globalThis.liveSubjectSeat) guestPose = hopping = null;
   if (!bowlGuest || globalThis.liveSubjectSeat) eyeZoom = 1;

@@ -324,6 +324,14 @@ victim, claim a hit, supply a position or choose their simulation delta.
 | Stalls | Prediction runs `HORIZON` commands ahead of the last acknowledgement, then waits |
 | Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input, local-player reconciliation, and confirmed ball kicks and stops. Ball updates carry a world tick so late copies cannot rewind playback. |
 
+A living player keeps their position and facing through a normal reset.
+After a disconnect or deploy, the server restores the same verified account
+in the same room for up to ten minutes. Guest rooms use the issued guest
+token. A missing platform can put the player on the floor below. Blocked
+positions, deaths, deliberate exits and modes with assigned spawns use
+the normal spawn. The browser uses its last view while it waits for the
+server. Only server positions can enter `rejoin-positions.json`.
+
 Each WebSocket receives full JSON at 60 Hz. With `permessage-deflate`, the
 server can reuse recent snapshots and ball updates on that connection.
 Only those messages and large public paint and chalk updates enter the

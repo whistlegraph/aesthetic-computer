@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import { attachSocketRoute } from '../lith/socket-routing.mjs';
 import { sharedZoom } from './flyover.mjs';
 import { Room, keepsSeat, microphoneAllowed } from './room.mjs';
+import { RejoinPositions } from './rejoin.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
@@ -854,6 +855,7 @@ export function createRaxServer({
       const list = data.screens?.[GROUND];
       if (list) data.screens[GROUND] = list.filter((s) => !(s.owner == null && /^lobby-/.test(s.id || '')));
     })).catch((e) => console.error('rax: lobby screens not removed:', e?.message || e));
+  const positions = new RejoinPositions(stateDir);
   const profiles = new Map();
   // Carry public RGBs across a rolling restart, never an identity or a seat.
   // Only a verified handle can use them, while its current palette loads.
@@ -2429,7 +2431,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     let arrived = false, leaving = null; // leaving: the passage this socket was last given
     // 👀 Told its place is another room, and not yet walked a step in this
     // one: a look in on the way, which leaves the avatar's rest where it was.
-    let passing = false;
+    let passing = false, resumed = false;
+    // Restore only after proving the same account or guest identity. A
+    // passage and a body already here take priority over a saved position.
+    const resumeBody = () => {
+      if (resumed || watching || waiting || arrived || passageAsked) return;
+      // A full room might give this player a seat later. A guest can
+      // already have one by the time their identity is confirmed.
+      if (member.seat < 0) member.onSpawn = seat => { resumed = positions.restore(member, seat); };
+      else if ((resumed = positions.restore(member))) {
+        const {yaw, pitch} = room.match.seats[member.seat].player;
+        send(ws, {type:'arrival', seat:member.seat, yaw, pitch});
+      }
+    };
     // 🎟️ A passage is the visitor themself, known a moment ago in the room
     // they left: it seats them where it leads as soon as the page says whose
     // it is, with the handle they wore, and the account is checked after.
@@ -2659,7 +2673,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       void tower.change((t) => t.arrive(handle, account.sub)).then(() => {
         sendHome(ws, handle);
         sendTower(ws, key, member);
-        if (paired || takeover || arrived || waiting) return;
+        if (paired || takeover || arrived || waiting || resumed) return;
         // 🌍 One persistent world: say where this handle last stood, so a
         // visit that has not gone anywhere yet picks up there. A first
         // visit starts on the plaza, at the foot of the tower.
@@ -2687,11 +2701,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (body) relocate(incumbent.room.key, bodyPose(body));
       }
       // 🧍 A screen that comes as a drone, with no body of its handle anywhere, has one stood here idle: the body is always in the world while its person is.
+      const parked = room.parked.has(person);
+      if (!takeover && !parked) resumeBody();
       if (member.drone && !room.counterpart(person, member, true) && ![...rooms.values()].some((r) => r.parked.has(person))) room.stand(member);
       room.assign(member.handle);
       const rest = geography.geography.whereabouts(handle),
         body = room.match.seats[member.seat]?.player;
-      if (!arrived && !takeover && body && !body.skyEntry && rest?.room === key) {
+      if (!resumed && !arrived && !takeover && !parked && body && !body.skyEntry && rest?.room === key) {
         const edge = BLOCK / 2 - 0.4; // inside the walls
         body.x = Math.max(-edge, Math.min(edge, rest.x));
         body.z = Math.max(-edge, Math.min(edge, rest.z));
@@ -3158,6 +3174,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
               member.droneName = identity.droneName;
               if (!member.handle && barredDrones.has(String(identity.droneName || '').toLowerCase())) { send(ws, { type: 'kicked' }); ws.close(4003, 'kicked'); return; }
               member.homeToken = identity.token;
+              if (guests && !webAccount && !nativeAccount && !member.handle &&
+                  ![...connections].some(other => other !== member && other.owner === owner && other.seat >= 0))
+                resumeBody();
               room.assign(member.handle);
               arrive();
               void refreshBraincells(ws, member);
@@ -3728,7 +3747,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           .catch(() => {});
       const quit = member.ready && !passing && !(leaving?.until > Date.now());
       const deliberate = code === 1000 && reason?.toString() === 'left';
-      if (quit && member.seat >= 0) depart(room, member, member.seat, room.public(member), deliberate);
+      const forget = deliberate || code === 4003 || code === 4005;
+      if (quit && member.seat >= 0) {
+        positions.remember(member, forget);
+        depart(room, member, member.seat, room.public(member), deliberate);
+      }
       walks.leave(member);
       pairing.drop(ws);
       letGo();
@@ -3743,7 +3766,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (member.handle && ![...connections].some((c) => c !== member && c.ready && c.handle?.toLowerCase() === member.handle.toLowerCase()))
         for (const r of rooms.values()) {
           const who = member.handle.toLowerCase(), parked = r.parked.get(who);
-          if (quit && parked) depart(r, member, parked.seat, parked.about, deliberate);
+          if (quit && parked) {
+            positions.remember(member, forget, parked.seat, r);
+            depart(r, member, parked.seat, parked.about, deliberate);
+          }
           if (r.unpark(who)) r.assign();
         }
       if (!room.clients.size && !room.production) {
@@ -4076,7 +4102,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       horde?.step();
       tellBeyond();
       tellDevices();
-      if (Date.now() - flightAt > 2000) keepFlights();
+      if (Date.now() - flightAt > 2000) {
+        keepFlights();
+        void positions.save(connections);
+      }
       for (const [key, room] of rooms) {
         if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
@@ -4255,6 +4284,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       clearInterval(weatherTimer);
       clearInterval(fadeTimer);
       for (const remove of detach) remove();
+      // Capture every body before closing sockets can transfer a seat
+      // to another screen or unpark an idle player.
+      const savedPositions = positions.save(connections, true);
       for (const ws of wss.clients) ws.terminate();
       for (const ws of agentWss.clients) ws.terminate();
       await new Promise((resolve) => agentWss.close(resolve));
@@ -4275,6 +4307,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       await notepat.close();
       await kiosks.keep();
       await keepFlights();
+      await savedPositions;
       await keepColors().catch(() => {});
       // Everything is written down: what still holds a connection (a browser's
       // keep-alive, a radio or subtitle stream) is let go, or close() waits on

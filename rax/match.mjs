@@ -1,6 +1,6 @@
 import { approachingEntry, drop as sinkSeconds, falling } from './midlife.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
-import { CUT, cutBox, addBox, cutsDone, rebuilt } from './cuts.mjs';
+import { CUT, cutBox, addBox, cutsDone, rebuilt, holeAt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
@@ -37,7 +37,7 @@ import {
   annexOf, PLAIN_ROOF, inTowerOffice,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, EVENT_TICKS } from './world.mjs';
+ HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, overLedge, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, EVENT_TICKS } from './world.mjs';
 import { airAt } from './air.mjs';
 import { CLEAN_PAD, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox, waveArt } from './net.mjs';
@@ -243,6 +243,63 @@ export class Match {
     if (this.stageScheme === 'tower-trampoline') this.liftOntoMat(p);
     return this.arena ? Object.assign(p, arenaSpawn(seat, life)) : p;
   }
+  // Keep the eye and its stance across a restart. A new body gets fresh
+  // health, velocity, inventory and input, even when its seat has changed.
+  returnPose(p) {
+    if (!p?.alive || p.skyEntry || p.fell || p.midlife || p.shut > 0 || p.sinkPitch != null ||
+        this.arena || this.waves || this.training) return null;
+    const {x, y, z, yaw, pitch} = p;
+    if (![x,y,z,yaw,pitch].every(Number.isFinite)) return null;
+    return {x, y, z, yaw, pitch, onGround:!!p.onGround, crouchT:p.crouchT || 0,
+      ...(p.sitting && {sitting:true}), ...(p.proneT && {proneT:p.proneT, prone:!!p.prone})};
+  }
+
+  restorePose(s, saved) {
+    if (!s?.player?.alive || !saved || this.arena || this.waves || this.training) return false;
+    const {x, y, z, yaw, pitch} = saved;
+    if (![x,y,z,yaw,pitch].every(Number.isFinite) || y <= FALL_Y) return false;
+    const pose = {x, y, z, yaw, pitch, onGround:!!saved.onGround,
+      crouchT:Number.isFinite(saved.crouchT) ? clamp(saved.crouchT,0,1) : 0};
+    if (saved.sitting) pose.sitting = true;
+    if (saved.proneT && Number.isFinite(saved.proneT)) {
+      pose.proneT = clamp(saved.proneT,0,1);
+      pose.prone = !!saved.prone;
+    }
+    // Use today's geometry, including cuts, ledges and built objects. A
+    // removed stone can leave a lower floor under the same point.
+    const walls = this.walls, slab = walls.find(b => b.slab);
+    const height = eyeHeightOf(pose), feet = y - height;
+    let floor = -Infinity;
+    if (slab) {
+      if (onSlab(slab,x,z)) floor = slab.round ? bowlHeight(x,z,slab.round) : 0;
+      if (holeAt(slab,x,z,floor)) floor = -Infinity;
+    } else {
+      if (Math.max(Math.abs(x),Math.abs(z)) > this.half) return false;
+      floor = walls.find(b=>b.water)?.bottom ?? 0;
+    }
+    const boxes = [...walls, ...objectBoxes(this.objects,this.tick/HZ)];
+    for (const b of boxes) {
+      if (b.slab || b.water || b.ceiling || b.walk === 'rail') continue;
+      if (b.yMax <= feet + .02 && overLedge(b,pose)) floor = Math.max(floor,b.yMax);
+    }
+    if (!Number.isFinite(floor) || feet < floor - .32) return false;
+    if (pose.onGround || feet < floor) pose.y = floor + height;
+    // The body meets the rail's circle, not the square posts used by shots.
+    if (this.walkway && pose.y >= WALK.y && pose.y - height <= WALK.y + WALK.rail &&
+        Math.abs(Math.hypot(x,z) - WALK.railAt) < CFG.playerRadius - .001) return false;
+    const bounds = bodyBox(pose);
+    for (const b of boxes) {
+      if (b.slab || b.water || b.platform || b.stair || b.walk === 'rail') continue;
+      if (b.yMax > bounds.yMin + .001 && b.yMin < bounds.yMax - .001 &&
+          b.xMax > bounds.xMin + .001 && b.xMin < bounds.xMax - .001 &&
+          b.zMax > bounds.zMin + .001 && b.zMin < bounds.zMax - .001) return false;
+    }
+    Object.assign(s.player, pose, {vx:0, vy:0, vz:0});
+    delete s.player.skyEntry;
+    delete s.entryUntil;
+    return true;
+  }
+
   // 🔗 One more bop in the air: the k-th of a chain is worth k.
   chain(s) {
     s.combo = (s.combo || 0) + 1;
@@ -2095,7 +2152,9 @@ export class Match {
     this.winner = null;
     this.rockets = [];
     for (const s of this.seats.filter(Boolean)) {
+      const spot = this.returnPose(s.player);
       s.player = this.fresh(s.player.seat, s.player.life + 1);
+      if (spot) this.restorePose(s, spot);
       // Consume already received input so it cannot fire in the new round.
       s.ack = Math.max(s.ack, ...s.queue.map((c) => c.seq));
       s.queue = [];

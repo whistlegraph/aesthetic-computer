@@ -70,6 +70,8 @@ export class Room {
     const seat = this.match.join();
     if (!(seat >= 0)) return false;
     this.parked.set(key, { seat, about: this.public(r), lastInputAt: Date.now() });
+    r.onSpawn?.(seat);
+    delete r.onSpawn;
     return true;
   }
   // 🧍 Its person is gone from every screen: the body leaves.
@@ -144,8 +146,14 @@ export class Room {
     for (const r of selected) {
       // Only a newly created body arrives from above. A handover or a
       // parked body already has a pose and consumes the request too.
-      if (r.seat < 0) r.seat = this.match.join(r.dropIn && this.key === STAGE && this.match.stageScheme === 'practice');
-      if (r.seat >= 0) r.dropIn = false;
+      if (r.seat < 0) {
+        r.seat = this.match.join(r.dropIn && this.key === STAGE && this.match.stageScheme === 'practice');
+        if (r.seat >= 0) r.onSpawn?.(r.seat);
+      }
+      if (r.seat >= 0) {
+        r.dropIn = false;
+        delete r.onSpawn;
+      }
     }
     this.members = Array(MAX_PLAYERS).fill(null);
     for (const { seat, about } of this.parked.values()) this.members[seat] = { ...about, seat, role: 'player', idle: true };
