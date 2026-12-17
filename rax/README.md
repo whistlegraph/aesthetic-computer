@@ -31,6 +31,8 @@ In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Sw
 
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
+Five brass bells hang along the bowl’s outer rail. Wind and the motion of the bowl swing the paper strips. Each clapper sounds its own note when it hits the rim, even with the radio off. Reduce Motion keeps the bells still and the sound on.
+
 Clearing the bowl’s outer rail speeds up your heartbeat. In first person the edges pulse red as you sink, flash once at flatline, then pulse cyan as you drop back in. Turn on Reduce Motion on your device to keep the sound without the pulses or flash.
 
 On the guest title, select the Steam logo at bottom right or press X on TV. Press B to return

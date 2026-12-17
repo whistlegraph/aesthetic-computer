@@ -935,6 +935,15 @@ export class Sfx {
     this.voice(880, .68, { type:'sine', volume:.055, attack:.003, bus:this.monitor });
     this.voice(2222, .23, { type:'sine', volume:.016, attack:.002, bus:this.monitor });
   }
+  windBell(at, step, strength) {
+    if (!this.ready || !(strength > 0)) return;
+    const hz = note(step), volume = .012 + .026*unit(strength);
+    const bus = this.positionedOutput(at, 5, this.environmentOutput());
+    // A slowly beating pair under the short, inharmonic attack of the rim.
+    this.voice(hz, 3.25, {type:'sine', bus, volume, attack:.006});
+    this.voice(hz*1.003, 2.1, {type:'sine', bus, volume:volume*.37, attack:.008});
+    this.voice(hz*2.71, .66, {type:'sine', bus, volume:volume*.24, attack:.003});
+  }
   midlifeChime() {
     if (!this.ready) return;
     const a = this.audio, bus = this.environmentOutput();

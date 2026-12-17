@@ -52,6 +52,7 @@ import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { oskiePiece, oskiePad } from './pieces/oskie-panel.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
+import { windChimes } from './pool-view.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -1759,6 +1760,8 @@ function holdSound(take) {
   });
 }
 const sfx = new Sfx({ audible: () => listeningToWorld() && !document.hidden && soundsHere, clock: () => roomUTC() });
+const stepChimes = windChimes();
+const ringBell = (at, step, strength) => sfx.windBell(at, step, strength);
 sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
@@ -9054,6 +9057,7 @@ function step(now, xr) {
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
   const ocean = platformSlab()?.ship && voyage(worldClock/1000);
+  let chimes;
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
   if (movingBody && connected && !down && sheetOpen && !document.hidden && document.hasFocus() &&
       !typing() && !radial.open && !dock && !nearing && !touring && !warp && !held && !joining()) {
@@ -9098,6 +9102,8 @@ function step(now, xr) {
     if (ocean && listeningToWorld() && !document.hidden) sfx.breaker(ocean.wash);
     sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
     const listening = at && listeningToWorld() && connected && !down && !replay && !watchingDeath() && !document.hidden;
+    if (ocean && BARE_STAGE && atPool())
+      chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null);
     if (listening && ocean) {
       sfx.drain(ocean.wash);
       sfx.meteors(ocean);
@@ -9409,7 +9415,7 @@ function step(now, xr) {
     basement: room === BASEMENT,
     half: half(),
     seam: { crossingFrom: crossing?.from ?? (now - crossedAt < 400 ? crossedFrom : null), shown: query.get('seams') !== '0' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=0 hides them
-    weather, windSeconds: worldClock / 1000,
+    weather, windSeconds: worldClock / 1000, chimes,
     offlineEyes: then ? null : offlineEyes,
     filmingEye: feedCamera?.id,
     tvEye: sheetOpen && tvEye && now - tvEye.at < 1200 && !archived ? droneAt(tvEye, now) : null,

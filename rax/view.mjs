@@ -44,7 +44,7 @@ import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GR
 import { BANG_RADIUS } from './bang-nade.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, flagstoneTexture, masonryTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
 import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, buildGearTable, GEAR_TABLE, tableNade } from './stage-furniture.mjs';
-import { poolFloor, poolView } from './pool-view.mjs';
+import { poolFloor, poolView, drawChimes } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
@@ -4384,6 +4384,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     beyond = [], // 👀 the people in the rooms around this one, in this room's metres: { name, seat, x, y, z, yaw, pitch, vx, vz }
     hung = [], // 🪐 the planets hung over home, in this room's metres (orbits.mjs hungFor): { id, x, y, z, r, ink, dark }
     windSeconds = Date.now() / 1000,
+    chimes = null,
     weather = null, // 🌧️ { rain, snow, cloud, wind }: what falls over Los Angeles (weather.mjs)
     balls = [], courtyard = null,
     home = null,
@@ -5947,6 +5948,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (bowl && BARE_STAGE) {
           drawCovers(draw, soccer, raxball);
           drawFlowerStone(draw, flower, worldTime);
+          drawChimes(draw, chimes, reducedMotion?.matches);
           drawObby(draw, obby, worldTime*HZ, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{

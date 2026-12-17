@@ -1,3 +1,6 @@
+import { airAt } from './air.mjs';
+import { WALK } from './bowl-walk.mjs';
+import { fromDeck } from './bowl-ship.mjs';
 import {rowboatGeometry} from './ride-geometry.mjs';
 import { model, tint } from './paint.mjs';
 import { POOL, deck, seaStairs, scaffold, windowFrame, mooredBoats } from './basement.mjs';
@@ -49,4 +52,122 @@ export function poolView() {
     }
     for (const p of riders) if (p?.alive && p.boat) rowboat(p);
   };
+}
+
+// Five furin, one note of the room's pentatonic scale on each. A bracket
+// grows from a post and reaches .45 m along the rail to the pivot.
+const arm = .45, rise = 1.14, lip = .4, contact = Math.asin((.14-.043)/lip);
+const colors = [0x26e4d2,0xff6c88,0x9ea0ff,0xff913d,0x92ed69];
+const hz = 60;
+function mount(post, step) {
+  const yaw = post*Math.PI/32, dx = Math.cos(yaw), dz = -Math.sin(yaw);
+  const x = -dz*WALK.railAt+dx*arm, z = dx*WALK.railAt+dz*arm;
+  return {x, y:WALK.y+WALK.rail+rise, z, yaw, dx, dz, step, size:1.08-.04*step};
+}
+
+// The heavy cup and the long paper sail swing about the same pin. Only
+// contact with the inner rim transfers momentum and makes a sound.
+export function windChimes() {
+  const bells = [5,18,31,44,56].map(mount);
+  let tick;
+  return function step(seconds, weather, course, place, ring) {
+    const now = Math.floor(seconds*hz);
+    const reset = tick == null || now < tick || now-tick > hz;
+    if (reset) {
+      // Settle into the current wind silently after a join or a suspended tab.
+      tick = now-hz;
+      for (const b of bells) Object.assign(b,{cup:0,sail:0,v:0,w:0,last:-Infinity});
+    }
+    while (tick < now) {
+      const t = ++tick/hz;
+      for (const b of bells) {
+        const air = fromDeck(course,airAt(weather,b.x+(place?.x||0),b.y,b.z+(place?.z||0),t));
+        // Project the apparent wind onto the hinge. Even in still air the
+        // bowl's passage through the water puts a breeze over the rail.
+        const cross = (air.x-course.forward[0]*course.speed)*b.dx +
+          (air.z-course.forward[2]*course.speed)*b.dz;
+        const wind = Math.tanh(cross/1.65);
+        const lean = Math.atan2(course.up[0]*b.dx+course.up[2]*b.dz,course.up[1]);
+        const phase = b.step*2.4;
+        const flutter = (.5+.28*Math.sin(.63*t+phase+Math.sin(.21*t))+.22*Math.sin(1.13*t-phase)) *
+          Math.sin((3.9+.10*b.step)*t+phase+.68*Math.sin(.57*t-phase));
+        b.v += (1.5*wind - 40*Math.sin(b.cup+lean)/b.size - 2.2*b.v)/hz;
+        b.w += ((1.65+2.1*flutter)*wind - 18.2*Math.sin(b.sail+lean)/b.size - 1.1*b.w)/hz;
+        b.cup += b.v/hz;
+        b.sail += b.w/hz;
+        const gap = b.sail-b.cup;
+        if (Math.abs(gap) < contact) continue;
+        const side = Math.sign(gap), speed = (b.w-b.v)*side;
+        b.sail = b.cup+side*contact;
+        if (speed <= 0) continue;
+        const impulse = side*speed*1.4/1.18; // restitution .4, inertia ratio .18
+        b.w -= impulse;
+        b.v += .18*impulse;
+        if (speed > .13 && t-b.last > 1) {
+          b.last = t;
+          // A slow frame still advances the pendulums. Drop stale notes.
+          if (!reset && ring && now-tick <= hz/4) {
+            const offset = Math.sin(b.sail)*lip*b.size;
+            ring({x:b.x+b.dx*offset, y:b.y-Math.cos(b.sail)*lip*b.size, z:b.z+b.dz*offset},
+              b.step, Math.min(1,speed/1.25));
+          }
+        }
+      }
+    }
+    return bells;
+  };
+}
+
+// All moving parts use the pin as the origin. Keep the metalwork and the
+// two moving meshes separate so swinging a bell only changes two transforms.
+let bracket, cups, sails;
+function makeChimes() {
+  bracket = model(({box})=>{
+    const iron = 0x35475b, shade = 0x18293d, edge = 0x738ba0;
+    box(-arm,.045-rise,0,.11,.09,.11,0xc28546,0x92542a,0xffde85);
+    box(-arm,(.09-rise)/2,0,.055,rise-.09,.055,iron,shade,edge);
+    box(-arm/2,.03,0,arm+.08,.06,.069,iron,shade,edge);
+    box(-arm,.087,0,.08,.054,.08,0xe9ab52,0xba733c,0xffebad);
+    box(0,-.023,0,.056,.046,.056,0xffcb5c,0xaa6530,0xffec98);
+  });
+  cups = colors.map(color=>model(({quad,box})=>{
+    box(0,-.074,0,.018,.056,.018,0x593142,0x2f263a);
+    // From the crown over the shoulder, across the rolled lip, then back
+    // up inside the hollow bell. Each strip takes the colour of its end.
+    const profile = [[0,.102],[.057,.102,0xffefad],[.061,.146,0xc27a32],
+      [.112,.183,0xffe599],[.135,.25,0xffc34d],[.136,.282,color],
+      [.141,.345,0xe59a3a],[.166,.376,0xffdf7b],[.166,lip,0xffb649],
+      [.14,lip,0x975332],[.116,.24,0x5d3432],[0,.16,0x3c2938]];
+    const point = (i,[r,h])=>[Math.sin(i*Math.PI/6)*r,-h,Math.cos(i*Math.PI/6)*r];
+    const light = [1,.9,.66,.81,1,.76,.62,.76,.93,1,.7,.79];
+    for (let i=0;i<12;i++) for (let j=1;j<profile.length;j++) {
+      const a=profile[j-1], b=profile[j];
+      quad(point(i,a),point(i+1,a),point(i+1,b),point(i,b),tint(b[2],light[i]));
+    }
+  }));
+  sails = colors.map(color=>model(({box,tri,quad})=>{
+    box(0,-.39,0,.009,.37,.009,0x462332,0x261e32);
+    // A brass clapper, and a cut paper strip to catch the breeze below it.
+    const corners = [[.043,-lip,0],[0,-lip,.043],[-.043,-lip,0],[0,-lip,-.043]];
+    for (let i=0;i<4;i++) {
+      const a=corners[i], b=corners[(i+1)%4];
+      tri(a,b,[0,.053-lip,0],i%2 ? 0xffdf7c : 0xdf8436);
+      tri(b,a,[0,-.053-lip,0],i%2 ? 0xb7562b : 0xffb547);
+    }
+    box(0,-.73,0,.12,.31,.009,color,tint(color,.6),0xffffe3);
+    for (const z of [-.005,.005]) {
+      quad([0,-.646,z],[.042,-.72,z],[0,-.794,z],[-.042,-.72,z],0xfff7c7);
+      quad([-.06,-.84,z],[.06,-.84,z],[.06,-.858,z],[-.06,-.858,z],0x533556);
+    }
+  }));
+}
+
+export function drawChimes(draw, bells, reducedMotion) {
+  if (!bells) return;
+  if (!bracket) makeChimes();
+  for (const b of bells) {
+    draw(bracket,b.x,b.y,b.z,b.yaw);
+    draw(cups[b.step],b.x,b.y,b.z,b.yaw,0,b.size,reducedMotion ? 0 : b.cup,false);
+    draw(sails[b.step],b.x,b.y,b.z,b.yaw,0,b.size,reducedMotion ? 0 : b.sail,false);
+  }
 }
