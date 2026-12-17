@@ -29,11 +29,15 @@ export class LensWater {
     this.drops = [];
   }
 
+  // Positions stay in viewport fractions. Distances use the shorter edge.
+  get spanX() { return Math.max(1,this.aspect); }
+  get spanY() { return Math.max(1,1/this.aspect); }
+
   scatter(x,y,radius,count,now,run=false,ink=0) {
     const rand = this.rand;
     for(let i=0;i<count;i++) {
       const a = rand()*Math.PI*2, r = radius*Math.sqrt(rand());
-      const u = x+r*Math.cos(a)/this.aspect, v = y+r*Math.sin(a);
+      const u = x+r*Math.cos(a)/this.spanX, v = y+r*Math.sin(a)/this.spanY;
       if (u<0 || u>1 || v<0 || v>1) continue;
       const size = run ? .009+.019*rand() : .0025+.006*rand()**2;
       this.drops.push({x:u,y:v,size,ink,born:now,life:1.1+rand()*2.7,
@@ -41,14 +45,15 @@ export class LensWater {
     }
   }
 
-  coat(x,y,strength,now,ink=0) {
+  coat(x,y,strength,now,ink=0,full=false) {
     const rand = this.rand;
     const reach=strength*(.8+.54*strength);
-    this.sheet = {x,y,ink,reach,born:now,phase:rand()*20};
+    this.sheet = {x,y,ink,reach,full,born:now,phase:rand()*20};
     // A few thicker rivulets keep running after the film has parted.
-    for(let i=0;i<42;i++) {
+    const count=Math.round(26*this.spanX*this.spanY);
+    for(let i=0;i<count;i++) {
       const u = rand(), v = rand();
-      if (Math.hypot(1.14*(u-x),v-y)>reach) continue;
+      if (!full && Math.hypot((u-x)*this.spanX,(v-y)*this.spanY)>reach) continue;
       this.scatter(u,v,.035,1,now+.28+v*.53,true,ink);
       this.scatter(u,v,.13,5,now+.24+v*.47,false,ink);
     }
@@ -58,22 +63,27 @@ export class LensWater {
   // columns empty at different rates, pooling along the scalloped lip.
   film(now) {
     const {width:w,height:h} = this;
-    const {x,y,born,phase} = this.sheet;
-    const age = now-born, reach = this.sheet.reach*clamp(.14+age*6);
+    const {x,y,born,phase,full,reach} = this.sheet;
+    const unit=Math.min(w,h), age=now-born;
+    // Surfacing wets even the farthest corner. Local impacts keep their own radius.
+    const start=.14*reach*unit;
+    const end=full ? Math.hypot(w*Math.max(x,1-x),h*Math.max(y,1-y))+.12*unit : reach*unit;
+    const radius=start+(end-start)*clamp(age*7);
     const t = Math.max(0,age-.12);
     // Vary the speed across the pane. Smooth, broad channels leave
     // rounded tongues of water between the faster runs.
     const {edge,bottom,normal} = this;
+    // Drain in the same time on every screen, with equally deep scallops.
+    const line=h*(-.17+t*(.38+1.46*t));
     for(let i=0;i<w;i++) {
-      const u=i/w, dx=(u-x)*1.14;
-      const span=reach*reach-dx*dx;
+      const dx=i-x*w;
+      const span=radius*radius-dx*dx;
       if(span<=0) { edge[i]=bottom[i]=h*y; continue; }
       const dy=Math.sqrt(span);
-      const s=u*this.aspect+phase;
+      const s=i/unit+phase;
       const channels=Math.sin(12*s)+.8*Math.sin(24*s+phase)+.36*Math.sin(46*s)+.09*Math.sin(83*s);
-      const flow=1.46+.78*Math.atan(channels);
-      edge[i]=h*Math.max(y-dy,-.17+t*(.38+t*flow));
-      bottom[i]=h*Math.min(y+dy,1.1);
+      edge[i]=Math.max(h*y-dy,line+unit*t*t*.78*Math.atan(channels));
+      bottom[i]=Math.min(h*y+dy,1.1*h);
     }
     for(let i=0;i<w;i++) {
       const slope=.5*(edge[Math.min(w-1,i+1)]-edge[Math.max(0,i-1)]);
@@ -81,8 +91,9 @@ export class LensWater {
     }
     // Separate the horizontal and vertical phases of the ripples so
     // the inner loop needs no trigonometry, even on a fully wet frame.
+    const scale=324/unit;
     for(let j=0;j<h;j++) {
-      const a=j*.054-t*13, b=j*.153+t*4;
+      const a=j*scale*.054-t*13, b=j*scale*.153+t*4;
       this.ripples[4*j]=23*Math.sin(a);
       this.ripples[4*j+1]=23*Math.cos(a);
       this.ripples[4*j+2]=14*Math.sin(b);
@@ -90,13 +101,13 @@ export class LensWater {
     }
     const ripples=this.ripples;
     for(let i=0;i<w;i++) {
-      const s=i/h+phase;
+      const s=i/unit+phase;
       const swell=2.2*Math.sin(32*s+t*9)+1.4*Math.sin(75*s-t*5);
       const c=Math.cos(swell), v=Math.sin(swell), c2=Math.cos(s*64), v2=Math.sin(s*64);
       const thick=115+37*Math.sin(17*s+t*5)+23*Math.cos(44*s-t*7);
       const top=edge[i], low=bottom[i], weight=normal[i];
       for(let j=Math.max(0,Math.ceil(top));j<Math.min(h,low);j++) {
-        const d=Math.min((j-top)*weight,low-j), k=4*j;
+        const d=scale*Math.min((j-top)*weight,low-j), k=4*j;
         const ripple=c*ripples[k]+v*ripples[k+1]+c2*ripples[k+2]+v2*ripples[k+3];
         this.deposit(i+j*w,Math.min(255,(thick+ripple+93*clamp(1-d/14))*clamp(d/5)),this.sheet.ink);
       }
@@ -116,7 +127,7 @@ export class LensWater {
 
   bead(x,y,radius,volume,ink) {
     const {width:w,height:h} = this;
-    const r=Math.max(1.2,radius*h), cx=x*w, cy=y*h;
+    const r=Math.max(1.2,radius*Math.min(w,h)), cx=x*w, cy=y*h;
     const lo=Math.max(0,Math.floor(cx-r)), hi=Math.min(w-1,Math.ceil(cx+r));
     for(let j=Math.max(0,Math.floor(cy-r));j<=Math.min(h-1,cy+r);j++) {
       const q=1-((j-cy)/r)**2;
@@ -133,7 +144,9 @@ export class LensWater {
   draw(now) {
     if(this.sheet && now-this.sheet.born>1.6) this.sheet=null;
     if(!this.sheet && !this.drops.length) return;
-    const w=4*Math.round(Math.min(576,384*this.aspect)/4), h=Math.round(w/this.aspect);
+    // Same sampling density after rotation, within the existing texture budget.
+    const unit=Math.min(384,Math.sqrt(576*384/(this.spanX*this.spanY)));
+    const w=Math.round(unit*this.spanX), h=Math.round(unit*this.spanY);
     if(this.width!==w || this.height!==h) {
       this.width=w; this.height=h;
       this.pixels=new Uint8Array(w*h);
@@ -150,7 +163,7 @@ export class LensWater {
       if (age<0) { this.drops[kept++]=d; continue; }
       const t=Math.max(0,age-d.delay);
       const fall=d.speed*t*t/(.65+t);
-      const y=d.y+fall, x=d.x+d.drift*(.05*fall+.017*Math.sin(23*fall))/this.aspect;
+      const y=d.y+fall/this.spanY, x=d.x+d.drift*(.05*fall+.017*Math.sin(23*fall))/this.spanX;
       if(age>d.life || y>1.12) continue;
       this.drops[kept++]=d;
       const wet=clamp((d.life-age)*1.5)*clamp(age*18);
@@ -158,7 +171,7 @@ export class LensWater {
       const tail=Math.min(.126,fall,d.speed*.14);
       for(let k=1;k<=12 && tail>r;k++) {
         const f=k/12;
-        this.bead(x-d.drift*tail*f*.08/this.aspect,y-tail*f,r*(.6-.38*f),wet*135*(1-f),d.ink);
+        this.bead(x-d.drift*tail*f*.08/this.spanX,y-tail*f/this.spanY,r*(.6-.38*f),wet*135*(1-f),d.ink);
       }
       this.bead(x,y,r,wet*(d.size>.009?220:155),d.ink);
     }
@@ -182,9 +195,9 @@ export class LensWater {
     const emerged=!cut && this.under && !under;
     this.under=under;
     if (!room || this.under) return;
-    this.aspect=Math.max(.25,Math.min(4,camera.sy/camera.sx));
+    this.aspect=Math.max(1/16,Math.min(16,camera.sy/camera.sx));
     if (emerged) {
-      this.coat(.5,.65,1,now,this.dye?.pigment(course?.wash,eye.x,level,eye.z));
+      this.coat(.5,.65,1,now,this.dye?.pigment(course?.wash,eye.x,level,eye.z),true);
       this.lastWave=wave?.[2];
       this.flooded=true;
     } else if (wave && wave[0]<.35) {

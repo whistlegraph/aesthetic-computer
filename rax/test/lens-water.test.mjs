@@ -107,3 +107,49 @@ test('pigment travels with the film, the running beads and isolated impacts',()=
   frame(1.38,2,'c',[shot()]);
   check(frame(1.44,2,'c'),0);
 });
+
+// Measure the actual wet pixels, including the first expanding edge.
+test('surfacing stays round and reaches the corners across aspect ratios',()=>{
+  for(const aspect of [9/16,1,16/9,32/9,5]) {
+    const lens=water(), camera=aimed(aspect);
+    const frame=(t,y=1.2)=>lens.frame('eye',t,{...eye,y},camera,1,null,null,[]);
+    frame(0,.7);
+    const {width:w,height:h,pixels}=frame(.06);
+    assert.ok(Math.abs(w/h/aspect-1)<.01);
+    let left=w,right=0,top=h,bottom=0;
+    for(let j=0;j<h;j++) for(let i=0;i<w;i++) if(pixels[i+j*w]) {
+      left=Math.min(left,i);right=Math.max(right,i);
+      top=Math.min(top,j);bottom=Math.max(bottom,j);
+    }
+    assert.ok(right>left && Math.abs((right-left)-(bottom-top))<=3,
+      `${aspect}: ${right-left} by ${bottom-top}`);
+    assert.ok(coverage(frame(.30))>.99);
+    const draining=frame(.74);
+    assert.ok(coverage(draining,0,.25)<.2 && coverage(draining,.75,1)>.65);
+    const beads=coverage(frame(1.18));
+    assert.ok(beads>.02 && beads<.09,`${aspect}: ${beads} wet`);
+  }
+});
+
+test('rotating a wet screen keeps the film and round drops at the same scale',()=>{
+  const lens=water(), frame=(t,y,a)=>lens.frame('eye',t,{...eye,y},aimed(a),1,null,null,[]);
+  frame(0,.7,9/16);
+  const portrait=frame(.06,1.2,9/16), sheet=lens.sheet;
+  const wide=frame(.3,1.2,16/9);
+  assert.equal(lens.sheet,sheet);
+  assert.equal(wide.width,portrait.height);
+  assert.equal(wide.height,portrait.width);
+  assert.ok(coverage(wide)>.99);
+  // The mean waterline moves with height, the scallops do not stretch.
+  frame(.70,1.2,16/9);
+  const edge=lens.edge.slice();
+  frame(.70,1.2,9/16);
+  for(let i=0;i<lens.width;i++)
+    assert.ok(Math.abs((edge[i]-edge[0])-(lens.edge[i]-lens.edge[0]))<.01);
+  lens.sheet=null;
+  lens.drops.length=0;
+  lens.scatter(.5,.5,0,1,.7,true);
+  const bead=coverage(frame(.78,1.2,16/9));
+  assert.ok(bead>0);
+  assert.equal(coverage(frame(.78,1.2,9/16)),bead);
+});

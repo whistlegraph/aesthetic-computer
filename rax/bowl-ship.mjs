@@ -766,12 +766,14 @@ export function dropletShader(wgsl) {
     if(h<.003) { return ${v4}(0.); }
     ${v} dx=${v2}(stepUV.x,0.);
     ${v} dy=${v2}(0.,stepUV.y);
-    ${v} slope=${v2}(${sample('+dx')}-${sample('-dx')},${sample('-dy')}-${sample('+dy')});
+    // Keep the slope and refraction in short-edge units on both backends.
+    ${f} unit=1./max(stepUV.x,stepUV.y);
+    ${v} slope=(unit/324.)*${v2}(${sample('+dx')}-${sample('-dx')},${sample('-dy')}-${sample('+dy')});
     ${f} wet=smoothstep(.0,.21,h);
     ${f} edge=length(slope);
     ${v} n=slope/(.34+edge);
     ${f} glint=1.-smoothstep(.03,.23,length(n-${v2}(.26,-.41)));
     ${f} light=.65*glint+.48*max(0.,n.y)*edge+.034*h;
-    return ${v4}(n*.094*wet,(.135*h+.36*edge)*wet,light*wet);
+    return ${v4}(n*.094*wet*(unit*stepUV.y),(.135*h+.36*edge)*wet,light*wet);
   }`;
 }
