@@ -31,16 +31,18 @@ const edits = object({edits:{type:"array",items:object({file:string,before:strin
 
 // The host supplies only public game sources at the exact base revision.
 // Tools have no paths on disk, shell, credentials or network access.
+const SOURCE_LIMIT = 80;
 function browse(sources) {
   const tools = [
-    {name:"rax_search",description:"Find a literal substring of 1 to 120 characters ignoring case. Empty file searches all sources. Share 80 calls with rax_read.",
+    {name:"rax_search",description:"Find a literal substring of 1 to 120 characters ignoring case. Empty file searches all sources. Share " + SOURCE_LIMIT + " calls with rax_read.",
       inputSchema:object({text:string,file:string})},
-    {name:"rax_read",description:"Read exact source lines from a listed file, 1-based, inclusive, up to 180 per call. Share 80 calls with rax_search.",
+    {name:"rax_read",description:"Read exact source lines from a listed file, 1-based, inclusive, up to 180 per call. Share " + SOURCE_LIMIT + " calls with rax_search.",
       inputSchema:object({file:string,start:{type:"integer"},end:{type:"integer"}})},
   ];
-  let left = 80;
+  let left = SOURCE_LIMIT;
   function call(name,{file,text,start,end}) {
-    if (--left < 0) throw Object.assign(Error("Source lookup limit"),{code:"RAX_SOURCE_LIMIT"});
+    if (!left) throw Object.assign(Error("Source lookup limit"),{code:"RAX_SOURCE_LIMIT"});
+    left--;
     if (name === "rax_read" && sources.has(file) && Number.isSafeInteger(start) && start > 0 &&
         Number.isSafeInteger(end) && end >= start) {
       return sources.get(file).split("\n").slice(start-1,Math.min(start+179,end)).join("\n").slice(0,18000);
@@ -59,14 +61,15 @@ function browse(sources) {
     }
     return matches.join("\n") || "No matches";
   }
-  return {tools,call};
+  return {tools,call,sourceRemaining:()=>left};
 }
 
 export function raxCoder({model, turn, progress = () => {}}) {
   return async ({task,reference,sources,writable,validate,onDecline}) => {
     const signal = AbortSignal.timeout(540000);
     const ask = async (instructions,content,schema,limit) => {
-      const reply = await turn({model,instructions,content,signal,schema,limit,...browse(sources)});
+      const scope = " Only the listed writable files and tests can be read. If essential code is outside that list, decline. Budget your lookups and finalize from the available evidence.";
+      const reply = await turn({model,instructions:instructions+scope,content,signal,schema,limit,...browse(sources)});
       return JSON.parse(reply.text);
     };
     const context = {task,reference,writable,tests:[...sources.keys()].filter(f=>f.startsWith("test/"))};

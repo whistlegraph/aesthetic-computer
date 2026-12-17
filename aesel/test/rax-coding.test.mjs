@@ -38,3 +38,18 @@ test("one inexact edit can be repaired before review without granting more revie
   assert.equal(calls,5);
   assert.deepEqual(progress,["inexact edit","review declined","review declined"]);
 });
+
+test("80 lookups per turn, with an independent review budget and no reads past the cap", async () => {
+  const coder = raxCoder({model:"test",turn:async ({call,content,sourceRemaining}) => {
+    assert.equal(sourceRemaining(),80);
+    for (let i=0;i<80;i++) {
+      assert.equal(call("rax_read",{file:"world.mjs",start:1,end:1}),"line");
+      assert.equal(sourceRemaining(),79-i);
+    }
+    assert.throws(()=>call("rax_search",{text:"line",file:""}),{code:"RAX_SOURCE_LIMIT"});
+    assert.equal(sourceRemaining(),0);
+    return {text:JSON.stringify(content.patch ? {approve:true} : {edits:[{file:"world.mjs",before:"line",after:"fixed"}]})};
+  }});
+  const patch = await coder({task:"change",sources:new Map([["world.mjs","line"]]),writable:["world.mjs"]});
+  assert.equal(patch[0].after,"fixed");
+});

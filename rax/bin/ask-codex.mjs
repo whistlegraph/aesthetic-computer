@@ -61,7 +61,7 @@ class AskBridge extends AppServer {
   }
 }
 
-export async function codexTurn({model,instructions,content,signal,schema,tools = [],call,limit = 512}, {command,args} = {}) {
+export async function codexTurn({model,instructions,content,signal,schema,tools = [],call,sourceRemaining,limit = 512}, {command,args} = {}) {
   signal.throwIfAborted();
   const cwd = await mkdtemp(join(tmpdir(),'rax-ask-'));
   const engine = new AskBridge({cwd,command,args,model,effort:'medium',dynamicTools:tools,
@@ -75,7 +75,7 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
   };
   const done = Promise.withResolvers();
   const stop = () => { done.resolve(null); engine.close(); };
-  let answer, detail = 'no answer';
+  let answer, detail = 'no answer', refused = 0;
   engine.on('fatal',stop);
   engine.on('protocolError',stop);
   engine.on('request',({method,id,params:p}) => {
@@ -83,7 +83,12 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
         !tools.some(t=>t.name === p.tool)) return stop();
     try {
       const text = call(p.tool,p.arguments);
-      engine.respond(id,{success:true,contentItems:[{type:'inputText',text}]});
+      const contentItems = [{type:'inputText',text}];
+      const left = sourceRemaining?.();
+      if (left <= 12) contentItems.push({type:'inputText',text:left
+        ? `${left} source lookups left. Finish the patch or review soon.`
+        : 'Last source lookup. Submit your final answer now. Decline if the evidence is insufficient.'});
+      engine.respond(id,{success:true,contentItems});
     } catch (error) {
       // A typo in a bounded source lookup shouldn't discard an entire turn.
       // The failed call still consumes its allowance. Never echo arguments.
@@ -91,7 +96,15 @@ export async function codexTurn({model,instructions,content,signal,schema,tools 
         const text = 'Invalid source query. Use a listed file and 1-based inclusive lines, or search for 1 to 120 literal characters.';
         return engine.respond(id,{success:false,contentItems:[{type:'inputText',text}]});
       }
-      if (error?.code === 'RAX_SOURCE_LIMIT') detail = 'source limit';
+      // Let a final batch of parallel calls drain without losing a finished
+      // patch. No extra source is read. Repeated attempts still stop the turn.
+      if (error?.code === 'RAX_SOURCE_LIMIT' && ['rax_read','rax_search'].includes(p.tool)) {
+        detail = 'source limit';
+        if (++refused <= 8) {
+          const text = 'Source limit reached. Do not call tools again. Submit your final answer now or decline if uncertain.';
+          return engine.respond(id,{success:false,contentItems:[{type:'inputText',text}]});
+        }
+      }
       stop();
     }
   });
