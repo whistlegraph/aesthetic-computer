@@ -2211,9 +2211,10 @@ export class Match {
       const breath = this.slab?.ship && p.alive ? p.seaTicks || 0 : 0;
       if (p.midlife) {
         const midlife = swim(p.midlife, commands.at(-1), 1/HZ);
-        const left = midlife.phase === 'sink' ? Math.ceil((sinkSeconds - midlife.sinceForward)*HZ - 1e-6)
-          : midlife.phase === 'return' ? 0 : 2;
-        p = { ...p, midlife, respawnAt:this.tick + Math.max(1,left) };
+        // Keep the original fall deadline until the swimmer gets inside.
+        const respawnAt = midlife.phase === 'sink' ? p.respawnAt
+          : this.tick + (midlife.phase === 'return' ? 1 : 2);
+        p = { ...p, midlife, respawnAt };
       }
       if (p.midlife || breath >= SWIM_TICKS) commands = [commands.at(-1) || null];
       p.cooldown = Math.max(0, p.cooldown - 1);

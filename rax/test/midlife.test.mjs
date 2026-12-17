@@ -18,23 +18,22 @@ test('idle, held movement from the fall, and stale input cannot enter',()=>{
   const s=run(swim(descent(),idle,dt),forward,1);
   const gap=run(s,null,.3);
   close(gap.y,s.y);
-  close(gap.z,run(s,null,.15).z);
+  close(gap.z,run(s,null,.27).z);
   close(run(s,null,drop+1).z,gap.z);
   assert.equal(run(s,null,drop+.4).phase,'return');
   assert.equal(run(s,idle,drop).phase,'return');
 });
-test('a late stroke can still reach the entrance, missing it cannot',()=>{
-  const late=run(descent(),idle,warning+.6);
-  const level=run(late,forward,3);
-  assert.equal(level.y,late.y);
+test('the four seconds include the swim to the opening',()=>{
+  const late=run(descent(),idle,1.5);
+  const level=run(late,forward,2.6);
+  assert.equal(level.phase,'return');
   assert.ok(level.z<gate.z);
-  const towardGate={fwd:1,pitch:17};
+  const towardGate={fwd:1,pitch:8};
   const near=run(late,towardGate,2);
   assert.ok(near.y>late.y && near.z<gate.z);
   assert.equal(run(near,towardGate,.4).phase,'hall');
-  const miss=run(late,{fwd:1,right:-1},4);
-  assert.ok(miss.x<0 && miss.z<gate.z);
-  assert.equal(run(miss,idle,drop+.1).phase,'return');
+  const tooLate=run(descent(),idle,2);
+  assert.equal(run(tooLate,{fwd:1,pitch:10},2).phase,'return');
 });
 test('swim in and back out through the same opening to respawn',()=>{
   const inside=run(swim(descent(),idle,dt),forward,3);
@@ -99,21 +98,25 @@ test('the camera, stroke and strafe agree when looking away from the gate',()=>{
   close(back.x,0); close(back.y,start.y); close(back.z,0);
 });
 
-test('one stroke cannot reserve the entrance, looking around does not count',()=>{
+test('forward against the wall cannot extend the deadline',()=>{
   const start=swim(descent(),idle,dt);
-  const stroke=swim(start,forward,dt);
-  const looking={yaw:135,pitch:20,right:.05};
-  const almost=run(stroke,looking,drop-dt);
-  assert.equal(almost.phase,'sink');
-  assert.ok(almost.sinceForward>=warning);
-  assert.equal(swim(almost,looking,dt).phase,'return');
-  const resumed=swim(almost,forward,dt);
-  assert.equal(resumed.sinceForward,0);
-  assert.equal(run(resumed,idle,drop-dt).phase,'sink');
-  assert.equal(run(resumed,idle,drop).phase,'return');
+  const wide=run(start,{right:-1},.6);
+  const wall=run(wide,forward,drop-.6-2*dt);
+  assert.equal(wall.phase,'sink');
+  assert.ok(wall.elapsed>=warning && wall.z<gate.z);
+  assert.equal(swim(wall,forward,dt).phase,'return');
+  const atHole={...wall,x:gate.x,z:gate.z-.01};
+  assert.equal(swim(atHole,forward,dt).phase,'return');
+  const justInTime={...atHole,elapsed:drop-2*dt};
+  assert.equal(swim(justInTime,forward,dt).phase,'hall');
+});
+test('the opening stays reachable at five input packets per second',()=>{
+  let s=run(descent(),idle,.6);
+  for(let tick=0;tick<180;tick++) s=swim(s,tick%12===0?forward:null,dt);
+  assert.equal(s.phase,'hall');
 });
 
-test('only forward renews the window or crosses the ring from outside',()=>{
+test('only forward crosses the ring from outside',()=>{
   const start=swim(descent(),idle,dt);
   for (const cmd of [{right:1},{right:-1},{fwd:-1},{buttons:1},{buttons:2},
                      {fwd:.1,right:1},{yaw:180,fwd:-1},{yaw:90,right:1}]) {
@@ -125,5 +128,5 @@ test('only forward renews the window or crosses the ring from outside',()=>{
   assert.ok(backward.z<gate.z);
   assert.equal(run(backward,{fwd:.5},.25).phase,'hall');
   const diagonal=run(start,{fwd:1,right:1},drop+1);
-  assert.equal(diagonal.sinceForward,0);
+  assert.equal(diagonal.phase,'return');
 });

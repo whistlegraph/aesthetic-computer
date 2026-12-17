@@ -48,22 +48,28 @@ try {
   await delay(1600);
   fall();
   await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
-  // Sideways motion still misses the entrance after forward is released.
-  await page.keyboard.down('w');
-  await wait(()=>state()?.z>.4);
-  await page.keyboard.up('w');
+  // Hold forward the whole way but miss the opening to the right.
   await page.keyboard.down('d');
-  await wait(()=>state()?.sinceForward>1 && state().x>1);
-  await wait(()=>seat.player.life===life+2);
+  await page.keyboard.down('w');
+  await wait(()=>state()?.x>3);
   await page.keyboard.up('d');
+  await wait(()=>state()?.z>gate.z-.6 && state().forward===1);
+  await wait(()=>seat.player.life===life+2);
+  await page.keyboard.up('w');
   assert.equal(await page.evaluate(()=>window.chimes),2);
   await delay(1600);
   fall();
   await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
-  // Back away immediately, change depth without moving forward, then
-  // swim through the ring. The arrow stroke must not also turn the eye.
+  // Cross before the deadline. The arrow stroke must not turn the eye.
+  await page.keyboard.down('ArrowUp');
+  await wait(()=>state()?.z > 1);
+  assert.ok(Math.abs(state().pitch)<.1 && Math.abs(state().yaw)<.1);
+  await wait(()=>state()?.phase==='hall' && state().z>gate.z+3);
+  await page.keyboard.up('ArrowUp');
+  await wait(()=>state()?.forward===0);
+  const entered=state().z;
   await page.keyboard.down('s');
-  await wait(()=>state()?.z < -.5);
+  await wait(()=>state()?.z < entered-.5);
   await page.keyboard.up('s');
   await page.keyboard.down('Space');
   await wait(()=>state()?.y > .6);
@@ -71,12 +77,7 @@ try {
   await page.keyboard.down('c');
   await wait(()=>state()?.vertical===-1 && state().y < .1);
   await page.keyboard.up('c');
-  await page.keyboard.down('ArrowUp');
-  await wait(()=>state()?.z > 0);
-  assert.ok(Math.abs(state().pitch)<.1 && Math.abs(state().yaw)<.1);
-  await wait(()=>state()?.phase==='hall' && state().z>gate.z+3);
-  await page.keyboard.up('ArrowUp');
-  await wait(()=>state()?.forward===0);
+  await wait(()=>state()?.vertical===0);
   const rest=state().z;
   await delay(4300);
   assert.equal(state()?.z,rest);
@@ -89,5 +90,5 @@ try {
   await page.keyboard.up('w');
   assert.equal(await page.evaluate(()=>window.chimes),2);
   assert.deepEqual(errors,[]);
-  console.log('Idle and sideways misses, one chime per miss, mouse look, reverse, rise, dive, swim, rest and return through the entrance passed.');
+  console.log('Idle and off-target forward misses, one chime per miss, mouse look, reverse, rise, dive, swim, rest and return through the entrance passed.');
 } finally {await browser.close();await app.close();}

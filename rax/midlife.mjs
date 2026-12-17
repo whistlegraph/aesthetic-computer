@@ -3,7 +3,7 @@ export const gate = { x: .95, z: 11, radius: 1.65 };
 export const chamber = { width: 7, height: 5, end: 27 };
 export const drop = 4, warning = drop - 1.15;
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-export const descent = () => ({ phase:'sink', x:0, y:0, z:0, sinceForward:0, ready:false });
+export const descent = () => ({ phase:'sink', x:0, y:0, z:0, elapsed:0, ready:false });
 
 // Match the Rax camera. Yaw decreases to the right and the scene mirrors x.
 export function swimAxes(yaw = 0, pitch = 0) {
@@ -29,19 +29,19 @@ export function swim(state, command, dt) {
     s.age = 0;
     if (Math.hypot(s.forward,s.side)<.18 && !(command.buttons & 3)) s.ready = true;
   } else s.age = (s.age || 0) + dt;
-  const fresh = s.ready && s.age < .12;
+  // Allow a slow client to sustain the approach between input packets.
+  const fresh = s.ready && s.age < (s.phase === 'sink' ? .25 : .12);
   const moving = Math.hypot(s.forward,s.side)>.18;
   const drive = fresh && moving;
   const f = drive ? s.forward : 0;
   const r = drive ? s.side : 0;
 
   const up = fresh ? s.vertical : 0;
-  // Keep full steering, but only forward input buys time or admits
-  // a swimmer. Facing away and backing into the ring cannot opt in.
+  // The descent has one deadline. Only crossing the opening stops it.
   const pushing = f > .18;
   if (s.phase === 'sink') {
-    s.sinceForward = pushing ? 0 : s.sinceForward + dt;
-    if (s.sinceForward >= drop-1e-6) return {...s,phase:'return'};
+    s.elapsed += dt;
+    if (s.elapsed >= drop-1e-6) return {...s,phase:'return'};
     if (!drive && !up) {
       // A short packet gap stops propulsion before buoyancy gives out.
       if (s.ready && s.age < .35 && (moving || s.vertical)) return s;
