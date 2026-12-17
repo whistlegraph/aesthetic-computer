@@ -2,39 +2,6 @@
 // ac-deploy — the one command any harness (Claude, Codex, Aesel) calls to
 // ship lith, and the only thing it needs to know about deploying.
 //
-//   ac-deploy                  deploy the knot's main to lith, then prove it
-//   ac-deploy --verify         only prove what production is serving
-//   ac-deploy --wait [sha]     return once production serves the commit (HEAD
-//                              by default) or a later one, which the deploy
-//                              .githooks/post-commit started carries; then
-//                              prove what production is serving
-//   ac-deploy aesel            release Aesel alone from the knot's main
-//   ac-deploy aesel --push     push committed main and release that exact revision
-//   ac-deploy aesel --verify   only prove what Aesel release is served
-//   ac-deploy device CODE      enroll the machine that printed CODE (`aesel device`)
-//                              to release Aesel from its install, no checkout
-//   ac-deploy device passkey   a one-time link that adds a passkey (or YubiKey)
-//   ac-deploy device list      enrolled machines and passkeys
-//   ac-deploy products         ship only the private products (the vault's
-//                              pushed main) onto the core lith already runs:
-//                              pack, install, restart lith, purge the edge —
-//                              under a minute, no core reset, no npm install
-//   ac-deploy rax              ship only rax from the knot's main onto lith:
-//                              the changed files, an edge purge of those
-//                              addresses, a byte check — seconds. When a file
-//                              of the rax process itself changed, that process
-//                              alone is restarted (everyone in rax is dropped
-//                              and comes back; lith stays up). Refuses when
-//                              anything outside rax/ changed. --wait-round
-//                              first waits for a round reset with nobody in.
-//   ac-deploy rax --verify     read back Rax pages without deploying or restarting
-//   ac-deploy rax --push       push committed main and release those exact pages
-//   ac-deploy rax --reload blueberry,here
-//                              …and then has the Mac app on each of those
-//                              machines (`here` is this one) fetch the
-//                              changed pages afresh and load again, through
-//                              its own door (toolchain/mcp/acin-app.mjs)
-//
 // Aesel is released on its own clock. A lith deploy no longer packs it, so
 // shipping a site change never re-releases Aesel, and releasing Aesel never
 // moves lith's checkout: `ac-deploy aesel` packs aesel/ from the knot's main
@@ -57,20 +24,69 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { workspace, releaseState } from "../../toolchain/private-products.mjs";
-
 import { promisify } from "node:util";
 
+// Validate the complete command before loading the workspace, checking
+// credentials or opening any connections. Only an empty command ships Lith.
+const usage = `Usage
+  ac-deploy                                 Deploy the knot's main to Lith and verify it
+  ac-deploy --verify                        Check production without deploying
+  ac-deploy --wait [sha]                    Wait for a pushed commit, defaulting to HEAD
+  ac-deploy rax [--push] [--wait-round] [--reload machine,...]  Release Rax alone
+  ac-deploy aesel [--push]                  Release Aesel alone
+  ac-deploy products                        Ship the vault's pushed products
+  ac-deploy <rax|aesel|products> --verify    Check the release without deploying
+  ac-deploy device <CODE|passkey|list>       Manage Aesel device enrollment
+  ac-deploy --help                          Print this help and exit (also -h or help)
+
+--push pushes committed main before releasing. Rax releases only accept changes
+inside rax/ and can restart active games. --wait-round waits for an empty round.
+--reload refreshes the Mac app on the named machines, e.g. blueberry,here.`;
+const args = process.argv.slice(2);
+if (args.some(arg => arg === "--help" || arg === "-h" || arg === "help")) {
+  console.log(usage);
+  process.exit(0);
+}
+function usageError(message) {
+  console.error(`✕ ${message}\nRun ac-deploy --help for usage.`);
+  process.exit(2);
+}
+const command = ["rax", "aesel", "products", "device"].includes(args[0]) ? args.shift() : null;
+const aeselOnly = command === "aesel";
+const productsOnly = command === "products";
+const raxOnly = command === "rax";
+const flags = new Set();
+let waitFor = "HEAD", reloadMachines = [];
+const device = command === "device" ? args.shift() : null;
+if (command === "device" && (args.length || !/^(?:passkey|list|[A-Za-z0-9_-]{22,64})$/.test(device || "")))
+  usageError("expected device CODE, device passkey or device list");
+while (args.length) {
+  const flag = args.shift();
+  if (flags.has(flag)) usageError(`duplicate option ${flag}`);
+  flags.add(flag);
+  if (flag === "--verify" || (flag === "--wait-round" && raxOnly) ||
+      (flag === "--push" && (raxOnly || aeselOnly))) continue;
+  if (flag === "--wait") {
+    if (/^[0-9a-f]{7,40}$/.test(args[0])) waitFor = args.shift();
+  } else if (flag === "--reload" && raxOnly) {
+    reloadMachines = (args.shift() || "").split(",");
+    if (reloadMachines.some(name => !/^[^\s,-][^\s,]*$/.test(name)))
+      usageError("--reload needs a comma-separated list of machines");
+  } else usageError("unknown command, option or unexpected argument");
+}
+const waiting = flags.has("--wait");
+const verifyOnly = waiting || flags.has("--verify");
+const pushMain = flags.has("--push");
+const waitRound = flags.has("--wait-round");
+if (verifyOnly && (pushMain || waitRound || reloadMachines.length))
+  usageError("verification cannot be combined with release options");
+
+const { workspace, releaseState } = await import("../../toolchain/private-products.mjs");
 const runAsync = promisify(execFile);
 const ROOT = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), "../..");
 const SITE = "https://aesthetic.computer";
 const started = performance.now();
 const elapsed = () => ((performance.now() - started) / 1000).toFixed(2) + " s";
-const waiting = process.argv.includes("--wait");
-const verifyOnly = waiting || process.argv.includes("--verify");
-const aeselOnly = process.argv[2] === "aesel";
-const productsOnly = process.argv[2] === "products";
-const raxOnly = process.argv[2] === "rax";
 
 // ⏩ The AC performance guard's git shim (~/.local/bin/git: bash, there to
 // stop `worktree add` under memory pressure) costs 0.5–0.9 s a call on a busy
@@ -498,11 +514,11 @@ async function verifyRaxPages(files, sha) {
             if (!res.ok) return;
             let body = Buffer.from(await res.arrayBuffer());
             if (name === "index.html") {
-              // The origin inserts module stamps into these two parts of the committed HTML, and fills in the build tag (rax/server.mjs: `<meta name="rax-build" content=… data-version=…>`; left in, every change to index.html read as not served, 2026-12-09).
+              // Undo only the stamps servedPage adds to the checked-in HTML.
               const html = body.toString().replace(/("[.]\/[^"]+\.mjs":"[.]\/[^"]+\.mjs\?v=[a-z0-9]+",)+/, "")
                 .replace(/src="[.]\/client\.mjs\?v=[a-z0-9]+"/, 'src="./client.mjs"')
                 .replace(/<meta name="rax-debug-regions" content="[^"]*">/, '<meta name="rax-debug-regions">')
-                .replace(/<meta name="rax-build" content="[^"]*" data-version="[^"]*">/, '<meta name="rax-build">');
+                .replace(/<meta name="rax-build" content="[^"]*" data-version="[^"]*"(?: data-live='\{[^'<>]*\}')?>/, '<meta name="rax-build">');
               body = Buffer.from(html);
             }
             if (!body.equals(bytes)) return;
@@ -562,7 +578,7 @@ async function releaseRax(sha) {
     const { releaseRecord } = await import(join(ROOT, "rax/release-record.mjs"));
     const record = Buffer.from(releaseRecord(git, previous, sha)).toString("base64");
     // `--wait-round`: first wait for a fresh round reset with nobody in (an empty world never makes one, so it is asked for, not assumed; 2026-12-03, @jeffrey: "i like dropping everyone").
-    if (!there && process.argv.includes("--wait-round")) await runAsync(process.execPath, [join(ROOT, "rax/bin/wait-for-round.mjs"), `https://${host}/rax/`]);
+    if (!there && waitRound) await runAsync(process.execPath, [join(ROOT, "rax/bin/wait-for-round.mjs"), `https://${host}/rax/`]);
     const card = "/root/.local/share/rax/process-8786.json";
     // Lith's core HEAD does not move on a Rax-only deploy. Compare the installed
     // process with the freshly unpacked tree before interrupting a running room.
@@ -602,8 +618,7 @@ function releaseAesel(sha) {
 async function follow() {
   const lock = join(ROOT, ".git/auto-deploy.lock");
   const log = join(ROOT, ".git/auto-deploy.log");
-  const asked = process.argv.slice(process.argv.indexOf("--wait") + 1).find((a) => /^[0-9a-f]{7,40}$/.test(a));
-  const target = git("rev-parse", `${asked || "HEAD"}^{commit}`);
+  const target = git("rev-parse", `${waitFor}^{commit}`);
   const alive = () => {
     if (!existsSync(lock)) return false;
     try { process.kill(Number(readFileSync(join(lock, "pid"), "utf8")), 0); return true; }
@@ -650,9 +665,8 @@ await whoami();
 // checkout enrolls with `aesel device`; the first one has no enrolled machine
 // or passkey to approve it, so lith does, asked by a maintainer who can
 // already reach it.
-if (process.argv[2] === "device") {
-  const [word, value] = process.argv[3] === "passkey" || process.argv[3] === "list" ? [process.argv[3]] : ["approve", process.argv[3]];
-  if (word === "approve" && !/^[A-Za-z0-9_-]{22,64}$/.test(value || "")) fail("usage: ac-deploy device CODE | passkey | list   (the code is what `aesel device` printed)");
+if (command === "device") {
+  const [word, value] = device === "passkey" || device === "list" ? [device] : ["approve", device];
   const host = process.env.LITH_HOST || "lith.aesthetic.computer";
   const { key, done } = lithKey();
   try {
@@ -661,8 +675,6 @@ if (process.argv[2] === "device") {
   } finally { done(); }
 }
 const followed = waiting ? await follow() : null;
-const pushMain = process.argv.includes("--push");
-if (pushMain && ((!raxOnly && !aeselOnly) || verifyOnly)) fail("--push requires a rax or aesel release");
 let sha, earlyVault = null;
 const fullDeploy = !verifyOnly && !raxOnly && !aeselOnly && !productsOnly;
 if (fullDeploy) openLithConnection();
@@ -714,9 +726,8 @@ if (raxOnly) {
   say("→", `shipping rax at ${sha.slice(0, 10)} to lith (lith stays up; rax restarts only if its process changed)`);
   const files = await releaseRax(sha);
   // A page asked for in the last minute is still in the web view's own cache (max-age=60, and it may be served stale for five more), so a plain reload shows the old one. Each changed page is fetched past that cache first.
-  const where = (process.argv.find((a, n) => process.argv[n - 1] === "--reload") || "").split(",").filter(Boolean);
   const js = `await Promise.all(${JSON.stringify(files.map((f) => `/${f}`))}.map((u) => fetch(u, { cache: "reload" }).catch(() => null))); setTimeout(() => location.reload(), 50); return "loading again";`;
-  for (const machine of where) {
+  for (const machine of reloadMachines) {
     const run = spawnSync("node", [join(ROOT, "toolchain/mcp/acin-app.mjs"), ...(machine === "here" ? [] : ["--machine", machine]), "eval", js], { encoding: "utf8" });
     // The door answers pretty JSON; its last line is a lone "}". Say its error instead.
     let said = (run.stderr || run.stdout || "").trim();
