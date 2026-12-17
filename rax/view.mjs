@@ -20,7 +20,7 @@ import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
-import { SprayCloud } from './spray-particles.mjs';
+import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
@@ -10844,23 +10844,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (paintSight) {
       // Snap the pointer (or shifted forward ray) in the HUD grid, including
       // the half-pixel offset of odd canvases. The ring still lives on the floor.
-      const {pointer} = spraySight, u = hud.unit;
+      const {pointer} = spraySight;
       const x = Math.round(pointer ? pointer.x * W / canvas.clientWidth : (1 + projector.shiftX) * W / 2) - W / 2;
       const y = H / 2 - Math.round(pointer ? pointer.y * H / canvas.clientHeight : (1 - projector.shiftY) * H / 2);
-      const ink = chalkLocal.at(-1)?.ink ?? sprayInk(sprayCan.sprayColor, waveTick);
+      const tip = chalkLocal.at(-1);
+      const ink = tip?.ink ?? sprayInk(sprayCan.sprayColor, waveTick);
       const edge = ink === 0 ? 0xffffff : INK;
       const cross = model(({rect: worldRect}) => {
-        const rect = flip(worldRect);
-        // A one-pixel keyline keeps both black and white paint visible.
-        for (const pad of [1, 0]) {
-          const bar = (dx, dy, w, h, color) => rect(x + (dx-pad)*u, y + (dy-pad)*u,
-            pad * .000002, (w+2*pad)*u, (h+2*pad)*u, pad ? edge : color);
-          for (const side of [-8, 4]) {
-            bar(side, -1, 4, 2, ink);
-            bar(-1, side, 2, 4, ink);
-          }
-          bar(-1, -1, 2, 2, ink === 0 ? 0 : 0xffffff);
-        }
+        drawSprayReticle(flip(worldRect), x, y, ink, edge, tip, now, reducedMotion?.matches);
       });
       markerObstacles.push({id:'spray-reticle', ...hudBounds(cross, W, H)});
       projector.overlay(cross, W, H);

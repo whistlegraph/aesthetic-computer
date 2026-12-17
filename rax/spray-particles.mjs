@@ -3,6 +3,23 @@ import { bowlHeight } from './skate-bowl.mjs';
 
 export const sprayPeriod = pressure => 1000 / (180 + 320 * pressure);
 
+// Keep the center fixed while the one-pixel arms open with the nozzle.
+export function drawSprayReticle(rect, x, y, ink, edge, tip, now, reducedMotion = false) {
+  const pressure = tip ? Math.max(0, Math.min(1, tip.pressure ?? 1)) : 0;
+  const pulse = reducedMotion ? 0 : Math.sin(now * Math.PI / 250);
+  const gap = 4 + Math.round(pressure * (3 + pulse));
+  for (const sign of [-1, 1]) {
+    const start = sign < 0 ? -gap - 3 : gap;
+    const end = sign * (gap + 4);
+    rect(x + start, y, 0, 4, 1, ink);
+    rect(x, y + start, 0, 1, 4, ink);
+    // Contrasting end caps stay on the same pixel line as the paint.
+    rect(x + end, y, 0, 1, 1, edge);
+    rect(x, y + end, 0, 1, 1, edge);
+  }
+  rect(x, y, 0, 1, 1, ink === 0 ? 0 : 0xffffff);
+}
+
 export class SprayCloud {
   constructor(random = Math.random) {
     this.random = random;
