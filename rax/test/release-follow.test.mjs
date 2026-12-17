@@ -2,6 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ReleaseFollower, releaseLine, releaseLines, releaseSpeech } from '../release-follow.mjs';
 import { releaseRecord } from '../release-record.mjs';
+import { vowelSpan } from '../release-voice.mjs';
+
+test('sing only a sustained vowel, preserving consonants and later syllables', () => {
+  const word = new Float32Array(24000);
+  const tone = (from, to, hz, level) => {
+    for (let i = from; i < to; i++) word[i] = level * Math.sin(i * 2 * Math.PI * hz / 24000);
+  };
+  assert.equal(vowelSpan(word), null);
+  tone(0, 2400, 4500, .4);
+  assert.equal(vowelSpan(word), null);
+  tone(2400, 6000, 200, .2);
+  tone(12000, 18000, 200, .1);
+  assert.deepEqual(vowelSpan(word), [2400, 6000]);
+  assert.equal(vowelSpan(word.subarray(2400, 4500)), null);
+  assert.deepEqual(vowelSpan(word.subarray(2400, 6000)), [240, 2400]);
+});
 
 test('the notice gives a short Rax change without ticket IDs or extra sentences', () => {
   assert.equal(releaseLine('Rax 8ded25: a voice now announces updates. Deploy details.'), 'New in Rax. a voice now announces updates.');

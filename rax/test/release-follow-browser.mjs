@@ -39,31 +39,23 @@ try {
     Worker.prototype.postMessage = function (data, ...rest) {
       if (data?.pcm && data.key === String(data.id)) {
         window.notes.push([data.midi, data.milliseconds]);
-        this.addEventListener('message', e => words.push(e.data.samples || data.pcm), { once:true });
+        this.addEventListener('message', e => words.push(e.data.samples), { once:true });
       }
       return post.call(this, data, ...rest);
     };
     // Other 24 kHz sounds (including title audio) can play at the same time.
-    const clips = new WeakSet();
+    const clips = new WeakMap();
     const decode = OfflineAudioContext.prototype.decodeAudioData;
     OfflineAudioContext.prototype.decodeAudioData = async function (...args) {
       const audio = await decode.apply(this, args);
-      clips.add(audio);
-      return audio;
-    };
-    const create = OfflineAudioContext.prototype.createBuffer;
-    OfflineAudioContext.prototype.createBuffer = function (...args) {
-      const audio = create.apply(this, args);
-      clips.add(audio);
+      clips.set(audio, audio.getChannelData(0).slice());
       return audio;
     };
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (clips.has(this.buffer) && this.buffer.sampleRate === 24000) {
         const samples = this.buffer.getChannelData(0);
-        // Compare playback against the singer alone. A simultaneous dry take
-        // changes the samples even if both voices share one audio source.
-        window.sung.push({ samples:samples.slice(), words });
+        window.sung.push({ samples:samples.slice(), source:clips.get(this.buffer), words });
       }
       return start.apply(this, args);
     };
@@ -88,11 +80,12 @@ try {
       changes: scene === 'b' ? ['Rax: say “add a pad to splitscreen”', 'Rax: skaters lean on the rail'] : [] },
     lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
   const requests = [];
+  const starts = [0, .2, .4, .55];
   const mp3 = readFileSync(new URL('../voice/clips/back-in-a-moment-d0b656c6.mp3', import.meta.url)).toString('base64');
   await page.route('**/release-voice/*', route => {
     requests.push(scene);
     if (scene !== 'c') return route.fulfill({ status:503 });
-    return route.fulfill({ json:{ text:'Now the banks rise.', mp3, starts:[0,.12,.5,.75] } });
+    return route.fulfill({ json:{ text:'Now the banks rise.', mp3, starts } });
   });
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
@@ -155,16 +148,29 @@ try {
   await page.evaluate(() => window.postMessage({ type:'ac:volume', value:1 }, location.origin));
   await page.waitForFunction(() => window.sung.length);
   await page.waitForTimeout(1300);
-  assert.deepEqual(await page.evaluate(async () => {
-    const { joinSung } = await import('/drone-sfx.mjs');
-    return window.sung.map(({samples, words}) => {
-      const solo = joinSung(words, 24000);
-      if (solo?.length !== samples.length) return false;
-      const peak = samples.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
-      const rms = Math.sqrt(samples.reduce((sum, v) => sum + v*v, 0) / samples.length);
-      return peak > .05 && rms <= .080001 && samples.every((v, i) => Math.abs(v - solo[i] * peak / .6) < 1e-6);
+  assert.deepEqual(await page.evaluate(async starts => {
+    const { vowelSpan } = await import('/release-voice.mjs');
+    const rms = a => Math.sqrt(a.reduce((sum, v) => sum + v*v, 0) / a.length);
+    return window.sung.map(({samples, source, words}) => {
+      if (source.length !== samples.length || rms(samples) > .080001) return false;
+      const matches = (a, b) => {
+        const gain = rms(a) / rms(b);
+        return gain > 0 && a.every((v, i) => Math.abs(v - gain * b[i]) < 1e-6);
+      };
+      return starts.every((time, i) => {
+        const start = Math.round(time * 24000);
+        const end = Math.round((starts[i+1] ?? source.length / 24000) * 24000);
+        const [a, b] = vowelSpan(source.subarray(start, end));
+        const note = words[i];
+        const offset = Math.floor((note.length - (b - a)) / 2);
+        // Preserve timing and consonants. Between the two 10 ms joins the
+        // singer plays alone, even if a dry mix would use just one buffer.
+        return matches(samples.subarray(start, start+a), source.subarray(start, start+a))
+          && matches(samples.subarray(start+b, end), source.subarray(start+b, end))
+          && matches(samples.subarray(start+a+240, start+b-240), note.subarray(offset+240, offset+b-a-240));
+      });
     });
-  }), [true]);
+  }, starts), [true]);
   assert.deepEqual(await page.evaluate(() => window.notes.map(([pitch]) => pitch)), [55,59,62,55]);
   assert.equal(await page.evaluate(() => window.notes[0][1]), 250);
   assert.deepEqual(requests, ['b','c']);

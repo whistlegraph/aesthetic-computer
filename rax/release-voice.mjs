@@ -1,31 +1,73 @@
-import { joinSung } from './drone-sfx.mjs';
-
-// WORLD takes 24 kHz mono. Sing each word once, returning to G on the last.
-// The original take is a fallback only. Its consonants land at different times.
+// Keep the complete 24 kHz take. The glyph singer expects one vowel and
+// can drop syllables beyond it, so let it replace only a steady vowel.
+// Leave consonants, pauses and everything between notes on the source clock.
 const rate = 24000, notes = [55, 59, 62, 67, 64, 62, 59, 62];
+const energy = samples => samples.reduce((sum, v) => sum + v * v, 0);
+
+// Find a sustained, low-frequency region in 10 ms frames. A word boundary
+// from the aligner is approximate. Always protect the attack and release.
+export function vowelSpan(word) {
+  const frame = rate / 100, powers = [];
+  let peak = 0;
+  for (let i = frame; i + frame <= word.length - 5 * frame; i += frame) {
+    let crossings = 0;
+    for (let j = i; j < i + frame; j++) if (word[j] * word[j-1] < 0) crossings++;
+    const power = crossings > 28 ? 0 : energy(word.subarray(i, i + frame));
+    peak = Math.max(peak, power);
+    powers.push(power);
+  }
+  // Pick the strongest run of 40–160 ms. Short or unvoiced words pass intact.
+  let best = 0, span = null, start = 0, sum = 0;
+  for (let i = 0; i < powers.length; i++) {
+    if (powers[i] < Math.max(frame * .005 ** 2, peak * .06)) {
+      start = i + 1;
+      sum = 0;
+      continue;
+    }
+    sum += powers[i];
+    if (i - start >= 16) sum -= powers[start++];
+    if (i - start >= 3 && sum > best) {
+      best = sum;
+      span = [(start + 1) * frame, (i + 2) * frame];
+    }
+  }
+  return span;
+}
+
+// Take the sustained middle of the note, match its level and splice it
+// into the same time slot. Only the 10 ms seams need a crossfade.
+function replaceVowel(vowel, samples) {
+  if (!samples || samples.length < vowel.length) return;
+  const start = Math.floor((samples.length - vowel.length) / 2);
+  const note = samples.subarray(start, start + vowel.length);
+  const gain = Math.sqrt(energy(vowel) / energy(note));
+  if (!Number.isFinite(gain) || gain > 4) return;
+  for (let i = 0; i < vowel.length; i++) {
+    const t = Math.min(1, Math.min(i, vowel.length - 1 - i) / (rate * .01));
+    vowel[i] += (gain * note[i] - vowel[i]) * t * t * (3 - 2*t);
+  }
+}
+
 async function sing(pcm, starts, signal) {
   const worker = new Worker(new URL('./aesthetivox-worker.mjs', import.meta.url), { type: 'module' });
-  const words = [];
   try {
     for (let i = 0; i < starts.length; i++) {
       signal.throwIfAborted();
       const start = Math.round(starts[i] * rate);
-      const end = Math.min(pcm.length, Math.round((starts[i+1] ?? pcm.length / rate) * rate));
+      const end = Math.round((starts[i+1] ?? pcm.length / rate) * rate);
       const word = pcm.subarray(start, end);
-      if (word.length < 512) { words.push(word); continue; }
+      const span = vowelSpan(word);
+      if (!span) continue;
+      const vowel = word.subarray(...span);
       const midi = i === starts.length - 1 ? notes[0] : notes[i % notes.length];
       const samples = await new Promise((resolve, reject) => {
         worker.onmessage = ({ data }) => resolve(data.samples);
         worker.onerror = event => { event.preventDefault(); reject(event); };
         signal.onabort = reject;
-        // Keep the whole note, including the last consonant of short words
-        // that singer_render_glyph stretches to its 250 ms minimum.
-        worker.postMessage({ id:i, key:String(i), pcm:word.slice(), midi,
-          milliseconds:Math.max(250, Math.min(4000, Math.round((end - start) * 1000 / rate))) });
+        worker.postMessage({ id:i, key:String(i), pcm:vowel.slice(), midi, milliseconds:250 });
       });
-      words.push(samples?.length ? samples : word);
+      replaceVowel(vowel, samples);
     }
-    return joinSung(words, rate);
   } finally {
     signal.onabort = null;
     worker.terminate();
@@ -41,18 +83,15 @@ async function recording(build, text, signal) {
     : await (await fetch(clip.audio, { signal })).arrayBuffer();
   const context = new OfflineAudioContext(1, 1, rate);
   const audio = await context.decodeAudioData(bytes);
-  const sung = await sing(audio.getChannelData(0), clip.starts, signal).catch(() => null);
-  if (!sung) return audio;
-  // The singer evens out each word. Keep the whole line near the level
-  // of the original announcement without boosting quiet takes.
-  const rms = Math.sqrt(sung.reduce((sum, v) => sum + v * v, 0) / sung.length);
+  const pcm = audio.getChannelData(0);
+  try { await sing(pcm, clip.starts, signal); }
+  catch { /* The remainder of the recording is already in place. */ }
+  const rms = Math.sqrt(energy(pcm) / pcm.length);
   if (rms > .08) {
     const gain = .08 / rms;
-    for (let i = 0; i < sung.length; i++) sung[i] *= gain;
+    for (let i = 0; i < pcm.length; i++) pcm[i] *= gain;
   }
-  const result = context.createBuffer(1, sung.length, rate);
-  result.copyToChannel(sung, 0);
-  return result;
+  return audio;
 }
 
 // Prepare while the world loads. The caller consumes this once, on a
