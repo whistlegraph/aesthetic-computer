@@ -39,6 +39,19 @@ try {
     HTMLCanvasElement.prototype.getContext = function (name, ...args) {
       return name === 'webgl2' ? null : get.call(this, name, ...args);
     };
+    window.dings = 0;
+    // AudioParam.value can be the previous block's value at oscillator start.
+    const frequencies = new WeakMap();
+    const schedule = AudioParam.prototype.setValueAtTime;
+    AudioParam.prototype.setValueAtTime = function (value, at) {
+      frequencies.set(this, value);
+      return schedule.call(this, value, at);
+    };
+    const startTone = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      if (frequencies.get(this.frequency) === 2222) window.dings++;
+      return startTone.apply(this, args);
+    };
     window.sung = [];
     window.notes = [];
     const words = [];
@@ -82,8 +95,19 @@ try {
     const body = (await response.text()).replace('const loadedPage =', `document.querySelector('meta[name="rax-build"]').content = ${JSON.stringify(scene)}; const loadedPage =`);
     await route.fulfill({ response, body });
   });
+  const live = { ...initial.pageLive, modules: Object.fromEntries(
+    Object.keys(initial.pageLive.modules).map(name => [name, 'f'.repeat(20)])) };
+  assert.equal(Object.keys(live.modules).length, 3);
+  // Prove that frames actually call the new code, beyond updating the meta tag.
+  await page.route(/\/hud-strips\.mjs\?v=f{20}$/, async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('function clockSpans(date) {',
+      'function clockSpans(date) { window.liveClock = true;');
+    await route.fulfill({ response, body });
+  });
   await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4,
-    commit: { message: 'Rax 123abc: ' + (scene === 'a' ? 'old news' : 'the banks now rise'),
+    pageLive: scene === 'live' ? live : scene === 'a' ? initial.pageLive : null,
+    commit: scene === 'live' ? null : { message: 'Rax 123abc: ' + (scene === 'a' ? 'old news' : 'the banks now rise'),
       changes: scene.startsWith('b') ? ['Rax: say “add a pad to splitscreen”', 'Rax: skaters lean on the rail'] : [] },
     lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
   const requests = [];
@@ -108,10 +132,24 @@ try {
   socket.send(JSON.stringify({ type: 'restart', seconds: 5 }));
   await page.waitForTimeout(300);
   assert.notEqual(await page.evaluate(()=>releaseShown.goal),'room restarting');
+  // Wait for a new server socket. A final frame from the old connection
+  // can still report connected before Chrome receives the close event.
+  const rejoined = once(app.server, 'upgrade', { signal: AbortSignal.timeout(15000) });
   socket.terminate();
+  await rejoined;
   await page.waitForFunction(()=>window.rax?.state().connected && raxDebug().tick>4);
   await page.waitForFunction(()=>window.raxDebug().tick>8);
   assert.equal(loads, 1);
+  // No reset, speech or navigation on a visual batch during active play.
+  assert.equal(await page.evaluate(() => window.dings), 0);
+  const before = await page.evaluate(() => raxDebug().tick);
+  const connections = new Set([...app.rooms.values()].flatMap(r => [...r.clients.keys()]));
+  scene = 'live';
+  await page.waitForFunction(() => document.querySelector('meta[name="rax-build"]').content === 'live' && window.dings === 1);
+  await page.waitForFunction(tick => window.liveClock && rax.state().connected && raxDebug().tick > tick, before);
+  assert.equal(loads, 1);
+  assert.ok([...app.rooms.values()].some(r => [...r.clients.keys()].some(ws => connections.has(ws))));
+  assert.deepEqual(requests, []);
   scene = 'b';
   updateAt = Date.now() + 1600;
   await page.waitForFunction(() => rax.state().lifecycle.updateAt > 0);
@@ -129,6 +167,7 @@ try {
   const expected = ['Now you can say "add a pad to splitscreen" and skaters lean on the rail.'];
   assert.deepEqual(await spoken(), expected);
   assert.deepEqual(requests, ['b']);
+  assert.equal(await page.evaluate(() => window.dings), 1);
   assert.equal(loads, 2);
   await page.reload();
   await joined();
@@ -137,6 +176,7 @@ try {
   assert.doesNotMatch(await page.evaluate(()=>releaseShown.wire || ''), /New in Rax/);
   assert.deepEqual(await spoken(), expected);
   assert.deepEqual(requests, ['b']);
+  await page.waitForFunction(() => window.dings === 1);
   assert.equal(await page.evaluate(() => rax.state().lifecycle.updateAt), updateAt);
   // A different build with the same release record must not speak again.
   scene = 'b2';
@@ -162,6 +202,7 @@ try {
   await page.waitForFunction(() => !releaseShown.wire?.startsWith('New in Rax.'));
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => window.sung), []);
+  assert.equal(await page.evaluate(() => window.dings), 0);
   await page.evaluate(() => window.postMessage({ type:'ac:volume', value:1 }, location.origin));
   await page.waitForFunction(() => window.sung.length);
   await page.waitForTimeout(1300);
@@ -190,11 +231,12 @@ try {
   }, starts), [true]);
   assert.deepEqual(await page.evaluate(() => window.notes.map(([pitch]) => pitch)), [55,59,62,55]);
   assert.equal(await page.evaluate(() => window.notes[0][1]), 250);
+  assert.equal(await page.evaluate(() => window.dings), 1);
   assert.deepEqual(requests, ['b','c']);
   assert.equal(loads,5,'one additional navigation for the combined release');
   assert.deepEqual(await spoken(), expected);
   assert.deepEqual(errors, []);
-  console.log('FF1 reconnect, release deadline, spoken changes, mute and ordinary reload passed');
+  console.log('FF1 reconnect, in-place visuals, update dings, spoken changes, mute and reload passed');
 } finally {
   await browser?.close();
   await app.close();

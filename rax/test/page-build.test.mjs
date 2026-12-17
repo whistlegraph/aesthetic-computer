@@ -36,3 +36,26 @@ test('identical installs and server restarts keep the page and module addresses'
   assert.notEqual(last.build, next.build);
   assert.deepEqual(last.stamps, next.stamps);
 });
+
+test('only supported visual edits leave the running page compatible', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'rax-live-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const assets = new Map([['/', ['index.html']], ['/view.mjs', ['view.mjs']], ['/lens-water.mjs', ['lens-water.mjs']]]);
+  for (const [name] of assets.values()) await writeFile(join(root, name), 'old');
+  let now = 0;
+  const read = pageBuild(root, assets, () => now);
+  const before = await read();
+  await writeFile(join(root, 'lens-water.mjs'), 'new water');
+  now += 1100;
+  const water = await read();
+  assert.notEqual(water.build, before.build);
+  assert.equal(water.live.base, before.live.base);
+  assert.deepEqual(water.live.modules, { 'lens-water.mjs': water.stamps['lens-water.mjs'] });
+  await writeFile(join(root, 'view.mjs'), 'new layout');
+  now += 1100;
+  const mixed = await read();
+  assert.notEqual(mixed.live.base, water.live.base);
+  await writeFile(join(root, 'index.html'), 'new page');
+  now += 1100;
+  assert.notEqual((await read()).live.base, mixed.live.base);
+});

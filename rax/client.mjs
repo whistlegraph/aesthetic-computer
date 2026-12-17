@@ -1316,7 +1316,7 @@ function voxFrame(now) {
 const SEAT_NOTICE_MS = 12000; let seatIdleAt = null, seatIdleForced = false; // 🪑 when the room last let this screen's idle seat go
 let seatActiveAt = null; // 🪑 the wall time of the last thing sent that the room counts as a hand on this seat (net.mjs SEAT_IDLE_MS): the FF1's countdown runs to the room's own moment (2026-12-06, @jeffrey: "it should follow the server idle rules")
 // 💬 partition-chat (partition-chat.mjs): in a partition with a chat, AC's room is heard in this buffer, and this page's own lines are said there too, as its own handle.
-const laklok = laklokFeed();
+let laklok = laklokFeed();
 const partChat = partitionChat({ token: () => (accountExpected() ? accountToken() : null),
   heard: (line) => { chatLog = [...chatLog, { at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text: line.text.slice(0, CHAT_MAX) }].slice(-8); sfx.ringMove(8); } });
 if (new URLSearchParams(location.search).has('debug')) window.raxPartitionChat = partChat;
@@ -1402,7 +1402,21 @@ function logNet(text, flags = {}) {
 const loadedPage = document.querySelector('meta[name="rax-build"]');
 const bootRevision = loadedPage?.dataset.version || null;
 const release = new ReleaseFollower(loadedPage?.content, sessionStorage);
-let announcement = null;
+try { release.live = JSON.parse(loadedPage.dataset.live); } catch {}
+let announcement = null, speakAfter = 0;
+let dingPending = release.updated || performance.getEntriesByType('navigation')[0]?.type === 'reload';
+let serverStart = 0;
+function installVisuals(modules) {
+  const sign = modules['laklok-marquee.mjs'];
+  const feed = sign && sign.laklokFeed();
+  if (sign && typeof feed?.tick !== 'function') return false;
+  if (!view.replaceVisuals(modules)) return false;
+  if (feed) {
+    laklok.tick(false);
+    laklok = feed;
+  }
+  return true;
+}
 let worldCues = new WorldCues(), cueHost = null;
 function receiveTimeline(state) {
   if (state) worldCues.observe(state);
@@ -1496,6 +1510,13 @@ async function pollRelease() {
     if (health) {
       if (!cueHost || cueHost === location.host) receiveTimeline(health.lifecycle);
       release.observe(health.pageBuild);
+      if (release.target && await release.replace(health, installVisuals)) {
+        loadedPage.content = release.build;
+        loadedPage.dataset.version = health.version;
+        loadedPage.dataset.live = JSON.stringify(release.live);
+        announcement = null;
+        dingPending = true;
+      }
       if (health.pageBuild === release.build) {
         servedVersion = health.version?.slice(0, 7);
         servedCommit = health.commit;
@@ -1587,7 +1608,8 @@ function watchHealth(soon = false) {
         // A plain network interruption still reconnects the existing socket.
         if (h.pageBuild && !parked && ws?.readyState === WebSocket.CLOSED) {
           release.observe(h.pageBuild);
-          if (release.target && !scheme()) {
+          // A compatible visual update can arrive on the next poll after reconnect.
+          if (release.target && (!release.live || h.pageLive?.base !== release.live.base) && !scheme()) {
             const play = await releaseJSON('./release-window').catch(()=>null);
             if (play?.active === false && !parked && ws?.readyState === WebSocket.CLOSED && release.take(h.pageBuild)) {
               keepLook();
@@ -3504,6 +3526,11 @@ function connect(adopt = null) {
     if ((data.type === 'panels' || data.type === 'tower-station') && typeof data.towerStation === 'string')
       towerChannel = wristStations.find(s => s.id === data.towerStation) || null;
     if (data.lifecycle) {
+      if (data.type === 'welcome' && data.lifecycle.startAt) {
+        if (serverStart && data.lifecycle.startAt > serverStart && cueHost === new URL(socket.url).host)
+          dingPending = true;
+        serverStart = data.lifecycle.startAt;
+      }
       if (data.type === 'welcome' && cueHost !== new URL(socket.url).host) {
         if (cueHost || new URL(socket.url).host !== location.host) worldCues = new WorldCues();
         cueHost = new URL(socket.url).host;
@@ -3990,6 +4017,8 @@ function connect(adopt = null) {
       }
     }
     if (seat >= 0 && !own) return;
+    if ((snapshot?.phase === 'finished' && data.phase === 'countdown') ||
+        (snapshot?.wave > 0 && data.wave === 0)) dingPending = true;
     // Socket callbacks only retain the newest authority. Replaying prediction
     // for every queued snapshot can starve input, rendering and even pongs.
     // (With a passage in hand the seat's first place is not ours: wait to be set down.)
@@ -5446,7 +5475,7 @@ document.addEventListener('keydown', (e) => {
       if (e.code === 'KeyX') steamQR = !steamQR;
       else if (e.code === 'KeyB') steamQR = false;
     }
-    if (announcement && !sfx.ready) void sfx.wake();
+    if ((announcement || dingPending) && !sfx.ready) void sfx.wake();
     e.preventDefault();
     return;
   }
@@ -9117,11 +9146,19 @@ function step(now, xr) {
     !(streakNote && now < streakNote.until));
   // A TV can return to the title without input. Keep the current update
   // queued past the HUD timeout until this screen can actually play it.
-  if (announcement && releaseVisible && !release.target && !voxLine && !inReplay && ws?.readyState === WebSocket.OPEN) {
+  if ((dingPending || announcement) && !secondPlayer && releaseVisible && !release.target &&
+      !release.leaving && !inReplay && ws?.readyState === WebSocket.OPEN) {
     if (!sfx.audio && sfx.audible()) void sfx.wake();
-    if (sfx.ready && sfx.limiter && sfx.masterVolume.gain.value > 0 && announcement(sfx)) {
-      release.spoken();
-      announcement = null;
+    if (sfx.ready && sfx.limiter && sfx.masterVolume.gain.value > 0) {
+      if (dingPending) {
+        sfx.releaseDing();
+        dingPending = false;
+        speakAfter = sfx.audio.currentTime + .32;
+      }
+      if (announcement && !voxLine && sfx.audio.currentTime >= speakAfter && announcement(sfx)) {
+        release.spoken();
+        announcement = null;
+      }
     }
   }
   const scene = {

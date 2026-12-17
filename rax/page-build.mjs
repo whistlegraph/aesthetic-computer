@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { liveModules } from './release-follow.mjs';
 
 export const contentStamp = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 20);
 
@@ -36,7 +37,10 @@ export function pageBuild(root, assets, now = Date.now) {
       const build = contentStamp(JSON.stringify(all));
       const stamps = Object.fromEntries(all.filter(([name]) => name));
       next = now() + 1000;
-      snapshot = { build, stamps };
+      // The document and every dependency outside the replaceable set must match.
+      const base = contentStamp(JSON.stringify(all.filter(([name]) => !liveModules.includes(name))));
+      const modules = Object.fromEntries(all.filter(([name]) => liveModules.includes(name)));
+      snapshot = { build, stamps, live: { base, modules } };
       return snapshot;
     }).finally(() => { scanning = null; });
     return scanning;

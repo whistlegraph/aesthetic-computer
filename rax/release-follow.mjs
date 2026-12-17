@@ -82,6 +82,8 @@ export function releaseSpeech(commit) {
   return line ? 'Now ' + line + '.' : '';
 }
 
+export const liveModules = ['lens-water.mjs', 'laklok-marquee.mjs', 'hud-strips.mjs'];
+
 export class ReleaseFollower {
   constructor(build, storage, now = Date.now) {
     this.build = build;
@@ -101,10 +103,42 @@ export class ReleaseFollower {
     if (!build || !this.build || this.leaving) return;
     const target = build === this.build || this.receipt?.to === build ? null : build;
     if (this.target === target) return;
+    this.attempted = null;
     this.target = target;
     this.reloadAt = 0;
     this.pendingSince = this.now();
     this.baseline = this.quietSince = null;
+  }
+
+  // A live replacement is an arrival, with no navigation or reload receipt.
+  async replace(health, install, load = url => import(url)) {
+    const { pageBuild: build, pageLive: next } = health;
+    if (!this.target || this.target !== build || this.attempted === build ||
+        !this.live?.base || next?.base !== this.live.base || !next.modules) return false;
+    this.attempted = build;
+    const valid = map => map && Object.keys(map).length === liveModules.length &&
+      liveModules.every(name => /^[a-f0-9]{20}$/.test(map[name]));
+    if (!valid(next.modules) || !valid(this.live.modules)) return false;
+    const changed = liveModules.filter(name => next.modules[name] !== this.live.modules[name]);
+    if (!changed.length) return false;
+    let timer;
+    try {
+      const imports = changed.map(async name => [name, await load('./' + name + '?v=' + next.modules[name])]);
+      const entries = await Promise.race([
+        Promise.all(imports),
+        new Promise(resolve => { timer = setTimeout(resolve, 4000); }),
+      ]);
+      if (!entries || this.target !== build || this.leaving || !install(Object.fromEntries(entries))) return false;
+    } catch {
+      return false; // Unsupported exports or a failed import use the normal quiet reload.
+    } finally { clearTimeout(timer); }
+    this.build = build;
+    this.live = next;
+    this.updated = true;
+    this.notes = this.lastVisible = this.speech = this.lines = null;
+    this.readMs = 0;
+    this.observe(build);
+    return true;
   }
 
   // The new document may precede /health. Never announce a different

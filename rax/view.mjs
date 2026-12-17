@@ -26,7 +26,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { buildMarquee, marqueeBorder } from './laklok-marquee.mjs';
+import * as initialMarquee from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, poolInk, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
@@ -116,7 +116,8 @@ import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './
 import { movementHints, touchTricks, trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, serveHint, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, activeSpeechWord, overheadChat, speechRows } from './hud.mjs';
-import { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } from './hud-strips.mjs';
+import * as initialStrips from './hud-strips.mjs';
+let { ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = initialStrips;
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
 import { unifontLine } from './unifont.mjs';
@@ -1316,7 +1317,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let hungNow = [];
   const oceans = [];
   let washMesh, washFrame, washShaded, dryCycle;
-  const lensSpray = sprayLens(), lensWater = new LensWater();
+  const lensSpray = sprayLens();
+  let lensWater = new LensWater();
+  let { buildMarquee, marqueeBorder } = initialMarquee;
   let diveBasin = null, diveCliff = null; // 🤿
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
@@ -12852,6 +12855,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // pixel, and where the prompt's canvas starts); null to stand alone.
     density: setDensity,
     densityTo,
+    // Construct and check the entire batch before changing anything the frame uses.
+    replaceVisuals(modules) {
+      const water = modules['lens-water.mjs'], sign = modules['laklok-marquee.mjs'], hud = modules['hud-strips.mjs'];
+      if (sign && (typeof sign.buildMarquee !== 'function' || typeof sign.marqueeBorder !== 'function')) return false;
+      if (hud && Object.keys(initialStrips).some(key => typeof hud[key] !== typeof initialStrips[key])) return false;
+      if (water) {
+        const next = new water.LensWater();
+        if (typeof next.frame !== 'function') return false;
+        next.dye = bowlDye;
+        lensWater = next;
+      }
+      if (sign) {
+        ({ buildMarquee, marqueeBorder } = sign);
+        marqueeDisplay = marqueeMesh = marqueeTrim = marqueeFlash = null;
+      }
+      if (hud) {
+        ({ ASK_ICON_W, placeSpans, topLeft, footRows, clockSpans, connectionStrip, fitTopRight, askRows, colourRow, legendSpanRows } = hud);
+        clockSecond = askCache = null;
+      }
+      return true;
+    },
     densityNow: () => acDensity(), // (the one this page keeps, whoever lays the grid)
     showDensity,
     toggleWorldGlass: host.toggleWorldGlass && ((source) => {

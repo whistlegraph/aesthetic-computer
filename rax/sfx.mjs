@@ -920,6 +920,11 @@ export class Sfx {
       this.voice(hz, 1.65 + i*.15, { place, type:'sine', volume:.095/(1+i), at:.024 + i*.012 });
     }
   }
+  // One centered strike with a bright attack and a softer, longer fundamental.
+  releaseDing() {
+    this.voice(880, .68, { type:'sine', volume:.055, attack:.003, bus:this.monitor });
+    this.voice(2222, .23, { type:'sine', volume:.016, attack:.002, bus:this.monitor });
+  }
   midlifeChime() {
     if (!this.ready) return;
     const a = this.audio, bus = this.environmentOutput();

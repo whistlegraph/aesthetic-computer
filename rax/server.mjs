@@ -88,12 +88,12 @@ const { WebSocketServer, WebSocket } = createRequire(
 // The page identifies the files it booted with, including a Rax-only release or a local module edit.
 async function servedPage() {
   const full = resolve(here, '../system/public/.commit-ref'), pages = resolve(here, '.served');
-  const [site, rax, { build, stamps }] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null), readBuild()]);
+  const [site, rax, { build, stamps, live }] = await Promise.all([stat(full).catch(() => null), stat(pages).catch(() => null), readBuild()]);
   const revision = site ? (await readFile(full, 'utf8').catch(() => 'local')).trim() : 'local';
   const record = rax && (!site || rax.mtimeMs > site.mtimeMs) ? await readFile(pages, 'utf8').catch(() => revision) : revision;
   const [sha, date, author, message, ...changes] = record.trim().split('\n');
   const version = /^[a-f0-9]{7,40}$/i.test(sha) ? sha.slice(0, 10) : 'local';
-  return { revision, version, build, stamps, sha, date, author, message, changes };
+  return { revision, version, build, stamps, live, sha, date, author, message, changes };
 }
 function servedCommit({ sha, date, author, message, changes }) {
   return message ? { hash: sha.slice(0, 7), date, author, message, changes } : commitInfo(here, sha);
@@ -1327,7 +1327,7 @@ export function createRaxServer({
             protocol: PROTOCOL,
             revision: page?.revision ?? relayRevision,
             // A Rax-only deploy can precede the full site's revision.
-            version: page?.version ?? relayRevision.slice(0, 10), pageRevision: page?.sha ?? null, pageBuild: page?.build ?? null,
+            version: page?.version ?? relayRevision.slice(0, 10), pageRevision: page?.sha ?? null, pageBuild: page?.build ?? null, pageLive: page?.live,
             lifecycle: { ...lifecycle }, epoch: Date.now(), commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
           }),
         );
@@ -1704,11 +1704,11 @@ export function createRaxServer({
       let body = await readFile(resolve(here, asset[0]));
       // 🏷️ The page names each of its modules by the file's content hash, in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
       if (asset[0] === 'index.html') {
-        const { build, version, stamps } = await servedPage();
+        const { build, version, stamps, live } = await servedPage();
         observeBuild(build);
         body = String(body)
           .replace('<meta name="rax-debug-regions">', () => '<meta name="rax-debug-regions" content="'+PARTITIONS.map(p=>p.debug).filter(Boolean).join(',')+'">')
-          .replace('<meta name="rax-build">', () => `<meta name="rax-build" content="${build}" data-version="${version}">`)
+          .replace('<meta name="rax-build">', () => `<meta name="rax-build" content="${build}" data-version="${version}" data-live='${JSON.stringify(live)}'>`)
           .replace('{"imports":{', () => `{"imports":{${Object.entries(stamps).map(([name, v]) => `"./${name}":"./${name}?v=${v}",`).join('')}`)
           .replace('src="./client.mjs"', () => `src="./client.mjs?v=${stamps['client.mjs'] || 0}"`);
       }

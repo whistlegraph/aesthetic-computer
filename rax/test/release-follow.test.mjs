@@ -201,3 +201,59 @@ test('repeat releases stay quiet after playback but not if interrupted before pl
   time += 130000;
   assert.equal(update('f'), 'Now the banks rise.');
 });
+
+function livePage(build, water = '1', base = 'base') {
+  return { pageBuild: build, pageLive: { base, modules: {
+    'lens-water.mjs': water.repeat(20), 'laklok-marquee.mjs': '2'.repeat(20), 'hud-strips.mjs': '3'.repeat(20),
+  } }, commit: { message:'Rax: the water glows' } };
+}
+
+test('a live replacement changes only the edited module and queues the new notes once', async () => {
+  const tab = storage(), r = new ReleaseFollower('a', tab);
+  r.live = livePage('a').pageLive;
+  const next = livePage('b', '4');
+  r.observe('b');
+  const sets = [];
+  assert.ok(await r.replace(next, modules => sets.push(modules), url => url));
+  assert.deepEqual(sets, [{ 'lens-water.mjs':'./lens-water.mjs?v=' + '4'.repeat(20) }]);
+  assert.equal(r.target, null);
+  assert.equal(r.take(), false);
+  assert.equal(r.arrive(next), 'Now the water glows.');
+  assert.equal(r.arrive(next), undefined);
+  assert.equal(new ReleaseFollower('b', tab).updated, false);
+  r.observe('c');
+  const again = livePage('c', '5');
+  assert.ok(await r.replace(again, () => true, url => url));
+  assert.ok(r.arrive(again));
+});
+
+test('mixed builds, failed imports and incompatible exports leave a quiet reload available', async () => {
+  for (const kind of ['mixed', 'missing', 'invalid', 'failed']) {
+    const r = new ReleaseFollower('a', storage());
+    r.live = livePage('a').pageLive;
+    const next = livePage('b', '4', kind === 'mixed' ? 'other' : 'base');
+    if (kind === 'missing') delete next.pageLive.modules['hud-strips.mjs'];
+    r.observe('b');
+    let imported = 0;
+    assert.equal(await r.replace(next, () => false, () => {
+      imported++;
+      if (kind === 'failed') throw Error('network');
+    }), false);
+    assert.equal(imported, ['mixed', 'missing'].includes(kind) ? 0 : 1);
+    assert.equal(r.build, 'a');
+    assert.ok(r.take('b'));
+  }
+});
+
+test('a later socket build supersedes an in-flight replacement', async () => {
+  const r = new ReleaseFollower('a', storage());
+  r.live = livePage('a').pageLive;
+  r.observe('b');
+  let installed = false;
+  const pending = r.replace(livePage('b', '4'), () => installed = true, () => ({}));
+  r.observe('c');
+  assert.equal(await pending, false);
+  assert.equal(installed, false);
+  assert.equal(r.build, 'a');
+  assert.equal(r.target, 'c');
+});
