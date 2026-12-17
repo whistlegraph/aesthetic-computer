@@ -517,7 +517,9 @@ export class Match {
   washAshore(cycle) {
     const chalk = !this.soccer && cycle % 2 === 0;
     const kind = chalk ? 'chalk' : 'spraypaint';
-    const cargo = (this.waveItems || []).filter(o => (!this.soccer && o.item !== kind) || this.items.get(o.id)?.holder >= 0);
+    // A player's can or chalk remains theirs while the stone has it.
+    const cargo = (this.waveItems || []).filter(o => (!this.soccer && o.item !== kind) ||
+      this.items.get(o.id)?.holder >= 0 || this.seats.some(s=>s?.flowerStowed?.id === o.id));
     const drops = [];
     // Replace only loose wave gear. Keep worn pairs and borrowed decks.
     this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0 || (!this.soccer && !chalk && !isRollerSkates(b)));
