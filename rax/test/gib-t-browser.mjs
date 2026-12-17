@@ -173,7 +173,8 @@ async function exercise() {
   const open=()=>dialog.locator('.proof').waitFor({state:'visible',timeout:4500});
   const catalog=async()=>{
     await tiles.first().waitFor({state:'visible',timeout:4500});
-    await page.waitForFunction(()=>document.querySelector('.gib-product').clientWidth>0);
+    assert.ok(await tiles.evaluateAll(nodes=>nodes.every(el=>el.style.width && el.style.height)),
+      'products are placed before they become visible');
     assert.equal(await dialog.locator('.gib-product:visible').count(),rack.length);
     assert.ok(await buy.isHidden());
     const boxes=await tiles.evaluateAll(nodes=>nodes.map(node=>{
@@ -291,6 +292,13 @@ async function exercise() {
     else await offer.click();
     await catalog();
     await shot('catalog');
+    if(mobile) {
+      for(const [width,height] of [[844,390],[390,844]]) {
+        await page.setViewportSize({width,height});
+        await page.waitForFunction(w=>document.querySelector('#gib-shop').clientWidth===w,width);
+        await catalog();
+      }
+    }
     for (const item of rack.filter(x=>x.catalog)) {
       const tile=tiles.nth(rack.indexOf(item));
       if(ff1) await padChoose(item);

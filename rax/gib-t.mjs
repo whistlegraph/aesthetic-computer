@@ -94,7 +94,9 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     if(index>=0) column=index%3;
   });
   function controls() {
-    for(const tile of tiles) tile.hidden=!catalog;
+    // Wait for the camera to place the grid before showing any hit areas.
+    // A phone can rotate between opening the dialog and the next frame.
+    for(const tile of tiles) tile.hidden=true;
     choices.hidden=catalog || zoomed || gear() || !!cells;
     image.hidden=catalog || !!cells;
     buy.hidden=catalog || localOnly || zoomed || !code.hidden || !pay.hidden;
@@ -158,7 +160,6 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       tile.append(shirt);
     });
     controls();
-    focus(tiles[current.index]);
   }
   function positionPrint(frame,patch) {
     const percent = n => n/proof.size*100+'%';
@@ -434,8 +435,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
           if(!product.hidden) place(product,{x,y,w,h},pixelScale,pointerBox.left,pointerBox.top);
         }
       }
-      const focusIndex = (catalog?tiles:buttons).indexOf(document.activeElement);
-      const focusName = document.activeElement?.className;
+      const openingCatalog=catalog && tiles[0].hidden;
+      const active=openingCatalog ? tiles[current.index] : document.activeElement;
+      const focusIndex = (catalog?tiles:buttons).indexOf(active);
+      const focusName = active?.className;
       const key = [W,H,safeX,safeY,pixelScale,devicePixelRatio,pointerBox.left,pointerBox.top,device,padLayout,tv,
         dialog.open,size,zoomed,focusIndex,focusName,!!pending,message.textContent,buy.hidden,pay.hidden].join('|');
       if (drawn === key) return hud;
@@ -466,7 +469,13 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       if (dialog.open) {
         place(dialog,{x:0,y:0,w:W,h:H},pixelScale,left,top);
         place(back,targets.close,scale);
-        if(targets.items) tiles.forEach((tile,i)=>place(tile,targets.items[i],scale));
+        if(targets.items) {
+          tiles.forEach((tile,i)=>{
+            place(tile,targets.items[i],scale);
+            tile.hidden=false;
+          });
+          if(openingCatalog) focus(active);
+        }
         if (targets.proof) place(image,targets.proof,scale);
         if (targets.sizes) buttons.forEach((b,i)=>place(b,targets.sizes[i],scale));
         if (targets.action) place(buy.hidden ? pay : buy,targets.action,scale);
