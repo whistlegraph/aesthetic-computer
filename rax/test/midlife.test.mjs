@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {descent,swim,drop,warning,gate,lift} from '../midlife.mjs';
+import {descent,swim,drop,warning,gate,chamber} from '../midlife.mjs';
 import {drawMidlife} from '../midlife-view.mjs';
 const dt=1/60;
 const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-6,actual+' vs '+expected);
@@ -19,7 +19,8 @@ test('idle, held movement from the fall, and stale input cannot enter',()=>{
   const gap=run(s,null,.3);
   close(gap.y,s.y);
   close(gap.z,run(s,null,.15).z);
-  assert.equal(run(s,null,drop+.4).phase,'return');
+  close(run(s,null,drop+1).z,gap.z);
+  assert.equal(run(s,idle,20).y,s.y);
 });
 test('a late stroke can still reach the entrance, missing it cannot',()=>{
   const late=run(descent(),idle,warning+.6);
@@ -29,18 +30,32 @@ test('a late stroke can still reach the entrance, missing it cannot',()=>{
   const towardGate={fwd:1,pitch:17};
   const near=run(late,towardGate,2);
   assert.ok(near.y>late.y && near.z<gate.z);
-  assert.equal(run(near,towardGate,.4).phase,'lock');
+  assert.equal(run(near,towardGate,.4).phase,'hall');
   const miss=run(late,{fwd:1,right:-1},4);
   assert.ok(miss.x<0 && miss.z<gate.z);
-  assert.equal(run(miss,idle,drop+.1).phase,'return');
+  assert.equal(run(miss,idle,drop+.1).phase,'swim');
 });
-test('the lock opens into a hall, with a separate return lift',()=>{
-  const s=run(swim(descent(),idle,dt),forward,4);
-  assert.equal(s.phase,'hall');
-  const rest=run(s,idle,30);
+test('swim in and back out through the same opening to respawn',()=>{
+  const inside=run(swim(descent(),idle,dt),forward,3);
+  assert.equal(inside.phase,'hall');
+  const rest=run(inside,idle,30);
   assert.equal(rest.phase,'hall');
-  const left=run(rest,{right:-1},(gate.x-lift.x)/4);
-  assert.equal(run(left,forward,2.25).phase,'return');
+  close(rest.z,inside.z);
+  assert.equal(run(rest,{fwd:-1},1).phase,'return');
+  assert.equal(run(rest,{fwd:1,yaw:180},1).phase,'return');
+  // No lift at the far end and no exit through the sides of the ring.
+  const left=run(rest,{right:-1},.4);
+  const end=run(left,forward,5);
+  assert.equal(end.phase,'hall');
+  assert.ok(end.z>25 && end.z<chamber.end);
+  const blocked=run(end,{fwd:-1},4);
+  assert.equal(blocked.phase,'hall');
+  assert.ok(blocked.z>gate.z);
+  const aligned=run(blocked,{right:1},.6);
+  assert.equal(aligned.phase,'hall');
+  assert.equal(run(aligned,{fwd:-1},.2).phase,'return');
+  const high=run(rest,{buttons:1},.6);
+  assert.equal(run(high,{fwd:-1},2).phase,'hall');
 });
 
 test('each axis moves independently from entry, diagonals share one speed',()=>{
@@ -58,9 +73,9 @@ test('each axis moves independently from entry, diagonals share one speed',()=>{
   close(Math.hypot(diagonal.x,diagonal.y-start.y,diagonal.z),2.5);
   const analog=run(start,{right:.1,fwd:.4},.5);
   close(analog.x,.25); close(analog.z,1);
-  assert.equal(run(start,{buttons:2},1).phase,'return');
+  assert.equal(run(start,{buttons:2},2).phase,'swim');
   const raised=run(start,{buttons:1},.5);
-  assert.ok(run(raised,null,1).y<raised.y);
+  assert.equal(run(raised,idle,10).y,raised.y);
 });
 test('the camera, stroke and strafe agree when looking away from the gate',()=>{
   const start=swim(descent(),idle,dt);

@@ -3,6 +3,8 @@ import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
+import {gate} from '../midlife.mjs';
+import {LOOK} from '../controller.mjs';
 const app=createRaxServer({guests:true,listHandles:async()=>[],prefix:'/rax'});
 await app.ready;
 app.server.listen(0,'127.0.0.1');
@@ -47,7 +49,7 @@ try {
   fall();
   await wait(()=>state()?.ready && state().pitch===0 && state().yaw===0);
   // Back away immediately, change depth without moving forward, then
-  // swim to the airlock. The arrow stroke must not also turn the eye.
+  // swim through the ring. The arrow stroke must not also turn the eye.
   await page.keyboard.down('s');
   await wait(()=>state()?.z < -.5);
   await page.keyboard.up('s');
@@ -60,18 +62,20 @@ try {
   await page.keyboard.down('ArrowUp');
   await wait(()=>state()?.z > 0);
   assert.ok(Math.abs(state().pitch)<.1 && Math.abs(state().yaw)<.1);
-  await wait(()=>state()?.phase==='lock');
+  await wait(()=>state()?.phase==='hall' && state().z>gate.z+3);
   await page.keyboard.up('ArrowUp');
-  await wait(()=>state()?.phase==='hall' && state().ready);
-  await delay(300);
+  await wait(()=>state()?.forward===0);
+  const rest=state().z;
+  await delay(4300);
+  assert.equal(state()?.z,rest);
   await shot('hall');
-  await page.keyboard.down('a');
-  await wait(()=>state()?.x < -1.7);
-  await page.keyboard.up('a');
+  await page.mouse.move(310+180/LOOK.mouse,120,{steps:10});
+  await wait(()=>Math.abs(state()?.yaw-180)<.5);
+  await shot('exit');
   await page.keyboard.down('w');
   await wait(()=>seat.player.life===life+2);
   await page.keyboard.up('w');
   assert.equal(await page.evaluate(()=>window.chimes),1);
   assert.deepEqual(errors,[]);
-  console.log('Idle return, single chime, mouse look, reverse, rise, dive, swim, airlock, hall and lift passed.');
+  console.log('Idle return, single chime, mouse look, reverse, rise, dive, swim, rest and return through the entrance passed.');
 } finally {await browser.close();await app.close();}

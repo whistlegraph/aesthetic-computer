@@ -1,6 +1,6 @@
 // Metres in the space below the bowl. Positive x is the swimmer's right.
 export const gate = { x: .95, z: 11, radius: 1.65 };
-export const lift = { x: -2, z: 25, radius: 1.65 };
+export const chamber = { width: 7, height: 5, end: 27 };
 export const drop = 4, warning = drop - 1.15;
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 export const descent = () => ({ phase:'sink', x:0, y:0, z:0, ready:false });
@@ -20,15 +20,10 @@ export function swimAxes(yaw = 0, pitch = 0) {
 export function swim(state, command, dt) {
   const s = {...state};
   if (s.phase === 'return') return s;
-  if (s.phase === 'lock') {
-    s.time += dt;
-    if (s.time >= 1.2) return {phase:'hall', x:gate.x, y:0, z:gate.z+4, ready:false};
-    return s;
-  }
   if (command) {
     s.forward = command.fwd || 0;
     s.side = command.right || 0;
-    s.vertical = s.phase === 'sink' ? (command.buttons & 1) - ((command.buttons >> 1) & 1) : 0;
+    s.vertical = (command.buttons & 1) - ((command.buttons >> 1) & 1);
     s.yaw = command.yaw ?? 0;
     s.pitch = command.pitch ?? 0;
     s.age = 0;
@@ -40,26 +35,36 @@ export function swim(state, command, dt) {
   const f = drive ? s.forward : 0;
   const r = drive ? s.side : 0;
 
-  if (s.phase === 'hall') {
-    const stride = dt / Math.max(1,Math.hypot(f,r));
-    s.x = clamp(s.x+4*r*stride,-5,5);
-    s.z = clamp(s.z+4*f*stride,gate.z+3,lift.z-1);
-    if (Math.hypot(s.x-lift.x,s.z-lift.z)<lift.radius) s.phase='return';
-    return s;
-  }
   const up = fresh ? s.vertical : 0;
+  // Unattended falls still return to play. The first deliberate stroke
+  // cancels the descent, so a swimmer can stop and look around.
+  if (s.phase === 'sink') {
+    if (!drive && !up) {
+      s.y -= dt;
+      if (s.y <= -drop) s.phase='return';
+      return s;
+    }
+    s.phase='swim';
+  }
   const {forward,right} = swimAxes(s.yaw,s.pitch);
   const dx = f*forward.x + r*right.x, dz = f*forward.z + r*right.z;
   const dy = f*forward.y + up;
   const stride = 5*dt / Math.max(1,Math.hypot(dx,dy,dz));
-  // Stop propulsion promptly on packet loss. Keep buoyancy through a slow
-  // frame, but sink immediately on an explicit release.
-  const afloat = s.ready && s.age < .35 && (moving || s.vertical);
-  s.x = clamp(s.x + dx*stride,-14,14);
-  s.y = Math.min(6,s.y + (afloat ? dy*stride : -dt));
+  const inside = s.phase === 'hall';
+  const w = inside ? chamber.width-.5 : 14, h = inside ? chamber.height-.5 : 6;
+  s.x = clamp(s.x + dx*stride,-w,w);
+  s.y = clamp(s.y + dy*stride,-h,h);
+
+  // One opening, tested from either side. Only a fresh outward stroke
+  // from inside can leave. Sliding along the wall never counts.
   const aligned = Math.hypot(s.x-gate.x,s.y) < gate.radius;
-  s.z = clamp(s.z + dz*stride,-12,aligned ? gate.z : gate.z-1.5);
-  if (aligned && dz>0 && s.z>=gate.z) return {phase:'lock',time:0,x:s.x,y:s.y,z:s.z};
-  if (s.y <= -drop) s.phase='return';
+  const z = s.z + dz*stride;
+  if (inside) {
+    if (aligned && dz<0 && z<=gate.z) s.phase='return';
+    s.z = clamp(z,aligned ? gate.z : gate.z+.4,chamber.end-.5);
+  } else {
+    if (aligned && dz>0 && z>=gate.z) s.phase='hall';
+    s.z = clamp(z,-12,aligned ? chamber.end-.5 : gate.z-.4);
+  }
   return s;
 }
