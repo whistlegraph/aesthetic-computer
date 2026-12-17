@@ -1,12 +1,9 @@
-import { STONES, heldPads, stoneAt, padVolume } from './obby.mjs';
+import { STONES, heldPads, padHz, stoneAt, padVolume } from './obby.mjs';
 
-// Start and end of a steady vowel in each one-second slot of imab-pop.mp3.
-// In 48 kHz samples, matched by waveform over whole cycles of the sung pitch.
+// Center of each sung vowel in imab-pop.mp3, in ms within its one-second slot.
 const vowels = [
-  [11520,18492], [17952,22354], [6720,10958], [8400,9862], [11712,15766],
-  [17280,22619], [2160,4998], [10272,15057], [8592,10962], [14592,18986],
-  [14496,17067], [14640,20837], [24624,27973], [11328,15087], [3264,7636],
-  [5760,8090], [15072,21459], [4512,9102], [6288,11443], [14784,19199],
+  396,414,188,155,288,389,78,257,209,352,
+  272,406,549,286,104,146,410,149,207,318,
 ];
 
 function note(audio,bank,i) {
@@ -15,23 +12,42 @@ function note(audio,bank,i) {
   const rate=bank.sampleRate, buffer=audio.createBuffer(1,rate,rate);
   const x=buffer.getChannelData(0);
   x.set(bank.getChannelData(0).subarray(i*rate,(i+1)*rate));
-  const [a,b]=vowels[i].map(t=>Math.round(t*rate/48000));
-  // Ease both sides toward the same waveform at the join. This leaves a
-  // smooth path through the consonant too, even if released mid-crossfade.
-  const fade=Math.round(rate*.012);
-  for (let j=-fade;j<=fade;j++) {
-    const mix=.25*(1+Math.cos(Math.PI*j/fade));
-    const delta=(x[b+j]-x[a+j])*mix;
-    x[a+j]+=delta;
-    x[b+j]-=delta;
+
+  // Repeating a fragment of speech also repeats its changes in loudness
+  // and tone. Average the same phase of six neighboring pitch cycles
+  // under a Hann window to hold one stable shape of the singer's vowel.
+  // Round four cycles together to keep the note in tune at device rates.
+  const size=Math.round(4*rate/padHz(i+1)), period=size/4;
+  const a=Math.round(vowels[i]*rate/1000-size/2);
+  const wave=new Float32Array(size);
+  let energy=0;
+  for (let j=0;j<size;j++) {
+    const phase=j%period;
+    for (let k=-3;k<3;k++) {
+      const d=phase+k*period, t=a+size/2+d, p=Math.floor(t);
+      const sample=x[p]+(x[p+1]-x[p])*(t-p);
+      wave[j]+=sample*(1+Math.cos(Math.PI*d/(3*period)))/6;
+    }
+    energy+=wave[j]*wave[j];
   }
-  return {buffer,loopStart:a/rate,loopEnd:b/rate};
+  // Fade in before the loop, out after it. A tap still passes through
+  // both consonants and lifting a foot can never jump across the fade.
+  const fade=Math.round(3*period);
+  for (let j=-fade;j<size+fade;j++) {
+    const mix=.5+.5*Math.cos(Math.PI*Math.max(-j,0,j-size)/fade);
+    x[a+j]+=mix*(wave[(j+size)%size]-x[a+j]);
+  }
+  return {buffer,loopStart:a/rate,loopEnd:(a+size)/rate,level:coneLevel(energy,size)};
 }
 
 // One second of @jeffrey's AesthetiVox voice per Whistlegraph stroke.
 // Measure before panning so someone across the bowl
 // sees the same cone excursion as the person who landed on the stone.
 const frames = 60;
+function coneLevel(energy,count) {
+  return Math.min(1,Math.sqrt(energy/Math.max(1,count))*4.4);
+}
+
 export function coneLevels(buffer) {
   const samples=buffer.getChannelData(0), rate=buffer.sampleRate;
   const levels=new Float32Array(STONES.length*frames);
@@ -39,9 +55,8 @@ export function coneLevels(buffer) {
     const start=Math.round(i*rate/frames), end=Math.min(samples.length,Math.round((i+1)*rate/frames));
     let energy=0;
     for (let j=start;j<end;j++) energy+=samples[j]*samples[j];
-    const rms=Math.sqrt(energy/Math.max(1,end-start));
     const previous=i%frames ? levels[i-1] : 0;
-    levels[i]=Math.max(previous*.74,Math.min(1,rms*4.4));
+    levels[i]=Math.max(previous*.74,coneLevel(energy,end-start));
   }
   return levels;
 }
@@ -165,12 +180,14 @@ export class ObbySpeakers {
       // During output latency keep the cone still, with no synthesized
       // attack ahead of the word.
       if (age<0) { active.set(n,{age:0,level:0}); continue; }
-      const {loopStart,loopEnd}=v.src, held=Math.min(age+v.offset,v.released);
+      const {loopStart,loopEnd,level}=this.notes[n-1];
+      const held=Math.min(age+v.offset,v.released);
       const cursor=held<loopEnd ? held : loopStart+(held-loopStart)%(loopEnd-loopStart);
       const position=cursor+(age+v.offset-held);
       if (position>=1) continue;
       const i=(n-1)*frames+Math.floor(position*frames);
-      active.set(n,{age,level:this.levels[i]*v.strength});
+      const inVowel=position>=loopStart && position<loopEnd;
+      active.set(n,{age,level:(inVowel ? level : this.levels[i])*v.strength});
     }
     return active;
   }

@@ -43,31 +43,48 @@ try {
         await audio.resume();
         const rendered=await rendering;
         const x=rendered.getChannelData(0), y=rendered.getChannelData(1);
-        const lag=Math.round(rate/padHz(n));
-        let xx=0,yy=0,xy=0;
+        const cycle=rate/padHz(n), lag=Math.round(cycle);
+        // A loop can have the right pitch and no click at its seam, yet
+        // pulse loudly. Track short-term power over three sung cycles.
+        const span=Math.round(3*cycle);
+        let xx=0,yy=0,xy=0,power=0,low=Infinity,high=0;
         for (let i=rate;i<lift;i++) {
           xx+=x[i]*x[i];
           yy+=x[i-lag]*x[i-lag];
           xy+=x[i]*x[i-lag];
+          power+=x[i]*x[i];
+          if (i>=rate+span) power-=x[i-span]*x[i-span];
+          if (i>=rate+span-1) {
+            low=Math.min(low,power);
+            high=Math.max(high,power);
+          }
         }
         const rms=arr=>Math.sqrt(arr.reduce((sum,v)=>sum+v*v,0)/arr.length);
         const first=Math.floor((voice.start+voice.src.loopEnd)*rate);
         const period=Math.round((voice.src.loopEnd-voice.src.loopStart)*rate);
         const shift=Math.ceil((lift-first)/period)*period;
         const error=(from,to,offset)=>rms(y.slice(from,to).map((v,i)=>v-x[from+offset+i]));
-        results.push({n,attack:error(0,first,0),tail:error(first,rate,shift),
-          level:Math.sqrt(xx/(lift-rate)),pitch:xy/Math.sqrt(xx*yy),
+        // Check the whole release starting on the sample where the foot
+        // leaves. Only the middle of the vowel may change in a short tap.
+        const original=speakers.bank.getChannelData(0).subarray((n-1)*rate,n*rate);
+        const key=voice.src.buffer.getChannelData(0);
+        const from=voice.src.loopStart-.015, to=voice.src.loopEnd+.015;
+        const changed=original.some((v,i)=>(i/rate<from || i/rate>to) && v!==key[i]);
+        results.push({n,changed,attack:error(0,first,0),tail:error(lift-shift,rate,shift),
+          level:Math.sqrt(xx/(lift-rate)),pitch:xy/Math.sqrt(xx*yy),rippleDb:10*Math.log10(high/low),
           ending:rms(x.subarray(lift,lift+rate/4)),silent:rms(x.subarray(lift+rate))});
       }
       return results;
     },rate);
     for (const note of notes) {
       const info=JSON.stringify({rate,...note});
-      assert.ok(note.attack<.0001 && note.tail<.0001,info);
-      assert.ok(note.level>.05 && note.pitch>.8,info);
+      assert.ok(!note.changed && note.attack<.0001 && note.tail<.0001,info);
+      assert.ok(note.rippleDb<.2,info);
+      assert.ok(note.level>.05 && note.pitch>.99,info);
       assert.ok(note.ending>.015 && note.silent<.0001,info);
     }
-    console.log(notes.length,'sung attacks, pitched holds, endings and rests passed at',rate,'Hz');
+    const worst=Math.max(...notes.map(note=>note.rippleDb)).toFixed(3);
+    console.log(notes.length,'sung attacks, holds, endings and rests passed at',rate,'Hz. Maximum ripple',worst,'dB.');
   }
 } finally {
   await browser?.close();

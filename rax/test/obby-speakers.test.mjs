@@ -74,6 +74,23 @@ test('the moving sound and visible excursion follow the first landing and the au
   assert.ok(v.src.stopped-a.currentTime<.025);
 });
 
+test('a steady vowel does not flicker between two meter readings',()=>{
+  const s=instrument(), a=s.sfx.audio;
+  s.strike(n,place,.5);
+  const {start,src}=s.voices.get(n);
+  // The raw note's meter can change inside the held section.
+  s.levels.fill(.3);
+  s.levels[(n-1)*60+Math.floor(src.loopStart*60)]=.6;
+  const span=src.loopEnd-src.loopStart;
+  for (let i=0;i<20;i++) {
+    a.currentTime=start+.05+src.loopStart+span*(50+i/20);
+    assert.equal(s.frame(run,400).get(n).level,.5);
+  }
+  s.sync({...run,steps:[]});
+  a.currentTime+=.15;
+  assert.ok(Math.abs(s.frame(run,410).get(n).level-.15)<1e-6);
+});
+
 test('one vowel follows the strongest foot until the last one leaves, then finishes once',()=>{
   const s=instrument(), a=s.sfx.audio;
   const chord={...run,steps:[[0,n,400,.38],[1,n,408,1],[2,1,408,.5]]};
