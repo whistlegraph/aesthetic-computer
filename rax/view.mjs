@@ -5403,7 +5403,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Dissolve the last ocean frame into the submerged concourse.
     const depth = seat >= 0 && !xr && !replaying && !camera && me?.midlife;
-    if (depth && (!me.alive || seaMix || (!crossing && (gib.frame || sinkPhase(me) > .35)))) {
+    // A slow software frame can skip from before .22 to beyond .35. Paint
+    // the sea once for the print before the concourse takes over the camera.
+    const captureSea = !gib.frame && ship && seat >= 0 && me?.alive && !replaying && !camera &&
+      (saveSea && rawSink || !crossing && sinkPhase(me) >= .22);
+    if (depth && !captureSea && (!me.alive || seaMix || (!crossing && (gib.frame || sinkPhase(me) > .35)))) {
       // The software ocean tint belongs to the previous frame.
       if (canvas.style.filter) canvas.style.filter = '';
       projector.frame();
@@ -12853,8 +12857,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball);
       const sceneFrame = { lights, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return;
-      if (!gib.frame && ship && seat >= 0 && me?.alive && !replaying && !camera &&
-          (saveSea && rawSink || !crossing && sinkPhase(me) >= .22)) {
+      if (captureSea) {
         gib.capture(host,{...sceneFrame,cameraFace},seat,me.life,roomKey,{waterTime:me.seaTicks/HZ});
       }
     }

@@ -2,7 +2,7 @@
 // different capabilities. Neither goes into the public +prints collection.
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { gibT, placement, proof, shirtFor, product, validSize, orderable, gearWidth } from '../../rax/gib-t-product.mjs';
+import { gibT, placement, proof, shirtFor, product, validSize, printable, gearWidth } from '../../rax/gib-t-product.mjs';
 import { connect } from './database.mjs';
 
 export const origin = 'https://aesthetic.computer/api/gib-t';
@@ -14,6 +14,7 @@ export const stripeURL = url => typeof url === 'string' &&
   /^https:\/\/(?:pay\.aesthetic\.computer|checkout\.stripe\.com)\//.test(url);
 export const maxBytes = 12 * 1024 * 1024;
 // The persisted color field is the signed rack key. Legacy shirts default to black.
+export const productFields = { color:1, variant:1, printfile:1 };
 const name = (size,item) => item.color ? 'Gib T · raX · '+item.name+' / '+size : item.name+' · raX · '+item.size;
 const artURL = id => origin + '/frame/' + id + '.png';
 
@@ -37,14 +38,15 @@ export async function printFiles(bytes, color='black') {
   if (format !== 'png' || pages > 1 || width < 48 || height < 48 ||
       width > 2048 || height > gibT.height-gibT.dpi || Math.max(width,height) > 5*Math.min(width,height)) throw Error('Invalid frame');
   const item=product(color);
-  if(item?.variant) {
+  if (!item) throw Error('Unknown item');
+  if(item.variant) {
     if(width!==gearWidth(item) || height!==Math.round(width/item.aspect)) throw Error('Invalid gear dimensions');
     // Upload only the approved composition. Rasterize at the placement size
     // when Printful fetches it, keeping even the 36-inch pad out of Mongo's
     // document limit. The source is intentionally pixel art.
     const frame=await input.removeAlpha().png().toBuffer();
     const preview=await sharp(frame).resize(480,480,{fit:'contain',background:'#00000000'}).png().toBuffer();
-    return {frame,preview};
+    return {frame,preview,variant:item.variant,printfile:item.printfile};
   }
   const p = placement(width,height);
   // Preserve Rax pixels and the entire field of view. Strip uploaded metadata.
@@ -63,8 +65,21 @@ export async function printFiles(bytes, color='black') {
 export async function printAsset(record) {
   const item=product(record.color ?? 'black');
   const bytes=Buffer.from(record.frame);
-  if (!orderable(item) || !item.variant || item.width<=2048) return bytes;
+  if (!printable(item,record)) throw Error('Not a print file');
+  if (item.color || item.width===gearWidth(item)) return bytes;
   return sharp(bytes).resize(item.width,item.height,{fit:'fill',kernel:'nearest'}).png().toBuffer();
+}
+
+// Keep the fast 480px thumbnail. The optional full-size proof is read-only
+// and never renders the 60 megapixel production file for a wide mat.
+export async function largeProof(record) {
+  const item=product(record.color ?? 'black');
+  const bytes=Buffer.from(record.frame);
+  if (item.variant) return bytes;
+  const scale=4;
+  const shirt=sharp(Buffer.from(shirtFor(item.color)),{density:72*scale});
+  const ink=await sharp(bytes).resize(proof.width*scale,proof.height*scale).png().toBuffer();
+  return shirt.composite([{input:ink,top:proof.top*scale,left:proof.left*scale}]).png().toBuffer();
 }
 
 export function checkoutParams(id, size, color='black') {
@@ -75,10 +90,11 @@ export function checkoutParams(id, size, color='black') {
     line_items:[{ quantity:1, price_data:{
       currency:'usd', unit_amount:item.cents, tax_behavior:'exclusive',
       product_data:{ name:name(size,item), images:[origin+'/preview/'+id+'.png'],
-        description:'Your gib pic on a '+(item.color?'Bella + Canvas 3001':item.name)+'. Printed by Printful. US shipping included.',
+        description:(item.color?'Your gib pic on a Bella + Canvas 3001. ':item.detail+'. ')+'Printed by Printful. US shipping included.',
         tax_code:item.color?'txcd_30011000':'txcd_99999999' },
     }}],
     metadata:{ type:productType, frame:id, size, color },
+    custom_text:{ submit:{ message:'[Enlarge product image]('+origin+'/proof/'+id+'.png)' } },
     shipping_address_collection:{ allowed_countries:['US'] },
     automatic_tax:{ enabled:true },
     success_url:origin+'/thanks', cancel_url:origin+'/back',
@@ -89,7 +105,7 @@ export function checkoutParams(id, size, color='black') {
 // A browser redirect has no authority to place an order.
 export async function saveGibFrame({ store, grant, bytes, color='black', now = Date.now() }) {
   const id = frameId(grant), hash = frameId(bytes);
-  const projection = { hash:1, checkout:1, color:1 };
+  const projection = { hash:1, checkout:1, ...productFields };
   let saved = await store.findOne({ _id:id }, { projection });
   if (!saved) {
     let files;
@@ -117,6 +133,7 @@ export async function beginCheckout({ store, stripe, grant, size, saved, bytes, 
   }
   const id = frameId(grant), hash = saved.hash;
   if (saved._id !== id || !hash || (saved.color ?? 'black') !== color) throw Error('Frame unavailable');
+  if (!printable(item,saved)) return { status:409, error:'Reopen this item in the Gib Room.' };
   const previous = saved.checkout?.[size];
   let checkoutURL = previous?.url;
   if (!previous) {
@@ -206,10 +223,13 @@ export async function fulfillGibT(session, { store, stripe, printful, live, now 
       !/^pi_[a-zA-Z0-9]{1,29}$/.test(session.payment_intent)) throw Error('Invalid payment');
   const key = 'checkout.'+m.size;
   const ref = { _id:m.frame, [key+'.id']:session.id, [key+'.cents']:session.amount_subtotal };
-  const doc = await store.findOne(ref, { projection:{ checkout:1 } });
+  const doc = await store.findOne(ref, { projection:{ checkout:1, ...productFields } });
   const bill = doc?.checkout?.[m.size];
   if (!bill || (bill.color ?? 'black') !== (m.color ?? 'black') || !Number.isSafeInteger(session.amount_subtotal) || !Number.isSafeInteger(session.amount_total) || session.amount_total < bill.cents) throw Error('No matching checkout');
   if (bill.state === 'ordered' || bill.state === 'refunded') return bill.state;
+  // A catalog update between checkout and payment must never substitute a
+  // different item or send a preview to the production endpoint.
+  if (!printable(product(m.color ?? 'black'),doc)) throw Error('No matching print file');
   // Only one webhook delivery owns fulfillment. An abandoned lease can be
   // recovered by the next signed retry, even after a process restart.
   const claim = await store.updateOne({ ...ref,
@@ -218,7 +238,7 @@ export async function fulfillGibT(session, { store, stripe, printful, live, now 
   }, { $set:{ [key+'.lease']:now + 90_000, expiresAt:new Date(now + 30*day) } });
   if (!claim.modifiedCount) throw Error('Already processing');
   try {
-    // Test sessions exercise the integration with fakes and must never buy a shirt.
+    // Test sessions exercise the integration with fakes and must never place an order.
     if (!live) throw Error('Live payment required');
     const order = printfulOrder(session);
     let placed = null;

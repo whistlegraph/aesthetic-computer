@@ -14,19 +14,27 @@ export const shirts = {
 };
 export const rack = [
   ...Object.entries(shirts).map(([color,shirt])=>({...shirt,color,sku:color,cents:gibT.cents})),
-  // Printful default placement dimensions include bleed.
-  { name:'Gaming pad', size:'36 x 18 in', hex:'#191435', catalog:583, sku:'gaming', variant:14942, width:10950, height:5550, cents:4000 },
-  { name:'Desk mat', size:'32 x 16 in', hex:'#173b39', catalog:853, sku:'desk', variant:22327, width:9921, height:5197, cents:3500 },
-  { name:'Holo sticker', size:'4 x 4 in', hex:'#c4aaff', catalog:673, sku:'holo', variant:16706, width:1200, height:1200, cents:1200 },
-  { name:'Laptop sleeve', size:'15 in', hex:'#351944', catalog:394, sku:'sleeve', variant:10985, width:2325, height:1800, cents:4500 },
-  { name:'Mouse pad', size:'8.7 x 7.1 in', hex:'#2b203d', catalog:518, sku:'mouse', variant:13097, width:2700, height:2250, cents:2200 },
-  { name:'Coaster', size:'3.74 in', hex:'#503427', catalog:611, sku:'coaster', variant:15662, width:1181, height:1181, cents:1500 },
+  // Printful US default placements, checked 2026-12-17. Dimensions include
+  // bleed. Leave printfile unset until a new variant is approved for sale.
+  { name:'Gaming pad', detail:'Stitched edges', size:'36 x 18 in', hex:'#191435', catalog:583, sku:'gaming', variant:14942, printfile:293, width:10950, height:5550, cents:4000 },
+  { name:'Desk mat', detail:'Rubber base', size:'32 x 16 in', hex:'#173b39', catalog:853, sku:'desk', variant:22327, printfile:757, width:9921, height:5197, cents:3500 },
+  { name:'Holo sticker', detail:'Indoor vinyl', size:'4 x 4 in', hex:'#c4aaff', catalog:673, sku:'holo', variant:16706, printfile:184, width:1200, height:1200, cents:1200 },
+  { name:'Laptop sleeve', detail:'Padded neoprene', size:'15 in', hex:'#351944', catalog:394, sku:'sleeve', variant:10985, printfile:207, width:2325, height:1800, cents:4500 },
+  { name:'Mouse pad', detail:'Rubber base', size:'8.7 x 7.1 in', hex:'#2b203d', catalog:518, sku:'mouse', variant:13097, printfile:265, width:2700, height:2250, cents:2200 },
+  { name:'Coaster', detail:'Gloss / cork back', size:'3.74 in', hex:'#503427', catalog:611, sku:'coaster', variant:15662, printfile:358, width:1181, height:1181, cents:1500 },
+  { name:'Matte print', detail:'189 gsm paper', size:'12 x 12 in', hex:'#120d1c', catalog:1, sku:'art', variant:4464, printfile:12, width:3600, height:3600, sourceWidth:1800, cents:2400 },
 ].map(item=>item.color?item:{...item,aspect:item.width/item.height});
 
 export const product = sku => rack.find(item=>item.sku===sku);
-export const orderable = item => !!item?.color;
-export const validSize = (item,size) => typeof size==='string' && orderable(item) && (item.color ? Object.hasOwn(gibT.variants,size) : size==='OS');
-export const gearWidth = item => Math.min(item.width,orderable(item)?2048:960);
+export const orderable = item => !!(item?.color || (item?.variant && item.printfile));
+// Before gear went on sale the phone could save a 960px sample. A sample
+// has no printfile and must never become an order after a deploy.
+export const printable = (item,record) => !!record && orderable(item) &&
+  item.sku === (record.color ?? 'black') && (!!item.color ||
+    (record.variant === item.variant && record.printfile === item.printfile));
+export const oneSize = 'OS';
+export const validSize = (item,size) => typeof size==='string' && orderable(item) && (item.color ? Object.hasOwn(item.variants,size) : size===oneSize);
+export const gearWidth = item => Math.min(item.width,orderable(item) ? (item.sourceWidth ?? 2048) : 960);
 
 // Use the whole frame. The top edge sits an inch below the top of the
 // print area, with enough room for a tall phone frame below it.

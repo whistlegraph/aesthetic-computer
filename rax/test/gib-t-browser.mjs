@@ -10,13 +10,17 @@ import { spawnSync } from 'node:child_process';
 import { createGibTHandler } from '../../system/netlify/functions/gib-t.mjs';
 import { createRaxServer } from '../server.mjs';
 import { readGibT } from '../gib-t-ticket.mjs';
+import { product, rack, gearWidth } from '../gib-t-product.mjs';
 import { gate, shaft } from '../midlife.mjs';
+import { SINK_TICKS, SWIM_TICKS } from '../world.mjs';
 
 const gibKey = randomBytes(32);
 const split = !!process.env.GIB_T_SPLIT;
 const steam = !!process.env.GIB_T_STEAM;
 const ff1 = split || !!process.env.GIB_T_FF1;
 const mobile = !!process.env.GIB_T_MOBILE;
+const gear = process.env.GIB_T_GEAR && product(process.env.GIB_T_GEAR);
+if (process.env.GIB_T_GEAR) assert.ok(gear?.variant && !steam,'choose a Gib Room accessory');
 const air = !!process.env.GIB_T_AIR;
 const impact = ['shot','landing'].includes(process.env.GIB_T_AIR)?process.env.GIB_T_AIR:'blast';
 const software=!ff1 && !!process.env.GIB_T_SOFT;
@@ -28,7 +32,10 @@ let postPhone;
 const app = createRaxServer({ guests:true, listHandles:async()=>[], prefix:'/rax', gibKey,
   gibPhonePost:(...args)=>postPhone(...args) });
 let browser;
-try {
+try { await exercise(); }
+finally { await browser?.close(); await app.close(); }
+
+async function exercise() {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
@@ -65,7 +72,7 @@ try {
   };
   const handler=createGibTHandler({stripe,key:gibKey,collection:async()=>store});
   postPhone=async (destination,{body,headers,method})=>{
-    const size=ff1?'2XL':'XL';
+    const size=gear?'OS':ff1?'2XL':'XL';
     assert.equal(destination,'http://127.0.0.1:8888/api/gib-t/'+size);
     const parts=[];
     for await(const part of body) parts.push(part);
@@ -174,6 +181,7 @@ try {
   await delay(1500);
   assert.equal(await page.locator('#game').getAttribute('data-engine'),ff1?'webgpu':software?'canvas2d':'webgl2');
   assert.equal(feeds,0,'the bowl no longer opens the Laklok feed');
+  assert.ok(await offer.isHidden());
   const life=seat.player.life;
   if(air){
     const p=seat.player;
@@ -190,9 +198,12 @@ try {
     Object.assign(seat.player,{x:0,z:-21,y:8,vx:0,vy:0,vz:0,onGround:false,skyEntry:false,pitch:0});
     await wait(()=>seat.player.seaTicks>0);
   }
-  assert.ok(await offer.isHidden());
   if(ff1) await page.evaluate(()=>{testPad.axes[1]=-1;});
   else await page.keyboard.down('w');
+  if(software && gear && !air) {
+    // Let the next snapshot skip the old .22–.35 capture window entirely.
+    seat.player.seaTicks=Math.max(seat.player.seaTicks,SWIM_TICKS+Math.ceil(.4*SINK_TICKS));
+  }
   // A WebGPU screenshot can block the first gamepad sample for several
   // hundred milliseconds. Observe the live movement before taking it.
   await wait(()=>swim()?.z>.5||seat.player.life!==life);
@@ -210,16 +221,83 @@ try {
   await delay(300);
   assert.equal(feeds,1,'the Gib Room opens the ticker');
   await shot('midlife');
+  if(gear) {
+    if(mobile) await page.setViewportSize({width:390,height:844});
+    const next=page.getByRole('button',{name:'Next item'});
+    for (const item of [product('red'),...rack.filter(x=>x.catalog)]) {
+      if (ff1) await press(15);
+      else if (mobile) await next.tap();
+      else await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(name=>document.querySelector('#gib-offer').getAttribute('aria-label').includes(name),item.name);
+      if(!item.catalog) continue;
+      if(ff1) await press(2);
+      else if(mobile) await offer.tap();
+      else await offer.click();
+      await open();
+      assert.ok(await dialog.locator('.sizes').isHidden());
+      assert.equal(await buy.innerText(),ff1?'Get QR':'Checkout');
+      assert.ok(await buy.evaluate(b=>b===document.activeElement));
+      await shot(item.sku);
+      const art=Buffer.from(await dialog.locator('.frame').evaluate(c=>c.toDataURL().split(',')[1]),'base64');
+      const bitmap=PNG.sync.read(art);
+      assert.equal(bitmap.width,gearWidth(item));
+      assert.equal(bitmap.height,Math.round(bitmap.width/item.aspect));
+      if(capture) {
+        const file=capture+'/'+label+'-'+item.sku+'-print.png';
+        writeFileSync(file,art);
+        const badge=spawnSync('zbarimg',['--quiet','--raw',file],{encoding:'utf8',timeout:8000});
+        if(badge.error?.code!=='ENOENT') assert.equal(badge.stdout?.trim(),'https://rax.ac/',item.name);
+      }
+      if(item!==gear) {
+        if(ff1) await press(1);
+        else if(mobile) await dialog.locator('.close').tap();
+        else await page.keyboard.press('Escape');
+        await closed();
+        continue;
+      }
+      assert.equal(tickets,0);
+      assert.equal(posts.length,0);
+      decline=false;
+      if(ff1) {
+        await press(0);
+        const qr=dialog.locator('.qr');
+        await qr.waitFor({state:'visible'});
+        assert.doesNotMatch(await qr.getAttribute('aria-label'),/Gib T|\bOS\b/);
+        await shot('gear-code');
+        const scan=spawnSync('zbarimg',['--quiet','--raw','-'],{input:await qr.screenshot(),encoding:'utf8'});
+        if(scan.error?.code!=='ENOENT') assert.equal(scan.stdout.trim(),phoneURL);
+        const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true});
+        await intercept(phone.context());
+        await phone.goto(phoneURL);
+        await phone.getByText('Stripe fixture').waitFor();
+      } else {
+        const opened=mobile?Promise.resolve(page):page.context().waitForEvent('page');
+        if (mobile) await buy.tap(); else await buy.click();
+        await (await opened).getByText('Stripe fixture').waitFor();
+      }
+      assert.equal(posts.length,1);
+      assert.deepEqual(PNG.sync.read(posts[0].body).data,bitmap.data);
+      assert.equal(sessions.length,1);
+      assert.equal(sessions[0].metadata.color,item.sku);
+      assert.equal(sessions[0].metadata.size,'OS');
+      assert.equal(sessions[0].line_items[0].price_data.unit_amount,item.cents);
+      assert.equal(phoneURL,root+'/pay/'+posts[0].grant+'/OS');
+      assert.deepEqual(errors,[]);
+      console.log('Gib Room passed:', label, item.name, 'one-size checkout');
+      return;
+    }
+    assert.fail('Missing item');
+  }
   if(ff1&&!steam) {
     const selected=name=>page.waitForFunction(name=>document.querySelector('#gib-offer').getAttribute('aria-label').includes(name),name,{timeout:4500});
     await selected('True Royal');
-    for(const name of ['Red','Gaming pad','Desk mat','Holo sticker','Laptop sleeve','Mouse pad','Coaster','Athletic Heather','True Royal']) {
+    for(const name of ['Red','Gaming pad','Desk mat','Holo sticker','Laptop sleeve','Mouse pad','Coaster','Matte print','Athletic Heather','True Royal']) {
       await press(15);
       await selected(name);
       if(name==='Gaming pad') {
         await press(2);
         await open();
-        assert.equal(await buy.innerText(),'Scan preview');
+        assert.equal(await buy.innerText(),'Get QR');
         assert.ok(await dialog.locator('.sizes').isHidden());
         await press(2);
         await page.waitForFunction(()=>{
@@ -478,4 +556,4 @@ try {
   }
   assert.deepEqual(errors,[]);
   console.log('Gib T passed:',label,steam?'local print without checkout':ff1?'pad, in-game sizes and Stripe redirect':'keyboard, touch and Stripe redirect');
-} finally { await browser?.close(); await app.close(); }
+}

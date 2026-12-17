@@ -87,7 +87,7 @@
   html:root body #gib-shop :is(button,a,button *), html:root body :is(#gib-offer,.gib-arrow,.gib-shirt) { cursor:pointer !important; }
   #gib-shop .proof { display:grid; place-items:center; container-type:size; width:0; height:0; overflow:hidden; }
   #gib-shop .garment { position:relative; width:min(100cqw,100cqh); aspect-ratio:1; filter:drop-shadow(0 4px 6px #01052480); }
-  #gib-shop .zoom .garment { position:absolute; inset:0; aspect-ratio:auto; width:100%; height:100%; }
+  #gib-shop :is(.zoom,.gear) .garment { position:absolute; inset:0; aspect-ratio:auto; width:100%; height:100%; }
   #gib-shop svg { width:100%; height:100%; display:block; }
   #gib-shop .frame { position:absolute; }
   #gib-shop .zoom svg { visibility:hidden; }

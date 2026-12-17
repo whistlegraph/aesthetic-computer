@@ -54,13 +54,20 @@ the D-pad, keyboard or screen to browse shirts and gear. F, E or controller
 X opens the selected item. The D-pad, left stick and arrows move focus.
 A, R3 or Enter selects. X, L3 or Z shows the print. B or Escape goes back.
 
-Choose a size in the room. On TV, **Get QR** uploads the gib pic and
-shows a code that opens Stripe on your phone. On mobile or desktop,
-**Checkout** opens Stripe directly. Desktop keeps a QR and a link in
-the room. Each code is cached by item and size for up to ten minutes.
-Accessories are previews only. **Scan preview** on TV or desktop opens
-the gear preview and proposed price on your phone. The permanent corner
-badge printed on the item always links to rax.ac.
+Choose a size for a shirt. The gaming pad, desk mat, holo sticker, laptop
+sleeve, mouse pad, coaster and 12 × 12 inch matte print each come in one
+size. The [rack](gib-t-product.mjs) sets the US price including shipping,
+Printful variant and print dimensions. Tax is calculated at checkout.
+
+Browsing stays local. On TV, **Get QR** uploads the gib pic and shows a
+code that opens Stripe on your phone. On mobile or desktop, **Checkout**
+uploads the picture and opens Stripe directly. Desktop keeps a QR and
+a link in the room for up to ten minutes. The badge on the print
+always links to rax.ac.
+
+Stripe controls the hosted thumbnail. **Enlarge product image** above
+Pay opens an expiring read-only proof in a new tab. The proof uses
+the saved composition. Printful gets the full placement dimensions.
 
 Only the signed paid webhook at `/api/mug` can send
 an order to Printful. Unpaid files expire after five days and paid files
@@ -72,8 +79,12 @@ Run these checks from the repository root. They use a simulated checkout.
 With `zbarimg` on PATH the TV test also decodes the rendered QR code.
 
 ```sh
-node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-room.test.mjs
+node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t}.test.mjs
 node rax/test/gib-t-browser.mjs
+GIB_T_GEAR=holo node rax/test/gib-t-browser.mjs
+GIB_T_SOFT=1 GIB_T_GEAR=gaming node rax/test/gib-t-browser.mjs
+GIB_T_MOBILE=1 GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
+GIB_T_FF1=1 GIB_T_AIR=shot GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs
 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
 GIB_T_MOBILE=1 node rax/test/gib-t-browser.mjs

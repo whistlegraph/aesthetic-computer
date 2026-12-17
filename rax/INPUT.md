@@ -324,7 +324,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Context | Difference from the body on foot |
 | --- | --- |
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
-| Gib Room | X opens Gib T. Press X again or L3 to toggle the print. Pick a size with A, then select Get QR to check out on your phone. |
+| Gib Room | X opens the item. Press X again or L3 to toggle the print. For shirts, choose a size with A. Select Get QR to check out on your phone. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
@@ -373,18 +373,19 @@ through the hole in the floor to return. Miss the first hole to respawn as usual
 
 In either room, browse shirts and gear with D-pad left and right, the
 arrow keys or the arrows on screen. Press F, E or controller X to open the
-selected preview. Only shirts have checkout.
-Press X or L3 on the controller, press Z or click the shirt to inspect the print. Use the arrows or Tab to
+selected preview. Press X or L3 on the controller, press Z or click the
+item to inspect the print. Use the arrows or Tab to
 move focus. Press Enter or Space to select. Escape or Backspace goes back
 one level. The menu keeps each key press out of the game.
 
 On Steam, **Gib pic** opens the local image. Press B or Escape to return.
 
-Choose a size in the room. On TV, select **Get QR** and scan to open Stripe
-with the shirt and size already selected. On desktop, **Checkout** opens
+Choose a size for a shirt. Gear and prints come in one size. On TV,
+select **Get QR** and scan to open Stripe with the item already selected.
+On desktop, **Checkout** opens
 Stripe in a new tab and leaves a link and code in the game. On a phone,
-**Checkout** goes straight to Stripe. For accessories, **Scan preview**
-on TV or desktop opens the picture and proposed price on a phone.
+**Checkout** goes straight to Stripe. Select **Enlarge product image**
+above Pay to inspect the print.
 
 ### Steam menu
 
@@ -446,7 +447,7 @@ also opens the menu. The in-game build prompt stays on G.
 
 ## 7. Glass
 
-In the Gib Room, tap Gib T to open the menu. Tap the shirt to inspect the print. Tap a size to select it. Tap Back to return one level.
+In the Gib Room, tap the item to open the menu. Tap its image to inspect the print. For shirts, tap a size to select it. Tap Back to return one level.
 
 The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
 

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { cardFile } from './auth0-branding/styles.mjs';
 import { raxMarkSVG } from '../../rax/rax-mark.mjs';
-import { gibT, product, orderable } from '../../rax/gib-t-product.mjs';
+import { gibT, product, printable, oneSize } from '../../rax/gib-t-product.mjs';
 
 const mark = raxMarkSVG({ suffix:'.ac', label:'raX.ac', em:true });
 const card = readFileSync(cardFile,'utf8');
@@ -13,18 +13,18 @@ const options = Object.keys(gibT.variants).map(size =>
 
 export function phonePage(record, error = '') {
   const item=product(record?.color ?? 'black');
-  if(!record || !item) return shopPage('<h1>Link expired</h1><p>Choose Scan to buy in the Gib Room for a new code.</p>');
+  if(!record || !item) return shopPage('<h1>Link expired</h1><p>Select Get QR in the Gib Room for a new code.</p>');
   const title=item.color?'Gib T':item.name;
-  const detail=item.color?`<i style="background:${item.hex}"></i>${item.name} · Bella + Canvas 3001`:item.size;
+  const detail=item.color?`<i style="background:${item.hex}"></i>${item.name} · Bella + Canvas 3001`:item.size+' · '+item.detail;
   const preview=record.preview ?
     `<img width="480" height="480" alt="Your gib pic on the ${item.name}${item.color?' Gib T':''}" src="data:image/png;base64,${Buffer.from(record.preview).toString('base64')}">` : '';
   const summary=`${preview}
     <h1>${title} <strong>$${item.cents/100}</strong></h1>
     <p>${detail}</p>`;
-  if (!orderable(item)) return shopPage(summary+'<p>Proposed price · Preview only</p>');
+  if (!printable(item,record)) return shopPage(summary+'<p>Preview only. Open the item again in the Gib Room to order.</p>');
   return shopPage(`${summary}
     <form method="post">
-      ${item.color?`<fieldset><legend>Unisex size</legend><div>${options}</div></fieldset>`:'<input type="hidden" name="size" value="OS">'}
+      ${item.color?`<fieldset><legend>Unisex size</legend><div>${options}</div></fieldset>`:`<input type="hidden" name="size" value="${oneSize}">`}
       ${error ? '<p role="alert">'+error+'</p>' : ''}
       <button type="submit">Continue to Stripe</button>
       <small>US shipping included · Tax extra<br>Printed by Printful</small>

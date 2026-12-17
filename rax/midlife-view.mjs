@@ -241,6 +241,14 @@ export function gearPreview(art,item) {
   const canvas=document.createElement('canvas');
   canvas.width=gearWidth(item); canvas.height=Math.round(canvas.width/item.aspect);
   const c=canvas.getContext('2d'), w=canvas.width, h=canvas.height;
+  if(item.sku==='art') {
+    // One source pixel becomes a 2 × 2 square on the 12-inch print.
+    c.fillStyle=item.hex;
+    c.fillRect(0,0,w,h);
+    c.drawImage(art,0,0,w,h);
+    printLabel(c,w-99,h-99,6);
+    return canvas;
+  }
   const ink=c.createLinearGradient(0,h,w,0);
   const palette=item.catalog===673 ? ['#ff9ac4','#9ce7ff','#fffaae','#77ffca','#ce98fe']:
     [item.hex,'#110f28',item.hex];
@@ -255,10 +263,13 @@ export function gearPreview(art,item) {
       c.fillRect(x,Math.round(.72*h)-y,Math.round(.015*w),9);
     }
   }
-  const side=Math.round(h*(wide?.94:.79));
-  c.drawImage(art,wide?w-side-46:Math.round((w-side)/2),wide?Math.round((h-side)/2):0,side,side);
-  const step=Math.floor(h/(wide?98:113));
-  printLabel(c,w-5*step,h-5*step,step);
+  const side=Math.round(h*(wide?.94:.88));
+  c.drawImage(art,wide?w-side-Math.round(h*.07):Math.round((w-side)/2),Math.round(h*.03),side,side);
+  // Keep the code clear of stitched edges and the central impact. The mats
+  // have space below the waveform, so the badge needn't cover the art.
+  const inset=Math.round(h*(item.sku==='sleeve'?.115:.075));
+  const step=Math.round(h/(wide?174:item.aspect===1?141:180));
+  printLabel(c,wide?Math.round(w*.43):w-inset,h-inset,step);
   return canvas;
 }
 
@@ -482,16 +493,19 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       }
       return;
     }
-    // The controls take the same space when a request fails. On a phone,
-    // stack the shirt above them. In a short pane shrink the shirt first.
+    // On a phone stack the proof above the controls. Reserve the size
+    // grid only for shirts, keeping the footer stable on a failed request.
     u = Math.min(u,Math.max(1,Math.floor(pickerFit(across,tall))));
     const stacked = across < 270*u && tall >= 224*u;
     const compact = tall < (stacked ? 300 : 186)*u || across < (stacked ? 166 : 254)*u;
-    const controls = (compact ? 144 : 182)*u;
+    const gear=state.item?.catalog;
+    const fixed=gear && orderable(state.item);
+    const controls = (fixed ? (compact ? 96 : 120) : (compact ? 144 : 182))*u;
     const info = Math.min((compact ? 136 : 164)*u,across-2*u);
-    const side = stacked ? Math.min(info,tall-controls-4*u) :
-      Math.min(210*u,tall-4*u,across-info-2*u);
-    const w = stacked ? info : info+side, h = stacked ? controls+side : Math.max(controls,side);
+    const aspect = gear ? state.item.aspect : 1;
+    const side = stacked ? Math.min(Math.ceil(info/aspect),tall-controls-4*u) :
+      Math.min((fixed?260:210)*u,Math.floor((tall-4*u)*aspect),across-info-2*u);
+    const w = stacked ? info : info+side, h = stacked ? controls+side : Math.max(controls,Math.ceil(side/aspect));
     const b = center(w+2*u,h+2*u);
     region = {id:'gib-shop',...b};
     const x = b.x+u+(stacked ? 0 : side), y = b.y+u+(stacked ? side : Math.floor((h-controls)/2));
@@ -499,7 +513,6 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     panel({x:x-u,y:y-u,w:info+2*u,h:controls+2*u});
     const gap = compact ? 6*u : 10*u;
     const left = x+gap, width = info-2*gap;
-    const gear=state.item?.catalog;
     const title=gear?state.item.name:'Gib T';
     const scale=Math.max(1,Math.min(compact?2:3,Math.floor((width-18*u)/(smallWidth(title)*u))));
     label(title,left,y+gap,mint,scale*u);
@@ -511,7 +524,9 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     label(gear?state.item.size:state.item?.name || 'True Royal',left,what,gold);
     if(!gear) label('Bella + Canvas 3001',left,what+10*u,0xb3dce2);
     const action = targets.action = {x:left,y:y+controls-(compact?34:40)*u,w:width,h:(compact?18:23)*u};
-    if (gear) {
+    if (fixed) {
+      label(state.item.detail,left,what+12*u,0xb3dce2);
+    } else if (gear) {
       label('Preview only',left,what+24*u,0xb3dce2);
       label('Proposed price',left,what+34*u,0xb3dce2);
     } else {
@@ -526,8 +541,9 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
         box(button,chosen?mint:ink,focusIndex===i?gold:chosen?mint:0x497b8e);
         line(hintSpans(value,chosen?ink:paper),button);
       });
-      line(hintSpans('US shipping incl. + tax',0xb3dce2),{x:left,y:action.y-14*u,w:width,h:14*u});
     }
+    if (!gear || fixed)
+      line(hintSpans('US shipping incl. + tax',0xb3dce2),{x:left,y:action.y-14*u,w:width,h:14*u});
     const enabled = !pending && !!(gear || size);
     fill(action.x,action.y,width,action.h,enabled ? gold : 0x235064);
     const caption = pay ? 'Open Stripe' : state.actionLabel || 'Pick size';
