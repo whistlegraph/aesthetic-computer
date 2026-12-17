@@ -1,29 +1,23 @@
-// Butterfly Cosplayer (whistlegraph.org/imab). One landing per gesture,
-// including the five turns inside strokes. Syllable, start and end in ms,
-// then the trace simplified for a chisel. The pickup shares the next landing.
-// Checked against perform(imab.whistlegraph) in test/obby.test.mjs.
+// Butterfly Cosplayer (whistlegraph.org/imab). One stone per mark, keeping
+// bends inside their strokes. Syllable, ink start/end in ms, simplified trace
+// and optional vocal pickup in ms. Checked against the score in obby.test.mjs.
 const butterfly = [
-  ["I'm",0,196,[71,226,72,241,67,258,62,270,57,271]], // lower left wing
-  ["I'm",196,927,[57,271,30,258,18,247,9,234,1,207,0,176,4,163,20,150,51,144]], // lower left wing
+  ["I'm",0,927,[71,226,72,241,67,258,62,270,57,271,30,258,18,247,9,234,1,207,0,176,4,163,20,150,51,144]], // lower left wing
   ["a",959,1816,[51,144,46,144,31,131,9,98,9,73,15,62,33,52,56,52,83,64,102,86]], // upper left wing
   ["but",1917,2444,[102,86,105,41,99,0]], // head, left edge
   ["ter",2446,2661,[99,0,141,4]], // head, top
   ["fly",2698,3334,[141,4,143,88]], // head, right edge
-  ["flap",3802,4183,[143,88,155,86,169,74,188,67,221,70,230,77]], // upper right wing
-  ["flap",4183,4470,[230,77,237,94,240,123,229,144]], // upper right wing
-  ["flap",4470,4660,[229,144,223,151,185,154]], // upper right wing
+  ["flap",3802,4660,[143,88,155,86,169,74,188,67,221,70,230,77,237,94,240,123,229,144,223,151,185,154]], // upper right wing
   ["ping",4791,5640,[185,154,208,173,219,194,224,217,224,240,219,252,196,266,176,271,159,270,144,257,137,245,133,220]], // lower right wing
   ["for",5755,5987,[133,220,126,267,125,307,117,340]], // foot, right edge
   ["you",5993,6441,[117,340,74,340]], // foot, bottom
   ["guys",6446,7232,[74,340,75,287,81,251,71,224]], // foot, left edge
-  ["it's just",7672,8309,[143,88,105,86]], // head, bottom
+  ["it's just",7672,8309,[143,88,105,86],253], // head, bottom
   ["a",8633,9314,[71,224,97,227,133,220]], // foot, top
-  ["cos",9581,10349,[102,86,93,121,90,162,80,214]], // body, left edge
-  ["cos",10349,10418,[80,214,75,224]], // body, left edge
+  ["cos",9581,10418,[102,86,93,121,90,162,80,214,75,224]], // body, left edge
   ["tume",10452,11267,[143,88,144,98,137,129,137,184,133,220]], // body, right edge
   ["I",11515,11953,[52,86,90,109,102,121]], // left wing detail
-  ["put",11991,12275,[138,131,167,119]], // right wing detail
-  ["put",12275,12465,[167,119,176,114,177,103]], // right wing detail
+  ["put",11991,12465,[138,131,167,119,176,114,177,103]], // right wing detail
   ["on",12472,13399,[106,226,101,242,102,264,92,332]], // divide the feet
   ["in",13424,13899,[114,13,115,15]], // left eye
   ["my",13928,14449,[127,14,127,18]], // right eye
@@ -60,16 +54,16 @@ export const L8LY = trace(flight,134,221,149);
 const stages = IMAB.map((_,i)=>IMAB.slice(0,i+1));
 export const padGlyph = i => stages[i] || [];
 
-// Stretch even the briefest bend to about a second. The wall also observes
-// the rests in the score. Feet conduct one gesture at a time and jumping
-// early finishes the stroke without delaying the next jump.
+// Let the wall demonstrate each mark slowly, including rests. A landing
+// conducts one stroke at recording speed. The pen waits for “just” after
+// the sung pickup. Jumping early finishes the stroke.
 const hold = 880;
 export function butterflyFrame(n, seconds, still=false) {
   const ms = still || seconds==null ? Infinity : Math.max(0,seconds*1000);
   const i = n ? n-1 : butterfly.findLastIndex(([,from],j)=>from+hold*j<=ms);
-  const [syllable,from,to] = butterfly[i];
-  const elapsed = n ? ms : ms-from-hold*i;
-  const t = elapsed/(hold+to-from);
+  const [syllable,from,to,,pickup=0] = butterfly[i];
+  const elapsed = n ? ms-pickup : ms-from-hold*i;
+  const t = elapsed/(to-from+(n ? 0 : hold));
   const phase = Math.round(24*Math.min(1,Math.max(0,t)))/24;
   return {i,phase,syllable};
 }

@@ -1,7 +1,7 @@
 import { STONES, stoneAt } from './obby.mjs';
 
-// Each second of the mono bank is a complete gesture, including the turns
-// within a sung syllable. Measure before panning so someone across the bowl
+// Each second of the mono bank holds one sung stroke and its Pop note.
+// Measure before panning so someone across the bowl
 // sees the same cone excursion as the person who landed on the stone.
 const frames = 60;
 export function coneLevels(buffer) {
@@ -34,7 +34,8 @@ export class ObbySpeakers {
         const response=await fetch(new URL('./sounds/imab-pop.mp3',import.meta.url));
         if (!response.ok) throw Error('Obby samples unavailable');
         const bank=await audio.decodeAudioData(await response.arrayBuffer());
-        if (bank.duration<STONES.length-.02) throw Error('Incomplete Obby samples');
+        if (bank.numberOfChannels!==1 || Math.abs(bank.duration-STONES.length)>.05)
+          throw Error('Obby samples do not match this score');
         this.levels=coneLevels(bank);
         this.bank=bank;
       } catch {

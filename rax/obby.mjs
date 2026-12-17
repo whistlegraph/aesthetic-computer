@@ -1,4 +1,4 @@
-// The north wall and both turns of the climb are in the ship's coordinates.
+// The north wall and spiral are in the ship's coordinates.
 // Only the press, the expiry and each climber's foothold go over the wire.
 import { CFG, HZ, STAGE_HALF, carryPad, eyeHeightOf, overLedge } from './world.mjs';
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
@@ -26,23 +26,23 @@ export function atObby(p) {
 }
 
 const perTurn = 12, rise = 1.36;
-// An answering phrase on each half-turn, resolving from B to C at the top.
+// @jeffrey's Notepat hook in pop/imab/melody.json, one note per mark.
 export const MELODY = Object.freeze([
-  43,48,52,50,47,45, 53,57,55,60,59,62,
-  64,67,71,69,65,72, 76,81,77,74,79,83, 84,
+  60,67,60,60,60, 60,72,60,60,60,
+  67,65,64,62, 64,64,62,60,60,60,
 ]);
 export const padHz = n => 440*2**((MELODY[n-1]-69)/12);
 
 // Keep the first flower entirely above the flat court, even at full sway.
 // The next few jumps spiral out as they clear the bank.
 const outerTrack = 9.2;
-export const STONES = Array.from({length:2*perTurn+1}, (_,i) => {
+export const STONES = MELODY.map((_,i) => {
   const angle = bearing - .32 - i*2*Math.PI/perTurn;
   const nx = Math.sin(angle), nz = Math.cos(angle);
   const track = Math.min(outerTrack,7.9+.33*i);
   const x = track*nx, z = track*nz;
-  const y = (i+1)*rise, summit = i === 2*perTurn;
-  const climb = i/(2*perTurn), heat = Math.min(1, Math.max(0,(i-6)/13));
+  const y = (i+1)*rise, summit = i === MELODY.length-1;
+  const climb = i/(MELODY.length-1), heat = Math.min(1, Math.max(0,(i-5)/10));
   const radius = summit ? 2.25 : 2.11-.42*climb;
   const sway = summit ? 0 : .06+.85*climb**1.65;
   const speed = 2*Math.PI/((6-3.4*climb)*HZ);
@@ -217,7 +217,7 @@ export function obbyStep(run, seat) {
 export function heldPads(run) {
   const down = new Map();
   for (const [,n,at] of run.steps)
-    if (at != null && at > (down.get(n) ?? -1)) down.set(n,at);
+    if (STONES[n-1] && at != null && at > (down.get(n) ?? -1)) down.set(n,at);
   return down;
 }
 

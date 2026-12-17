@@ -132,11 +132,11 @@ try {
   await viewer.waitForFunction(t=>raxDebug().tick>=t && cues.includes('rise'),start+5*HZ,{timeout:16000});
   for (const page of [actor,viewer]) {
     await page.waitForFunction(()=>raxSfx.obbySpeakers.bank,null,{timeout:5000});
-    assert.ok(await page.evaluate(()=>{
+    assert.ok(await page.evaluate(count=>{
       const {levels,bank}=raxSfx.obbySpeakers;
-      return bank.numberOfChannels===1 && Math.abs(bank.duration-25)<.05 &&
-        Array.from({length:25},(_,i)=>Math.max(...levels.slice(i*60,i*60+60))).every(peak=>peak>.4);
-    }));
+      return bank.numberOfChannels===1 && Math.abs(bank.duration-count)<.05 &&
+        Array.from({length:count},(_,i)=>Math.max(...levels.slice(i*60,i*60+60))).every(peak=>peak>.4);
+    },STONES.length));
   }
   await shot('spiral',{x:0,y:28,z:-32,yaw:0,pitch:-16});
   await shot('spikes',{x:0,y:1.65,z:1.8,yaw:24,pitch:-13});
@@ -188,7 +188,7 @@ try {
   assert.ok(!await viewer.evaluate(()=>cues.includes('summit')));
   for (const page of [actor,viewer]) {
     const keys=await page.evaluate(()=>syllables.map(v=>v[0]));
-    assert.deepEqual(keys,capture?[1,2,4,25]:[1,2,25]);
+    assert.deepEqual(keys,capture?[1,2,4,STONES.length]:[1,2,STONES.length]);
   }
   assert.equal(match.obby.startedAt,start);
   // Miss the climb and fall between the pads onto a red point in the pool.
@@ -196,7 +196,7 @@ try {
   const deaths = match.seats[seat].deaths || 0;
   Object.assign(match.seats[seat].player,{x:spike.x,y:STONES.at(-1).y+CFG.eyeHeight,z:spike.z,
     vx:0,vy:0,vz:0,onGround:false,obbyRide:undefined});
-  // The full 34 m fall advances on the climber's input clock. Allow for
+  // The fall from the summit advances on the climber's input clock. Allow for
   // software GL running two views, especially with screenshots enabled.
   await actor.waitForFunction(()=>!raxDebug().obby?.steps.length);
   await actor.waitForFunction(()=>padVoices.size===0,null,{timeout:8000});

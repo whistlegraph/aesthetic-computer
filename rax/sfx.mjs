@@ -2386,13 +2386,14 @@ export class Sfx {
       const rise = cue === 'rise', finish = cue === 'summit';
       const hz = padHz(step);
       const sung = !rise && this.obbySpeakers?.strike(step,place,strength,.55*MASTER);
-      // Leave space for the consonant. The wooden attack and held pitch
-      // also work while the bank loads or when audio assets are offline.
-      const level = strength*(sung ? .30 : 1);
-      this.noise(.065,{place,volume:rise ? .018 : .031*level,from:1200,to:230});
-      this.voice(hz,rise ? .18 : finish ? .9 : .33,
-        {place,type:'sine',volume:rise ? .042 : .123*level,attack:.004});
-      if (!rise) this.voice(hz*2.01,.23,{place,type:'sine',volume:.043*level,attack:.002});
+      // The sampled strike already has the xylophone. Keep a pitched
+      // attack for the rising stones and while the bank is unavailable.
+      if (!sung) {
+        this.noise(.065,{place,volume:rise ? .018 : .031*strength,from:1200,to:230});
+        this.voice(hz,rise ? .18 : finish ? .9 : .33,
+          {place,type:'sine',volume:rise ? .042 : .123*strength,attack:.004});
+        if (!rise) this.voice(hz*2.01,.23,{place,type:'sine',volume:.043*strength,attack:.002});
+      }
       if (finish) this.voice(hz*.75,1.1,{place,type:'sine',volume:.064*strength,at:.075});
     }
   }

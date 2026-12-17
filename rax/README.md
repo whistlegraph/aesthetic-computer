@@ -27,7 +27,7 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
-**Obby.** Press F at the butterfly stone by the north mirror. Each landing draws a stroke and plays a [sample from *Butterfly Cosplayer*](sounds/CREDITS.md) through the moving platform. Hit the center for full volume. The rim plays at 28%. The speaker cone and the air around it move with the voice. Reduce Motion keeps the sound and steady lights. After 30 seconds with nobody standing on a stone, the spiral folds away.
+**Obby.** Press F at the butterfly stone by the north mirror. Each landing draws one stroke and plays the matching [sung syllable and note from *butterfly cosplayer pop!*](sounds/CREDITS.md) through the moving platform. Hit the center for full volume. The rim plays at 28%. The speaker cone and the air around it move with the voice. Reduce Motion keeps the sound and steady lights. After 30 seconds with nobody standing on a stone, the spiral folds away.
 
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
@@ -141,9 +141,9 @@ without antialiasing. Solid triangle faces, geometric bitmap letters and pixelat
 scaling keep the pixel edges sharp. Resizing is supported.
 
 In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
-The wall slowly draws *Butterfly Cosplayer* as 25 steps rise in two turns. Jump to your right
-and follow the arrows to the crystal 34 metres above the bowl. Each landing draws the next
-gesture in pink on the stone and in your score badge. The last three add the eyes and mouth.
+The wall slowly draws *Butterfly Cosplayer* as 20 steps rise. Jump to your right
+and follow the arrows to the crystal 27.2 metres above the bowl. Each landing draws the next
+stroke in pink on the stone and in your score badge. The last three add the eyes and mouth.
 Release movement to brake on the moss. Each stone lights up underneath and holds a note while you stand on it.
 Stand on different stones together to play chords. The flower pads give way to smaller,
 faster shards. A lower pad can catch you. Fall onto the red spikes on the pool bottom

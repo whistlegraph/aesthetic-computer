@@ -28,7 +28,7 @@ export function schemeHeadline(run, result, heldGun) {
 export function obbyObjective(run,seat,player,tick=Infinity,still=false) {
   if (!run || seat < 0 || !player?.alive) return null;
   const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
-  if (!n && !atObby(player)) return null;
+  if (n ? !STONES[n-1] : !atObby(player)) return null;
   const won = n === STONES.length;
   const start = n ? landed : run.startedAt;
   const butterfly = butterflyFrame(n,start==null ? null : (tick-start)/HZ,still);

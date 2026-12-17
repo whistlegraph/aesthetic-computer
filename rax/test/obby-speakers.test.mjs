@@ -11,7 +11,7 @@ function bank() {
   const sampleRate=6000, duration=STONES.length;
   const pcm=new Float32Array(duration*sampleRate);
   for (let i=0;i<duration;i++) pcm.fill(.25,i*sampleRate,(i+1)*sampleRate-100);
-  return {duration,sampleRate,getChannelData:()=>pcm};
+  return {duration,sampleRate,numberOfChannels:1,getChannelData:()=>pcm};
 }
 
 function instrument() {
@@ -87,6 +87,16 @@ test('re-striking a plate fades the old voice and its cleanup cannot cut the new
   assert.equal(s.voices.size,0);
 });
 
+test('a cached bank from the longer climb cannot shift the syllables',async t=>{
+  const s=instrument();
+  s.bank=null;
+  t.mock.method(globalThis,'fetch',async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}));
+  s.sfx.audio.decodeAudioData=async()=>({...bank(),duration:25});
+  await s.prepare();
+  assert.equal(s.bank,null);
+  assert.equal(s.strike(n,place,1,.5),false);
+});
+
 test('loading is shared, a missed attack is never replayed, and failed requests back off',async t=>{
   const s=instrument();
   s.bank=null;
@@ -104,6 +114,11 @@ test('loading is shared, a missed attack is never replayed, and failed requests 
   await s.prepare();
   assert.equal(fetch.mock.callCount(),2);
   assert.equal(s.strike(n,place,1,.5),false);
+});
+
+test('the Pop mallet plays without a second synthetic attack',()=>{
+  const synth={voice:assert.fail,noise:assert.fail,obbySpeakers:{strike:()=>true}};
+  Sfx.prototype.obby.call(synth,'land',place,n);
 });
 
 test('the fallback plays a pitched attack at the landing gain and rising stones never sing',()=>{

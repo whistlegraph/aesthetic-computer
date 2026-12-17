@@ -4,6 +4,7 @@ import { ballObjective, obbyObjective, schemeDisplay } from '../scheme-line.mjs'
 import { drawSchemeCard } from '../scheme-scroll.mjs';
 import { handleInk, model, smallWidth } from '../paint.mjs';
 import { HZ, SCHEME_LEAD } from '../world.mjs';
+import { STONES } from '../obby.mjs';
 
 const ball = {name:'RAX BALL', progress:'0/1', action:'Kick it back in first', credit:'#ugv @jeffrey'};
 const activities = [
@@ -12,10 +13,11 @@ const activities = [
   [{name:'WAVE',progress:'3',action:'8 left',count:0}, 'marquee'],
 ];
 
-test('the obby badge draws all 25 gestures, keeping both eyes and the mouth separate',()=>{
+test('the obby badge draws one mark per stone, keeping both eyes and the mouth separate',()=>{
+  const last=STONES.length;
   for (const unit of [1,2]) {
     const stages=new Set();
-    for (let n=1;n<=25;n++) {
+    for (let n=1;n<=last;n++) {
       const objective=obbyObjective({steps:[[0,n,0]]},0,{alive:true},2*HZ);
       const card=schemeDisplay({...objective,width:160*unit,height:48*unit,unit});
       assert.equal(card.task.spans[0].text.trim(),objective.syllable);
@@ -27,12 +29,12 @@ test('the obby badge draws all 25 gestures, keeping both eyes and the mouth sepa
         trace.add([x/unit,-y/unit-1].join(','));
       },card,0,0);
       stages.add([...trace].join(' '));
-      assert.equal(trace.has('18,12'),n>=23);
-      assert.equal(trace.has('20,12'),n>=24);
+      assert.equal(trace.has('18,12'),n>=last-2);
+      assert.equal(trace.has('20,12'),n>=last-1);
       assert.ok(!trace.has('19,12'));
-      assert.equal(trace.has('19,14'),n===25);
+      assert.equal(trace.has('19,14'),n===last);
     }
-    assert.equal(stages.size,25);
+    assert.equal(stages.size,last);
   }
 });
 

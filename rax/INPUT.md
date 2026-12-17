@@ -171,10 +171,10 @@ The board shows the chain beside your bops. Goals come first and bops break ties
 Both totals carry across serves until you leave. Return to the stone to check the standings and serve again.
 
 In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
-Watch the wall draw the butterfly or jump right in. Each step draws one gesture at your pace.
+Watch the wall draw the butterfly or jump right in. Each step draws one stroke at your pace.
 Jump along the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
 of the faster stones near the top. Catch a lower stone or risk falling onto the spikes on the pool floor.
-Each of the 25 stones sings a syllable from *Butterfly Cosplayer* and holds a note underfoot.
+The 20 stones follow the Whistlegraph score for *butterfly cosplayer pop!* Each stone sings its part and holds the matching note underfoot. “It’s just” shares one stone.
 Land in the center for a louder voice or near the rim for a soft one. Your count shows the last stone you landed on.
 When everyone steps off, the OBBY RESET bar counts down 30 seconds. Land on any step to cancel it.
 At zero, the spiral folds down from the summit and the spikes sink into the pool.

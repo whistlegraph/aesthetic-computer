@@ -99,7 +99,7 @@ test('visible landings and predicted platforms agree throughout ascent and retre
     } else assert.equal(walls,base);
     max = Math.max(max,n);
   }
-  assert.equal(max,25);
+  assert.equal(max,STONES.length);
   assert.equal(base.length,1);
 });
 
@@ -190,7 +190,7 @@ test('each shape is distinct and the bright underside and beams follow pressed n
   assert.equal(frame(404).lights.length,0);
 });
 
-for (const delay of [0,73,207]) test('movement and prediction agree on all 25 jumps after '+delay+' extra ticks', () => {
+for (const delay of [0,73,207]) test('movement and prediction agree on all jumps after '+delay+' extra ticks', () => {
   const {match,seat,visitor} = origin();
   match.pressObby(seat);
   const run = match.obby;
@@ -348,7 +348,7 @@ test('a lower pad saves a fall, then walking off into the spike bed gibs once an
   const top=stoneAt(STONES.at(-1),run,match.tick);
   Object.assign(visitor.player,{x:top.x,z:top.z,y:top.y+CFG.eyeHeight});
   match.step();
-  assert.equal(obbyStep(match.snapshot().obby,seat),25);
+  assert.equal(obbyStep(match.snapshot().obby,seat),STONES.length);
   const first=stoneAt(STONES[0],run,match.tick);
   Object.assign(visitor.player,{x:first.x,z:first.z,y:4+CFG.eyeHeight,onGround:false,vy:-4});
   for(let j=0;j<HZ && !visitor.player.onGround;j++) match.step();
@@ -374,42 +374,41 @@ test('a lower pad saves a fall, then walking off into the spike bed gibs once an
   assert.equal(match.obby,run);
 });
 
-test('the climb follows every gesture and syllable of Butterfly Cosplayer in pen order',async()=>{
+test('one landing per Whistlegraph mark in order, with the original Pop melody and pickup',async()=>{
   const file=new URL('../../aesel/media/whistlegraph/examples/imab.whistlegraph',import.meta.url);
   const {strokes,syllables,seconds}=perform(readWhistlegraph(await readFile(file)));
+  const {sylls}=JSON.parse(await readFile(new URL('../../pop/imab/melody.json',import.meta.url)));
   assert.equal(strokes.length,20);
-  let i=0;
-  for (const {points,gestures,name} of strokes) {
-    const path=resample(points,.25);
-    for (const {at0,at1,from,to,syllable} of gestures) {
-      const stage=padGlyph(i);
-      assert.equal(stage.length,i+1);
-      assert.deepEqual(stage.slice(0,-1),padGlyph(i-1));
-      // Compare the chiselled line with the original trace in paper pixels.
-      const cut=resample(stage.at(-1).map(([x,y])=>[120+340*x,170-340*y]),.25);
-      for (const [j,[x,y]] of cut.entries()) {
-        const u=at0+(at1-at0)*j/(cut.length-1);
-        const [a,b]=path[Math.round(u*(path.length-1))];
-        assert.ok(Math.hypot(a-x,b-y)<4,name+' at '+u);
-      }
-      const cue=butterflyFrame(0,(from+to)/2+.88*(i+.5));
-      assert.equal(cue.i,i);
-      assert.equal(cue.phase,.5);
-      const first=syllables[syllable-1]?.mark===null ? syllable-1 : syllable;
-      const text=syllables.slice(first,syllable+1).map(s=>s.text).join(' ').replaceAll('’',"'");
-      assert.equal(cue.syllable,text);
-      assert.equal(butterflyFrame(i+1,0).syllable,text);
-      assert.deepEqual(penStroke(butterflyFrame(i+1,0)),[stage.at(-1)[0]]);
-      assert.deepEqual(penStroke(butterflyFrame(i+1,2)),stage.at(-1));
-      i++;
+  assert.equal(STONES.length,strokes.length);
+  assert.equal(sylls.length,strokes.length);
+  const notes={C4:60,D4:62,E4:64,F4:65,G4:67,C5:72};
+  for (const [i,{points,mark,name,from,to}] of strokes.entries()) {
+    const path=resample(points,.25), stage=padGlyph(i);
+    assert.equal(stage.length,i+1);
+    assert.deepEqual(stage.slice(0,-1),padGlyph(i-1));
+    // Compare the chiselled line with the original trace in paper pixels.
+    const cut=resample(stage.at(-1).map(([x,y])=>[120+340*x,170-340*y]),.25);
+    for (const [j,[x,y]] of cut.entries()) {
+      const u=j/(cut.length-1);
+      const [a,b]=path[Math.round(u*(path.length-1))];
+      assert.ok(Math.hypot(a-x,b-y)<4,name+' at '+u);
     }
+    const syllable=syllables.findIndex(s=>s.mark===mark);
+    const first=syllables[syllable-1]?.mark===null ? syllable-1 : syllable;
+    const text=syllables.slice(first,syllable+1).map(s=>s.text).join(' ').replaceAll('’',"'");
+    assert.equal(syllables[syllable].text.toLowerCase().replaceAll('’',"'"),sylls[i].label);
+    assert.equal(MELODY[i],notes[sylls[i].note]);
+    const cue=butterflyFrame(0,(from+to)/2+.88*(i+.5));
+    assert.deepEqual(cue,{i,phase:.5,syllable:text});
+    assert.deepEqual(butterflyFrame(i+1,(from+to)/2-syllables[first].from),cue);
+    assert.deepEqual(penStroke(butterflyFrame(i+1,0)),[stage.at(-1)[0]]);
+    assert.deepEqual(penStroke(butterflyFrame(i+1,to-syllables[first].from)),stage.at(-1));
   }
-  assert.equal(i,STONES.length);
-  assert.deepEqual(padGlyph(i-1),IMAB);
-  assert.deepEqual(butterflyFrame(0,seconds+.88*i),butterflyFrame(0,0,true));
+  assert.deepEqual(padGlyph(strokes.length-1),IMAB);
+  assert.deepEqual(butterflyFrame(0,seconds+.88*strokes.length),butterflyFrame(0,0,true));
 });
 
-test('a held step draws slowly for its own climber and a jump finishes the stroke',()=>{
+test('a held step draws in time for its own climber and a jump finishes the stroke',()=>{
   const run={startedAt:0,steps:[[0,3,600],[1,10,570]]};
   const me={alive:true};
   const stamp=(tick,seat=0,still=false)=>obbyObjective(run,seat,me,tick,still).butterfly;
@@ -417,7 +416,7 @@ test('a held step draws slowly for its own climber and a jump finishes the strok
   assert.equal(stamp(600).i,2);
   assert.equal(stamp(600,1).i,9);
   assert.ok(stamp(600,1).phase>0);
-  assert.ok(stamp(600+HZ).phase>0 && stamp(600+HZ).phase<1);
+  assert.ok(stamp(600+HZ/4).phase>0 && stamp(600+HZ/4).phase<1);
   assert.equal(stamp(600,0,true).phase,1);
   const before=stamp(630,1);
   run.steps[0][2]=null;
@@ -428,11 +427,16 @@ test('a held step draws slowly for its own climber and a jump finishes the strok
   assert.equal(stamp(650).phase,0);
 });
 
-test('each engraving and pitch is distinct, and two players sharing one pad hold one voice', () => {
+test('a snapshot from the old, longer course never sounds or draws a missing stone',()=>{
+  const old={startedAt:0,steps:[[0,25,2],[1,3,3]]};
+  assert.equal(obbyObjective(old,0,{alive:true}),null);
+  assert.deepEqual(obbyTones(old,10).map(v=>v.key),['pad:3']);
+});
+
+test('each engraving is distinct, and two players sharing one pad hold one voice', () => {
   assert.notDeepEqual(IMAB,L8LY);
   const marks=STONES.map((s,i)=>JSON.stringify(padGlyph(i)));
   assert.equal(new Set(marks).size,STONES.length);
-  assert.equal(new Set(MELODY).size,STONES.length);
   const wire = new Obby(0).snapshot([]);
   const notes=[];
   const synth = {noise(){}, voice(hz){notes.push(hz);}};
@@ -518,7 +522,7 @@ test('climbers keep their own step in air, extend the course and leave it to res
   const run = match.obby, expiry = run.until;
   match.tick = expiry-5*HZ;
   for (const [i,s] of [visitor,match.seats[other]].entries()) {
-    const {x,y,z} = STONES[i+2];
+    const {x,y,z} = stoneAt(STONES[i+2],run,match.tick);
     Object.assign(s.player,{x,y:y+CFG.eyeHeight,z,onGround:true});
   }
   run.step(match);
@@ -603,10 +607,10 @@ test('the wall action switches between raise and serve, the obby needs no launch
   const hints = context => heldControlHints(state,1,'pad',['RT'],context).map(r=>r.action);
   assert.deepEqual(hints({obby:true}),['raise']);
   assert.deepEqual(hints({soccer:true}),['serve']);
-  const wire = {steps:[[0,25],[1,1]]}, p = {alive:true,x:0,z:0,y:CFG.eyeHeight};
+  const wire = {steps:[[0,STONES.length],[1,1]]}, p = {alive:true,x:0,z:0,y:CFG.eyeHeight};
   assert.equal(obbyObjective(wire,2,p),null);
-  assert.equal(obbyObjective(wire,2,{...p,...start}).progress,'0/25');
-  assert.equal(obbyObjective(wire,1,p).progress,'1/25');
+  assert.equal(obbyObjective(wire,2,{...p,...start}).progress,'0/'+STONES.length);
+  assert.equal(obbyObjective(wire,1,p).progress,'1/'+STONES.length);
   const objective = obbyObjective(wire,0,p);
   assert.ok(objective.won && objective.action==='Summit');
   const display = schemeDisplay({...objective,width:400,height:100,unit:1});
