@@ -26,7 +26,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { buildMarquee } from './laklok-marquee.mjs';
+import { buildMarquee, marqueeBorder } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, poolInk, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
@@ -1324,7 +1324,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let targetRinged = false;
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
-  let railMesh, paperRail, marqueeLine, marqueeMesh;
+  let railMesh, paperRail, marqueeDisplay, marqueeMesh, marqueeTrim, marqueeFlash;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
   // 🌍 Per-block models, kept by block id ('here' is the one underfoot) and
   // rebuilt only when what they show changes.
@@ -5796,12 +5796,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
           finally { projector.thin = thin; projector.resident = resident; }
         }
         if (bowl && BARE_STAGE) {
-          if (marquee !== marqueeLine) {
-            marqueeLine = marquee;
-            marqueeMesh = marquee && buildMarquee(marquee);
+          if (marquee !== marqueeDisplay) {
+            marqueeDisplay = marquee;
+            marqueeMesh = marquee && buildMarquee(marquee.lines);
           }
           if (marqueeMesh && !blueprint) {
-            const turn = reducedMotion?.matches ? 0 : worldTime * 1.55 / WALK.railAt;
+            const still = reducedMotion?.matches;
+            const turn = still ? 0 : worldTime * 2.2 / WALK.railAt;
+            const edge = !still && now < marquee.flashUntil
+              ? (marqueeFlash ??= marqueeBorder(true)) : (marqueeTrim ??= marqueeBorder(false));
+            draw(edge, 0, 0, 0, turn, 0, 1, 0, false);
             draw(marqueeMesh, 0, 0, 0, turn, 0, 1, 0, false);
           }
           const panels = balls[0]?.panels;

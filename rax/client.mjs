@@ -9431,7 +9431,7 @@ function step(now, xr) {
     flyTo: seat < 0 && hosted && sheetOpen && room !== STAGE ? gate ? { ...freecam, yaw } : lastBody?.room === room ? { ...lastBody } : spawn(lastSeat >= 0 ? lastSeat : 0, 1, half()) : null,
     jobs,
     builds: sheetOpen ? buildRows() : [],
-    marquee: archived ? null : laklok.line,
+    marquee: archived ? null : laklok.display,
     worldTime: archived ? episodePicture.tick / HZ : worldTime,
     locked: locked(),
     flash: escFlash,
