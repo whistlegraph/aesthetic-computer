@@ -425,6 +425,11 @@ checkpoint can also supply the base for a patch, so the first small edit
 after a restart can travel alone. Unmatched regions load over HTTP.
 An open tab can recheck its pixels even with storage disabled.
 
+The server includes up to five recent wave revisions with the region
+list. A returning browser can replay missed waves on a copy of its
+confirmed paint. It accepts the result only if every byte in that region
+matches the server's digest. A missed brush stroke still needs a download.
+
 During a sky entry or respawn dive, paint lands grain by grain from the
 rim to the player's landing spot. The effect is local to the falling view
 and follows its altitude even when the whole painting is cached. Reduced

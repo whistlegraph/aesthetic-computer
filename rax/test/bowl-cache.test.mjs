@@ -291,3 +291,80 @@ test('a cold visitor and a returning one can share the first edit after a restar
   store.map.clear();
   assert.equal(store.page(index,2,1),null);
 });
+
+test('replay verified waves across reload and restart, downloading only the region with a missed edit', async t => {
+  const store = new BowlPaintStore(), room = store.map;
+  // A faint tile settles before the others, so a single revision for the
+  // entire page would give the right picture with the wrong tile history.
+  for (let x=0; x<1024; x+=32)
+    room.pixel(x,512,x===544 ? 0x777777 : 0xff3300,x===544 ? 100 : 255);
+  room.finish();
+  let saved;
+  const disk = regionCache(null, record=>{saved=structuredClone(record);});
+  const original = openBowl(null,snapshot+'1');
+  for (const page of store.manifest()) {
+    const tiles = new Map([...room.tiles].filter(([id])=>pageOf(id)===page[0]));
+    disk.write(page,tiles);
+    original.mergeTiles(structuredClone(tiles));
+  }
+  original.restoredThrough = 1;
+  disk.commit(base);
+  const pristine = structuredClone(saved);
+  const calls = [], messages = [];
+  const socket = {readyState:1,url:'wss://example.org/rax/play',send:raw=>messages.push(JSON.parse(raw))};
+  t.mock.method(globalThis,'fetch', async url=>{
+    const [group,version] = url.href.split('/page/')[1].split('/');
+    calls.push(+group);
+    return new Response(gunzipSync(await store.page(+group,+version).bytes));
+  });
+  async function join(boot, {previous, washes=room.wash?.recent, expected=[]}={}) {
+    calls.length = messages.length = 0;
+    const offer = {snapshot:'/bowl-paint/'+boot+'/1/'+room.revision, pages:store.manifest(),
+      digests:store.digests(), washes};
+    const paint = openBowl(previous,offer.snapshot);
+    let written;
+    const cache = previous ? undefined : regionCache(saved, record=>{written=record;});
+    await loadBowl(socket,paint,offer,new AbortController().signal,false,cache);
+    assert.equal(messages.at(-1).type,'bowl-restored');
+    assert.deepEqual(calls,expected);
+    assert.equal(paint.tiles.size,room.tiles.size);
+    for (const [id, tile] of room.tiles) {
+      const got = paint.tiles.get(id);
+      assert.equal(got.rev,tile.rev);
+      assert.deepEqual(got.bytes,tile.bytes);
+      if (cache) {
+        const row = written.pages.get(pageOf(id));
+        assert.deepEqual(row.tiles.get(id).bytes,tile.bytes);
+        assert.equal(row.tiles.get(id).rev,tile.rev);
+      }
+    }
+    return paint;
+  }
+  room.weather();
+  await join('boot');
+  await join('new',{washes:[]}); // One breaker before a checkpoint with no history.
+  await join('new',{previous:original,washes:[]});
+  assert.deepEqual(saved,pristine,'the check never edits the saved pixels');
+  assert.equal(original.tiles.get(centre).rev,1);
+
+  room.weather();
+  await join('boot');
+  await join('new',{previous:original});
+  // A genuine brush edit between two breakers cannot be guessed.
+  room.pixel(512,512,0x33ccff,255);
+  room.finish();
+  room.weather();
+  assert.deepEqual(room.wash.recent,[2,3,5]);
+  await join('boot',{expected:[index]});
+  await join('new',{expected:[index]});
+  assert.deepEqual(saved,pristine);
+  await join('boot',{previous:original,expected:[index]});
+  for (let i=0; i<9; i++) {
+    room.pixel(512,512,0x0000ff,255);
+    room.finish();
+    room.weather();
+  }
+  assert.equal(room.wash.recent.length,5);
+  room.clear();
+  assert.equal(room.wash,null);
+});

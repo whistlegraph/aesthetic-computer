@@ -1,6 +1,6 @@
 // HTTP carries the old paint. The game socket still owns live edits, waves,
 // and the fallback for a missing page. Tile IDs stay the same on disk.
-import { BOWL_SIZE, BOWL_SPAN, LocalBowlPaint, PAINT_HALF, PAINT_TILE, PAINT_TILES, paintSlot, settledAlpha } from './bowl-paint.mjs';
+import { BOWL_SIZE, BOWL_SPAN, BowlPaint, LocalBowlPaint, PAINT_HALF, PAINT_TILE, PAINT_TILES, paintSlot, settledAlpha } from './bowl-paint.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { bowlPaintRay } from './skate-bowl.mjs';
 
@@ -362,10 +362,36 @@ async function headStart(request, ms) {
   } finally { clearTimeout(timer); }
 }
 
-// Keep old pixels off the surface until the new server vouches for the
+// Replay missed waves on private copies. Even a checkpoint without wave
+// history can be one breaker ahead. Only an exact digest can accept it.
+function candidateRegion(source, [index, version, count], washes) {
+  const tiles = new Map();
+  let latest = 0;
+  for (const id of pageTiles[index]) {
+    const tile = source.get(id);
+    if (!tile || tile.rev === 0) continue;
+    if (!(tile.bytes instanceof Uint8Array) || tile.bytes.length !== pixels * 4 ||
+        !Number.isSafeInteger(tile.rev) || tile.rev < 1 || tile.rev > version) return;
+    tiles.set(id, tile);
+    latest = Math.max(latest, tile.rev);
+  }
+  if (tiles.size !== count) return;
+  if (latest === version) return tiles;
+  const pass = new BowlPaint();
+  for (const [id, {rev, bytes}] of tiles) pass.tiles.set(id, {rev, bytes:new Uint8Array(bytes)});
+  const steps = washes.includes(version) ? washes.filter(rev => rev > latest && rev <= version) : [version];
+  for (const rev of steps) {
+    pass.revision = rev - 1;
+    pass.weather();
+    if (pass.revision !== rev) return;
+  }
+  return pass.tiles;
+}
+
+// Keep old pixels off the surface until the server vouches for the
 // entire region. A missing digest, damaged record or older browser simply
 // leaves that region to the normal loader.
-async function verifyRegions(pages, digests, previous, cache, base) {
+async function verifyRegions(pages, digests, previous, cache, base, washes) {
   if (!Array.isArray(digests) || !globalThis.crypto?.subtle) return;
   const verified = new Map();
   await Promise.all(pages.map(async page => {
@@ -376,16 +402,13 @@ async function verifyRegions(pages, digests, previous, cache, base) {
       const source = previous || cache?.candidate?.(base, entry);
       if (!source || !expected) continue;
       try {
-        const raw = regionBytes(source, entry);
+        const tiles = candidateRegion(source, entry, washes);
+        if (!tiles) continue;
+        const raw = regionBytes(tiles, entry);
         if (!raw) continue;
         const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
         const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
         if (hex !== expected) continue;
-        const tiles = new Map();
-        for (const id of pageTiles[index]) {
-          const tile = source.get(id);
-          if (tile?.rev > 0) tiles.set(id, tile);
-        }
         verified.set(index, {version:entry[1], tiles});
         return;
       } catch { /* The server can still send this region. */ }
@@ -394,7 +417,7 @@ async function verifyRegions(pages, digests, previous, cache, base) {
   return verified;
 }
 
-export async function loadBowl(socket, paint, {snapshot, pages, digests}, signal, platform = true, prepared) {
+export async function loadBowl(socket, paint, {snapshot, pages, digests, washes}, signal, platform = true, prepared) {
   if (signal.aborted) return;
   const send = message => {
     if (!signal.aborted && socket.readyState === 1) socket.send(JSON.stringify(message));
@@ -428,8 +451,12 @@ export async function loadBowl(socket, paint, {snapshot, pages, digests}, signal
   // hold up a cold join or let a late read replace a new room's paint.
   const cache = prepared && await headStart(prepared, 120);
   if (signal.aborted) return;
-  const verified = previous || cache?.restarting?.(base)
-    ? await headStart(verifyRegions(pages, digests, previous, cache, base), 150) : null;
+  const recent = Array.isArray(washes) ? washes.slice(-5).filter(Number.isSafeInteger) : [];
+  const source = previous || (paint.regions || paint.restoredThrough ? paint.tiles : null);
+  const check = previous || cache?.restarting?.(base) ? pages : pages.filter(([index, version]) =>
+    recent.includes(version) && version > (paint.restoredThrough || 0) && version > (paint.regions?.[index] || 0));
+  const verified = check.length && (source || cache)
+    ? await headStart(verifyRegions(check, digests, source, cache, base, recent), 150) : null;
   if (signal.aborted) return;
   // A dropped connection can interrupt the transfer between any two
   // regions. Keep the confirmed pixels as long as the epoch matches.

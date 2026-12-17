@@ -136,11 +136,17 @@ try {
   await page.reload();
   await verify('reload after patch');
   assert.equal(restored[3],restored[4]);
+  // The open tab can get the live wash, but the disk copy is still dry.
+  match().bowlPaint.weather();
+  match().bowlPaint.weather();
+  await page.reload();
+  await verify('two missed waves');
+  assert.ok(restored[5]?.endsWith('/4'));
   if (wrist) {
     await raised();
     console.log('Wrist view stayed on the XYZ tab');
   }
-  console.log('No paint downloads on reload or reconnect, one patch for the next edit');
+  console.log('No paint downloads on reload, reconnect or missed waves, one patch for the next edit');
 } finally {
   await browser?.close();
   await app?.close();

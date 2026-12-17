@@ -164,7 +164,13 @@ export class BowlPaint {
       } else tile.settled = true;
     }
     this.finish();
-    if (before.size) this.wash = {revision:this.revision, before};
+    if (before.size) {
+      // Five breakers take even opaque paint down to its residue. Keep
+      // only their revision numbers for browsers that missed a few.
+      const recent = (this.wash?.recent || []).slice(-4);
+      recent.push(this.revision);
+      this.wash = {revision:this.revision, before, recent};
+    }
   }
   pixel(x, y, color, amount, mode = 'normal') {
     const pad = this.square ? 0 : PAINT_PAD;
