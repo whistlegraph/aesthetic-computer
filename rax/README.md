@@ -660,6 +660,8 @@ continuous input also triggers fallback. The backup stays idle on a healthy
 connection. It sends when snapshots stall, the write buffer fills, or input
 backlog exceeds the expected round trip. While the main stream lags, the
 server sends local corrections and nearby poses up to 20 times a second.
+Corrections carry the current Bowl turn and active scheme so a delayed
+snapshot cannot re-enable a disabled stone.
 Confirmed UDP closes the backup. Older peers keep the original protocol.
 
 The server also sends the other bodies over UDP on every tick, or on every second tick when more than four are sent. Each body is a 13-number row: seat, step, position, velocity, yaw, pitch, crouch, flags and life. The page receives the eight bodies nearest to it (`net.mjs` `bodyRows`, `BodyTracks`). Each body has its own track. A datagram extends a track only past the newest tick in it. The snapshot for the same tick replaces the datagram's entry. A lost TCP packet therefore does not hold up the other bodies. Corrections and bodies share a 24 KiB/s application payload budget per player, with a 7,000-byte burst allowance. A signed-in drone can also open the lane while 48 or fewer lanes are open. Complete snapshots, events, inventory and replay continue over WebSocket.

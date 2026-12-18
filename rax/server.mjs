@@ -4207,6 +4207,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
               const fix = JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
                 players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
                 acks, bikes, trampoline, stageScheme,
+                bowlScheme: state.bowlScheme, bowlTurn: state.bowlTurn,
                 ...(rescue && { room: key, bodies: bodyRowsFor(rows ??= bodyRows(state), seat, players[seat]) }) });
               if (rescue) backup.send(fix);
               else lane.send(fix);

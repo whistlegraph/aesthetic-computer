@@ -13,7 +13,7 @@ import { atRack } from '../raxette.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'bowl-stones-'));
 const capture = process.env.ART_CAPTURE;
-const app = createRaxServer({stateDir:dir, guests:true, listHandles:async()=>['rose'],
+const app = createRaxServer({stateDir:dir, guests:true, movementRTC:true, listHandles:async()=>['rose'],
   verifyIdentity:async token=>({handle:token,sub:'test:'+token})});
 let browser;
 try {
@@ -26,6 +26,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
     window.acTOKEN = 'rose';
+    window.RTCPeerConnection = undefined;
     window.presses = 0;
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
@@ -83,8 +84,38 @@ try {
   await page.keyboard.press('KeyX');
   await hint(true);
   assert.equal(m.bowlTurn, 2);
+
+  // Start and finish another round entirely between two full snapshots.
+  // Even a player with no UDP must see the rack change on the backup.
+  await page.waitForFunction(() => raxMovement().backup);
+  const received = await page.evaluate(() => raxMovement().backupReceived);
+  const [primary] = app.rooms.get(STAGE).clients.keys();
+  const send = primary.send.bind(primary);
+  const held = [];
+  primary.send = (text,...args) => {
+    if (typeof text === 'string' && text.startsWith('{"type":"snapshot"')) held.push([text,...args]);
+    else send(text,...args);
+  };
+  try {
+    assert.ok(m.pressStone('obby', other, 2));
+    await hint(false,'obby');
+    await page.keyboard.press('KeyF');
+    assert.equal(await page.evaluate(() => window.presses), 1);
+    m.obby.until = m.tick + 1;
+    await hint(true);
+    assert.equal(await page.evaluate(() => raxDebug().bowlTurn), 3);
+    assert.ok(await page.evaluate(() => raxMovement().backupReceived) > received);
+    assert.ok(held.length > 3);
+  } finally {
+    primary.send = send;
+    for (const args of held) send(...args);
+  }
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => raxDebug().bowlScheme === 'saber' && rax.state().duel?.phase === 'waiting');
+  assert.equal(await page.evaluate(() => window.presses), 2);
+  assert.equal(m.duel.holders.filter(id => id != null).length, 1);
   assert.deepEqual(errors, []);
-  console.log('Rack disabled during Obby, restored after the course folds, released on drop');
+  console.log('Rack disabled and restored on both the game socket and the movement backup');
 } finally {
   await browser?.close();
   await app.close();
