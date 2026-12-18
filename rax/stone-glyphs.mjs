@@ -54,17 +54,22 @@ export const L8LY = trace(flight,134,221,149);
 const stages = IMAB.map((_,i)=>IMAB.slice(0,i+1));
 export const padGlyph = i => stages[i] || [];
 
-// The score card demonstrates each mark slowly, including rests. A landing
-// conducts one stroke at recording speed. Jumping early finishes the stroke.
-const hold = 880;
-export function butterflyFrame(n, seconds, still=false) {
-  const ms = still || seconds==null ? Infinity : Math.max(0,seconds*1000);
-  const i = n ? n-1 : butterfly.findLastIndex(([,from],j)=>from+hold*j<=ms);
-  const [syllable,from,to] = butterfly[i];
-  const elapsed = n ? ms : ms-from-hold*i;
-  const t = elapsed/(to-from+(n ? 0 : hold));
-  const phase = Math.round(24*Math.min(1,Math.max(0,t)))/24;
-  return {i,phase,syllable};
+// The bank leaves 8 ms for the attack and gives even a short vowel 440 ms.
+// The silent remainder of the one-second slot is never on the turntable.
+export const attackDelay = .008;
+export function sungMillis(i) {
+  const [,from,to]=butterfly[i];
+  return Math.max(440,to-from);
+}
+export const strokeDuration = n => attackDelay+sungMillis(n-1)/1000;
+// Give a 144 Hz display a new pen position on each refresh. Round up to
+// even counts for an exact midpoint and fewer cached meshes on short notes.
+export const strokeFrames = butterfly.map((_,i)=>2*Math.ceil(72*strokeDuration(i+1)));
+export function butterflyFrame(n, seconds=0, still=false) {
+  const t=Math.max(0,Math.min(1,seconds/strokeDuration(n)));
+  const frames=strokeFrames[n-1];
+  const phase=still ? Number(t>0) : Math.round(frames*t)/frames;
+  return {i:n-1,phase,syllable:butterfly[n-1][0]};
 }
 
 // Cut by distance, so a long straight runs just as smoothly as a curve.

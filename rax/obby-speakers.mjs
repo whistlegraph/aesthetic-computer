@@ -1,5 +1,7 @@
 import { MELODY, STONES, heldPads, padHz, stoneAt, padVolume, speakerDepth } from './obby.mjs';
 import { BPM } from './object-language.mjs';
+import { strokeDuration } from './stone-glyphs.mjs';
+import { HZ } from './world.mjs';
 
 // Center of each sung vowel in imab-pop.mp3, in ms within its one-second slot.
 const vowels = [
@@ -57,15 +59,23 @@ function note(audio,bank,i) {
     }
     energy+=wave[j]*wave[j];
   }
-  // Fade in before the loop, out after it. A tap still passes through
-  // both consonants and lifting a foot can never jump across the fade.
-  const fade=Math.round(3*period);
-  for (let j=-fade;j<size+fade;j++) {
-    const mix=.5+.5*Math.cos(Math.PI*Math.max(-j,0,j-size)/fade);
-    x[a+j]+=mix*(wave[(j+size)%size]-x[a+j]);
+  // Keep the consonants on the record. Crossfade its tail into the steady
+  // vowel, then hold that loop just beyond the end of the drawing.
+  const end=Math.round(strokeDuration(i+1)*rate), fade=Math.round(.095*rate);
+  for (let j=-fade;j<size;j++) {
+    const mix=j<0 ? .5+.5*Math.cos(Math.PI*j/fade) : 1;
+    x[end+j]+=mix*(wave[((j%size)+size)%size]-x[end+j]);
   }
-  return {buffer,harmony:harmony(audio,rate,wave,i),
-    loopStart:a/rate,loopEnd:(a+size)/rate,level:coneLevel(energy,size)};
+  const reverse=audio.createBuffer(1,end,rate);
+  reverse.getChannelData(0).set(x.subarray(0,end));
+  reverse.getChannelData(0).reverse();
+  return {buffer,reverse,harmony:harmony(audio,rate,wave,i),vowel:a/rate,
+    loopStart:end/rate,loopEnd:(end+size)/rate,level:coneLevel(energy,size)};
+}
+
+function cursor(v,now,end) {
+  const dt=Math.max(0,now-v.start);
+  return v.reverse ? Math.max(0,v.offset-dt) : Math.min(end,v.offset+dt);
 }
 
 function liftHarmony(v,t) {
@@ -147,7 +157,7 @@ export class ObbySpeakers {
     if (v.src.loop) liftHarmony(v,t);
     v.gain.gain.cancelScheduledValues(t);
     v.gain.gain.setTargetAtTime(0,t,.004);
-    v.src.stop(t+.024);
+    v.src.stop(t<=v.start ? t : t+.024);
   }
 
   clear() {
@@ -195,8 +205,7 @@ export class ObbySpeakers {
     return this.voices.get(n)?.src.loop === true;
   }
 
-  // The last foot leaving a stone lets the recorded ending play through
-  // exactly once, including during a locally predicted lift.
+  // The last foot turns the record around, including on a predicted lift.
   sync(run,tick) {
     if (!this.voices.size && !run?.steps?.length) return;
     if (!run || !this.sfx.ready) return this.clear();
@@ -205,9 +214,7 @@ export class ObbySpeakers {
       if (!v.src.loop) continue;
       const strength=padVolume(run,n);
       if (!strength) {
-        v.released=Math.max(0,t-v.start)+v.offset;
-        v.src.loop=false;
-        liftHarmony(v,t);
+        this.play(n,stoneAt(STONES[n-1],run,tick),v.strength,true);
       } else if (strength!==v.strength) {
         v.strength=strength;
         v.gain.gain.setTargetAtTime(this.volume*strength,t,.012);
@@ -216,59 +223,70 @@ export class ObbySpeakers {
     // Joining a chord (or finishing a slow download) should never replay
     // a missed consonant or steal an active voice.
     if (!this.bank || !run.steps.length) return;
-    for (const n of heldPads(run).keys()) {
-      // A corrected lift can arrive while the ending is still in the map.
+    for (const [n,at] of heldPads(run)) {
+      // A corrected lift can arrive while the record is rewinding.
       if (this.holding(n) || (this.voices.size>=8 && !this.voices.has(n))) continue;
-      this.strike(n,stoneAt(STONES[n-1],run,tick),padVolume(run,n),true);
+      this.play(n,stoneAt(STONES[n-1],run,tick),padVolume(run,n),false,Math.max(0,(tick-at)/HZ));
     }
   }
 
-  strike(n,place,strength,joining=false) {
+  strike(n,place,strength) {
     if (!this.bank || !this.sfx.ready || !STONES[n-1]) return false;
+    return this.play(n,place,strength,false);
+  }
+
+  play(n,place,strength,reverse,joinAt) {
     const a=this.sfx.audio;
+    const key=this.notes[n-1] ??= note(a,this.bank,n-1);
+    const old=this.voices.get(n);
+    const turn=old && old.reverse!==reverse, joining=joinAt!=null;
+    const offset=turn ? cursor(old,a.currentTime,key.loopStart) : Math.min(joinAt ?? 0,key.loopStart);
     this.release(n);
+    if (reverse && !offset) return false;
     if (this.voices.size>=8) {
       const keys=[...this.voices.keys()];
       this.release(keys.find(k=>!this.holding(k)) ?? keys[0]);
     }
     const keyOne=n===1 && this.firstKey(place);
     const src=a.createBufferSource(), gain=a.createGain(), pan=keyOne?.pan ?? this.sfx.positionedOutput(place,3);
-    const key=this.notes[n-1] ??= note(a,this.bank,n-1);
-    src.buffer=key.buffer;
-    src.loopStart=key.loopStart;
-    src.loopEnd=key.loopEnd;
-    src.loop=true;
-    const offset=joining ? key.loopStart : 0;
-    const start=a.currentTime+.003;
-    gain.gain.value=joining ? 0 : this.volume*strength;
-    if (joining) gain.gain.setTargetAtTime(this.volume*strength,start,.012);
+    const start=a.currentTime+(turn ? 0 : .003);
+    const v={src,gain,pan,start,offset,strength,reverse};
+    // The old direction is still leaving the device until the turn is
+    // audible. Retain one clock only, never a chain of old audio nodes.
+    if (turn) v.prior={start:old.start,offset:old.offset,strength:old.strength,reverse:old.reverse};
+    gain.gain.value=turn || joining ? 0 : this.volume*strength;
+    if (turn || joining) gain.gain.setTargetAtTime(this.volume*strength,start,turn ? .004 : .012);
     src.connect(gain).connect(keyOne?.filter ?? pan);
-    // A single envelope and panner follow the strongest foot. Only the
-    // lead pronounces the word. The chord fades in behind its vowel.
-    const harmony=a.createBufferSource(), blend=a.createGain();
-    harmony.buffer=key.harmony;
-    harmony.loop=true;
-    blend.gain.value=0;
-    const vowel=start+key.loopStart-offset;
-    blend.gain.setTargetAtTime(1,joining ? vowel : harmonyTime(this.sfx,vowel),.07);
-    harmony.connect(blend).connect(gain);
-    harmony.start(vowel);
-    const v={src,harmony,blend,gain,pan,start,offset,strength,released:Infinity};
+    src.buffer=reverse ? key.reverse : key.buffer;
+    src.loop=!reverse;
+    if (!reverse) {
+      src.loopStart=key.loopStart;
+      src.loopEnd=key.loopEnd;
+      // The chord follows the strongest foot. Only the lead scratches.
+      const harmony=v.harmony=a.createBufferSource(), blend=v.blend=a.createGain();
+      harmony.buffer=key.harmony;
+      harmony.loop=true;
+      blend.gain.value=0;
+      const vowel=start+Math.max(0,key.vowel-offset);
+      blend.gain.setTargetAtTime(1,joining ? vowel : harmonyTime(this.sfx,vowel),.07);
+      harmony.connect(blend).connect(gain);
+      harmony.start(vowel);
+    }
     this.voices.set(n,v);
     src.onended=()=>{
       if (this.voices.get(n)===v) this.voices.delete(n);
       src.disconnect();
-      harmony.disconnect();
-      blend.disconnect();
+      v.harmony?.disconnect();
+      v.blend?.disconnect();
       gain.disconnect();
       if (!keyOne && (pan.positionX || pan.setPosition)) pan.disconnect();
     };
-    src.start(start,offset);
+    src.start(start,reverse ? key.reverse.duration-offset : offset);
     return true;
   }
 
-  // Let the end of a word ring at the moving speaker even if the player
-  // has already jumped off. Read the sample reaching the ear, after latency.
+  // Read the sample reaching the ear, after latency. The cone, pad ink
+  // and score all read this same position in the original recording.
   frame(run,tick) {
     if (!this.voices.size && !this.flower) return null;
     if (!run || !this.sfx.ready) { this.clear(); return null; }
@@ -283,18 +301,16 @@ export class ObbySpeakers {
     const active=new Map();
     for (const [n,v] of this.voices) {
       if (n!==1) moveSpeaker(v.pan,stoneAt(STONES[n-1],run,tick),t);
-      const age=now-v.start;
+      const heard=now<v.start && v.prior ? v.prior : v;
+      const age=now-heard.start;
       // During output latency keep the cone still, with no synthesized
       // attack ahead of the word.
-      if (age<0) { active.set(n,{age:0,level:0}); continue; }
-      const {loopStart,loopEnd,level}=this.notes[n-1];
-      const held=Math.min(age+v.offset,v.released);
-      const cursor=held<loopEnd ? held : loopStart+(held-loopStart)%(loopEnd-loopStart);
-      const position=cursor+(age+v.offset-held);
-      if (position>=1) continue;
+      const {loopStart,level}=this.notes[n-1];
+      const position=cursor(heard,now,loopStart);
+      if (age<0) { active.set(n,{age:0,position,level:0}); continue; }
+      if (heard.reverse && !position) continue;
       const i=(n-1)*frames+Math.floor(position*frames);
-      const inVowel=position>=loopStart && position<loopEnd;
-      active.set(n,{age,level:(inVowel ? level : this.levels[i])*v.strength});
+      active.set(n,{age,position,level:(position>=loopStart ? level : this.levels[i])*heard.strength});
     }
     return active;
   }

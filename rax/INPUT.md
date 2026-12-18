@@ -209,7 +209,7 @@ With the accessible controls, walk to **flower stone**, then choose **Use**.
 Choose **Step left** or **Step right** when you hear the warning.
 
 In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
-Watch the wall draw the butterfly or jump right in. Each step draws one stroke at your pace.
+Stand on a pad to fill its dark groove with pink. The wall and your score follow the stroke.
 Jump over the rim of each stone. Its sides and underside are solid, even at the tips of the stars.
 Follow the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
 of the faster stones near the top. Catch a lower stone or risk falling onto the spikes on the pool floor.
@@ -218,7 +218,8 @@ You can strafe into a catch or fall straight down without steering.
 Hold Jump (A, Space or the touch button) to fill the green bar before the gold one runs out.
 Release Jump and you slip back down. Press Duck to let go or hold it to slide past.
 Jumping away clears the rim on the way up.
-The 20 stones follow the Whistlegraph score for *butterfly cosplayer pop!* @jeffrey sings each part in AesthetiVox. Stand on a stone to hold the vowel. Step off to finish the syllable.
+The 20 stones follow the Whistlegraph score for *butterfly cosplayer pop!* @jeffrey sings each part in AesthetiVox. Stay on a stone to hold the vowel.
+The last foot off a pad plays the sound and stroke backwards. Hop back on to reverse direction again.
 Land in the center for a louder voice or near the rim for a soft one. Your count shows the last stone you landed on.
 Reach the crystal to win. The spikes sink and the course folds away after the celebration.
 Press the butterfly stone again to restart.

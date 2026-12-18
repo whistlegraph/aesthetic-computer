@@ -19,6 +19,8 @@ import { strokeWGSL } from './hud-strokes.mjs';
 export { unlens, lensWide } from './planet.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { bowlLightShader, unlit } from './bowl-light.mjs';
+import { LIGHT_FLOATS } from './light-volume.mjs';
+import { lightWGSL, padShader, PAD_UV } from './light-shader.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
@@ -110,6 +112,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
 // is not drawn at all, so a painting's empty parts are holes.
 ${flagstoneLightShader(true)}
 ${bowlLightShader(true)}
+${padShader(true)}
 ${flagstoneGroundShader(true)}
 ${ballRubberShader(true)}
 ${marbleNormalShader(true)}
@@ -227,6 +230,10 @@ ${bowlInkShader(true)}
       bevel = 0.;
     } else {
       c *= select(tex.rgb, (vec3f(.70) + .48*tex.rgb - .31*dot(tex.rgb,vec3f(.2126,.7152,.0722))), flatMaterial);
+    }
+    if (layer.daylight < .5 && all(abs(uv-vec2f(${PAD_UV}))<vec2f(.501))) {
+      c=lacquerPad(c,uv,cross(stoneDX,stoneDY),eyePoint,layer.lamp,max(length(uvDX),length(uvDY)));
+      bevel=0.;
     }
     if (layer.daylight < .5 && at == i32(layer.flagstone)) {
       let hu = textureSampleLevel(pictures,pixel,fract(uv+vec2f(1./256.,0.))*s,at,0.).a-tex.a;
@@ -1346,7 +1353,16 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.uniform = device.createBuffer({ size: LENS_BYTES + FLOATERS.length*STRAND_FLOATS*4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
-    this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, gooPipe, gooHudPipe, solidPipe, markPipe]) => {
+    const light=device.createShaderModule({code:lightWGSL});
+    const volumes=device.createRenderPipelineAsync({
+      layout:'auto', primitive:{topology:'triangle-strip'},
+      vertex:{module:light,entryPoint:'vertex',buffers:[{arrayStride:LIGHT_FLOATS*4,stepMode:'instance',
+        attributes:[0,1,2,3].map(i=>({shaderLocation:i,offset:i*16,format:'float32x4'}))}]},
+      fragment:{module:light,entryPoint:'fragment',targets:[{format,
+        blend:{color:{srcFactor:'one',dstFactor:'one'},alpha:{srcFactor:'zero',dstFactor:'one'}}}]},
+    });
+    this.ready = Promise.all([this.ready, volumes, ...made]).then(([, lightPipe, worldPipe, hudPipe, lensPipe, gooPipe, gooHudPipe, solidPipe, markPipe]) => {
+      this.lightPipe=lightPipe;
       this.gooPipe = gooPipe; this.gooHudPipe = gooHudPipe;
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
       this.strokePipe = device.createRenderPipeline({
@@ -1430,7 +1446,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
     for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'optics', 'worldPipe', 'hudPipe',
-      'lensPipe', 'gooPipe', 'gooHudPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
+      'lensPipe', 'lightPipe', 'gooPipe', 'gooHudPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
     camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
@@ -1528,6 +1544,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       layer.depth = this.device.createTexture({ size: [w, h], format: this.depthFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
       layer.mask = this.device.createTexture({ size: [w, h], format: MASK, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); // 📺 where the screens are
       layer.maskView = layer.mask.createView();
+      layer.light=null;
       layer.view = layer.picture.createView();
       layer.depthView = layer.depth.createView();
     });
@@ -1548,7 +1565,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ lights = unlit, strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
+  present({ lights = unlit, volumes, strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { device, scene } = this;
     if (!this.outputView && givingWay()) return; // 🚦 (another window of this browser is coming up: the picture stands as it is)
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
@@ -1593,6 +1610,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, 0, 0, 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();
+    if (volumes?.count) {
+      this.lightBuffer ??= device.createBuffer({size:volumes.data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+      device.queue.writeBuffer(this.lightBuffer,0,volumes.data,0,volumes.count*LIGHT_FLOATS);
+    }
     const residents = this.isPrintTarget ? this.resident?.count : (!worldOnly || this.isReplayTarget) && !!this.resident?.flush();
     const sheet = residents ? this.resident.sheetStart(hudRuns) : null;
     const encoder = device.createCommandEncoder();
@@ -1624,6 +1645,16 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         pass.setPipeline(this.markPipe); pass.setBindGroup(0, layer.mark); pass.setVertexBuffer(0, this.cover); pass.setVertexBuffer(1, this.uvBuffer); pass.setStencilReference(0); pass.draw(3);
       }
       pass.end();
+      if (volumes?.count) {
+        layer.light ??= device.createBindGroup({layout:this.lightPipe.getBindGroupLayout(0),entries:[
+          {binding:0,resource:{buffer:layer.zoom}},{binding:1,resource:layer.maskView}]});
+        const glow=encoder.beginRenderPass({colorAttachments:[{view:layer.view,loadOp:'load',storeOp:'store'}]});
+        glow.setPipeline(this.lightPipe);
+        glow.setBindGroup(0,layer.light);
+        glow.setVertexBuffer(0,this.lightBuffer);
+        glow.draw(4,volumes.count);
+        glow.end();
+      }
     }
     // Save one lensed frame before drawing any HUD. Only the crossing
     // allocates a texture. Bind it for reading on the following frame.
@@ -1694,6 +1725,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     }, drop);
   }
   releaseCamera() {
+    this.lightBuffer?.destroy();
     this.strokeBuffer?.destroy();
     this.deckTexture.destroy();this.deckBuffer.destroy();
     this.bowlTexture.destroy();

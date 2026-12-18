@@ -56,7 +56,7 @@ export const browserModules = [
   'boss-shape', 'wrist-share', 'wrist-pickup', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
   'kidlisp-wall', 'roz-wallpaper', 'radio-visualizer',
   'screen-lod',
-  'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback', 'raxball-board',
+  'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'light-volume', 'light-shader', 'raxball-effects', 'raxball-playback', 'raxball-board',
   'bank-stone', 'stone-plug', 'raxette', 'saber-model', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',
   'flower-lines', 'flower-score', 'flower-finish', 'flower-shader', 'flower-dome', 'flower-music',
   'flower-seeds', 'flower-garden',

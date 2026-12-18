@@ -14,6 +14,28 @@ export function bowlLights(midnight, game, flower) {
     ball?.x || 0, ball?.y || 0, ball?.z || 0, ball ? 1 + game.kick : 0];
 }
 
+// Aim from the eight existing lamps under the coping to their pools on
+// the flat. The axial lamps take the cool colour, as in courtLight.
+const lamps=Array.from({length:8},(_,i)=>{
+  const a=i*Math.PI/4, x=Math.sin(a), z=Math.cos(a);
+  return {lamp:[x*(BOWL_LIP-.14),3.76,z*(BOWL_LIP-.14)],pool:[x*9,.1,z*9]};
+});
+const moon=[[.32,.72,1],[.48,.42,1]], neon=[[.02,.98,1],[1,.065,.56]];
+export function bowlVolumes(volumes,lights,flower) {
+  const [night,game,,,,,orb]=lights;
+  const power=Math.max(.62*night,game);
+  if (power<.01) return;
+  const active=orb<0 ? power*(1+.2*flower.heat) : power;
+  const bulbs=orb<0 ? [flower.score.rim,flower.score.lamp] : neon;
+  const colors=!game ? moon : !night ? bulbs :
+    moon.map((rgb,i)=>rgb.map((v,c)=>v+(bulbs[i][c]-v)*game));
+  for (let i=0;i<lamps.length;i++) {
+    const {lamp,pool}=lamps[i], color=colors[i%2];
+    volumes.beam(lamp,pool,.48,1.72,color,.18*active,i+80);
+    volumes.glint(lamp,1.28,color,.63*active);
+  }
+}
+
 // The software rasterizer already knows each stone's deck coordinates.
 // A smaller footprint avoids reconstructing eye rays in its pixel loop.
 export function stoneGlow(out,x,z,lights) {

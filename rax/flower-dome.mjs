@@ -51,14 +51,15 @@ function makeLamps() {
       const w=r/Math.cos(h), s=(.004+.003*Math.sin(3*t))/Math.cos(h);
       const points=[at(a-w,h),at(a,h+r*1.68),at(a+w,h),at(a,h-r*1.68)];
       const pair=[at(a-s,h),at(a+s,h)];
-      all.push({points,side,t,ribbon:prev && [prev[0],pair[0],pair[1],prev[1]]});
+      const center=n%4===0 ? points[0].map((v,i)=>(v+points[2][i])*.5) : null;
+      all.push({points,side,t,center,ribbon:prev && [prev[0],pair[0],pair[1],prev[1]]});
       prev=pair;
     }
   }
   return all;
 }
 let lamps;
-export function flowerDome(base,light) {
+export function flowerDome(base,light,glint) {
   if (!light) return base;
   const {open,beat,pulse,heat,score:{rim,lamp},won}=light;
   const bands=base[0].slice(), weights=pattern(bands);
@@ -75,10 +76,11 @@ export function flowerDome(base,light) {
   lamps??=makeLamps();
   const bulbs=new Float32Array(lamps.length*36), arcs=new Float32Array((lamps.length-16)*36);
   let k=0, j=0;
-  for (const {points,ribbon,side,t} of lamps) {
+  for (const {points,ribbon,side,t,center} of lamps) {
     const u=.5+.5*Math.cos(tau*(t*.75-side*beat*.25));
     const accent=u**6, width=open*(.66+.56*accent);
     const color=side>0 ? lamp : rim;
+    if (glint && center) glint(center,won ? [1,1,.22] : color,width*(.38+1.32*accent));
     for (const i of [0,1,2,0,2,3]) {
       for (let c=0;c<3;c++) {
         const mid=(points[0][c]+points[2][c])/2;

@@ -48,20 +48,20 @@ function obbyLeaders(run,seat,members) {
 }
 
 // The stones are shared, but the score follows the person doing the jump.
-export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=[]) {
+export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=[],strokes) {
   if (!run || seat < 0 || !player?.alive) return null;
   const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
   if (run.summitAt!=null) {
     const age=tick-run.summitAt, won=run.winner===seat;
     if (age>=SCHEME_CELEBRATION || (!won && !n && !player.obbyGrip && !atObby(player))) return null;
-    const butterfly=butterflyFrame(STONES.length,age/HZ,still);
+    const butterfly=strokes?.get(STONES.length) ?? butterflyFrame(STONES.length,
+      n===STONES.length && landed!=null ? (tick-landed)/HZ : 0,still);
     return {name:'OBBY', progress:STONES.length+'/'+STONES.length, count:0, won, butterfly,
       leaders:obbyLeaders(run,seat,members),syllable:butterfly.syllable, action:won ? 'Summit' : 'Complete'};
   }
   if (n ? !STONES[n-1] : !player.obbyGrip && !atObby(player)) return null;
   const won = n === STONES.length && run.predicted!==seat;
-  const start = n ? landed : run.startedAt;
-  const butterfly = butterflyFrame(n,start==null ? null : (tick-start)/HZ,still);
+  const butterfly = strokes?.get(n) ?? butterflyFrame(n || 1,landed==null ? 0 : (tick-landed)/HZ,still);
   return {name:'OBBY', progress:n+'/'+STONES.length, count:0, won, butterfly,
     leaders:obbyLeaders(run,seat,members),syllable:n ? butterfly.syllable : null,
     action:won ? 'Summit' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};

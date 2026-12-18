@@ -40,12 +40,12 @@ function drawButterfly(stamp,cx,cy,frame,size=24) {
     }
     return [x,y];
   }
-  for(let i=frame.i+1;i<IMAB.length;i++) trace(IMAB[i],0x51496f,size===24 ? 6 : 7,Math.max(1,thick-1));
   if (frame.phase<1) {
     trace(IMAB[frame.i],0x80688e,6,thick+2);
     trace(IMAB[frame.i],0x07081c,5);
   }
   for(const path of padGlyph(frame.i-1)) trace(path,0xffefa7,4);
+  if (!frame.phase) return;
   const [x,y]=trace(penStroke(frame),0xff89c6,3);
   if(frame.phase<1) {
     stamp(x-thick,y-shift,2*thick+1,thick,0xff89c6,2);

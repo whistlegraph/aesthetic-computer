@@ -14,12 +14,12 @@ const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, s
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { bowlLevel } = await import('../bowl-ship.mjs');
 const { WINGS } = await import('../wings.mjs');
-const { IMAB, L8LY, padGlyph, butterfly, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
+const { IMAB, L8LY, padGlyph, butterfly, butterflyFrame, penStroke, strokeDuration } = await import('../stone-glyphs.mjs');
 const { smallGlyphs, smallWidth } = await import('../paint.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
 const { edgePoint, insideOutline, padContact, padTop } = await import('../obby-shapes.mjs');
-const { obbyStones } = await import('../obby-stones.mjs');
+const { obbyStones, padStrokes } = await import('../obby-stones.mjs');
 const { stonePlane } = await import('../stone-plug.mjs');
 const { flagstones } = await import('../flagstones.mjs');
 const { bankGlass } = await import('../glass.mjs');
@@ -136,8 +136,8 @@ test('the switch sinks into the bank, each stone rises, and the crystal clears t
   wire.steps=[[0,STONES.length,401]];
   assert.ok(frame(402).length>settled.length);
   const lit = frame(402,true);
-  assert.equal(lit.length,STONES.length+2);
-  assert.ok(frame(413)[1].pose[1]<0,'spikes sink immediately on a win');
+  assert.equal(lit.length,STONES.length+5);
+  assert.ok(frame(413).find(d=>d.mesh===settled[1].mesh).pose[1]<0,'spikes sink immediately on a win');
   assert.equal(frame(425).some(d=>d.mesh===settled[1].mesh),false);
   assert.deepEqual(lit.at(-1).pose.slice(0,3),lit.at(-2).pose);
   assert.notEqual(lit.at(-1).mesh,settled.at(-1).mesh);
@@ -185,31 +185,38 @@ test('the wall remembers actual landings across a fall, seat change and restart,
 
 test('only held strokes and pads light on the wall, with a face for every foot',()=>{
   const render=obbyStones(), run=new Obby(0).snapshot([]);
+  let strokes;
   function wall(tick,still=false) {
-    let first;
-    render(mesh=>{first ??= mesh;},run,tick,still);
-    return first;
+    const layers=[];
+    const frames=render(mesh=>layers.push(mesh),run,tick,still);
+    strokes=layers.slice(1,1+[...frames.values()].filter(f=>f.phase).length);
+    return layers[0];
   }
   const empty=wall(0);
   assert.equal(wall(400,true),empty,'no clock-driven demonstration');
+  assert.ok(!inkCounts(empty).has(0x8e7a87),'no future marks');
   const last=MAX_PLAYERS-1;
   for (const [i,stone] of STONES.entries()) {
     run.steps=[[last,stone.n,399],[0,stone.n,400],[2,stone.n,null]];
     const lit=wall(400), ink=inkCounts(lit);
-    assert.equal(ink.get(0xf4ffec),6*(IMAB[i].length-1),'only the matching stroke');
+    assert.equal(strokes.length,0,'a landing starts with an empty stroke');
     assert.equal(ink.get(0xcffff6),2*stone.outline.length,'only one lit platform');
     assert.equal(ink.get(seatColor(last)),6);
     assert.equal(ink.get(seatColor(0)),6);
     assert.ok(!ink.has(seatColor(2)));
     run.steps=[[0,stone.n,410],[last,stone.n,403]];
     assert.equal(wall(420,true),lit,'a different packet or motion setting needs no rebuild');
+    assert.equal(strokes.length,1);
+    assert.equal(inkCounts(strokes[0]).get(0xf4ffec),6*(IMAB[i].length-1),'only the matching stroke');
     run.steps=[[0,stone.n,null]];
     const released=wall(430), past=inkCounts(released);
+    assert.equal(strokes.length,1,'the stroke returns as the face leaves');
     assert.ok(!past.has(0xf4ffec) && !past.has(0xcffff6) && !past.has(seatColor(0)));
     assert.equal(past.get(0xd89a63),6*(IMAB[i].length-1));
     run.visited=1<<i;
     run.steps=[];
-    assert.equal(wall(450),released,'a later viewer sees the same copper inlay');
+    assert.equal(wall(520),released,'a later viewer sees the same copper inlay');
+    assert.equal(strokes.length,0);
     delete run.visited;
   }
 });
@@ -247,15 +254,23 @@ function inkCounts(mesh,above=false) {
   return counts;
 }
 
-test('every unplayed pad shows the whole butterfly with one empty groove',()=>{
+test('every unplayed pad shows only earlier ink and one empty groove, even after waiting',()=>{
   const wire=new Obby(0).snapshot([]), faces=new Map();
-  obbyStones()((mesh,x,y)=>faces.set(y,mesh),wire,400,true);
+  const render=obbyStones();
+  render((mesh,x,y)=>faces.set(y,mesh),wire,400,false);
+  for (const tick of [427,501,627]) {
+    const layers=[];
+    const strokes=render((mesh,x,y)=>layers.push([y,mesh]),wire,tick,false);
+    assert.equal(strokes.size,0);
+    for (const {y} of STONES) assert.deepEqual(layers.filter(([h])=>h===y),[[y,faces.get(y)]]);
+  }
   const segments=paths=>paths.reduce((count,path)=>count+path.length-1,0);
   for (const [i,stone] of STONES.entries()) {
     const counts=inkCounts(faces.get(stone.y),true);
     assert.equal(counts.get(0xfff1b2) || 0,6*segments(IMAB.slice(0,i)),'ink');
     assert.equal(counts.get(0x060618),6*(IMAB[i].length-1),'groove');
-    assert.equal(counts.get(0x494369) || 0,6*segments(IMAB.slice(i+1)),'faint guide');
+    assert.equal(counts.has(0x494369),false,'no ghost');
+    assert.equal(counts.has(0xff80c7),false,'no automatic fill');
   }
 });
 
@@ -296,21 +311,24 @@ test('each pad spells its recorded syllable below the drawing and lights it with
     const down=[[0,stone.n,500]], jump=[[0,stone.n,null]];
     assert.deepEqual(read([],true,0,0x9589b4),expected,word+' unplayed');
     assert.deepEqual(read(down,false,1,0xfffbbe),expected.filter(([x])=>x===0),word+' onset');
-    assert.deepEqual(read(jump,false,1,0xff9bd3),expected,word+' on release');
-    assert.deepEqual(read(down,true,0,0xff9bd3),expected,word+' reduced motion');
+    assert.deepEqual(read(jump,false,0,0x9589b4),expected,word+' after release');
+    assert.deepEqual(read(down,true,2,0xff9bd3),expected,word+' reduced motion');
   }
 });
 
-test('each pen follows the score towards the next jump and finishes in midair',()=>{
-  const render=obbyStones(), wire=new Obby(0).snapshot([]);
+test('each pen runs backwards from the release point and retraces the same mesh on a hop',()=>{
+  const wire=new Obby(0).snapshot([]);
   for (const [i,stone] of STONES.entries()) {
-    function drawing(landed) {
+    const render=obbyStones();
+    function drawing(landed,tick) {
       wire.steps=[[0,stone.n,landed]];
       const layers=[];
-      render((mesh,x,y)=>{ if (y===stone.y) layers.push(mesh); },wire,504,false);
+      const strokes=render((mesh,x,y)=>{ if (y===stone.y) layers.push(mesh); },wire,tick,false);
+      const score=obbyObjective(wire,0,{alive:true},tick,false,[],strokes);
+      assert.deepEqual(score.butterfly,strokes.get(stone.n) ?? butterflyFrame(stone.n));
       return layers[1];
     }
-    const mark=drawing(500);
+    const mark=drawing(500,504);
     const score=obbyObjective(wire,0,{alive:true},504);
     const [px,py]=penStroke(score.butterfly).at(-1);
     const u=px*.78, v=py*.78+.14;
@@ -320,11 +338,51 @@ test('each pen follows the score towards the next jump and finishes in midair',(
     const x=(mark.at(-36)+mark.at(-24))/2, z=(mark.at(-34)+mark.at(-22))/2;
     const scale=Math.hypot(x,z)/Math.hypot(u,v)/Math.hypot(dx,dz);
     assert.ok(Math.hypot(x-scale*(dx*v-dz*u),z-scale*(dz*v+dx*u))<1e-5,score.syllable);
-    const full=drawing(null);
-    assert.equal(inkCounts(full).get(0xff80c7),(IMAB[i].length-1)*6);
+    const later=drawing(500,510);
+    assert.equal(drawing(null,510),later);
+    assert.equal(drawing(null,516),mark);
+    assert.equal(drawing(516,516),mark);
+    assert.equal(drawing(516,522),later);
+    const full=drawing(516,590);
+    assert.equal(full.length,(IMAB[i].length-1)*36);
+    assert.equal(drawing(null,590),full);
+    assert.equal(drawing(null,650),undefined);
     for (const ink of [mark,full]) for (let j=0;j<ink.length;j+=6)
       assert.ok(insideOutline(stone.outline,ink[j],ink[j+2]),score.syllable);
   }
+});
+
+test('a quiet pad follows the last rider across missed frames, seeks, reduced motion and resets',()=>{
+  const read=padStrokes(), run=new Obby(0).snapshot([]), n=1;
+  const frame=(tick,steps,still=false)=>{
+    run.steps=steps;
+    return read(run,tick,heldPads(run),still).get(n)?.phase ?? 0;
+  };
+  const down=[[0,n,400]], off=[[0,n,null]];
+  const partial=frame(414,down);
+  assert.ok(partial>0 && partial<1);
+  const duet=frame(418,[...down,[1,n,418]]);
+  assert.ok(duet>partial);
+  assert.ok(frame(420,[[1,n,418]])>duet);
+  assert.equal(frame(426,off),partial,'a missed lift frame cannot advance the record');
+  assert.equal(frame(438,[[1,n,436]]),butterflyFrame(n,6/HZ).phase,
+    'rewind ten ticks and play two when a foot returns between frames');
+  assert.equal(frame(456,off),0);
+  assert.equal(frame(457,[[1,n,457]],true),1);
+  assert.equal(frame(458,off,true),0);
+  assert.equal(frame(414,down),partial);
+  read(null,415);
+  assert.equal(frame(416,off),0);
+});
+
+test('the summit score follows the audible pen all the way back to rest',()=>{
+  const n=STONES.length, run={...new Obby(0).snapshot([]),winner:0,summitAt:600,steps:[[0,n,null]]};
+  const read=padStrokes();
+  const voices=new Map([[n,{position:.12,level:.5}]]);
+  const drawing=read(run,639,heldPads(run),false,voices);
+  assert.deepEqual(obbyObjective(run,0,{alive:true},639,false,[],drawing).butterfly,butterflyFrame(n,.12));
+  const empty=read(run,670,heldPads(run),false);
+  assert.equal(obbyObjective(run,0,{alive:true},670,false,[],empty).butterfly.phase,0);
 });
 
 test('the butterfly leads a replayable breakup at the exact loss of each foothold',()=>{
@@ -407,8 +465,8 @@ test('each shape is distinct and the bright underside and beams follow pressed n
   wire.steps=[[0,4,401],[1,4,402],[2,5,null]];
   const {meshes,lights}=frame(403);
   assert.equal(lights.length,2);
-  assert.equal(meshes.length,before.meshes.length+1);
-  const lamp=meshes[6], pos=stoneAt(STONES[3],wire,403);
+  assert.equal(meshes.length,before.meshes.length+4,'wall ink, pen, lyric and lamp');
+  const lamp=meshes[9], pos=stoneAt(STONES[3],wire,403);
   assert.deepEqual(lamp.pose,[pos.x,pos.y,pos.z]);
   assert.ok(lamp.mesh.some((v,j)=>j%6===1 && v<-.5));
   assert.deepEqual(lights[0].slice(1),[pos.x,0,pos.z]);
@@ -506,7 +564,7 @@ test('rebound helps a timed jump without launching a standing rider',()=>{
   assert.equal(flat.y-CFG.eyeHeight>stone.y,true);
 });
 
-test('the slab, pen, lamp and speaker tip with the exact collision outline',()=>{
+test('the slab, pen, lyric, lamp and speaker tip with the exact collision outline',()=>{
   const {run,seats,tick,stone}=loadPad([[.5,.25]]);
   const at=tick+5, pad=stoneBox(stone,run,at);
   const {pitch,roll}=pad;
@@ -519,7 +577,7 @@ test('the slab, pen, lamp and speaker tip with the exact collision outline',()=>
   obbyStones()((mesh,...pose)=>{
     if (pose[0]===pad.x && pose[2]===pad.z) poses.push(pose);
   },run.snapshot(seats),at,false,lights);
-  assert.equal(poses.length,4);
+  assert.equal(poses.length,5);
   for (const p of poses) assert.deepEqual(p,[pad.x,pad.yMax,pad.z,0,pitch,1,roll]);
   assert.deepEqual(lights[1].slice(1),[pad.x,pad.yMax,pad.z,0,pitch,roll]);
   const win={...run.snapshot(seats),summitAt:tick,steps:[]}, later=tick+2*HZ;
@@ -1487,7 +1545,7 @@ test('a grip expires once, drops on Duck, and never steals an intentional jump',
 
 test('one landing per Whistlegraph mark in order, with the original Pop melody and only marked syllables',async()=>{
   const file=new URL('../../aesel/media/whistlegraph/examples/imab.whistlegraph',import.meta.url);
-  const {strokes,syllables,seconds}=perform(readWhistlegraph(await readFile(file)));
+  const {strokes,syllables}=perform(readWhistlegraph(await readFile(file)));
   const {sylls}=JSON.parse(await readFile(new URL('../../pop/imab/melody.json',import.meta.url)));
   assert.equal(strokes.length,20);
   assert.equal(STONES.length,strokes.length);
@@ -1508,19 +1566,25 @@ test('one landing per Whistlegraph mark in order, with the original Pop melody a
     const text=syllables[syllable].text.replaceAll('’',"'");
     assert.equal(syllables[syllable].text.toLowerCase().replaceAll('’',"'"),sylls[i].label);
     assert.equal(MELODY[i],notes[sylls[i].note]);
-    const cue=butterflyFrame(0,(from+to)/2+.88*(i+.5));
+    const seconds=strokeDuration(i+1);
+    assert.ok(Math.abs(seconds-.008-Math.max(.44,to-from))<.002);
+    const cue=butterflyFrame(i+1,seconds/2);
     assert.deepEqual(cue,{i,phase:.5,syllable:text});
-    assert.deepEqual(butterflyFrame(i+1,(from+to)/2-syllables[syllable].from),cue);
+    let last=-1;
+    for (let j=0;j<seconds*144;j++) {
+      const t=j/144, {phase}=butterflyFrame(i+1,t);
+      assert.ok(phase>last && Math.abs(phase*seconds-t)<=1/288,name+' at '+t);
+      last=phase;
+    }
     assert.deepEqual(penStroke(butterflyFrame(i+1,0)),[stage.at(-1)[0]]);
-    assert.deepEqual(penStroke(butterflyFrame(i+1,to-syllables[syllable].from)),stage.at(-1));
+    assert.deepEqual(penStroke(butterflyFrame(i+1,seconds)),stage.at(-1));
   }
   assert.equal(butterflyFrame(11,.1).syllable,'just');
   assert.ok(butterflyFrame(11,.1).phase>0);
   assert.deepEqual(padGlyph(strokes.length-1),IMAB);
-  assert.deepEqual(butterflyFrame(0,seconds+.88*strokes.length),butterflyFrame(0,0,true));
 });
 
-test('a held step draws in time for its own climber and a jump finishes the stroke',()=>{
+test('a held step draws in time for its own climber and an airborne row cannot fill it',()=>{
   const run={startedAt:0,steps:[[0,3,600],[1,10,570]]};
   const me={alive:true};
   const stamp=(tick,seat=0,still=false)=>obbyObjective(run,seat,me,tick,still).butterfly;
@@ -1529,10 +1593,10 @@ test('a held step draws in time for its own climber and a jump finishes the stro
   assert.equal(stamp(600,1).i,9);
   assert.ok(stamp(600,1).phase>0);
   assert.ok(stamp(600+HZ/4).phase>0 && stamp(600+HZ/4).phase<1);
-  assert.equal(stamp(600,0,true).phase,1);
+  assert.equal(stamp(601,0,true).phase,1);
   const before=stamp(630,1);
   run.steps[0][2]=null;
-  assert.equal(stamp(630).phase,1);
+  assert.equal(stamp(630).phase,0);
   assert.deepEqual(stamp(630,1),before);
   run.steps[0]=[0,1,650];
   assert.equal(stamp(650).i,0);

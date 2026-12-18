@@ -49,7 +49,11 @@ try {
       contact=performance.now();
       const down=raxSfx.obbySpeakers.holding(1);
       try { return predicted.apply(this,args); } finally {
-        if (down && !raxSfx.obbySpeakers.holding(1)) lifts.push(performance.now()-contact);
+        if (down && !raxSfx.obbySpeakers.holding(1)) {
+          const voice=raxSfx.obbySpeakers.voices.get(1);
+          lifts.push({ms:performance.now()-contact,offset:voice?.offset,
+            reversing:voice?.src.buffer===raxSfx.obbySpeakers.notes[0].reverse});
+        }
         if (!down && raxSfx.obbySpeakers.holding(1)) window.strikeSpring=this.run.springs?.[1];
         contact=null;
       }
@@ -97,6 +101,7 @@ try {
         obby:raxDebug().obby,events,held:raxSfx.obbySpeakers.holding(1)})),errors);
       throw error;
     });
+  await until(()=>raxSfx.audio.currentTime-raxSfx.obbySpeakers.voices.get(1)?.start>.35);
   await page.evaluate(()=>{events.length=0;window.strikeSpring=null;});
   block=true;
   await page.keyboard.press('Space');
@@ -105,7 +110,9 @@ try {
       pending:raxDebug().pending,active:raxSfx.obbySpeakers.holding(1)})),messages.slice(-3));
     throw error;
   });
-  assert.equal(await page.evaluate(()=>lifts.length),1);
+  const lifts=await page.evaluate(()=>window.lifts);
+  assert.equal(lifts.length,1);
+  assert.ok(lifts[0].reversing && lifts[0].offset>0,'the predicted jump reverses the recording in the same call');
   const hit=await page.evaluate(()=>events.find(e=>e.type==='land'));
   const predicted=await page.evaluate(()=>window.strikeSpring);
   assert.ok(predicted?.[1]===1 && predicted[7]>0,'the landing compresses the pad before the room can answer');

@@ -28,7 +28,8 @@ import { LensWater } from './lens-water.mjs';
 import { WaterMotion, contactLevelAt } from './water-motion.mjs';
 import { SprayCloud, drawSprayReticle } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk, washNozzle } from './skate-bowl.mjs';
-import { bowlLights } from './bowl-light.mjs';
+import { bowlLights, bowlVolumes } from './bowl-light.mjs';
+import { LightVolumes, lightTransform } from './light-volume.mjs';
 import * as initialEffects from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
 import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
@@ -895,6 +896,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     make('metal', (x, y) => { const row = noise(0, y, 1.3) * 46, grain = noise(x, y, 2.1) * 14, scratch = noise(0, y, 5.7) > 0.93 && noise(x >> 3, y, 3.3) > 0.4 ? -52 : 0, glint = noise(x, y, 9.1) > 0.985 ? 40 : 0, v = Math.max(120, Math.min(255, 196 + row + grain + scratch + glint)); return [v, v, Math.min(255, v + 6)]; });
     make('cloth', (x, y) => { const over = ((x >> 1) + (y >> 1)) % 2, thread = over ? (x % 2 ? 250 : 232) : (y % 2 ? 214 : 198), v = thread + noise(x, y, 1.7) * 12 - 6 + (soft(x, y, 16, 2.3) - 0.5) * 26; return [v, v, v]; });
     make('flesh', (x, y) => { const blotch = soft(x, y, 14, 1.1) * 0.6 + soft(x, y, 5, 3.9) * 0.4, pore = noise(x, y, 6.3) > 0.94 ? -70 : 0, vein = Math.abs(soft(x, y, 9, 7.7) - 0.5) < 0.035 ? -46 : 0, v = 178 + blotch * 77 + pore + vein; return [Math.min(255, v + 10), v * (0.8 + blotch * 0.2), v * (0.78 + blotch * 0.2)]; });
+    make('vinyl',(x,y,w,h)=>{
+      const r=Math.hypot(x+.5-w*.5,y+.5-h*.5);
+      const value=211+18*Math.sin(2.3*r)+12*Math.cos(.66*r)+14*noise(x,y,2.4);
+      return [value-14,value-6,value];
+    });
     // Periodic noise keeps the quartz seams continuous where two copies of the slab meet.
     const veinNoise = (size, seed) => {
       const cells = Float32Array.from({ length: size*size }, (_, i) => noise(i % size, Math.floor(i / size), seed));
@@ -1215,6 +1221,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const drawFlowerStone = flowerStone(flagstoneMaterial);
   const drawRack = saberRack(flagstoneMaterial);
   const obbyLights = [];
+  const lightVolumes = new LightVolumes();
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false, { handrail = true, bevel = true } = {}) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -5439,6 +5446,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📻 (?radio=0.8: the link as bad as that, for looking at the world's boil; its unevenness a little less.)
     const linkRadio = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
     const practice = stagePractice(roomKey, stageScheme);
+    let padInk;
     const soccer = balls[0]?.panels;
     const raxball = ship && practice && !blueprint && !orbit && !replaying
       ? ballEffects.raxballFrame(balls[0], balls[0]?.shownTick ?? trainingTick, reducedMotion?.matches) : null;
@@ -5476,6 +5484,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     radioLook = radioSeen;
     const worldWaves = { pulse, ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
+    const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, flowerLight);
+    const volumes = ship && practice && projector.card && !blueprint && !daylight && !orbit
+      ? lightVolumes.begin(projector,worldTime,!!reducedMotion?.matches,qualityLevel) : null;
+    if (volumes) bowlVolumes(volumes,lights,flowerLight);
     const worldScale = WORLD_SCALES[qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
     const core = !parked && !headset && !orbit && !ff1Player && !replaying && !camera?.focalLength &&
@@ -5719,7 +5731,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const {open,score:{lamp}}=flowerLight;
         for (let i=0;i<3;i++) sky[i]+=((i===2 ? .24 : .045)+.105*lamp[i]-sky[i])*open;
       }
-      const layers = roomSky = flowerDome(skyDome(skyStep), flowerLight);
+      // Give the halos room in front of the dome. At sky distance the
+      // packed depth can put the bulb slightly behind its own diamond.
+      const skyLamp=flowerLight && volumes && qualityLevel<2 &&
+        lightTransform(eye.x,eye.y,eye.z,skyPose?.yaw,skyPose?.pitch,.96*SKY_SCALE,skyPose?.roll);
+      const layers = roomSky = flowerDome(skyDome(skyStep), flowerLight,skyLamp &&
+        ((p,color,level)=>volumes.glint(skyLamp(p),250*SKY_SCALE,color,level)));
       // 🌌 (The sky's layers go to the card with the rest that stays still, each at its own far depth: `skyLayer`. They were kept in the page for that depth's sake, 1,600 faces a view turned every frame: 2026-12-06. In a headset, and where the card keeps nothing, they are drawn here and their depths written over, as before.)
       for (let i = 0; i < layers.length; i++) {
         const first = host.scene.triangleCount;
@@ -6038,7 +6055,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           drawFlowerStone(draw, flower, worldTime);
           drawRack(draw,duel);
           drawChimes(draw, chimes, reducedMotion?.matches);
-          drawObby(draw, obby, obbyTick, reducedMotion?.matches,
+          padInk=drawObby(draw, obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
               // Only the down-firing cone moves the air. Keep the pen still
@@ -6049,7 +6066,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const reach=Math.min(1.12,1.13*radius/at.depth);
               const push=.64*level*Math.min(1,7/at.depth);
               if (push>.04) warbleSeen.push([at.x,at.y,reach,push]);
-            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt);
+            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt,volumes);
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
@@ -10645,7 +10662,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drillResultAt=now;
     }
     let objective;
-    const climb = !offline && obby && schemeText.obbyObjective(obby,seat,me,obbyTick,reducedMotion?.matches,members);
+    const climb = !offline && obby && schemeText.obbyObjective(obby,seat,me,obbyTick,reducedMotion?.matches,members,padInk);
     const inDuel = duel && (duel.holders.includes(seat) || duel.result?.winner===seat || duel.result?.loser===seat);
     const bout = !offline && duel && (inDuel || (!flowerCard && !climb && soccer?.scheme!=='soccer')) &&
       schemeText.duelObjective(duel,members,seat,players,trainingTick,
@@ -13229,8 +13246,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else {
-      const lights = bowlLights(blueprint || daylight ? 0 : (today?.midnight || 0) * (1 - orbit), daylight ? null : raxball, flowerLight);
-      const sceneFrame = { lights, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
+      const sceneFrame = { lights, volumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return;
     }
     const presentMs = performance.now() - presentAt;

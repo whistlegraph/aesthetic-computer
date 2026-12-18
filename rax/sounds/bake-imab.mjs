@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WASI } from 'node:wasi';
 import { MELODY } from '../obby.mjs';
-import { butterfly } from '../stone-glyphs.mjs';
+import { attackDelay, butterfly, sungMillis } from '../stone-glyphs.mjs';
 import { voiceLine } from '../vox-line.mjs';
 
 // Give the update voice the separated syllables as they'd be pronounced.
@@ -79,7 +79,7 @@ function sing(key,ms) {
   const note=new Float64Array(api.memory.buffer,output,count);
   const rms=Math.sqrt(note.reduce((sum,x)=>sum+x*x,0)/count);
   if (!(rms>.001)) throw Error('Empty note '+word);
-  const start=sample(key+.008);
+  const start=sample(key+attackDelay);
   if (start+count>rate*(key+1)-480) throw Error('Note exceeds key '+key);
   for (let j=0;j<count;j++) {
     const envelope=Math.min(1,j/96,(count-1-j)/600);
@@ -90,6 +90,6 @@ function sing(key,ms) {
   api.singer_destroy(singer);
   api.free(input);
 }
-butterfly.forEach(([,from,to],i)=>sing(i,Math.max(440,to-from)));
+butterfly.forEach((_,i)=>sing(i,sungMillis(i)));
 execFileSync('ffmpeg',['-v','error','-y','-f','f32le','-ar',String(rate),'-ac','1','-i','pipe:0',
   '-ar','48000','-c:a','libmp3lame','-b:a','96k',join(import.meta.dirname,'imab-pop.mp3')],{input:bank});

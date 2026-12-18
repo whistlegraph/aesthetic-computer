@@ -22,6 +22,8 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 //     over for the grain and the lines, which are counted from the top.
 import { DECK_MIRROR_LAYER, flagstoneLightShader, ballRubberShader } from './platform-material.mjs';
 import { bowlLightShader, unlit } from './bowl-light.mjs';
+import { LIGHT_FLOATS } from './light-volume.mjs';
+import { lightVertexGL, lightFragmentGL, padShader, PAD_UV } from './light-shader.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
@@ -121,6 +123,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
 }
 ${flagstoneLightShader(false)}
 ${bowlLightShader(false)}
+${padShader(false)}
 ${flagstoneGroundShader(false)}
 ${ballRubberShader(false)}
 ${marbleNormalShader(false)}
@@ -222,6 +225,10 @@ void main() {
       bevel = 0.;
     } else {
       c *= daylight && screen < .5 ? (vec3(.70) + .48*texel.rgb - .31*dot(texel.rgb,vec3(.2126,.7152,.0722))) : texel.rgb;
+    }
+    if (!daylight && all(lessThan(abs(uv-vec2(${PAD_UV})),vec2(.501)))) {
+      c=lacquerPad(c,uv,cross(stoneDX,stoneDY),eyePoint,lamp,max(length(uvDX),length(uvDY)));
+      bevel=0.;
     }
     if (!daylight && at == flagstone) {
       float hu = textureLod(pictures,vec3(fract(uv+vec2(1./256.,0.))*scales[at],float(at)),0.).a-texel.a;
@@ -959,11 +966,15 @@ export class LensScene3DGL {
     } catch (error) { console.warn('🧱 resident shapes off:', error?.message || error); this.residentProgram = this.resident = null; }
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.strokeProgram = program(gl,strokeVertexGL,strokeFragmentGL,['farMask','middleMask','detailCenter','fovea']);
-    this.strokeBuffer=gl.createBuffer();
-    this.strokeArray=gl.createVertexArray();
-    gl.bindVertexArray(this.strokeArray); gl.bindBuffer(gl.ARRAY_BUFFER,this.strokeBuffer);
-    for (let i=0;i<4;i++) {
-      gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,4,gl.FLOAT,false,64,i*16); gl.vertexAttribDivisor(i,1);
+    this.lightProgram=program(gl,lightVertexGL,lightFragmentGL,['worldMask','camera','detail']);
+    this.lightFrame=gl.createFramebuffer();
+    for (const [name,stride] of [['stroke',64],['light',4*LIGHT_FLOATS]]) {
+      const buffer=this[name+'Buffer']=gl.createBuffer();
+      const array=this[name+'Array']=gl.createVertexArray();
+      gl.bindVertexArray(array); gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      for (let i=0;i<4;i++) {
+        gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,4,gl.FLOAT,false,stride,i*16); gl.vertexAttribDivisor(i,1);
+      }
     }
     gl.bindVertexArray(null);
     this.scene.hudGoo = new GooPass();
@@ -1177,7 +1188,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ lights = unlit, strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
+  present({ lights = unlit, volumes, strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -1251,6 +1262,10 @@ export class LensScene3DGL {
     if (strokes) this.frameGeometry = {world:worldCount, hud:hudCount, strokes:strokes.count, resident: residents ? this.resident.faces : 0};
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     const zooms = [1, fovea ? 1 / fovea : 1];
+    if (volumes?.count) {
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.lightBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER,volumes.data,gl.STREAM_DRAW,0,volumes.count*LIGHT_FLOATS);
+    }
     (fovea ? this.layers : [this.layers[0]]).forEach((layer, n) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, layer.frame);
       gl.viewport(0, 0, layer.width, layer.height);
@@ -1305,6 +1320,23 @@ export class LensScene3DGL {
         gl.bindVertexArray(this.coverArray);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.disable(gl.STENCIL_TEST); gl.stencilMask(0xff);
+      }
+      if (volumes?.count) {
+        // Bind only the colour target so the immutable mask can be sampled.
+        const {made,at}=this.lightProgram;
+        gl.bindFramebuffer(gl.FRAMEBUFFER,this.lightFrame);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,layer.picture,0);
+        gl.disable(gl.DEPTH_TEST); gl.colorMask(true,true,true,false);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+        gl.useProgram(made);
+        gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D,layer.mask);
+        gl.bindSampler(5,this.sampler); gl.uniform1i(at.worldMask,5);
+        gl.uniform4f(at.camera,l.sx*l.wide,l.sy*l.wide,...(metal?.shift || [0,0]));
+        gl.uniform3f(at.detail,...(n && l.detailCenter || [0,0]),zooms[n]);
+        gl.bindVertexArray(this.lightArray);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,volumes.count);
+        gl.bindTexture(gl.TEXTURE_2D,null); gl.bindSampler(5,null);
+        gl.activeTexture(gl.TEXTURE0);
       }
     });
     // 2. Through the lens to the screen, then the HUD over it, straight.
@@ -1483,6 +1515,8 @@ export class LensScene3DGL {
     this.releaseLayers();
     gl.deleteTexture(this.mirrorTexture);
     gl.deleteProgram(this.gooProgram.made);
+    gl.deleteFramebuffer(this.lightFrame);
+    gl.deleteVertexArray(this.lightArray); gl.deleteProgram(this.lightProgram.made); gl.deleteBuffer(this.lightBuffer);
     gl.deleteVertexArray(this.strokeArray); gl.deleteProgram(this.strokeProgram.made); gl.deleteBuffer(this.strokeBuffer);
     gl.deleteTexture(this.pictures);
     for (const buffer of [this.buffer, this.uvBuffer, this.cover]) gl.deleteBuffer(buffer);

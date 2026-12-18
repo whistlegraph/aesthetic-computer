@@ -96,7 +96,7 @@ test('the compact Obby card fits the stroke and syllable through every landing',
         if (x<card.inset) colors.add(ink);
       },card,0,0);
       assert.ok(colors.has(0xffffff) && colors.has(0x07081c) && colors.has(0x80688e),'nib and bevelled groove');
-      assert.equal(colors.has(0x51496f),n<STONES.length,'only future strokes get a faint guide');
+      assert.equal(colors.has(0x51496f),false,'no ghost of the future strokes');
     }
     assert.equal(layouts.size,1,'card stays put at '+w+' x '+h);
   }

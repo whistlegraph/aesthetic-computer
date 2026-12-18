@@ -12,6 +12,7 @@ import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
+const PAD_GAIN = .82; // Butterfly speakers and their fallback instrument only.
 // Water layers overlap for seconds at a time. Trim the sources so other
 // sounds sharing the environmental bus keep their level.
 const SURF_GAIN = .5, BREAKER_GAIN = .4, DRAIN_GAIN = .2;
@@ -330,7 +331,7 @@ export class Sfx {
     this.musicClock = musicClock;
     this.parts = new Map();
     this.scheduledSpeech = new Set();
-    this.obbySpeakers = new ObbySpeakers(this,.55*MASTER);
+    this.obbySpeakers = new ObbySpeakers(this,.55*MASTER*PAD_GAIN);
     this.flowerMusic = new FlowerMusic(this);
   }
   // The entire speaker mix passes through here, including radio and replays.
@@ -2459,10 +2460,11 @@ export class Sfx {
       // Keep the pitched fallback out of the sung sustain.
       if (!sung) {
         const out=bus ? {bus} : {place};
-        if (rise || impact==null) this.noise(.065,{...out,volume:rise ? .018 : .031*strength,from:1200,to:230,at});
+        const level=PAD_GAIN*strength;
+        if (rise || impact==null) this.noise(.065,{...out,volume:rise ? .018 : .031*level,from:1200,to:230,at});
         this.voice(hz,rise ? .18 : finish ? .9 : .33,
-          {...out,type:'sine',volume:rise ? .042 : .123*strength,attack:.004,at});
-        if (!rise) this.voice(hz*2.01,.23,{...out,type:'sine',volume:.043*strength,attack:.002});
+          {...out,type:'sine',volume:rise ? .042 : .123*level,attack:.004,at});
+        if (!rise) this.voice(hz*2.01,.23,{...out,type:'sine',volume:.043*level,attack:.002});
       }
     }
   }
@@ -2784,7 +2786,7 @@ export function obbyTones(run,tick,speakers) {
     const level=padVolume(run,n)*(1-.58*speakerDepth(place));
     sources.push({key:'pad:'+n, kind:'pad', x,y,z,
       wave:stone.heat>.5 ? 'triangle' : 'sine',
-      frequency:()=>padHz(n), gain:()=>level*(.30-.14*stone.heat)});
+      frequency:()=>padHz(n), gain:()=>PAD_GAIN*(.30-.14*stone.heat)*level});
   }
   return sources;
 }

@@ -31,9 +31,9 @@ In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Sw
 
 Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump to cut down or hold Duck to parry. Simultaneous hits clash. The first death ends the duel and returns both sabers to the wall.
 
-**Obby.** Press F at the butterfly stone by the north mirror. Follow the pink stroke on each pad and on the score to draw *Butterfly Cosplayer*. [@jeffrey’s AesthetiVox update voice](sounds/CREDITS.md) sings one syllable per landing. Stay on a stone to hold the vowel and hear two voices join in harmony. Jump off to finish the syllable and stroke.
+**Obby.** Press F at the butterfly stone by the north mirror. Stand on a pad to draw one pink stroke of *Butterfly Cosplayer* as [@jeffrey sings](sounds/CREDITS.md). Stay to hold the vowel and hear two voices join in harmony. Jump off to play the syllable and stroke backwards. Land again mid-stroke to scratch it like a record.
 
-The dark groove shows where the pink line will go. A faint outline keeps the whole butterfly visible. Each pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. Jump as it springs back for a little extra lift.
+Each glossy pad shows the earlier marks in gold and one dark groove for the next stroke. The pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The stroke reverses when the last foot lifts. Jump as it springs back for a little extra lift.
 
 When a wave fills the bowl, the five lowest pads rise and the spikes retract. Stand on the first flower to push its speaker underwater. The voice and clang muffle as it sinks and brighten as it comes up.
 
@@ -265,8 +265,9 @@ In Origin, walk to the butterfly stone just right of the north mirror. Click, ta
 The wall maps the 20 steps of *Butterfly Cosplayer* clockwise from the lower left.
 Each face marks a player. Only occupied steps and their strokes light up.
 Copper marks show past landings. The number records the highest step reached this round.
-Jump to your right and follow the arrows to the crystal 27.2 metres above the bowl. Each landing draws the next
-stroke in pink on the stone and in your score badge. The last three add the eyes and mouth.
+As the 20 steps rise, jump to your right and follow the arrows to the crystal
+27.2 metres above the bowl. Your foot moves the pink line on the stone and in your score badge.
+The last three strokes add the eyes and mouth.
 Jump over the lip to land on the moss. The sides and underside follow the moving petals and star points.
 Release movement to brake. Each stone lights up underneath and holds a note while you stand on it.
 Stand on different stones together to play chords. The flower pads give way to smaller,

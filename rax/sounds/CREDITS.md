@@ -1,6 +1,6 @@
 @jeffrey sings the 20 [Whistlegraph marks](../../aesel/media/whistlegraph/examples/imab.whistlegraph) in the same [AesthetiVox voice](../vox-line.mjs) used for Rax updates. Each landing plays one note from [the Notepat score](../../pop/imab/melody.json). Stone 3 sings the opening “buh” of “butterfly.” Stone 11 sings “just.”
 
-Run `node rax/sounds/bake-imab.mjs` with FFmpeg on PATH to rebuild `imab-pop.mp3`. The script requests one timed take from AC and sings it locally with [AesthetiVox](../../system/public/aesthetic.computer/lib/aesthetivox.wasm). Only the mono notes ship with Rax. When changing the take, match the vowel loops in [obby-speakers.mjs](../obby-speakers.mjs) to the new recording and run `node rax/test/obby-voice-browser.mjs` to check the holds and endings.
+Run `node rax/sounds/bake-imab.mjs` with FFmpeg on PATH to rebuild `imab-pop.mp3`. The script requests one timed take from AC and sings it locally with [AesthetiVox](../../system/public/aesthetic.computer/lib/aesthetivox.wasm). Only the mono notes ship with Rax. When changing the take, match the vowel loops in [obby-speakers.mjs](../obby-speakers.mjs) to the new recording and run `node rax/test/obby-voice-browser.mjs` to check the holds and reversals.
 
 The 16 Freaky Flowers speak original lines synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-flower-voices.mjs` with eSpeak NG and FFmpeg on PATH
