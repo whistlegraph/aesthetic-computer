@@ -38,21 +38,8 @@ hosting needs DNS/IP validation and safe redirect handling before expanding
 the allowlist. This runner is for a single local process and must not be
 exposed by a public tunnel or deployed as an authentication service.
 
-## Production integration still needed
+## AC sign-in
 
-- Replace the test principal with a freshly reauthenticated Auth0 session,
-  verified server-side with its canonical subject, browser binding, and
-  current lock/deletion status. Recheck these at confirmation.
-- Persist DID bindings with unique indexes on provider/DID and account/provider;
-  use an atomic operation for conflicts. Keep them separate from the AC-owned
-  publishing identity in `users.atproto`.
-- Add encrypted, expiring OAuth state and distributed session locks if tokens
-  will be retained; use HTTPS metadata, a confidential client key, and an
-  audited discovery policy.
-- Wire Connect/Disconnect into account settings, including account deletion
-  and recovery. Standalone **Continue with Bluesky** then needs the Auth0
-  adapter described in [the assessment](../../plans/atproto-integration-plan.md).
-  Email or handle equality must never authorize an account merge.
-
-Sources: [official SDK](https://github.com/bluesky-social/atproto/tree/main/packages/oauth/oauth-client-node),
-[AT Protocol OAuth specification](https://atproto.com/specs/oauth).
+The [Lith and Auth0 implementation](../../system/backend/bluesky/README.md)
+uses a separate client, persistent DID bindings and fresh AC sign-in proof.
+Keep this disposable runner local.

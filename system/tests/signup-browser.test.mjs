@@ -81,7 +81,10 @@ async function fixture(options = {}) {
     }
     return route.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><style>body{background:#cdc9a3;font:18px system-ui;margin:32px}button{font:inherit;padding:12px}</style><main><h1>AC test piece</h1><button id="join">I'm new</button></main><script type="module">
       import {createSignupFlow} from '/aesthetic.computer/lib/signup-flow.mjs';
-      window.acSignup = createSignupFlow(window, document, {clientId: 'fixture-client'});
+      window.acSignup = createSignupFlow(window, document, {clientId: 'fixture-client',
+        bluesky: async () => ${options.bluesky === true},
+        social: async connection => { window.fixtureProvider = connection; return null; },
+      });
       window.auth = {getTokenSilently: async () => 'fixture-token'};
       window.addEventListener('ac:handle-created', () => sessionStorage.setItem('fixture:handle-created', 'yes'));
       document.querySelector('#join').onclick=()=>acSignup.${options.codeFlow ? "open" : "start"}('signup');
@@ -93,6 +96,38 @@ async function fixture(options = {}) {
   await page.waitForFunction(() => window.ready);
   return { browser, context, page, state };
 }
+
+test("Bluesky can start before a handle hold, then return to the piece without a billing email or resend", async () => {
+  const f = await fixture({ codeFlow: true, bluesky: true, path: "/notepat", touch: true, viewport: { width: 360, height: 740 } });
+  try {
+    const { page, state } = f;
+    await page.getByRole("button", { name: "I'm new" }).tap();
+    const button = page.getByRole("button", { name: "Continue with Bluesky" });
+    await button.tap();
+    assert.equal(await page.evaluate(() => window.fixtureProvider), "bluesky");
+    assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem("ac:signup:v1")).handle || null), null);
+    state.verified = true;
+    state.handle = "butterfly";
+    await page.evaluate(() => window.acSignup.resume(window.auth, {
+      sub: "oauth2|bluesky|" + "a".repeat(32), "https://aesthetic.computer/handle-created": true,
+    }));
+    await page.waitForFunction(() => sessionStorage.getItem("ac:signup:v1") === null);
+    assert.equal(new URL(page.url()).pathname, "/notepat");
+    assert.deepEqual(state.requests, ["/api/signup-status"]);
+    assert.equal(state.resends, 0);
+  } finally { await f.browser.close(); }
+});
+
+test("the login door only offers Bluesky when available", async () => {
+  for (const enabled of [false, true]) {
+    const f = await fixture({ codeFlow: true, bluesky: enabled });
+    try {
+      await f.page.evaluate(() => window.acSignup.open("login"));
+      assert.equal(await f.page.getByRole("button", { name: "Continue with Bluesky" }).count(), Number(enabled));
+      assert.equal(await f.page.getByLabel("Email").count(), 1);
+    } finally { await f.browser.close(); }
+  }
+});
 
 test("email-code signup reaches Laklok from home, keeps a starting piece, and recovers from a wrong code", async () => {
   for (const [path, destination, viewport] of [

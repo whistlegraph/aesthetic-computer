@@ -39,7 +39,8 @@ export function boot({ params, handle, user, net: n, hud: h, store }) {
   card = cardError = drag = ask = undefined;
   tab = "mime"; feeds = {}; images = {}; hits = []; scroll = 0; bg = [16, 26, 22];
   if (!visiting) {
-    noprofileAction = user ? user.email_verified ? "handle" : "email" : "imnew";
+    const canChoose = user?.email_verified || user?.sub?.startsWith("oauth2|bluesky|");
+    noprofileAction = user ? canChoose ? "handle" : "email" : "imnew";
     return;
   }
   net.rewrite(visiting);

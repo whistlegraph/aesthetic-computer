@@ -331,7 +331,7 @@ function paint($) {
     // A newcomer named before confirming their address keeps the name only if
     // the letter is opened within the week (backend/signup-handle.mjs). Say so
     // here, quietly, for as long as it is true.
-    inputPlaceholder: $.user?.email_verified === false && $.handle?.()
+    inputPlaceholder: $.user?.email && $.user.email_verified === false && $.handle?.()
       ? `Say hi... check your email to keep ${$.handle()}`
       : "Say hi...",
     hideInput: lakTV, // 📺 broadcast face drops the login/message footer

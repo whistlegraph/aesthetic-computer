@@ -487,6 +487,8 @@ const DELETE = [
   ["menuband-takes", (sub) => ({ user: sub })],
   ["mime-faces", (sub) => ({ user: sub })],
   ["aesel-curations", (sub) => ({ _id: sub })],
+  ["bluesky-logins", (sub) => ({ sub })],
+  ["bluesky-login-state", (sub) => ({ sub })],
   ["oauth-codes", (sub) => ({ sub })],
   ["oauth-tokens", (sub) => ({ sub })],
   ["auth-refusals", (sub) => ({ sub })],
@@ -1007,9 +1009,10 @@ export const STEPS = [
       }
       await kv.del("userIDs", sub);
       if (inv.userCode) await kv.del("permahandles", inv.userCode);
-      // /api/user caches answers by email, handle and user code.
+      // /api/user also accepts the subject directly when there is no email.
       const needles = unique([
         snap.email && `email:${snap.email}:*`,
+        `email:${sub}:*`,
         handle && `email:${handle}:*`,
         handle && `email:@${handle}:*`,
         inv.userCode && `code:${inv.userCode}:*`,

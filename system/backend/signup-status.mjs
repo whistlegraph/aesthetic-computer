@@ -1,3 +1,4 @@
+import { isBlueskySubject } from "./bluesky/subjects.mjs";
 import { respond } from "./http.mjs";
 
 // Only the caller's own account. Never select an account by submitted email/sub.
@@ -21,6 +22,13 @@ export function createSignupStatusHandler({ authorize, userEmailFromID, handleFo
       const rate = rates.get(user.sub) || { until: now + 60000, count: 0, resent: false };
       rates.set(user.sub, rate);
       if (++rate.count > 12 || (event.httpMethod === "POST" && rate.resent)) return reply(429, { message: "Try again in a minute" });
+      // "verified" here means ready to claim a handle. A Bluesky-only
+      // login has no mailbox to verify or send a reminder to.
+      if (isBlueskySubject(user.sub)) {
+        if (event.httpMethod === "POST") return reply(400, { message: "No email verification needed" });
+        const handle = await handleFor(user.sub);
+        return reply(200, { verified: true, handle: typeof handle === "string" ? handle : null });
+      }
       // The login token can predate verification; check Auth0's current record.
       const profile = await userEmailFromID(user.sub, "aesthetic");
       if (typeof profile?.email_verified !== "boolean") return reply(503, { message: "Account check unavailable" });

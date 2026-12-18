@@ -48,10 +48,21 @@ npm run test:onboarding:e2e
 node system/backend/auth0-forms/install.mjs --bind                       # everyone
 ```
 
-Unbound, nobody is asked. To switch it off, remove `ask-handle` from the
-post-login flow in the dashboard (Actions → Triggers → post-login).
+Unbound, nobody is asked. Before unbinding `ask-handle` in the dashboard,
+disable the Bluesky connection if it is active.
 
-## It must never cost a login
+## Bluesky
+
+The [Bluesky service](../bluesky/README.md) verifies the DID and returns the
+canonical AC subject. The Action checks that binding before issuing a session.
+A failed binding blocks this login. An existing linked account keeps its handle.
+A new account gets an editable suggestion when available. The hidden
+`email_status` variable suppresses the email reminder for a Bluesky-only signup.
+
+The email-only trial flag applies to ordinary sign-ins. It cannot skip a
+Bluesky binding check.
+
+## Other sign-ins
 
 The Action skips the form whenever AC cannot be reached or answers oddly, on
 token exchanges and silent refreshes (no page to show a form on), and when its

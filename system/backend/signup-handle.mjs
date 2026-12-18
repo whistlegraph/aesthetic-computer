@@ -24,6 +24,7 @@
 // once, marked `unverifiedAt`; if the account is still unverified a week later
 // the name can be taken by the next person who asks for it.
 
+import { isBlueskySubject } from "./bluesky/subjects.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const SIGNUP_HEADER = "x-ac-signup";
@@ -45,6 +46,9 @@ export function signupClaim(headers = {}, body = {}, env = process.env) {
   // An aesthetic-tenant subject: `provider|id`. Sotce's are prefixed `sotce-`
   // on our side and never arrive this way.
   if (typeof body.sub !== "string" || !/^[a-z0-9-]+\|[\w.|-]+$/i.test(body.sub) || body.sub.startsWith("sotce-")) return null;
+  // A Bluesky primary has a verified DID and no trusted mailbox. Never
+  // send its name through the email matching or abandoned-handle paths.
+  if (isBlueskySubject(body.sub)) return { sub: body.sub, unverified: false };
   return {
     sub: body.sub,
     email: typeof body.email === "string" ? body.email : undefined,

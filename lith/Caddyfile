@@ -183,6 +183,13 @@
     # Proxied hosts answer only to Cloudflare, so its rules cannot be skipped
     # by dialing the origin address (security audit 2026-11-05).
     import cloudflare_only
+    # OAuth callbacks contain codes and state. The Action also sends a secret.
+    log_skip /api/bluesky-login/*
+    @signupForm {
+        path /handle /api/handle /.netlify/functions/handle
+        header X-Ac-Signup *
+    }
+    log_skip @signupForm
     import machine_discovery
     tls /etc/caddy/origin-cert.pem /etc/caddy/origin-key.pem
     import lith_access_log

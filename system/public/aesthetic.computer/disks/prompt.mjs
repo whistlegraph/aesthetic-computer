@@ -1558,7 +1558,7 @@ async function boot({
           needsPaint();
         }
       });
-    } else if (!user.email_verified) {
+    } else if (!user.email_verified && !user.sub?.startsWith("oauth2|bluesky|")) {
       // Unverified, or not yet known: a session handed in (the Mac app's
       // shared login) says who, not whether the address is verified, and a
       // verified @jeffrey was shown "Awaiting email verification" at every
@@ -1572,7 +1572,7 @@ async function boot({
       ellipsisTicker = new gizmo.EllipsisTicker();
       fetchUserAPI = api;
       fetchUser();
-    } else if (user.email_verified) {
+    } else {
       profileAction = "set-handle";
       profile = new ui.TextButton("Create handle", btnPos);
       profile.stickyScrubbing = true; // Prevent drag-between-button behavior

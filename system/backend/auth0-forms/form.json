@@ -27,7 +27,7 @@
             "category": "BLOCK",
             "type": "RICH_TEXT",
             "config": {
-              "content": "{{context.user.email_verified}}"
+              "content": "{{vars.email_status}}"
             }
           },
           {

@@ -26,6 +26,7 @@ import * as logger from "../../backend/logger.mjs";
 import { shell } from "../../backend/shell.mjs";
 import { updateAtprotoHandle } from "../../backend/at.mjs";
 import { handleQuarantined } from "../../backend/account-deletion.mjs";
+import { isBlueskySubject } from "../../backend/bluesky/subjects.mjs";
 import { heldByOther, releaseHold } from "../../backend/handle-hold.mjs";
 import { signupClaim, signupBody, signupReply, signupLookup, releaseAbandoned } from "../../backend/signup-handle.mjs";
 
@@ -189,12 +190,13 @@ async function handleRequest(event, context, claimed) {
 
     // And that we are logged in...
     const user = claimed
-      ? { sub: claimed.sub, email: claimed.email, email_verified: true }
+      ? { sub: claimed.sub, email: claimed.email }
       : await authorize(event.headers, tenant);
 
     // shell.log("🙆 Handle update for user:", user);
 
-    if (user && user.email_verified) {
+    const blueskyHandle = !action && tenant === "aesthetic" && isBlueskySubject(user?.sub);
+    if (user && (claimed || user.email_verified || blueskyHandle)) {
       // 🔑 We are logged in!
 
       shell.log("🤖 Connecting to MongoDB...");
@@ -374,7 +376,7 @@ async function handleRequest(event, context, claimed) {
 
         // Or try to find an existingUser on the sister tenant, via the user's
         // email address.
-        if (!existingUser) {
+        if (!existingUser && !blueskyHandle) {
           let sisterSub = await findSisterSub(sub, { prefixed: true });
           existingUser = await handles.findOne({ _id: sisterSub });
           if (existingUser) primarySub = sisterSub;
@@ -450,10 +452,11 @@ async function handleRequest(event, context, claimed) {
         }
 
         // Bust /user endpoint cache so handle is immediately visible
-        if (user.email) {
+        const lookup = user.email || (blueskyHandle && sub);
+        if (lookup) {
           for (const wh of ["true", "false"]) {
             for (const wt of ["true", "false"]) {
-              await KeyValue.del("userCache", `email:${user.email}:${tenant}:${wh}:${wt}`);
+              await KeyValue.del("userCache", `email:${lookup}:${tenant}:${wh}:${wt}`);
             }
           }
         }

@@ -29,20 +29,20 @@ export async function releaseHold(db, handle) {
   await db.collection(HOLDS).deleteOne({ _id: String(handle).toLowerCase() });
 }
 
+export async function handleStatus(db, handle, attempt, { validateHandle, filter, handleQuarantined, now = () => new Date() }) {
+  const valid = validateHandle(handle);
+  if (valid !== "valid") return { status: "invalid", reason: valid };
+  if (filter(handle) !== handle) return { status: "invalid", reason: "naughty" };
+  if (await db.collection("@handles").findOne({ handle: exactly(handle) }, { projection: { _id: 1 } })) return { status: "taken" };
+  if (await handleQuarantined(db, handle, now())) return { status: "taken" };
+  const hold = await db.collection(HOLDS).findOne({ _id: handle.toLowerCase(), until: { $gt: now() } });
+  if (hold) return { status: hold.attempt === attempt ? "yours" : "held" };
+  return { status: "free" };
+}
+
 export function createHandleHoldHandler({ connect, validateHandle, filter, handleQuarantined, now = () => new Date() }) {
   const rates = new Map();
   let indexed = false;
-
-  async function status(db, handle, attempt) {
-    const valid = validateHandle(handle);
-    if (valid !== "valid") return { status: "invalid", reason: valid };
-    if (filter(handle) !== handle) return { status: "invalid", reason: "naughty" };
-    if (await db.collection("@handles").findOne({ handle: exactly(handle) }, { projection: { _id: 1 } })) return { status: "taken" };
-    if (await handleQuarantined(db, handle, now())) return { status: "taken" };
-    const hold = await db.collection(HOLDS).findOne({ _id: handle.toLowerCase(), until: { $gt: now() } });
-    if (hold) return { status: hold.attempt === attempt ? "yours" : "held" };
-    return { status: "free" };
-  }
 
   return async (event) => {
     const reply = (code, body) => respond(code, body, { "Cache-Control": "no-store" });
@@ -73,7 +73,7 @@ export function createHandleHoldHandler({ connect, validateHandle, filter, handl
     try {
       database = await connect();
       const { db } = database;
-      const current = await status(db, handle, attempt);
+      const current = await handleStatus(db, handle, attempt, { validateHandle, filter, handleQuarantined, now });
       if (event.httpMethod === "GET") return reply(200, current);
       if (current.status !== "free" && current.status !== "yours") return reply(409, current);
 

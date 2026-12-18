@@ -209,6 +209,8 @@ function captureRawBody(req, _res, buf) {
 }
 
 // --- Body parsing ---
+// Preserve the exact form, including duplicate parameters, for the login service.
+app.use("/api/bluesky-login", express.text({ type: "*/*", limit: "4kb" }));
 app.use(["/api/nopaint-usage", "/.netlify/functions/nopaint-usage"],
   express.text({ type: "*/*", limit: "32kb" }));
 app.use(["/api/visit-track", "/.netlify/functions/visit-track", "/api/signup-track", "/.netlify/functions/signup-track"],
@@ -219,6 +221,7 @@ app.use(express.raw({ type: "*/*", limit: "50mb", verify: captureRawBody }));
 
 // --- CORS (mirrors Netlify _headers) ---
 app.use((req, res, next) => {
+  if (req.path.startsWith("/api/bluesky-login/")) return next();
   res.set("Access-Control-Allow-Origin", "*");
   res.set(
     "Access-Control-Allow-Headers",

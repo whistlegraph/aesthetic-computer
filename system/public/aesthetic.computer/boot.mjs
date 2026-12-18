@@ -1683,6 +1683,11 @@ if (raxPrompt) {
     }
     safeLocalStorageRemove("session-aesthetic");
     safeLocalStorageRemove("ac-otp-session");
+    // A phone can leave the browser for Bluesky, then return in this tab.
+    if (connection === "bluesky") {
+      await window.auth0Client.loginWithRedirect({ authorizationParams: { connection, prompt: "login" } });
+      return null;
+    }
     try {
       await window.auth0Client.loginWithPopup({ authorizationParams: { connection, prompt: "login" } });
       return window.auth0Client;
@@ -1701,6 +1706,12 @@ if (raxPrompt) {
     clientId: AUTH0_CLIENT_ID,
     redirect: redirectLogin,
     social: socialLogin,
+    bluesky: async () => {
+      if (location.hostname !== "aesthetic.computer") return false;
+      const response = await fetch("/api/bluesky-login/status", { cache: "no-store", credentials: "omit",
+        referrerPolicy: "no-referrer", signal: AbortSignal.timeout(3000) });
+      return response.ok && (await response.json()).enabled === true;
+    },
     // A provider must exist as an Auth0 connection enabled for the aesthetic
     // app (auth0-actions/social.sh) before it is marked `live`. Until then
     // `localStorage["ac:social"] = "on"` previews its button.
@@ -2141,7 +2152,7 @@ if (!sandboxed && !skipAuth) {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 8000);
             const res = await fetch(
-              `/user?from=${encodeURIComponent(userProfile.email)}&tenant=aesthetic&withHandle=true`,
+              `/user?from=${encodeURIComponent(userProfile.email || userProfile.sub)}&tenant=aesthetic&withHandle=true`,
               { signal: controller.signal, headers: { Authorization: `Bearer ${await auth0Client.getTokenSilently()}` } }, // 🔒 /user answers an email only for its owner.
             );
             clearTimeout(timeout);
@@ -2163,7 +2174,7 @@ if (!sandboxed && !skipAuth) {
               window.acSEND({ type: "jump", content: { piece: "prompt~handle " } });
             }
             // If user not in DB or email not verified, refresh token for new signups
-            if (!u.sub || !userProfile.email_verified) {
+            if (!u.sub || (userProfile.email && !userProfile.email_verified)) {
               try {
                 await window.auth0Client.getTokenSilently({ cacheMode: "off" });
               } catch (err) {

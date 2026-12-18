@@ -899,3 +899,20 @@ test("the export adds chat, posts, maps, takes, ledgers, devices, turns and shar
     assert.ok(!serialized.includes(secret), `${secret} should not be exported`);
   }
 });
+
+
+test("deleting a Bluesky-only account clears its binding, pending sign-in and cache without sending mail", async () => {
+  const sub = "oauth2|bluesky|" + "b".repeat(32);
+  const db = fakeDb({
+    "bluesky-logins": [{ sub, did: "did:plc:fixture" }, { sub: OTHER, did: "did:plc:other" }],
+    "bluesky-login-state": [{ sub, data: "temporary" }],
+  });
+  const deps = fakeDeps(db);
+  deps.kvStore.set("userCache", new Map([[`email:${sub}:aesthetic:true:false`, "{}"]]));
+  await requestDeletion(deps, { user: { sub }, now: T0 });
+  assert.deepEqual(await runDueDeletions(deps, { now: later(GRACE_MS) }), [{ state: "completed" }]);
+  assert.deepEqual(db.all("bluesky-logins"), [{ sub: OTHER, did: "did:plc:other" }]);
+  assert.equal(db.all("bluesky-login-state").length, 0);
+  assert.equal(deps.kvStore.get("userCache").size, 0);
+  assert.ok(!deps.calls.some(([call]) => call.startsWith("mail:") || call === "stripe"));
+});

@@ -8,6 +8,7 @@ import { connect } from "./database.mjs";
 import * as KeyValue from "./kv.mjs";
 import { shell } from "./shell.mjs";
 import { accountLocked } from "./account-lock.mjs";
+import { isBlueskySubject } from "./bluesky/subjects.mjs";
 import { sotceBanned } from "../../shared/sotce-ban.mjs";
 import { recordRefusal } from "./auth-refusals.mjs";
 
@@ -170,6 +171,7 @@ export async function verifiedSubsForEmail(email) {
 
 // Pick between the below functions based on sub prefix.
 export async function findSisterSub(sub, options) {
+  if (isBlueskySubject(sub)) return undefined;
   if (sub.startsWith("sotce-")) {
     return await aestheticSubFromSotceSub(sub);
   } else {
@@ -671,7 +673,7 @@ export async function resendVerificationEmail(sub) {
 }
 
 // Obtain an auth0 access token for our M2M API.
-async function getAccessToken(got, tenant = "aesthetic") {
+export async function getAccessToken(got, tenant = "aesthetic") {
   // 🚀 Check in-memory token cache first
   const cached = tokenCache[tenant];
   if (cached && cached.token && Date.now() < cached.expiry) {

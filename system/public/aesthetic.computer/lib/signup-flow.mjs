@@ -14,9 +14,10 @@ const KEY = "ac:signup:v1";
 // `session-aesthetic`, the same shape an embedding host hands boot. `redirect`
 // is the old Universal Login door; the in-page one falls back to it whenever
 // auth0-otp reports a tenant fault rather than a person's mistake.
-export function createSignupFlow(win, doc, { clientId, redirect, social, socials = [], canvas } = {}) {
+export function createSignupFlow(win, doc, { clientId, redirect, social, socials = [], bluesky, canvas } = {}) {
   let attempt, previousPiece = signupReturnPath(win.location.href, win.location.origin);
   let dialog, timer, auth, checking = false, generation = 0, otp, otpModule, signedIn = null;
+  let blueskyOnly = false;
   // Capture Stripe's landing address before a piece can replace browser history.
   const onHandle = win.location.pathname === "/handle";
   const paymentReturn = onHandle && new URL(win.location.href).searchParams.get("support") === "return";
@@ -112,6 +113,9 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
   const newHandle = user => user?.["https://aesthetic.computer/handle-created"] === true;
   async function showSupport(handle, { verified = true, afterCheckout = false, welcome = false } = {}) {
     const finish = () => complete(welcome ? "/prompt" : "/laklok");
+    // The offer checks a verified billing email. A Bluesky-only account
+    // can go straight back to its piece without that lookup.
+    if (blueskyOnly) return finish();
     track("completed");
     let mine = generation;
     try {
@@ -170,6 +174,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
       .ac-signup form,.ac-signup input,.ac-signup button{pointer-events:auto}.ac-signup input{user-select:text;-webkit-user-select:text}
       .ac-signup{box-sizing:border-box;width:min(420px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;border:2px solid #ff71bf;border-radius:12px;padding:28px;background:#171321;color:#fff;font:17px/1.5 system-ui,sans-serif;box-shadow:0 12px 60px #0009}
       .ac-signup::backdrop{background:#0c0719bd}.ac-signup h1{font-size:28px;line-height:1.15;margin:0 28px 16px 0}.ac-signup p{margin:0 0 20px;color:#dfd6e9}.ac-signup label{display:block;margin:0 0 6px}.ac-signup input{box-sizing:border-box;width:100%;background:#292235;color:white;border:2px solid #a79aae;border-radius:6px;font:inherit;padding:12px;margin:0 0 16px}.ac-signup button{font:inherit;border:0;border-radius:6px;padding:12px 16px;cursor:pointer}.ac-signup button:focus-visible,.ac-signup input:focus-visible{outline:3px solid #ffafdb;outline-offset:3px}.ac-signup .primary{width:100%;background:#ff71bf;color:#211026;font-weight:650}.ac-signup .secondary{background:transparent;color:#e0d6ec;margin-top:10px}.ac-signup .dismiss{position:absolute;right:12px;top:8px;background:transparent;color:white;font-size:24px;padding:0 8px}.ac-signup button:disabled{opacity:.55;cursor:wait}.ac-signup [role=status]{display:block;min-height:1.5em;color:#ffe19c;margin:12px 0 0;font-size:15px}
+      .ac-signup button[data-provider="bluesky"]{width:100%;border:2px solid #4a4058;color:#fff}
       .ac-signup .links{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;margin-top:6px}.ac-signup .links button{background:transparent;color:#e0d6ec;padding:8px 0;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#6d6080}.ac-signup .links button:disabled{text-decoration:none;color:#9b90a8;cursor:default}
       .ac-signup .at{display:flex;align-items:center;gap:0;background:#292235;border:2px solid #a79aae;border-radius:6px;margin:0 0 6px}.ac-signup .at:focus-within{outline:3px solid #ffafdb;outline-offset:3px}.ac-signup .at span{padding-left:12px;color:#ff71bf;font-weight:650}.ac-signup .at input{border:0;margin:0;background:transparent;outline:none}.ac-signup .at input:focus-visible{outline:none}
       .ac-signup .check{min-height:1.5em;margin:0 0 14px;font-size:15px;color:#9b90a8}.ac-signup .check.free{color:#8ee6a8}.ac-signup .check.no{color:#ff8f9c}.ac-signup .hold{font-size:14px;color:#ffe19c;margin:-8px 0 16px}
@@ -247,6 +252,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
     if (asked) start("handle");
     auth = client;
     if (!auth || !user) return;
+    blueskyOnly = user.sub?.startsWith("oauth2|bluesky|") === true;
     const mine = ++generation;
     const checkout = read()?.checkout === true;
     if (checkout && !checkoutPending()) { clear(); close(); return; }
@@ -308,10 +314,27 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
 
   function open(mode = "signup") {
     if (!supported() || !clientId) return fallback(mode);
+    blueskyOnly = false;
     start(mode === "signup" ? "signup" : "login");
     attempt.hold = win.crypto.randomUUID(); // holds need an id even when tracking is off
     persist();
     if (attempt.mode === "signup") handleStep(); else emailStep();
+  }
+
+  // Bluesky supplies a suggested name, so offer it before holding an AC name.
+  // A disabled or unreachable provider should never slow down email signup.
+  async function offerBluesky(view) {
+    if (!social || !bluesky) return;
+    try {
+      if (!await bluesky() || view !== dialog) return;
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.dataset.provider = "bluesky";
+      button.textContent = "Continue with Bluesky";
+      button.className = "secondary";
+      button.onclick = () => viaProvider(button);
+      view.querySelector(".links").before(button);
+    } catch {}
   }
 
   // 1. The @handle, checked as it is typed and held before anything else is asked.
@@ -326,6 +349,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
       ${claimNow ? "" : `<div class="links"><button type="button" data-login>I already have an account</button></div>`}</form>`;
     const input = view.querySelector("input"), check = view.querySelector(".check"), status = view.querySelector("[role=status]");
     const button = view.querySelector(".primary"), mine = generation;
+    if (!claimNow) offerBluesky(view);
     if (read()?.handle) input.value = attempt.handle;
     status.textContent = message;
     let pause, asked = 0;
@@ -394,6 +418,7 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
     view.querySelector("[data-back]").onclick = () => { attempt.mode = "signup"; persist(); handleStep(); };
     view.querySelector("[data-password]").onclick = () => fallback();
     for (const button of view.querySelectorAll("[data-provider]")) button.onclick = () => viaProvider(button);
+    if (!signup) offerBluesky(view);
     view.querySelector("form").onsubmit = async (event) => {
       event.preventDefault();
       if (button.disabled) return;
@@ -459,11 +484,10 @@ export function createSignupFlow(win, doc, { clientId, redirect, social, socials
     };
   }
 
-  // A provider's own sign-in (Google, Apple, …) in a popup. Its email arrives
-  // verified, so it lands exactly where a spent code does. The session lives
-  // in auth0-spa-js's cache, which boot reads on the next load.
+  // Google and Apple can return a signed-in client to the popup caller.
+  // Bluesky returns through the hosted callback and resume() in this tab.
   async function viaProvider(button) {
-    const connection = button.dataset.provider, label = button.textContent;
+    const connection = button.dataset.provider, label = connection === "bluesky" ? "Bluesky" : button.textContent;
     const status = dialog?.querySelector("[role=status]"), mine = generation;
     button.disabled = true;
     if (status) status.textContent = `Opening ${label}…`;
