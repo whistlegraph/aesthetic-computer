@@ -26,11 +26,42 @@ class PaintingTexture {
     this.fresh = true;
   }
 
+  // Generated brushes redraw their whole preview on the CPU. Bound the
+  // actual changes, including the pixels a translated mark just vacated.
+  // Brushes with explicit dirty rectangles never allocate this extra copy.
+  previewChange() {
+    const { pixels, width, height } = this.brush;
+    if (pixels.byteOffset & 3) return { x: 0, y: 0, width, height };
+    const now = new Uint32Array(pixels.buffer, pixels.byteOffset, width * height);
+    const old = this.previous;
+    if (!old || old.length !== now.length) {
+      this.previous = now.slice();
+      return { x: 0, y: 0, width, height };
+    }
+    let left = width, right = -1, top = height, bottom = -1;
+    for (let y = 0, row = 0; y < height; y++, row += width) {
+      let x = 0;
+      while (x < width && old[row + x] === now[row + x]) x++;
+      if (x === width) continue;
+      if (y < top) top = y;
+      bottom = y;
+      if (x < left) left = x;
+      x = width - 1;
+      while (x > right && old[row + x] === now[row + x]) x--;
+      if (x > right) right = x;
+    }
+    if (bottom < 0) return null;
+    old.set(now.subarray(top * width, (bottom + 1) * width), top * width);
+    return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+  }
+
   take(allowPalette) {
     const { base, brush } = this;
     const { width, height } = base;
     let region = brush.dirty;
     brush.dirty = null;
+    if (region?.preview) region = this.previewChange();
+    else if (region) this.previous = null;
     // Index zero is transparent. When switching from ordinary RGBA, replace
     // the entire brush layer once so transparent RGB can't become stamp IDs.
     if (region || !allowPalette) {

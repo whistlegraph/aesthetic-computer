@@ -2255,12 +2255,12 @@ function invert() {
 function blitCropScale(
   src, srcWidth, srcHeight, cX, cY,
   scaleX, scaleY, destX, destY,
-  dst, dstWidth, startX, startY, endX, endY,
+  dst, dstWidth, startX, startY, endX, endY, zoom = 0,
 ) {
   // Column lookup: source x per destination x; -1 marks overhang columns.
   const srcXs = new Int32Array(endX - startX);
   for (let dx = startX; dx < endX; dx += 1) {
-    const sx = cX + Math.floor(dx * scaleX);
+    const sx = cX + Math.floor(zoom ? dx / zoom : dx * scaleX);
     srcXs[dx - startX] = sx >= 0 && sx < srcWidth ? sx : -1;
   }
 
@@ -2268,7 +2268,7 @@ function blitCropScale(
   const dst32 = new Uint32Array(dst.buffer, dst.byteOffset, dst.length >> 2);
 
   for (let dy = startY; dy < endY; dy += 1) {
-    const srcY = cY + Math.floor(dy * scaleY);
+    const srcY = cY + Math.floor(zoom ? dy / zoom : dy * scaleY);
     if (srcY < 0 || srcY >= srcHeight) continue;
     const srcRow = srcY * srcWidth;
     let destIdx32 = (destY + dy) * dstWidth + destX + startX;
@@ -2341,13 +2341,13 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
       }
     }
 
-    // Fast path for simple integer scaling (no rotation, no custom dimensions).
-    // It blits from.width × from.height wholesale, so it must decline anything
-    // cropped — otherwise a cropped sprite silently pastes its entire sheet,
-    // and only when the sheet happens to fit, which hides the bug.
-    // A plain fractional scale samples per destination pixel, as a crop of
-    // the whole image does. grid() walks every source pixel instead, so a
-    // 450px cut-out pasted at 0.25 cost 190k iterations to draw 110px.
+    // For fractional scales and clipped zooms visit only visible pixels.
+    // grid() draws a box per source cell and drops partially visible cells
+    // at the canvas edge. Keep the whole-block path for small in-bounds zooms.
+    const zoom = Number.isInteger(scale) && scale > 0 ? scale : 0;
+    const clippedZoom = zoom && !forceReplaceMode && blendingMode === "blend" &&
+      (activeMask || destX < 0 || destY < 0 || destX + from.width * zoom > width ||
+        destY + from.height * zoom > height || zoom > 8);
     if (
       !angle &&
       !crop &&
@@ -2356,7 +2356,7 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
       !anchor &&
       typeof scale === "number" &&
       scale > 0 &&
-      scale !== ~~scale &&
+      (!zoom || clippedZoom) &&
       from.pixels instanceof Uint8ClampedArray &&
       from.pixels.length === from.width * from.height * 4 &&
       (from.pixels.byteOffset & 3) === 0 &&
@@ -2372,16 +2372,16 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
       if (activeMask) {
         const maskX = activeMask.x + panTranslation.x;
         const maskY = activeMask.y + panTranslation.y;
-        startX = Math.max(startX, maskX - destX);
-        endX = Math.min(endX, maskX + activeMask.width - destX);
-        startY = Math.max(startY, maskY - destY);
-        endY = Math.min(endY, maskY + activeMask.height - destY);
+        startX = Math.max(startX, Math.ceil(maskX) - destX);
+        endX = Math.min(endX, Math.ceil(maskX + activeMask.width) - destX);
+        startY = Math.max(startY, Math.ceil(maskY) - destY);
+        endY = Math.min(endY, Math.ceil(maskY + activeMask.height) - destY);
       }
       if (targetW > 0 && targetH > 0 && endX > startX && endY > startY) {
         blitCropScale(
           from.pixels, from.width, from.height, 0, 0,
           from.width / targetW, from.height / targetH, destX, destY,
-          pixels, width, startX, startY, endX, endY,
+          pixels, width, startX, startY, endX, endY, zoom,
         );
       }
       graphPerf.track('paste', performance.now() - pasteStart);
@@ -2762,14 +2762,14 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
       const srcHeight = from.height;
       const srcPixels = from.pixels;
 
-      // Check if we can do ultra-fast bulk copying
-      if (
-        destX >= 0 &&
-        destY >= 0 &&
-        destX + srcWidth <= width &&
-        destY + srcHeight <= height &&
-        srcPixels
-      ) {
+      // Nudging a brush translates a canvas-sized overlay. Clip the rows
+      // here so a one-pixel move keeps the packed blend loop.
+      const inside = destX >= 0 && destY >= 0 && destX + srcWidth <= width &&
+        destY + srcHeight <= height;
+      const packed = !activeMask && srcPixels instanceof Uint8ClampedArray &&
+        srcPixels.length === srcWidth * srcHeight * 4 &&
+        (srcPixels.byteOffset & 3) === 0 && (pixels.byteOffset & 3) === 0;
+      if (srcPixels && (inside || (packed && !forceReplaceMode && blendingMode === "blend"))) {
         // Ultra-fast bulk pixel blending
         // Apply pan translation to mask bounds for proper clipping
         const maskX = activeMask ? activeMask.x + panTranslation.x : 0;
@@ -2777,11 +2777,7 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
         const maskW = activeMask ? activeMask.width : width;
         const maskH = activeMask ? activeMask.height : height;
         
-        if (
-          !activeMask &&
-          (srcPixels.byteOffset & 3) === 0 &&
-          (pixels.byteOffset & 3) === 0
-        ) {
+        if (packed) {
           // 🚀 No-mask fast path. The outer bounds test already guarantees every
           // source/destination index is valid, so the per-pixel mask and bounds
           // checks are dropped entirely. Pixels are viewed as Uint32 so an opaque
@@ -2799,10 +2795,12 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
             pixels.byteOffset,
             width * height,
           );
-          for (let y = 0; y < srcHeight; y += 1) {
-            let si = y * srcWidth;
-            let di = (destY + y) * width + destX;
-            for (let x = 0; x < srcWidth; x += 1, si += 1, di += 1) {
+          const x0 = Math.max(0, -destX), x1 = Math.min(srcWidth, width - destX);
+          const y0 = Math.max(0, -destY), y1 = Math.min(srcHeight, height - destY);
+          for (let y = y0; y < y1; y += 1) {
+            let si = y * srcWidth + x0;
+            let di = (destY + y) * width + destX + x0;
+            for (let x = x0; x < x1; x += 1, si += 1, di += 1) {
               const s = src32[si];
               const a = s >>> 24; // source alpha
               if (a === 255) {

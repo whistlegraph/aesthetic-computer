@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { color, paste, setBuffer } from "../public/aesthetic.computer/lib/graph.mjs";
+import { color, mask, pan, paste, setBuffer, unmask, unpan } from "../public/aesthetic.computer/lib/graph.mjs";
 
 // A sprite atlas: one 2×2 red patch at (1,1), the rest green. Pasting a crop of
 // the red patch must never bring any green along with it.
@@ -88,4 +88,44 @@ test("uncropped pastes still take their fast path unchanged", () => {
   const { red, green } = pasteInto(64, { scale: 2 }, 4, 4);
   assert.equal(red, 4 * 4, "the red patch is scaled 2×");
   assert.equal(green, (SHEET * SHEET - 4) * 4, "and the whole sheet comes with it");
+});
+
+// A zoomed painting usually extends past the screen, and a translated
+// brush can extend past the paper. Visible fractions of edge cells count.
+test("panning and zooming preserve clipped cells, alpha and masks at the screen edges", () => {
+  const source = sheet();
+  for (let i = 0; i < SHEET * SHEET; i++) {
+    source.pixels[i * 4 + 2] = i * 3;
+    source.pixels[i * 4 + 3] = [255, 0, 128, 61, 254][i % 5];
+  }
+  const width = 13, height = 11;
+  const clip = { x: 0, y: 1, width: 9, height: 9 };
+  for (const z of [1, 2, 3, 8, 9, 23]) for (const [ox, oy] of [[-1, -1], [5, 4], [12, 10], [-33, -27]]) {
+    for (const masked of [false, true]) {
+      const bytes = new Uint8ClampedArray(width * height * 4);
+      const visible = new Uint8ClampedArray(bytes.length);
+      for (let i = 0; i < width * height; i++) {
+        const x = i % width, y = Math.floor(i / width);
+        bytes.set([39, 41, 51, [0, 92, 255][i % 3]], 4 * i);
+        if (masked && (x < 2 || x >= 11 || y < 2 || y >= 11)) continue;
+        const sx = Math.floor((x - ox) / z), sy = Math.floor((y - oy) / z);
+        if (sx < 0 || sy < 0 || sx >= SHEET || sy >= SHEET) continue;
+        const at = (sy * SHEET + sx) * 4;
+        visible.set(source.pixels.subarray(at, at + 4), i * 4);
+      }
+      const reference = bytes.slice();
+      setBuffer({ width, height, pixels: reference });
+      paste({ width, height, pixels: visible });
+      setBuffer({ width, height, pixels: bytes });
+      try {
+        pan(2, 1);
+        if (masked) mask(clip);
+        paste(source, ox - 2, oy - 1, z);
+      } finally {
+        unmask();
+        unpan();
+      }
+      assert.deepEqual(bytes, reference, JSON.stringify({ z, ox, oy, masked }));
+    }
+  }
 });

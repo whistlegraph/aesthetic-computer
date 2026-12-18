@@ -1,12 +1,16 @@
 // Shared standalone-piece adapter for No Paint proposal contracts.
-import { nudgeProposal, renderNudged } from "./np-nudge.mjs";
+import { nudgeProposal, refreshNPPreview, renderNudged } from "./np-nudge.mjs";
 import { makeProposal, seededRandom } from "./nopaint-proposals.mjs";
 
 export function createNoPaintBrushPiece(nopaintProposal, metadata) {
   let assets, score, anchor, current, previous;
   let frame = 0, shown = 0, stroke = 0;
 
-  async function boot({ hud, net }) {
+  async function boot({ hud, net, gpuFrame }) {
+    if (gpuFrame) {
+      gpuFrame.paints = true;
+      gpuFrame.probe();
+    }
     score = null;
     frame = shown = stroke = 0;
     assets = new Map();
@@ -46,6 +50,7 @@ export function createNoPaintBrushPiece(nopaintProposal, metadata) {
     if (!lift) shown = Math.floor(frame);
     $.page(buffer).wipe(255, 255, 255, 0);
     renderNudged(nopaintProposal, { ink: $.ink, paste: $.paste, nopaintAssets: assets }, current, shown);
+    refreshNPPreview(buffer);
     $.page($.screen);
   }
 

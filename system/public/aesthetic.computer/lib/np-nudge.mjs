@@ -5,6 +5,13 @@ const freeze = Object.freeze;
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const originalScore = new WeakMap();
 
+// The editor keeps the accepted painting and preview in a shared texture.
+// A new preview must never override a pending refresh of both layers.
+export function refreshNPPreview(buffer) {
+  if (buffer.dirty === "all" || buffer.dirty?.both) return;
+  buffer.dirty = { x: 0, y: 0, width: buffer.width, height: buffer.height, preview: true };
+}
+
 export function nudgePoint(point, stage, painting) {
   return {
     x: Math.floor((point.x - stage.x) * painting.width / stage.w),

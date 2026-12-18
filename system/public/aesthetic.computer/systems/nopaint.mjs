@@ -34,12 +34,13 @@ function nopaint_boot({
   colon,
   hud,
   num,
-  painting
+  painting,
+  ownsPaintingView = false,
 }) {
   state = previousState = "idle";
   cursor.x = screen.width / 2;
   cursor.y = screen.height / 2;
-  nopaint_adjust(api);
+  if (!ownsPaintingView) nopaint_adjust(api);
 
   // Guard: system.painting must exist before nopaint can initialize
   if (!system.painting) {
@@ -54,6 +55,8 @@ function nopaint_boot({
       p.wipe(255, 255, 255, 0);
     },
   );
+
+  if (ownsPaintingView) return;
 
   // 🎨 CENTRALIZED BRUSH PARAMETER PARSING
   if (params && num) {

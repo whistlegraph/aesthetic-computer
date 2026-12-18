@@ -67,9 +67,11 @@ test('No Paint classic serves the complete archived export without crossing stud
   const sound = await fetch(base + '/media/' + encodeURIComponent('light switch - released.webm'));
   assert.equal(sound.status, 200);
   assert.deepEqual(Buffer.from(await sound.arrayBuffer()), await readFile(new URL('../system/public/nopaint.art/media/light switch - released.webm', import.meta.url)));
-  for (const path of ['/media/example.webm', '/api/nopaint', '/nopaint:123']) {
+  for (const path of ['/media/example.webm', '/api/nopaint', '/nopaint:123', '/nopaint~mix',
+    '/session/nopaint', '/session/nopaint~mix', '/session/nopaint:627~playlist~np:line~np:@jeffrey:loop:2?service=monolith']) {
     assert.equal(await (await fetch(base + path)).text(), 'proxy fallback', path);
   }
+  assert.equal((await fetch(base + '/session/unrelated')).status, 404);
   assert.equal((await fetch(base + '/classic/not-a-file')).status, 404);
   assert.match(await (await fetch(base + '/gallery/')).text(), /No Paint/);
 });

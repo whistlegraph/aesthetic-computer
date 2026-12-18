@@ -1,12 +1,17 @@
 // No Paint library. Drag to position a stamp, hold to preview a loop or
 // a generated brush, release to add one step to the shared AC painting.
 import { isNPSource, loadNPSource, npMark, paintNPMark } from "../lib/np-source.mjs";
+import { refreshNPPreview } from "../lib/np-nudge.mjs";
 
 export const system = "nopaint";
 let source, selected, address, tick, scale, mirrored, last, proposal, gesture;
 
 export async function boot(api) {
-  const { colon, params, hud, needsPaint } = api;
+  const { colon, params, hud, needsPaint, gpuFrame } = api;
+  if (gpuFrame) {
+    gpuFrame.paints = true;
+    gpuFrame.probe();
+  }
   source = last = proposal = null;
   tick = gesture = 0;
   address = colon.length ? "np:" + colon.join(":") : "np:@jeffrey:stamp";
@@ -87,6 +92,7 @@ export function brush(api) {
     if (!last || last.mark.frame !== mark.frame || x !== last.x || y !== last.y) {
       page(nopaint.buffer).wipe(0, 0);
       paintNPMark(api, source, mark);
+      refreshNPPreview(nopaint.buffer);
     }
     last = { x, y, tick: at, mark };
     return;
@@ -107,6 +113,7 @@ export function brush(api) {
   page(nopaint.buffer).wipe(0, 0);
   if (!api.lift || !last.presented) last.tick = Math.floor(tick);
   proposal.preview(api, last, last.tick);
+  refreshNPPreview(nopaint.buffer);
 }
 
 export function bake({ paste, system: { painting, nopaint } }) {

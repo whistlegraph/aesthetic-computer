@@ -6,6 +6,7 @@ import * as line from "../public/aesthetic.computer/disks/line.mjs";
 import { isKidlispSource } from "../public/aesthetic.computer/lib/kidlisp-url.mjs";
 import { parse } from "../public/aesthetic.computer/lib/parse.mjs";
 import { Recorder } from "../public/aesthetic.computer/lib/gpu-record.mjs";
+import { refreshNPPreview } from "../public/aesthetic.computer/lib/np-nudge.mjs";
 
 test("A quick pen reversal in one frame keeps the return point and the lift position", async t => {
   globalThis.window = new EventTarget();
@@ -301,6 +302,39 @@ test("GPU uploads only the dirty brush rectangle, then the baked image and empty
   assert.ok(small.pixels.slice(0, 24).every(v => v === 45));
   assert.ok(small.pixels.slice(24).every(v => v === 0));
   assert.equal(frame().big, null);
+});
+
+test("Nudging transfers the changed rows, clears the old position and respects Paint", () => {
+  const base = surface(80, 60), brush = surface(80, 60), screen = surface(80, 60);
+  const recorder = new Recorder();
+  const frame = dirty => {
+    brush.dirty = dirty;
+    refreshNPPreview(brush);
+    recorder.begin(screen.pixels, 80, 60, base, brush);
+    recorder.image(base, 0, 0, 1);
+    recorder.image(brush, 0, 0, 1);
+    return recorder.take().big;
+  };
+  const dot = (x, y, value) => brush.pixels.set([4, 8, 9, value], 4 * (x + y * 80));
+  assert.equal(frame().pixels.length, 80 * 120 * 4);
+  assert.equal(frame(), null);
+  dot(37, 8, 146);
+  const start = frame();
+  assert.deepEqual(start.patch, { x: 37, y: 68, width: 1, height: 1 });
+  assert.deepEqual(Array.from(start.pixels), [4, 8, 9, 146]);
+  brush.pixels.fill(0);
+  dot(35, 11, 173);
+  const moved = frame();
+  assert.deepEqual(moved.patch, { x: 35, y: 68, width: 3, height: 4 });
+  assert.deepEqual(Array.from(moved.pixels.slice(8, 12)), [0, 0, 0, 0]);
+  assert.deepEqual(Array.from(moved.pixels.slice(-12, -8)), [4, 8, 9, 173]);
+  assert.equal(frame(), null);
+  base.pixels.set(brush.pixels);
+  brush.pixels.fill(0);
+  assert.equal(frame("all").pixels.length, 80 * 120 * 4);
+  dot(35, 11, 173);
+  assert.ok(frame(), "the first mark after Paint can match the previous preview");
+  assert.equal(frame(), null);
 });
 
 test("Gradient stamps reuse the GPU layer while their palette and label change", () => {

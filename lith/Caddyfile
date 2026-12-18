@@ -1614,7 +1614,7 @@ nopaint.art {
     }
     # The conductor rewrites / to /nopaint:<seed>. Reloads and shared
     # sessions must boot AC again instead of matching an archive record.
-    @nopaint_session path /nopaint /nopaint/ /nopaint:* /nopaint~*
+    @nopaint_session path /nopaint /nopaint/ /nopaint:* /nopaint~* /session/nopaint /session/nopaint:* /session/nopaint~*
     handle @nopaint_session {
         import lith_proxy
     }

@@ -80,12 +80,24 @@ function tessellator(canvas, size) {
     corner(x, y, u1, v1); corner(x2, y, u2, v1); corner(x2, y2, u2, v2);
     corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
   };
+  // The texture stacks the painting and its preview. A filter can draw
+  // just the preview and Done draws just the painting. Combine only an
+  // adjacent pair at the same position, scale and crop, rounding as in paste.
+  const base = { end: -1 };
   visit.big = (x, y, w, h, u, v, uw, uh, r, g, b, a) => {
+    const half = size.big.h / 2;
+    const pair = size.painting && base.end === count && base.x === x && base.y === y &&
+      base.w === w && base.h === h && base.u === u && base.v + half === v &&
+      base.uw === uw && base.uh === uh;
+    base.end = -1;
+    if (pair) {
+      count -= 6;
+      v = base.v;
+    } else if (size.painting && v < half) {
+      Object.assign(base, { end: count + 6, x, y, w, h, u, v, uw, uh });
+    }
     need(6);
-    // No Paint pastes the base and the equal-size brush in order. Draw
-    // both in the first quad so the preview rounds just like graph.paste.
-    if (size.painting && v >= size.big.h / 2) return;
-    const offset = size.indexed ? 6 : size.painting ? 4 : 2;
+    const offset = pair ? (size.indexed ? 6 : 4) : 2;
     const x2 = x + w, y2 = y + h, u1 = offset + u / size.big.w, v1 = v / size.big.h, u2 = offset + (u + uw) / size.big.w, v2 = (v + uh) / size.big.h;
     const corner = (px, py, pu, pv) => { vert(px, py, r, g, b, a); const i = count * FLOATS_PER_VERTEX; vertices[i - 2] = pu; vertices[i - 1] = pv; };
     corner(x, y, u1, v1); corner(x2, y, u2, v1); corner(x2, y2, u2, v2);
@@ -99,7 +111,7 @@ function tessellator(canvas, size) {
     corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
   };
   let clearColor = { r: 0, g: 0, b: 0, a: 1 };
-  visit.clear = (r, g, b, a) => { clearColor = { r: r / 255, g: g / 255, b: b / 255, a: 1 }; count = 0; splats.length = 0; };
+  visit.clear = (r, g, b, a) => { base.end = -1; clearColor = { r: r / 255, g: g / 255, b: b / 255, a: 1 }; count = 0; splats.length = 0; };
   // The 3D layer: the projector (kidlisp-mesh.mjs) turns placed meshes into
   // triangles, far to near, through the same vertex buffer. The camera is in
   // canvas pixels; meshes come from the frame's table.
@@ -118,7 +130,7 @@ function tessellator(canvas, size) {
     get clearColor() { return clearColor; },
     build(frame, meshTable) {
       splats.length = 0;
-      count = 0; clearColor = { r: 0, g: 0, b: 0, a: 1 }; placed = 0;
+      count = 0; base.end = -1; clearColor = { r: 0, g: 0, b: 0, a: 1 }; placed = 0;
       if (meshTable) meshes = meshTable;
       faceList.reset();
       readFrame(frame, visit);

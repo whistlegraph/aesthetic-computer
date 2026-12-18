@@ -1261,26 +1261,16 @@ const nopaint = {
       // ^ This is set when reloading a brush without storing changes. (`N` key)
 
       if (system.nopaint.bakeOnLeave) {
-        // Add bake commands.
+        // page() also redirects the live screen's pixel view. Restore it
+        // before the transition can clear the next piece's first frame.
         page(system.painting);
-        //$activePaintApi = $; // In case of recursive paint functions like `write`.
-        bake($);
-        // page(screen); // TODO: This should work but it doesnt...
-        //                        Seems to have something to do with
-        //                        the $activePaintAPI being set
-        //                        and it's specific to the `write`
-        //                        implementation.
-        flatten(); // Force-run the above painting commands.
+        try {
+          bake($);
+        } finally {
+          page(screen);
+          flatten();
+        }
       }
-      // Bake any changes into the existing painting using the screen buffer.
-      // Note... this may not include the full API that `paint` has...
-      // Which could lead to inconsistencies in `bake` calls.  23.05.04.13.01
-
-      //  const p = system.nopaint.translation; // Offset by the pan position.
-      //  page(system.painting).paste(screen, -p.x, -p.y); // TODO: Why the + 1 offset here...
-      //  painting.paint(); // TODO: Why is this here?
-      //  page(screen);
-      //}
 
       addUndoPainting(system.painting, $.slug);
 
@@ -10432,7 +10422,7 @@ async function load(
 
         if (module.paint) {
           painted = module.paint($);
-          if ($.system?.nopaint) {
+          if (!module.ownsPaintingView && $.system?.nopaint) {
             $.system.nopaint.needsPresent = true;
           }
         }
@@ -10496,7 +10486,10 @@ async function load(
       lift = module.lift;
       filter = module.filter;
       act = ($) => {
-        nopaint_act($); // Inherit base functionality.
+        // A custom stage handles its own gestures. Shift+arrow belongs to
+        // the active handle there, including when a pointer is moving.
+        if (module.ownsPaintingView) return module.act?.($);
+        nopaint_act($);
 
         // 🎯 IMMEDIATE BAKING: Fix race condition by triggering bake immediately after lift
         const np = $.system?.nopaint;
@@ -15455,7 +15448,8 @@ async function makeFrame({ data: { type, content } }) {
           });
 
           if (system === "nopaint" && sys.painting) {
-            nopaint_boot({ ...$api, params: $api.params, colon: $api.colon });
+            nopaint_boot({ ...$api, params: $api.params, colon: $api.colon,
+              ownsPaintingView: module.ownsPaintingView });
           }
           await boot($api);
           if (system === "nopaint" && !/^nopaint(?:[:~]|$)/.test($api.slug || "")) {
@@ -15629,8 +15623,10 @@ async function makeFrame({ data: { type, content } }) {
 
             // 🎯 BAKING MOVED TO ACT PHASE: Removed duplicate baking logic
             // Baking now happens immediately in act() to fix race conditions
-            if (np.is("painting") || np.needsPresent) {
-              np.present($api); // No Paint: prepaint
+            // The studio draws its own fitted painting. Rendering the hidden
+            // editor first costs two full blits at the editor's zoom level.
+            if (!module.ownsPaintingView && (np.is("painting") || np.needsPresent)) {
+              np.present($api);
             }
           } // All: Paint
 
