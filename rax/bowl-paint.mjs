@@ -1,52 +1,37 @@
-// One world-space pixel grid for every pigment on the round roof. Tiles are
-// allocated on first contact. Source-over keeps the order of overlapping marks.
+// One sparse surface grid for every pigment on the round roof.
+// Source-over keeps the order of overlapping marks.
 import { WALK } from './bowl-walk.mjs';
-import { BOWL_COURT, bowlHeight, bowlRings, sprayWidth } from './skate-bowl.mjs';
+import { BOWL_COURT, sprayWidth } from './skate-bowl.mjs';
+import { PAINT_HALF, RIM_SCALE, extraRun, groundScale, paintScale, radiusAtRun } from './bowl-surface.mjs';
 
-export const PAINT_SIZE = 1024,
-  PAINT_TILE = 32,
-  PAINT_HALF = 14;
-const across = PAINT_SIZE / PAINT_TILE,
-  pixels = PAINT_TILE * PAINT_TILE;
-const scale = PAINT_SIZE / (2 * PAINT_HALF);
+export { PAINT_HALF };
+export const PAINT_SIZE = 1024, PAINT_TILE = 32;
+const across = PAINT_SIZE / PAINT_TILE, pixels = PAINT_TILE * PAINT_TILE;
+export const PAINT_SCALE = PAINT_SIZE / (2 * PAINT_HALF);
+const scale = PAINT_SCALE;
 
-// The atlas stays in x/z. Measure the extra distance up each conical band
-// once, then unfold just the area under the brush along its radial axis.
-const rings = bowlRings(PAINT_HALF);
-let extra = 0;
-const bands = rings.slice(1).map((end, i) => {
-  const start = rings[i], run = end - start;
-  const rise = bowlHeight(end, 0, PAINT_HALF) - bowlHeight(start, 0, PAINT_HALF);
-  const stretch = Math.hypot(run, rise) / run;
-  const band = { start, end, stretch, extra };
-  extra += run * (stretch - 1);
-  return band;
-});
-function extraRun(r) {
-  for (const band of bands) {
-    if (r <= band.end) return band.extra + (r - band.start) * (band.stretch - 1);
-  }
-  return extra;
-}
 function bankFrame(x, z, reach) {
   const r = Math.hypot(x, z);
   if (!r || r + reach <= BOWL_COURT) return null;
-  return { nx: x / r, nz: z / r, base: extraRun(r) };
+  return { nx:x/r, nz:z/r, base:extraRun(r) };
 }
 
-// Keep the original 32x32 tile IDs and pixel pitch for saved paintings.
-// Append the walkway tiles around them in the larger GPU texture.
-const border = Math.ceil((WALK.outer-PAINT_HALF)*scale/PAINT_TILE);
+// The platform and court retain their original 32x32 tile IDs. Append
+// the additional ring outside the v1 walkway so the importer can use
+// the same pixel and tile addresses to read the old top-down grid.
+const border = Math.ceil((WALK.outer*RIM_SCALE-PAINT_HALF)*scale/PAINT_TILE);
 export const PAINT_PAD = border*PAINT_TILE;
 export const BOWL_SIZE = PAINT_SIZE + 2*PAINT_PAD;
 export const BOWL_SPAN = BOWL_SIZE / scale;
 const width = BOWL_SIZE / PAINT_TILE;
 export const PAINT_TILES = width * width;
+export const V1_PAD = 96, V1_TILES = ((PAINT_SIZE + 2*V1_PAD)/PAINT_TILE)**2;
 const ids = new Uint16Array(PAINT_TILES), slots = new Uint16Array(PAINT_TILES);
-let next = across*across;
+let next = across*across, outer = V1_TILES;
 for (let slot=0; slot<PAINT_TILES; slot++) {
   const x = slot%width-border, y = Math.floor(slot/width)-border;
-  const id = x>=0 && x<across && y>=0 && y<across ? y*across+x : next++;
+  const edge = Math.max(-x, -y, x+1-across, y+1-across);
+  const id = edge <= 0 ? y*across+x : edge <= V1_PAD/PAINT_TILE ? next++ : outer++;
   ids[slot] = id;
   slots[id] = slot;
 }
@@ -103,8 +88,8 @@ export const sprayRadius = (distance,pressure=1,size=0) => Math.min(1.45,
 export function wetSpray(owner, point, time, continuous) {
   let wet = owner.wetSpot;
   if (!continuous || !wet || time-wet.time > .35 || time < wet.time ||
-      Math.hypot(point.x-wet.x,point.z-wet.z) > .085) {
-    owner.wetSpot = {x:point.x,z:point.z,time,dose:0};
+      Math.hypot(point.x-wet.x,point.z-wet.z,(point.y ?? 0)-wet.y) > .085) {
+    owner.wetSpot = {x:point.x,y:point.y ?? 0,z:point.z,time,dose:0};
     return;
   }
   const before = wet.dose;
@@ -206,29 +191,33 @@ export class BowlPaint {
     this.dirty.add(id);
   }
   brush(x, z, radius, opacity, apply, frame = this.square ? null : bankFrame(x, z, radius), walkway = false) {
-    const pad = walkway ? PAINT_PAD : 0, limit = ((walkway ? WALK.outer : PAINT_HALF)*scale)**2;
-    const cx = (x + PAINT_HALF) * scale,
-      cy = (z + PAINT_HALF) * scale,
-      r = radius * scale;
-    for (let v = Math.max(-pad, Math.floor(cy - r)); v <= Math.min(PAINT_SIZE + pad - 1, Math.ceil(cy + r)); v++) {
-      for (let u = Math.max(-pad, Math.floor(cx - r)); u <= Math.min(PAINT_SIZE + pad - 1, Math.ceil(cx + r)); u++) {
-        if (!this.square && (u + 0.5 - PAINT_SIZE / 2) ** 2 + (v + 0.5 - PAINT_SIZE / 2) ** 2 > limit)
-          continue;
-        const dx = (u + 0.5 - cx) / scale, dz = (v + 0.5 - cy) / scale;
-        let amount = 0;
+    const pad = this.square ? 0 : PAINT_PAD;
+    const limit = ((walkway ? WALK.outer : PAINT_HALF)*scale*RIM_SCALE)**2;
+    const mid = PAINT_SIZE / 2;
+    const k = frame ? paintScale(Math.hypot(x,z)) : 1;
+    const cx = mid + x*k*scale, cy = mid + z*k*scale;
+    // Bound a bank segment by BOTH mapped endpoints. In the steepest
+    // band a small horizontal motion travels nearly six times as far.
+    const r = radius * scale * (frame ? RIM_SCALE : 1);
+    const loX = Math.max(-pad, Math.floor((frame?.left ?? cx) - r));
+    const hiX = Math.min(PAINT_SIZE+pad-1, Math.ceil((frame?.right ?? cx) + r));
+    const loY = Math.max(-pad, Math.floor((frame?.top ?? cy) - r));
+    const hiY = Math.min(PAINT_SIZE+pad-1, Math.ceil((frame?.bottom ?? cy) + r));
+    for (let v = loY; v <= hiY; v++) {
+      for (let u = loX; u <= hiX; u++) {
+        let dx, dz;
         if (frame) {
-          // A row can straddle the lip or span six brush pixels on the bank.
-          // Measure both edges and average coverage before blending once.
-          const r = Math.hypot(x + dx, z + dz);
-          const inner = extraRun(r - .5 / scale) - .5 / scale;
-          const outer = extraRun(r + .5 / scale) + .5 / scale;
-          const samples = Math.max(1, Math.round((outer - inner) * scale));
-          for (let i = 0; i < samples; i++) {
-            const offset = inner - frame.base + (i + .5) * (outer - inner) / samples;
-            amount += opacity(u, v, dx + offset * frame.nx, dz + offset * frame.nz) || 0;
-          }
-          amount = Math.round(amount / samples);
-        } else amount = opacity(u, v, dx, dz);
+          const mx = u+.5-mid, mz = v+.5-mid, q2 = mx*mx+mz*mz;
+          if (q2 > limit) continue;
+          const q = Math.sqrt(q2)/scale, inv = groundScale(q);
+          const offset = extraRun(q*inv) - frame.base;
+          dx = mx*inv/scale - x + offset*frame.nx;
+          dz = mz*inv/scale - z + offset*frame.nz;
+        } else {
+          dx = (u+.5-cx)/scale;
+          dz = (v+.5-cy)/scale;
+        }
+        const amount = opacity(u, v, dx, dz);
         if (amount) apply(u, v, amount);
       }
     }
@@ -247,6 +236,15 @@ export class BowlPaint {
     const end = frame ? extraRun(Math.hypot(to.x, to.z)) - frame.base : 0;
     const nx = frame?.nx ?? 0, nz = frame?.nz ?? 0;
     const vx = dx + nx * (end - start), vz = dz + nz * (end - start);
+    if (frame) {
+      const a = paintScale(Math.hypot(from.x,from.z))*scale;
+      const b = paintScale(Math.hypot(to.x,to.z))*scale;
+      const mid = PAINT_SIZE/2;
+      frame.left = mid + Math.min(from.x*a, to.x*b);
+      frame.right = mid + Math.max(from.x*a, to.x*b);
+      frame.top = mid + Math.min(from.z*a, to.z*b);
+      frame.bottom = mid + Math.max(from.z*a, to.z*b);
+    }
     // In the fan's short direction a dot is three times narrower. Measure
     // the projection in that same space to keep diagonal passes seamless.
     const fan = stroke?.[0] === 'spray' && Number.isFinite(to.angle);
@@ -257,7 +255,7 @@ export class BowlPaint {
       const t = (n + 0.5) / sections,
         x = from.x + dx * t,
         z = from.z + dz * t;
-      this.brush(x, z, radius + length / (2 * sections) + 0.02, (u, v, s, h) => {
+      this.brush(x, z, radius + (frame ? 0 : length / (2 * sections)) + 0.02, (u, v, s, h) => {
         const px = s + t * dx - nx * start, pz = h + t * dz - nz * start;
         const across=px*sx+pz*sz;
         const along = span2 ? Math.max(0, Math.min(1, (px * vx + pz * vz+8*across*short) / span2)) : 0;
@@ -284,6 +282,7 @@ export class BowlPaint {
     // Run down the bank toward the court. On level ground the wet spot
     // spreads into shorter fingers. Stamp only the new length and its bead.
     const r = Math.hypot(x,z), bank = !this.square && r > BOWL_COURT && r <= PAINT_HALF;
+    const run = r + extraRun(r);
     const dx = r > .1 ? -x/r : 0, dz = r > .1 ? -z/r : 1;
     for (const [offset, delay, speed] of [[0,.55,.64],[-.092,.94,.4],[.108,1.36,.51]]) {
       if (dose <= delay) continue;
@@ -294,7 +293,8 @@ export class BowlPaint {
         const d = a+(b-a)*i/steps;
         const side = offset*(1+d*.5)+.014*Math.sin(12*d+offset*35);
         const width = i===steps ? .047 : .028;
-        this.brush(x+d*dx+side*dz,z+d*dz-side*dx,width,
+        const advance = bank ? r - radiusAtRun(run-d) : d;
+        this.brush(x+advance*dx+side*dz,z+advance*dz-side*dx,width,
           (u,v,s,h)=>Math.round(198*Math.max(0,1-(s*s+h*h)/(width*width))),
           (u,v,amount)=>this.pixel(u,v,color,amount,'normal'),undefined,!this.square);
       }

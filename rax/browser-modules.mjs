@@ -23,7 +23,7 @@ export const browserModules = [
   'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
   'pool-view',
   'paint',
-  'bowl-stream', 'bowl-drop', 'bowl-cache',
+  'bowl-stream', 'bowl-drop', 'bowl-cache', 'bowl-surface', 'bowl-samples',
   'project',
   'presentation',
   'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',

@@ -529,18 +529,33 @@ into the shared triangle stream. The GPU hosts add textures, material shading an
 Third person shows a body with hands; first person draws no arms or hands, only the aim point and anything held. Collision and network authority
 remain independent of rendering.
 
-The bowl and walkway share a 1216 × 1216 paint texture. On a busy roof,
-`bowl-stream.mjs` starts with a 152 × 152 WebP preview. If sharp or the
+The bowl and walkway share a 1472 × 1472 paint texture. The court keeps
+its original 36.57 pixels per metre. On each conical band, `bowl-surface.mjs`
+maps one metre uphill to the same number of pixels as one metre along
+the contour. The steepest band has 36 rows of paint. Flagstones follow
+the bend at the coping, and the walkway continues at the same pitch.
+Brush sizes and drips use distance along the stone. The raised platforms
+keep their own flat 1024 × 1024 map.
+
+On a busy roof, `bowl-stream.mjs` starts with a 184 × 184 WebP preview. If sharp or the
 browser decoder is unavailable, the same grid travels as gzip. Preview
 pixels have revision zero and never serve as a base for shared strokes.
 
-The browser downloads exact RGBA regions of up to 6 × 6 tiles, starting
-near the sight and the player's feet. Turning or aiming a brush changes
+The browser downloads 49 possible regions of exact RGBA, starting near
+the sight and the player's feet. Interior regions span 6 × 6 tiles. The
+outer rows and columns extend to eight tiles. Extra samples that share
+an original pixel encode their colour differences together for gzip.
+Turning or aiming a brush changes
 the next request. Each region has its own cache address and sharpens into
 its neighbours. When up to a quarter of a region changes, a single patch
 updates the cached pixels.
-The socket carries live edits, waves and missing tiles. The server's
-disk checkpoint remains `bowl-paint-v1.json.gz`.
+The socket carries live edits, waves and missing tiles.
+
+On the first start without `bowl-paint-v2.json.gz`, the room converts
+`bowl-paint-v1.json.gz` once and leaves the original file intact. Every old
+pixel centre keeps its RGBA. A v2 checkpoint, even an empty one after a
+scrub, takes precedence. A tab on the preceding build receives a flat
+copy until it reloads. Only the surface grid receives edits and saves.
 
 On reload, `bowl-cache.mjs` reads the last painting from IndexedDB while
 the view starts. It verifies each local checksum, then matches the revision
@@ -550,6 +565,7 @@ cache record, bounded by the atlas size. The record expires after 24 hours.
 A scrub clears the surface.
 
 After a server restart, revisions alone cannot identify a painting.
+An old flat cache can be converted locally before verification.
 The browser checks each region in memory or on disk against the new
 server's SHA-256 digest of its tile IDs, revisions and RGBA bytes. The
 checkpoint can also supply the base for a patch, so the first small edit

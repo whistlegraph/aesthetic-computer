@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BowlUploads } from '../bowl-texture.mjs';
-import { BowlPaint, LocalBowlPaint, PAINT_HALF, PAINT_SIZE, PAINT_TILE } from '../bowl-paint.mjs';
+import { BowlPaint, LocalBowlPaint, PAINT_HALF, PAINT_SIZE, PAINT_TILE, keyOf } from '../bowl-paint.mjs';
+import { paintScale } from '../bowl-surface.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 import { CLEAN_PAD, stageFurnitureBoxes } from '../stage-furniture.mjs';
 import { Match } from '../match.mjs';
@@ -30,11 +31,12 @@ test('a late bowl snapshot preserves live edits and local previews and rejects p
 });
 
 function sample(map, x, z) {
-  const pixel = (n) => Math.floor(((n + PAINT_HALF) * PAINT_SIZE) / (2 * PAINT_HALF));
+  const k = map.square ? 1 : paintScale(Math.hypot(x,z));
+  const pixel = (n) => Math.floor(((n*k + PAINT_HALF) * PAINT_SIZE) / (2 * PAINT_HALF));
   const u = pixel(x),
     v = pixel(z),
-    offset = ((v % PAINT_TILE) * PAINT_TILE + (u % PAINT_TILE)) * 4;
-  const id = Math.floor(v / PAINT_TILE) * (PAINT_SIZE / PAINT_TILE) + Math.floor(u / PAINT_TILE);
+    offset = ((v & 31) * PAINT_TILE + (u & 31)) * 4;
+  const id = keyOf(u,v);
   return [...(map.tiles.get(id)?.bytes.slice(offset, offset + 4) || [0, 0, 0, 0])];
 }
 
@@ -48,10 +50,12 @@ test('stroke coverage measured along the marble stays uniform across bank joints
     let total = 0;
     for (let col = -6; col < 6; col++) {
       const x = (col + .5) * step;
-      for (let row = Math.floor(z / step) - 8; row <= Math.floor(z / step) + 8; row++) {
-        const t = row * step;
-        const rise = bowlHeight(x,t+step,PAINT_HALF) - bowlHeight(x,t,PAINT_HALF);
-        total += sample(map,x,t+step/2)[3] * Math.hypot(step,rise);
+      // One projected row near the lip now crosses up to seven texels.
+      const dt = step/16;
+      for (let row = -128; row <= 128; row++) {
+        const t = z + row*dt;
+        const rise = bowlHeight(x,t+dt,PAINT_HALF) - bowlHeight(x,t,PAINT_HALF);
+        total += sample(map,x,t+dt/2)[3] * Math.hypot(dt,rise);
       }
     }
     return total;

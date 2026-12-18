@@ -179,8 +179,10 @@ export function refreshBankGlass(level, age, previous, crop) {
 }
 export function bankGlass() {
   const vertices=[], skin=[];
-  function face(a,b,c) {
-    if(Math.abs(a[0])>2.2 || a[2]<bank.near || a[1]<bank.low || a[1]>3.5) return;
+  function face(a,b,c,center) {
+    // A tile split at the lip still belongs to its original mirror panel.
+    const origin = center || a;
+    if(Math.abs(origin[0])>2.2 || origin[2]<bank.near || origin[1]<bank.low || origin[1]>3.5) return;
     skin.push(GLASS_SURFACE);
     for(const [x,y,z] of [a,b,c]) {
       vertices.push(x,y+.007,z-.012,1,1,1);

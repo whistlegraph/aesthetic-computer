@@ -4,11 +4,14 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
-import { BowlPaint, PAINT_TILES } from './bowl-paint.mjs';
+import { BowlPaint, PAINT_TILES, V1_TILES } from './bowl-paint.mjs';
+import { originalSamples, projectPainting } from './bowl-samples.mjs';
 import { pageOf, pageTiles, PREVIEW_BYTES, PREVIEW_SIZE, packPage, sampleTile, regionBytes } from './bowl-stream.mjs';
 
 const zip = promisify(gzip),
   unzip = promisify(gunzip);
+const legacy = 'bowl-paint-v1.json.gz';
+
 // Lith installs sharp in system. A standalone room without it can still
 // serve the exact same preview grid as gzip, and all authoritative tiles.
 let sharp;
@@ -19,12 +22,45 @@ async function encodeWebP(pixels) {
 }
 export class BowlPaintStore {
   constructor(directory, platforms = false) {
-    this.file = platforms ? 'platform-paint-v1.json.gz' : 'bowl-paint-v1.json.gz';
+    this.file = platforms ? 'platform-paint-v1.json.gz' : 'bowl-paint-v2.json.gz';
     this.directory = directory;
     this.map = new BowlPaint(platforms);
     this.saved = 0;
     this.queue = Promise.resolve();
     this.pages = new Map();
+  }
+  // An open v1 tab may finish a game before taking the new page. Keep a
+  // read-only view for those sockets, sampling only tiles changed since
+  // their last frame. Never persist that view or accept it as a patch base.
+  flatView() {
+    const current = this.map;
+    if (this.flat?.map.epoch !== current.epoch) {
+      this.flat = new BowlPaintStore();
+      this.flat.map.epoch = current.epoch;
+    }
+    const view = this.flat.map;
+    if (view.revision === current.revision) return this.flat;
+    const refs = new Int32Array(1024);
+    for (const [id,tile] of current.tiles) {
+      if (tile.rev <= view.revision) continue;
+      originalSamples(id,refs,true);
+      const words = new Uint32Array(tile.bytes.buffer);
+      for (let i=0; i<refs.length; i++) {
+        if (refs[i] < 0) continue;
+        const key = refs[i] >> 10;
+        let copy = view.tiles.get(key);
+        if (!copy) {
+          const rgba = new Uint32Array(1024);
+          copy = {rev:0, rgba, bytes:new Uint8Array(rgba.buffer)};
+          view.tiles.set(key,copy);
+        }
+        copy.rgba[refs[i] & 1023] = words[i];
+        copy.rev = Math.max(copy.rev, tile.rev);
+        copy.encoded = null;
+      }
+    }
+    view.revision = current.revision;
+    return this.flat;
   }
   // Every modification gets a new room revision. Within one epoch the
   // maximum revision of a group therefore versions all of its pixels.
@@ -175,20 +211,38 @@ export class BowlPaintStore {
   async load() {
     if (!this.directory) return;
     this.path = resolve(this.directory, this.file);
-    let disk;
+    let disk, importing = false;
     try {
       disk = await readFile(this.path);
     } catch (e) {
-      if (e.code === 'ENOENT') return;
-      throw e;
+      if (e.code !== 'ENOENT') throw e;
+      if (this.map.square) return;
+      try {
+        disk = await readFile(resolve(this.directory, legacy));
+      } catch (error) {
+        if (error.code === 'ENOENT') return;
+        throw error;
+      }
+      importing = true;
     }
     const rows = JSON.parse(await unzip(disk, { maxOutputLength: 12 << 20 }));
+    // Decode separately so even a shutdown after a failed read can
+    // never checkpoint a partial painting over the original.
+    const source = new BowlPaint(this.map.square);
+    const limit = importing ? V1_TILES : PAINT_TILES;
     if (
       !Array.isArray(rows) ||
-      rows.length > PAINT_TILES ||
-      !rows.every((row) => Array.isArray(row) && this.map.apply(row))
+      rows.length > limit ||
+      !rows.every(row => Array.isArray(row) && row[0] < limit && !source.tiles.has(row[0]) && source.apply(row))
     )
       throw Error('Invalid bowl paint checkpoint');
+    if (importing) {
+      projectPainting(source.tiles, this.map);
+      // Save even an empty import. Later scrubs must never resurrect v1.
+      // The independent v1 file remains untouched for recovery.
+      this.saved = -1;
+      await this.save();
+    } else for (const [id,tile] of source.tiles) this.map.install(id,tile);
     this.map.epoch++; // The checkpoint is authoritative, including an intentionally empty roof.
     this.saved = this.map.revision;
     if (!this.map.square) {

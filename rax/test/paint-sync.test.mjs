@@ -279,7 +279,7 @@ async function streamingRoom(t, intercept, interceptPreview) {
   for (const col of [-3, 1, 7]) for (let x = 0; x < 4; x++)
     map.pixel((col+x) * PAINT_TILE, 0, 0xf00080 + x * 8, 255);
   map.finish();
-  const ws = new WebSocket(url + '&paint=pages');
+  const ws = new WebSocket(url + '&paint=surface');
   sockets.push(ws);
   ws.on('message', raw => {
     const msg = JSON.parse(raw);
@@ -385,4 +385,54 @@ test('cleaning during a page request aborts the old painting and invalidates its
   assert.equal(view.paint.tiles.size, 0);
   assert.equal(view.paint.restoredThrough, undefined);
   for (const url of [preview, page]) assert.equal((await fetch(url)).status, 404);
+});
+
+test('a pre-upgrade tab sees the same bank mark through its old grid until it reloads', async t => {
+  const app = createRaxServer({guests:true,listHandles:async()=>[]});
+  const sockets = [];
+  t.after(async () => { for (const ws of sockets) ws.terminate(); await app.close(); });
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  const host = '127.0.0.1:'+app.server.address().port;
+  const watch = version => {
+    const ws = new WebSocket('ws://'+host+'/play?room='+HOME_ROOM+'&protocol='+PROTOCOL+'&watch=1&paint='+version);
+    sockets.push(ws);
+    return ws;
+  };
+  const current = watch('surface');
+  await once(current,'message');
+  const match=app.rooms.get(HOME_ROOM).match, map=match.bowlPaint;
+  match.now=()=>Date.UTC(2026,11,13,0,0,45);
+  for (let x=0; x<420; x+=32) map.pixel(x,512,0x123456,255);
+  const p={x:13.52,z:0};
+  map.line(p,p,.16,0xff4400,255);
+  const old = watch('pages'), seen = new LocalBowlPaint(), strokes = [];
+  let offer;
+  old.on('message',raw=>{
+    const msg=JSON.parse(raw);
+    if (msg.type==='paint-stroke' || msg.wash) strokes.push(msg);
+    if (msg.type!=='bowl-paint') return;
+    if (msg.reset) {
+      offer=msg;
+      old.send(JSON.stringify({type:'bowl-wash-ready',strokes:true}));
+    }
+    for (const row of msg.tiles) seen.apply(row);
+  });
+  await until(()=>offer);
+  assert.ok(!offer.pages && !offer.surface);
+  const response=await fetch('http://'+host+offer.snapshot);
+  assert.match(response.headers.get('content-type'),/application\/json/);
+  const rows=await response.json();
+  assert.ok(rows.every(([id])=>id<1444));
+  const revision=seen.restore(rows);
+  old.send(JSON.stringify({type:'bowl-restored',snapshot:offer.snapshot,revision}));
+  const u=Math.floor((14+p.x)*1024/28), id=16*32+Math.floor(u/32), i=4*(u&31);
+  assert.equal(seen.tiles.get(id).bytes[i],255);
+  map.spray(null,p,0x22ffaa,7,2);
+  await until(()=>seen.tiles.get(id).rev===map.revision);
+  assert.ok(seen.tiles.get(id).bytes[i+1]>100);
+  match.cleanBowl({wave:true});
+  await until(()=>seen.tiles.get(id).rev===map.revision);
+  assert.deepEqual(strokes,[],'v1 receives pixels instead of replaying v2 strokes or washes');
 });

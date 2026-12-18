@@ -8,7 +8,9 @@ const app = createRaxServer({ guests: true, listHandles: async () => [] });
 let browser;
 const fixture = `import {createView} from './view.mjs';
 import {STAGE,STAGE_HALF,CFG,skyEntry,spawn} from './world.mjs';
-import {BowlPaint,LocalBowlPaint,PAINT_TILE,PAINT_TILES} from './bowl-paint.mjs';
+import {BowlPaint,LocalBowlPaint,PAINT_SCALE,PAINT_SIZE,PAINT_TILE,PAINT_TILES} from './bowl-paint.mjs';
+import {paintScale} from './bowl-surface.mjs';
+import {bowlHeight} from './skate-bowl.mjs';
 import {PAGE_COUNT,PAGE_GRID,mergeRegion,pageTiles} from './bowl-stream.mjs';
 // Exercise the WebGPU paint pipeline on headless software adapters too.
 if (!location.search) {
@@ -28,7 +30,8 @@ window.draw=async(mode)=>{
     for(const [id,tile] of paint.tiles) local.install(id,tile);
     paint=local;
   }
-  if(mode===6) paint.applyWash({revision:paint.revision+1,ids:[...paint.tiles.keys()]},performance.now()+5000);
+  // Hold the pre-wave frame until mode 7, even on a slow software GPU.
+  if(mode===6) paint.applyWash({revision:paint.revision+1,ids:[...paint.tiles.keys()]},Infinity);
   if(mode===7) {
     paint.fade.start=performance.now()-2500;
     const rev=paint.revision+1;
@@ -41,6 +44,16 @@ window.draw=async(mode)=>{
   }
   if(mode===2) paint=new BowlPaint();
   if(mode===3) paint.spray({x:-15.2,z:-.7},{x:-15.2,z:.7},0xff00ff,71,1.7);
+  // A raw texture disc on the steepest band tests the projection itself,
+  // independently of any slope compensation in the brush.
+  const r=13.525, c=Math.cos(Math.PI/6);
+  if(mode===9) {
+    paint=new BowlPaint();
+    const q = r*paintScale(r)*PAINT_SCALE, u=PAINT_SIZE/2+Math.floor(.5*q), v=PAINT_SIZE/2+Math.floor(c*q);
+    for(let y=-8;y<=8;y++) for(let x=-8;x<=8;x++)
+      if(x*x+y*y<=64) paint.pixel(u+x,v+y,0xff00ff,255);
+    paint.finish();
+  }
   if(mode==='sky') {
     paint=new LocalBowlPaint();
     const pink = new Uint8Array(new Uint32Array(1024).fill(0xffff00ff).buffer);
@@ -66,7 +79,8 @@ window.draw=async(mode)=>{
   if (player && mode!=='sky') player.y = CFG.eyeHeight+15;
   if (player && mode!=='sky' && mode!=='dive') delete player.skyEntry;
   // Hold the tide between waves so foam never covers the test mark.
-  const camera=player ? null : (mode===3||mode===4) ? {x:-15.2,y:6.1,z:-.65,yaw:0,pitch:-72} : {x:0,y:4.6,z:8.1,yaw:0,pitch:-41};
+  const camera=player ? null : mode===9 ? {x:5.95,y:bowlHeight(r,0,14)+.29,z:11.9*c,yaw:30,pitch:-10} :
+    (mode===3||mode===4) ? {x:-15.2,y:6.1,z:-.65,yaw:0,pitch:-72} : {x:0,y:4.6,z:8.1,yaw:0,pitch:-41};
   for(let i=0;i<(player ? 3 : 6);i++){
     view.render({players:player?[player]:[],seat:player?0:-1,me:player,half:STAGE_HALF,roomKey:STAGE,roof:true,stageScheme:'practice',camera,windSeconds:Date.UTC(2026,11,13)/1000+72,worldTime:10,bare:true,shadows:false,bowlPaint:paint});
     await new Promise(requestAnimationFrame);
@@ -117,10 +131,22 @@ try {
         process.env.RAX_BOWL_PAINT_CAPTURE && (mode === 1 || mode === 3)
           ? process.env.RAX_BOWL_PAINT_CAPTURE + (mode === 3 ? '-deck-' : '-') + backend + '.png'
           : undefined;
-      const { data } = PNG.sync.read(await page.screenshot({ path: file }));
-      let n = 0;
-      for (let i = 0; i < data.length; i += 4)
-        if (data[i] > 170 && data[i + 1] < 90 && data[i + 2] > 170) n++;
+      const { data, width, height } = PNG.sync.read(await page.screenshot({ path: file }));
+      let n = 0, left = width, right = 0, top = height, bottom = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] <= 170 || data[i+1] >= 90 || data[i+2] <= 170) continue;
+        n++;
+        if (mode === 9) {
+          const x = i/4 % width, y = Math.floor(i/4/width);
+          left=Math.min(left,x); right=Math.max(right,x);
+          top=Math.min(top,y); bottom=Math.max(bottom,y);
+        }
+      }
+      if (mode === 9) {
+        const w=right-left+1, h=bottom-top+1;
+        console.log(backend, 'lip disc', w, h);
+        assert.ok(w>20 && h>20 && Math.abs(w/h-1)<.15,backend+' keeps a raster disc round at the lip');
+      }
       return n;
     };
     const clean = await count(0), painted = await count(1);
@@ -137,6 +163,7 @@ try {
     assert(sprayed > deck + 30, backend + ' shows spray on the walkway');
     assert(painted > clean + 50, backend + ' shows the bank mark');
     assert(reset <= clean + 5, backend + ' clears the old source');
+    await count(9);
     const sky = await count('sky'), dive = await count('dive'), jump = await count('jump');
     const soft = await count('soft'), region = await count('region'), sharp = await count('sharp');
     await page.emulateMedia({reducedMotion:'reduce'});

@@ -6,6 +6,7 @@ import { DECK_MIRROR_LAYER } from './platform-material.mjs';
 import { flagstoneGround } from './flagstones.mjs';
 import { stoneGlow, unlit } from './bowl-light.mjs';
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
+import { groundScale } from './bowl-surface.mjs';
 import { canvasInk, paintUniforms, PAINT_VECTORS, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
@@ -285,8 +286,9 @@ export class CanvasScene {
             }
             if (!daylight && bowl && bankReady) {
               const ref=this.pictures[BANK_LAYER];
-              const rx=Math.min(ref.width-1,Math.max(0,Math.floor(pu*ref.width)));
-              const ry=Math.min(ref.height-1,Math.max(0,Math.floor(pv*ref.height)));
+              const inv = groundScale(Math.hypot(pu-.5,pv-.5)*28);
+              const rx=Math.min(ref.width-1,Math.max(0,Math.floor(((pu-.5)*inv+.5)*ref.width)));
+              const ry=Math.min(ref.height-1,Math.max(0,Math.floor(((pv-.5)*inv+.5)*ref.height)));
               const i=4*(ry*ref.width+rx);
               if(ref.pixels[i+3]) {
                 r+=(ref.pixels[i]-r)*.6;g+=(ref.pixels[i+1]-g)*.6;bl+=(ref.pixels[i+2]-bl)*.6;
@@ -336,7 +338,10 @@ export class CanvasScene {
                 }
               }
             }
-            if (stonePaint && (night || game)) stoneGlow(glow,(pu-.5)*28,(pv-.5)*28,lights);
+            if (stonePaint && (night || game)) {
+              const mx=(pu-.5)*28, mz=(pv-.5)*28, inv=groundScale(Math.sqrt(mx*mx+mz*mz));
+              stoneGlow(glow,mx*inv,mz*inv,lights);
+            }
           }
           if (marks) marks[index] = tag ? (ball ? 2 : 1) : 0;
           if (ball) {

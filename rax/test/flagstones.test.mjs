@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { flagstones, flagstoneGround } from '../flagstones.mjs';
-import { bowlHeight, BOWL_COURT } from '../skate-bowl.mjs';
+import { bowlHeight, BOWL_COURT, BOWL_LIP } from '../skate-bowl.mjs';
 import { STAGE_HALF } from '../world.mjs';
 import { BANK_INSETS } from '../bowl-walk.mjs';
 import { SERVE } from '../bowl-soccer.mjs';
@@ -17,10 +17,10 @@ import { model } from '../paint.mjs';
 
 test('the four game stones fit their grout without moving the two touch screens', () => {
   const stones = [SERVE,OBBY_BUTTON,FLOWER_BUTTON,RACK], edges = [];
-  const screens = socket => {
+  const screens = (socket, bowlPaint = true) => {
     const triangles = [];
     flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF), {
-      court:BOWL_COURT, socket, bankInset:BANK_INSETS,
+      court:BOWL_COURT, socket, bankInset:BANK_INSETS, bowlPaint,
       bankFace(a,b,c,panel) { if (panel) triangles.push([a,b,c]); },
     });
     return triangles;
@@ -28,7 +28,28 @@ test('the four game stones fit their grout without moving the two touch screens'
   const withGames = screens(stones.map((stone,i)=>({...stone,capture:(_,edge)=>{ edges[i]=edge; }})));
   assert.ok(withGames.length);
   assert.deepEqual(withGames,screens([]));
+  assert.deepEqual(withGames,screens([], false));
   assert.deepEqual(edges,stones.map(stone=>stone.edge));
+});
+
+test('the folded lip has no open edges, including the two inset screens and the mirror view', () => {
+  const key = point => point.map(v=>Math.round(v*1e6)).join(',');
+  for (const bevel of [true,false]) {
+    const mesh = flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF), {
+      court:BOWL_COURT, bankInset:BANK_INSETS, bowlPaint:true, bevel,
+    });
+    // Every edge touching the cut must have a matching neighbour. Include
+    // height in the key so a mismatch in either bevel also fails the test.
+    const count = new Map();
+    for (const face of mesh) for (let i=0; i<3; i++) {
+      const a = face[i], b = face[(i+1)%3];
+      if ([a,b].every(([x,,z])=>Math.abs(Math.hypot(x,z)-BOWL_LIP)>1e-7)) continue;
+      const edge = [key(a),key(b)].sort().join(' ');
+      count.set(edge,(count.get(edge)||0)+1);
+    }
+    assert.ok(count.size > 100);
+    for (const [edge,uses] of count) assert.equal(uses,2,edge);
+  }
 });
 
 test('the game stones, their trim and both sabers stay behind the skating surface', () => {

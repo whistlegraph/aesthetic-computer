@@ -25,6 +25,7 @@ import { bowlLightShader, unlit } from './bowl-light.mjs';
 import { LIGHT_FLOATS } from './light-volume.mjs';
 import { lightVertexGL, lightFragmentGL, padShader, PAD_UV } from './light-shader.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
+import { groundScaleShader } from './bowl-surface.mjs';
 import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
@@ -125,6 +126,7 @@ ${flagstoneLightShader(false)}
 ${bowlLightShader(false)}
 ${padShader(false)}
 ${flagstoneGroundShader(false)}
+${groundScaleShader(false)}
 ${ballRubberShader(false)}
 ${marbleNormalShader(false)}
 ${sprayShader(false)}
@@ -241,7 +243,8 @@ void main() {
       vec3 ray = normalize(vec3((vAt - shift) / scale, 1.));
       vec2 pos = (vAt - shift) / scale, grad = slope * scale;
       vec3 face = normalize(vec3(grad, vTex.z - dot(pos,grad)) + vec3(0.,0.,1e-9));
-      vec3 normal = marbleNormal(uv, face, up, east);
+      vec2 surface = bowl ? uv * groundScale(length(uv)*15.) : uv;
+      vec3 normal = marbleNormal(surface, face, up, east);
       vec3 reflected = reflect(ray, normal);
       float height = clamp(dot(reflected, up), 0., 1.);
       vec3 skyColor = mix(sky.rgb, zenith, smoothstep(.02, .85, height));
@@ -249,9 +252,9 @@ void main() {
       float fresnel = .11 + .48 * pow(grazing, 4.);
       float glint = pow(max(dot(reflected, lamp), 0.), 110.);
       vec3 lampColor = mix(vec3(.65,.76,1.), vec3(1.,.89,.67), step(.75,sky.a));
-      float radius = length(uv)*15.;
+      float radius = length(surface)*15.;
       if (mirrorReady && bowl && radius > ${BOWL_COURT}) {
-        vec4 hit=textureLod(pictures,vec3(clamp(uv*(15./28.)+.5,0.,1.),float(${BANK_LAYER})),0.);
+        vec4 hit=textureLod(pictures,vec3(clamp(surface*(15./28.)+.5,0.,1.),float(${BANK_LAYER})),0.);
         skyColor=mix(skyColor, hit.rgb,hit.a);
         fresnel=mix(fresnel,.54+.28*pow(grazing,3.),hit.a);
       } else if (mirrorReady) {
@@ -286,16 +289,17 @@ void main() {
       vec4 paint=textureLod(deckPigment,paintUV,0.);c=mix(c,paint.rgb,paint.a);
     }
     if (bowl || at == flagstone) {
-      vec2 ground = bowl ? uv * 15. : flagstoneGround(uv);
+      vec2 mapped = bowl ? uv * 15. : flagstoneGround(uv);
+      vec2 ground = mapped * groundScale(length(mapped));
       c = poolPatina(ground,c);
-      vec2 coord = clamp(ground/${BOWL_SPAN}+.5,.5/${BOWL_SIZE}.,1.-.5/${BOWL_SIZE}.) * vec2(1.,.5);
+      vec2 coord = clamp(mapped/${BOWL_SPAN}+.5,.5/${BOWL_SIZE}.,1.-.5/${BOWL_SIZE}.) * vec2(1.,.5);
       vec4 paint = textureLod(bowlPigment,coord+vec2(0.,washMix == 1. ? .5 : 0.),0.);
       bool flakes = (int(round(paint.a*255.)) & 1)==1;
       if (washMix > 0. && washMix < 1. && paint.a > 0.) {
         paint = mix(paint,textureLod(bowlPigment,coord+vec2(0.,.5),0.),washMix);
       }
       if (flakes && paint.a > .01) {
-        paint = vec4(lacquer(paint.rgb,ground,eyePoint,cross(stoneDX,stoneDY),lamp,flakeTime),paint.a);
+        paint = vec4(lacquer(paint.rgb,mapped,eyePoint,cross(stoneDX,stoneDY),lamp,flakeTime),paint.a);
       }
       if (paintFx[0].y > .5 || paintFx[0].z < 1.) {
         paint = bowlInk(ground,dot(eyePoint,up),coord,paint);

@@ -9,6 +9,8 @@
 // seed's Voronoi cell is a stone. A stone is a fan from its middle, lighter
 // there and darker at its rim, each its own mineral tint: the joints read with no gap
 // between stones. Stones on the bank are cut finer so they follow its curve.
+import { BOWL_LIP, bowlHeight } from './skate-bowl.mjs';
+import { extraRun, PAINT_HALF, stoneScale } from './bowl-surface.mjs';
 
 const hash = (i, k, s) => {
   const v = Math.sin(i * 127.1 + k * 311.7 + s * 74.7) * 43758.5453;
@@ -40,7 +42,7 @@ const palette = [0x9b887b, 0x848d91, 0x948b9b, 0x879281, 0xa49986, 0x8e8881];
 const mineral = (i, k) => palette[Math.floor(hash(i, k, 8) * palette.length)];
 
 // The integer band stores the grain direction. The fractional tile repeats
-// normally, while renderers can recover the ground coordinates for wheel marks.
+// normally. Undoing the rotation recovers the shared paint coordinates.
 const angles = Array.from({length:16}, (_, i) => i * Math.PI / 8);
 const grainCos = angles.map(Math.cos), grainSin = angles.map(Math.sin);
 export function flagstoneGround(u, v, out = [0, 0], at = 0) {
@@ -65,9 +67,44 @@ export function flagstoneGroundShader(wgsl) {
   }`;
 }
 
+// A single triangle over the sharp lip bridges the last bank and the
+// horizontal coping. Insert their meeting edge at the actual ring. Shared
+// edges use identical interpolation along the surface, including the bevel.
+const lipRun = BOWL_LIP+extraRun(BOWL_LIP);
+const lipY = bowlHeight(BOWL_LIP,0,PAINT_HALF);
+function foldLip(vertices, colors, put, panelEdge) {
+  const r = vertices.map(([x,,z])=>Math.sqrt(x*x+z*z));
+  const outer = r.map(d=>d>BOWL_LIP);
+  if (outer[0]===outer[1] && outer[1]===outer[2]) return put(vertices,colors);
+  const cut = (i,j) => {
+    const a=vertices[i], b=vertices[j];
+    const start = r[i]+extraRun(r[i]), end = r[j]+extraRun(r[j]);
+    const t = (lipRun-start)/(end-start);
+    const mix = (x,y) => x+(y-x)*t;
+    const x=mix(a[0],b[0]), z=mix(a[2],b[2]), k=BOWL_LIP/Math.hypot(x,z);
+    const dip = n => vertices[n][1]-bowlHeight(r[n],0,PAINT_HALF);
+    const point = [x*k, lipY+mix(dip(i),dip(j)), z*k];
+    const channel = s => Math.round(mix((colors[i]>>s)&255,(colors[j]>>s)&255));
+    return [point, channel(16)<<16 | channel(8)<<8 | channel(0)];
+  };
+  if (panelEdge) {
+    // Keep the inset screen planar. Only its shared grout edge can bend.
+    if (outer[1]===outer[2]) return put(vertices,colors);
+    const [p,ink] = cut(1,2);
+    put([vertices[0],vertices[1],p],[colors[0],colors[1],ink]);
+    return put([vertices[0],p,vertices[2]],[colors[0],ink,colors[2]]);
+  }
+  const i = outer[1]===outer[2] ? 0 : outer[2]===outer[0] ? 1 : 2;
+  const j = (i+1)%3, k = (i+2)%3;
+  const [p,u] = cut(i,j), [q,v] = cut(i,k);
+  put([vertices[i],p,q],[colors[i],u,v]);
+  put([p,vertices[j],vertices[k]],[u,colors[j],colors[k]]);
+  put([p,vertices[k],q],[u,colors[k],v]);
+}
+
 // colorAt(i, k) and bankInset address a stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
-export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset, socket, onlyCell, bevel = true } = {}) {
+export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset, socket, onlyCell, bowlPaint = false, bevel = true } = {}) {
   const insets = Array.isArray(bankInset) ? bankInset : bankInset ? [bankInset] : [];
   const sockets = Array.isArray(socket) ? socket : socket ? [socket] : [];
   // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
@@ -112,6 +149,10 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     const a = (j / SIDES) * 2 * Math.PI;
     return [Math.sin(a) * most, Math.cos(a) * most];
   });
+  // At the polygonal edge the last clipped sliver can be thinner than
+  // a millimetre. Taper the groove into the walk instead of folding an
+  // entire 25 mm drop into less than one pixel.
+  const rimInside = half*Math.cos(Math.PI/SIDES);
   const triangles = [];
   // Group adjacent stones in radial strips. A view from the court
   // leaves a long contiguous stretch of the bank behind the camera.
@@ -165,13 +206,21 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     const center = [cu, cv];
     const joint = new Set(poly);
     const push = (vertices, colors) => {
-      const uv = vertices.map(([x,,z]) => [band * 64 + (cos*x - sin*z)/1.7, (sin*x + cos*z)/1.7]);
+      // Stretch the map at the corners so interpolation follows the actual
+      // face, including triangles that straddle two different bank grades.
+      const uv = vertices.map(([x,y,z]) => {
+        const k = bowlPaint ? stoneScale(Math.hypot(x,z),y) : 1;
+        return [band * 64 + (cos*x - sin*z)*k/1.7, (sin*x + cos*z)*k/1.7];
+      });
       triangles.push([...vertices, colors, uv]);
     };
     const emit = (a, b, c, colors) => {
       const vertices = [a,b,c].map(point => {
         const vertex = place(...point);
-        if (joint.has(point)) vertex[1] -= .025;
+        if (joint.has(point)) {
+          const depth = bowlPaint ? Math.max(0,(rimInside-Math.hypot(vertex[0],vertex[2]))*.04) : .025;
+          vertex[1] -= Math.min(.025,depth);
+        }
         else if (panel) {
           // Plane only the inner face. The bevel still joins the original grout.
           const [nx,ny,nz] = panel.normal;
@@ -180,8 +229,13 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
         }
         return vertex;
       });
-      push(vertices, colors);
-      if (bankFace && onBank && a===center) bankFace(...vertices, panel);
+      const put = (face, inks) => {
+        push(face, inks);
+        if (bankFace && onBank && a===center) bankFace(...face, panel, vertices[0]);
+      };
+      if (bowlPaint && onBank && (!panel || (joint.has(b) && joint.has(c))))
+        foldLip(vertices,colors,put,!!panel);
+      else put(vertices,colors);
     };
     for (let j = 0; j < poly.length; j++) {
       const p = poly[j], q = poly[(j + 1) % poly.length];

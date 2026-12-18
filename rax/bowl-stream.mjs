@@ -2,23 +2,26 @@
 // and the fallback for a missing page. Tile IDs stay the same on disk.
 import { BOWL_SIZE, BOWL_SPAN, BowlPaint, LocalBowlPaint, PAINT_HALF, PAINT_TILE, PAINT_TILES, paintSlot, settledAlpha } from './bowl-paint.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { paintScale } from './bowl-surface.mjs';
+import { originalSamples } from './bowl-samples.mjs';
 import { bowlPaintRay } from './skate-bowl.mjs';
 
-// A page covers 5.25 m of marble. Centre the grid on the court so a
-// landing at the origin needs just one page. The walkway shares its bank's
-// page even though the two have completely different tile IDs on disk.
+// Keep the central 5x5 pages and their IDs stable. The extra rows around
+// the walk belong to the edge pages, without another ring of requests.
 const across = BOWL_SIZE / PAINT_TILE;
-export const PAGE_SIDE = 6, PAGE_TILES = PAGE_SIDE ** 2;
-export const PAGE_GRID = Math.ceil(across / PAGE_SIDE);
+export const PAGE_SIDE = 6, PAGE_GRID = 7;
 export const PAGE_PAD = (PAGE_GRID * PAGE_SIDE - across) / 2;
+export const PAGE_TILES = (PAGE_SIDE - Math.min(0,PAGE_PAD)) ** 2;
 export const PAGE_COUNT = PAGE_GRID ** 2;
 const span = PAGE_SIDE * BOWL_SPAN / across;
+export const pageEdge = n => n === 0 ? 0 : n === PAGE_GRID ? BOWL_SIZE : (n*PAGE_SIDE-PAGE_PAD)*PAINT_TILE;
+const pageAxis = n => Math.max(0,Math.min(PAGE_GRID-1,Math.floor((n+PAGE_PAD)/PAGE_SIDE)));
 const pageIndex = new Uint8Array(PAINT_TILES);
 export const pageTiles = Array.from({length: PAGE_COUNT}, () => []);
 for (let id = 0; id < PAINT_TILES; id++) {
   const slot = paintSlot(id);
-  const col = Math.floor((slot % across + PAGE_PAD) / PAGE_SIDE);
-  const row = Math.floor((Math.floor(slot / across) + PAGE_PAD) / PAGE_SIDE);
+  const col = pageAxis(slot % across);
+  const row = pageAxis(Math.floor(slot / across));
   const page = row * PAGE_GRID + col;
   pageTiles[page].push(id);
   pageIndex[id] = page;
@@ -38,12 +41,13 @@ export function bowlFocus(eye, ray, rider = eye, tip) {
 
 export function nextRegion(queue, focus) {
   const {x, z, feetX, feetZ} = focus || {x:0, z:0, feetX:0, feetZ:0};
+  const gaze = paintScale(Math.hypot(x,z)), rider = paintScale(Math.hypot(feetX,feetZ));
   let best = Infinity, index = 0;
   for (let i = 0; i < queue.length; i++) {
     const page = queue[i][0];
     const cx = (page % PAGE_GRID + .5 - PAGE_GRID / 2) * span;
     const cz = (Math.floor(page / PAGE_GRID) + .5 - PAGE_GRID / 2) * span;
-    const look = (cx-x)**2 + (cz-z)**2, feet = (cx-feetX)**2 + (cz-feetZ)**2;
+    const look = (cx-x*gaze)**2 + (cz-z*gaze)**2, feet = (cx-feetX*rider)**2 + (cz-feetZ*rider)**2;
     const score = Math.min(look, feet + (focus?.brush ? .6 : .2) * span**2);
     if (score < best) { best = score; index = i; }
   }
@@ -56,7 +60,7 @@ export const RECORD_BYTES = header + 4 * pixels;
 // numbers. Digest the actual tile IDs, revisions and RGBA in tile order,
 // independent of insertion order, compression or the previous server.
 export function regionBytes(tiles, [index, version, count]) {
-  if (!pageTiles[index] || !Number.isInteger(count) || count < 1 || count > PAGE_TILES) return;
+  if (!pageTiles[index] || !Number.isInteger(count) || count < 1 || count > pageTiles[index].length) return;
   const raw = new Uint8Array(RECORD_BYTES * count), view = new DataView(raw.buffer);
   let at = 0, latest = 0;
   for (const id of pageTiles[index]) {
@@ -82,7 +86,7 @@ export function differentBoot(a, b) {
 }
 
 const samples = 4, step = PAINT_TILE / samples;
-export const PREVIEW_SIZE = BOWL_SIZE / step; // 152x152 including the walkway
+export const PREVIEW_SIZE = BOWL_SIZE / step;
 const width = PREVIEW_SIZE;
 export const PREVIEW_BYTES = width * width * 4;
 function previewCorner(id) {
@@ -90,12 +94,30 @@ function previewCorner(id) {
   return [slot % across * samples, Math.floor(slot / across) * samples];
 }
 
-// Waves leave most old pixels at a known, position-dependent opacity.
-// Exchange that value with 1 so gzip sees long runs. The same swap undoes
-// it, including marks whose actual opacity was 1.
-function swapAlpha(id, pixel, alpha) {
+// Swap the two common residues (current and imported) with 1 and 2
+// respectively. Both swaps are their own inverse, including literal 1/2.
+function swapAlpha(id, pixel, source, alpha) {
+  if (!alpha) return 0;
   const settled = settledAlpha(id, pixel);
-  return alpha === settled ? 1 : alpha === 1 ? settled : alpha;
+  if (alpha === settled) return 1;
+  if (alpha === 1) return settled;
+  if (alpha !== 2 && (alpha < 64 || alpha > 95)) return alpha;
+  const old = settledAlpha(source >> 10, source & 1023);
+  if (old === settled) return alpha;
+  return alpha === old ? 2 : alpha === 2 ? old : alpha;
+}
+
+// A point added on the bank often shares a colour with its neighbour.
+// Send those differences at the back of each plane, so gzip can compress
+// the long runs of zeroes. The predictor depends only on position. Both
+// sides can recover the order without a mask, even for a one-tile patch.
+function neighbour(refs, i) {
+  const p = refs[i];
+  if (p === refs[i-1]) return i-1;
+  if (p === refs[i-32]) return i-32;
+  if (p === refs[i-31]) return i-31;
+  if (p === refs[i-33]) return i-33;
+  return -1;
 }
 
 // A page has a small directory followed by four byte planes. Predict each
@@ -104,21 +126,23 @@ function swapAlpha(id, pixel, alpha) {
 export function packPage(tiles) {
   const count = tiles.length, out = new Uint8Array(count * RECORD_BYTES);
   const directory = new DataView(out.buffer), plane = count * pixels;
-  let pos = count * header;
+  const refs = new Int32Array(pixels);
   for (let i = 0; i < count; i++) {
     const [id, {rev, bytes}] = tiles[i];
     directory.setUint16(i * header, id);
     directory.setFloat64(i * header + 2, rev);
-    let r = 0, g = 0, b = 0;
-    for (let j = 0; j < bytes.length; j += 4, pos++) {
-      const green = bytes[j + 1] - g;
-      out[pos] = bytes[j] - r - green;
-      out[pos + plane] = green;
-      out[pos + 2 * plane] = bytes[j + 2] - b - green;
-      out[pos + 3 * plane] = swapAlpha(id, j / 4, bytes[j + 3]);
-      r = bytes[j];
-      g = bytes[j + 1];
-      b = bytes[j + 2];
+    originalSamples(id,refs);
+    let first = count*header+i*pixels, last = first+pixels, previous = -1;
+    for (let k=0; k<pixels; k++) {
+      const j = k*4, near = neighbour(refs,k);
+      const pos = near < 0 ? first++ : --last;
+      const base = near < 0 ? previous : near*4;
+      const green = bytes[j+1] - (base < 0 ? 0 : bytes[base+1]);
+      out[pos] = bytes[j] - (base < 0 ? 0 : bytes[base]) - green;
+      out[pos+plane] = green;
+      out[pos+2*plane] = bytes[j+2] - (base < 0 ? 0 : bytes[base+2]) - green;
+      out[pos+3*plane] = swapAlpha(id,k,refs[k],bytes[j+3]);
+      if (near < 0) previous = j;
     }
   }
   return out;
@@ -126,23 +150,30 @@ export function packPage(tiles) {
 
 export function unpackPage(data, [page, revision, expected], since = 0) {
   const count = data.length / RECORD_BYTES;
-  if (!Number.isInteger(count) || count < expected || count > PAGE_TILES) throw Error('Incomplete paint page');
+  if (!pageTiles[page] || !Number.isInteger(count) || count < expected || count > pageTiles[page].length)
+    throw Error('Incomplete paint page');
   const directory = new DataView(data.buffer, data.byteOffset, data.byteLength), plane = count * pixels;
   const tiles = new Map();
-  let pos = count * header, latest = 0;
+  const refs = new Int32Array(pixels);
+  let latest = 0;
   for (let i = 0; i < count; i++) {
     const id = directory.getUint16(i * header), rev = directory.getFloat64(i * header + 2);
     if (id >= PAINT_TILES || pageOf(id) !== page || tiles.has(id) ||
         !Number.isSafeInteger(rev) || rev <= since) throw Error('Invalid paint tile');
     latest = Math.max(latest, rev);
     const bytes = new Uint8Array(pixels * 4);
-    let r = 0, g = 0, b = 0;
-    for (let j = 0; j < bytes.length; j += 4, pos++) {
-      const green = data[pos + plane];
-      bytes[j] = r += data[pos] + green;
-      bytes[j + 1] = g += green;
-      bytes[j + 2] = b += data[pos + 2 * plane] + green;
-      bytes[j + 3] = swapAlpha(id, j / 4, data[pos + 3 * plane]);
+    originalSamples(id,refs);
+    let first = count*header+i*pixels, last = first+pixels, previous = -1;
+    for (let k=0; k<pixels; k++) {
+      const j = k*4, near = neighbour(refs,k);
+      const pos = near < 0 ? first++ : --last;
+      const base = near < 0 ? previous : near*4;
+      const green = data[pos+plane];
+      bytes[j] = (base < 0 ? 0 : bytes[base]) + data[pos] + green;
+      bytes[j+1] = (base < 0 ? 0 : bytes[base+1]) + green;
+      bytes[j+2] = (base < 0 ? 0 : bytes[base+2]) + data[pos+2*plane] + green;
+      bytes[j+3] = swapAlpha(id,k,refs[k],data[pos+3*plane]);
+      if (near < 0) previous = j;
     }
     tiles.set(id, {rev, bytes});
   }
@@ -363,8 +394,12 @@ function olderPatch(source, [index, version, count], options, digest) {
 // on, fetch a self-contained page from the ordinary address.
 async function readRegion(url, page, paint, signal, older) {
   const [index, version, count, since, oldCount, changed] = page;
+  // Allow a concurrent stroke to grow the response up to this page's
+  // actual capacity. Only the four corners need space for 64 tiles.
+  const capacity = pageTiles[index]?.length;
+  if (!capacity) return;
   const request = (path, revision, n, after = 0) =>
-    readPart(new URL('page/' + index + '/' + path, url), PAGE_TILES * RECORD_BYTES, signal,
+    readPart(new URL('page/' + index + '/' + path, url), capacity * RECORD_BYTES, signal,
       data => unpackPage(data, [index, revision, n], after));
   if (older) {
     const patch = await request('since/' + older.since + '/' + version, version, older.changed, older.since);

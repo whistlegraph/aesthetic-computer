@@ -22,6 +22,7 @@ import { bowlLightShader, unlit } from './bowl-light.mjs';
 import { LIGHT_FLOATS } from './light-volume.mjs';
 import { lightWGSL, padShader, PAD_UV } from './light-shader.mjs';
 import { flagstoneGroundShader } from './flagstones.mjs';
+import { groundScaleShader } from './bowl-surface.mjs';
 import { BowlUploads, sprayShader, PAINT_VECTORS, bowlInkShader } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE, BOWL_SIZE, BOWL_SPAN } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
@@ -114,6 +115,7 @@ ${flagstoneLightShader(true)}
 ${bowlLightShader(true)}
 ${padShader(true)}
 ${flagstoneGroundShader(true)}
+${groundScaleShader(true)}
 ${ballRubberShader(true)}
 ${marbleNormalShader(true)}
 ${sprayShader(true)}
@@ -247,7 +249,9 @@ ${bowlInkShader(true)}
       let pos = (in.at - vec2f(layer.shiftX,layer.shiftY)) / layer.scale;
       let grad = slope * layer.scale;
       let face = normalize(vec3f(grad, in.tex.z - dot(pos, grad)) + vec3f(0.,0.,1e-9));
-      let normal = marbleNormal(uv, face, layer.up, layer.east.xyz);
+      var surface = uv;
+      if (bowl) { surface *= groundScale(length(uv)*15.); }
+      let normal = marbleNormal(surface, face, layer.up, layer.east.xyz);
       let reflected = reflect(ray, normal);
       let height = clamp(dot(reflected, layer.up), 0., 1.);
       let skyColor = mix(layer.sky.rgb, layer.zenith.rgb, smoothstep(.02, .85, height));
@@ -257,9 +261,9 @@ ${bowlInkShader(true)}
       let lampColor = mix(vec3f(.65,.76,1.), vec3f(1.,.89,.67), step(.75,layer.sky.a));
       var environment = skyColor;
       var polish = fresnel;
-      let radius = length(uv)*15.;
+      let radius = length(surface)*15.;
       if (layer.zenith.a > .5 && bowl && radius > ${BOWL_COURT}) {
-        let hit=textureSampleLevel(pictures, pixel, clamp(uv*(15./28.)+.5,vec2f(0.),vec2f(1.)), ${BANK_LAYER}, 0.);
+        let hit=textureSampleLevel(pictures, pixel, clamp(surface*(15./28.)+.5,vec2f(0.),vec2f(1.)), ${BANK_LAYER}, 0.);
         environment=mix(skyColor,hit.rgb,hit.a);
         polish=mix(fresnel,.54+.28*pow(grazing,3.),hit.a);
       } else if (layer.zenith.a > .5) {
@@ -297,16 +301,17 @@ ${bowlInkShader(true)}
       c=mix(c,paint.rgb,paint.a);
     }
     if (bowl || at == i32(layer.flagstone)) {
-      let ground = select(flagstoneGround(uv), uv * 15., bowl);
+      let mapped = select(flagstoneGround(uv), uv * 15., bowl);
+      let ground = mapped * groundScale(length(mapped));
       c = poolPatina(ground,c);
-      let coord = clamp(ground/${BOWL_SPAN}+.5,vec2f(.5/${BOWL_SIZE}.),vec2f(1.-.5/${BOWL_SIZE}.)) * vec2f(1.,.5);
+      let coord = clamp(mapped/${BOWL_SPAN}+.5,vec2f(.5/${BOWL_SIZE}.),vec2f(1.-.5/${BOWL_SIZE}.)) * vec2f(1.,.5);
       var paint = textureSampleLevel(bowlPigment,pixel,coord+vec2f(0.,select(0.,.5,layer.washMix == 1.)),0.);
       let flakes = (i32(round(paint.a*255.)) & 1)==1;
       if (layer.washMix > 0. && layer.washMix < 1. && paint.a > 0.) {
         paint = mix(paint,textureSampleLevel(bowlPigment,pixel,coord+vec2f(0.,.5),0.),layer.washMix);
       }
       if (flakes && paint.a > .01) {
-        paint = vec4f(lacquer(paint.rgb,ground,eyePoint,cross(stoneDX,stoneDY),layer.lamp,layer.flakeTime),paint.a);
+        paint = vec4f(lacquer(paint.rgb,mapped,eyePoint,cross(stoneDX,stoneDY),layer.lamp,layer.flakeTime),paint.a);
       }
       if (layer.paintFx[0].y > .5 || layer.paintFx[0].z < 1.) {
         paint = bowlInk(ground,dot(eyePoint,layer.up),coord,paint);

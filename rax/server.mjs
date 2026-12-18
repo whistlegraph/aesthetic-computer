@@ -933,6 +933,7 @@ export function createRaxServer({
   }
   function sendPaint(ws, map, cursors, ack) {
     if (!map) return false;
+    const flat = ws.flatPaint && map === paintStore.map;
     let cursor = cursors.get(map);
     if (!cursor || cursor.epoch !== map.epoch) {
       cursor = { tiles: new Map(), revision: -1, restored: 0, scan: null, reset: true, epoch: map.epoch };
@@ -944,6 +945,7 @@ export function createRaxServer({
         cursor.loadingUntil = performance.now() + 5000;
       }
     }
+    if (flat) map = paintStore.flatView().map;
     // Only pause the old pixels, and only after the client opts in. New
     // marks, movement and the other surfaces never wait on an HTTP request.
     if (cursor.loadingUntil && performance.now() >= cursor.loadingUntil) resumePaint(cursor);
@@ -987,12 +989,13 @@ export function createRaxServer({
     if (!rows.length && !cursor.reset && !wash) return false;
     // The old single gzip snapshot and paced stream remain valid for clients
     // that do not know the separate, cacheable pages.
-    if (cursor.reset && map === paintStore.map && map.tiles.size > rows.length) {
+    if (cursor.reset && (flat || map === paintStore.map) && map.tiles.size > rows.length) {
       cursor.offered = map.revision;
-      cursor.snapshot = paintPath() + map.revision;
+      cursor.snapshot = paintPath() + (flat ? 'v1/' : '') + map.revision;
     }
     const offer = cursor.reset && cursor.snapshot && ws.paintPages ? paintStore.offer() : undefined;
     send(ws, { type: map.square ? 'platform-paint' : 'bowl-paint', reset: cursor.reset,
+      surface: ws.paintPages && !map.square || undefined,
       snapshot: cursor.reset ? cursor.snapshot : undefined,
       ...offer, wash, ack, tiles: rows });
     cursor.reset = false;
@@ -1233,11 +1236,11 @@ export function createRaxServer({
       return;
     }
     if (req.method === 'GET' && path.startsWith(paintPath())) {
-      const request = /^(?:(preview|page\/(\d{1,2})(?:\/since\/([1-9]\d*))?)\/)?(\d+)(\.webp)?$/.exec(path.slice(paintPath().length));
+      const request = /^(?:(v1|preview|page\/(\d{1,2})(?:\/since\/([1-9]\d*))?)\/)?(\d+)(\.webp)?$/.exec(path.slice(paintPath().length));
       if (!request) return res.writeHead(404).end();
       const [, kind, index, since, version, webp] = request;
       if (webp && kind !== 'preview') return res.writeHead(404).end();
-      const part = !kind ? paintStore.snapshot() : kind === 'preview' ? paintStore.preview(!!webp)
+      const part = !kind ? paintStore.snapshot() : kind === 'v1' ? paintStore.flatView().snapshot() : kind === 'preview' ? paintStore.preview(!!webp)
         : paintStore.page(Number(index), Number(version), Number(since || 0));
       if (!part || part.revision < Number(version)) return res.writeHead(404).end();
       // Painting may have continued between the invitation and this request.
@@ -1246,7 +1249,7 @@ export function createRaxServer({
         : kind ? 'private, max-age=86400, immutable' : 'private, max-age=60, immutable';
       try {
         const compressed = await part.bytes;
-        res.writeHead(200, { 'Content-Type': webp ? 'image/webp' : kind ? 'application/octet-stream' : 'application/json',
+        res.writeHead(200, { 'Content-Type': webp ? 'image/webp' : kind && kind !== 'v1' ? 'application/octet-stream' : 'application/json',
           ...(!webp && { 'Content-Encoding': 'gzip' }), 'Content-Length': compressed.length,
           'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' }).end(compressed);
       } catch { res.writeHead(503).end(); }
@@ -2378,7 +2381,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const webAccount = !nativeAccount && url.searchParams.get('account') === '1';
     // 🎬 watch=1 looks on without ever taking a seat (a film's camera).
     const watching = url.searchParams.get('watch') === '1';
-    ws.paintPages = url.searchParams.get('paint') === 'pages';
+    ws.paintPages = url.searchParams.get('paint') === 'surface';
+    ws.flatPaint = url.searchParams.get('paint') === 'pages';
     let cameraChallenge = watching && key === STAGE && url.searchParams.get('camera') === 'tiktok'
       ? randomBytes(24).toString('hex') : null;
     let cameraVerified = false;
@@ -2950,8 +2954,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'bowl-wash-ready') {
         const cursors = paintCursors.get(ws), cursor = cursors?.get(room.match.bowlPaint);
         if (cursor) {
-          cursor.washReady = true;
-          cursor.strokes = data.strokes === true;
+          // A v1 tab can display projected tiles, but its local rasterizer
+          // would replay strokes and weather at the wrong addresses.
+          cursor.washReady = !ws.flatPaint;
+          cursor.strokes = !ws.flatPaint && data.strokes === true;
           cursor.platform = data.platform !== false;
           // No base means no incremental strokes either. Re-enabling starts
           // from a fresh map instead of assuming skipped edits were seen.

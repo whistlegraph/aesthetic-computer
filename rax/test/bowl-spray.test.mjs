@@ -5,6 +5,7 @@ import {EYE_RADIUS,drawGuestEye} from '../spectator-models.mjs';
 import assert from 'node:assert/strict';
 import {Match} from '../match.mjs';
 import {BowlPaint,LocalBowlPaint,PAINT_SIZE,PAINT_TILE,keyOf} from '../bowl-paint.mjs';
+import {paintScale} from '../bowl-surface.mjs';
 import {WALK,walkBoxes} from '../bowl-walk.mjs';
 import {sprayGrip,gripPoint} from '../sights.mjs';
 import { isSprayInk, flakeTile } from '../bowl-texture.mjs';
@@ -85,8 +86,9 @@ test('wet paint runs downhill in the preview, room and replay, stopping on relea
   m.bowlPaint=new BowlPaint();
   const point={x:12,y:bowlHeight(12,0,STAGE_HALF),z:0}, p={seat:0,x:11,y:point.y+1,z:0};
   const sample=(map,x,z)=>{
-    const u=Math.floor((x+14)*PAINT_SIZE/28),v=Math.floor((z+14)*PAINT_SIZE/28);
-    return map.tiles.get(keyOf(u,v))?.bytes[((v%PAINT_TILE)*PAINT_TILE+u%PAINT_TILE)*4+3] || 0;
+    const k = paintScale(Math.hypot(x,z));
+    const u=Math.floor((x*k+14)*PAINT_SIZE/28),v=Math.floor((z*k+14)*PAINT_SIZE/28);
+    return map.tiles.get(keyOf(u,v))?.bytes[((v&31)*PAINT_TILE+(u&31))*4+3] || 0;
   };
   let runs=0;
   m.bowlPaint.onStroke=(stroke,before,revision)=>{
@@ -354,7 +356,8 @@ test('spray crosses the lip without moving existing paint tiles',()=>{
   const v=PAINT_SIZE/2;
   assert.equal(keyOf(PAINT_SIZE-1,v),16*32+31);
   assert.ok(keyOf(PAINT_SIZE,v)>=1024);
-  for(let u=PAINT_SIZE-2;u<PAINT_SIZE+2;u++) {
+  const seam = Math.floor(v + paintScale(14)*v);
+  for(let u=seam-2;u<seam+2;u++) {
     const tile=paint.tiles.get(keyOf(u,v));
     assert.ok(tile.bytes[4*(u%PAINT_TILE)+3]>0);
   }

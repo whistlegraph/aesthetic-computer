@@ -1,5 +1,6 @@
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, PAINT_HALF, BOWL_SIZE, BOWL_SPAN, paintSlot } from './bowl-paint.mjs';
-import { PAGE_COUNT, PAGE_GRID, PAGE_PAD, PAGE_SIDE, pageOf, pageTiles } from './bowl-stream.mjs';
+import { PAGE_COUNT, PAGE_GRID, PAGE_PAD, PAGE_SIDE, pageEdge, pageOf, pageTiles } from './bowl-stream.mjs';
+import { groundScale } from './bowl-surface.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { inkGrain, inkImpact } from './bowl-drop.mjs';
 import { bowlHeight, RAINBOW, RAINBOW_CAN, SPRAY_INK, sprayColors, sprayInk } from './skate-bowl.mjs';
@@ -94,7 +95,7 @@ export function bowlInkShader(wgsl) {
     return ${table}[2+k/4][k%4];
   }
   ${wgsl ? 'fn inkDetail(cell: vec2f, seed: f32) -> f32' : 'float inkDetail(vec2 cell, float seed)'} {
-    ${vec} grid = (cell + ${PAGE_PAD*PAINT_TILE+.5}) / ${PAGE_SIDE*PAINT_TILE}.;
+    ${vec} grid = clamp((cell + ${PAGE_PAD*PAINT_TILE+.5}) / ${PAGE_SIDE*PAINT_TILE}., ${v2}(.5), ${v2}(${PAGE_GRID-.5}));
     ${i} n = ${int}(grid.x) + ${int}(grid.y)*${PAGE_GRID};
     ${vec} d = fract(grid) - .5;
     // Ease into a neighbour that is still soft instead of showing a
@@ -138,7 +139,7 @@ const pageWidth = PAGE_SIDE * PAINT_TILE;
 function edgeWeight(gap, fx, n) {
   return Math.max(fx[8+Math.min(PAGE_COUNT-1, Math.max(0,n))], smooth(gap/.27));
 }
-const pageOffset = at => (at + .5 + PAGE_PAD * PAINT_TILE) % pageWidth / pageWidth - .5;
+const pageOffset = at => Math.min(PAGE_GRID-.5,Math.max(.5,(at+.5+PAGE_PAD*PAINT_TILE)/pageWidth)) % 1 - .5;
 
 // The software rasterizer calls this only while the pigment is moving.
 // Reuse one sample per camera even when the marble fills the entire screen.
@@ -167,7 +168,8 @@ export function canvasInk(out, fx, source, id, x, y, bytes, k) {
   }
   for (let c = 0; c < 4; c++) out[c] = bytes[k+c] + (old[k+c]-bytes[k+c])*mix;
   if (fx[2] >= 1 || !out[3]) return;
-  const wx = (cx+.5-BOWL_SIZE/2)*BOWL_SPAN/BOWL_SIZE, wz = (cy+.5-BOWL_SIZE/2)*BOWL_SPAN/BOWL_SIZE;
+  const mx = (cx+.5-BOWL_SIZE/2)*BOWL_SPAN/BOWL_SIZE, mz = (cy+.5-BOWL_SIZE/2)*BOWL_SPAN/BOWL_SIZE;
+  const inv = groundScale(Math.hypot(mx,mz)), wx = mx*inv, wz = mz*inv;
   const height = Math.hypot(wx,wz) > PAINT_HALF ? WALK.y : bowlHeight(wx,wz,PAINT_HALF);
   const cluster = inkGrain(cx>>3,cy>>3);
   const age = fx[2] - inkImpact(wx,wz,height,seed,cluster,fx[4],fx[5]);
@@ -301,13 +303,11 @@ export class BowlUploads {
   }
 }
 
-// Edge regions are clipped by the walkway. A region on a single edge is
-// rectangular, so use the actual row pitch for both the copy and upload.
+// The outer rows and columns include the extra surface around the rim.
 const regions = pageTiles.map((ids, index) => {
-  const left = (index % PAGE_GRID * PAGE_SIDE - PAGE_PAD)*PAINT_TILE;
-  const top = (Math.floor(index/PAGE_GRID) * PAGE_SIDE - PAGE_PAD)*PAINT_TILE;
-  const x = Math.max(0,left), y = Math.max(0,top);
-  return {ids, x, y, width:Math.min(BOWL_SIZE,left+pageWidth)-x, height:Math.min(BOWL_SIZE,top+pageWidth)-y};
+  const col = index % PAGE_GRID, row = Math.floor(index/PAGE_GRID);
+  const x = pageEdge(col), y = pageEdge(row);
+  return {ids, x, y, width:pageEdge(col+1)-x, height:pageEdge(row+1)-y};
 });
 
 function bowlAtlas(source, before = false, area = {}) {

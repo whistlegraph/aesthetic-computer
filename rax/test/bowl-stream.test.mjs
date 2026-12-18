@@ -5,6 +5,7 @@ import { BowlPaint, LocalBowlPaint, BOWL_SIZE, PAINT_TILE, PAINT_TILES, paintSlo
 import { BowlPaintStore } from '../bowl-paint-store.mjs';
 import { openBowl, loadBowl, packPage, unpackPage, showPreview, pageOf, pageTiles, nextRegion, bowlFocus, mergeRegion, PAGE_COUNT } from '../bowl-stream.mjs';
 import { BowlUploads, canvasInk } from '../bowl-texture.mjs';
+import { paintScale } from '../bowl-surface.mjs';
 
 test('regions cover every tile once, including both sides of the walkway seam', () => {
   const all = pageTiles.flat();
@@ -22,7 +23,7 @@ test('the next region follows the sight over the bank, the landing, and a turn',
   const ray = {x:1, y:-.25, z:0};
   const gaze = bowlFocus(eye, ray);
   assert.ok(gaze.x > 10 && gaze.x < 14, 'the bank catches a ray that would miss a flat floor');
-  const byX = x => pageOf(keyOf(Math.floor(512+x*1024/28),512));
+  const byX = x => pageOf(keyOf(Math.floor(512+x*paintScale(Math.abs(x))*1024/28),512));
   const first = [nextRegion(queue, gaze)[0], nextRegion(queue, gaze)[0]];
   assert.deepEqual(new Set(first), new Set([byX(0), byX(gaze.x)]));
   const turned = bowlFocus(eye, {...ray, x:-1});

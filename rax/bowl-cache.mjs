@@ -1,6 +1,7 @@
 // One confirmed copy of each region. Read them in a single transaction
 // while the socket connects. Only the server's offer can make one visible.
-import { PAINT_TILE } from './bowl-paint.mjs';
+import { BowlPaint, PAINT_TILE, V1_TILES } from './bowl-paint.mjs';
+import { projectPainting } from './bowl-samples.mjs';
 import { differentBoot, pageOf, PAGE_COUNT, PAGE_TILES } from './bowl-stream.mjs';
 
 const lifetime = 86400000;
@@ -62,9 +63,33 @@ export function regionCache(saved, save) {
       changed = true;
     },
     commit(base) {
-      if (changed) save({base, pages, expires:Date.now() + lifetime});
+      if (changed) save({base, pages, expires:Date.now() + lifetime, layout:2});
     },
   };
+}
+
+// Before the first v2 connection, the old IndexedDB pixels can do the
+// same one-time conversion as the room. The original boot address stays
+// attached so no converted region can appear without a fresh SHA check.
+export function surfaceCache(record) {
+  if (record?.layout === 2) return record;
+  if (record?.layout != null || !(record?.expires > Date.now()) || !(record.pages instanceof Map)) return;
+  const old = new Map();
+  for (const [index, row] of record.pages) {
+    if (!Number.isInteger(row?.sum) || row.sum !== checksum(index,row.version,row.tiles)) continue;
+    for (const [id,tile] of row.tiles) if (id < V1_TILES) old.set(id,tile);
+  }
+  if (!old.size) return;
+  const map = new BowlPaint(), pages = new Map();
+  projectPainting(old,map);
+  for (const [id, tile] of map.tiles) {
+    const index = pageOf(id);
+    if (!pages.has(index)) pages.set(index,{version:0,tiles:new Map()});
+    const row = pages.get(index);
+    row.version = Math.max(row.version,tile.rev);
+    row.tiles.set(id,tile);
+  }
+  return {base:record.base, expires:record.expires, pages, layout:2};
 }
 
 function result(request) {
@@ -81,7 +106,7 @@ export async function preloadBowl() {
     const db = await result(open);
     db.onversionchange = () => db.close();
     const saved = await result(db.transaction('paint').objectStore('paint').get('last'));
-    return regionCache(saved, record => {
+    return regionCache(surfaceCache(saved), record => {
       try {
         const tx = db.transaction('paint', 'readwrite');
         tx.objectStore('paint').put(record, 'last');

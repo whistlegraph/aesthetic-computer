@@ -10,6 +10,7 @@
 import { TOWER_TRAMPOLINE } from './trampoline.mjs';
 import { panelAxes } from './panel.mjs';
 import { flagstones } from './flagstones.mjs';
+import { RIM_SCALE } from './bowl-surface.mjs';
 import { bowlHeight, BOWL_SIDES, BOWL_COURT } from './skate-bowl.mjs';
 
 const half = TOWER_TRAMPOLINE.half; // (world.mjs STAGE_HALF: the round roof's radius)
@@ -122,8 +123,8 @@ export function railStop(before, next, feet, radius) {
 const PAD_INKS = [0xffe066, 0x65f8f9, 0xff7a1a, 0xff78c8, 0x8ef07a];
 export function drawWalk({ quad, tri }, { stone, deck, metal, tint, handrail = true }) {
   const { inner, outer, y, thick } = WALK, sides = BOWL_SIDES, low = y - thick;
-  // Zero rotation in flagstoneGround recovers world coordinates for paint.
-  const paved = corners => ({ texture: deck, uv: corners.map(([x, , z]) => [x / 1.7, z / 1.7]) });
+  // Continue the coping at the same pixel pitch across the deck.
+  const paved = corners => ({ texture: deck, uv: corners.map(([x, , z]) => [x*RIM_SCALE/1.7, z*RIM_SCALE/1.7]) });
   for (let k = 0; k < sides; k++) {
     const a = k * TURN / sides, b = (k + 1) * TURN / sides, lit = .72 + .28 * Math.cos((k + .5) * TURN / sides - 2.4);
     const [ix0, iz0] = at(a, inner), [ix1, iz1] = at(b, inner), [ox0, oz0] = at(a, outer), [ox1, oz1] = at(b, outer);

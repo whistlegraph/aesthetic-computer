@@ -3,6 +3,7 @@
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, PAINT_HALF, BOWL_SIZE, BOWL_SPAN, keyOf } from './bowl-paint.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { bowlHeight } from './skate-bowl.mjs';
+import { groundScale } from './bowl-surface.mjs';
 
 export function inkGrain(x, y) {
   const a = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
@@ -24,7 +25,8 @@ function sampleGrains() {
     const cx = col + Math.floor(inkGrain(col+7,row)*step);
     const cy = row + Math.floor(inkGrain(col,row+11)*step);
     const ix = cx - PAINT_PAD, iy = cy - PAINT_PAD;
-    const x = (ix+.5-PAINT_SIZE/2)*pitch, z = (iy+.5-PAINT_SIZE/2)*pitch;
+    const mx = (ix+.5-PAINT_SIZE/2)*pitch, mz = (iy+.5-PAINT_SIZE/2)*pitch;
+    const inv = groundScale(Math.hypot(mx,mz)), x = mx*inv, z = mz*inv;
     const radius = Math.hypot(x,z);
     if (radius > WALK.outer) continue;
     const y = radius > PAINT_HALF ? WALK.y : bowlHeight(x,z,PAINT_HALF);

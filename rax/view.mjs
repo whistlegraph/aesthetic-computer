@@ -22,6 +22,7 @@ import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-mod
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
+import { paintScale } from './bowl-surface.mjs';
 import { bowlFocus } from './bowl-stream.mjs';
 import { fallingInk } from './bowl-drop.mjs';
 import { LensWater } from './lens-water.mjs';
@@ -1193,7 +1194,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const addModels = new Map(); // 🧱 (a box put in, by its id and the cuts through it)
   const cordons = new Map(), cutFalls = new Map(); // ✂️ (by a cut's id: its cordon while it is warned of, and the piece of the room that falls when it goes)
   // The bowl reserves +4 in raw U so elevated marble decks retain their own finish.
-  const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
+  const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => {
+    const k = bowl ? paintScale(Math.hypot(x,z)) : 1;
+    return [x*k/15 + (bowl?4:0), z*k/15];
+  }) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
   let tileMesh, returnStones;
   const stoneScreens = new Map([
@@ -1235,12 +1239,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (disc && BARE_STAGE) {
         const tiles = bowl && !tileMesh ? bankGlass() : null;
         const faces = tiles && poolFaces();
-        const bankFace = tiles && ((a,b,c,panel) => {
-          tiles.face(a,b,c);
+        const bankFace = tiles && ((a,b,c,panel,center) => {
+          tiles.face(a,b,c,center);
           faces.face(a,b,c,panel);
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
-          court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS,
+          court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, bowlPaint:bowl,
           socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK], bevel,
         });
         if (tiles) {

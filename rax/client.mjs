@@ -3456,7 +3456,7 @@ const warm = new Map(); // room → { socket, words, ready }
 function warmUp(to) {
   if (warm.has(to) || warm.size >= 3) return;
   const url = playURL(to, import.meta.url);
-  url.search = new URLSearchParams({ room: to, protocol: PROTOCOL, paint: 'pages', wait: '1', ...(accountExpected() ? { account: '1' } : {}) });
+  url.search = new URLSearchParams({ room: to, protocol: PROTOCOL, paint: 'surface', wait: '1', ...(accountExpected() ? { account: '1' } : {}) });
   const entry = { socket: new WebSocket(url), words: [], ready: false };
   warm.set(to, entry);
   entry.socket.onmessage = (e) => {
@@ -3686,7 +3686,7 @@ function connect(adopt = null) {
       ? {x:last.x, y:last.y, z:last.z, yaw:last.yaw, pitch:last.pitch}
       : skyEntry(spawn(0,1,half()));
   } else entryView = null;
-  url.searchParams.set('paint', 'pages');
+  url.searchParams.set('paint', 'surface');
   unseat(false, stale === room); // 🧊 (back after an outage: the last picture stays until the room's welcome)
   const returning = stale === room && room === STAGE && seat >= 0 && player?.alive;
   flightStarted = !entryView && !returning && sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
@@ -4162,6 +4162,9 @@ function connect(adopt = null) {
     if (data.type === 'paint-stroke') {
       (data.platform ? platformPaint : bowlPaint)?.applyStroke(data);
     }
+    // The new page can be served just before the old room goes down.
+    // Its top-down tiles would land in the wrong part of this texture.
+    if (data.type === 'bowl-paint' && !data.surface) return;
     if ((data.type === 'bowl-paint' || data.type === 'platform-paint') && Array.isArray(data.tiles)) {
       if (data.type === 'platform-paint') {
         if (!platformPaint || data.reset) platformPaint = new BowlPaint(true);

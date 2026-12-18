@@ -10,41 +10,36 @@ import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, tram
 import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { cameraLenses, sprayEye } from './flyover.mjs';
-import { wetSpray, PAINT_HALF, PAINT_SIZE, PAINT_TILE, keyOf } from './bowl-paint.mjs';
+import { wetSpray, PAINT_HALF, PAINT_SIZE, PAINT_SCALE, PAINT_TILE, keyOf } from './bowl-paint.mjs';
+import { paintScale, RIM_SCALE } from './bowl-surface.mjs';
 import { washNozzle, sprayShape } from './skate-bowl.mjs';
 import { sprayFlight } from './spray-flight.mjs';
 
 // Use ordinary tile edits so peers receive the exact displaced pigment, even
 // when they have not loaded the source tile yet.
 function washPaint(paint, p, point, nozzle) {
-  const scale = PAINT_SIZE / (2 * PAINT_HALF);
-  const cx = (point.x + PAINT_HALF) * scale, cz = (point.z + PAINT_HALF) * scale;
+  const r = Math.hypot(point.x,point.z);
   const radius = nozzle.radius * Math.sqrt(Math.min(1, Math.max(0, point.pressure ?? 1)));
-  if (!(radius > 0) || Math.hypot(point.x,point.z) > PAINT_HALF) return;
+  if (!(radius > 0) || r > PAINT_HALF) return;
   const dx = point.x-p.x, dz = point.z-p.z, distance = Math.hypot(dx,dz);
-  const shift = nozzle.push * scale * radius / nozzle.radius;
+  const shift = nozzle.push * PAINT_SCALE * paintScale(r) * radius / nozzle.radius;
   const du = Math.round(shift * (distance > .001 ? dx/distance : 0));
   const dv = Math.round(shift * (distance > .001 ? dz/distance : 1));
-  const moved = [];
-  const width = Math.ceil(radius * scale);
+  const moved = [], mid = PAINT_SIZE/2, limit = (mid*RIM_SCALE)**2;
   let changed = false;
-  for (let v=Math.max(0,Math.floor(cz)-width);v<=Math.min(PAINT_SIZE-1,Math.floor(cz)+width);v++) {
-    for (let u=Math.max(0,Math.floor(cx)-width);u<=Math.min(PAINT_SIZE-1,Math.floor(cx)+width);u++) {
-      const id = keyOf(u,v), bytes = paint.tiles.get(id)?.bytes;
-      const i = ((v%PAINT_TILE)*PAINT_TILE + u%PAINT_TILE)*4;
-      if (!bytes?.[i+3]) continue;
-      const x = (u+.5)/scale-PAINT_HALF, z = (v+.5)/scale-PAINT_HALF;
-      if (Math.hypot(x,z)>PAINT_HALF || Math.hypot(x-point.x,z-point.z,bowlHeight(x,z,PAINT_HALF)-point.y)>radius) continue;
-      if (nozzle.push) {
-        if (Math.hypot(x+du/scale,z+dv/scale)>PAINT_HALF) continue;
-        moved.push([u+du,v+dv,bytes[i]<<16 | bytes[i+1]<<8 | bytes[i+2],bytes[i+3]]);
-      }
-      // Register the edit before clearing RGBA so finish advances this tile's revision.
-      paint.pixel(u,v,0,255);
-      paint.tiles.get(id).bytes.fill(0,i,i+4);
-      changed = true;
+  paint.brush(point.x, point.z, radius, (u,v,x,z) => x*x+z*z <= radius*radius, (u,v) => {
+    const id = keyOf(u,v), bytes = paint.tiles.get(id)?.bytes;
+    const i = ((v & 31)*PAINT_TILE + (u & 31))*4;
+    if (!bytes?.[i+3]) return;
+    if (nozzle.push) {
+      if ((u+du+.5-mid)**2 + (v+dv+.5-mid)**2 > limit) return;
+      moved.push([u+du,v+dv,bytes[i]<<16 | bytes[i+1]<<8 | bytes[i+2],bytes[i+3]]);
     }
-  }
+    // Register the edit before clearing RGBA so finish advances this tile's revision.
+    paint.pixel(u,v,0,255);
+    bytes.fill(0,i,i+4);
+    changed = true;
+  });
   // Read the whole footprint before depositing anything into overlapping pixels.
   for (const pixel of moved) paint.pixel(...pixel);
   if (changed) paint.finish();
