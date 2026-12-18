@@ -108,6 +108,12 @@ export function gameWorker() {
         pointer = d.pointer;
         keys = d.keys;
         pads = panel ? (d.pad ? [d.pad] : []) : d.pads;
+        // The room sends one turn at a time. Only the fixed wall can
+        // request this mode, never a file opened in a standalone player.
+        if (panel && api.sharedDisplay) {
+          if (d.shared === undefined || typeof mod?.shared !== "function") throw Error("Missing shared display");
+          await mod.shared(d.shared);
+        }
         if (panel) frame(d.steps, d.alpha);
         return;
       }
@@ -154,6 +160,7 @@ export function gameWorker() {
         manifest: game.manifest,
         author: game.manifest.author,
         engine: "ac-game-1",
+        sharedDisplay: !!d.panel?.sharedDisplay,
         view: () => ({ ...view }),
         now: () => time,
         pointer: () => ({ ...(pendingPress || pointer) }),
@@ -258,7 +265,7 @@ export function gameWorker() {
       mod = await import(fileURL(game.manifest.entry));
       call("boot");
       running = true;
-      (panel || self).postMessage({ type: "ready" });
+      (panel || self).postMessage({ type: "ready", ...(api.sharedDisplay && {sharedDisplay:true}) });
       if (panel) return;
       previous = performance.now();
       frame();

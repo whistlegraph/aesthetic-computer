@@ -32,7 +32,7 @@ function insetPicture(view, width, height) {
   };
 }
 
-export function oskiePiece({url, title, face, safe, viewport, sound, send, writable, status, renderer, controls}) {
+export function oskiePiece({url, title, face, safe, viewport, sound, send, writable, status, renderer, controls, sharedDisplay=false}) {
   const keys = new Set(), pendingKeys = new Set(), pendingButtons = new Set();
   const clock = pictureClock(), queued = [];
   let cartridge, remote, sharing=false, lastPicture, lastSent, watching, watchedAt, grid, fps=PREVIEW_FPS;
@@ -131,7 +131,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     playing = active;
     // A lost frame or a long outage must not require leaving the stone.
     failures = attempt;
-    retryAt = performance.now() + ([1000, 3000, 6000][attempt-1] ?? 30000);
+    retryAt = performance.now() + ([1000, 3000, 6000][attempt-1] ?? (sharedDisplay ? 6000:30000));
   }
   function watchStartup(s) {
     clearTimeout(s.timer);
@@ -228,7 +228,13 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     const inset=v===full ? null : insetPicture(v,width,height);
     const {workerDocument,eventDocument} = await loadModule('./oskie-worker.mjs');
     let sandbox = workerDocument, engineSources;
-    if (bundle.manifest.runtime !== 'ac-game-1') {
+    // A shared bitmap display has no camera, font, drums, player or 3D
+    // scene. Use the opaque 2D worker unless that worker failed to start.
+    s.bitmap=sharedDisplay && !cartridge && !s.document && typeof Worker==='function' && typeof OffscreenCanvas==='function';
+    if (s.bitmap) {
+      s.engineWorker=true;
+      s.bundle=bundle;
+    } else if (bundle.manifest.runtime !== 'ac-game-1') {
       loadDrums(s);
       const engine = await loadModule('../oskie/engine-runtime.mjs');
       engineSources = s.sources || await engine.loadEngineSources(bundle.manifest,{panel:true});
@@ -250,6 +256,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
       if (session !== s) return;
       if (data?.type === 'error') return fail(s,data.error,true);
       if (data?.type === 'ready') {
+        if (s.bitmap && !data.sharedDisplay) return fail(s,'Older display worker',true);
         s.ready = true;
         if (!cartridge) controls?.reset();
         clearTimeout(s.timer);
@@ -296,7 +303,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     frame.srcdoc = sandbox(crypto.getRandomValues(new Uint32Array(4)).join(''));
     frame.addEventListener('load', () => {
       if (session === s) frame.contentWindow.postMessage({type:'start', bundle, engineSources, renderer,
-        panel:{width:v.width,height:v.height,safe:inset ? undefined : safe}}, '*', [port2]);
+        panel:{width:v.width,height:v.height,safe:inset ? undefined : safe, sharedDisplay:s.bitmap}}, '*', [port2]);
     }, {once:true});
     document.body.append(frame);
   }
@@ -304,6 +311,8 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
   return {
     title, keys:true,
     get hasPicture() { return !!picture; },
+    get inFlight() { return !!session?.pending; },
+    get failures() { return failures; },
     get settled() { return !!(session?.ready && session.frame.isConnected && !session.pending && picture); },
     async load(file) {
       const {validateGame,MAX_BYTES}=await loadModule('../oskie/format.mjs');

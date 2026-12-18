@@ -5,7 +5,7 @@ import { paintScreen, paintPads, canReachPad, paintFrame, between, exhibition } 
 // accepts file drops or forwards a player's personal input to the cartridge.
 export function noPaintDisplay({panels,sound,renderer}) {
   const wall=oskiePiece({
-    title:'No Paint', face:paintScreen, sound, renderer,
+    title:'No Paint', face:paintScreen, sound, renderer, sharedDisplay:true,
     url:new URL('./oskie/examples/nopaint.oskie',import.meta.url),
   });
   const panel=panels.mount({...paintScreen,piece:{paint:wall.paint,leave:wall.leave}});
@@ -32,7 +32,7 @@ export function noPaintDisplay({panels,sound,renderer}) {
     if (hz===0 || (dir && dx*dir.x+dz*dir.z < -1.6)) return;
     if (sentFrame!==undefined && hz>0 && hz<60 && now-submitted<1000/hz) return;
     const frame=current.complete ? 0 : paintFrame(Math.max(0,Math.floor((now-started)*.06)),current.turn);
-    if (frame===sentFrame && (wall.settled || now-submitted<6000)) return;
+    if (frame===sentFrame && (wall.settled || (wall.inFlight && now-submitted<6000))) return;
     if (wall.tick(now,true,false,panel.pen,null,true,{...current,frame})) {
       sentFrame=frame;
       submitted=now;
@@ -70,7 +70,7 @@ export function noPaintDisplay({panels,sound,renderer}) {
         checksum=0;
         for (const v of panel.pixels) checksum=(Math.imul(31,checksum)+v)>>>0;
       }
-      return current && {checksum,settled:wall.settled,aim:panel.aim,round:current.round,turn:current.turn,kept:current.marks.length,
+      return current && {checksum,settled:wall.settled,retries:wall.failures,aim:panel.aim,round:current.round,turn:current.turn,kept:current.marks.length,
         action:current.action,frame:sentFrame,draws:panel.frame};
     },
   };
