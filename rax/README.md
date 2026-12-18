@@ -171,6 +171,8 @@ The [camera and hit test](pieces/rail-rules.mjs) share a world-space point on ea
 
 The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. The original COP stone keeps its separate file loader and picture stream.
 
+When a viewer’s connection fills up, the server keeps only the newest update per ride and sends the waiting screens in turn. Scores and exits go through immediately.
+
 The six games share a preview canvas. A viewer redraws at most one ordinary preview per room frame. Distant screens update less often. Outside the [view cone](screen-lod.mjs), a moving preview keeps the latest state without drawing or uploading pixels. Focused and mirrored cameras can draw every frame. Results and new leaders still reach all six screens.
 
 ```sh

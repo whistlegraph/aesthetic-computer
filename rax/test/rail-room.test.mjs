@@ -12,6 +12,7 @@ function pool() {
   const room=railRoom(scores,(ws,text)=>{
     assert.ok(text.length<8192);
     ws.bytes+=text.length;
+    if (ws.metered) ws.bufferedAmount+=text.length;
     ws.messages.push(JSON.parse(text));
   });
   function watch(at=0) {
@@ -134,6 +135,63 @@ test('one owner at a time, congestion skips views, a departure frees the cabinet
   assert.equal(c.messages.at(-1).type,'rail-end');
   room.begin(a,slug,'one',650);
   assert.equal(c.messages.at(-1).type,'rail-end');
+});
+
+test('a busy viewer gets a fair turn for all six stones, including the last two in each burst',()=>{
+  const {room,watch}=pool(), viewer=watch(), clear=watch();
+  const players=rides.map(({slug})=>{
+    const ws=watch();
+    room.begin(ws,slug,'pilot',0);
+    return {ws,slug};
+  });
+  // The browser drains about four pictures out of every six between bursts.
+  viewer.metered=true;
+  for (let t=100;t<=7000;t+=100) {
+    viewer.bufferedAmount=15800;
+    room.expire(t);
+    for (const {ws,slug} of players) room.pulse(ws,{slug,frame:t*.06,shots:[]},'pilot',t);
+    assert.ok(viewer.bufferedAmount<16800);
+  }
+  const counts=rides.map(({slug})=>{
+    const frames=peer=>peer.messages.filter(m=>m.slug===slug).map(m=>m.state.frame);
+    assert.equal(frames(clear).length,71);
+    const seen=frames(viewer);
+    assert.ok(seen.at(-1)>=402);
+    assert.ok(seen.every((n,i)=>!i || n>seen[i-1]));
+    return seen.length;
+  });
+  assert.ok(Math.min(...counts)>35);
+  assert.ok(Math.max(...counts)-Math.min(...counts)<=2);
+});
+
+test('a congested screen keeps only its newest view and never replays one after leaving or finishing',()=>{
+  const {room,watch}=pool(), viewer=watch(), peer=watch(), slug='egg-moon';
+  viewer.bufferedAmount=65536;
+  const play=pilot(room,peer,slug,'yolk');
+  for (let frame=6;frame<=60;frame+=6) play(frame,frame*1000/60);
+  assert.equal(viewer.messages.length,1);
+  viewer.bufferedAmount=0;
+  room.expire(1001);
+  assert.equal(viewer.messages.length,2);
+  assert.equal(viewer.messages.at(-1).state.frame,60);
+  const other=watch(1001);
+  viewer.bufferedAmount=other.bufferedAmount=65536;
+  play(120,2000);
+  room.watch(other,false,2000);
+  const before=other.messages.length;
+  for (let frame=180;frame<=duration;frame+=60) play(frame,frame*1000/60);
+  assert.equal(viewer.messages.at(-1).state.mode,'win');
+  assert.equal(viewer.messages.at(-2).type,'rail-boards');
+  viewer.bufferedAmount=other.bufferedAmount=0;
+  room.expire(30001);
+  assert.equal(viewer.messages.at(-1).state.mode,'win');
+  assert.equal(other.messages.length,before);
+  viewer.bufferedAmount=65536;
+  room.begin(peer,slug,'yolk',30500);
+  room.release(peer);
+  viewer.bufferedAmount=0;
+  room.expire(31000);
+  assert.equal(viewer.messages.at(-1).type,'rail-end');
 });
 
 test('the top three are per game, case insensitive and preserved with the existing scores on disk',async t=>{

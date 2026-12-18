@@ -10,12 +10,38 @@ export function railRoom(scores,sendText) {
     if (!boards.has(slug)) boards.set(slug,scores.rideLeaders(slug));
     return boards.get(slug);
   };
+  // If a socket fills halfway through a burst of six, the last stones
+  // must get the next turn. Replacing a Map value preserves its place in
+  // line. Keep at most one complete snapshot per game, shared across peers.
+  const delayed=new Map(), limit=16384;
+  function flush(ws,queue) {
+    for (const [slug,text] of queue) {
+      if (!text) continue;
+      if (ws.bufferedAmount>=limit) return;
+      queue.delete(slug);
+      queue.set(slug,null); // Next snapshot takes the back of the line.
+      sendText(ws,text);
+    }
+    // Coalesce arrivals until the next room tick while under pressure.
+    // Otherwise the first game in every burst can take two turns.
+    if (ws.bufferedAmount<limit/2) delayed.delete(ws);
+  }
   function broadcast(msg,except) {
     const text=JSON.stringify(msg);
-    // A lost in-flight view is replaced in 100 ms. Keep the last picture
-    // and the score even when the spectator falls behind.
-    for (const peer of watchers) if (peer!==except && (msg.state?.mode!=='ride' || peer.bufferedAmount<16384))
-      sendText(peer,text);
+    for (const peer of watchers) if (peer!==except) {
+      let queue=delayed.get(peer);
+      if (msg.state?.mode!=='ride') {
+        // Results and departures bypass the queue and cancel an older view.
+        if (queue?.delete(msg.slug) && !queue.size) delayed.delete(peer);
+        sendText(peer,text);
+      } else if (!queue && peer.bufferedAmount<limit) {
+        sendText(peer,text);
+      } else {
+        if (!queue) delayed.set(peer,queue=new Map());
+        queue.set(msg.slug,text);
+        if (peer.bufferedAmount<limit/2) flush(peer,queue);
+      }
+    }
   }
   function view({game:g,handle},notes=[]) {
     const {slug,mode,frame,hits,score,x,y,combo,mark,pick,charge,done,cracked,traps,fired,flash}=g;
@@ -35,9 +61,15 @@ export function railRoom(scores,sendText) {
   }
   function expire(now) {
     for (const [ws,run] of owned) if (now-run.last>=timeout) release(ws);
+    for (const [ws,queue] of delayed) if (ws.bufferedAmount<limit) flush(ws,queue);
+  }
+  function leave(ws) {
+    watchers.delete(ws);
+    delayed.delete(ws);
+    release(ws);
   }
   function watch(ws,on,now) {
-    if (!on) { watchers.delete(ws); release(ws); return; }
+    if (!on) return leave(ws);
     if (watchers.has(ws)) return;
     expire(now);
     watchers.add(ws);
@@ -100,8 +132,5 @@ export function railRoom(scores,sendText) {
     }
     broadcast(view(run,notes),ws);
   }
-  return {watch,begin,pulse,expire,release,
-    riding:ws=>owned.has(ws),
-    leave(ws) { watchers.delete(ws); release(ws); },
-  };
+  return {watch,begin,pulse,expire,release,leave,riding:ws=>owned.has(ws)};
 }
