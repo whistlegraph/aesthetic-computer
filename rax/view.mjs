@@ -82,6 +82,7 @@ import { RACK } from './raxette.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
 import { flowerSocket, flowerStone } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
+import { drawFlowerGarden } from './flower-garden.mjs';
 import { FLOWER_KIND, drawFlower, flowerStage, flowerStats, isFlowerGun, nextFlower, resetAt, RESET_SECONDS } from './freaky-flower.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
@@ -4331,7 +4332,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
     bowlScheme = null,
-    rockets = [], balloons = null, flower = null, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, flower = null, flowerPaint, flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null,
     self = null,
@@ -4574,7 +4575,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const seats = splitSeats(), side = localSeat;
     const inFlower = flower && (seat<0 || isFlowerGun(holding?.id) || flower.clearedBy?.includes(seat));
     if (seats && tvWindow().raxLocalSlots.includes(side)) seats[side] = {
-      room: roomKey, flower: inFlower ? flower.startedAt : null, position: worldPosition,
+      room: roomKey, flower: inFlower ? flower.startedAt : null, flowerBeat, position: worldPosition,
       pixelScale, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug,
     };
     if (ff1Player && tvWindow().raxLocalSlots?.length === 1 && tvWindow().raxLocalSlots[0] === side)
@@ -5439,7 +5440,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const raxball = soccer && ship && practice && !blueprint && !orbit && !replaying
       ? ballEffects.raxballFrame(balls[0], balls[0]?.shownTick ?? trainingTick, reducedMotion?.matches) : null;
     const flowerLight = ship && practice && flower && !blueprint && !daylight && !orbit && !xr?.mixed
-      ? flowerLights(flower, worldTime, !!reducedMotion?.matches) : null;
+      ? flowerLights(flower, worldTime, !!reducedMotion?.matches, flowerBeat) : null;
     const towerMat = roomKey === STAGE && stageScheme === 'tower-trampoline';
     const combatRoof = roomKey === STAGE && stageScheme === 'flying-heads';
     const paintedBowl=roomKey===STAGE && bowlPaint;
@@ -7066,13 +7067,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       castActor(boxes, x, y, z, yaw, pitch, scale, roll);
     };
     if (flower) {
+      const sparse = qualityLevel>0 || backend==='canvas2d' || Math.hypot(eye.x-.13,eye.z-5.73)>18*zoom;
+      drawFlowerGarden(draw,flower,worldTime,flowerLight,!!reducedMotion?.matches,sparse);
       const parts = casting ? [] : null;
       const mouth = drawFlower((mesh,x,y,z,yaw,pitch,scale,roll) => {
         draw(mesh,x,y,z,yaw,pitch,scale,roll,false);
         if (!parts) return;
         const points = shadowPoints(mesh);
         parts.push({points, start:0, end:points.length, x,y,z,yaw,pitch,scale,roll});
-      }, flower, worldTime, daylight || blueprint ? null : eye);
+      }, flower, worldTime, daylight || blueprint ? null : eye,
+        {frame:flowerPaint,shaders:backend!=='canvas2d',pulse:flowerLight?.pulse});
       drawFlowerFire(draw,flower,worldTime,mouth);
       if (parts?.length) playerCasters.push({distance:Math.hypot(eye.x,eye.z), parts});
     }
@@ -10108,8 +10112,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const x = at.x+at.w/2-W/2, y = H/2-at.y-u;
         const ink = stage === 'petals' ? 0x64ffdf : stage === 'face' ? 0xff8fce : 0xffde6d;
         const dodge = flower.charge?.seat === seat;
+        const warning = flower.charge?.radius ? 'swim aside!' : 'dodge!';
         const panel = model(({small,rect:raw}) => {
-          shadowed(small,dodge ? 'dodge!' : label,x,y,u,dodge ? 0xff8826 : ink);
+          shadowed(small,dodge ? warning : label,x,y,u,dodge ? 0xff8826 : ink);
           const rect = flip(raw);
           for (const i of groups) {
             const aimed = focusObject?.flowerPart === i;
@@ -13453,6 +13458,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     guestHopY: () => guestHopY,
     hudPixel: () => canvas.clientWidth / Math.max(1, layoutWidth),
     gunPose: id => displayedGuns.get(id)?.renderPose || displayedGuns.get(id)?.pose,
+    heartRate: seat => rigs.get(seat)?.bpm,
     aimOrigin() {
       return lastEye;
     },

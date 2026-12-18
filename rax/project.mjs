@@ -2,7 +2,7 @@
 // reusable scene buffer. Every face and letter participates in the depth test.
 import { projectRadio } from './radio-field.mjs';
 import { bend, sight, hidden, depthRange, lensWide, widest, ballOf, NEAR, FAR, SPLIT, SHARE } from './planet.mjs';
-import { skinOf, SKIN_FLOATS, isObjectSurface, GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
+import { skinOf, SKIN_FLOATS, isObjectSurface, isFlowerSurface, GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 // 📺 Screens: models whose pixels are a picture shown, not a thing lit. The
 // lens (lens-host.mjs) glazes them as the Prompt's paper is glazed.
 const SCREENS = new WeakSet();
@@ -30,7 +30,7 @@ const SIZED = 8e-4; // twice the area in the picture over which a shape counts a
 // the two it lies between, so a gradient and a texture run on unbroken.
 const ATTR = 5, POOL = 65536;
 function readCorners(A, vertices, i, skin, s, layer) {
-  const worn = layer >= 0 || layer === GLASS_SURFACE || layer === OCEAN_SURFACE;
+  const worn = layer >= 0 || layer === GLASS_SURFACE || layer === OCEAN_SURFACE || isFlowerSurface(layer);
   for (let j = 0; j < 3; j++) {
     const k = i + j * 6, o = j * ATTR;
     A[o] = vertices[k + 3]; A[o + 1] = vertices[k + 4]; A[o + 2] = vertices[k + 5];
@@ -671,7 +671,7 @@ export class Projector {
       // Every face carries inverse depth. A clipped corner's UV comes from
       // the interpolation pool, an intact corner's straight from the skin.
       const u = tri * 12, L = this.layer, w0 = 1 / Math.max(1e-4, z0), w1 = 1 / Math.max(1e-4, z1), w2 = 1 / Math.max(1e-4, z2);
-      const mapped = tex || L === GLASS_SURFACE || L === OCEAN_SURFACE;
+      const mapped = tex || L === GLASS_SURFACE || L === OCEAN_SURFACE || isFlowerSurface(L);
       uvs[u + 3] = uvs[u + 7] = uvs[u + 11] = mapped || isObjectSurface(L) ? L : -1;
       uvs[u + 2] = w0; uvs[u + 6] = w1; uvs[u + 10] = w2;
       if (mapped) {

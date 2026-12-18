@@ -8,7 +8,11 @@ const SKINS = new WeakMap();
 export const SKIN_FLOATS = 7;
 export const SMOOTH_SURFACE = -2; // Untextured, smoothly lit geometry has no facet bevel.
 export const GLOSS_SURFACE = -5, IRIDESCENT_SURFACE = -6;
-export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SURFACE || tag === IRIDESCENT_SURFACE;
+// Procedural pigments have UVs in the drawing's bind pose. Keep them
+// below the object finishes so they never consume a texture layer.
+export const PETAL_SURFACE=-7, STEM_SURFACE=-8, EYE_SURFACE=-9, FACE_SURFACE=-10;
+export const isFlowerSurface = tag => tag<=PETAL_SURFACE && tag>=FACE_SURFACE;
+export const isObjectSurface = tag => tag === SMOOTH_SURFACE || tag === GLOSS_SURFACE || tag === IRIDESCENT_SURFACE || isFlowerSurface(tag);
 export const finishTag = name => name === 'gloss' ? GLOSS_SURFACE : name === 'iridescent' ? IRIDESCENT_SURFACE : name === 'emissive' ? SMOOTH_SURFACE : -1;
 export const OCEAN_SURFACE = -4; // Deck slopes, white water and a travelling ripple field.
 export const GLASS_SURFACE = -3; // 🪞 The glass (glass.mjs): untextured, its u, v the metres across the pane, and the card's shader makes it a mirror.

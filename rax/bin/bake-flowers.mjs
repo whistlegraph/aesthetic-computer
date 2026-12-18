@@ -69,7 +69,11 @@ function pack({xyz,colors,strokes}, number, name, selection) {
       const thin=Math.min(radius(0),radius(1),radius(2))<.035;
       const fraction=number===15 || number===4 ? .07 : .16;
       const detailed=name.startsWith('eye') || name==='face' || name==='jaw';
-      const budget=Math.max(!detailed && thin ? 10 : 36,Math.min(152,Math.round(count*fraction)));
+      // Nose Growth has hundreds of short colour changes. A 36-face
+      // minimum on every stripe made it cost several whole flowers.
+      const stripe=number===15 && !detailed || number===13 && name==='stem';
+      const budget=stripe ? Math.max(thin ? 6 : 12,Math.min(72,Math.round(count*.038))) :
+        Math.max(!detailed && thin ? 10 : 36,Math.min(152,Math.round(count*fraction)));
       const [idx]=count>budget ?
         MeshoptSimplifier.simplify(new Uint32Array(src),xyz,3,3*budget,1,['Sparse']) : [src];
       assert.ok(idx.length,'empty stroke '+number+'/'+id);

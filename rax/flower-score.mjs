@@ -1,5 +1,5 @@
-// One clock for the band, the jaw, and the light around the bowl.
-// Count from the sprout so late joiners pick up the phrase in progress.
+// Keep the physical performance on room time. The band and house lights
+// can follow the listener's pulse without ever moving a target.
 import { flowerLines } from './flower-lines.mjs';
 
 // Give the stone time to turn the camera and the flower time to grow.
@@ -31,6 +31,14 @@ const cast = [null,
 });
 export const flowerScore = number=>cast[number];
 export const flowerPulse = beat=>(.5+.5*Math.cos(beat*Math.PI*2))**2;
+
+// The armed player rests near 72 BPM. Their existing rig already smooths
+// changes of exertion, firing and health. Spectators get the base tempo.
+export function flowerTempo(score,heart) {
+  const push=Number.isFinite(heart) && heart>0 ? Math.max(-12,Math.min(80,heart-72)) : 0;
+  return 60/score.beat+.425*push;
+}
+export const howlLength = score=>score.beat*1.85;
 
 // Lead the audible attack a fraction, and let the jaw close a little late.
 export function syllable(score,age) {

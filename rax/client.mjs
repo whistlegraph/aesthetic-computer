@@ -4553,7 +4553,7 @@ function connect(adopt = null) {
       if (event.type === 'soldierHit') sfx.creatureDink({...event, target:'soldier:'+event.soldier,material:'iron'});
       if (event.type === 'soldierStrike' && event.at) sfx.headBump(event.at);
       if (event.type === 'soldierStrike' && event.seat === seat) face.hurtAt = performance.now();
-      if (event.type === 'flowercharge' && event.seat === seat) sfx.flowerInhale();
+      if (event.type === 'flowercharge' && event.seat === seat) sfx.flowerInhale(event.windup);
       if (event.type === 'flowerspit') sfx.flowerSpit(event.at);
       if (event.type === 'flowerpop') sfx.flowerPop(event.at);
       if (event.type === 'bosshit' && event.hp > 0) sfx.creatureDink(event);
@@ -8427,7 +8427,8 @@ function step(now, xr) {
       soldierSteps.set(soldier.id,beat);
     }
   } else soldierSteps.clear();
-  const flowerParts = snapshot?.flower ? flowerTargets(snapshot.flower, tick/HZ) : [];
+  const flowerPaint = snapshot?.flower ? {} : null;
+  const flowerParts = flowerPaint ? flowerTargets(snapshot.flower, tick/HZ, flowerPaint) : [];
   updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol,flowerParts);
   const opponent = rival(snapshot?.duel,seat);
   if (opponent == null) facedDuel = null;
@@ -9413,6 +9414,7 @@ function step(now, xr) {
     sfx.motion();
     sfx.flutter(false);
   }
+  let flowerBeat;
   {
     const at = view.aimOrigin() || (seat < 0 ? freecam : displayed || player);
     if (ocean && listeningToWorld() && !document.hidden) sfx.breaker(ocean.wash);
@@ -9453,12 +9455,20 @@ function step(now, xr) {
     // drops its loan. Each player's local dodge warning stays independent.
     const bloom = listening && snapshot?.flower;
     const hearFlower = bloom && (flowerGun || seat<0 || bloom.clearedBy?.includes(seat));
-    const otherPane = hearFlower && secondPlayer && tvWindow().raxLocalSlots?.some(i =>
-      i<localSeat && tvWindow().raxHudSeats?.[i]?.flower===bloom.startedAt);
-    if (hearFlower || sfx.flowerMusic.run)
-      sfx.flowerMusic.sync(hearFlower && !otherPane ? bloom : null,worldTime,
-        () => flowerRig(flowerPose(bloom,worldTime),worldTime).mouth,
-        !!(wrist && wristVolume || nearTower && volume && towerChannel || voxLine || updateVoice));
+    if (hearFlower || sfx.flowerMusic.run) {
+      const panes = hearFlower && ff1Player ? tvWindow().raxHudSeats : null;
+      const lead = panes && secondPlayer ? tvWindow().raxLocalSlots?.find(i =>
+        i<localSeat && panes[i]?.flower===bloom.startedAt) : undefined;
+      // A silent pane follows the same lights. Carry the beat across a
+      // local handoff so taking the lead never restarts the phrase.
+      const prior = panes?.[localSeat];
+      const handoff = prior && prior.flower===bloom.startedAt ? prior.flowerBeat : undefined;
+      flowerBeat = sfx.flowerMusic.sync(hearFlower && lead==null ? bloom : null,worldTime,
+        () => flowerPaint?.rig?.mouth ?? flowerRig(flowerPose(bloom,worldTime),worldTime).mouth,
+        !!(wrist && wristVolume || nearTower && volume && towerChannel || voxLine || updateVoice),
+        seat>=0 ? view.heartRate(seat) : undefined,handoff);
+      if (lead!=null) flowerBeat=panes[lead].flowerBeat;
+    }
     phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);
     phonesEars = inPhones ? sfx.phonesEars() : null; // 🌊 (each ear and the bass: the air warbles by them, view.mjs)
     wristBlare = !inPhones && hasWrist() && player?.alive ? sfx.wristBlare() : null; // 🌊 (…and the watch, blaring)
@@ -9791,6 +9801,7 @@ function step(now, xr) {
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
     flower: (then || snapshot)?.flower,
+    flowerPaint, flowerBeat: then ? undefined : flowerBeat,
     duel: (then || snapshot)?.duel,
     heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,

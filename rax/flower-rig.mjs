@@ -2,7 +2,7 @@
 // Coordinates are in the bind pose. +X is screen left from the south stone.
 import { flowerModel } from './flower-cast.mjs';
 import { ff80 } from './ff80-mesh.mjs';
-import { flowerScore, flowerPulse, syllable } from './flower-score.mjs';
+import { flowerScore, flowerPulse, syllable, howlLength } from './flower-score.mjs';
 
 export const parts = ['left', 'top', 'right', 'face', 'stem'];
 export const WINDUP = .8;
@@ -88,6 +88,10 @@ export function flowerPose(f,time) {
   // Freeze these values with a detached brush stroke, just like its gaze.
   const elapsed=Math.max(0,time-f.startedAt);
   pose.talk=syllable(score,elapsed);
+  if (f.gaze && !f.charge && age<howlLength(score)) {
+    const t=age/howlLength(score), vibrato=Math.sin(2*Math.PI*(3+f.number%3)*t);
+    pose.howl=Math.min(1,t*18,(1-t)*7)*(.78+.2*vibrato);
+  }
   pose.beat=flowerPulse(elapsed/score.beat);
   pose.sore=0;
   pose.tilt=0;
@@ -171,19 +175,24 @@ function lookAt(head,eye,gaze,open) {
   return [move(whole),move(true)];
 }
 
-function seriesRig({number,gaze,heat,kick,blink,talk=0,beat=0,sore=0,tilt=0,bare=0},time) {
+function seriesRig({number,gaze,heat,kick,blink,talk=0,howl=0,beat=0,sore=0,tilt=0,bare=0},time) {
   const model=flowerModel(number), {neck,mouth}=model;
   const score=flowerScore(number), voice=score.hz/320;
   const sway=Math.sin(time*(1.22+.63*voice)+number), breath=Math.sin(time*2.6);
-  const stalk=bone(root,[.13,0,5.73],gaze?.yaw||0,.015*breath,.023*sway);
-  const bend=bone(stalk,[.13,2.8,4.8],0,.048*(heat-kick)+.037*sore-.019*beat,-.015*sway,gaze?.tuck);
+  // Leave the painted foot at the stone. Gather the upper stem on the
+  // inhale, lean into the throw, then rock back as the jaw flies open.
+  const reach=number/16, drive=heat*heat*(.28+.61*reach)-kick*(.16+.25*reach);
+  const stalk=bone(root,[.13,0,5.73],gaze?.yaw||0,.023*breath,(.039+.046*reach)*sway);
+  const bend=bone(stalk,[.13,2.8,4.8],0,.037*(heat-kick)+.037*sore-.019*beat,
+    .02*sway+.042*howl*breath,(gaze?.tuck||0)-drive+.12*breath);
+  talk=Math.max(talk,.76*howl);
   // Look up on a syllable. Pull back from the side that was hit, then
   // hunch forward once the face loses its last cover.
   const nod=.105*heat-.16*kick+.09*talk+.13*sore-.041*bare;
   const roll=.044*sway+.125*tilt+talk*.105*(number%2 ? 1 : -1)+.023*beat;
   const head=bone(bend,neck,0,(gaze?.pitch||0)+nod,roll);
-  const gape=Math.max(heat,kick,talk,sore);
-  const open=.06+.94*(1-blink)*(1-.42*heat+.25*kick+.2*talk-.12*bare);
+  const gape=Math.max(heat,kick,talk,sore,howl);
+  const open=.06+.94*(1-blink)*(1-.24*heat+.25*kick+.2*talk+.09*howl-.12*bare);
   const jaw=bone(head,mouth,0,-.14*gape,.045*kick);
   const [x,y,z]=head.at(mouth);
   function part(i,flash=false) {

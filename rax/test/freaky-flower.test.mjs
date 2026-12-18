@@ -15,7 +15,7 @@ const { SERVE } = await import('../bowl-soccer.mjs');
 const { flagstones } = await import('../flagstones.mjs');
 const { bowlHeight, BOWL_COURT } = await import('../skate-bowl.mjs');
 const {
-  FLOWER_COUNT, FLOWER_HP, RESET_SECONDS, IDLE_SECONDS, flowerStats, flowerTitle, fireDirections, drawFlower, fireballAt, flowerFoot, flowerFrame, isFlowerGun, trackFlower,
+  FLOWER_COUNT, FLOWER_HP, FIRE_RADIUS, RESET_SECONDS, IDLE_SECONDS, flowerStats, flowerTitle, fireDirections, drawFlower, fireballAt, flowerFoot, flowerFrame, isFlowerGun, trackFlower,
   flowerStage, flowerTargets, plantFlower, resetAt, strikeFlower,
 } = await import('../freaky-flower.mjs');
 const { flowerRig, flowerPose, flowerRelief } = await import('../flower-rig.mjs');
@@ -420,6 +420,7 @@ test('a fireball leaves the animated mouth, flies straight to the warned spot an
   const {ball}=m.flower;
   assert.ok(Math.abs(ball.at-aim.at-aim.windup)<1/HZ);
   assert.equal(m.flower.gaze.x,2);
+  assert.ok(m.flower.gaze.yaw>.08,'head follows the player during the warning');
   assert.equal(warned.charge.x,0);
   assert.ok(!warned.ball);
   const mouth=flowerRig(flowerPose(m.flower,ball.at),ball.at).mouth;
@@ -430,6 +431,67 @@ test('a fireball leaves the animated mouth, flies straight to the warned spot an
   until(m,()=>!m.flower.ball);
   assert.equal(m.seats[0].player.health,100);
   assert.ok(m.events.some(e=>e.type==='flowerpop'));
+});
+
+test('an out-of-range borrower cannot silence a flower in reach of another player',()=>{
+  let f=plantFlower(0,12);
+  const near={...atStone,seat:1}, far={...atStone,seat:0,z:-32};
+  for(let i=0;i<1.5*HZ;i++) f=trackFlower(f,[far,near],i/HZ,1/HZ);
+  assert.equal(f.gaze.seat,1);
+  assert.equal(f.charge.seat,1);
+  f=trackFlower(f,[far],1.51,1/HZ);
+  assert.equal(f.gaze.seat,0);
+  assert.ok(!f.charge);
+});
+
+test('a high miss can finish flying without delaying the next warning or hurting twice',()=>{
+  const m=room(), now=m.tick/HZ;
+  const miss={x:0,y:7,z:3,speed:15,seat:0,dir:{x:0,y:.3,z:-.954},at:now,crossing:now+.62};
+  m.flower={...plantFlower(0,16),spit:now,volley:1,last:0,ball:miss};
+  until(m,()=>m.flower.charge);
+  const c=m.flower.charge;
+  assert.ok(c.at>=miss.crossing && c.at<miss.crossing+.04);
+  assert.ok(c.windup<flowerStats(m.flower).windup);
+  until(m,()=>m.flower.ball?.at>now);
+  assert.equal(m.flower.older.length,1);
+  assert.equal(m.flower.older[0].at,miss.at);
+  const snapshot=m.snapshot().flower;
+  assert.equal(m.events.filter(e=>e.type==='flowerspit').length,1);
+  until(m,()=>!m.flower.older);
+  assert.equal(snapshot.older[0].at,miss.at);
+  assert.equal(m.seats[0].player.health,100-flowerStats(m.flower).damage);
+});
+
+test('breaking the face extinguishes any seeds already in flight',()=>{
+  const m=room();
+  until(m,()=>m.flower.ball);
+  for(let i=0;i<=3;i++) while(m.flower.hp[i]) m.flower=strikeFlower(m.flower,i,m.tick/HZ);
+  assert.equal(flowerStage(m.flower),'stem');
+  assert.ok(!m.flower.charge && !m.flower.ball && !m.flower.older);
+  for(let i=0;i<2*HZ;i++) m.step();
+  assert.equal(m.seats[0].player.health,100);
+});
+
+test('swimmers can dodge the smaller seed with one held stroke, but idling still costs a hit',()=>{
+  for (const dodge of [false,true]) {
+    const m=room();
+    m.now=()=>Date.UTC(2026,11,13,0,0,17)+1000*m.tick/HZ;
+    m.flower=plantFlower(m.tick/HZ,16);
+    until(m,()=>m.flower.charge);
+    const {charge}=m.flower, stats=flowerStats(m.flower);
+    assert.ok(m.seats[0].player.swimming);
+    assert.ok(charge.windup>stats.windup);
+    assert.ok(charge.radius>0 && charge.radius<FIRE_RADIUS);
+    assert.equal(m.events.find(e=>e.type==='flowercharge').windup,charge.windup);
+    for(let i=1;i<=.75*HZ;i++) {
+      m.input(0,[{seq:i,yaw:0,pitch:0,fwd:0,right:dodge && i>12 && i<=42 ? 1 : 0}]);
+      m.step();
+    }
+    until(m,()=>m.flower.ball);
+    assert.equal(m.flower.ball.radius,charge.radius);
+    until(m,()=>m.tick/HZ>charge.at+charge.windup+1);
+    assert.equal(m.seats[0].player.health,dodge ? 100 : 100-stats.damage);
+  }
 });
 
 test('holding fire in place loses the last fight, then the stone retries that flower', () => {

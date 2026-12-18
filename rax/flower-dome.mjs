@@ -5,13 +5,13 @@ const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=x=>clamp(x)**2*(3-2*clamp(x));
 const tau=2*Math.PI;
 
-export function flowerLights(f,time,still=false) {
+export function flowerLights(f,time,still=false,bandBeat) {
   const score=flowerScore(f?.number);
   if (!score) return null;
   const age=time-f.startedAt, down=f.hp[4] ? -1 : time-f.hit[4];
   const open=smooth(age/.74)*(down<0 ? 1 : 1-smooth((down-1.4)/1.86));
   if (!open) return null;
-  const beat=still ? 0 : age/score.beat;
+  const beat=still ? 0 : bandBeat ?? age/score.beat;
   const pulse=still ? .4 : flowerPulse(beat);
   const charge=f.charge ? smooth((time-f.charge.at)/(f.charge.windup??.8)) : 0;
   const heat=still ? 0 : Math.max(charge,1-smooth((time-(f.spit??-Infinity))/.45));

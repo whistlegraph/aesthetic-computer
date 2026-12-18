@@ -1,6 +1,6 @@
 // The flowers share one dance. Each changes the key, tune, throat and tempo.
 // Schedule against the same room clock as the pose, including on a late join.
-import { HELLO, flowerScore } from './flower-score.mjs';
+import { HELLO, flowerScore, flowerTempo, howlLength } from './flower-score.mjs';
 import { flowerLines } from './flower-lines.mjs';
 
 const ahead = .14;
@@ -12,8 +12,8 @@ const tau = 2*Math.PI;
 // on the inhale, reverse it on a break. The two-headed ones sing in harmony.
 export function flowerCry(audio, number, cue) {
   const {hz,answer} = flowerScore(number);
-  const rising = cue==='windup', falling = cue==='fall';
-  const rate=24000, duration=rising ? 1 : falling ? .56 : .24;
+  const rising = cue==='windup', falling = cue==='fall', howl=cue==='howl';
+  const rate=24000, duration=rising ? 1 : falling ? .56 : howl ? .85 : .24;
   const buffer=audio.createBuffer(1,Math.round(duration*rate),rate);
   const out=buffer.getChannelData(0);
   const count=out.length;
@@ -24,11 +24,15 @@ export function flowerCry(audio, number, cue) {
     for(let i=offset;i<count;i++) {
       const t=(i-offset)/(count-offset), secs=i/rate;
       const wobble=Math.sin(tau*secs*(number===4 ? 16 : 5+number%4));
-      const note=rising ? .64+.88*t*t : falling ? 1.28-.91*t : 1.62-.95*t;
+      // Catch the top of the inhale, bend down a fifth, then stutter
+      // the open vowel. Each throat has its own little break in pitch.
+      const rattle=howl ? Math.sin(tau*(3+number%3)*t) : 0;
+      const note=rising ? .64+.88*t*t : falling ? 1.28-.91*t :
+        howl ? 1.51-.55*t+.074*rattle-.15*t*t : 1.62-.95*t;
       phase+=base*note*(1+(number===4 ? .16 : .042)*wobble)/rate;
       const impulse=phase>=1 ? 1 : 0;
       phase-=impulse;
-      const open=rising ? t : 1-t;
+      const open=rising ? t : howl ? .79+.19*rattle : 1-t;
       let v=0;
       for (const p of poles) {
         if (i===offset || i%32===0) {
@@ -40,7 +44,7 @@ export function flowerCry(audio, number, cue) {
         p.a=y;
         v+=y*p.gain;
       }
-      const env=Math.min(1,t*18,(1-t)*14)*(rising ? .3+.7*t : 1-.78*t);
+      const env=Math.min(1,t*18,(1-t)*14)*(rising ? .3+.7*t : howl ? (.83+.17*rattle)*(1-.49*t) : 1-.78*t);
       out[i]+=volume*env*Math.tanh(v*.16);
     }
   }
@@ -87,14 +91,15 @@ export class FlowerMusic {
     run.entrance?.stop(now+.045);
   }
 
-  start(f,score,age) {
+  start(f,score,age,bpm=flowerTempo(score),handoff) {
     this.clear();
     const {audio,output}=this.sfx;
     const mix=audio.createGain(), band=audio.createGain();
     band.connect(mix).connect(output);
+    const beats=handoff??age/score.beat;
     this.run={audio,mix,band,score,number:f.number,start:f.startedAt,
-      next:Math.max(0,Math.floor(age*2/score.beat)), broken:0,
-      sung:age>HELLO+.19};
+      age,bpm,beats,next:Math.max(0,Math.floor(beats*2)),broken:0,
+      sung:age>HELLO+.19 || handoff!=null && age>=HELLO-ahead};
     return this.run;
   }
 
@@ -121,21 +126,26 @@ export class FlowerMusic {
   }
 
   step(i,at,broken) {
-    const {band:bus,score:{root,beat,call}}=this.run;
-    const s=this.sfx, n=i%16, bar=(i>>3)%4, pan=bar%2 ? -.29 : .29;
-    // Two bars of kick, handclap and a round bass. Pick up the last eighth.
+    const {band:bus,bpm,number,score:{root,call}}=this.run;
+    const beat=60/bpm, s=this.sfx, n=i%16, bar=(i>>3)%4, pan=bar%2 ? -.29 : .29;
+    // Four on the floor. The second thump of the pulse becomes the bass
+    // on the upstroke. Add closed hats, then a sixteenth pickup and clap.
     const bass=bar===3 ? -2 : bar===2 ? 3 : 0;
-    if (!(n%4) || n===11 || n===15) {
-      s.voice(148,.26,{bus,at,type:'sine',slide:.31,sweep:.085,volume:.079,attack:.003,hold:.039});
-      const up=n===11 || n===15;
-      s.voice(pitch(root+bass+(up ? 7 : 0)),beat*(up ? .48 : 1.1),
-        {bus,at:at+.013,volume:.062,attack:.012,hold:beat*(up ? .1 : .31)});
+    if (!(n%2)) {
+      s.voice(169,.32,{bus,at,type:'sine',slide:.29,sweep:.068,volume:.092,attack:.002,hold:.074});
+      if (n%4===2) {
+        s.noise(.15,{bus,at,from:5400,to:870,volume:.039});
+        s.voice(213,.115,{bus,at,slide:.58,type:'sine',volume:.031});
+        if (number>=13) s.noise(.107,{bus,at:at+.027,from:3600,to:930,volume:.025});
+      }
+      if (number>=5) s.noise(.045,{bus,at,from:11000,to:7200,volume:.014});
+    } else {
+      const hz=pitch(root+bass+(n===15 || n===11 ? 7 : 0));
+      s.voice(hz,beat*.48,{bus,at,volume:.067,attack:.009,hold:beat*.18});
+      if (i>3) s.noise(n%4===1 ? .072 : .128,{bus,at,from:9600,to:4200,volume:.022});
+      if (number>=9 && (n===15 || (broken&7)===7 && n%4===3))
+        s.voice(hz*2,beat*.21,{bus,at:at+.23*beat,slide:.5,sweep:.065,volume:.041,attack:.005,hold:.025});
     }
-    if (n%4===2) {
-      s.noise(.19,{bus,at,from:4700,to:670,volume:.043});
-      s.voice(232,.14,{bus,at,slide:.6,type:'sine',volume:.037});
-    }
-    if (n%2 && i>3) s.noise(n%4===1 ? .071 : .12,{bus,at,from:9400,to:4100,volume:.019});
     // Space for the greeting. Trade the flower's four notes between the
     // two sides of the bowl, adding a high answer as the face opens up.
     if (i<5) return;
@@ -150,12 +160,19 @@ export class FlowerMusic {
     }
   }
 
-  sync(f,time,mouth,duck=false) {
+  sync(f,time,mouth,duck=false,heart,handoff) {
     const score=flowerScore(f?.number);
     if (!score || !this.sfx.ready || !Number.isFinite(time)) return this.clear();
-    const age=time-f.startedAt;
+    const age=time-f.startedAt, bpm=flowerTempo(score,heart);
     const run=this.run?.start===f.startedAt && this.run.number===f.number
-      ? this.run : this.start(f,score,age);
+      ? this.run : this.start(f,score,age,bpm,handoff);
+    // Integrate tempo. Multiplying elapsed time by the latest rate would
+    // jump bars on a sprint and repeat them when the player stops.
+    if (age>run.age) {
+      run.beats+=(age-run.age)*(run.bpm+bpm)/120;
+      run.age=age;
+      run.bpm=bpm;
+    }
     const {audio,band}=run;
     if (!run.sung) {
       this.prepare();
@@ -175,6 +192,19 @@ export class FlowerMusic {
       run.inhale.stop(audio.currentTime+.02);
       run.inhale=null;
     }
+    // Keep singing through the flight. Cut the tail before the next
+    // warning, on the loss of focus, or when the face breaks.
+    const vocal=f.gaze && f.hp[3] && !charge;
+    if (!vocal && run.answer) {
+      run.answer.stop(audio.currentTime+.025);
+      run.answer=null;
+    }
+    if (vocal && f.spit!=null && f.spit!==run.spit && time>=f.spit-ahead) {
+      run.spit=f.spit;
+      const duration=howlLength(score);
+      if (time-f.spit<duration-.1)
+        run.answer=this.cry('howl',.13,time,f.spit,duration,mouth);
+    }
     for (let i=0;i<5;i++) {
       if (f.hp[i] || (run.broken & (1<<i)) || time<f.hit[i]-ahead) continue;
       run.broken|=1<<i;
@@ -193,13 +223,21 @@ export class FlowerMusic {
       run.level=level;
       band.gain.setTargetAtTime(level,audio.currentTime,.042);
     }
-    if (!f.hp[4]) return;
-    const step=score.beat/2;
-    run.next=Math.max(run.next,Math.floor(age/step));
+    if (!f.hp[4]) return run.beats;
+    const step=30/run.bpm;
+    run.next=Math.max(run.next,Math.floor(run.beats*2));
     for (;;run.next++) {
-      const at=(run.next+(run.next%2)*.084)*step-age;
+      const at=(run.next+(run.next%2)*.062-run.beats*2)*step;
       if (at>ahead) break;
-      if (at>=-.052) this.step(run.next,Math.max(0,at),run.broken);
+      if (at<-.052) continue;
+      this.step(run.next,Math.max(0,at),run.broken);
+      // Answer on an offbeat if there's room between screams, including
+      // while the target is beyond firing range.
+      if (vocal && age>1.55 && run.next%4===3 && time+at-(f.spit??-Infinity)>howlLength(score)) {
+        const note=score.call[(run.next>>2)%4];
+        run.answer=this.cry('yelp',.093,time,time+at,step*1.25*2**(-note/12),mouth);
+      }
     }
+    return run.beats;
   }
 }

@@ -4,11 +4,11 @@ import { model } from './paint.mjs';
 import { WINDUP } from './flower-rig.mjs';
 import { fireDirections, fireballAt, flowerVolley, FIRE_RADIUS } from './freaky-flower.mjs';
 
-function seed(draw, from, dir, time, heat, flying) {
+function seed(draw, from, dir, time, heat, flying, size=FIRE_RADIUS) {
   const {x,y,z} = from;
   const side = Math.hypot(dir.x,dir.z);
   const a = side ? -dir.z/side : 1, b = side ? dir.x/side : 0;
-  const radius = FIRE_RADIUS*(.28+.72*heat);
+  const radius = size*(.28+.72*heat);
   const at = (i,r,d) => {
     const angle = time*5+i*Math.PI/5;
     const u = r*Math.cos(angle), v = r*Math.sin(angle);
@@ -39,14 +39,18 @@ export function drawFlowerFire(draw,f,time,mouth) {
   if (mouth && c) {
     const heat=Math.min(1,Math.max(0,(time-c.at)/(c.windup ?? WINDUP)));
     const shot=flowerVolley(f,c,mouth,time);
-    seed(draw,mouth,shot.dir,time,heat,false);
+    seed(draw,mouth,shot.dir,time,heat,false,c.radius);
     // Show the side of the coming spread as two smaller sparks at the lips.
     for (const dir of shot.flanks || []) {
       const dx=dir.x-shot.dir.x, dz=dir.z-shot.dir.z;
       const distance=(.3+.35*heat)/(Math.hypot(dx,dz)||1);
       const lip={x:mouth.x+dx*distance,y:mouth.y,z:mouth.z+dz*distance};
-      seed(draw,lip,dir,time,.42*heat,false);
+      seed(draw,lip,dir,time,.42*heat,false,c.radius);
     }
   }
-  if (f.ball) for (const dir of fireDirections(f.ball)) seed(draw,fireballAt(f.ball,time,dir),dir,time,1,true);
+  function flight(ball) {
+    for (const dir of fireDirections(ball)) seed(draw,fireballAt(ball,time,dir),dir,time,1,true,ball.radius);
+  }
+  if (f.ball) flight(f.ball);
+  f.older?.forEach(flight);
 }

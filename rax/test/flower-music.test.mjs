@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { flowerCry, FlowerMusic } from '../flower-music.mjs';
-import { flowerScore, HELLO, syllable } from '../flower-score.mjs';
+import { flowerScore, HELLO, syllable, flowerTempo, howlLength } from '../flower-score.mjs';
 import { flowerPose } from '../flower-rig.mjs';
 import { drawFlower, FLOWER_COUNT, plantFlower } from '../freaky-flower.mjs';
 import { flowerDome, flowerLights } from '../flower-dome.mjs';
@@ -48,7 +48,7 @@ test('each live FF sings its own line and moves its jaw without audio',()=>{
     assert.ok(flowerPose(f,10+t).talk>.37);
     assert.equal(syllable(score,0),0);
     assert.equal(flowerPose(f,12).talk,0);
-    for (const kind of ['windup','yelp','fall']) {
+    for (const kind of ['windup','yelp','howl','fall']) {
       const data=flowerCry(audio,n,kind).getChannelData(0);
       const rms=Math.sqrt(data.reduce((s,v)=>s+v*v,0)/data.length);
       assert.ok(rms>.13 && rms<.42,n+' '+kind+' '+rms);
@@ -120,6 +120,74 @@ test('late join, slow download, mute and resume do not replay earlier bars or sp
   assert.equal(samples.length,0);
   music.sync(null,102);
   assert.equal(music.run,null);
+});
+
+test('techno follows the rig pulse without jumping beats or moving targets',()=>{
+  const {music,notes}=orchestra(), f=plantFlower(0,1), score=flowerScore(1);
+  assert.equal(flowerTempo(score,NaN),flowerTempo(score,0));
+  assert.ok(flowerTempo(score,145)>flowerTempo(score,70));
+  assert.ok(flowerTempo(flowerScore(16),220)<=176);
+  const seconds=score.beat*4;
+  const pose=flowerPose(f,seconds+.25);
+  const sync=(t,bpm)=>music.sync(f,t,mouth,false,bpm);
+  for(let i=0;i<120;i++) sync(i*seconds/120,72);
+  const base=sync(seconds,72);
+  assert.ok(Math.abs(base-4)<1e-8);
+  assert.equal(notes.filter(n=>n.type==='sine' && n.hz===169).length,5); // four beats and the next downbeat
+  const count=notes.length;
+  assert.equal(sync(seconds,148),base);
+  assert.equal(sync(seconds-.05,70),base);
+  assert.equal(notes.length,count);
+  const faster=sync(seconds+.25,148);
+  assert.ok(faster>base+.25/score.beat && faster<base+.25*flowerTempo(score,148)/60);
+  assert.equal(flowerLights(f,seconds+.25,false,faster).beat,faster);
+  assert.equal(flowerLights(f,seconds+.25,true,faster).beat,0);
+  assert.deepEqual(pose,flowerPose(f,seconds+.25));
+});
+
+test('a second pane picks up the beat without repeating the greeting',()=>{
+  const {music,samples}=orchestra(), f=plantFlower(0,5);
+  const previous=1.21;
+  assert.equal(music.sync(f,HELLO,mouth,false,75,previous),previous);
+  assert.ok(music.sync(f,HELLO+.03,mouth,false,78,previous)>previous);
+  assert.equal(samples.length,0);
+});
+
+test('a throw opens the jaw and sustains one cry until the next warning or break',()=>{
+  const {music,samples}=orchestra(), f={...plantFlower(0,13),gaze:{seat:0},spit:3};
+  const howl=howlLength(flowerScore(f.number));
+  const tick=t=>music.sync(f,t,mouth);
+  tick(3.01);
+  tick(3.08);
+  assert.equal(samples.length,1);
+  assert.equal(samples[0].src.buffer.duration,.85);
+  assert.ok(Math.abs(samples[0].src.playbackRate.value*howl-.85)<1e-6);
+  assert.ok(flowerPose(f,3.15).howl>.5);
+  f.charge={at:3.3,windup:.5};
+  tick(3.31);
+  assert.ok(samples[0].src.stopped);
+  assert.equal(samples[1].src.buffer.duration,1);
+  delete f.charge;
+  f.spit=3.8;
+  tick(3.8);
+  assert.equal(samples[2].src.buffer.duration,.85);
+  f.hp[3]=0; f.hit[3]=4;
+  tick(4.02);
+  assert.ok(samples[2].src.stopped);
+  assert.equal(samples[3].src.buffer.duration,.56);
+  for(let t=4.1;t<10;t+=.02) tick(t);
+  assert.equal(samples.length,4);
+});
+
+test('a focused flower keeps calling between long-range shots and stops when abandoned',()=>{
+  const {music,samples}=orchestra(), f={...plantFlower(0,8),gaze:{seat:0}};
+  for(let t=2;t<6;t+=.02) music.sync(f,t,mouth,false,115);
+  assert.ok(samples.length>=3 && samples.length<=6);
+  assert.ok(samples.every(s=>s.src.buffer.duration===.24));
+  const count=samples.length;
+  delete f.gaze;
+  for(let t=6;t<8;t+=.02) music.sync(f,t,mouth);
+  assert.equal(samples.length,count);
 });
 
 test('the flower sky fades cleanly and leaves the regular dome and Rax Ball alone',()=>{
