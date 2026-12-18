@@ -19,6 +19,9 @@ try {
     };
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (text) {
+      // Keep the primary-only control isolated after RTC closes. The
+      // independent socket has its own run in movement-backup-browser.mjs.
+      if (typeof text === 'string' && text.startsWith('{"type":"movement-backup"')) return;
       if (typeof text !== 'string' || !text.includes('"type":"input"')) return send.call(this, text);
       setTimeout(() => { if (this.readyState === 1) send.call(this, text); }, delayMs);
     };
@@ -33,11 +36,12 @@ try {
   await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.raxMovement?.().open && window.raxDebug?.().player, null, {timeout:20000});
   const room = [...app.rooms.values()][0], [socket, seat] = [...room.clients][0];
-  const protocol = await page.evaluate(async () => {
+  // The open event can precede the first nominated pair in getStats().
+  const protocol = await (await page.waitForFunction(async () => {
     const stats = await testPeer.getStats();
     const pair = [...stats.values()].find(s => s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated);
     return stats.get(pair?.localCandidateId)?.protocol;
-  });
+  }, null, {timeout:5000})).jsonValue();
   assert.equal(protocol, 'udp');
   let orderedSeq = room.match.seats[seat].queue.at(-1)?.seq ?? room.match.seats[seat].ack;
   socket.on('message', raw => {
@@ -87,6 +91,9 @@ try {
   const afterClose = await page.evaluate(() => raxMovement().received);
   const ordered = await walk();
   assert.equal(ordered.received, afterClose);
+  assert.equal(ordered.backup, false);
+  assert.equal(ordered.backupSent, 0);
+  assert.equal(ordered.backupReceived, 0);
   if (delayMs >= 60) assert.ok(dual.pendingMedian < ordered.pendingMedian, JSON.stringify({dual,ordered}));
   await page.evaluate(() => { window.dropMovement = false; });
   await page.waitForFunction(() => raxMovement().open && raxMovement().rtcOpens >= 2, null, {timeout:20000});
