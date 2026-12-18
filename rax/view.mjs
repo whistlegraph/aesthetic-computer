@@ -4574,7 +4574,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const seats = splitSeats(), side = localSeat;
     const inFlower = flower && (seat<0 || isFlowerGun(holding?.id) || flower.clearedBy?.includes(seat));
     if (seats && tvWindow().raxLocalSlots.includes(side)) seats[side] = {
-      room: roomKey, flower: inFlower ? flower.startedAt : null, position: worldPosition,
+      room: roomKey, flower: inFlower ? flower.startedAt : null, flowerBeat, position: worldPosition,
       pixelScale, visible: !bare && !radial && !deckIn, link: topConnection, physics: physicsDebug,
     };
     if (ff1Player && tvWindow().raxLocalSlots?.length === 1 && tvWindow().raxLocalSlots[0] === side)

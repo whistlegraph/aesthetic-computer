@@ -91,14 +91,15 @@ export class FlowerMusic {
     run.entrance?.stop(now+.045);
   }
 
-  start(f,score,age,bpm) {
+  start(f,score,age,bpm=flowerTempo(score),handoff) {
     this.clear();
     const {audio,output}=this.sfx;
     const mix=audio.createGain(), band=audio.createGain();
     band.connect(mix).connect(output);
+    const beats=handoff??age/score.beat;
     this.run={audio,mix,band,score,number:f.number,start:f.startedAt,
-      age, bpm, beats:age/score.beat, next:Math.max(0,Math.floor(age*2/score.beat)), broken:0,
-      sung:age>HELLO+.19};
+      age,bpm,beats,next:Math.max(0,Math.floor(beats*2)),broken:0,
+      sung:age>HELLO+.19 || handoff!=null && age>=HELLO-ahead};
     return this.run;
   }
 
@@ -159,12 +160,12 @@ export class FlowerMusic {
     }
   }
 
-  sync(f,time,mouth,duck=false,heart) {
+  sync(f,time,mouth,duck=false,heart,handoff) {
     const score=flowerScore(f?.number);
     if (!score || !this.sfx.ready || !Number.isFinite(time)) return this.clear();
     const age=time-f.startedAt, bpm=flowerTempo(score,heart);
     const run=this.run?.start===f.startedAt && this.run.number===f.number
-      ? this.run : this.start(f,score,age,bpm);
+      ? this.run : this.start(f,score,age,bpm,handoff);
     // Integrate tempo. Multiplying elapsed time by the latest rate would
     // jump bars on a sprint and repeat them when the player stops.
     if (age>run.age) {

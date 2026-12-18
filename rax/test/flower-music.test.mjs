@@ -145,6 +145,14 @@ test('techno follows the rig pulse without jumping beats or moving targets',()=>
   assert.deepEqual(pose,flowerPose(f,seconds+.25));
 });
 
+test('a second pane picks up the beat without repeating the greeting',()=>{
+  const {music,samples}=orchestra(), f=plantFlower(0,5);
+  const previous=1.21;
+  assert.equal(music.sync(f,HELLO,mouth,false,75,previous),previous);
+  assert.ok(music.sync(f,HELLO+.03,mouth,false,78,previous)>previous);
+  assert.equal(samples.length,0);
+});
+
 test('a throw opens the jaw and sustains one cry until the next warning or break',()=>{
   const {music,samples}=orchestra(), f={...plantFlower(0,13),gaze:{seat:0},spit:3};
   const howl=howlLength(flowerScore(f.number));
