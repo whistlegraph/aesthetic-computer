@@ -251,9 +251,17 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   assert.equal(n.bowlBall.panels.lastTouch,null);
 });
 
-test('a restart keeps the same quest drop in the opening and after pickup',async t=>{
+for (const swimming of [false,true])
+test(`a restart keeps the same quest drop in the opening and after pickup ${swimming ? 'in water' : 'on land'}`,async t=>{
   const {room,enter,restart,step}=await stage(t);
-  await enter('alpha');
+  // Keep the tide the same across both restarts. A swimmer's y is at the
+  // surface, while a standing player's y is an eye height above the drop.
+  const now=()=>Date.UTC(2026,11,13)+(swimming ? 20000 : 0);
+  async function joinBowl() {
+    await enter('alpha');
+    room().match.now=now;
+  }
+  await joinBowl();
   const m=room().match, top=STONES.at(-1);
   m.tick=6*HZ;
   m.obby=new Obby(0);
@@ -266,20 +274,22 @@ test('a restart keeps the same quest drop in the opening and after pickup',async
   const popAt=m.tick;
   for (let i=0;i<40;i++) m.step();
   await restart();
-  await enter('alpha');
+  await joinBowl();
   await step();
   const n=room().match;
   assert.equal(n.items.get(id).popAt,popAt);
   while(n.tick<=popAt+WING_POP_TICKS) n.step();
   const bag=n.items.get(id);
   assert.equal(bag.wearer,-1);
-  Object.assign(n.seats[0].player,{x:bag.x,y:bag.y+CFG.eyeHeight,z:bag.z});
+  const player=n.seats[0].player;
+  assert.equal(!!player.swimming,swimming);
+  Object.assign(player,{x:bag.x,y:bag.y+(swimming ? .5 : CFG.eyeHeight),z:bag.z});
   assert.equal(n.takeWings(0),true);
   assert.equal(n.worn(0,'wings').id,id);
   assert.ok(!n.obby);
   assert.equal(playingScheme(n),false,'wearing the prize keeps the refresh window open');
   await restart();
-  await enter('alpha');
+  await joinBowl();
   await step();
   const next=room().match;
   assert.equal(next.loot.length,1);
