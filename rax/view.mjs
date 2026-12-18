@@ -31,7 +31,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { bowlLights } from './bowl-light.mjs';
 import * as initialEffects from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
-import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, obbyResetSeconds, stoneBox } from './obby.mjs';
+import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, WING_POP_TICKS, obbyResetSeconds, stoneBox } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
@@ -91,7 +91,7 @@ import { skyDome } from './sky-dome.mjs';
 import { flowerLights, flowerDome } from './flower-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
-import { WINGS, wingModel, packModel, iridBin, IRID_BINS, flutterLevel } from './wings.mjs';
+import { WINGS, WING_CODE, wingModel, packModel, iridBin, IRID_BINS, flutterLevel } from './wings.mjs';
 import { PHONES, headWarp, phonesModel } from './phones.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
 // solids that share volume are named once in the console, and the ones that
@@ -4817,7 +4817,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
     // Walking off usually leaves the player's eyes facing away from
     // both hands. Frame the catch without changing their aim or zoom.
-    const onRim = g => gripPose(g,obby?.springs?.[g.n] ? stoneBox(STONES[g.n-1],obby,obbyTick) : STONES[g.n-1]);
+    const onRim = g => gripPose(g,obby ? stoneBox(STONES[g.n-1],obby,obbyTick) : STONES[g.n-1]);
     const gripShot = me?.alive && me.obbyGrip && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
       ? onRim(me.obbyGrip) : null;
     if (gripShot) third=true;
@@ -6416,6 +6416,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const y = it.y + .18 + (reducedMotion?.matches ? 0 : .045 * Math.sin(worldTime * 3 + it.x));
       draw(foldedWrist, it.x, y, it.z, Math.atan2(eye.x-it.x, eye.z-it.z) + Math.PI);
       codeTags.push({id:it.id, x:it.x, y:y+.36, z:it.z, label:[['$'+WRIST_CODE,0x83ffcd,0x55c8a1]], compact:true, above:14, reach:8});
+    }
+    for (const it of items || []) if (it.loot==='obby' && it.wearer<0 && !it.away) {
+      const lost=WINGS.hp-(it.hp ?? WINGS.hp);
+      if (it.popAt!=null) {
+        const t=clamp((obbyTick-it.popAt)/WING_POP_TICKS,0,1);
+        const still=reducedMotion?.matches;
+        const open=still ? 1 : Math.min(1,t*4);
+        const beat=still ? 0 : Math.sin(5*Math.PI*t);
+        drawWings(it.x,it.y+.14,it.z,it.popYaw*Math.PI/180,(1-open)*Math.PI/2,
+          1.28-open*(.98+.29*beat),.21*open,lost,still ? 0 : 1);
+      } else {
+        drawWings(it.x,it.y+.14,it.z,.6,Math.PI/2,.3,0,lost);
+        codeTags.push({id:it.id,x:it.x,y:it.y-.05,z:it.z,code:WING_CODE,compact:true,weapon:true});
+      }
     }
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
     projector.kept = !!scanner; // 🔭 (the room's things keep their own colours in a drone's scan: lens-host.mjs)
@@ -10594,6 +10608,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       objective={name:'WAVE',progress:waveGoal.sub?.replace(/^wave /,'') || (waveGoal.tag==='clock'?'1':waveGoal.count+' HP'),action:waveGoal.tag==='clock'?'Get ready':waveGoal.sub?waveGoal.count:waveGoal.text,
         count:waveGoal.tag==='clock'?Number(waveGoal.count):0};
     }
+    // On a phone the scorecard can cover both upper wings. Let the
+    // winner see the pair open, then show the completed drawing.
+    if (objective?.name==='OBBY' && obby.winner===seat &&
+        items?.some(it=>it.loot==='obby' && it.popAt!=null)) objective=null;
     const nextScheme = objective && (objective.name + ':' + (
       objective.name==='RAXETTE' ? 'duel' : objective.name==='FF' ? objective.progress : objective.name==='RAX BALL' ? soccer.startedAt :
       objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));

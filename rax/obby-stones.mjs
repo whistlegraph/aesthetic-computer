@@ -1,7 +1,7 @@
 import { HZ } from './world.mjs';
 import { butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 import { model, tint } from './paint.mjs';
-import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise } from './obby.mjs';
+import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise } from './obby.mjs';
 import { band, stonePlug } from './stone-plug.mjs';
 
 const gold = 0xffcb55, light = 0xffef9e, shadow = 0x392937;
@@ -292,7 +292,8 @@ export function obbyStones(texture) {
       face.slab ??= slab(stone,i,face.project);
       if (t<1) {
         const a=angle+.38*(1-t), r=(track+shift)*(.76+.24*t);
-        draw(face.slab,r*Math.sin(a),y-Math.min(y-.96,4.5)*(1-t),
+        const start=Math.max(.96,obbyWater(run,tick)+.14);
+        draw(face.slab,r*Math.sin(a),y-Math.min(y-start,4.5)*(1-t),
           r*Math.cos(a),a-angle,0,.22+.78*t);
         continue;
       }

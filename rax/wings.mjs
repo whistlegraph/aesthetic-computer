@@ -1,5 +1,6 @@
 // 🦋 The butterfly-wing backpack (2026-12-03, @jeffrey: "a butterfly wing backpack that lets you jump and 'flap' after jumping to float / and then holding jump while in air flutters to glide down / but wings can be shot"). Worn on the back, apart from the hand: a body can hold a gun and wear the bag.
 // The body carries `wings` (the wings' hits left, 0 when ruined) while it wears one, `flaps` (spent since it left the ground) and `glide` (gliding this step). match.mjs owns the bag; footwork.mjs flies it on both sides; view.mjs draws it.
+export const WING_CODE = '5g3';
 export const WINGS = Object.freeze({
   hp: 3, // hits the wings take before the bag is ruined
   lifts: [5, 4.5, 4, 3.5, 3], // what each flap of a time in the air adds to the rise, m/s; the ground gives them all back

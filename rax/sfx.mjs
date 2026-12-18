@@ -1,5 +1,5 @@
 import { takeoffCards, hzOf } from './device.mjs';
-import { STONES, heldPads, padHz, padVolume, stoneAt } from './obby.mjs';
+import { STONES, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obby.mjs';
 import { ObbySpeakers } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
 import { WaterSynth, ringDrain } from './water-sfx.mjs';
@@ -2428,9 +2428,9 @@ export class Sfx {
   }
   // One spatial source for the shoe, flexing plate, and ringing rim. A
   // soft edge still excites the high modes. The centre moves more mass.
-  padStrike(place,hz,strength,impact) {
+  padStrike(place,hz,strength,impact,bus) {
     if (!this.ready) return;
-    const bus=this.positionedOutput(place,3);
+    bus ??= this.positionedOutput(place,3);
     const weight=.34+.66*unit(impact), rim=1-unit(strength);
     const body=weight*(1-.67*rim), metal=weight*(.8+.55*rim);
     this.noise(.036,{bus,volume:.092*weight,from:1900+4100*weight,to:560});
@@ -2448,15 +2448,17 @@ export class Sfx {
       const hz = padHz(step);
       if (finish || cue==='crown') this.voice(hz*.75,1.1,{place,type:'sine',volume:.064*strength,at:.075});
       if (cue==='crown') return;
-      if (!rise && impact!=null) this.padStrike(place,hz,strength,impact);
+      const bus=step===1 && !rise ? this.obbySpeakers?.firstKey?.(place)?.filter : null;
+      if (!rise && impact!=null) this.padStrike(place,hz,strength,impact,bus);
       if (cue==='foot') return;
       const sung = !rise && this.obbySpeakers?.strike(step,place,strength);
       // Keep the pitched fallback out of the sung sustain.
       if (!sung) {
-        if (rise || impact==null) this.noise(.065,{place,volume:rise ? .018 : .031*strength,from:1200,to:230,at});
+        const out=bus ? {bus} : {place};
+        if (rise || impact==null) this.noise(.065,{...out,volume:rise ? .018 : .031*strength,from:1200,to:230,at});
         this.voice(hz,rise ? .18 : finish ? .9 : .33,
-          {place,type:'sine',volume:rise ? .042 : .123*strength,attack:.004,at});
-        if (!rise) this.voice(hz*2.01,.23,{place,type:'sine',volume:.043*strength,attack:.002});
+          {...out,type:'sine',volume:rise ? .042 : .123*strength,attack:.004,at});
+        if (!rise) this.voice(hz*2.01,.23,{...out,type:'sine',volume:.043*strength,attack:.002});
       }
     }
   }
@@ -2774,8 +2776,8 @@ export function obbyTones(run,tick,speakers) {
   for (const n of heldPads(run).keys()) {
     if (speakers?.holding(n)) continue;
     const stone = STONES[n-1];
-    const {x,y,z} = stoneAt(stone,run,tick);
-    const level=padVolume(run,n);
+    const place=stoneAt(stone,run,tick), {x,y,z}=place;
+    const level=padVolume(run,n)*(1-.58*speakerDepth(place));
     sources.push({key:'pad:'+n, kind:'pad', x,y,z,
       wave:stone.heat>.5 ? 'triangle' : 'sine',
       frequency:()=>padHz(n), gain:()=>level*(.30-.14*stone.heat)});

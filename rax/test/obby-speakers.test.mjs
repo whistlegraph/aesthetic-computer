@@ -25,7 +25,8 @@ function instrument() {
     disconnect(){this.dest=null;},
   });
   const audio={
-    currentTime:11,createGain:()=>({...node(),gain:param()}),
+    currentTime:11,sampleRate:48000,createGain:()=>({...node(),gain:param()}),
+    createBiquadFilter:()=>({...node(),frequency:param(),Q:param()}),
     createBuffer(channels,length,sampleRate) {
       const pcm=new Float32Array(length);
       return {sampleRate,duration:length/sampleRate,getChannelData:()=>pcm};
@@ -92,6 +93,41 @@ test('a steady vowel does not flicker between two meter readings',()=>{
   s.sync({...run,steps:[]});
   a.currentTime+=.15;
   assert.ok(Math.abs(s.frame(run,410).get(n).level-.15)<1e-6);
+});
+
+test('the first cone, strike and harmony go under together and brighten without retriggering',()=>{
+  const s=instrument(), heard=[], t=1200;
+  const wet={...run,floodAt:0,steps:[[0,1,900],[1,2,900]],springs:{1:[900,2,0,0,0,0,0,0,0,0]}};
+  const dry={...wet,floodAt:undefined};
+  const synth={ready:true,obbySpeakers:s,padStrike:Sfx.prototype.padStrike,
+    noise:(_,out)=>heard.push(out.bus),voice:(_,len,out)=>heard.push(out.bus)};
+  Sfx.prototype.obby.call(synth,'land',stoneAt(STONES[0],dry,t),1,1,.94);
+  s.sync(dry,t);
+  const first=s.voices.get(1), second=s.voices.get(2), {filter,level,pan}=s.flower;
+  assert.equal(heard.length,5);
+  assert.ok(heard.every(bus=>bus===filter));
+  assert.equal(first.gain.dest,filter);
+  assert.equal(first.blend.dest,first.gain);
+  assert.equal(filter.dest,level);
+  assert.equal(level.dest,pan);
+  assert.equal(filter.frequency.value,19000);
+  assert.equal(second.gain.dest,second.pan);
+  s.frame(wet,t);
+  assert.ok(filter.frequency.target[0]<400 && level.gain.target[0]<.45);
+  assert.equal(pan.positionY.target[0],stoneAt(STONES[0],wet,t).y);
+  assert.equal(s.voices.get(1),first);
+  assert.equal(s.voices.get(2),second);
+  for (const tone of obbyTones(wet,t)) {
+    const clear=obbyTones(dry,t).find(v=>v.key===tone.key).gain();
+    if (tone.key==='pad:1') assert.ok(tone.gain()<clear*.45);
+    else assert.equal(tone.gain(),clear);
+  }
+  s.frame(dry,t+1);
+  assert.equal(filter.frequency.target[0],19000);
+  assert.equal(level.gain.target[0],1);
+  assert.equal(s.voices.get(1),first);
+  s.clear();
+  assert.ok(!s.flower && !filter.dest && !level.dest);
 });
 
 test('one vowel follows the strongest foot until the last one leaves, then finishes once',()=>{

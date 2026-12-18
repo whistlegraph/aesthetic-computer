@@ -1,4 +1,4 @@
-import { MELODY, STONES, heldPads, padHz, stoneAt, padVolume } from './obby.mjs';
+import { MELODY, STONES, heldPads, padHz, stoneAt, padVolume, speakerDepth } from './obby.mjs';
 import { BPM } from './object-language.mjs';
 
 // Center of each sung vowel in imab-pop.mp3, in ms within its one-second slot.
@@ -152,6 +152,41 @@ export class ObbySpeakers {
 
   clear() {
     for (const n of this.voices.keys()) this.release(n);
+    if (this.flower) {
+      const {filter,level,pan}=this.flower;
+      filter.disconnect();
+      level.disconnect();
+      if (pan.positionX || pan.setPosition) pan.disconnect();
+      this.flower=null;
+    }
+  }
+
+  // Give the first key one moving output. The plate, voice and harmony
+  // go under together, even during the ringing tail after a short tap.
+  firstKey(place) {
+    if (!this.sfx.ready) return;
+    if (!this.flower) {
+      const a=this.sfx.audio, filter=a.createBiquadFilter(), level=a.createGain();
+      const pan=this.sfx.positionedOutput(place,3);
+      filter.type='lowpass';
+      filter.Q.value=-3;
+      filter.connect(level).connect(pan);
+      this.flower={filter,level,pan};
+      this.dampen(place);
+    }
+    return this.flower;
+  }
+
+  dampen(place) {
+    const wet=speakerDepth(place), key=this.flower;
+    if (Math.abs(key.wet-wet)<.001) return;
+    const a=this.sfx.audio, clear=Math.min(19000,a.sampleRate*.48);
+    const cutoff=clear*(340/clear)**wet, gain=1-.58*wet;
+    for (const [param,value] of [[key.filter.frequency,cutoff],[key.level.gain,gain]]) {
+      if (key.wet==null) param.value=value;
+      else param.setTargetAtTime(value,a.currentTime,wet>key.wet ? .012 : .045);
+    }
+    key.wet=wet;
   }
 
   holding(n) {
@@ -194,7 +229,8 @@ export class ObbySpeakers {
       const keys=[...this.voices.keys()];
       this.release(keys.find(k=>!this.holding(k)) ?? keys[0]);
     }
-    const src=a.createBufferSource(), gain=a.createGain(), pan=this.sfx.positionedOutput(place,3);
+    const keyOne=n===1 && this.firstKey(place);
+    const src=a.createBufferSource(), gain=a.createGain(), pan=keyOne?.pan ?? this.sfx.positionedOutput(place,3);
     const key=this.notes[n-1] ??= note(a,this.bank,n-1);
     src.buffer=key.buffer;
     src.loopStart=key.loopStart;
@@ -204,7 +240,7 @@ export class ObbySpeakers {
     const start=a.currentTime+.003;
     gain.gain.value=joining ? 0 : this.volume*strength;
     if (joining) gain.gain.setTargetAtTime(this.volume*strength,start,.012);
-    src.connect(gain).connect(pan);
+    src.connect(gain).connect(keyOne?.filter ?? pan);
     // A single envelope and panner follow the strongest foot. Only the
     // lead pronounces the word. The chord fades in behind its vowel.
     const harmony=a.createBufferSource(), blend=a.createGain();
@@ -223,7 +259,7 @@ export class ObbySpeakers {
       harmony.disconnect();
       blend.disconnect();
       gain.disconnect();
-      if (pan.positionX || pan.setPosition) pan.disconnect();
+      if (!keyOne && (pan.positionX || pan.setPosition)) pan.disconnect();
     };
     src.start(start,offset);
     return true;
@@ -232,17 +268,19 @@ export class ObbySpeakers {
   // Let the end of a word ring at the moving speaker even if the player
   // has already jumped off. Read the sample reaching the ear, after latency.
   frame(run,tick) {
-    if (!this.voices.size) return null;
+    if (!this.voices.size && !this.flower) return null;
     if (!run || !this.sfx.ready) { this.clear(); return null; }
-    const now=this.sfx.speakerTime(performance.now()), t=this.sfx.audio.currentTime;
+    const t=this.sfx.audio.currentTime;
+    if (this.flower) {
+      const place=stoneAt(STONES[0],run,tick);
+      this.dampen(place);
+      moveSpeaker(this.flower.pan,place,t);
+    }
+    if (!this.voices.size) return null;
+    const now=this.sfx.speakerTime(performance.now());
     const active=new Map();
     for (const [n,v] of this.voices) {
-      const place=stoneAt(STONES[n-1],run,tick);
-      if (v.pan.positionX) {
-        follow(v.pan.positionX,place.x,t);
-        follow(v.pan.positionY,place.y,t);
-        follow(v.pan.positionZ,place.z,t);
-      } else v.pan.setPosition?.(place.x,place.y,place.z);
+      if (n!==1) moveSpeaker(v.pan,stoneAt(STONES[n-1],run,tick),t);
       const age=now-v.start;
       // During output latency keep the cone still, with no synthesized
       // attack ahead of the word.
@@ -258,6 +296,13 @@ export class ObbySpeakers {
     }
     return active;
   }
+}
+
+function moveSpeaker(pan,place,t) {
+  if (!pan.positionX) return pan.setPosition?.(place.x,place.y,place.z);
+  follow(pan.positionX,place.x,t);
+  follow(pan.positionY,place.y,t);
+  follow(pan.positionZ,place.z,t);
 }
 
 function follow(parameter,value,time) {

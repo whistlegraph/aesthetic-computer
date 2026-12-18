@@ -15,7 +15,7 @@ const { createRaxServer } = await import('../server.mjs');
 const { STAGE, HZ, CFG, PROTOCOL, MAX_PLAYERS } = await import('../world.mjs');
 const { Room } = await import('../room.mjs');
 const { LEDGES } = await import('../bop.mjs');
-const { Obby, STONES, stoneAt, riseTick, RISE_MS } = await import('../obby.mjs');
+const { Obby, STONES, WING_POP_TICKS, stoneAt, riseTick, RISE_MS } = await import('../obby.mjs');
 const { SchemeHandoff, playingScheme } = await import('../scheme-handoff.mjs');
 const { rackApproach } = await import('../raxette.mjs');
 const { strikeFlower, plantFlower } = await import('../freaky-flower.mjs');
@@ -244,6 +244,36 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   n.join();
   assert.equal(n.bowlBall.panels.scores,undefined);
   assert.equal(n.bowlBall.panels.lastTouch,null);
+});
+
+test('a restart keeps the same Obby reward through the pop and after the course folds',async t=>{
+  const {room,enter,restart,step}=await stage(t);
+  await enter('alpha');
+  const m=room().match, top=STONES.at(-1);
+  m.tick=6*HZ;
+  m.obby=new Obby(0);
+  Object.assign(m.seats[0].player,{x:top.x,y:top.y+CFG.eyeHeight,z:top.z,onGround:true,skyEntry:false});
+  m.step();
+  const [{id}]=m.loot;
+  const popAt=m.tick;
+  await restart();
+  await enter('alpha');
+  await step();
+  const n=room().match;
+  assert.equal(n.items.get(id).popAt,popAt);
+  while(n.tick<=popAt+WING_POP_TICKS) n.step();
+  assert.equal(n.worn(0,'wings').id,id);
+  n.tick=n.obby.until;
+  n.step();
+  assert.ok(!n.obby);
+  assert.equal(playingScheme(n),false,'wearing the prize keeps the refresh window open');
+  await restart();
+  await enter('alpha');
+  await step();
+  const next=room().match;
+  assert.equal(next.loot.length,1);
+  assert.equal(next.worn(0,'wings').id,id);
+  assert.ok(next.seats[0].player.wings>0);
 });
 
 test('a trainer keeps its goal, hits and weapon but follows the new connection',async t=>{

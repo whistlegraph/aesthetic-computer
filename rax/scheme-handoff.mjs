@@ -35,7 +35,8 @@ const roundFields = [
 const progressFields = ['kills','deaths','bops','combo','pending','best','pop','moves','entryUntil','sideDroneStowed',
   'skimId','skimCooldown'];
 const itemFields = ['id','kind','holder','wearer','ammo','spent','x','y','z','vx','vy','vz',
-  'spin','ready','awayUntil','rackAt','fuseAt','issuing','chalkLeft','hp','thrownBy','lyingSince','stageSlot'];
+  'spin','ready','awayUntil','rackAt','fuseAt','issuing','chalkLeft','hp','thrownBy','lyingSince','stageSlot',
+  'loot','popAt','popYaw'];
 const projectileFields = ['x','y','z','vx','vy','vz','dir','owner','born','id','safeUntil','bounces','rox','weaponId','tally'];
 
 // A checksum catches torn writes. Also reject incompatible records before
@@ -64,7 +65,7 @@ function validRun(run) {
 function capture(room, now) {
   const m = room.match;
   const ball = m.bowlBall?.checkpoint();
-  if (!playingScheme(m) && !m.flowerRetry && !m.waves && m.stageScheme !== 'tower-trampoline' &&
+  if (!playingScheme(m) && !m.loot?.length && !m.flowerRetry && !m.waves && m.stageScheme !== 'tower-trampoline' &&
       !ball?.scores && !ball?.bops && !m.officePatrol.phase) return;
   const players = [];
   for (const member of room.sessions.values()) {
@@ -126,6 +127,9 @@ function restore(room, run, returned, pausedMs) {
   const unclaimed = new Set(run.players.filter(p => !returned.has(p.seat) && p.stowed).map(p => p.stowed));
   const slots = run.items.filter(it => returned.has(it.holder) && it.stageSlot != null).map(it => it.stageSlot);
   m.stageChanged?.(slots);
+  const loot=run.items.filter(it=>it.loot==='obby' && it.kind==='wings' &&
+    /^obby-wings-\d+$/.test(it.id) && (it.wearer<0 || returned.has(it.wearer)));
+  if (loot.length && m.stageScheme==='practice') m.setLoot(loot.map(it=>it.id));
   for (const saved of run.items) {
     const it = m.items.get(saved.id);
     if (!it || saved.kind !== it.kind || unclaimed.has(it.id)) continue;
@@ -201,7 +205,9 @@ export class SchemeHandoff {
     const id = rejoinKey(member);
     if (!id) return false;
     if (room.handoff) return room.handoff.run.players.some(p => p.id === id);
-    return playingScheme(room.match) && (member.seat >= 0 || room.parked.has(room.person(member)));
+    // Keep a prize through a restart without delaying updates while it is worn.
+    return (playingScheme(room.match) || room.match.loot?.length>0) &&
+      (member.seat >= 0 || room.parked.has(room.person(member)));
   }
   defer(room) {
     if (room.handoff && this.fresh(room.handoff.run)) this.saved.set(room.key,room.handoff.run);

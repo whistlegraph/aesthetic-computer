@@ -1218,7 +1218,16 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const washedOff = skating && !outside && deckAfloat(sea, next.x, next.y, next.z);
   const level = sea && !outside && (!riding || washedOff) && !next.balloon && !next.skyEntry
     ? bowlSurface(sea.wash.age,next.x,next.z) : -Infinity;
-  const bed = level > 0 ? Math.max(floor,bowlHeight(next.x,next.z,slab.round)) : 0;
+  let bed = level > 0 ? Math.max(floor,bowlHeight(next.x,next.z,slab.round)) : 0;
+  // The submerged petal is shallow footing from above. A swimmer under
+  // its rim still swims, and a jumper can leave it on a normal arc.
+  if (level > 0 && bed + swimDepth < level) {
+    const petal=ledges.find(b=>b.obby===1 && under(b,next));
+    if (petal) {
+      const top=padTop(petal,next);
+      if (next.y-eyeHeightOf(next)>=top-.03) bed=Math.max(bed,top);
+    }
+  }
   const inBowl = level > bed + swimDepth;
   // Catch the last few centimetres of buoyancy lag on the bank or
   // falling tide. A deliberate leap still follows its airborne arc.

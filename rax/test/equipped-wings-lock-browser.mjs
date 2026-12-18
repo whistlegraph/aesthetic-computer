@@ -8,9 +8,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
-import { PROTOCOL, STAGE } from '../world.mjs';
+import { BARE_STAGE, CFG, PROTOCOL, STAGE } from '../world.mjs';
 
-const id = 'house-wings-stage';
 const dir = await mkdtemp(join(tmpdir(), 'rax-worn-lock-'));
 const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => [] });
 let browser, peer;
@@ -19,10 +18,13 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const host = '127.0.0.1:' + app.server.address().port;
-  browser = await chromium.launch({ channel: existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined });
+  const channel = process.env.RAX_CHROME_CHANNEL || (existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined);
+  const args=channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
+  browser = await chromium.launch({channel,args});
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
   page.setDefaultTimeout(10000);
-  await page.addInitScript(() => {
+  await page.addInitScript(bare => {
+    if (!bare) globalThis.process={env:{RAX_FULL_STAGE:'1'}};
     const NativeSocket = window.WebSocket;
     window.WebSocket = class extends NativeSocket {
       constructor(...args) {
@@ -37,14 +39,21 @@ try {
     KeyboardEvent.prototype.getModifierState = function (key) {
       return key === 'CapsLock' ? !!window.testCaps : read.call(this, key);
     };
-  });
+  }, BARE_STAGE);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto('http://' + host + '/?debug');
-  await page.waitForFunction(() => window.raxDebug?.().player);
+  await page.goto('http://' + host + '/?debug&gl=1');
+  await page.waitForFunction(() => window.raxDebug?.().player && raxDebug().seat>=0);
   const match = app.rooms.get(STAGE).match;
   const localSeat = await page.evaluate(() => raxDebug().seat);
+  // The public bowl gets loose wings from a completed climb. The full
+  // rooftop still has the original house bag. Test both on dry ground.
+  match.now = () => Date.UTC(2026,11,13)+60000;
+  const id = BARE_STAGE ? 'obby-wings-'+match.tick : 'house-wings-stage';
+  if (BARE_STAGE) match.setLoot([id]);
   const bag = match.items.get(id);
+  if (BARE_STAGE) Object.assign(bag,{x:4,y:0,z:-4});
+  const grounded = {y:CFG.eyeHeight, vx:0, vy:0, vz:0, skyEntry:false, onGround:true};
   const caps = async enabled => {
     await page.evaluate(value => { window.testCaps = value; }, enabled);
     await page.keyboard.press('CapsLock');
@@ -70,7 +79,7 @@ try {
   }
   async function standNearBag() {
     const body = match.seats[localSeat].player;
-    Object.assign(body, { x: bag.x, z: bag.z - 1.5, yaw: 0, pitch: 0, vx: 0, vz: 0 });
+    Object.assign(body, { ...grounded, x: bag.x, z: bag.z - 1.5, yaw: 0, pitch: 0 });
     body.life++;
     await page.waitForFunction(z => Math.abs(raxDebug().player.z - z) < .05, body.z);
   }
@@ -86,9 +95,9 @@ try {
     if (msg.type === 'welcome') peerSeat = msg.seat;
   });
   while (peerSeat === undefined) await once(peer, 'message');
-  assert(peerSeat >= 0 && peerSeat !== localSeat);
+  assert(peerSeat >= 0 && peerSeat !== localSeat,JSON.stringify({peerSeat,localSeat,room:await page.evaluate(()=>raxDebug().room)}));
   const other = match.seats[peerSeat].player;
-  Object.assign(other, { x: bag.x, z: bag.z, yaw: 180 });
+  Object.assign(other, { ...grounded, x: bag.x, z: bag.z, yaw: 180 });
   await seeWorn(peerSeat);
   peer.send(JSON.stringify({ type: 'input', commands: [{ seq: 1, yaw: 180, pitch: 0, fwd: 0, right: 0, buttons: 0, drop: true }] }));
   await expectSnapshot(-1);

@@ -9,8 +9,11 @@ delete process.env.NODE_TEST_CONTEXT;
 const { STAGE, STAGE_HALF, CFG, HZ, SCHEME_CELEBRATION, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
 const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
+  WING_POP_TICKS, speakerDepth, obbyWater, spikeRise,
   obbyWalls, atObby, obbyStep, stoneAt, stoneBox, heldPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
+const { bowlLevel } = await import('../bowl-ship.mjs');
+const { WINGS } = await import('../wings.mjs');
 const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
@@ -453,6 +456,192 @@ test('the underside stops a jump and a second jump without awarding a landing', 
 });
 
 const idle = {yaw:0,pitch:0,fwd:0,right:0,buttons:0};
+
+test('the spiral floats above the fill line through the wash and drain, keeping the summit fixed',()=>{
+  const run=new Obby(0,dry);
+  run.until=90*HZ;
+  for (let t=8*HZ;t<=59*HZ;t+=6) {
+    const water=bowlLevel(t/HZ);
+    if (water>=.55) assert.equal(spikeRise(run,t),0);
+    if (!water) assert.equal(spikeRise(run,t),1);
+    let last;
+    for (const stone of STONES) {
+      const at=stoneAt(stone,run,t), box=stoneBox(stone,run,t);
+      assert.ok(at.y-.55>water,'speaker clears the surface at '+t);
+      assert.ok(overLedge(box,at));
+      assert.equal(padTop(box,at),at.y);
+      if (last) assert.ok(at.y>last.y && at.y-last.y<1.361);
+      if (stone.n>5 || !water) assert.equal(at.y,stone.y);
+      assert.equal(speakerDepth(at),0);
+      last=at;
+    }
+  }
+});
+
+test('a held note rides the fill, goes under on the first pad and clears again on the drain',()=>{
+  const {match,visitor,seat}=origin();
+  match.pressObby(seat);
+  match.tick=8*HZ;
+  const {x,y,z}=stoneAt(STONES[0],match.obby,match.tick);
+  Object.assign(visitor.player,{x,y:y+CFG.eyeHeight,z,vy:0,onGround:true});
+  let seq=0, landed;
+  match.now=()=>dry+1000*match.tick/HZ;
+  while (match.tick<59*HZ) {
+    match.input(seat,[{...idle,seq:++seq}]);
+    match.step();
+    const t=match.tick, p=visitor.player, run=match.snapshot().obby;
+    assert.ok(p.alive && p.onGround && !p.swimming && p.obbyRide?.[0]===1,'lost footing at '+t);
+    landed ??= t;
+    assert.equal(run.steps[0][2],landed,'the vowel is never retriggered');
+    const at=stoneAt(STONES[0],run,t);
+    assert.ok(Math.abs(at.y+CFG.eyeHeight-p.y)<.002);
+    assert.ok(Math.abs(obbyWater(run,t)-bowlLevel(t/HZ))<.001);
+    if (t===20*HZ) {
+      assert.ok(at.y+.025<at.water);
+      assert.ok(speakerDepth(at)>.85);
+    }
+    if (t===59*HZ) assert.equal(speakerDepth(at),0);
+  }
+});
+
+test('a swimmer can leap onto the first flower and jump back off its submerged edge',()=>{
+  const {match,visitor,seat}=origin();
+  match.now=()=>dry+20000;
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const at=stoneAt(STONES[0],match.obby,match.tick);
+  assert.equal(at.water,2.55);
+  // Approach from the open court, clear of the second speaker overhead.
+  const [dx,dz]=STONES[0].outline.reduce((a,b)=>a[0]>b[0] ? a : b);
+  const yaw=Math.atan2(-dx,-dz)*180/Math.PI;
+  Object.assign(visitor.player,{x:at.x+1.42*dx,z:at.z+1.42*dz,y:at.water+.48,
+    vy:0,onGround:false,swimming:true});
+  let seq=0;
+  function step(buttons=0,fwd=0) {
+    match.input(seat,[{...idle,seq:++seq,buttons,yaw,fwd}]);
+    match.step();
+    return visitor.player;
+  }
+  assert.ok(step().swimming);
+  assert.ok(step(1).vy>0);
+  for (let i=0;i<2*HZ;i++) step(0,i>=14 && i<28 ? 1 : 0);
+  const p=visitor.player;
+  assert.equal(p.obbyRide?.[0],1,JSON.stringify(p));
+  assert.ok(!p.swimming && p.y-CFG.eyeHeight<at.water-.1);
+  const jump=step(1);
+  assert.ok(!jump.swimming && !jump.onGround && jump.vy>0);
+  let peak=jump.y;
+  for (let i=0;i<HZ/2;i++) {
+    const q=step();
+    assert.ok(!q.swimming);
+    peak=Math.max(peak,q.y);
+  }
+  assert.ok(peak-CFG.eyeHeight>stoneAt(STONES[1],match.obby,match.tick).y);
+});
+
+function finishWithPartner(equipped=false) {
+  const {match,visitor,seat}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const other=match.join(), partner=match.seats[other], top=STONES.at(-1);
+  if (equipped) {
+    match.setObjects([{id:'old-wings',item:'wings',x:0,z:0}]);
+    Object.assign(match.items.get('old-wings'),{wearer:seat,hp:1});
+    visitor.player.wings=1;
+  }
+  for (const s of [visitor,partner]) Object.assign(s.player,{x:top.x,z:top.z,
+    y:top.y+CFG.eyeHeight,vy:0,onGround:true,skyEntry:false});
+  match.step();
+  const [bag]=match.snapshot().items.filter(it=>it.loot);
+  assert.equal(match.loot.length,1);
+  assert.equal(bag.wearer,-1);
+  assert.equal(bag.popAt,match.obby.summitAt);
+  return {match,seat,other,visitor,partner,id:bag.id};
+}
+
+test('a shared finish pops one real wing bag, preserves it through a rebuild and allows a handoff',()=>{
+  const {match,seat,other,visitor,partner,id}=finishWithPartner();
+  const bag=match.items.get(id), top=STONES.at(-1);
+  assert.equal(match.obby.winner,visitor);
+  for(let t=1;t<WING_POP_TICKS;t++) {
+    match.step();
+    assert.equal(bag.wearer,-1);
+    if(t===Math.floor(WING_POP_TICKS/2)) assert.ok(bag.y>top.y+1.5);
+  }
+  match.step();
+  assert.equal(match.worn(seat,'wings'),bag);
+  assert.equal(visitor.player.wings,WINGS.hp);
+  assert.equal(partner.player.wings,undefined);
+  assert.equal(match.events.filter(e=>e.type==='pickup' && e.item===id).length,1);
+  match.setObjects([]);
+  assert.equal(match.worn(seat,'wings'),bag);
+  match.tick+=31*HZ;
+  match.stepItems();
+  assert.equal(match.worn(seat,'wings'),bag);
+  match.unwear(bag,visitor.player);
+  Object.assign(partner.player,{x:bag.x,z:bag.z,y:bag.y+CFG.eyeHeight});
+  match.stepItems();
+  assert.equal(match.worn(other,'wings'),bag);
+  assert.equal(visitor.player.wings,undefined);
+  match.unwear(bag,partner.player);
+  match.stepItems();
+  match.tick+=31*HZ;
+  match.stepItems();
+  assert.ok(!match.items.has(id) && !match.loot.length);
+});
+
+test('the wings open in front of a winner on the edge of the crystal',()=>{
+  const {match,seat,visitor}=origin();
+  match.pressObby(seat);
+  match.tick=6*HZ;
+  const top=STONES.at(-1);
+  Object.assign(visitor.player,{x:top.x+1.2,z:top.z,y:top.y+CFG.eyeHeight,
+    yaw:0,vy:0,onGround:true,skyEntry:false});
+  match.step();
+  for(let i=0;i<Math.floor(WING_POP_TICKS/2);i++) match.step();
+  const bag=match.items.get(match.loot[0].id);
+  assert.ok(Math.abs(visitor.player.x-bag.x)<.01);
+  assert.ok(bag.z-visitor.player.z>1.6);
+});
+
+test('an equipped winner keeps their pair and the next climber gets fresh wings',()=>{
+  const {match,seat,other,visitor,partner,id}=finishWithPartner(true);
+  for(let i=0;i<=WING_POP_TICKS;i++) match.step();
+  assert.equal(match.worn(seat,'wings').id,'old-wings');
+  assert.equal(visitor.player.wings,1);
+  assert.equal(match.worn(other,'wings').id,id);
+  assert.equal(partner.player.wings,WINGS.hp);
+});
+
+test('unclaimed wings fall with the summit, float and can be taken by a swimmer',()=>{
+  const {match,other,visitor,partner,id}=finishWithPartner();
+  match.now=()=>dry+20000;
+  for (const s of [visitor,partner]) Object.assign(s.player,start,{obbyRide:undefined});
+  for (let i=0;i<8*HZ;i++) match.step();
+  assert.ok(!match.obby);
+  const bag=match.items.get(id);
+  assert.equal(bag.wearer,-1);
+  assert.ok(Math.abs(bag.y-(bowlLevel(20)-.04))<.01,'the wings float just under the surface');
+  Object.assign(partner.player,{x:bag.x,z:bag.z,y:bag.y+.5,swimming:true,onGround:false});
+  match.stepItems();
+  assert.equal(match.worn(other,'wings'),bag);
+  assert.equal(partner.player.wings,WINGS.hp);
+});
+
+test('a departing winner leaves the wings for the other climber, away from the floor below',()=>{
+  const {match,seat,other,partner,id}=finishWithPartner();
+  match.leave(seat);
+  const replacement=match.join(), top=STONES.at(-1);
+  Object.assign(match.seats[replacement].player,{x:top.x,z:top.z,y:CFG.eyeHeight,onGround:true,skyEntry:false});
+  for (let i=0;i<WING_POP_TICKS+2;i++) match.step();
+  assert.equal(match.items.get(id).wearer,other);
+  assert.equal(partner.player.wings,WINGS.hp);
+  assert.equal(match.seats[replacement].player.wings,undefined);
+  match.setStageScheme('tower-trampoline');
+  match.stepItems();
+  assert.ok(!match.loot.length && !match.items.has(id));
+  assert.equal(partner.player.wings,undefined);
+});
 
 test('a landing and lift in a single command batch still strike and can win',()=>{
   for (const stone of [STONES[1],STONES.at(-1)]) {
@@ -959,6 +1148,7 @@ test('pool spikes stay on the bottom, spare bystanders and spawns and catch a fa
     assert.equal(spikeHit(before,after,run,tick,visitor),null);
     before.obbyRide=[1,0];
     assert.ok(spikeHit(before,after,run,tick,visitor));
+    assert.equal(spikeHit(before,after,run,20*HZ,visitor),null,'submerged spikes are retracted');
     assert.equal(spikeHit(before,after,run,2,visitor),null);
     assert.equal(spikeHit({...before,skyEntry:true},after,run,tick,visitor),null);
     assert.equal(spikeHit(before,{...after,swimming:true},run,tick,visitor),null);

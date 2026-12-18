@@ -2,6 +2,7 @@ import { RAINBOW, RAINBOW_CAN, ZEBRA_CAN, sprayColors } from './skate-bowl.mjs';
 import { CHALK_COLORS } from './bowl-chalk.mjs';
 import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX, GEAR_TABLE, gearSlotX } from './stage-furniture.mjs';
 import { PHONE_INKS } from './phones.mjs';
+import { WING_CODE } from './wings.mjs';
 // 🔫 The rack beside the ball dispenser (ball.mjs DISPENSER): house guns
 // anyone can pick up to try. They belong to the house, so nobody edits or
 // clears them; the store lists them with the lobby's own things
@@ -349,7 +350,7 @@ export function chalkFor(room) {
     first: '$vwh', geometry: { ...chalkGeometry(), name: name + ' chalk' }, version: 2, code: 'vwh',
   }));
 }
-export const wearableCodes = Object.freeze({wings:'5g3', phones:'78n'});
+export const wearableCodes = Object.freeze({wings:WING_CODE, phones:'78n'});
 export function wingsFor(room) {
   if (room !== STAGE) return [];
   return [{ id: 'house-wings-stage', x: 4, z: -4, owner: HOUSE, item: 'wings', effect: null, house: true, version: 1, code: wearableCodes.wings, first: '$' + wearableCodes.wings,

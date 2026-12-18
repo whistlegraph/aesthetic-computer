@@ -5,8 +5,10 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { STAGE, CFG, HZ } from '../world.mjs';
-import { STONES, OBBY_BUTTON, POOL_SPIKES, stoneAt } from '../obby.mjs';
+import { STAGE, CFG, HZ, DEBUG_RATES } from '../world.mjs';
+import { WASH_END } from '../bowl-ship.mjs';
+import { STONES, OBBY_BUTTON, POOL_SPIKES, WING_POP_TICKS, stoneAt } from '../obby.mjs';
+import { WINGS } from '../wings.mjs';
 
 const app = createRaxServer({guests:true, debugClock:'film', listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
@@ -28,11 +30,23 @@ try {
       : capture ? {width:600,height:400} : {width:360,height:240};
     const page = await browser.newPage({viewport,hasTouch:touch && !viewer,
       reducedMotion:viewer ? 'reduce' : 'no-preference'});
+    await page.addInitScript(()=>{
+      if (window!==window.top) return;
+      window.WebSocket=class extends WebSocket {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener('message',({data})=>{
+            if (typeof data!=='string' || !data.includes('"snapshot"')) return;
+            const msg=JSON.parse(data);
+            if (msg.type==='snapshot') window.prize=msg.items?.find(it=>it.loot==='obby');
+          });
+        }
+      };
+    });
     if (!viewer) await page.addInitScript(()=>{
       if (window!==window.top) return;
       window.acTOKEN='tester';
       localStorage.setItem('ac:fps-hud','1');
-      localStorage.setItem('rax:debug-until',String(Date.now()+180000));
     });
     // Supply the film camera only for captures. A regular guest follows
     // the player in orbit, which overrides the chosen observation point.
@@ -44,6 +58,19 @@ try {
     await page.waitForFunction(room=>window.raxDebug?.().tick>5 && raxDebug().room===room,STAGE);
     console.log('Joined',viewer?'viewer':'climber');
     await page.evaluate(async () => {
+      // Keep the clients' waterline on the same test tide as the room.
+      const {Connection}=await import('./connection.mjs');
+      const reply=Connection.prototype.reply;
+      Connection.prototype.reply=function(...args) {
+        const ok=reply.apply(this,args);
+        window.obbyConnection=this;
+        if (window.tideOffset!=null) this.utcOffset=window.tideOffset;
+        return ok;
+      };
+      window.setTide=ms=>{
+        window.tideOffset=Date.UTC(2026,11,13)+ms-performance.now();
+        if (window.obbyConnection) obbyConnection.utcOffset=tideOffset;
+      };
       const {SpatialTones} = await import('./sfx.mjs');
       void raxSfx.wake();
       const obby = raxSfx.obby.bind(raxSfx);
@@ -93,6 +120,11 @@ try {
   const timerVisible=shown=>document.querySelector('#game').raxStats.hudRegions
     ?.some(r=>r.id==='obby-reset')===shown;
   const seat = await actor.evaluate(()=>raxDebug().seat);
+  const tide=async ms=>{
+    match.now=()=>Date.UTC(2026,11,13)+ms;
+    await Promise.all([actor,viewer].map(page=>page.evaluate(ms=>setTide(ms),ms)));
+    await viewer.waitForFunction(wet=>(raxDebug().obby?.floodAt!=null)===wet,ms<WASH_END*1000);
+  };
   if (process.env.OBBY_INPUT === 'pad') await actor.evaluate(()=>{
     const pad = {id:'Xbox Controller', connected:true, index:0, mapping:'standard',
       buttons:Array.from({length:17},()=>({pressed:false,value:0})), axes:[0,0,0,0]};
@@ -167,7 +199,18 @@ try {
   }
   await shot('meadow',{x:-4.8,y:7.3,z:-.2,yaw:-119,pitch:-28});
   await shot('inferno',{x:4.8,y:31.8,z:.2,yaw:61,pitch:-28});
+  const flowerView={x:-3.2,y:4.6,z:2.5,yaw:-43,pitch:-22};
+  if (capture) {
+    await tide(20000);
+    await viewer.waitForFunction(hz=>{
+      const {tick,obby}=raxDebug();
+      return (tick-obby.floodAt)/hz>12;
+    },HZ);
+    await shot('floating',flowerView);
+    await tide(60000);
+  }
   const deaths = match.seats[seat].deaths || 0;
+  let prizeId;
   for (const i of [0,STONES.length-1]) {
     if (i) {
       // Two software WebGL views can take over a second per frame.
@@ -186,7 +229,10 @@ try {
         if (!run?.steps.some(([s,k])=>s===seat && k===n)) return false;
         if (actor) {
           const v=window.padVoices?.get('pad:'+n);
-          if (!cues.includes(cue) || !(v?.gain.gain.value>.01 && v.src.loopEnd>v.src.loopStart)) return false;
+          // With a predicted landing the voice is already playing when
+          // the room confirms the win, so only the crown tone arrives.
+          const heard=cues.includes(cue) || (cue==='summit' && cues.includes('crown'));
+          if (!heard || !(v?.gain.gain.value>.01 && v.src.loopEnd>v.src.loopStart)) return false;
           if (document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='obby-reset')) return false;
         }
         return [run.winner,run.summitAt,run.until];
@@ -201,6 +247,24 @@ try {
       assert.equal(winner,seat);
       assert.ok(summitAt>start && until-summitAt<5*HZ);
       assert.deepEqual(results[1],results[0]);
+      assert.equal(match.loot.length,1);
+      prizeId=match.loot[0].id;
+      for (const page of [actor,viewer])
+        await page.waitForFunction(({id,at})=>window.prize?.id===id && prize.popAt===at && prize.wearer<0,
+          {id:prizeId,at:summitAt},{polling:25,timeout:4000});
+      if (capture) {
+        const top=STONES.at(-1), angle=match.seats[seat].player.yaw*Math.PI/180;
+        const dx=6*Math.sin(angle)+2*Math.cos(angle), dz=6*Math.cos(angle)-2*Math.sin(angle);
+        await viewer.emulateMedia({reducedMotion:'no-preference'});
+        await viewer.waitForFunction(t=>raxDebug().tick>t,summitAt+.28*WING_POP_TICKS,{polling:20});
+        await Promise.all([
+          shot('prize'),
+          shot('loot',{x:top.x+dx,y:top.y+3.1,z:top.z+dz,yaw:Math.atan2(-dx,-dz)*180/Math.PI,pitch:-13}),
+        ]);
+        await viewer.emulateMedia({reducedMotion:'reduce'});
+        await actor.waitForFunction(s=>window.prize?.wearer===s,seat,{timeout:6000});
+        await actor.waitForFunction(t=>raxDebug().tick>=t,summitAt+WING_POP_TICKS+.2*HZ);
+      }
     }
     if (i===0) {
       await shot('glow',{x:-3.5,y:4.6,z:3.8,yaw:-50,pitch:-26});
@@ -257,12 +321,50 @@ try {
       await shot('shared',{x:-3.2,y:2.5,z:2.5,yaw:-43,pitch:-14});
       match.leave(partner);
       await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.src);
+      await tide(20000);
+      for (const page of [actor,viewer])
+        await page.waitForFunction(()=>{
+          const key=raxSfx.obbySpeakers.flower;
+          return key?.filter.frequency.value<650 && key.level.gain.value<.55;
+        },null,{timeout:6000});
+      if (capture) await viewer.waitForFunction(t=>raxDebug().tick>=t,match.tick+20);
+      await shot('submerged',flowerView);
+      await shot('waterline',{x:2,y:3.8,z:4.6,yaw:-81,pitch:-6});
+      const wet=stoneAt(STONES[0],match.obby,match.tick);
+      assert.ok(wet.y<wet.water);
+      // Render the actual held syllable twice in Chrome. Compare loudness
+      // and the air above 2.5 kHz independently so a gain cut alone fails.
+      const [clear,muffled]=await actor.evaluate(async positions=>{
+        const {ObbySpeakers}=await import('./obby-speakers.mjs');
+        return Promise.all(positions.map(async position=>{
+          const audio=new OfflineAudioContext(2,24000,48000);
+          const mix=audio.createGain(), highs=audio.createBiquadFilter(), channels=audio.createChannelMerger(2);
+          highs.type='highpass';
+          highs.frequency.value=2500;
+          mix.connect(channels,0,0);
+          mix.connect(highs).connect(channels,0,1);
+          channels.connect(audio.destination);
+          const speakers=new ObbySpeakers({audio,ready:true,positionedOutput:()=>mix});
+          const src=audio.createBufferSource();
+          src.buffer=firstTone.buffer;
+          src.connect(speakers.firstKey(position).filter);
+          src.start();
+          const out=await audio.startRendering();
+          return [0,1].map(i=>Math.sqrt(out.getChannelData(i).reduce((sum,x)=>sum+x*x,0)/out.length));
+        }));
+      },[stoneAt(STONES[0],{startedAt:start},match.tick),wet]);
+      const attenuation=muffled.map((v,i)=>20*Math.log10(v/clear[i]));
+      console.log('Flower attenuation in dB (full, treble)',attenuation.map(v=>v.toFixed(1)));
+      assert.ok(muffled[0]>0 && attenuation[0]<-4 && attenuation[1]<attenuation[0]-6);
+      await tide(60000);
+      await actor.waitForFunction(()=>raxSfx.obbySpeakers.flower?.filter.frequency.value>18000,null,{timeout:6000});
+      assert.ok(await actor.evaluate(()=>firstTone===padVoices.get('pad:1')?.src));
     }
     if (capture) await actor.evaluate(pos=>raxLook(pos),
       i ? {yaw:yaw+165,pitch:-42} : {yaw:yaw-123,pitch:-15});
     await shot(i?'summit':'first');
   }
-  assert.ok(!await viewer.evaluate(()=>cues.includes('summit')));
+  assert.ok(!await viewer.evaluate(()=>cues.some(c=>c==='summit' || c==='crown')));
   for (const page of [actor,viewer]) {
     const keys=await page.evaluate(()=>syllables.map(v=>v[0]));
     assert.deepEqual(keys,capture?[1,2,4,STONES.length]:[1,2,STONES.length]);
@@ -277,7 +379,10 @@ try {
   const {onGround,alive,y,vy,obbyRide,obbyGrip}=match.seats[seat].player;
   assert.ok(alive && onGround && !obbyRide && !obbyGrip,JSON.stringify({alive,onGround,y,vy,obbyRide,obbyGrip}));
   assert.equal(match.seats[seat].deaths || 0,deaths);
-  assert.equal(await actor.evaluate(()=>cues.filter(c=>c==='summit').length),1);
+  assert.equal(await actor.evaluate(()=>cues.filter(c=>c==='summit' || c==='crown').length),1);
+  assert.equal(match.worn(seat,'wings')?.id,prizeId);
+  for (const page of [actor,viewer])
+    assert.deepEqual(await page.evaluate(()=>[prize.id,prize.wearer,prize.hp]),[prizeId,seat,WINGS.hp]);
   assert.ok(!match.obby);
   await shot('won');
 
@@ -295,7 +400,10 @@ try {
     },start);
   const again=match.obby.startedAt;
   place(stoneAt(STONES[0],match.obby,match.tick));
-  await actor.waitForFunction(()=>padVoices.has('pad:1'));
+  await actor.waitForFunction(()=>padVoices.has('pad:1'),null,{timeout:8000}).catch(async error=>{
+    const state=await actor.evaluate(()=>({run:raxDebug().obby,rate:raxDebug().simulationRate,held:[...padVoices.keys()]}));
+    throw Error('Replay landing '+JSON.stringify({state,room:match.snapshot().obby,foot:match.seats[seat].player.obbyRide}),{cause:error});
+  });
   const spike = POOL_SPIKES.find(p=>Math.hypot(p.x,p.z)>5 && p.z>4);
   Object.assign(match.seats[seat].player,{x:spike.x,y:STONES[0].y+CFG.eyeHeight,z:spike.z,
     vx:0,vy:0,vz:0,onGround:false,obbyRide:undefined});
@@ -312,7 +420,19 @@ try {
   // The fall and both clients' acknowledgements already spent some of the
   // idle clock. Leave the warning and fold intact even with slow software GL.
   if (!capture) match.obby.until=Math.min(until,match.tick+6*HZ);
-  await actor.waitForFunction(ticks=>raxDebug().obby && raxDebug().obby.until-raxDebug().tick<ticks,8*HZ,{timeout:60000});
+  else {
+    // Run the full countdown in real time once both cameras have seen the fall.
+    await actor.evaluate(()=>window.raxStatsPanel(true));
+    for (const rate of [...DEBUG_RATES.slice(DEBUG_RATES.indexOf(.5)+1),1]) {
+      await actor.keyboard.press('Shift+Backslash');
+      await actor.waitForFunction(r=>raxDebug().simulationRate===r,rate);
+    }
+    await actor.evaluate(()=>window.raxStatsPanel(false));
+  }
+  await actor.waitForFunction(ticks=>raxDebug().obby && raxDebug().obby.until-raxDebug().tick<ticks,8*HZ,{timeout:75000}).catch(error=>{
+    const {x,y,z,onGround,obbyRide,obbyGrip}=match.seats[seat].player;
+    throw Error('Idle countdown '+JSON.stringify({until,now:match.tick,x,y,z,onGround,obbyRide,obbyGrip,run:match.snapshot().obby}),{cause:error});
+  });
   await shot('warning');
   for (const page of [actor,viewer])
     await page.waitForFunction(()=>!raxDebug().obby,null,{timeout:20000});

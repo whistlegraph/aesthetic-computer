@@ -55,7 +55,7 @@ import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower } from './bank-stone.mjs';
 import { Duel, saberFor, rival } from './raxette.mjs';
-import { Obby, atObby, obbyWalls, spikeHit } from './obby.mjs';
+import { Obby, STONES, WING_POP_TICKS, atObby, obbyWalls, spikeHit, stoneAt, stoneFoldAt } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
@@ -152,7 +152,7 @@ function coastingBoard(b, rider) {
   };
 }
 
-const floatDepth = item => item.kind === 'skimboard' ? 0 : item.kind === 'chalk' ? .04 : .21;
+const floatDepth = item => item.kind === 'skimboard' ? 0 : item.kind === 'chalk' || item.loot ? .04 : .21;
 
 // Stagger lanes so chalk and paint from consecutive waves can coexist.
 // Even the outermost pair stays inside the handrail during arrival.
@@ -203,6 +203,7 @@ export class Match {
     this.flowerWaiting = new Set();
     this.duel = new Duel();
     this.flowerGuns = [];
+    this.loot = [];
     this.rockets = [];
     this.nadeEffects = [];
     this.events = [];
@@ -726,6 +727,10 @@ export class Match {
     for (const skim of this.looseSkims) if (!skim.offshore) sweep(skim,false);
     const wrist=this.items.get('bowl-wrist');
     if (wrist?.wearer < 0) sweep(wrist,false);
+    for (const {id} of this.loot) {
+      const item=this.items.get(id);
+      if (item?.wearer<0) sweep(item,false);
+    }
     for (const {id} of this.waveItems || []) {
       const item = this.items.get(id);
       if (item && item.holder < 0) sweep(item,false);
@@ -790,6 +795,9 @@ export class Match {
   setObjects(list = []) {
     if (this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
     this.tapeObjects = list;
+    // Scheme rewards live in the room's item snapshots, like the washed
+    // wrist. Rebuilding the object list must never replace a worn pair.
+    if (this.loot.length) list = list.concat(this.loot);
     if (this.wristMode === 'pickup' && this.washedWrist) list = [...list,this.washedWrist];
     this.objects = list.filter((o) => !o.item);
     // One box around each target's parts: what a round, a poke or a throw meets.
@@ -815,6 +823,7 @@ export class Match {
           x: o.x, y: o.trainingLoan ? -50 : shelf, z: o.z, shelf,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
           ...(o.item === 'wings' ? { wearer: -1, hp: WINGS.hp } : {}),
+          ...(this.loot.includes(o) && {loot:'obby'}),
           ...(o.item === 'wrist' ? { wearer:-1 } : {}),
           ...(o.item === 'phones' ? { wearer: -1, tint: o.tint || 1 } : {}), // 🎧
         });
@@ -1002,6 +1011,7 @@ export class Match {
     this.duel.reset();
     this.stageScheme = mode;
     this.obby = null;
+    if (this.loot.length) this.setLoot([]);
     this.clearFlower();
     this.practiceDrone = null;
     this.nextPracticeDrone = 0;
@@ -1185,6 +1195,53 @@ export class Match {
     if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
         !atObby(this.seats[seat]?.player)) return false;
     this.obby = new Obby(this.tick,this.now());
+    return true;
+  }
+  setLoot(ids) {
+    const {x,z}=STONES.at(-1);
+    this.loot=ids.map(id=>({id,x,z,item:'wings'}));
+    this.setObjects(this.tapeObjects);
+  }
+  popWings() {
+    const id='obby-wings-'+this.tick;
+    this.setLoot([...this.loot.map(o=>o.id),id]);
+    Object.assign(this.items.get(id),{popAt:this.tick,popYaw:this.obby.winner.player.yaw});
+  }
+  // Fly one fresh bag out of the last drawing. Keep the arc exclusive
+  // to the winner, then let the ordinary wearable rules take over.
+  stepLoot(it) {
+    if (it.wearer>=0) { it.lyingSince=0; return false; }
+    const run=this.obby, top=STONES.at(-1);
+    const summit=run?.summitAt!=null && it.id==='obby-wings-'+run.summitAt &&
+      this.tick<=stoneFoldAt(run,top.n-1) ? stoneAt(top,run,this.tick) : null;
+    it.shelf=summit?.y ?? 0;
+    if (it.popAt!=null) {
+      const t=Math.min(1,(this.tick-it.popAt)/WING_POP_TICKS), arc=4*t*(1-t);
+      const winner=run?.winner, p=winner?.player;
+      const claim=summit && p?.alive && this.seats[p.seat]===winner && !this.worn(p.seat,'wings') &&
+        Math.hypot(p.x-top.x,p.z-top.z)<top.radius+1 && Math.abs(p.y-eyeHeightOf(p)-summit.y)<3;
+      const f=direction(it.popYaw), follow=t*t*(3-2*t);
+      const to=claim ? {x:p.x,y:p.y-.6,z:p.z} : summit || it;
+      const y=summit?.y ?? top.y;
+      // Clear the crystal in front of the winner even on an edge landing.
+      const u=Math.min(1,3*t), across=u*u*(3-2*u);
+      it.x=top.x+(to.x-top.x)*across+1.7*arc*f.x;
+      it.z=top.z+(to.z-top.z)*across+1.7*arc*f.z;
+      it.y=y+(to.y-y)*follow+1.65*arc;
+      if (t<1) return true;
+      delete it.popAt;
+      delete it.popYaw;
+      if (claim) {
+        it.wearer=p.seat;
+        p.wings=it.hp;
+        this.emit('pickup',{seat:p.seat,item:it.id});
+        return true;
+      }
+    }
+    if (!it.lyingSince) it.lyingSince=this.tick;
+    if (this.tick-it.lyingSince<30*HZ) return false;
+    this.emit('dust',{at:{x:it.x,y:it.y,z:it.z}});
+    this.setLoot(this.loot.filter(o=>o.id!==it.id).map(o=>o.id));
     return true;
   }
   useItem(s, c) {
@@ -1857,6 +1914,7 @@ export class Match {
     for (const s of this.seats) if (s?.player && (s.player.phones !== undefined || s.player.loud !== undefined) && !this.worn(s.player.seat, 'phones')) { delete s.player.phones; delete s.player.loud; } // (🎧 and loud only with a pair on)
     for (const it of this.items.values()) {
       if (it.issuing) continue;
+      if (it.loot && this.stepLoot(it)) continue;
       if (it.stageSlot != null || (it.kind==='chalk' && this.waves)) {
         if (it.holder < 0 && !it.awayUntil && it.rackAt == null && it.x === it.home.x && it.z === it.home.z && Math.abs(it.y - it.shelf) < .09) it.y = waveDeck;
         it.shelf = waveDeck;
@@ -2055,7 +2113,7 @@ export class Match {
       if ((this.balloons || this.waves) && it.kind === 'chalk') continue;
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
       // 🛤️ (Up on the bowl's walkway and its bank a thing is as high as the lip: it is taken by a body standing level with it, as on a wave's deck.)
-      const raised = it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
+      const raised = it.loot || it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
@@ -2069,7 +2127,7 @@ export class Match {
           const paintTool = it.kind === 'spraypaint' || waveArt(it);
           const diving = this.slab?.ship && q.swimming && !q.seaTicks;
           if ((it.kind === 'wrist' || paintTool) && ((!q.onGround && !diving) || (q.bike && !(paintTool && canRideAndPaint(q))))) continue;
-          const swimming = diving && (paintTool || it.kind === 'wrist');
+          const swimming = diving && (paintTool || it.kind === 'wrist' || it.loot);
           if (swimming) {
             if (it.y < q.y - CFG.eyeHeight - PICKUP.under || it.y > q.y + PICKUP.under) continue;
           } else if ((raised || it.kind === 'wrist' || paintTool) && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
@@ -2450,6 +2508,7 @@ export class Match {
   reset() {
     this.duel.reset();
     this.obby = null;
+    if (this.loot.length) this.setLoot([]);
     this.clearFlower();
     this.officePatrol.reset();
     this.clearDecals();
@@ -2534,6 +2593,7 @@ export class Match {
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     const course = seaSeconds == null ? null : voyage(seaSeconds);
     const front = course?.wash;
+    this.obby?.followPool(this.tick,front);
     if (!course) this.looseSkims.length = 0;
     else if (this.looseSkims.length) this.stepLooseSkims(course);
     if (seaSeconds != null && this.bowlPaint) {
@@ -2856,6 +2916,7 @@ export class Match {
     }
     this.duel.step(this);
     this.obby?.step(this);
+    if (this.obby?.summitAt===this.tick) this.popWings();
     for (const d of this.drones) stepDrone(d, this.tick);
     if (this.waves) this.aimHeads();
     const running = this.phase === 'playing' || this.phase === 'waiting';
@@ -3473,7 +3534,7 @@ export class Match {
   // Time stands still in between. Nobody's seat is remembered: a round
   // that flies again is nobody's.
   flight() {
-    const loose = [...this.items.values()].filter((it) => it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
+    const loose = [...this.items.values()].filter((it) => !it.loot && it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
       (Math.abs(it.y - (it.shelf || 0)) > 0.01 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
     const chalk = this.stageScheme && this.chalk.some(strokes => strokes.length) ? this.chalk : null;
     const chalkStock = [];
@@ -3625,6 +3686,8 @@ export class Match {
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
         ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.rocket ? { rocket: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
+        ...(it.loot && {loot:it.loot}),
+        ...(it.popAt!=null && {popAt:it.popAt,popYaw:it.popYaw}),
         ...(it.kind === 'wrist' ? { wearer:it.wearer } : {}),
         ...(it.kind === 'phones' ? { wearer: it.wearer, tint: it.tint } : {}),
       })),

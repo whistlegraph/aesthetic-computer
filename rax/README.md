@@ -35,9 +35,13 @@ Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump 
 
 The dark groove shows where the pink line will go. A faint outline keeps the whole butterfly visible. Each pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. Jump as it springs back for a little extra lift.
 
+When a wave fills the bowl, the five lowest pads rise and the spikes retract. Stand on the first flower to push its speaker underwater. The voice and clang muffle as it sinks and brighten as it comes up.
+
 Hard falls ring louder and give a stronger controller pulse. The center has a deep thump and sings at full volume. The rim has a brighter clang and sings at 28%. The pads rise in triplets and the harmonies enter on sixteenth notes at 120 BPM on the AC clock. Your feet play immediately.
 
-At the summit the butterfly takes flight and the pads split apart from the top down. Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly.
+At the summit the butterfly takes flight. A pair of [butterfly wings](https://aesthetic.computer/$5g3) pops out of the crystal and lands on the winner’s back. If you leave the summit or already have wings, another climber can take the pair. Press X with empty hands to drop them. Loose wings disappear after 30 seconds.
+
+The pads split apart from the top down. Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly.
 
 A [`$tab`](https://aesthetic.computer/$tab) drone sometimes washes into the bowl. Walk or swim up to it to wear it. Tab opens the screen. Scroll down to pull the camera back and up to return. X drops the drone with empty hands. Step away before picking it up again.
 
@@ -237,6 +241,7 @@ You have 2.2 seconds to pull up. Hold Jump for 0.45 seconds to fill the bar or p
 A long fall starts with a yelp. A lower pad can catch you. Fall onto the red spikes on the
 pool bottom and you gib. People walking below can watch the lights safely.
 The first person to land on the crystal stone wins. The spikes sink immediately.
+With the wings on your back, press Jump in the air to flap or hold it to glide.
 After 2.4 seconds the spiral folds from the top down. Press the butterfly again to start a fresh climb.
 If everyone leaves before the summit, a shared 30-second countdown starts.
 Land on a stone or grab a rim to cancel it. At zero the spiral folds away from the top down.
