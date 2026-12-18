@@ -179,8 +179,10 @@ export class ObbySpeakers {
 
   dampen(place) {
     const wet=speakerDepth(place), key=this.flower;
-    if (Math.abs(key.wet-wet)<.001) return;
-    const a=this.sfx.audio, clear=Math.min(19000,a.sampleRate*.48);
+    if (key.wet===wet || (wet>0 && Math.abs(key.wet-wet)<.001)) return;
+    // At Nyquist the lowpass passes the dry recording sample for sample.
+    // Always reach that endpoint, even on a slow drain.
+    const a=this.sfx.audio, clear=a.sampleRate/2;
     const cutoff=clear*(340/clear)**wet, gain=1-.58*wet;
     for (const [param,value] of [[key.filter.frequency,cutoff],[key.level.gain,gain]]) {
       if (key.wet==null) param.value=value;

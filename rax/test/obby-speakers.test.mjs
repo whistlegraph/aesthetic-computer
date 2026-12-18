@@ -110,7 +110,7 @@ test('the first cone, strike and harmony go under together and brighten without 
   assert.equal(first.blend.dest,first.gain);
   assert.equal(filter.dest,level);
   assert.equal(level.dest,pan);
-  assert.equal(filter.frequency.value,19000);
+  assert.equal(filter.frequency.value,s.sfx.audio.sampleRate/2);
   assert.equal(second.gain.dest,second.pan);
   s.frame(wet,t);
   assert.ok(filter.frequency.target[0]<400 && level.gain.target[0]<.45);
@@ -122,8 +122,11 @@ test('the first cone, strike and harmony go under together and brighten without 
     if (tone.key==='pad:1') assert.ok(tone.gain()<clear*.45);
     else assert.equal(tone.gain(),clear);
   }
+  // The last sliver of water is smaller than the usual update threshold.
+  s.dampen({water:1,y:1.4997});
+  assert.ok(filter.frequency.target[0]<s.sfx.audio.sampleRate/2);
   s.frame(dry,t+1);
-  assert.equal(filter.frequency.target[0],19000);
+  assert.equal(filter.frequency.target[0],s.sfx.audio.sampleRate/2);
   assert.equal(level.gain.target[0],1);
   assert.equal(s.voices.get(1),first);
   s.clear();

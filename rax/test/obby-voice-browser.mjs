@@ -109,6 +109,34 @@ try {
     const chord=Math.max(...notes.map(note=>note.chordDb)).toFixed(3);
     console.log(notes.length,'sung attacks, holds, endings and rests passed at',rate,'Hz. Maximum ripple',worst,'dB lead,',chord,'dB chord.');
 
+    // Hold one vowel through a dip and a drain. Record the same complete
+    // chord on the other channel just before the flower's moving filter.
+    const dip=await page.evaluate(async rate=>{
+      const {ObbySpeakers}=await import('./obby-speakers.mjs');
+      const audio=new OfflineAudioContext(2,rate*3,rate);
+      const channels=audio.createChannelMerger(2), out=audio.createGain();
+      out.connect(channels,0,0);
+      channels.connect(audio.destination);
+      const s=new ObbySpeakers({audio,ready:true,positionedOutput:()=>out});
+      await s.prepare();
+      const dry={y:3.14,water:2.55}, wet={y:2.4,water:2.55};
+      s.strike(1,dry,1);
+      s.voices.get(1).gain.connect(channels,0,1);
+      const turns=[[.75,wet],[1.5,dry]].map(([t,place])=>audio.suspend(t).then(()=>{
+        s.dampen(place);
+        return audio.resume();
+      }));
+      const [render]=await Promise.all([audio.startRendering(),...turns]);
+      const mix=render.getChannelData(0), ref=render.getChannelData(1);
+      const rms=x=>Math.sqrt(x.reduce((sum,v)=>sum+v*v,0)/x.length);
+      const delta=mix.map((v,i)=>v-ref[i]);
+      const held=x=>rms(x.subarray(rate,1.4*rate));
+      return {before:rms(delta.subarray(0,.7*rate)),after:rms(delta.subarray(2.5*rate)),
+        db:20*Math.log10(held(mix)/held(ref)),peak:mix.reduce((p,v)=>Math.max(p,Math.abs(v)),0)};
+    },rate);
+    assert.ok(dip.before<.0001 && dip.after<.0001 && Number.isFinite(dip.db) && dip.db<-6 && dip.peak<1,JSON.stringify(dip));
+    console.log('Held chord dropped',(-dip.db).toFixed(1),'dB underwater and recovered at',rate,'Hz.');
+
     const stress=await page.evaluate(async rate=>{
       const {ObbySpeakers}=await import('./obby-speakers.mjs');
       const {STONES}=await import('./obby.mjs');
