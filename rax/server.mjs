@@ -2907,13 +2907,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (typeof data?.in === 'string' && data.in !== key) return;
       if (data?.type === 'soccer-open' || data?.type === 'obby-open' || data?.type === 'flower-open' ||
           data?.type === 'saber-open' || data?.type === 'wings-take') {
-        if (member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
-            room.match.stageScheme === 'practice') {
-          if (data.type === 'obby-open') room.match.pressObby(member.seat);
-          else if (data.type === 'wings-take') room.match.takeWings(member.seat);
-          else if (data.type === 'flower-open') room.match.pressFlower(member.seat);
-          else if (data.type === 'saber-open') room.match.duel.take(room.match,member.seat);
-          else room.bowlBall?.open(room.match.seats[member.seat]?.player);
+        if (!room.handoff && member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
+            room.match.stageScheme === 'practice' && (data.epoch === undefined || data.epoch === ws.movementEpoch)) {
+          if (data.type === 'wings-take') room.match.takeWings(member.seat);
+          else room.match.pressStone(data.type.slice(0, -5), member.seat, data.bowlTurn);
         }
         return;
       }
@@ -3139,6 +3136,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           return reply('Training finished');
         }
         if (data.action!=='start') return;
+        match.syncBowl();
+        if (room.handoff || (data.bowlTurn !== undefined && data.bowlTurn !== match.bowlTurn)) return reply('Training unavailable');
         const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon},member.droneName,null,member.seat<0 && member.look && {...member.look,lostFans:member.lostFans},member.eye);
         if (!started) return reply('Training unavailable');
         return reply('Training started',room.parked.get(room.person(member))?.seat===seat);

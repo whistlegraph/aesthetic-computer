@@ -1,0 +1,92 @@
+// A second player starts Obby while a real browser is looking at the rack.
+// The prompt vanishes along with the color and the browser stops sending F.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+import { CFG, STAGE } from '../world.mjs';
+import { OBBY_BUTTON } from '../obby.mjs';
+import { atRack } from '../raxette.mjs';
+
+const dir = await mkdtemp(join(tmpdir(), 'bowl-stones-'));
+const capture = process.env.ART_CAPTURE;
+const app = createRaxServer({stateDir:dir, guests:true, listHandles:async()=>['rose'],
+  verifyIdentity:async token=>({handle:token,sub:'test:'+token})});
+let browser;
+try {
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined, args:['--disable-webgl']});
+  const page = await browser.newPage({viewport:{width:960, height:540}});
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.acTOKEN = 'rose';
+    window.presses = 0;
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"type":"saber-open"')) window.presses++;
+      send.call(this,data);
+    };
+  });
+  const url = 'http://127.0.0.1:'+app.server.address().port+'/~raxette?debug&grain=0&lens=0';
+  await page.goto(url);
+  await page.waitForFunction(() => window.raxDebug?.().seat >= 0 && raxDebug().player);
+  const m = app.rooms.get(STAGE).match;
+  m.lastWash = null;
+  m.now = () => Date.UTC(2026,11,13);
+  await page.evaluate(() => document.querySelector('#game').setAttribute('data-inspect-hud',''));
+  const hint = (enabled, game = null) => page.waitForFunction(({enabled,game}) => {
+    const hud = document.querySelector('#game').raxStats?.hudRegions;
+    return (raxDebug().bowlScheme ?? null) === game && hud && hud.some(r => r.id === 'saber-hint') === enabled;
+  },{enabled,game});
+  const snap = async name => {
+    await page.waitForTimeout(500);
+    if (capture) {
+      await mkdir(capture, {recursive:true});
+      await page.screenshot({path:join(capture, name+'.png')});
+    }
+  };
+  await hint(true);
+  const seat = await page.evaluate(() => raxDebug().seat);
+  assert.ok(atRack(m.seats[seat].player));
+  await snap('available');
+  const other = m.join(), button = OBBY_BUTTON;
+  Object.assign(m.seats[other].player, {x:button.x*.8, z:button.z*.8, y:CFG.eyeHeight,
+    onGround:true, skyEntry:false, vx:0,vy:0,vz:0});
+  m.flowerRetry = {number:2, until:m.tick + 1200};
+  assert.ok(m.pressStone('obby', other, 0));
+  await hint(false,'obby');
+  await snap('during-obby');
+  const busy = await page.evaluate(() => ({text:rax.describe(), state:rax.state()}));
+  assert.equal(busy.state.bowlScheme,'obby');
+  assert.match(busy.text,/Obby is active/);
+  assert.doesNotMatch(busy.text,/Press the flower stone|Raxette saber rack/);
+  await page.keyboard.press('KeyF');
+  await page.waitForTimeout(180);
+  assert.equal(await page.evaluate(() => window.presses), 0);
+  assert.ok(atRack(m.seats[seat].player));
+  assert.equal(m.duel.snapshot(), null);
+  assert.equal(m.bowlScheme, 'obby');
+  m.obby.until = m.tick + 1;
+  await hint(true);
+  await snap('available-again');
+  assert.match(await page.evaluate(() => rax.describe()), /retry flower 2/);
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => raxDebug().bowlScheme === 'saber' && rax.state().duel?.phase === 'waiting');
+  assert.equal(await page.evaluate(() => window.presses), 1);
+  assert.equal(m.pressStone('obby', other, 1), false);
+  await page.keyboard.press('KeyX');
+  await hint(true);
+  assert.equal(m.bowlTurn, 2);
+  assert.deepEqual(errors, []);
+  console.log('Rack disabled during Obby, restored after the course folds, released on drop');
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(dir, {recursive:true, force:true});
+}

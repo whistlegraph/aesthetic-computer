@@ -82,6 +82,7 @@ export function createAgentSurface({ canvas, read, act }) {
         ...(w.player?.balloon ? { ridingBalloon: w.player.balloon, onTop: w.player.balloonGrip === 0 } : {}),
       },
       ...(w.officePatrol && {officePatrol:{phase:w.officePatrol.phase, remaining:w.officePatrol.soldiers.length}}),
+      ...(w.bowlScheme && {bowlScheme:w.bowlScheme}),
       ...(w.flowerRetry && {flowerRetry:w.flowerRetry}),
       ...(w.duel && {duel:w.duel}),
       ...(w.flower?.number && {flower:{number:w.flower.number,total:FLOWER_COUNT,
@@ -99,6 +100,8 @@ export function createAgentSurface({ canvas, read, act }) {
   function describe(s = state()) {
     const lines = [];
     lines.push(`${s.place}. ${s.connected ? '' : 'Not connected. '}You are ${s.you.name || 'a guest'}${s.you.seated ? '' : ', looking on'}, facing ${s.you.facing}.`);
+    if (s.bowlScheme === 'obby') lines.push('Obby is active in the bowl.');
+    if (s.bowlScheme === 'soccer') lines.push('Raxball is active in the bowl.');
     if (s.flowerRetry) lines.push(`Press the flower stone to retry flower ${s.flowerRetry}.`);
     if (s.duel) {
       const {phase,count,fighters,winner} = s.duel;

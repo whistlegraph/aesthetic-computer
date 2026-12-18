@@ -20,9 +20,8 @@ const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined
 
 // A quiet court can still have a score to carry into the next game.
 export function playingScheme(m) {
-  return !!(m.arena && m.count || m.training || m.obby || m.duel?.startedAt != null ||
-    m.count && m.stageScheme === 'practice' && m.bowlBall?.panels.scheme ||
-    m.flower && (m.flowerPlayers().length || m.flowerWaiting.size) ||
+  return !!(m.arena && m.count || m.training || m.obby ||
+    m.count && m.stageScheme === 'practice' && m.bowlScheme ||
     m.waves && (m.wave || m.openingWaveAt != null) || m.officePatrol.phase === 'active');
 }
 
@@ -82,7 +81,7 @@ function capture(room, now) {
   const training = m.training && pick(m.training, ['seat','weapon','goal','startedAt','kills','oneHit',
     'original','phase','since','life','to','emptyAt']);
   return {at:now, players, mode:m.stageScheme, arena:!!m.arena, round:pick(m,roundFields),
-    training, ball, duel:m.duel.startedAt != null ? m.duel.snapshot() : undefined,
+    training, ball, duel:m.bowlScheme === 'saber' ? {...m.duel.snapshot(), lastAction:m.duel.lastAction} : undefined,
     obby:m.obby?.snapshot(m.seats), office:pick(m.officePatrol,['run','phase','participants','soldiers']),
     heads:m.heads.map(({box,collider,...h})=>h),
     flowerGuns:m.flowerGuns.map(({id,x,z})=>({id,x,z})),
@@ -144,20 +143,30 @@ function restore(room, run, returned, pausedMs) {
     if (s && stowed) s.flowerStowed = m.items.get(stowed);
   }
   if (m.flower && !loans.size && !m.flowerWaiting.size && !m.flower.clearedBy) m.clearFlower(m.flower.number);
-  if (run.obby) m.obby = Obby.restore(run.obby,m.seats,pausedMs);
-  // A bout needs the same pair. If either fighter left, both hooks refill.
-  const duel = run.duel;
-  if (duel && run.mode === 'practice' && Number.isSafeInteger(duel.startedAt) &&
-      duel.startedAt >= 0 && duel.startedAt <= m.tick && Array.isArray(duel.holders) &&
-      duel.holders.length === 2 && duel.holders[0] !== duel.holders[1] &&
-      duel.holders.every(i => returned.has(i) && m.seats[i].player.alive && !m.held(i))) {
-    m.duel.holders = duel.holders;
-    m.duel.startedAt = duel.startedAt;
-    if (Array.isArray(duel.moves) && duel.moves.length === 2 && duel.moves.every(move =>
-      move === null || (Object.hasOwn(MOVES,move.name) && Number.isSafeInteger(move.at) &&
-        move.at <= m.tick && move.at >= duel.startedAt))) m.duel.moves = duel.moves;
+  // Earlier releases could save overlapping runs. Preserve an existing
+  // loadout first, then a climb, a valid pair and finally an open hatch.
+  if (run.obby && run.mode === 'practice' && !m.flower) m.obby = Obby.restore(run.obby,m.seats,pausedMs);
+  // A reservation follows its holder. A started bout needs the same pair.
+  // A missing fighter cannot turn a running duel into a new reservation.
+  const duel = run.duel, holders = duel?.holders;
+  if (run.mode === 'practice' && (!m.bowlScheme || m.bowlScheme === 'soccer') &&
+      Array.isArray(holders) && holders.length === 2 && holders[0] !== holders[1]) {
+    const seats = holders.filter(i => i !== null);
+    const waiting = duel.startedAt === null && seats.length === 1;
+    const fighting = Number.isSafeInteger(duel.startedAt) && duel.startedAt >= 0 &&
+      duel.startedAt <= m.tick && seats.length === 2;
+    if ((waiting || fighting) && seats.every(i => returned.has(i) && m.seats[i].player.alive && !m.held(i))) {
+      m.duel.holders = holders;
+      m.duel.startedAt = duel.startedAt;
+      m.duel.lastAction = Number.isSafeInteger(duel.lastAction) && duel.lastAction >= (duel.startedAt ?? 0) &&
+        duel.lastAction <= m.tick ? duel.lastAction : m.tick;
+      if (fighting && Array.isArray(duel.moves) && duel.moves.length === 2 && duel.moves.every(move =>
+        move === null || (Object.hasOwn(MOVES,move.name) && Number.isSafeInteger(move.at) &&
+          move.at <= m.tick && move.at >= duel.startedAt))) m.duel.moves = duel.moves;
+    }
   }
   if (run.ball) room.bowlBall?.restore(run.ball);
+  else if (m.bowlScheme !== 'soccer') room.bowlBall?.reset();
   room.ballJoin = true;
   for (const [seat,member] of returned) {
     member.seat = seat;

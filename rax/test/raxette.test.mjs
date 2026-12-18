@@ -177,8 +177,9 @@ test('the two fighters cannot involve a bystander, or be hit, blasted or rearmed
   assert.equal(m.seats[2].player.health,54);
   assert.equal(m.seats[1].player.health,76);
   Object.assign(m.seats[2].player,{x:0,z:-10.05});
-  assert.ok(m.pressFlower(2));
-  assert.equal(m.held(2)?.kind,'shoot');
+  assert.equal(m.pressFlower(2),false);
+  assert.ok(!m.flower);
+  assert.equal(m.held(2),null);
   assert.equal(m.held(0),SABERS[0]);
   assert.equal(m.held(1),SABERS[1]);
 });

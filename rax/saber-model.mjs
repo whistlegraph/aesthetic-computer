@@ -1,5 +1,5 @@
 import { model, tint } from './paint.mjs';
-import { stonePlug, band } from './stone-plug.mjs';
+import { stonePlug, band, mutedStone } from './stone-plug.mjs';
 import { RACK, SABERS, MOVES } from './raxette.mjs';
 import { gripPoint } from './sights.mjs';
 import { clamp } from './world.mjs';
@@ -54,9 +54,9 @@ export function saberRack(texture) {
       -.414+side*.67*x+.705*y,.018+i*.015+z*.09);
     return model(brush=>saber(brush,point,color));
   });
-  return (draw,duel) => {
-    draw(stone);
-    for (const i of [0,1]) if (duel?.holders[i]==null) draw(inlays[i]);
+  return (draw,duel,enabled = true) => {
+    draw(enabled ? stone : mutedStone(stone));
+    for (const i of [0,1]) if (duel?.holders[i]==null) draw(enabled ? inlays[i] : mutedStone(inlays[i]));
   };
 }
 

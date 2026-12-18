@@ -5,6 +5,22 @@ import { FLOWER_BUTTON } from './bank-stone.mjs';
 import { sculpture } from './flower-cast.mjs';
 import { resetAt } from './freaky-flower.mjs';
 
+// A locked carving keeps its relief. Its stone and inlay share one matte
+// gray finish. Cache a separate mesh without the colored texture so the
+// original comes back intact and switching costs no work on later frames.
+const muted = new WeakMap();
+export function mutedStone(mesh) {
+  let gray = muted.get(mesh);
+  if (gray) return gray;
+  gray = mesh.slice();
+  for (let i = 3; i < gray.length; i += 6) {
+    const light = .055 + .46 * (.213 * gray[i] + .715 * gray[i+1] + .072 * gray[i+2]);
+    gray[i] = gray[i+1] = gray[i+2] = light;
+  }
+  muted.set(mesh, gray);
+  return gray;
+}
+
 export function band(quad, a, b, ink) {
   for (let i=0; i<a.length; i++) {
     const j = (i+1)%a.length;
@@ -72,7 +88,8 @@ export function flowerStone(texture) {
         tri(v[indices[i]],v[indices[i+1]],v[indices[i+2]],ink);
     }
   });
-  return (draw,flower,time) => {
+  return (draw,flower,time,enabled = true) => {
+    if (!enabled) return south.press(draw,mutedStone(relief),.6);
     const t = flower ? Math.max(0, Math.min(1,(time-flower.startedAt)*6,(resetAt(flower)-time)*4)) : 0;
     south.press(draw,relief,t);
   };

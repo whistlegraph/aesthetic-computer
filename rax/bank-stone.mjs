@@ -20,6 +20,9 @@ export function atButton(p, button) {
     Math.abs(p.y-eyeHeightOf(p)-bowlHeight(p.x,p.z,STAGE_HALF)) < 1;
 }
 
+// The active stone stays available for joining the same game.
+export const stoneEnabled = (active, stone) => !active || active === stone;
+
 // South, facing the flower across the court.
 export const FLOWER_BUTTON = bankButton(Math.PI);
 export const atFlower = p => atButton(p, FLOWER_BUTTON);

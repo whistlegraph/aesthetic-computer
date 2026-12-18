@@ -2,7 +2,7 @@ import { HZ, seatColor } from './world.mjs';
 import { butterfly, butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
 import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
-import { band, stonePlane, stonePlug } from './stone-plug.mjs';
+import { band, stonePlane, stonePlug, mutedStone } from './stone-plug.mjs';
 
 const gold = 0xffcb55, light = 0xffef9e, shadow = 0x392937;
 const turn = Math.PI*2;
@@ -346,7 +346,8 @@ export function obbyStones(texture) {
   const drawHatch=wingHatch(ready), gem=crystal(), players=new Uint16Array(STONES.length);
   const faces=STONES.map(stoneFace);
   let bed,wall;
-  return (draw,run,tick,still,lights,speakers,pressure,popAt) => {
+  return (draw,run,tick,still,lights,speakers,pressure,popAt,enabled = true) => {
+    if (!enabled) return north.press(draw,mutedStone(ready),.6);
     if (popAt!=null) return drawHatch(draw,tick-popAt,still);
     if (!run) return draw(ready,0,0,0);
     const held=heldPads(run,players), visited=visitedPads(run);

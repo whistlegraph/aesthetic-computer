@@ -43,7 +43,7 @@ import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
-import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
+import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
 import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState } from './raxette.mjs';
 import { flowerPose, flowerRig } from './flower-rig.mjs';
 import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
@@ -381,20 +381,22 @@ const bowlPlayback = new BowlPlayback();
 function wallStone() {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
+  const active = snapshot?.bowlScheme;
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
     if (saberFor(snapshot.duel,seat)) return null;
-    if (!holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
+    if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
     if (wingPrize(snapshot.items || [],player)) return 'wings';
-    if (!snapshot.obby && atObby(player) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
-    if (!holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player)) return 'flower';
+    if (!active && !snapshot.obby && atObby(player) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
+    if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player)) return 'flower';
   }
-  if (balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
+  if (!active && balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
   return null;
 }
 let flowerPressUntil = 0;
 function pressWallStone() {
   const stone = wallStone();
-  const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room});
+  const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room,
+    bowlTurn:snapshot.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
   if (sent && (stone==='obby' || stone==='flower' || stone==='saber') && !sfx.ready) void sfx.wake();
   if (sent && stone==='obby') padPlayback.press(performance.now());
@@ -1011,7 +1013,7 @@ function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
   const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage,BARE_STAGE);
   if (Math.hypot(player.x-screen.x,player.z-screen.z) > screen.reach + .6) return null;
   const row = schemeScreenRow(screen,eye,ray);
-  if (!row || stage === 'drone-training') return null;
+  if (!row || stage === TRAINING || (stage === 'practice' && snapshot.bowlScheme)) return null;
   const turn = tapAngles(player,row.at,0,0), aim = direction(turn.yaw,turn.pitch);
   if (!reachesSchemeSwitch(player,aim,stage,BARE_STAGE)) return null;
   const distance=Math.hypot(row.at.x-player.x,row.at.y-player.y,row.at.z-player.z);
@@ -3089,7 +3091,7 @@ if (query.has('debug'))
     holding: heldItem()?.id,
     seat,
     builds: builds.rows(),
-    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
+    room, park, home, tower, ride, bowlScheme: snapshot?.bowlScheme, bowlTurn: snapshot?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
@@ -3180,7 +3182,8 @@ const agentSurface = createAgentSurface({
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
-      ...(snapshot?.flowerRetry && {flowerRetry:snapshot.flowerRetry}),
+      bowlScheme: snapshot?.bowlScheme,
+      ...(!snapshot?.bowlScheme && snapshot?.flowerRetry && {flowerRetry:snapshot.flowerRetry}),
       ...(snapshot?.duel && {duel:duelState(snapshot.duel,snapshot.tick,snapshot.players,seat)}),
       holding: heldItem()?.id,
       name: me ? named(me) : null, handle: me?.handle || null,
@@ -3194,8 +3197,10 @@ const agentSurface = createAgentSurface({
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
         BARE_STAGE && room === STAGE && snapshot?.stageScheme === 'practice' ?
-          [{id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
-           {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z}] : [],
+          [stoneEnabled(snapshot.bowlScheme, 'flower') &&
+             {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
+           stoneEnabled(snapshot.bowlScheme, 'saber') &&
+             {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z}].filter(Boolean) : [],
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
@@ -5155,6 +5160,7 @@ function runToward(x, y, now) {
 function tapWalkStep(now, elapsed, stick) {
   if (!tapWalk) return null;
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
+  if (tapWalk.rack && !stoneEnabled(snapshot?.bowlScheme, 'saber')) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
     agentSurface.api.look('saber-rack');
   if (tapWalk.board && player) {
@@ -6423,7 +6429,7 @@ function pinchBoom(amount) {
 const trainingSettings = { weapon: 'SMG', goal: 3 };
 function wristCanTrain() {
   return selfMember?.signedIn && room === STAGE && seat >= 0 && player?.alive &&
-    ['practice', TRAINING].includes(snapshot?.stageScheme);
+    ['practice', TRAINING].includes(snapshot?.stageScheme) && stoneEnabled(snapshot?.bowlScheme, TRAINING);
 }
 let cameraHeldAt = null, cameraAdjusted = false;
 const keyY = { down: false, pressed: false, released: false }; // 🅨 (Y on the keys is Y on the pad: tap for a vehicle, held for the drone)
@@ -6815,7 +6821,7 @@ function wristAction(id) {
     } else if (id === 'train-less' || id === 'train-more') {
       trainingSettings.goal = clamp(trainingSettings.goal + (id === 'train-more' ? 1 : -1), 1, 99);
     } else if (id === 'train-start' || id === 'train-finish') {
-      send({type:'drone-training', action:id === 'train-start' ? 'start' : 'finish', ...trainingSettings});
+      send({type:'drone-training', action:id === 'train-start' ? 'start' : 'finish', bowlTurn:snapshot.bowlTurn || 0, ...trainingSettings});
     }
     return true;
   }
@@ -8247,7 +8253,7 @@ function step(now, xr) {
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
-  if (sfx.ready && room===STAGE && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
+  if (sfx.ready && room===STAGE && !snapshot?.bowlScheme && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
@@ -9557,7 +9563,7 @@ function step(now, xr) {
     if (visitRack && sheetShown && connected && !joining() && !held && !typing() &&
         !watchOnly && room===STAGE && snapshot.stageScheme==='practice' && player?.alive && !player.skyEntry) {
       visitRack = false;
-      if (!holding() && !player.bike && !dock) {
+      if (stoneEnabled(snapshot.bowlScheme, 'saber') && !holding() && !player.bike && !dock) {
         // Opposite sides of the rack for successive arrivals. Any stick or
         // movement key takes over, just as it does after a tap on the floor.
         agentSurface.api.look('saber-rack');
@@ -9879,6 +9885,7 @@ function step(now, xr) {
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
+    bowlScheme: (then || snapshot)?.bowlScheme,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
     obbyTick: then ? tick : padTick,
     padSpeakers: sfx.obbySpeakers.frame(connected && !then && livePads,padTick),

@@ -21,6 +21,13 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
+Only one scheme can run in the Bowl. The first valid press takes the court.
+The other stones turn gray and their prompts disappear. A second player can
+still draw the other saber and teammates can join a running flower fight.
+The stones light up again when the game ends. A ball left for a minute
+without a kick returns to its hatch. Sabers return to the rack after a minute
+without a draw or a move.
+
 **Raxball.** Stand beside the smiling stone in the west bank and click or press F to serve. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
 
 Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. AesthetiVox sings the countdown, goal, winning handle and reset on a rising A major arpeggio. It occasionally calls who has the ball, based on the last kick. The server reuses recordings through the shared voice cache. Guests play without a spoken name.

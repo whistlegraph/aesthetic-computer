@@ -53,7 +53,7 @@ import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, 
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
-import { atFlower } from './bank-stone.mjs';
+import { atFlower, stoneEnabled } from './bank-stone.mjs';
 import { Duel, saberFor, rival } from './raxette.mjs';
 import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
@@ -1006,8 +1006,49 @@ export class Match {
     const top = trampolineHeight(this.trampoline,p.x,p.z,TOWER_TRAMPOLINE) + eyeHeightOf(p);
     if (p.y < top) Object.assign(p,{y:top,vy:0,onGround:true});
   }
+  // The live games own the court. A lone saber reserves the rack for a
+  // second player. Results, saved scores and flower retries are not games.
+  get bowlScheme() {
+    if (this.stageScheme && this.stageScheme !== 'practice') return this.stageScheme;
+    if (this.flower) return 'flower';
+    if (this.obby || this.loot.some(o => this.items.get(o.id)?.popAt != null)) return 'obby';
+    if (this.duel.holders.some(id => id != null)) return 'saber';
+    if (this.bowlBall?.active) return 'soccer';
+    return null;
+  }
+  canPlay(stone) {
+    return stoneEnabled(this.bowlScheme, stone);
+  }
+  // A turn includes the idle approach and the run it starts. Two players
+  // can draw sabers together. A delayed press from that turn cannot start
+  // a fresh run after the last player drops out, even within the same tick.
+  bowlTurn = 0;
+  #occupied = false;
+  syncBowl() {
+    const active = this.bowlScheme;
+    if (this.#occupied && !active) this.bowlTurn++;
+    this.#occupied = !!active;
+    return active;
+  }
+  pressStone(stone, seat, turn) {
+    const active = this.syncBowl();
+    if (this.stageScheme !== 'practice' || !this.seats[seat] ||
+        (turn !== undefined && turn !== this.bowlTurn) || !stoneEnabled(active, stone)) return false;
+    // Validate and mutate synchronously, before accepting another event.
+    const started = stone === 'saber' ? this.duel.take(this, seat)
+      : stone === 'flower' ? this.pressFlower(seat)
+      : stone === 'obby' ? this.pressObby(seat)
+      : stone === 'soccer' && this.bowlBall?.open(this.seats[seat].player);
+    if (!started) return false;
+    if (this.duel.result) this.duel.reset();
+    this.#occupied = true;
+    return true;
+  }
   setStageScheme(mode) {
     if (!stageModes.includes(mode) || this.stageScheme === mode) return;
+    // A forced stage change (including restoration) must also close a
+    // suspended shot so it cannot reappear on returning to practice.
+    if (mode !== 'practice') this.bowlBall?.reset();
     this.duel.reset();
     this.stageScheme = mode;
     this.obby = null;
@@ -1070,7 +1111,7 @@ export class Match {
   // or come back in without disturbing anyone else.
   pressFlower(seat) {
     const s = this.seats[seat], p = s?.player;
-    if (!this.slab?.ship || this.stageScheme !== 'practice' || !atFlower(p) ||
+    if (!this.slab?.ship || this.stageScheme !== 'practice' || !this.canPlay('flower') || !atFlower(p) ||
         this.held(seat) || s.grab || (this.flower && flowerStage(this.flower) === 'down')) return false;
     if (!this.flower) {
       this.flower = plantFlower(this.tick/HZ,this.flowerRetry?.until>this.tick ? this.flowerRetry.number : 1);
@@ -1192,8 +1233,8 @@ export class Match {
     else this.flower.ball={...ball,dir:live[0],flanks:live.slice(1),struck};
   }
   pressObby(seat) {
-    if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
-        !atObby(this.seats[seat]?.player) || this.loot.some(o=>this.items.get(o.id)?.popAt!=null)) return false;
+    if (this.bowlScheme || !this.slab?.ship || this.stageScheme !== 'practice' ||
+        !atObby(this.seats[seat]?.player)) return false;
     this.obby = new Obby(this.tick,this.now());
     return true;
   }
@@ -1248,7 +1289,8 @@ export class Match {
       const panelAvailable = BARE_STAGE
         ? this.stageScheme === 'practice' && c.stageScheme === 'flying-heads'
         : this.stageScheme !== TRAINING;
-      if (mode && mode !== TRAINING && panelAvailable && reachesSchemeSwitch(p, f, this.stageScheme, BARE_STAGE)) {
+      if (mode && mode !== TRAINING && panelAvailable &&
+          !(this.stageScheme === 'practice' && this.bowlScheme) && reachesSchemeSwitch(p, f, this.stageScheme, BARE_STAGE)) {
         const panel = schemeSwitchFor(this.stageScheme,BARE_STAGE);
         if (c.stageScheme && schemeScreenRow(panel,p,f)?.mode !== mode) return;
         const limit = (panel.z + panel.face - p.z) / f.z;
@@ -2975,7 +3017,7 @@ export class Match {
     return {x,z,y:Math.max(bowlHeight(x,z,this.slab.round)+1.2,p.y-.1)};
   }
   startTraining(seat, options, name, tossed=null, origin=null, pilotEye=null) {
-    if (!this.mayTrain?.(seat, pilotEye)) return false;
+    if (!this.canPlay(TRAINING) || !this.mayTrain?.(seat, pilotEye)) return false;
     const settings=trainingOptions(options), s=this.seats[seat];
     if (!settings || !s?.player.alive || !this.slab?.round ||
         !['practice',TRAINING].includes(this.stageScheme) || (this.training && this.training.seat!==seat)) return false;
@@ -3627,8 +3669,11 @@ export class Match {
 
   snapshot() {
     const duel = this.duel.snapshot();
+    const bowlScheme = this.stageScheme && this.syncBowl();
     return {
       type: 'snapshot',
+      ...(bowlScheme && {bowlScheme}),
+      ...(this.bowlTurn && {bowlTurn: this.bowlTurn}),
       ...(duel && {duel}),
       tick: this.tick,
       epoch: this.now(), // (the room's clock: Date.now, save for a film's, which runs the sea on the room's own ticks: film/films/breaker.mjs)
