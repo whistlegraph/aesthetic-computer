@@ -15,7 +15,8 @@
 // place, so running it again is how a change here goes live.
 //
 // Nothing is asked of anyone until the Action is bound; `--only` keeps a bound
-// Action to matching addresses, and running without it lifts that.
+// Action to matching addresses. Use --keep-rollout for provider upgrades.
+// With neither flag, the handle form is open to everyone.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { parseEnv } from "node:util";
@@ -31,6 +32,8 @@ const args = process.argv.slice(2);
 const option = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const TENANT = option("--tenant") || "aesthetic.us.auth0.com";
 const ONLY = option("--only") || "";
+const KEEP = args.includes("--keep-rollout");
+if (KEEP && args.includes("--only")) throw Error("Use --only or --keep-rollout, not both.");
 const BIND = args.includes("--bind");
 const ACTION = "ask-handle";
 
@@ -55,6 +58,12 @@ const root = parseEnv(env).AUTH0_M2M_SECRET;
 const secret = signupSecret({ AUTH0_M2M_SECRET: root });
 if (!secret) { console.error("✗ AUTH0_M2M_SECRET is missing from aesthetic-computer-vault/lith/.env"); process.exit(1); }
 
+let actionID = listed(api("get", `actions/actions?actionName=${ACTION}`), "actions").find((a) => a.name === ACTION)?.id;
+// Auth0 redacts the expression. Sending the name alone preserves its value.
+if (KEEP && (!actionID || !api("get", `actions/actions/${actionID}`).secrets?.some(s => s.name === "ONLY_EMAILS"))) {
+  throw Error("No existing handle rollout to preserve.");
+}
+
 // 1. The flow, with the secret in its header.
 const flow = JSON.parse(readFileSync(join(HERE, "flow.json"), "utf8").replace("__SIGNUP_SECRET__", secret));
 let flowID = listed(api("get", "flows"), "flows").find((f) => f.name === flow.name)?.id;
@@ -73,10 +82,9 @@ console.log(`→ form   ${form.name} (${formID})`);
 // 3. The Action.
 const action = {
   name: ACTION, code: readFileSync(join(HERE, "ask-handle.js"), "utf8"), runtime: "node22", dependencies: [],
-  secrets: [{ name: "SIGNUP_SECRET", value: secret }, { name: "FORM_ID", value: formID }, { name: "ONLY_EMAILS", value: ONLY },
+  secrets: [{ name: "SIGNUP_SECRET", value: secret }, { name: "FORM_ID", value: formID }, { name: "ONLY_EMAILS", ...(KEEP ? {} : { value: ONLY }) },
     ...(TENANT === "aesthetic.us.auth0.com" ? [{ name: "BLUESKY_SECRET", value: actionSecret(root) }] : [])],
 };
-let actionID = listed(api("get", `actions/actions?actionName=${ACTION}`), "actions").find((a) => a.name === ACTION)?.id;
 if (actionID) api("patch", `actions/actions/${actionID}`, action);
 else actionID = api("post", "actions/actions", { ...action, supported_triggers: [{ id: "post-login", version: "v3" }] }).id;
 let status;
@@ -86,8 +94,8 @@ for (let i = 0; i < 30 && status !== "built"; i++) {
   if (status !== "built") execFileSync("sleep", ["2"]);
 }
 if (status !== "built") throw Error("Action build did not finish");
-auth0("actions", "deploy", actionID);
-console.log(`→ action ${ACTION} (${actionID}) deployed${ONLY ? `, asking only /${ONLY}/` : ", asking everyone without a handle"}`);
+api("post", `actions/actions/${actionID}/deploy`);
+console.log(`→ action ${ACTION} (${actionID}) deployed${KEEP ? ", existing rollout preserved" : ONLY ? ", limited rollout" : ", asking everyone without a handle"}`);
 
 // 4. The post-login flow: ask-handle goes last, after any linking.
 const bindings = listed(api("get", "actions/triggers/post-login/bindings"), "bindings");

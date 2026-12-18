@@ -10,7 +10,7 @@ const cookie = value => `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=
 const common = {
   "Cache-Control": "no-store", "Referrer-Policy": "strict-origin", "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex, nofollow",
-  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'; font-src https://assets.aesthetic.computer; img-src https://cdn.bsky.app https://oven.aesthetic.computer; form-action 'self' https://bsky.social https://at.aesthetic.computer https://hi.aesthetic.computer https://aesthetic.us.auth0.com https://rax.ac",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'; font-src https://assets.aesthetic.computer; img-src https://cdn.bsky.app https://oven.aesthetic.computer https://art.aesthetic.computer/backdrop/kidlisp/; form-action 'self' https://bsky.social https://at.aesthetic.computer https://hi.aesthetic.computer https://aesthetic.us.auth0.com https://rax.ac",
 };
 export const json = (statusCode, data) => ({ statusCode, headers: { ...common, "Content-Type": "application/json" }, body: JSON.stringify(data) });
 const html = (statusCode, body, headers) => ({ statusCode, headers: { ...common, "Content-Type": "text/html; charset=utf-8", ...headers }, body });

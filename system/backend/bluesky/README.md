@@ -59,13 +59,14 @@ client needs `read:users` and `update:users` for linking and unlinking.
    Verify the public client metadata and JWKS at
    `/api/bluesky-login/client-metadata.json` and `/api/bluesky-login/jwks.json`.
 4. Run the following commands from the repository root. Review any existing
-   `--only` rollout before updating the shared handle form. The configuration
+   `--only` rollout. Use `--keep-rollout` on the existing handle Action to
+   retain that setting. On a first install omit that flag. The configuration
    step preserves existing callback URLs and creates a new connection disabled.
    Enablement checks the deployed Action and public metadata, then adds the
    connection to the shared browser app.
 
    ```sh
-   node system/backend/auth0-forms/install.mjs --bind
+   node system/backend/auth0-forms/install.mjs --bind --keep-rollout
    node system/backend/bluesky/install.mjs --configure
    node system/backend/bluesky/install.mjs --enable
    ```

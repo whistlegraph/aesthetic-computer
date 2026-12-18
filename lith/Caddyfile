@@ -240,7 +240,7 @@
     # slivers from all over the program (2026-12-02, "raxradio keeps switching
     # tracks rly fast").
     @cacheable {
-        not path /api/gib-t/* /.netlify/functions/gib-t/*
+        not path /api/gib-t/* /.netlify/functions/gib-t/* /api/bluesky-login/*
         path *.woff2 *.woff *.ttf *.png *.jpg *.jpeg *.svg *.gif *.webp *.ico *.mp3 *.wav *.mp4 *.json
         not path_regexp ^(/(rax|dool))?/(rax-radio|ac-radio|kpbj|r8dio)[.]mp3$
     }

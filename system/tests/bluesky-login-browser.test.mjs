@@ -54,7 +54,9 @@ async function phone(t, { width = 390, colorScheme = "light" } = {}) {
       res.setHeader("Access-Control-Allow-Origin", "*");
       return send("font/woff", await file("../public/type/webfonts/ywft-processing-bold.woff"));
     }
-    if (url.hostname === "oven.aesthetic.computer") return send("image/webp",
+    // The public backdrop redirects to the art host. Exercise the same CSP boundary.
+    if (url.hostname === "oven.aesthetic.computer") return jump("https://art.aesthetic.computer/backdrop/kidlisp/v2/pool/test.webp");
+    if (url.hostname === "art.aesthetic.computer") return send("image/webp",
       await file("../../papers/arxiv-kidlisp/figures/kidlisp-backdrop.webp"));
     if (url.hostname === "cdn.bsky.app") return send("image/svg+xml", await file("../public/purple-pals.svg"));
     if (url.origin === rax) {
