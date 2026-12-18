@@ -1,7 +1,7 @@
 // Raxette. The two sabers are set into a single stone in the bank.
 // A saber has no loose or thrown state. It is on its hook or in one hand.
 import { bankButton, atButton } from './bank-stone.mjs';
-import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
+import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDLE } from './world.mjs';
 
 // The dye faucet moves each wave. Halfway between the east and southeast
 // ports gives this stone the same clearance in either wave.
@@ -79,7 +79,7 @@ export class Duel {
   reset(result = null) {
     this.holders = [null,null];
     this.moves = [null,null];
-    this.startedAt = null;
+    this.startedAt = this.lastAction = null;
     this.result = result;
   }
 
@@ -88,7 +88,7 @@ export class Duel {
   take(match,seat) {
     if (!Number.isInteger(seat) || seat<0) return false;
     const s = match.seats[seat], p = s?.player;
-    if (!match.slab?.ship || match.stageScheme !== 'practice' || this.startedAt != null ||
+    if (!match.slab?.ship || match.stageScheme !== 'practice' || !match.canPlay('saber') || this.startedAt != null ||
         !['playing','waiting'].includes(match.phase) || !atRack(p) || s.grab || match.held(seat)) return false;
     // Prefer the nearer hilt. The second player can reach the remaining
     // blade from either side. Seat zero is a player, never an empty hook.
@@ -97,6 +97,7 @@ export class Duel {
     const i = this.holders[near] == null ? near : 1-near;
     this.result = null;
     this.holders[i] = seat;
+    this.lastAction = match.tick;
     match.flowerWaiting.delete(s);
     delete p.punchL;
     delete p.punchR;
@@ -131,6 +132,7 @@ export class Duel {
     }
     if (match.tick < this.startedAt+SCHEME_LEAD || !c.use || c.drop || c.repeatUse || c.stageScheme ||
         p.frozen || p.limp || p.seaTicks || p.obbyGrip || this.moves[i]) return;
+    this.lastAction = match.tick;
     const name = saberMove(p,c);
     this.moves[i] = {name, at:match.tick};
     match.emit('saberMove', {seat:p.seat, name, at:{x:p.x,y:p.y,z:p.z}});
@@ -142,6 +144,7 @@ export class Duel {
     for (const seat of this.holders) {
       if (seat != null && !seats[seat]?.player.alive) return this.death(match,seat);
     }
+    if (this.lastAction != null && tick - this.lastAction >= SCHEME_IDLE) return this.reset();
     if (this.startedAt == null || !this.moves.some(Boolean)) return;
     const players = this.holders.map(id=>seats[id].player);
     const hits = this.moves.map((move,i) => {

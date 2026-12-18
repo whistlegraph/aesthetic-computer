@@ -6,6 +6,20 @@ import { command } from './net.mjs';
 export class MovementInput {
   waiting = new Map();
   epoch = 0;
+  lastReceipt = { udp: -Infinity, backup: -Infinity };
+
+  // A receipt describes only the prefix accepted into the authoritative
+  // queue. A gap requests repair earlier than the periodic health check.
+  receipt(match, seat, commands, now, source = 'udp') {
+    const body = match.seats[seat];
+    if (!body || !Array.isArray(commands) || !commands.length || commands.length > INPUT_BATCH) return;
+    const movementAck = body.queue.at(-1)?.seq ?? body.ack;
+    const missing = this.waiting.size > 0 || commands.at(-1)?.seq > movementAck;
+    if (!missing && source === 'backup') return;
+    if (now - this.lastReceipt[source] < (missing ? 75 : 750)) return;
+    this.lastReceipt[source] = now;
+    return { movementAck, missing };
+  }
 
   receive(match, seat, epoch, commands, fast) {
     const body = match.seats[seat];
@@ -13,6 +27,7 @@ export class MovementInput {
     if (epoch !== this.epoch) {
       this.waiting.clear();
       this.epoch = epoch;
+      this.lastReceipt.udp = this.lastReceipt.backup = -Infinity;
     }
     let active = false;
     if (!fast) active = match.input(seat, commands);

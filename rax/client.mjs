@@ -43,7 +43,7 @@ import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
-import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
+import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
 import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState } from './raxette.mjs';
 import { flowerPose, flowerRig } from './flower-rig.mjs';
 import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
@@ -381,23 +381,31 @@ let crossing = null, crossedFrom = null, crossedAt = -Infinity;
 // ⚽ The park's ball as last heard, in this room's metres, and when.
 let balls = [];
 const bowlPlayback = new BowlPlayback();
+// A correction can arrive before a full snapshot, including the end
+// of a round. Use it for live controls without rewriting replay history.
+let bowlCorrection;
+function liveBowl() {
+  return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
+}
 function wallStone() {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
+  const active = liveBowl()?.bowlScheme;
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
     if (saberFor(snapshot.duel,seat)) return null;
-    if (!holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
+    if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
     if (wingPrize(snapshot.items || [],player)) return 'wings';
-    if (!snapshot.obby && atObby(player) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
-    if (!holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player)) return 'flower';
+    if (!active && !snapshot.obby && atObby(player) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
+    if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player)) return 'flower';
   }
-  if (balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
+  if (!active && balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
   return null;
 }
 let flowerPressUntil = 0;
 function pressWallStone() {
   const stone = wallStone();
-  const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room});
+  const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room,
+    bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
   if (sent && (stone==='obby' || stone==='flower' || stone==='saber') && !sfx.ready) void sfx.wake();
   if (sent && stone==='obby') padPlayback.press(performance.now());
@@ -1017,7 +1025,7 @@ function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
   const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage,BARE_STAGE);
   if (Math.hypot(player.x-screen.x,player.z-screen.z) > screen.reach + .6) return null;
   const row = schemeScreenRow(screen,eye,ray);
-  if (!row || stage === 'drone-training') return null;
+  if (!row || stage === TRAINING || (stage === 'practice' && liveBowl()?.bowlScheme)) return null;
   const turn = tapAngles(player,row.at,0,0), aim = direction(turn.yaw,turn.pitch);
   if (!reachesSchemeSwitch(player,aim,stage,BARE_STAGE)) return null;
   const distance=Math.hypot(row.at.x-player.x,row.at.y-player.y,row.at.z-player.z);
@@ -3098,7 +3106,7 @@ if (query.has('debug'))
     holding: heldItem()?.id,
     seat,
     builds: builds.rows(),
-    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
+    room, park, home, tower, ride, bowlScheme: liveBowl()?.bowlScheme, bowlTurn: liveBowl()?.bowlTurn || 0, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels, obby: snapshot?.obby, flower: snapshot?.flower, duel: snapshot?.duel,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
     third, droneView, boomLength, tabFit:snapshot?.players?.[seat]?.tabFit, paxPull:snapshot?.players?.[seat]?.paxPull, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
@@ -3189,7 +3197,8 @@ const agentSurface = createAgentSurface({
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       ...(snapshot?.flower && {flower:snapshot.flower, flowerParts:flowerTargets(snapshot.flower, snapshot.tick/HZ)}),
-      ...(snapshot?.flowerRetry && {flowerRetry:snapshot.flowerRetry}),
+      bowlScheme: liveBowl()?.bowlScheme,
+      ...(!liveBowl()?.bowlScheme && snapshot?.flowerRetry && {flowerRetry:snapshot.flowerRetry}),
       ...(snapshot?.duel && {duel:duelState(snapshot.duel,snapshot.tick,snapshot.players,seat)}),
       holding: heldItem()?.id,
       name: me ? named(me) : null, handle: me?.handle || null,
@@ -3203,8 +3212,10 @@ const agentSurface = createAgentSurface({
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
         BARE_STAGE && room === STAGE && snapshot?.stageScheme === 'practice' ?
-          [{id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
-           {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z}] : [],
+          [stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
+             {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
+           stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
+             {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z}].filter(Boolean) : [],
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
@@ -3642,6 +3653,7 @@ function connect(adopt = null) {
   movement?.close();
   movementEpoch = 0;
   predictionTick = -1;
+  bowlCorrection = null;
   wire.reset();
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
@@ -3656,7 +3668,7 @@ function connect(adopt = null) {
     calls(replay || deathShow || secondPlayer ? null : data.panels, now, tick, simulationRate);
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || []).map(b => ({ ...b, at }))];
   }
-  const lane = movement = movementChannel(socket, state => {
+  const lane = movement = movementChannel(socket, (state, source) => {
     if (state.pads) {
       if (socket!==ws || socket.readyState!==WebSocket.OPEN || state.epoch!==movementEpoch ||
           state.room!==room || !snapshot?.obby || state.pads.startedAt!==snapshot.obby.startedAt ||
@@ -3686,17 +3698,24 @@ function connect(adopt = null) {
       if (socket !== ws || socket.readyState !== WebSocket.OPEN || state.epoch !== movementEpoch || state.room !== room || held || passage) return false;
       const at = performance.now(), sim = simulationTime(at);
       for (const [s, step] of bodyTracks.datagram(state.tick, state.bodies, seat)) bodies.hear(s, step, sim, bodyTracks.track(s).at(-1).players[s]);
-      wire.datagram('bodies', state.tick, at);
-      return false;
+      if (source === 'udp') {
+        wire.datagram('bodies', state.tick, at);
+        return false;
+      }
+      // A backup frame carries the local correction with the nearby poses.
     }
     if (socket !== ws || socket.readyState !== WebSocket.OPEN || !player || !snapshot || held || passage ||
         seat < 0 || state.epoch !== movementEpoch || state.phase !== snapshot.phase ||
         state.players?.[seat]?.life !== player.life || !Number.isSafeInteger(state.acks?.[seat]) ||
         state.acks[seat] > seq || !Number.isSafeInteger(state.tick) || state.tick <= predictionTick) return false;
     predictionTick = state.tick;
+    if (state.bowlScheme || state.bowlTurn !== undefined) {
+      const { tick, bowlScheme, bowlTurn } = state;
+      bowlCorrection = { tick, bowlScheme, bowlTurn };
+    }
     prediction = movementCorrection(state, snapshot);
-    predictionLane = 'udp';
-    wire.datagram('fix', state.tick);
+    predictionLane = source;
+    if (source === 'udp') wire.datagram('fix', state.tick);
     return true;
   });
   socket.onclose = socket.onerror = null;
@@ -3717,6 +3736,7 @@ function connect(adopt = null) {
     if (data.type === 'aesel-board') { setMissionBoard(data.board); return; }
     if (data.type === 'ask-tape') { postAskTape(data); return; }
     if (agentFlight.hear(data)) return;
+    if (data.type === 'movement-ticket') { lane.ticket(data); return; }
     if (data.type === 'movement-offer') { void lane.offer(data.sdp, data.attempt); return; }
     if (data.type === 'movement-unavailable') { lane.unavailable(data.attempt, data.reason); return; }
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
@@ -3725,8 +3745,9 @@ function connect(adopt = null) {
       bowlPlayback.reset();
       calls(null);
       predictionTick = -1;
+      bowlCorrection = null;
       prediction = null;
-      lane.start(data.seat >= 0);
+      lane.start(data.seat >= 0, data.movementRecovery === 1 ? movementEpoch : 0);
     }
     if (data.type==='training-reply') {
       if (data.message === 'Training started' && wristTab === 'train') stowDeck();
@@ -5165,6 +5186,7 @@ function runToward(x, y, now) {
 function tapWalkStep(now, elapsed, stick) {
   if (!tapWalk) return null;
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
+  if (tapWalk.rack && !stoneEnabled(liveBowl()?.bowlScheme, 'saber')) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
     agentSurface.api.look('saber-rack');
   if (tapWalk.board && player) {
@@ -6433,7 +6455,7 @@ function pinchBoom(amount) {
 const trainingSettings = { weapon: 'SMG', goal: 3 };
 function wristCanTrain() {
   return selfMember?.signedIn && room === STAGE && seat >= 0 && player?.alive &&
-    ['practice', TRAINING].includes(snapshot?.stageScheme);
+    ['practice', TRAINING].includes(snapshot?.stageScheme) && stoneEnabled(liveBowl()?.bowlScheme, TRAINING);
 }
 let cameraHeldAt = null, cameraAdjusted = false;
 const keyY = { down: false, pressed: false, released: false }; // 🅨 (Y on the keys is Y on the pad: tap for a vehicle, held for the drone)
@@ -6825,7 +6847,7 @@ function wristAction(id) {
     } else if (id === 'train-less' || id === 'train-more') {
       trainingSettings.goal = clamp(trainingSettings.goal + (id === 'train-more' ? 1 : -1), 1, 99);
     } else if (id === 'train-start' || id === 'train-finish') {
-      send({type:'drone-training', action:id === 'train-start' ? 'start' : 'finish', ...trainingSettings});
+      send({type:'drone-training', action:id === 'train-start' ? 'start' : 'finish', bowlTurn:liveBowl()?.bowlTurn || 0, ...trainingSettings});
     }
     return true;
   }
@@ -8257,7 +8279,7 @@ function step(now, xr) {
   voxFrame(now);
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
-  if (sfx.ready && room===STAGE && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
+  if (sfx.ready && room===STAGE && !liveBowl()?.bowlScheme && !snapshot?.flower && atFlower(player)) sfx.flowerMusic.prepare();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
@@ -9122,14 +9144,16 @@ function step(now, xr) {
     }
     presentation.step(player);
   }
-  // Every command reaches the server once, in order, in batches of twelve
-  // (match.mjs INPUT_BATCH): what a slow link held back goes when it clears.
+  // A blocked game socket must not block a working movement path. The
+  // server deduplicates the two copies under the same simulation budget.
+  if (seat >= 0 && player && movementEpoch && pending.length)
+    movement?.flush(movementEpoch, room, pending, snapshot?.tick, connection);
+  // Keep the ordered copy going in batches of twelve (match.mjs INPUT_BATCH).
   if (seat >= 0 && player && pending.length && pending.at(-1).seq > sentSeq) {
     const due = pending.filter((c) => c.seq > sentSeq);
     for (let i = 0; i < due.length; i += 12) {
       const part = due.slice(i, i + 12).map(compactCommand);
       if (!send({ type: 'input', commands: part, ...(movementEpoch && { epoch: movementEpoch }) })) break;
-      if (movementEpoch) movement?.input(movementEpoch, room, part, snapshot?.tick);
       if (part.some(c => commandActive(wireCommand(c)))) seatActiveAt = Date.now();
       sentSeq = part.at(-1).seq;
     }
@@ -9575,7 +9599,7 @@ function step(now, xr) {
     if (visitRack && sheetShown && connected && !joining() && !held && !typing() &&
         !watchOnly && room===STAGE && snapshot.stageScheme==='practice' && player?.alive && !player.skyEntry) {
       visitRack = false;
-      if (!holding() && !player.bike && !dock) {
+      if (stoneEnabled(liveBowl()?.bowlScheme, 'saber') && !holding() && !player.bike && !dock) {
         // Opposite sides of the rack for successive arrivals. Any stick or
         // movement key takes over, just as it does after a tap on the floor.
         agentSurface.api.look('saber-rack');
@@ -9900,6 +9924,7 @@ function step(now, xr) {
     farHands: [...farHands].filter(([id, h]) => now - h.at < 700 || void farHands.delete(id)).map(([, h]) => h),
     rockets: (then || snapshot)?.rockets || [],
     items: (then || snapshot)?.items,
+    bowlScheme: (then || liveBowl())?.bowlScheme,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training, obby: then ? then.obby : livePads || snapshot?.obby,
     obbyTick: then ? tick : padTick,
     padSpeakers: sfx.obbySpeakers.frame(connected && !then && livePads,padTick),

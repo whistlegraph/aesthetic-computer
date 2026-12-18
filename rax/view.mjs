@@ -79,7 +79,7 @@ import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES,
 import { describeCrossing } from './solids.mjs';
 import { gainInk, motionLines } from './hop-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
-import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
+import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
 import { RACK } from './raxette.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
 import { flowerSocket, flowerStone } from './stone-plug.mjs';
@@ -4343,6 +4343,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
+    bowlScheme = null,
     rockets = [], balloons = null, flower = null, flowerPaint, flowerBeat, duel = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', obby = null, training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [], tagMembers = members, departures = [], gibEvent = null,
@@ -5448,8 +5449,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const linkRadio = TRY.radio !== null ? { delay: TRY.radio, uneven: TRY.radio * .6 } : radio;
     const practice = stagePractice(roomKey, stageScheme);
     let padInk;
-    const soccer = balls[0]?.panels;
-    const raxball = ship && practice && !blueprint && !orbit && !replaying
+    const soccer = stoneEnabled(bowlScheme, 'soccer') ? balls[0]?.panels : null;
+    const raxball = soccer && ship && practice && !blueprint && !orbit && !replaying
       ? ballEffects.raxballFrame(balls[0], balls[0]?.shownTick ?? trainingTick, reducedMotion?.matches) : null;
     const flowerLight = ship && practice && flower && !blueprint && !daylight && !orbit && !xr?.mixed
       ? flowerLights(flower, worldTime, !!reducedMotion?.matches, flowerBeat) : null;
@@ -6052,9 +6053,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           finally { projector.thin = thin; projector.resident = resident; }
         }
         if (bowl && BARE_STAGE) {
-          drawCovers(draw, soccer, raxball);
-          drawFlowerStone(draw, flower, worldTime);
-          drawRack(draw,duel);
+          drawCovers(draw, soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
+          drawFlowerStone(draw, flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
+          drawRack(draw,duel,stoneEnabled(bowlScheme, 'saber'));
           drawChimes(draw, chimes, reducedMotion?.matches);
           padInk=drawObby(draw, obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
@@ -6067,7 +6068,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const reach=Math.min(1.12,1.13*radius/at.depth);
               const push=.64*level*Math.min(1,7/at.depth);
               if (push>.04) warbleSeen.push([at.x,at.y,reach,push]);
-            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt,volumes);
+            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt, volumes, stoneEnabled(bowlScheme, 'obby'));
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.

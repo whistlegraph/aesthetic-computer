@@ -2,7 +2,7 @@ import { HZ, seatColor } from './world.mjs';
 import { butterfly, butterflyFrame, engrave, IMAB, padGlyph, penStroke, strokeDuration, strokeFrames } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
 import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
-import { band, stonePlane, stonePlug } from './stone-plug.mjs';
+import { band, stonePlane, stonePlug, mutedStone } from './stone-plug.mjs';
 import { keyOf } from './texture-keys.mjs';
 import { blend } from './sky.mjs';
 import { lightTransform } from './light-volume.mjs';
@@ -458,9 +458,10 @@ export function obbyStones(texture) {
   const faces=STONES.map(stoneFace);
   const strokes=padStrokes();
   let bed,wall;
-  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes) => {
-    if (!run || popAt!=null) {
+  return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,enabled = true) => {
+    if (!enabled || !run || popAt!=null) {
       if (wall) { strokes(null,tick); wall=null; }
+      if (!enabled) return north.press(draw,mutedStone(ready),.6);
       if (popAt!=null) return drawHatch(draw,tick-popAt,still);
       return draw(ready,0,0,0);
     }

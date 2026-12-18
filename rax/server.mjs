@@ -2,6 +2,7 @@ import { freshComments, viewerName, hostComment } from './tiktok-chat.mjs';
 import { emoteOf } from './emotes.mjs';
 import { PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
+import { movementBackups } from './movement-backup.mjs';
 import { MovementInput } from './movement-input.mjs';
 import { movementPeer } from '../lith/rax-movement-peer.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
@@ -1784,6 +1785,7 @@ export function createRaxServer({
       threshold: 512, zlibDeflateOptions: { level: 1, memLevel: 7 },
     },
   });
+  const backups = movementBackups(WebSocketServer);
   const builderWss = new WebSocketServer({
     noServer: true,
     maxPayload: 32768,
@@ -1985,6 +1987,8 @@ export function createRaxServer({
       socket.destroy();
       return;
     }
+    if (url.searchParams.get('movement') === 'backup')
+      return backups.upgrade(req, socket, head);
     const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer'].includes(origin?.origin.replace(VIEW_HOST, 'rax.ac')) &&
       req.headers.dnt !== '1' && req.headers['sec-gpc'] !== '1' &&
       !automatedVisit({ userAgent: req.headers['user-agent'] });
@@ -2022,9 +2026,10 @@ export function createRaxServer({
       return;
     }
     if (movementRTC && ['welcome', 'role', 'arrival'].includes(data.type)) {
+      backups.reset(ws);
       ws.movementEpoch = (ws.movementEpoch || 0) + 1;
       ws.movementSeen = undefined;
-      data = { ...data, movementEpoch: ws.movementEpoch };
+      data = { ...data, movementEpoch: ws.movementEpoch, movementRecovery: 1 };
     }
     if (data.type === 'role' && data.seat < 0) {
       notepat.release(ws);
@@ -2827,7 +2832,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (!alive && debugClock !== 'film') return ws.terminate(); // (a film's page under frame control answers no ping between frames)
       alive = false;
       probe();
+      backups.probe(ws);
     }, 10000);
+    let backupAt = -Infinity, feedback = false;
     let movementInput, movementAttempt = 0, movementAt = -Infinity, fastWindow = 0, fastCount = 0;
     ws.on('error', () => ws.terminate());
     function receive(raw, fast = false) {
@@ -2856,8 +2863,20 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (fast) {
         if (data?.type !== 'input' || data.in !== key || data.epoch !== ws.movementEpoch ||
             !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
-        if (Number.isSafeInteger(data.seen) && data.seen >= 0 && data.seen <= room.match.tick)
-          ws.movementSeen = Math.max(ws.movementSeen ?? 0, data.seen);
+        if (Number.isSafeInteger(data.seen) && data.seen >= 0 && data.seen <= room.match.tick) {
+          if (fast === 'backup') {
+            ws.backupSeen = Math.max(ws.backupSeen ?? 0, data.seen);
+            ws.backupUntil = now + 250;
+          } else ws.movementSeen = Math.max(ws.movementSeen ?? 0, data.seen);
+        }
+      } else if (data?.type === 'movement-backup') {
+        if (!movementRTC || !ws.movementEpoch || data.epoch !== ws.movementEpoch || now - backupAt < 2500 ||
+            !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
+        backupAt = now;
+        movementInput ??= new MovementInput();
+        const ticket = backups.issue(ws, raw => receive(raw, 'backup'));
+        if (ticket) send(ws, { type: 'movement-ticket', epoch: ws.movementEpoch, ticket });
+        return;
       } else if (data?.type === 'movement-open') {
         // Older pages send one untagged request. Only a newer attempt on
         // this socket can replace a peer. Bound allocation independently
@@ -2875,6 +2894,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         ws.movementPeer = null;
         ws.movementSeen = undefined;
         ws.binaryBodies = data.bodyPacket === BODY_PACKET_VERSION;
+        feedback = data.feedback === 1;
         // The sequence window belongs to the seat and survives peer loss.
         movementInput ??= new MovementInput();
         lanes.add(ws);
@@ -2889,7 +2909,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         };
         void movementPeer({
           offer: sdp => { if (!closed()) send(ws, { type: 'movement-offer', attempt: data.attempt, sdp }); },
-          input: packet => { if (!closed()) receive(packet, true); },
+          input: packet => { if (!closed()) receive(packet, 'udp'); },
           closed, onEnd,
         }).then(peer => {
           if (closed()) peer?.close();
@@ -2905,13 +2925,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (typeof data?.in === 'string' && data.in !== key) return;
       if (data?.type === 'soccer-open' || data?.type === 'obby-open' || data?.type === 'flower-open' ||
           data?.type === 'saber-open' || data?.type === 'wings-take') {
-        if (member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
-            room.match.stageScheme === 'practice') {
-          if (data.type === 'obby-open') room.match.pressObby(member.seat);
-          else if (data.type === 'wings-take') room.match.takeWings(member.seat);
-          else if (data.type === 'flower-open') room.match.pressFlower(member.seat);
-          else if (data.type === 'saber-open') room.match.duel.take(room.match,member.seat);
-          else room.bowlBall?.open(room.match.seats[member.seat]?.player);
+        if (!room.handoff && member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
+            room.match.stageScheme === 'practice' && (data.epoch === undefined || data.epoch === ws.movementEpoch)) {
+          if (data.type === 'wings-take') room.match.takeWings(member.seat);
+          else room.match.pressStone(data.type.slice(0, -5), member.seat, data.bowlTurn);
         }
         return;
       }
@@ -3138,6 +3155,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           return reply('Training finished');
         }
         if (data.action!=='start') return;
+        match.syncBowl();
+        if (room.handoff || (data.bowlTurn !== undefined && data.bowlTurn !== match.bowlTurn)) return reply('Training unavailable');
         const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon},member.droneName,null,member.seat<0 && member.look && {...member.look,lostFans:member.lostFans},member.eye);
         if (!started) return reply('Training unavailable');
         return reply('Training started',room.parked.get(room.person(member))?.seat===seat);
@@ -3777,12 +3796,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const active = movementInput ? movementInput.receive(room.match, member.seat, ws.movementEpoch, data.commands, fast)
           : room.match.input(member.seat, data.commands);
         if (active) member.lastSeatInputAt = Date.now();
+        const reply = fast === 'backup' ? ws.movementBackup :
+          fast === 'udp' && feedback && ws.movementPeer?.ready() ? ws.movementPeer : null;
+        if (reply && (fast !== 'backup' || reply.bufferedAmount < 4096)) {
+          const receipt = movementInput.receipt(room.match, member.seat, data.commands, now, fast);
+          if (receipt) reply.send(JSON.stringify({ epoch: ws.movementEpoch, room: key, ...receipt }));
+        }
       }
       if (data?.type === 'ping' && Number.isFinite(data.at))
         send(ws, { type: 'pong', at: data.at, epoch: Date.now(), tick:room.match.tick });
     }
     ws.on('message', raw => receive(raw));
     ws.on('close', (code, reason) => {
+      backups.reset(ws);
       ws.movementPeer?.close();
       lanes.delete(ws);
       agentLane.tabGone(ws);
@@ -4210,18 +4236,26 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const state = room.match.snapshot();
         // Queue movement before serializing and recording the full snapshot.
         // The ordered copy goes out every tick, even when the lane is full.
-        if (lanes.size) {
-          const rows = bodyRows(state);
+        if (lanes.size || backups.active) {
+          let rows;
           for (const [ws, seat] of room.clients) {
-            const lane = ws.movementPeer;
-            if (!lane?.ready()) continue;
-            // Give corrections priority within the shared datagram budget.
-            if (seat >= 0 && state.tick % 3 === 0 && ws.movementSeen !== undefined && state.tick - ws.movementSeen > 3) {
+            const lane = ws.movementPeer, udp = lane?.ready();
+            const backup = ws.movementBackup;
+            // Only send movement over a backup that is actively
+            // reporting a stale game stream. Never queue a history of fixes.
+            const rescue = backup?.readyState === WebSocket.OPEN && backup.bufferedAmount < 4096 && now < ws.backupUntil;
+            const seen = rescue ? ws.backupSeen : ws.movementSeen;
+            if (seat >= 0 && (udp || rescue) && state.tick % 3 === 0 && state.tick - seen > 3) {
               const { tick, phase, players, acks, bikes, trampoline, stageScheme } = state;
-              lane.send(JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
+              const fix = JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
                 players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
-                acks, bikes, trampoline, stageScheme }));
+                acks, bikes, trampoline, stageScheme,
+                bowlScheme: state.bowlScheme, bowlTurn: state.bowlTurn,
+                ...(rescue && { room: key, bodies: bodyRowsFor(rows ??= bodyRows(state), seat, players[seat]) }) });
+              if (rescue) backup.send(fix);
+              else lane.send(fix);
             }
+            if (!udp) continue;
             // A pad edge needn't queue behind a large room snapshot. The
             // reliable copy still goes out this tick, including every lift.
             if (room.match.obby?.changedAt===state.tick && ws.movementEpoch) {
@@ -4229,6 +4263,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
                 seat,ack:state.acks[seat] ?? 0,pads:state.obby});
               if (Buffer.byteLength(packet)<=SNAPSHOT_DATAGRAM) lane.send(packet);
             }
+            rows ??= bodyRows(state);
             if (rows.length <= (seat >= 0 ? 1 : 0)) continue;
             const near = bodyRowsFor(rows, seat, seat >= 0 ? state.players[seat] : room.sessions.get(ws)?.look);
             if (near.length && (near.length <= 4 || state.tick % 2 === 0)) {
@@ -4372,6 +4407,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // to another screen or unpark an idle player.
       const savedPositions = positions.save(connections, true);
       const savedRun = handoff.save(rooms).catch(error => console.warn('[rax] scheme handoff failed', error.code || error.message));
+      backups.close();
       for (const ws of wss.clients) ws.terminate();
       for (const ws of agentWss.clients) ws.terminate();
       await new Promise((resolve) => agentWss.close(resolve));

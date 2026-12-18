@@ -31,6 +31,7 @@ export const HZ = 60;
 export const DT = 1 / HZ;
 export const PAX_PULL_TICKS = Math.round(.9 * HZ);
 export const SCHEME_LEAD = 3 * HZ;
+export const SCHEME_IDLE = 60 * HZ; // A serve or saber left unattended releases the other stones.
 export const SCHEME_CELEBRATION = Math.round(2.4 * HZ);
 export const DEBUG_RATES = Object.freeze([1, 0.5, 0.25, 0.125]);
 export const INTERP_TICKS = 6;

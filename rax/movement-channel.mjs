@@ -1,7 +1,11 @@
 // The ordered socket carries every command throughout negotiation and recovery.
 // Each request has its own generation so late offers and callbacks die with it.
+import { movementStandby } from './movement-standby.mjs';
 import { BODY_PACKET_VERSION, decodeBodyPacket } from './body-packet.mjs';
 
+const encoder = new TextEncoder();
+const fits = (text, limit = 1200) => text.length <= limit &&
+  (text.length * 3 <= limit || encoder.encode(text).length <= limit);
 const RETRY_MS = [3000, 8000, 20000, 60000];
 // Omit only defaults that the server restores in net.mjs command().
 // An explicit jumpPressed:false and zero volume both carry information.
@@ -15,26 +19,65 @@ export function compactCommand({ buttons, use, drop, duck, bike, fire, chalk, ..
   if (chalk) c.chalk = chalk;
   return c;
 }
-export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnection) {
+export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnection, Socket = globalThis.WebSocket) {
   let peer, channel, timer, disconnected, previous, previousEpoch, previousRoom;
   let state = 'idle', reason, attempt = 0, failures = 0, opens = 0, seated = false;
-  const counts = { sent: 0, received: 0 };
+  const counts = { sent: 0, received: 0, repairs: 0, backupSent: 0, backupReceived: 0, packedIn: 0 };
+  const standby = movementStandby(socket, (packet, ws) => {
+    if (packet.movementAck !== undefined) receipt(packet, ws);
+    else if (onState(packet, 'backup')) counts.backupReceived++;
+  }, Socket);
+  let recoveryEpoch = 0, lastTry = -Infinity, lastChange = -Infinity;
+  let path, pathEpoch, pathRoom, cursor = 0, feedback = 0, feedbackAt, lastActive, lastSent, repair;
+  function resetPath() {
+    path = repair = feedbackAt = lastActive = lastSent = undefined;
+    cursor = feedback = 0;
+  }
+  // A receipt describes a contiguous input prefix. Only the authoritative
+  // simulation state can retire pending commands or move a player.
+  function receipt(packet, from) {
+    if (path !== from || packet.epoch !== pathEpoch || packet.room !== pathRoom ||
+        !Number.isSafeInteger(packet.movementAck) || packet.movementAck < feedback ||
+        packet.movementAck > cursor) return;
+    feedbackAt = performance.now();
+    feedback = packet.movementAck;
+    repair = packet.missing && feedback < cursor ? feedback + 1 : undefined;
+    if (from === channel) standby.start(0);
+  }
+  // A working socket proves nothing about the other path. Allow a fresh
+  // negotiation when a network returns, even after the timed retries ran out.
+  function networkChanged() {
+    const now = performance.now();
+    if (!seated || !Peer || !['retry', 'fallback'].includes(state) ||
+        now - lastTry < 3000 || now - lastChange < 60000) return;
+    lastChange = now;
+    failures = 0;
+    clearTimeout(timer);
+    request();
+  }
+  globalThis.addEventListener?.('online', networkChanged);
+  globalThis.navigator?.connection?.addEventListener?.('change', networkChanged);
   function release() {
     clearTimeout(timer);
     clearTimeout(disconnected);
     timer = disconnected = undefined;
+    resetPath();
     const old = peer;
     peer = channel = previous = previousEpoch = previousRoom = null;
     old?.close();
   }
   function close() {
     state = 'closed';
+    globalThis.removeEventListener?.('online', networkChanged);
+    globalThis.navigator?.connection?.removeEventListener?.('change', networkChanged);
+    standby.start(0);
     release();
   }
   function fail(why) {
     if (state === 'closed' || state === 'retry' || state === 'fallback') return;
     release();
     reason = why;
+    standby.start(recoveryEpoch, true);
     if (socket.readyState !== 1) return close();
     if (why === 'ineligible' || failures >= RETRY_MS.length) {
       state = 'fallback';
@@ -46,13 +89,20 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
   function request() {
     if (state === 'closed' || socket.readyState !== 1) return close();
     if (!Peer) { state = 'unsupported'; return; }
+    lastTry = performance.now();
     state = 'requesting';
     timer = setTimeout(() => fail('no-offer'), 15000);
-    try { socket.send(JSON.stringify({ type: 'movement-open', attempt: ++attempt, bodyPacket: BODY_PACKET_VERSION })); }
+    try { socket.send(JSON.stringify({ type: 'movement-open', attempt: ++attempt, bodyPacket: BODY_PACKET_VERSION, feedback: 1 })); }
     catch { fail('signaling'); }
   }
   return {
-    start(isSeated) {
+    ticket: standby.ticket,
+    networkChanged,
+    start(isSeated, epoch = 0) {
+      if (state === 'closed') return;
+      recoveryEpoch = isSeated ? epoch : 0;
+      standby.start(recoveryEpoch);
+      resetPath();
       const promoted = isSeated && !seated;
       seated = isSeated;
       if (state === 'idle' || (promoted && (state === 'fallback' || state === 'retry'))) {
@@ -113,7 +163,9 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
               if (data.length > 8192) return;
               try { packet = JSON.parse(data); } catch { return; }
             } else packet = decodeBodyPacket(data);
-            if (packet && onState(packet)) counts.received++;
+            if (packet?.movementAck !== undefined) return receipt(packet, dc);
+            if (packet?.bodies && typeof data !== 'string') counts.packedIn++;
+            if (packet && onState(packet, 'udp')) counts.received++;
           };
           if (dc.readyState === 'open') dc.onopen();
         };
@@ -139,24 +191,94 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
         }
         return;
       }
-      if (channel.bufferedAmount > 4096) return;
+      if (channel.bufferedAmount > 4096) return 0;
       const pack = batch => JSON.stringify({ type: 'input', epoch, in: room, seen, commands: batch });
       // A 30 FPS client typically sends two ticks together. Repeat the
-      // previous packet's commands so one lost datagram leaves no gap.
+      // preceding batch if it fits. Split an oversized fresh batch so
+      // detailed paint or held controls cannot strand the following ticks.
       let text;
       if (contiguous && commands.length < 12) {
         const last = previous.length + commands.length <= 12 ? previous : previous.slice(commands.length - 12);
         text = pack(last.concat(commands));
-        if (text.length > 1200 && last.length > 1) text = pack([last.at(-1), ...commands]);
+        if (!fits(text) && last.length > 1) text = pack([last.at(-1), ...commands]);
       }
+      if (!text || !fits(text)) text = pack(commands);
+      while (!fits(text) && commands.length > 1) {
+        commands = commands.slice(0, Math.ceil(commands.length / 2));
+        text = pack(commands);
+      }
+      if (!fits(text)) return 0;
+      try { channel.send(text); counts.sent++; } catch { fail('send'); return 0; }
       previous = commands;
       previousRoom = room;
       previousEpoch = epoch;
-      if (!text || text.length > 1200) text = pack(commands);
-      if (text.length > 1200) return;
-      try { channel.send(text); counts.sent++; } catch { fail('send'); }
+      return commands.length;
     },
-    status: () => ({ open: channel?.readyState === 'open', ...counts, rtcState: state, rtcReason: reason, rtcAttempts: attempt, rtcOpens: opens }),
+    // Independent of the main socket's write cursor. On opening a path
+    // mid-stall, start at the oldest unacknowledged command, in order.
+    flush(epoch, room, pending, seen, timing) {
+      if (!pending.length || state === 'closed' || socket.readyState !== 1) return;
+      const udp = channel?.readyState === 'open';
+      const active = udp ? channel : standby.current();
+      if (!active) return;
+      if (path !== active || pathEpoch !== epoch || pathRoom !== room) {
+        resetPath();
+        path = active;
+        pathEpoch = epoch;
+        pathRoom = room;
+      }
+      const now = performance.now();
+      if (!udp && socket.bufferedAmount < 8192 && repair === undefined) {
+        // A steady high RTT leaves more commands in flight. Allow a round
+        // trip plus four ticks unless snapshots themselves have stopped.
+        const stale = timing?.lastSnapshot != null && now - timing.lastSnapshot >= 125;
+        const normal = Math.ceil((timing?.rtt || 0) * 60 / 1000);
+        const trigger = stale ? 4 : Math.max(8, Math.min(40, normal + 4));
+        if (pending.length < trigger) return;
+      }
+      if (udp && epoch === recoveryEpoch) {
+        // No recent sends while hidden or paused cannot diagnose a dead path.
+        if (lastActive === undefined || now - lastActive > 500) feedbackAt = now;
+        lastActive = now;
+        if (now - feedbackAt > 2500) return fail('no-feedback');
+      }
+      if (repair !== undefined) {
+        if (repair >= pending[0].seq && repair <= cursor) {
+          cursor = repair - 1;
+          counts.repairs++;
+        }
+        repair = undefined;
+      }
+      let index = pending.findIndex(c => c.seq > cursor);
+      // At the pending limit there may be no new tick to send. Refresh
+      // the latest input so a missed correction cannot leave us stranded.
+      if (index < 0 && pending.length >= 8 && now - lastSent >= 200) index = pending.length - 1;
+      if (index < 0) return;
+      for (let i = 0; i < 2 && index < pending.length; i++) {
+        const batch = pending.slice(index, index + 12).map(compactCommand);
+        if (udp) {
+          const n = this.input(epoch, room, batch, seen);
+          if (!n) return;
+          index += n;
+        } else {
+          if (active.bufferedAmount > 4096) return;
+          let text = JSON.stringify({ type: 'input', epoch, in: room, seen, commands: batch });
+          while (batch.length > 1 && !fits(text, 8192)) {
+            batch.pop();
+            text = JSON.stringify({ type: 'input', epoch, in: room, seen, commands: batch });
+          }
+          if (!fits(text, 8192)) return;
+          try { active.send(text); }
+          catch { standby.retry(); return; }
+          counts.backupSent++;
+          index += batch.length;
+        }
+        lastSent = now;
+        cursor = pending[index - 1].seq;
+      }
+    },
+    status: () => ({ open: channel?.readyState === 'open', backup: !!standby.current(), ...counts,
+      rtcState: state, rtcReason: reason, rtcAttempts: attempt, rtcOpens: opens }),
     close,
   };
 }

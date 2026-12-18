@@ -117,6 +117,30 @@ test('a real server update keeps the flower fight, clock, hits and loadout in re
   assert.equal(await active(),false);
 });
 
+for (const returning of [true,false]) test('the saber reservation '+(returning ? 'survives with its owner' : 'expires without its owner'), async t => {
+  const {room,enter,restart,step,active} = await stage(t);
+  await enter('alpha');
+  await enter('bravo');
+  const m = room().match;
+  m.tick = HZ;
+  Object.assign(m.seats[0].player,{...rackApproach(0),y:CFG.eyeHeight,onGround:true,skyEntry:false});
+  assert.ok(m.pressStone('saber',0,0));
+  const holders = m.duel.holders.slice();
+  m.tick += HZ;
+  assert.equal(await active(),true);
+  await restart();
+  await enter('bravo');
+  if (returning) await enter('alpha');
+  else room().handoff.until = 0;
+  await step();
+  const n = room().match;
+  assert.equal(n.bowlScheme, returning ? 'saber' : null);
+  assert.equal(await active(),returning);
+  assert.equal(n.duel.startedAt,null);
+  assert.equal(n.duel.lastAction,returning ? HZ : null);
+  if (returning) assert.deepEqual(n.duel.holders,holders);
+});
+
 for (const both of [true,false]) test('Raxette after a server update with '+(both ? 'both fighters' : 'one fighter'), async t => {
   const {room,enter,restart,step,active} = await stage(t);
   await enter('alpha');
@@ -126,7 +150,7 @@ for (const both of [true,false]) test('Raxette after a server update with '+(bot
   for (const i of [0,1]) {
     Object.assign(m.seats[i].player,{...rackApproach(i),y:CFG.eyeHeight,onGround:true,skyEntry:false});
     assert.ok(m.duel.take(m,i));
-    assert.equal(await active(),i===1);
+    assert.equal(await active(),true, 'the first saber reserves the court');
   }
   m.tick += 5*HZ;
   m.seats[0].player.health = 68;
@@ -207,12 +231,14 @@ test('the Obby rise stays on its original ticks and rejoins the music grid after
   assert.equal(Obby.restore(new Obby(1).snapshot([]),[],4350).riseAt,undefined);
 });
 
-test('Obby restores the visit on the same stone, Raxball restores its scores, last touch and clock', async t => {
+test('an older overlapping save restores the climber and scores, with the ball safely in the hatch', async t => {
   const {room,enter,restart,active,step} = await stage(t);
   await enter('alpha');
   const m = room().match;
   m.tick = 340;
   const s = m.seats[0];
+  m.bowlBall.restore({...m.bowlBall.checkpoint(),phase:'play',opening:1,startedAt:40,age:110,
+    ball:{x:0,y:4,z:0,vx:.5,vy:0,vz:0},scores:[[0,2]],bops:[[0,3]],lastTouch:0});
   m.obby = new Obby(2,Date.now());
   m.paintFlights.push({tick:410,ink:3,seed:11,point:{x:1,y:0,z:-2},distance:2});
   const {x,y,z} = stoneAt(STONES[3],m.obby,m.tick);
@@ -225,8 +251,6 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   m.obby.winner = s;
   m.obby.summitAt = 337;
   assert.equal(await active(),true);
-  m.bowlBall.restore({...m.bowlBall.checkpoint(),phase:'play',opening:1,startedAt:40,age:110,
-    ball:{x:0,y:4,z:0,vx:.5,vy:0,vz:0},scores:[[0,2]],bops:[[0,3]],lastTouch:0});
   await restart();
   await enter('alpha');
   await step();
@@ -239,6 +263,28 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   assert.deepEqual(n.obby.springs[4],spring,'a server change keeps the pad in motion');
   assert.equal(riseTick(n.obby,4),riseTick(m.obby,4));
   assert.deepEqual(n.paintFlights,m.paintFlights);
+  assert.equal(n.bowlScheme,'obby');
+  assert.equal(n.bowlBall.panels.phase,'ready');
+  assert.equal(n.bowlBall.active,false);
+  assert.deepEqual(n.bowlBall.panels.scores,[[0,2]]);
+  assert.deepEqual(n.bowlBall.panels.bops,[[0,3]]);
+  n.leave(0);
+  n.join();
+  assert.equal(n.obby.snapshot(n.seats).scores,undefined);
+});
+
+test('Raxball alone restores its scores, last touch and clock', async t => {
+  const {room,enter,restart,step} = await stage(t);
+  await enter('alpha');
+  const m = room().match;
+  m.tick = 340;
+  m.bowlBall.restore({...m.bowlBall.checkpoint(),phase:'play',opening:1,startedAt:40,age:110,
+    ball:{x:0,y:4,z:0,vx:.5,vy:0,vz:0},scores:[[0,2]],bops:[[0,3]],lastTouch:0});
+  await restart();
+  await enter('alpha');
+  await step();
+  const n = room().match;
+  assert.equal(n.bowlScheme,'soccer');
   assert.equal(n.bowlBall.panels.phase,'play');
   assert.equal(n.bowlBall.panels.startedAt,40);
   assert.equal(n.bowlBall.panels.lastTouch,0);
@@ -246,7 +292,6 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   assert.deepEqual(n.bowlBall.panels.bops,[[0,3]]);
   n.leave(0);
   n.join();
-  assert.equal(n.obby.snapshot(n.seats).scores,undefined);
   assert.equal(n.bowlBall.panels.scores,undefined);
   assert.equal(n.bowlBall.panels.lastTouch,null);
 });
@@ -278,9 +323,12 @@ test(`a restart keeps the same quest drop in the opening and after pickup ${swim
   await step();
   const n=room().match;
   assert.equal(n.items.get(id).popAt,popAt);
+  assert.equal(n.bowlScheme,'obby');
+  assert.ok(playingScheme(n));
   while(n.tick<=popAt+WING_POP_TICKS) n.step();
   const bag=n.items.get(id);
   assert.equal(bag.wearer,-1);
+  assert.equal(n.bowlScheme,null);
   const player=n.seats[0].player;
   assert.equal(!!player.swimming,swimming);
   Object.assign(player,{x:bag.x,y:bag.y+(swimming ? .5 : CFG.eyeHeight),z:bag.z});

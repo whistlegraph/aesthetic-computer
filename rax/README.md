@@ -21,6 +21,13 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
+Only one scheme can run in the Bowl. The first valid press takes the court.
+The other stones turn gray and their prompts disappear. A second player can
+still draw the other saber and teammates can join a running flower fight.
+The stones light up again when the game ends. A ball left for a minute
+without a kick returns to its hatch. Sabers return to the rack after a minute
+without a draw or a move.
+
 **Raxball.** Stand beside the smiling stone in the west bank and click or press F to serve. Run into the ball to kick it back through the opening. Mint arrows follow the ball, gold marks the goal and pink marks opponents. A harder kick rings louder. Reduced motion keeps the markers and skips the kick flash, goal wave and confetti.
 
 Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. AesthetiVox sings the countdown, goal, winning handle and reset on a rising A major arpeggio. It occasionally calls who has the ball, based on the last kick. The server reuses recordings through the shared voice cache. Guests play without a spoken name.
@@ -658,13 +665,30 @@ by default and leaves any live FF1 session alone.
 
 Set `RAX_RTC=1` on the Rax server to negotiate an unordered WebRTC data channel when a player takes a seat. Install the server dependency with `npm ci --prefix lith`. The host needs a reachable UDP port in 21000–21127 per peer. On a multihomed public server, set `RAX_RTC_BIND` to the assigned public IPv4 address to advertise only that interface. A host behind one-to-one NAT can advertise its public IP with `RAX_RTC_ADDRESS` and forward the same port range. The browser initiates ICE checks against the server. Networks that block UDP keep playing over WebSocket.
 
-The browser retries a lost channel after 3, 8, 20 and 60 seconds. A brief
-disconnect gets five seconds to recover first. After four retries the page
-continues over WebSocket. Thirty seconds of stable service restores the retry
-budget. A spectator who is ineligible waits for a seat. Each negotiation
-carries an attempt number so stale offers and answers cannot reopen a peer.
+The browser retries after 3, 8, 20 and 60 seconds. An online or connection
+change can restart negotiation after the retries run out. Thirty seconds of
+stable service restores the retry budget. Each attempt has its own number so
+late offers and answers cannot reopen a peer.
 
-Both paths carry sequence-numbered inputs. The UDP copy can arrive first and includes the preceding command when it fits. The server runs a continuous sequence under the same movement budget and drops duplicates. When the browser reports that the ordered snapshot is more than three ticks behind, the server sends fresh local movement state up to 20 times per second. Each seat change invalidates older UDP packets.
+The game socket and UDP send sequence-numbered commands independently.
+Datagrams repeat the preceding batch when it fits within 1,200 bytes and
+12 commands. The server buffers up to 32 out-of-order inputs. It reports
+gaps at most once every 75 ms and otherwise confirms the contiguous prefix
+every 750 ms during play. The browser can resend missing inputs from its
+prediction history. Only simulation updates retire commands. Late copies
+are discarded and the server's movement budget still applies.
+
+After two seconds without a confirmed UDP path, a seated browser prepares
+a second WebSocket for movement. The game socket grants it a single-use
+ticket tied to the current seat and room. A seat change or disconnect
+revokes access. An open UDP channel with no receipts for 2.5 seconds of
+continuous input also triggers fallback. The backup stays idle on a healthy
+connection. It sends when snapshots stall, the write buffer fills, or input
+backlog exceeds the expected round trip. While the main stream lags, the
+server sends local corrections and nearby poses up to 20 times a second.
+Corrections carry the current Bowl turn and active scheme so a delayed
+snapshot cannot re-enable a disabled stone.
+Confirmed UDP closes the backup. Older peers keep the original protocol.
 
 The server also sends the other bodies over UDP on every tick, or on every second tick when more than four are sent. Each body is a 13-number row: seat, step, position, velocity, yaw, pitch, crouch, flags and life. The page receives the eight bodies nearest to it (`net.mjs` `bodyRows`, `BodyTracks`). Each body has its own track. A datagram extends a track only past the newest tick in it. The snapshot for the same tick replaces the datagram's entry. A lost TCP packet therefore does not hold up the other bodies. Corrections and bodies share a 24 KiB/s application payload budget per player, with a 7,000-byte burst allowance. A signed-in drone can also open the lane while 48 or fewer lanes are open. Complete snapshots, events, inventory and replay continue over WebSocket.
 
@@ -675,7 +699,15 @@ bytes. Two other players in `origin` take 87 bytes before transport overhead.
 Older peers use JSON. If any field falls outside the binary format, that
 tick uses JSON too. Inputs, corrections and snapshots keep their JSON format.
 
-Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playtest. Run `node rax/test/netcode-watch.mjs` to compare how evenly a remote body is drawn on simulated links, with and without the datagrams. `window.raxMovement()` in the Rax frame reports channel state, packets sent, and newer corrections accepted.
+Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link
+playtest or `node rax/test/movement-backup-browser.mjs` to stall both
+directions of the game socket with UDP unavailable. Set
+`RAX_TEST_RTC_RECOVERY=1` on the latter to test a negotiation timeout,
+a silent channel and reconnects. Run `node rax/test/netcode-watch.mjs` to
+compare how evenly a remote body is drawn on simulated links.
+`window.raxMovement()` reports channel state and cumulative counts. The
+five-second wire reports count input repairs, packed poses and backup
+traffic separately from UDP corrections.
 
 Run `node rax/test/bowl-stream-browser.mjs` to check WebP, fallback, immediate
 reloads, sparse patches and blocked storage. Run `node rax/test/bowl-paint-browser.mjs` to check paint

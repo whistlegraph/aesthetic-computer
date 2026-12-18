@@ -2,7 +2,7 @@
 // its position so a late arrival, a second camera and a tape see the same play.
 import { BALL, createBowlBall } from './ball.mjs';
 import { flagstones } from './flagstones.mjs';
-import { CFG, DT, STAGE_HALF, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
+import { CFG, DT, STAGE_HALF, SCHEME_LEAD, SCHEME_CELEBRATION, SCHEME_IDLE } from './world.mjs';
 
 import { bowlHeight, BOWL_COURT } from './skate-bowl.mjs';
 
@@ -51,29 +51,47 @@ export function createBowlSoccer(match) {
   const park = () => Object.assign(ball, { x:x+s*depth, y:y+c*depth, z, vx: 0, vy: 0, vz: 0 });
   park();
   let phase = 'ready', age = 0, opening = 0, cue, entry, cleared = false;
-  let startedAt = 0;
+  let startedAt = 0, idle = 0;
   // A visit survives respawns. A replacement in the same seat starts fresh.
   const goals = new WeakMap(), bops = new WeakMap();
   let pendingBop, bop;
   let lastTouch = null, kicker, winner = null;
   const touch = () => match.seats && match.seats[lastTouch] !== kicker ? null : lastTouch;
   const change = next => { phase = next; age = 0; };
+  // A timeout has no scorer. Retain prior goals for the next serve.
+  const reset = () => {
+    change('ready');
+    opening = startedAt = idle = 0;
+    entry = cue = bop = pendingBop = kicker = undefined;
+    cleared = false;
+    winner = lastTouch = null;
+    park();
+  };
+  const idleOf = saved => Number.isSafeInteger(saved.idle) && saved.idle > 0 ? Math.min(saved.idle, SCHEME_IDLE) : 0;
   return {
-    ball,
+    ball, reset,
+    get active() { return phase !== 'ready'; },
     get kicked() { return cue === 'kick'; },
     // A planned handoff has verified visits, unlike a loose ball left in an
     // empty room. Rebind the score and the last kick to the new seat objects.
     checkpoint() {
       const {scores, bops} = this.panels;
-      return {phase, age, opening, entry, cleared, startedAt, art:ballGallery[painting].code,
+      return {phase, age, idle, opening, entry, cleared, startedAt, art:ballGallery[painting].code,
         ball:{x:ball.x, y:ball.y, z:ball.z, vx:ball.vx, vy:ball.vy, vz:ball.vz},
         scores, bops, lastTouch:touch(), winner};
     },
     restore(run) {
-      ({phase, age, opening, entry, cleared, startedAt, lastTouch, winner} = run);
+      // Older saves could include a live shot and another game. Retain
+      // the scores, but put the ball back when that court is occupied.
+      const active = match.bowlScheme;
+      if (active && active !== 'soccer') reset();
+      else {
+        idle = idleOf(run);
+        ({phase, age, opening, entry, cleared, startedAt, lastTouch, winner} = run);
+        Object.assign(ball, run.ball);
+      }
       const original = ballGallery.findIndex(p => p.code === run.art);
       if (original >= 0) painting = original;
-      Object.assign(ball, run.ball);
       kicker = match.seats[lastTouch];
       if (!kicker) lastTouch = winner = null;
       for (const [i,n] of run.scores || []) if (match.seats[i]) goals.set(match.seats[i], n);
@@ -84,11 +102,11 @@ export function createBowlSoccer(match) {
     flight() {
       if (phase !== 'play' && phase !== 'countdown' && phase !== 'pop') return null;
       const {x,y,z,vx,vy,vz} = ball;
-      return {phase, age, elapsed:match.tick-startedAt, cleared, art:ballGallery[painting].code,
+      return {phase, age, idle, elapsed:match.tick-startedAt, cleared, art:ballGallery[painting].code,
         x,y,z,vx,vy,vz};
     },
     resume(saved) {
-      if (!saved || phase !== 'ready' || !['countdown','pop','play'].includes(saved.phase)) return;
+      if (!saved || phase !== 'ready' || match.bowlScheme || !['countdown','pop','play'].includes(saved.phase)) return;
       const {x,y,z,vx,vy,vz,elapsed} = saved;
       if (![x,y,z,vx,vy,vz].every(Number.isFinite) || Math.hypot(x,z)>STAGE_HALF ||
           y < -1 || y > 100 || Math.hypot(vx,vy,vz)>100 ||
@@ -100,6 +118,7 @@ export function createBowlSoccer(match) {
       Object.assign(ball, {x,y,z,vx,vy,vz});
       phase = saved.phase;
       age = saved.age;
+      idle = idleOf(saved);
       startedAt = match.tick-elapsed;
       cleared = saved.cleared === true;
       opening = phase === 'countdown' ? ease(Math.min(1,age/ticks(.22))) : 1;
@@ -128,9 +147,10 @@ export function createBowlSoccer(match) {
         ...(cue && {cue}) };
     },
     open(p) {
-      if (phase !== 'ready' || !atServe(p)) return false;
+      if (phase !== 'ready' || match.bowlScheme || !atServe(p)) return false;
       painting = (painting+1)%ballGallery.length;
       startedAt = match.tick || 0;
+      idle = 0;
       change('countdown');
       return true;
     },
@@ -158,6 +178,7 @@ export function createBowlSoccer(match) {
         }
       } else if (phase === 'play') {
         const moving = physics.step();
+        idle = physics.kicked ? 0 : idle + 1;
         if (physics.kicked) {
           lastTouch = physics.kicker ?? null;
           kicker = match.seats?.[lastTouch];
@@ -179,6 +200,9 @@ export function createBowlSoccer(match) {
           if (winner != null && kicker) goals.set(kicker,(goals.get(kicker) || 0)+1);
           change('drop');
           cue = 'net';
+        } else if (idle >= SCHEME_IDLE) {
+          reset();
+          return true;
         }
         return moving || !!bop || phase === 'drop';
       } else if (phase === 'drop') {
@@ -194,12 +218,7 @@ export function createBowlSoccer(match) {
         opening = 1 - ease(age / ticks(.3));
         if (!opening) { change('scored'); cue = 'goal'; }
       } else if (phase === 'scored' && age >= (winner === null ? ticks(.55) : SCHEME_CELEBRATION)) {
-        lastTouch = winner = null;
-        kicker = undefined;
-        cleared = false;
-        park();
-        entry = null;
-        change('ready');
+        reset();
       }
       return true;
     },

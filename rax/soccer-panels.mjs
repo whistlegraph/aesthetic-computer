@@ -3,7 +3,7 @@ import { setSkin, skinOf, SKIN_FLOATS } from './skin.mjs';
 import { BALL } from './ball.mjs';
 import { SERVE, wallPoint } from './bowl-soccer.mjs';
 import { engrave, L8LY } from './stone-glyphs.mjs';
-import { stonePlane } from './stone-plug.mjs';
+import { stonePlane, mutedStone } from './stone-plug.mjs';
 
 const plum = 0x321452, citrus = 0xffed65, mint = 0x5affde, flame = 0xff5124;
 const letter = ['#####.','##..##','##..##','#####.','####..','##.##.','##..##'];
@@ -204,7 +204,8 @@ export function stoneCover(texture) {
     band(quad,rim(.928,-.016),rim(.893,-.021),[0xffb319,0xffb319,0xfffaca,0xfffaca]);
     band(quad,rim(.893,-.021),rim(.893,-.19),[0xffef80,0xffef80,flame,flame]);
   });
-  return (draw,panels,game) => {
+  return (draw,panels,game,enabled = true) => {
+    if (!enabled) return draw(mutedStone(lid),0,0,0);
     if (game) draw(trim,0,0,0,0,0,1,0,false);
     const t = game?.pop;
     if (game?.play && !game.still && t>=0 && t<.76) {
