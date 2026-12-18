@@ -6,11 +6,11 @@ import { perform, readWhistlegraph, resample } from '../../aesel/media/whistlegr
 // Use the public Origin bowl, as in bowl-ball.test.mjs.
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { STAGE, STAGE_HALF, CFG, HZ, SCHEME_CELEBRATION, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
+const { STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, seatColor, SCHEME_CELEBRATION, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
 const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
   WING_POP_TICKS, speakerDepth, obbyWater, spikeRise,
-  obbyWalls, atObby, obbyStep, stoneAt, stoneBox, heldPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
+  obbyWalls, atObby, obbyStep, stoneAt, stoneBox, heldPads, visitedPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { bowlLevel } = await import('../bowl-ship.mjs');
 const { WINGS } = await import('../wings.mjs');
@@ -19,6 +19,7 @@ const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
 const { edgePoint, insideOutline, padContact, padTop } = await import('../obby-shapes.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
+const { stonePlane } = await import('../stone-plug.mjs');
 const { flagstones } = await import('../flagstones.mjs');
 const { bankGlass } = await import('../glass.mjs');
 const { bowlHeight, BOWL_COURT } = await import('../skate-bowl.mjs');
@@ -144,17 +145,101 @@ test('the switch sinks into the bank, each stone rises, and the crystal clears t
   assert.equal(frame(401+2*HZ,true).at(-1).mesh,settled.at(-2).mesh,'no second crystal');
 });
 
+test('the wall remembers actual landings across a fall, seat change and restart, until a fresh climb',()=>{
+  const run=new Obby(0), a={}, b={};
+  const land=(s,n,tick)=>{
+    const {x,y,z}=stoneAt(STONES[n-1],run,tick);
+    assert.ok(run.contact(s,{x,y:y+CFG.eyeHeight,z,alive:true,onGround:true},tick));
+  };
+  land(a,1,400);
+  const first=run.snapshot([a,b]);
+  land(b,4,401);
+  run.contact(b,{alive:true,onGround:false,obbyGrip:{n:5}},401);
+  const jump=run.snapshot([a,b]);
+  assert.equal(first.visited,1,'earlier frames never acquire later strokes');
+  assert.equal(jump.visited,9,'skipped steps and handholds stay empty');
+  assert.deepEqual([...heldPads(jump).keys()],[1]);
+  land(b,2,420);
+  run.contact(a,{alive:false},421);
+  run.contact(b,{alive:true,swimming:true},421);
+  const empty=run.snapshot([{},{}]);
+  assert.deepEqual(empty.steps,[]);
+  assert.equal(empty.visited,11);
+  assert.equal(Obby.restore(empty,[]).snapshot([]).visited,11);
+  assert.equal(Obby.restore({...jump,visited:undefined},[]).visited,9,'older checkpoints keep known steps');
+  assert.equal(visitedPads(new Obby(500).snapshot([a,b])),0);
+});
+
+test('only held strokes and pads light on the wall, with a face for every foot',()=>{
+  const render=obbyStones(), run=new Obby(0).snapshot([]);
+  function wall(tick,still=false) {
+    let first;
+    render(mesh=>{first ??= mesh;},run,tick,still);
+    return first;
+  }
+  const empty=wall(0);
+  assert.equal(wall(400,true),empty,'no clock-driven demonstration');
+  const last=MAX_PLAYERS-1;
+  for (const [i,stone] of STONES.entries()) {
+    run.steps=[[last,stone.n,399],[0,stone.n,400],[2,stone.n,null]];
+    const lit=wall(400), ink=inkCounts(lit);
+    assert.equal(ink.get(0xf4ffec),6*(IMAB[i].length-1),'only the matching stroke');
+    assert.equal(ink.get(0xcffff6),2*stone.outline.length,'only one lit platform');
+    assert.equal(ink.get(seatColor(last)),6);
+    assert.equal(ink.get(seatColor(0)),6);
+    assert.ok(!ink.has(seatColor(2)));
+    run.steps=[[0,stone.n,410],[last,stone.n,403]];
+    assert.equal(wall(420,true),lit,'a different packet or motion setting needs no rebuild');
+    run.steps=[[0,stone.n,null]];
+    const released=wall(430), past=inkCounts(released);
+    assert.ok(!past.has(0xf4ffec) && !past.has(0xcffff6) && !past.has(seatColor(0)));
+    assert.equal(past.get(0xd89a63),6*(IMAB[i].length-1));
+    run.visited=1<<i;
+    run.steps=[];
+    assert.equal(wall(450),released,'a later viewer sees the same copper inlay');
+    delete run.visited;
+  }
+});
+
+test('even a whole room on one step fits inside the butterfly stone',()=>{
+  const {rim,local}=stonePlane(OBBY_BUTTON);
+  const border=rim(.88,0).map(local).reverse();
+  const render=obbyStones(), run=new Obby(0).snapshot([]);
+  for (const {n} of STONES) {
+    run.steps=Array.from({length:MAX_PLAYERS},(_,seat)=>[seat,n,400]);
+    let wall;
+    render(mesh=>{wall ??= mesh;},run,400,true);
+    let corners=0;
+    for (let k=0;k<wall.length;k+=6) {
+      if (vertexInk(wall,k)!==0x19152a) continue;
+      const [u,v]=local(wall.subarray(k,k+3));
+      assert.ok(insideOutline(border,u,v),'step '+n);
+      corners++;
+    }
+    assert.equal(corners,MAX_PLAYERS*18,'one square and two eyes per player');
+  }
+});
+
+function vertexInk(mesh,k) {
+  return Math.round(mesh[k+3]*255)<<16 | Math.round(mesh[k+4]*255)<<8 | Math.round(mesh[k+5]*255);
+}
+
+function inkCounts(mesh,above=false) {
+  const counts=new Map();
+  for (let k=0;k<mesh.length;k+=6) {
+    if (above && mesh[k+1]<=0) continue;
+    const rgb=vertexInk(mesh,k);
+    counts.set(rgb,(counts.get(rgb) || 0)+1);
+  }
+  return counts;
+}
+
 test('every unplayed pad shows the whole butterfly with one empty groove',()=>{
   const wire=new Obby(0).snapshot([]), faces=new Map();
   obbyStones()((mesh,x,y)=>faces.set(y,mesh),wire,400,true);
   const segments=paths=>paths.reduce((count,path)=>count+path.length-1,0);
   for (const [i,stone] of STONES.entries()) {
-    const face=faces.get(stone.y), counts=new Map();
-    for (let k=0;k<face.length;k+=6) {
-      if (face[k+1]<=0) continue;
-      const rgb=Math.round(face[k+3]*255)<<16 | Math.round(face[k+4]*255)<<8 | Math.round(face[k+5]*255);
-      counts.set(rgb,(counts.get(rgb) || 0)+1);
-    }
+    const counts=inkCounts(faces.get(stone.y),true);
     assert.equal(counts.get(0xfff1b2) || 0,6*segments(IMAB.slice(0,i)),'ink');
     assert.equal(counts.get(0x060618),6*(IMAB[i].length-1),'groove');
     assert.equal(counts.get(0x494369) || 0,6*segments(IMAB.slice(i+1)),'faint guide');

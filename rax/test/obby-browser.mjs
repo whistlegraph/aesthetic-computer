@@ -112,6 +112,7 @@ try {
   };
   const yaw = OBBY_BUTTON.bearing*180/Math.PI;
   const approach = r=>({x:r*Math.sin(OBBY_BUTTON.bearing),z:r*Math.cos(OBBY_BUTTON.bearing)});
+  const wall={...approach(10.9),y:2.74,yaw,pitch:-35};
   await shot('ballgate',{x:-9.45,y:1.72,z:0,yaw:-90,pitch:-1});
   await shot('bank',{...approach(6.3),y:2.1,yaw:yaw+12,pitch:-4});
   const actor = await join(false);
@@ -185,6 +186,7 @@ try {
   await shot('spiral',{x:0,y:28,z:-32,yaw:0,pitch:-16});
   await shot('spikes',{x:0,y:1.65,z:1.8,yaw:24,pitch:-13});
   await shot('garden',{x:-3.1,y:6.2,z:2.1,yaw:-52,pitch:-37});
+  await shot('wall-empty',wall);
   await shot('groove',{x:-5.18,y:5.35,z:6.3,yaw:-148,pitch:-75});
   if (capture) {
     // Compare the empty channel with the pink tip partway along it.
@@ -210,6 +212,8 @@ try {
     await tide(60000);
   }
   const deaths = match.seats[seat].deaths || 0;
+  // The camera skips from 2 to 4, then fills in 3 on the way to the eyes.
+  const tour=capture ? STONES.slice(2,-1).filter(stone=>stone.n!==4) : [];
   let dropAt;
   for (const i of [0,STONES.length-1]) {
     if (i) {
@@ -278,6 +282,9 @@ try {
         },null,{polling:50,timeout:5000});
         assert.ok(Math.abs(await ratio.jsonValue()-soft[1])<.001);
       }
+      for (const page of [actor,viewer])
+        assert.equal(await page.evaluate(()=>raxDebug().obby.visited),3);
+      await shot('wall-duet',wall);
       await actor.evaluate(()=>window.firstTone = padVoices.get('pad:1').src);
       for (const page of [actor,viewer]) await page.waitForFunction(()=>{
         const held=padVoices.get('pad:1');
@@ -286,6 +293,7 @@ try {
       if (capture) {
         place(stoneAt(STONES[3],match.obby,match.tick),partner);
         await viewer.waitForFunction(()=>raxDebug().obby.steps.some(([,n])=>n===4));
+        await shot('wall-skip',wall);
         await shot('under',{x:-3.3,y:1.7,z:-3.55,yaw:-137,pitch:37});
         await shot('rays',{x:-.6,y:1.55,z:-.6,yaw:-137,pitch:12});
       }
@@ -306,7 +314,19 @@ try {
         });
         throw Error('Shared pad '+JSON.stringify({feet,room:match.snapshot().obby,client}),{cause:error});
       })));
+      for (const page of [actor,viewer]) {
+        const {visited,steps}=await page.evaluate(()=>raxDebug().obby);
+        assert.equal(visited,capture ? 11 : 3);
+        assert.deepEqual(steps.map(([,n])=>n),[1,1]);
+      }
+      await shot('wall-shared',wall);
       await shot('shared',{x:-3.2,y:2.5,z:2.5,yaw:-43,pitch:-14});
+      for (const stone of tour) {
+        place(stoneAt(stone,match.obby,match.tick),partner);
+        await Promise.all([actor,viewer].map(page=>page.waitForFunction(n=>
+          padVoices.has('pad:'+n) && (raxDebug().obby.visited & (1<<(n-1))),stone.n,{timeout:5000})));
+        if (stone.n===12 || stone.n===19) await shot('wall-'+stone.n,wall);
+      }
       match.leave(partner);
       await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.src);
       await tide(20000);
@@ -317,6 +337,7 @@ try {
         },null,{timeout:6000});
       if (capture) await viewer.waitForFunction(t=>raxDebug().tick>=t,match.tick+20);
       await shot('submerged',flowerView);
+      await shot('wall-wet',wall);
       await shot('waterline',{x:2,y:3.8,z:4.6,yaw:-81,pitch:-6});
       const wet=stoneAt(STONES[0],match.obby,match.tick);
       assert.ok(wet.y<wet.water);
@@ -355,7 +376,7 @@ try {
   assert.ok(!await viewer.evaluate(()=>cues.some(c=>c==='summit' || c==='crown')));
   for (const page of [actor,viewer]) {
     const keys=await page.evaluate(()=>syllables.map(v=>v[0]));
-    assert.deepEqual(keys,capture?[1,2,4,STONES.length]:[1,2,STONES.length]);
+    assert.deepEqual(keys,capture?[1,2,4,...tour.map(stone=>stone.n),STONES.length]:[1,2,STONES.length]);
     assert.deepEqual(await page.evaluate(()=>doubled),[]);
   }
   // Both clients return to free play even if the winner never moves.
@@ -416,6 +437,7 @@ try {
       return run?.startedAt>t && run.summitAt==null && !run.steps.length && raxDebug().tick-run.startedAt>60;
     },start);
   const again=match.obby.startedAt;
+  for (const page of [actor,viewer]) assert.equal(await page.evaluate(()=>raxDebug().obby.visited || 0),0);
   place(stoneAt(STONES[0],match.obby,match.tick));
   await actor.waitForFunction(()=>padVoices.has('pad:1'),null,{timeout:8000}).catch(async error=>{
     const state=await actor.evaluate(()=>({run:raxDebug().obby,rate:raxDebug().simulationRate,held:[...padVoices.keys()]}));
@@ -430,6 +452,7 @@ try {
   assert.ok(match.events.some(e=>e.type==='hit' && e.seat===seat && e.item==='spike'));
   assert.ok(match.events.some(e=>e.type==='gib' && e.seat===seat && e.item==='spike' && e.kind==='blast'));
   assert.equal(match.obby.startedAt,again);
+  await shot('wall-released',wall);
   await actor.waitForFunction(timerVisible,true);
   const until=match.obby.until;
   for (const page of [actor,viewer])

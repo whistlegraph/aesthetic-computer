@@ -1,7 +1,7 @@
-import { HZ } from './world.mjs';
+import { HZ, seatColor } from './world.mjs';
 import { butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
-import { model, tint } from './paint.mjs';
-import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, wingDrop } from './obby.mjs';
+import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
+import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug } from './stone-plug.mjs';
 
 const gold = 0xffcb55, light = 0xffef9e, shadow = 0x392937;
@@ -33,13 +33,12 @@ function wingHatch(ready) {
 
 // Leave the entire figure in the stone. A thin, lit lip round a deep
 // channel distinguishes this stroke from the faint lines still to come.
-function carving(quad,project,i,wall=false) {
+function carving(quad,project,i) {
   const guide=[IMAB[i]];
-  engrave(quad,(u,v)=>project(u,v,-.5),IMAB.slice(i+1),wall ? 0x92796d : 0x494369,null,false,wall ? .52 : .65);
-  engrave(quad,project,guide,null,wall ? 0xb68d70 : 0x685681,false,1.06);
+  engrave(quad,(u,v)=>project(u,v,-.5),IMAB.slice(i+1),0x494369,null,false,.65);
+  engrave(quad,project,guide,null,0x685681,false,1.06);
   engrave(quad,(u,v,h)=>project(u,v,h+.5),guide,null,0x060618,false,.77);
-  engrave(quad,(u,v,h)=>project(u,v,h+1),padGlyph(i-1),wall ? 0x7fffe1 : paper,
-    wall ? shadow : null,false,wall ? .69 : .87);
+  engrave(quad,(u,v,h)=>project(u,v,h+1),padGlyph(i-1),paper,null,false,.87);
 }
 
 // A small bright nib leads the pink stroke. Lift the ink above the groove
@@ -53,15 +52,52 @@ function write(quad,project,frame) {
     quad(project(x-r,y,h),project(x,y+r,h),project(x+r,y,h),project(x,y-r,h),ink);
 }
 
-function button(texture, frame) {
-  return north.plug(texture, ({quad,face}) => {
-    const project=(u,v,h)=>face(-1.4*u,1.18*v+.115,.006+.005*h);
-    if (!frame) engrave(quad,project,IMAB,light,shadow,false,.69);
-    else {
-      carving(quad,project,frame.i,true);
-      write(quad,(u,v,h)=>project(u,v,h+2),frame);
-    }
-  });
+// Read clockwise from the first flower to the sun. The little stones have
+// the same outlines as the platforms, even for the last tiny facial marks.
+function scoreMap({quad,tri,face},visited,players) {
+  const point=(x,y,h)=>face(-x,y,h);
+  const rect=(x,y,w,h,d,ink)=>quad(point(x,y,d),point(x+w,y,d),
+    point(x+w,y+h,d),point(x,y+h,d),ink);
+  for (let i=0;i<STONES.length;i++) {
+    const stone=STONES[i], down=players[i], passed=visited & (1<<i);
+    const a=(i/(STONES.length-1)-.5)*4.88;
+    const x=.666*Math.sin(a), y=.035+.696*Math.cos(a);
+    const stroke=(u,v,h)=>point(1.26*u,.055+1.04*v,(down ? .021 : passed ? .013 : .005)+.004*h);
+    // Leave a gap between the two eyes and the mouth, even in a chord.
+    const weight=i>=STONES.length-3 ? .65 : down ? 1.1 : passed ? .87 : .62;
+    engrave(quad,stroke,[IMAB[i]],down ? 0xf4ffec : passed ? 0xd89a63 : 0x8e7a87,
+      down ? 0x29dabb : 0x241d30,false,weight);
+    const adjacent=players[i-1] || players[i+1];
+    const r=(down ? adjacent ? .084 : .098 : .071)/stone.radius;
+    const pad=stone.outline.map(([u,v])=>point(x+r*u,y+r*v,.009));
+    const centre=point(x,y,.014);
+    const colors=down ? [0x29dabb,0xcffff6,0xcffff6] :
+      passed ? [0x281d2a,0xb37656,0xb37656] : [0x675361,0x251d31,0x251d31];
+    for (let j=0;j<pad.length;j++) tri(centre,pad[j],pad[(j+1)%pad.length],colors);
+    if (!down) continue;
+
+    // Each occupied stone has one light, with a separate face per player.
+    const seats=[];
+    for (let bits=down,s=0;bits;bits>>>=1,s++) if (bits&1) seats.push(s);
+    const cols=Math.ceil(Math.sqrt(seats.length)), rows=Math.ceil(seats.length/cols);
+    const size=Math.min(.104,(adjacent ? .116 : .19)/cols);
+    seats.forEach((seat,j)=>{
+      const count=Math.min(cols,seats.length-Math.floor(j/cols)*cols);
+      const u=x+(j%cols-count/2)*size, v=y+(rows/2-Math.floor(j/cols)-1)*size;
+      rect(u,v,size,size,.018,0x19152a);
+      rect(u+.1*size,v+.1*size,.8*size,.8*size,.022,seatColor(seat));
+      for (const dx of [.24,.6]) rect(u+dx*size,v+.46*size,.16*size,.23*size,.026,0x19152a);
+    });
+  }
+
+  // The highest landing survives a jump, a fall or a player leaving.
+  const score=(32-Math.clz32(visited))+'/'+STONES.length, unit=.03;
+  let left=.075-smallWidth(score)*unit/2;
+  for (const ch of score) {
+    for (const r of smallGlyphs[ch].rects)
+      rect(left+r.left*unit,-.64+r.y*unit,(r.right-r.left)*unit,r.h*unit,.01,0xecc990);
+    left+=smallGlyphs[ch].advance*unit;
+  }
 }
 
 // One floor mesh, raised as a unit. Its centres, reach and heights are
@@ -283,20 +319,21 @@ function release(draw,stone,face,place,t,left) {
 }
 
 export function obbyStones(texture) {
-  const ready=button(texture), drawHatch=wingHatch(ready), gem=crystal();
+  const ready=north.plug(texture,({quad,face})=>
+    engrave(quad,(u,v,h)=>face(-1.4*u,1.18*v+.115,.006+.005*h),IMAB,light,shadow,false,.69));
+  const drawHatch=wingHatch(ready), gem=crystal(), players=new Uint16Array(STONES.length);
   const faces=STONES.map(stoneFace);
   let bed,wall;
   return (draw,run,tick,still,lights,speakers,pressure,popAt) => {
     if (popAt!=null) return drawHatch(draw,tick-popAt,still);
     if (!run) return draw(ready,0,0,0);
-    const demo=butterflyFrame(0,(tick-run.startedAt)/HZ,still);
-    if (wall?.i!==demo.i || wall.phase!==demo.phase)
-      wall={...demo,mesh:button(texture,demo)};
+    const held=heldPads(run,players), visited=visitedPads(run);
+    if (wall?.visited!==visited || players.some((bits,i)=>bits!==wall.players[i]))
+      wall={visited,players:players.slice(),mesh:north.plug(texture,m=>scoreMap(m,visited,players))};
     north.press(draw,wall.mesh,buttonDepth(run,tick));
     const rise=spikeRise(run,tick);
     if (rise===1 || (!still && rise>0)) draw(bed ??= model(spikeBed),0,-.75*(1-rise),0);
 
-    const held=heldPads(run);
     const win=run.summitAt!=null && !still, age=(tick-run.summitAt)/HZ, left=(run.until-tick)/HZ;
     for (let i=0;i<STONES.length;i++) {
       const stone=STONES[i], face=faces[i];

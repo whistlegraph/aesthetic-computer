@@ -231,11 +231,20 @@ export function spikeHit(before,p,run,tick,visit) {
   return null;
 }
 
-// A visit owns its progress. A new player taking a vacated seat starts fresh.
+// One bit per stroke of the score. Include the feet in this frame for
+// local prediction and for checkpoints saved before the wall kept a score.
+export function visitedPads(run) {
+  let marks=run.visited || 0;
+  for (const [,n] of run.steps) if (STONES[n-1]) marks|=1<<(n-1);
+  return marks;
+}
+
+// A visit owns its foothold. The carving on the wall belongs to the round.
 export class Obby {
   static restore(run, seats, pausedMs = 0) {
     const game = new Obby(run.startedAt);
     game.until = run.until;
+    game.visited = visitedPads(run);
     game.springs = run.springs;
     game.floodAt = run.floodAt;
     // The stones stay on the frozen simulation tick. Move their remaining
@@ -254,6 +263,7 @@ export class Obby {
     this.startedAt = tick;
     this.until = tick+lifetime;
     this.steps = new WeakMap();
+    this.visited = 0;
     if (Number.isFinite(epoch)) {
       this.followPool(tick,tide(epoch/1000));
       const earliest=epoch+1000*(press+travel)/HZ;
@@ -289,6 +299,7 @@ export class Obby {
     }
     const stone=STONES[n-1], centre=stoneAt(stone,this,tick), strength=padStrength(stone,centre,p);
     this.steps.set(s,{n,landed:tick,strength});
+    this.visited|=1<<(n-1);
     this.changedAt=tick;
     if (this.hitTick!==tick) { this.hitTick=tick; this.hits=[]; this.kicks={}; }
     const impact=padImpact(before);
@@ -354,6 +365,7 @@ export class Obby {
       steps.push(row);
     });
     return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt,
+      ...(this.visited && {visited:this.visited}),
       ...(this.floodAt!=null && {floodAt:this.floodAt}),
       ...(this.springs && {springs:this.springs}),
       ...(this.riseAt!=null && {riseAt:this.riseAt,delay:this.delay}),
@@ -367,11 +379,16 @@ export function obbyStep(run, seat) {
 }
 
 // Multiple feet on a key make one sustained voice. Keep progress in the
-// air without holding down the last key.
-export function heldPads(run) {
+// air without holding down the last key. The wall also needs each pad's
+// set of players, one bit per seat, even when their landing ticks match.
+export function heldPads(run,players) {
   const down = new Map();
-  for (const [,n,at] of run.steps)
-    if (STONES[n-1] && at != null && at > (down.get(n) ?? -1)) down.set(n,at);
+  players?.fill(0);
+  for (const [seat,n,at] of run.steps) {
+    if (!STONES[n-1] || at==null) continue;
+    if (players) players[n-1]|=1<<seat;
+    if (at > (down.get(n) ?? -1)) down.set(n,at);
+  }
   return down;
 }
 

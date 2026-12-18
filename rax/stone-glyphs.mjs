@@ -54,7 +54,7 @@ export const L8LY = trace(flight,134,221,149);
 const stages = IMAB.map((_,i)=>IMAB.slice(0,i+1));
 export const padGlyph = i => stages[i] || [];
 
-// Let the wall demonstrate each mark slowly, including rests. A landing
+// The score card demonstrates each mark slowly, including rests. A landing
 // conducts one stroke at recording speed. Jumping early finishes the stroke.
 const hold = 880;
 export function butterflyFrame(n, seconds, still=false) {

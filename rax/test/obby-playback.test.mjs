@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HZ } from '../world.mjs';
-import { STONES, Obby, RISE_MS, padImpact, riseTick, settledStones, stoneAt } from '../obby.mjs';
+import { STONES, Obby, RISE_MS, padImpact, riseTick, settledStones, stoneAt, visitedPads } from '../obby.mjs';
 import { PadPlayback } from '../obby-playback.mjs';
 import { harmonyTime } from '../obby-speakers.mjs';
 import { obbyObjective } from '../scheme-line.mjs';
@@ -53,8 +53,10 @@ test('predicted summit waits for the award, corrections fade the wrong note, sea
   const n=STONES.length;
   receive(400,0);
   move(n,1);
+  assert.equal(visitedPads(pads.run),1<<(n-1),'the local foot reaches the map immediately');
   assert.equal(obbyObjective(pads.run,seat,{alive:true},401).won,false);
   receive(401,1);
+  assert.equal(visitedPads(pads.run),0,'a rejected landing leaves no mark');
   assert.deepEqual(releases,[n]);
   assert.equal(pads.run.steps.length,0);
   move(n,2,411);

@@ -229,8 +229,10 @@ The [stroke selections](bin/flower-strokes.mjs) isolate each flower from its Wan
 Run `node rax/bin/bake-flowers.mjs` from the repository root to rebuild the meshes.
 
 In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
-The wall slowly draws *Butterfly Cosplayer* as 20 steps rise. Jump to your right
-and follow the arrows to the crystal 27.2 metres above the bowl. Each landing draws the next
+The wall maps the 20 steps of *Butterfly Cosplayer* clockwise from the lower left.
+Each face marks a player. Only occupied steps and their strokes light up.
+Copper marks show past landings. The number records the highest step reached this round.
+Jump to your right and follow the arrows to the crystal 27.2 metres above the bowl. Each landing draws the next
 stroke in pink on the stone and in your score badge. The last three add the eyes and mouth.
 Jump over the lip to land on the moss. The sides and underside follow the moving petals and star points.
 Release movement to brake. Each stone lights up underneath and holds a note while you stand on it.
