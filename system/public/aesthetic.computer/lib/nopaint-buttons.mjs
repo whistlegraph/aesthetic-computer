@@ -66,10 +66,12 @@ export function paintDecisionButton($, button, label, flavor = "no", labelSize) 
     : flavor === "back"
       ? active ? [146, 62, 6] : [175, 78, 10]
       : active ? [155, 20, 34] : [185, 30, 43];
-  $.ink(fill)
-    .box(button.box, "fill")
-    .ink(255)
-    .box(button.box, "outline");
+  // AC's outline sits *outside* the hit box. At a window edge that pixel
+  // is clipped. Inset the color instead, keeping both fills on the GPU.
+  const { x, y, w, h } = button.box;
+  $.ink(255).box(button.box, "fill");
+  if (w < 3 || h < 3) return;
+  $.ink(fill).box(x + 1, y + 1, w - 2, h - 2, "fill");
   const bitmap = buttonLabelBitmap($, label);
   if (!bitmap) return;
   $.paste(bitmap,
@@ -78,3 +80,54 @@ export function paintDecisionButton($, button, label, flavor = "no", labelSize) 
     labelSize);
 }
 
+
+// The brush owns its display name (e.g. rect is Box). Media brushes have
+// addresses instead. Keep the credit and selection legible in a small bar.
+export function noPaintToolName({ label, slug }) {
+  if (!slug.startsWith("np:")) return label || slug;
+  const [, source, type, number, frame, step] = slug.split(":");
+  if (source.startsWith("@")) {
+    const kind = type === "loop" ? "Loop" : "Stamp";
+    return [kind, [number, frame].filter(Boolean).join("."), source].filter(Boolean).join(" ");
+  }
+  if (source === "ac") return (frame === "loop" ? "Loop " : "Painting ") + "#" + number + (step ? " " + step : "");
+  return [type, number, frame].filter(Boolean).join(" ");
+}
+
+export function paintDecisionText($, layout, tool, status) {
+  const { bar, surface, no, paint, rail } = layout;
+  const height = $.typeface.blockHeight;
+  const space = 6;
+  // The runtime's pause glyph occupies the first 12 columns at bottom left.
+  const left = 16, right = surface.w - space;
+  const statusWidth = $.text.width(status);
+  const inBar = !rail && bar.h >= height + 2;
+  // Keep a long artist credit with the tool whenever it fits. A narrow
+  // desktop still has room for the selected brush and its frame number.
+  const available = inBar ? no.x - left - space : surface.w - space * 2;
+  if (tool && $.text.width(tool) > available && tool.includes(" @")) {
+    const short = tool.split(" @")[0];
+    if ($.text.width(short) <= available || $.text.width(tool) > surface.w - space * 2) tool = short;
+  }
+  const toolWidth = tool ? $.text.width(tool) : 0;
+  const y = bar.y + Math.floor((bar.h - height) / 2);
+  const text = (label, x, y, overlay = false) => {
+    if (overlay) {
+      $.ink(0, 0, 0, 175).box(x - 3, y - 2, $.text.width(label) + 6, height + 4, "fill");
+    }
+    $.ink(255).write(label, { x, y });
+  };
+  // Never let saving, a nudge or the pause glyph displace the brush.
+  const room = inBar && left + toolWidth + space <= no.x;
+  const above = surface.h - height - space;
+  const toolX = room || rail ? left : space;
+  if (tool) text(tool, toolX, room ? y : above, !room);
+  if (inBar && right - statusWidth >= paint.x + paint.w + space) {
+    text(status, right - statusWidth, y);
+  } else if (!tool && room && left + statusWidth + space <= no.x) {
+    text(status, left, y);
+  } else {
+    const beside = !room && right - statusWidth >= (tool ? toolX + toolWidth + 2 * space : left);
+    text(status, beside ? right - statusWidth : space, beside ? above : space + 3, true);
+  }
+}
