@@ -183,6 +183,9 @@ test("only allowed brushes enter the mix and a playlist preserves order", async 
     Object.values(NOPAINT_RECOVERED_CATALOG).flat().map(name => "np:" + name).sort());
   const options = npSelection(["mix"]);
   assert.equal(options.addresses.length, 37);
+  const all = npSelection(["playlist", "np:all", "ac:all"]);
+  assert.equal(all.playlist, true);
+  assert.deepEqual(all.addresses, options.addresses);
   const queue = await prepareNPPicker(npSelection(["playlist", "np:box", "ac:bits", "np:box", "ac:shape"]), api);
   assert.deepEqual([0, 1, 2, 3, 4].map(n => queue.at(n)[0].name), ["rect", "bits", "rect", "shape", "rect"]);
   assert.equal(queue.contracts.size, 3);
@@ -277,6 +280,67 @@ test("Nudge moves the preview of every brush and returns exactly to its original
     assert.deepEqual(draw(), before, address);
     assert.deepEqual(paper.pixels, saved, address);
   }
+});
+
+test("late and near-edge proposals still have a mark to nudge", async () => {
+  const paper = image(200, 160), cache = new Map();
+  for (const [name, seed, tick] of [
+    ["bubbles", 46, 1440], ["build", 36, 55], ["caterpillar", 27, 640],
+    ["dark-window", 16, 1440], ["walker", 0, 55], ["triangle", 20, 241],
+  ]) {
+    const brush = await prepareNPBrush("np:" + name, api, cache);
+    const state = brush.start(paper, "nudge-survey-" + seed);
+    function draw() {
+      const layer = image(paper.width, paper.height);
+      api.page(layer);
+      api.system = { nopaint: { buffer: layer } };
+      brush.preview(api, state, tick);
+      assert.ok(layer.pixels.some((v, i) => i % 4 === 3 && v), name);
+      return layer.pixels;
+    }
+    const before = draw();
+    const from = { x: 100, y: 80 }, to = { x: seed % 2 ? 113 : 87, y: seed % 3 ? 89 : 71 };
+    brush.nudge(state, from, to, paper);
+    const after = draw();
+    assert.ok(after.some((v, i) => v !== before[i]), name);
+    brush.nudge(state, from, from, paper);
+    assert.deepEqual(draw(), before, name);
+  }
+});
+
+test("Breathe moves actual pixels even at the low end of its swing", async () => {
+  const paper = image(200, 160);
+  for (let i = 0; i < paper.pixels.length; i += 4) {
+    paper.pixels[i] = (i / 4) % paper.width;
+    paper.pixels[i + 3] = 255;
+  }
+  const brush = await prepareNPBrush("np:breathe", api);
+  const state = brush.start(paper, "nudge-survey-1");
+  const before = state.composite;
+  assert.ok(before.some((v, i) => v !== paper.pixels[i]));
+  brush.nudge(state, { x: 100, y: 80 }, { x: 113, y: 89 }, paper);
+  assert.ok(state.composite.some((v, i) => v !== before[i]));
+});
+
+test("Mirror nudges the reflection axis without clipping the result to a filter spot", async () => {
+  const paper = image(200, 160);
+  for (let i = 0; i < paper.pixels.length; i += 4) {
+    paper.pixels[i] = (i / 4) % paper.width;
+    paper.pixels[i + 3] = 255;
+  }
+  const mirror = await prepareNPBrush("np:mirror", api);
+  const state = mirror.start(paper, "nudge-survey-0");
+  const from = { x: 100, y: 80 };
+  const { axis, direction } = state.original.brush.parameters;
+  const dx = axis > 100 ? -13 : 13;
+  mirror.nudge(state, from, { x: 100 + dx, y: 80 }, paper);
+  assert.equal(state.score.nudge.mode, "axis");
+  assert.equal(state.score.brush.parameters.axis, axis + dx);
+  const reflect = axis + dx - direction;
+  assert.equal(state.composite[4 * reflect], reflect + 2 * direction);
+  assert.equal(paper.pixels[4 * reflect], reflect);
+  mirror.nudge(state, from, from, paper);
+  assert.equal(state.composite, state.full);
 });
 
 test("Nudge uses painting coordinates and cycles endpoints, vertices, and size", async () => {

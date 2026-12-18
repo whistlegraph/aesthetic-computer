@@ -175,6 +175,10 @@ export const caterpillarProposal = frozen({
       }),
     });
   },
+  nudgeAnchor(score, tick) {
+    const head = walkTo(score, Math.floor(tick * CATERPILLAR.squirmHz / 60)).at(-1);
+    return { x: head.x * score.scale, y: head.y * score.scale };
+  },
   render(api, score, tick) {
     const squirms = Math.floor(tick * CATERPILLAR.squirmHz / 60);
     const path = walkTo(score, squirms);

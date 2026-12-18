@@ -33,7 +33,12 @@ function contract(slug, label, fidelity, evidence, defaults, applyPixels) {
 
 export const mirrorTransform = contract("mirror", "Mirror", "event-sheet-exact",
   { variables: freeze(["position", "direction"]), renderFunction: "MirrorRender", pixelAction: 180 },
-  ({ random, width }) => ({ axis: Math.floor(random() * width), direction: random() < .5 ? -1 : 1 }),
+  ({ random, width }) => {
+    // Leave a receiving column on the reflected side of the axis.
+    const position = random(), direction = random() < .5 ? -1 : 1;
+    const axis = width < 2 ? 0 : Math.floor(position * (width - 1)) + (direction > 0 ? 1 : 0);
+    return { axis, direction };
+  },
   (pixels, width, height, { axis, direction }) => {
     const output = new Uint8ClampedArray(pixels);
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {

@@ -1,9 +1,8 @@
-// Faithful, deterministic score adapters for recovered Construct No Paint brushes.
-// Constants are transcribed from the exported C3 expression table in
+// Deterministic AC adaptations of recovered Construct No Paint brushes.
+// Source constants come from the exported C3 expression table in
 // nopaint.art/scripts/c3runtime.js (Grid Worm and Dark Window sections).
 
 const freezePoints = (points) => Object.freeze(points.map((point) => Object.freeze(point)));
-const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
 function hsv(h, s, v, alpha) {
   const i = Math.floor(h * 6);
@@ -109,12 +108,18 @@ export const darkWindowProposal = Object.freeze({
       h: Math.max(16, Math.floor(height * (0.2 + random() * 0.35))),
       direction: index ? -1 : 1,
     })));
+    const color = Object.freeze([Math.floor(random() * 256), Math.floor(random() * 256), Math.floor(random() * 256), 160]);
+    // Classic fills four panes. Keep AC's two independently movable windows
+    // and derive their palette without consuming any extra random numbers.
+    const panes = freezePoints([.25, .55, .16, .42].map((shade, i) => [
+      ...color.slice(0, 3).map((channel, j) => Math.round(channel * shade) + (j === i ? 25 : 0)),
+      255,
+    ]));
     return Object.freeze({
       ...base,
       kind: this.slug,
       windows,
-      note,
-      color: Object.freeze([Math.floor(random() * 256), Math.floor(random() * 256), Math.floor(random() * 256), 160]),
+      note, color, panes,
       brush: Object.freeze({
         slug: this.slug,
         params: Object.freeze([String(note + 1)]),
@@ -126,15 +131,21 @@ export const darkWindowProposal = Object.freeze({
   render({ ink }, score, frame) {
     score.windows.forEach((window, index) => {
       const angle = (frame * 0.1 * window.direction + index * Math.PI) * Math.PI / 180;
-      const drift = frame * 0.1 * window.direction;
-      const cx = window.x + drift;
-      const cy = window.y - drift;
+      // Keep the join under the nudge handle. The edges can drift without
+      // eventually carrying the whole mark beyond the painting.
+      const { x: cx, y: cy } = window;
+      const drift = .16 * Math.sin(frame * .1 / 8) * window.direction;
       const cosine = Math.cos(angle), sine = Math.sin(angle);
-      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => ({
-        x: clamp(cx + sx * window.w / 2 * cosine - sy * window.h / 2 * sine, 0, 16384),
-        y: clamp(cy + sx * window.w / 2 * sine + sy * window.h / 2 * cosine, 0, 16384),
-      }));
-      ink(score.color).poly(corners.map(({ x, y }) => [x, y]));
+      const corner = (sx, sy) => {
+        const u = sx * window.w * (.5 + sx * drift);
+        const v = sy * window.h * (.5 - sy * drift);
+        return [cx + u * cosine - v * sine, cy + u * sine + v * cosine];
+      };
+      const turn = Math.floor(frame / 8) * window.direction;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy], i) => {
+        const pane = score.panes?.[(i + turn) & 3] ?? score.color;
+        ink(pane).shape([[cx, cy], corner(sx, 0), corner(sx, sy), corner(0, sy)]);
+      });
     });
   },
 });

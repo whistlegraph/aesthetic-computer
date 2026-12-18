@@ -97,6 +97,14 @@ export function nudgeProposal(score, from, to, { width, height }, turn = 0) {
       const p = move({ x: params.x ?? (width - 1) / 2, y: params.y ?? (height - 1) / 2 });
       return parameters(p, "center", p);
     }
+    case "mirror": {
+      // A focus circle on the source half does nothing. Move the actual
+      // reflection axis, leaving at least one pixel on its receiving side.
+      const lo = params.direction > 0 && width > 1 ? 1 : 0;
+      const hi = params.direction < 0 && width > 1 ? width - 2 : width - 1;
+      const axis = clamp(params.axis + dx, lo, hi);
+      return parameters({ axis }, "axis", { x: axis, y: y(to.y) });
+    }
     case "spin": {
       const cx = (width - 1) / 2, cy = (height - 1) / 2;
       const angle = p => Math.atan2(p.y - cy, p.x - cx);
@@ -107,7 +115,7 @@ export function nudgeProposal(score, from, to, { width, height }, turn = 0) {
     case "wipe":
       return adjusted({ offsetX: (score.offsetX || 0) + dx, offsetY: (score.offsetY || 0) + dy }, "place");
     case "blur": case "sharpen": case "rainbow": case "invert": case "contrast":
-    case "noise": case "saturate": case "mirror": case "flip": case "turn":
+    case "noise": case "saturate": case "flip": case "turn":
     case "scroll": case "light-bump":
       // AC extension for full-picture filters: position a local window of
       // the effect. The original painting remains the source for every drag.
@@ -118,7 +126,7 @@ export function nudgeProposal(score, from, to, { width, height }, turn = 0) {
       let offsetX = clamp((score.offsetX || 0) + dx, 1 - width, width - 1);
       let offsetY = clamp((score.offsetY || 0) + dy, 1 - height, height - 1);
       let point;
-      if (kind === "softy" || kind === "caterpillar" || kind === "banner") {
+      if (kind === "softy" || kind === "build" || kind === "banner") {
         // Even a short drag can otherwise push an entire new stroke off
         // the paper when its generated starting point is near a corner.
         const sx = Math.round(score.x), sy = Math.round(score.y);
@@ -137,7 +145,16 @@ export function renderNudged(contract, api, score, frame) {
   if (score.kind === "wipe") return contract.render(api, score, frame);
   const original = originalScore.get(score) || score;
   if (!score.offsetX && !score.offsetY) return contract.render(api, original, frame);
-  const { offsetX, offsetY } = score;
+  let { offsetX, offsetY } = score;
+  // On a moving sprite the seed position may be nowhere near the frame
+  // the user grabbed. Keep its current anchor on the paper when translating.
+  const anchor = contract.nudgeAnchor?.(original, frame);
+  if (anchor) {
+    const { width, height } = original;
+    const ax = Math.round(anchor.x), ay = Math.round(anchor.y);
+    offsetX = clamp(offsetX, -ax, width - 1 - ax);
+    offsetY = clamp(offsetY, -ay, height - 1 - ay);
+  }
   const paste = (img, x, y, ...rest) => api.paste(img, x + offsetX, y + offsetY, ...rest);
   return contract.render({ ...api, paste }, original, frame);
 }

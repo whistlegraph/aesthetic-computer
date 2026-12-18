@@ -87,7 +87,9 @@ export const bubblesProposal = frozen({
     for (const bubble of score.bubbles) {
       const animation = bubblesAnimations[bubble.animation];
       const sprite = animation.frames[Math.floor((tick + bubble.phase) * animation.fps / 60) % animation.frames.length];
-      const y = (bubble.y - tick * bubble.speed / 10 + score.height) % score.height;
+      // JavaScript's remainder goes negative after the second crossing.
+      const rise = tick * bubble.speed / 10 % score.height;
+      const y = (bubble.y - rise + score.height) % score.height;
       if (!spritePaste(api, sprite, bubble.x, y))
         api.ink(score.color).oval(bubble.x, y, sprite.w, sprite.h, false, 1);
     }
@@ -105,9 +107,11 @@ export const walkerProposal = frozen({
       brush: frozen({ slug: "walker", params: frozen([]), colon: frozen([]),
         parameters: frozen({ scales: WALKER_SCALES, respawnSeconds: 1 }) }) });
   },
-  render(api, score, tick) {
+  nudgeAnchor(score, tick = 0) {
+    return walkerPlace(walkerLife(score, tick));
+  },
+  render(api, score, tick = 0) {
     const life = walkerLife(score, tick);
-    if (!life) return;
     const animation = walkerAnimations[life.animation];
     const sprite = animation.frames[Math.floor(tick * animation.fps / 60) % animation.frames.length];
     const { x, y } = walkerPlace(life);
@@ -133,6 +137,7 @@ function walkerLife(score, tick) {
     value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
+  if (!(score.width > 0 && score.height > 0 && Number.isFinite(tick))) throw Error("Invalid walker frame");
   let elapsed = 0;
   // 512 crossings is far more than a proposal will ever be watched for.
   for (let index = 0; index < 512; index += 1) {
@@ -145,11 +150,10 @@ function walkerLife(score, tick) {
     const sprite = walkerAnimations[animation].frames[0];
     const step = walkerStep(sprite) * scale;
     const reach = vertical ? score.height : score.width;
-    const margin = Math.max(sprite.w, sprite.h) * scale;
-    // A quick tap or Nudge can keep frame zero. Start the first crossing
-    // on the paper so it leaves a mark. Later walkers still enter from outside.
-    const start = index === 0 ? Math.min(reach / 2, margin / 2) : -margin;
-    const frames = Math.max(1, Math.ceil((reach + margin - start) / step));
+    // A user can pause or grab any frame, including a crossing. Respawn
+    // at the next edge while the sprite origin is still on the paper.
+    const start = Math.min(reach / 2, Math.max(sprite.w, sprite.h) * scale / (index ? 8 : 2));
+    const frames = Math.max(1, Math.ceil((reach - start) / step));
     if (tick < elapsed + frames) {
       const travel = start + (tick - elapsed) * step;
       const across = (vertical ? score.width : score.height) * wobble;
@@ -157,18 +161,20 @@ function walkerLife(score, tick) {
     }
     elapsed += frames;
   }
-  return null;
+  // Repeat the same seeded sequence if this preview runs for 512 crossings.
+  return walkerLife(score, tick % elapsed);
 }
 
 // One axis moves by `step`; the other drifts by choose(-step/4, 0, 0, 0, step/4)
 // — mostly nothing, occasionally a quarter step sideways.
 function walkerPlace(life) {
   const { score, travel, across } = life;
-  const lead = life.forward ? travel : (life.vertical ? score.height : score.width) - travel;
+  const reach = life.vertical ? score.height : score.width;
+  const breadth = life.vertical ? score.width : score.height;
+  const lead = Math.min(reach - 1, life.forward ? travel : reach - travel);
   const drift = Math.sin(travel / 24) * life.step / 4;
-  return life.vertical
-    ? { x: across + drift, y: lead }
-    : { x: lead, y: across + drift };
+  const side = Math.max(0, Math.min(breadth - 1, across + drift));
+  return life.vertical ? { x: side, y: lead } : { x: lead, y: side };
 }
 
 // Construct starts frameIndex at 1 and runs a repeating one second "CycleFrame"

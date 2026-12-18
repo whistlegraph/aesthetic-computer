@@ -42,12 +42,14 @@ export const breatheProposal = frozen({
   generate({ random, width, height, base }) {
     const size = BREATHE.sizes[Math.floor(random() * BREATHE.sizes.length)];
     const scale = Math.min(width, height) / BREATHE.canvas;
-    // One point off the sine: anywhere in its swing is a legal magnitude.
-    const magnitude = random();
+    // Peak displacement is 4 * radius * magnitude / 27. Keep it just
+    // above half a pixel so nearest-neighbour sampling can move a pixel.
+    const radius = size / 2 * scale;
+    const magnitude = Math.max(random(), Math.min(1, 4 / radius));
     return frozen({ ...base, kind: "breathe", transform: "breathe",
       brush: frozen({ slug: "breathe", params: frozen([String(size)]),
         colon: frozen([]),
-        parameters: frozen({ size, radius: size / 2 * scale, magnitude,
+        parameters: frozen({ size, radius, magnitude,
           cue: BREATHE.cue, cueVolume: BREATHE.cueVolume(size),
           x: Math.floor(random() * width), y: Math.floor(random() * height) }) }) });
   },

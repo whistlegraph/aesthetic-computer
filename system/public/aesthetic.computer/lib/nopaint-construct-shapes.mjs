@@ -92,8 +92,15 @@ export const triangleProposal = frozen({
     // Construct fills both passes; `shape` fills by default where `poly` only
     // outlines, which is what made this read as three stray lines.
     const offset = SHAPE.shadowOffset;
-    ink(score.shadow).shape(corners.map(([x, y]) => [x + offset, y + offset]));
-    ink(score.color).shape(corners);
+    // Nudge or shake can pull three vertices onto the same pixel row.
+    // Keep the edge visible until the triangle is a pixel tall again.
+    const [[ax, ay], [bx, by], [cx, cy]] = corners;
+    const twiceArea = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+    const longest = Math.max(Math.hypot(bx - ax, by - ay), Math.hypot(cx - bx, cy - by),
+      Math.hypot(ax - cx, ay - cy));
+    const visible = points => twiceArea <= longest ? { points, filled: false } : points;
+    ink(score.shadow).shape(visible(corners.map(([x, y]) => [x + offset, y + offset])));
+    ink(score.color).shape(visible(corners));
   },
 });
 

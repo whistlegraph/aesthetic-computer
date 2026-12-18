@@ -79,13 +79,19 @@ export const buildProposal = frozen({
     const scale = Math.min(width, height) / BUILD.canvas;
     const opacity = Math.round(between(random, BUILD.opacity));
     const block = Math.max(1, blockSize * scale);
+    const seed = Math.floor(random() * 0xffffffff);
+    const columns = Math.max(1, Math.ceil(width / block));
+    const rows = Math.max(1, Math.ceil(height / block));
+    // Keep the first brick on paper when nudging the accumulated layer.
+    const start = seededStream(seed);
+    const x = Math.min(width - 1, Math.floor((Math.floor(start() * columns) + .5) * block));
+    const y = Math.min(height - 1, Math.floor((Math.floor(start() * rows) + .5) * block));
     return frozen({ ...base, kind: "build",
-      seed: Math.floor(random() * 0xffffffff),
+      seed, x, y,
       blockSize, opacity, scale, block,
       stepSeconds: BUILD.stepSeconds[index],
       audible: blockSize >= BUILD.cueFloor,
-      columns: Math.max(1, Math.ceil(width / block)),
-      rows: Math.max(1, Math.ceil(height / block)),
+      columns, rows,
       color: hslaToRgba(random(), random(), random()),
       width, height,
       brush: frozen({ slug: "build", params: frozen([String(blockSize)]),

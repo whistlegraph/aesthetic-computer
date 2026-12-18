@@ -19,6 +19,7 @@ painting to open Done. Only accepted marks enter the recording.
 | Triangle, Dark Window | Move the next vertex or window. |
 | Box, Ellipse | Alternate placement and size. |
 | Spin | Rotate about the center. Shift+arrow turns one degree. |
+| Mirror | Drag horizontally to move the reflection axis. |
 | Zoom, Recurse, Quicksand, Breathe | Move the center. |
 | Blur, Invert and other full-image filters | Limit the effect to a movable circle. This is an AC extension. |
 | Stamps, loops, AC pictures, moving brushes | Slide the visible mark. |
@@ -43,7 +44,8 @@ adjust and release to paint. Each press starts a new stroke.
 | `nopaint ac:painting:dzc` | Propose that image on the current painting. |
 | `nopaint mix np:walker ac:bits ac:shape` | Shuffle just those three brushes. |
 | `nopaint:123 playlist np:@jeffrey:loop:2 ac:painting:dzc np:frame` | Visit the three sources in order with seed 123. |
-| `nopaint mix` | Select from the 35 Classic operations and two additional AC brushes. |
+| `nopaint mix` | Shuffle the 35 Classic operations and two additional AC brushes. |
+| `nopaint playlist np:all ac:all` | Try all 37 in order. Press N for the next brush. |
 
 Addresses start at one. A final frame number freezes an animation.
 In the stamp tool, **[** and **]** halve or double scale, **M** mirrors,
