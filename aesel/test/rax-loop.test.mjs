@@ -114,9 +114,25 @@ test("queued tickets share one prompt, keep the old single-ticket rule and fold 
   assert.match(many, /^3 Rax tickets arrived together/);
   assert.match(many, /1\. .*e49135\. even decals\n2\. .*037b52.*\n3\. .*2c8358/);
   assert.doesNotMatch(many, /Work only on this Rax request/);
-  assert.match(many, /helper agent per independent ticket/);
   assert.match(many, /deploy once with ac-deploy rax --push/);
   assert.equal(ticketTask(stamp + "Rax ticket 2c8358. keep the say buffer"), "keep the say buffer");
+});
+
+test("a batch asks for task boundaries before delegation and preserves every follow-up", () => {
+  const tickets = [
+    "Rax ticket abc001. load the bowl decals together",
+    "Rax ticket abc002. could that use UDP?",
+    "Rax ticket abc003. also make the subtitles smaller",
+  ];
+  const prompt = ticketPrompt(tickets.map(text => ({ text })));
+  for (const ticket of tickets) assert.equal(prompt.split(ticket).length, 2);
+  assert.match(prompt, /Before editing or delegating.*group tickets by intended outcome/);
+  assert.match(prompt, /clarifications and refinements.*one task, even across files/);
+  assert.match(prompt, /independently useful outcomes separate even if they touch the same file/);
+  assert.match(prompt, /one helper agent per task/);
+  assert.match(prompt, /one scoped commit per task/);
+  assert.match(prompt, /Report every ticket number with its outcome/);
+  assert.doesNotMatch(prompt, /commit each ticket|per independent ticket/);
 });
 
 test("a batch drives the board as one turn, counts tokens once and shows tasks only locally", async t => {

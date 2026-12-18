@@ -1,5 +1,5 @@
 """Queued Rax tickets leave the real TUI as one turn, on a fresh thread once the old one is large."""
-import fcntl, json, os, pty, select, shutil, struct, subprocess, tempfile, termios, time
+import errno, fcntl, json, os, pty, select, shutil, struct, subprocess, tempfile, termios, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,7 +50,11 @@ with tempfile.TemporaryDirectory(prefix='aesel-rax-batch-') as tmp:
         while time.monotonic() < until:
             if select.select([master], [], [], .05)[0]:
                 try: output.extend(os.read(master, 65536))
-                except OSError: break
+                except OSError as error:
+                    if error.errno != errno.EIO: raise
+                    # Linux can close the PTY just before poll sees the exit.
+                    child.wait(timeout=max(0, until - time.monotonic()))
+                    break
             if predicate(): return
         assert predicate(), output.decode(errors='replace')[-5000:] + '\n' + json.dumps(events(), indent=1)[-3000:]
 
@@ -61,6 +65,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-rax-batch-') as tmp:
         assert first.startswith('warm up first'), first
         assert second.startswith('2 Rax tickets arrived together'), second
         assert 'e49135. even decals' in second and '037b52. read my last chats' in second, second
+        assert 'group tickets by intended outcome' in second and 'each task with its ticket numbers' in second, second
         assert 'Work only on this Rax request' not in second, second
         connects = [e for e in events() if e['event'] == 'connected']
         assert len(connects) == 2, f'expected a fresh thread before the tickets, saw {len(connects)} connects'

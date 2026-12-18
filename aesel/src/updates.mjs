@@ -224,7 +224,7 @@ export async function applyUpdate({ fetch = globalThis.fetch, site = SITE, manif
       const { done, value } = await reader.read();
       if (done) break;
       chunks.push(value); got += value.length;
-      progress(0.85 * got / length);
+      progress(0.85 * (got / length));
     }
     bytes = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
   } else bytes = Buffer.from(await response.arrayBuffer());

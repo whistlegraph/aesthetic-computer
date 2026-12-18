@@ -115,9 +115,8 @@ export function raxLoop({ session, inbox, notify, watch = () => {}, provider = (
   };
 }
 
-// The rules a ticket turn works under. One ticket keeps the old contract; a
-// batch shares one turn, folds context-only tickets into the work they
-// describe, hands independent tickets to helpers and deploys once.
+// The inbox groups by arrival time. The agent sees the full batch and can
+// judge which tickets describe the same task before assigning any work.
 const OLD_RULE = /\nWork only on this Rax request\.[^]*$/;
 export const TICKET_GATHER_MS = 3000;
 export const FRESH_TICKET_TOKENS = 60000;
@@ -152,14 +151,15 @@ export function ticketPrompt(lines, recent = []) {
   }
   return [
     ...(context ? [context.trimEnd(), ""] : []),
-    `${texts.length} Rax tickets arrived together. Handle them as one batch:`,
+    `${texts.length} Rax tickets arrived together. Work only on these requests.`,
     ...texts.map((text, i) => `${i + 1}. ${text}`),
     "",
-    "- A ticket that only adds context (\"read my last chats\", \"also…\") is context for the tickets around it, not separate work.",
-    "- Tickets that touch the same files become one change. A follow-up and the ticket it amends stay with the same worker.",
-    "- When two or more tickets are independent, spawn one helper agent per independent ticket and run them in parallel. Give each helper its ticket, the files it owns and these rules: test the change, commit only its own paths, do not deploy, report the commit. Keep the shared or risky ticket yourself.",
-    "- Test each change and commit each ticket on its own. After every commit has landed, deploy once with ac-deploy rax --push and verify production.",
-    "- Report every ticket number with its outcome. Keep normal approval checks. If one ticket is unclear, ask about that one and finish the others.",
+    "- Before editing or delegating, read the whole batch and group tickets by intended outcome. Briefly show each task with its ticket numbers.",
+    "- Combine duplicates, clarifications and refinements of one request into one task, even across files. Attach context to the request it explains. A follow-up and the ticket it amends stay with the same worker.",
+    "- Keep independently useful outcomes separate even if they touch the same file or start with “also”. Do work on shared files in sequence.",
+    "- For independent tasks with disjoint files, run one helper agent per task in parallel. Give each helper all its tickets and its files. Helpers test and commit only their task, report the commit and never deploy. Keep shared or risky work yourself.",
+    "- Test each task and make one scoped commit per task that changes code. For tested Rax changes, deploy once with ac-deploy rax --push and verify production.",
+    "- Keep normal approval checks. If a request is unclear, ask before deploying it and finish the others. Report every ticket number with its outcome.",
   ].join("\n");
 }
 
