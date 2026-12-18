@@ -7066,7 +7066,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       castActor(boxes, x, y, z, yaw, pitch, scale, roll);
     };
     if (flower) {
-      drawFlowerGarden(draw,flower,worldTime,flowerLight,!!reducedMotion?.matches);
+      const sparse = qualityLevel>0 || backend==='canvas2d' || Math.hypot(eye.x-.13,eye.z-5.73)>18*zoom;
+      drawFlowerGarden(draw,flower,worldTime,flowerLight,!!reducedMotion?.matches,sparse);
       const parts = casting ? [] : null;
       const mouth = drawFlower((mesh,x,y,z,yaw,pitch,scale,roll) => {
         draw(mesh,x,y,z,yaw,pitch,scale,roll,false);

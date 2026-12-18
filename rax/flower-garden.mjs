@@ -48,7 +48,7 @@ function seed(number) {
 let tuft;
 function grass() {
   return tuft??=model(({tri,quad})=>{
-    for (let j=0;j<9;j++) {
+    for (let j=0;j<7;j++) {
       const a=j*2.4, x=.39*Math.sin(a), z=.39*Math.cos(a);
       const h=.41+.18*Math.sin(j*8), side=.075+.015*Math.cos(j);
       const l=[x-side,0,z],r=[x+side,0,z],p=[1.4*x,h*.6,1.27*z];
@@ -60,7 +60,7 @@ function grass() {
   });
 }
 
-export function drawFlowerGarden(draw,f,time,light,still=false) {
+export function drawFlowerGarden(draw,f,time,light,still=false,sparse=false) {
   const score=flowerScore(f.number);
   if (!score) return;
   const age=time-f.startedAt, fade=f.hp[4] ? 1 : 1-ease((time-f.hit[4]-.45)/1.15);
@@ -68,20 +68,23 @@ export function drawFlowerGarden(draw,f,time,light,still=false) {
   const rows=seeds[f.number] || seed(f.number), level=(f.number-1)/15;
   const pulse=still ? 0 : light?.pulse ?? flowerPulse(age/score.beat);
   const beat=still ? 0 : light?.beat ?? age/score.beat;
-  const pairs=2+Math.floor((f.number-1)/5);
+  const pairs=2+Math.floor((f.number-1)/5), tufts=5+Math.floor(3*level);
   const width=2.85+level*1.86;
   // Keep the central lane clear so the stem is always easy to read.
+  // Drop alternate instances at a distance or under frame pressure.
+  // Positions stay stable when the renderer adjusts detail mid-fight.
+  const stride=sparse ? 2 : 1;
   for (let side=-1;side<=1;side+=2) {
-    for (let j=0;j<8;j++) {
+    for (let j=0;j<tufts;j+=stride) {
       const phase=j*.75+side*.42;
       const grow=ease((age-.065*j)/.45)*fade;
       if (!grow) continue;
-      const x=side*width*(.08+j*.121), z=.94*Math.sin(j*2.4+side*.46);
+      const x=side*width*(.08+.85*j/(tufts-1)), z=.94*Math.sin(j*2.4+side*.46);
       const wave=still ? 0 : Math.sin(beat*1.57-phase);
       const scale=grow*(.91+.41*level+.21*Math.cos(3*j+side)+.15*pulse);
       draw(grass(),.13+x,0,5.73+z,.24*j,0,scale,.13*wave,false);
     }
-    for (let j=0;j<pairs;j++) {
+    for (let j=pairs-1;j>=0;j-=stride) {
       const t=clamp((age-.18-.13*j)/1.05), phase=j*1.7+.41*side;
       const mesh=rows[Math.min(stages-1,Math.floor(t*stages))];
       if (!mesh.length || !t) continue;

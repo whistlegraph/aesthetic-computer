@@ -9,9 +9,9 @@ import {
 } from '../skin.mjs';
 
 const eye={x:.5,y:1.7,z:-8};
-const garden=(f,t,still=false)=>{
+const garden=(f,t,still=false,sparse=false)=>{
   const calls=[];
-  drawFlowerGarden((...args)=>calls.push(args),f,t,null,still);
+  drawFlowerGarden((...args)=>calls.push(args),f,t,null,still,sparse);
   return calls;
 };
 const tris=calls=>calls.reduce((n,[mesh])=>n+mesh.length/18,0);
@@ -22,7 +22,11 @@ test('each recording grows in shared instances that sway, settle and fade with t
     const f=plantFlower(1,n);
     assert.equal(garden(f,1).length,0);
     const alive=garden(f,4);
-    assert.ok(tris(alive)>tris(garden(f,1.7)) && tris(alive)<1500);
+    assert.ok(tris(alive)>tris(garden(f,1.7)) && tris(alive)<=10*88+16*21);
+    const sparse=garden(f,4,false,true);
+    assert.ok(tris(sparse)<=700 && tris(sparse)<.66*tris(alive));
+    for(const [mesh,x,y,z] of sparse)
+      assert.ok(alive.some(([m,a,b,c])=>m===mesh && a===x && b===y && c===z));
     const meshes=[...new Set(alive.map(a=>a[0]))];
     assert.equal(meshes.length,2);
     for(const mesh of meshes) {
