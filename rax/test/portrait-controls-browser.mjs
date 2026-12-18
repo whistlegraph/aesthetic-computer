@@ -1,5 +1,6 @@
 // RAX_CHROME_CHANNEL=chrome node rax/test/portrait-controls-browser.mjs
 // RAX_TOUCH_CAPTURE points to an existing directory for screenshots.
+// RAX_TEST_GUEST=1 runs the same controls on a local guest-enabled server.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -10,7 +11,8 @@ import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'rax-portrait-'));
-const app = createRaxServer({ stateDir, oneRoom:true, guests:false, listHandles:async()=>['tester'],
+const guest = process.env.RAX_TEST_GUEST === '1';
+const app = createRaxServer({ stateDir, oneRoom:true, guests:guest, listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'test:'+token}) });
 let browser;
 try {
@@ -22,7 +24,7 @@ try {
   const page = await browser.newPage({...devices['iPhone 13'], viewport:{width:390,height:844}, deviceScaleFactor:1});
   const errors = [];
   page.on('pageerror',e=>{errors.push(e.message); console.error(e.message);});
-  await page.addInitScript(()=>{window.acTOKEN='tester';});
+  if (!guest) await page.addInitScript(()=>{window.acTOKEN='tester';});
   const shot = async name => {
     if (process.env.RAX_TOUCH_CAPTURE) await page.screenshot({path:join(process.env.RAX_TOUCH_CAPTURE,name+'.png')});
   };
@@ -46,8 +48,16 @@ try {
   const {x,y,r} = initial.pad.home;
   const left = {id:1,x,y}, right = {id:2,x:304,y:368};
   const forward = {...left,y:y-r-4};
-  const body = app.rooms.get(STAGE).match.seats[initial.seat].player;
-  const start={x:body.x,z:body.z};
+  const room = app.rooms.get(STAGE);
+  const session = [...room.sessions.values()].find(s=>s.seat===initial.seat);
+  assert.ok(session);
+  assert.equal(!!session.handle,!guest);
+  const match = room.match;
+  // Simulation replaces the player object at each tick. Always read
+  // the current pose when checking movement against the server.
+  const body = () => match.seats[initial.seat].player;
+  const {x:startX,z:startZ,y:floor} = body();
+  const distance = () => Math.hypot(body().x-startX,body().z-startZ);
   await touch('touchStart',right);
   await page.waitForTimeout(440);
   assert.equal((await data()).pad.run,null);
@@ -56,7 +66,7 @@ try {
   await page.touchscreen.tap(260,504);
   await page.waitForTimeout(250);
   assert.equal((await data()).walking,false);
-  assert.ok(Math.hypot(body.x-start.x,body.z-start.z)<.1,'no movement from taps or a stationary hold');
+  assert.ok(distance()<.1,'no movement from taps or a stationary hold');
 
   await touch('touchStart',right);
   await touch('touchStart',right,left);
@@ -65,10 +75,12 @@ try {
   await page.waitForFunction(before=>Math.abs((raxDebug().yaw-before.yaw+540)%360-180)>25 &&
     raxDebug().pitch>before.pitch+12 &&
     Math.hypot(raxDebug().player.x-before.player.x,raxDebug().player.z-before.player.z)>.25,initial,{timeout:5000});
+  await assertEventually(()=>distance()>.25,'server accepted stick movement');
   await shot('running');
   const jump = center(initial.buttons.find(b=>b.name==='jump'),3);
   await touch('touchStart',{...right,x:207,y:300},forward,jump);
   await page.waitForFunction(y=>raxDebug().player.y>y+.2,initial.player.y,{timeout:4000});
+  await assertEventually(()=>body().y>floor+.2,'server accepted jump');
   await touch('touchCancel');
   const reset = await data();
   assert.equal(reset.pad.stick,null);
@@ -77,7 +89,6 @@ try {
   assert.equal(reset.walking,false);
 
   // Put a real weapon in this player's hand and test the real trigger path.
-  const match = app.rooms.get(STAGE).match;
   const gun = {id:'touch-test',kind:'shoot',holder:initial.seat,x:0,y:1,z:0,ammo:40,auto:true,cool:[]};
   match.items.set(gun.id,gun);
   // Give the local room a second target so the weapon safety releases.
@@ -117,9 +128,18 @@ try {
     await shot('screen-'+width);
   }
   assert.deepEqual(errors,[]);
-  console.log('Portrait touch passed. Taps, hold, move, aim, jump, cancel, drag firing and rotation.');
+  console.log('Portrait touch passed for',guest?'a local guest.':'a handle.','Taps, hold, move, aim, jump, cancel, drag firing and rotation.');
 } finally {
   await browser?.close();
   await app.close();
   await rm(stateDir,{recursive:true,force:true});
+}
+
+async function assertEventually(check, message) {
+  const by = Date.now()+3000;
+  while (Date.now()<by) {
+    if (check()) return;
+    await new Promise(resolve=>setTimeout(resolve,16));
+  }
+  assert.fail(message);
 }
