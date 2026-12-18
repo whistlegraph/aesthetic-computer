@@ -449,10 +449,12 @@ function liveBowl() {
 }
 function pointedPaintPad(x,y) {
   // A tap is directed at the place touched. Keyboard and pad use the sight,
-  // or the button underfoot when looking up at the painting.
+  // or the button within reach when looking up at the painting.
   const aim=x==null ? view.aimForward() : view.aimRay(x,y);
   const pad=aimPaintPad(view.aimOrigin(),aim) ||
-    (x==null && player.onGround && paintPads.find(p=>onPaintPad(p,player.x,player.z)));
+    (x==null && player.onGround && aim &&
+      (paintScreen.x-player.x)*aim.x+(paintScreen.z-player.z)*aim.z>0 &&
+      paintPads.find(p=>onPaintPad(p,player.x,player.z)));
   if (pad && canReachPad(player,pad)) return pad;
 }
 function wallStone(x,y) {
@@ -3343,7 +3345,7 @@ const agentSurface = createAgentSurface({
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
         BARE_STAGE && room === STAGE && snapshot?.stageScheme === 'practice' ?
           [{id:paintScreen.id,name:'No Paint wall',x:paintScreen.x,y:paintScreen.y,z:paintScreen.z},
-           ...paintPads.map(p=>({id:p.id,name:p.text+' pad',x:p.x,y:p.y,z:p.z})),
+           ...paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})),
            stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
              {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
@@ -5347,7 +5349,7 @@ function tapWalkStep(now, elapsed, stick) {
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
   if (tapWalk.paint && player && !stick && far<.35 && !touch.look && !lockOn && now>=manualLookUntil) {
     agentSurface.api.look(paintScreen.id);
-    pitch=innerHeight>innerWidth ? -7 : -10;
+    pitch=4;
   }
   if (tapWalk.rack && !stoneEnabled(liveBowl()?.bowlScheme, 'saber')) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)

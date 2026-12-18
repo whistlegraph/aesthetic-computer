@@ -85,7 +85,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Drop held item | Tap X | Tap X | Drop | Drop |
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
-| Keep or skip a No Paint suggestion | Land on a pad or aim and press RT | Jump onto a pad, click it or aim and press F | Tap a pad or jump onto it | Tap a pad or jump onto it |
+| Keep or skip a No Paint suggestion | Jump at a button or aim and press RT | Jump at a button, click it or aim and press F | Tap a button or jump at it | Tap a button or jump at it |
 | Draw a Raxette saber at the east wall just south of the radio | RT | Click, F, O or / | Tap the rack | Tap the rack |
 | Strike with a saber | RT | Click, F or E | Strike | Strike |
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
@@ -228,11 +228,11 @@ When everyone leaves an unfinished climb, the OBBY RESET bar counts down 30 seco
 Land on a stone or grab its rim to cancel the countdown.
 At zero, the spiral folds down from the summit and the spikes sink into the pool.
 
-Enter `rax nopaint` to walk to the two floor pads on the southeast side of Origin.
+Enter `rax nopaint` to walk to the two wall buttons on the southeast side of Origin.
 **No** skips the current brush. **Paint** keeps the frame the room is showing.
-Jump onto a pad, click it, tap it, or aim and press **F** or **RT**.
-With accessible controls, walk to **No pad** or **Paint pad** and choose **Use**.
-The screen stays visible to everybody. Walking across a pad will not press it.
+Jump at a button, click it, tap it, or aim and press **F** or **RT**.
+With accessible controls, walk to **No button** or **Paint button** and choose **Use**.
+The screen stays visible to everybody. Walking past a button leaves it alone.
 Only the first answer counts. At 37 accepted marks, the next press after ten seconds starts a new painting.
 
 Press F at the COP stone on the southwest wall or enter `rax cop`.

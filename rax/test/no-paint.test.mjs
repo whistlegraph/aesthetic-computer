@@ -4,6 +4,9 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {CFG} from '../world.mjs';
+import {panelAxes} from '../panel.mjs';
+import {bowlHeight} from '../skate-bowl.mjs';
+import {paintPadsModel} from '../no-paint-model.mjs';
 import {noPaintRoom} from '../no-paint-room.mjs';
 import {aimPaintPad,canReachPad,onPaintPad,paintApproach,paintPads,paintScreen,
   paintOrder,paintFrame,paintLimit,between,lastFrame,exhibition} from '../no-paint.mjs';
@@ -20,7 +23,7 @@ function setup(dir) {
   const send=(ws,action,version=wall.state())=>wall.press(room,ws,{action,round:version.round,turn:version.turn});
   return {a,b,viewer,match,room,wall,step,send,packets};
 }
-test('the two floor buttons have separate footprints and the screen cannot capture input',()=>{
+test('the two wall buttons have separate footprints and the screen cannot capture input',()=>{
   assert.equal(paintScreen.contains(64,64),false);
   for(const [i,pad] of paintPads.entries()) {
     const target=body(pad);
@@ -34,6 +37,33 @@ test('the two floor buttons have separate footprints and the screen cannot captu
       assert.ok(canReachPad(eye,pad));
       assert.equal(aimPaintPad(eye,{x:0,y:1,z:0}),undefined);
     }
+  }
+});
+test('wall buttons clear the marble, travel into the bank and reject taps on the screen and floor',()=>{
+  const model=build=>{
+    const points=[];
+    build({quad:(a,b,c,d)=>points.push(a,b,c,d),tri:(a,b,c)=>points.push(a,b,c)});
+    return points;
+  };
+  const draw=paintPadsModel(model,m=>m);
+  for (const [i,pad] of paintPads.entries()) {
+    const {through}=panelAxes(pad), meshes=[];
+    draw((...args)=>meshes.push(args),{pulse:{action:pad.action,age:0}});
+    const [points,...travel]=meshes[2*i+1];
+    for(const [x,y,z] of points) {
+      assert.ok(y>bowlHeight(x,z,14),'released cap clears the bank');
+      assert.ok(y+travel[1]>bowlHeight(x+travel[0],z+travel[2],14),'pressed cap clears the bank');
+    }
+    assert.deepEqual(travel,through.map(n=>n*.065));
+    const eye=body(paintApproach(i));
+    function ray(x,y,z) {
+      const d=Math.hypot(x-eye.x,y-eye.y,z-eye.z);
+      return {x:(x-eye.x)/d,y:(y-eye.y)/d,z:(z-eye.z)/d};
+    }
+    assert.equal(aimPaintPad(eye,ray(paintScreen.x,paintScreen.y,paintScreen.z)),undefined);
+    assert.equal(aimPaintPad(eye,ray(pad.x*.81,.1,pad.z*.81)),undefined);
+    assert.equal(aimPaintPad(eye,ray((paintPads[0].x+paintPads[1].x)/2,pad.y,
+      (paintPads[0].z+paintPads[1].z)/2)),undefined);
   }
 });
 test('one decision per turn and only compact, server-timed scores on change or join',()=>{
@@ -134,6 +164,32 @@ test('a fresh landing counts once, walking, standing and concurrent jumps do not
   for(let i=0;i<190;i++) step();
   assert.equal(wall.state().turn,3);
   assert.equal(wall.state().marks.length,2);
+});
+test('a jump into the face presses on contact, including on a slope, and never again on landing',()=>{
+  const {wall,step,match}=setup();
+  const pad=paintPads[1], player=match.seats[1].player;
+  const ground=bowlHeight(pad.x,pad.z,14);
+  assert.ok(ground>.2,'non-flat approach');
+  const jump=(height,vy)=>{
+    Object.assign(player,{onGround:height===0,y:CFG.eyeHeight+ground+height,vy});
+    step();
+  };
+  jump(0,0);
+  jump(.13,9);
+  jump(.27,8);
+  assert.equal(wall.state().turn,0);
+  jump(.4,7);
+  assert.equal(wall.state().turn,1);
+  assert.equal(wall.state().marks.length,1);
+  for (let i=0;i<30;i++) jump(2.1,0);
+  jump(.11,-6);
+  jump(0,0);
+  assert.equal(wall.state().turn,1,'same jump was counted again after cooldown');
+  assert.ok(!onPaintPad(pad,pad.x,pad.z,1.5),'sailing above the button');
+  const x=(paintPads[0].x+pad.x)/2, z=(paintPads[0].z+pad.z)/2;
+  Object.assign(player,{x,z});
+  jump(.15,8); jump(.6,6); jump(.3,-5); jump(0,0);
+  assert.equal(wall.state().turn,1,'the seam must not choose either button');
 });
 test('Spin keeps going while a completed stroke rests',()=>{
   const spin=paintOrder.indexOf('spin');

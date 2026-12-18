@@ -162,13 +162,13 @@ export function wristDirector() {
 export function guestShot(mode, body, seconds, half, subject = 0) {
   let x, y, z, lx = 0, ly = 1.2, lz = 0, focalLength = 12;
   if (mode === 'nopaint') {
-    // A little above head height so a player at the pads can still be seen.
+    // A little above head height so a player at the wall can still be seen.
     x = paintScreen.x * .47;
     z = paintScreen.z * .47;
     y = 2.38;
     lx = paintScreen.x;
     lz = paintScreen.z;
-    ly = paintPads[0].y + .7;
+    ly = (paintScreen.y + paintPads[0].y + .9) / 2;
     focalLength = 18;
   } else if (!body && mode !== 'overview') {
     const a = seconds / 9;

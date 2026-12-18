@@ -85,8 +85,8 @@ try {
   assert.equal(seen.checksum,joined.checksum,'joining player saw another picture');
   assert.notEqual(opening.checksum,seen.checksum);
   await snap(b,'touch');
-  // Hit the label on the left of the screen, without first looking down.
-  await b.touchscreen.tap(113,452);
+  // Tap No on the bank without changing the arrival camera.
+  await b.touchscreen.tap(131,454);
   await Promise.all([choice(a,2),choice(b,2)]);
   assert.equal((await report(a)).wall.kept,1);
   await delay(850);
@@ -104,6 +104,8 @@ try {
   console.log('walk',landed);
   await delay(400);
   const before=await report(a);
+  console.log('at button',before.player);
+  await snap(a,'at-button');
   assert.ok(onPaintPad(paintPads[1],before.player.x,before.player.z));
   assert.equal(before.wall.turn,4,'walking tripped a button');
   await a.keyboard.press('Space',{delay:125});

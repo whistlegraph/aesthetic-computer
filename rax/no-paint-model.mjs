@@ -29,34 +29,33 @@ export function paintCase({quad}) {
   strip(quad,edge,glass(face.w+.26,.72),ink);
 }
 
-// A thin base on the skateable floor, with a separate travelling cap.
-// The chamfer at each corner matches the footprint used for landing.
+// Each cap travels into its own socket along the wall normal.
 function button(pad) {
-  const {through,across}=panelAxes(pad);
-  const at=(x,z,h)=>[pad.x-x*across[0]-z*through[0],h,pad.z-x*across[2]-z*through[2]];
+  const {through,across,up}=panelAxes(pad);
+  const center=[pad.x,pad.y,pad.z], height=.12;
+  const at=(x,z,h)=>center.map((v,i)=>v-x*across[i]-z*up[i]+(height-h)*through[i]);
   const cap=(inset,h)=>{
-    const w=pad.w/2-inset, d=pad.d/2-inset, c=.12-inset*.45;
+    const w=pad.w/2-inset, d=pad.h/2-inset, c=pad.corner-inset*.45;
     return [[-w+c,-d],[w-c,-d],[w,-d+c],[w,d-c],[w-c,d],[-w+c,d],[-w,d-c],[-w,-d+c]]
       .map(([x,z])=>at(x,z,h));
   };
   return {
     base({quad}) {
-      const bottom=cap(-.04,.006),edge=cap(-.025,.027);
+      const bottom=cap(-.04,-.68),edge=cap(-.025,.027);
       strip(quad,bottom,edge,ink);
       strip(quad,edge,cap(.05,.027),0x483e57);
     },
     top({quad,tri},color) {
-      const rim=cap(0,pad.y-.018), face=cap(.047,pad.y);
+      const rim=cap(0,height-.018), face=cap(.047,height);
       strip(quad,cap(0,.02),rim,0x30233d);
       strip(quad,rim,face,white);
-      strip(quad,face,cap(.081,pad.y),white);
-      const inner=cap(.081,pad.y);
+      strip(quad,face,cap(.081,height),white);
+      const inner=cap(.081,height);
       for(let i=1;i<inner.length-1;i++) tri(inner[0],inner[i],inner[i+1],color);
-      // Chunky's rows are stretched along the viewing direction. Join runs
-      // of ink so each stroke can be drawn as a single quad.
+      // Join each run of Chunky pixels into one quad.
       const type=Array.from(pad.text,c=>glyphs[c]);
       const width=type.reduce((n,g)=>n+g[4],-1);
-      const sx=Math.min(.098,1.26/width), sz=.102, y=pad.y+.004;
+      const sx=Math.min(.079,(pad.w-.29)/width), sz=.078, y=height+.004;
       let start=-width/2;
       for (const [w,h,dx,dy,advance,bits] of type) {
         for(let j=0;j<h;j++) for(let i=0;i<w;) {
@@ -82,9 +81,10 @@ export function paintPadsModel(model,screen) {
     });
     for(const {pad,base,cap,lit,off} of pads) {
       const pulse=panel?.pulse, pressed=pulse?.action===pad.action;
-      const travel=pressed ? Math.min(1,Math.max(0,(400-pulse.age)/250)) : 0;
+      const travel=pressed ? .065*Math.min(1,Math.max(0,(400-pulse.age)/250)) : 0;
       draw(base);
-      draw(disabled || panel?.closed ? off : pressed || panel?.aim===pad.action ? lit : cap,0,-.055*travel,0);
+      draw(disabled || panel?.closed ? off : pressed || panel?.aim===pad.action ? lit : cap,
+        through[0]*travel,through[1]*travel,through[2]*travel);
     }
   };
 }

@@ -8664,9 +8664,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const pad=held.context?.noPaint;
         if (pad && pad!=='done') {
           const key=device==='pad' ? '[RT]' : device==='touch' ? 'Tap' : '{F}';
-          paintOffer=pad==='new' ? 'Press a pad to start again' :
-            pad==='help' ? device==='touch' ? 'Tap a pad or jump on it' : device==='pad' ?
-              'Jump on a pad or aim and press [RT]' : 'Jump on a pad or click it' :
+          paintOffer=pad==='new' ? 'Press a button to start again' :
+            pad==='help' ? device==='touch' ? 'Tap a button or jump at it' : device==='pad' ?
+              'Jump at a button or aim and press [RT]' : 'Click a button or jump at it' :
             key+(pad==='no' ? ' No' : ' Paint');
         }
       }
@@ -11845,7 +11845,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
       if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK, inlineCaps: true });
       if (showCrossRows) {
-        const foot = paintOffer ? {x:0,y:-Math.round(H*.05)} : saberOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
+        const foot = paintOffer ? {x:0,y:-Math.round(H*.34)} : saberOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
         crossRows.forEach((row, i) => drawSpans(pen, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }));
       }
     });

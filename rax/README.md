@@ -146,7 +146,7 @@ The wrist and tabletop radio share a muted, six-frame-per-second rendering of @j
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.
 
-**No Paint.** Enter `rax nopaint` or open [rax.ac/~nopaint](https://rax.ac/~nopaint). The southeast wall in Origin shows a painting that everyone shares. Spectators can watch. Join as a player and jump onto the red **No** pad to skip a suggestion or the green **Paint** pad to keep it. You can also click or tap the pad, or aim and press F or RT. Each suggestion takes one answer. After 37 marks, the finished picture stays up for at least ten seconds. The next press starts a new painting.
+**No Paint.** Enter `rax nopaint` or open [rax.ac/~nopaint](https://rax.ac/~nopaint). The southeast wall in Origin shows a painting that everyone shares. Spectators can watch. Join as a player and jump at the red **No** button below the painting to skip a suggestion or the green **Paint** button to keep it. You can also click or tap the button, or aim and press F or RT. Each suggestion takes one answer. After 37 marks, the finished picture stays up for at least ten seconds. The next press starts a new painting.
 
 [Download No Paint](https://rax.ac/oskie/examples/nopaint.oskie) for solo play in the [AC player](https://aesthetic.computer/oskie/). Drag to adjust a mark and tap the painting for Undo, Redo, New and Done.
 
