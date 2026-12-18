@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { cardFile } from './auth0-branding/styles.mjs';
 import { raxMarkSVG } from '../../rax/rax-mark.mjs';
-import { gibT, product, printable, oneSize } from '../../rax/gib-t-product.mjs';
+import { gibT, product, printable, orderable, oneSize } from '../../rax/gib-t-product.mjs';
 
 const mark = raxMarkSVG({ suffix:'.ac', label:'raX.ac', em:true });
 const card = readFileSync(cardFile,'utf8');
@@ -21,6 +21,7 @@ export function phonePage(record, error = '') {
   const summary=`${preview}
     <h1>${title} <strong>$${item.cents/100}</strong></h1>
     <p>${detail}</p>`;
+  if (!orderable(item)) return shopPage(summary+'<p>This item is no longer for sale.</p>');
   if (!printable(item,record)) return shopPage(summary+'<p>Preview only. Open the item again in the Gib Room to order.</p>');
   return shopPage(`${summary}
     <form method="post">

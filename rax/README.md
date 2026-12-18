@@ -57,7 +57,7 @@ checks the listing on demand and shares the result for three minutes.
 Enter the **Gib Room** through the **o** in **gib shop**. In water, swim
 through the blue ring within four seconds of flatline. After any other
 death, move forward through the red ring. Miss it to respawn as usual.
-Both rings close behind you. Walk past the six pairs of tables and drop
+Both rings close behind you. Walk past both pairs of tables and drop
 through the **o** in **rax bowl** at the far end to return. You can stop,
 turn around and browse for as long as you like. No purchase is required.
 
@@ -67,20 +67,20 @@ drowning, the print stages a burst at the waterline. The camera only keeps
 a shot if both the body and the world are visible. The 1800 × 1800 print
 leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
-The tables display four shirts, 30 other print products and Pop. The
-[Laklok](https://laklok.com) ticker hangs above the exit. Click or tap a sample,
+The tables display the Gib T, 12 × 12 inch matte print, 15 inch laptop sleeve
+and Pop. The [Laklok](https://laklok.com) ticker hangs above the exit.
+Click or tap a sample,
 or aim and press RT, to inspect it. Tap **Gib shop** or press
 F, E or controller X to see all products and prices together. The D-pad,
-left stick and arrows move focus. Page Up and Page Down jump between
-product groups. A, R3 or Enter selects. In a preview,
+left stick and arrows move focus. Page Up and Page Down cycle through
+the three products. A, R3 or Enter selects. In a preview,
 X, L3 or Z shows the print. B or Escape goes back one level.
 
-Choose a size for a shirt. The other products each come in one size.
-The sticker sheet has six cuts. Each pin in the five-pack gets the same
-print, as do both notebook covers, both sides of the pillow and garden
-flag, and all four sock panels. The [rack](gib-t-product.mjs) sets the
-US price including shipping, Printful variant, dimensions and placements.
-Tax is calculated at checkout.
+Choose one of four colors and a size for the shirt. US shipping is included.
+Tax is calculated at checkout. Pop costs 8 banked bops.
+
+The [rack](gib-t-product.mjs) lists the products for sale. The full catalog
+preserves the variants, print dimensions and placements for earlier orders.
 
 Browsing stays local. On TV, **Get QR** uploads the gib pic and shows a
 code that opens Stripe on your phone. On mobile or desktop, **Checkout**
@@ -101,16 +101,15 @@ opens the artwork locally. It has no purchase controls or QR handoff.
 Run these checks from the repository root. They use a simulated checkout.
 With `zbarimg` on PATH the TV test also decodes the rendered QR code.
 Set `GIB_T_CAPTURE` to a directory to save each print and check its codes.
-The flag test opens all 30 one-size previews before checkout.
+The sleeve test opens both one-size previews before checkout.
 
 ```sh
-node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t}.test.mjs
+node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t,showroom}.test.mjs
 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 GIB_T_MOBILE=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
-GIB_T_GEAR=holo node rax/test/gib-t-browser.mjs
-GIB_T_GEAR=flag node rax/test/gib-t-browser.mjs
-GIB_T_SOFT=1 GIB_T_GEAR=gaming node rax/test/gib-t-browser.mjs
+GIB_T_GEAR=sleeve node rax/test/gib-t-browser.mjs
+GIB_T_SOFT=1 GIB_T_GEAR=sleeve node rax/test/gib-t-browser.mjs
 GIB_T_MOBILE=1 GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
 GIB_T_FF1=1 GIB_T_AIR=shot GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs

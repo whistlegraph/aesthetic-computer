@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { createGibTHandler } from '../../system/netlify/functions/gib-t.mjs';
 import { createRaxServer } from '../server.mjs';
 import { readGibT } from '../gib-t-ticket.mjs';
-import { product, rack, gearWidth } from '../gib-t-product.mjs';
+import { product, rack, gearWidth, shopName, shirtColors } from '../gib-t-product.mjs';
 import { gate, tables } from '../midlife.mjs';
 import { exhibits } from '../gib-showroom.mjs';
 import { SINK_TICKS, SWIM_TICKS } from '../world.mjs';
@@ -22,7 +22,7 @@ const steam = !!process.env.GIB_T_STEAM;
 const ff1 = split || !!process.env.GIB_T_FF1;
 const mobile = !!process.env.GIB_T_MOBILE;
 const gear = process.env.GIB_T_GEAR && product(process.env.GIB_T_GEAR);
-if (process.env.GIB_T_GEAR) assert.ok(gear?.variant && !steam,'choose a Gib Room accessory');
+if (process.env.GIB_T_GEAR) assert.ok(gear?.variant && rack.includes(gear) && !steam,'choose a Gib Room accessory');
 const air = !!process.env.GIB_T_AIR;
 const impact = ['shot','landing'].includes(process.env.GIB_T_AIR)?process.env.GIB_T_AIR:'blast';
 const software=!ff1 && !!process.env.GIB_T_SOFT;
@@ -154,7 +154,9 @@ async function exercise() {
         requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))]);
     }
   };
-  await page.goto('http://127.0.0.1:'+app.server.address().port+'/rax/?debug&'+(ff1?'console=ff1':'gl'));
+  // The sea assertion below samples blue water. At sunset the same
+  // surface reflects the orange sky, so use a repeatable daylight sky.
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/rax/?debug&sun=0.42&'+(ff1?'console=ff1':'gl'));
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0);
   const room = [...app.rooms.values()].find(r=>r.match.seats.some(s=>s?.player));
   room.match.now=()=>Date.UTC(2026,11,13);
@@ -178,6 +180,8 @@ async function exercise() {
   const buy=dialog.locator('.buy');
   const tiles=dialog.locator('.gib-product'), samples=page.locator('.gib-wall');
   const sample=sku=>page.locator('.gib-wall[data-sku="'+sku+'"]');
+  const colors=dialog.locator('.colors button');
+  assert.deepEqual(rack.map(shopName),['Gib T','Matte print','Laptop sleeve']);
   const open=()=>dialog.locator('.proof').waitFor({state:'visible',timeout:4500});
   const catalog=async()=>{
     await tiles.first().waitFor({state:'visible',timeout:4500});
@@ -193,7 +197,7 @@ async function exercise() {
     }));
     const pane=await dialog.boundingBox();
     for(const [i,b] of boxes.entries()) {
-      assert.ok(b.name.includes(rack[i].name) && b.name.endsWith('$'+rack[i].cents/100));
+      assert.ok(b.name.includes(shopName(rack[i])) && b.name.endsWith('$'+rack[i].cents/100));
       assert.ok(b.fits,b.name+' leaves room for its caption');
       assert.ok(b.left>=pane.x && b.top>=pane.y && b.right<=pane.x+pane.width && b.bottom<=pane.y+pane.height);
       assert.ok(!boxes.slice(i+1).some(c=>b.left<c.right && b.right>c.left && b.top<c.bottom && b.bottom>c.top));
@@ -210,7 +214,7 @@ async function exercise() {
     const [from,cols]=await tiles.evaluateAll(nodes=>[nodes.indexOf(document.activeElement),
       nodes.filter(n=>n.offsetTop===nodes[0].offsetTop).length]);
     const to=rack.indexOf(item);
-    assert.ok(from>=0 && cols>=2);
+    assert.ok(from>=0 && to>=0 && cols>=1);
     const rows=Math.floor(to/cols)-Math.floor(from/cols), across=to%cols-from%cols;
     for(let i=0;i<Math.abs(rows);i++) await press(rows<0?12:13);
     for(let i=0;i<Math.abs(across);i++) await press(across<0?14:15);
@@ -222,6 +226,7 @@ async function exercise() {
     const pane=await page.locator('#game').boundingBox();
     assert.deepEqual(await dialog.boundingBox(),pane,'the shop belongs to this camera');
     assert.equal(await dialog.locator('.sizes button:visible').count(),steam?0:9);
+    assert.equal(await dialog.locator('.colors button:visible').count(),steam?0:4);
     for (const box of await dialog.locator('button:visible, a:visible').evaluateAll(list=>list.map(b=>b.getBoundingClientRect().toJSON()))) {
       assert.ok(box.left>=pane.x && box.right<=pane.x+pane.width && box.top>=pane.y && box.bottom<=pane.y+pane.height);
     }
@@ -326,7 +331,7 @@ async function exercise() {
   }
   if(!steam) {
     await sample('royal').waitFor({state:'visible'});
-    assert.ok(await sample('flag').isHidden(),'distant tables leave the aisle free');
+    assert.ok(await sample('sleeve').isHidden(),'distant tables leave the aisle free');
     if(ff1) {
       const shirt=exhibits.find(e=>e.item.sku==='royal');
       const yaw=Math.atan2(shirt.x+swim().x,shirt.z-swim().z)*180/Math.PI;
@@ -341,9 +346,9 @@ async function exercise() {
       await wait(()=>Math.abs(swim().yaw)<.2);
       assert.equal(tickets,0);
     } else {
-      // Approach the next row for a mat, then double back for a shirt.
+      // Approach the next row for the sleeve, then double back for a shirt.
       for(const [key,stop,sku] of [
-        ['w',z=>z>tables[0].z+.28,'gaming'],['s',z=>z<gate.z+.77,'royal'],
+        ['w',z=>z>tables[0].z+.28,'sleeve'],['s',z=>z<gate.z+.77,'royal'],
       ]) {
         await page.keyboard.down(key);
         await wait(()=>swim()?.phase==='hall' && stop(swim().z));
@@ -366,7 +371,7 @@ async function exercise() {
     await catalog();
     await shot('catalog');
     if (!ff1 && !mobile) {
-      for (const [key,sku] of [['PageUp','pennant'],['PageDown','royal'],['PageDown','gaming'],['PageDown','magnet']]) {
+      for (const [key,sku] of [['PageUp','sleeve'],['PageDown','royal'],['PageDown','art'],['PageDown','sleeve']]) {
         await page.keyboard.press(key);
         assert.ok(await tiles.nth(rack.indexOf(product(sku))).evaluate(el=>document.activeElement===el),sku);
       }
@@ -385,6 +390,7 @@ async function exercise() {
       else await tile.click();
       await open();
       assert.ok(await dialog.locator('.sizes').isHidden());
+      assert.ok(await dialog.locator('.colors').isHidden());
       assert.equal(await buy.innerText(),ff1?'Get QR':'Checkout');
       assert.ok(await buy.evaluate(b=>b===document.activeElement));
       await shot(item.sku);
@@ -460,7 +466,7 @@ async function exercise() {
     await press(2);
     await catalog();
     await shot('catalog');
-    await padChoose(product('gaming'));
+    await padChoose(product('art'));
     await open();
     assert.equal(await buy.innerText(),'Get QR');
     assert.ok(await dialog.locator('.sizes').isHidden());
@@ -519,15 +525,16 @@ async function exercise() {
       await shot('owned');
       await tiles.first().focus();
     }
-    await page.keyboard.press('ArrowRight');
+    const stacked=await tiles.evaluateAll(nodes=>nodes[1].offsetTop!==nodes[0].offsetTop);
+    await page.keyboard.press(stacked?'ArrowDown':'ArrowRight');
     assert.ok(await tiles.nth(1).evaluate(el=>document.activeElement===el));
-    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press(stacked?'ArrowUp':'ArrowLeft');
     await page.keyboard.press('Enter');
   }
   await open();
   if(steam) {
     assert.equal(await offer.getAttribute('aria-label'),'View gib pic');
-    assert.equal(await dialog.locator('.qr,.pay,.buy,.sizes,a,#gib-terms,.gib-pop').count(),0);
+    assert.equal(await dialog.locator('.qr,.pay,.buy,.sizes,.colors,a,#gib-terms,.gib-pop').count(),0);
     assert.doesNotMatch(await dialog.innerText(),/Stripe|Printful|\$|checkout|phone/i);
   } else {
     assert.equal(await buy.innerText(),'Pick size');
@@ -536,6 +543,16 @@ async function exercise() {
   await shot('preview');
   await fits();
   if (label==='web') {
+    for(const i of [1,2,3,0]) {
+      const button=colors.nth(i), color=shirtColors[i];
+      await button.click();
+      assert.equal(await button.getAttribute('aria-pressed'),'true');
+      assert.equal(await button.getAttribute('aria-label'),color.name);
+      assert.ok((await dialog.getAttribute('aria-label')).includes(color.name));
+      assert.equal(await dialog.locator('.proof svg path').first().getAttribute('fill'),color.hex);
+      assert.equal(tickets,0);
+      await shot(color.sku);
+    }
     const before=await buy.boundingBox();
     await page.keyboard.press('[');
     await grid(320);
@@ -612,6 +629,12 @@ async function exercise() {
     await press(0);
     await open();
     assert.equal(await active(),'M');
+    await press(12);
+    assert.ok(await colors.nth(2).evaluate(el=>el===document.activeElement));
+    await press(0);
+    assert.equal(await colors.nth(2).getAttribute('aria-pressed'),'true');
+    await press(13);
+    assert.equal(await active(),'M');
     await press(13);
     assert.equal(await active(),'2XL');
     await press(0);
@@ -639,7 +662,7 @@ async function exercise() {
     const qr=dialog.locator('.qr');
     await qr.waitFor({timeout:4500});
     verifyUpload();
-    assert.equal(record.color,'royal');
+    assert.equal(record.color,'red');
     assert.equal(sessions.length,1);
     assert.equal(phoneURL,root+'/pay/'+posts[0].grant+'/2XL');
     if(label==='tv') {
@@ -668,7 +691,7 @@ async function exercise() {
     await phone.getByText('Stripe fixture').waitFor({timeout:7000});
     assert.equal(sessions.length,1);
     assert.equal(sessions[0].metadata.size,'2XL');
-    assert.equal(sessions[0].metadata.color,'royal');
+    assert.equal(sessions[0].metadata.color,'red');
     // Leave the phone on the checkout page while the TV resumes play.
     await page.bringToFront();
     const depth=swim().y;
@@ -690,6 +713,8 @@ async function exercise() {
     await page.waitForFunction(()=>document.querySelector('#game').clientWidth===390);
     await sample('royal').tap();
     await open();
+    await colors.last().tap();
+    assert.equal(await colors.last().getAttribute('aria-pressed'),'true');
     await dialog.getByRole('button',{name:'XL',exact:true}).tap();
     await shot('selected');
     let scans=0;
@@ -704,6 +729,7 @@ async function exercise() {
     assert.equal(scans,0);
     assert.equal(posts.length,1);
     assert.equal(sessions[0].metadata.size,'XL');
+    assert.equal(sessions[0].metadata.color,'black');
     assert.equal(page.context().pages().length,1);
     assert.equal(page.url(),root+'/pay/'+posts[0].grant+'/XL');
     console.log('Mobile opened Stripe directly');

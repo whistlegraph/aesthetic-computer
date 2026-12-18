@@ -1,8 +1,8 @@
 // Both approaches look down the same aisle. Metres, positive x to the right.
 export const gate = { x:0, z:11, radius:1.65 };
-const rowCount=6, spacing=4.4;
+const rowCount=2, spacing=4.4;
 export const tables=Array.from({length:rowCount},(_,row)=>[-1,1].map(side=>({
-  row, side, x:side*3.18, z:gate.z+5+row*spacing, width:3.84, depth:1.54, height:.86,
+  row, side, x:side*2.36, z:gate.z+5+row*spacing, width:2.2, depth:1.54, height:.86,
 }))).flat();
 const exit={x:0,y:-1.65,z:tables.at(-1).z+6.2,radius:1.8};
 export const showroom={width:5.55, ceiling:3.15, end:exit.z+4.1, exit};

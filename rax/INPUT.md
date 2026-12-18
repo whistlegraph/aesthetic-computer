@@ -379,7 +379,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Context | Difference from the body on foot |
 | --- | --- |
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
-| Gib Room | X opens the shop. Move with the D-pad or left stick. A, R3 or X opens a preview. Press X or L3 to see the print. Select a shirt size with A. Select Get QR to check out on your phone. |
+| Gib Room | X opens the shop. Move with the D-pad or left stick. A, R3 or X opens a preview. Press X or L3 to see the print. Select a shirt color and size with A. Select Get QR to check out on your phone. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
@@ -432,7 +432,7 @@ return. Space or A jumps. You can turn back to browse any table.
 
 Click a sample on a table or aim at it and press RT. Press F, E or controller X
 to see all products and prices. Use the arrows, Tab, D-pad or left stick
-to move focus. Page Up and Page Down jump between product groups.
+to move focus. Page Up and Page Down cycle through the three products.
 Press Enter, Space, A or R3 to select.
 
 Select **Pop** twice to spend 8 banked bops on a lollipop. It stays on
@@ -444,7 +444,8 @@ out of the game.
 
 On Steam, **Gib pic** opens the local image. Press B or Escape to return.
 
-Choose a size for a shirt. Gear and prints come in one size. On TV,
+Choose a color and size for the Gib T. The matte print and laptop sleeve
+each come in one size. On TV,
 select **Get QR** and scan to open Stripe with the item already selected.
 On desktop, **Checkout** opens
 Stripe in a new tab and leaves a link and code in the game. On a phone,
@@ -513,7 +514,7 @@ also opens the menu. The in-game build prompt stays on G.
 
 ## 7. Glass
 
-In the Gib Room, tap **Gib shop** to see all products and prices. Tap a sample on a table or a product in the shop to open its preview. Tap its image to inspect the print. For shirts, tap a size to select it. Tap Back to return one level.
+In the Gib Room, tap **Gib shop** to see all products and prices. Tap a sample on a table or a product in the shop to open its preview. Tap its image to inspect the print. For the Gib T, tap a color and a size. Tap Back to return one level.
 
 The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
 

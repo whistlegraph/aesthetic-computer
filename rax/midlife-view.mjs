@@ -1,10 +1,11 @@
-import { placement, rack, gibT, orderable } from './gib-t-product.mjs';
+import { placement, rack, gibT, orderable, shirtColors, shopName } from './gib-t-product.mjs';
 import { drawPop, POP_COST } from './pop.mjs';
 import { keyOf } from './textures.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
 import { gearPreview, shirtPrint } from './gib-gear.mjs';
 export { gearPreview, shirtPrint } from './gib-gear.mjs';
+import { mockup } from './gib-models.mjs';
 import { samples } from './gib-showroom.mjs';
 export { drawMidlife } from './gib-showroom.mjs';
 
@@ -55,7 +56,7 @@ export function gibDisplay(textures) {
       mini.width=width;
       mini.height=height;
       const g=mini.getContext('2d');
-      g.fillStyle=item.cut?'#16102b':item.hex;
+      g.fillStyle=item.color?frame.shirt.hex:item.hex;
       g.fillRect(0,0,width,height);
       g.drawImage(frame.thumbnail(i),0,0,width,height);
       pixels.set(g.getImageData(0,0,width,height).data);
@@ -90,15 +91,20 @@ export function gibDisplay(textures) {
       // The tables and menu share small previews. Only the open item needs
       // its full-size print, which is also the one approved at checkout.
       const thumbs=[];
-      frame = { seat, life, room, kind, canvas, patch:areaOnShirt, hits:[], meshes:meshes??=samples(keys),
-        index:0, item:rack[0], sample:null,
+      frame = { seat, life, room, kind, canvas, patch:areaOnShirt, hits:[], meshes:(meshes??=samples(keys)).slice(),
+        index:0, item:rack[0], shirt:rack[0], sample:null,
         thumbnail(i) {
           const item=rack[i];
           return item.color ? canvas : thumbs[i] ??= gearPreview(art,item,Math.round(256*Math.min(1,item.aspect)));
         },
-        select(index) {
+        select(index,shirt=this.shirt) {
           this.index=index;
-          this.item=rack[index];
+          if (rack[index].color && shirt!==this.shirt) {
+            this.shirt=shirt;
+            this.meshes[index]=mockup(shirt,keys[index]);
+            revision++;
+          }
+          this.item=rack[index].color ? shirt : rack[index];
           this.sample=this.item.color ? null : gearPreview(art,this.item);
         },
       };
@@ -109,19 +115,14 @@ export function gibDisplay(textures) {
 
 // The picker fits side by side or stacked. The code needs a square with
 // space for its title, price and controls.
-const pickerFit = (w,h) => Math.max(Math.min(w/224,h/148),Math.min(w/136,h/224));
+const pickerFit = (w,h) => Math.max(Math.min(w/224,h/160),Math.min(w/138,h/236));
 const qrFit = (w,h) => Math.min(w/112,h/126);
-const captionWidth=Math.max(...rack.map(item=>smallWidth(item.name)))+4;
 function catalogLayout(w,h) {
-  // Put the balance and Back under the grid. Pick the layout that gives the captions
-  // the largest pixels while keeping every thumbnail on screen.
-  let best;
-  for(let columns=2;columns<=12;columns++) {
-    const rows=Math.ceil((rack.length+1)/columns);
-    const fit=Math.min(w/(columns*captionWidth+4),h/(rows*50+26));
-    if(!best || fit>best.fit) best={columns,rows,fit};
-  }
-  return best;
+  // One row on a wide display, one column on a phone. Keep the bank and
+  // the bops-only item in a separate footer.
+  const columns=w>=h?rack.length:1, rows=rack.length/columns;
+  const fit=Math.min(w/(Math.max(136,columns*86)+4),h/(rows*(columns===1?66:86)+32));
+  return {columns,rows,fit};
 }
 
 // Keep the game grid unless a very coarse density leaves fewer dots than
@@ -191,9 +192,9 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       const grid=catalogLayout(across,tall);
       columns=grid.columns;
       u=Math.max(1,Math.floor(grid.fit));
-      const cw=Math.min(116*u,Math.floor((across-4*u)/columns));
-      const ch=Math.min(118*u,Math.floor((tall-26*u)/grid.rows));
-      const b=center(columns*cw+4*u,grid.rows*ch+24*u);
+      const cw=Math.min((columns===1?212:148)*u,Math.floor((across-4*u)/columns));
+      const ch=Math.min(146*u,Math.floor((tall-32*u)/grid.rows));
+      const b=center(columns*cw+4*u,grid.rows*ch+30*u);
       region={id:'gib-catalog',...b};
       panel(b);
       const slot=i=>({x:b.x+3*u+i%columns*cw,y:b.y+3*u+Math.floor(i/columns)*ch,w:cw-2*u,h:ch-2*u});
@@ -202,22 +203,21 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
         box(area,ink,focused?gold:sea);
         const caption=(text,offset,color)=>label(text,area.x+Math.floor((area.w-smallWidth(text)*u)/2),
           area.y+area.h-offset*u,color);
-        caption(item.name,21,paper);
+        caption(shopName(item),21,paper);
         caption('$'+item.cents/100,11,focused?gold:mint);
         return area;
       });
-      const pop=targets.pop=slot(rack.length);
+      const footer=b.y+b.h-26*u;
+      const popWidth=Math.min(82*u,b.w-84*u);
+      const pop=targets.pop={x:b.x+Math.floor((b.w-popWidth)/2),y:footer,w:popWidth,h:24*u};
       const focused=focusName==='gib-pop';
       box(pop,ink,focused?gold:sea);
-      const dot=Math.max(1,Math.floor((pop.h-26*u)/18));
-      const x=pop.x+Math.floor((pop.w-11*dot)/2), y=pop.y+Math.floor((pop.h-22*u-18*dot)/2);
-      drawPop((dx,dy,w,h,c)=>fill(x+dx*dot,y+dy*dot,w*dot,h*dot,c,.000002));
-      const caption=(word,offset,c)=>label(word,pop.x+Math.floor((pop.w-smallWidth(word)*u)/2),pop.y+pop.h-offset*u,c);
-      caption(state.confirmPop?'Get Pop?':'Pop',21,paper);
-      caption(state.pop?'Owned':POP_COST+' bops',11,focused?gold:mint);
-      const footer=b.y+b.h-22*u;
-      line(hintSpans((state.bops || 0)+' bops',mint),{x:b.x+3*u,y:footer,w:columns*cw-74*u,h:20*u});
-      targets.close={x:b.x+b.w-73*u,y:footer,w:70*u,h:20*u};
+      drawPop((dx,dy,w,h,c)=>fill(pop.x+(4+dx)*u,pop.y+(3+dy)*u,w*u,h*u,c,.000002));
+      const caption=state.pop?'Owned':state.confirmPop?'Get Pop?':'Pop '+POP_COST+' bops';
+      line(hintSpans(caption,focused?gold:mint),{...pop,x:pop.x+15*u,w:pop.w-16*u});
+      const wing=Math.floor((b.w-pop.w)/2)-3*u;
+      line(hintSpans((state.bops || 0)+' bops',mint),{x:b.x+3*u,y:footer,w:wing,h:pop.h});
+      targets.close={x:b.x+b.w-wing-3*u,y:footer,w:wing,h:pop.h};
       box(targets.close,sea,focusName==='close'?gold:sea);
       line(hintSpans(back,mint),targets.close);
       return;
@@ -264,11 +264,11 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
     // On a phone stack the proof above the controls. Reserve the size
     // grid only for shirts, keeping the footer stable on a failed request.
     u = Math.min(u,Math.max(1,Math.floor(pickerFit(across,tall))));
-    const stacked = across < 270*u && tall >= 224*u;
+    const stacked = across < 270*u && tall >= 236*u;
     const compact = tall < (stacked ? 300 : 186)*u || across < (stacked ? 166 : 254)*u;
     const gear=state.item?.catalog;
     const fixed=gear && orderable(state.item);
-    const controls = (fixed ? (compact ? 96 : 120) : (compact ? 144 : 182))*u;
+    const controls = (fixed ? (compact ? 96 : 120) : (compact ? 156 : 194))*u;
     const info = Math.min((compact ? 136 : 164)*u,across-2*u);
     const aspect = gear ? state.item.aspect : 1;
     const side = stacked ? Math.min(Math.ceil(info/aspect),tall-controls-4*u) :
@@ -290,7 +290,6 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       fill(close.x+(col+7)*u,close.y+(i+6)*u,u,u,paper);
     const what = y+(compact ? 26 : 40)*u;
     label(gear?state.item.size:state.item?.name || 'True Royal',left,what,gold);
-    if(!gear) label('Bella + Canvas 3001',left,what+10*u,0xb3dce2);
     const action = targets.action = {x:left,y:y+controls-(compact?34:40)*u,w:width,h:(compact?18:23)*u};
     if (fixed) {
       label(state.item.detail,left,what+12*u,0xb3dce2);
@@ -298,7 +297,22 @@ export function gibHud({W,H,safeX,safeY,pixelScale}, state, decorateRects) {
       label('Preview only',left,what+24*u,0xb3dce2);
       label('Proposed price',left,what+34*u,0xb3dce2);
     } else {
-      const row = what+(compact?22:26)*u, gap=2*u;
+      const gap=2*u;
+      const sw=Math.floor((width-gap*(shirtColors.length-1))/shirtColors.length);
+      const sh=(compact?18:22)*u;
+      targets.colors=shirtColors.map((shirt,i)=>{
+        const swatch={x:left+i*(sw+gap),y:what+12*u,w:sw,h:sh};
+        const picked=shirt===(state.item || rack[0]);
+        const active=state.colorFocus===i;
+        box(swatch,parseInt(shirt.hex.slice(1),16),active?gold:picked?mint:0x497b8e);
+        if(picked) {
+          const c=shirt.sku==='ash'?ink:paper;
+          const cx=swatch.x+Math.floor(sw/2), cy=swatch.y+Math.floor(sh/2);
+          for(let j=0;j<8;j++) fill(cx+(j-4)*u,cy+(j<3?j-1:5-j)*u,u,2*u,c,.000002);
+        }
+        return swatch;
+      });
+      const row=what+16*u+sh;
       const bw = Math.floor((width-2*gap)/3);
       const bh = Math.floor((action.y-14*u-row-2*gap)/3);
       const boxes = targets.sizes = [];

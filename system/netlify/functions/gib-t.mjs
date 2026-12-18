@@ -2,7 +2,7 @@
 // sessions and serves expiring artwork, and never initiates fulfillment.
 import Stripe from 'stripe';
 import { gibTKey, gibTicket, issueGibPhone, readGibPhone, phoneSeconds } from '../../../rax/gib-t-ticket.mjs';
-import { gibT, product, validSize, printable } from '../../../rax/gib-t-product.mjs';
+import { gibT, product, validSize, printable, orderable } from '../../../rax/gib-t-product.mjs';
 import { frames, printAsset, largeProof, beginCheckout, saveGibFrame, sizes, frameId, maxBytes,
   stripeURL, origin, productFields } from '../../backend/gib-t.mjs';
 
@@ -37,12 +37,13 @@ async function onPhone(event, token, { stripe, key, collection, ready }) {
   const saved = await store.findOne({ _id:frameId(grant), expiresAt:{ $gt:new Date() } },
     { projection:{ hash:1, preview:1, checkout:1, ...productFields }, promoteBuffers:true });
   if (!saved?.preview) return choosePage(410);
+  const item=product(saved.color ?? 'black');
+  if (!orderable(item)) return choosePage(410,saved);
   if (event.httpMethod !== 'POST') return choosePage(200,saved);
   const type = event.headers?.['content-type']?.split(';')[0];
   const body = event.isBase64Encoded ? Buffer.from(event.body,'base64').toString() : String(event.body ?? event.rawBody ?? '');
   const form = new URLSearchParams(body);
   const size = form.get('size');
-  const item=product(saved.color ?? 'black');
   if (type !== 'application/x-www-form-urlencoded' || body.length > 64 ||
       form.getAll('size').length !== 1 || !validSize(item,size) || !printable(item,saved)) return choosePage(400,saved,'Invalid selection.');
   if (ready) {

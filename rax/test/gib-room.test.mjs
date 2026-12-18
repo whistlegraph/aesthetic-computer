@@ -43,7 +43,10 @@ test('a fall takes input before the ring, even if forward was already held',()=>
   const jump=swim(below,{buttons:1},1/HZ);
   assert.ok(jump.y>below.y);
   assert.ok(advance(jump,{buttons:1},HZ).grounded,'a held jump cannot bounce forever');
-  assert.equal(advance(below,forward,3*HZ).phase,'hall','the exit is beyond all the tables');
+  const last=tables.at(-1), edge=last.z+last.depth/2;
+  let past=below;
+  for(let i=0;i<8*HZ && past.z<=edge;i++) past=swim(past,forward,1/HZ);
+  assert.ok(past.z>edge && past.phase==='hall','the exit is beyond all the tables');
 });
 
 function frag(){

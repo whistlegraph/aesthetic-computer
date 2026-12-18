@@ -11,7 +11,8 @@ const meshes=samples(keys);
 
 test('every catalog print appears on its own three-dimensional sample, plus one Pop',()=>{
   const all=[...rack.map(item=>item.sku),'pop'];
-  assert.deepEqual(exhibits.map(e=>e.item.sku).sort(),all.slice().sort());
+  assert.deepEqual(all,['royal','art','sleeve','pop']);
+  assert.deepEqual(exhibits.map(e=>e.item.sku),all);
   assert.deepEqual(new Set(exhibits.map(e=>e.table)),new Set(tables));
   for(const {index,item,table,x,y,z,yaw} of exhibits) {
     const mesh=meshes[index],skin=skinOf(mesh);

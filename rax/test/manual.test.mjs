@@ -29,9 +29,11 @@ test('the mounted Rax server serves the same current and retired schemes as read
   const { sections } = await index.json();
   assert.match(html, /swim through the blue ring/);
   assert.match(html, /move forward through the red ring/);
-  assert.match(html, /past all six pairs of tables/);
+  assert.match(html, /past both pairs of tables/);
   assert.match(html, /Drop through the .*rax bowl.* at the far end to return/);
   assert.match(html, /all products and prices/);
+  assert.match(html, /Gib T, matte print or laptop sleeve/);
+  assert.match(html, /Choose a color and size for the shirt/);
   assert.match(html, /Hold C, Shift or Left Ctrl to duck/);
   assert.doesNotMatch(JSON.stringify(sections), /\bcrouch(?:es|ed|ing)?\b/i);
   const roof = sections.filter(s => s.room === 'origin');

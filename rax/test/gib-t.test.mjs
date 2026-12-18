@@ -22,7 +22,7 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
     {catalog:true,focusName:'gib-pop',confirmPop:true,bops:12345}, {catalog:true,pop:true,bops:3},
     ...rack.filter(item=>item.catalog).flatMap(item=>[{enlarged:true,item},{item},{item,cells,pay:input!=='pad'}]),
     {open:false,localOnly:true}, {message:'Unavailable. Try again.'},
-    {cells,pay:input!=='pad'}, {enlarged:true}, {focusName:'buy'}, {focusName:'close'},
+    {cells,pay:input!=='pad'}, {enlarged:true}, {focusName:'buy'}, {focusName:'close'}, {colorFocus:2},
   ]) {
     const layout = {W,H,pixelScale,safeX:inset,safeY:inset};
     const grid = gibGrid(layout,state.open!==false,!!state.cells,1,!!state.catalog);
@@ -37,6 +37,7 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
       assert.ok(!boxes.slice(0,i).some(other=>overlap(box,other)),id);
     }
     if(state.catalog) {
+      assert.equal(targets.items.length,3);
       assert.equal(targets.items.length,rack.length);
       assert.equal(targets.items.filter(t=>t.y===targets.items[0].y).length,columns);
       assert.ok(targets.pop);
@@ -48,14 +49,33 @@ test('Gib T fits the camera safe area with separate targets at each density',()=
       assert.equal(targets.qr.w%(cells.length+8),0,'whole modules with a four module quiet zone');
       assert.equal(!!targets.action,state.pay);
     } else if (state.open!==false) {
-      if (state.enlarged || state.item?.catalog) assert.equal(targets.sizes,undefined);
-      else assert.equal(targets.sizes.length,sizes.length);
+      if (state.enlarged || state.item?.catalog) {
+        assert.equal(targets.sizes,undefined);
+        assert.equal(targets.colors,undefined);
+      } else {
+        assert.equal(targets.sizes.length,sizes.length);
+        assert.equal(targets.colors.length,4);
+      }
     }
     // Project the actual text, badges and panel vertices back to the HUD.
     for (let i=0;i<mesh.length;i+=6) {
       const px = grid.W/2-mesh[i], py = grid.H/2-mesh[i+1];
       if (px<region.x || px>region.x+region.w || py<region.y || py>region.y+region.h+2*unit)
         assert.fail(id+' clipped at '+px+','+py);
+    }
+  }
+});
+
+test('a portrait phone stacks three designs above a touch-sized footer',()=>{
+  for (const [W,H] of [[106,170],[130,281],[195,422]]) {
+    const layout={W,H,pixelScale:3,safeX:6,safeY:6};
+    const grid=gibGrid(layout,true,false,1,true);
+    const hud=gibHud(grid,{...item,catalog:true,input:'touch',tv:false,bops:12345});
+    assert.equal(hud.columns,1);
+    assert.ok(hud.unit*grid.pixelScale>=2);
+    for(const target of [hud.targets.pop,hud.targets.close]) {
+      assert.ok(target.h*grid.pixelScale>=44);
+      assert.ok(target.y>=hud.targets.items.at(-1).y+hud.targets.items.at(-1).h);
     }
   }
 });

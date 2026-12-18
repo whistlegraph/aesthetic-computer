@@ -1,6 +1,6 @@
 import { gate, showroom, swimAxes, tables } from './midlife.mjs';
 import { model, smallWidth, tint } from './paint.mjs';
-import { rack, product } from './gib-t-product.mjs';
+import { rack, shopName } from './gib-t-product.mjs';
 import { mockup } from './gib-models.mjs';
 import { raxMark } from './rax-mark.mjs';
 
@@ -8,39 +8,24 @@ const {width,ceiling,end,exit}=showroom, floor=exit.y;
 const water={deep:0x041937,shade:0x09537e,accent:0x16a9e7,glow:0x81f7ff,sky:0xb8efff,glass:0x649dcc};
 const air={deep:0x320e2b,shade:0x98123f,accent:0xf6374b,glow:0xffb46a,sky:0xffe6d3,glass:0xed8293};
 
-// Pairs of tables, starting at the aisle edge and working outwards. These
-// are catalog indices at the point of interaction, never new product IDs.
-const groups=[
-  ['royal','ash'], ['red','black'],
-  ['gaming','mouse','coaster'], ['desk','sleeve','holo'],
-  ['sheet','sticker','diecut'], ['pins','magnet','art'],
-  ['notebook','card','tag','postcard'], ['puzzle','deck','tin'],
-  ['mug','pop','blackmug'], ['clock','ornament','canvas'],
-  ['pillow','socks','blanket'], ['flag','garden','pennant'],
-];
-const candy={sku:'pop',name:'Pop',hex:'#ff387b'};
-export const exhibits=tables.flatMap((table,i)=>{
-  const group=groups[i];
-  return group.map((sku,j)=>{
-    const item=sku==='pop' ? candy : product(sku);
-    const offset=table.width*((j+.5)/group.length-.5);
-    const x=table.x+table.side*offset;
-    return {item, index:item===candy ? rack.length : rack.indexOf(item), table,
-      x:-x, y:floor+table.height, z:table.z-.115*offset, yaw:-table.side*(.16+.07*Math.abs(x))};
-  });
-});
+// One sample per table. Pop takes the last table and costs bops.
+const stock=[...rack,{sku:'pop',name:'Pop',hex:'#ff387b'}];
+export const exhibits=tables.map((table,index)=>({
+  item:stock[index], index, table, x:-table.x, y:floor+table.height, z:table.z,
+  yaw:-table.side*(.16+.07*Math.abs(table.x)),
+}));
 
 export function samples(keys=[]) {
-  return [...rack,candy].map((item,i)=>mockup(item,keys[i]));
+  return stock.map((item,i)=>mockup(item,keys[i]));
 }
 
 // White stock labels on the front edge. Render their fine print only
 // within reading distance.
 function nameplate(item) {
   return model(({rect,small})=>{
-    const unit=Math.min(.012,.745/smallWidth(item.name));
+    const name=shopName(item), unit=Math.min(.012,.745/smallWidth(name));
     rect(-.399,-.068,0,.798,.136,0xfffcf7);
-    small(item.name,0,.04,-.004,unit,0x202733);
+    small(name,0,.04,-.004,unit,0x202733);
   });
 }
 
@@ -85,7 +70,7 @@ function glass({quad,box},palette) {
     };
     pane(gate.z,floor,end,.38,glass,sky);
     pane(gate.z,.38,end,ceiling,sky,accent);
-    for(let i=0;i<25;i++) {
+    for(let i=0;gate.z+i*1.5<end;i++) {
       const a=gate.z+i*1.5, b=Math.min(end,a+1.5);
       const peak=t=>-.44+.39*Math.sin(t*.82+side)+.23*Math.sin(t*1.61);
       quad([x-side*.01,floor,a],[x-side*.01,floor,b],[x-side*.01,peak(i+1),b],

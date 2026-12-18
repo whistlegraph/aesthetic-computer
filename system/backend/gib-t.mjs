@@ -2,7 +2,7 @@
 // different capabilities. Neither goes into the public +prints collection.
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { gibT, placement, proof, shirtFor, product, validSize, printable, gearWidth, panelKey } from '../../rax/gib-t-product.mjs';
+import { gibT, placement, proof, shirtFor, product, validSize, orderable, printable, gearWidth, panelKey } from '../../rax/gib-t-product.mjs';
 import { connect } from './database.mjs';
 
 export const origin = 'https://aesthetic.computer/api/gib-t';
@@ -96,6 +96,7 @@ export async function largeProof(record) {
 
 export function checkoutParams(id, size, color='black') {
   const item=product(color);
+  if (!orderable(item)) throw Error('Item unavailable');
   if (!validSize(item,size)) throw Error('Unknown size');
   return {
     mode:'payment', payment_method_types:['card'],
@@ -137,6 +138,7 @@ export async function saveGibFrame({ store, grant, bytes, color='black', now = D
 // Only the signed phone route may reuse a saved frame without another upload.
 export async function beginCheckout({ store, stripe, grant, size, saved, bytes, color = saved?.color ?? 'black', direct = false, now = Date.now() }) {
   const item=product(color);
+  if (!orderable(item)) return { status:410, error:'Item no longer for sale.' };
   if (!validSize(item,size)) return { status:400, error:'Choose a valid size.' };
   if (!saved) {
     const result = await saveGibFrame({ store, grant, bytes, color, now });

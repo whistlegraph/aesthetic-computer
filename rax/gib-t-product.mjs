@@ -12,7 +12,9 @@ export const shirts = {
   red:{ name:'Red', hex:'#d0071e', variants:{XS:9552,S:4141,M:4142,L:4143,XL:4144,'2XL':4145,'3XL':5304,'4XL':5319,'5XL':12877} },
   black:{ name:'Black', hex:'#0c0c0c', variants:gibT.variants },
 };
-export const rack = [
+// Keep the full catalog for signed checkout links, paid orders and print
+// files. Only the rack and its shirt colors can start a new sale.
+export const catalog = [
   ...Object.entries(shirts).map(([color,shirt])=>({...shirt,color,sku:color,cents:gibT.cents})),
   // Printful US default placements, checked 2026-12-17. Dimensions include
   // bleed. Leave printfile unset until a new variant is approved for sale.
@@ -50,21 +52,25 @@ export const rack = [
   { name:'Flag', detail:'Two grommets', size:'One size', hex:'#18112f', section:'Flags', catalog:490, sku:'flag', variant:12584, printfile:245, width:9150, height:5700, cents:3800, placements:['front'], stitch:'black' },
 ].map(item=>item.color?{...item,section:'Shirts'}:{section:'Gear',...item,aspect:item.width/item.height});
 
-export const product = sku => rack.find(item=>item.sku===sku);
-export const orderable = item => !!(item?.color || (item?.variant && item.printfile));
+export const product = sku => catalog.find(item=>item.sku===sku);
+export const shirtColors = catalog.filter(item=>item.color);
+export const rack = [product('royal'),product('art'),product('sleeve')];
+export const shopName = item => item.color ? 'Gib T' : item.name;
+const hasPrint = item => !!(item?.color || (item?.variant && item.printfile));
+export const orderable = item => hasPrint(item) && (rack.includes(item) || shirtColors.includes(item));
 // A purchase authorizes the exact panels and thread in its proof. Older
 // one-panel items have no extra options and keep their existing grants.
 export const panelKey = item => item.placements && JSON.stringify([item.placements,item.stitch,item.width,item.height]);
 // Before gear went on sale the phone could save a 960px sample. A sample
 // has no printfile and must never become an order after a deploy.
-export const printable = (item,record) => !!record && orderable(item) &&
+export const printable = (item,record) => !!record && hasPrint(item) &&
   item.sku === (record.color ?? 'black') && (!!item.color ||
     (record.variant === item.variant && record.printfile === item.printfile && record.panels === panelKey(item)));
 export const oneSize = 'OS';
-export const validSize = (item,size) => typeof size==='string' && orderable(item) && (item.color ? Object.hasOwn(item.variants,size) : size===oneSize);
+export const validSize = (item,size) => typeof size==='string' && hasPrint(item) && (item.color ? Object.hasOwn(item.variants,size) : size===oneSize);
 // Keep both axes inside the upload budget, even on the tall sock panels.
 export const gearWidth = item => Math.min(item.width,Math.floor(Math.min(1,item.aspect)*
-  (orderable(item) ? (item.sourceWidth ?? 2048) : 960)));
+  (hasPrint(item) ? (item.sourceWidth ?? 2048) : 960)));
 
 // Use the whole frame. The top edge sits an inch below the top of the
 // print area, with enough room for a tall phone frame below it.

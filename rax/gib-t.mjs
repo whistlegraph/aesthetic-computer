@@ -1,4 +1,4 @@
-import { gibT, proof, shirtFor, orderable, oneSize, rack } from './gib-t-product.mjs';
+import { gibT, proof, shirtFor, orderable, oneSize, rack, shirtColors, shopName } from './gib-t-product.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { gibHud, gibGrid } from './midlife-view.mjs';
 import { POP_COST } from './pop.mjs';
@@ -33,7 +33,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     const button=document.createElement('button');
     button.className=name;
     button.dataset.sku=item.sku;
-    button.setAttribute('aria-label',item.name+(item.color?' Gib T':'')+
+    button.setAttribute('aria-label',shopName(item)+
       (item.sku==='pop'?', '+POP_COST+' bops':', $'+item.cents/100));
     button.setAttribute('aria-haspopup','dialog');
     button.hidden=true;
@@ -44,7 +44,6 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   const displays=items.map((item,i)=>productButton(item,'gib-wall',()=>open(i)));
   if(!localOnly) displays.push(productButton({sku:'pop',name:'Pop'},'gib-wall',()=>open(items.length)));
   const tiles=items.map((item,i)=>productButton(item,'gib-product',()=>preview(i)));
-  const sections=tiles.filter((_,i)=>items[i].section!==items[i-1]?.section);
   const pop=document.createElement('button');
   pop.className='gib-pop';
   pop.hidden=true;
@@ -57,6 +56,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     <button class="proof" aria-label="Enlarge gib pic" aria-pressed="false">
       <span class="garment"></span>
     </button>
+    <div class="colors" role="group" aria-label="Shirt color"></div>
     <div class="sizes" role="group" aria-label="Unisex shirt size"></div>
     <button class="buy"></button>
     <a class="pay" rel="noopener noreferrer" target="_blank" hidden>Open Stripe</a>
@@ -76,6 +76,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   const get=selector=>dialog.querySelector(selector);
   const image=get('.proof'), buy=get('.buy'), pay=get('.pay'), back=get('.close');
   const code=get('.qr'), message=get('.message'), choices=get('.sizes');
+  const palette=get('.colors');
   let current=null, size=null, mobile=false, tv=false, consoleMode=false, pending=null, relock=false, expiry;
   let cells=null, hud, drawn, catalog=false, fromCatalog=false;
   const links=new Map();
@@ -90,12 +91,25 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     return button;
   });
   const rows=[buttons.slice(0,3),buttons.slice(3,6),buttons.slice(6)];
+  const colors=shirtColors.map(shirt=>{
+    const button=document.createElement('button');
+    button.setAttribute('aria-label',shirt.name);
+    button.onclick=()=>{
+      if(!current || pending || gear() || catalog || zoomed || cells) return;
+      sound('size');
+      resetLink();
+      preview(current.index,shirt);
+      focus(button);
+    };
+    palette.append(button);
+    return button;
+  });
   // The Steam launcher can view the artwork without any purchase surface,
   // outbound link, ticket request or upload.
   if(localOnly) {
     dialog.setAttribute('aria-label','Your raX gib pic');
     dialog.removeAttribute('aria-describedby');
-    for(const node of [get('#gib-terms'),choices,buy,pay,code]) node.remove();
+    for(const node of [get('#gib-terms'),palette,choices,buy,pay,code]) node.remove();
   }
   const focus=node=>node.focus({preventScroll:true});
   let bops=0, ownsPop=false, confirmPop=false;
@@ -129,7 +143,13 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     // Wait for the camera to place the grid before showing any hit areas.
     // A phone can rotate between opening the dialog and the next frame.
     for(const tile of catalogButtons) tile.hidden=true;
-    choices.hidden=catalog || zoomed || gear() || !!cells;
+    palette.hidden=choices.hidden=catalog || zoomed || gear() || !!cells;
+    colors.forEach((b,i)=>{
+      const chosen=current.item===shirtColors[i];
+      b.disabled=!!pending;
+      b.setAttribute('aria-pressed',String(chosen));
+      b.tabIndex=chosen?0:-1;
+    });
     image.hidden=catalog || !!cells;
     buy.hidden=catalog || localOnly || zoomed || !code.hidden || !pay.hidden;
     buy.textContent=pending?'Preparing...':!orderable(current.item)?(mobile?'Zoom':'Scan preview'):
@@ -182,8 +202,11 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     dialog.setAttribute('aria-label','Gib shop');
     dialog.removeAttribute('aria-describedby');
     tiles.forEach((tile,i)=>{
-      if(tile.firstChild) return;
-      const item=rack[i], art=current.thumbnail(i);
+      const item=rack[i].color?current.shirt:rack[i];
+      if(tile.firstChild && tile.dataset.rendered===item.sku) return;
+      tile.replaceChildren();
+      tile.dataset.rendered=item.sku;
+      const art=current.thumbnail(i);
       if(!item.color) { tile.append(art); return; }
       const shirt=document.createElement('span');
       shirt.className='garment';
@@ -204,11 +227,11 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       width:percent(patch.width/10),height:percent(patch.height/10),
     });
   }
-  function preview(index) {
+  function preview(index,shirt) {
     if(catalog) sound('open');
     catalog=false;
     if(current.index!==index) size=null;
-    current.select(index);
+    current.select(index,shirt);
     const { patch, item, sample } = current;
     const frame=sample || current.canvas;
     image.classList.toggle('gear',!!sample);
@@ -421,11 +444,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
 
   function move(direction) {
     const columns=hud?.columns || 4;
-    const all=catalogButtons;
-    const grid=catalog ? [...Array.from({length:Math.ceil(all.length/columns)},(_,i)=>all.slice(i*columns,(i+1)*columns)),[back]] :
+    const grid=catalog ? [...Array.from({length:Math.ceil(tiles.length/columns)},(_,i)=>tiles.slice(i*columns,(i+1)*columns)),[pop,back]] :
       zoomed ? [[image],[back]] :
       pending || !code.hidden ? (pay.hidden ? [[back]] : [[pay],[back]]) :
-      [[image],...(gear()?[]:rows),...(buy.disabled?[]:[[pay.hidden?buy:pay]]),[back]];
+      [[image],...(gear()?[]:[colors,...rows]),...(buy.disabled?[]:[[pay.hidden?buy:pay]]),[back]];
     const next=menuStep(grid,document.activeElement,direction,column);
     if(next!==document.activeElement) sound('move',Math.max(0,(catalog?catalogButtons:buttons).indexOf(next)));
     focus(next);
@@ -434,13 +456,11 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     const node=document.activeElement;
     if(dialog.contains(node) && node.matches('button:not(:disabled),a[href]') && !node.closest('[hidden]')) node.click();
   }
-  function jumpSection(step) {
-    const item=items[tiles.indexOf(document.activeElement)];
-    const start=tiles[items.findIndex(i=>i.section===item?.section)];
-    const index=start ? sections.indexOf(start) : step>0 ? -1 : 0;
-    const next=sections[(index+step+sections.length)%sections.length];
-    sound('move',tiles.indexOf(next));
-    focus(next);
+  function jumpItem(step) {
+    const index=tiles.indexOf(document.activeElement);
+    const next=((index<0 && step<0 ? 0 : index)+step+tiles.length)%tiles.length;
+    sound('move',next);
+    focus(tiles[next]);
   }
   return {
     inspect,
@@ -510,9 +530,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       const openingCatalog=catalog && tiles[0].hidden;
       const active=openingCatalog ? catalogStart : document.activeElement;
       const focusIndex = (catalog?tiles:buttons).indexOf(active);
+      const colorFocus=colors.indexOf(active);
       const focusName = active?.className;
       const key = [W,H,safeX,safeY,pixelScale,devicePixelRatio,pointerBox.left,pointerBox.top,device,padLayout,tv,
-        dialog.open,size,zoomed,focusIndex,focusName,!!pending,message.textContent,buy.hidden,pay.hidden].join('|');
+        dialog.open,size,zoomed,focusIndex,colorFocus,focusName,!!pending,message.textContent,buy.hidden,pay.hidden].join('|');
       if (drawn === key) return hud;
       const {left,top} = pointerBox;
       const grid = gibGrid(layout,dialog.open,!!cells,devicePixelRatio,catalog);
@@ -533,7 +554,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       }
       hud = gibHud(grid,
         {tv, localOnly, catalog, pop:ownsPop, confirmPop, bops, item:current.item, input:device, price:cost(), sizes, size, cells, enlarged:zoomed, open:dialog.open, focusIndex, focusName,
-          pending:!!pending, actionLabel:buy.textContent, message:message.textContent, pay:!pay.hidden,payLabel:pay.textContent},paint);
+          colorFocus, pending:!!pending, actionLabel:buy.textContent, message:message.textContent, pay:!pay.hidden,payLabel:pay.textContent},paint);
       if (paint) for (const dim of ['x','y','w','h']) hud.region[dim] *= scale/pixelScale;
       const {targets,unit} = hud;
       const element = dialog.open ? dialog : offer;
@@ -551,6 +572,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
           if(openingCatalog) focus(active);
         }
         if (targets.proof) place(image,targets.proof,scale);
+        if (targets.colors) colors.forEach((b,i)=>place(b,targets.colors[i],scale));
         if (targets.sizes) buttons.forEach((b,i)=>place(b,targets.sizes[i],scale));
         if (targets.action) place(buy.hidden ? pay : buy,targets.action,scale);
         if (targets.qr) {
@@ -577,7 +599,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         if(e.code==='BracketLeft' || e.code==='BracketRight') return false;
         if(e.code==='Tab' || e.metaKey || e.ctrlKey || e.altKey) {e.stopPropagation();return true;}
         if(catalog && (e.code==='PageUp' || e.code==='PageDown')) {
-          if(!e.repeat) jumpSection(e.code==='PageUp'?-1:1);
+          if(!e.repeat) jumpItem(e.code==='PageUp'?-1:1);
         } else if(e.code.startsWith('Arrow')) move(e.code.slice(5));
         else if(!e.repeat) {
           if(e.code==='Escape' || e.code==='Backspace') backOne();
