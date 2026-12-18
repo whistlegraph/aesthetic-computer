@@ -427,34 +427,38 @@ function drawMirrorHint(pen, hint, width, bottom, { unit: u, safeX }, progress) 
   if (progress) rect(x(split + 2), bottom, 0, Math.round((w - split - 4) * progress) * u, 2 * u, mint);
 }
 
-// A close black crown with ten swept-back spikes and a taller central tuft.
-const cheeseHair = (() => {
+// Ten swept-back spikes. The rigid tips use the head pose, without spring guides.
+function spikyHair([root, band, back, front, light, shine, tipFront = front, tipSide = root], flare = 0) {
   const vertices = [];
-  const tri = (a, b, c, shade) => {
-    for (const p of [a, b, c]) vertices.push(...p, shade, shade, shade * 1.15);
+  const tri = (a, b, c, shade, tip = shade) => {
+    vertices.push(...a, ...shade, ...b, ...shade, ...c, ...tip);
   };
   const ring = (i, x, y, z) => [x * Math.sin(i * Math.PI / 5), y, z * Math.cos(i * Math.PI / 5)];
-  const crown = [0, 2.1, -.065];
+  const crown = [0, 2.1 + flare, -.065];
   for (let i = 0; i < 10; i++) {
     const j = (i + 1) % 10;
     const a = ring(i, .235, 1.74, .205), b = ring(j, .235, 1.74, .205);
     const c = ring(i, .225, 1.83, .195), d = ring(j, .225, 1.83, .195);
     const e = ring(i, .105, 1.9, .09), f = ring(j, .105, 1.9, .09);
-    const tip = ring(i + .5, .29, 1.99 + .06 * (i % 2), .24);
+    const tip = ring(i + .5, .29 + flare, 1.99 + .06 * (i % 2) + flare, .24 + flare);
     tip[2] -= .055;
-    tri(a, b, d, .035);
-    tri(a, d, c, .045);
-    tri(c, d, tip, .075);
-    tri(d, f, tip, .11);
-    tri(f, e, tip, .055);
-    tri(e, c, tip, .035);
-    tri(e, f, crown, i % 2 ? .095 : .045);
+    tri(a, b, d, root);
+    tri(a, d, c, band);
+    tri(c, d, tip, front, tipFront);
+    tri(d, f, tip, shine);
+    tri(f, e, tip, back);
+    tri(e, c, tip, root, tipSide);
+    tri(e, f, crown, i % 2 ? light : band);
   }
-  return { mesh: new Float32Array(vertices), lift: .12 };
-})();
+  return { mesh: new Float32Array(vertices), lift: .12 + flare, rigid: true };
+}
+const spikes = new Map([
+  ['cheese', spikyHair([.035, .045, .055, .075, .095, .11].map(s => [s, s, s * 1.15]))],
+  ['whisper', spikyHair([0xce176c, 0xe92783, 0xf93996, 0xff55ad, 0xff79bf, 0xff94d1, 0xffb6da, 0xff54ac].map(rgb), .055)],
+]);
 
 export function hairStyle(handle) {
-  return typeof handle === 'string' && handle.toLowerCase() === 'cheese' ? cheeseHair : defaultHairStyle(handle);
+  return spikes.get(typeof handle === 'string' && handle.toLowerCase()) ?? defaultHairStyle(handle);
 }
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
@@ -5714,7 +5718,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ? speechMouth(vox.line.vox.words[vox.word], vox.seconds) : null;
     function liveHair(member, p, yaw, pitch, roll, style = hairStyle(member?.handle)) {
       if (!style) return null;
-      if (style === cheeseHair || reducedMotion?.matches || replaying || backend === 'canvas2d') return style.mesh;
+      if (style.rigid || reducedMotion?.matches || replaying || backend === 'canvas2d') return style.mesh;
       let palHair = hairByStyle.get(style);
       if (!palHair) {
         palHair = new PalHair(backend === 'webgpu' ? host.device : null, style);

@@ -27,3 +27,26 @@ test('Cheese alone gets a black spiky crown that clears the eyes', () => {
   }
   assert.ok(tips.size >= 10);
 });
+
+test('Whisper has pink spikes with bright tips, clear of the eyes and handle', () => {
+  const style = hairStyle('whisper');
+  assert.equal(hairStyle('WhIsPeR'), style);
+  assert.notEqual(style, hairStyle('cheese'));
+  for (const handle of ['whisper2', 'whisperer', '@whisper', 'guest:whisper'])
+    assert.equal(hairStyle(handle), null);
+  const { mesh, lift } = style;
+  assert.equal(mesh.length % 18, 0);
+  assert.ok(mesh.every(Number.isFinite));
+  const tips = new Set();
+  let lightest = 0, darkest = 1;
+  for (let i = 0; i < mesh.length; i += 6) {
+    const [x, y, z, r, g, b] = mesh.subarray(i, i + 6);
+    assert.ok(y > 1.66 && y < 2.15 + lift);
+    assert.ok(r <= 1 && r > .77 && r > b && b > g + .1 && g >= 0);
+    if (y > 1.95) tips.add([x, y, z].join(','));
+    lightest = Math.max(lightest, g);
+    darkest = Math.min(darkest, g);
+  }
+  assert.equal(tips.size, 11);
+  assert.ok(lightest - darkest > .5);
+});
