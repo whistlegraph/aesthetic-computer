@@ -4362,13 +4362,17 @@ const $commonApi = {
         // Transparent pixels must also clear the previous frame when the
         // canvas fills the screen. Use the same matte at every zoom level.
         wipe(theme[dark ? "dark" : "light"].wipeBG);
+        // A pixel transform previews a replacement. Drawing the original
+        // underneath reveals a second copy through rotated corners and
+        // changes translucent pixels between the preview and the bake.
+        const replace = system.nopaint.buffer?.replacesPainting && system.nopaint.is("painting");
         if (fullbleed) {
-          paste(system.painting);
+          if (!replace) paste(system.painting);
           paste(system.nopaint.buffer);
         } else {
           // If we are panned or the painting is a custom resolution.
 
-          paste(system.painting, x, y, system.nopaint.zoomLevel);
+          if (!replace) paste(system.painting, x, y, system.nopaint.zoomLevel);
 
           // Normal alpha blending for overlay buffer
           paste(system.nopaint.buffer, x, y, system.nopaint.zoomLevel);

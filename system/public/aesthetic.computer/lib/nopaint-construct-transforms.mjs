@@ -86,21 +86,35 @@ export const contrastTransform = contract("contrast", "Contrast", "event-sheet-e
 
 export const scrollTransform = contract("scroll", "Scroll", "event-sheet-equivalent",
   { variables: freeze(["gap", "horizontal"]), renderFunction: "ScrollRender", pixelAction: 179 },
-  ({ random, width, height }) => ({ horizontal: random() < .5, offset: 1 + Math.floor(random() * Math.max(width, height)) }),
+  ({ random, width, height }) => {
+    const horizontal = random() < .5, n = random(), size = horizontal ? width : height;
+    const gap = (n < .5 ? -1 : 1) * (1 << Math.floor((n * 2 % 1) * 5));
+    return { horizontal, gap, offset: 1 + Math.floor(n * Math.max(1, size - 1)) };
+  },
   (pixels, width, height, { horizontal, offset }) => {
     const output = new Uint8ClampedArray(pixels.length);
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1)
-      copyPixel(pixels, output, x, y, horizontal ? wrapped(x + offset, width) : x, horizontal ? y : wrapped(y + offset, height), width);
+    const stride = horizontal ? width * 4 : pixels.length;
+    const shift = horizontal ? wrapped(offset, width) * 4 : wrapped(offset, height) * width * 4;
+    for (let first = 0; first < pixels.length; first += stride) {
+      const split = first + stride - shift;
+      output.set(pixels.subarray(first, split), first + shift);
+      output.set(pixels.subarray(split, first + stride), first);
+    }
     return output;
   });
 
 function centeredSample(pixels, width, height, scale, rotation = 0, { x: cx = (width - 1) / 2, y: cy = (height - 1) / 2 } = {}) {
   const output = new Uint8ClampedArray(pixels.length);
-  const cosine = Math.cos(rotation), sine = Math.sin(rotation);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const dx = (x - cx) / scale, dy = (y - cy) / scale;
-    const sx = Math.round(cx + dx * cosine + dy * sine), sy = Math.round(cy - dx * sine + dy * cosine);
-    if (sx >= 0 && sx < width && sy >= 0 && sy < height) copyPixel(pixels, output, sx, sy, x, y, width);
+  const source = new Uint32Array(pixels.buffer, pixels.byteOffset, width * height);
+  const dest = new Uint32Array(output.buffer);
+  const cosine = Math.cos(rotation) / scale, sine = Math.sin(rotation) / scale;
+  for (let y = 0; y < height; y += 1) {
+    const left = cx - cx * cosine + (y - cy) * sine;
+    const top = cy + cx * sine + (y - cy) * cosine;
+    for (let x = 0; x < width; x += 1) {
+      const sx = Math.round(left + x * cosine), sy = Math.round(top - x * sine);
+      if (sx >= 0 && sx < width && sy >= 0 && sy < height) dest[y * width + x] = source[sy * width + sx];
+    }
   }
   return output;
 }
@@ -110,7 +124,7 @@ export const zoomTransform = contract("zoom", "Zoom", "event-sheet-equivalent",
   ({ random }) => ({ zoomIn: random() < .5, level: 1 + Math.floor(random() * 4) }),
   (pixels, width, height, params) => {
     const { zoomIn, level } = params;
-    return centeredSample(pixels, width, height, zoomIn ? 1 + level / 8 : 1 / (1 + level / 8), 0, params);
+    return centeredSample(pixels, width, height, params.scale ?? (zoomIn ? 1 + level / 8 : 1 / (1 + level / 8)), 0, params);
   });
 
 export const recurseTransform = contract("recurse", "Recurse", "event-sheet-equivalent",
@@ -118,17 +132,20 @@ export const recurseTransform = contract("recurse", "Recurse", "event-sheet-equi
   ({ random }) => ({ zoomOut: random() < .5, division: 2 + Math.floor(random() * 9) }),
   (pixels, width, height, params) => {
     const { zoomOut, division } = params;
-    return centeredSample(pixels, width, height, zoomOut ? 1 - 1 / division : 1 + 1 / division, 0, params);
+    return centeredSample(pixels, width, height, params.scale ?? (zoomOut ? 1 - 1 / division : 1 + 1 / division), 0, params);
   });
 
 export const spinTransform = contract("spin", "Spin", "event-sheet-equivalent",
   { variables: freeze(["direction", "spinAngle"]), audio: freeze(["spin - theme"]) },
-  ({ random }) => ({ direction: random() < .5 ? -1 : 1, angle: 5 + Math.floor(random() * 55) }),
+  ({ random }) => {
+    const direction = random() < .5 ? -1 : 1, speed = 1 + Math.floor(random() * 3);
+    return { direction, angle: speed, speed };
+  },
   (pixels, width, height, { direction, angle }) => centeredSample(pixels, width, height, 1, direction * angle * Math.PI / 180));
 
 export const turnTransform = contract("turn", "Turn", "event-sheet-equivalent",
   { variables: freeze(["rotation", "direction"]), notes: 4 },
-  ({ random }) => ({ direction: random() < .5 ? -1 : 1, quarterTurns: 1 + Math.floor(random() * 3) }),
+  ({ random }) => ({ direction: random() < .5 ? -1 : 1, quarterTurns: 1 }),
   (pixels, width, height, { direction, quarterTurns }) => centeredSample(pixels, width, height, 1, direction * quarterTurns * Math.PI / 2));
 
 export const sharpenTransform = contract("sharpen", "Sharpen", "reconstructed-plugin-equivalent",
@@ -150,8 +167,9 @@ export const quicksandTransform = contract("quicksand", "Quicksand", "reconstruc
   (pixels, width, height, { amount, direction, x: cx = width / 2, y: cy = height / 2 }) => {
     const output = new Uint8ClampedArray(pixels.length), radius = Math.hypot(width / 2, height / 2);
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-      const dx = x - cx, dy = y - cy, distance = Math.hypot(dx, dy), angle = Math.atan2(dy, dx) + direction * amount * (1 - distance / radius);
-      const sx = Math.round(cx + Math.cos(angle) * distance), sy = Math.round(cy + Math.sin(angle) * distance);
+      const dx = x - cx, dy = y - cy, angle = direction * amount * (1 - Math.sqrt(dx * dx + dy * dy) / radius);
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const sx = Math.round(cx + dx * c - dy * s), sy = Math.round(cy + dx * s + dy * c);
       if (sx >= 0 && sx < width && sy >= 0 && sy < height) copyPixel(pixels, output, sx, sy, x, y, width);
     }
     return output;

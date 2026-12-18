@@ -3,7 +3,7 @@
 // and both take their colours from hslaToRgba with recovered ranges, so they
 // share a module. Constants read out of the compiled expression table.
 
-import { canvasFor } from "./nopaint-canvas.mjs";
+import { canvasFor, seededStream } from "./nopaint-canvas.mjs";
 
 const frozen = (value) => Object.freeze(value);
 const choose = (random, values) => values[Math.floor(random() * values.length)];
@@ -57,7 +57,7 @@ export const vignetteProposal = frozen({
   label: "Vignette",
   compatible: true,
   source: frozen({ ...VIGNETTE, actionSheet: "Vignette",
-    // Construct tweened Radius and Hardness; the proposal holds one pose.
+    driftSeconds: .08,
     effect: "Vignette",
     vehicle: "VignetteVehicle",
     reconstructed: frozen(["the radius/hardness tween"]) }),
@@ -81,16 +81,24 @@ export const vignetteProposal = frozen({
         colon: frozen([]),
         parameters: frozen({ size, hardness, dark, cue: VIGNETTE.cue }) }) });
   },
-  render({ paste }, score) {
-    const { canvas } = canvasFor(score, (target) => {
-      // Construct's Vignette effect darkens *away* from its centre: the
-      // painting stays clear around the vehicle and closes in past the radius.
-      // Drawing it as a soft spot, which is what this did first, is the
-      // opposite picture.
-      target.soft(score.x, score.y, score.radius, score.hardness, score.color,
-        { peak: 235, invert: true });
-    });
-    paste(canvas, 0, 0);
+  frameKey: (_, tick) => Math.floor(tick * 5 / 24),
+  render({ paste }, score, tick = 0) {
+    const state = canvasFor(score);
+    const step = Math.floor(tick * 5 / 24);
+    if (step !== state.pose) {
+      // The vehicle turns three degrees on each 80 ms beat. Keep the
+      // bright centre in the paper even if nudged to its very edge.
+      const start = score.angle * Math.PI / 180;
+      const angle = start + step * score.drift * Math.PI / 180;
+      const reach = Math.min(score.radius / 2, Math.min(score.width, score.height) / 8);
+      const x = Math.max(0, Math.min(score.width - 1, score.x + (Math.sin(angle) - Math.sin(start)) * reach));
+      const y = Math.max(0, Math.min(score.height - 1, score.y + (Math.cos(start) - Math.cos(angle)) * reach));
+      const pulse = Math.sin(step * Math.PI / 36);
+      state.canvas.wipe().soft(x, y, score.radius * (1 + .18 * pulse),
+        score.hardness * (1 + .12 * pulse), score.color, { peak: 235, invert: true });
+      state.pose = step;
+    }
+    paste(state.canvas, 0, 0);
   },
 });
 
@@ -113,7 +121,7 @@ export const auraProposal = frozen({
     const lightness = between(random, AURA.lightness) / 180;
     const petals = Math.max(2, Math.round(rate * 4));
     return frozen({ ...base, kind: "aura",
-      spray, rate, angle, petals,
+      spray, rate, angle, petals, hue, saturation,
       // The emitter's own radius range; a bloom this size actually reads.
       radius: Math.max(24, between(random, [25, 120]) * scale),
       color: hslaToRgba(hue, saturation, Math.min(.9, lightness)),
@@ -124,26 +132,36 @@ export const auraProposal = frozen({
         colon: frozen([]),
         parameters: frozen({ spray, rate, angle, cue: AURA.cue }) }) });
   },
-  render({ paste }, score) {
-    const { canvas } = canvasFor(score, (target) => {
+  frameKey: (_, tick) => Math.floor(tick / 3),
+  render({ paste }, score, tick = 0) {
+    const state = canvasFor(score);
+    const step = Math.floor(tick / 3);
+    if (step !== state.pose) {
+      const target = state.canvas.wipe();
+      const beat = Math.floor(step / 20);
+      const random = seededStream((score.angle + 1) * 65537 + beat);
+      const color = beat ? hslaToRgba(score.hue + between(random, AURA.changeHue) / 100,
+        score.saturation, Math.min(.9, between(random, AURA.lightness) / 180)) : score.color;
+      const angle = beat ? between(random, AURA.changeAngle) : score.angle;
       // The emitter sprays `spray` degrees wide around `angle`. Particles are
       // laid along each ray so the bloom reads as spray rather than as blobs,
       // and each keeps the strongest coverage so it stays one bloom.
       for (let petal = 0; petal < score.petals; petal += 1) {
         const offset = (petal / Math.max(1, score.petals - 1) - .5) * score.spray;
-        const radians = (score.angle + offset) * Math.PI / 180;
+        const radians = (angle + offset + step * score.rate) * Math.PI / 180;
         for (let along = 1; along <= 5; along += 1) {
-          const reach = score.radius * along / 5;
+          const reach = score.radius * (along + (step * .13 % 1)) / 5;
           const size = score.radius / 3 * (1 - along / 8);
           target.soft(score.x + Math.cos(radians) * reach,
             score.y + Math.sin(radians) * reach,
-            size, size / 4, score.color,
+            size, size / 4, color,
             { peak: 150 - along * 18, blend: "strongest" });
         }
       }
       target.soft(score.x, score.y, score.radius / 2, score.radius / 6,
-        score.color, { peak: 190, blend: "strongest" });
-    });
-    paste(canvas, 0, 0);
+        color, { peak: 190, blend: "strongest" });
+      state.pose = step;
+    }
+    paste(state.canvas, 0, 0);
   },
 });

@@ -112,7 +112,7 @@ export const buildProposal = frozen({
       held.column = Math.floor(held.random() * score.columns);
       held.row = Math.floor(held.random() * score.rows);
       held.stuck = false;
-    });
+    }, tick);
     // The builder lays its first brick on the first frame, not a beat later.
     const due = 1 + Math.floor(tick / 60 / score.stepSeconds);
     while (state.placed < due && !state.stuck) {
@@ -178,7 +178,7 @@ export const bannerProposal = frozen({
       held.target = score.startAngle;
       held.x = score.x;
       held.y = score.y;
-    });
+    }, tick);
     const due = 1 + Math.floor(tick / 60 / BANNER.drawSeconds);
     const steps = Math.min(due, 600);
     while (state.placed < steps) {

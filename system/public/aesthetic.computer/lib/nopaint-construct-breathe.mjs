@@ -9,8 +9,7 @@
 // 6s "BulgeCycle" timer restarts the sine and replays the theme, whose volume
 // is -5 - (5 - size / 256 * 5), so a bigger breath is a louder one.
 //
-// A pixel transform applies once, so this takes one point off that sine. The
-// 0.04s / 6s pair is recorded in `source` for when a transform can animate.
+// np-motion samples the sine at the original timer cadence.
 
 const frozen = (value) => Object.freeze(value);
 
@@ -35,7 +34,7 @@ export const breatheProposal = frozen({
     cycleSeconds: BREATHE.cycleSeconds, effect: BREATHE.effect, cue: BREATHE.cue,
     file: "/nopaint.art/data.json", sheet: "Breathe",
     magnitude: "abs(Sine.Value), refreshed every .04s over a 6s cycle",
-    animation: "not modeled — a pixel transform is applied once, not per frame",
+    animation: "6 s cycle sampled every 40 ms",
     // Construct's Bulge is a shader; this is a radial resample of the same
     // shape rather than a port of it.
     reconstructed: frozen(["the bulge falloff"]) }),

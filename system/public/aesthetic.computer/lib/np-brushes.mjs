@@ -24,7 +24,8 @@ import { nopaintProposal as shape } from "../disks/shape.mjs";
 import { blur, noise, wipe } from "./np-effects.mjs";
 import { recoveredConstructTransforms } from "./nopaint-construct-transforms.mjs";
 import { makeProposal, seededRandom } from "./nopaint-proposals.mjs";
-import { renderNudged, nudgeProposal, nudgedPixels } from "./np-nudge.mjs";
+import { renderNudged, nudgeProposal } from "./np-nudge.mjs";
+import { pixelPreview } from "./np-motion.mjs";
 import { isNPSource, loadNPSource, sourceProposal } from "./np-source.mjs";
 
 const shared = [aura, banner, box, breathe, bubbles, build, caterpillar, darkWindow, ellipse,
@@ -62,20 +63,24 @@ export async function prepareNPBrush(address, api, cache = new Map()) {
   const catalog = [{ name: contract.slug, weight: 1 }];
   return {
     contract, assets,
-    start({ width, height, pixels }, seed) {
+    start(painting, seed) {
+      const { width, height } = painting;
       const random = seededRandom(seed);
       const base = makeProposal(random, width, height, catalog);
       const score = contract.generate({ random, width, height, base });
-      const composite = contract.applyPixels?.(new Uint8ClampedArray(pixels), width, height, score.brush.parameters);
-      return { score, composite, original: score, full: composite, presented: false };
+      const effect = pixelPreview(contract, score, painting);
+      const composite = effect?.sample(score);
+      return { score, composite, original: score, full: composite, effect, frame: 0, presented: false };
     },
     nudge(state, from, to, painting) {
       state.score = nudgeProposal(state.original, from, to, painting);
-      if (state.full) state.composite = state.score === state.original ? state.full :
-        nudgedPixels(contract, state.score, painting, state.full);
+      if (state.effect) state.composite = !state.frame && state.score === state.original ? state.full :
+        state.effect.sample(state.score, state.frame);
     },
     preview({ ink, paste, flatten, system }, state, tick) {
-      if (state.composite) {
+      if (state.effect) {
+        state.frame = tick;
+        state.composite = state.effect.sample(state.score, tick);
         flatten();
         system.nopaint.buffer.pixels.set(state.composite);
       } else {

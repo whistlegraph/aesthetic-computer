@@ -139,7 +139,7 @@ export const softyProposal = frozen({
       state.mask = softMask(Math.max(1, score.radius * score.scale),
         score.hardness * score.scale);
       state.stamps = walkOf(score);
-    });
+    }, tick);
     const due = Math.min(held.stamps.length,
       1 + Math.floor(tick / 60 / score.moveSeconds));
     while (held.placed < due) {

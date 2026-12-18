@@ -31,26 +31,44 @@ export const noise = effect("noise", "Noise", ({ random }) => ({
 
 export const blur = effect("blur", "Blur", () => ({ radius: 1 }), {
   applyPixels(source, width, height, { radius }) {
+    // A moving, alpha-weighted box. Each row enters the window once and
+    // leaves once, even at the top of the blur timer's sweep.
     const output = new Uint8ClampedArray(source.length);
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      let red = 0, green = 0, blue = 0, weight = 0, samples = 0;
-      for (let v = Math.max(0, y - radius); v <= Math.min(height - 1, y + radius); v++) {
-        for (let u = Math.max(0, x - radius); u <= Math.min(width - 1, x + radius); u++) {
-          const off = (v * width + u) * 4;
-          const a = source[off + 3];
-          weight += a;
-          red += source[off] * a;
-          green += source[off + 1] * a;
-          blue += source[off + 2] * a;
-          samples++;
-        }
+    const columns = new Int32Array(width * 4);
+    function row(y, sign) {
+      const base = y * width * 4;
+      for (let x = 0; x < columns.length; x += 4) {
+        const i = base + x, a = sign * source[i + 3];
+        columns[x] += a * source[i];
+        columns[x + 1] += a * source[i + 1];
+        columns[x + 2] += a * source[i + 2];
+        columns[x + 3] += a;
       }
-      if (!weight) continue;
-      const i = (y * width + x) * 4;
-      output[i] = red / weight;
-      output[i + 1] = green / weight;
-      output[i + 2] = blue / weight;
-      output[i + 3] = weight / samples;
+    }
+    for (let y = 0; y < Math.min(height, radius); y++) row(y, 1);
+    for (let y = 0; y < height; y++) {
+      if (y + radius < height) row(y + radius, 1);
+      if (y > radius) row(y - radius - 1, -1);
+      const rows = Math.min(y + radius + 1, height) - Math.max(y - radius, 0);
+      let red = 0, green = 0, blue = 0, weight = 0;
+      for (let x = -radius; x < width; x++) {
+        const add = 4 * (x + radius), remove = 4 * (x - radius - 1);
+        if (add < columns.length) {
+          red += columns[add]; green += columns[add + 1];
+          blue += columns[add + 2]; weight += columns[add + 3];
+        }
+        if (remove >= 0) {
+          red -= columns[remove]; green -= columns[remove + 1];
+          blue -= columns[remove + 2]; weight -= columns[remove + 3];
+        }
+        if (!weight || x < 0) continue;
+        const i = (y * width + x) * 4;
+        const samples = rows * (Math.min(x + radius + 1, width) - Math.max(x - radius, 0));
+        output[i] = red / weight;
+        output[i + 1] = green / weight;
+        output[i + 2] = blue / weight;
+        output[i + 3] = weight / samples;
+      }
     }
     return output;
   },

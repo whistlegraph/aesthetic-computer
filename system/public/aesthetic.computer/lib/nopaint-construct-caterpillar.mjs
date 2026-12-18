@@ -80,7 +80,7 @@ const walks = new WeakMap();
 
 function walkTo(score, squirms) {
   let walk = walks.get(score);
-  if (!walk) {
+  if (!walk || walk.step > squirms) {
     const random = seededWalk(score.seed);
     walk = { random, step: 0, angle: score.angle, x: score.x, y: score.y,
       body: score.length * CATERPILLAR.spacing + 1,

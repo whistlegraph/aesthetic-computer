@@ -282,6 +282,67 @@ test("Nudge moves the preview of every brush and returns exactly to its original
   }
 });
 
+test("all 37 suggestions move, can rewind, and leave accepted pixels alone", async () => {
+  const paper = image(160, 128), cache = new Map(), target = image(160, 128);
+  const random = seededRandom("motion paper");
+  for (let i = 0; i < paper.pixels.length; i++) paper.pixels[i] = i % 4 === 3 ? 255 : random() * 255;
+  const saved = paper.pixels.slice();
+  const brushes = [...npBrushes, ...acBrushes];
+  assert.equal(brushes.length, 37);
+  for (const contract of brushes) {
+    const address = npBrushAddress(contract);
+    const prepared = await prepareNPBrush(address, api, cache);
+    const state = prepared.start(paper, "motion-1");
+    function draw(tick) {
+      target.pixels.fill(0);
+      api.page(target);
+      api.system = { painting: paper, nopaint: { buffer: target } };
+      prepared.preview(api, state, tick);
+      return createHash("sha256").update(target.pixels).digest("hex");
+    }
+    const ticks = [0, 6, 21, 41, 60, 82, 119, 135, 182, 240, 291];
+    const seen = ticks.map(draw);
+    assert.ok(new Set(seen).size > 1, address + " stayed still");
+    for (const index of [0, 3, 3, 8, 6, 10]) {
+      assert.equal(draw(ticks[index]), seen[index], address + " replay at " + ticks[index]);
+    }
+    assert.deepEqual(paper.pixels, saved, address);
+  }
+});
+
+test("Spin interpolates between tenths, completes a full turn and bakes the displayed frame", async () => {
+  const painting = image(128, 96), buffer = image(128, 96);
+  for (let i = 0; i < painting.pixels.length; i++) painting.pixels[i] = i % 4 === 3 ? 255 : i % 251;
+  const original = painting.pixels.slice();
+  const spin = await prepareNPBrush("np:spin", api);
+  const state = spin.start(painting, "spin-1");
+  const period = 360 * 6 / state.score.brush.parameters.speed;
+  const preview = t => state.effect.sample(state.score, t);
+  const start = preview(0);
+  assert.notDeepEqual(start, preview(1));
+  assert.notDeepEqual(preview(310), preview(407));
+  assert.deepEqual(preview(period), start);
+  const pen = { x: 85, y: 32 };
+  const nopaint = { is: () => true, buffer, brush: pen, startDrag: pen, finalEndPoint: pen };
+  const system = api.system = { painting, nopaint };
+  const ctx = { ...api, system, colon: ["spin"], params: [], hud: { label() {} }, needsPaint() {} };
+  await np.boot(ctx);
+  np.brush(ctx);
+  assert.equal(nopaint.buffer.replacesPainting, true);
+  const first = buffer.pixels.slice();
+  for (let i = 0; i < 88; i++) np.sim(ctx);
+  np.brush(ctx);
+  const shown = buffer.pixels.slice();
+  assert.notDeepEqual(first, shown);
+  assert.deepEqual(painting.pixels, original);
+  // A lift can arrive before the next paint. It must not commit a later angle.
+  for (let i = 0; i < 4; i++) np.sim(ctx);
+  np.brush({ ...ctx, lift: true });
+  np.bake(ctx);
+  assert.deepEqual(painting.pixels, shown);
+  assert.equal(nopaint.buffer.replacesPainting, false);
+});
+
 test("late and near-edge proposals still have a mark to nudge", async () => {
   const paper = image(200, 160), cache = new Map();
   for (const [name, seed, tick] of [

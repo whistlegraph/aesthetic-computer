@@ -68,6 +68,7 @@ export function act({ event, system, hud, needsPaint }) {
 export function sim({ needsPaint, system }) {
   if (!system.nopaint.is("painting")) {
     tick = 0;
+    if (system.nopaint.buffer) system.nopaint.buffer.replacesPainting = false;
     last = null;
     return;
   }
@@ -110,6 +111,8 @@ export function brush(api) {
     last.x = x;
     last.y = y;
   }
+  if (!changed && last.presented && last.tick === Math.floor(tick)) return;
+  nopaint.buffer.replacesPainting = Boolean(last.effect);
   page(nopaint.buffer).wipe(0, 0);
   if (!api.lift || !last.presented) last.tick = Math.floor(tick);
   proposal.preview(api, last, last.tick);
@@ -118,6 +121,7 @@ export function brush(api) {
 
 export function bake({ paste, system: { painting, nopaint } }) {
   if (!last) return;
+  nopaint.buffer.replacesPainting = false;
   if (last.composite) painting.pixels.set(last.composite);
   else paste(nopaint.buffer);
   // A picture's default scale depends on canvas dimensions. Keep 1 explicit.

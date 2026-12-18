@@ -81,7 +81,7 @@ function reset(canvas, state, score) {
   state.index = 0;
 }
 
-function biscuitFor(score) {
+function biscuitFor(score, tick) {
   return canvasFor(score, (canvas, state) => {
     state.random = seededStream(score.seed);
     state.index = 0;
@@ -90,7 +90,7 @@ function biscuitFor(score) {
     state.radius = score.radius;
     state.order = permutation(state.random, WAFER.positions);
     reset(canvas, state, score);
-  });
+  }, tick);
 }
 
 export const waferProposal = frozen({
@@ -131,7 +131,7 @@ export const waferProposal = frozen({
     });
   },
   render({ paste }, score, tick) {
-    const state = biscuitFor(score);
+    const state = biscuitFor(score, tick);
     const canvas = state.canvas;
     const due = Math.floor(tick / 60 / WAFER.drawSeconds);
     while (state.drawn < due) {

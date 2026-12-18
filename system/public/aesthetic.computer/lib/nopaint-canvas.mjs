@@ -199,13 +199,16 @@ export function softMask(radius, hardness) {
 // stable for one proposal, so this is where "what has the clock reached" hangs.
 const canvases = new WeakMap();
 
-export function canvasFor(score, build) {
+export function canvasFor(score, build, tick = 0) {
   let held = canvases.get(score);
-  if (!held) {
+  // A pause can arrive while a newer frame is still in flight. Rebuild the
+  // stroke when seeking backwards. Repainting the same tick stays cheap.
+  if (!held || held.tick > tick) {
     held = { canvas: createNoPaintCanvas(score.width, score.height), placed: 0 };
     canvases.set(score, held);
     build?.(held.canvas, held);
   }
+  held.tick = tick;
   return held;
 }
 

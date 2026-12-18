@@ -9,10 +9,7 @@
 // 100 → 0 → 100 over twenty seconds, and `rainbow - theme` loops at -5 dB
 // underneath it.
 //
-// A pixel transform is applied once when the proposal is chosen, so this takes
-// one point off that wave rather than animating along it. The wave itself is
-// recorded in `source` so the day the conductor can animate a transform, the
-// numbers are already here.
+// The seed sets the starting phase. np-motion advances the wave.
 
 const frozen = (value) => Object.freeze(value);
 
@@ -30,25 +27,18 @@ export const RAINBOW = frozen({
 // rotation, so 100 is all the way round.
 const TURN = 360 / 100;
 
-function rotateHue(r, g, b, degrees) {
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  const lightness = (max + min) / 2 / 255;
-  if (max === min) return [r, g, b];
-  const delta = (max - min) / 255;
-  const saturation = delta / (1 - Math.abs(2 * lightness - 1));
-  let hue;
-  if (max === r) hue = ((g - b) / 255 / delta) % 6;
-  else if (max === g) hue = (b - r) / 255 / delta + 2;
-  else hue = (r - g) / 255 / delta + 4;
-  hue = (((hue * 60 + degrees) % 360) + 360) % 360;
-
-  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
-  const sector = hue / 60;
-  const second = chroma * (1 - Math.abs(sector % 2 - 1));
-  const [nr, ng, nb] = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second],
-    [0, second, chroma], [second, 0, chroma], [chroma, 0, second]][Math.floor(sector) % 6];
-  const base = lightness - chroma / 2;
-  return [nr, ng, nb].map((channel) => Math.round((channel + base) * 255));
+// Rotation keeps channel min and max. Only the middle component changes.
+// Reuse the output array for every pixel to avoid heap traffic at 10 Hz.
+function rotateHue(output, i, turns) {
+  const r = output[i], g = output[i + 1], b = output[i + 2];
+  const hi = Math.max(r, g, b), lo = Math.min(r, g, b), delta = hi - lo;
+  if (!delta) return;
+  const hue = hi === r ? (g - b) / delta : hi === g ? 2 + (b - r) / delta : 4 + (r - g) / delta;
+  const sector = (hue + turns + 6) % 6;
+  const mid = lo + Math.round(delta * (1 - Math.abs(sector % 2 - 1)));
+  output[i] = sector < 1 || sector >= 5 ? hi : sector < 2 || sector >= 4 ? mid : lo;
+  output[i + 1] = sector < 1 ? mid : sector < 3 ? hi : sector < 4 ? mid : lo;
+  output[i + 2] = sector < 2 ? lo : sector < 3 ? mid : sector < 5 ? hi : mid;
 }
 
 export const rainbowProposal = frozen({
@@ -61,7 +51,7 @@ export const rainbowProposal = frozen({
   source: frozen({ ...RAINBOW, file: "/nopaint.art/data.json", sheet: "Rainbow",
     cycle: "hueShift += 1 every .1s; at 100 it becomes -100; AdjustHSL hue = abs(hueShift)",
     cycleSeconds: 20,
-    animation: "not modeled — a pixel transform is applied once, not per frame" }),
+    animation: "20 s cycle sampled every 100 ms" }),
   generate({ random, base }) {
     // Any point on the recovered wave is a legal rotation, so take one.
     const shift = Math.round(random() * RAINBOW.bounds[1]);
@@ -72,13 +62,9 @@ export const rainbowProposal = frozen({
   },
   applyPixels(pixels, width, height, { shift }) {
     const output = new Uint8ClampedArray(pixels);
-    const degrees = shift * TURN;
-    for (let index = 0; index < output.length; index += 4) {
-      if (output[index + 3] === 0) continue;
-      const [r, g, b] = rotateHue(output[index], output[index + 1], output[index + 2], degrees);
-      output[index] = r;
-      output[index + 1] = g;
-      output[index + 2] = b;
+    const turns = (shift * TURN / 60 % 6 + 6) % 6;
+    if (turns) for (let i = 0; i < output.length; i += 4) {
+      if (output[i + 3]) rotateHue(output, i, turns);
     }
     return output;
   },
