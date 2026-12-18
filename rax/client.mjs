@@ -55,6 +55,8 @@ import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
+import { cabinetFor } from './rail-bank.mjs';
+import { railArcade } from './rail-arcade.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { windChimes } from './pool-view.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
@@ -195,8 +197,9 @@ const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
 // The address lands at a screen in Origin. Keep the same room and seat.
 const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis']]);
+const gameAddress = slug => stoneGames.has(slug) ? 'oskie-panel' : cabinetFor(slug)?.face.id;
 const rackAddress = 'raxette';
-let visitGarden = stoneGames.has(askedRoom), visitRack = askedRoom === rackAddress;
+let visitGarden = gameAddress(askedRoom), visitRack = askedRoom === rackAddress;
 const requestedRoom = visitGarden || visitRack ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
@@ -493,8 +496,11 @@ const stoneGame = slug => oskiePiece({
   status:gardenStatus,
   safe:{left:.23,right:.62,top:.1,bottom:.78,scale:1.75},
 });
-let garden = stoneGame(visitGarden ? askedRoom : 'cop');
+let garden = stoneGame(stoneGames.has(askedRoom) ? askedRoom : 'cop');
 const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
+const arcade=railArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
+  send:data=>room===STAGE && send({...data,in:room})});
+const gamePanel=p=>p===gardenPanel || !!p?.ride;
 function gardenStatus(text) {
   scrollback.push({at:performance.now(),seat:-1,name:'Oskie',text});
 }
@@ -534,9 +540,9 @@ window.addEventListener('drop', e => {
   if (/\.oskie$/i.test(file.name)) void openGame(file);
   else gardenStatus('Choose an .oskie file');
 });
-const bankPanels = [poolPanel,gardenPanel];
-poolPanel.hidden = gardenPanel.hidden = true;
-window.addEventListener('pagehide', () => gardenPanel.leave());
+const bankPanels = [poolPanel,gardenPanel,...arcade.panels];
+for (const p of bankPanels) p.hidden=true;
+window.addEventListener('pagehide', () => { gardenPanel.leave(); arcade.pause(); });
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
 // 🧩 Real AC pieces in the yard, to try them in the world: two `bleep`s side
 // by side on the lobby's front, west of the door, each under a sign that says
@@ -2530,7 +2536,7 @@ const panelBox = (p) => {
   const [hx, hy, hz] = across.map((v,i) => Math.abs(v)*p.w/2 + Math.abs(up[i])*p.h/2 + (i === 1 ? 0 : .08));
   return {xMin:p.x-hx, xMax:p.x+hx, yMin:p.y-hy, yMax:p.y+hy, zMin:p.z-hz, zMax:p.z+hz};
 };
-const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, version: 0, owner: null, geometry: { name: p.label }, box: panelBox(p) });
+const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, version: 0, owner: null, geometry: { name: p.label }, box: panelBox(p), rider:p.rider });
 // 🔭 Things that stand in the rooms around (another block, a floor of the tower): where each is in this room's metres, as last aimed at.
 const farThings = new Map();
 // Looking at something never makes it a combat target. In Flying Heads
@@ -2777,7 +2783,7 @@ function carry(elapsed, now, turned) {
       x: dock.returnEye.x + player.x - dock.bodyAt.x, y: dock.returnEye.y + player.y - dock.bodyAt.y,
       z: dock.returnEye.z + player.z - dock.bodyAt.z } : dock.from;
     dock.eye = glide(from, dock.to, e);
-    const looking = dock.face !== gardenPanel && dock.way > 0 && !typing() && !radial.open && !chalkMode;
+    const looking = !gamePanel(dock.face) && dock.way > 0 && !typing() && !radial.open && !chalkMode;
     const spring = 1 - Math.exp(-dt * 12);
     dock.peekX += ((looking ? gamepad.right : 0) - dock.peekX) * spring;
     dock.peekY += ((looking ? gamepad.fwd : 0) - dock.peekY) * spring;
@@ -2923,6 +2929,7 @@ const send = (data) => {
   if (
     ws?.readyState === WebSocket.OPEN &&
     (ws.bufferedAmount < (data.type === 'input' ? 65536 : 32768) || data.type === 'notepat-watch' || data.type === 'oskie-end' ||
+      data.type==='rail-stop' || (data.type==='rail-watch' && !data.on) ||
       (data.type === 'notepat-key' && data.way === 'up') || (data.type === 'panel' && data.name === 'lift'))
   ) {
     ws.send(JSON.stringify(data));
@@ -2934,6 +2941,7 @@ const send = (data) => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (!gardenPanel.hidden) garden.pause();
+  arcade.pause();
   if (focusSaid) {
     send({type:'screen-focus',in:room,id:null});
     focusSaid = null;
@@ -3074,11 +3082,12 @@ if (raxDebug) window.raxSfx = sfx; // (?debug: the sounds, for a test to stop th
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (raxDebug) window.raxSound = () => soundsHere; // (?debug: is this the window that sounds)
 if (raxDebug) window.raxMouseSound = mouseSound; // (?debug: the mouse's sounds, for test/mouse-sound-browser.mjs)
-if (raxDebug) window.raxOskie = () => ({
-  draws:view.textures.stats().frame,
-  panel:gardenPanel.frame,
-  uploads:view.textures.sources().find(s=>s.name==='fn:pool-oskie:256')?.frames ?? 0,
-});
+if (raxDebug) window.raxOskie = () => {
+  const sources=view.textures.sources();
+  const uploads=id=>sources.find(s=>s.name==='fn:pool-'+id+':256')?.frames ?? 0;
+  return {draws:view.textures.stats().frame, panel:gardenPanel.frame, uploads:uploads('oskie'),
+    rails:arcade.stats().map(s=>({...s,uploads:uploads(s.id)}))};
+};
 if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
 if (query.has('debug'))
@@ -3236,9 +3245,9 @@ function placePath() {
   return ONE_ROOM && room === PLAZA ? `/rax~${PLAZA_WORD}` : inWorld(room) ? '/rax/' : `/rax~${room}`;
 }
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false) {
-  visitGarden = stoneGames.has(to);
+  visitGarden = gameAddress(to);
   visitRack = to === rackAddress;
-  if (visitGarden) {
+  if (stoneGames.has(to)) {
     if (garden.title!==stoneGames.get(to)) {
       garden=stoneGame(to);
       gardenPanel.renew({piece:garden});
@@ -3904,6 +3913,10 @@ function connect(adopt = null) {
       receiveBalls(data);
       return;
     }
+    if (data.type?.startsWith('rail-')) {
+      if (room===STAGE && !gardenPanel.hidden && !document.hidden) arcade.receive(data);
+      return;
+    }
     // 👥 Someone else's hand on a kiosk: its piece hears their pointer, numbered by their seat.
     if (data.type === 'oskie-frame' || data.type === 'oskie-end' || data.type === 'oskie-demand') {
       if (room === STAGE && !gardenPanel.hidden && !document.hidden) garden.receive(data);
@@ -4557,6 +4570,7 @@ function connect(adopt = null) {
     bowlTransfer?.abort();
     setMissionBoard(null);
     garden.disconnected();
+    arcade.pause();
     voxLeave();
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
@@ -4637,7 +4651,7 @@ canvas.addEventListener('click', (e) => {
     guestClick = null;
     return;
   }
-  if (!locked() && (canSpray() || keyPanel()===gardenPanel)) return;
+  if (!locked() && (canSpray() || gamePanel(keyPanel()))) return;
   if (!locked() && !touchy(e) && e.button === 0 && pressWallStone()) return;
   if (!locked() && !touchy(e) && e.button === 0 && !typing() && !dock && heldKind()==='saber') useQueued = true;
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
@@ -5371,7 +5385,7 @@ function updateXRContacts(xr, base) {
 function tellScreenFinger(f, name, hit) {
   f.x = hit?.x ?? -1; f.y = hit?.y ?? -1;
   if (f.panel) {
-    if ((f.panel.texturedFace || f.panel===gardenPanel) && hit) {
+    if ((f.panel.texturedFace || gamePanel(f.panel)) && hit) {
       const point = {x:hit.x, y:hit.y};
       if (dock?.face === f.panel) dock.cursor = point;
       f.panel.cursor = {...point, down:name!=='lift'};
@@ -5405,7 +5419,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (!locked() && !freeCursor && e.pointerType==='mouse' && e.button===0 &&
-      keyPanel()===gardenPanel && beginScreenFinger(e)) {
+      gamePanel(keyPanel()) && beginScreenFinger(e)) {
     e.preventDefault();
     void sfx.wake();
     return;
@@ -5770,9 +5784,9 @@ document.addEventListener('mousemove', (e) => {
       if (point) { wristCursor = point; if (reelPointer === 'mouse') reel.pointer('draw', point); }
     } else if (!freeCursor && deckOut() && mouseAt) moveWristPointer(e.clientX - r.left - mouseAt.x, e.clientY - r.top - mouseAt.y, r.width, r.height);
     mouseAt = e.target === canvas ? { x: e.clientX - r.left, y: e.clientY - r.top, at: performance.now() } : null;
-    if (mouseAt && dock?.face===gardenPanel && dock.way>0 && !screenFingers.size) {
+    if (mouseAt && gamePanel(dock?.face) && dock.way>0 && !screenFingers.size) {
       const eye=view.aimOrigin(), ray=view.aimRay(mouseAt.x,mouseAt.y);
-      const hit=eye && ray && panelHit(gardenPanel,eye,ray,Infinity);
+      const hit=eye && ray && panelHit(dock.face,eye,ray,Infinity);
       if (hit) dock.cursor={x:hit.x,y:hit.y};
     }
     return;
@@ -7785,7 +7799,7 @@ function step(now, xr) {
     ...analog, buttons:padButtons, bump:0, id:controller.id,
     colour:padColour({ id:controller.id, index:Number(controller.index) }),
   } : null;
-  const gardenActive = !titlePad && dock?.face === gardenPanel;
+  const gardenActive = !titlePad && gamePanel(dock?.face);
   let cartridgePad = null;
   if (titlePad) {
     // X on release, so the four-button fullscreen chord keeps its meaning.
@@ -7810,7 +7824,7 @@ function step(now, xr) {
     // The cartridge owns both sticks and every game button. Consume View here,
     // including its delayed release, before Rax can see a tap or double tap.
     controller.viewDownAt = controller.viewTapAt = null;
-    if (gardenActive && dock.way > 0 && keyPanel() === gardenPanel && analog) {
+    if (gardenActive && dock.way > 0 && keyPanel() === dock.face && analog) {
       if (pressed & (1 << BUTTON.VIEW)) comeOut();
       else cartridgePad = oskiePad(analog, controller.previous);
     }
@@ -9546,8 +9560,8 @@ function step(now, xr) {
   const orbit = orbitStep();
   const miniature = orbit >= 0.94;
   const hideBank = miniature || !atPool();
-  if (hideBank && !gardenPanel.hidden) gardenPanel.leave();
-  poolPanel.hidden = gardenPanel.hidden = hideBank;
+  if (hideBank && !gardenPanel.hidden) { gardenPanel.leave(); arcade.pause(); }
+  for (const p of bankPanels) p.hidden=hideBank;
   const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot ? ghostOf : -1;
   mirroredScreen = watchOnly && connected && followedSeat >= 0 && !feedCamera && !globalThis.liveStandby &&
     !replay && !xr && !held && !down && !miniature ? screenFor(followedSeat) : null;
@@ -9570,13 +9584,15 @@ function step(now, xr) {
       }
     }
     if (visitGarden && sheetShown && connected && snapshot && !joining() && !watchOnly && !held && !typing()) {
-      selectTarget('panel:oskie-panel');
-      if (dock?.face === gardenPanel) visitGarden = false;
+      selectTarget('panel:'+visitGarden);
+      if (dock?.face?.id === visitGarden) visitGarden = false;
     }
     const at = displayed || freecam;
     const near = mirroredScreen?.face === gardenPanel || Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
-    garden.tick(now,near,!watchOnly && keyPanel() === gardenPanel && padFocused,gardenPanel.pen,cartridgePad,watchOnly);
-  } else if (!hideBank) garden.pause();
+    const focused=!watchOnly && padFocused && keyPanel();
+    garden.tick(now,near,focused===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
+    arcade.tick(now,focused,cartridgePad,mirroredScreen?.face);
+  } else if (!hideBank) { garden.pause(); arcade.pause(); }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)

@@ -6,6 +6,7 @@ import { DEVICE_FRESH_MS } from './net.mjs';
 import { EYE_RADIUS } from './spectator-models.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { OSKIE_PANEL, POOL_PANEL } from './bowl-walk.mjs';
+import { cabinetAt } from './rail-bank.mjs';
 import { dockPose, peek } from './dock.mjs';
 
 // 🛫 The idle flyover
@@ -243,7 +244,7 @@ export function* guestLenses(guests, playerAt, seconds, half, offline) {
   for (const [key, {mode,subject,zoom}] of views) {
     const body = playerAt(subject);
     const focus = mode !== 'overview' && body?.alive && screens.get(subject);
-    const face = focus?.id === 'panel:oskie-panel' ? OSKIE_PANEL : focus?.id === 'panel:pool-panel' ? POOL_PANEL : null;
+    const face = focus?.id === 'panel:oskie-panel' ? OSKIE_PANEL : focus?.id === 'panel:pool-panel' ? POOL_PANEL : focus && cabinetAt(focus.id)?.face;
     const pose = face && dockPose(face,{sx:1,sy:1});
     const {x,y,z,yaw,pitch} = pose ? peek(pose,face,pose.back,focus.peekX,focus.peekY)
       : guestShot(mode,body?.alive ? body : null,seconds,half,subject);

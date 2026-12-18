@@ -8,12 +8,13 @@
 // at a time, and walks.mjs keeps who came for `keepDays` only.
 //
 // One file, <state>/scores.json, written whole and swapped in:
-//   { v: 1, backfilled, people: { <key>: { name, k, d, at } } }
+//   { v: 1, backfilled, people: { <key>: { name, k, d, at, pad?, rails? } } }
 // A key is a handle in lower case, or `~` and a guest's drone name (no handle
 // holds a `~`). `name` is as shown: `@handle` or the drone's name. `at` is
 // when they were last here. Someone who has only walked about has k 0 and d 0.
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { rides, rideFor } from './pieces/rail-rules.mjs';
 
 const HANDLE = /^[a-z0-9._-]{1,64}$/i, GUEST = /^[a-z0-9-]{1,48}$/i;
 // Who a room's member is here: `{ handle }`, or a guest by its drone's `name`.
@@ -24,7 +25,7 @@ export class ScoreStore {
   constructor(directory, { now = Date.now, saveMs = 10000 } = {}) {
     this.directory = directory;
     this.now = now;
-    this.people = {};
+    this.people = Object.create(null);
     this.backfilled = 0;
     this.revision = 0;
     this.saved = 0;
@@ -39,8 +40,14 @@ export class ScoreStore {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     try {
       const data = JSON.parse(await readFile(join(this.directory, 'scores.json'), 'utf8'));
-      for (const [key, p] of Object.entries(data?.people || {}))
-        if (typeof p?.name === 'string') this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), at: Number(p.at) || 0, ...(Number.isInteger(p.pad) ? { pad: p.pad & 0xffffff } : {}) };
+      for (const [key, p] of Object.entries(data?.people || {})) {
+        if (typeof p?.name !== 'string') continue;
+        const saved=this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), at: Number(p.at) || 0, ...(Number.isInteger(p.pad) ? { pad: p.pad & 0xffffff } : {}) };
+        if (p.rails && HANDLE.test(key)) for (const {slug} of rides) {
+          const n=p.rails[slug];
+          if (Number.isInteger(n) && n>0 && n<100000) (saved.rails ??= {})[slug]=n;
+        }
+      }
       this.backfilled = Number(data?.backfilled) || 0;
     } catch (e) {
       if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; // (a torn file starts again from the history)
@@ -78,6 +85,24 @@ export class ScoreStore {
   deathsKnown(handle, total) {
     const p = this.person({ handle });
     if (p && total > p.d) { p.d = total; this.revision++; }
+  }
+  // A single best per case-insensitive handle per cartridge. Keep it apart
+  // from the wrist's kills and deaths, but use the same atomic save.
+  recordRide(handle,slug,points) {
+    if (!handle || !HANDLE.test(handle) || !rideFor(slug) ||
+        !Number.isInteger(points) || points<=0 || points>=100000) return false;
+    const rails=this.person({handle}).rails ??= {};
+    if (points <= (rails[slug] || 0)) return false;
+    rails[slug]=points;
+    this.revision++;
+    void this.save();
+    return true;
+  }
+  rideLeaders(slug) {
+    if (!rideFor(slug)) return [];
+    return Object.values(this.people).filter(p=>p.rails?.[slug])
+      .map(p=>[p.name,p.rails[slug]])
+      .sort(([a,x],[b,y])=>y-x || a.localeCompare(b)).slice(0,3);
   }
   // Once a tick for a room: what each seat has gained since it was last read is its member's.
   // A seat is a new object each time someone sits (match.mjs join), so a count is never taken twice.

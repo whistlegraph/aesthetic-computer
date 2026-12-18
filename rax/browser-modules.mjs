@@ -97,6 +97,7 @@ export const browserModules = [
   'dock', // 🖥️ going in to a screen: its sums
   'pieces/keypad',
   'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker', 'pieces/oskie-scene', 'pieces/cop',
+  'rail-bank', 'rail-arcade', 'pieces/rail-rules', 'pieces/rail-ink', 'pieces/rail-cast', 'pieces/rail-worlds', 'pieces/rail-game',
   'pieces/tower-dial',
   'ac-piece', // 🧩 real AC disks on world panels
   'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels

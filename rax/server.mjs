@@ -8,6 +8,9 @@ import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
 import { POOL_PANEL, OSKIE_PANEL } from './bowl-walk.mjs';
 import { oskieRelay } from './oskie-stream.mjs';
+import { rides } from './pieces/rail-rules.mjs';
+import { cabinetAt, cabinetFor } from './rail-bank.mjs';
+import { railRoom } from './rail-room.mjs';
 import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
@@ -141,7 +144,10 @@ const fixedAssets = new Map([
     [`/oskie/${name}.mjs`, [`../system/public/oskie/${name}.mjs`, 'text/javascript']]),
   ['/oskie/examples/bell-garden.oskie', ['../system/public/oskie/examples/bell-garden.oskie', 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/island-crisis.oskie', ['../system/public/oskie/examples/island-crisis-engine-455.oskie', 'application/vnd.aesthetic.oskie+json']],
-  ['/oskie/examples/cop.oskie', ['pieces/cop.mjs', 'application/vnd.aesthetic.oskie+json']],
+  ...[{slug:'cop',title:'COP'}, ...rides].map(ride => [
+    '/oskie/examples/'+ride.slug+'.oskie',
+    [ride.slug==='cop' ? 'pieces/cop.mjs' : 'pieces/rail-game.mjs', 'application/vnd.aesthetic.oskie+json', ride],
+  ]),
   ...['oskiewar-engine.js','scene3d.mjs','scene3d-webgl.mjs','oskiewar-sfx.mjs'].map(name =>
     [`/oskie/engine/${name}`, [`../xbox/live/${name}`, 'text/javascript']]),
   ['/oskie/engine/ComicRelief-Regular.woff2', ['../system/public/papers.aesthetic.computer/foundry/fonts/ComicRelief-Regular.woff2', 'font/woff2']],
@@ -1710,11 +1716,21 @@ export function createRaxServer({
       let body = await readFile(resolve(here, asset[0]));
       // Package the same source the game tests exercise. The panel runs it
       // only in the opaque player, exactly like a dropped cartridge.
-      if (path === '/oskie/examples/cop.oskie') body=JSON.stringify({
-        format:'ac.oskiewar.game',version:1,
-        manifest:{slug:'cop',title:'COP',author:'Aesthetic.Computer',mode:'own',runtime:'ac-game-1',entry:'game.mjs'},
-        files:{'game.mjs':{type:'text/javascript',text:String(body)}},
-      });
+      if (asset[2]) {
+        const {slug,title,rule}=asset[2];
+        const source=text=>({type:'text/javascript',text:String(text)});
+        const files={'game.mjs':source(body)};
+        if (slug!=='cop') {
+          const modules=['rail-rules','rail-ink','rail-worlds','rail-cast'];
+          const bodies=await Promise.all(modules.map(name=>readFile(resolve(here,'pieces',name+'.mjs'))));
+          modules.forEach((name,i)=>{ files[name+'.mjs']=source(bodies[i]); });
+        }
+        body=JSON.stringify({
+          format:'ac.oskiewar.game',version:1,
+          manifest:{slug,title,description:rule,author:'Aesthetic.Computer',mode:'own',runtime:'ac-game-1',entry:'game.mjs'},
+          files,
+        });
+      }
       // 🏷️ The page names each of its modules by the file's content hash, in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
       if (asset[0] === 'index.html') {
         const page = await servedPage();
@@ -2013,6 +2029,7 @@ export function createRaxServer({
     if (data.type === 'role' && data.seat < 0) {
       notepat.release(ws);
       garden.stop(ws);
+      arcade.release(ws);
     }
     if (diagnostics.enabled && ws.diagnosticJobs &&
       ['objects', 'build-accepted', 'build-result'].includes(data.type)) {
@@ -2509,6 +2526,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
 
     const letGo = () => {
       garden.leave(ws);
+      arcade.leave(ws);
       notepat.leave(ws);
       for (const [finger, {id, actor}] of pressing) {
         const word = JSON.stringify({ type: 'panel', id, seat: member.seat, actor, finger, name: 'lift', x: -1, y: -1 });
@@ -3062,16 +3080,17 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // fits it to their own viewport. Never relay a camera pose or input.
       if (data?.type === 'screen-focus') {
         if (data.in !== key || !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
-        if (data.id === null) { delete member.screenFocus; return; }
+        if (data.id === null) { delete member.screenFocus; arcade.release(ws); return; }
         const body = room.match.seats[member.seat]?.player;
         if (!body?.alive || now - (member.focusAt ?? -Infinity) < 65 ||
             ![data.zoom,data.peekX,data.peekY].every(Number.isFinite)) return;
         const id = data.id;
         if (typeof id !== 'string' || id.length > 100 || !(
-          (key === STAGE && (BARE_STAGE ? id === 'panel:oskie-panel' || id === 'panel:pool-panel' : id === 'panel:tower-dial')) ||
+          (key === STAGE && (BARE_STAGE ? id === 'panel:oskie-panel' || id === 'panel:pool-panel' || cabinetAt(id) : id === 'panel:tower-dial')) ||
           (key === 'lobby' && kioskPlan(key).some(k => 'panel:'+k.id === id)) ||
           (id.startsWith('screen:') && store.screens(key).some(s => 'screen:'+s.id === id))
         )) return;
+        if (member.screenFocus?.id!==id) arcade.release(ws);
         member.focusAt = now;
         member.focusLife = body.life;
         member.screenFocus = { id, zoom:clamp(data.zoom,1,2*MAX_FOCUS_ZOOM),
@@ -3328,6 +3347,28 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           // 🧍 (The seat it rides in: its own, or its handle's body on another screen. Nobody rides in a stranger.)
           ...(Number.isInteger(data.ride) && data.ride >= 0 && data.ride < MAX_PLAYERS && (data.ride === member.seat || (member.handle && room.members[data.ride]?.handle?.toLowerCase() === member.handle.toLowerCase())) ? { ride: data.ride } : {}) });
         for (const other of room.clients.keys()) if (other !== ws) sendText(other, word);
+        return;
+      }
+      if (data?.type === 'rail-watch') {
+        if (key===STAGE && data.in===key && BARE_STAGE && !waiting && typeof data.on==='boolean' &&
+            (!data.on || now-(member.railWatchAt ?? -Infinity)>=100)) {
+          if (data.on) member.railWatchAt=now;
+          arcade.watch(ws,data.on,now);
+        }
+        return;
+      }
+      if (data?.type === 'rail-stop') return arcade.release(ws);
+      if (data?.type === 'rail-start' || data?.type === 'rail-pulse') {
+        if (key!==STAGE || data.in!==key || !BARE_STAGE || waiting || watching ||
+            !member.ready || !(member.signedIn || guests)) return;
+        const cabinet=cabinetFor(data.slug);
+        if (!cabinet) return;
+        const seated=member.seat>=0 && room.clients.get(ws)===member.seat;
+        if (seated ? member.screenFocus?.id!=='panel:'+cabinet.face.id
+          : member.following || !droneAtPanel(cabinet.face)) return;
+        const handle=member.signedIn && member.accountId ? member.handle : null;
+        if (data.type==='rail-start') arcade.begin(ws,data.slug,handle,now);
+        else arcade.pulse(ws,data,handle,now);
         return;
       }
       if (data?.type === 'oskie-watch') {
@@ -3819,6 +3860,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   const kiosks = createKiosks({ directory: stateDir }); // 🧩 what has been done to the pieces on the panels
   const notepat = createCommunalNotepat({ kiosks, send, sendText });
   const garden = oskieRelay(sendText);
+  const arcade = railRoom(scores,sendText);
   const ballFile = stateDir && resolve(stateDir, 'ball.json');
   let ballSaved = Promise.resolve(), ballRolling = false, ballKeptAt = 0, ballLinkTick = 0;
   const keepBall = () => {
@@ -4039,6 +4081,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   let deviceTick = 0;
   const tellDevices = () => {
     if (++deviceTick % 4) return;
+    arcade.expire(performance.now());
     const fresh = Date.now() - DEVICE_FRESH_MS;
     const focusFresh = performance.now() - 1500;
     for (const room of rooms.values()) {

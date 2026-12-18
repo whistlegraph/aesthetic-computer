@@ -38,6 +38,7 @@ import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soc
 import { flagstones, holed } from './flagstones.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
+import { cabinets, cabinetAt, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
@@ -1193,6 +1194,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     ['pool-panel', {face:'dial', hz:20}],
     // Check every draw. The panel's frame number suppresses unchanged uploads.
     ['oskie-panel', {face:'oskie', hz:Infinity}],
+    ...cabinets.map(({face})=>[face.id,{face:face.id, cabinet:face, hz:Infinity}]),
   ]);
   for (const stone of stoneScreens.values()) {
     const name = 'pool-' + stone.face;
@@ -1237,7 +1239,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (tiles) {
           tileMesh = tiles.mesh();
           for (const stone of stoneScreens.values())
-            stone.mesh = screen(model(({ tri }) => faces[stone.face](tri, stone.key)));
+            stone.mesh = screen(model(({tri})=>stone.cabinet
+              ? railGlass(tri,stone.cabinet,stone.key) : faces[stone.face](tri,stone.key)));
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
@@ -1248,6 +1251,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           obbySocket({quad,tri});
           flowerSocket({quad,tri});
           saberSocket({quad,tri});
+          railCases({quad});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -8451,13 +8455,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
       // Locked on, the top-right controls become the lock's own, row for
       // row in the hand in use (2026-11-08).
-      const stoneHint = name => name==='COP'
+      const stoneHint = name => focusObject.rider ? 'watching '+focusObject.rider
+        : name==='COP' || cabinetAt(focusObject.id)
         ? input==='touch' ? 'tap or drag to fire' : pad ? '[LS] aim / [RT] fire / [BACK] leave' : 'click or arrows + space'
         : name==='Island Crisis'
         ? pad ? '[LS] move / [RS] aim / [RT] fire' : '{w}{a}{s}{d} move / click to fire'
         : input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O';
       const screenHint = docked && focusObject
-        ? focusObject.id === 'panel:oskie-panel'
+        ? focusObject.id === 'panel:oskie-panel' || cabinetAt(focusObject.id)
           ? [named(focusObject), stoneHint(named(focusObject))].join('\n')
           : [named(focusObject),
             ...(touchTargeting ? [focusObject.panel ? 'tap: pat' : ''] : [
@@ -12786,9 +12791,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(kept.face, p.x, p.y, p.z, yaw, pitch);
         if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       }
-      if (p.texturedFace || !p.cursor || pointerSource === 'touch') continue;
+      if (p.texturedFace || !p.cursor || pointerSource === 'touch' ||
+          (stone?.cabinet && camera?.face?.id===p.id)) continue;
       if (p.id === 'pool-panel' && poolSurface === 'visualizer') continue;
-      if (p.id === 'oskie-panel' && (!p.contains(p.cursor.x,p.cursor.y) ||
+      if ((p.id === 'oskie-panel' || stone?.cabinet) && (!p.contains(p.cursor.x,p.cursor.y) ||
         (!p.cursor.down && p.cursor.x === p.cols/2 && p.cursor.y === p.rows/2))) continue;
       // The mouse: AC's one software cursor (lib/cursor-shape.mjs, the same mark a pad's stick moves on the prompt's paper), laid on the panel's own pixels a hair proud of the face: a soft dab of light, and over it a dot and four arms on their shadow; closed up and yellow while pressed.
       const cell = p.w / p.cols, row = p.h / p.rows, mx = Math.floor(p.cursor.x), my = Math.floor(p.cursor.y);

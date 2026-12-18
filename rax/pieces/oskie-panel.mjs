@@ -32,7 +32,7 @@ function insetPicture(view, width, height) {
   };
 }
 
-export function oskiePiece({url, title, face, safe, viewport, sound, send, writable, status, renderer}) {
+export function oskiePiece({url, title, face, safe, viewport, sound, send, writable, status, renderer, controls}) {
   const keys = new Set(), pendingKeys = new Set(), pendingButtons = new Set();
   const clock = pictureClock(), queued = [];
   let cartridge, remote, sharing=false, lastPicture, lastSent, watching, watchedAt, grid, fps=PREVIEW_FPS;
@@ -199,8 +199,12 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     for (const code of keys) pendingKeys.add(code);
     // Nearest-tick scheduling keeps alternating 16.6/16.7 ms frames even.
     // Paint can interpolate the last two states on faster displays.
-    s.port.postMessage({type:'step', elapsed, steps, focused, alpha:s.remainder+.5, keys:[...pendingKeys],
-      pointer:s.press || pointer, pad:pad ? {...pad,down:[...pendingButtons]} : null});
+    const request={type:'step', elapsed, steps, focused, alpha:s.remainder+.5, keys:[...pendingKeys],
+      pointer:s.press || pointer, pad:pad ? {...pad,down:[...pendingButtons]} : null};
+    s.port.postMessage(request);
+    // Only the fixed pool rides replay their host-side input. Never give a
+    // dropped file a score channel or read game-supplied data as a result.
+    if (controls && !cartridge) s.request=request;
     if (steps) { pendingButtons.clear(); pendingKeys.clear(); s.press=null; }
   }
   async function open(s) {
@@ -245,6 +249,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
       if (data?.type === 'error') return fail(s,data.error,true);
       if (data?.type === 'ready') {
         s.ready = true;
+        if (!cartridge) controls?.reset();
         clearTimeout(s.timer);
       }
       if (data?.type !== 'pixels' || !s.pending) return;
@@ -252,6 +257,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
       if (!(data.pixels instanceof Uint8ClampedArray) || data.pixels.length !== v.width*v.height*4)
         return fail(s,'Unexpected frame size');
       picture = inset ? inset(data.pixels) : data.pixels;
+      if (s.request) controls.step(s.request);
       s.bundle = s.sources = null;
       failures = retryAt = 0;
       dirty = true;
@@ -381,6 +387,10 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
       if (passive) pointer.down=false;
       if (down) s.press=pendingPress || pointer;
       pendingPress=null;
+      if (!cartridge && picture && controls?.resting() && !s.press && !pendingButtons.size && !pendingKeys.size && !keys.size) {
+        s.last=null;
+        return;
+      }
       const request={now,pointer,pad:focused && pad,focused};
       if (s.pending) s.next=request;
       else step(s,request);
