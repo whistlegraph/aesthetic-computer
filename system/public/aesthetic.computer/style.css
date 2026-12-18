@@ -63,6 +63,11 @@ body.vscode {
   background-color: rgb(32, 32, 32) !important;
 }
 
+/* Override the Mac shell's crosshair on the surface and its overlays. */
+:root[data-ac-wag], :root[data-ac-wag] body, :root[data-ac-wag] body * {
+  cursor: var(--ac-wag) !important;
+}
+
 body.native-cursor {
   cursor: auto;
   /* touch-action: none; */
@@ -99,6 +104,9 @@ form {
 #aesthetic-computer {
   position: relative;
   overflow: hidden;
+  /* An old landscape frame must not widen the mobile layout viewport
+     before BIOS measures portrait on the next resize. */
+  max-width: 100vw;
   border-radius: 2.5px;
 }
 

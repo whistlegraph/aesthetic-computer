@@ -1,7 +1,7 @@
 import { createNetworkClock, monotonicEpoch } from "./network-clock.mjs";
 import { merryHudLine } from "./merry-order.mjs";
 import { createFrameChart } from "./frame-chart.mjs";
-import { renderFrameMeter } from "./frame-meter.mjs";
+import { layoutPieceMeter, renderFrameMeter } from "./frame-meter.mjs";
 import { recordingHistory } from "./painting-playback.mjs";
 import { pieceFromFactory } from "./piece-factory.mjs";
 import { HUD_DEFAULT_OFFSET, HUD_TEXT_INSET_Y } from "./prompt-layout.mjs";
@@ -2830,10 +2830,10 @@ function layoutFrameMeter(now, cached) {
   fpsHud.width = screen.width;
   fpsHud.height = screen.height;
   workTimeRoll();
-  const rows = [...fpsHudMeters(), ...(HEAT_MODE ? heatRows() : [])];
-  const compact = screen.width < 280 || screen.height < 132;
-  const fit = frameChart.layout(rows, { screenW: screen.width,
-    screenH: compact ? Math.min(screen.height, 21) : screen.height, top: compact ? 3 : 21 });
+  const viewport = module?.frameMeterViewport?.(screen);
+  const widthPx = viewport?.w || screen.width, heightPx = viewport?.h || screen.height;
+  const rows = [...fpsHudMeters(heightPx < 250), ...(HEAT_MODE ? heatRows() : [])];
+  const fit = layoutPieceMeter(frameChart, rows, { width: widthPx, height: heightPx });
   fit.idle = idle;
   const { left, top, width, height } = fit;
   fpsHud.bounds = { x: left, y: top, w: width, h: height };
@@ -2845,7 +2845,7 @@ function layoutFrameMeter(now, cached) {
   return fit;
 }
 
-function fpsHudMeters() {
+function fpsHudMeters(short) {
   const rows = [], w = workTime.last, native = fpsHud.native;
   const mb = (n) => n >= 1024 ? `${(n / 1024).toFixed(1)}G` : `${Math.round(n)}M`;
   const now = performance.now();
@@ -2862,9 +2862,10 @@ function fpsHudMeters() {
     } else rows.push("– game fps", "– ms CPU");
     if (guest.fx) rows.push((guest.audioMs == null ? "–" : guest.audioMs.toFixed(1)) + " ms aud", guest.fx);
   } else if (timing?.frame && now - fpsHud.gpuAt < 1800) {
-    rows.push("WebGPU", timing.frame.width + "x" + timing.frame.height,
-      timing.ms.toFixed(2) + " ms " + timing.kind,
-      Math.round(timing.frame.vertexBytes / 1024) + " KiB verts");
+    rows.push("WebGPU");
+    if (!short) rows.push(timing.frame.width + "x" + timing.frame.height);
+    rows.push(timing.ms.toFixed(2) + " ms " + timing.kind);
+    if (!short) rows.push(Math.round(timing.frame.vertexBytes / 1024) + " KiB verts");
   }
   if (fpsHud.split) rows.push("P" + fpsHud.split.pane + " " + (fpsHud.split.authority || "syncing"));
   if (fpsHud.split && Number.isFinite(fpsHud.deckPitch)) {
@@ -10016,7 +10017,7 @@ async function load(
 
         preloadPromises[path] = { resolve, reject };
         // Register the receiver before asking BIOS to load. BIOS deliberately
-        // acknowledges an HTMLAudioElement immediately, so sending first can
+        // acknowledges a sample label immediately, so sending first can
         // race the reply and leave this promise pending forever.
         send({ type: "sfx:load", content: path });
 
@@ -12803,7 +12804,12 @@ async function makeFrame({ data: { type, content } }) {
 
   if (type === "sfx:killed") {
     if (content.id === fpsHud.deckVoice) fpsHud.deckPhaseError = fpsHud.deckTimeSpring = fpsHud.deckRate = fpsHud.deckPitch = fpsHud.deckVoice = undefined;
-    sfxKillReceivers[content.id]?.();
+    const onKilled = sfxKillReceivers[content.id];
+    const onProgress = sfxProgressReceivers[content.id];
+    delete sfxKillReceivers[content.id];
+    delete sfxProgressReceivers[content.id];
+    onProgress?.({ progress: 0 });
+    onKilled?.();
     return;
   }
 
@@ -12820,7 +12826,9 @@ async function makeFrame({ data: { type, content } }) {
       fpsHud.deckPhaseError = content.deck.errorMs;
       fpsHud.deckTimeSpring = content.deck.timeSpring;
     }
-    sfxProgressReceivers[content.id]?.(content); // Resolve the progress report.
+    const report = sfxProgressReceivers[content.id];
+    delete sfxProgressReceivers[content.id];
+    report?.(content);
     return;
   }
 
@@ -13234,7 +13242,7 @@ async function makeFrame({ data: { type, content } }) {
     // decoded and its length is known. The second one is where duration lands.
     if (content.duration) sfxDurations[content.sfx] = content.duration;
     preloadPromises[content.sfx]?.resolve(content.sfx);
-    delete preloadPromises[content];
+    delete preloadPromises[content.sfx];
     return;
   }
 
@@ -13273,6 +13281,7 @@ async function makeFrame({ data: { type, content } }) {
       width: content.innerWidth,
       height: content.innerHeight,
       subdivisions: content.subdivisions,
+      coarsePointer: content.coarsePointer,
       safeTop: content.safeTop || 0,
       safeBottom: content.safeBottom || 0,
       raxCornerSize: content.raxCornerSize,

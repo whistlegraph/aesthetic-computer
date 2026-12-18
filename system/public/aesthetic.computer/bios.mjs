@@ -1728,6 +1728,43 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     send({ type: "gpu-frame-unavailable" });
     renderer?.destroy();
   }
+  // macOS owns the global crosshair until the page takes over. A CSS
+  // cursor follows the system pointer without waiting on a worker paint.
+  const wagTips = { wag: 11, "wag-left": 6, "wag-right": 16, "wag-hold": 11 };
+  let wagImages;
+  function nativeWag(on) {
+    try {
+      window.webkit?.messageHandlers?.iOSApp?.postMessage(JSON.stringify({ type: "cursor:hidden", body: on }));
+    } catch {}
+  }
+  function wagCursor(code) {
+    const root = document.documentElement;
+    if (!Object.hasOwn(wagTips, code)) {
+      if (!root.hasAttribute("data-ac-wag")) return;
+      delete root.dataset.acWag;
+      root.style.removeProperty("--ac-wag");
+      nativeWag(false);
+      return;
+    }
+    if (!root.hasAttribute("data-ac-wag")) {
+      nativeWag(true);
+      wagImages ||= Object.keys(wagTips).map(pose => {
+        const image = new Image();
+        image.src = "/aesthetic.computer/cursors/" + pose + ".svg";
+        return image;
+      });
+    }
+    const css = `url("/aesthetic.computer/cursors/${code}.svg") ${wagTips[code]} 3, pointer`;
+    root.style.setProperty("--ac-wag", css);
+    root.dataset.acWag = code;
+    return css;
+  }
+  window.addEventListener("pagehide", () => {
+    if (document.documentElement.dataset.acWag) nativeWag(false);
+  });
+  window.addEventListener("pageshow", e => {
+    if (e.persisted && document.documentElement.dataset.acWag) nativeWag(true);
+  });
   let frameMeterCanvas;
   function presentFrameMeter({ reelMeter: meter, width, height }) {
     if (!fpsHud.on) {
@@ -3301,6 +3338,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
         subdivisions, safeTop, safeBottom: fullPaper ? safeBottom : 0, raxCornerSize,
+        coarsePointer: window.matchMedia("(pointer: coarse)").matches,
         pixelRatio: window.devicePixelRatio, // For the worker's `hd()` layer.
         width,  // Include the new screen dimensions so the worker can update immediately
         height,
@@ -3882,7 +3920,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   // const sfX // ...
 
-  const sfxCancel = [];
+  const startingSfx = new Set(); // Plays awaiting decode, before a worklet voice exists.
   speakAPI.sfx = sfx;
   speakAPI.releaseSample = label => {
     speakerProcessorNode?.port.postMessage({ type: "cache:clear", label });
@@ -4849,6 +4887,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
 
           if (msg.type === "killed") {
+            delete sfxPlaying[msg.content.id];
             delete sfxProgress[msg.content.id];
             // Call the completion callback if it exists
             const completionCallback = sfxCompletionCallbacks[msg.content.id];
@@ -5638,12 +5677,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     
     if (audioContext) {
       
-      if (sfxCancel.includes(id)) {
-        // console.log("🎵 BIOS playSfx cancelled for:", id);
-        sfxCancel.length = 0;
-        return;
-      }
-
       // Handle stream option - audio should be silent for streaming
       if (options?.stream) {
         // console.log("🎵 BIOS stream option detected, audio will be silent:", soundData);
@@ -5658,7 +5691,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
       // Instantly decode the audio before playback if it hasn't been already.
       // console.log("🎵 BIOS attempting to decode sfx:", soundData?.substring?.(0, 50), "current type:", typeof sfx[soundData]);
-      await decodeSfx(soundData);
+      const request = { id };
+      startingSfx.add(request);
+      try {
+        await decodeSfx(soundData);
+        if (!startingSfx.has(request)) return;
+      } finally {
+        startingSfx.delete(request);
+      }
       if (Date.now() > options?.deadline) {
         completed?.();
         return;
@@ -15341,7 +15381,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       };
       if (code === "native") document.body.classList.add("native-cursor");
       else document.body.classList.remove("native-cursor");
-      const cursorCss = code in CURSOR_CSS ? CURSOR_CSS[code] : code;
+      const cursorCss = wagCursor(code) || (code in CURSOR_CSS ? CURSOR_CSS[code] : code);
       window.acPieceCursorCss = cursorCss;
       document.body.style.cursor = cursorCss;
       return;
@@ -21056,25 +21096,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (debug && logs.audio)
         console.log("🔈 BIOS loading sound from URL:", url);
 
-      // Enhanced instant playback audio loading strategy
+      // playSfx uses the decoded buffer, including for queued plays. Creating
+      // a separate Audio element here requested each cue a second time.
       const audioId = content;
-
-      // Strategy 1: Immediate HTML5 Audio for instant playback
-      const htmlAudioElement = new Audio();
-      htmlAudioElement.crossOrigin = "anonymous";
-      htmlAudioElement.preload = "auto";
-      htmlAudioElement.src = url;
-
-      // Store the HTML5 audio for instant playback
-      sfx[audioId + "_html5"] = htmlAudioElement;
-
-      if (debug && logs.audio)
-        console.log(
-          "🔈 BIOS stored HTML5 audio element for:",
-          audioId + "_html5",
-        );
-
-      // Strategy 2: Background fetch and decode for high-quality playback
       fetch(url)
         .then((response) => {
           return response.arrayBuffer();
@@ -21103,11 +21127,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                   "🔈 BIOS decoded and stored audio buffer:",
                   audioId,
                 );
-
-              // Clean up HTML5 audio once high-quality buffer is ready
-              if (sfx[audioId + "_html5"]) {
-                delete sfx[audioId + "_html5"];
-              }
 
               if (debug && logs.audio)
                 console.log(
@@ -21139,7 +21158,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           } catch (error) {
             if (debug && logs.audio)
               console.error("Background audio decoding failed:", error);
-            // Keep the HTML5 audio as fallback
             send({
               type: "loaded-sfx-success",
               content: { url, sfx: audioId },
@@ -21147,14 +21165,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
         })
         .catch((error) => {
-          // Keep the HTML5 audio as fallback
           send({
             type: "loaded-sfx-success",
             content: { url, sfx: audioId },
           });
         });
 
-      // Immediately signal success with instant playback capability
+      // Acknowledge the label now so a caller may queue a play during the fetch.
       send({
         type: "loaded-sfx-success",
         content: { url, sfx: audioId, instantPlayback: true },
@@ -21299,7 +21316,23 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // Stop a playing sound or sample if it exists,
     // with an optional 'after' parameter for a fade out.
     if (type === "sfx:kill") {
-      sfxPlaying[content.id]?.kill(content.fade);
+      // A pause or tool change can happen before audio unlock, during a
+      // network fetch or inside decodeAudioData. Cancel just this play,
+      // even if another voice is waiting for the same sample.
+      const { id, fade } = content;
+      let cancelled = false;
+      for (const request of startingSfx) {
+        if (request.id !== id) continue;
+        startingSfx.delete(request);
+        cancelled = true;
+      }
+      for (let i = pendingSfxQueue.length - 1; i >= 0; i--) {
+        if (pendingSfxQueue[i].id !== id) continue;
+        pendingSfxQueue.splice(i, 1);
+        cancelled = true;
+      }
+      sfxPlaying[id]?.kill(fade);
+      if (cancelled) send({ type: "sfx:killed", content: { id } });
       return;
     }
 
@@ -21858,6 +21891,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "disk-unload") {
+      wagCursor(null);
       return;
     }
 

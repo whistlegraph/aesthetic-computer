@@ -2,6 +2,21 @@
 // Draw its small transferable bitmap even while the first piece is loading.
 import { glyphs, ascent } from "./chunky-font.mjs";
 
+// Fit diagnostics in the upper half of the piece's drawing area. Keep the
+// sample and tick full size even when the extra process rows don't fit.
+export function layoutPieceMeter(chart, rows, { width, height }) {
+  const badge = width < 280 || height < 132;
+  const short = height < 250;
+  const fit = chart.layout(rows, {
+    screenW: Math.min(width, badge ? 52 : short ? 66 : Infinity),
+    screenH: badge ? Math.min(height, 21) : Math.floor(height / 2),
+    top: badge ? 3 : short ? 8 : 21,
+    margin: short || badge ? 3 : 6,
+  });
+  fit.left = Math.max(0, width - fit.width - (short || badge ? 3 : 6));
+  return fit;
+}
+
 export function renderFrameMeter(chart, layout) {
   const { width, height, left, top, rows } = layout;
   const pixels = new Uint8ClampedArray(width * height * 4);

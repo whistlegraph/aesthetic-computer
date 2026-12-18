@@ -1,7 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFrameChart } from "../public/aesthetic.computer/lib/frame-chart.mjs";
-import { renderFrameMeter } from "../public/aesthetic.computer/lib/frame-meter.mjs";
+import { layoutPieceMeter, renderFrameMeter } from "../public/aesthetic.computer/lib/frame-meter.mjs";
+
+test("a Mac process sample cannot extend the overlay onto the controls", () => {
+  const chart = createFrameChart();
+  const rows = ["WebGPU", "1 ms GPU", "wk", "pnt", "cpu", "gpu", "mem"];
+  const small = { width: 350, height: 177 };
+  const fit = layoutPieceMeter(chart, rows, small);
+  assert.ok(fit.top + fit.height < small.height / 2);
+  assert.deepEqual(fit.rows, rows.slice(0, 4));
+  assert.equal(fit.height, layoutPieceMeter(chart, rows.slice(0, 4), small).height);
+  assert.equal(fit.left + fit.width + 3, small.width);
+  const phone = layoutPieceMeter(chart, rows, { width: 197, height: 361 });
+  assert.equal(phone.height, 12);
+  assert.ok(phone.width < 50);
+  assert.deepEqual(layoutPieceMeter(chart, rows, { width: 800, height: 480 }).rows, rows);
+});
 
 test("FPS numbers appear before any piece or font has loaded", () => {
   const chart = createFrameChart();
