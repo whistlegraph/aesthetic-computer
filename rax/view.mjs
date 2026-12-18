@@ -4316,7 +4316,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   });
   let episodePlate = null;
-  function render({
+  // The Linux Electron host uses this name for its Maglev filter.
+  function drawRaxWorld({
     blueprint = false, simulationRate = 1, frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
     filmSample = null,
     xr = null, headset = false, headsetControls = null,
@@ -13362,7 +13363,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     render(params) {
       const began = performance.now();
       projector.worldOnly = !!params.episodeCamera;
-      try { return render(params); } finally {
+      try { return drawRaxWorld(params); } finally {
         projector.worldOnly = false;
         filmActors = null;
         const took = performance.now() - began;

@@ -36,11 +36,16 @@ const executablePath = createRequire(
   new URL('../../ac-electron/package.json', import.meta.url),
 )('electron');
 const layoutOnly = process.argv.includes('--layout-only');
+const linuxGPU = process.platform === 'linux' && process.env.RAX_XVFB === '1';
 console.log('Starting the rig test…');
 const app = await electron.launch({
   executablePath,
   timeout: 20000,
   args: [
+    ...(linuxGPU ? [
+      '--ozone-platform=x11', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist',
+      '--enable-gpu', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan',
+    ] : []),
     fileURLToPath(new URL('../../ac-electron/', import.meta.url)),
     '--rax-rig',
   ],
@@ -60,6 +65,10 @@ const wait = async (test, label) => {
   }
 };
 try {
+  if (process.platform === 'linux') {
+    const flags = await app.evaluate(({ app }) => app.commandLine.getSwitchValue('js-flags'));
+    assert.ok(flags.split(/\s+/).includes('--maglev-filter=-drawRaxWorld'));
+  }
   await wait(
     () =>
       app
@@ -119,7 +128,7 @@ try {
     for (const page of pages) {
       await page.waitForFunction(
         () => {
-          const s = document.querySelector('canvas').raxStats;
+          const s = document.querySelector('#game').raxStats;
           return (
             s.members.length === 1 &&
             s.members.every((m) => m.handle && m.colors?.length) &&
@@ -131,7 +140,7 @@ try {
       );
     }
     const state = await pages[0].evaluate(
-      () => document.querySelector('canvas').raxStats,
+      () => document.querySelector('#game').raxStats,
     );
     console.log(
       JSON.stringify({
@@ -141,8 +150,12 @@ try {
     );
     await pages[0].screenshot({ path: 'tmp/rax/room-handles-ping.png' });
   }
-  const room = new URL(pages[0].url()).searchParams.get('room');
-  assert.equal(new URL(pages[1].url()).searchParams.get('room'), room);
+  // The client replaces the rig's query parameter with the room address.
+  const [room, other] = await Promise.all(pages.map((p) => p.evaluate(() => window.rax.state().room)));
+  assert.ok(room, 'the rig provided a room');
+  assert.equal(other, room);
+  // A renderer can present its first frame before the socket has joined.
+  await wait(() => server.rooms.has(room), 'room created');
   const match = server.rooms.get(room).match;
   await wait(
     () => match.phase === (accounts ? 'waiting' : 'playing'),
@@ -151,7 +164,7 @@ try {
   if (accounts) {
     const states = await Promise.all(
       pages.map((p) =>
-        p.evaluate(() => document.querySelector('canvas').raxStats),
+        p.evaluate(() => document.querySelector('#game').raxStats),
       ),
     );
     assert.deepEqual(states.map((s) => s.role).sort(), ['player', 'spectator']);
@@ -173,7 +186,7 @@ try {
   if (accounts && process.argv.includes('--controls')) {
     const primary =
       (await pages[0].evaluate(
-        () => document.querySelector('canvas').raxStats.role,
+        () => document.querySelector('#game').raxStats.role,
       )) === 'player'
         ? 0
         : 1;
@@ -218,7 +231,7 @@ try {
     await fake(pages[watching]);
     await delay(100);
     const old = await pages[watching].evaluate(
-      () => document.querySelector('canvas').raxStats.camera,
+      () => document.querySelector('#game').raxStats.camera,
     );
     const settledX = player.player.x;
     await pages[watching].evaluate(() => {
@@ -226,7 +239,7 @@ try {
       testPad.buttons[5].pressed = true;
     });
     await pages[watching].waitForFunction((old) => {
-      const c = document.querySelector('canvas').raxStats.camera;
+      const c = document.querySelector('#game').raxStats.camera;
       return Math.hypot(c.x - old.x, c.y - old.y, c.z - old.z) > 0.3;
     }, old);
     assert.ok(
@@ -262,8 +275,11 @@ try {
       'Controller simulation passed: movement, pane switch, spectator flight, fullscreen.',
     );
   }
-  const initial = match.seats.map((s) => s && { ...s.player });
   if (!layoutOnly) {
+    // The room also reserves empty seats for later arrivals.
+    await wait(() => match.seats.filter(Boolean).length === 2, 'both players seated');
+    const players = match.seats.filter(Boolean);
+    const initial = players.map((s) => ({ ...s.player }));
     await app.evaluate(({ app, BaseWindow }) => {
       const w = BaseWindow.getAllWindows()[0];
       app.focus({ steal: true });
@@ -272,21 +288,21 @@ try {
     });
     console.log('Capturing left client.');
     await pages[0].waitForFunction(() => document.hasFocus());
-    await pages[0].locator('canvas').click();
+    await pages[0].locator('#game').click();
     await pages[0].waitForFunction(() => window.rigLockReady);
     console.log('Left client captured.');
     await pages[0].keyboard.down('KeyD');
     await wait(
       () =>
-        match.seats.some((s, i) => Math.abs(s.player.x - initial[i].x) > 0.5),
+        players.some((s, i) => Math.abs(s.player.x - initial[i].x) > 0.5),
       'left client movement',
     );
     await pages[0].keyboard.up('KeyD');
-    const leftSeat = match.seats.findIndex(
+    const leftSeat = players.findIndex(
       (s, i) => Math.abs(s.player.x - initial[i].x) > 0.5,
     );
     assert.equal(
-      match.seats[1 - leftSeat].player.x,
+      players[1 - leftSeat].player.x,
       initial[1 - leftSeat].x,
       'input stays with the selected client',
     );
@@ -296,14 +312,14 @@ try {
     await app.evaluate(({ BaseWindow }) =>
       BaseWindow.getAllWindows()[0].raxFocus(1),
     );
-    await pages[1].locator('canvas').click();
+    await pages[1].locator('#game').click();
     await pages[1].waitForFunction(() => window.rigLockReady);
     await pages[1].keyboard.down('KeyD');
     try {
       await wait(
         () =>
           Math.abs(
-            match.seats[1 - leftSeat].player.x - initial[1 - leftSeat].x,
+            players[1 - leftSeat].player.x - initial[1 - leftSeat].x,
           ) > 0.5,
         'right client movement',
       );
@@ -312,7 +328,7 @@ try {
         'Input trace',
         JSON.stringify({
           leftSeat,
-          players: match.seats.map((s) => ({ x: s.player.x, last: s.last })),
+          players: players.map((s) => ({ x: s.player.x, last: s.last })),
           pages: await Promise.all(
             pages.map((p) =>
               p.evaluate(() => ({
@@ -328,18 +344,11 @@ try {
       throw error;
     }
     await pages[1].keyboard.up('KeyD');
-    await pages[1].dispatchEvent('canvas', 'mousedown', {
-      button: 0,
-      bubbles: true,
-    });
+    await pages[1].keyboard.press('KeyG');
     await pages[1].waitForFunction(
-      () => document.querySelector('canvas').raxStats.promptOpen,
+      () => document.querySelector('#game').raxStats.promptOpen,
     );
-    assert.equal(match.rockets.length, 0, 'empty hands open the prompt');
-    await pages[1].dispatchEvent('canvas', 'mouseup', {
-      button: 0,
-      bubbles: true,
-    });
+    assert.equal(match.rockets.length, 0, 'opening the build prompt does not fire');
     await pages[1].keyboard.press('Escape');
   }
   const layout = await app.evaluate(({ BaseWindow }) => {

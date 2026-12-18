@@ -43,7 +43,22 @@ if (
   }
 }
 
-if (process.argv.includes('--rax-rig')) {
+// Electron 39 on Linux repeatedly optimizes the entire Rax world draw,
+// then discards the result as new parts of the scene appear. A collection
+// can wait tens of milliseconds for that compiler. Exclude just the large
+// dispatcher from Maglev, including in the two-player rig.
+const raxRig = process.argv.includes('--rax-rig');
+const jsFlags = app.commandLine.getSwitchValue('js-flags');
+const engineFlags = [];
+if (!raxRig) engineFlags.push('--max-old-space-size=4096');
+if (process.platform === 'linux' && !jsFlags.includes('--maglev-filter')) {
+  engineFlags.push('--maglev-filter=-drawRaxWorld');
+}
+if (engineFlags.length) {
+  app.commandLine.appendSwitch('js-flags', [jsFlags, ...engineFlags].filter(Boolean).join(' '));
+}
+
+if (raxRig) {
   require('./rax-rig').launchRaxRig();
   return;
 }
@@ -389,7 +404,6 @@ if (process.platform === 'darwin') {
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 // Always expose a local CDP endpoint so external drivers (slab, Claude) can
