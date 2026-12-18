@@ -6,14 +6,17 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
-import { execFile, spawnSync } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createGibTHandler } from '../../system/netlify/functions/gib-t.mjs';
 import { createRaxServer } from '../server.mjs';
 import { readGibT } from '../gib-t-ticket.mjs';
 import { product, rack, gearWidth, shopName, shirtColors } from '../gib-t-product.mjs';
-import { gate, tables } from '../midlife.mjs';
+import { tables } from '../midlife.mjs';
 import { exhibits } from '../gib-showroom.mjs';
+import { supportLink } from '../gib-t.mjs';
 import { SINK_TICKS, SWIM_TICKS } from '../world.mjs';
 
 const gibKey = randomBytes(32);
@@ -30,12 +33,18 @@ const label=(steam?'steam':mobile?'mobile':split?'split':ff1?'tv':software?'soft
   (air?impact==='blast'?'-air':'-'+impact:'');
 const capture = process.env.GIB_T_CAPTURE;
 if (capture) mkdirSync(capture,{recursive:true});
+const stateDir=await mkdtemp(join(tmpdir(),'rax-gib-'));
+const name='MiXy';
+const palette=[0x37ffb0,0xff3f99,0x090419,0xffcf02,0x69bcff];
+const colors=palette.map(c=>({r:c>>16,g:c>>8&255,b:c&255}));
 let postPhone;
-const app = createRaxServer({ guests:true, listHandles:async()=>[], prefix:'/rax', gibKey,
+const app = createRaxServer({ guests:true, listHandles:async()=>[], prefix:'/rax', gibKey, stateDir,
+  verifyIdentity:async token=>({handle:name,sub:'test:'+token}),
+  resolveHandleColors:async()=>colors,
   gibPhonePost:(...args)=>postPhone(...args) });
 let browser;
 try { await exercise(); }
-finally { await browser?.close(); await app.close(); }
+finally { await browser?.close(); await app.close(); await rm(stateDir,{recursive:true,force:true}); }
 
 async function exercise() {
   await app.ready;
@@ -53,14 +62,16 @@ async function exercise() {
   const page = await browser.newPage({viewport:ff1?{width:1280,height:720}:{width:960,height:600},hasTouch:mobile||ff1,isMobile:mobile});
   page.context().setDefaultTimeout(12000);
   const errors=[], posts=[];
-  page.on('pageerror',e=>errors.push(e.message));
+  if(!process.env.GIB_T_GUEST) await page.addInitScript(()=>{ if(window===top) window.acTOKEN='gib-fixture'; });
+  page.on('pageerror',e=>{ errors.push(e.message); console.error(e); });
   page.on('console',msg=>{
     if(/Gib T .*unavailable|WebGPU validation|GL_INVALID|un(captured|handled).*GPU/i.test(msg.text())) errors.push(msg.text().slice(0,160));
   });
   const root='https://aesthetic.computer/api/gib-t';
   const base='http://127.0.0.1:'+app.server.address().port;
-  let decline=true, record, phoneURL;
-  const sessions=[];
+  let decline=true, record, phoneURL, pauseUpload;
+  const sessions=[], monthly=[];
+  let supporting=false;
   const stripe={checkout:{sessions:{create:async params=>{
     sessions.push(params);
     return {id:'cs_fake',url:'https://checkout.stripe.com/c/pay/cs_test_fixture',expires_at:Math.floor(Date.now()/1000)+3600};
@@ -85,6 +96,7 @@ async function exercise() {
     for await(const part of body) parts.push(part);
     const rawBody=Buffer.concat(parts);
     posts.push({grant:readGibT(headers.authorization.slice(7),gibKey),body:rawBody,url:root+'/'+size});
+    if(pauseUpload) await pauseUpload;
     if(decline) return Response.json({error:'Offline'},{status:503});
     const result=await handler({httpMethod:method,path:'/api/gib-t/'+size,headers:{...headers,'content-type':headers['Content-Type']},rawBody});
     if(result.statusCode===200) phoneURL=JSON.parse(result.body).url;
@@ -95,6 +107,25 @@ async function exercise() {
     await context.route('**/*',async route=>{
       const request=route.request(), url=new URL(request.url());
       if(url.origin===base) return route.continue();
+      if(url.hostname==='cdn.auth0.com') return route.fulfill({
+        contentType:'text/javascript', body:`window.auth0={createAuth0Client:async()=>({
+          isAuthenticated:async()=>true,getTokenSilently:async()=>'fixture-token'
+        })}`,
+      });
+      if(url.pathname==='/api/gives') return route.fulfill({json:{activeSubscribers:1}});
+      if(url.pathname==='/api/give') {
+        assert.equal(request.headers().authorization,'Bearer fixture-token');
+        monthly.push(JSON.parse(request.postData()));
+        return route.fulfill({status:supporting?409:200,json:supporting ?
+          {code:'already_supporting'}:{url:'https://pay.aesthetic.computer/monthly'}});
+      }
+      if(url.pathname==='/support.html' || url.pathname==='/give.mjs') {
+        const html=url.pathname==='/support.html';
+        const file=new URL('../../system/public/give.aesthetic.computer/'+(html?'index.html':'give.mjs'),import.meta.url);
+        return route.fulfill({contentType:html?'text/html':'text/javascript',body:await readFile(file)});
+      }
+      if(url.pathname==='/monthly' || url.pathname==='/handle')
+        return route.fulfill({contentType:'text/html',body:'Support fixture'});
       if(!request.url().startsWith(root+'/')) return route.abort();
       const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type'};
       if(request.method()==='OPTIONS') return route.fulfill({status:204,headers:cors});
@@ -176,62 +207,14 @@ async function exercise() {
     for(let i=0;i<360 && !test();i++) await delay(50);
     assert.ok(test(),JSON.stringify({state:swim(),errors}));
   };
-  const offer=page.locator('#gib-offer'), dialog=page.locator('#gib-shop');
-  const buy=dialog.locator('.buy');
-  const tiles=dialog.locator('.gib-product'), samples=page.locator('.gib-wall');
+  const tag=page.locator('#gib-item'), samples=page.locator('.gib-wall');
   const sample=sku=>page.locator('.gib-wall[data-sku="'+sku+'"]');
-  const colors=dialog.locator('.colors button');
-  assert.deepEqual(rack.map(shopName),['Gib T','Matte print','Laptop sleeve']);
-  const open=()=>dialog.locator('.proof').waitFor({state:'visible',timeout:4500});
-  const catalog=async()=>{
-    await tiles.first().waitFor({state:'visible',timeout:4500});
-    assert.ok(await tiles.evaluateAll(nodes=>nodes.every(el=>el.style.width && el.style.height)),
-      'products are placed before they become visible');
-    assert.equal(await dialog.locator('.gib-product:visible').count(),rack.length);
-    assert.ok(await buy.isHidden());
-    const boxes=await tiles.evaluateAll(nodes=>nodes.map(node=>{
-      const b=node.getBoundingClientRect(), art=node.firstElementChild.getBoundingClientRect();
-      const dot=parseFloat(getComputedStyle(node).getPropertyValue('--gib-dot'));
-      return {name:node.getAttribute('aria-label'),...b.toJSON(),fits:art.left>=b.left-.1 && art.right<=b.right+.1 &&
-        art.top>=b.top-.1 && art.bottom<=b.bottom-22*dot+.1};
-    }));
-    const pane=await dialog.boundingBox();
-    for(const [i,b] of boxes.entries()) {
-      assert.ok(b.name.includes(shopName(rack[i])) && b.name.endsWith('$'+rack[i].cents/100));
-      assert.ok(b.fits,b.name+' leaves room for its caption');
-      assert.ok(b.left>=pane.x && b.top>=pane.y && b.right<=pane.x+pane.width && b.bottom<=pane.y+pane.height);
-      assert.ok(!boxes.slice(i+1).some(c=>b.left<c.right && b.right>c.left && b.top<c.bottom && b.bottom>c.top));
-    }
-    assert.ok(await dialog.evaluate(el=>el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1));
-  };
-  const backToRoom=async()=>{
-    await press(1);
-    await catalog();
-    await press(1);
-    await closed();
-  };
-  async function padChoose(item) {
-    const [from,cols]=await tiles.evaluateAll(nodes=>[nodes.indexOf(document.activeElement),
-      nodes.filter(n=>n.offsetTop===nodes[0].offsetTop).length]);
-    const to=rack.indexOf(item);
-    assert.ok(from>=0 && to>=0 && cols>=1);
-    const rows=Math.floor(to/cols)-Math.floor(from/cols), across=to%cols-from%cols;
-    for(let i=0;i<Math.abs(rows);i++) await press(rows<0?12:13);
-    for(let i=0;i<Math.abs(across);i++) await press(across<0?14:15);
-    assert.ok(await tiles.nth(to).evaluate(el=>document.activeElement===el),item.name);
-    await press(0);
-  }
+  const buy=tag.locator('.buy'), qr=tag.locator('.qr'), image=tag.locator('.image canvas');
+  const tap=async node=>mobile?node.tap():node.click();
+  const closed=()=>tag.waitFor({state:'hidden',timeout:4500});
+  const open=()=>tag.waitFor({state:'visible',timeout:4500});
+  const active=()=>page.evaluate(()=>document.activeElement.className);
   const grid=width=>page.waitForFunction(w=>document.querySelector('#game').raxStats.grid.width===w,width);
-  const fits=async()=>{
-    const pane=await page.locator('#game').boundingBox();
-    assert.deepEqual(await dialog.boundingBox(),pane,'the shop belongs to this camera');
-    assert.equal(await dialog.locator('.sizes button:visible').count(),steam?0:9);
-    assert.equal(await dialog.locator('.colors button:visible').count(),steam?0:4);
-    for (const box of await dialog.locator('button:visible, a:visible').evaluateAll(list=>list.map(b=>b.getBoundingClientRect().toJSON()))) {
-      assert.ok(box.left>=pane.x && box.right<=pane.x+pane.width && box.top>=pane.y && box.bottom<=pane.y+pane.height);
-    }
-  };
-  const closed=()=>dialog.waitFor({state:'hidden',timeout:4500});
   // Wait for the bowl to be in view. A cold GPU can still be rendering
   // the initial sky drop after a fixed delay, especially on a split TV.
   await page.waitForFunction(()=>raxDebug().player?.y<2 && !raxDebug().orbitMix);
@@ -241,7 +224,8 @@ async function exercise() {
   await page.evaluate(()=>raxSfx.wake());
   assert.equal(await page.locator('#game').getAttribute('data-engine'),ff1?'webgpu':software?'canvas2d':'webgl2');
   assert.equal(feeds,0,'the bowl no longer opens the Laklok feed');
-  assert.ok(await offer.isHidden());
+  assert.ok(await tag.isHidden());
+  assert.equal(await page.locator('#gib-offer,#gib-shop,.gib-product,dialog[open]').count(),0);
   const life=seat.player.life;
   if(air){
     const p=seat.player;
@@ -276,516 +260,407 @@ async function exercise() {
   if(ff1) await page.evaluate(()=>{testPad.axes[1]=0;});
   else await page.keyboard.up('w');
   await wait(()=>swim()?.forward===0);
-  await offer.waitFor({state:'visible',timeout:3500});
-  assert.match(await page.locator('#game').getAttribute('aria-label'),steam?/View your print/:/Walk past the tables/);
+
+  await sample('royal').waitFor({state:'visible'});
   await delay(300);
   assert.equal(feeds,1,'the Gib Room opens the ticker');
-  await shot('midlife');
+  assert.ok(await tag.isHidden(),'no shop menu on entry');
+  assert.equal(await samples.count(),steam?rack.length:exhibits.length);
   assert.match(await page.locator('#game').getAttribute('aria-label'),/“o” in “rax bowl”/);
-  assert.equal(await samples.count(),steam?0:rack.length+1);
-  assert.equal(await page.locator('.gib-arrow').count(),0);
-  if(process.env.GIB_T_WALK) {
-    assert.ok(!ff1 && !steam && !gear);
-    const touch=mobile && await page.context().newCDPSession(page);
-    const walk=async stop=>{
-      if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:480,y:300}]});
-      else await page.keyboard.down('w');
-      await wait(stop);
-      if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-      else await page.keyboard.up('w');
-      await wait(()=>swim()?.forward===0);
-    };
-    const seen=new Set();
-    for(const row of tables.filter(t=>t.side<0)) {
-      await walk(()=>swim()?.phase==='hall' && swim().z>row.z-4.1);
-      await delay(200);
-      await shot('row-'+row.row);
-      for(const {item} of exhibits.filter(e=>e.table.row===row.row)) {
-        const button=sample(item.sku);
-        await button.waitFor({state:'visible'});
-        if(mobile) await button.tap(); else await button.click();
-        if(item.sku==='pop') {
-          await catalog();
-          assert.ok(await dialog.locator('.gib-pop').evaluate(el=>el===document.activeElement));
-          assert.ok(!seat.pop);
-        } else {
-          await open();
-          assert.ok((await dialog.getAttribute('aria-label')).includes(item.name),item.sku);
-        }
-        seen.add(item.sku);
-        await page.keyboard.press('Escape');
-        await closed();
-        assert.equal(swim().phase,'hall');
+  await shot('midlife');
+  const scan=tag.locator('.scan'), pay=tag.locator('.pay');
+  const choice=name=>tag.getByRole('button',{name,exact:true});
+  const look=async sku=>{
+    const sample=exhibits.find(e=>e.item.sku===sku);
+    const yaw=sample?Math.atan2(sample.x+swim().x,sample.z-swim().z)*180/Math.PI:0;
+    await page.evaluate(yaw=>raxLook({yaw,pitch:0}),yaw);
+    await wait(()=>Math.abs(Math.sin((swim().yaw-yaw)*Math.PI/360))<.002);
+    await delay(120);
+  };
+  const show=async (sku,how)=>{
+    if(ff1 || how) {
+      await look(sku);
+      if(ff1) await press(how??7);
+      else await page.keyboard.press(how);
+    } else await tap(sample(sku));
+    await open();
+    assert.equal(await tag.getAttribute('data-sku'),sku);
+    assert.equal(await tag.getAttribute('role'),'group');
+    assert.equal(await page.locator('.gib-wall[aria-expanded=true]').count(),1);
+    assert.equal(await tag.evaluate(el=>el.matches(':modal')),false);
+    if(!steam && !process.env.GIB_T_GUEST) assert.match(await tag.getAttribute('aria-label'),/@MiXy/);
+    if(split) {
+      assert.ok(await other.locator('#gib-item').isHidden());
+      assert.ok(await other.locator('.gib-wall:visible').count()===0);
+    }
+  };
+  const back=async ()=>ff1?press(1):mobile?tap(tag.locator('.close')):page.keyboard.press('Escape');
+  const touch=mobile && await page.context().newCDPSession(page);
+  const walk=async stop=>{
+    if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:480,y:300}]});
+    else if(ff1) await page.evaluate(()=>{testPad.axes[1]=-1;});
+    else await page.keyboard.down('w');
+    await wait(stop);
+    if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    else if(ff1) await page.evaluate(()=>{testPad.axes[1]=0;});
+    else await page.keyboard.up('w');
+    await wait(()=>!swim()?.forward);
+  };
+  const finish=async ()=>{
+    await walk(()=>swim()?.phase===(air?'exit':'pull'));
+    assert.ok(swim().z>tables.at(-1).z);
+    await shot('exit');
+    await wait(()=>seat.player.life===life+1);
+    await closed();
+    await wait(()=>closedFeeds===feeds);
+    assert.equal(await page.locator('.gib-wall:visible').count(),0);
+    assert.equal(await tag.locator('.image canvas,.qr canvas,a[href]').count(),0);
+    assert.deepEqual(errors,[]);
+  };
+  const decode=(png,expected)=>{
+    const read=spawnSync('zbarimg',['--quiet','--raw','-'],{input:png,encoding:'utf8'});
+    if(read.error?.code==='ENOENT') return;
+    assert.equal(read.status,0,'read the rendered QR');
+    assert.ok(read.stdout.trim()===expected,'QR points to the right destination');
+  };
+  const code=async (file,url)=>{
+    await qr.waitFor();
+    if(!ff1) assert.equal(await pay.getAttribute('href'),url);
+    else assert.ok(await pay.isHidden());
+    const box=await tag.boundingBox(), screen=page.viewportSize();
+    assert.ok(box.x>=0 && box.y>=0 && box.x+box.width<=screen.width/(split?2:1)+1 &&
+      box.y+box.height<=screen.height+1,'the code fits this seat');
+    assert.ok(await tag.evaluate(el=>Array.from(el.querySelectorAll('canvas,button,a'))
+      .filter(n=>n.offsetParent===el)
+      .every(n=>n.offsetLeft+n.offsetWidth<=el.clientWidth+1 && n.offsetTop+n.offsetHeight<=el.clientHeight+1)));
+    await shot(file);
+    decode(await qr.screenshot(),url);
+  };
+  const monthlyStand=async ()=>{
+    const before=tickets,uploaded=posts.length,orders=sessions.length;
+    await show('handle-colors',ff1?2:undefined);
+    assert.equal(await choice('$8').getAttribute('aria-pressed'),'true');
+    assert.ok(await tag.locator('.proof').isHidden());
+    if(ff1) {
+      await press(14);
+      await press(0);
+      await press(13);
+    } else await tap(choice('$4'));
+    assert.equal(await choice('$4').getAttribute('aria-pressed'),'true');
+    await shot('handle-colors');
+    if(ff1) await press(0); else await tap(scan);
+    await code('support',supportLink(4));
+    assert.equal(monthly.length,0,'generating a subscription code stays local');
+    await back();
+    if(!mobile && !ff1) {
+      assert.equal(await buy.innerText(),'Subscribe');
+      for(const duplicate of [false,true]) {
+        supporting=duplicate;
+        const tab=page.context().waitForEvent('page');
+        await buy.click();
+        const checkout=await tab;
+        await checkout.waitForURL(duplicate?'https://aesthetic.computer/handle':'https://pay.aesthetic.computer/monthly');
+        assert.deepEqual(monthly.at(-1),{amount:400,currency:'usd',recurring:true,source:'handle-colors'});
+        await checkout.close();
+        await page.bringToFront();
+        await tap(tag.locator('.back'));
       }
     }
-    assert.deepEqual(seen,new Set([...rack.map(item=>item.sku),'pop']));
+    await back();
+    await closed();
+    if(ff1) await look();
+    assert.equal(tickets,before);
+    assert.equal(posts.length,uploaded);
+    assert.equal(sessions.length,orders);
+  };
+  if(process.env.GIB_T_WALK) {
+    assert.ok(!steam && !gear);
+    await page.keyboard.press('f');
+    assert.ok(await tag.isHidden(),'no item in the center aisle');
+    await show('royal');
+    await shot('walk-shirt');
+    if(!mobile && !ff1) {
+      await show('art');
+      assert.ok(await choice('M').isHidden(),'switch directly between nearby samples');
+      await look('royal');
+      await back();
+      await show('royal','e');
+      await look();
+    } else if(ff1) await look();
+    assert.equal(tickets,0);
+    await walk(()=>swim().z>tables[0].z+.25);
+    await closed();
+    await shot('row-2');
+    await show('sleeve');
+    await back();
+    await closed();
+    await monthlyStand();
+    await show('pop');
+    const pop=tag.locator('.pop');
+    assert.ok(await pop.isDisabled());
+    assert.ok(!seat.pop);
+    seat.bops=11;
+    await page.waitForFunction(()=>!document.querySelector('#gib-item .pop').disabled);
+    await tap(pop);
+    assert.match(await pop.getAttribute('aria-label'),/^Confirm Pop, 8 bops/);
+    assert.equal(seat.bops,11);
+    await shot('pop');
+    await back();
+    await show('pop');
+    assert.match(await pop.getAttribute('aria-label'),/^Get Pop/);
+    await tap(pop);
+    if(mobile) await tap(pop); else await page.keyboard.press('Enter');
+    await wait(()=>seat.pop);
+    await page.waitForFunction(()=>document.querySelector('#gib-item .pop').disabled);
+    assert.equal(seat.bops,3);
+    await shot('owned');
+    if(ff1) await look();
     assert.equal(tickets,0);
     assert.equal(posts.length,0);
-    await walk(()=>swim()?.phase===(air?'exit':'pull'));
-    await wait(()=>seat.player.life===life+1);
-    await offer.waitFor({state:'hidden'});
-    await wait(()=>closedFeeds===feeds);
-    assert.deepEqual(errors,[]);
-    console.log(label,seen.size,'table previews and forward exit passed without a purchase');
+    await finish();
+    console.log(label,'item controls, monthly support, Pop and walk-away passed');
     return;
   }
-  if(!steam) {
-    await sample('royal').waitFor({state:'visible'});
-    assert.ok(await sample('sleeve').isHidden(),'distant tables leave the aisle free');
-    if(ff1) {
-      const shirt=exhibits.find(e=>e.item.sku==='royal');
-      const yaw=Math.atan2(shirt.x+swim().x,shirt.z-swim().z)*180/Math.PI;
-      await page.evaluate(yaw=>raxLook({yaw,pitch:0}),yaw);
-      await wait(()=>Math.abs(swim().yaw-yaw)<.2);
-      await press(7);
-      await open();
-      assert.match(await dialog.getAttribute('aria-label'),/True Royal/);
-      await press(1);
-      await closed();
-      await page.evaluate(()=>raxLook({yaw:0,pitch:0}));
-      await wait(()=>Math.abs(swim().yaw)<.2);
-      assert.equal(tickets,0);
-    } else {
-      // Approach the next row for the sleeve, then double back for a shirt.
-      for(const [key,stop,sku] of [
-        ['w',z=>z>tables[0].z+.28,'sleeve'],['s',z=>z<gate.z+.77,'royal'],
-      ]) {
-        await page.keyboard.down(key);
-        await wait(()=>swim()?.phase==='hall' && stop(swim().z));
-        await page.keyboard.up(key);
-        await wait(()=>swim()?.forward===0);
-        if(mobile) await sample(sku).tap(); else await sample(sku).click();
-        await open();
-        assert.ok((await dialog.getAttribute('aria-label')).includes(product(sku).name));
-        await page.keyboard.press('Escape');
-        await closed();
-      }
-      assert.equal(tickets,0);
-    }
+
+  if(gear?.sku==='sleeve') {
+    await show('art');
+    await back();
+    if(ff1) await look();
+    await walk(()=>swim().z>tables[0].z+.25);
   }
-  if(gear) {
-    if(mobile) await page.setViewportSize({width:390,height:844});
-    if(ff1) await press(2);
-    else if(mobile) await offer.tap();
-    else await offer.click();
-    await catalog();
-    await shot('catalog');
-    if (!ff1 && !mobile) {
-      for (const [key,sku] of [['PageUp','sleeve'],['PageDown','royal'],['PageDown','art'],['PageDown','sleeve']]) {
-        await page.keyboard.press(key);
-        assert.ok(await tiles.nth(rack.indexOf(product(sku))).evaluate(el=>document.activeElement===el),sku);
-      }
-    }
-    if(mobile) {
-      for(const [width,height] of [[844,390],[390,844]]) {
-        await page.setViewportSize({width,height});
-        await page.waitForFunction(w=>document.querySelector('#gib-shop').clientWidth===w,width);
-        await catalog();
-      }
-    }
-    for (const item of rack.filter(x=>x.catalog)) {
-      const tile=tiles.nth(rack.indexOf(item));
-      if(ff1) await padChoose(item);
-      else if(mobile) await tile.tap();
-      else await tile.click();
-      await open();
-      assert.ok(await dialog.locator('.sizes').isHidden());
-      assert.ok(await dialog.locator('.colors').isHidden());
-      assert.equal(await buy.innerText(),ff1?'Get QR':'Checkout');
-      assert.ok(await buy.evaluate(b=>b===document.activeElement));
-      await shot(item.sku);
-      const art=Buffer.from(await dialog.locator('.frame').evaluate(c=>c.toDataURL().split(',')[1]),'base64');
-      const bitmap=PNG.sync.read(art);
-      assert.equal(bitmap.width,gearWidth(item));
-      assert.equal(bitmap.height,Math.round(bitmap.width/item.aspect));
-      if(item.cut) {
-        const {width,height,data}=bitmap;
-        const alpha=(x,y)=>data[(Math.floor(y*height)*width+Math.floor(x*width))*4+3];
-        assert.equal(alpha(0,0),0,'clear outside the cut line');
-        if(item.sku==='sheet') {
-          for(const y of [.18,.5,.82]) {
-            assert.equal(alpha(.5,y),0,'clear between columns');
-            for(const x of [.25,.75]) assert.equal(alpha(x,y),255,'solid sticker');
-          }
-          for(const y of [.34,.66]) for(const x of [.25,.75]) assert.equal(alpha(x,y),0,'clear between rows');
-        } else assert.equal(alpha(.5,.5),255,'solid center');
-      }
-      if(capture) {
-        const file=capture+'/'+label+'-'+item.sku+'-print.png';
-        writeFileSync(file,art);
-        // Keep the local room ticking during the full catalog scan.
-        try {
-          const {stdout}=await promisify(execFile)('zbarimg',['--quiet','--raw',file],{timeout:8000});
-          assert.deepEqual(stdout.trim().split('\n'),Array(item.sku==='sheet'?6:1).fill('https://rax.ac/'),item.name);
-        } catch(error) {
-          if(error.code!=='ENOENT') throw error;
-        }
-      }
-      if(item!==gear) {
-        if(ff1) await press(1);
-        else if(mobile) await dialog.locator('.close').tap();
-        else await page.keyboard.press('Escape');
-        await catalog();
-        assert.ok(await tile.evaluate(el=>document.activeElement===el),'back restores the product');
-        continue;
-      }
-      assert.equal(tickets,0);
-      assert.equal(posts.length,0);
-      decline=false;
-      if(ff1) {
-        await press(0);
-        const qr=dialog.locator('.qr');
-        await qr.waitFor({state:'visible'});
-        assert.doesNotMatch(await qr.getAttribute('aria-label'),/Gib T|\bOS\b/);
-        await shot('gear-code');
-        const scan=spawnSync('zbarimg',['--quiet','--raw','-'],{input:await qr.screenshot(),encoding:'utf8'});
-        if(scan.error?.code!=='ENOENT') assert.equal(scan.stdout.trim(),phoneURL);
-        const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true});
-        await intercept(phone.context());
-        await phone.goto(phoneURL);
-        await phone.getByText('Stripe fixture').waitFor();
-      } else {
-        const opened=mobile?Promise.resolve(page):page.context().waitForEvent('page');
-        if (mobile) await buy.tap(); else await buy.click();
-        await (await opened).getByText('Stripe fixture').waitFor();
-      }
-      assert.equal(posts.length,1);
-      assert.deepEqual(PNG.sync.read(posts[0].body).data,bitmap.data);
-      assert.equal(sessions.length,1);
-      assert.equal(sessions[0].metadata.color,item.sku);
-      assert.equal(sessions[0].metadata.size,'OS');
-      assert.equal(sessions[0].line_items[0].price_data.unit_amount,item.cents);
-      assert.equal(phoneURL,root+'/pay/'+posts[0].grant+'/OS');
-      assert.deepEqual(errors,[]);
-      console.log('Gib Room passed:', label, item.name, 'one-size checkout');
-      return;
-    }
-    assert.fail('Missing item');
-  }
-  if(ff1&&!steam) {
-    await press(2);
-    await catalog();
-    await shot('catalog');
-    await padChoose(product('art'));
-    await open();
-    assert.equal(await buy.innerText(),'Get QR');
-    assert.ok(await dialog.locator('.sizes').isHidden());
-    await press(2);
-    await page.waitForFunction(()=>{
-      const image=document.querySelector('#gib-shop .frame').getBoundingClientRect();
-      const box=document.querySelector('#gib-shop .proof').getBoundingClientRect();
-      return box.height>0 && image.top>=box.top && image.bottom<=box.bottom;
-    });
-    await shot('pad');
-    await press(1);
-    await press(1);
-    await catalog();
-    await padChoose(product('royal'));
-    await open();
-    await backToRoom();
-    assert.equal(tickets,0);
-    assert.equal(posts.length,0);
-  }
-  assert.ok(await page.locator('#steam-link').isHidden());
-  assert.ok(await page.locator('#steam-switch').isHidden());
+  const display=gear||rack[0];
   if(label==='tv') {
     await page.setViewportSize({width:1920,height:1080});
-    // 720p and 1080p both use the same 640-unit grid. Wait for the
-    // renderer to present its new pixel pitch before measuring the HUD.
-    await page.waitForFunction(()=>document.querySelector('#gib-offer').clientHeight===144);
     await grid(640);
-    assert.equal((await offer.boundingBox()).height,144);
-    await shot('hd-offer');
   }
-  if(label==='web') {
-    await offer.focus();
-    await page.keyboard.press('Enter');
-  } else await page.keyboard.press('f');
-  if(!steam) {
-    await catalog();
-    await shot('catalog');
-    if (!ff1 && !mobile) {
-      const pop=dialog.locator('.gib-pop');
-      await pop.dispatchEvent('click');
-      assert.equal(await pop.getAttribute('aria-disabled'),'true');
-      assert.ok(!seat.pop);
-      seat.bops=11;
-      await page.waitForFunction(()=>document.querySelector('.gib-pop').getAttribute('aria-disabled')==='false');
-      await pop.click();
-      assert.match(await pop.getAttribute('aria-label'),/^Confirm Pop, 8 bops/);
-      assert.equal(seat.bops,11);
-      await shot('pop');
-      await page.keyboard.press('Enter');
-      await wait(()=>seat.pop);
-      await page.waitForFunction(()=>document.querySelector('.gib-pop').getAttribute('aria-label')==='Pop, owned');
-      await pop.dispatchEvent('click');
-      assert.equal(seat.bops,3);
-      assert.equal(tickets,0);
-      assert.equal(posts.length,0);
-      await shot('owned');
-      await tiles.first().focus();
-    }
-    const stacked=await tiles.evaluateAll(nodes=>nodes[1].offsetTop!==nodes[0].offsetTop);
-    await page.keyboard.press(stacked?'ArrowDown':'ArrowRight');
-    assert.ok(await tiles.nth(1).evaluate(el=>document.activeElement===el));
-    await page.keyboard.press(stacked?'ArrowUp':'ArrowLeft');
-    await page.keyboard.press('Enter');
-  }
-  await open();
-  if(steam) {
-    assert.equal(await offer.getAttribute('aria-label'),'View gib pic');
-    assert.equal(await dialog.locator('.qr,.pay,.buy,.sizes,.colors,a,#gib-terms,.gib-pop').count(),0);
-    assert.doesNotMatch(await dialog.innerText(),/Stripe|Printful|\$|checkout|phone/i);
-  } else {
-    assert.equal(await buy.innerText(),'Pick size');
-    assert.ok(await buy.isDisabled());
-  }
-  await shot('preview');
-  await fits();
-  if (label==='web') {
-    for(const i of [1,2,3,0]) {
-      const button=colors.nth(i), color=shirtColors[i];
-      await button.click();
-      assert.equal(await button.getAttribute('aria-pressed'),'true');
-      assert.equal(await button.getAttribute('aria-label'),color.name);
-      assert.ok((await dialog.getAttribute('aria-label')).includes(color.name));
-      assert.equal(await dialog.locator('.proof svg path').first().getAttribute('fill'),color.hex);
-      assert.equal(tickets,0);
-      await shot(color.sku);
-    }
-    const before=await buy.boundingBox();
-    await page.keyboard.press('[');
-    await grid(320);
-    await fits();
-    assert.notDeepEqual(await buy.boundingBox(),before);
-    await shot('coarse');
-    await page.setViewportSize({width:320,height:510});
-    await grid(107);
-    await fits();
-    await page.locator('#gib-ink').waitFor();
-    await shot('narrow');
-    await page.setViewportSize({width:960,height:600});
-    await grid(320);
-    await page.keyboard.press(']');
-    await grid(480);
-  }
-  assert.ok(await dialog.evaluate(el=>el.scrollHeight<=el.clientHeight && el.scrollTop===0),'the HUD must fit without scrolling');
-  if(!steam) await dialog.locator('.proof').click();
-  const preview=await dialog.locator('.frame').evaluate(c=>c.toDataURL().split(',')[1]);
-  const frozen=PNG.sync.read(Buffer.from(preview,'base64'));
-  if(capture) writeFileSync(capture+'/'+label+'-print.png',Buffer.from(preview,'base64'));
-  assert.equal(frozen.width,1800);
-  assert.equal(frozen.height,1800);
-  assert.equal(frozen.data[3],0,'transparent corner');
-  const alpha=(x,y)=>frozen.data[(y*1800+x)*4+3];
-  for(let y=0;y<255;y+=15) for(let x=600;x<900;x+=15) {
-    assert.ok([0,255].includes(alpha(x,y)));
-    for(let v=0;v<15;v++) for(let u=0;u<15;u++) assert.equal(alpha(x+u,y+v),alpha(x,y));
-  }
-  assert.equal(frozen.data[(900*1800+900)*4+3],255,'solid center');
-  // This seat wears red. Sample inside the cotton fade and away from the
-  // badge. The old burst backdrop had no flagstones and the sinking eye
-  // saw only the blue ocean, even though both produced valid PNGs.
-  let red=0,stone=0,sea=0;
-  for(let y=360;y<1440;y+=12) for(let x=360;x<1440;x+=12) {
-    const i=4*(y*frozen.width+x), r=frozen.data[i], g=frozen.data[i+1], b=frozen.data[i+2];
-    if(r>110 && r>1.7*g && r>1.7*b) red++;
-    if(Math.max(r,g,b)-Math.min(r,g,b)<49 && Math.min(r,g,b)>57 && Math.max(r,g,b)<195) stone++;
-    if(b>1.27*r && b>58 && b>g) sea++;
-  }
-  assert.ok(red>125,'the local gib is visible');
-  assert.ok(air ? stone>600 : sea>200,'the bowl or the sea is visible');
-  await page.keyboard.press('Escape');
-  if(!steam) {
-    await open();
-    await page.keyboard.press('w');
-    await page.keyboard.press('Escape');
-    await catalog();
-    await page.keyboard.press('Escape');
-  }
-  await closed();
-  assert.equal(posts.length,0);
-  assert.ok(await page.evaluate(()=>raxDebug().sheetOpen));
-  await offer.waitFor({state:'visible'});
-  const active=()=>page.evaluate(()=>document.activeElement.className||document.activeElement.textContent);
-  const verifyUpload=()=>{
-    assert.equal(posts.length,2);
-    assert.ok(posts[0].grant);
-    assert.equal(posts[0].grant,posts[1].grant);
-    assert.deepEqual(PNG.sync.read(posts[0].body).data,frozen.data,'exact preview uploaded after consent');
-  };
-  if(steam){
-    await press(2);
-    await open();
-    await press(1);
-    await closed();
-    assert.equal(tickets,0);
-    assert.equal(posts.length,0);
-    assert.equal(sessions.length,0);
-    assert.equal(page.context().pages().length,1);
-  } else if(ff1){
-    await press(2);
-    await catalog();
-    await press(0);
-    await open();
-    assert.equal(await active(),'M');
-    await press(12);
-    assert.ok(await colors.nth(2).evaluate(el=>el===document.activeElement));
-    await press(0);
-    assert.equal(await colors.nth(2).getAttribute('aria-pressed'),'true');
-    await press(13);
-    assert.equal(await active(),'M');
-    await press(13);
-    assert.equal(await active(),'2XL');
-    await press(0);
-    assert.equal(await buy.innerText(),'Get QR');
-    assert.equal(await active(),'buy');
-    await press(13);
-    assert.equal(await active(),'close');
-    await page.evaluate(()=>{testPad.axes[1]=-1;});
-    await delay(520);
-    assert.equal(await active(),'buy','held stick steps once');
-    await page.evaluate(()=>{testPad.axes[1]=0;});
-    await delay(200);
-    await press(split?2:10);
-    assert.equal(await dialog.locator('.proof').getAttribute('aria-pressed'),'true');
-    await shot('zoom');
-    await press(1);
-    await open();
-    assert.equal(posts.length,0);
-    await shot('shirt');
-    await press(0);
-    await dialog.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached'});
-    assert.equal(posts[0].url,root+'/2XL');
-    decline=false;
-    await press(0);
-    const qr=dialog.locator('.qr');
-    await qr.waitFor({timeout:4500});
-    verifyUpload();
-    assert.equal(record.color,'red');
-    assert.equal(sessions.length,1);
-    assert.equal(phoneURL,root+'/pay/'+posts[0].grant+'/2XL');
-    if(label==='tv') {
-      await page.setViewportSize({width:3840,height:2160});
-      await grid(640);
-      await page.waitForFunction(()=>document.querySelector('#gib-shop').clientWidth===3840);
-    }
-    if(split) {
-      assert.equal(await dialog.evaluate(el=>el.matches(':modal')),false);
-      assert.equal(await other.locator('#gib-shop').isVisible(),false);
-      assert.equal(await other.locator('#gib-offer').isVisible(),false);
-      const bounds=await dialog.boundingBox();
-      assert.ok(bounds.x>=0 && bounds.x+bounds.width<=641,'shop stays inside its own pane');
-    }
-    await shot('handoff');
-    const code=await qr.screenshot();
-    const scan=spawnSync('zbarimg',['--quiet','--raw','-'],{input:code,encoding:'utf8'});
-    if(scan.error?.code!=='ENOENT') {
-      assert.equal(scan.status,0,'read the QR on the television');
-      assert.ok(scan.stdout.trim()===phoneURL,'the screen must point to the selected Stripe checkout');
-      console.log('Decoded the rendered QR and verified the phone link.');
-    }
-    const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
-    await intercept(phone.context());
-    await phone.goto(scan.status===0?scan.stdout.trim():phoneURL);
-    await phone.getByText('Stripe fixture').waitFor({timeout:7000});
-    assert.equal(sessions.length,1);
-    assert.equal(sessions[0].metadata.size,'2XL');
-    assert.equal(sessions[0].metadata.color,'red');
-    // Leave the phone on the checkout page while the TV resumes play.
-    await page.bringToFront();
-    const depth=swim().y;
-    await backToRoom();
-    assert.equal(swim().y,depth,'B closes the shop without diving');
-    assert.ok(await qr.isHidden());
-    const ticketCount=tickets;
-    await press(2);
-    await catalog();
-    await press(0);
-    await open();
-    await press(0);
-    await qr.waitFor({timeout:4500});
-    assert.equal(tickets,ticketCount,'the same QR is reused for this item');
-    assert.equal(posts.length,2,'no repeated PNG upload');
-    await backToRoom();
-  } else if(mobile) {
+  if(mobile) {
+    await look(display.sku);
     await page.setViewportSize({width:390,height:844});
-    await page.waitForFunction(()=>document.querySelector('#game').clientWidth===390);
-    await sample('royal').tap();
-    await open();
-    await colors.last().tap();
-    assert.equal(await colors.last().getAttribute('aria-pressed'),'true');
-    await dialog.getByRole('button',{name:'XL',exact:true}).tap();
-    await shot('selected');
+    await delay(400);
+  }
+  await show(display.sku);
+  assert.ok(await page.locator('#steam-link').isHidden());
+  assert.ok(await page.locator('#steam-switch').isHidden());
+  if(steam) {
+    assert.equal(await tag.locator('.qr,.pay,.buy,.scan,a,.pop,[aria-pressed]').count(),0);
+    assert.doesNotMatch(await tag.innerText(),/Stripe|Printful|\$|checkout|phone/i);
+  } else if(gear) {
+    assert.ok(await choice('M').isHidden());
+    assert.equal(await active(),ff1?'scan':'buy');
+    assert.equal(await tag.locator('[aria-pressed=true]:visible').count(),0);
+  } else {
+    assert.equal(await active(),'M');
+    if(!ff1) assert.ok(await buy.isDisabled());
+    assert.ok(await scan.isDisabled());
+    if(!ff1 && !mobile) {
+      for(const color of shirtColors) {
+        const button=tag.locator('.'+color.sku);
+        await button.click();
+        assert.equal(await button.getAttribute('aria-pressed'),'true');
+        assert.equal(await button.getAttribute('aria-label'),color.name);
+        assert.ok((await tag.getAttribute('aria-label')).includes(color.name));
+      }
+      await tag.locator('.royal').click();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await active(),'M');
+    }
+  }
+  await shot('item');
+  if(!steam) {
+    if(ff1) await press(10);
+    else if(mobile) await tap(tag.locator('.proof'));
+    else await page.keyboard.press('z');
+  }
+  const preview=await image.evaluate(c=>c.toDataURL().split(',')[1]);
+  const bytes=Buffer.from(preview,'base64'),frozen=PNG.sync.read(bytes);
+  const testPresence=label==='web' && !gear && !process.env.GIB_T_GUEST;
+  if(testPresence) {
+    // Presence can follow the picture. Each revision starts with the same
+    // underlying exposure, including while inspecting a print.
+    const initial=await image.elementHandle();
+    room.setHandleColors(name,null);
+    await page.waitForFunction(c=>!c.isConnected,initial);
+    const plain=await image.elementHandle();
+    assert.ok(await image.evaluate(c=>c.toDataURL().split(',')[1])!==preview);
+    await shot('default-ink');
+    room.setHandleColors(name,colors);
+    await page.waitForFunction(c=>!c.isConnected,plain);
+    assert.ok(await image.evaluate(c=>c.toDataURL().split(',')[1])===preview,'restore from the original');
+  }
+  if(capture) writeFileSync(capture+'/'+label+'-print.png',bytes);
+  await shot('proof');
+  assert.equal(frozen.width,gear?gearWidth(gear):1800);
+  assert.equal(frozen.height,gear?Math.round(frozen.width/gear.aspect):1800);
+  decode(bytes,'https://rax.ac/');
+  if(!process.env.GIB_T_GUEST) {
+    const hits=new Map();
+    for(let y=Math.floor(.7*frozen.height);y<frozen.height;y++) for(let x=0;x<frozen.width*.6;x++) {
+      const i=(y*frozen.width+x)*4;
+      const rgb=frozen.data.readUIntBE(i,3);
+      if(palette.includes(rgb)) hits.set(rgb,1+(hits.get(rgb)||0));
+    }
+    for(const color of palette) assert.ok(hits.get(color)>100,'print includes ink #'+color.toString(16));
+  }
+  if(!gear) {
+    assert.equal(frozen.data[3],0,'transparent corner');
+    const alpha=(x,y)=>frozen.data[(y*1800+x)*4+3];
+    for(let y=0;y<255;y+=15) for(let x=600;x<900;x+=15) {
+      assert.ok([0,255].includes(alpha(x,y)));
+      for(let v=0;v<15;v++) for(let u=0;u<15;u++) assert.equal(alpha(x+u,y+v),alpha(x,y));
+    }
+    assert.equal(frozen.data[(900*1800+900)*4+3],255,'solid center');
+    // This seat wears red. Sample inside the cotton fade and away from the
+    // badge. The old burst backdrop had no flagstones and the sinking eye
+    // saw only the blue ocean, even though both produced valid PNGs.
+    let red=0,stone=0,sea=0;
+    for(let y=360;y<1440;y+=12) for(let x=360;x<1440;x+=12) {
+      const i=4*(y*frozen.width+x), r=frozen.data[i], g=frozen.data[i+1], b=frozen.data[i+2];
+      if(r>110 && r>1.7*g && r>1.7*b) red++;
+      if(Math.max(r,g,b)-Math.min(r,g,b)<49 && Math.min(r,g,b)>57 && Math.max(r,g,b)<195) stone++;
+      if(b>1.27*r && b>58 && b>g) sea++;
+    }
+    assert.ok(red>125,'the local gib is visible');
+    assert.ok(air ? stone>600 : sea>200,'the bowl or the sea is visible');
+  }
+  assert.equal(tickets,0);
+  assert.equal(posts.length,0,'viewing and customizing a sample stays local');
+  await back();
+  if(steam) {
+    await closed();
+    assert.equal(sessions.length,0);
+    await finish();
+    console.log(label,'local image only');
+    return;
+  }
+  const size=gear?'OS':ff1?'2XL':'XL';
+  const sku=gear?gear.sku:ff1?'red':mobile?'black':'royal';
+  if(!gear) {
+    if(ff1) {
+      await press(12);
+      assert.equal(await active(),'red');
+      await press(0);
+      assert.equal(await tag.locator('.red').getAttribute('aria-pressed'),'true');
+      for(const button of [13,13,14,14]) await press(button);
+      assert.equal(await active(),size);
+      await press(0);
+    } else if(mobile) {
+      await tap(tag.locator('.black'));
+      await tap(choice(size));
+    } else {
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await active(),size);
+      assert.equal(await choice(size).getAttribute('aria-pressed'),'false');
+      await page.keyboard.press('Enter');
+    }
+    assert.equal(await choice(size).getAttribute('aria-pressed'),'true');
+    assert.equal(await active(),ff1?'scan':'buy');
+  }
+  await shot('selected');
+  if(!gear && !mobile) {
+    if(ff1) await press(0); else await page.keyboard.press('Enter');
+    await tag.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached'});
+    assert.equal(page.context().pages().length,1,'no blank checkout popup');
+    assert.equal(posts[0].url,root+'/'+size);
+    assert.equal(await active(),ff1?'scan':'buy');
+  }
+  decline=false;
+  if(mobile) {
     let scans=0;
     await page.exposeFunction('scanShown',()=>{scans++;});
     await page.evaluate(()=>{
       new MutationObserver(()=>{if(document.querySelector('.qr canvas')) window.scanShown();})
-        .observe(document.querySelector('#gib-shop'),{childList:true,subtree:true});
+        .observe(document.querySelector('#gib-item'),{childList:true,subtree:true});
     });
-    decline=false;
     await buy.tap();
     await page.getByText('Stripe fixture').waitFor();
     assert.equal(scans,0);
-    assert.equal(posts.length,1);
-    assert.equal(sessions[0].metadata.size,'XL');
-    assert.equal(sessions[0].metadata.color,'black');
     assert.equal(page.context().pages().length,1);
-    assert.equal(page.url(),root+'/pay/'+posts[0].grant+'/XL');
-    console.log('Mobile opened Stripe directly');
+    assert.equal(page.url(),root+'/pay/'+posts[0].grant+'/'+size);
   } else {
-    await sample('royal').click();
-    await open();
-    assert.equal(await active(),'M');
-    await page.keyboard.press('ArrowDown');
-    assert.equal(await active(),'2XL');
-    await page.keyboard.press('ArrowLeft');
-    assert.equal(await active(),'XL');
-    assert.equal(await dialog.locator('.sizes [aria-pressed=true]').count(),0);
-    await page.keyboard.press('Enter');
-    assert.equal(await active(),'buy');
-    assert.equal(posts.length,0);
-    await shot('selected');
-    await page.keyboard.press('Enter');
-    await dialog.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached'});
-    assert.equal(page.context().pages().length,1,'no blank checkout popup');
-    assert.equal(posts[0].url,root+'/XL');
-    decline=false;
-    await page.setViewportSize({width:390,height:844});
-    await delay(400);
-    await dialog.getByRole('button',{name:'XL',exact:true}).click();
-    await shot('mobile');
-    const tab=page.context().waitForEvent('page');
-    await buy.click();
-    const checkout=await tab;
-    await checkout.getByText('Stripe fixture').waitFor({timeout:7000});
-    assert.equal(sessions.length,1);
-    assert.equal(sessions[0].metadata.size,'XL');
-    assert.ok(await dialog.locator('.qr canvas').isVisible());
-    assert.ok(await dialog.locator('.pay').isVisible(),'Keep a real link if the browser blocks the popup');
-    verifyUpload();
-    await checkout.close();
-    await page.bringToFront();
-    await page.setViewportSize({width:520,height:320});
-    await delay(400);
-    await shot('compact');
-    assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-    await dialog.locator('.close').click();
-    await closed();
+    if(ff1) await press(0);
+    else await scan.click();
+    await qr.waitFor();
+    assert.equal(page.context().pages().length,1,'Get QR never opens another window');
+    if(label==='tv') {
+      await page.setViewportSize({width:3840,height:2160});
+      await grid(640);
+      await page.waitForFunction(()=>document.querySelector('#gib-item').clientWidth>960);
+    }
+    await code('checkout',phoneURL);
+    if(gear) assert.doesNotMatch(await qr.getAttribute('aria-label'),/Gib T|\bOS\b/);
+    if(ff1) {
+      const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+      await intercept(phone.context());
+      await phone.goto(phoneURL);
+      await phone.getByText('Stripe fixture').waitFor();
+      await page.bringToFront();
+      const depth=swim().y;
+      await back();
+      await back();
+      await closed();
+      assert.equal(swim().y,depth,'B returns to the room without diving');
+      const ticketCount=tickets;
+      await press(2);
+      await open();
+      await press(0);
+      await qr.waitFor();
+      assert.equal(tickets,ticketCount,'reuse the same handoff on the same visit');
+      await back();
+      await back();
+      await look();
+    } else {
+      await tap(tag.locator('.back'));
+      const tab=page.context().waitForEvent('page');
+      await buy.click();
+      const checkout=await tab;
+      await checkout.getByText('Stripe fixture').waitFor();
+      await checkout.close();
+      await page.bringToFront();
+      assert.ok(await pay.isVisible(),'a link remains if a popup is blocked');
+      if(!gear) {
+        await page.setViewportSize({width:520,height:320});
+        await delay(400);
+        await code('compact',phoneURL);
+        await page.setViewportSize({width:960,height:600});
+      }
+    }
   }
-  if (mobile) {
-    assert.equal(sessions.length,1);
-  } else {
-    await page.keyboard.down('w');
-    await wait(()=>swim()?.phase===(air?'exit':'pull'));
-    assert.ok(swim().z>tables.at(-1).z);
-    await shot('exit');
-    await wait(()=>seat.player.life===life+1);
-    await page.keyboard.up('w');
-    await offer.waitFor({state:'hidden'});
-    assert.equal(await dialog.locator('.frame').count(),0);
-    await wait(()=>closedFeeds===feeds);
+  assert.equal(posts.length,gear||mobile?1:2);
+  assert.ok(posts[0].grant);
+  for(const post of posts) {
+    assert.equal(post.grant,posts[0].grant);
+    assert.ok(PNG.sync.read(post.body).data.equals(frozen.data),'upload matches the approved pixels');
   }
+  assert.equal(sessions.length,1);
+  assert.equal(sessions[0].metadata.size,size);
+  assert.equal(sessions[0].metadata.color,sku);
+  assert.equal(sessions[0].line_items[0].price_data.unit_amount,display.cents);
+  assert.equal(phoneURL,root+'/pay/'+posts[0].grant+'/'+size);
+  if(testPresence) {
+    // A new palette retires the cached QR. Switching samples during the
+    // next upload must never show that response on the other item.
+    room.setHandleColors(name,null);
+    await qr.waitFor({state:'hidden'});
+    assert.equal(await pay.getAttribute('href'),null);
+    decline=true;
+    let release;
+    pauseUpload=new Promise(resolve=>{release=resolve;});
+    try {
+      await scan.click();
+      await wait(()=>posts.length===3);
+      assert.notEqual(posts.at(-1).grant,posts[0].grant);
+      await show('art');
+    } finally { release(); }
+    await delay(300);
+    assert.equal(await tag.getAttribute('data-sku'),'art');
+    assert.ok(await qr.isHidden());
+    assert.equal(await tag.locator('.message').textContent(),'');
+    assert.equal(sessions.length,1);
+  }
+  if(!mobile) await finish();
   assert.deepEqual(errors,[]);
-  console.log('Gib T passed:',label,steam?'local print without checkout':ff1?'pad, in-game sizes and Stripe redirect':'keyboard, touch and Stripe redirect');
+  console.log(label,shopName(display),'preview, purchase and handoff passed');
 }

@@ -8,23 +8,27 @@ const {width,ceiling,end,exit}=showroom, floor=exit.y;
 const water={deep:0x041937,shade:0x09537e,accent:0x16a9e7,glow:0x81f7ff,sky:0xb8efff,glass:0x649dcc};
 const air={deep:0x320e2b,shade:0x98123f,accent:0xf6374b,glow:0xffb46a,sky:0xffe6d3,glass:0xed8293};
 
-// One sample per table. Pop takes the last table and costs bops.
-const stock=[...rack,{sku:'pop',name:'Pop',hex:'#ff387b'}];
-export const exhibits=tables.map((table,index)=>({
-  item:stock[index], index, table, x:-table.x, y:floor+table.height, z:table.z,
-  yaw:-table.side*(.16+.07*Math.abs(table.x)),
-}));
+// The last table holds two independent items. Neither is a print SKU.
+export const pop={sku:'pop',name:'Pop',hex:'#ff387b'};
+export const handleColors={sku:'handle-colors',name:'Handle colors',hex:'#b778f8'};
+export const exhibits=[...rack,pop,handleColors].map((item,index)=>{
+  const table=tables[Math.min(index,rack.length)];
+  const x=-table.x+(item===pop ? -.66 : item===handleColors ? .45 : 0);
+  const z=table.z+(item===pop ? -.24 : item===handleColors ? .08 : 0);
+  return {item,index,table,x,y:floor+table.height,z,yaw:-table.side*(.16+.07*Math.abs(x))};
+});
 
-export function samples(keys=[]) {
-  return stock.map((item,i)=>mockup(item,keys[i]));
+export function samples(keys=[],handle) {
+  return exhibits.map(({item,index})=>mockup(item,keys[index],handle));
 }
 
 // White stock labels on the front edge. Render their fine print only
 // within reading distance.
 function nameplate(item) {
   return model(({rect,small})=>{
-    const name=shopName(item), unit=Math.min(.012,.745/smallWidth(name));
-    rect(-.399,-.068,0,.798,.136,0xfffcf7);
+    const name=shopName(item), unit=Math.min(.015,.86/smallWidth(name));
+    const width=Math.max(.52,unit*smallWidth(name)+.08);
+    rect(-width/2,-.068,0,width,.136,0xfffcf7);
     small(name,0,.04,-.004,unit,0x202733);
   });
 }

@@ -7765,7 +7765,11 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = false; // The rim sprints. L3 dashes.
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
-  if (gibShop.pad(gamepad)) gamepad = { ...neutralPad(), density:gamepad.density, densityHeld:gamepad.densityHeld };
+  if (gibShop.pad(gamepad)) {
+    // The D-pad operates the sample. Both sticks still belong to the room.
+    const {fwd,right,lookX,lookY,density,densityHeld}=gamepad;
+    gamepad = { ...neutralPad(), fwd,right,lookX,lookY,density,densityHeld };
+  }
   if (gamepad.lt>.06 && !gamepad.densityHeld && canSpray()) {
     const size=Number(gamepad.dup)-Number(gamepad.ddown);
     const fan=Number(gamepad.dright)-Number(gamepad.dleft);
@@ -9030,7 +9034,7 @@ function step(now, xr) {
     if (player?.midlife || (player?.seaTicks >= SWIM_TICKS && !player.leapt)) {
       // Only direct strokes count here. In particular, discard any tap path
       // or chalk trail still heading across the bowl.
-      const steering = !gibShop.open && !typing() && !dock && !xr && sheetOpen && !document.hidden && !radial.open && !deckOut();
+      const steering = !typing() && !dock && !xr && sheetOpen && !document.hidden && !radial.open && !deckOut();
       const rise = keys.has('Space') || gamepad.hold;
       const dive = shiftHeld || keys.has('ControlLeft') || keys.has('KeyC') || gamepad.backHeld;
       c.buttons = steering ? Number(rise) | (Number(dive) << 1) : 0;

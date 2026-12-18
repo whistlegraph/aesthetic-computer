@@ -1,394 +1,351 @@
-import { gibT, proof, shirtFor, orderable, oneSize, rack, shirtColors, shopName } from './gib-t-product.mjs';
+import { orderable, oneSize, shirtColors, shopName } from './gib-t-product.mjs';
+import { exhibits, handleColors, pop } from './gib-showroom.mjs';
+import { amounts, sizes, price, sampleRect, tagPosition, tagLayout, paintTag, paintHint } from './gib-tag.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
-import { gibHud, gibGrid } from './midlife-view.mjs';
 import { POP_COST } from './pop.mjs';
+import { menuStep } from './menu-controls.mjs';
 
-import { menuStep, menuStick } from './menu-controls.mjs';
+const api='https://aesthetic.computer/api/gib-t';
 
-const api = 'https://aesthetic.computer/api/gib-t';
-const sizes = Object.keys(gibT.variants);
-
-// Native controls handle focus, activation and the unmodified shirt proof.
-// Only the HUD paints their labels. Hit boxes follow the actual seat canvas,
-// including its offset under the prompt and the FF1's shared display.
-function place(element, box, scale, left = 0, top = 0) {
-  Object.assign(element.style,{
-    left:left+box.x*scale+'px', top:top+box.y*scale+'px',
-    width:box.w*scale+'px', height:box.h*scale+'px',
-  });
+// The existing verified monthly checkout signs in on the device that pays.
+// Neither a Rax credential nor a picture belongs in this handoff.
+export function supportLink(amount) {
+  if(!amounts.includes(amount)) throw Error('Unknown monthly amount');
+  const url=new URL('https://aesthetic.computer/support.html');
+  url.search=new URLSearchParams({source:'handle-colors',amount,currency:'usd',checkout:'1'});
+  return url.href;
 }
 
-// The swimmer can ignore the shop entirely. No image leaves the canvas
-// until the player asks for a phone link or starts checkout.
-// The dialog owns focus in a single browser pane. The shop is painted
-// on the player's HUD grid. Only requesting a code or checkout uploads a gib pic.
+function makeLink(url,until) {
+  const cells=qrcode(url,{errorCorrectLevel:ErrorCorrectLevel.M}).modules;
+  const bitmap=document.createElement('canvas');
+  bitmap.width=bitmap.height=cells.length+8;
+  const ctx=bitmap.getContext('2d');
+  ctx.fillStyle='white';
+  ctx.fillRect(0,0,bitmap.width,bitmap.height);
+  ctx.fillStyle='black';
+  cells.forEach((row,y)=>row.forEach((dark,x)=>{if(dark) ctx.fillRect(x+4,y+4,1,1);}));
+  return {url,until,bitmap};
+}
+
+function place(node,{x,y,w,h},scale=1,left=0,top=0) {
+  Object.assign(node.style,{left:left+x*scale+'px',top:top+y*scale+'px',width:w*scale+'px',height:h*scale+'px'});
+}
+
+const focus=node=>node?.focus({preventScroll:true});
+
+// The same perspective bounds drive the pointer and the controller. A small
+// allowance lets the player aim at the stand just below a small sample.
+export function aimedItem(hits) {
+  let best,depth=Infinity;
+  hits.forEach((hit,i)=>{
+    if(!hit || hit.depth>=depth || hit.left>.04 || hit.right<-.04 || hit.bottom>.08 || hit.top<-.08) return;
+    best=i;
+    depth=hit.depth;
+  });
+  return best;
+}
+
 export function createGibShop({ canvas, send, release, resume, useControls, localOnly=false, handheld=()=>false, sound=()=>{} }) {
-  const offer=document.createElement('button');
-  offer.id='gib-offer';
-  offer.hidden=true;
-  offer.setAttribute('aria-haspopup','dialog');
-  offer.setAttribute('aria-label',localOnly?'View gib pic':'Gib shop');
-  const items=localOnly?[]:rack;
-  const productButton=(item,name,select)=>{
-    const button=document.createElement('button');
-    button.className=name;
-    button.dataset.sku=item.sku;
-    button.setAttribute('aria-label',shopName(item)+
-      (item.sku==='pop'?', '+POP_COST+' bops':', $'+item.cents/100));
-    button.setAttribute('aria-haspopup','dialog');
-    button.hidden=true;
-    button.onclick=select;
-    button.onpointerdown=e=>useControls(e.pointerType==='mouse'?'mouse':'touch');
-    return button;
-  };
-  const displays=items.map((item,i)=>productButton(item,'gib-wall',()=>open(i)));
-  if(!localOnly) displays.push(productButton({sku:'pop',name:'Pop'},'gib-wall',()=>open(items.length)));
-  const tiles=items.map((item,i)=>productButton(item,'gib-product',()=>preview(i)));
-  const pop=document.createElement('button');
-  pop.className='gib-pop';
-  pop.hidden=true;
-  const catalogButtons=localOnly?[]:[...tiles,pop];
-  const dialog=document.createElement('dialog');
-  dialog.id='gib-shop';
-  dialog.innerHTML=`
-    <p class="visually-hidden" id="gib-terms">Your gib pic on a Bella + Canvas 3001.
-      Printed by Printful. US shipping included. Tax extra.</p>
-    <button class="proof" aria-label="Enlarge gib pic" aria-pressed="false">
-      <span class="garment"></span>
-    </button>
-    <div class="colors" role="group" aria-label="Shirt color"></div>
-    <div class="sizes" role="group" aria-label="Unisex shirt size"></div>
-    <button class="buy"></button>
-    <a class="pay" rel="noopener noreferrer" target="_blank" hidden>Open Stripe</a>
-    <div class="qr" role="img" hidden aria-label="Scan to pay"></div>
-    <button class="close" aria-label="Back to the Gib Room">Back</button>
-    <div class="message visually-hidden" role="status" aria-live="polite"></div>`;
-  const ink = document.createElement('canvas');
-  ink.id = 'gib-ink';
-  ink.hidden = true;
-  ink.setAttribute('aria-hidden','true');
-  dialog.prepend(...catalogButtons);
   const layer=document.createElement('div');
   layer.className='gib-displays';
-  layer.append(...displays);
-  document.body.append(ink,layer,offer,dialog);
-
-  const get=selector=>dialog.querySelector(selector);
-  const image=get('.proof'), buy=get('.buy'), pay=get('.pay'), back=get('.close');
-  const code=get('.qr'), message=get('.message'), choices=get('.sizes');
-  const palette=get('.colors');
-  let current=null, size=null, mobile=false, tv=false, consoleMode=false, pending=null, relock=false, expiry;
-  let cells=null, hud, drawn, catalog=false, fromCatalog=false;
-  const links=new Map();
-  const gear=()=>!!current?.item.catalog;
-  const cost=()=>'$'+current.item.cents/100;
-  let zoomed=false, beforeZoom, column=1, releasing=false, stick=menuStick();
-  const buttons=sizes.map(value=>{
-    const button=document.createElement('button');
-    button.textContent=value;
-    button.onclick=()=>choose(value);
-    choices.append(button);
-    return button;
+  const tag=document.createElement('section');
+  tag.id='gib-item';
+  tag.hidden=true;
+  tag.setAttribute('role','group');
+  tag.innerHTML=`
+    <canvas class="ink" aria-hidden="true"></canvas>
+    <p class="visually-hidden terms"></p>
+    <div class="message visually-hidden" role="status" aria-live="polite"></div>`;
+  const ink=tag.querySelector('.ink'), terms=tag.querySelector('.terms'), message=tag.querySelector('.message');
+  const items=localOnly?exhibits.filter(e=>orderable(e.item)):exhibits;
+  const displays=items.map(({item,index})=>{
+    const node=document.createElement('button');
+    node.className='gib-wall';
+    node.dataset.sku=item.sku;
+    node.setAttribute('aria-controls',tag.id);
+    node.setAttribute('aria-expanded','false');
+    node.setAttribute('aria-label',localOnly?'View gib pic':item===handleColors?'Custom handle colors, monthly support':
+      shopName(item)+', '+price(item));
+    node.hidden=true;
+    node.onclick=()=>open(index);
+    const hint=document.createElement('canvas');
+    hint.setAttribute('aria-hidden','true');
+    node.append(hint);
+    layer.append(node);
+    return node;
   });
-  const rows=[buttons.slice(0,3),buttons.slice(3,6),buttons.slice(6)];
-  const colors=shirtColors.map(shirt=>{
-    const button=document.createElement('button');
-    button.setAttribute('aria-label',shirt.name);
-    button.onclick=()=>{
-      if(!current || pending || gear() || catalog || zoomed || cells) return;
-      sound('size');
-      resetLink();
-      preview(current.index,shirt);
-      focus(button);
-    };
-    palette.append(button);
-    return button;
-  });
-  // The Steam launcher can view the artwork without any purchase surface,
-  // outbound link, ticket request or upload.
-  if(localOnly) {
-    dialog.setAttribute('aria-label','Your raX gib pic');
-    dialog.removeAttribute('aria-describedby');
-    for(const node of [get('#gib-terms'),palette,choices,buy,pay,code]) node.remove();
-  }
-  const focus=node=>node.focus({preventScroll:true});
-  let bops=0, ownsPop=false, confirmPop=false;
-  function popLabel() {
-    const label=ownsPop?'Pop, owned':(confirmPop?'Confirm Pop':'Pop')+', '+POP_COST+' bops. You have '+bops+'.';
-    pop.setAttribute('aria-label',label);
-    pop.setAttribute('aria-disabled',String(ownsPop || bops<POP_COST));
-    drawn=null;
-  }
-  pop.onblur=()=>{ if(confirmPop) { confirmPop=false; popLabel(); } };
-  pop.onclick=()=>{
-    if (!current || !catalog || ownsPop) return;
-    if (bops<POP_COST) {
-      sound('error');
-      message.textContent='You need '+(POP_COST-bops)+' more bops for Pop.';
-      return;
-    }
-    if (confirmPop) send({type:'buy-pop',life:current.life});
-    else sound('open');
-    confirmPop=!confirmPop;
-    popLabel();
-  };
-  for(const node of [offer,dialog]) {
+  for(const node of [layer,tag])
     node.addEventListener('pointerdown',e=>useControls(e.pointerType==='mouse'?'mouse':'touch'));
+  document.body.append(layer,tag);
+
+  let current,layout,active=-1,aimed,selected,signature,art,size,amount=8;
+  let tv=false,mobile=false,landscape=false,relock=false,releasing=false,column=2;
+  let bops=0,owned=false,confirm=false;
+  let proof=false,link,pending,expiry,card,drawn,restoreFocus;
+  const links=new Map(), controls=new Map();
+  const button=(id,action,label=id)=>{
+    const node=document.createElement('button');
+    node.className=id;
+    node.textContent=label;
+    node.setAttribute('aria-label',label);
+    node.onclick=action;
+    controls.set(id,node);
+    return node;
+  };
+  const back=button('close',backOne,'Close');
+  const image=button('image',backOne,'Back to item');
+  if(!localOnly) {
+    const group=(label,ids,action,names=ids)=>{
+      const row=document.createElement('div');
+      row.setAttribute('role','group');
+      row.setAttribute('aria-label',label);
+      ids.forEach((id,i)=>row.append(button(id,()=>action(i),names[i])));
+      tag.append(row);
+    };
+    group('Shirt color',shirtColors.map(s=>s.color),i=>{
+      if(!selected?.color || pending || link || proof) return;
+      current.chooseShirt(shirtColors[i]);
+      selected=current.shirt;
+      change(selected.color);
+    },shirtColors.map(s=>s.name));
+    group('Unisex shirt size',sizes,i=>{
+      if(!selected?.color || pending || link || proof) return;
+      size=sizes[i];
+      change(primary());
+    });
+    group('US dollars per month',amounts.map(n=>'$'+n),i=>{
+      if(selected!==handleColors || link) return;
+      amount=amounts[i];
+      change('$'+amount);
+    });
+    const pay=document.createElement('a');
+    pay.className='pay';
+    pay.rel='noopener noreferrer';
+    controls.set('pay',pay);
+    const qr=document.createElement('div');
+    qr.className='qr';
+    qr.setAttribute('role','img');
+    controls.set('qr',qr);
+    tag.append(button('proof',zoom,'Print'),button('buy',()=>checkout(false),'Checkout'),
+      button('scan',()=>checkout(true),'Get QR'),button('pop',buyPop,'Get Pop'),
+      button('back',backOne,'Back'),pay,qr);
   }
-  dialog.addEventListener('focusin',e=>{
-    const index=buttons.indexOf(e.target);
-    if(index>=0) column=index%3;
+  tag.append(image,back);
+  const idOf=node=>node?.className;
+  const primary=()=>tv?'scan':'buy';
+  const start=()=>localOnly?'image':selected===pop?'pop':selected===handleColors?'$'+amount:
+    selected.color&&!size?'M':primary();
+  const fullPrint=()=>art??=current.proof(selected);
+  function change(id) {
+    sound('size');
+    message.textContent='';
+    update(id);
+  }
+  function buyPop() {
+    if(selected!==pop || owned || bops<POP_COST) return;
+    if(confirm) send({type:'buy-pop',life:current.life});
+    else sound('open');
+    confirm=!confirm;
+    update('pop');
+  }
+  tag.addEventListener('focusin',e=>{
+    if(confirm && e.target!==controls.get('pop')) { confirm=false; update(); }
   });
-  function controls() {
-    // Wait for the camera to place the grid before showing any hit areas.
-    // A phone can rotate between opening the dialog and the next frame.
-    for(const tile of catalogButtons) tile.hidden=true;
-    palette.hidden=choices.hidden=catalog || zoomed || gear() || !!cells;
-    colors.forEach((b,i)=>{
-      const chosen=current.item===shirtColors[i];
-      b.disabled=!!pending;
-      b.setAttribute('aria-pressed',String(chosen));
-      b.tabIndex=chosen?0:-1;
-    });
-    image.hidden=catalog || !!cells;
-    buy.hidden=catalog || localOnly || zoomed || !code.hidden || !pay.hidden;
-    buy.textContent=pending?'Preparing...':!orderable(current.item)?(mobile?'Zoom':'Scan preview'):
-      !gear() && !size?'Pick size':tv?'Get QR':'Checkout';
-    buy.disabled=!!pending || (!gear() && !size);
-    buttons.forEach(b=>{
-      b.disabled=!!pending;
-      b.setAttribute('aria-pressed',String(b.textContent===size));
-      b.tabIndex=b.textContent===(size || 'M') ? 0 : -1;
-    });
-    image.disabled=!!pending || !code.hidden;
-    back.setAttribute('aria-label',zoomed&&!localOnly?'Back to item':fromCatalog&&!catalog?'Back to Gib shop':'Back to the Gib Room');
+
+  function state() {
+    const needsSize=selected.color && !size;
+    const sub=selected===handleColors;
+    const labels={
+      buy:needsSize?'Pick size':sub?'Subscribe':'Checkout',
+      scan:'Get QR', proof:'Print', pay:sub?'Open AC':'Open Stripe', back:'Back',
+      pop:owned?'Equipped':bops<POP_COST?'Need '+(POP_COST-bops)+' more bops':confirm?'Confirm Pop':'Get Pop',
+    };
+    const disabled=new Set();
+    if(pending || needsSize) { disabled.add('buy'); disabled.add('scan'); }
+    if(owned || bops<POP_COST) disabled.add('pop');
+    return {item:selected,handle:signature,size,amount,tv,touch:mobile,landscape,localOnly,proof,qr:link?.bitmap.width,
+      bops,owned,labels,disabled,focus:idOf(document.activeElement),
+      message:message.textContent};
+  }
+
+  function update(focusId) {
+    const s=state();
+    card=tagLayout(s);
+    const title=selected===handleColors?'Custom handle colors':selected.color?selected.name+' Gib T':shopName(selected);
+    tag.dataset.sku=selected.sku;
+    tag.setAttribute('aria-label',localOnly?'Your raX gib pic':title+', '+price(selected,amount)+
+      (signature?', '+signature.text:''));
+    terms.textContent=localOnly?'':selected===pop?bops+' bops in bank.':selected===handleColors?
+      'Monthly AC support. Renews monthly. Cancel anytime.':
+      (selected.color?'Bella + Canvas 3001. ':selected.size+'. '+selected.detail+'. ')+
+      'Printed by Printful. US shipping included. Tax extra.';
+    for(const [id,node] of controls) {
+      node.hidden=!card.targets[id];
+      if(node.parentElement!==tag) node.parentElement.hidden=node.hidden;
+      if(node.hidden) continue;
+      if(s.labels[id]) {
+        node.textContent=s.labels[id];
+        node.setAttribute('aria-label',s.labels[id]);
+      }
+      if(id==='close') node.setAttribute('aria-label',(proof&&!localOnly)||link?'Back to item':'Close');
+      if(id==='image') node.setAttribute('aria-label',localOnly?'Close gib pic':'Back to item');
+      if(id==='proof') node.setAttribute('aria-label','Inspect print');
+      if(id==='pop') node.setAttribute('aria-label',s.labels.pop+', '+POP_COST+' bops. You have '+bops+'.');
+      if(id==='qr') node.setAttribute('aria-label',(selected===handleColors?'Scan to subscribe, ':'Scan to buy ')+
+        title+(selected.color?', '+size:'')+', '+price(selected,amount));
+      if(node.tagName==='BUTTON') node.disabled=s.disabled.has(id) || (!!pending && id!=='close');
+      if(node.parentElement!==tag) {
+        const chosen=id===selected.color || id===size || id==='$'+amount;
+        node.setAttribute('aria-pressed',String(chosen));
+      }
+    }
     drawn=null;
+    position();
+    if(focusId) focus(controls.get(focusId)?.disabled?back:controls.get(focusId));
+  }
+
+  function position() {
+    const box=sampleRect(current.hits[active],layout);
+    if(!box) return close();
+    const {pointerBox,pixelScale}=layout;
+    const region=tagPosition(layout,box,card,tv,devicePixelRatio);
+    const {scale,edge,pin}=region;
+    place(tag,region,1,pointerBox.left,pointerBox.top);
+    if(tag.dataset.edge!==edge) tag.dataset.edge=edge;
+    tag.style.setProperty('--pin',pin+'px');
+    tag.style.setProperty('--dot',scale+'px');
+    const focusId=idOf(document.activeElement);
+    if(!drawn || drawn.focusId!==focusId || drawn.scale!==scale || drawn.dpr!==devicePixelRatio) {
+      paintTag(ink,card,state(),scale*devicePixelRatio);
+      for(const [id,target] of Object.entries(card.targets)) place(controls.get(id),target,scale);
+      drawn={focusId,scale,dpr:devicePixelRatio};
+    }
+    tag.hidden=false;
+    return {region:{id:'gib-item',x:region.x/pixelScale,y:region.y/pixelScale,w:region.w/pixelScale,h:region.h/pixelScale}};
+  }
+  function open(index) {
+    if(!current || displays[index]?.hidden!==false || !current.hits[index]) return;
+    if(active===index) return selected && orderable(selected) ? zoom() : close();
+    if(active>=0) close(false);
+    else {
+      relock=document.pointerLockElement===canvas;
+      release();
+    }
+    active=index;
+    const item=exhibits[index].item;
+    selected=item.color?current.shirt:item;
+    displays[index].setAttribute('aria-expanded','true');
+    column=2;
+    sound('open');
+    if(localOnly) {
+      proof=true;
+      image.replaceChildren(fullPrint());
+    }
+    update(start());
+    if(relock && document.pointerLockElement===canvas) document.exitPointerLock();
+  }
+  function inspect() {
+    if(aimed===undefined || active>=0) return false;
+    open(aimed);
+    return active>=0;
   }
   function resetLink() {
     clearTimeout(expiry);
-    code.hidden=pay.hidden=true;
-    cells=null;
-    pay.removeAttribute('href');
-    code.replaceChildren();
-    pay.textContent='Open Stripe';
+    link=null;
+    controls.get('qr')?.replaceChildren();
+    controls.get('pay')?.removeAttribute('href');
     message.textContent='';
   }
-  function choose(value) {
-    if(pending || gear()) return;
-    sound('size');
-    size=value;
-    resetLink();
-    controls();
-    if(size) focus(buy);
-  }
-  function zoom(on) {
-    if(localOnly || catalog || pending || !code.hidden) return;
-    sound(on?'zoom':'back');
-    if(on) beforeZoom=document.activeElement;
-    pay.hidden=on || !pay.hasAttribute('href');
-    zoomed=on;
-    image.classList.toggle('zoom',on);
-    image.setAttribute('aria-pressed',String(on));
-    image.setAttribute('aria-label',on?'See item':'Enlarge gib pic');
-    controls();
-    focus(on?image:beforeZoom || image);
-  }
-  let catalogStart;
-  function showCatalog(start=tiles[current.index]) {
-    catalogStart=start;
-    catalog=true;
-    confirmPop=false;
-    popLabel();
-    dialog.setAttribute('aria-label','Gib shop');
-    dialog.removeAttribute('aria-describedby');
-    tiles.forEach((tile,i)=>{
-      const item=rack[i].color?current.shirt:rack[i];
-      if(tile.firstChild && tile.dataset.rendered===item.sku) return;
-      tile.replaceChildren();
-      tile.dataset.rendered=item.sku;
-      const art=current.thumbnail(i);
-      if(!item.color) { tile.append(art); return; }
-      const shirt=document.createElement('span');
-      shirt.className='garment';
-      shirt.innerHTML=shirtFor(item.color);
-      const print=document.createElement('canvas');
-      print.width=print.height=128;
-      print.getContext('2d').drawImage(art,0,0,128,128);
-      positionPrint(print,current.patch);
-      shirt.append(print);
-      tile.append(shirt);
-    });
-    controls();
-  }
-  function positionPrint(frame,patch) {
-    const percent = n => n/proof.size*100+'%';
-    Object.assign(frame.style,{
-      position:'absolute',left:percent(proof.left+patch.left/10),top:percent(proof.top+patch.top/10),
-      width:percent(patch.width/10),height:percent(patch.height/10),
-    });
-  }
-  function preview(index,shirt) {
-    if(catalog) sound('open');
-    catalog=false;
-    if(current.index!==index) size=null;
-    current.select(index,shirt);
-    const { patch, item, sample } = current;
-    const frame=sample || current.canvas;
-    image.classList.toggle('gear',!!sample);
-    const garment=image.querySelector('.garment');
-    garment.innerHTML=localOnly||sample?'':shirtFor(item.color);
-    dialog.setAttribute('aria-label',localOnly?'Your raX gib pic':item.name+(sample?'':' Gib T')+', '+cost());
-    if(!localOnly) dialog.setAttribute('aria-describedby','gib-terms');
-    if(!localOnly) get('#gib-terms').textContent=orderable(item)?
-      (sample?item.size+'. '+item.detail+'. ':'Your gib pic on a Bella + Canvas 3001. ')+
-      'Printed by Printful. US shipping included. Tax extra.':'Preview only.';
-    frame.className = 'frame';
-    frame.setAttribute('aria-label',sample?item.name+' preview':'Your raX gib pic');
-    positionPrint(frame,patch);
-    garment.append(frame);
-    if(sample) {
-      Object.assign(frame.style,{width:'96%',height:'96%',top:'2%',left:'2%',objectFit:'contain'});
-      image.setAttribute('aria-label','Enlarge '+item.name);
-    }
-    if(localOnly) {
-      zoomed=true;
-      image.classList.add('zoom');
-      image.setAttribute('aria-pressed','true');
-      image.setAttribute('aria-label','Close gib pic');
-    }
-    controls();
-    focus(localOnly?back:sample||size?buy:buttons[sizes.indexOf('M')]);
-  }
-  function open(index) {
-    if(!current || offer.hidden || dialog.open) return;
-    sound('open');
-    for(const product of displays) product.hidden=true;
-    relock=document.pointerLockElement===canvas;
-    release();
-    stick=menuStick();
-    offer.hidden=true;
-    fromCatalog=!localOnly && (index===undefined || index===items.length);
-    // A modal in the first seat would make the other seats' frames inert.
-    if(consoleMode || document.documentElement.classList.contains('rax-split')) dialog.show();
-    else dialog.showModal();
-    if(relock) document.exitPointerLock();
-    if(fromCatalog) showCatalog(index===items.length ? pop : undefined);
-    else preview(index??0);
-  }
-  function inspect() {
-    if(localOnly || !current || dialog.open || offer.hidden) return false;
-    let closest, depth=Infinity;
-    current.hits.forEach((hit,i)=>{
-      if(hit && hit.left<=0 && hit.right>=0 && hit.bottom<=0 && hit.top>=0 && hit.depth<depth) {
-        closest=i;
-        depth=hit.depth;
-      }
-    });
-    if(closest===undefined) return false;
-    open(closest);
-    return true;
-  }
   function close(restore=true) {
-    if(!dialog.open) return;
+    if(active<0) return;
     const request=pending;
     pending=null;
     request?.abort();
     resetLink();
-    zoomed=false;
-    image.classList.remove('zoom');
-    image.setAttribute('aria-pressed','false');
-    image.setAttribute('aria-label','Enlarge gib pic');
-    image.querySelector('canvas')?.remove();
-    current.sample=null;
-    if(restore && fromCatalog && !catalog) {
-      sound('back');
-      showCatalog();
-      return;
-    }
-    dialog.close();
-    catalog=fromCatalog=false;
+    displays[active].setAttribute('aria-expanded','false');
+    tag.hidden=true;
+    tag.removeAttribute('aria-label');
+    delete tag.dataset.sku;
+    image.replaceChildren();
+    art=selected=card=drawn=null;
+    active=-1;
+    proof=confirm=false;
     if(restore) {
       sound('back');
-      offer.hidden=!current;
-      canvas.focus({preventScroll:true});
+      focus(canvas);
       if(relock) resume();
+      relock=false;
     }
-    relock=false;
-    drawn=null;
   }
-  const backOne=()=>zoomed&&!localOnly?zoom(false):close();
-  image.onclick=()=>localOnly?close():zoom(!zoomed);
-  offer.onclick=()=>open();
-  back.onclick=backOne;
-  dialog.oncancel=e=>{e.preventDefault();backOne();};
-
-  // Rasterize once per URL, outside the game mesh. CSS scales this small
-  // bitmap to an integer number of screen dots per module.
-  function makeLink(url,until) {
-    const cells=qrcode(url,{errorCorrectLevel:ErrorCorrectLevel.M}).modules;
-    const bitmap=document.createElement('canvas');
-    bitmap.width=bitmap.height=cells.length+8;
-    bitmap.style.cssText='display:block;width:100%;height:100%;image-rendering:pixelated';
-    const ctx=bitmap.getContext('2d');
-    ctx.fillStyle='white';
-    ctx.fillRect(0,0,bitmap.width,bitmap.height);
-    ctx.fillStyle='black';
-    cells.forEach((row,y)=>row.forEach((dark,x)=>{if(dark) ctx.fillRect(x+4,y+4,1,1);}));
-    return {url,until,bitmap,cells};
+  function backOne() {
+    if(localOnly || (!link && !proof)) return close();
+    sound('back');
+    proof=false;
+    image.replaceChildren();
+    resetLink();
+    update(restoreFocus || start());
   }
-  function showLink(link) {
-    const sale=orderable(current.item);
-    if(!mobile) {
-      cells=link.cells;
-      code.replaceChildren(link.bitmap);
-      code.hidden=false;
-      const caption=(sale?'Scan to buy ':'Scan to preview ')+current.item.name+(gear()?', '+current.item.size:' Gib T, '+size)+' for '+cost();
-      code.setAttribute('aria-label',caption);
-      message.textContent=caption;
-    }
+  function zoom() {
+    if(proof) return backOne();
+    if(!orderable(selected) || link || pending) return;
+    sound('zoom');
+    restoreFocus=tag.contains(document.activeElement)?idOf(document.activeElement):start();
+    image.replaceChildren(fullPrint());
+    proof=true;
+    update('image');
+  }
+  function showLink(value,scan) {
+    message.textContent='';
+    restoreFocus=scan?'scan':'buy';
+    const pay=controls.get('pay');
+    const navigate=mobile && window.self===window.top;
     if(!tv) {
-      pay.href=link.url;
-      pay.textContent=sale?'Open Stripe':'Preview';
-      pay.target=mobile && window.self===window.top?'_self':'_blank';
-      pay.hidden=false;
+      pay.href=value.url;
+      pay.target=navigate?'_self':'_blank';
     }
-    expiry=setTimeout(()=>{
+    if(!scan && navigate) {
+      // Leave the item usable if the player comes back with browser Back.
+      update('buy');
+      pay.click();
+      return;
+    }
+    link=value;
+    controls.get('qr').replaceChildren(value.bitmap);
+    if(value.until) expiry=setTimeout(()=>{
       resetLink();
       message.textContent='Link expired. Retry.';
-      controls();
-      focus(buy);
-    },Math.max(0,link.until-Date.now()));
-    controls();
-    focus(tv?back:pay);
+      update(primary());
+    },Math.max(0,value.until-Date.now()));
+    update(tv?'back':'pay');
     sound('ready');
-    // In embedded games leave the link available if the popup is blocked.
-    if(sale && !tv) pay.click();
+    if(!scan && !tv) pay.click();
   }
 
-  async function checkout() {
-    if(!current||localOnly||pending||!dialog.open||zoomed||buy.hidden||buy.disabled) return;
-    const frame=current, preview=!orderable(frame.item), sku=frame.item.sku;
-    const choice=preview?null:gear()?oneSize:size;
-    if(preview && mobile) return zoom(true);
-    const key=sku+'/'+(choice || 'preview');
+  async function checkout(scan) {
+    if(!current || active<0 || localOnly || pending || link || proof || (!scan && tv)) return;
+    if(selected===handleColors) return showLink(makeLink(supportLink(amount)),scan);
+    if(!orderable(selected) || (selected.color && !size)) return;
+    const frame=current,sku=selected.sku,choice=selected.color?size:oneSize;
+    const key=sku+'/'+choice;
     const cached=links.get(key);
-    if(cached && cached.until>Date.now()+5000 && !!cached.cells===!mobile) return showLink(cached);
+    if(cached && cached.until>Date.now()+5000) return showLink(cached,scan);
     sound('checkout');
     const started=Date.now();
     const request=pending=new AbortController();
-    let failure = 'Game timed out. Retry.';
+    let failure='Game timed out. Retry.';
     const timeout=setTimeout(()=>request.abort(),30000);
-    const active=()=>pending===request && current===frame && !request.signal.aborted;
-    message.textContent='';
-    controls();
+    const live=()=>pending===request && current===frame && !request.signal.aborted;
+    message.textContent='Preparing...';
+    update('close');
     try {
       const ticket=await new Promise(resolve=>{
         request.resolve=resolve;
         request.signal.addEventListener('abort',()=>resolve(null),{once:true});
         const ask=()=>{
-          if (!active()) return;
-          if (!send({type:'gib-t',life:frame.life,color:sku})) {
-            if (++attempts < 6) setTimeout(ask,200);
+          if(!live()) return;
+          if(!send({type:'gib-t',life:frame.life,color:sku})) {
+            if(++attempts<6) setTimeout(ask,200);
             else { failure='Game offline. Retry.'; resolve(null); }
           }
         };
@@ -396,36 +353,30 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         ask();
       });
       if(request.denied) failure='Reopen item.';
-      if(!ticket || !active()) throw Error();
+      if(!ticket || !live()) throw Error();
       failure='Print failed. Retry.';
-      const art=frame.sample || frame.canvas;
-      const blob=art.png ?? await new Promise(resolve=>art.toBlob(resolve,'image/png'));
-      if(!blob || !active()) throw Error();
-      art.png=blob; // Reuse the exact approved bytes on a retry.
+      const print=fullPrint();
+      const blob=print.png ?? await new Promise(resolve=>print.toBlob(resolve,'image/png'));
+      if(!blob || !live()) throw Error();
+      print.png=blob;
       failure='Upload failed. Retry.';
-      const endpoint=new URL('./gib-t/'+(preview?'phone':'checkout/'+choice),import.meta.url);
-      const response=await fetch(endpoint,{
+      const response=await fetch(new URL('./gib-t/checkout/'+choice,import.meta.url),{
         method:'POST',body:blob,headers:{Authorization:'Bearer '+ticket},
         credentials:'omit',referrerPolicy:'no-referrer',signal:request.signal,
       });
-      if (!response.ok) {
+      if(!response.ok) {
         failure=({400:'Invalid print.',403:'Reopen item.',409:'New print needed.',
           413:'Print too large.',502:'Link failed.',503:'Shop offline. Retry.'})[response.status] ||
           'Upload error '+response.status+'.';
         throw Error();
       }
-      failure=preview?'Preview failed.':'Checkout failed.';
-      const {url,expiresIn}=await response.json();
-      if(!active() || typeof url!=='string') throw Error();
-      let until=started+599000;
-      if(preview) {
-        if(!url.startsWith(api+'/choose/') || !/^[\w-]{54}$/.test(url.slice((api+'/choose/').length)) ||
-           !Number.isInteger(expiresIn) || expiresIn<=0 || expiresIn>600) throw Error();
-        until=started+expiresIn*1000-1000;
-      } else if(url!==api+'/pay/'+ticket.split('.')[0]+'/'+choice) throw Error();
-      const link=mobile ? {url,until} : makeLink(url,until);
-      links.set(key,link);
-      showLink(link);
+      failure='Checkout failed.';
+      const {url}=await response.json();
+      if(!live() || url!==api+'/pay/'+ticket.split('.')[0]+'/'+choice) throw Error();
+      const value=makeLink(url,started+599000);
+      links.set(key,value);
+      pending=null;
+      showLink(value,scan);
     } catch {
       if(request===pending) {
         sound('error');
@@ -435,204 +386,151 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       clearTimeout(timeout);
       if(request===pending) {
         pending=null;
-        controls();
-        if(!buy.hidden) focus(buy);
+        update(scan?'scan':'buy');
       }
     }
   }
-  buy.onclick=checkout;
 
   function move(direction) {
-    const columns=hud?.columns || 4;
-    const grid=catalog ? [...Array.from({length:Math.ceil(tiles.length/columns)},(_,i)=>tiles.slice(i*columns,(i+1)*columns)),[pop,back]] :
-      zoomed ? [[image],[back]] :
-      pending || !code.hidden ? (pay.hidden ? [[back]] : [[pay],[back]]) :
-      [[image],...(gear()?[]:[colors,...rows]),...(buy.disabled?[]:[[pay.hidden?buy:pay]]),[back]];
-    const next=menuStep(grid,document.activeElement,direction,column);
-    if(next!==document.activeElement) sound('move',Math.max(0,(catalog?catalogButtons:buttons).indexOf(next)));
+    const rows=card.rows.map(row=>row.map(id=>controls.get(id)).filter(node=>!node.disabled)).filter(row=>row.length);
+    const current=document.activeElement;
+    const row=rows.find(r=>r.includes(current));
+    if(row?.length>1) column=row.indexOf(current);
+    let next;
+    if(direction==='Next' || direction==='Previous') {
+      const list=rows.flat();
+      next=list[(list.indexOf(current)+(direction==='Next'?1:-1)+list.length)%list.length];
+    } else next=menuStep(rows,current,direction,column);
+    if(next!==current) sound('move',rows.flat().indexOf(next));
     focus(next);
   }
   function activate() {
     const node=document.activeElement;
-    if(dialog.contains(node) && node.matches('button:not(:disabled),a[href]') && !node.closest('[hidden]')) node.click();
-  }
-  function jumpItem(step) {
-    const index=tiles.indexOf(document.activeElement);
-    const next=((index<0 && step<0 ? 0 : index)+step+tiles.length)%tiles.length;
-    sound('move',next);
-    focus(tiles[next]);
+    if(tag.contains(node) && !node.hidden && node.matches('button:not(:disabled),a[href]')) node.click();
   }
   return {
     inspect,
-    get open(){return dialog.open;},
+    get open(){return active>=0;},
     get label(){
       if(!current) return '';
-      if(localOnly) return dialog.open?'Gib pic. B or Escape closes.':'Gib Room. View your print with X, F, E or a tap.';
-      if(cells) return message.textContent;
-      return dialog.open?'Gib shop. Move with the D-pad, left stick or arrows. A, R3 or Enter selects. B or Escape goes back.':
-        'Gib Room. Tap an item or open the full shop with X, F or E.';
+      if(localOnly) return this.open?'Gib pic. B or Escape closes.':'Gib Room. Aim at a print and press X, F or E, or tap it.';
+      if(link) return controls.get('qr').getAttribute('aria-label');
+      if(this.open) return tag.getAttribute('aria-label')+'. Arrows or D-pad move. A or Enter selects. B or Escape goes back.';
+      return 'Gib Room. Tap a sample or aim at it and press F, E, X or RT.';
     },
     ticket(data) {
-      if(pending && current?.life===data.life && current.item.sku===(data.color ?? 'black')) {
-        if (!data.ticket) pending.denied=true;
+      if(pending && current?.life===data.life && selected.sku===(data.color ?? 'black')) {
+        if(!data.ticket) pending.denied=true;
         pending.resolve(data.ticket);
       }
     },
-    show(frame, layout) {
-      if (!current && !frame) return;
-      if (frame !== current) {
+    show(frame,view) {
+      if(!current && !frame) return;
+      if(frame!==current) {
         close(false);
+        relock=false;
         links.clear();
-        current = frame;
+        current=frame;
+        signature=frame?.handle;
         size=null;
-        resetLink();
-        hud = drawn = null;
-        ink.hidden = true;
-        if (ink.width) ink.width = 0;
-        offer.hidden = !frame;
-        for(const tile of tiles) tile.replaceChildren();
-        for(const product of displays) product.hidden=true;
-        mobile=!!frame && !!handheld();
+        amount=8;
+        aimed=undefined;
+        for(const node of displays) node.hidden=true;
       }
-      if (!current) return;
-      if (!localOnly && (bops!==layout.bops || ownsPop!==layout.pop)) {
-        if (catalog && layout.pop && !ownsPop) {
-          sound('ready');
-          message.textContent='Pop equipped. '+layout.bops+' bops left.';
+      if(!frame) return;
+      layout=view;
+      const {pixelScale,pointerBox,consoleMode,input,tvMode}=view;
+      if(active<0) {
+        mobile=!consoleMode && !!handheld();
+        tv=consoleMode || (!mobile && tvMode && input==='pad');
+      }
+      const hits=frame.hits.map((hit,i)=>!displays[i] || (!frame.printable && orderable(items[i].item)) ? null : hit);
+      aimed=aimedItem(hits);
+      for(const [i,node] of displays.entries()) {
+        const box=sampleRect(hits[i],view);
+        if(!box) { node.hidden=true; continue; }
+        place(node,box,1,pointerBox.left,pointerBox.top);
+        node.style.zIndex=String(Math.round(1000-100*hits[i].depth));
+        node.classList.toggle('aimed',active<0 && aimed===i);
+        const item=items[i].item;
+        const hint=node.firstElementChild;
+        const word=(input==='touch'?'':tv||input==='pad'?'X  ':'F  ')+(localOnly?'Gib pic':
+          shopName(item)+(item===handleColors?'':'  '+price(item)));
+        if(hint.dataset.word!==word || hint.dataset.scale!==String(pixelScale)) {
+          const {w,h}=paintHint(hint,word);
+          const scale=Math.max(1,Math.min(2,pixelScale));
+          hint.style.width=w*scale+'px';
+          hint.style.height=h*scale+'px';
+          hint.dataset.word=word;
+          hint.dataset.scale=pixelScale;
         }
-        bops=layout.bops;
-        ownsPop=layout.pop;
-        confirmPop=false;
-        popLabel();
+        node.hidden=false;
       }
-      const {W,H,safeX,safeY,pixelScale,pointerBox,tvMode,input,padLayout} = layout;
-      consoleMode = layout.consoleMode;
-      // A console uses phone checkout even when a mouse wakes it. A browser
-      // with an idle pad can still follow a deliberate tap to Stripe.
-      const device = consoleMode ? 'pad' : input;
-      if (!dialog.open) {
-        if(consoleMode) mobile=false;
-        tv = consoleMode || (!mobile && tvMode && device==='pad');
-        // Clip the projected samples to this seat. The nearest item gets
-        // the tap where two bounds overlap, even after turning around.
-        for(const [i,product] of displays.entries()) {
-          const hit=current.hits[i];
-          if(!hit) { product.hidden=true; continue; }
-          const x=Math.max(0,(1+hit.left)*W/2), y=Math.max(0,(1-hit.top)*H/2);
-          const w=Math.min(W,(1+hit.right)*W/2)-x, h=Math.min(H,(1-hit.bottom)*H/2)-y;
-          product.hidden=w<=0 || h<=0;
-          if(!product.hidden) {
-            place(product,{x,y,w,h},pixelScale,pointerBox.left,pointerBox.top);
-            product.style.zIndex=String(Math.round(1000-100*hit.depth));
-          }
-        }
+      if(active>=0 && !hits[active]) close();
+      const wide=mobile && view.W*pixelScale>=780 && view.W>view.H;
+      if(wide!==landscape) {
+        landscape=wide;
+        if(selected?.color) update();
       }
-      const openingCatalog=catalog && tiles[0].hidden;
-      const active=openingCatalog ? catalogStart : document.activeElement;
-      const focusIndex = (catalog?tiles:buttons).indexOf(active);
-      const colorFocus=colors.indexOf(active);
-      const focusName = active?.className;
-      const key = [W,H,safeX,safeY,pixelScale,devicePixelRatio,pointerBox.left,pointerBox.top,device,padLayout,tv,
-        dialog.open,size,zoomed,focusIndex,colorFocus,focusName,!!pending,message.textContent,buy.hidden,pay.hidden].join('|');
-      if (drawn === key) return hud;
-      const {left,top} = pointerBox;
-      const grid = gibGrid(layout,dialog.open,!!cells,devicePixelRatio,catalog);
-      const scale = grid.pixelScale;
-      // When even one dot per game pixel would crop the controls, draw the
-      // same rectangles on a finer transparent layer in just this pane.
-      let paint;
-      ink.hidden = grid === layout;
-      if (!ink.hidden) {
-        ink.width = grid.W;
-        ink.height = grid.H;
-        place(ink,{x:0,y:0,w:grid.W,h:grid.H},scale,left,top);
-        const ctx = ink.getContext('2d');
-        paint = () => (x,y,z,w,h,c) => {
-          ctx.fillStyle = '#'+c.toString(16).padStart(6,'0');
-          ctx.fillRect(ink.width/2-x-w,ink.height/2-y-h,w,h);
-        };
+      if(bops!==view.bops || owned!==view.pop) {
+        if(selected===pop && view.pop && !owned) sound('ready');
+        bops=view.bops;
+        owned=view.pop;
+        confirm=false;
+        if(selected===pop) update(owned?'close':'pop');
       }
-      hud = gibHud(grid,
-        {tv, localOnly, catalog, pop:ownsPop, confirmPop, bops, item:current.item, input:device, price:cost(), sizes, size, cells, enlarged:zoomed, open:dialog.open, focusIndex, focusName,
-          colorFocus, pending:!!pending, actionLabel:buy.textContent, message:message.textContent, pay:!pay.hidden,payLabel:pay.textContent},paint);
-      if (paint) for (const dim of ['x','y','w','h']) hud.region[dim] *= scale/pixelScale;
-      const {targets,unit} = hud;
-      const element = dialog.open ? dialog : offer;
-      element.style.setProperty('--gib-dot',unit*scale+'px');
-      if (dialog.open) {
-        place(dialog,{x:0,y:0,w:W,h:H},pixelScale,left,top);
-        place(back,targets.close,scale);
-        if(targets.items) {
-          tiles.forEach((tile,i)=>{
-            place(tile,targets.items[i],scale);
-            tile.hidden=false;
-          });
-          place(pop,targets.pop,scale);
-          pop.hidden=false;
-          if(openingCatalog) focus(active);
-        }
-        if (targets.proof) place(image,targets.proof,scale);
-        if (targets.colors) colors.forEach((b,i)=>place(b,targets.colors[i],scale));
-        if (targets.sizes) buttons.forEach((b,i)=>place(b,targets.sizes[i],scale));
-        if (targets.action) place(buy.hidden ? pay : buy,targets.action,scale);
-        if (targets.qr) {
-          place(code,targets.qr,scale);
-          code.hidden = false;
-        }
-      } else {
-        place(offer,targets.offer,scale,left,top);
+      if(signature!==current.handle) {
+        // Never reuse a checkout for artwork with different ink.
+        signature=current.handle;
+        links.clear();
+        if(active<0) return;
+        if(pending) return close();
+        const revised=link && orderable(selected);
+        if(revised) resetLink();
+        art=null;
+        if(proof) image.replaceChildren(fullPrint());
+        update(revised?primary():undefined);
       }
-      drawn = key;
-      return hud;
+      if(active<0) return;
+      return position();
     },
     key(e) {
-      if((e.target===offer || displays.includes(e.target)) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
+      if(!current || e.metaKey || e.ctrlKey || e.altKey) return false;
+      if(displays.includes(e.target) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
         e.stopPropagation();
         return true;
       }
-      if(!dialog.open) {
-        if(offer.hidden || e.metaKey || e.ctrlKey || e.altKey) return false;
-        if(['KeyF','KeyE'].includes(e.code)) {
-          if(!e.repeat) open();
-        } else return false;
-      } else {
-        if(e.code==='BracketLeft' || e.code==='BracketRight') return false;
-        if(e.code==='Tab' || e.metaKey || e.ctrlKey || e.altKey) {e.stopPropagation();return true;}
-        if(catalog && (e.code==='PageUp' || e.code==='PageDown')) {
-          if(!e.repeat) jumpItem(e.code==='PageUp'?-1:1);
-        } else if(e.code.startsWith('Arrow')) move(e.code.slice(5));
-        else if(!e.repeat) {
-          if(e.code==='Escape' || e.code==='Backspace') backOne();
-          else if(e.code==='Enter' || e.code==='Space' || e.code==='NumpadEnter') activate();
-          else if(e.code==='KeyZ') zoom(!zoomed);
-        }
+      if(active<0) {
+        if(!['KeyF','KeyE'].includes(e.code) || aimed===undefined) return false;
+        if(!e.repeat) inspect();
+      } else if(['KeyW','KeyA','KeyS','KeyD','BracketLeft','BracketRight'].includes(e.code)) {
+        return false;
+      } else if(e.code==='Tab') move(e.shiftKey?'Previous':'Next');
+      else if(e.code.startsWith('Arrow')) move(e.code.slice(5));
+      else if(!e.repeat) {
+        if(e.code==='Escape' || e.code==='Backspace') backOne();
+        else if(['Enter','Space','NumpadEnter'].includes(e.code)) activate();
+        else if(e.code==='KeyZ') zoom();
       }
       e.preventDefault();
       e.stopImmediatePropagation();
       return true;
     },
     pad(input) {
-      // A rises and B dives. Never transfer a held menu press to the swimmer.
       if(releasing && (input.backHeld || input.hold || input.zoomHeld)) return true;
       releasing=false;
-      if(!dialog.open) {
-        if(offer.hidden) return false;
-        if(input.use && inspect()) return true;
-        if(!input.prompt) return false;
+      if(active<0) {
+        if(!current || !(input.use || input.prompt) || aimed===undefined) return false;
         useControls('pad');
-        open();
-      } else if(input.cancel) {
-        releasing=true;
-        backOne();
-      } else if(input.prompt && catalog) activate();
-      else if(input.zoomClick || input.prompt) zoom(!zoomed);
-      else if(input.select) {
-        activate();
-        releasing=!dialog.open;
-      } else {
-        const direction=stick(input);
-        if(direction) move(direction);
+        return inspect();
       }
+      if(input.cancel) { releasing=true; backOne(); }
+      else if(input.zoomClick || input.prompt) zoom();
+      else if(input.select) { activate(); releasing=active<0; }
+      else if(input.dleft) move('Left');
+      else if(input.dright) move('Right');
+      else if(input.dup) move('Up');
+      else if(input.ddown) move('Down');
       return true;
     },
   };

@@ -67,23 +67,29 @@ drowning, the print stages a burst at the waterline. The camera only keeps
 a shot if both the body and the world are visible. The 1800 × 1800 print
 leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
-The tables display the Gib T, 12 × 12 inch matte print, 15 inch laptop sleeve
-and Pop. The [Laklok](https://laklok.com) ticker hangs above the exit.
-Click or tap a sample,
-or aim and press RT, to inspect it. Tap **Gib shop** or press
-F, E or controller X to see all products and prices together. The D-pad,
-left stick and arrows move focus. Page Up and Page Down cycle through
-the three products. A, R3 or Enter selects. In a preview,
-X, L3 or Z shows the print. B or Escape goes back one level.
+The tables display the Gib T, 12 × 12 inch matte print, 15 inch laptop
+sleeve, Pop and a keyboard for custom handle colors. The
+[Laklok](https://laklok.com) ticker hangs above the exit. Click or tap a
+sample, or aim and press F, E, X or RT. Its controls stay beside it while
+you browse. Use the D-pad, arrows or Tab to move focus. A, R3, Enter or
+Space selects. B or Escape goes back. You can keep walking with WASD or the
+left stick. Turn away or walk past the sample to close its controls.
 
-Choose one of four colors and a size for the shirt. US shipping is included.
-Tax is calculated at checkout. Pop costs 8 banked bops.
+Your @handle and saved colors appear on the samples, close-ups and print
+files. Guests get an unsigned picture. Choose one of four colors and a size
+for the shirt. **Print**, X, L3 or Z shows the image. US shipping is included.
+Tax is calculated at checkout. Pop costs 8 banked bops and asks you to confirm.
+
+At **Handle colors**, choose a monthly amount and select **Subscribe** or
+**Get QR**. The [AC support flow](../docs/monthly-handle-colors.md) verifies
+the account on the device that pays and returns to the handle editor. Its
+link carries the chosen amount and currency. The picture stays in the game.
 
 The [rack](gib-t-product.mjs) lists the products for sale. The full catalog
 preserves the variants, print dimensions and placements for earlier orders.
 
-Browsing stays local. On TV, **Get QR** uploads the gib pic and shows a
-code that opens Stripe on your phone. On mobile or desktop, **Checkout**
+Browsing stays local. For a print, **Get QR** uploads the gib pic and shows
+a code that opens Stripe on your phone. On mobile or desktop, **Checkout**
 uploads the picture and opens Stripe directly. Desktop keeps a QR and
 a link in the room for up to ten minutes. The badge on the print
 always links to rax.ac.
@@ -99,14 +105,16 @@ after 30 days. Rax and Lith share `RAX_GIB_T_SECRET` or derive a key from
 opens the artwork locally. It has no purchase controls or QR handoff.
 
 Run these checks from the repository root. They use a simulated checkout.
-With `zbarimg` on PATH the TV test also decodes the rendered QR code.
+With `zbarimg` on PATH the browser tests also decode the rendered codes.
 Set `GIB_T_CAPTURE` to a directory to save each print and check its codes.
-The sleeve test opens both one-size previews before checkout.
+Set `GIB_T_GUEST=1` to check an unsigned guest print. The walk test also
+checks monthly support and the return path for existing supporters.
 
 ```sh
 node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t,showroom}.test.mjs
 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 node rax/test/gib-t-browser.mjs
+GIB_T_WALK=1 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 GIB_T_MOBILE=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
 GIB_T_GEAR=sleeve node rax/test/gib-t-browser.mjs
 GIB_T_SOFT=1 GIB_T_GEAR=sleeve node rax/test/gib-t-browser.mjs

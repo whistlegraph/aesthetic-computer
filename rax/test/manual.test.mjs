@@ -16,7 +16,7 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.equal(decree.status, 200);
   const controls = await decree.text();
   assert.match(controls, /Rax IO Decree/);
-  assert.ok(controls.includes('Open the Gib shop</th><td>X</td><td>F or E'));
+  assert.ok(controls.includes('Use a Gib sample</th><td>Aim + X or RT</td><td>Click or aim + F or E'));
   assert.ok(controls.includes('Move menu focus</th><td>D-pad or left stick'));
   assert.ok(controls.includes('Select a menu item</th><td>A or R3'));
   for (const device of ['Xbox', 'iPhone', 'iPad']) assert.ok(controls.includes('<figcaption>' + device + '</figcaption>'));
@@ -31,7 +31,9 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.match(html, /move forward through the red ring/);
   assert.match(html, /past both pairs of tables/);
   assert.match(html, /Drop through the .*rax bowl.* at the far end to return/);
-  assert.match(html, /all products and prices/);
+  assert.match(html, /Choose options beside the item/);
+  assert.match(html, /Select Subscribe or Get QR/);
+  assert.match(html, /@handle and its colors/);
   assert.match(html, /Gib T, matte print or laptop sleeve/);
   assert.match(html, /Choose a color and size for the shirt/);
   assert.match(html, /Hold C, Shift or Left Ctrl to duck/);

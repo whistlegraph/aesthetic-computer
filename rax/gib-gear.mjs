@@ -1,4 +1,5 @@
 import { gearWidth } from './gib-t-product.mjs';
+import { drawHandle } from './gib-handle.mjs';
 import { joinPatchNight, joinPatchQr, labelFuzz, drawQr } from './hud.mjs';
 import { raxMark, raxMarkTiny } from './rax-mark.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
@@ -36,24 +37,42 @@ function nightPatch() {
   return badge;
 }
 
-function printLabel(ctx,right,bottom,step) {
+function printLabel(ctx,right,bottom,step,handle,left) {
   const badge=nightPatch();
   const w=badge.width*step, h=badge.height*step;
   ctx.imageSmoothingEnabled=false;
   ctx.drawImage(badge,right-w,bottom-h,w,h);
+  if(!handle) return;
+  // A second woven label on the same baseline. Fit the longest name
+  // between the trim margin and the permanent badge, outside its QR.
+  const max=right-w-left-4*step;
+  const unit=Math.floor(Math.min(bottom/85,max/(handle.width+5)));
+  const width=(handle.width+4)*unit, height=13*unit, top=bottom-height;
+  const {plate,sides}=joinPatchNight;
+  const rect=(x,y,w,h,ink)=>{
+    ctx.fillStyle='#'+ink.toString(16).padStart(6,'0');
+    ctx.fillRect(Math.round(x),Math.round(y),Math.round(x+w)-Math.round(x),Math.round(y+h)-Math.round(y));
+  };
+  const rim=Math.max(2,Math.round(unit/2));
+  rect(left,top,width,height,plate);
+  rect(left,top+rim,rim,height-2*rim,sides[0]);
+  rect(left+width-rim,top+rim,rim,height-2*rim,sides[1]);
+  rect(left+rim,bottom-rim,width-2*rim,rim,sides[2]);
+  rect(left+rim,top,width-2*rim,rim,sides[3]);
+  drawHandle(rect,handle,left+2*unit,top+2*unit,unit);
 }
 
-export function shirtPrint(art) {
+export function shirtPrint(art,handle) {
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=art.width;
   const context=canvas.getContext('2d');
   context.drawImage(art,0,0);
-  printLabel(context,1650,1650,9);
+  printLabel(context,1650,1650,9,handle,150);
   return canvas;
 }
 
 // Shared by the close-up and the physical display in the room.
-export function gearPreview(art,item,width=gearWidth(item)) {
+export function gearPreview(art,item,width=gearWidth(item),handle) {
   const canvas=document.createElement('canvas');
   const w=gearWidth(item), h=Math.round(w/item.aspect);
   canvas.width=width; canvas.height=Math.round(width/item.aspect);
@@ -68,7 +87,7 @@ export function gearPreview(art,item,width=gearWidth(item)) {
     c.fillStyle=item.hex;
     c.fillRect(0,0,w,h);
     c.drawImage(art,0,0,w,h);
-    printLabel(c,w-99,h-99,6);
+    printLabel(c,w-99,h-99,6,handle,99);
     return canvas;
   }
   const ink=c.createLinearGradient(0,h,w,0);
@@ -91,7 +110,7 @@ export function gearPreview(art,item,width=gearWidth(item)) {
   // have space below the waveform, so the badge needn't cover the art.
   const inset=Math.round(h*(item.sku==='sleeve'?.115:.075));
   const step=Math.round(h/(wide?174:item.aspect===1?141:180));
-  printLabel(c,wide?Math.round(w*.43):w-inset,h-inset,step);
+  printLabel(c,wide?Math.round(w*.43):w-inset,h-inset,step,handle,inset);
   return canvas;
 }
 

@@ -1,8 +1,9 @@
 // Tabletop samples in metres. Each origin sits on the top of its table.
-// The print uses the very same local texture as the product picker.
+// The print and its close-up share the same local artwork.
 import { placement, proof } from './gib-t-product.mjs';
 import { model, tint } from './paint.mjs';
 import { drawPop } from './pop.mjs';
+import { drawHandle, gibHandle } from './gib-handle.mjs';
 
 function stand(box,h,w=.31) {
   box(0,.015,.035,w,.03,.24,0x899297,0x92999b,0xe5eaec);
@@ -170,11 +171,28 @@ function panel({quad,box},item,texture,ink) {
   if(sku==='card') quad(at(0,0,depth),at(1,0,depth),[-w/2,lift,.27],[w/2,lift,.27],0xfffdf5);
 }
 
-export function mockup(item,texture) {
+// A little palette keyboard with the player's name on its display.
+function colorStand({box,rect},handle) {
+  const name=handle || gibHandle({handle:'handle'});
+  const dot=Math.min(.036,.94/name.width);
+  stand(box,.56,.49);
+  box(0,.61,0,1.08,.47,.105,0x3c2952,0x644d78,0xb29abc);
+  box(0,.61,-.054,1.035,.421,.012,0x150f23);
+  drawHandle((x,y,w,h,c,outline)=>rect(-x-w,-y-h,outline?-.063:-.066,w,h,c),
+    name,-dot*name.width/2,-.61-5*dot,dot);
+  box(0,.081,-.095,1.03,.082,.37,0xd1c3dd,0xb7abbc,0xfff3ff);
+  const keys=[0xff5795,0xff834b,0xffd938,0x66ed85,0x49def3,0x5981fa,0xb778f8];
+  keys.forEach((ink,i)=>box((3-i)*.14,.154,-.15,.117,.08,.18,ink,tint(ink,.64),tint(ink,.94)));
+}
+
+export function mockup(item,texture,handle) {
   if(item.color) return shirt(item,texture);
   return model(m=>{
     const {box}=m, {sku}=item, ink=parseInt(item.hex.slice(1),16);
     switch(sku) {
+      case 'handle-colors':
+        colorStand(m,handle);
+        break;
       case 'pop':
         box(.085,.025,0,.26,.05,.23,0xcc9d66,0xaf7743,0xffcf91);
         drawPop((x,y,w,h,color)=>box((5.5-x-w/2)*.048,.045+(18-y-h/2)*.048,

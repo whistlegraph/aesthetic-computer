@@ -60,11 +60,11 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Zoom in a display | Click L3 for 2×, squeeze LT | Wheel or hold Z | Tap 2x or 1x | Tap 2x or 1x |
 | Press a panel | Right stick + A, R3 or RT | Point + click | Touch the panel | Touch the panel |
 | Leave a display | B or RB | Escape or F | Back | Back |
-| Open the Gib shop | X | F or E | Tap Gib shop | Tap Gib shop |
-| Preview a product | Aim at a sample + RT, or A or R3 in the shop | Click the product or press Enter in the shop | Tap the product | Tap the product |
+| Use a Gib sample | Aim + X or RT | Click or aim + F or E | Tap the sample | Tap the sample |
+| Move between sample options | D-pad | Arrows or Tab | Tap the option | Tap the option |
 | Move menu focus | D-pad or left stick | Arrows or Tab | Tap the option | Tap the option |
 | Select a menu item | A or R3 | Enter, Space or click | Tap | Tap |
-| Inspect the print | X or L3 | Z or click the image | Tap the image | Tap the image |
+| Inspect the print | X or L3 | Z or click Print | Tap Print | Tap Print |
 | Go back one level | B | Escape or Backspace | Back | Back |
 | Play an Oskie game | Both sticks and game buttons | Game keys | Touch the game | Touch the game |
 | Leave an Oskie game | View | Escape | Back | Back |
@@ -267,15 +267,15 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump on foot. Ollie on a skateboard. Press a screen or a panel. Select the item in focus. |
 | B | 1 | cancel | press | Go back one menu level. In Raxette, hold B and press RT to parry. On foot, tap to duck or stand. Hold B for 550 ms at rest to sit cross-legged. Walk or jump to stand. Cancel a build. Tap B to release a lock. With empty hands, aim at your build, hold RB and hold B for 600 ms to remove it. On the skateboard, hold to duck. Duck before an ollie to jump higher. Use **A**, **R3**, a double tap of **S** or the Ollie button. To jump clear, click **L3**, press **Space** or tap the pal above the empty board. The board rolls on. |
-| X | 2 | prompt | press | Return a saber before the duel starts. Open the Gib shop in the Gib Room. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
+| X | 2 | prompt | press | Return a saber before the duel starts. Use the Gib sample in your sights. Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. Hold Y and move the left stick to adjust distance. Hold for 0.7 s without adjustment to switch roles when eligible. |
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | Draw a saber at the rack south of the radio or strike during a duel. Raise OBBY at the butterfly stone or serve RAX BALL at the west stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
+| RT | 7 | rt | analog | Use the Gib sample in your sights. Draw a saber at the rack south of the radio or strike during a duel. Raise OBBY at the butterfly stone or serve RAX BALL at the west stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
-| L3 | 10 | zoomClick | press | Inspect the Gib T print. Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
+| L3 | 10 | zoomClick | press | Inspect the selected print. Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
 | R3 | 11 | jump | press | Same as A for jump, ollie, select, press and hold. With an active FF1 voice connection, a tap acts on release and a 1.2 s hold toggles voice. |
 | DUP | 12 | dup | press | Move menu focus up. Open Train in drone mode over the bowl. |
 | DDOWN | 13 | ddown | press | Move menu focus down. On foot, reserve this for Ping (section 11). |
@@ -382,7 +382,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Context | Difference from the body on foot |
 | --- | --- |
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
-| Gib Room | X opens the shop. Move with the D-pad or left stick. A, R3 or X opens a preview. Press X or L3 to see the print. Select a shirt color and size with A. Select Get QR to check out on your phone. |
+| Gib Room | Aim at a sample and press X or RT. Use the D-pad to move focus and A or R3 to select. Both sticks still control your player. X or L3 shows the print. Select Get QR to pay on your phone. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
 | Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
@@ -433,27 +433,30 @@ Both rings form the **o** in **gib shop**. Once inside, walk or run past
 the tables to the **o** in **rax bowl** at the far end. Drop through it to
 return. Space or A jumps. You can turn back to browse any table.
 
-Click a sample on a table or aim at it and press RT. Press F, E or controller X
-to see all products and prices. Use the arrows, Tab, D-pad or left stick
-to move focus. Page Up and Page Down cycle through the three products.
-Press Enter, Space, A or R3 to select.
+Click a sample or aim at it and press F, E, X or RT. Its options appear
+beside it. Use the arrows, Tab or D-pad to move focus. Press Enter, Space,
+A or R3 to select. Walk with WASD or the left stick. Turn away or walk
+past the sample to close its controls.
+
+Choose a color and size for the Gib T. The matte print and laptop sleeve
+each come in one size. Each print includes your @handle and its colors if
+you have one. Select **Print** or press X, L3 or Z to see the image.
+Escape, Backspace or B goes back one step.
 
 Select **Pop** twice to spend 8 banked bops on a lollipop. It stays on
 your face through respawns until you leave your seat.
 
-In a preview, press X, L3 or Z or click the image to inspect the print.
-Escape, Backspace or B goes back one level. The menu keeps each key press
-out of the game.
+At **Handle colors**, choose a monthly amount for AC support. Select
+**Subscribe** or **Get QR**. Sign in to AC on the device you use to pay.
+The handle editor opens after you subscribe.
 
-On Steam, **Gib pic** opens the local image. Press B or Escape to return.
+For a print, select **Checkout** or **Get QR** to upload the image. On TV,
+scan the code with your phone. On desktop, **Checkout** opens Stripe in a
+new tab and leaves a link and code beside the sample. On a phone it opens
+Stripe directly.
 
-Choose a color and size for the Gib T. The matte print and laptop sleeve
-each come in one size. On TV,
-select **Get QR** and scan to open Stripe with the item already selected.
-On desktop, **Checkout** opens
-Stripe in a new tab and leaves a link and code in the game. On a phone,
-**Checkout** goes straight to Stripe. Select **Enlarge product image**
-above Pay to inspect the print.
+On Steam, select a print to see your local **Gib pic**. Press B or Escape
+to return.
 
 ### Steam menu
 
@@ -517,7 +520,7 @@ also opens the menu. The in-game build prompt stays on G.
 
 ## 7. Glass
 
-In the Gib Room, tap **Gib shop** to see all products and prices. Tap a sample on a table or a product in the shop to open its preview. Tap its image to inspect the print. For the Gib T, tap a color and a size. Tap Back to return one level.
+In the Gib Room, tap a sample and choose an option beside it. Tap **Print** to inspect your image. Tap **Checkout**, **Subscribe** or **Get QR** at the sample. Tap outside the controls and hold to walk away.
 
 The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
 

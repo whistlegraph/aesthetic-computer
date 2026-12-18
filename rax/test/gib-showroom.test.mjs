@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { drawMidlife, exhibits, samples } from '../gib-showroom.mjs';
 import { gate, showroom, tables } from '../midlife.mjs';
-import { rack } from '../gib-t-product.mjs';
+import { rack, orderable, product } from '../gib-t-product.mjs';
 import { Projector, LOOK_LENS } from '../project.mjs';
 import { skinOf, SKIN_FLOATS } from '../skin.mjs';
 
 const keys=rack.map((_,i)=>100+i);
 const meshes=samples(keys);
 
-test('every catalog print appears on its own three-dimensional sample, plus one Pop',()=>{
-  const all=[...rack.map(item=>item.sku),'pop'];
-  assert.deepEqual(all,['royal','art','sleeve','pop']);
+test('three print samples plus distinct Pop and handle color stands fit the same tables',()=>{
+  const all=['royal','art','sleeve','pop','handle-colors'];
   assert.deepEqual(exhibits.map(e=>e.item.sku),all);
   assert.deepEqual(new Set(exhibits.map(e=>e.table)),new Set(tables));
   for(const {index,item,table,x,y,z,yaw} of exhibits) {
@@ -31,7 +30,8 @@ test('every catalog print appears on its own three-dimensional sample, plus one 
     assert.ok(Math.abs(bottom)<.001 && top>.2 && far-near>.04,item.sku);
     const prints=new Set();
     if(skin) for(let i=0;i<skin.length;i+=SKIN_FLOATS) if(skin[i]>=0) prints.add(skin[i]);
-    assert.deepEqual([...prints],item.sku==='pop'?[]:[keys[index]],item.sku);
+    assert.deepEqual([...prints],orderable(item)?[keys[index]]:[],item.sku);
+    if(index>=rack.length) assert.equal(product(item.sku),undefined);
   }
 });
 
@@ -46,6 +46,7 @@ test('projected targets follow the table in front of either camera and clear whe
       drawMidlife(p,s,16/10,0,true,s,frame);
       const items=exhibits.filter(e=>e.table.row===row);
       assert.deepEqual(targets(),items.map(e=>e.index).sort((a,b)=>a-b));
+      if(row===1) assert.ok(frame.hits[4].right<frame.hits[3].left,'two independent targets');
       for(const {index,x,z} of items) {
         const h=frame.hits[index];
         assert.ok(h.left>0 || h.right<0,'center aisle accepts movement');

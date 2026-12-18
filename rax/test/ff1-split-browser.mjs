@@ -104,7 +104,7 @@ try {
   await second.waitForFunction(() => window.rax.state().you.health > 0);
   assert.equal(fallen.player.life,life+1);
   assert.equal(await second.evaluate(() => document.querySelector('#game').raxStats.deathWristRise),0);
-  assert.equal(await second.locator('#gib-offer').isVisible(),false);
+  assert.equal(await second.locator('#gib-item').isVisible(),false);
   const yaw = frame => frame.evaluate(() => window.rax.state().you.yaw);
   const [firstYaw, secondYaw] = await Promise.all([yaw(first), yaw(second)]);
   await first.evaluate(() => { window.pads[0].axes[2] = 0.8; });

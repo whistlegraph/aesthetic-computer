@@ -14,7 +14,10 @@ export function issueGibT(member, player, key, now = Date.now(), color = 'black'
   if (typeof color !== 'string' || !orderable(product(color))) return null;
   if (!key || player?.midlife?.phase !== 'hall' || player.alive ||
       !(player.drowned || player.midlife.kind === 'air') || !Number.isSafeInteger(player.life)) return null;
-  const visit = JSON.stringify([member.room?.key,member.seat,player.life,player.midlife.kind,player.midlife.tick]);
+  // The name and palette can arrive after the photo. A changed print
+  // needs a fresh grant. Only the random ID goes into the ticket or QR.
+  const visit = JSON.stringify([member.room?.key,member.seat,player.life,player.midlife.kind,player.midlife.tick,
+    member.handle,member.colors]);
   if (member.gibT?.visit !== visit) {
     member.gibT = { visit, ids:new Map() };
   }

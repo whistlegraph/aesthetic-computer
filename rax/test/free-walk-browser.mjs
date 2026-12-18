@@ -169,7 +169,8 @@ try {
     const p = match.seats[seat].player;
     assert.equal(p.life,before);
     assert.equal(p.midlife?.phase,'hall');
-    await page.locator('#gib-offer').waitFor({state:'visible'});
+    await page.locator('.gib-wall:visible').first().waitFor();
+    assert.ok(await page.locator('#gib-item').isHidden());
   } finally { await page.keyboard.up('w'); }
   assert.deepEqual(errors, []);
   console.log('Third-person free walk, aim and a held stroke into the Gib Room passed.');

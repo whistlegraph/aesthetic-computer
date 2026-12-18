@@ -5603,17 +5603,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // The CPU rasterizer bends each triangle before its depth test.
       // Use a straight lens here so the tile joints stay behind the tiles.
       if (backend==='canvas2d') projector.lens=0;
-      drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, gibShop?.open ? null : gib.frame);
-      if (marquee && !gibShop?.open) drawMarquee(projector, depth, marquee, now, reducedMotion?.matches);
+      const display=depth.phase==='hall' && W>1 && H>1
+        ? gib.hall(seat,me.life,roomKey,depth.kind,self?.seat===seat ? self : members.find(m=>m.seat===seat))
+        : null;
+      drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, display);
+      if (marquee) drawMarquee(projector, depth, marquee, now, reducedMotion?.matches);
       // Midlife presents before the ordinary HUD. Use this camera's logical
       // pixels, even when its world is supersampled or shares the TV.
-      const shop = gibShop?.show(depth?.phase === 'hall' && W>1 && H>1 ? gib.frame : null, {
+      const shop = gibShop?.show(display, {
         W, H, pixelScale, pointerBox, bops:bops[seat] || 0, pop:!!me.pop,
         safeX:Math.min(Math.floor(W/5),Math.max(hud.safeX,nameInset)),
         safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY,footInset)),
         input:freeCursor && pointerSource === 'mouse' ? 'keys' : input, tvMode, consoleMode, padLayout,
       });
-      if (shop?.mesh.length) projector.overlay(shop.mesh, W, H);
       if (canvas.raxStats) {
         canvas.raxStats.grid = {width:W, height:H};
         canvas.raxStats.hudRegions = stats || inspectHud ? (shop ? [shop.region] : []) : undefined;
