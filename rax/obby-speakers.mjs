@@ -239,8 +239,8 @@ export class ObbySpeakers {
     for (const [n,v] of this.voices) {
       const place=stoneAt(STONES[n-1],run,tick);
       if (v.pan.positionX) {
-        // Stones sway in the horizontal plane at a constant height.
         follow(v.pan.positionX,place.x,t);
+        follow(v.pan.positionY,place.y,t);
         follow(v.pan.positionZ,place.z,t);
       } else v.pan.setPosition?.(place.x,place.y,place.z);
       const age=now-v.start;

@@ -33,6 +33,8 @@ Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump 
 
 **Obby.** Press F at the butterfly stone by the north mirror. Follow the pink stroke on each pad and on the score to draw *Butterfly Cosplayer*. [@jeffrey’s AesthetiVox update voice](sounds/CREDITS.md) sings one syllable per landing. Stay on a stone to hold the vowel and hear two voices join in harmony. Jump off to finish the syllable and stroke.
 
+The dark groove shows where the pink line will go. A faint outline keeps the whole butterfly visible. Each pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. Jump as it springs back for a little extra lift.
+
 Hard falls ring louder and give a stronger controller pulse. The center has a deep thump and sings at full volume. The rim has a brighter clang and sings at 28%. The pads rise in triplets and the harmonies enter on sixteenth notes at 120 BPM on the AC clock. Your feet play immediately.
 
 At the summit the butterfly takes flight and the pads split apart from the top down. Reduce Motion keeps the sound and steady lights. After 30 seconds with no feet or hands on the stones, the spiral folds away quietly.

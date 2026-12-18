@@ -9,12 +9,12 @@ delete process.env.NODE_TEST_CONTEXT;
 const { STAGE, STAGE_HALF, CFG, HZ, SCHEME_CELEBRATION, roofBoxes, move, eyeHeightOf, overLedge } = await import('../world.mjs');
 const { Match } = await import('../match.mjs');
 const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, stoneRise, stoneFoldAt, settledStones,
-  obbyWalls, atObby, obbyStep, stoneAt, heldPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
+  obbyWalls, atObby, obbyStep, stoneAt, stoneBox, heldPads, padHz, padStrength, padVolume, obbyResetSeconds } = await import('../obby.mjs');
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
-const { edgePoint, insideOutline, padContact } = await import('../obby-shapes.mjs');
+const { edgePoint, insideOutline, padContact, padTop } = await import('../obby-shapes.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
 const { flagstones } = await import('../flagstones.mjs');
 const { bankGlass } = await import('../glass.mjs');
@@ -141,6 +141,23 @@ test('the switch sinks into the bank, each stone rises, and the crystal clears t
   assert.equal(frame(401+2*HZ,true).at(-1).mesh,settled.at(-2).mesh,'no second crystal');
 });
 
+test('every unplayed pad shows the whole butterfly with one empty groove',()=>{
+  const wire=new Obby(0).snapshot([]), faces=new Map();
+  obbyStones()((mesh,x,y)=>faces.set(y,mesh),wire,400,true);
+  const segments=paths=>paths.reduce((count,path)=>count+path.length-1,0);
+  for (const [i,stone] of STONES.entries()) {
+    const face=faces.get(stone.y), counts=new Map();
+    for (let k=0;k<face.length;k+=6) {
+      if (face[k+1]<=0) continue;
+      const rgb=Math.round(face[k+3]*255)<<16 | Math.round(face[k+4]*255)<<8 | Math.round(face[k+5]*255);
+      counts.set(rgb,(counts.get(rgb) || 0)+1);
+    }
+    assert.equal(counts.get(0xfff1b2) || 0,6*segments(IMAB.slice(0,i)),'ink');
+    assert.equal(counts.get(0x060618),6*(IMAB[i].length-1),'groove');
+    assert.equal(counts.get(0x494369) || 0,6*segments(IMAB.slice(i+1)),'faint guide');
+  }
+});
+
 test('each pen follows the score towards the next jump and finishes in midair',()=>{
   const render=obbyStones(), wire=new Obby(0).snapshot([]);
   for (const [i,stone] of STONES.entries()) {
@@ -194,8 +211,9 @@ test('the butterfly leads a replayable breakup at the exact loss of each foothol
     const fold=stoneFoldAt(wire,i);
     assert.equal(settledStones(wire,fold),i+1);
     assert.equal(settledStones(wire,fold+1),i);
-    assert.ok(frame(fold).some(p=>p.length===3 && p[1]===stone.y));
-    assert.ok(!frame(fold+1).some(p=>p.length===3 && p[1]===stone.y));
+    const top=stoneAt(stone,wire,fold).y;
+    assert.ok(frame(fold).some(p=>p.length===3 && p[1]===top));
+    assert.ok(!frame(fold+1).some(p=>p.length===3 && p[1]===top));
     assert.equal(frame(fold+1,true).length,i+1,'only the button and solid pads');
   }
   assert.equal(frame(wire.until).length,1);
@@ -255,6 +273,120 @@ test('each shape is distinct and the bright underside and beams follow pressed n
   assert.equal(frame(404).lights.length,0);
 });
 
+function loadPad(points,vy=-14) {
+  const run=new Obby(0), tick=400, stone=STONES[5];
+  const at=stoneAt(stone,run,tick);
+  const seats=points.map(([u,v])=>({player:{
+    alive:true,onGround:true,x:at.x+u*stone.radius,y:at.y+CFG.eyeHeight,z:at.z+v*stone.radius,
+    vx:0,vy:0,vz:0,yaw:0,pitch:0,
+  }}));
+  for (const s of seats) assert.ok(run.contact(s,s.player,tick,{vy}));
+  run.step({seats,tick});
+  return {run,seats,tick,stone,pose:t=>stoneAt(stone,run,tick+t)};
+}
+
+test('heavier landings give more, and opposite riders balance both axes without cancelling their weight',()=>{
+  const hard=loadPad([[.5,.25]]), soft=loadPad([[.5,.25]],0);
+  const pair=loadPad([[.5,.25],[-.5,-.25]]), together=loadPad([[.5,.25],[.5,.25]]);
+  assert.equal(hard.pose(0).dip,0);
+  assert.ok(hard.pose(6).dip>soft.pose(6).dip+.05);
+  assert.ok(hard.pose(6).dip>hard.pose(16).dip && hard.pose(16).dip<hard.pose(100).dip);
+  const solo=hard.pose(100), both=pair.pose(100);
+  assert.ok(solo.dip>.09 && solo.dip<.11 && both.dip>solo.dip*1.6);
+  assert.ok(solo.sx<0 && solo.sz<0 && solo.roll<0 && solo.pitch>0);
+  assert.ok(Math.hypot(both.sx,both.sz)<1e-8);
+  assert.ok(together.pose(100).sx<solo.sx);
+  assert.equal(heldPads(pair.run.snapshot(pair.seats)).size,1,'only one sustained note');
+  const crowd=loadPad(Array.from({length:24},()=>[.5,.25]));
+  for(let t=0;t<=HZ;t++) {
+    const {dip,sx,sz}=crowd.pose(t);
+    assert.ok(Math.abs(dip)+crowd.stone.radius*Math.hypot(sx,sz)<=.48+1e-8);
+  }
+});
+
+test('a second player can land on the dipping side while the first keeps standing',()=>{
+  const {run,seats,tick,stone}=loadPad([[.45,.2]]);
+  const at=tick+4, walls=obbyWalls([],run,at), pad=walls.find(b=>b.obby===stone.n);
+  const x=pad.x+.24*stone.radius, z=pad.z+.43*stone.radius;
+  const top=padTop(pad,{x,z});
+  const before={...seats[0].player,x,z,y:top+CFG.eyeHeight+.11,onGround:false,vy:-10,obbyRide:undefined};
+  const player=move(before,idle,[],0,walls,false,null,STAGE_HALF);
+  assert.equal(player.obbyRide?.[0],stone.n);
+  assert.ok(Math.abs(player.y-top-CFG.eyeHeight)<1e-6);
+  const second={player};
+  seats.push(second);
+  assert.ok(run.contact(second,player,at,before));
+  run.step({seats,tick:at});
+  assert.equal(run.springs[stone.n][1],2);
+  assert.deepEqual(run.snapshot(seats).hits.map(h=>h[0]),[1],'only the new foot strikes');
+  run.step({seats,tick:at+6});
+  const loaded=stoneBox(stone,run,at+6);
+  assert.ok(loaded.yMax<pad.yMax);
+  for (const {player:p} of seats) assert.ok(Math.abs(p.y-CFG.eyeHeight-padTop(loaded,p))<1e-6);
+});
+
+test('quiet riders stay on the projected face, and lifting one foot lets the other tip it',()=>{
+  const {run,seats,tick,stone,pose}=loadPad([[.5,.25],[-.5,-.25]]);
+  const original=run.snapshot(seats), wire=JSON.parse(JSON.stringify(original));
+  for (let j=1;j<=100;j++) {
+    if (j===12) seats.pop();
+    run.step({seats,tick:tick+j});
+    const pad=stoneBox(stone,run,tick+j);
+    for (const {player:p} of seats) {
+      assert.ok(p.onGround && p.vy===0);
+      assert.ok(Math.abs(p.y-CFG.eyeHeight-padTop(pad,p))<1e-6);
+    }
+    assert.equal(run.snapshot(seats).hits,undefined,'movement never strikes the pad again');
+  }
+  assert.ok(pose(100).sx<0 && pose(100).sz<0);
+  assert.deepEqual(original.springs,wire.springs,'history stays immutable');
+  const rest=pose(100);
+  run.step({seats:[],tick:tick+100});
+  assert.ok(Math.abs(pose(100).y-rest.y)<1e-6,'no snap on release');
+  assert.ok(pose(111).y>stone.y,'rebounds through level');
+  run.step({seats:[],tick:tick+200});
+  assert.equal(run.snapshot([]).springs,undefined,'finished oscillations leave the wire');
+});
+
+test('rebound helps a timed jump without launching a standing rider',()=>{
+  const {run,seats,tick,stone}=loadPad([[0,0]]);
+  const hop=(j,buttons)=>{
+    const walls=obbyWalls([],run,tick+j);
+    return move(seats[0].player,{yaw:0,pitch:0,fwd:0,right:0,buttons},[],0,walls,false,null,STAGE_HALF);
+  };
+  assert.ok(hop(12,0).onGround);
+  const still=hop(100,1), bounce=hop(12,1), flat=hop(0,1);
+  assert.ok(!bounce.onGround && !bounce.obbyRide);
+  assert.ok(still.vy>flat.vy && bounce.vy>still.vy);
+  assert.ok(bounce.vy-flat.vy<1.5);
+  assert.equal(flat.y-CFG.eyeHeight>stone.y,true);
+});
+
+test('the slab, pen, lamp and speaker tip with the exact collision outline',()=>{
+  const {run,seats,tick,stone}=loadPad([[.5,.25]]);
+  const at=tick+5, pad=stoneBox(stone,run,at);
+  const {pitch,roll}=pad;
+  for (const [j,[u,v]] of stone.outline.entries()) {
+    const [x,z]=pad.outline[j];
+    const y=u*Math.sin(roll)*Math.cos(pitch)-v*Math.sin(pitch);
+    assert.ok(Math.abs(padTop(pad,{x:pad.x+x,z:pad.z+z})-pad.yMax-y)<1e-8);
+  }
+  const poses=[],lights=[];
+  obbyStones()((mesh,...pose)=>{
+    if (pose[0]===pad.x && pose[2]===pad.z) poses.push(pose);
+  },run.snapshot(seats),at,false,lights);
+  assert.equal(poses.length,4);
+  for (const p of poses) assert.deepEqual(p,[pad.x,pad.yMax,pad.z,0,pitch,1,roll]);
+  assert.deepEqual(lights[1].slice(1),[pad.x,pad.yMax,pad.z,0,pitch,roll]);
+  const win={...run.snapshot(seats),summitAt:tick,steps:[]}, later=tick+2*HZ;
+  const gold=stoneBox(stone,win,later), finished=[];
+  obbyStones()((mesh,...pose)=>{
+    if (pose[0]===gold.x && pose[2]===gold.z) finished.push(pose);
+  },win,later,false);
+  assert.equal(finished.length,2,'the gold stone and its resting butterfly');
+  for (const p of finished) assert.deepEqual(p,[gold.x,gold.yMax,gold.z,0,gold.pitch,1,gold.roll]);
+});
+
 for (const delay of [0,73,207]) test('movement and prediction agree on all jumps after '+delay+' extra ticks', () => {
   const {match,seat,visitor} = origin();
   match.pressObby(seat);
@@ -262,7 +394,7 @@ for (const delay of [0,73,207]) test('movement and prediction agree on all jumps
   let seq = 0;
   const wire = match.snapshot().obby;
   const advance = cmd => {
-    const walls = obbyWalls(match.wallsWhole,wire,match.tick+1);
+    const walls = obbyWalls(match.wallsWhole,run.snapshot(match.seats),match.tick+1);
     const predicted = move(visitor.player,cmd,[],match.tick/HZ,walls,false,null,STAGE_HALF,null,null,dry/1000);
     match.input(seat,[{...cmd,seq:++seq}]);
     match.step();
@@ -285,7 +417,8 @@ for (const delay of [0,73,207]) test('movement and prediction agree on all jumps
     for (let t=0;t<21;t++) advance({yaw,pitch:0,fwd:0,right:0,buttons:0});
     assert.ok(visitor.player.alive,'alive on '+(i+1));
     assert.ok(visitor.player.onGround,'landed on '+(i+1));
-    assert.ok(Math.abs(visitor.player.y-eyeHeightOf(visitor.player)-target.y)<.01);
+    const landed=stoneBox(stone,run,match.tick);
+    assert.ok(Math.abs(visitor.player.y-eyeHeightOf(visitor.player)-padTop(landed,visitor.player))<.001);
     assert.equal(obbyStep(match.snapshot().obby,seat),i+1);
   }
   assert.equal(STONES.at(-1).summit,true);
@@ -577,8 +710,13 @@ test('any running direction catches the side, with no score, tone or reset clock
     assert.equal(p.obbyGrip.age,GRIP.catch);
     assert.equal(p.obbyGrip.start,undefined);
     assert.equal(p.obbyGrip.pull,0);
+    const pad=stoneBox(STONES[0],match.obby,match.tick);
+    assert.ok(pad.yMax<STONES[0].y && padTop(pad,p)<pad.yMax,'the hands pull their edge down');
+    assert.equal(match.obby.springs[1][1],1);
+    assert.equal(heldPads(match.snapshot().obby).size,0);
     for(let i=0;i<GRIP.pull+GRIP.vault;i++) p=advance(1);
     assert.ok(p.onGround && p.obbyRide?.[0]===1 && !p.obbyGrip);
+    assert.equal(match.obby.springs[1][1],1,'one rider throughout the vault');
     assert.equal(obbyStep(match.snapshot().obby,seat),1);
   }
 });
@@ -741,10 +879,11 @@ test('a moving pad carries a rider on a star point once per tick, even with miss
   const {match,seat,visitor} = origin();
   match.pressObby(seat);
   match.tick=6*HZ;
-  const stone=STONES.at(-2), [dx,dz]=stone.outline[0];
+  const stone=STONES.at(-2);
   const point = tick => {
-    const p=stoneAt(stone,match.obby,tick);
-    return {x:p.x+dx*.94,z:p.z+dz*.94};
+    const pad=stoneBox(stone,match.obby,tick), [dx,dz]=pad.outline[0];
+    const at={x:pad.x+dx*.94,z:pad.z+dz*.94};
+    return {...at,y:padTop(pad,at)+CFG.eyeHeight};
   };
   Object.assign(visitor.player,point(match.tick+1),{y:stone.y+CFG.eyeHeight});
   let seq=0;
@@ -754,7 +893,7 @@ test('a moving pad carries a rider on a star point once per tick, even with miss
     match.step();
     const p=visitor.player, at=point(match.tick);
     assert.ok(p.alive && p.onGround);
-    assert.ok(Math.hypot(p.x-at.x,p.z-at.z)<1e-6);
+    assert.ok(Math.hypot(p.x-at.x,p.y-at.y,p.z-at.z)<1e-6,'follows the tilted point on tick '+j);
     assert.equal(Math.hypot(p.vx,p.vz),0);
     assert.equal(p.obbyRide[0],stone.n);
     assert.equal(match.obby.steps.get(visitor).landed,6*HZ+1);
@@ -910,15 +1049,13 @@ test('every Whistlegraph rim catches a step, follows the moving stone and lets b
     assert.deepEqual(caught,p.obbyGrip);
     for(let i=0;i<20;i++) p=step();
     assert.equal(caught.age,0,'new steps preserve earlier snapshots');
-    const rel=()=> {
-      const c=stoneAt(stone,match.obby,match.tick);
-      return [visitor.player.x-c.x,visitor.player.z-c.z];
-    };
-    const [rx,rz]=rel();
+    const hold={...p.obbyGrip};
     for(let j=0;j<4;j++) {
       match.step();
-      const [xx,zz]=rel();
-      assert.ok(Math.hypot(rx-xx,rz-zz)<1e-6);
+      const pad=stoneBox(stone,match.obby,match.tick), pose=gripPose(hold,pad);
+      const {x,y,z,obbyGrip}=visitor.player;
+      assert.deepEqual(obbyGrip,hold);
+      assert.ok(Math.hypot(x-pad.x-pose.x,y-pad.yMax-pose.lift-CFG.eyeHeight+pose.drop,z-pad.z-pose.z)<1e-6);
     }
     assert.deepEqual(match.snapshot().obby.steps,[[seat,stone.n,null]]);
     assert.equal(obbyResetSeconds(match.snapshot().obby,match.tick),null);

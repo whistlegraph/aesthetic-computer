@@ -39,6 +39,20 @@ export function padOutline(i,radius,heading) {
   });
 }
 
+// Horizontal projection of the tilted face. Keep the rim, the foot and
+// the stone's mesh in the same roll-then-pitch coordinate system.
+export function padPoint(pad,x,z) {
+  return [x*Math.cos(pad.roll),z*Math.cos(pad.pitch)+x*Math.sin(pad.roll)*Math.sin(pad.pitch)];
+}
+
+export function padTop(pad,p) {
+  return pad.spring ? pad.yMax+pad.sx*(p.x-pad.x)+pad.sz*(p.z-pad.z) : pad.yMax;
+}
+
+export function padRide(pad,p) {
+  return pad.spring ? [pad.obby,pad.shift,padTop(pad,p),pad.roll,pad.pitch] : [pad.obby,pad.shift];
+}
+
 // Follow the real perimeter so flowers and overhangs stop at the notches.
 export function edgePoint(outline,t) {
   const u=t*outline.length, i=Math.floor(u);

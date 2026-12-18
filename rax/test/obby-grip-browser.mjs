@@ -21,11 +21,15 @@ try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
-  browser = await chromium.launch({args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  const channel=process.env.RAX_CHROME_CHANNEL || undefined;
+  const gpu=channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
+  browser = await chromium.launch({channel,
+    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',...gpu]});
   const page = await browser.newPage({viewport:capture ? {width:600,height:400} : {width:360,height:240},hasTouch:true});
   const errors = [];
   page.on('pageerror', e=>{errors.push(e.message); console.error(e.stack);});
   await page.addInitScript(()=>{
+    if (window!==window.top) return;
     window.acTOKEN='tester';
     localStorage.setItem('ac:fps-hud','1');
     localStorage.setItem('rax:debug-until',String(Date.now()+180000));
@@ -105,12 +109,14 @@ try {
   await page.waitForFunction(meter,true);
   assert.deepEqual(match.snapshot().obby.steps,[]);
   assert.equal(await page.evaluate(()=>raxDebug().obby.steps.length),0);
+  await page.waitForFunction(()=>raxDebug().obby?.springs?.[1]?.[1]===1);
   await shot('side-hang');
   await page.keyboard.down('Space');
   await until(p=>p.obbyRide?.[0]===1 && p.onGround,'pull up from the side');
   await page.keyboard.up('Space');
   await page.waitForFunction(meter,false);
   await page.waitForFunction(i=>raxDebug().obby?.steps.some(([s,n])=>s===i && n===1),index);
+  assert.equal(match.obby.springs[1][1],1,'the climb moved the same weight onto the flower');
   assert.deepEqual(await page.evaluate(()=>cues.splice(0)),['catchRim','hop']);
   console.log('Bumped the underside, caught the flower sideways and pulled up for the first step');
   // Miss a moving shard from above without steering into it. The room

@@ -218,6 +218,8 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   const {x,y,z} = stoneAt(STONES[3],m.obby,m.tick);
   Object.assign(s.player,{x,y:y+CFG.eyeHeight,z,onGround:true,skyEntry:false});
   m.obby.steps.set(s,{n:4,landed:322,strength:.46});
+  m.obby.step(m);
+  const spring=m.obby.springs[4];
   m.obby.winner = s;
   m.obby.summitAt = 337;
   assert.equal(await active(),true);
@@ -230,6 +232,7 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   assert.equal(n.obby.winner,n.seats[0]);
   assert.deepEqual(n.obby.steps.get(n.seats[0]),{n:4,landed:322,strength:.46,air:false});
   assert.equal(n.obby.startedAt,2);
+  assert.deepEqual(n.obby.springs[4],spring,'a server change keeps the pad in motion');
   assert.equal(riseTick(n.obby,4),riseTick(m.obby,4));
   assert.deepEqual(n.paintFlights,m.paintFlights);
   assert.equal(n.bowlBall.panels.phase,'play');

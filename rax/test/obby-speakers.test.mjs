@@ -34,7 +34,7 @@ function instrument() {
     decodeAudioData:async()=>bank(),
   };
   const sfx={audio,ready:true,speakerTime:()=>audio.currentTime-.05,
-    positionedOutput:()=>({...node(),positionX:param(),positionZ:param()})};
+    positionedOutput:()=>({...node(),positionX:param(),positionY:param(),positionZ:param()})};
   const speakers=new ObbySpeakers(sfx,.5);
   speakers.bank=bank();
   speakers.levels=coneLevels(speakers.bank);
@@ -62,10 +62,13 @@ test('the moving sound and visible excursion follow the first landing and the au
   assert.equal(v.gain.gain.value,.19);
   assert.equal(s.frame(run,400).get(n).level,0);
   a.currentTime+=.25;
-  const showing=s.frame(run,415).get(n), at=stoneAt(STONES[n-1],run,415);
+  const loaded={...run,springs:{[n]:[400,1,0,0,0,0,0,18,0,0]}};
+  const showing=s.frame(loaded,415).get(n), at=stoneAt(STONES[n-1],loaded,415);
   assert.equal(showing.level,.38);
   assert.ok(Math.abs(showing.age-.197)<.0001);
   assert.equal(v.pan.positionX.target[0],at.x);
+  assert.ok(at.y<place.y);
+  assert.equal(v.pan.positionY.target[0],at.y);
   assert.equal(v.pan.positionZ.target[0],at.z);
   assert.equal(v.pan.positionX.cleared,a.currentTime);
   s.frame(null,416);

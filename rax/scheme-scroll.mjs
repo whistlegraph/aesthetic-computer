@@ -8,8 +8,9 @@ import { IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 // ahead to the next jump. Keep the two tiny eyes a pixel apart.
 function drawButterfly(stamp,cx,cy,frame,size=24) {
   const thick=Math.round(size/26), shift=Math.floor(thick/2);
-  function trace(path,color,layer) {
-    const dot=(x,y)=>stamp(x-shift,y-shift,thick,thick,color,layer);
+  function trace(path,color,layer,width=thick) {
+    const offset=Math.floor(width/2);
+    const dot=(x,y)=>stamp(x-offset,y-offset,width,width,color,layer);
     let x,y;
     for (const [u,v] of path) {
       // Widen the head slightly at this resolution so each eye and the
@@ -38,7 +39,11 @@ function drawButterfly(stamp,cx,cy,frame,size=24) {
     }
     return [x,y];
   }
-  if (size>24 && frame.phase<1) trace(IMAB[frame.i],0x9f558e,5);
+  for(let i=frame.i+1;i<IMAB.length;i++) trace(IMAB[i],0x51496f,size===24 ? 6 : 7,Math.max(1,thick-1));
+  if (frame.phase<1) {
+    if (size>24) trace(IMAB[frame.i],0x80688e,6,thick+2);
+    trace(IMAB[frame.i],0x07081c,5);
+  }
   for(const path of padGlyph(frame.i-1)) trace(path,0xffefa7,4);
   const [x,y]=trace(penStroke(frame),0xff89c6,3);
   if(frame.phase<1) {
@@ -124,10 +129,11 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
       stamp(cx-r,cy-r+4+dy,2*r,2*r-8,ink,layer);
     };
     const r=card.butterfly ? 16 : 13;
-    seal(r,1,0x030d25,8);
-    seal(r,0,edge,7);
-    seal(r-1,0,card.won ? 0xffce64 : 0x69f3df,6);
-    seal(r-2,0,card.won ? 0x156951 : card.butterfly ? 0x272048 : 0x344878,5);
+    const layer=card.butterfly ? 7 : 5;
+    seal(r,1,0x030d25,layer+3);
+    seal(r,0,edge,layer+2);
+    seal(r-1,0,card.won ? 0xffce64 : 0x69f3df,layer+1);
+    seal(r-2,0,card.won ? 0x156951 : card.butterfly ? 0x272048 : 0x344878,layer);
   } else if (theme.paper==='notebook') {
     // A sticker held down by a strip of tape.
     stamp(cx-12,cy-12,25,25,0xa0b6c5,8);

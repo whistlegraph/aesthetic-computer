@@ -17,7 +17,7 @@ import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
 import { catchRim, stepGrip } from './obby-grip.mjs';
-import { clearPinch, insideOutline, padContact } from './obby-shapes.mjs';
+import { clearPinch, insideOutline, padContact, padPoint, padRide, padTop } from './obby-shapes.mjs';
 import { clearSpin } from './spin.mjs';
 import { descent, swim } from './midlife.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable, jumpsOffBoard } from './bike.mjs';
@@ -719,11 +719,15 @@ function blockStones(ledges,from,next,feet,low,radius=CFG.playerRadius,cap=.2) {
   for(let pass=0;pass<4;pass++) {
     let moved=false;
     for(const b of ledges) {
-      if(!b.obby || low>=b.yMax-1e-8 || next.y+cap<=b.yMin+1e-8) continue;
+      if(!b.obby) continue;
+      const top=padTop(b,next), bottom=top-(b.yMax-b.yMin);
+      if(low>=top-1e-8 || next.y+cap<=bottom+1e-8) continue;
+      const was=padTop(b.prior || b,from);
+      const above=feet>=was-.02 || from.obbyRide?.[0]===b.obby && from.onGround;
       const hit=padContact(b,next,radius);
-      if(!hit || (feet>=b.yMax-.02 && hit.inside)) continue;
-      if(from.y+cap<=b.yMin+1e-8) {
-        next.y=b.yMin-cap;
+      if(!hit || (above && hit.inside)) continue;
+      if(from.y+cap<=was-(b.yMax-b.yMin)+1e-8) {
+        next.y=bottom-cap;
         next.vy=Math.min(0,next.vy);
         continue;
       }
@@ -731,7 +735,7 @@ function blockStones(ledges,from,next,feet,low,radius=CFG.playerRadius,cap=.2) {
       const into=Math.min(0,next.vx*nx+next.vz*nz);
       // A real approach works from any camera angle. Ignore passive
       // displacement by a moving pad, a pinch correction and a top landing.
-      if(!pass && !moved && !hit.inside && feet<b.yMax-.02 && into < -1e-6) side=b;
+      if(!pass && !moved && !hit.inside && !above && into < -1e-6) side=b;
       // Slide by removing only motion into the edge. At a petal notch
       // the same stone can meet the other shoulder on the next pass.
       next.x+=depth*nx;
@@ -752,8 +756,20 @@ function blockStones(ledges,from,next,feet,low,radius=CFG.playerRadius,cap=.2) {
 // same moving pad carries its rider exactly once, without adding velocity.
 export function carryPad(p, pad) {
   if (!pad || !p.onGround || !p.alive || p.obbyRide?.[0] !== pad.obby ||
-      Math.abs(p.y-eyeHeightOf(p)-pad.yMax) > .03) return p;
+      Math.abs(p.y-eyeHeightOf(p)-(p.obbyRide[2] ?? pad.restY ?? pad.yMax)) > .03) return p;
   const delta = pad.shift-p.obbyRide[1];
+  if (pad.spring || p.obbyRide.length>2) {
+    const [,,top,roll=0,pitch=0]=p.obbyRide;
+    if (!delta && roll===pad.roll && pitch===pad.pitch && top===padTop(pad,p)) return p;
+    // Undo the last projection so a point on a petal stays on that petal.
+    const u=(p.x+delta*pad.nx-pad.x)/Math.cos(roll);
+    const v=(p.z+delta*pad.nz-pad.z-u*Math.sin(roll)*Math.sin(pitch))/Math.cos(pitch);
+    const [dx,dz]=pad.spring ? padPoint(pad,u,v) : [u,v];
+    const rider={...p,x:pad.x+dx,z:pad.z+dz};
+    rider.y=padTop(pad,rider)+eyeHeightOf(p);
+    rider.obbyRide=padRide(pad,rider);
+    return rider;
+  }
   return delta ? {...p,x:p.x+delta*pad.nx,z:p.z+delta*pad.nz,obbyRide:[pad.obby,pad.shift]} : p;
 }
 
@@ -943,7 +959,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     delete player.monowheel;
   } // got off (or rode somewhere a bike is not): from here the body falls
   // (🛗 A lift's pad moves under the feet between one tick and the next: it is still what the body stands on a little way off it, and it is asked before the floor it rises from.)
-  const support = ledges.find((b) => b.lift && under(b, player) && Math.abs(feet - b.yMax) < LIFT_HOLD) || [...boxes, ...ledges].find((b) => under(b, player) && Math.abs(feet - b.yMax) < 0.02);
+  const support = ledges.find((b) => b.lift && under(b, player) && Math.abs(feet - b.yMax) < LIFT_HOLD) || [...boxes, ...ledges].find((b) => under(b, player) && Math.abs(feet - padTop(b,player)) < 0.02);
   // 🪐 Standing on a planet: its top under the feet is the ground.
   let dome = null;
   if (player.onGround) for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && Math.abs(feet - top) < 0.06) dome = top; }
@@ -961,7 +977,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     ...CFG,
     ...(wheel ? {...wheelMotion, ...(player.monowheel.type === 'skateboard' ? {runSpeed: SKATE.top, walkSpeed: SKATE.top} : {}), jumpVelocity: wheelMotion.jumpVelocity + (player.monowheel.type === 'skateboard' ? skatePop(player.monowheel) : Math.max(-1.5, Math.min(4.5, Math.tan(player.monowheel.slope)*player.monowheel.speed*.7))), hVelDecay: player.onGround ? .55 : .997} : {}),
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
-    groundY: support?.yMax ?? dome ?? ((slab?.shaftInset && feet < 0 || slab?.ship && feet < slab.yMin && !inPit(player)) ? ABYSS : floorHere),
+    groundY: support ? padTop(support,player) : dome ?? ((slab?.shaftInset && feet < 0 || slab?.ship && feet < slab.yMin && !inPit(player)) ? ABYSS : floorHere),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
     ...(sea && player.boat ? {runSpeed:8.6, walkSpeed:4, hVelDecay:.97} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
@@ -972,6 +988,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const body = { ...player, onGround: grounded };
   // Moss grips when you let go. A run-up and a jump keep their normal speed.
   if (support?.obby && !cmd.fwd && !cmd.right && !wheel && !afloat) cfg.groundFriction *= 1.3;
+  if (support?.spring && grounded && !wheel && !afloat) {
+    // Return the height spent compressing the pad. A jump timed with its
+    // upstroke gets a little more lift. A still foot never loses contact.
+    const dip=Math.max(0,support.restY-cfg.groundY);
+    const rebound=Math.max(0,(cfg.groundY-padTop(support.prior,player))*HZ);
+    cfg.jumpVelocity=Math.sqrt(cfg.jumpVelocity**2+2*cfg.gravity*dip)+Math.min(.65,.24*rebound);
+  }
   // Ease toward terminal speed in the air. Contact with the deck ends
   // the descent, with no altitude-dependent braking above it.
   if (body.reborn && body.skyEntry && body.vy < 0 && slab?.ship) {
@@ -1013,7 +1036,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const footwork = !wheel && !flat && !afloat && !player.frozen && !sitting;
   delete body.landingHit;
   const headroom = () => ![...cfg.obstacles, ...ledges, ...fixed.filter(b => b.ceiling)].some(b =>
-    b.obby ? b.yMin < feet+CFG.eyeHeight+.2 && b.yMax>feet && padContact(b,player,CFG.playerRadius) :
+    b.obby ? b!==support && padTop(b,player)-(b.yMax-b.yMin)<feet+CFG.eyeHeight+.2 && padTop(b,player)>feet && padContact(b,player,CFG.playerRadius) :
     b.type === 'box' && b.yMin >= player.y - .02 && b.yMin < feet + CFG.eyeHeight + .18 &&
     player.x > b.xMin - CFG.playerRadius && player.x < b.xMax + CFG.playerRadius &&
     player.z > b.zMin - CFG.playerRadius && player.z < b.zMax + CFG.playerRadius);
@@ -1087,11 +1110,15 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     }
   }
   // Top contact still requires a landing from above, including on solid stones.
-  let missedRim;
+  let missedRim, followsPad=false;
   for (const b of ledges) {
+    const top=padTop(b,next), was=b.spring ? padTop(b.prior,player) : top;
     if (under(b, next)) {
-      if (feet + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.02) >= b.yMax && nextFeet <= b.yMax + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, b.yMax);
-    } else if (b.obby && !grounded && feet >= b.yMax && nextFeet < b.yMax &&
+      if (b.spring && b===support && grounded && next.vy<=0) {
+        followsPad=true;
+        floor=Math.max(floor,top);
+      } else if (feet + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.02) >= was && nextFeet <= top + (b.lift && grounded ? LIFT_HOLD : b.stair && (grounded || afloat) ? step : 0.001)) floor = Math.max(floor, top);
+    } else if (b.obby && !grounded && feet >= was && nextFeet < top &&
                padContact(b, next, CFG.playerRadius + .2)) {
       // Reach a hand past the shoulders only as the feet cross the actual rim.
       missedRim = b;
@@ -1101,7 +1128,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // exceeds stair tolerance. A jump or a step past the coping leaves the surface.
   const followsBank = slab?.round && grounded && !support && dome === null && next.vy <= 0 &&
     onSlab(slab, next.x, next.z) && Math.abs(feet - roofAt(player)) < .03;
-  if (next.vy <= 0 && (followsBank || next.y - eyeHeightOf(next) <= floor + (grounded ? (support?.lift ? LIFT_HOLD : step) : 0.001))) {
+  if (next.vy <= 0 && (followsBank || followsPad || next.y - eyeHeightOf(next) <= floor + (grounded ? (support?.lift ? LIFT_HOLD : step) : 0.001))) {
     next.y = floor + eyeHeightOf(next);
     next.vy = 0;
     next.onGround = true;
@@ -1241,7 +1268,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // into the rim. Let that stone catch again once the body has cleared it.
   if (next.obbyDrop) {
     const b=ledges.find(b=>b.obby===next.obbyDrop);
-    if (!b || next.y+.2<=b.yMin || next.y-eyeHeightOf(next)>=b.yMax ||
+    if (!b || next.y+.2<=padTop(b,next)-(b.yMax-b.yMin) || next.y-eyeHeightOf(next)>=padTop(b,next) ||
         !padContact(b,next,CFG.playerRadius+.25)) delete next.obbyDrop;
   }
   // Walk off, hit the side or just miss a landing. A solid landing wins.
@@ -1253,10 +1280,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       !next.balloon && !next.wings && !next.skyEntry && !next.trampoline) {
     clearFootwork(next);
     const below=ledges.find(b=>b.obby===rim.obby-1 && padContact(b,next,CFG.playerRadius));
-    return catchRim(next,rim,CFG.eyeHeight,{side:!walkedOff,floor:below?.yMax});
+    return catchRim(next,rim,CFG.eyeHeight,{side:!walkedOff,floor:below && padTop(below,next)});
   }
-  const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-b.yMax)<.02);
-  if (pad) next.obbyRide = [pad.obby,pad.shift];
+  const pad = next.onGround && ledges.find(b=>b.obby && under(b,next) && Math.abs(next.y-eyeHeightOf(next)-padTop(b,next))<.02);
+  if (pad) next.obbyRide = padRide(pad,next);
   else if (next.obbyRide) delete next.obbyRide;
   return next;
 }

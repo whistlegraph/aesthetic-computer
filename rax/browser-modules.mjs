@@ -59,7 +59,7 @@ export const browserModules = [
   'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'raxball-effects', 'raxball-playback', 'raxball-board',
   'bank-stone', 'stone-plug', 'raxette', 'saber-model', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',
   'flower-lines', 'flower-score', 'flower-finish', 'flower-dome', 'flower-music',
-  'obby', 'obby-grip', 'obby-shapes', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs',
+  'obby', 'obby-grip', 'obby-shapes', 'obby-spring', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs',
   'bang-nade',
   'balloons', 'balloon-props', 'stage-flag',
   'weather',

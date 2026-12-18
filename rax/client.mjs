@@ -1042,7 +1042,11 @@ function fixedBoxes(worldTick = snapshot?.tick) {
     // ✂️🧱 (Boxes cut out and put in while the room runs, cuts.mjs: as on the server, match.mjs walls.)
     const fixed = snapshot?.cuts?.length || snapshot?.adds?.length ? rebuilt(slabKept, cutsDone(snapshot.adds, worldTick), cutsDone(snapshot.cuts, worldTick)) : slabKept;
     const walls = snapshot?.flower ? flowerWalls(fixed, snapshot.flower) : fixed;
-    return snapshot?.obby ? obbyWalls(walls, snapshot.obby, worldTick) : walls;
+    if (!snapshot?.obby) return walls;
+    // Keep the foot on the same spring the player sees between snapshots.
+    const run=!replay && !deathShow && padPlayback.run?.startedAt===snapshot.obby.startedAt
+      ? padPlayback.run : snapshot.obby;
+    return obbyWalls(walls,run,worldTick);
   }
   if (!hasCar()) return hungHere();
   // (Rebuilt when the room changes: only the plaza has the lobby, only the roof its parapet.)

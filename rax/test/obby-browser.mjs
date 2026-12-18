@@ -18,8 +18,10 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   const base = 'http://127.0.0.1:'+app.server.address().port+'/?debug&gl=1&grain=0&lens=0&fovea=0';
-  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
-    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  const channel=process.env.RAX_CHROME_CHANNEL || undefined;
+  const gpu=channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
+  browser = await chromium.launch({channel,
+    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',...gpu]});
   const errors = [];
   async function join(viewer) {
     const viewport = touch && !viewer ? {width:320,height:540}
@@ -27,6 +29,7 @@ try {
     const page = await browser.newPage({viewport,hasTouch:touch && !viewer,
       reducedMotion:viewer ? 'reduce' : 'no-preference'});
     if (!viewer) await page.addInitScript(()=>{
+      if (window!==window.top) return;
       window.acTOKEN='tester';
       localStorage.setItem('ac:fps-hud','1');
       localStorage.setItem('rax:debug-until',String(Date.now()+180000));
@@ -38,9 +41,10 @@ try {
     }));
     page.on('pageerror', e=>{errors.push(e.message); console.error(e.stack);});
     await page.goto(base+(viewer?'&film':''));
-    await page.waitForFunction(()=>window.raxDebug?.().tick > 5);
+    await page.waitForFunction(room=>window.raxDebug?.().tick>5 && raxDebug().room===room,STAGE);
     console.log('Joined',viewer?'viewer':'climber');
     await page.evaluate(async () => {
+      const {SpatialTones} = await import('./sfx.mjs');
       void raxSfx.wake();
       const obby = raxSfx.obby.bind(raxSfx);
       window.cues = [];
@@ -50,10 +54,9 @@ try {
       speakers.strike = (...args) => {
         const ok = strike(...args);
         const voice = speakers.voices.get(args[0]);
-        syllables.push([args[0],args[2],ok,voice?.gain.gain.value,voice?.pan.panningModel]);
+        syllables.push([args[0],args[2],ok,voice?.pan.panningModel]);
         return ok;
       };
-      const {SpatialTones} = await import('./sfx.mjs');
       Object.defineProperty(window,'padVoices',{get:()=>new Map([...speakers.voices]
         .filter(([n])=>speakers.holding(n)).map(([n,v])=>['pad:'+n,v]))});
       window.doubled=[];
@@ -132,6 +135,9 @@ try {
   assert.equal(await actor.evaluate(hasHint),false);
   await actor.evaluate(()=>window.raxStatsPanel(false));
   await actor.waitForFunction(timerVisible,true);
+  // The wide film views may each take several seconds under software GL.
+  // Keep the empty course up for the cameras until the first foot lands.
+  if (capture) match.obby.until+=180*HZ;
   await shot('countdown');
   await shot('rising',{...approach(4),y:2.75,yaw:yaw-19,pitch:0});
   await viewer.waitForFunction(t=>raxDebug().tick>=t && cues.includes('rise'),start+5*HZ,{timeout:16000});
@@ -147,6 +153,18 @@ try {
   await shot('spiral',{x:0,y:28,z:-32,yaw:0,pitch:-16});
   await shot('spikes',{x:0,y:1.65,z:1.8,yaw:24,pitch:-13});
   await shot('garden',{x:-3.1,y:6.2,z:2.1,yaw:-52,pitch:-37});
+  await shot('groove',{x:-5.18,y:5.35,z:6.3,yaw:-148,pitch:-75});
+  if (capture) {
+    // Compare the empty channel with the pink tip partway along it.
+    await viewer.emulateMedia({reducedMotion:'no-preference'});
+    await viewer.waitForFunction(hz=>{
+      const {tick,obby}=raxDebug();
+      const t=(tick-obby.startedAt)/hz%1.74;
+      return t>.08 && t<.28;
+    },HZ,{polling:25});
+    await viewer.screenshot({path:capture+'/tracing.png'});
+    await viewer.emulateMedia({reducedMotion:'reduce'});
+  }
   await shot('meadow',{x:-4.8,y:7.3,z:-.2,yaw:-119,pitch:-28});
   await shot('inferno',{x:4.8,y:31.8,z:.2,yaw:61,pitch:-28});
   const deaths = match.seats[seat].deaths || 0;
@@ -196,10 +214,17 @@ try {
         await page.waitForFunction(()=>syllables.length>=2,null,{polling:50,timeout:4000});
         const [full,soft]=await page.evaluate(()=>syllables);
         assert.deepEqual(full.slice(0,3),[1,1,true]);
-        assert.equal(full[4],'HRTF');
+        assert.equal(full[3],'HRTF');
         assert.equal(soft[0],2);
         assert.ok(Math.abs(soft[1]-.30)<.025 && soft[2]);
-        assert.ok(Math.abs(soft[3]/full[3]-soft[1])<.001);
+        // Joining a sustained note starts at zero and fades in over 12 ms.
+        // Compare the actual levels after both gains have settled.
+        const ratio=await page.waitForFunction(()=>{
+          const a=padVoices.get('pad:1'), b=padVoices.get('pad:2');
+          if (!a || !b || raxSfx.audio.currentTime-Math.max(a.start,b.start)<.15) return false;
+          return b.gain.gain.value/a.gain.gain.value;
+        },null,{polling:50,timeout:5000});
+        assert.ok(Math.abs(await ratio.jsonValue()-soft[1])<.001);
       }
       await actor.evaluate(()=>window.firstTone = padVoices.get('pad:1').src);
       for (const page of [actor,viewer]) await page.waitForFunction(()=>{
@@ -212,6 +237,24 @@ try {
         await shot('under',{x:-3.3,y:1.7,z:-3.55,yaw:-137,pitch:37});
         await shot('rays',{x:-.6,y:1.55,z:-.6,yaw:-137,pitch:12});
       }
+      // Bring both players onto the same stone. The new foot changes
+      // the spring, while the first singer keeps holding the same vowel.
+      const shared=stoneAt(STONES[0],match.obby,match.tick);
+      shared.x+=.8*STONES[0].outline[0][0];
+      shared.z+=.8*STONES[0].outline[0][1];
+      place(shared,partner);
+      await Promise.all([actor,viewer].map(page=>page.waitForFunction(()=>{
+        const spring=raxDebug().obby?.springs?.[1];
+        return spring?.[1]===2 && Math.hypot(spring[2],spring[3])>.35;
+      },null,{polling:50,timeout:12000}).catch(async error=>{
+        const client=await page.evaluate(()=>raxDebug().obby);
+        const feet=[seat,partner].map(i=>{
+          const {x,y,z,alive,onGround,obbyRide,obbyGrip}=match.seats[i].player;
+          return {x,y,z,alive,onGround,obbyRide,obbyGrip};
+        });
+        throw Error('Shared pad '+JSON.stringify({feet,room:match.snapshot().obby,client}),{cause:error});
+      })));
+      await shot('shared',{x:-3.2,y:2.5,z:2.5,yaw:-43,pitch:-14});
       match.leave(partner);
       await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.src);
     }
@@ -269,7 +312,7 @@ try {
   // The fall and both clients' acknowledgements already spent some of the
   // idle clock. Leave the warning and fold intact even with slow software GL.
   if (!capture) match.obby.until=Math.min(until,match.tick+6*HZ);
-  await actor.waitForFunction(ticks=>raxDebug().obby && raxDebug().obby.until-raxDebug().tick<ticks,8*HZ,{timeout:48000});
+  await actor.waitForFunction(ticks=>raxDebug().obby && raxDebug().obby.until-raxDebug().tick<ticks,8*HZ,{timeout:60000});
   await shot('warning');
   for (const page of [actor,viewer])
     await page.waitForFunction(()=>!raxDebug().obby,null,{timeout:20000});

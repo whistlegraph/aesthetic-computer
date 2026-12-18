@@ -16,12 +16,15 @@ try {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
-  browser=await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,
-    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  const channel=process.env.RAX_CHROME_CHANNEL || undefined;
+  const gpu=channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
+  browser=await chromium.launch({channel,
+    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',...gpu]});
   const page=await browser.newPage({viewport:{width:288,height:180}});
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.addInitScript(()=>{
+    if (window!==window.top) return;
     window.acTOKEN='tester';
     localStorage.setItem('ac:fps-hud','1');
     localStorage.setItem('rax:debug-until',String(Date.now()+180000));
@@ -47,6 +50,7 @@ try {
       const down=raxSfx.obbySpeakers.holding(1);
       try { return predicted.apply(this,args); } finally {
         if (down && !raxSfx.obbySpeakers.holding(1)) lifts.push(performance.now()-contact);
+        if (!down && raxSfx.obbySpeakers.holding(1)) window.strikeSpring=this.run.springs?.[1];
         contact=null;
       }
     };
@@ -72,20 +76,28 @@ try {
   };
   peer.snapshot=text=>{ if (!block && !socketOnly) snapshot(text); };
   peer.send=text=>{
+    if (typeof text!=='string') { if (!block) datagram(text); return; }
     const row=JSON.parse(text);
     if (row.pads) messages.push({tick:row.tick,server:match.tick,bytes:Buffer.byteLength(text),hits:row.pads.hits});
     if (socketOnly && row.pads) { delayed=text; return; }
     if (!block || (padsOnly && row.pads)) datagram(text);
   };
   match.lastWash=null;
+  match.now=()=>Date.UTC(2026,11,13);
   match.obby=new Obby(match.tick-400);
   const place=(i,n)=>{
     const {x,y,z}=stoneAt(STONES[n-1],match.obby,match.tick+1);
     Object.assign(match.seats[i].player,{x,y:y+CFG.eyeHeight,z,skyEntry:false,onGround:true,obbyRide:undefined,vx:0,vy:0,vz:0});
   };
   place(seat,1);
-  await until(y=>raxSfx.obbySpeakers.holding(1) && Math.abs(raxDebug().player.y-y)<.02,STONES[0].y+CFG.eyeHeight);
-  await page.evaluate(()=>{events.length=0;});
+  // One rider at the centre settles ten centimetres below the empty pad.
+  await until(y=>raxSfx.obbySpeakers.holding(1) && raxDebug().obby?.springs?.[1]?.[1]===1 &&
+    Math.abs(raxDebug().player.y-y)<.02,STONES[0].y+CFG.eyeHeight-.10).catch(async error=>{
+      console.error('First',match.snapshot().obby,await page.evaluate(()=>({player:raxDebug().player,
+        obby:raxDebug().obby,events,held:raxSfx.obbySpeakers.holding(1)})),errors);
+      throw error;
+    });
+  await page.evaluate(()=>{events.length=0;window.strikeSpring=null;});
   block=true;
   await page.keyboard.press('Space');
   await until(()=>events.some(e=>e.type==='land' && e.n===1)).catch(async error=>{
@@ -95,6 +107,8 @@ try {
   });
   assert.equal(await page.evaluate(()=>lifts.length),1);
   const hit=await page.evaluate(()=>events.find(e=>e.type==='land'));
+  const predicted=await page.evaluate(()=>window.strikeSpring);
+  assert.ok(predicted?.[1]===1 && predicted[7]>0,'the landing compresses the pad before the room can answer');
   assert.ok(hit.fromContact!=null,'attack originated inside local movement');
   assert.ok(hit.fromContact<1000/60,'cue requested in the contact frame');
   await wait(300);

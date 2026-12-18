@@ -84,6 +84,47 @@ test('nearby feet strike once per edge over both lanes and share one vowel',()=>
   assert.deepEqual(pulses,[[1,.5]]);
 });
 
+test('a local landing and lift move one shared spring immediately, even across a stale copy',()=>{
+  const {pads,receive,move,cues}=rig(), stone=STONES[1];
+  const other=[0,2,370], held={2:[370,1,.5,0,1,.5,0,0,0,0]};
+  receive(400,0,[other],null,{springs:held});
+  move(2,1);
+  const down=pads.run.springs[2];
+  assert.deepEqual(down.slice(0,4),[401,2,.5,0]);
+  assert.equal(held[2][1],1,'original room packet is untouched');
+  assert.ok(stoneAt(stone,pads.run,407).dip>.17);
+  receive(401,0,[other],null,{springs:held});
+  assert.equal(pads.run.springs[2],down);
+  const confirmed=[402,...down.slice(1)];
+  receive(402,1,[other,[seat,2,402]],[[seat,2,1,.5]],{springs:{2:confirmed}});
+  assert.equal(pads.run.springs[2],confirmed);
+  assert.deepEqual(cues.map(c=>c.cue),['foot']);
+  const from=stoneAt(stone,pads.run,407);
+  pads.predict(from,{alive:true,life,onGround:false},2,407);
+  const lifted=pads.run.springs[2];
+  assert.deepEqual(lifted.slice(0,4),[407,1,.5,0]);
+  assert.ok(Math.abs(stoneAt(stone,pads.run,407).y-from.y)<1e-6,'no jump in position on release');
+  receive(408,1,[other,[seat,2,402]],null,{springs:{2:confirmed}});
+  assert.equal(pads.run.springs[2],lifted);
+  assert.deepEqual(pads.run.steps,[other,[seat,2,null]]);
+});
+
+test('a catch and pull-up transfer the same predicted weight between hands and feet',()=>{
+  const {pads,receive,move,cues}=rig(), stone=STONES[0];
+  receive(400,0);
+  move(1,1);
+  const hand={alive:true,life,onGround:false,obbyGrip:{n:1,u:0}};
+  const foot=tick=>({...stoneAt(stone,pads.run,tick),alive:true,life,onGround:true,obbyRide:[1]});
+  pads.predict(foot(403),hand,2,403);
+  const held=pads.run.springs[1];
+  assert.equal(held[1],1);
+  assert.ok(Math.hypot(held[2],held[3])>.9);
+  assert.deepEqual(cues.map(c=>c.cue),['land']);
+  pads.predict(hand,foot(462),3,462);
+  assert.deepEqual(pads.run.springs[1].slice(1,4),[1,0,0]);
+  assert.deepEqual(cues.map(c=>c.cue),['land','land']);
+});
+
 test('a batched touch survives a lift, but old room history does not sound',()=>{
   const {receive,cues}=rig();
   receive(400,0,[[0,1,400]],[[0,1,1,1]]);

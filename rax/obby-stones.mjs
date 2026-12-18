@@ -9,6 +9,17 @@ const turn = Math.PI*2;
 const north = stonePlug(OBBY_BUTTON);
 export const obbySocket = north.socket;
 
+// Leave the entire figure in the stone. A thin, lit lip round a deep
+// channel distinguishes this stroke from the faint lines still to come.
+function carving(quad,project,i,wall=false) {
+  const guide=[IMAB[i]];
+  engrave(quad,(u,v)=>project(u,v,-.5),IMAB.slice(i+1),wall ? 0x92796d : 0x494369,null,false,wall ? .52 : .65);
+  engrave(quad,project,guide,null,wall ? 0xb68d70 : 0x685681,false,1.06);
+  engrave(quad,(u,v,h)=>project(u,v,h+.5),guide,null,0x060618,false,.77);
+  engrave(quad,(u,v,h)=>project(u,v,h+1),padGlyph(i-1),wall ? 0x7fffe1 : paper,
+    wall ? shadow : null,false,wall ? .69 : .87);
+}
+
 // A small bright nib leads the pink stroke. Lift the ink above the groove
 // so it stays legible from a grazing angle across the pool.
 function write(quad,project,frame) {
@@ -25,9 +36,8 @@ function button(texture, frame) {
     const project=(u,v,h)=>face(-1.4*u,1.18*v+.115,.006+.005*h);
     if (!frame) engrave(quad,project,IMAB,light,shadow,false,.69);
     else {
-      engrave(quad,project,padGlyph(frame.i-1),0x7fffe1,shadow,false,.69);
-      engrave(quad,project,[IMAB[frame.i]],null,shadow,false,.69);
-      write(quad,project,frame);
+      carving(quad,project,frame.i,true);
+      write(quad,(u,v,h)=>project(u,v,h+2),frame);
     }
   });
 }
@@ -97,14 +107,13 @@ function cone({quad,tri},stone,ink,level) {
     tri(dome[(j+1)%dome.length],dome[j],[0,h-.11,0],[ink,ink,paper]);
 }
 
-function slab(stone,i,project) {
+function slab(stone,i,project,filled=false) {
   const ink=stone.summit ? gold : stone.heat>.54 ? 0xe274ae : 0x58baba;
   return model(mesh=>{
     shell(mesh,stone,ink);
     cone(mesh,stone,tint(ink,.55),0);
-    engrave(mesh.quad,project,padGlyph(i-1),paper,null,false,.87);
-    // The untouched part of this stroke is the pen's guide.
-    engrave(mesh.quad,project,[IMAB[i]],0xb967a7,null,false,.98);
+    carving(mesh.quad,project,i);
+    if (filled) write(mesh.quad,(u,v,h)=>project(u,v,h+2),{i,phase:1});
   });
 }
 
@@ -188,6 +197,19 @@ function wings(flap) {
   });
 }
 
+// Bake the resting butterfly into pad coordinates once. A tilted gold
+// stone can then carry the entire drawing until the wings lift off.
+function restingWings(face) {
+  const mesh=wings(0).slice();
+  for (let j=0;j<mesh.length;j+=6) {
+    const [x,,z]=face.project(-mesh[j],mesh[j+1],0);
+    mesh[j]=x;
+    mesh[j+1]=.025-mesh[j+2]*face.size;
+    mesh[j+2]=z;
+  }
+  return mesh;
+}
+
 const summit=STONES.at(-1), hatch=.78;
 function takeOff(draw,face,age,left) {
   const t=age-hatch;
@@ -266,7 +288,7 @@ export function obbyStones(texture) {
       }
       const t=stoneRise(run,tick,i);
       if (t<=0 || (still && t<1)) break;
-      const {x,y,z,shift}=stoneAt(stone,run,tick);
+      const {x,y,z,shift,pitch=0,roll=0}=stoneAt(stone,run,tick);
       face.slab ??= slab(stone,i,face.project);
       if (t<1) {
         const a=angle+.38*(1-t), r=(track+shift)*(.76+.24*t);
@@ -274,15 +296,21 @@ export function obbyStones(texture) {
           r*Math.cos(a),a-angle,0,.22+.78*t);
         continue;
       }
+      // The rim, ink, speaker and light turn as one rigid body.
+      const place=mesh=>pitch || roll ? draw(mesh,x,y,z,0,pitch,1,roll) : draw(mesh,x,y,z);
+      const down=held.has(n), voice=speakers?.get(n);
+      const played=down || run.steps.some(([,step])=>step===n);
       // A wave of completed drawings runs down the spiral before it opens.
       const finished=win && age>hatch+.071*(STONES.length-n);
       if (finished) {
-        draw(face.gold ??= model(m=>shell(m,stone,gold)),x,y,z);
-        if (!stone.summit) draw(wings(0),x,y+.025,z,face.yaw,Math.PI/2,face.size);
-      } else draw(face.slab,x,y,z);
+        place(face.gold ??= model(m=>shell(m,stone,gold)));
+        if (!stone.summit) {
+          if (pitch || roll) place(face.resting ??= restingWings(face));
+          else draw(wings(0),x,y+.025,z,face.yaw,Math.PI/2,face.size);
+        }
+      } else if (still && played) place(face.filled ??= slab(stone,i,face.project,true));
+      else place(face.slab);
 
-      const down=held.has(n), voice=speakers?.get(n);
-      const played=down || run.steps.some(([,step])=>step===n);
       const next=run.summitAt==null && (run.steps.length ? run.steps.some(([,step])=>step===i) : !i);
       if (!still && !finished && (played || next)) {
         // Finish the stroke in the air, as on the score. Only a pad
@@ -293,18 +321,18 @@ export function obbyStones(texture) {
         const strokes=face.strokes ??= [];
         const mark=strokes[Math.round(24*frame.phase)] ??= model(({quad})=>
           write(quad,(u,v,h)=>face.project(u,v,h+2),frame));
-        draw(mark,x,y,z);
+        place(mark);
       }
       if (down || voice) {
         const key=face.key ??= keyLight(stone);
         if (down) {
-          draw(key.lit,x,y,z);
-          lights?.push([key.spill,x,0,z],[key.rays,x,y,z,0]);
+          place(key.lit);
+          lights?.push([key.spill,x,0,z],pitch || roll ? [key.rays,x,y,z,0,pitch,roll] : [key.rays,x,y,z,0]);
         }
         if (!still) {
           const level=voice?.level ?? padVolume(run,n)*.48;
           const index=Math.round(level*10);
-          draw(key.cones[index] ??= model(m=>cone(m,stone,mint,.4+index*.1)),x,y,z);
+          place(key.cones[index] ??= model(m=>cone(m,stone,mint,.4+index*.1)));
           if (level>.08) pressure?.(x,y,z,radius,level);
         }
       }

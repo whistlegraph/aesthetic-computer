@@ -94,7 +94,8 @@ test('the enlarged Obby card fits the stroke and syllable through every landing'
         assert.ok(x>=0 && x+width<=card.width && y>=-card.height && y+height<=0);
         if (x<card.inset) colors.add(ink);
       },card,0,0);
-      assert.ok(colors.has(0xffffff) && colors.has(0x9f558e),'nib and untraced path');
+      assert.ok(colors.has(0xffffff) && colors.has(0x07081c) && colors.has(0x80688e),'nib and bevelled groove');
+      assert.equal(colors.has(0x51496f),n<STONES.length,'only future strokes get a faint guide');
     }
     assert.equal(layouts.size,1,'card stays put at '+w+' x '+h);
   }

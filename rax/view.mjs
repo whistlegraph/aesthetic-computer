@@ -31,7 +31,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { bowlLights } from './bowl-light.mjs';
 import * as initialEffects from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
-import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, obbyResetSeconds } from './obby.mjs';
+import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, obbyResetSeconds, stoneBox } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
@@ -4817,8 +4817,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
     // Walking off usually leaves the player's eyes facing away from
     // both hands. Frame the catch without changing their aim or zoom.
+    const onRim = g => gripPose(g,obby?.springs?.[g.n] ? stoneBox(STONES[g.n-1],obby,obbyTick) : STONES[g.n-1]);
     const gripShot = me?.alive && me.obbyGrip && !xr && !camera && !orbit && !docked && !deckIn && !wristIn
-      ? gripPose(me.obbyGrip,STONES[me.obbyGrip.n-1]) : null;
+      ? onRim(me.obbyGrip) : null;
     if (gripShot) third=true;
     const overboard = ship && !me?.seaTicks ? fallDepth(me, TOWER_DROP, true) : null;
     let ownRaise = 0, pulse = null;
@@ -7243,7 +7244,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 👀 A head turns before its body (2026-12-10, @jeffrey: "heads don't really turn left or right"): where a body looks, its head looks at once, and the body comes round
       // after it only once the head has turned past 35° on it, on a spring, as people turn eyes, then head, then trunk. Facing where it goes when it moves, or where its gun
       // points when it holds one; not through its own eye, nor on a bike, a board, a wall, a balloon or mid-trick. (Its look stays the aim's: `lookYaw`.)
-      const rim = p.obbyGrip && p.alive ? gripPose(p.obbyGrip,STONES[p.obbyGrip.n-1]) : null;
+      const rim = p.obbyGrip && p.alive ? onRim(p.obbyGrip) : null;
       if (rim) p={...p,yaw:Math.atan2(rim.nx,rim.nz)*180/Math.PI,pitch:12-30*rim.effort};
       const aimYaw = p.yaw;
       if (!rim && !p.bike && !p.monowheel && !p.balloon && !Number.isFinite(p.climbYaw) && (far || i !== seat || third)) {
@@ -7661,10 +7662,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // rise. The elbows point out and down under load.
           const rimHand = rim && rim.vault<.68;
           if (rimHand) {
-            const [x,z]=side===1 ? rim.right : rim.left;
+            const [x,z,dy]=side===1 ? rim.right : rim.left;
             const contact=Math.min(1,(.68-rim.vault)/.24);
             to[0]+=(p.x+x-rim.x-.055*rim.nx-to[0])*contact;
-            to[1]+=(base+rim.drop+.028-to[1])*contact;
+            to[1]+=(base+rim.drop+dy+.028-to[1])*contact;
             to[2]+=(p.z+z-rim.z-.055*rim.nz-to[2])*contact;
             pole[0]=right.x*side-.6*ahead.x; pole[1]=-.85; pole[2]=right.z*side-.6*ahead.z;
           }
@@ -12905,7 +12906,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!blueprint && waterMotion.particles.length)
       draw(model(mesh=>waterMotion.paint(mesh,projector)),0,0,0,0,0,1,0,false);
     // Light falling through the climbers and onto the pool floor.
-    for (const [mesh,x,y,z,angle] of obbyLights) draw(mesh,x,y,z,angle,0,1,0,false);
+    for (const [mesh,x,y,z,angle,pitch=0,roll=0] of obbyLights) draw(mesh,x,y,z,angle,pitch,1,roll,false);
     obbyLights.length=0;
     // Composite the translucent sheet over the court, its paint and swimmers.
     if (waterSheet) {

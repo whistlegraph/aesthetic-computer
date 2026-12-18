@@ -3,7 +3,8 @@
 import { CFG, HZ, SCHEME_CELEBRATION, carryPad, eyeHeightOf, overLedge } from './world.mjs';
 import { BOWL_COURT } from './skate-bowl.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
-import { padOutline } from './obby-shapes.mjs';
+import { padOutline, padPoint, padRide, padTop } from './obby-shapes.mjs';
+import { addLoad, gripLoad, landingKick, loadSpring, padLoad, springPose } from './obby-spring.mjs';
 import { carryGrip } from './obby-grip.mjs';
 import { bankButton, atButton } from './bank-stone.mjs';
 import { BPM } from './object-language.mjs';
@@ -41,13 +42,23 @@ export const STONES = MELODY.map((_,i) => {
 // The server, prediction, sound and drawing all use the same room clock.
 export function stoneAt(stone,run,tick) {
   const shift = stone.sway*Math.sin((tick-run.startedAt)*stone.speed+stone.n*1.81);
-  return {x:stone.x+stone.nx*shift,y:stone.y,z:stone.z+stone.nz*shift,shift};
+  const at={x:stone.x+stone.nx*shift,y:stone.y,z:stone.z+stone.nz*shift,shift};
+  const anchor=run.springs?.[stone.n];
+  if (!anchor) return at;
+  const pose=springPose(anchor,tick,HZ,stone.radius);
+  return {...at,...pose,y:stone.y-pose.dip};
 }
 
-function stoneBox(stone,run,tick) {
-  const {x,y,z,shift} = stoneAt(stone,run,tick);
+export function stoneBox(stone,run,tick) {
+  const at=stoneAt(stone,run,tick), {x,y,z,shift}=at;
   const {nx,nz,radius:r,n,outline} = stone;
-  return {platform:true,obby:n,shift,nx,nz,x,z,outline,xMin:x-r,xMax:x+r,zMin:z-r,zMax:z+r,yMin:y-.42,yMax:y};
+  const box={platform:true,obby:n,shift,nx,nz,x,z,outline,xMin:x-r,xMax:x+r,zMin:z-r,zMax:z+r,yMin:y-.42,yMax:y};
+  if (at.dip==null) return box;
+  const {sx,sz,roll,pitch}=at;
+  const prior=stoneAt(stone,run,tick-1);
+  return {...box,spring:true,restY:stone.y,sx,sz,roll,pitch,
+    outline:outline.map(([u,v])=>padPoint(at,u,v)),
+    prior:{spring:true,x:prior.x,z:prior.z,yMax:prior.y,sx:prior.sx,sz:prior.sz}};
 }
 
 const press = 9, travel = 24, retreat = 6;
@@ -105,8 +116,8 @@ export function obbyWalls(walls, run, tick) {
   const count = settledStones(run,tick);
   if (!count) return walls;
   let entry = cache.get(walls);
-  if (entry?.count !== count || entry.tick !== tick || entry.start !== run.startedAt) {
-    entry = {count,tick,start:run.startedAt,walls:[...walls,...STONES.slice(0,count).map(s=>stoneBox(s,run,tick))]};
+  if (entry?.count !== count || entry.tick !== tick || entry.start !== run.startedAt || entry.springs!==run.springs) {
+    entry = {count,tick,start:run.startedAt,springs:run.springs,walls:[...walls,...STONES.slice(0,count).map(s=>stoneBox(s,run,tick))]};
     cache.set(walls,entry);
   }
   return entry.walls;
@@ -114,8 +125,9 @@ export function obbyWalls(walls, run, tick) {
 
 function foothold(p, count, run, tick) {
   const feet = p.y-eyeHeightOf(p), n = Math.round(feet/rise);
-  if (n < 1 || n > count || Math.abs(feet-n*rise) > .03) return 0;
-  return overLedge(stoneBox(STONES[n-1],run,tick),p) ? n : 0;
+  if (n < 1 || n > count) return 0;
+  const pad=stoneBox(STONES[n-1],run,tick);
+  return overLedge(pad,p) && Math.abs(feet-padTop(pad,p))<=.03 ? n : 0;
 }
 
 // Both sides read the speed before collision cancels vertical motion.
@@ -175,6 +187,7 @@ export class Obby {
   static restore(run, seats, pausedMs = 0) {
     const game = new Obby(run.startedAt);
     game.until = run.until;
+    game.springs = run.springs;
     // The stones stay on the frozen simulation tick. Move their remaining
     // notes to the nearest AC triplet after accounting for the pause.
     if (Number.isFinite(run.riseAt)) {
@@ -220,16 +233,19 @@ export class Obby {
       this.winner=s;
       this.until=tick+SCHEME_CELEBRATION+fold;
     }
-    const stone=STONES[n-1], strength=padStrength(stone,stoneAt(stone,this,tick),p);
+    const stone=STONES[n-1], centre=stoneAt(stone,this,tick), strength=padStrength(stone,centre,p);
     this.steps.set(s,{n,landed:tick,strength});
     this.changedAt=tick;
-    if (this.hitTick!==tick) { this.hitTick=tick; this.hits=[]; }
-    this.hits.push([s,n,strength,padImpact(before)]);
+    if (this.hitTick!==tick) { this.hitTick=tick; this.hits=[]; this.kicks={}; }
+    const impact=padImpact(before);
+    this.hits.push([s,n,strength,impact]);
+    this.kicks[n]=addLoad(this.kicks[n],landingKick(padLoad(stone,centre,p),impact));
     return true;
   }
   step({seats,tick}) {
-    if (this.hitTick!==tick) this.hits=null;
+    if (this.hitTick!==tick) this.hits=this.kicks=null;
     const count = settledStones(this,tick);
+    const loads={};
     let occupied=false;
     for (const s of seats) {
       if (!s) continue;
@@ -239,15 +255,33 @@ export class Obby {
         // course open without sounding a note or claiming a new landing.
         const grip=p.obbyGrip;
         if (grip && grip.n<=count) {
-          s.player=carryGrip(p,stoneBox(STONES[grip.n-1],this,tick),CFG.eyeHeight);
+          const stone=STONES[grip.n-1];
+          s.player=p=carryGrip(p,stoneBox(stone,this,tick),CFG.eyeHeight);
+          loads[grip.n]=addLoad(loads[grip.n],gripLoad(stone,grip));
           occupied=true;
         }
       }
       // A quiet connection can have no movement commands for several ticks.
       const riding = p?.onGround && p.obbyRide?.[0];
       if (riding && riding<=count) s.player = p = carryPad(p,stoneBox(STONES[riding-1],this,tick));
-      if (this.contact(s,p,tick,null,count)) occupied=true;
+      if (this.contact(s,p,tick,null,count)) {
+        occupied=true;
+        const n=this.steps.get(s).n, stone=STONES[n-1];
+        // A restored or newly placed player can be standing on a stone
+        // before their first movement command supplies a ride transform.
+        if (riding!==n) s.player={...p,obbyRide:padRide(stoneBox(stone,this,tick),p)};
+        loads[n]=addLoad(loads[n],padLoad(stone,stoneAt(stone,this,tick),p));
+      }
     }
+    // Integrate once for the whole room, after all movement commands.
+    // Never mutate the anchors held by an earlier snapshot or replay.
+    let springs;
+    for (let n=1;n<=count;n++) {
+      const anchor=loadSpring(this.springs?.[n],tick,HZ,loads[n],this.kicks?.[n]);
+      if (anchor) (springs ??= {})[n]=anchor;
+    }
+    this.kicks=null;
+    this.springs=springs;
     // Once someone wins, even a second landing or grip can't reopen the course.
     if (occupied && this.summitAt==null) this.until=tick+lifetime;
   }
@@ -266,6 +300,7 @@ export class Obby {
       steps.push(row);
     });
     return {startedAt:this.startedAt, until:this.until, steps, summitAt:this.summitAt,
+      ...(this.springs && {springs:this.springs}),
       ...(this.riseAt!=null && {riseAt:this.riseAt,delay:this.delay}),
       ...(this.hits && {hits:this.hits.map(([s,...hit])=>[seats.indexOf(s),...hit])}),
       ...(this.winner && {winner:seats.indexOf(this.winner)}), ...(hanging && {hanging})};
