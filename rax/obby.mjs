@@ -16,7 +16,30 @@ export const OBBY_BUTTON = bankButton(bearing);
 export const atObby = p => atButton(p, OBBY_BUTTON);
 
 const perTurn = 12, rise = 1.36;
-export const WING_POP_TICKS = Math.round(1.25*HZ);
+// The panel finishes its own cycle after the last pad has gone. Both
+// the socket and the loose item use the same room tick, even on rejoin.
+export const WING_POP_TICKS = Math.round(1.9*HZ);
+const spitAt = Math.round(.52*HZ);
+export function wingDrop(age) {
+  const open=ease(clamp(Math.min(age/(.4*HZ),(WING_POP_TICKS-age)/(.53*HZ))));
+  const flight=clamp((age-spitAt)/(WING_POP_TICKS-spitAt));
+  return {open,flight,spit:age===spitAt};
+}
+
+// Picking up a prize is a deliberate action, including after dropping it.
+// The drawing floats above the item's foot on both land and water.
+export function wingPrize(items,p) {
+  if (!p?.alive || p.wings!=null || p.frozen || p.skyEntry || p.seaTicks) return;
+  const feet=p.swimming ? p.y : p.y-eyeHeightOf(p);
+  let best, reach=1.85;
+  for (const it of items) {
+    if (it.loot!=='obby' || it.wearer!==-1 || it.popAt!=null || it.away || it.awayUntil ||
+        Math.abs(feet-it.y)>1.35) continue;
+    const d=Math.hypot(it.x-p.x,it.z-p.z);
+    if (d<reach) {best=it;reach=d;}
+  }
+  return best;
+}
 // @jeffrey's Notepat hook in pop/imab/melody.json, one note per mark.
 export const MELODY = Object.freeze([
   60,67,60,60,60, 60,72,60,60,60,

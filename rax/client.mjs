@@ -134,7 +134,7 @@ import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
 import { BowlPlayback, visibleBall } from './raxball-playback.mjs';
-import { atObby, obbyWalls } from './obby.mjs';
+import { atObby, obbyWalls, wingPrize } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -384,7 +384,8 @@ function wallStone() {
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
     if (saberFor(snapshot.duel,seat)) return null;
     if (!holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
-    if (!snapshot.obby && atObby(player)) return 'obby';
+    if (wingPrize(snapshot.items || [],player)) return 'wings';
+    if (!snapshot.obby && atObby(player) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
     if (!holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player)) return 'flower';
   }
   if (balls[0]?.panels?.phase === 'ready' && atServe(player)) return 'soccer';
@@ -393,7 +394,7 @@ function wallStone() {
 let flowerPressUntil = 0;
 function pressWallStone() {
   const stone = wallStone();
-  const sent = !!stone && send({type:stone+'-open', in:room});
+  const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room});
   // A touch on a stone can precede the usual input that wakes sound.
   if (sent && (stone==='obby' || stone==='flower' || stone==='saber') && !sfx.ready) void sfx.wake();
   if (sent && stone==='obby') padPlayback.press(performance.now());
@@ -4507,6 +4508,7 @@ function connect(adopt = null) {
       if ((event.type === 'pickup' && event.seat === seat) || (event.type === 'frag' && event.attacker === seat && event.seat !== seat))
         face.grinAt = performance.now();
       if (event.type === 'pickup') sfx.pickup(event.seat === seat);
+      if (event.type === 'wings-pop') sfx.obby('prize',event.at);
       if (event.type === 'drop') sfx.ringBack();
       if (event.type === 'bounce') sfx.bounce();
       if (event.type === 'removed') sfx.ringBack();
@@ -7093,6 +7095,7 @@ function replaySounds(again) {
     else if (e.type === 'blast' || e.type === 'bossdown') sfx.blast();
     else if (e.type === 'headpop') sfx.gibBurst(view.wristSpeaker(), 1);
     else if (e.type === 'pickup') sfx.pickup(e.seat === seat);
+    else if (e.type === 'wings-pop') sfx.obby('prize',e.at);
     else if (e.type === 'launch') sfx.launch(e.rox ? view.wristSpeaker() : null, !!e.rox);
     else if (e.type === 'bounce') sfx.bounce();
   }
@@ -7820,7 +7823,7 @@ function step(now, xr) {
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
-    soccer: stone === 'soccer', obby: stone === 'obby',
+    soccer: stone === 'soccer', obby: stone === 'wings' ? 'wings' : stone === 'obby',
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
     flower: stone === 'flower' ? snapshot.flower ? 'join' : snapshot.flowerRetry || 'wake' : null,

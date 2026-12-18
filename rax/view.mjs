@@ -31,7 +31,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { bowlLights } from './bowl-light.mjs';
 import * as initialEffects from './raxball-effects.mjs';
 import { SERVE, ballGallery } from './bowl-soccer.mjs';
-import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, WING_POP_TICKS, obbyResetSeconds, stoneBox } from './obby.mjs';
+import { OBBY_BUTTON, OBBY_IDLE_SECONDS, STONES, wingDrop, obbyResetSeconds, stoneBox } from './obby.mjs';
 import { GRIP, gripPose } from './obby-grip.mjs';
 import { obbySocket, obbyStones } from './obby-stones.mjs';
 import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soccer-panels.mjs';
@@ -3557,8 +3557,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     renderBike(bikeFor(key, body, [], 'lid'), p.x + ahead.x * HINGE.z, base + bob + HINGE.y, p.z + ahead.z * HINGE.z, yawR, lean - up, 1, -bank);
   }
   // 🦋 The wing bag (wings.mjs) from its hinge at (x, y, z): the pack, and each side's two wings turned back about it by `fold` (0 spread, about 1.4 folded flat behind) and tipped up by `lift`. `lost`: hits the wings have taken. Each wing's colour goes by how face-on the eye sees it (iridBin), `shimmer` bins either way while it beats; an FF1 draws one cheap colour.
-  function drawWings(x, y, z, yaw, pitch, fold, lift, lost, shimmer = 0, close = false, trunkRoll = null) {
-    draw(packModel(model), x, y, z, yaw, pitch, 1, trunkRoll || 0);
+  function drawWings(x, y, z, yaw, pitch, fold, lift, lost, shimmer = 0, close = false, trunkRoll = null, scale = 1) {
+    draw(packModel(model), x, y, z, yaw, pitch, scale, trunkRoll || 0);
     const e = projector.eye;
     for (const side of [1, -1]) for (const [part, turn, tip] of [['upper', 1, lift], ['lower', 0.8, -lift * 0.4]]) {
       const hinge = side * fold * turn;
@@ -3573,11 +3573,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
         wr+=Math.atan2(sr*ch*cp+sh*sp,cr*cp);
       }
       const bin = ff1Player ? 0 : (iridBin(e, x, y, z, wy, wp) + Math.round(shimmer * Math.sin(performance.now() / 70 + side + turn * 3)) + IRID_BINS) % IRID_BINS;
-      draw(wingModel(model, part, side, lost, bin, !!ff1Player && !close), x, y, z, wy, wp, 1, wr);
+      draw(wingModel(model, part, side, lost, bin, !!ff1Player && !close), x, y, z, wy, wp, scale, wr);
     }
   }
   // …on a body's back, as its trunk is turned and leaned: folded and breathing on the ground, spread in the air, one beat back and out at each flap with its tips kicked up, a fast flutter while it glides or flutters (faster on the envelope's push), and hanging shut when ruined.
   const wingBeats = new Map();
+  // The broken ring marks the pickup on the floor even when the
+  // iridescent wings turn edge-on. A single mesh serves every drop.
+  const prizeHalo=model(({quad,tri})=>{
+    const point=(a,r,h=0)=>[Math.sin(a)*r,h,Math.cos(a)*r];
+    for (let i=0;i<24;i++) {
+      const a=i*Math.PI/12, b=a+.18;
+      const ink=i%4 ? 0xffcc5b : 0xfff3be;
+      quad(point(a,.73),point(b,.73),point(b,.78),point(a,.78),ink);
+      if (i%4) continue;
+      const h=.27+(i%12)*.104;
+      const rim=[point(a-.04,.93,h),point(a,.97,h),point(a+.04,.93,h),point(a,.89,h)];
+      for (let j=0;j<4;j++) {
+        const p=rim[j], q=rim[(j+1)%4];
+        tri(p,q,point(a,.93,h+.095),ink);
+        tri(q,p,point(a,.93,h-.095),0xff9d65);
+      }
+    }
+  });
   function wornWings(p, i, base, yaw, lean, now, firstPerson = false, writing = 0, tilt = 0) {
     const w = wingBeats.get(i) || { fold: 1, flaps: 0, beatAt: -Infinity, t: now };
     const dt = Math.min(0.1, Math.max(0, (now - w.t) / 1000)), beat = (now - w.beatAt) / 320, ruined = !(p.wings > 0);
@@ -6024,7 +6042,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const reach=Math.min(1.12,1.13*radius/at.depth);
               const push=.64*level*Math.min(1,7/at.depth);
               if (push>.04) warbleSeen.push([at.x,at.y,reach,push]);
-            } : null);
+            } : null, items?.find(it=>it.loot==='obby' && it.popAt!=null)?.popAt);
         }
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
@@ -6448,16 +6466,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     for (const it of items || []) if (it.loot==='obby' && it.wearer<0 && !it.away) {
       const lost=WINGS.hp-(it.hp ?? WINGS.hp);
-      if (it.popAt!=null) {
-        const t=clamp((obbyTick-it.popAt)/WING_POP_TICKS,0,1);
-        const still=reducedMotion?.matches;
-        const open=still ? 1 : Math.min(1,t*4);
-        const beat=still ? 0 : Math.sin(5*Math.PI*t);
-        drawWings(it.x,it.y+.14,it.z,it.popYaw*Math.PI/180,(1-open)*Math.PI/2,
-          1.28-open*(.98+.29*beat),.21*open,lost,still ? 0 : 1);
-      } else {
-        drawWings(it.x,it.y+.14,it.z,.6,Math.PI/2,.3,0,lost);
-        codeTags.push({id:it.id,x:it.x,y:it.y-.05,z:it.z,code:WING_CODE,compact:true,weapon:true});
+      const t=it.popAt==null ? 1 : wingDrop(obbyTick-it.popAt).flight;
+      if (!t) continue;
+      const still=reducedMotion?.matches, open=Math.min(1,t*4);
+      const beat=still ? 0 : Math.sin(worldTime*6);
+      const turn=still ? 0 : .34*Math.sin(worldTime*1.9);
+      const height=it.y+(.94+.09*beat)*t*t;
+      drawWings(it.x,height,it.z,OBBY_BUTTON.bearing+Math.PI+turn*t,(1-open)*.65,
+        1.25-open*(.96+.22*beat),.18*open,lost,still ? 0 : 1,false,null,.27+.73*open);
+      if (it.popAt==null) {
+        draw(prizeHalo,it.x,it.y+.065,it.z,still ? 0 : worldTime*1.15);
+        codeTags.push({id:it.id,x:it.x,y:height+.84,z:it.z,code:WING_CODE,compact:true,weapon:true});
       }
     }
     for (const id of displayedGuns.keys()) if (!poses.has(id)) displayedGuns.delete(id);
@@ -8595,7 +8614,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const device = input === 'touch' && freeCursor ? 'keys' : input;
         if (held.context?.saber) saberOffer = saberHint(device,held.context.saber);
         if (held.context?.soccer) serveOffer = serveHint(device);
-        if (held.context?.obby) obbyOffer = obbyHint(device);
+        if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby);
         if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
       }
       const stoneOffer = saberOffer || serveOffer || obbyOffer || flowerOffer;
@@ -10638,10 +10657,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       objective={name:'WAVE',progress:waveGoal.sub?.replace(/^wave /,'') || (waveGoal.tag==='clock'?'1':waveGoal.count+' HP'),action:waveGoal.tag==='clock'?'Get ready':waveGoal.sub?waveGoal.count:waveGoal.text,
         count:waveGoal.tag==='clock'?Number(waveGoal.count):0};
     }
-    // On a phone the scorecard can cover both upper wings. Let the
-    // winner see the pair open, then show the completed drawing.
-    if (objective?.name==='OBBY' && obby.winner===seat &&
-        items?.some(it=>it.loot==='obby' && it.popAt!=null)) objective=null;
     const nextScheme = objective && (objective.name + ':' + (
       objective.name==='RAXETTE' ? 'duel' : objective.name==='FF' ? objective.progress : objective.name==='RAX BALL' ? soccer.startedAt :
       objective.name==='OBBY' ? obby.startedAt : activeDrill ? training.startedAt : ''));

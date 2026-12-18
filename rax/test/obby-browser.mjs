@@ -210,7 +210,7 @@ try {
     await tide(60000);
   }
   const deaths = match.seats[seat].deaths || 0;
-  let prizeId;
+  let dropAt;
   for (const i of [0,STONES.length-1]) {
     if (i) {
       // Two software WebGL views can take over a second per frame.
@@ -247,23 +247,11 @@ try {
       assert.equal(winner,seat);
       assert.ok(summitAt>start && until-summitAt<5*HZ);
       assert.deepEqual(results[1],results[0]);
-      assert.equal(match.loot.length,1);
-      prizeId=match.loot[0].id;
-      for (const page of [actor,viewer])
-        await page.waitForFunction(({id,at})=>window.prize?.id===id && prize.popAt===at && prize.wearer<0,
-          {id:prizeId,at:summitAt},{polling:25,timeout:4000});
+      assert.equal(match.loot.length,0,'the summit completes before the prize appears');
+      dropAt=until;
       if (capture) {
-        const top=STONES.at(-1), angle=match.seats[seat].player.yaw*Math.PI/180;
-        const dx=6*Math.sin(angle)+2*Math.cos(angle), dz=6*Math.cos(angle)-2*Math.sin(angle);
         await viewer.emulateMedia({reducedMotion:'no-preference'});
-        await viewer.waitForFunction(t=>raxDebug().tick>t,summitAt+.28*WING_POP_TICKS,{polling:20});
-        await Promise.all([
-          shot('prize'),
-          shot('loot',{x:top.x+dx,y:top.y+3.1,z:top.z+dz,yaw:Math.atan2(-dx,-dz)*180/Math.PI,pitch:-13}),
-        ]);
-        await viewer.emulateMedia({reducedMotion:'reduce'});
-        await actor.waitForFunction(s=>window.prize?.wearer===s,seat,{timeout:6000});
-        await actor.waitForFunction(t=>raxDebug().tick>=t,summitAt+WING_POP_TICKS+.2*HZ);
+        await shot('wall-before',{...approach(8.9),y:3.45,yaw,pitch:-29});
       }
     }
     if (i===0) {
@@ -380,10 +368,39 @@ try {
   assert.ok(alive && onGround && !obbyRide && !obbyGrip,JSON.stringify({alive,onGround,y,vy,obbyRide,obbyGrip}));
   assert.equal(match.seats[seat].deaths || 0,deaths);
   assert.equal(await actor.evaluate(()=>cues.filter(c=>c==='summit' || c==='crown').length),1);
-  assert.equal(match.worn(seat,'wings')?.id,prizeId);
-  for (const page of [actor,viewer])
-    assert.deepEqual(await page.evaluate(()=>[prize.id,prize.wearer,prize.hp]),[prizeId,seat,WINGS.hp]);
   assert.ok(!match.obby);
+  const [{id:prizeId}]=match.loot;
+  for (const page of [actor,viewer])
+    await page.waitForFunction(({id,at})=>window.prize?.id===id && prize.popAt===at && prize.wearer<0,
+      {id:prizeId,at:dropAt},{polling:25,timeout:4000});
+  if (capture) {
+    await viewer.waitForFunction(t=>raxDebug().tick>=t,dropAt+.21*WING_POP_TICKS,{polling:15});
+    await viewer.screenshot({path:capture+'/wall-hole.png'});
+    await viewer.waitForFunction(t=>raxDebug().tick>=t,dropAt+.48*WING_POP_TICKS,{polling:15});
+    await shot('spit',{...approach(3.4),y:2.1,yaw,pitch:8});
+  }
+  await actor.waitForFunction(()=>prize.popAt==null && prize.wearer===-1);
+  for (const page of [actor,viewer]) assert.equal(await page.evaluate(()=>cues.filter(c=>c==='prize').length),1);
+  const bag=match.items.get(prizeId);
+  assert.equal(bag.wearer,-1);
+  assert.ok(!match.worn(seat,'wings'));
+  if (capture) {
+    await shot('wall-reset',{...approach(8.9),y:3.45,yaw,pitch:-29});
+    await shot('prize',{...approach(3.6),y:1.7,yaw,pitch:-6});
+    await viewer.emulateMedia({reducedMotion:'reduce'});
+  }
+  // Walk up to the quest drop. Crossing its pickup radius never equips it.
+  place({...approach(6.05),y:0});
+  await actor.evaluate(yaw=>raxLook({yaw,pitch:-22}),yaw);
+  await actor.waitForFunction(hasHint,null,{timeout:7000});
+  await actor.waitForFunction(t=>raxDebug().tick>t,match.tick+10);
+  assert.equal(bag.wearer,-1);
+  await shot('take');
+  await press();
+  for (const page of [actor,viewer])
+    await page.waitForFunction(({id,seat,hp})=>prize.id===id && prize.wearer===seat && prize.hp===hp,
+      {id:prizeId,seat,hp:WINGS.hp}, {timeout:6000});
+  assert.equal(match.worn(seat,'wings')?.id,prizeId);
   await shot('won');
 
   // Start fresh at the same switch. An unfinished course still has its
@@ -439,7 +456,7 @@ try {
   await actor.waitForFunction(timerVisible,false);
   await shot('reset');
   assert.deepEqual(errors,[]);
-  console.log('OBBY AesthetiVox, shared summit, safe fold, replay, spike death and idle reset passed in Chrome with',process.env.OBBY_INPUT || 'F');
+  console.log('OBBY shared summit, wall drop, manual pickup, replay, spike death and idle reset passed in Chrome with',process.env.OBBY_INPUT || 'F');
 } finally {
   await browser?.close();
   await app.close();

@@ -552,95 +552,130 @@ function finishWithPartner(equipped=false) {
   for (const s of [visitor,partner]) Object.assign(s.player,{x:top.x,z:top.z,
     y:top.y+CFG.eyeHeight,vy:0,onGround:true,skyEntry:false});
   match.step();
-  const [bag]=match.snapshot().items.filter(it=>it.loot);
+  assert.equal(match.obby.winner,visitor);
+  const until=match.obby.until;
+  for (let t=match.tick;t<until;t++) {
+    assert.equal(match.loot.length,0,'no drop during the climb, win or fold');
+    match.step();
+  }
+  assert.ok(!match.obby);
   assert.equal(match.loot.length,1);
+  const [bag]=match.snapshot().items.filter(it=>it.loot);
   assert.equal(bag.wearer,-1);
-  assert.equal(bag.popAt,match.obby.summitAt);
+  assert.equal(bag.popAt,until);
+  assert.equal(bag.x,OBBY_BUTTON.x);
+  assert.equal(bag.y,OBBY_BUTTON.y);
+  assert.equal(bag.z,OBBY_BUTTON.z);
   return {match,seat,other,visitor,partner,id:bag.id};
 }
 
-test('a shared finish pops one real wing bag, preserves it through a rebuild and allows a handoff',()=>{
-  const {match,seat,other,visitor,partner,id}=finishWithPartner();
-  const bag=match.items.get(id), top=STONES.at(-1);
-  assert.equal(match.obby.winner,visitor);
-  for(let t=1;t<WING_POP_TICKS;t++) {
-    match.step();
+test('the engraved butterfly retracts into the socket, leaves a hole and comes back',()=>{
+  const render=obbyStones();
+  const frame=(age,still=false)=>{
+    const calls=[];
+    render((mesh,...pose)=>calls.push({mesh,pose}),null,100+age,still,null,null,null,100);
+    return calls;
+  };
+  const ready=frame(0)[0].mesh;
+  const through=frame(.45*HZ);
+  assert.equal(through.length,1);
+  assert.notEqual(through[0].mesh,ready);
+  const partway=frame(.2*HZ);
+  assert.equal(partway[0].mesh,through[0].mesh);
+  assert.equal(partway[1].mesh,ready);
+  assert.equal(partway[1].pose[5],.5);
+  assert.equal(frame(.8*HZ,true)[0].mesh,through[0].mesh);
+  assert.equal(frame(WING_POP_TICKS).length,1);
+  assert.equal(frame(WING_POP_TICKS)[0].mesh,ready);
+});
+
+test('the wall opens after the win, spits one loose pair and closes before the next climb',()=>{
+  const {match,seat,visitor,id}=finishWithPartner();
+  const bag=match.items.get(id);
+  Object.assign(visitor.player,start,{vy:0,skyEntry:false});
+  let height=0;
+  for(let t=0;t<WING_POP_TICKS;t++) {
+    assert.equal(match.pressObby(seat),false);
+    assert.equal(match.takeWings(seat),false);
     assert.equal(bag.wearer,-1);
-    if(t===Math.floor(WING_POP_TICKS/2)) assert.ok(bag.y>top.y+1.5);
+    height=Math.max(height,bag.y);
+    match.step();
   }
-  match.step();
-  assert.equal(match.worn(seat,'wings'),bag);
-  assert.equal(visitor.player.wings,WINGS.hp);
+  assert.ok(height>3.9);
+  assert.ok(Math.abs(Math.hypot(bag.x-OBBY_BUTTON.x,bag.z-OBBY_BUTTON.z)-5.2)<.001);
+  assert.equal(bag.y,0);
+  assert.equal(bag.popAt,undefined);
+  assert.equal(match.takeWings(seat),false,'cannot collect from the wall');
+  assert.ok(match.pressObby(seat),'the panel works again');
+  assert.equal(match.loot.length,1);
+});
+
+test('standing on the prize never equips it, and a deliberate pickup is exclusive',()=>{
+  const {match,seat,other,visitor,partner,id}=finishWithPartner();
+  const bag=match.items.get(id);
+  const r=Math.hypot(OBBY_BUTTON.x,OBBY_BUTTON.z)-5.2;
+  for(const s of [visitor,partner])
+    Object.assign(s.player,start,{x:r*Math.sin(OBBY_BUTTON.bearing),z:r*Math.cos(OBBY_BUTTON.bearing),vy:0});
+  for(let i=0;i<WING_POP_TICKS+HZ;i++) match.step();
+  assert.equal(bag.wearer,-1);
+  assert.equal(visitor.player.wings,undefined);
   assert.equal(partner.player.wings,undefined);
+  assert.equal(match.takeWings(other),true);
+  assert.equal(match.takeWings(seat),false);
+  assert.equal(match.worn(other,'wings'),bag);
   assert.equal(match.events.filter(e=>e.type==='pickup' && e.item===id).length,1);
   match.setObjects([]);
-  assert.equal(match.worn(seat,'wings'),bag);
   match.tick+=31*HZ;
   match.stepItems();
-  assert.equal(match.worn(seat,'wings'),bag);
-  match.unwear(bag,visitor.player);
-  Object.assign(partner.player,{x:bag.x,z:bag.z,y:bag.y+CFG.eyeHeight});
-  match.stepItems();
   assert.equal(match.worn(other,'wings'),bag);
-  assert.equal(visitor.player.wings,undefined);
   match.unwear(bag,partner.player);
+  match.stepItems();
+  assert.equal(bag.wearer,-1);
+  assert.equal(match.takeWings(seat),true);
+  assert.equal(visitor.player.wings,WINGS.hp);
+  match.unwear(bag,visitor.player);
   match.stepItems();
   match.tick+=31*HZ;
   match.stepItems();
   assert.ok(!match.items.has(id) && !match.loot.length);
 });
 
-test('the wings open in front of a winner on the edge of the crystal',()=>{
-  const {match,seat,visitor}=origin();
-  match.pressObby(seat);
-  match.tick=6*HZ;
-  const top=STONES.at(-1);
-  Object.assign(visitor.player,{x:top.x+1.2,z:top.z,y:top.y+CFG.eyeHeight,
-    yaw:0,vy:0,onGround:true,skyEntry:false});
-  match.step();
-  for(let i=0;i<Math.floor(WING_POP_TICKS/2);i++) match.step();
-  const bag=match.items.get(match.loot[0].id);
-  assert.ok(Math.abs(visitor.player.x-bag.x)<.01);
-  assert.ok(bag.z-visitor.player.z>1.6);
-});
-
-test('an equipped winner keeps their pair and the next climber gets fresh wings',()=>{
+test('an equipped winner keeps their pair and another player can claim the drop',()=>{
   const {match,seat,other,visitor,partner,id}=finishWithPartner(true);
   for(let i=0;i<=WING_POP_TICKS;i++) match.step();
+  const bag=match.items.get(id);
+  for (const s of [visitor,partner]) Object.assign(s.player,{x:bag.x,z:bag.z,y:CFG.eyeHeight});
+  assert.equal(match.takeWings(seat),false);
   assert.equal(match.worn(seat,'wings').id,'old-wings');
   assert.equal(visitor.player.wings,1);
-  assert.equal(match.worn(other,'wings').id,id);
+  assert.equal(match.takeWings(other),true);
   assert.equal(partner.player.wings,WINGS.hp);
 });
 
-test('unclaimed wings fall with the summit, float and can be taken by a swimmer',()=>{
-  const {match,other,visitor,partner,id}=finishWithPartner();
-  match.now=()=>dry+20000;
-  for (const s of [visitor,partner]) Object.assign(s.player,start,{obbyRide:undefined});
-  for (let i=0;i<8*HZ;i++) match.step();
-  assert.ok(!match.obby);
-  const bag=match.items.get(id);
-  assert.equal(bag.wearer,-1);
-  assert.ok(Math.abs(bag.y-(bowlLevel(20)-.04))<.01,'the wings float just under the surface');
-  Object.assign(partner.player,{x:bag.x,z:bag.z,y:bag.y+.5,swimming:true,onGround:false});
-  match.stepItems();
-  assert.equal(match.worn(other,'wings'),bag);
-  assert.equal(partner.player.wings,WINGS.hp);
-});
-
-test('a departing winner leaves the wings for the other climber, away from the floor below',()=>{
+test('a swimmer can collect the floating drop, even if the winner has left',()=>{
   const {match,seat,other,partner,id}=finishWithPartner();
   match.leave(seat);
-  const replacement=match.join(), top=STONES.at(-1);
-  Object.assign(match.seats[replacement].player,{x:top.x,z:top.z,y:CFG.eyeHeight,onGround:true,skyEntry:false});
-  for (let i=0;i<WING_POP_TICKS+2;i++) match.step();
-  assert.equal(match.items.get(id).wearer,other);
-  assert.equal(partner.player.wings,WINGS.hp);
-  assert.equal(match.seats[replacement].player.wings,undefined);
+  match.now=()=>dry+20000;
+  for(let i=0;i<WING_POP_TICKS+HZ;i++) match.step();
+  const bag=match.items.get(id);
+  assert.ok(Math.abs(bag.y-(bowlLevel(20)-.04))<.01);
+  Object.assign(partner.player,{x:bag.x,z:bag.z,y:bag.y+.5,swimming:true,onGround:false});
+  match.stepItems();
+  assert.equal(bag.wearer,-1);
+  assert.equal(match.takeWings(other),true);
+  assert.equal(match.worn(other,'wings'),bag);
   match.setStageScheme('tower-trampoline');
   match.stepItems();
   assert.ok(!match.loot.length && !match.items.has(id));
   assert.equal(partner.player.wings,undefined);
+});
+
+test('an idle reset leaves the wall closed with no reward',()=>{
+  const {match,seat}=origin();
+  match.pressObby(seat);
+  match.tick=match.obby.until-1;
+  match.step();
+  assert.ok(!match.obby && !match.loot.length);
 });
 
 test('a landing and lift in a single command batch still strike and can win',()=>{
@@ -716,13 +751,15 @@ test('the first summit finishes the shared climb, drops everyone safely and rear
   assert.equal(visitor.deaths ?? 0,0);
   assert.ok(visitor.player.onGround && !visitor.player.obbyRide && !visitor.player.obbyGrip);
   Object.assign(visitor.player,start);
+  assert.equal(match.pressObby(seat),false,'the panel is busy spitting out the wings');
+  for (let t=0;t<WING_POP_TICKS;t++) match.step();
   assert.ok(match.pressObby(seat));
   const fresh=match.snapshot().obby;
-  assert.equal(fresh.startedAt,until);
+  assert.equal(fresh.startedAt,until+WING_POP_TICKS);
   assert.equal(fresh.summitAt,undefined);
   assert.equal(fresh.winner,undefined);
   assert.deepEqual(fresh.steps,[]);
-  assert.equal(obbyResetSeconds(fresh,until),30);
+  assert.equal(obbyResetSeconds(fresh,fresh.startedAt),30);
 });
 
 test('a low flower blocks walking through, even when it settles around a bystander',()=>{
@@ -1534,9 +1571,11 @@ test('the wall action switches between raise and serve, the obby needs no launch
   assert.match(obbyHint('keys'),/\{F\}/);
   assert.match(obbyHint('touch'),/Tap/);
   assert.match(obbyHint('pad'),/RT/);
+  for (const input of ['keys','touch','pad']) assert.match(obbyHint(input,'wings'),/take wings/);
   const state = {};
   const hints = context => heldControlHints(state,1,'pad',['RT'],context).map(r=>r.action);
   assert.deepEqual(hints({obby:true}),['raise']);
+  assert.deepEqual(hints({obby:'wings'}),['take']);
   assert.deepEqual(hints({soccer:true}),['serve']);
   const wire = {steps:[[0,STONES.length],[1,1]]}, p = {alive:true,x:0,z:0,y:CFG.eyeHeight};
   assert.equal(obbyObjective(wire,2,p),null);

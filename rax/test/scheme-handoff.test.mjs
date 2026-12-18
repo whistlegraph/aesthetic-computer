@@ -246,7 +246,7 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   assert.equal(n.bowlBall.panels.lastTouch,null);
 });
 
-test('a restart keeps the same Obby reward through the pop and after the course folds',async t=>{
+test('a restart keeps the same quest drop in the opening and after pickup',async t=>{
   const {room,enter,restart,step}=await stage(t);
   await enter('alpha');
   const m=room().match, top=STONES.at(-1);
@@ -254,17 +254,23 @@ test('a restart keeps the same Obby reward through the pop and after the course 
   m.obby=new Obby(0);
   Object.assign(m.seats[0].player,{x:top.x,y:top.y+CFG.eyeHeight,z:top.z,onGround:true,skyEntry:false});
   m.step();
+  assert.equal(m.loot.length,0);
+  m.tick=m.obby.until-1;
+  m.step();
   const [{id}]=m.loot;
   const popAt=m.tick;
+  for (let i=0;i<40;i++) m.step();
   await restart();
   await enter('alpha');
   await step();
   const n=room().match;
   assert.equal(n.items.get(id).popAt,popAt);
   while(n.tick<=popAt+WING_POP_TICKS) n.step();
+  const bag=n.items.get(id);
+  assert.equal(bag.wearer,-1);
+  Object.assign(n.seats[0].player,{x:bag.x,y:bag.y+CFG.eyeHeight,z:bag.z});
+  assert.equal(n.takeWings(0),true);
   assert.equal(n.worn(0,'wings').id,id);
-  n.tick=n.obby.until;
-  n.step();
   assert.ok(!n.obby);
   assert.equal(playingScheme(n),false,'wearing the prize keeps the refresh window open');
   await restart();

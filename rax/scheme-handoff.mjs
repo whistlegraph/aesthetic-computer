@@ -36,7 +36,7 @@ const progressFields = ['kills','deaths','bops','combo','pending','best','pop','
   'skimId','skimCooldown'];
 const itemFields = ['id','kind','holder','wearer','ammo','spent','x','y','z','vx','vy','vz',
   'spin','ready','awayUntil','rackAt','fuseAt','issuing','chalkLeft','hp','thrownBy','lyingSince','stageSlot',
-  'loot','popAt','popYaw'];
+  'loot','popAt'];
 const projectileFields = ['x','y','z','vx','vy','vz','dir','owner','born','id','safeUntil','bounces','rox','weaponId','tally'];
 
 // A checksum catches torn writes. Also reject incompatible records before

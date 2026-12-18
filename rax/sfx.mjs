@@ -2440,7 +2440,11 @@ export class Sfx {
     }
   }
   obby(cue, place, step, strength=1, impact, at=0) {
-    if (cue === 'press') {
+    if (cue === 'prize') {
+      this.noise(.12,{place,volume:.084,from:480,to:3100});
+      this.voice(215,.21,{place,type:'sine',volume:.15,slide:3.64,sweep:.105});
+      this.voice(1046,.44,{place,type:'sine',volume:.066,slide:1.5,sweep:.15,at:.085});
+    } else if (cue === 'press') {
       this.noise(.29,{place,volume:.093,from:1250,to:155});
       this.voice(112,.26,{place,type:'sine',volume:.14,slide:.42});
     } else {

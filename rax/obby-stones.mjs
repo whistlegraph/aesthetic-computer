@@ -1,13 +1,35 @@
 import { HZ } from './world.mjs';
 import { butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 import { model, tint } from './paint.mjs';
-import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise } from './obby.mjs';
-import { band, stonePlug } from './stone-plug.mjs';
+import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, wingDrop } from './obby.mjs';
+import { band, stonePlane, stonePlug } from './stone-plug.mjs';
 
 const gold = 0xffcb55, light = 0xffef9e, shadow = 0x392937;
 const turn = Math.PI*2;
 const north = stonePlug(OBBY_BUTTON);
 export const obbySocket = north.socket;
+
+// Retract the engraved stone into its own socket. The lining follows the
+// irregular cut in the bank all the way down to the black opening.
+function wingHatch(ready) {
+  const {rim,point,normal}=stonePlane(OBBY_BUTTON);
+  const tunnel=model(({quad,tri})=>{
+    const lip=rim(.95,-.032), edge=rim(.91,-.047), throat=rim(.76,-.18), back=rim(.73,-.23);
+    band(quad,lip,edge,light);
+    band(quad,edge,throat,i=>tint(0x79375e,.65+.3*Math.cos(i*1.9)));
+    band(quad,throat,back,0xff75b6);
+    for (let i=0;i<back.length;i++)
+      tri(point(0,0,-.26),back[i],back[(i+1)%back.length],0x070415);
+  });
+  return (draw,age,still)=>{
+    const {open}=wingDrop(age);
+    const depth=still ? +(open>.5) : open;
+    if (depth>0) draw(tunnel,0,0,0);
+    if (depth>=1) return;
+    const {x,y,z}=OBBY_BUTTON;
+    draw(ready,(x-.26*normal.x)*depth,(y-.26*normal.y)*depth,(z-.26*normal.z)*depth,0,0,1-depth);
+  };
+}
 
 // Leave the entire figure in the stone. A thin, lit lip round a deep
 // channel distinguishes this stroke from the faint lines still to come.
@@ -261,10 +283,11 @@ function release(draw,stone,face,place,t,left) {
 }
 
 export function obbyStones(texture) {
-  const ready=button(texture), gem=crystal();
+  const ready=button(texture), drawHatch=wingHatch(ready), gem=crystal();
   const faces=STONES.map(stoneFace);
   let bed,wall;
-  return (draw,run,tick,still,lights,speakers,pressure) => {
+  return (draw,run,tick,still,lights,speakers,pressure,popAt) => {
+    if (popAt!=null) return drawHatch(draw,tick-popAt,still);
     if (!run) return draw(ready,0,0,0);
     const demo=butterflyFrame(0,(tick-run.startedAt)/HZ,still);
     if (wall?.i!==demo.i || wall.phase!==demo.phase)

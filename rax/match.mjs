@@ -55,7 +55,7 @@ import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower } from './bank-stone.mjs';
 import { Duel, saberFor, rival } from './raxette.mjs';
-import { Obby, STONES, WING_POP_TICKS, atObby, obbyWalls, spikeHit, stoneAt, stoneFoldAt } from './obby.mjs';
+import { Obby, OBBY_BUTTON, WING_POP_TICKS, atObby, obbyWalls, spikeHit, wingDrop, wingPrize } from './obby.mjs';
 import { WHEEL_BAYS, isRollerSkates, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
@@ -729,7 +729,7 @@ export class Match {
     if (wrist?.wearer < 0) sweep(wrist,false);
     for (const {id} of this.loot) {
       const item=this.items.get(id);
-      if (item?.wearer<0) sweep(item,false);
+      if (item?.wearer<0 && item.popAt==null) sweep(item,false);
     }
     for (const {id} of this.waveItems || []) {
       const item = this.items.get(id);
@@ -1193,50 +1193,43 @@ export class Match {
   }
   pressObby(seat) {
     if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
-        !atObby(this.seats[seat]?.player)) return false;
+        !atObby(this.seats[seat]?.player) || this.loot.some(o=>this.items.get(o.id)?.popAt!=null)) return false;
     this.obby = new Obby(this.tick,this.now());
     return true;
   }
   setLoot(ids) {
-    const {x,z}=STONES.at(-1);
+    const {x,z}=OBBY_BUTTON;
     this.loot=ids.map(id=>({id,x,z,item:'wings'}));
     this.setObjects(this.tapeObjects);
   }
   popWings() {
     const id='obby-wings-'+this.tick;
     this.setLoot([...this.loot.map(o=>o.id),id]);
-    Object.assign(this.items.get(id),{popAt:this.tick,popYaw:this.obby.winner.player.yaw});
+    Object.assign(this.items.get(id),{popAt:this.tick,y:OBBY_BUTTON.y});
   }
-  // Fly one fresh bag out of the last drawing. Keep the arc exclusive
-  // to the winner, then let the ordinary wearable rules take over.
+  takeWings(seat) {
+    const p=this.seats[seat]?.player, it=wingPrize(this.items.values(),p);
+    if (!it || this.worn(seat,'wings')) return false;
+    it.wearer=seat;
+    it.lyingSince=0;
+    p.wings=it.hp;
+    this.emit('pickup',{seat,item:it.id});
+    return true;
+  }
   stepLoot(it) {
-    if (it.wearer>=0) { it.lyingSince=0; return false; }
-    const run=this.obby, top=STONES.at(-1);
-    const summit=run?.summitAt!=null && it.id==='obby-wings-'+run.summitAt &&
-      this.tick<=stoneFoldAt(run,top.n-1) ? stoneAt(top,run,this.tick) : null;
-    it.shelf=summit?.y ?? 0;
+    if (it.wearer>=0) return false;
     if (it.popAt!=null) {
-      const t=Math.min(1,(this.tick-it.popAt)/WING_POP_TICKS), arc=4*t*(1-t);
-      const winner=run?.winner, p=winner?.player;
-      const claim=summit && p?.alive && this.seats[p.seat]===winner && !this.worn(p.seat,'wings') &&
-        Math.hypot(p.x-top.x,p.z-top.z)<top.radius+1 && Math.abs(p.y-eyeHeightOf(p)-summit.y)<3;
-      const f=direction(it.popYaw), follow=t*t*(3-2*t);
-      const to=claim ? {x:p.x,y:p.y-.6,z:p.z} : summit || it;
-      const y=summit?.y ?? top.y;
-      // Clear the crystal in front of the winner even on an edge landing.
-      const u=Math.min(1,3*t), across=u*u*(3-2*u);
-      it.x=top.x+(to.x-top.x)*across+1.7*arc*f.x;
-      it.z=top.z+(to.z-top.z)*across+1.7*arc*f.z;
-      it.y=y+(to.y-y)*follow+1.65*arc;
-      if (t<1) return true;
+      const age=this.tick-it.popAt, {flight:t,spit}=wingDrop(age);
+      const {x,y,z,bearing}=OBBY_BUTTON;
+      if (spit) this.emit('wings-pop',{at:{x,y,z}});
+      it.x=x-5.2*t*Math.sin(bearing);
+      it.z=z-5.2*t*Math.cos(bearing);
+      // Launch above the full pool and settle on the current waterline.
+      const surface=bowlSurface(tide(this.now()/1000).age,it.x,it.z);
+      const floor=Math.max(0,surface-floatDepth(it));
+      it.y=y+(floor-y)*t+14*t*(1-t);
+      if (age<WING_POP_TICKS) return true;
       delete it.popAt;
-      delete it.popYaw;
-      if (claim) {
-        it.wearer=p.seat;
-        p.wings=it.hp;
-        this.emit('pickup',{seat:p.seat,item:it.id});
-        return true;
-      }
     }
     if (!it.lyingSince) it.lyingSince=this.tick;
     if (this.tick-it.lyingSince<30*HZ) return false;
@@ -2113,7 +2106,8 @@ export class Match {
       if ((this.balloons || this.waves) && it.kind === 'chalk') continue;
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
       // 🛤️ (Up on the bowl's walkway and its bank a thing is as high as the lip: it is taken by a body standing level with it, as on a wave's deck.)
-      const raised = it.loot || it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
+      if (it.loot) continue; // Only takeWings can collect a quest drop.
+      const raised = it.stageSlot != null || (this.walkway && it.y >= PICKUP.under) || (it.kind === 'wrist' && this.slab?.ship);
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
@@ -2127,7 +2121,7 @@ export class Match {
           const paintTool = it.kind === 'spraypaint' || waveArt(it);
           const diving = this.slab?.ship && q.swimming && !q.seaTicks;
           if ((it.kind === 'wrist' || paintTool) && ((!q.onGround && !diving) || (q.bike && !(paintTool && canRideAndPaint(q))))) continue;
-          const swimming = diving && (paintTool || it.kind === 'wrist' || it.loot);
+          const swimming = diving && (paintTool || it.kind === 'wrist');
           if (swimming) {
             if (it.y < q.y - CFG.eyeHeight - PICKUP.under || it.y > q.y + PICKUP.under) continue;
           } else if ((raised || it.kind === 'wrist' || paintTool) && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
@@ -2578,7 +2572,11 @@ export class Match {
       }
       this.paintFlights.length=keep;
     }
-    if (this.obby && this.tick >= this.obby.until) this.obby = null;
+    if (this.obby && this.tick >= this.obby.until) {
+      const won=this.obby.summitAt!=null;
+      this.obby=null;
+      if (won) this.popWings();
+    }
     if (this.flower) {
       if (this.flowerWaiting.size) this.lendFlowerGuns();
       if (this.tick >= Math.round(resetAt(this.flower)*HZ)) {
@@ -2916,7 +2914,6 @@ export class Match {
     }
     this.duel.step(this);
     this.obby?.step(this);
-    if (this.obby?.summitAt===this.tick) this.popWings();
     for (const d of this.drones) stepDrone(d, this.tick);
     if (this.waves) this.aimHeads();
     const running = this.phase === 'playing' || this.phase === 'waiting';
@@ -3687,7 +3684,7 @@ export class Match {
         ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.rocket ? { rocket: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
         ...(it.loot && {loot:it.loot}),
-        ...(it.popAt!=null && {popAt:it.popAt,popYaw:it.popYaw}),
+        ...(it.popAt!=null && {popAt:it.popAt}),
         ...(it.kind === 'wrist' ? { wearer:it.wearer } : {}),
         ...(it.kind === 'phones' ? { wearer: it.wearer, tint: it.tint } : {}),
       })),

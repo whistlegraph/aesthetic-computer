@@ -98,6 +98,10 @@ try {
   assert(peerSeat >= 0 && peerSeat !== localSeat,JSON.stringify({peerSeat,localSeat,room:await page.evaluate(()=>raxDebug().room)}));
   const other = match.seats[peerSeat].player;
   Object.assign(other, { ...grounded, x: bag.x, z: bag.z, yaw: 180 });
+  if (BARE_STAGE) {
+    await expectSnapshot(-1);
+    peer.send(JSON.stringify({type:'wings-take',in:STAGE}));
+  }
   await seeWorn(peerSeat);
   peer.send(JSON.stringify({ type: 'input', commands: [{ seq: 1, yaw: 180, pitch: 0, fwd: 0, right: 0, buttons: 0, drop: true }] }));
   await expectSnapshot(-1);
@@ -110,9 +114,15 @@ try {
   await checkBag();
   await page.evaluate(() => raxLook({ yaw: 0, pitch: 0 }));
 
-  // Walk into the loose pack using ordinary local input, then drop it with X.
-  await page.keyboard.down('w');
-  try { await expectSnapshot(localSeat); } finally { await page.keyboard.up('w'); }
+  // The quest drop needs a deliberate pickup. The rooftop rack still
+  // lets players walk into its pack.
+  if (BARE_STAGE) {
+    await expectSnapshot(-1);
+    await page.keyboard.press('f');
+  } else {
+    await page.keyboard.down('w');
+    try { await expectSnapshot(localSeat); } finally { await page.keyboard.up('w'); }
+  }
   await seeWorn(localSeat);
   await page.keyboard.press('x');
   await expectSnapshot(-1);

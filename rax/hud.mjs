@@ -335,7 +335,9 @@ const KEY_CONTROLS = {
 };
 
 // Show the action before the first press. hintSpans maps RT to a stickless pad's use button.
-export function obbyHint(input) {
+export function obbyHint(input,action) {
+  if (action==='wings')
+    return input==='pad' ? '[RT] take wings' : input==='keys' ? 'Click or {F} to take wings' : 'Tap to take wings';
   if (input === 'pad') return '[RT] raise OBBY';
   if (input === 'keys') return 'Click or {F} raise OBBY';
   return 'Tap to raise OBBY';
@@ -396,7 +398,7 @@ function controlAction(key, c) {
       return c.saber==='join' ? 'duel' : 'take saber';
   }
   if ((c.soccer || c.obby || c.flower) && !c.docked && !c.panel && (key === 'f' || key === 'o' || key === '/' || key === 'RT'))
-    return typeof c.flower === 'number' ? 'retry' : c.flower || (c.obby ? 'raise' : 'serve');
+    return typeof c.flower === 'number' ? 'retry' : c.flower || (c.obby==='wings' ? 'take' : c.obby ? 'raise' : 'serve');
   if (c.swimming && !c.docked) {
     if (['LS','w','a','s','d'].includes(key)) return 'swim';
     if (['shift','ctrl','c'].includes(key) || (key === 'B' && !c.locked)) return 'dive';
@@ -463,7 +465,7 @@ function controlAction(key, c) {
 }
 
 export function heldControlHints(memory, now, input, controls, context) {
-  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}:${!!context.obby}:${context.flower || ''}`;
+  const scope = context && !context.disabled && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}:${context.wrist !== false}:${!!context.swimming}:${!!context.soccer}:${context.obby || ''}:${context.flower || ''}`;
   if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
   if (!scope) return [];
   const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);

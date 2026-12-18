@@ -2885,10 +2885,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
-      if (data?.type === 'soccer-open' || data?.type === 'obby-open' || data?.type === 'flower-open' || data?.type === 'saber-open') {
+      if (data?.type === 'soccer-open' || data?.type === 'obby-open' || data?.type === 'flower-open' ||
+          data?.type === 'saber-open' || data?.type === 'wings-take') {
         if (member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
             room.match.stageScheme === 'practice') {
           if (data.type === 'obby-open') room.match.pressObby(member.seat);
+          else if (data.type === 'wings-take') room.match.takeWings(member.seat);
           else if (data.type === 'flower-open') room.match.pressFlower(member.seat);
           else if (data.type === 'saber-open') room.match.duel.take(room.match,member.seat);
           else room.bowlBall?.open(room.match.seats[member.seat]?.player);
