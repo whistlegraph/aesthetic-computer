@@ -289,3 +289,28 @@ function lift({ ink, color, mark, pen, system }) {
 export const system = "nopaint";
 
 export { overlay, lift };
+
+// A closed radial path without the live pen's mutable activeShape.
+export const nopaintProposal = Object.freeze({
+  version: 1, slug: "shape", label: "Shape", compatible: true,
+  generate({ base, width, height, random }) {
+    const sides = 5 + Math.floor(random() * 7);
+    const radius = Math.min(width, height) * (.10 + random() * .24);
+    const x = radius + random() * (width - radius * 2);
+    const y = radius + random() * (height - radius * 2);
+    const points = Array.from({ length: sides }, (_, i) => {
+      const angle = 2 * Math.PI * i / sides;
+      const r = radius * (.42 + random() * .58);
+      return Object.freeze([x + Math.cos(angle) * r, y + Math.sin(angle) * r]);
+    });
+    return Object.freeze({ ...base, kind: "shape", points: Object.freeze(points),
+      brush: Object.freeze({ slug: "shape", params: Object.freeze(base.color.map(String)),
+        colon: Object.freeze([]), parameters: Object.freeze({ sides, radius, x, y }) }) });
+  },
+  render({ ink }, score, frame) {
+    const { x, y } = score.brush.parameters;
+    const scale = .84 + .16 * Math.sin(frame / 22);
+    const points = score.points.map(([a, b]) => [x + (a - x) * scale, y + (b - y) * scale]);
+    resolveInk(ink, score.color).shape(roundShapePoints(sanitizeShapePoints(points)));
+  },
+});

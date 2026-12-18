@@ -344,7 +344,7 @@ function warm() {
   confirmed = true;
   clearTimeout(earlyTimer);
   ensure();
-  if (!said) loading(true);
+  if (!said && !away) loading(true);
 }
 
 // ⚡ The guest is started by bios as the page boots, before the prompt piece
@@ -789,6 +789,9 @@ function offstage(on) {
   }
   placeCursor();
   if (frame) frame.style.display = away ? "none" : "";
+  // The loading canvas lives on the body and intercepts clicks. Retire it
+  // with the prompt even when the guest hasn't answered yet.
+  if (frame && !said) loading(!away);
   if (said) post({ type: "rax:sheet", away });
 }
 

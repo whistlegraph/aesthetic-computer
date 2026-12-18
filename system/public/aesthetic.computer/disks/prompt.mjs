@@ -78,6 +78,7 @@ const after = ``;
 const forgetful = true;
 
 const BARE_KIDLISP_CODE = /^[0-9A-Za-z]{3,64}$/;
+import { cancelPaintingCommand, isPaintingCommand, paintingCommand } from "./common/painting-command.mjs";
 
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
 import { badgeHeight, badgeWidth, createVersionBadge, updateSlotWidth } from "../lib/release-badge.mjs?v=hash-2";
@@ -223,6 +224,7 @@ function finalizePackTimeline(timeline) {
 
 // 🎄 Autorun state (for URL-based command execution like merry URLs)
 let pendingAutorun = null; // { text: string, api: object }
+let firstBrush;
 
 // Manual adjustment for ꜩ symbol (unifont has yOffset: -2 which shifts it down)
 const TEZ_Y_ADJUST = -5;
@@ -1329,6 +1331,8 @@ async function boot({
   vscode,
 }) {
   paintingCompletionBusy = false;
+  firstBrush = params[0] === "new" ? system.nopaint.pendingBrush : undefined;
+  delete system.nopaint.pendingBrush;
   // Prompt owns the standard SVG pointer. Reassert it on every entry because
   // pieces that hide or replace the cursor leave their choice in the DOM.
   cursor("precise");
@@ -1619,6 +1623,8 @@ async function boot({
       text = text.slice(0, -"~!autorun".length);
     }
 
+    if (isPaintingCommand(text)) hasAutorun = false;
+
     // Only show text visually if not autorunning — prevents command text flash
     // when routing through prompt via mo.mjs / merry.mjs / merryo.mjs
     if (!hasAutorun) {
@@ -1693,6 +1699,14 @@ async function boot({
 
 // 🛑 Halt: (Intercept input and route it to commands.)
 async function halt($, text) {
+  if (!/^new(?:\s|~|$)/i.test(text?.trim())) firstBrush = undefined;
+  if (isPaintingCommand(text)) {
+    if (await paintingCommand($, text)) $.system.prompt.input.blank();
+    $.needsPaint();
+    return true;
+  }
+  cancelPaintingCommand();
+
   // Onboarding: a bare word typed over the blanked `handle ` prefill is the
   // handle itself. `handle ...` or anything with spaces routes as usual.
   if (handleOnboarding && !$.handle?.()) {
@@ -5020,22 +5034,9 @@ async function route($, text) {
     flashColor = [255, 255, 0, 100]; // Yellow
     makeFlash($);
     return true;
-  } else if (text === "no") {
-    system.nopaint.no({ system, store, needsPaint });
-    if (system.nopaint.undo.paintings.length > 1) {
-      flashColor = [0, 0, 255, 100]; // Blue for successful undo.
-    } else {
-      flashColor = [255, 0, 0, 100]; // Red for failed undo.
-    }
-    makeFlash($);
-    return true;
-  } else if (text === "yes") {
-    system.nopaint.no({ system, store, needsPaint }, true);
-    if (system.nopaint.undo.paintings.length > 1) {
-      flashColor = [0, 0, 255, 100]; // Blue for success.
-    } else {
-      flashColor = [255, 0, 0, 100]; // Red for fail.
-    }
+  } else if (text === "no" || text === "yes") {
+    const changed = system.nopaint.no({ system, store, needsPaint }, text === "yes");
+    flashColor = changed ? [0, 0, 255, 100] : [255, 0, 0, 100];
     makeFlash($);
     return true;
   } else if (text === "nopan") {
@@ -5145,9 +5146,18 @@ async function route($, text) {
     system.nopaint.buffer = painting(size.w, size.h, (p) =>
       p.wipe(255, 255, 255, 0)
     );
-    system.nopaint.brush.dragBox = undefined;
+    // Lift already clears the brush. Starting over must also work after a stroke.
+    system.nopaint.brush = null;
+    system.nopaint.gestureRecord.length = 0;
 
     system.nopaint.startRecord(fullText); // Start recording paintings.
+
+    if (firstBrush) {
+      const brush = firstBrush;
+      firstBrush = undefined;
+      jump(brush);
+      return { left: true };
+    }
 
     needsPaint();
 
@@ -9226,8 +9236,10 @@ function act({
   // 🖥️ Screen
   if (e.is("reframed")) {
     positionWelcomeButtons(screen, net.iframe);
-    nopaint_adjust(api);
-    system.nopaint.present(api);
+    if (system.painting) {
+      nopaint_adjust(api);
+      system.nopaint.present(api);
+    }
   }
 
   // ⌨️ Keyboard (Skip startup sound if a key is pressed or text is pasted.)
@@ -9632,6 +9644,7 @@ function meta() {
 
 // 👋 Leave
 function leave(api) {
+  cancelPaintingCommand();
   if (releaseLayoutKey) api?.send?.({ type: "update:layout", content: null });
   releaseLayoutKey = "";
   weatherRequest?.abort();

@@ -1394,7 +1394,7 @@ app.all("/media/*rest", async (req, res) => {
         // under painting/), a folder-relative slug, or the whole account key;
         // painting-storage.mjs knows the three shapes, so the record's PNG is
         // found whichever it stored. (Bare timestamps used to miss painting/.)
-        return res.redirect(302, paintingStorageUrl(painting));
+        return res.redirect(302, paintingStorageUrl(painting, requestedExt));
       }
     } catch {}
     // Legacy anonymous recording ZIPs have object slugs but no tape row.

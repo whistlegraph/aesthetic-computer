@@ -1550,28 +1550,23 @@ function arrivalFlight(now) {
 let statsShown = false;
 const chartKey = 'ac:fps-hud';
 const debugLifetime = 60000;
-const deadlineKey = 'rax:debug-until';
-let debugUntil = 0, boxesUntil = 0;
+let boxesUntil = 0;
+// The chart is a shared user preference, even when Rax runs under the prompt.
+// Only the local debug boxes time out.
 function readStats() {
   try {
     statsShown = (window.localStorage.getItem(chartKey) ?? window.localStorage.getItem('rax-stats')) === '1';
-    const until = Number(window.localStorage.getItem(deadlineKey));
-    debugUntil = until || Date.now() + debugLifetime;
-    if (statsShown && !until) window.localStorage.setItem(deadlineKey, String(debugUntil));
   } catch {}
 }
 function setStats(on) {
   statsShown = on;
-  debugUntil = on ? Date.now() + debugLifetime : 0;
   try {
-    if (on) window.localStorage.setItem(deadlineKey, String(debugUntil));
-    else window.localStorage.removeItem(deadlineKey);
     window.localStorage.setItem(chartKey, on ? '1' : '0');
   } catch {}
 }
 readStats();
 addEventListener('storage', event => {
-  if (event.key === chartKey || event.key === deadlineKey || event.key === null) readStats();
+  if (event.key === chartKey || event.key === null) readStats();
 });
 function toggleStats() { setStats(!statsShown); }
 function setDebugBoxes(on) {
@@ -7633,7 +7628,6 @@ const frames = frameGuard({
   clear: troubleDown,
 });
 function frame(now, xr) {
-  if (statsShown && Date.now() >= debugUntil) setStats(false);
   if (ff1Player && tvWindow().raxBoxesUntil !== undefined) boxesUntil = tvWindow().raxBoxesUntil;
   debugBoxes = boxesUntil > Date.now();
   bootMark('frame');

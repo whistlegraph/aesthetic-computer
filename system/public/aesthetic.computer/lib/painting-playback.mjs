@@ -20,3 +20,32 @@ export function paintingFrame(api, piece, index) {
     return frame;
   } finally { api.page(api.screen); }
 }
+
+// The older PNG/ZIP format saves no image for undo or redo. Resolve those
+// steps once, in chronological order. A seek then needs no history mutation
+// or pixel copies, even when it crosses an abandoned redo branch.
+export function recordingHistory(record, limit = Infinity, frame) {
+  const history = [];
+  let cursor = -1;
+  for (const step of record) {
+    const label = (step.label || "").replaceAll("~", " ");
+    if (step.painting) {
+      history.length = ++cursor;
+      history.push(step.painting);
+      if (history.length > limit) {
+        history.shift();
+        cursor--;
+      }
+    } else if (label === "no" && cursor > 0) cursor--;
+    else if (label === "yes" && cursor + 1 < history.length) cursor++;
+    if (cursor >= 0) frame?.(label, history[cursor]);
+  }
+  return { history, cursor };
+}
+
+export function recordingFrames(record, finalPainting) {
+  const frames = [];
+  recordingHistory(record, Infinity, (label, painting) => frames.push({ label, painting }));
+  if (frames.length && finalPainting) frames.at(-1).painting = finalPainting;
+  return frames;
+}

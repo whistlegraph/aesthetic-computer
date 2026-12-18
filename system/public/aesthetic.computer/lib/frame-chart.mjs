@@ -65,7 +65,8 @@ export function createFrameChart() {
     // can blend (`box`'s last argument, 0–1); marks and words stay solid.
     box(0, 0, width, height, back, 0, 0.7);
     const mean = count ? elapsed / count : 0;
-    text(mean ? Math.round(1000 / mean) + ' fps' : '– fps', PAD, 2, mean ? frameInk(mean) : dim);
+    const label = fit.idle ? (width >= 60 ? '0 fps idle' : 'idle') : mean ? Math.round(1000 / mean) + ' fps' : '– fps';
+    text(label, PAD, 2, mean && !fit.idle ? frameInk(mean) : dim);
     if (!graph) return;
 
     const columns = width - 18, graphY = HEAD + 1, graphX = PAD;

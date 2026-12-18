@@ -1,6 +1,7 @@
 import { createNetworkClock, monotonicEpoch } from "./network-clock.mjs";
 import { merryHudLine } from "./merry-order.mjs";
 import { createFrameChart } from "./frame-chart.mjs";
+import { recordingHistory } from "./painting-playback.mjs";
 import { pieceFromFactory } from "./piece-factory.mjs";
 import { HUD_DEFAULT_OFFSET, HUD_TEXT_INSET_Y } from "./prompt-layout.mjs";
 import { createPreviewEvidence } from "./preview-evidence.mjs";
@@ -1304,11 +1305,7 @@ const nopaint = {
       });
 
       // And its transform.
-      store["painting:transform"] = {
-        translation: system.nopaint.translation,
-        zoom: system.nopaint.zoomLevel,
-      };
-      store.persist("painting:transform", "local:db");
+      system.nopaint.storeTransform(store, system);
     } else {
       // Restore a painting if `no`ing.
       const paintings = system.nopaint.undo.paintings;
@@ -1325,38 +1322,35 @@ const nopaint = {
   },
 };
 
-const undoPaintings = []; // Stores the last two paintings.
+const maxUndoSteps = 32;
+const undoPaintings = [];
 let undoPosition = 0;
+
+// Reuse immutable recording snapshots across a reload. The active canvas
+// stays authoritative if the last save or recording belongs to another edit.
+function restoreUndo(painting, record) {
+  if (!painting || undoPaintings.length > 1 || record.length < 2) return;
+  const { history, cursor } = recordingHistory(record, maxUndoSteps);
+  const current = history[cursor];
+  if (!current || current.width !== painting.width || current.height !== painting.height ||
+      !history.every(p => p.pixels?.byteLength === p.width * p.height * 4) ||
+      !identicalPixels(current.pixels, painting.pixels)) return;
+  undoPaintings.splice(0, undoPaintings.length, ...history);
+  undoPosition = cursor;
+}
 
 function centeredPaintingOffset(screenSize, paintingSize) {
   return floor((screenSize - paintingSize) / 2);
 }
 
 function addUndoPainting(painting, step = "unspecified") {
-  if (!painting) return; // If there is no painting present, silently pass.
-  const op = painting.pixels;
-  const pixels = new Uint8ClampedArray(op.length);
-  pixels.set(op);
-
-  if (undoPaintings.length > undoPosition + 1) {
-    undoPaintings.length = undoPosition + 1;
-  }
-
-  if (undoPaintings.length > 0) {
-    const lastPainting = undoPaintings[undoPaintings.length - 1];
-
-    // Check for equality in the two states.
-    // TODO: How long does this take?
-    const eq =
-      painting.width === lastPainting.width &&
-      painting.height === lastPainting.height &&
-      pixels.every((value, index) => value === lastPainting.pixels[index]);
-
-    if (eq) {
-      // console.log("💩 The undo stack was not changed:", undoPaintings.length);
-      return;
-    }
-  }
+  if (!painting) return false;
+  // Visiting a brush without drawing must leave the redo branch intact.
+  const current = undoPaintings[undoPosition];
+  if (current && painting.width === current.width && painting.height === current.height &&
+      identicalPixels(painting.pixels, current.pixels)) return false;
+  if (undoPaintings.length > undoPosition + 1) undoPaintings.length = undoPosition + 1;
+  const pixels = new Uint8ClampedArray(painting.pixels);
 
   undoPaintings.push({
     pixels,
@@ -1375,6 +1369,7 @@ function addUndoPainting(painting, step = "unspecified") {
     });
   }
 
+  if (undoPaintings.length > maxUndoSteps) undoPaintings.shift();
   undoPosition = undoPaintings.length - 1;
   if ($commonApi.system.nopaint.wipSync) {
     clearTimeout($commonApi.system.nopaint.wipTimer);
@@ -1386,13 +1381,19 @@ function addUndoPainting(painting, step = "unspecified") {
     }, 120);
   }
 
-  // Note: This could be extended to increase the size of the
-  //       undo stack, and images could be diffed? 23.01.31.01.30
-  const maxUndoSteps = 32;
-  if (undoPaintings.length > maxUndoSteps) undoPaintings.shift();
-
   if (debug && logs.painting)
     console.log("💩 Added undo painting...", undoPaintings.length);
+  return true;
+}
+
+function identicalPixels(a, b) {
+  if (a.byteLength !== b.byteLength) return false;
+  if (!((a.byteOffset | b.byteOffset | a.byteLength) & 3)) {
+    a = new Uint32Array(a.buffer, a.byteOffset, a.byteLength / 4);
+    b = new Uint32Array(b.buffer, b.byteOffset, b.byteLength / 4);
+  }
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 let system = null; // Used to add built-in templated behaviors like `nopaint`.
@@ -2499,7 +2500,8 @@ let pieceHistoryIndex = -1; // Gets incremented to 0 when first piece loads.
 let paintCount = 0n;
 // 🧊 A piece that sets `gpuFrame.paints` has its frames recorded as display
 // lists (lib/gpu-record.mjs) and drawn by the GPU, with no pixel buffer sent.
-let paintRecorder = null, recordedFrame = false;
+let paintRecorder = null, recordedFrame = false, capturePainting = false;
+let strokeLabelCache;
 let simCount = 0n;
 let booted = false;
 // let initialSim = true;
@@ -2673,7 +2675,7 @@ let preloadPromises = {};
 let inFocus;
 const frameChart = createFrameChart();
 let merryLabelCache;
-const fpsHud = { on: false, reelPaintAt: -Infinity, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
+const fpsHud = { on: false, meterAt: -Infinity, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
 
 // ⏱️ Where the worker's time goes, for the fps HUD: each second, how much of
 // it the worker was busy (every message, timed where it arrives) and how long
@@ -2829,6 +2831,29 @@ function heatRows() {
 // The HUD's bars under the graph: the worker's busy share, paint per frame
 // against a 60 Hz frame, and — when the host can see its processes (the Mac
 // app) — the page's and the GPU's CPU, and memory.
+function layoutFrameMeter(now, cached) {
+  const idle = cached && now - fpsHud.paintAt >= 500;
+  const changed = idle !== fpsHud.idle || fpsHud.width !== screen.width || fpsHud.height !== screen.height;
+  if (!changed && now - fpsHud.meterAt < (idle ? 500 : 100)) return;
+  if (idle) fpsHud.idle = true;
+  fpsHud.width = screen.width;
+  fpsHud.height = screen.height;
+  workTimeRoll();
+  const rows = [...fpsHudMeters(), ...(HEAT_MODE ? heatRows() : [])];
+  const compact = screen.width < 280 || screen.height < 132;
+  const fit = frameChart.layout(rows, { screenW: screen.width,
+    screenH: compact ? Math.min(screen.height, 21) : screen.height, top: compact ? 3 : 21 });
+  fit.idle = idle;
+  const { left, top, width, height } = fit;
+  fpsHud.bounds = { x: left, y: top, w: width, h: height };
+  const box = [left / screen.width, top / screen.height, width / screen.width, height / screen.height];
+  if (box.join() !== fpsHud.box) {
+    fpsHud.box = box.join();
+    send({ type: "fps:hud:box", content: box });
+  }
+  return fit;
+}
+
 function fpsHudMeters() {
   const rows = [], w = workTime.last, native = fpsHud.native;
   const mb = (n) => n >= 1024 ? `${(n / 1024).toFixed(1)}G` : `${Math.round(n)}M`;
@@ -3701,14 +3726,11 @@ const $commonApi = {
       });
 
       const data = await res.json();
-      if (!res.ok)
-        throw new Error(
-          `🖨️ Print: HTTP error! Status: ${JSON.stringify(data)}`,
-        );
-      console.log("🖨️ Print order:", data);
-      $commonApi.jump(data.location); // Redirect to checkout.
+      if (!res.ok || !data?.location) throw new Error(`Print checkout failed (HTTP ${res.status})`);
+      $commonApi.jump(data.location);
     } catch (error) {
       console.error("🖨️ Print order error:", error);
+      $commonApi.notice("Could not open print checkout", ["yellow", "maroon"]);
     }
   },
   // ☕ Mug - Print a painting on a ceramic mug with optional color.
@@ -3876,19 +3898,11 @@ const $commonApi = {
         by: async function (handle = "anon", byOpts) {
           const extension = opts?.record ? "zip" : "png";
 
-          // Use the same origin-aware URL construction logic as module loading
+          // Use the development server for both the image and the recording.
           const { protocol, hostname } = getSafeUrlParts();
-
-          let baseUrl;
-          // Check if we're in a development environment (localhost with port)
-          const isDevelopment = hostname === 'localhost' && typeof location !== 'undefined' && location.port;
-          if (isDevelopment) {
-            // Use the local development server
-            baseUrl = `${protocol}//${hostname}:${location.port}`;
-          } else {
-            // Use the production server for sandboxed iframes or production
-            baseUrl = `https://aesthetic.computer`;
-          }
+          const baseUrl = isLocalDevelopmentHost(hostname) && typeof location !== "undefined" && location.port
+            ? `${protocol}//${hostname}:${location.port}`
+            : "https://aesthetic.computer";
 
           // Detect timestamp format (YYYY.M.D.H.M.S.mmm or YYYY.MM.DD.HH.MM.SS.mmm)
           const isTimestamp = code.match(/^\d{4}\.\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,3}$/);
@@ -4176,9 +4190,17 @@ const $commonApi = {
         record.gesture = $commonApi.system.nopaint.gestureRecord.slice();
         if (record.gesture.length === 0) delete record.gesture;
         $commonApi.system.nopaint.gestureRecord = [];
-        $commonApi.system.nopaint.record.push(record);
-        store["painting:record"] = $commonApi.system.nopaint.record;
-        store.persist("painting:record", "local:db");
+        const steps = $commonApi.system.nopaint.record;
+        const index = steps.length;
+        steps.push(record);
+        // Send the new step once. Copying every previous PNG through the
+        // worker boundary on each lift made long drawings quadratic.
+        if (index && steps[0].timestamp && steps === store["painting:record"]) {
+          send({ type: "painting:append", content: { start: steps[0].timestamp, index, step: record } });
+        } else {
+          store["painting:record"] = steps;
+          store.persist("painting:record", "local:db");
+        }
         // console.log("🖌️🟠 Recorded a step:", record.label);
       },
       is: nopaint_is,
@@ -4192,77 +4214,26 @@ const $commonApi = {
       // Or the reverse... ("yes")
       no: ({ system, store, needsPaint }, yes = false) => {
         const paintings = system.nopaint.undo.paintings;
-
-        let dontRecord = false;
-
-        if (yes) {
-          // ⏩ Fast-forward mode.
-          undoPosition += 1;
-          if (undoPosition > paintings.length - 1) {
-            undoPosition = paintings.length - 1;
-            dontRecord = true;
-          }
-        } else {
-          // ⏪ Rewind mode.
-          undoPosition -= 1;
-          if (undoPosition < 0) {
-            undoPosition = 0;
-            dontRecord = true;
-          }
+        const target = undoPosition + (yes ? 1 : -1);
+        const p = paintings[target];
+        if (!p) return false;
+        undoPosition = target;
+        const resolutionChange = p.width !== system.painting.width ||
+          p.height !== system.painting.height;
+        system.painting = store["painting"] = {
+          width: p.width,
+          height: p.height,
+          pixels: new Uint8ClampedArray(p.pixels),
+        };
+        store.persist("painting", "local:db");
+        $commonApi.broadcastPaintingUpdate("updated", { source: "yes-no-decision" });
+        if (system.nopaint.recording) system.nopaint.addToRecord({ label: yes ? "yes" : "no" });
+        if (resolutionChange) {
+          system.nopaint.resetTransform({ system });
+          system.nopaint.storeTransform(store, system);
         }
-
-        if (paintings.length > 1) {
-          // Copy over the old picture here...
-          const p = paintings[undoPosition];
-
-          const op = p.pixels;
-          const pixels = new Uint8ClampedArray(op.length);
-          pixels.set(op);
-
-          store["painting"] = {
-            width: p.width,
-            height: p.height,
-            pixels,
-          };
-
-          const resolutionChange =
-            paintings[0].width !== paintings[1].width ||
-            paintings[0].height !== paintings[1].height;
-
-          // 🦢 Swap mode.
-          // 'no' should swap...
-          // const temp = paintings[0];
-          // paintings[0] = paintings[1];
-          // paintings[1] = temp;
-
-          store.persist("painting", "local:db");
-
-          // 🎨 Broadcast painting update to other tabs
-          $commonApi.broadcastPaintingUpdate("updated", {
-            source: "yes-no-decision"
-          });
-
-          system.painting = store["painting"];
-
-          if (system.nopaint.recording && dontRecord === false) {
-            const label = yes ? "yes" : "no";
-            system.nopaint.addToRecord({
-              label, //,
-              // painting: {
-              //   width: system.painting.width,
-              //   height: system.painting.height,
-              //   pixels: new Uint8Array(system.painting.pixels),
-              // },
-            });
-          }
-
-          if (resolutionChange) {
-            system.nopaint.resetTransform({ system });
-            system.nopaint.storeTransform(store, system);
-          }
-
-          needsPaint();
-        }
+        needsPaint();
+        return true;
       },
       // Center the picture within the screen / default translation.
       resetTransform: ({ system: sys }) => {
@@ -4277,9 +4248,13 @@ const $commonApi = {
         sys.nopaint.translation.y = centeredPaintingOffset(screen.height, sys.painting.height);
       },
       storeTransform: (store, sys) => {
+        const { translation, zoomLevel } = sys.nopaint;
         store["painting:transform"] = {
-          translation: sys.nopaint.translation,
-          zoom: sys.nopaint.zoomLevel,
+          translation: { ...translation },
+          zoom: zoomLevel,
+          centered: !!sys.painting && zoomLevel === 1 &&
+            translation.x === centeredPaintingOffset(screen.width, sys.painting.width) &&
+            translation.y === centeredPaintingOffset(screen.height, sys.painting.height),
         };
         store.persist("painting:transform", "local:db");
       },
@@ -4334,13 +4309,10 @@ const $commonApi = {
         return { x, y };
       },
       updateBrush: ({ pen, event, system }, act) => {
-        // Prefer the event's coordinates over $api.pen for robot-driven events
-        // so the synthetic pen path doesn't get corrupted by hardware mouse moves.
-        const source = (event && event.device === "robot") ? event : pen;
-        // TODO: Use `pointToPainting` above. 23.10.11.08.49
-        const zoom = system.nopaint.zoomLevel;
-        const x = floor(((source?.x || 0) - system.nopaint.translation.x) / zoom);
-        const y = floor(((source?.y || 0) - system.nopaint.translation.y) / zoom);
+        // Multiple events can arrive in a frame. The pen already points at
+        // the last one, while each event carries its own position.
+        const source = Number.isFinite(event?.x) && Number.isFinite(event?.y) ? event : pen;
+        const { x, y } = system.nopaint.pointToPainting({ system, pen: source });
 
         if (act === "touch") {
           system.nopaint.startDrag = { x, y };
@@ -4358,7 +4330,7 @@ const $commonApi = {
           y - system.nopaint.startDrag.y,
         );
 
-        system.nopaint.brush = { x, y, dragBox, pressure: source?.pressure || 0.5 };
+        system.nopaint.brush = { x, y, dragBox, pressure: source?.pressure || pen?.pressure || 0.5 };
 
         // Call needsPaint during any pen movement to ensure continuous painting and HUD updates
         $commonApi.needsPaint();
@@ -4391,18 +4363,20 @@ const $commonApi = {
         const fullbleed =
           x === 0 &&
           y === 0 &&
+          system.nopaint.zoomLevel === 1 &&
           screen.width <= system.painting.width &&
           screen.height <= system.painting.height;
 
+        // Transparent pixels must also clear the previous frame when the
+        // canvas fills the screen. Use the same matte at every zoom level.
+        wipe(theme[dark ? "dark" : "light"].wipeBG);
         if (fullbleed) {
-          // If we are not panned and the painting fills the screen.
           paste(system.painting);
           paste(system.nopaint.buffer);
         } else {
           // If we are panned or the painting is a custom resolution.
 
-          wipe(theme[dark ? "dark" : "light"].wipeBG)
-            .paste(system.painting, x, y, system.nopaint.zoomLevel);
+          paste(system.painting, x, y, system.nopaint.zoomLevel);
 
           // Normal alpha blending for overlay buffer
           paste(system.nopaint.buffer, x, y, system.nopaint.zoomLevel);
@@ -7086,12 +7060,16 @@ const $paintApiUnwrapped = {
   pline: graph.pline,
   // Set the alpha of every non-transparent pixel in a buffer to a uniform value.
   // Useful for per-stroke alpha — must be called after drawing on the buffer.
-  setBufferAlpha: function (buffer, alpha) {
+  setBufferAlpha: function (buffer, alpha, region) {
     if (!buffer || !buffer.pixels) return;
     const target = Math.round(alpha * 255);
     const px = buffer.pixels;
-    for (let i = 3; i < px.length; i += 4) {
-      if (px[i] > 0) px[i] = target;
+    const { x, y, width, height } = region || { x: 0, y: 0, width: buffer.width, height: buffer.height };
+    for (let row = y; row < y + height; row++) {
+      const start = (row * buffer.width + x) * 4 + 3;
+      for (let i = start; i < start + width * 4; i += 4) {
+        if (px[i] > 0) px[i] = target;
+      }
     }
   },
   pppline: graph.pixelPerfectPolyline,
@@ -7909,7 +7887,15 @@ class Painting {
     // This links to abstract, solitary graph functions that do not need
     // to be wrapped or deferred for rendering.
     // TODO: Maybe these functions should be under a graphics algorithms label?
-    this.api.abstract = { bresenham: graph.bresenham };
+    this.api.abstract = {
+      bresenham: graph.bresenham,
+      roundBrush: graph.roundBrush,
+      // Resolve stops once for a whole path, including multi-segment brushes.
+      fade: (name) => {
+        const fade = graph.parseFadeColor([name, 255]);
+        if (fade) return (t, x, y) => graph.getLocalFadeColor(t, x, y, fade);
+      },
+    };
   }
 
   // Paints every layer.
@@ -9298,6 +9284,11 @@ async function load(
   ) {
     loading = false;
     leaving = false;
+    // Keep an explicitly chosen brush while the artist chooses a canvas.
+    // Filters still require a separate command on an existing painting.
+    if (loadedModule.brush || loadedModule.lift) $commonApi.system.nopaint.pendingBrush = slug;
+    // On a direct brush URL there is no previous piece to leave yet.
+    if (firstLoad) return load(parse("prompt~new"), fromHistory, false, false, loadedCallback);
     $commonApi.jump("prompt~new");
     return false;
   }
@@ -10414,8 +10405,9 @@ async function load(
         // Reset mask state to prevent masks from persisting across pieces
         graph.unmask();
 
-        const booter = module.boot || nopaint_boot;
-        booter($);
+        // The shared nopaint_boot already ran before this piece's boot.
+        // Running it twice reallocated the brush buffer and reset the view.
+        await module.boot?.($);
         if (chatEnabled) {
           try {
             const chatModule = await import("../disks/chat.mjs");
@@ -10503,7 +10495,7 @@ async function load(
         const np = $.system?.nopaint;
         if (np?.needsBake === true && bake) {
           // 📊 Trigger bake flash effect and beep sound
-          nopaint_triggerBakeFlash();
+          if (nopaintPerf) nopaint_triggerBakeFlash();
 
           // 🔊 Microwave-style beep for bake completion (only for robo)
           if (currentPath?.includes('robo')) {
@@ -10551,25 +10543,26 @@ async function load(
             } else if (brush) {
               brush(finalBrushApi); // Call brush for final painting (legacy)
             }
-
-            $.page($.screen); // Reset context
           }
 
           $.page($.system.painting);
-          bake($);
+          const baked = bake($);
 
           // 🧹 CLEAR BUFFER: Prevent flickering by clearing buffer BEFORE presentation
           $.page($.system.nopaint.buffer).wipe(255, 255, 255, 0);
 
-          $.page($.screen);
-          np.present($);
+          // Act's screen view follows the current page. Restore the real screen
+          // and flush the deferred brush before taking the undo snapshot.
+          $.page(screen);
+          $.flatten();
+          np.buffer.dirty = baked?.dirty || "all";
           np.needsBake = false;
-
-          // 📸 Snapshot for undo after every stroke bake.
-          addUndoPainting($.system.painting, "stroke");
+          np.needsPresent = true;
+          const changed = addUndoPainting($.system.painting, baked?.label || $.slug || "stroke");
+          np.gestureRecord.length = 0;
 
           // 🚀 Broadcast bake completion
-          $commonApi.broadcastPaintingUpdateImmediate("baked", {
+          if (changed) $commonApi.broadcastPaintingUpdateImmediate("baked", {
             source: "immediate_bake",
             piece: loadedModule?.meta?.()?.title || "unknown"
           });
@@ -10793,6 +10786,9 @@ async function load(
     // ♻️ Reset global state for this piece.
     paintCount = 0n;
     $commonApi.gpuFrame.paints = false;
+    // Another piece can replace the renderer's atlas and painting texture.
+    paintRecorder = null;
+    strokeLabelCache = null;
     paintingAPIid = 0n;
     simCount = 0n;
     booted = false;
@@ -12431,7 +12427,12 @@ async function makeFrame({ data: { type, content } }) {
     fpsHud.gpuAt = performance.now();
     return;
   }
-  if (type === "gpu-frame-unavailable") { Object.assign($commonApi.gpuFrame,{available:false,backend:null,software:false,timing:null}); return; }
+  if (type === "gpu-frame-unavailable") {
+    Object.assign($commonApi.gpuFrame, { available: false, backend: null, software: false, timing: null });
+    paintRecorder = null;
+    $commonApi.needsPaint();
+    return;
+  }
 
   if (type === "gpu-forms-removed") {
     // Delete forms from the sent list that have been removed from the GPU scene.
@@ -13083,10 +13084,9 @@ async function makeFrame({ data: { type, content } }) {
   // Run when a painting record ZIP is succesfully parsed after being
   // dragged into the A.C window.
   if (type === "painting:record:dropped") {
-    // Replace the active nopaint record with the loaded one.
-    // $commonApi.system.nopaint.recording = true;
-    $commonApi.system.nopaint.record = content;
-    if ($commonApi.slug !== "painting") $commonApi.jump("painting");
+    // Watching a ZIP must not splice its frames into the open drawing.
+    $commonApi.system.nopaint.droppedRecord = content;
+    $commonApi.jump("painting");
     return;
   }
 
@@ -13356,6 +13356,11 @@ async function makeFrame({ data: { type, content } }) {
     // Take hold of a previously worker transferrable screen buffer
     // and re-assign it.
     let pixels;
+    if (!content.pixels && screen && screen.pixels.byteLength === 0) {
+      // The last shared buffer went back to bios. Keep a local target while
+      // the viewport is drawn by the GPU and for a subsequent CPU fallback.
+      screen.pixels = _trueScreenPixels = new Uint8ClampedArray(screen.width * screen.height * 4);
+    }
     if (content.pixels && screen) {
       pixels = new Uint8ClampedArray(content.pixels);
       // Only use the transferred buffer if it matches current screen dimensions
@@ -13364,6 +13369,8 @@ async function makeFrame({ data: { type, content } }) {
         (content.height ?? screen.height) * 4;
       if (pixels.length === expectedLength) {
         screen.pixels = pixels;
+        // Act can flush a brush before the next paint starts.
+        _trueScreenPixels = pixels;
       } else {
         if ($commonApi.rec.presenting) {
           console.log('⚠️ FRAME: Ignoring mismatched buffer from bios. Got:', pixels.length, '| Expected:', expectedLength, '| Keeping reframed buffer');
@@ -15217,6 +15224,9 @@ async function makeFrame({ data: { type, content } }) {
         fpsHud.on = content.fpsHud === true;
         frameChart.reset();
         fpsHud.native = null;
+        fpsHud.meterAt = -Infinity;
+        fpsHud.paintAt = -Infinity;
+        fpsHud.bounds = null;
         if (!fpsHud.on && fpsHud.box) {
           fpsHud.box = null;
           send({ type: "fps:hud:box", content: null });
@@ -15402,20 +15412,25 @@ async function makeFrame({ data: { type, content } }) {
 
         // Set the painting record if one is in storage.
         if (!sys.nopaint.recording) {
-          sys.nopaint.record =
+          sys.nopaint.record = store["painting:record"] =
             (await retrieve("painting:record", "local:db")) || [];
 
           if (sys.nopaint.record.length === 0) {
             $commonApi.system.nopaint.startRecord("new");
           }
 
+          restoreUndo(sys.painting, sys.nopaint.record);
           sys.nopaint.recording = sys.nopaint.record.length > 0;
         }
 
-        sys.nopaint.translation =
-          store["painting:transform"]?.translation || sys.nopaint.translation;
-        sys.nopaint.zoomLevel =
-          store["painting:transform"]?.zoom || sys.nopaint.zoomLevel;
+        const transform = store["painting:transform"];
+        if (transform?.centered && sys.painting) {
+          // A window can change size while the artist is in another piece.
+          sys.nopaint.resetTransform($commonApi);
+        } else if (transform) {
+          if (transform.translation) sys.nopaint.translation = { ...transform.translation };
+          sys.nopaint.zoomLevel = transform.zoom || 1;
+        }
 
         try {
           const bootStartTime = performance.now();
@@ -15473,7 +15488,6 @@ async function makeFrame({ data: { type, content } }) {
       // Note: Always marked false on a disk's first frame.
 
       let painted = false;
-      let reelMeter;
       let dirtyBox;
 
       // Render a thumbnail instead of the piece.
@@ -15530,6 +15544,11 @@ async function makeFrame({ data: { type, content } }) {
 
       if (reel?.busy()) noPaint = false; // 🎞️ The reel draws every frame it moves.
 
+      // A cached painting can sit still for minutes. Keep the meter live
+      // without repainting the piece or counting that pause as a slow frame.
+      const chart = fpsHud.on && booted && !previewMode && !iconMode
+        ? layoutFrameMeter(performance.now(), noPaint) : null;
+
       // Attempt a paint.
       if (
         previewMode === false &&
@@ -15537,30 +15556,27 @@ async function makeFrame({ data: { type, content } }) {
         (noPaint === false || Scream.busy() || fairies.length > 0 || (system === "nopaint" && nopaintPerf)) &&
         booted
       ) {
-        let paintOut, chart;
-        fpsHud.bounds = null;
-        if (fpsHud.on) {
-          frameChart.sample(performance.now());
-          workTimeRoll();
-          const rows = [...fpsHudMeters(), ...(HEAT_MODE ? heatRows() : [])];
-          chart = frameChart.layout(rows, { screenW: screen.width, screenH: screen.height, top: 21 });
-          fpsHud.bounds = { x: chart.left, y: chart.top, w: chart.width, h: chart.height };
-        }
+        let paintOut;
         Scream.lift(screen); // 😱 The piece paints on its own pixels, not the takeover's.
 
         // 🧊 Record this frame's drawing in place of rasterizing it.
         recordedFrame = false;
         graph.record(null);
         painting.immediate = false;
-        if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE && !own.asked &&
+        const gpuPainting = system === "nopaint" ? $api.system.painting : null;
+        const gpuBrush = gpuPainting && $api.system.nopaint.buffer;
+        const fitsTexture = !gpuPainting || (gpuBrush && gpuPainting.width <= 4096 && gpuPainting.height <= 2048 &&
+          gpuBrush.width === gpuPainting.width && gpuBrush.height === gpuPainting.height);
+        if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && fitsTexture && !capturePainting && !HEAT_MODE && !own.asked &&
             !Scream.busy() && !reel?.busy() && !$commonApi.rec.recording && !$commonApi.rec.presenting) {
           paintRecorder ||= new PaintRecorder(graph.rasterizeDrawing);
-          paintRecorder.begin(screen.pixels, screen.width, screen.height);
+          paintRecorder.begin(screen.pixels, screen.width, screen.height, gpuPainting, gpuBrush);
           graph.record(paintRecorder);
           painting.paint(); // what was queued before this frame is drawn first, as it would have been
           painting.immediate = true;
           recordedFrame = true;
         }
+        capturePainting = false;
 
         // Restore kidlisp's accumulated pan state from previous frame
         $api.loadpan();
@@ -15572,7 +15588,7 @@ async function makeFrame({ data: { type, content } }) {
             // No Paint: baking
 
             if (
-              (brush || filter) &&
+              (brush || filter) && np.is("painting") &&
               $api.pen?.drawing /*&& currentHUDButton.down === false*/
             ) {
               const brushFilterApi = { ...$api };
@@ -15634,6 +15650,13 @@ async function makeFrame({ data: { type, content } }) {
 
           // 🎞️ While the mime reel moves or loads a card, it draws instead.
           const reelHolds = reel?.hold(paint !== defaults.paint, screen) === true;
+
+          if (fpsHud.on && (shouldPaint || reelHolds)) {
+            if (fpsHud.idle) frameChart.reset();
+            fpsHud.idle = false;
+            fpsHud.paintAt = now;
+            frameChart.sample(now);
+          }
 
           // Only call paint() if timing allows or no FPS limit is set
           if (shouldPaint && !reelHolds) {
@@ -15797,33 +15820,6 @@ async function makeFrame({ data: { type, content } }) {
         page($api.screen); // Make sure we're on the right bufer.
 
         layer(1000); // Always make sure this stuff draws on top.
-
-        if (chart) {
-          const fit = chart;
-          const { left, top } = fit;
-          // The glaze leaves this box out of its screen simulation.
-          const box = [left / screen.width, top / screen.height, fit.width / screen.width, fit.height / screen.height];
-          if (box.join() !== fpsHud.box) {
-            fpsHud.box = box.join();
-            send({ type: "fps:hud:box", content: box });
-          }
-          const drawChart = (paintInk, x0, y0) => {
-            const color = (value, alpha = 1) => paintInk(value >> 16, (value >> 8) & 255, value & 255, Math.round(alpha * 255));
-            frameChart.draw({
-              box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(x0 + x, y0 + y, w, h),
-              text: (value, x, y, c) => color(c).write(value, { x: x0 + x, y: y0 + y }, undefined, undefined, false, "MatrixChunky8"),
-            }, fit.rows, fit);
-          };
-          if (reel) {
-            // The meter belongs to the viewport. Keep its pixels out of card snapshots.
-            const now = performance.now();
-            if (now - fpsHud.reelPaintAt >= 100) {
-              const image = $api.painting(fit.width, fit.height, p => drawChart(p.ink, 0, 0));
-              reelMeter = { left, top, width: fit.width, height: fit.height, pixels: image.pixels };
-              fpsHud.reelPaintAt = now;
-            }
-          } else drawChart(ink, left, top);
-        }
 
         // const piece = $api.slug?.split("~")[0];
         // if (
@@ -16374,7 +16370,16 @@ async function makeFrame({ data: { type, content } }) {
             h:hudBlockHeight+4, bpm:merryLabelCache.bpm, lock:tour.lockState,
             lockWidth:tour.lockState ? measureLineWidth("  ", face) : 0};
         }
-        label = $api.painting(bufferW, bufferH, ($) => {
+        // A brush label often takes longer to rasterize than the stroke.
+        // Reuse only the resting label during a drag. Its position, hit
+        // area, scrub, QR and slide animation still update independently.
+        const cacheLabel = system === "nopaint" && $api.system.nopaint.is("painting") &&
+          !currentHUDQR && !currentHUDScrub && !currentHUDHovered && !currentHUDButton?.down &&
+          !tempoRegion && !showCustomSuperscript && !/rainbow|zebra|random|fade:/i.test(currentHUDTxt);
+        const labelKey = cacheLabel && [currentHUDTxt, currentHUDTextColor, currentHUDStatusColor,
+          selectedHudFont, bufferW, bufferH, currentHUDLeftPad].join("|");
+        const cachedLabel = labelKey && strokeLabelCache?.key === labelKey && strokeLabelCache.image.pixels.byteLength;
+        label = cachedLabel ? strokeLabelCache.image : $api.painting(bufferW, bufferH, ($) => {
           // Ensure label renders with clean pan state
           $.unpan();
           // Ensure label renders without any active mask from the piece
@@ -16593,6 +16598,8 @@ async function makeFrame({ data: { type, content } }) {
           }
         });
 
+        if (!cachedLabel) strokeLabelCache = cacheLabel ? { key: labelKey, image: label } : null;
+
         if (piece === "video") currentHUDOffset = { x: 0, y: 6 };
         if (!currentHUDOffset) currentHUDOffset = defaultHUDOffset;
 
@@ -16707,7 +16714,6 @@ async function makeFrame({ data: { type, content } }) {
 
       // Return frame data back to the main thread.
       let sendData = { width: screen.width, height: screen.height };
-      if (reelMeter) sendData.reelMeter = reelMeter;
       if (inputLatencySequence !== undefined) sendData.inputLatencySequence = inputLatencySequence;
       if (platform.Aesthetic && platform.MacOS) {
         sendData.windowColor = nativeWindowWipe && nativeWindowWipe.slug === $commonApi.slug
@@ -17270,12 +17276,27 @@ async function makeFrame({ data: { type, content } }) {
       painting.immediate = false;
       if (recordedFrame && !(painted === true && paintRecorder.ops > 0)) recordedFrame = false;
 
+      // Draw on a separate viewport layer after recording. This also works for
+      // direct GPU frames, which can skip the screen raster altogether.
+      if (chart) {
+        const { left, top, width, height, rows } = chart;
+        const image = $api.painting(width, height, ({ ink }) => {
+          const color = (value, alpha = 1) => ink(value >> 16, (value >> 8) & 255, value & 255, Math.round(alpha * 255));
+          frameChart.draw({
+            box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(x, y, w, h),
+            text: (value, x, y, c) => color(c).write(value, { x, y }, undefined, undefined, false, "MatrixChunky8"),
+          }, rows, chart);
+        });
+        sendData.reelMeter = { left, top, width, height, pixels: image.pixels };
+        fpsHud.meterAt = performance.now();
+      }
+
       if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE && recordedFrame) {
         // The corner label is one more image of the recorded frame.
         paintRecorder.mask(null);
-        paintRecorder.image(label,
+        paintRecorder.label(label,
           floor(currentHUDOffset.x + hudAnimationState.slideOffset.x - currentHUDLeftPad),
-          floor(currentHUDOffset.y + hudAnimationState.slideOffset.y + (currentHUDQR ? -4 : 0)), 1);
+          floor(currentHUDOffset.y + hudAnimationState.slideOffset.y + (currentHUDQR ? -4 : 0)));
       } else if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE) {
   const finalX = currentHUDOffset.x + hudAnimationState.slideOffset.x - currentHUDLeftPad;
         // Move label up by 4px when QR is present for tighter fit
@@ -18233,6 +18254,7 @@ async function makeFrame({ data: { type, content } }) {
       }
 
       const displayListOnly = recordedFrame || ($commonApi.gpuFrame.sent && $commonApi.gpuFrame.displayListOnly && !sendData.reelFrame);
+      if (paintRecorder?.painting && (recordedFrame || !painted)) sendData.paintingFrame = true;
       // 🌡️ Heat: send only what changed since the last frame sent.
       if (HEAT_MODE && painted === true && !displayListOnly && !dirtyBox && !sendData.reelFrame &&
           screen?.pixels && !screen.pixels.buffer?.detached) {
@@ -18343,7 +18365,9 @@ async function makeFrame({ data: { type, content } }) {
 
       if (sendData.pixels?.byteLength === 0) sendData.pixels = undefined;
 
-      let transferredObjects = [sendData.pixels];
+      // A GPU painting has no screen to transfer. WebKit rejects a transfer
+      // list containing null and the host would wait forever for this frame.
+      const transferredObjects = sendData.pixels ? [sendData.pixels] : [];
 
       if (sendData.label) {
         // 🛡️ Create a copy for transfer to avoid detaching the label buffer
@@ -18484,7 +18508,7 @@ async function makeFrame({ data: { type, content } }) {
             sound,
           },
         },
-        [transferPixels?.buffer],
+        transferPixels ? [transferPixels.buffer] : [],
       );
     }
 
@@ -18660,6 +18684,12 @@ async function handle(retryCount = 0) {
 
 // Tell the `bios` to pull a screenshot of the next frame.
 function downloadScreenshot() {
+  if (paintRecorder?.painting) {
+    // The host copies a clean CPU canvas before compositing the HUD. Supply
+    // a fresh raster for this capture instead of the last pre-GPU frame.
+    capturePainting = true;
+    $commonApi.needsPaint();
+  }
   send({
     type: "$creenshot",
     content: {

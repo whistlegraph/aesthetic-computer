@@ -15,6 +15,7 @@ import { connect } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
 import { generateUniqueCode } from "../../backend/generate-short-code.mjs";
 import { sealPaintingWip } from "../../backend/seal-painting-wip.mjs";
+import { changePaintingVisibility } from "../../backend/painting-visibility.mjs";
 import { createMediaRecord, deleteMediaRecord, MediaTypes } from "../../backend/media-atproto.mjs";
 import { S3Client, PutObjectAclCommand } from "@aws-sdk/client-s3";
 import { publishProfileEvent } from "../../backend/profile-stream.mjs";
@@ -59,6 +60,22 @@ export async function handler(event, context) {
       }
     } else {
       console.log(`🔓 No authorization header, treating as guest upload`);
+    }
+
+    if (event.httpMethod === "PUT" && body.action !== undefined) {
+      if (!user?.sub) return respond(401, { message: "Sign in to manage a painting." });
+      const database = await connect();
+      try {
+        const { status, ...result } = await changePaintingVisibility(
+          database.db.collection("paintings"), user, body,
+          rkey => deleteMediaRecord(database, MediaTypes.PAINTING, user.sub, rkey),
+        );
+        return respond(status, result);
+      } catch {
+        return respond(500, { message: "Could not update painting." });
+      } finally {
+        await database.disconnect();
+      }
     }
 
     const raxDemo = event.httpMethod === "POST" && body.ext === "zip" && body.metadata?.source === "rax-demo";

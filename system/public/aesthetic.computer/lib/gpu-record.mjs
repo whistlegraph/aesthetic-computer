@@ -15,6 +15,76 @@ import { GpuFrame, OP } from "./gpu-frame.mjs";
 
 const ATLAS_WIDTH = 2048, ATLAS_MAX_HEIGHT = 4096, MAX_IMAGE = 512, GAP = 1;
 
+// The painting and the in-progress brush share one texture, stacked vertically.
+// Both change in place. A WeakMap keyed on their arrays would show stale ink.
+// Only the tip changes on a drag. On lift we refresh the base and clear the
+// preview together so neither half can get a frame ahead of the other.
+class PaintingTexture {
+  constructor(base, brush) {
+    this.base = base;
+    this.brush = brush;
+    this.fresh = true;
+  }
+
+  take(allowPalette) {
+    const { base, brush } = this;
+    const { width, height } = base;
+    let region = brush.dirty;
+    brush.dirty = null;
+    // Index zero is transparent. When switching from ordinary RGBA, replace
+    // the entire brush layer once so transparent RGB can't become stamp IDs.
+    if (region || !allowPalette) {
+      const next = allowPalette && region?.indexed?.palette.length <= 524288 ? region.indexed : null;
+      if (next && next === this.indexed && next.dirty) region = next.dirty;
+      else if ((next || (!region && this.indexed)) && region !== "all") {
+        region = { x: 0, y: 0, width, height };
+      }
+      if (next) next.dirty = null;
+      this.indexed = next;
+    }
+    const ink = this.indexed ? new Uint8Array(this.indexed.ids.buffer) : brush.pixels;
+    if (this.fresh || region === "all") {
+      this.fresh = false;
+      const pixels = new Uint8Array(width * height * 8);
+      pixels.set(base.pixels);
+      pixels.set(ink, base.pixels.length);
+      return { width, height: height * 2, pixels };
+    }
+    if (!region || !region.width || !region.height) return null;
+    const { x, y, width: w, height: h, both } = region;
+    const stride = w * 4;
+    const preview = both ? stride * h : 0;
+    const pixels = new Uint8Array(preview + stride * h);
+    for (let row = 0; row < h; row++) {
+      const at = ((y + row) * width + x) * 4;
+      if (both) pixels.set(base.pixels.subarray(at, at + stride), row * stride);
+      pixels.set(ink.subarray(at, at + stride), preview + row * stride);
+    }
+    const patch = { x, y: both ? y : height + y, width: w, height: h };
+    if (both) patch.secondY = height + y;
+    return { width, height: height * 2, pixels, patch };
+  }
+}
+
+// The painting label occupies the top of the atlas. Store stamp colors
+// backwards from the last texel so both shaders can locate them by ID
+// without a new texture binding or changes to the label's coordinates.
+function withPalette(label, palette) {
+  const width = Math.max(256, label?.width || 0);
+  const rows = 2 ** Math.ceil(Math.log2(Math.ceil(palette.length / width)));
+  const height = (label?.height || 0) + rows;
+  const pixels = new Uint8Array(width * height * 4);
+  if (label) {
+    const stride = label.width * 4;
+    for (let y = 0; y < label.height; y++) {
+      pixels.set(label.pixels.subarray(y * stride, (y + 1) * stride), y * width * 4);
+    }
+  }
+  const dst = new Uint32Array(pixels.buffer);
+  for (let i = 0; i < palette.length; i++) dst[dst.length - 1 - i] = palette[i];
+  return { pixels, width, height };
+}
+
 // FNV-1a over the pixels, a word at a time where the array allows it.
 function contentHash(px) {
   let h = 0x811c9dc5;
@@ -46,7 +116,13 @@ export class Recorder {
     this.large = null; this.largeUsed = false; this.largeDirty = false; // the one image too big for the atlas
   }
 
-  begin(target, screenW = 0, screenH = 0) {
+  begin(target, screenW = 0, screenH = 0, base = null, brush = null) {
+    if (base && brush) {
+      if (this.painting?.base !== base || this.painting.brush !== brush) {
+        this.painting = new PaintingTexture(base, brush);
+        this.large = null;
+      }
+    } else this.painting = null;
     this.screenW = screenW; this.screenH = screenH;
     this.target = target; this.frame.reset(); this.clip = null; this.largeUsed = false; this.frameNo += 1;
     if (this.full) { // start the atlas over; what is still drawn comes back as it is used
@@ -143,12 +219,28 @@ export class Recorder {
     this.quad(x + cell.dx, y + cell.dy, cell.w, cell.h, cell.u, cell.v, cell.w, cell.h);
   }
 
+  // In a painting, both large layers are in BIG. If nothing else used the
+  // atlas, keep a single label texture. Animated ink must not allocate an
+  // atlas cell for every color the label passes through.
+  label(image, x, y) {
+    if (!this.painting || this.shelfX || this.shelfY) return this.image(image, x, y, 1);
+    const { width, height, pixels } = image;
+    const key = width + "x" + height + ":" + contentHash(pixels);
+    if (key !== this.labelKey || this.painting.indexed || this.painting.brush.dirty?.indexed) {
+      this.labelKey = key;
+      this.labelAtlas = { width, height, pixels: new Uint8Array(pixels) };
+    }
+    this.ink([255, 255, 255, 255]);
+    this.quad(x, y, width, height, 0, 0, width, height, false);
+  }
+
   // True when the paste was recorded; false sends it to the pixel buffer.
   image(from, x, y, scale) {
     const px = from?.pixels, fw = from?.width, fh = from?.height;
     if (!px || !(fw > 0) || !(fh > 0) || px.length !== fw * fh * 4) return false;
     const large = fw > MAX_IMAGE || fh > MAX_IMAGE;
-    if (large && this.largeUsed && this.large?.pixels !== px) return false;
+    const layer = this.painting && (from === this.painting.base || from === this.painting.brush);
+    if (large && !layer && (this.painting || (this.largeUsed && this.large?.pixels !== px))) return false;
     let w = fw, h = fh;
     if (typeof scale === "number") { if (!(scale > 0)) return false; w = Math.round(fw * scale); h = Math.round(fh * scale); }
     else if (scale && typeof scale === "object") {
@@ -159,6 +251,10 @@ export class Recorder {
     }
     if (!(w > 0) || !(h > 0)) return false;
     const f = this.frame; f.r = f.g = f.b = 255; f.a = 255;
+    if (layer) {
+      this.quad(x, y, w, h, 0, from === this.painting.brush ? fh : 0, fw, fh, true);
+      return true;
+    }
     if (large) {
       if (this.large?.pixels !== px) { this.large = { pixels: px, width: fw, height: fh }; this.largeDirty = true; }
       this.largeUsed = true;
@@ -233,9 +329,20 @@ export class Recorder {
 
   // The frame's commands, and the atlas when it changed since the last take.
   take() {
-    let atlas = null;
-    if (this.dirty) { this.dirty = false; atlas = { pixels: this.pixels.slice(), width: this.width, height: this.height }; }
-    let big = null;
+    let atlas = this.labelAtlas ?? null;
+    this.labelAtlas = null;
+    if (this.dirty) {
+      this.dirty = false;
+      this.labelKey = null;
+      atlas = { pixels: this.pixels.slice(), width: this.width, height: this.height };
+    }
+    let big = this.painting?.take(!this.shelfX && !this.shelfY && (atlas?.height ?? 0) <= 2048) ?? null;
+    if (big) big.painting = true;
+    const palette = this.painting?.indexed?.palette;
+    if (palette && (big || atlas)) {
+      atlas = withPalette(atlas, palette);
+      if (big) big.indexed = true;
+    }
     if (this.largeDirty && this.large) { this.largeDirty = false; big = { pixels: new Uint8Array(this.large.pixels), width: this.large.width, height: this.large.height }; }
     return { buffer: this.frame.take(), atlas, big };
   }

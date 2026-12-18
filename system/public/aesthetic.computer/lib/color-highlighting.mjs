@@ -210,7 +210,8 @@ function colorizeNumericChannels(rawTokens, parsedArray) {
   }
 
   const available = Math.min(rawTokens.length, parsedArray.length);
-  const channelCount = Math.min(3, available);
+  // Two values mean gray and opacity.
+  const channelCount = available === 2 ? 1 : Math.min(3, available);
   const segments = [];
   let brushColor = null;
   let alphaIncluded = false;
@@ -253,8 +254,6 @@ function colorizeNumericChannels(rawTokens, parsedArray) {
 
   if (channelValues.length === 3) {
     brushColor = `${channelValues[0]},${channelValues[1]},${channelValues[2]}`;
-  } else if (channelValues.length === 2) {
-    brushColor = `${channelValues[0]},${channelValues[1]},0`;
   }
 
   if (available > channelCount) {
@@ -302,7 +301,7 @@ function highlightColorTokens(colorParams, rawParams = []) {
     if (first) {
       pushSegment(colorizeColorName(first), { spaceBefore: false });
     }
-    if (typeof colorParams.alpha === "number" && remaining.length > 0) {
+    if (colorParams.alpha != null && remaining.length > 0) {
       pushSegment(formatAlphaToken(remaining.shift(), colorParams.alpha));
       alphaHandled = true;
     }

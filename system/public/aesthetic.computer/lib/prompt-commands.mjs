@@ -49,10 +49,17 @@ export const commandDescriptions = {
   // 🖼️ Painting Management  
   print: "Print your painting",
   mint: "Mint your painting as NFT",
-  painting: "Open painting viewer",
+  painting: "View a painting and replay its steps",
+  new: "Start a painting with new width height",
+  no: "Undo a painting edit",
+  yes: "Redo a painting edit",
+  "no!": "Reset the painting",
+  hide: "Unlist your painting with hide #code. The direct link still works",
+  unhide: "List your painting again with unhide #code",
+  nuke: "Unlist your painting and request removal of its AT Protocol record after confirmation",
   "painting:start": "Start a new painting",
   "painting:done": "Finish current painting",
-  done: "Finish current painting",
+  done: "Publish your painting and open its #code",
   "yes!": "Confirm and finish painting",
   download: "Download your painting",
   
@@ -74,7 +81,8 @@ export const commandDescriptions = {
   starfield: "Starfield visualization",
   
   // ✏️ Drawing Tools
-  line: "Draw lines",
+  line: "Freehand brush with width, color and opacity, e.g. line:5 hotpink 128",
+  box: "Drag to paint a rectangle",
   oval: "Draw ovals",
   rect: "Draw rectangles",
   plot: "Plot points",
@@ -105,8 +113,6 @@ export const commandDescriptions = {
   "scawy-snake": "Scary snake game",
   gargoyle: "Gargoyle piece",
   liar: "Liar game",
-  "no!": "No! reaction",
-  no: "No reaction",
   
   // 👨‍👩‍👧‍👦 Relationships (AI companions)
   girlfriend: "AI girlfriend chat",

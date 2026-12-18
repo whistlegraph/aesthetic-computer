@@ -1,115 +1,30 @@
 // Painting, 2023.8.17.18.58.39
-// View any aesthetic.computer painting.
+// View the finished PNG. Load the recording only on request.
+import { recordingFrames } from "../lib/painting-playback.mjs";
 
-/* #region 📚 README 
-#endregion */
+let finalPainting, interim, handle, imageCode, recordingCode, paintingCode, slug;
+let showMode, isNuked, zoomed, keyZoom, scrubbing, imageBox, barY, timeline;
+let frames, stepIndex, running, nextStepAt, loadingRecord, printing;
+let buttons, buttonPadding, ellipsisTicker;
+let codeAbortController, metadataAbortController, visit = 0;
+let lastBroadcastedCode, pendingBroadcast, broadcastFocusListenerAttached = false;
 
-/* #region 🏁 TODO 
-  - [] Add a `steal` button for taking the current frame and making it yours. 
-    - [] Steal should add a step to the current painting.
-  - [] Add a shortcut button for `Done` from the local painting page.
-  + Done
-  - [x] Add ability to `nuke` a painting via a tappable context menu that
-       only appears if the logged in user is the owner of the painting.
-#endregion */
-
-const { min } = Math;
-import * as sfx from "./common/sfx.mjs";
-
-const labelFadeSpeed = 100;
-const advanceSpeed = 100n;
-let advanceCount = 0n;
-let gestureIndex = 0;
-let brush;
-let brushPaints = [];
-
-let painting,
-  finalPainting,
-  step,
-  label,
-  labelFade = labelFadeSpeed,
-  stepIndex = -1,
-  interim = "No recording found",
-  // direction = 1,
-  paintingIndex = stepIndex,
-  pastRecord; // In case we load a record off the network.
-
-let printBtn, // Sticker button.
-  downloadBtn, // Download button.
-  slug; // A url to the loaded image for printing.
-let discussBtn;
-let menuBtn; // A context (...) button that appears for the owner.
-let nukeBtn; // A button inside of the context menu to hide / delete the media.
-let menuOpen = false;
-
-let noadvance = false;
-
-let btnBar = 32;
-const butBottom = 6;
-const butSide = 6;
-const menuButtonLeft = 6;
-const menuButtonTop = 24;
-const menuPanelGap = 4;
-
-let handle;
-let imageCode, recordingCode;
-
-// AbortControllers for cancelling fetch requests on leave
-let codeAbortController;
-let metadataAbortController;
-let paintingCode; // The short code (e.g., "k3d") for this painting
-let timeout;
-let running;
-let zoomed = false;
-let showMode = false;
-let isNuked = false; // Track nuked state
-let isNuking = false; // Track nuke operation in progress
-
-let prevBtn, nextBtn;
-let zoomLevel = 1;
-
-let ellipsisTicker;
-let lastBroadcastedCode;
-let pendingBroadcast;
-let broadcastFocusListenerAttached = false;
-
-//let mintBtn; // A button to mint.
-
-// 🥾 Boot
 function boot({
-  system,
-  params,
-  colon,
-  get,
-  net,
-  ui,
-  screen,
-  display,
-  hud,
-  gizmo,
-  query,
-  hash,
-  handle: getHandle,
-  dom: { html },
-  send,
-  store,
-  jump: apiJump,
+  system, params, colon, get, net, hud, gizmo, query, hash,
+  send, store, jump: apiJump, needsPaint, notice,
 }) {
-  showMode = colon[0] === "show"; // A special lightbox mode with no bottom bar.
-  menuBtn = null;
-  discussBtn = null;
-  paintingCode = undefined;
-  nukeBtn = null;
-  menuOpen = false;
-  isNuking = false;
-
-  lastBroadcastedCode = undefined;
+  const current = ++visit;
+  showMode = colon[0] === "show";
+  const snapshot = "icon" in query || "preview" in query;
+  finalPainting = handle = imageCode = recordingCode = paintingCode = slug = null;
+  isNuked = running = loadingRecord = printing = zoomed = keyZoom = scrubbing = false;
+  imageBox = buttons = timeline = null;
+  frames = [];
+  stepIndex = -1;
+  interim = "Fetching";
   ellipsisTicker = new gizmo.EllipsisTicker();
-
-  if (showMode) {
-    hud.labelBack();
-    btnBar = 0;
-  }
+  lastBroadcastedCode = pendingBroadcast = undefined;
+  if (showMode) hud.labelBack();
 
   const normalizeCode = (value) =>
     typeof value === "string" ? value.replace(/^#/, "").trim() : "";
@@ -126,7 +41,7 @@ function boot({
     const desc = `Painting #${normalizedCode}${
       hasHandle ? ` by ${displayHandle}` : ""
     } on Aesthetic Computer`;
-    
+
     // Use painting code for uniform URLs
     const image = `/api/pixel/2048:conform/${normalizedCode}.png`;
 
@@ -279,7 +194,7 @@ function boot({
 
     try {
       codeAbortController = new AbortController();
-      const response = await fetch(`/api/painting-code?code=${normalized}`, {
+      const response = await fetch(`/api/painting-code?code=${encodeURIComponent(normalized)}`, {
         signal: codeAbortController.signal
       });
       if (!response.ok) {
@@ -308,12 +223,13 @@ function boot({
   }
 
   async function loadPaintingFromMetadata(record, { aliasCodes = [] } = {}) {
+    if (current !== visit) return;
     if (record?.status === "wip") {
       apiJump(`wip~${record.code}`);
       return;
     }
     if (!record || !record.slug || !record.handle) {
-      console.error("❌ Invalid painting metadata", record);
+      interim = "Painting not found";
       return;
     }
 
@@ -321,7 +237,7 @@ function boot({
     if (canonicalCode) {
       paintingCode = canonicalCode;
       hud.label(`#${paintingCode}`);
-      label = `#${paintingCode}`;
+
       broadcastPaintingCode(`#${paintingCode}`);
     }
 
@@ -333,7 +249,7 @@ function boot({
     });
 
     handle = record.handle || "anon";
-    
+
     // A short code is the stable resolver route. A user painting's stored slug
     // is already fully qualified (auth0|…/painting/…), and passing it through
     // get.painting() produces an invalid /media/paintings/<full-slug> URL.
@@ -343,125 +259,41 @@ function boot({
     // share the PNG's timestamp under /@handle/painting/<timestamp>.zip.
     if (record.slug && record.slug.includes(':')) {
       const [, combinedRecordingCode] = record.slug.split(':');
-      recordingCode = combinedRecordingCode || null;
-      console.log(`🎨 Resolved combined painting: imageCode=${imageCode}, recordingCode=${recordingCode}`);
+      // An anonymous recording has a separate object name. The #code
+      // resolves both objects, including on hosts without a slug fallback.
+      recordingCode = combinedRecordingCode ? canonicalCode || combinedRecordingCode : null;
+
     } else {
       const timestamp = record.slug?.split("/").at(-1);
       recordingCode = handle !== "anon" && /^\d{4}(?:\.\d{1,3}){6}$/.test(timestamp || "")
         ? timestamp : null;
     }
-    
-    isNuked = record.nuked || false; // Capture nuked state from metadata
-    
 
+    isNuked = record.nuked || false; // Capture nuked state from metadata
 
     startLoadingPainting();
   }
 
   function startLoadingPainting() {
     if (!imageCode) {
-      console.warn("⚠️ No imageCode available to load painting.");
+      interim = "No painting found";
       return;
     }
-
-    interim = "Fetching";
+    // print() accepts an existing pixel path. Never upload an undefined
+    // buffer or treat a short code as the artist's timestamp.
+    slug = paintingCode ? paintingCode + ".png" : slug;
     net.waitForPreload();
-
-    get
-      .painting(imageCode)
-      .by(handle)
-      .then((out) => {
-        finalPainting = out.img;
-        net.preloaded();
-        let slugPath = imageCode + ".png";
-        if (handle && handle !== "anon") {
-          slugPath = "@" + handle + "/painting/" + imageCode + ".png";
-        }
-
-        const currentHandle = getHandle();
-        const normalizedCurrentHandle = currentHandle?.startsWith("@") ? currentHandle.slice(1) : currentHandle;
-        
-        if (handle === normalizedCurrentHandle && !showMode) {
-          menuBtn = new ui.TextButtonSmall("Menu", {
-            left: menuButtonLeft,
-            top: menuButtonTop,
-            screen,
-          });
-        }
-
-        if (showMode || "icon" in query || "preview" in query) return;
-
-        const cssWidth = out.img.width * display.subdivisions;
-        const cssHeight = out.img.width * display.subdivisions;
-        
-        // Use painting code instead of slug for uniform URLs
-        const downloadURL = paintingCode 
-          ? `/api/pixel/2048:conform/${paintingCode}.png`
-          : `/api/pixel/2048:conform/${encodeURI(slugPath)}`;
-
-        html`
-          <img
-            width="${out.img.width}"
-            height="${out.img.height}"
-            id="hidden-painting"
-            crossorigin
-            src=${downloadURL}
-          />
-          <style>
-            #content {
-              z-index: 0 !important;
-            }
-            #hidden-painting {
-              position: absolute;
-              top: calc(calc(50% - calc(${cssHeight}px / 2)) - 32px);
-              left: calc(50% - calc(${cssWidth}px / 2));
-              width: ${cssWidth}px;
-              height: ${cssHeight}px;
-              opacity: 0;
-              pointer-events: auto;
-              object-fit: contain;
-              image-rendering: pixelated;
-              -webkit-user-select: all;
-              user-select: all;
-            }
-          </style>
-          <script>
-            const hp = document.querySelector("#hidden-painting");
-            hp.onmousedown = (e) => {};
-          </script>
-        `;
-      })
-      .catch((err) => {
-        interim = `Could not load ${paintingCode ? "#" + paintingCode : "painting"}.`;
-        net.preloaded(); // Release the loading gate so a failed image cannot hang the piece.
-        console.error("⚠️ Could not load painting.", err);
-      });
-
-    if (recordingCode) {
-      get
-        .painting(recordingCode, { record: true })
-        .by(handle)
-        .then((out) => {
-          timeout = setTimeout(() => {
-            pastRecord = system.nopaint.record;
-            system.nopaint.record = out;
-            advance(system);
-            running = true;
-          }, 750);
-        })
-        .catch((err) => {
-          console.warn("⚠️ Could not load recording.", err);
-          recordingCode = null;
-        });
-    }
-
-    if (!showMode) {
-      printBtn = new ui.TextButton(`Print`, {
-        bottom: butBottom,
-        right: butSide,
-        screen,
-      });
-    }
+    get.painting(imageCode).by(handle).then(({ img }) => {
+      if (current !== visit) return;
+      if (!img) throw new Error("Missing image");
+      finalPainting = img;
+      if (showMode && recordingCode && !snapshot) startPlayback({ get, needsPaint, notice }, "toggle");
+    }).catch(() => {
+      if (current === visit) interim = "Could not load " + (paintingCode ? "#" + paintingCode : "painting");
+    }).finally(() => {
+      net.preloaded();
+      if (current === visit) needsPaint();
+    });
   }
 
   function bootstrapFromCode(rawCode) {
@@ -470,12 +302,13 @@ function boot({
 
     paintingCode = normalized;
     hud.label(`#${normalized}`);
-    label = `#${normalized}`;
+
     interim = "Fetching";
     broadcastPaintingCode(`#${normalized}`);
 
     resolvePaintingMetadataByCode(normalized)
       .then((metadata) => {
+        if (current !== visit) return;
         if (!metadata) {
           console.error(`❌ Painting not found for code: #${normalized}`);
           interim = `Painting #${normalized} not found`;
@@ -484,6 +317,7 @@ function boot({
         return loadPaintingFromMetadata(metadata, { aliasCodes: [normalized] });
       })
       .catch((err) => {
+        if (current !== visit) return;
         console.error(`❌ Error loading painting for code: #${normalized}`, err);
         interim = `Error loading #${normalized}`;
       });
@@ -491,7 +325,7 @@ function boot({
 
   // Try to get hash code from either hash param or params[0] if it's a short code
   let initialHashCode = normalizeCode(hash);
-  
+
   // If no hash but params[0] exists and looks like a short code (not a timestamp or @handle)
   if (!initialHashCode && params[0]?.length > 0) {
     const param = params[0];
@@ -504,7 +338,7 @@ function boot({
   if (initialHashCode) {
     bootstrapFromCode(initialHashCode);
   } else if (params[0]?.length > 0) {
-    genSlug({ params });
+    ({ slug, handle, imageCode, recordingCode } = paintingSource(params[0]));
 
     startLoadingPainting();
 
@@ -515,24 +349,26 @@ function boot({
         return res.ok ? res.json() : null;
       })
       .then((data) => {
+        if (current !== visit) return;
         if (data?.code) {
+          isNuked = !!data.nuked;
+          needsPaint();
           paintingCode = data.code;
           // Check if we loaded via timestamp route (e.g., @handle/2025.07.28...)
           const loadedViaTimestamp = imageCode && imageCode.match(/^\d{4}\.\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,2}/);
           if (loadedViaTimestamp) {
             // Keep the @handle/timestamp format in the label
             const displayHandle = handle && handle !== "anon" ? `@${handle}` : "";
-            label = displayHandle ? `${displayHandle}/${imageCode}` : imageCode;
+            const label = displayHandle ? `${displayHandle}/${imageCode}` : imageCode;
             hud.label(label);
           } else {
             // Show the short code for non-timestamp routes
-            label = `#${paintingCode}`;
-            console.log(`✅ Using short code format, label="${label}"`);
+
             hud.label(`#${paintingCode}`);
             broadcastPaintingCode(`#${paintingCode}`);
           }
           cachePaintingMetadata(
-            { slug: imageCode, handle: handle || "anon", code: paintingCode },
+            { slug: imageCode, handle: handle || "anon", code: paintingCode, nuked: isNuked },
             [paintingCode],
           );
           updatePaintingMeta({
@@ -550,494 +386,272 @@ function boot({
         }
       });
   } else {
-    finalPainting = system.painting;
-    timeout = setTimeout(() => {
-      pastRecord = system.nopaint.record;
-      console.log("Record", system.nopaint.record);
-      advance(system);
-      running = true;
-    }, 1500);
-  }
-
-  if (!showMode) {
-    downloadBtn = new ui.TextButton(`Download`, {
-      bottom: butBottom,
-      left: butSide,
-      screen,
-    });
-    // mintBtn = new ui.TextButton(`Mint`, {
-    //   bottom: butBottom,
-    //   left: butSide,
-    //   screen,
-    // });
-    // mintBtn.disabled = true;
-  }
-  // if (query.notice === "success") printBtn = null; // Kill button after order.
-}
-
-// 🎨 Paint
-function paint({
-  help,
-  api,
-  wipe,
-  ink,
-  system,
-  screen,
-  num,
-  paste,
-  pen,
-  ui,
-  geo,
-}) {
-  wipe(0);
-  ink(0, 127).box(0, 0, screen.width, screen.height);
-
-  function paintUi() {
-    ink(32, 127).box(
-      0,
-      screen.height - btnBar,
-      screen.width,
-      screen.height - btnBar,
-    );
-    printBtn?.paint({ ink });
-    downloadBtn?.paint({ ink });
-    if (paintingCode && !isNuked && !showMode) {
-      if (!discussBtn) discussBtn = new ui.TextButton("Comment", { center: "x", bottom: 6, screen });
-      discussBtn.reposition({ center: "x", bottom: 6, screen });
-      discussBtn.paint({ ink });
+    const dropped = system.nopaint.droppedRecord;
+    if (dropped) {
+      delete system.nopaint.droppedRecord;
+      frames = recordingFrames(dropped);
+      finalPainting = frames.at(-1)?.painting;
     } else {
-      discussBtn = null;
+      finalPainting = system.painting;
+      frames = recordingFrames(system.nopaint.record || [], finalPainting);
     }
-    //mintBtn?.paint({ ink });
-    printBtn?.reposition({ right: 6, bottom: 6, screen });
-    downloadBtn?.reposition({ left: 6, bottom: 6, screen });
-
-    if (menuBtn) {
-      const menuLabel = menuOpen ? "Close" : "Menu";
-      const menuScheme = menuOpen
-        ? [[40, 32, 0, 224], [255, 255, 0], [255, 255, 0]]
-        : [[0, 0, 0, 192], [255, 255, 255, 96], 255];
-      const menuRolloverScheme = [[16, 16, 16, 224], [255, 255, 255], 255];
-
-      menuBtn.reposition(
-        { left: menuButtonLeft, top: menuButtonTop, screen },
-        menuLabel,
-      );
-      menuBtn.paint(
-        { ink },
-        menuScheme,
-        [[80, 60, 0, 224], [255, 255, 0], [255, 255, 0]],
-        [[32, 32, 32, 160], [96, 96, 96], 96],
-        menuRolloverScheme,
-      );
-    }
-
-    if (menuOpen) {
-      const menuPanelTop = Math.round(
-        menuBtn ? menuBtn.btn.box.y + menuBtn.height + menuPanelGap : 32,
-      );
-
-      ink(0, 200).box(0, menuPanelTop, screen.width, screen.height);
-      ink(255, 64).line(0, menuPanelTop, screen.width, menuPanelTop);
-      if (!nukeBtn) nukeBtn = new ui.TextButton();
-      nukeBtn.box = new geo.Box(4);
-      
-      // Button label based on state
-      const buttonLabel = isNuking
-        ? isNuked
-          ? "Restoring"
-          : "Nuking"
-        : isNuked
-          ? "Denuke"
-          : "Nuke";
-      const buttonColors = isNuked 
-        ? ["darkgreen", "green", "green", "darkgreen"]
-        : ["maroon", "red", "red", "maroon"];
-      
-      nukeBtn.reposition(
-        { left: menuButtonLeft, y: menuPanelTop + 8, screen },
-        buttonLabel,
-      );
-      nukeBtn.paint({ ink }, buttonColors);
-    }
-  }
-
-  function paintPainting(p) {
-    const margin = 34;
-    const wScale = (screen.width - margin * 2) / p.width;
-    const hScale = (screen.height - margin * 2) / p.height;
-    let scale = min(wScale, hScale, 1);
-    if (wScale >= 2 && hScale >= 2) scale = 2;
-    let w = p.width * scale;
-    let h = p.height * scale;
-    let x = screen.width / 2 - w / 2;
-    let y = screen.height / 2 - h / 2;
-
-    if (pen && zoomed) {
-      const imgX = (pen.x - x) / scale;
-      const imgY = (pen.y - y) / scale;
-
-      // Adjust scale and position for zoom anchored at pen position
-      scale = scale >= 1 ? 1 + zoomLevel : zoomLevel;
-
-      x = pen.x - imgX * scale;
-      y = pen.y - imgY * scale;
-      w = p.width * scale;
-      h = p.height * scale;
-    }
-
-    ink(64).box(x, y - btnBar / 2, w, h);
-    paste(p, x, y - btnBar / 2, { scale });
-    ink(running ? undefined : "white").box(x, y - btnBar / 2, w, h, "outline");
-  }
-
-  ink(96).box(0, screen.height - 1 - btnBar, screen.width, 1);
-
-  function paintStatus(text, background) {
-    const dots = text === "Fetching" ? ellipsisTicker.text(help.repeat) : "";
-    ink().write(`${text}${dots}`, { center: "xy" }, background);
-  }
-
-  // Executes every display frame.
-  if (
-    (pastRecord && system.nopaint.record?.length > 0) ||
-    (system.nopaint.record?.length > 1 && running)
-  ) {
-    if (!showMode) {
-      // console.log(`🎨 Rendering label in HUD: "${label}"`);
-      ink().write(label, { size: 2 });
-    }
-
-    if (painting) {
-      brushPaints.forEach((brushPaint) => {
-        brushPaint(api);
-      });
-
-      brushPaints.length = 0;
-      paintPainting(painting);
-    }
-
-    if (showMode) {
-      ink(num.map(labelFade, 0, labelFadeSpeed, 0, 255)).write(
-        label,
-        { x: 6, y: 18 },
-        "black",
-      );
-    } else {
-      ink(num.map(labelFade, 0, labelFadeSpeed, 0, 255)).write(
-        label,
-        { y: 32, center: "x" },
-        "black",
-      );
-    }
-
-    if (system.nopaint.record[stepIndex - 1]?.timestamp) {
-      ink(200).write(
-        system.nopaint.record[stepIndex - 1]?.timestamp,
-        { x: 3, y: screen.height - 13 - btnBar },
-        "black",
-      );
-    }
-
-    // Progress bar.
-    ink(running ? undefined : "white").box(
-      0,
-      screen.height - 1 - btnBar,
-      screen.width * ((stepIndex + 1) / system.nopaint.record.length),
-      1,
-    );
-
-    // Prev & Next Buttons
-    const prevNextMarg = menuBtn ? 40 : 32;
-    const prevNextWidth = 32;
-
-    if (!prevBtn) {
-      prevBtn = new ui.Button();
-      if (stepIndex <= 0) prevBtn.disabled = true;
-    }
-
-    prevBtn.box = new geo.Box(
-      0,
-      prevNextMarg,
-      prevNextWidth,
-      screen.height - prevNextMarg * 2,
-    );
-
-    if (!prevBtn.disabled) {
-      prevBtn.paint((btn) => {
-        ink(btn.down ? "orange" : btn.over ? "yellow" : 255).write("<", {
-          x: 6,
-          y: screen.height / 2 - 4,
-        });
-      });
-      ink(255, 255, 0, prevBtn.over ? 28 : 8).box(prevBtn.box);
-    }
-
-    if (!nextBtn) {
-      nextBtn = new ui.Button();
-    }
-
-    nextBtn.box = new geo.Box(
-      screen.width - prevNextWidth,
-      prevNextMarg,
-      screen.width,
-      screen.height - prevNextMarg * 2,
-    );
-
-    if (!nextBtn.disabled) {
-      nextBtn.paint((btn) => {
-        ink(btn.down ? "orange" : btn.over ? "yellow" : 255).write(">", {
-          x: screen.width - 10,
-          y: screen.height / 2 - 4,
-        });
-      });
-      ink(255, 255, 0, nextBtn.over ? 28 : 8).box(nextBtn.box);
-    }
-
-    paintUi();
-  } else if (finalPainting) {
-    paintPainting(finalPainting);
-    paintUi();
-  } else {
-    paintStatus(interim);
-  }
-
-  if (recordingCode && !pastRecord && finalPainting) {
-    paintStatus("Fetching", [0, 127]);
+    if (finalPainting) {
+      stepIndex = frames.length - 1;
+      if (showMode && !snapshot) control("toggle");
+    } else interim = "No painting yet";
   }
 }
 
-// 🎪 Act
-function act({
-  event: e,
-  screen,
-  print,
-  mint,
-  delay,
-  system,
-  sound,
-  net,
-  notice,
-  user,
-  canShare,
-  download,
-}) {
-  menuBtn?.act(e, () => (menuOpen = !menuOpen));
+const stepMs = 160;
 
-  if (!menuOpen) {
-    let discussing = false;
-    discussBtn?.act(e, () => {
-      discussing = true;
-      net.web(`https://aesthetic.computer/mime/#/media/painting/${encodeURIComponent(paintingCode)}?comment=1`);
-    });
-    if (discussing || discussBtn?.down) return;
-    function next() {
-      sfx.push(sound);
-      running = false;
-      advance(system, 1, "manual");
-    }
-
-    function prev() {
-      sfx.push(sound);
-      running = false;
-      advance(system, -1, "manual");
-    }
-
-    nextBtn?.act(e, next);
-    prevBtn?.act(e, prev);
-    if (e.is("keyboard:down:arrowright")) next();
-    if (e.is("keyboard:down:arrowleft")) prev();
-
-    printBtn?.act(e, {
-      push: async () => {
-        printBtn.disabled = true;
-        printBtn.reposition(
-          { right: butSide, bottom: butBottom, screen },
-          "Printing...",
-        );
-        await print(slug);
-        delay(() => {
-          printBtn.disabled = false;
-        }, 0.1);
-        printBtn.reposition(
-          { right: butSide, bottom: butBottom, screen },
-          "Print",
-        );
-      },
-    });
-
-    downloadBtn?.act(e, {
-      push: async () => {
-        let code = system.nopaint.record[stepIndex - 1]?.timestamp || imageCode;
-        let slug = `painting-${handle}-${code}.png`;
-        if (!handle) {
-          slug = `painting-${handle}-${code}.png`;
-        } else if (!code) {
-          slug = `painting.png`;
-        }
-        download(slug, painting, { scale: 6, sharing: canShare });
-      },
-    });
-
-    if (e.is("keyboard:down:space")) {
-      zoomLevel += 1;
-      if (zoomLevel > 3) zoomLevel = 1;
-    }
-
-    // mintBtn?.act(e, {
-    //   push: async () => {
-    //     mintBtn.disabled = true;
-    //     mintBtn.reposition(
-    //       { right: butSide, bottom: butBottom, screen },
-    //       "Minting...",
-    //     );
-    //     await mint(slug);
-    //     mintBtn.disabled = false;
-    //     mintBtn.reposition({ right: butSide, bottom: butBottom, screen }, "Mint");
-    //   },
-    // });
+function control(action) {
+  const last = frames.length - 1;
+  if (last < 1) return;
+  if (action === "toggle") {
+    running = !running;
+    if (running && stepIndex === last) stepIndex = 0;
+    nextStepAt = Date.now() + stepMs;
   } else {
-    nukeBtn?.act(e, () => {
-      if (isNuking) return; // Prevent double-clicks
-      
-      const newNukeState = !isNuked; // Toggle
-      console.log(`💣 ${newNukeState ? 'Nuking' : 'Denuking'} painting:`, imageCode, user);
-      
-      isNuking = true; // Start loading state
-      
-      net
-        .userRequest("PUT", "/api/track-media", {
-          slug: imageCode,
-          nuke: newNukeState,
-          ext: "png",
-        })
-        .then((res) => {
-          console.log(res);
-          if (res.status === 200) {
-            console.log("🖌️ Painting record updated:", res);
-            isNuked = newNukeState; // Update local state
-            const message = newNukeState ? "NUKED :>" : "RESTORED :>";
-            const colors = newNukeState ? ["yellow", "red"] : ["yellow", "green"];
-            notice(message, colors);
-          } else {
-            throw new Error(res.status);
-          }
-        })
-        .catch((err) => {
-          console.warn("🖌️ Painting record update failure:", err);
-          notice(`${err.message} ERROR :(`, ["white", "red"]);
-        })
-        .finally(() => {
-          isNuking = false; // End loading state
-        });
-    });
+    running = false;
+    const target = action === "prev" ? stepIndex - 1 : action === "next" ? stepIndex + 1 : action;
+    stepIndex = Math.min(last, Math.max(0, target));
   }
+}
 
+async function startPlayback({ get, needsPaint, notice }, action) {
+  if (loadingRecord) return;
+  if (frames.length < 2 && recordingCode) {
+    const current = visit;
+    loadingRecord = true;
+    needsPaint();
+    try {
+      const record = await get.painting(recordingCode, { record: true }).by(handle);
+      if (current !== visit) return;
+      frames = recordingFrames(record, finalPainting);
+      stepIndex = frames.length - 1;
+      if (stepIndex < 1) {
+        recordingCode = null;
+        if (!showMode) notice("No recording");
+      }
+    } catch {
+      if (current !== visit) return;
+      if (!showMode) notice("Could not load recording", ["yellow", "maroon"]);
+    } finally {
+      if (current === visit) loadingRecord = false;
+    }
+  }
+  control(action);
+  needsPaint();
+}
+
+// Group playback on the left and actions on the right. The timeline and the
+// step label belong to the controls, outside the image and its zoom target.
+function layoutControls($) {
+  const { ink, screen, ui } = $;
   if (showMode) {
-    if (e.is("touch:1") && !prevBtn?.down && !nextBtn?.down) zoomed = true;
-    if (e.is("lift:1")) zoomed = false;
+    barY = screen.height;
+    return;
   }
-
-  if (e.is("reframed")) {
-    printBtn?.reposition({ right: butSide, bottom: butBottom, screen });
-    // mintBtn?.reposition({ left: butSide, bottom: butBottom, screen });
+  // On a phone use the available height for two rows and larger hit areas.
+  // Keep a single compact row on short windows where it buys image space.
+  const portrait = screen.width >= 160 && screen.width < 340 &&
+    screen.height >= 240 && screen.height > screen.width;
+  const small = !portrait && (screen.width < 340 || screen.height < 130);
+  const gap = small ? 2 : portrait ? 3 : 5;
+  const inset = 18; // Leave the host pause control clear.
+  const padding = small ? 0 : portrait ? (screen.width < 180 ? 2 : 5) : 4;
+  const make = (text, playback = false) => small ? new ui.TextButtonSmall(text)
+    : new ui.TextButton(text, undefined, undefined, portrait && playback ? 6 : padding);
+  if (!buttons || buttonPadding !== padding) {
+    buttonPadding = padding;
+    buttons = { playWidth: make("Pause", true).width, printWidth: make("Print").width };
   }
+  const ready = frames.length > 1;
+  const playable = ready || !!recordingCode;
+  const button = (key, text, available, disabled = false) => {
+    if (!available) {
+      buttons[key] = null;
+      return;
+    }
+    const b = buttons[key] ||= make(text, key === "prev" || key === "play" || key === "next");
+    b.disabled = disabled;
+    if (b.txt !== text) b.reposition({}, text);
+    return b;
+  };
+  const left = [
+    button("prev", "<", playable, loadingRecord || (ready && stepIndex === 0)),
+    button("play", loadingRecord ? "..." : running ? "Pause" : "Play", playable, loadingRecord),
+    button("next", ">", playable, !ready || stepIndex === frames.length - 1),
+  ].filter(Boolean);
+  const right = [
+    button("download", "Download", true),
+    button("comment", "Comment", paintingCode && !isNuked),
+    button("print", printing ? "..." : "Print", slug, printing),
+  ].filter(Boolean);
+  // Keep all hit targets still as Play changes to Pause and the step number grows.
+  const slot = b => b === buttons.play ? buttons.playWidth : b === buttons.print ? buttons.printWidth : b.width;
+  const span = list => list.reduce((x, b) => x + slot(b) + gap, 0);
+  const count = ready ? `${stepIndex + 1}/${frames.length}` : "";
+  const separate = playable && (portrait || span(left) + span(right) + inset + gap + 7 * 4 > screen.width);
+  const row = Math.max(right[0].height, left[0]?.height || 0) + gap;
+  const bottom = screen.height - row;
+  const top = bottom - (separate ? row : 0);
+  barY = top - (playable ? 9 : gap);
+  timeline = ready ? { x: gap, y: barY, w: screen.width - 2 * gap } : null;
+  return () => {
+    ink(15).box(0, barY, screen.width, screen.height - barY);
+    if (ready) {
+      const width = timeline.w;
+      const x = gap + Math.round((width - 1) * stepIndex / (frames.length - 1));
+      ink(72).box(gap, barY + 3, width, 2);
+      ink(245, 170, 255).box(gap, barY + 3, x - gap, 2).box(x - 1, barY + 1, 3, 6);
+    }
+    const scheme = [20, 140, 255];
+    const active = [[57, 30, 65], [222, 146, 255], [255, 224, 255]];
+    function draw(list, x, y) {
+      for (const b of list) {
+        b.reposition({ x, y: y + Math.floor((row - gap - b.height) / 2) });
+        b.paint($, b === buttons.play ? active : scheme);
+        x += slot(b) + gap;
+      }
+      return x;
+    }
+    const x = draw(left, inset, top);
+    const rightEdge = screen.width - span(right);
+    draw(right, rightEdge, bottom);
+    const room = (separate ? screen.width : rightEdge) - x - gap;
+    const label = frames[stepIndex]?.label;
+    const artist = handle && handle !== "anon" ? "@" + handle : "";
+    const detail = count && label ? count + "  " + label : artist;
+    const caption = detail.length * 4 <= room ? detail : count;
+    if (caption && caption.length * 4 <= room) {
+      ink(211).write(caption, { x, y: top + Math.floor((row - gap - 7) / 2) }, undefined, undefined, false, "MatrixChunky8");
+    }
+  };
 }
 
-// 🧮 Sim
-async function sim({ simCount, system, net, api, clock }) {
-  //if (running && !step.gesture) {
-  if (running) {
-    advanceCount += 1n;
-    if (advanceCount % advanceSpeed === 0n) advance(system);
+function paint($) {
+  const { screen, wipe, ink, paste, pen } = $;
+  wipe(0);
+  if (!finalPainting) {
+    const dots = interim === "Fetching" ? ellipsisTicker.text($.help.repeat) : "";
+    ink(255).write(interim + dots, { center: "xy" });
+    return interim === "Fetching";
+  }
+  const p = frames[stepIndex]?.painting || finalPainting;
+  // Measure the controls before fitting the image. Draw them last when
+  // magnifying so a drag over the footer cannot cover the controls.
+  const drawControls = layoutControls($);
+  // A centered painting can use the full height between the two corner
+  // controls. This preserves 1:1 pixels even in a short desktop window.
+  const side = (screen.width - p.width * barY / p.height) / 2;
+  const top = showMode || side >= 96 ? 0 : 20;
+  const space = Math.max(1, barY - top - (top ? 4 : 0));
+  const fit = Math.min(Math.max(1, screen.width - 8) / p.width, space / p.height);
+  const scale = fit < 1 ? fit : Math.floor(fit);
+  const w = Math.round(p.width * scale), h = Math.round(p.height * scale);
+  const x = Math.floor((screen.width - w) / 2), y = top + Math.floor((space - h) / 2);
+  imageBox = { x, y, w, h };
+  if (keyZoom || (pen && zoomed)) {
+    const z = Math.max(1, 2 * scale);
+    const focus = pen && (zoomed || onImage(pen)) ? pen : { x: x + w / 2, y: y + h / 2 };
+    paste(p, Math.round(focus.x - (focus.x - x) * z / scale),
+      Math.round(focus.y - (focus.y - y) * z / scale), z);
+  } else paste(p, x, y, scale);
+  drawControls?.();
+  return false;
+}
+
+function onImage({ x, y }) {
+  return imageBox && x >= imageBox.x && x < imageBox.x + imageBox.w &&
+    y >= imageBox.y && y < imageBox.y + imageBox.h;
+}
+
+function act($) {
+  const { event: e, needsPaint, net, print, download, canShare } = $;
+  if (!finalPainting) return;
+  if (e.is("reframed")) {
+    scrubbing = zoomed = keyZoom = false;
+    needsPaint();
+    return;
   }
 
-  ellipsisTicker?.update(clock?.time());
+  if (e.is("keyboard:up:z") || (e.is("keyboard:down:z") && !e.meta && !e.ctrl && !e.alt)) {
+    keyZoom = e.is("keyboard:down:z");
+    needsPaint();
+    return;
+  }
+  if (e.is("lift:1")) {
+    scrubbing = zoomed = false;
+    needsPaint();
+  }
+  if (e.is("touch:1") && timeline && e.y >= timeline.y && e.y < timeline.y + 9) scrubbing = true;
+  if (scrubbing && (e.is("touch:1") || e.is("draw:1"))) {
+    control(Math.round((e.x - timeline.x) * (frames.length - 1) / Math.max(1, timeline.w - 1)));
+    needsPaint();
+    return;
+  }
+  if (e.is("touch:1") && onImage(e)) zoomed = true;
+  if (zoomed) {
+    needsPaint();
+    return;
+  }
 
-  /*
-  if (running && step.gesture) {
-    if (gestureIndex === step.gesture.length) {
-      console.log("DONE simulating gesture... ready for next step?");
-      advance(system);
-    } else {
-      if (gestureIndex === 0 && !brush) {
-        console.log(step.label);
+  const play = action => startPlayback($, action);
+  if (e.is("keyboard:down:space") && !e.repeat) play("toggle");
+  if (e.is("keyboard:down:arrowleft")) play(e.shift ? 0 : "prev");
+  if (e.is("keyboard:down:arrowright")) play(e.shift ? Infinity : "next");
+  if (e.is("keyboard:down:end") && frames.length) play(Infinity);
+  if (showMode || !buttons) return;
 
-        const name = step.label.split(" ")[0].split(":")[0];
-        // Load the brush name after stripping.
-        import(`${net.pieces}/${name}.mjs`)
-          .then((module) => {
-            console.log("Brush loaded:", brush);
-            brush = module;
-            // TODO: Add params here...
-            const colon = step.label.split(" ")[0].split(":").slice(1);
-            const params = step.label.split(" ").slice(1);
-            console.log("Params:", params, "Colon:", colon);
-            brush.boot({ ...api, colon, params });
-          })
-          .catch((err) => {
-            console.log("Failed to load brush code:", err);
-          });
-
-        // // Set the params for the brush.
-        // const bootApi = { ...api };
-        // bootApi.params = [];
-        // brush?.boot?.(bootApi); // Initialize the brush.
-      }
-
-      if (brush) {
-        const frame = step.gesture[gestureIndex];
-        brushPaints.push((api) => {
-          // Paint here...
-          const bapi = { ...api };
-
-          // Translate the pen to the current painting position.
-          bapi.system = {
-            nopaint: {
-              is: (state) => state === "painting",
-              translation: { ...api.system.nopaint.translation },
-            },
-          };
-          // TODO: Add the `mode` in here
-          //       for the gesture.
-          // api.system.nopaint.updateBrush(api); // Set the current transform of brush.
-
-          bapi.pen = { x: frame[2], y: frame[3] };
-          bapi.page(painting);
-          // bapi.ink("red").line();
-          brush.paint(bapi);
-          bapi.page(bapi.screen);
-        });
-
-        gestureIndex += 1;
+  const save = () => {
+    const id = paintingCode || imageCode;
+    download(id ? `painting-${id}.png` : "painting.png", finalPainting, { scale: 1, sharing: canShare });
+  };
+  if (e.is("keyboard:down:d") && !e.repeat && !e.meta && !e.ctrl && !e.alt) save();
+  if (e.is("touch") || e.is("move") || e.is("lift") || e.is("draw")) needsPaint();
+  buttons.play?.act(e, () => play("toggle"));
+  buttons.prev?.act(e, () => play("prev"));
+  buttons.next?.act(e, () => play("next"));
+  buttons.download?.act(e, save);
+  buttons.comment?.act(e, () => {
+    net.web(`https://aesthetic.computer/mime/#/media/painting/${encodeURIComponent(paintingCode)}?comment=1`);
+  });
+  buttons.print?.act(e, async () => {
+    if (printing) return;
+    const current = visit;
+    printing = true;
+    needsPaint();
+    try {
+      await print(slug);
+    } finally {
+      if (current === visit) {
+        printing = false;
+        needsPaint();
       }
     }
-  }
-  */
-
-  if (labelFade > 0) labelFade--;
+  });
 }
 
-// 🥁 Beat
-// function beat() {
-//   // Runs once per metronomic BPM.
-// }
+function sim({ clock, needsPaint }) {
+  if (running && !zoomed && !keyZoom && Date.now() >= nextStepAt) {
+    if (stepIndex < frames.length - 1) stepIndex++;
+    else if (showMode) stepIndex = 0;
+    if (stepIndex === frames.length - 1 && !showMode) running = false;
+    nextStepAt = Date.now() + (stepIndex === frames.length - 1 ? 2000 : stepMs);
+    needsPaint();
+  }
+  if (!finalPainting) ellipsisTicker?.update(clock?.time());
+}
 
-// 👋 Leave
-function leave({ system }) {
-  noadvance = true;
-  if (pastRecord) system.nopaint.record = pastRecord;
-  clearTimeout(timeout);
-  
-  // Cancel any pending fetch requests
-  if (codeAbortController) {
-    codeAbortController.abort();
-    codeAbortController = null;
-  }
-  if (metadataAbortController) {
-    metadataAbortController.abort();
-    metadataAbortController = null;
-  }
+function leave() {
+  visit++;
+  codeAbortController?.abort();
+  metadataAbortController?.abort();
+  codeAbortController = metadataAbortController = pendingBroadcast = null;
+  running = false;
+  frames = [];
+  finalPainting = buttons = null;
 }
 
 // 📰 Meta
@@ -1050,10 +664,10 @@ function meta({ params, hash }) {
   desc: `Painting #${normalized} on Aesthetic Computer`,
     };
   }
-  
+
   // Handle regular params (slug/handle)
   if (params[0]) {
-    genSlug({ params });
+    const { slug, handle } = paintingSource(params[0]);
     return {
       title: `painting · ${slug.replace(".png", "")}`,
       desc: handle
@@ -1089,92 +703,12 @@ function icon($) {
 
 export { boot, paint, sim, act, leave, meta, preview, icon };
 
-// 📚 Library
-//   (Useful functions used throughout the piece)
-
-function advance(system, direction = 1, mode = "auto") {
-  const record = system.nopaint.record;
-  if (noadvance) return;
-  if (record.length === 0) return;
-  stepIndex = stepIndex + direction;
-
-  if (stepIndex === record.length)
-    stepIndex = mode === "auto" ? 0 : record.length - 1;
-
-  if (stepIndex === -1) stepIndex = 0;
-
-  if (prevBtn) {
-    if (stepIndex > 0) {
-      prevBtn.disabled = false;
-    } else {
-      prevBtn.disabled = true;
-    }
+function paintingSource(source) {
+  if (source.includes("@")) {
+    const [user, imageCode] = source.split("/");
+    return { handle: user.replace(/^@/, ""), imageCode, recordingCode: imageCode,
+      slug: user + "/painting/" + imageCode + ".png" };
   }
-
-  if (nextBtn) {
-    if (stepIndex === record.length - 1) {
-      nextBtn.disabled = true;
-    } else {
-      nextBtn.disabled = false;
-    }
-  }
-
-  step = record[stepIndex];
-
-  label = step.label.replaceAll("~", " ");
-  labelFade = labelFadeSpeed;
-
-  if (step.painting) {
-    painting = step.painting;
-    paintingIndex = stepIndex;
-  } else {
-    if (label === "no") {
-      paintingIndex = paintingIndex - direction;
-      while (
-        paintingIndex >= 0 &&
-        paintingIndex < record.length &&
-        !record[paintingIndex].painting
-      ) {
-        paintingIndex -= direction;
-      }
-    } else if (label === "yes") {
-      paintingIndex = paintingIndex + direction;
-      while (
-        paintingIndex >= 0 &&
-        paintingIndex < record.length &&
-        !record[paintingIndex].painting
-      ) {
-        paintingIndex += direction;
-      }
-    }
-
-    if (record[paintingIndex]) painting = record[paintingIndex].painting;
-  }
-}
-
-// if (direction > 0) {
-//if (stepIndex === system.nopaint.record.length - 1) {
-// stepIndex = system.nopaint.record.length - 1;
-// direction = -1;
-//}
-//} else {
-// stepIndex -= 1;
-// if (stepIndex === 0) direction = 1;
-//}
-
-function genSlug({ params }) {
-  // User string (@user/timestamp)
-  if (params[0].startsWith("@") || params[0].indexOf("@") !== -1) {
-    const [user, timestamp] = params[0].split("/");
-    handle = user.startsWith("@") ? user.slice(1) : user; // Strip @ from handle
-    imageCode = recordingCode = timestamp;
-    slug = user + "/painting/" + imageCode + ".png"; // slug keeps the @
-  } else {
-    // Assume a guest painting code.
-    // Example: Lw2OYs0H:qVlzDcp6;
-    //          ^ png    ^ recording (if it exists)
-    [imageCode, recordingCode] = params[0].split(":");
-    handle = "anon";
-    slug = imageCode + ".png";
-  }
+  const [imageCode, recordingCode] = source.split(":");
+  return { handle: "anon", imageCode, recordingCode, slug: imageCode + ".png" };
 }

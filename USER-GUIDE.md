@@ -12,7 +12,7 @@ Visit https://aesthetic.computer and press the top left of the screen or type an
 
 In the AC prompt, enter names of built-in toy and utility pieces like `notepat`[1], or `boyfriend` and those published by user handles like `@bash/hub`.
 
-Return to the prompt by pressing the name at the top left corner, your browser's back button or the `[Esc]`, ``[`]``, or `[Backspace]` keyboard shortcuts.
+Return to the prompt by pressing the name at the top left, using the browser’s back button, or pressing `Esc` or `Backspace`. The backtick key toggles the FPS meter.
 
 Enter `list` at the prompt for a scrollable index of pieces and commands.
 
@@ -26,13 +26,18 @@ Here are a some recipes to try:
 
 ### A. Make a Painting 🖼️
 
-1. Enter `new 128` to start a new 128x128 pixel painting.
-2. Enter `rect red` and drag to paint red (or any CSS color) rectangles.<br>
-   (Or try other primitive brushes like `line`, `shape`, and `fill`.)
-3. Press the command name in the top left corner to return to `prompt`.<br>
-   (Or use `[Esc]`, `[Backspace]`, or ``[`]`` on the keyboard.)
-5. Enter `smear` and drag to use a pixel scattering brush, then return to `prompt`.
-6. Enter `dl` to download a timestamped PNG, `done` to publish the painting on AC servers, or `print` to mail order a real sticker.
+1. Enter `new 160 128` for a 160×128 canvas. A single size makes a square.
+2. Enter `line:5 hotpink 128` and drag. This draws a five-pixel line at half opacity. Try `line` for random colors, `line:3 255 128 0` for RGB, `line:4 fade:red-blue` for a gradient, or `line:5 erase` to remove pixels.
+3. Scroll to change the width from 1 to 50 pixels. Press `[` or `]` to lower or raise opacity. Middle-click to cycle colors.
+4. Hold Shift and drag to pan. Use Up and Down to zoom around the pointer. Press Shift+Alt to recenter at 1×. Press the backtick key to toggle the frame rate meter across pieces.
+5. Press `Esc` to return to the prompt. Use `no` to undo, `yes` to redo, or `left` and `right` to rotate. Try `box red`, `shape`, `fill`, or `smear` on the same painting.
+6. Enter `dl` to save a PNG, `print` to order a sticker, or `done` to publish on AC.
+
+Try `nopaint mix` to use the [No Paint brushes](docs/nopaint-library.md). Drag to nudge the preview, then use Shift+arrows for fine adjustments. Space resumes motion. Press Left for No or Right for Paint. Tap the painting for Done.
+
+Open the painting with its `#code`. Press Space to play or pause, use the arrow keys to step, or drag the timeline. Shift+Left and Shift+Right jump to the first and last steps. Hold the image or the `Z` key to zoom. Download or `D` saves the finished PNG even during replay.
+
+For paintings you own, `hide #code` removes a painting from listings and `unhide #code` lists it again. The direct link still works. To also delete its AT Protocol record, enter `nuke #code`, then type `nuke #code confirm` within 30 seconds. Relisting cannot restore that record.
 
 ### B. Play a Melody 🎹
 

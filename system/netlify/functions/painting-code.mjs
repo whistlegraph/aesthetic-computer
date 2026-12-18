@@ -2,6 +2,7 @@
 // Returns painting slug by short code (e.g., "k3d" or "WDv")
 
 import { connect } from "../../backend/database.mjs";
+import { publicPaintingQuery } from "../../backend/mime-media.mjs";
 import { paintingWipExpired } from "../../backend/painting-wips.mjs";
 
 function respond(statusCode, body) {
@@ -24,9 +25,10 @@ export async function handler(event) {
     return respond(200, {});
   }
 
-  const { code } = event.queryStringParameters || {};
+  const { code, scope } = event.queryStringParameters || {};
+  const publicOnly = scope === "public";
 
-  if (!code) {
+  if (!code || typeof code !== "string") {
     return respond(400, { error: "Missing code parameter" });
   }
 
@@ -35,9 +37,10 @@ export async function handler(event) {
     database = await connect();
     const paintings = database.db.collection("paintings");
 
-    // Look up painting by code
+    // A stamp lookup must pass the same visibility filter as the media browser.
+    // The normal viewer also supports owner actions and unfinished paintings.
     const painting = await paintings.findOne(
-      { code },
+      publicOnly ? publicPaintingQuery(code) : { code },
       { projection: { slug: 1, code: 1, user: 1, nuked: 1, status: 1, "wip.steps": 1, "wip.expiresAt": 1, _id: 0 } }
     );
 
@@ -60,6 +63,9 @@ export async function handler(event) {
     }
 
     await database.disconnect();
+    if (publicOnly) return respond(200, {
+      public: true, code: painting.code, handle, status: painting.status || "done",
+    });
     return respond(200, {
       slug: painting.slug,
       code: painting.code,

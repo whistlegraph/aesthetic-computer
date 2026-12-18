@@ -17,7 +17,8 @@ test("the first registration fixes code, slug and position; a save only moves th
   const pieces = collection();
   const first = await registerPiece(pieces, {user: "auth0|1", slug: "hf2", ext: "mjs", bytes: Buffer.from("a"), origin: "notepaint", makeCode: async () => "abc", now: new Date(1)});
   assert.equal(first.code, "abc");
-  assert.match(first.discussion, /^https:\/\/mime\.ac\/#\/t\/piece_[a-f0-9]{24}$/);
+  assert.match(first.id, /^[a-f0-9]{24}$/);
+  assert.equal(first.discussion, "https://mime.ac/piece_" + first.id);
   const row = pieces.rows[0];
   assert.deepEqual([row.slug, row.type, row.origin, row.name, row.size], ["piece/hf2", "piece", "notepaint", "hf2", 1]);
   const again = await registerPiece(pieces, {user: "auth0|1", slug: "hf2", ext: "mjs", bytes: Buffer.from("bb"), makeCode: async () => "zzz", now: new Date(2)});

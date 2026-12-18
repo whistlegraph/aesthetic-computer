@@ -82,7 +82,11 @@ function tessellator(canvas, size) {
   };
   visit.big = (x, y, w, h, u, v, uw, uh, r, g, b, a) => {
     need(6);
-    const x2 = x + w, y2 = y + h, u1 = 2 + u / size.big.w, v1 = v / size.big.h, u2 = 2 + (u + uw) / size.big.w, v2 = (v + uh) / size.big.h;
+    // No Paint pastes the base and the equal-size brush in order. Draw
+    // both in the first quad so the preview rounds just like graph.paste.
+    if (size.painting && v >= size.big.h / 2) return;
+    const offset = size.indexed ? 6 : size.painting ? 4 : 2;
+    const x2 = x + w, y2 = y + h, u1 = offset + u / size.big.w, v1 = v / size.big.h, u2 = offset + (u + uw) / size.big.w, v2 = (v + uh) / size.big.h;
     const corner = (px, py, pu, pv) => { vert(px, py, r, g, b, a); const i = count * FLOATS_PER_VERTEX; vertices[i - 2] = pu; vertices[i - 1] = pv; };
     corner(x, y, u1, v1); corner(x2, y, u2, v1); corner(x2, y2, u2, v2);
     corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
@@ -170,10 +174,30 @@ export async function createFrameRenderer(canvas) {
         let lat = 0.5 - asin(clamp(ray.y, -1.0, 1.0)) * 0.318309886;
         return textureSampleLevel(big, s, vec2f(fract(lon), lat), 0.0);
       }
-      let t = textureSampleLevel(atlas, s, uv, 0.0);
-      let l = textureSampleLevel(big, s, uv - vec2f(2.0, 0.0), 0.0);   // u >= 2: the large image
       if (uv.x < 0.0) { return c; }
-      if (uv.x >= 2.0) { return vec4f(c.rgb * l.rgb, c.a) * l.a; }
+      if (uv.x >= 4.0) {
+        let indexed = uv.x >= 6.0;
+        let pos = uv - vec2f(select(4.0, 6.0, indexed), 0.0);
+        let base = textureSampleLevel(big, s, pos, 0.0);
+        var ink = textureSampleLevel(big, s, pos + vec2f(0.0, 0.5), 0.0);
+        if (indexed) {
+          let id = i32(dot(round(ink.rgb * 255.0), vec3f(1.0, 256.0, 65536.0)));
+          let size = vec2i(textureDimensions(atlas));
+          let at = size - vec2i(1) - vec2i(id % size.x, id / size.x);
+          ink = textureLoad(atlas, at, 0);
+        }
+        if (base.a == 1.0 && ink.a > 0.0) {
+          let alpha = (round(ink.a * 255.0) + 1.0) / 256.0;
+          let rgb = mix(round(base.rgb * 255.0), round(ink.rgb * 255.0), alpha);
+          return vec4f(floor(rgb) / 255.0, 1.0);
+        }
+        return vec4f(ink.rgb, 1.0) * ink.a + vec4f(base.rgb, 1.0) * base.a * (1.0 - ink.a);
+      }
+      if (uv.x >= 2.0) {
+        let l = textureSampleLevel(big, s, uv - vec2f(2.0, 0.0), 0.0);
+        return vec4f(c.rgb * l.rgb, c.a) * l.a;
+      }
+      let t = textureSampleLevel(atlas, s, uv, 0.0);
       return vec4f(c.rgb * t.rgb, c.a) * t.a;   // the atlas cell, tinted
     }
   ` });
@@ -189,18 +213,29 @@ export async function createFrameRenderer(canvas) {
   const size = { atlas: { w: 1, h: 1 }, big: { w: 1, h: 1 } }, tess = tessellator(canvas, size);
   let bigTexture = null, bigSource = null;
   const bind = () => { if (atlasTexture && bigTexture) bindGroup = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: sampler }, { binding: 2, resource: atlasTexture.createView() }, { binding: 3, resource: bigTexture.createView() }] }); };
-  const setBig = (pixels, w, h) => {
-    bigTexture?.destroy();
-    bigTexture = device.createTexture({ size: [w, h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    device.queue.writeTexture({ texture: bigTexture }, pixels, { bytesPerRow: w * 4 }, [w, h]);
-    size.big = { w, h }; bind();
+  const setBig = (pixels, w, h, patch) => {
+    if (!bigTexture || size.big.w !== w || size.big.h !== h) {
+      if (patch) throw new Error("Missing painting texture");
+      bigTexture?.destroy();
+      bigTexture = device.createTexture({ size: [w, h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      size.big = { w, h };
+      bind();
+    }
+    const { x, y, width, height } = patch ?? { x: 0, y: 0, width: w, height: h };
+    device.queue.writeTexture({ texture: bigTexture, origin: [x, y] }, pixels, { bytesPerRow: width * 4 }, [width, height]);
+    if (patch?.secondY !== undefined) {
+      device.queue.writeTexture({ texture: bigTexture, origin: [x, patch.secondY] }, pixels,
+        { offset: width * height * 4, bytesPerRow: width * 4 }, [width, height]);
+    }
   };
   const setAtlas = (pixels, w, h) => {
-    atlasTexture?.destroy();
-    atlasTexture = device.createTexture({ size: [w, h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    if (!atlasTexture || size.atlas.w !== w || size.atlas.h !== h) {
+      atlasTexture?.destroy();
+      atlasTexture = device.createTexture({ size: [w, h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      size.atlas = { w, h };
+      bind();
+    }
     device.queue.writeTexture({ texture: atlasTexture }, pixels, { bytesPerRow: w * 4 }, [w, h]);
-    size.atlas = { w, h };
-    bind();
   };
   setAtlas(new Uint8Array([255, 255, 255, 255]), 1, 1);
   setBig(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -234,7 +269,9 @@ export async function createFrameRenderer(canvas) {
       configure();
       if (!configured.w) return;
       if (atlas?.pixels && atlas !== atlasSource) { atlasSource = atlas; setAtlas(atlas.pixels, atlas.width, atlas.height); }
-      if (big?.pixels && big !== bigSource) { bigSource = big; setBig(big.pixels, big.width, big.height); }
+      if (big?.pixels && big !== bigSource) { bigSource = big; setBig(big.pixels, big.width, big.height, big.patch); }
+      size.painting = !!bigSource?.painting;
+      size.indexed = !!bigSource?.indexed;
       const count = tess.build(frame, meshTable), vertices = tess.vertices, clearColor = tess.clearColor;
       const bytes = count * FLOATS_PER_VERTEX * 4;
       if (tess.splats.length) {
@@ -317,6 +354,7 @@ function createGlFrameRenderer(canvas) {
       color = vec4(c.rgb * c.a, c.a); at = uv;   // premultiplied for the blend below
     }`, `#version 300 es
     precision highp float;
+    precision highp int;
     uniform vec2 resolution; uniform sampler2D atlas; uniform sampler2D big; in vec4 color; in vec2 at; out vec4 o;
     ${skyGLSL}
     void main() {
@@ -328,6 +366,26 @@ function createGlFrameRenderer(canvas) {
         o = texture(big, vec2(fract(lon), lat)); return;
       }
       if (at.x < 0.0) { o = color; return; }
+      if (at.x >= 4.0) {
+        bool indexed = at.x >= 6.0;
+        vec2 pos = at - vec2(indexed ? 6.0 : 4.0, 0.0);
+        vec4 base = texture(big, pos);
+        vec4 ink = texture(big, pos + vec2(0.0, 0.5));
+        if (indexed) {
+          int id = int(dot(round(ink.rgb * 255.0), vec3(1.0, 256.0, 65536.0)));
+          ivec2 size = textureSize(atlas, 0);
+          ivec2 uv = size - ivec2(1) - ivec2(id % size.x, id / size.x);
+          ink = texelFetch(atlas, uv, 0);
+        }
+        if (base.a == 1.0 && ink.a > 0.0) {
+          float alpha = (round(ink.a * 255.0) + 1.0) / 256.0;
+          vec3 rgb = mix(round(base.rgb * 255.0), round(ink.rgb * 255.0), alpha);
+          o = vec4(floor(rgb) / 255.0, 1.0);
+        } else {
+          o = vec4(ink.rgb, 1.0) * ink.a + vec4(base.rgb, 1.0) * base.a * (1.0 - ink.a);
+        }
+        return;
+      }
       vec4 t = at.x >= 2.0 ? texture(big, at - vec2(2.0, 0.0)) : texture(atlas, at);   // u >= 2: the large image
       o = vec4(color.rgb * t.rgb, color.a) * t.a;
     }`);
@@ -373,7 +431,25 @@ function createGlFrameRenderer(canvas) {
     render(frame, overlay, meshTable, atlas, big) {
       if (!canvas.width || !canvas.height) return;
       if (atlas?.pixels && atlas !== atlasSource) { atlasSource = atlas; upload(0, atlas.pixels, atlas.width, atlas.height); size.atlas = { w: atlas.width, h: atlas.height }; }
-      if (big?.pixels && big !== bigSource) { bigSource = big; upload(1, big.pixels, big.width, big.height); size.big = { w: big.width, h: big.height }; }
+      if (big?.pixels && big !== bigSource) {
+        bigSource = big;
+        if (size.big.w === big.width && size.big.h === big.height) {
+          const { x, y, width, height } = big.patch ?? { x: 0, y: 0, width: big.width, height: big.height };
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, textures[1]);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, big.pixels);
+          if (big.patch?.secondY !== undefined) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x, big.patch.secondY, width, height,
+              gl.RGBA, gl.UNSIGNED_BYTE, big.pixels.subarray(width * height * 4));
+          }
+        } else {
+          if (big.patch) throw new Error("Missing painting texture");
+          upload(1, big.pixels, big.width, big.height);
+          size.big = { w: big.width, h: big.height };
+        }
+      }
+      size.painting = !!bigSource?.painting;
+      size.indexed = !!bigSource?.indexed;
       const count = tess.build(frame, meshTable), vertices = tess.vertices, clear = tess.clearColor;
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(clear.r, clear.g, clear.b, 1); gl.clearDepth(1);

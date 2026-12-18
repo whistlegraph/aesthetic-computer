@@ -48,6 +48,13 @@ const server = http.createServer((request, response) => {
   const assetRoot = isNoPaintArchiveAsset ? join(dirname(root), "nopaint.art") : root;
   let file = join(assetRoot, relative);
   if (!file.startsWith(assetRoot) || !existsSync(file) || statSync(file).isDirectory()) {
+    // Rax normally has its own server. Booting a second prompt in the
+    // background frame steals focus and makes typing tests lose keys.
+    if (pathname === "/rax/" && request.headers["sec-fetch-dest"] === "iframe") {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end("<!doctype html><title>Rax</title>");
+      return;
+    }
     response.writeHead(200, {
       "cache-control": "no-store",
       "content-type": "text/html; charset=utf-8",

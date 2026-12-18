@@ -2280,17 +2280,7 @@ function blitCropScale(
       if (sA === 255) {
         dst32[destIdx32] = s;
       } else if (sA > 0) {
-        // Translucent source — blend through the byte views.
-        const srcIdx = (srcRow + sx) * 4;
-        const destIdx = destIdx32 * 4;
-        const alpha = sA + 1;
-        const invAlpha = 256 - alpha;
-        dst[destIdx] = (alpha * src[srcIdx] + invAlpha * dst[destIdx]) >> 8;
-        dst[destIdx + 1] =
-          (alpha * src[srcIdx + 1] + invAlpha * dst[destIdx + 1]) >> 8;
-        dst[destIdx + 2] =
-          (alpha * src[srcIdx + 2] + invAlpha * dst[destIdx + 2]) >> 8;
-        dst[destIdx + 3] = Math.min(255, dst[destIdx + 3] + sA);
+        sourceOver(dst, src, (srcRow + sx) * 4, destIdx32 * 4);
       }
     }
   }
@@ -2640,14 +2630,7 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
                              pixels[destIdx + 2] = sB;
                              pixels[destIdx + 3] = 255;
                          } else {
-                             // Alpha blend
-                             const dA = pixels[destIdx + 3];
-                             const alpha = sA + 1;
-                             const invAlpha = 256 - alpha;
-                             pixels[destIdx] = (alpha * sR + invAlpha * pixels[destIdx]) >> 8;
-                             pixels[destIdx + 1] = (alpha * sG + invAlpha * pixels[destIdx + 1]) >> 8;
-                             pixels[destIdx + 2] = (alpha * sB + invAlpha * pixels[destIdx + 2]) >> 8;
-                             pixels[destIdx + 3] = Math.min(255, dA + sA);
+                             sourceOver(pixels, croppedPixels, srcIdx, destIdx);
                          }
                      }
                  }
@@ -2745,13 +2728,7 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
                 pixels[destIdx + 2] = fromPixels[srcIdx + 2];
                 pixels[destIdx + 3] = fromPixels[srcIdx + 3];
               } else {
-                // Alpha blending
-                const alpha = srcAlpha + 1;
-                const invAlpha = 256 - alpha;
-                pixels[destIdx] = (alpha * fromPixels[srcIdx] + invAlpha * pixels[destIdx]) >> 8;
-                pixels[destIdx + 1] = (alpha * fromPixels[srcIdx + 1] + invAlpha * pixels[destIdx + 1]) >> 8;
-                pixels[destIdx + 2] = (alpha * fromPixels[srcIdx + 2] + invAlpha * pixels[destIdx + 2]) >> 8;
-                pixels[destIdx + 3] = Math.min(255, pixels[destIdx + 3] + srcAlpha);
+                sourceOver(pixels, fromPixels, srcIdx, destIdx);
               }
             }
           }
@@ -2831,15 +2808,7 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
               if (a === 255) {
                 dst32[di] = s; // opaque — single 32-bit write
               } else if (a !== 0) {
-                // partial alpha — per-channel blend
-                const si4 = si << 2;
-                const di4 = di << 2;
-                const alpha = a + 1;
-                const invAlpha = 256 - alpha;
-                pixels[di4] = (alpha * srcPixels[si4] + invAlpha * pixels[di4]) >> 8;
-                pixels[di4 + 1] = (alpha * srcPixels[si4 + 1] + invAlpha * pixels[di4 + 1]) >> 8;
-                pixels[di4 + 2] = (alpha * srcPixels[si4 + 2] + invAlpha * pixels[di4 + 2]) >> 8;
-                pixels[di4 + 3] = Math.min(255, pixels[di4 + 3] + a);
+                sourceOver(pixels, srcPixels, si << 2, di << 2);
               }
             }
           }
@@ -2869,7 +2838,6 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
 
               // Skip transparent pixels
               if (srcPixels[srcIdx + 3] > 0) {
-                // Fast alpha blending without function call overhead
                 const srcAlpha = srcPixels[srcIdx + 3];
 
                 if (srcAlpha === 255) {
@@ -2879,13 +2847,7 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
                   pixels[destIdx + 2] = srcPixels[srcIdx + 2];
                   pixels[destIdx + 3] = srcPixels[srcIdx + 3];
                 } else {
-                  // Alpha blending (optimized inline version)
-                  const alpha = srcAlpha + 1;
-                  const invAlpha = 256 - alpha;
-                  pixels[destIdx] = (alpha * srcPixels[srcIdx] + invAlpha * pixels[destIdx]) >> 8;
-                  pixels[destIdx + 1] = (alpha * srcPixels[srcIdx + 1] + invAlpha * pixels[destIdx + 1]) >> 8;
-                  pixels[destIdx + 2] = (alpha * srcPixels[srcIdx + 2] + invAlpha * pixels[destIdx + 2]) >> 8;
-                  pixels[destIdx + 3] = Math.min(255, pixels[destIdx + 3] + srcAlpha);
+                  sourceOver(pixels, srcPixels, srcIdx, destIdx);
                 }
               }
             }
@@ -3042,8 +3004,20 @@ function blend(dst, src, si, di, alphaIn = 1) {
     return;
   }
 
-  // A. Blend over transparent pixels.
-  if (dst[di + 3] < 255 && src[si + 3] > 0) {
+  sourceOver(dst, src, si, di, alphaIn);
+}
+
+// The optimized paste paths already handle empty and opaque source pixels.
+// Use the same straight-alpha math as copy() for everything in between.
+function sourceOver(dst, src, si, di, alphaIn = 1) {
+  if (dst[di + 3] === 0 && alphaIn > 0) {
+    dst[di] = src[si];
+    dst[di + 1] = src[si + 1];
+    dst[di + 2] = src[si + 2];
+    dst[di + 3] = src[si + 3] * alphaIn;
+    return;
+  }
+  if (dst[di + 3] < 255) {
     const epsilon = 1e-10; // Small number to prevent division by zero
     const alphaSrc = (src[si + 3] * alphaIn) / 255;
     const alphaDst = dst[di + 3] / 255;
@@ -3321,97 +3295,68 @@ function pixels32For(bytes) {
 // Fast thick line with rounded endcaps via scanline capsule fill.
 // For each row, finds the x-range where distance to the line segment <= r,
 // then fills with a single lineh call. No per-pixel overhead.
-function lineThick(x0, y0, x1, y1, r) {
-  x0 += panTranslation.x;
-  y0 += panTranslation.y;
-  x1 += panTranslation.x;
-  y1 += panTranslation.y;
-
-  const r2 = r * r + r; // +r for pixel-grid rounding to match circle stamp look.
-  const ldx = x1 - x0, ldy = y1 - y0;
-  const len2 = ldx * ldx + ldy * ldy;
-
-  // Degenerate: single point → filled circle scanlines.
-  if (len2 === 0) {
-    for (let dy = -r; dy <= r; dy++) {
-      const h = floor(sqrt(max(0, r2 - dy * dy)));
-      lineh(x0 - h, x0 + h, y0 + dy);
+// Inclusive row spans of a single Line stamp, using the same diameter and
+// pixel-center convention as lineThick. Stop at the brush size limit.
+const brushRows = new Map();
+function roundBrush(size) {
+  const d = clamp(round(size), 1, 50);
+  if (!brushRows.has(d)) {
+    const rows = [], offset = d % 2 === 0 ? 0.5 : 0, r = (d - 1) / 2;
+    for (let dy = ceil(-r); dy <= ceil(r); dy++) {
+      const dx = sqrt(r * (r + 1) - (dy - offset) ** 2);
+      rows.push([dy, ceil(offset - dx), floor(offset + dx)]);
     }
-    return;
+    brushRows.set(d, rows);
   }
+  return brushRows.get(d);
+}
 
-  const invLen2 = 1 / len2;
-  const minY = floor(min(y0, y1) - r);
-  const maxY = floor(max(y0, y1) + r);
+function lineThick(x0, y0, x1, y1, thickness) {
+  // Even diameters straddle a pair of pixel centers. Using an integer
+  // radius for both parities made widths 2, 4, ... collapse to 1, 3, ...
+  const r = (thickness - 1) / 2;
+  const offset = thickness % 2 === 0 ? 0.5 : 0;
+  x0 += panTranslation.x + offset;
+  y0 += panTranslation.y + offset;
+  x1 += panTranslation.x + offset;
+  y1 += panTranslation.y + offset;
 
-  for (let y = minY; y <= maxY; y++) {
-    // Find x-range where capsule distance ≤ r at this row.
-    // Sample a few x candidates and bracket the span:
-    //   1. Endcap circles at A and B.
-    //   2. Body: closest point on segment projected to this row.
+  const r2 = r * (r + 1);
+  const dx = x1 - x0, dy = y1 - y0;
+  const length = sqrt(dx * dx + dy * dy);
+  const reach = sqrt(r2);
+  const edgeY = length ? dx * reach / length : 0;
+  const edgeX = dy ? length * reach / dy : 0;
+  const top = min(y0, y1), bottom = max(y0, y1);
+  const last = min(height - 1, floor(bottom + reach));
 
+  for (let y = max(0, ceil(top - reach)); y <= last; y++) {
+    // Each scanline crosses two round caps, two straight sides, or one of each.
     let lo = Infinity, hi = -Infinity;
-
-    // Endcap circles.
-    const da = y - y0, db = y - y1;
-    const da2 = da * da, db2 = db * db;
-    if (da2 <= r2) {
-      const h = sqrt(r2 - da2);
-      lo = x0 - h; hi = x0 + h;
+    const a = r2 - (y - y0) ** 2, b = r2 - (y - y1) ** 2;
+    if (a >= 0) {
+      const h = sqrt(a);
+      lo = x0 - h;
+      hi = x0 + h;
     }
-    if (db2 <= r2) {
-      const h = sqrt(r2 - db2);
-      if (x1 - h < lo) lo = x1 - h;
-      if (x1 + h > hi) hi = x1 + h;
+    if (b >= 0) {
+      const h = sqrt(b);
+      lo = min(lo, x1 - h);
+      hi = max(hi, x1 + h);
     }
-
-    // Body: project (x, y) onto segment. The closest point on the segment
-    // for a given y lies at t = ((x-x0)*ldx + (y-y0)*ldy) / len2.
-    // For the body, the perpendicular distance from (x,y) to the line is
-    // |cross| / len where cross = (y-y0)*ldx - (x-x0)*ldy.
-    // Solving cross^2 / len2 <= r2 for x:
-    //   (C - x*ldy)^2 <= r2*len2   where C = (y-y0)*ldx + x0*ldy
-    //   x*ldy ∈ [C - D, C + D]     where D = sqrt(r2*len2)
-    // Then clamp resulting x to the segment's t ∈ [0,1] range.
-    const C = (y - y0) * ldx + x0 * ldy;
-    const D = sqrt(r2 * len2);
-
-    if (abs(ldy) > 0.0001) {
-      // Solve for x from the perpendicular constraint.
-      let bxLo = (C - D) / ldy, bxHi = (C + D) / ldy;
-      if (bxLo > bxHi) { const tmp = bxLo; bxLo = bxHi; bxHi = tmp; }
-
-      // Clamp to segment t ∈ [0,1]: x = x0 + t*ldx, so t = (x-x0)/ldx if ldx≠0.
-      // Instead, clamp by checking t at each body-x bound.
-      const tLo = ((bxLo - x0) * ldx + (y - y0) * ldy) * invLen2;
-      const tHi = ((bxHi - x0) * ldx + (y - y0) * ldy) * invLen2;
-      const tMin = max(0, min(tLo, tHi));
-      const tMax = min(1, max(tLo, tHi));
-
-      if (tMin <= tMax) {
-        // At the clamped t range, compute x and offset by the
-        // perpendicular half-width at this row.
-        const xA = x0 + tMin * ldx, yA = y0 + tMin * ldy;
-        const xB = x0 + tMax * ldx, yB = y0 + tMax * ldy;
-        // Half-width from circle at each point.
-        const ha2 = r2 - (y - yA) * (y - yA);
-        const hb2 = r2 - (y - yB) * (y - yB);
-        if (ha2 >= 0) {
-          const h = sqrt(ha2);
-          if (xA - h < lo) lo = xA - h;
-          if (xA + h > hi) hi = xA + h;
-        }
-        if (hb2 >= 0) {
-          const h = sqrt(hb2);
-          if (xB - h < lo) lo = xB - h;
-          if (xB + h > hi) hi = xB + h;
-        }
+    if (dy) {
+      const x = x0 + (y - y0) * dx / dy;
+      if (y + edgeY >= top && y + edgeY <= bottom) {
+        lo = min(lo, x + edgeX);
+        hi = max(hi, x + edgeX);
+      }
+      if (y - edgeY >= top && y - edgeY <= bottom) {
+        lo = min(lo, x - edgeX);
+        hi = max(hi, x - edgeX);
       }
     }
-
-    if (lo <= hi) {
-      lineh(floor(lo), floor(hi), y);
-    }
+    const left = ceil(lo - 1e-9), right = floor(hi + 1e-9);
+    if (left <= right) lineh(left, right, y);
   }
 }
 
@@ -3476,10 +3421,10 @@ function line() {
   if (isNaN(y1)) y1 = randIntRange(0, height);
 
   // Thick line with rounded endcaps.
-  if (thickness > 1) {
-    const radius = floor((thickness - 1) / 2);
-    if (recording()) recorder.line(floor(x0) + panTranslation.x, floor(y0) + panTranslation.y, floor(x1) + panTranslation.x, floor(y1) + panTranslation.y, thickness, c); // 🧊
-    else lineThick(floor(x0), floor(y0), floor(x1), floor(y1), radius);
+  if (Math.round(thickness) > 1) {
+    thickness = Math.round(thickness);
+    if (recording() && (floor(x0) !== floor(x1) || floor(y0) !== floor(y1))) recorder.line(floor(x0) + panTranslation.x, floor(y0) + panTranslation.y, floor(x1) + panTranslation.x, floor(y1) + panTranslation.y, thickness, c); // 🧊
+    else lineThick(floor(x0), floor(y0), floor(x1), floor(y1), thickness);
     const out = [floor(x0), floor(y0), floor(x1), floor(y1)];
     twoDCommands?.push(["line", ...out]);
     return out;
@@ -10054,6 +9999,8 @@ export {
   putback,
   line,
   pline,
+  bresenham,
+  roundBrush,
   pixelPerfectPolyline,
   lineAngle,
   circle,

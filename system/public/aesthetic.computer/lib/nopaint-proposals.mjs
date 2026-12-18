@@ -29,7 +29,7 @@ export const NOPAINT_RECOVERED_CATALOG = Object.freeze({
 export const NOPAINT_IMPLEMENTED_OPERATIONS = Object.freeze([
   "box", "ellipse", "line", "softy", "bubbles", "grid-worm", "walker",
   "banner", "wafer", "dark-window", "build", "aura", "triangle", "breathe",
-  "vignette", "caterpillar", "frame", "rainbow", "stamp", "wipe", "camera",
+  "vignette", "caterpillar", "frame", "rainbow", "stamp", "wipe", "camera", "blur", "noise",
   "contrast", "flip", "invert", "light-bump", "mirror", "quicksand",
   "recurse", "saturate", "scroll", "sharpen", "spin", "turn", "zoom",
 ]);

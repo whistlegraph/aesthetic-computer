@@ -1,3 +1,4 @@
+import { paintingPNG, readPaintingPNG } from "./lib/painting-png.mjs";
 import { createWindowColorReporter } from "./lib/native-window-color.mjs";
 import { glyphs as densityGlyphs, ascent as densityAscent } from "./lib/chunky-font.mjs";
 import { mimeWheel } from "./lib/mime-wheel.mjs";
@@ -1694,6 +1695,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   gpuFrameCanvas.style.display = "none";
   gpuFrameCanvas.style.imageRendering = "pixelated";
   let frameRenderer = null, frameRendererRequest = null, pendingGpuFrame = null;
+  let paintingFrame = false;
   function presentGpuFrame(frame, { width, height }, overlay) {
     if (width !== canvas.width || height !== canvas.height) return false;
     if (gpuFrameCanvas.width !== width) gpuFrameCanvas.width = width;
@@ -1719,27 +1721,28 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   function disableFrameRenderer(renderer = frameRenderer) {
     if (renderer !== frameRenderer) return;
     frameRenderer = null;
+    paintingFrame = false;
     pendingGpuFrame = null;
     gpuFrameCanvas.style.display = "none";
     canvas.style.visibility = "visible";
     send({ type: "gpu-frame-unavailable" });
     renderer?.destroy();
   }
-  let reelMeterCanvas;
-  function presentReelMeter({ reelMeter: meter, width, height }) {
+  let frameMeterCanvas;
+  function presentFrameMeter({ reelMeter: meter, width, height }) {
     if (!fpsHud.on) {
-      reelMeterCanvas?.remove();
-      reelMeterCanvas = undefined;
+      frameMeterCanvas?.remove();
+      frameMeterCanvas = undefined;
       return;
     }
     if (!meter || !width || !height) return; // Keep the last sample during a card load.
-    if (!reelMeterCanvas) {
-      reelMeterCanvas = document.createElement("canvas");
-      reelMeterCanvas.dataset.type = "reel-meter";
-      reelMeterCanvas.style.cssText = "position:absolute;pointer-events:none;image-rendering:pixelated;z-index:20";
+    if (!frameMeterCanvas) {
+      frameMeterCanvas = document.createElement("canvas");
+      frameMeterCanvas.dataset.type = "reel-meter";
+      frameMeterCanvas.style.cssText = "position:absolute;pointer-events:none;image-rendering:pixelated;z-index:20";
     }
-    if (reelMeterCanvas.parentNode !== wrapper) wrapper.append(reelMeterCanvas);
-    const c = reelMeterCanvas;
+    if (frameMeterCanvas.parentNode !== wrapper) wrapper.append(frameMeterCanvas);
+    const c = frameMeterCanvas;
     if (c.width !== meter.width) c.width = meter.width;
     if (c.height !== meter.height) c.height = meter.height;
     c.style.left = (100 * meter.left / width) + "%";
@@ -1881,9 +1884,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   window.acDrew = Decay.drew;
 
   // 📊 FPS HUD (2026-11-08): one on/off shared by every AC surface, each of
-  // which draws its own readout in its own pixels — the worker in the piece's
-  // frame (disk.mjs), rax in its HUD (rax/view.mjs), the mime feed as an AC
-  // runtime of its own. Backtick on the prompt toggles it; localStorage
+  // which draws its own readout. The worker supplies a viewport layer for AC
+  // pieces and Rax draws the chart in its own HUD. Backtick toggles it and
   // "ac:fps-hud" carries it across reloads, frames and windows (the storage
   // event updates the others live).
   const fpsHud = { on: false };
@@ -1960,6 +1962,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     on = splitPeer || !!on;
     if (on === fpsHud.on) return;
     fpsHud.on = on;
+    if (!on) presentFrameMeter({});
     if (persist) try { localStorage.setItem("ac:fps-hud", on ? "1" : "0"); } catch {}
     hudSampling(on);
   }
@@ -1970,7 +1973,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // A collection is counted by its finalizer callbacks: a sentinel is dropped
   // every 100 ms, only a GC can finalize it, and one GC finalizes a batch.
   const hudStats = { gc: 0, lastGcAt: 0, long: 0, worst: 0, lastRaf: 0, native: null, nativeAt: 0 };
-  let hudTimer = null, hudSentinel = null, hudRegistry = null;
+  let hudTimer = null, hudSentinel = null, hudRegistry = null, hudRaf = null;
   window.acNativeStats = (stats) => {
     hudStats.native = stats;
     hudStats.nativeAt = performance.now();
@@ -1979,14 +1982,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     window.webkit?.messageHandlers?.iOSApp?.postMessage(JSON.stringify({ type: "fps:hud", body: on }));
     clearInterval(hudTimer);
     clearInterval(hudSentinel);
-    hudTimer = hudSentinel = null;
+    if (hudRaf !== null) cancelAnimationFrame(hudRaf);
+    hudTimer = hudSentinel = hudRaf = null;
     if (!on) return;
-    hudRegistry ||= new FinalizationRegistry(() => {
+    if (typeof FinalizationRegistry !== "undefined") hudRegistry ||= new FinalizationRegistry(() => {
       const now = performance.now();
       if (now - hudStats.lastGcAt > 4) hudStats.gc += 1;
       hudStats.lastGcAt = now;
     });
-    hudSentinel = setInterval(() => hudRegistry.register({}, 0), 100);
+    if (hudRegistry) hudSentinel = setInterval(() => hudRegistry.register({}, 0), 100);
     hudStats.lastRaf = 0;
     const frame = (now) => {
       if (!fpsHud.on) return;
@@ -1996,9 +2000,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         if (gap > hudStats.worst) hudStats.worst = gap;
       }
       hudStats.lastRaf = now;
-      requestAnimationFrame(frame);
+      hudRaf = requestAnimationFrame(frame);
     };
-    requestAnimationFrame(frame);
+    hudRaf = requestAnimationFrame(frame);
     let since = performance.now();
     hudTimer = setInterval(() => {
       const now = performance.now(), seconds = (now - since) / 1000;
@@ -2027,7 +2031,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   });
   if (splitPeer) setFpsHud(true, false);
   window.acFpsHud = setFpsHud;
-  try { if (localStorage.getItem("ac:fps-hud") === "1") setFpsHud(true); } catch {}
 
   function meterFrameReturned(painted) {
     Decay.drew();
@@ -7256,8 +7259,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     let transferrableObjects = [];
     let pixelsBuffer = null;
     
-    // Only transfer pixels buffer if it's not detached
-    try {
+    // Both ends retain their screens while a resident painting is on the GPU.
+    if (!paintingFrame) try {
       if (screen.pixels.buffer.byteLength > 0) {
         transferrableObjects = [screen.pixels.buffer];
         pixelsBuffer = screen.pixels.buffer;
@@ -15735,8 +15738,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "disk-defaults-loaded") {
       // Pen (also handles touch & pointer events)
       pen = new Pen((x, y) => {
-        const preciseX = ((x - canvasRect.x) / projectedWidth) * screen.width;
-        const preciseY = ((y - canvasRect.y) / projectedHeight) * screen.height;
+        // Scale before dividing. At exact pixel boundaries, dividing first
+        // can make e.g. 492 / 960 * 960 land one pixel to the left.
+        const preciseX = (x - canvasRect.x) * screen.width / projectedWidth;
+        const preciseY = (y - canvasRect.y) * screen.height / projectedHeight;
         const pixel = {x:floor(preciseX), y:floor(preciseY)};
         return standaloneDeck || soloDeck ? {...pixel, preciseX, preciseY} : pixel;
       }, () => {
@@ -17139,6 +17144,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     // 🧊 GPU frames: a probe brings the renderer up and answers; a frame waits for its render message.
     if (type === "gpu-frame-probe") {
+      if (window.acGpuFrameBackend === "cpu") { send({ type: "gpu-frame-unavailable" }); return; }
       if (frameRenderer) { send({ type: "gpu-frame-ready",content:{backend:frameRenderer.backend,software:frameRenderer.software} }); return; }
       if (!frameRendererRequest) {
         frameRendererRequest = import("./lib/gpu-frame-renderer.mjs").then(({ createFrameRenderer }) => createFrameRenderer(gpuFrameCanvas)).then((renderer) => {
@@ -17260,6 +17266,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     //                   remote (with user account or anonymous)
 
     // *** 🏪 Store: Persist ***
+    if (type === "painting:append") {
+      await Store.appendPaintingStep(content);
+      return;
+    }
+
     if (type === "store:persist") {
       // This tab only (sessionStorage): what a piece shares with the rax world in the same tab.
       if (content.method === "session") {
@@ -21879,6 +21890,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "render") window.acInputLatencyProbe?.received(content.inputLatencySequence);
+    if (type === "render") paintingFrame = !!(content.paintingFrame && frameRenderer);
     // A GPU display list can animate without changing any CPU pixels.
     const paintedFrame = type === "render" && (content.paintChanged === true ||
       !!(content.gpuFrame && frameRenderer && pendingGpuFrame));
@@ -22198,12 +22210,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
     }
 
-    if (reelMode) {
-      presentReelPreview(content);
-      presentReelMeter(content);
-    }
+    if (reelMode) presentReelPreview(content);
+    if (content.reelMeter) presentFrameMeter(content);
     pixelsDidChange = content.paintChanged || false;
-    if (!content.gpuFrame && (!awaitingReframePixels || pixelsDidChange) && gpuFrameCanvas.style.display !== "none") gpuFrameCanvas.style.display = "none";
+    if (!content.gpuFrame && !paintingFrame && (!awaitingReframePixels || pixelsDidChange) && gpuFrameCanvas.style.display !== "none") gpuFrameCanvas.style.display = "none";
     if (window.acNativeWindowColor && content.windowColor) {
       reportNativeWindowColor(content.windowColor);
     }
@@ -24896,6 +24906,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return null;
     }
 
+    // Preserve straight alpha for original-size paintings and every step
+    // in their recording. Canvas round-trips quantize translucent colors.
+    if (MIME === "image/png" && !modifiers?.dataURL && !modifiers?.crop &&
+        !modifiers?.cropToScreen && !modifiers?.flipY && (!modifiers?.scale || modifiers.scale === 1) &&
+        data?.pixels && typeof CompressionStream === "function") {
+      return paintingPNG(data);
+    }
+
     let can;
     // Encode a pixel buffer as a png.
     // See also: https://stackoverflow.com/questions/11112321/how-to-save-canvas-as-png-image
@@ -26858,7 +26876,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
           if (picture) {
             const blob = await picture.async("blob");
-            step.painting = await toBitmap(blob);
+            step.painting = await readPaintingPNG(blob) ?? await toBitmap(blob);
           }
           record.push(step);
         }

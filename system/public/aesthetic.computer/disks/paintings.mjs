@@ -350,8 +350,6 @@ function act({
   sound,
   download,
   user,
-  net,
-  notice,
   store,
 }) {
   function process() {
@@ -447,26 +445,6 @@ function act({
   ) {
     // Download a scaled version of the painting...
     download(`painting-${visiting}-${code}.png`, painting, { scale: 6 });
-  }
-
-  // Nuke a painting using an authorized user request.
-  if (painting && e.is("keyboard:down:n") && user) {
-    console.log("💣 Nuking painting:", code, user);
-    net
-      .userRequest("PUT", "/api/track-media", { slug: code, nuke: true })
-      .then((res) => {
-        console.log(res);
-        if (res.status === 200) {
-          console.log("🖌️ Painting record updated:", res);
-          notice("NUKED :>", ["yellow", "red"]);
-        } else {
-          throw new Error(res.status);
-        }
-      })
-      .catch((err) => {
-        console.warn("🖌️ Painting record update failure:", err);
-        notice(`${err.message} ERROR :(`, ["white", "red"]);
-      });
   }
 }
 

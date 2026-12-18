@@ -11,3 +11,15 @@ test("resizing preserves fully qualified painting and chat upload paths", () => 
   assert.equal(paintingStorageUrl({ slug: "abc:recording" }), "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/abc.png");
   assert.throws(() => paintingStorageUrl({ user: "fixture", slug: "../other" }));
 });
+
+test("recording URLs select the ZIP object for account and anonymous paintings", () => {
+  const account = "https://user-aesthetic-computer.sfo3.digitaloceanspaces.com/auth0%7Cfixture/";
+  for (const slug of ["auth0|fixture/painting/2026.1.2", "painting/2026.1.2", "2026.1.2"]) {
+    assert.equal(paintingStorageUrl({ user: "auth0|fixture", slug }, "zip"), account + "painting/2026.1.2.zip");
+  }
+  const anon = "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/";
+  assert.equal(paintingStorageUrl({ slug: "photo:drawing" }, "zip"), anon + "drawing.zip");
+  assert.equal(paintingStorageUrl({ slug: "drawing" }, "zip"), anon + "drawing.zip");
+  assert.throws(() => paintingStorageUrl({ slug: "photo:../other" }, "zip"));
+  assert.throws(() => paintingStorageUrl({ slug: "name" }, "html"));
+});

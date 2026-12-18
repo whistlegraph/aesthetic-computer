@@ -216,7 +216,9 @@ export class Pen {
         captured = {id:pointerId, pointerId:e.pointerId, target:e.target};
         try { e.target.setPointerCapture(e.pointerId); } catch { /* detached or synthetic pointer */ }
       }
-      pen.#event("touch", pointer);
+      // A Shift press and the start of a pan can share a frame. The worker
+      // receives pointer events before keyboard events in that frame.
+      pen.#event("touch", pointer, { shift: e.shiftKey });
       contactChanged?.();
       // console.log(pointer.drawing, pointer.device, e.device, pen.penCursor);
     });
@@ -306,12 +308,13 @@ export class Pen {
     });
 
     function pointerMoveEvent(type, pointer) {
-      if (
-        !Point.equals(pointer, { x: pointer.px, y: pointer.py }) ||
-        document.pointerLockElement || (type === "draw" && pointer.preciseX !== undefined)
-      ) {
-        pen.#event(type, pointer);
-      }
+      // px/py stay fixed for a display frame. A stroke can return to that
+      // pixel before the next frame, so compare successive input samples.
+      const changed = type === "draw"
+        ? pointer.delta.x !== 0 || pointer.delta.y !== 0 ||
+          pointer.preciseX !== undefined || pointer.device === "pen"
+        : !Point.equals(pointer, { x: pointer.px, y: pointer.py });
+      if (changed || document.pointerLockElement) pen.#event(type, pointer);
     }
 
     // window.addEventListener("touchstart", (e) => {
@@ -338,6 +341,20 @@ export class Pen {
       if (pointer.drawing) {
         // 👆 A finished gesture may be a directional swipe. Emit `swipe:<dir>`
         // *before* `lift` so pieces can move on the swipe and suppress the tap.
+        // A fast tap or pen lift can travel beyond the final pointermove.
+        // A cancellation may report (0, 0), so keep its last known point.
+        if (e.type === "pointerup" && !document.pointerLockElement &&
+            Number.isFinite(e.x) && Number.isFinite(e.y)) {
+          const end = point(e.x, e.y);
+          if (!Point.equals(pointer, end)) {
+            assign(pointer, end);
+            pointer.untransformedPosition = { x: e.x, y: e.y };
+            pointer.saveDelta();
+            pointer.saveDeltaP();
+            const start = pointer.penDragStartPos;
+            if (start) pointer.dragBox = { ...start, w: pointer.x - start.x, h: pointer.y - start.y };
+          }
+        }
         pen.#detectSwipe(pointer);
         pen.#event("lift", pointer);
       }

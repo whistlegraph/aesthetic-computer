@@ -1,4 +1,5 @@
 // Media
+import { paintingStorageUrl } from "../../backend/painting-storage.mjs";
 
 export const config = { path: "/media/*" };
 
@@ -226,7 +227,11 @@ async function handlePaintingCodeRequest(codeWithExtension) {
     }
     
     const painting = await res.json();
-    
+    if (isZipRequest) {
+      if (painting.status === "wip") return new Response("Recording available after Done", { status: 404 });
+      return Response.redirect(paintingStorageUrl(painting, "zip"), 302);
+    }
+
     // If user painting, we need the handle to construct the authenticated URL
     let userHandle = null;
     if (painting.user) {
@@ -238,43 +243,22 @@ async function handlePaintingCodeRequest(codeWithExtension) {
       }
     }
     
-    if (isZipRequest) {
-      // Return the recording ZIP
-      const bucket = painting.bucket || (painting.user ? "user-aesthetic-computer" : "art-aesthetic-computer");
-      let recordingSlug;
-      
-      if (painting.slug.includes(':')) {
-        // Anonymous painting: combined slug format (imageSlug:recordingSlug)
-        [, recordingSlug] = painting.slug.split(':');
-      } else {
-        // User painting: same slug as image, just different extension
-        recordingSlug = painting.slug;
-      }
-      
-      const key = painting.user ? `${painting.user}/${recordingSlug}.zip` : `${recordingSlug}.zip`;
-      const zipUrl = `https://${bucket}.sfo3.digitaloceanspaces.com/${encodeURIComponent(painting.user)}/${recordingSlug}.zip`;
-      
-      // Let DigitalOcean Spaces return 404 if the file doesn't exist
-      return Response.redirect(zipUrl, 302);
+    // Return the PNG file (whether .png extension was provided or not)
+    // Extract image slug from combined slug if present (imageSlug:recordingSlug)
+    const imageSlug = painting.slug.includes(':') ? painting.slug.split(':')[0] : painting.slug;
+    const bucket = painting.bucket || (painting.user ? "user-aesthetic-computer" : "art-aesthetic-computer");
+
+    if (painting.user && userHandle) {
+      // User painting - redirect to authenticated endpoint which handles private buckets
+      const redirectUrl = `${host}/media/@${userHandle}/painting/${imageSlug}.png`;
+      return Response.redirect(redirectUrl, 302);
+    } else if (painting.user && !userHandle) {
+      return new Response(`User not found for painting: ${code}`, { status: 404 });
     } else {
-      // Return the PNG file (whether .png extension was provided or not)
-      // Extract image slug from combined slug if present (imageSlug:recordingSlug)
-      const imageSlug = painting.slug.includes(':') ? painting.slug.split(':')[0] : painting.slug;
-      const bucket = painting.bucket || (painting.user ? "user-aesthetic-computer" : "art-aesthetic-computer");
-      
-      if (painting.user && userHandle) {
-        // User painting - redirect to authenticated endpoint which handles private buckets
-        const redirectUrl = `${host}/media/@${userHandle}/painting/${imageSlug}.png`;
-        return Response.redirect(redirectUrl, 302);
-      } else if (painting.user && !userHandle) {
-        return new Response(`User not found for painting: ${code}`, { status: 404 });
-      } else {
-        // Anonymous painting - direct redirect to public bucket
-        const pngUrl = `https://${bucket}.sfo3.digitaloceanspaces.com/${imageSlug}.png`;
-        return Response.redirect(pngUrl, 302);
-      }
+      // Anonymous painting - direct redirect to public bucket
+      const pngUrl = `https://${bucket}.sfo3.digitaloceanspaces.com/${imageSlug}.png`;
+      return Response.redirect(pngUrl, 302);
     }
-    
   } catch (error) {
     console.error(`Error fetching painting by code:`, error);
     return new Response("Error fetching painting", { status: 500 });

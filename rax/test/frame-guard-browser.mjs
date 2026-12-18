@@ -27,7 +27,17 @@ try {
   const page = await (await browser.newContext({ viewport: { width: 960, height: 600 } })).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 400)); });
-  await page.addInitScript(() => { window.acTOKEN = 'jeffrey'; try { if (!sessionStorage.getItem('set')) { localStorage.setItem('ac:fps-hud', '1'); sessionStorage.setItem('set', '1'); } } catch {} });
+  await page.addInitScript(() => {
+    window.acTOKEN = 'jeffrey';
+    try {
+      if (!sessionStorage.getItem('set')) {
+        localStorage.setItem('ac:fps-hud', '1');
+        // An expired Rax diagnostic session must not switch off AC's meter.
+        localStorage.setItem('rax:debug-until', String(Date.now() - 60000));
+        sessionStorage.setItem('set', '1');
+      }
+    } catch {}
+  });
   await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug&console=1`);
   const state = () => page.evaluate(() => window.rax?.state());
   for (const end = Date.now() + 20000; Date.now() < end; await delay(100)) { const s = await state(); if (s?.connected && s.you.seated && s.you.x !== null) break; }
@@ -38,14 +48,11 @@ try {
   assert.deepEqual(errors.filter((e) => /rax frame|is not a function/.test(e)), [], 'the debugging layer draws without a thrown frame');
   assert.equal(await page.evaluate(() => localStorage.getItem('ac:fps-hud')), '1', 'and it was left on');
 
-  // Put the pickup at the player's feet and let the normal room clock run.
-  // The old renderer threw on every frame of both enemies' arrival animations.
+  // Start the real arrival sequence. The stage now assigns its guns by
+  // seat, so this rendering check shouldn't depend on a specific pickup.
   const match = app.rooms.get(STAGE).match;
-  match.waves = true;
-  match.balloons = null;
-  const player = match.seats.find(s => s?.player).player;
-  const gun = match.items.get('house-gun-stage');
-  Object.assign(gun, { x: player.x, z: player.z, y: 0, vx: 0, vy: 0, vz: 0 });
+  match.setStageScheme('flying-heads');
+  match.openingWaveAt = match.tick + 15;
   for (const end = Date.now() + 10000; Date.now() < end && match.heads.length < 2;) await delay(50);
   assert.equal(match.heads.length, 2, 'the first two enemies spawned');
   await page.waitForFunction(tick => window.raxDebug().tick >= tick, match.heads[1].born + 25);

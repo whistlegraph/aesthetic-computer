@@ -43,6 +43,12 @@ function sourceVisibility(kind) {
   return { ...visible, ...(kind === "kidlisp" ? { source: { ...nonempty, $not: DAILY_EPISODE } } : { slug: nonempty }) };
 }
 
+// A painting used as a brush must be both discoverable and finished. Older
+// published paintings have no status. The viewer also supports work in progress.
+export function publicPaintingQuery(code) {
+  return { code, ...sourceVisibility("painting"), unlisted: { $ne: true }, status: { $in: [null, "done"] } };
+}
+
 export function packedMediaUrl(uri) {
   if (typeof uri !== "string" || !ipfsPattern.test(uri)) throw new Error("Invalid packed artwork URI");
   return "https://ipfs.aesthetic.computer/ipfs/" + uri.slice(7);

@@ -1,10 +1,12 @@
 // Shared standalone-piece adapter for No Paint proposal contracts.
 
+import { nudgeProposal, renderNudged } from "./np-nudge.mjs";
 import { makeProposal, seededRandom } from "./nopaint-proposals.mjs";
 
 export function createNoPaintBrushPiece(nopaintProposal, metadata) {
   let assets = new Map();
   let score = null;
+  let anchor, current, previous;
   let frame = 0;
   let stroke = 0;
   let wasPainting = false;
@@ -43,6 +45,9 @@ export function createNoPaintBrushPiece(nopaintProposal, metadata) {
       stroke += 1;
       frame = 0;
       const brush = $.system.nopaint.brush || { x: 0, y: 0 };
+      const start = $.system.nopaint.startDrag ?? brush;
+      anchor = { x: start.x, y: start.y };
+      previous = null;
       const random = seededRandom(`${nopaintProposal.slug}:${stroke}:${brush.x}:${brush.y}`);
       const base = makeProposal(random, buffer.width, buffer.height);
       score = nopaintProposal.generate({
@@ -54,7 +59,12 @@ export function createNoPaintBrushPiece(nopaintProposal, metadata) {
     }
     wasPainting = true;
     $.page(buffer).wipe(255, 255, 255, 0);
-    nopaintProposal.render({ ...$, nopaintAssets: assets }, score, frame);
+    const pen = $.system.nopaint.brush ?? anchor;
+    if (!previous || previous.x !== pen.x || previous.y !== pen.y) {
+      current = nudgeProposal(score, anchor, pen, buffer);
+      previous = { x: pen.x, y: pen.y };
+    }
+    renderNudged(nopaintProposal, { ...$, nopaintAssets: assets }, current, frame);
     $.page($.screen);
     return true;
   }
@@ -72,7 +82,7 @@ export function createNoPaintBrushPiece(nopaintProposal, metadata) {
     return {
       title: metadata.title,
       desc: metadata.desc,
-      controls: "drag to propose the brush; release to bake it",
+      controls: "hold to preview, drag to nudge, release to keep",
     };
   }
 

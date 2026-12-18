@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.8ddf9b128509.mjs",
-  "sha256": "8ddf9b128509b8e192dca128d7ee68a497eba34784bb9150007ff2a8febfa96d",
-  "bytes": 1034735,
-  "sourceSha256": "9c3905f72b9a615d75911a27d35edd8319a04b3611b7d3acd3ef81e3d5bc2e5e",
+  "filename": "disk.worker.ce747dfeb755.mjs",
+  "sha256": "ce747dfeb755a18bfe98e66e212eac4089023540f8ef76193267d6391b3a946f",
+  "bytes": 1037402,
+  "sourceSha256": "821c8ede0d6f38d57cc84f88f7b8ed1091c883e042461f55f785df4aa9040343",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",
@@ -67,6 +67,7 @@
     "public/aesthetic.computer/lib/p5-worker.mjs",
     "public/aesthetic.computer/lib/pack-mode.mjs",
     "public/aesthetic.computer/lib/pads.mjs",
+    "public/aesthetic.computer/lib/painting-playback.mjs",
     "public/aesthetic.computer/lib/params.mjs",
     "public/aesthetic.computer/lib/parse.mjs",
     "public/aesthetic.computer/lib/piece-factory.mjs",

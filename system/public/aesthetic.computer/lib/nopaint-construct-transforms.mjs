@@ -89,8 +89,8 @@ export const scrollTransform = contract("scroll", "Scroll", "event-sheet-equival
     return output;
   });
 
-function centeredSample(pixels, width, height, scale, rotation = 0) {
-  const output = new Uint8ClampedArray(pixels.length), cx = (width - 1) / 2, cy = (height - 1) / 2;
+function centeredSample(pixels, width, height, scale, rotation = 0, { x: cx = (width - 1) / 2, y: cy = (height - 1) / 2 } = {}) {
+  const output = new Uint8ClampedArray(pixels.length);
   const cosine = Math.cos(rotation), sine = Math.sin(rotation);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const dx = (x - cx) / scale, dy = (y - cy) / scale;
@@ -103,12 +103,18 @@ function centeredSample(pixels, width, height, scale, rotation = 0) {
 export const zoomTransform = contract("zoom", "Zoom", "event-sheet-equivalent",
   { variables: freeze(["zoomMax", "zoomLevel", "zoomIn", "x", "y"]), audio: freeze(["zoom - in", "zoom - out"]) },
   ({ random }) => ({ zoomIn: random() < .5, level: 1 + Math.floor(random() * 4) }),
-  (pixels, width, height, { zoomIn, level }) => centeredSample(pixels, width, height, zoomIn ? 1 + level / 8 : 1 / (1 + level / 8)));
+  (pixels, width, height, params) => {
+    const { zoomIn, level } = params;
+    return centeredSample(pixels, width, height, zoomIn ? 1 + level / 8 : 1 / (1 + level / 8), 0, params);
+  });
 
 export const recurseTransform = contract("recurse", "Recurse", "event-sheet-equivalent",
   { variables: freeze(["zoomLevel", "zoomDivision", "zoomOut", "x", "y"]), pixelAction: 258 },
   ({ random }) => ({ zoomOut: random() < .5, division: 2 + Math.floor(random() * 9) }),
-  (pixels, width, height, { zoomOut, division }) => centeredSample(pixels, width, height, zoomOut ? 1 - 1 / division : 1 + 1 / division));
+  (pixels, width, height, params) => {
+    const { zoomOut, division } = params;
+    return centeredSample(pixels, width, height, zoomOut ? 1 - 1 / division : 1 + 1 / division, 0, params);
+  });
 
 export const spinTransform = contract("spin", "Spin", "event-sheet-equivalent",
   { variables: freeze(["direction", "spinAngle"]), audio: freeze(["spin - theme"]) },
@@ -136,8 +142,8 @@ export const sharpenTransform = contract("sharpen", "Sharpen", "reconstructed-pl
 export const quicksandTransform = contract("quicksand", "Quicksand", "reconstructed-plugin-equivalent",
   { variables: freeze(["swirlAmount", "swirlDirection"]), pixelActions: freeze([129, 130]), limitation: "Pixel-access implementation is opaque; deterministic polar swirl preserves the exposed state model." },
   ({ random }) => ({ amount: .2 + random() * .8, direction: random() < .5 ? -1 : 1 }),
-  (pixels, width, height, { amount, direction }) => {
-    const output = new Uint8ClampedArray(pixels.length), cx = width / 2, cy = height / 2, radius = Math.hypot(cx, cy);
+  (pixels, width, height, { amount, direction, x: cx = width / 2, y: cy = height / 2 }) => {
+    const output = new Uint8ClampedArray(pixels.length), radius = Math.hypot(width / 2, height / 2);
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
       const dx = x - cx, dy = y - cy, distance = Math.hypot(dx, dy), angle = Math.atan2(dy, dx) + direction * amount * (1 - distance / radius);
       const sx = Math.round(cx + Math.cos(angle) * distance), sy = Math.round(cy + Math.sin(angle) * distance);

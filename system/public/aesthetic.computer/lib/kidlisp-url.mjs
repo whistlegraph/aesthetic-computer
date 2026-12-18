@@ -244,6 +244,13 @@ function isKidlispSource(text) {
   // Check for comma-separated expressions (KidLisp one-liner syntax)
   // Only detect as KidLisp if it contains commas AND looks like KidLisp functions
   if (text.includes(",")) {
+    // Line accepts comma-separated channels. Keep a numeric brush
+    // address intact, while "line 0 0 5 5, ink red" is still a program.
+    const line = trimmedText.split("?")[0].match(/^line(?::\d+)?[ ~]+([\d., ~]+)$/i);
+    if (line) {
+      const channels = line[1].split(/[, ~]+/).filter(Boolean);
+      if (channels.length >= 2 && channels.length <= 4 && channels.every(n => Number.isFinite(Number(n)))) return false;
+    }
     if (VERBOSE) console.log("🔍 [KidLisp Detection] Comma-separated text:", text);
     // Check if the text contains known KidLisp functions or color names
     const kidlispFunctions = [

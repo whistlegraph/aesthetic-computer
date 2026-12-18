@@ -21,47 +21,6 @@ let needsPaintRef = null; // Store reference to needsPaint function
 let animationId = null; // Store animation frame ID
 const cursor = { x: 0, y: 0 };
 
-// Enhanced logging system for debugging touch behavior
-let sessionId = null;
-let logBuffer = [];
-const LOG_BUFFER_SIZE = 100;
-let currentStrokePointCount = 0; // Track points in current stroke only
-
-// Initialize session logging
-function initSessionLogging(api) {
-  if (!sessionId) {
-    sessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-    log(api, 'SESSION_START', { sessionId, timestamp: Date.now(), userAgent: navigator.userAgent });
-  }
-}
-
-// Enhanced logging function with device-specific file handling
-function log(api, event, data = {}) {
-  const timestamp = Date.now();
-  const logEntry = {
-    timestamp,
-    sessionId,
-    event,
-    data: { ...data }
-  };
-
-  // Add to buffer
-  logBuffer.push(logEntry);
-  if (logBuffer.length > LOG_BUFFER_SIZE) {
-    logBuffer.shift(); // Remove oldest entry
-  }
-
-  // Send to server with device-specific filename
-  const device = data.device || 'unknown';
-  const filename = `${device}_touch_debug.log`;
-
-  try {
-    api.net.log(`/tmp/dev-logs/${filename}`, JSON.stringify(logEntry));
-  } catch (error) {
-    console.error('Failed to send log:', error);
-  }
-}
-
 // Used when defining a custom piece functions in a nopaint system brush to
 // inherit common behavior.
 function nopaint_boot({
@@ -77,12 +36,10 @@ function nopaint_boot({
   num,
   painting
 }) {
+  state = previousState = "idle";
   cursor.x = screen.width / 2;
   cursor.y = screen.height / 2;
   nopaint_adjust(api);
-
-  // Initialize session logging
-  initSessionLogging(api);
 
   // Guard: system.painting must exist before nopaint can initialize
   if (!system.painting) {
@@ -101,7 +58,8 @@ function nopaint_boot({
   // 🎨 CENTRALIZED BRUSH PARAMETER PARSING
   if (params && num) {
     // Parse color centrally for all brushes
-    system.nopaint.color = num.parseColor(params);
+    // Color parsing normalizes alpha in place. Keep the brush's words intact.
+    system.nopaint.color = num.parseColor(params.slice());
 
     // Generate colored HUD label using the full syntax highlighting system
     const modifiers = colon && colon.length > 0 ? `:${colon.join(":")}` : "";
@@ -164,21 +122,7 @@ function nopaint_triggerBakeFlash() {
   animationId = requestAnimationFrame(animateFlash);
 }
 
-function nopaint_act({
-  event: e,
-  download,
-  screen,
-  system,
-  painting,
-  loading,
-  store,
-  pens,
-  pen,
-  api,
-  num,
-  jump,
-  debug,
-}) {
+function nopaint_act({ event: e, system, store, pens, api, num }) {
   // 🤖 Robot lock: when a robot is driving the nopaint system, ignore all
   // non-robot pen events so the hardware mouse can't interfere with the
   // synthetic gesture.
@@ -188,46 +132,20 @@ function nopaint_act({
     if (isPenEvent) return;
   }
 
-  // Debug logging: Log ALL events with device info to see what's actually happening
-  if (e.device && (e.device === "touch" || e.device === "pen" || e.device === "robot" || e.device !== "mouse")) {
-    log(api, 'RAW_EVENT', {
-      device: e.device,
-      eventType: e.type || 'unknown',
-      touchState: e.is ? `touch:${e.is("touch:1") ? "1" : e.is("touch:2") ? "2" : "none"}` : 'no-is-method',
-      liftState: e.is ? `lift:${e.is("lift:1") ? "1" : e.is("lift:2") ? "2" : "none"}` : 'no-is-method',
-      drawState: e.is ? `draw:${e.is("draw:1") ? "1" : "none"}` : 'no-is-method',
-      rawX: e.x,
-      rawY: e.y,
-      currentPaintingState: nopaint_is("painting"),
-      timestamp: num.timestamp()
-    });
+  const np = system.nopaint;
+  if ((e.is("move") || e.is("touch:1") || e.is("draw:1") || e.is("lift:1")) &&
+      Number.isFinite(e.x) && Number.isFinite(e.y)) {
+    cursor.x = e.x;
+    cursor.y = e.y;
+  }
+  const panStart = e.is("keyboard:down:shift") ||
+    ((e.is("touch:2") || e.is("touch:1")) && (e.shift || pens().length === 2));
+  if (panStart && state !== "panning") {
+    previousState = state;
+    state = "panning";
   }
 
-  // Handle lift events for painting and panning
-  if (e.is && (e.is("lift:1") || e.is("lift:2"))) {
-    // (debug logging removed)
-  }
-
-  // if (e.is("keyboard:down:enter")) {
-  //   download(`painting-${num.timestamp()}.png`, system.painting, {
-  //     scale: 6,
-  //     cropToScreen: true,
-  //   });
-  // }
-
-  // 🖌️ Painting
-
-  // Start
-  // console.log(e);
-  // TODO: Fix artifacts that occur while touching to draw, after using the
-  //       pen.
-
-  // 🔥
-  // TODO: Add each of these to the record if it exists..
-
-  if (e.is("touch:1")) {
-    const timestamp = performance.now();
-
+  if (e.is("touch:1") && state !== "panning") {
     state = "painting";
 
     system.nopaint.updateBrush(api, "touch");
@@ -237,25 +155,8 @@ function nopaint_act({
     system.nopaint.finalStartDrag = null;
     system.nopaint.finalEndPoint = null;
 
-    // Reset stroke point count for new stroke
-    currentStrokePointCount = 0;
-
-    // Enhanced logging for touch events
-    log(api, 'TOUCH_START', {
-      device: e.device,
-      rawX: e.x,
-      rawY: e.y,
-      brushX: system.nopaint.brush.x,
-      brushY: system.nopaint.brush.y,
-      state: state,
-      timestamp: num.timestamp()
-    });
-
-    // if (debug) console.log("🖌️ Painting!");
-
-    // TODO:
-    // 🔥 Add this to the current gestures, which will be packed
-    //    when `addToRecord` is run.
+    // A cancelled gesture must not become the start of the next stroke.
+    system.nopaint.gestureRecord.length = 0;
     system.nopaint.gestureRecord.push([
       num.timestamp(),
       "touch:1",
@@ -277,21 +178,6 @@ function nopaint_act({
       system.nopaint.brush.y !== lastRecord[3];
 
     if (shouldAddPoint) {
-      // Increment stroke-specific point count
-      currentStrokePointCount++;
-
-      // Enhanced logging for draw events
-      log(api, 'DRAW_POINT', {
-        device: e.device,
-        rawX: e.x,
-        rawY: e.y,
-        brushX: system.nopaint.brush.x,
-        brushY: system.nopaint.brush.y,
-        state: state,
-        pointCount: currentStrokePointCount,
-        timestamp: num.timestamp()
-      });
-
       rec.push([
         num.timestamp(),
         "draw:1",
@@ -307,8 +193,10 @@ function nopaint_act({
     e.is("lift:1") &&
     (e.device === "mouse" || e.device === "pen" || e.device === "touch" || e.device === "robot")
   ) {
-    const timestamp = performance.now();
-
+    // A release may have travelled since the last draw, even on a quick tap.
+    if (Number.isFinite(e.x) && Number.isFinite(e.y)) {
+      system.nopaint.updateBrush(api, "lift");
+    }
     state = "idle";
 
     if (!system.nopaint.bakeOnLeave) system.nopaint.needsBake = true;
@@ -316,20 +204,6 @@ function nopaint_act({
     // 📊 Trigger needsPaint after lift to ensure HUD updates
     api.needsPaint();
 
-    // Enhanced logging for lift events
-    log(api, 'TOUCH_END', {
-      device: e.device,
-      rawX: e.x,
-      rawY: e.y,
-      brushX: system.nopaint.brush.x,
-      brushY: system.nopaint.brush.y,
-      previousState: 'painting',
-      newState: state,
-      gestureLength: currentStrokePointCount + 1, // +1 to include the final point
-      timestamp: num.timestamp()
-    });
-
-    // if (debug) console.log("🖌️ Not painting...");
     system.nopaint.gestureRecord.push([
       num.timestamp(),
       "lift:1",
@@ -369,9 +243,6 @@ function nopaint_act({
   // 🔭 Zooming...
 
   if (e.is("move")) {
-    cursor.x = pen.x;
-    cursor.y = pen.y;
-
     // 📊 Only update brush during move if we're actively painting
     // This prevents overwriting preserved coordinates after lift
     if (nopaint_is("painting")) {
@@ -386,99 +257,54 @@ function nopaint_act({
     }
   }
 
-  if (e.is("keyboard:down:arrowup")) {
-    // console.log("Zoom in...");
-    system.nopaint.zoom(api, "in", cursor);
-    system.nopaint.present(api);
-    // Trigger live preview update if we have an active dragBox (ongoing rect operation)
-    if (system.nopaint.brush?.dragBox) {
-      api.needsPaint();
+  // Present once in paint, after the whole event batch. Pasting into the
+  // act screen bypasses a GPU frame and can leave the old view on screen.
+  let redraw = false;
+  if (e.is("keyboard:down:arrowup") || e.is("keyboard:down:arrowdown")) {
+    np.zoom(api, e.is("keyboard:down:arrowup") ? "in" : "out", cursor);
+    np.storeTransform(store, system);
+    redraw = true;
+  }
+
+  if (state === "panning") {
+    if ((e.is("move") && e.device === "mouse") || e.is("draw")) {
+      np.translate(api, e.delta.x, e.delta.y);
+      redraw = true;
+    }
+    const reset = e.is("keyboard:down:meta") || e.is("keyboard:down:alt") || e.is("touch:3");
+    const released = e.is("lift:2") || e.is("lift:1");
+    if (reset || released || e.is("keyboard:up:shift") || (e.is("keyboard") && !e.shift)) {
+      if (reset) np.resetTransform(api);
+      // A second finger can interrupt a brush. Discard that preview on
+      // release so it can't appear on the next stroke or in a recording.
+      if (released && previousState === "painting") {
+        np.buffer?.pixels.fill(0);
+        if (np.buffer) np.buffer.dirty = "all";
+        np.gestureRecord.length = 0;
+        np.startDrag = np.brush = null;
+        previousState = "idle";
+      }
+      state = previousState;
+      previousState = "idle";
+      np.storeTransform(store, system);
+      redraw = true;
     }
   }
 
-  if (e.is("keyboard:down:arrowdown")) {
-    // console.log("Zoom out...");
-    system.nopaint.zoom(api, "out", cursor);
-    system.nopaint.present(api);
-    // Trigger live preview update if we have an active dragBox (ongoing rect operation)
-    if (system.nopaint.brush?.dragBox) {
-      api.needsPaint();
-    }
-  }
-
-  // 🧭 Panning (held 'shift' key or two finger drag)
-
-  // Start
-  if (
-    !nopaint_is("panning") &&
-    (e.is("keyboard:down:shift") ||
-    ((e.is("touch:2") || e.is("touch:1")) && pens().length === 2))
-  ) {
-    // if (debug) console.log("🧭 Panning!");
-    previousState = state; // Preserve current state
-    state = "panning";
-  }
-
-  // Track
-  if (
-    nopaint_is("panning") &&
-    ((e.is("move") && e.device === "mouse") || e.is("draw"))
-  ) {
-    system.nopaint.translate(api, e.delta.x, e.delta.y);
-
-    const p = pens();
-    if (p.length === 2) {
-      // console.log(p); // TODO: Set the zoom level here.
-    }
-
-    system.nopaint.present(api);
-    // Always trigger needsPaint during panning to ensure visual updates
-    api.needsPaint();
-  }
-
-  // End
-  if (
-    nopaint_is("panning") &&
-    (e.is("keyboard:up:shift") || e.is("lift:2") || e.is("lift:1") || (e.is("keyboard") && !e.shift))
-  ) {
-    // 🚨 SAFEGUARD: If this is a lift event and previousState was "painting",
-    // we should go to "idle" instead to prevent stuck painting state
-    if ((e.is("lift:1") || e.is("lift:2")) && previousState === "painting") {
-      state = "idle";
-    } else {
-      // if (debug) console.log("🧭 Not panning...");
-      state = previousState; // Restore previous state
-    }
-
-    previousState = "idle"; // Reset
-    system.nopaint.storeTransform(store, system); // Store the translation after completion.
-  }
-
-  // Reset: By holding `alt` while `shift` (aka meta) is pressed down.
-  if (
-    nopaint_is("panning") &&
-    (e.is("keyboard:down:meta") || e.is("touch:3"))
-  ) {
-    state = previousState; // Restore previous state
-    previousState = "idle"; // Reset
-    system.nopaint.resetTransform(api);
-    system.nopaint.present(api);
-  }
-
-  // Auto-resizing...
   if (e.is("reframed")) {
     nopaint_adjust(api);
-    system.nopaint.present(api);
+    if (np.buffer) np.buffer.dirty = "all";
+    if (store["painting:transform"]?.centered) {
+      np.resetTransform(api);
+      np.storeTransform(store, system);
+    }
+    redraw = true;
   }
 
-  // No and then return to the prompt.
-  // if (e.is("keyboard:down:n") && !loading) {
-  //   system.nopaint.abort();
-  //   jump("prompt");
-  // }
-
-  // Paint and then go to the prompt, same as default behavior "`".
-  // if (e.is("keyboard:down:p") && !loading) jump("prompt");
+  if (redraw) {
+    np.needsPresent = true;
+    api.needsPaint();
+  }
 }
 
 // 📚 Library
