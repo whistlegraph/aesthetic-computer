@@ -20,8 +20,11 @@ const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined
 
 // A quiet court can still have a score to carry into the next game.
 export function playingScheme(m) {
+  // A flower can still be folding after the last borrower leaves. Keep
+  // the stones muted during cleanup, but the release window may open.
+  const game = m.count && m.stageScheme === 'practice' && m.bowlScheme;
   return !!(m.arena && m.count || m.training || m.obby ||
-    m.count && m.stageScheme === 'practice' && m.bowlScheme ||
+    (game === 'flower' ? m.flowerPlayers().length || m.flowerWaiting.size : game) ||
     m.waves && (m.wave || m.openingWaveAt != null) || m.officePatrol.phase === 'active');
 }
 

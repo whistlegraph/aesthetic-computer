@@ -7,7 +7,8 @@ import { WebSocket } from 'ws';
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
-const { STAGE, STAGE_HALF, CFG, roofBoxes, PROTOCOL, SCHEME_IDLE } = await import('../world.mjs');
+const { STAGE, STAGE_HALF, CFG, roofBoxes, PROTOCOL, SCHEME_IDLE, HZ } = await import('../world.mjs');
+const { playingScheme } = await import('../scheme-handoff.mjs');
 const { createRaxServer } = await import('../server.mjs');
 const { createBowlSoccer, SERVE } = await import('../bowl-soccer.mjs');
 const { OBBY_BUTTON } = await import('../obby.mjs');
@@ -119,6 +120,25 @@ test('a late teammate joins the existing flower, retries and scores leave the id
   m.step();
   assert.equal(m.bowlScheme, null);
   assert.equal(m.snapshot().bowlTurn, 3);
+});
+
+test('the last Flower loan opens the release window without overlapping the next game', () => {
+  const m = court();
+  assert.ok(m.pressStone('flower', 1, 0));
+  for (let i=0; i<HZ; i++) m.step();
+  for (const part of m.flowerParts()) for (let i=0; i<part.max; i++)
+    m.hitFlower(part, {x:part.x, y:part.y, z:part.z, owner:1}, {x:0,y:0,z:1});
+  assert.ok(m.flower.hp.every(hp => !hp));
+  for (const seat of [0, 2, 3]) m.useItem(m.seats[seat], {drop:true});
+  assert.equal(playingScheme(m), true);
+  m.useItem(m.seats[1], {drop:true});
+  assert.equal(playingScheme(m), false);
+  assert.equal(m.pressStone('obby', 2, 0), false);
+  for (let i=0; m.flower && i<5*HZ; i++) m.step();
+  assert.equal(m.snapshot().flowerRetry, 2);
+  place(m, 2, 'obby');
+  assert.ok(m.pressStone('obby', 2, 1));
+  assert.deepEqual(running(m), ['obby']);
 });
 
 test('disabled reliefs keep their geometry, lose color, and recover the original cached meshes', () => {
