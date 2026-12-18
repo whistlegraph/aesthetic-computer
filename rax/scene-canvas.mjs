@@ -7,7 +7,7 @@ import { flagstoneGround } from './flagstones.mjs';
 import { stoneGlow, unlit } from './bowl-light.mjs';
 import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, keyOf } from './bowl-paint.mjs';
 import { groundScale } from './bowl-surface.mjs';
-import { canvasInk, paintUniforms, PAINT_VECTORS, isSprayInk } from './bowl-texture.mjs';
+import { BankGrain, canvasInk, paintUniforms, PAINT_VECTORS, isSprayInk } from './bowl-texture.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 
 import { unlens } from './planet.mjs';
@@ -51,10 +51,14 @@ export class CanvasScene {
   setPlatformPaint(source) { this.platformPaint=source; }
   paintFx = new Float32Array(PAINT_VECTORS*4);
   sample = new Float32Array(4);
+  bankGrain = new BankGrain();
   setBowlPaint(source, drop) {
+    const settled = this.bowlPaint===source && this.paintGeneration===source?.generation;
     this.bowlPaint=source;
+    this.paintGeneration=source?.generation;
     paintUniforms(this.paintFx, source, drop);
     this.movingInk = this.paintFx[0] > 0 || this.paintFx[2] < 1;
+    if (!source || (settled && !this.movingInk)) this.bankGrain.advance(source);
   }
 
   beginFrame() { this.scene.beginFrame(); }
@@ -316,13 +320,14 @@ export class CanvasScene {
               const id=keyOf(x,y);
               const tile=pigment.tiles.get(id);
               if (tile) {
-                const k=((y & 31)*PAINT_TILE+(x & 31))*4, b=tile.bytes;
+                const k=((y & 31)*PAINT_TILE+(x & 31))*4;
                 if (!onStone && (this.movingInk || (this.paintFx[1] && tile.rev > 0))) {
                   const ink = this.sample;
-                  canvasInk(ink,this.paintFx,pigment,id,x,y,b,k);
+                  canvasInk(ink,this.paintFx,pigment,id,x,y,tile.bytes,k);
                   const a=ink[3]/255;
                   r+=(ink[0]-r)*a; g+=(ink[1]-g)*a; bl+=(ink[2]-bl)*a;
                 } else {
+                  const b=onStone ? tile.bytes : this.bankGrain.read(id,tile);
                   const a=b[k+3]/255;
                   if (!onStone && a && isSprayInk(b[k]<<16 | b[k+1]<<8 | b[k+2])) {
                     const seed = ((x*173+y*997+x*y*29)&255)/255;

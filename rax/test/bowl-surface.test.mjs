@@ -103,6 +103,25 @@ test('every old texel has one independent centre, and every new tile has a uniqu
   assert.equal(seen.findIndex(count => count !== 1),-1);
 });
 
+test('a warm renderer can pause the first bank lookup without exposing a partial tile', async () => {
+  const {originalSamples:cold} = await import('../bowl-samples.mjs?incremental');
+  const out = new Int32Array(1024), expected = new Int32Array(1024);
+  for (const [x,z] of [[0,13.54],[-9.5,-9.5],[13.54,0]]) {
+    const id = keyOf(...at(x,z));
+    originalSamples(id,expected);
+    out.fill(-2);
+    let steps = 0;
+    while (!cold(id,out,false,-1)) {
+      assert.ok(out.every(n=>n===-2));
+      assert.ok(++steps<100);
+      // An incoming patch still needs to finish synchronously.
+      if (x<0) assert.ok(cold(id,new Int32Array(1024)));
+    }
+    if (x===0) assert.ok(steps>1);
+    assert.deepEqual(out,expected);
+  }
+});
+
 test('the surface predictor is lossless for all opacities, including repeated and independent pixels', () => {
   const index = pageOf(keyOf(...at(13.54,0)));
   const rows = pageTiles[index].map((id,n) => {

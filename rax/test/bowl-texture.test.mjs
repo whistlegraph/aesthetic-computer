@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BowlUploads } from '../bowl-texture.mjs';
-import { LocalBowlPaint, PAINT_TILE, BOWL_SIZE, PAINT_TILES, paintSlot } from '../bowl-paint.mjs';
+import { BankGrain, BowlUploads, flakeTile } from '../bowl-texture.mjs';
+import { LocalBowlPaint, PAINT_TILE, BOWL_SIZE, PAINT_TILES, paintSlot, keyOf, settledAlpha } from '../bowl-paint.mjs';
+import { originalSamples } from '../bowl-samples.mjs';
 
 const T = PAINT_TILE;
 function pixels(id) {
@@ -9,6 +10,86 @@ function pixels(id) {
   for (let k=0; k<out.length; k++) out[k] = (id*19 + k*37 + (k>>7)) & 255;
   return out;
 }
+
+function imported(id) {
+  const refs=new Int32Array(T*T), bytes=new Uint8Array(T*T*4);
+  originalSamples(id,refs);
+  for (const [i,ref] of refs.entries()) {
+    bytes[4*i] = ref*173;
+    bytes[4*i+1] = (ref*39)>>>4;
+    bytes[4*i+2] = ref>>>3;
+    bytes[4*i+3] = settledAlpha(ref>>10,ref&1023);
+  }
+  return bytes;
+}
+
+test('old spray breaks up at the lip without moving original centres, fresh paint or transparent points', () => {
+  const map=new LocalBowlPaint(), id=keyOf(518,-70), bytes=imported(id);
+  const centres=new Int32Array(T*T);
+  originalSamples(id,centres,true);
+  const wet=centres.indexOf(-1), clear=centres.indexOf(-1,wet+1);
+  assert.ok(wet>=0 && clear>wet);
+  bytes.set([255,20,147,255],4*wet);
+  bytes.fill(0,4*clear,4*clear+4);
+  map.install(id,{rev:1,bytes});
+  const tile=map.tiles.get(id);
+  for (const washed of [false,true]) {
+    if (washed) {
+      map.applyWash({revision:2,ids:[id]});
+      map.fade=null;
+    }
+    const ink=map.tiles.get(id), original=ink.bytes.slice();
+    const grain=new BankGrain();
+    grain.advance(map);
+    const visible=grain.read(id,ink);
+    assert.deepEqual(ink.bytes,original);
+    const a=new Uint32Array(original.buffer), b=new Uint32Array(visible.buffer);
+    let moved=0;
+    for (let i=0; i<T*T; i++) if (a[i]!==b[i]) {
+      assert.equal(centres[i],-1);
+      assert.notEqual(i,wet);
+      assert.notEqual(i,clear);
+      moved++;
+    }
+    assert.ok(moved>100,'disperse inherited streaks');
+    assert.deepEqual(a.slice().sort(),b.slice().sort(),'preserve every RGBA value');
+    const other=new BankGrain();
+    other.advance(map);
+    assert.deepEqual(other.read(id,ink),visible);
+  }
+  assert.deepEqual(tile.bytes,bytes);
+});
+
+test('a display refinement follows the first upload, yields to edits and stops at a scrub', () => {
+  const map=new LocalBowlPaint(), uploads=new BowlUploads(true);
+  const lip=keyOf(512,1090), court=keyOf(512,512), deck=keyOf(514,1200);
+  for (const id of [lip,court,deck]) map.install(id,{rev:1,bytes:imported(id)});
+  const writes=[], draw=()=>uploads.updateMetal(map,(x,y,bytes)=>writes.push(bytes.slice()));
+  draw();
+  assert.equal(writes.length,3);
+  assert.deepEqual(writes[0],flakeTile(map.tiles.get(lip).bytes));
+  map.loading=true;
+  draw();
+  assert.equal(writes.length,3);
+  map.loading=false;
+  draw();
+  assert.equal(writes.length,4);
+  const grain=new BankGrain();
+  grain.advance(map);
+  assert.deepEqual(writes[3],flakeTile(grain.read(lip,map.tiles.get(lip))));
+  draw();
+  assert.equal(writes.length,4,'no further uploads on a stationary frame');
+  const mark=imported(lip);
+  for (let i=3;i<mark.length;i+=4) mark[i]=252;
+  map.install(lip,{rev:2,bytes:mark});
+  draw(); draw();
+  assert.equal(writes.length,5);
+  assert.deepEqual(writes.at(-1),flakeTile(mark));
+  map.clear();
+  draw(); draw();
+  assert.equal(writes.length,8);
+  assert.ok(writes.slice(-3).every(t=>t.every(v=>!v)));
+});
 
 test('restores pace new tiles, preserve edits and reuse the previous atlas across washes', () => {
   const map = new LocalBowlPaint();

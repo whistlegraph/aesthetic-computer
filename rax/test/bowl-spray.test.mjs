@@ -298,11 +298,13 @@ test('all 35 cans, including every rainbow step, share the metallic finish', () 
 });
 
 test('only the uploaded copy carries the flake flag and clear pixels stay clear',()=>{
-  const tile = new Uint8Array([255,20,147,244, 0,0,0,0, 94,83,79,213]);
+  // A near match shares the same first twelve bits as the pink can.
+  const tile = new Uint8Array([255,20,147,244, 0,0,0,0, 94,83,79,213, 255,20,148,245]);
   const saved=tile.slice();
   const gpu=flakeTile(tile);
   assert.deepEqual(tile,saved);
-  assert.deepEqual([...gpu],[255,20,147,245, 0,0,0,0, 94,83,79,212]);
+  assert.deepEqual([...gpu],[255,20,147,245, 0,0,0,0, 94,83,79,212, 255,20,148,244]);
+  assert.deepEqual(flakeTile(tile,tile),gpu);
 });
 
 test('the room accepts spray on the visible walkway within reach',()=>{

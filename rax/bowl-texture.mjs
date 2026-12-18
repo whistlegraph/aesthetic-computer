@@ -1,18 +1,23 @@
-import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, PAINT_HALF, BOWL_SIZE, BOWL_SPAN, paintSlot } from './bowl-paint.mjs';
+import { PAINT_SIZE, PAINT_TILE, PAINT_PAD, PAINT_HALF, PAINT_SCALE, BOWL_SIZE, BOWL_SPAN, paintSlot, settledAlpha } from './bowl-paint.mjs';
 import { PAGE_COUNT, PAGE_GRID, PAGE_PAD, PAGE_SIDE, pageEdge, pageOf, pageTiles } from './bowl-stream.mjs';
-import { groundScale } from './bowl-surface.mjs';
+import { groundScale, paintScale } from './bowl-surface.mjs';
+import { originalSamples } from './bowl-samples.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { inkGrain, inkImpact } from './bowl-drop.mjs';
-import { bowlHeight, RAINBOW, RAINBOW_CAN, SPRAY_INK, sprayColors, sprayInk } from './skate-bowl.mjs';
+import { bowlHeight, bowlRings, BOWL_LIP, RAINBOW, RAINBOW_CAN, SPRAY_INK, sprayColors, sprayInk } from './skate-bowl.mjs';
 
 const finishes = new Set([...sprayColors, SPRAY_INK]);
 for (let i=0;i<RAINBOW.length*10;i++) finishes.add(sprayInk(RAINBOW_CAN,i));
-export const isSprayInk = rgb => finishes.has(rgb);
+// Most of a full atlas is faded pigment. Rule out impossible colours by
+// the first twelve RGB bits before testing the exact finish.
+const prefixes = new Uint8Array(4096);
+for (const rgb of finishes) prefixes[rgb>>>12] = 1;
+export const isSprayInk = rgb => !!prefixes[rgb>>>12] && finishes.has(rgb);
 
 // The saved atlas contains only RGBA. Mark matching pigment in the low
 // opacity bit of the nearest-sampled GPU copy, once per dirty tile.
 export function flakeTile(bytes, out = new Uint8Array(bytes.length)) {
-  out.set(bytes);
+  if (out !== bytes) out.set(bytes);
   for (let k=3;k<bytes.length;k+=4) {
     if (!bytes[k]) continue;
     const rgb=bytes[k-3]<<16 | bytes[k-2]<<8 | bytes[k-1];
@@ -191,6 +196,107 @@ export function washWeight(source, now = performance.now()) {
 
 const JOIN_TILES = 256, BULK_TILES = 128;
 
+// Near the lip, one old spray dot could fill six new pixels in a row.
+// Break up those runs in the display copy only. Exchange pairs of spare
+// samples, never their original centres, so every colour and opacity is
+// conserved. The pattern stays fixed in the stone as the camera moves.
+const surfaceColumns = BOWL_SIZE/PAINT_TILE, pixels = PAINT_TILE**2;
+const tileRadius = PAINT_TILE*Math.SQRT1_2;
+const radius = r => r*paintScale(r)*PAINT_SCALE;
+const steep = radius(bowlRings(PAINT_HALF).at(-5)), lip = radius(BOWL_LIP);
+const offsets = [[-1,-2],[0,-2],[1,-2],[2,-1],[2,0],[2,1],[1,2],[0,2],
+  [-1,2],[-2,1],[-2,0],[-2,-1],[-1,-1],[1,0],[1,1],[-1,0]].map(([x,y])=>x+y*PAINT_TILE);
+const parents = new Int32Array(pixels), centres = new Int32Array(pixels);
+const anchor = new Uint16Array(pixels), spare = new Uint8Array(pixels);
+
+function spreadCopies(id, bytes, left, top, until) {
+  // New or empty tiles usually have no settled pigment. Avoid building
+  // an address lookup for those, especially on a cache-only join.
+  let first=3;
+  while (first<bytes.length && (bytes[first]<64 || bytes[first]>95)) first+=4;
+  if (first>=bytes.length) return;
+  const ink = new Uint32Array(bytes.buffer,bytes.byteOffset,pixels);
+  if (!originalSamples(id,parents,false,until)) return false;
+  originalSamples(id,centres,true);
+  for (let i=0; i<pixels; i++) if (centres[i]>=0) anchor[centres[i]&1023]=i;
+  spare.fill(0);
+  for (let i=first>>2; i<pixels; i++) {
+    if (centres[i]>=0) continue;
+    const q2 = (left+(i&31)+.5)**2 + (top+(i>>5)+.5)**2;
+    if (q2<steep**2 || q2>lip**2) continue;
+    const ref=parents[i], n=anchor[ref&1023];
+    // Require the same colour as its own centre and the old pixel's
+    // settled opacity. A breaker may have aged one of the two samples
+    // to its new pore. A fresh stroke or a partial footprint stays put.
+    if (centres[n]!==ref || bytes[4*i]!==bytes[4*n] ||
+        bytes[4*i+1]!==bytes[4*n+1] || bytes[4*i+2]!==bytes[4*n+2]) continue;
+    const old=settledAlpha(ref>>10,ref&1023), a=bytes[i*4+3], b=bytes[n*4+3];
+    if ((a===old && b===old) ||
+        (a===old && b<old && b===settledAlpha(id,n) && a!==settledAlpha(id,i)) ||
+        (b===old && a<old && a===settledAlpha(id,i) && b!==settledAlpha(id,n))) spare[i]=1;
+  }
+  let out;
+  for (let i=0; i<pixels; i++) {
+    if (!spare[i]) continue;
+    let h=Math.imul(i,73856093)^Math.imul(id,19349663);
+    h=Math.imul(h^(h>>>15),0x85ebca6b);
+    for (let k=0; k<16; k++) {
+      const j=i+offsets[(h+k*5)&15];
+      if (!spare[j] || Math.abs((i&31)-(j&31))>2 || parents[i]===parents[j]) continue;
+      out ??= ink.slice();
+      out[i]=ink[j]; out[j]=ink[i];
+      spare[i]=spare[j]=0;
+      break;
+    }
+  }
+  return out && new Uint8Array(out.buffer);
+}
+
+// Draw the exact painting first. Refine a few already visible tiles per
+// frame after the entry, page and wave transitions. No cache or socket
+// ever reads these display bytes.
+export class BankGrain {
+  prepared = [];
+  advance(source, show) {
+    if (this.source!==source || this.epoch!==source?.epoch) {
+      this.prepared.length=0;
+      this.source=source;
+      this.epoch=source?.epoch;
+      this.generation=this.scan=this.resume=null;
+    }
+    if (!source || source.loading || source.fade || source.detail) return;
+    if (this.generation!==source.generation) {
+      this.generation=source.generation;
+      this.scan=source.tiles.entries();
+      this.resume=null;
+    }
+    if (!this.scan) return;
+    const until=performance.now()+1;
+    for (let n=0; n<12;) {
+      const next=this.resume || this.scan.next();
+      this.resume=null;
+      if (next.done) { this.scan=null; break; }
+      const [id,tile]=next.value, slot=paintSlot(id);
+      const x=slot%surfaceColumns*PAINT_TILE, y=Math.floor(slot/surfaceColumns)*PAINT_TILE;
+      const left=x-BOWL_SIZE/2, top=y-BOWL_SIZE/2;
+      const r2=(left+PAINT_TILE/2)**2+(top+PAINT_TILE/2)**2;
+      if (r2<(steep-tileRadius)**2 || r2>(lip+tileRadius)**2 || tile.rev<=0) continue;
+      const prior=this.prepared[id];
+      if (prior?.bytes===tile.bytes && prior.rev===tile.rev) continue;
+      const visible=spreadCopies(id,tile.bytes,left,top,until);
+      if (visible===false) { this.resume=next; break; }
+      this.prepared[id]={rev:tile.rev,bytes:tile.bytes,visible:show ? null : visible};
+      if (visible) show?.(x,y,visible);
+      n++;
+      if (performance.now()>=until) break;
+    }
+  }
+  read(id,tile) {
+    const entry=this.prepared[id];
+    return entry?.visible && entry.bytes===tile.bytes && entry.rev===tile.rev ? entry.visible : tile.bytes;
+  }
+}
+
 // One transparent atlas per viewing camera. A full state replacement may
 // delete tiles, including when a spectator walks to another room.
 export class BowlUploads {
@@ -202,14 +308,22 @@ export class BowlUploads {
   // shared painting, but an assembled rectangle is already a private copy.
   updateMetal(source, write, drop) {
     this.scratch ??= new Uint8Array(this.clear.length);
+    const settled = this.source===source && this.generation===source?.generation;
+    if (!source || source!==this.source) this.grain=null;
     let prepared;
     this.update(source, (x,y,bytes,w,h) => {
       if (bytes.length === this.scratch.length) write(x,y,flakeTile(bytes,this.scratch),w,h);
       else {
+        this.grain=null;
         if (bytes !== prepared) prepared = flakeTile(bytes,bytes);
         write(x,y,prepared,w,h);
       }
     }, undefined, drop);
+    if (this.walkway && source && settled && (!drop || drop.progress>=1)) {
+      this.grain ??= new BankGrain();
+      this.grain.advance(source,(x,y,bytes)=>
+        write(x,y+(this.upper ? BOWL_SIZE : 0),flakeTile(bytes,bytes),PAINT_TILE));
+    }
   }
   source = null;
   generation = -1;
@@ -275,6 +389,7 @@ export class BowlUploads {
       if (!full && progressive && !last && entry.rev > 0 && ++added > JOIN_TILES) continue;
       const changed = !last || last.rev !== entry.rev || last.bytes !== entry.bytes;
       if (!changed && !start && !preview) continue;
+      if (changed && this.grain) this.grain.prepared[id]=null;
       // A sharpening page needs one rectangular write. A new mark or
       // prediction must appear immediately in both copies of the texture.
       if (!full) {

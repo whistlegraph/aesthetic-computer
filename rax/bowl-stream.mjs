@@ -405,7 +405,9 @@ async function readRegion(url, page, paint, signal, older) {
     const patch = await request('since/' + older.since + '/' + version, version, older.changed, older.since);
     if (patch && !signal.aborted) {
       for (const [id, tile] of patch) older.tiles.set(id, tile);
-      if (await headStart(matchesRegion(older.tiles, page, older.digest), 150)) return older.tiles;
+      // The patch has already arrived. Give WebCrypto time to run during
+      // a busy rejoin before paying for a second, full-region transfer.
+      if (await headStart(matchesRegion(older.tiles, page, older.digest), 750)) return older.tiles;
     }
     if (signal.aborted) return;
   } else if (since) {

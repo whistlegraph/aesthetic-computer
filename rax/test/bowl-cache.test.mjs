@@ -469,6 +469,14 @@ test('a copy older than the checkpoint needs just one verified patch, including 
   await join('new',{damage:true});
   await join('new',{corrupt:true});
   const digest = crypto.subtle.digest.bind(crypto.subtle);
+  // The patch can arrive while the browser is still drawing its first frames.
+  const busy = t.mock.method(crypto.subtle,'digest',async (...args) => {
+    const hash = digest(...args);
+    if (requests.length) await new Promise(resolve=>setTimeout(resolve,225));
+    return hash;
+  });
+  await join('new');
+  busy.mock.restore();
   const delayed = t.mock.method(crypto.subtle,'digest',(...args) =>
     requests.length ? new Promise(()=>{}) : digest(...args));
   // The base check completes, but a stuck patch check needs a full page.

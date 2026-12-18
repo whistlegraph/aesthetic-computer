@@ -566,6 +566,12 @@ pixel centre keeps its RGBA. A v2 checkpoint, even an empty one after a
 scrub, takes precedence. A tab on the preceding build receives a flat
 copy until it reloads. Only the surface grid receives edits and saves.
 
+The old grid had about five rows on the steepest band. To break up long
+repeats in faded spray, the renderer exchanges matching copies between
+nearby points after the exact painting appears. It leaves the original
+centres in place. Only the display copy changes. The saved painting,
+browser cache and network checks all use the original RGBA.
+
 On reload, `bowl-cache.mjs` reads the last painting from IndexedDB while
 the view starts. It verifies each local checksum, then matches the revision
 and tile count to the server's region or patch base. A matching
