@@ -122,6 +122,44 @@ test('an empty room and a server restart keep the same ball, never a former kick
   }
 });
 
+test('a second push cannot replace the retry needed to play a lost fast kick', {timeout:8000}, async t => {
+  const app = createRaxServer({guests:true,listHandles:async()=>[]});
+  let ws;
+  t.after(async()=>{ ws?.close(); await app.close(); });
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  ws = new WebSocket('ws://127.0.0.1:'+app.server.address().port+'/play?'+originQuery);
+  await new Promise((resolve,reject)=>{
+    ws.on('error',reject);
+    ws.on('message',raw=>{ if (JSON.parse(raw).type==='ball') resolve(); });
+  });
+  const {clients,match,bowlBall:game} = app.rooms.get(STAGE);
+  const [socket] = clients.keys(), seat = match.join();
+  match.now = ()=>dry;
+  assert.ok(game.open({x:-10.2,y:CFG.eyeHeight,z:SERVE.z,alive:true}));
+  for (let i=0;i<4*HZ;i++) game.step();
+  Object.assign(game.ball,{x:0,y:BALL.r,z:0,vx:0,vy:0,vz:0});
+  const speeds = [4,10];
+  match.ballBodies = ()=>speeds.length
+    ? [{seat,x:game.ball.x-.6,z:0,y:CFG.eyeHeight,vx:speeds.shift(),vz:0}] : [];
+  const packets = [];
+  await new Promise(resolve=>{
+    socket.movementPeer = {ready:()=>true,close(){},send(text) {
+      if (typeof text !== 'string') return;
+      const p = JSON.parse(text);
+      if (p.ball || p.flight) packets.push(p);
+      if (p.flight && !p.flight.panels.cue) resolve();
+    }};
+  });
+  const [first,retry,next] = packets;
+  assert.equal(first.ball.panels.cue,'kick');
+  assert.deepEqual(retry.flight,first.ball);
+  assert.ok(retry.after < first.ball.tick);
+  assert.equal(next.after,first.ball.tick+1,'ordinary flight still waits for the second push');
+  assert.ok(next.flight.vx>first.ball.vx);
+});
+
 test('a new player sees the closed panel and an empty court', {timeout:8000}, async () => {
   const app = createRaxServer({guests:true,listHandles:async()=>[]});
   let ws;

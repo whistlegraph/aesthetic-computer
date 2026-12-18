@@ -2,11 +2,11 @@
 // over each link. Compare frame displacements with the undelayed flight so a
 // real turn, a hard bounce or an uneven display cadence isn't itself a skip.
 // Run with node rax/test/raxball-watch.mjs
-import { BALL, BallClock, clearPass, createBowlBall } from '../ball.mjs';
+import { BALL, FLIGHT_TICKS, BallClock, bowlAt, clearPass, createBowlBall } from '../ball.mjs';
 import { BowlPlayback, canPlayFlight } from '../raxball-playback.mjs';
 import { MatClock } from '../trampoline-clock.mjs';
 import { WireWatch } from '../wire.mjs';
-import { HZ } from '../world.mjs';
+import { CFG, HZ } from '../world.mjs';
 import { pathToFileURL } from 'node:url';
 
 const dt = 1000 / HZ;
@@ -44,7 +44,7 @@ export function watchBall({fps=60, rtt, jitter, stall=0, shift=0, udp=false, los
     const burst=at>=600 && at<600+stall ? 600+stall+rtt/2 : 0;
     ordered=Math.max(ordered,arrival,burst);
     packets.push({at:ordered,b});
-    if(udp && tick%4===0 && lane()>=loss)
+    if(udp && tick%FLIGHT_TICKS===0 && lane()>=loss)
       packets.push({at:at+rtt/2+(lane()-.5)*jitter,b,fast:true});
     room.step();
   }
@@ -88,6 +88,56 @@ export function watchBall({fps=60, rtt, jitter, stall=0, shift=0, udp=false, los
   const row=wire.tick(5000);
   return {fps,step95Cm:cm(p95(error)),worstStepCm:cm(Math.max(...error)),drift95Cm:cm(p95(drift)),holds,reversals,
     gapMs:row.ballGapMs,ageMs:row.ballAgeMs,heldFrames:row.ballHolds,skips:row.ballSkips,fast:row.ballFast};
+}
+
+// Give the room a slightly different stride. Check on-screen displacement
+// independently of the wire counters, including frames between room ticks.
+export function watchKick({fps=60, rtt=350, measured=rtt, pace=10, side=0, cadence, after=700,
+  fast=false, dropKick=false}={}) {
+  const wire=new WireWatch(()=>0), view=new BowlPlayback(wire), clock=new BallClock();
+  const panels={scheme:'soccer',phase:'play',startedAt:0,lastTouch:null};
+  const foot={alive:true,seat:0,x:-6.67,y:CFG.eyeHeight,z:0,vx:10,vz:0};
+  const bodies=[{...foot,vx:pace,z:side}];
+  const room=createBowlBall({now:()=>Date.UTC(2026,11,13),ballBodies:()=>bodies});
+  Object.assign(room.ball,{x:-6,z:0});
+  const first=Math.ceil(rtt/2/dt), echo=first*dt+rtt/2;
+  // The retry has the original kick's tick even when it arrives a full
+  // flight interval later. It doesn't delay any subsequent room steps.
+  const retry=fast && dropKick ? FLIGHT_TICKS-(300+first)%FLIGHT_TICKS : 0;
+  const due=i=>echo+(i || retry)*dt;
+  const tickAt=now=>300+now/dt;
+  let packet={...room.ball,panels,roomTick:300-first,at:clock.sample(300-first,0)};
+  view.receive(null,packet,0,300,0);
+  view.frame(packet,0,300);
+  view.touch(packet,foot,0,0,300,measured,1);
+  let before=view.frame(packet,0,300), at=0, i=0, min=Infinity, max=0, change=0, speed;
+  for (let f=0; at<due(0)+after; f++) {
+    const span=cadence ? cadence[f%cadence.length] : 1000/fps;
+    at+=span;
+    while (due(i)<=at+1e-6) {
+      const arrival=cadence ? at : due(i), roomTick=300+first+i;
+      room.step();
+      bodies.length=0;
+      // Only the second flight slot onward brings fresh positions.
+      if (fast && i && (i<=FLIGHT_TICKS || roomTick%FLIGHT_TICKS)) { i++; continue; }
+      const b={...room.ball,at:clock.sample(roomTick,arrival),roomTick,
+        panels:{...panels,lastTouch:0,...(i===0 && {cue:'kick'})}};
+      if (i && clearPass(b,[{player:foot}])) b.clear=true;
+      view.receive(packet,b,arrival,tickAt(arrival),0,fast,dropKick && !i);
+      packet=b;
+      i++;
+    }
+    const shown=view.frame(packet,at,tickAt(at));
+    const step=delta(shown,before), forward=step.x*1000/span;
+    min=Math.min(min,forward);
+    max=Math.max(max,distance(step)*1000/span);
+    if (speed!=null) change=Math.max(change,Math.abs(forward-speed));
+    speed=forward;
+    before=shown;
+  }
+  const target=bowlAt(packet,(tickAt(at)-packet.roomTick)/HZ), row=wire.tick(5000);
+  return {fps,rtt,min,max,change,driftCm:cm(distance(delta(before,target))),
+    skips:row.ballSkips,holds:row.ballHolds,confirms:row.ballConfirms};
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {

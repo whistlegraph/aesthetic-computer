@@ -34,7 +34,7 @@ import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
 import { createBowlSoccer } from './bowl-soccer.mjs';
 import { tide } from './bowl-ship.mjs';
-import { createDispenser, clearPass, DISPENSER_WALL, MAX_BALLS, carry as carryBall, liftOf } from './ball.mjs';
+import { createDispenser, clearPass, DISPENSER_WALL, MAX_BALLS, FLIGHT_TICKS, carry as carryBall, liftOf } from './ball.mjs';
 import { readFileSync as readBall } from 'node:fs';
 import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from 'node:fs/promises';
 import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
@@ -4075,11 +4075,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (room.bowlBall && (urgent || first.panels.cueAt || first.panels.phase !== 'play')) {
         // Spend the next flight slot on a second chance at a lost kick.
         // Its original tick makes the copy silent if either lane already won.
-        room.repeatKick = first.panels.cue === 'kick' ? {flight:state, after:room.ballEvent ?? 0} : null;
+        // A second push in the same stride may be too soon for another
+        // fast copy. Its retry would depend on the very kick we just lost.
+        if (first.panels.cue !== 'kick') room.repeatKick = null;
+        else if (early || !room.repeatKick || room.repeatKick.flight.panels.lastTouch !== first.panels.lastTouch)
+          room.repeatKick = {flight:state, after:room.ballEvent ?? 0};
         room.ballEvent = tick;
       }
       let fast = early ? {ball:state} : null;
-      if (room.bowlBall && rolling && tick%4 === 0 && room.ballEvent !== tick) {
+      if (room.bowlBall && rolling && tick%FLIGHT_TICKS === 0 && room.ballEvent !== tick) {
         fast = room.repeatKick || {flight:state, after:room.ballEvent ?? 0};
         room.repeatKick = null;
       }

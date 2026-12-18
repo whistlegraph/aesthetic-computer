@@ -80,6 +80,7 @@ import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
 import { gainInk, motionLines } from './hop-preview.mjs';
+import { ballLines } from './raxball-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
 import { RACK } from './raxette.mjs';
@@ -7189,10 +7190,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (me?.alive) { const feet = me.y - CFG.eyeHeight; bar(me.x - 0.12, feet - 0.02, me.x + 0.12, feet + 0.02, 0xffe066); }
       }));
     }
-    const flight = stats && physicsDebug && me?.alive && !deckIn && !bare && !xr && !camera && !docked
-      ? physicsDebug.hop : null;
-    if (flight?.forecast) {
-      const lines = motionLines(me, flight, physicsDebug.fraction);
+    const paths = stats && me?.alive && !deckIn && !bare && !xr && !camera && !docked ? physicsDebug : null;
+    const flight = paths?.hop, ballPath = raxball?.phase === 'play' && paths?.ball;
+    if (flight?.forecast || ballPath) {
+      const lines = flight?.forecast ? motionLines(me, flight, paths.fraction) : [];
+      if (ballPath) lines.push(...ballLines(ballPath));
       if (lensNow && projector.hudRuns) hudStrokes.project(lines,projector,layoutWidth,layoutHeight,1.5);
       else projector.draw(wireMesh(lines, eye, 0.011));
     }

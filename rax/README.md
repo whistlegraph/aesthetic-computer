@@ -232,6 +232,8 @@ The pink line follows the front truck and the blue line follows the rear. The wh
 The landing ring and signed crosshair readout show the projected horizontal speed change since takeoff.
 Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera look, frame timing, and network latency use real time.
 
+In Raxball, Backquote shows the last second of ball travel in blue and the next second in green, with crossbars every 0.2 seconds. A dashed ring marks kicking range on a nearby resting ball. If your current stride would reach the ball within 0.4 seconds, the ring turns orange at the predicted contact. The shot stays orange until the room confirms it. A pink wire ball marks the latest server position when it separates from the picture. The forecast includes the bank and water. Other players can still intercept.
+
 The microphone starts off. Only signed-in **@jeffrey** sees the control beside the portrait. Press **M** or tap the mic to start private live captions. Press or tap again to stop. Hiding Rax, disconnecting, signing out or switching accounts stops capture and discards unfinished requests. Returning leaves the mic off.
 
 Captions stay on the device and out of chat. The site and app use the browser’s installed English speech pack when available. Otherwise the browser downloads and caches a [Vosk English model](https://alphacephei.com/vosk/models) (about 40 MB) on first use. Wait for the loading hint to clear before speaking.
@@ -531,7 +533,7 @@ The world dims around Los Angeles midnight. Lights under the coping spill onto t
 
 `raxball-playback.mjs` previews a local kick using the same contact, bank and water physics as the room. The room owns possession and scoring. An unfinished serve or ball in play pauses when the room empties. The room checkpoint keeps the ball and its painting across restarts without assigning a former player's kick or points to a new occupant.
 
-Ordinary clock corrections change playback speed by at most 10%. Drawing and local contact use the same clock. A kick on a delayed link starts at full speed for 50 ms and eases toward the 250 ms prediction limit while waiting for the room. The room can mark an open pass clear of the bank and sprinting players. Only the picture of that pass can coast for up to 450 ms.
+Ordinary clock corrections change playback speed by at most 10%. Each footstep samples the visible ball, including corrections. A local kick runs at full speed for 100 ms (50 ms on a delayed link), then eases toward the 250 ms prediction limit. Confirmation blends the shot back onto the room clock. A rejected kick eases back and cannot be kicked again during the correction. The room can mark an open pass clear of the bank and sprinting players. Only the picture of that pass can coast for up to 450 ms.
 
 `presentation.mjs` keeps displayed movement separate from physics. Local position
 interpolation adds one simulation tick (16.7 ms) of visual delay. Corrections over
@@ -763,9 +765,11 @@ compare how evenly a remote body is drawn on simulated links.
 five-second wire reports count input repairs, packed poses and backup
 traffic separately from UDP corrections.
 
-During play the server offers a moving Raxball over UDP at up to 15 Hz. Each flight packet is at most 512 bytes and leaves 2 KiB in the shared budget for higher-priority traffic. After a kick, the next flight slot repeats the strike with its original tick. The receiver waits for the latest kick, stop, call or phase transition before accepting newer motion. The ordered copy still arrives over WebSocket.
+During play the server offers a moving Raxball over UDP at up to 15 Hz. Each flight packet is at most 512 bytes and leaves 2 KiB in the shared budget for higher-priority traffic. After a kick, the next flight slot repeats the strike with its original tick. The kicker keeps enough motion in reserve for two slots if the first copy arrives, one if the retry arrives first. The receiver waits for the latest kick, stop, call or phase transition before accepting newer motion. The ordered copy still arrives over WebSocket.
 
-`node rax/test/raxball-watch.mjs` compares a pass against the undelayed room at 30, 60 and 120 FPS. `worstStepCm` is the largest error in one frame's displacement. `drift95Cm` measures how far the picture strays from the ball's actual position. Run `RAX_RTC=1 RAX_TEST_DROP_KICK=1 node rax/test/raxball-kick-browser.mjs` to drop the first copy of a kick, or `RAX_TEST_RTT=350 RAX_TEST_SPIKE=1 node rax/test/raxball-kick-browser.mjs` to kick before a new ping returns. Add `RAX_TEST_OBSERVER=1` for a second player's view. Set `RAX_TEST_DROP_KICK=all` to force both players to wait for the ordered confirmation.
+`node rax/test/raxball-watch.mjs` compares a pass against the undelayed room at 30, 60 and 120 FPS. `worstStepCm` is the largest error in one frame's displacement. `drift95Cm` measures how far the picture strays from the ball's actual position. `node --test rax/test/raxball-*.test.mjs` also checks local kicks, slower and angled confirmations, and the physics overlay.
+
+Run `RAX_RTC=1 RAX_TEST_DROP_KICK=1 node rax/test/raxball-kick-browser.mjs` to drop the first copy of a kick, or `RAX_TEST_RTT=350 RAX_TEST_SPIKE=1 node rax/test/raxball-kick-browser.mjs` to kick before a new ping returns. Add `RAX_TEST_OBSERVER=1` for a second player's view or `RAX_TEST_PREVIEW=1` to toggle the prediction overlay. Set `RAX_TEST_DROP_KICK=all` to force both players to wait for the ordered confirmation.
 
 Run `node rax/test/bowl-stream-browser.mjs` to check WebP, fallback, immediate
 reloads, sparse patches and blocked storage. Run `node rax/test/bowl-paint-browser.mjs` to check paint

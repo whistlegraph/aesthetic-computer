@@ -62,7 +62,9 @@ export function createDispenser(world) {
   };
 }
 
-const G = 22, BOUNCE = 0.55, ROLL = 0.6, REACH = 0.4 + BALL.r, KICK = 1.5, LOFT = 0.35;
+export const KICK_REACH = 0.4 + BALL.r;
+export const FLIGHT_TICKS = 4; // 15 Hz on the unordered channel
+const G = 22, BOUNCE = 0.55, ROLL = 0.6, KICK = 1.5, LOFT = 0.35;
 const SIDES = [['east', 'x', 1], ['west', 'x', -1], ['north', 'z', 1], ['south', 'z', -1]];
 
 // The roof has one shared ball. The coping returns it to the court.
@@ -106,7 +108,7 @@ function rollInBowl(b, age) {
 
 // The bowl has no box obstacles. Take one fixed step before testing the
 // curved floor, coping and changing water level, in the room and in flight.
-function bowlStep(b, wash) {
+export function bowlStep(b, wash) {
   b.vy -= G * DT;
   b.x += b.vx * DT;
   b.y += b.vy * DT;
@@ -128,7 +130,7 @@ export function clearPass(b, seats) {
     if (!p?.alive) continue;
     const dx=p.x-x, dz=p.z-z;
     const t=Math.max(0, Math.min(COAST, (dx*vx+dz*vz)/speed2));
-    const reach=REACH + COAST*Math.max(CFG.runSpeed,Math.hypot(p.vx || 0,p.vz || 0));
+    const reach=KICK_REACH + COAST*Math.max(CFG.runSpeed,Math.hypot(p.vx || 0,p.vz || 0));
     if (Math.hypot(dx-vx*t,dz-vz*t) <= reach) return false;
   }
   return true;
@@ -187,13 +189,13 @@ export function kickBall(ball, p, dx = 0, dz = 0, intermediate = false) {
   if (ball.y - BALL.r > feet + 1.2 || ball.y + BALL.r < feet) return;
   let nx = ball.x - bx, nz = ball.z - bz;
   const d = Math.hypot(nx, nz);
-  if (d >= REACH) return;
+  if (d >= KICK_REACH) return;
   const pace = Math.hypot(p.vx || 0, p.vz || 0);
   if (d < 1e-4) { nx = pace ? p.vx / pace : 1; nz = pace ? p.vz / pace : 0; } else { nx /= d; nz /= d; }
   const closing = ((p.vx || 0) - ball.vx) * nx + ((p.vz || 0) - ball.vz) * nz;
   if (intermediate && closing <= 0) return;
-  ball.x = bx + nx * REACH;
-  ball.z = bz + nz * REACH;
+  ball.x = bx + nx * KICK_REACH;
+  ball.z = bz + nz * KICK_REACH;
   if (closing <= 0) return;
   ball.vx += nx * closing * KICK;
   ball.vz += nz * closing * KICK;

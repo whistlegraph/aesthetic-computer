@@ -139,6 +139,7 @@ import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
 import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
+import { trackBall, trackStride } from './raxball-preview.mjs';
 import { atObby, obbyWalls, wingPrize } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
@@ -441,6 +442,7 @@ let crossing = null, crossedFrom = null, crossedAt = -Infinity;
 // ⚽ The park's ball as last heard, in this room's metres, and when.
 let balls = [];
 const bowlPlayback = new BowlPlayback();
+let ballPreview = null, ballStride = null;
 // A correction can arrive before a full snapshot, including the end
 // of a round. Use it for live controls without rewriting replay history.
 let bowlCorrection;
@@ -3253,7 +3255,7 @@ if (query.has('debug'))
     floorAim,
     corrections: { ...corrections },
     wristBounds: view.wristBounds(), wristButtons: deckOut() ? wristMenuPiece.buttons : [], wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
-    simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
+    simulationRate, hop, ballPreview, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
     ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
@@ -3699,6 +3701,7 @@ function dropPicture(keepMotion = false) {
   pausedView = null;
   bowlTransfer?.abort();
   bowlPlayback.reset();
+  ballPreview = ballStride = null;
   if (balls[0]?.panels) balls = [];
   showDepartures([]);
   showDeck.stop();
@@ -3796,7 +3799,7 @@ function connect(adopt = null) {
   wire.reset();
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
-  function receiveBalls(data, fast = false) {
+  function receiveBalls(data, fast = false, repeated = false) {
     const now = performance.now(), sim = simulationTime(now);
     const at = ballClock.sample(data.tick, sim);
     if (at === null) {
@@ -3805,7 +3808,7 @@ function connect(adopt = null) {
     }
     data.at = at;
     const tick = matClock.tick(now) ?? data.roomTick ?? snapshot?.tick;
-    const sound = bowlPlayback.receive(balls[0], data, sim, tick, seat, fast);
+    const sound = bowlPlayback.receive(balls[0], data, sim, tick, seat, fast, repeated);
     if (sound && data.panels?.cue && !replay && !deathShow) sfx.soccer(data.panels.cue, data);
     calls(replay || deathShow || secondPlayer ? null : data.panels, now, tick, simulationRate);
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || []).map(b => ({ ...b, at }))];
@@ -3832,7 +3835,8 @@ function connect(adopt = null) {
       if (socket === ws && socket.readyState === WebSocket.OPEN && state.epoch === movementEpoch &&
           state.room === room && ball.type === 'ball' && Number.isSafeInteger(ball.tick)) {
         wire.datagram('ball');
-        if (state.ball || canPlayFlight(balls[0],ball,state.after)) receiveBalls(ball,true);
+        if (state.ball || canPlayFlight(balls[0],ball,state.after))
+          receiveBalls(ball,true,!!state.flight && ball.panels?.cue==='kick');
       }
       return false; // the movement diagnostic counts player corrections
     }
@@ -3886,6 +3890,7 @@ function connect(adopt = null) {
       movementEpoch = data.movementEpoch || 0;
       ballClock = new BallClock();
       bowlPlayback.reset();
+      ballPreview = ballStride = null;
       calls(null);
       predictionTick = -1;
       bowlCorrection = null;
@@ -9319,7 +9324,9 @@ function step(now, xr) {
         // The unacknowledged movement steps can reveal a stall before a
         // ping comes back. They are already counted in simulation time.
         const trip = Math.max(connection.rtt || 0, connection.timeSamples.at(-1)?.trip || 0);
-        const shot = bowlPlayback.touch(balls[0], player, seat, simNow, matClock.tick(now) ?? snapshot.tick,
+        // Several movement steps can share a frame. Meet the ball where
+        // it was at each step, then let the shot travel for the remainder.
+        const shot = bowlPlayback.touch(balls[0], player, seat, simNow-debt*1000, (matClock.tick(now) ?? snapshot.tick)-debt*HZ,
           Math.max(trip * simulationRate, pending.length*1000/HZ),c.seq);
         if (shot) sfx.soccer('kick', shot);
       }
@@ -9345,6 +9352,9 @@ function step(now, xr) {
       if (speed < 6.5 || !player.alive) fastKickHeld = false;
       hop = statsShown && player.alive && (skating() || (!player.bike && !wearing(false)))
         ? trackMotion(hop, before, player, c, worldTick, obstacles, fixed, flat(), openEdges(), half(), seaSeconds)
+        : null;
+      ballStride = statsShown && balls[0]?.panels?.phase === 'play' && player.alive && !player.midlife && !player.skyEntry
+        ? trackStride(ballStride, { player, input:c, tick:worldTick, objects:obstacles, fixed, flat:flat(), open:openEdges(), half:half(), seaSeconds })
         : null;
     }
     if (c.use && !c.drop && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
@@ -10366,6 +10376,10 @@ function step(now, xr) {
     scene.focusObject = null;
   }
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
+  // Sample after scene.balls has advanced playback exactly once for this draw.
+  ballPreview = scene.stats && scene.physicsDebug && !archived && !scene.bare && !scene.camera && !scene.docked && !scene.deckIn && !xr
+    ? trackBall(ballPreview, balls[0], bowlPlayback, ballStride) : null;
+  if (ballPreview) scene.physicsDebug.ball = ballPreview;
   const watching = !scene.bare && guestControls();
   if (!window.raxSteam && !scene.bare && !scene.replaying && !film && !xr && !down &&
       !typing() && !deckOut() && !dock && !signal.shown && !globalThis.liveSubjectSeat &&
