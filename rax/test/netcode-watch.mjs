@@ -24,7 +24,7 @@ export const LINKS = [
   ['wifi, losing downlink', { base: 30, jitter: 12 }, { base: 30, jitter: 12, stall: [800, 90], loss: 0.03 }],
 ];
 
-export function watch({ up, down, own = true, datagrams = false, seconds = 12, fps = 60, seed = 11 }) {
+export function watch({ up, down, own = true, datagrams = false, seconds = 12, fps = 60, seed = 11, dueling = false }) {
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   // A WebSocket keeps its order: nothing lands before what was sent before it.
   const link = (l) => { let last = 0; return (ms) => (last = Math.max(last, ms + l.base + random() * l.jitter + (l.stall && ms % l.stall[0] < l.stall[1] ? l.stall[1] - (ms % l.stall[0]) : 0))); };
@@ -70,7 +70,7 @@ export function watch({ up, down, own = true, datagrams = false, seconds = 12, f
       nextServer += 1000 / HZ;
     }
     if (ms >= nextFrame) {
-      const tick = playback.sample(ms), body = own ? bodies.sample(seat, ms) : null;
+      const tick = playback.sample(ms), body = own ? bodies.sample(seat, ms, dueling) : null;
       const p = body ? interpolate(tracks.track(seat) || history, body.tick, seat, body.ahead, true) : interpolate(history, tick, seat, playback.ahead || 0);
       if (p && ms > 2000) shown.push({ x: p.x, z: p.z, yaw: p.yaw, behind: (seq - (body ? body.tick : (history.at(-1)?.moves?.[seat] ?? 0) - (playback.latest - tick))) * 1000 / HZ });
       nextFrame += 1000 / fps;

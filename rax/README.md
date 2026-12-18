@@ -234,6 +234,8 @@ Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera loo
 
 In Raxball, Backquote shows the last second of ball travel in blue and the next second in green, with crossbars every 0.2 seconds. A dashed ring marks kicking range on a nearby resting ball. If your current stride would reach the ball within 0.4 seconds, the ring turns orange at the predicted contact. The shot stays orange until the room confirms it. A pink wire ball marks the latest server position when it separates from the picture. The forecast includes the bank and water. Other players can still intercept.
 
+In Raxette, Backquote shows both hands on the same 60 Hz timing scale. The colored part of a bar is windup, green is the contact tick or guard window, and gray is recovery. The cursor is amber until the room confirms your input, then white. The pink dot underneath shows the latest room sample. The arcs show reach and facing for the selected move. Green brackets mean the visible rival passes the contact checks. A parry checks facing alone.
+
 The microphone starts off. Only signed-in **@jeffrey** sees the control beside the portrait. Press **M** or tap the mic to start private live captions. Press or tap again to stop. Hiding Rax, disconnecting, signing out or switching accounts stops capture and discards unfinished requests. Returning leaves the mic off.
 
 Captions stay on the device and out of chat. The site and app use the browser’s installed English speech pack when available. Otherwise the browser downloads and caches a [Vosk English model](https://alphacephei.com/vosk/models) (about 40 MB) on first use. Wait for the loading hint to clear before speaking.
@@ -766,6 +768,10 @@ five-second wire reports count input repairs, packed poses and backup
 traffic separately from UDP corrections.
 
 During play the server offers a moving Raxball over UDP at up to 15 Hz. Each flight packet is at most 512 bytes and leaves 2 KiB in the shared budget for higher-priority traffic. After a kick, the next flight slot repeats the strike with its original tick. The kicker keeps enough motion in reserve for two slots if the first copy arrives, one if the retry arrives first. The receiver waits for the latest kick, stop, call or phase transition before accepting newer motion. The ordered copy still arrives over WebSocket.
+
+In Raxette, `raxette-playback.mjs` starts your swing and sound on the input step. The command sequence ties confirmation to that swing. The room decides hits, parries, knockback and wins. It offers both fighters the move or impact over UDP and repeats it two ticks later. The ordered snapshots carry the same moves and events. Each hand advances from its first sample and each sound plays once. The rival's body uses a two-tick buffer on a steady link. The usual buffer returns as packet gaps grow.
+
+Run `RAX_TEST_RTT=350 node rax/test/raxette-browser.mjs` for a delayed two-player duel. Run `RAX_RTC=1 RAX_TEST_DROP_SWING=1 node rax/test/raxette-browser.mjs` to test the retry or set `RAX_TEST_DROP_SWING=all` to exercise the ordered fallback.
 
 `node rax/test/raxball-watch.mjs` compares a pass against the undelayed room at 30, 60 and 120 FPS. `worstStepCm` is the largest error in one frame's displacement. `drift95Cm` measures how far the picture strays from the ball's actual position. `node --test rax/test/raxball-*.test.mjs` also checks local kicks, slower and angled confirmations, and the physics overlay.
 

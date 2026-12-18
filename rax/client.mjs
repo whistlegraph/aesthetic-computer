@@ -44,7 +44,9 @@ import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
-import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState } from './raxette.mjs';
+import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
+import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
+import { duelPreview } from './raxette-preview.mjs';
 import { flowerPose, flowerRig } from './flower-rig.mjs';
 import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
@@ -1548,7 +1550,7 @@ const FOLLOW_AFTER_MS = 6000;
 let following = false, followSaid = null, followLook = null, flownAt = -Infinity, followFlight = null, eyeCarried = false;
 // ⏱️ Someone else's body as it is shown now: in its own steps when the server counts them (smooth whatever its link did), else on the snapshots' ticks.
 function shownBody(i, tick, now) {
-  const own = bodies.sample(i, simulationTime(now));
+  const own = bodies.sample(i, simulationTime(now), i===rival(duelPlayback.duel,seat));
   if (own) wire.body(own.delay, own.ahead > 0);
   return own ? { p: interpolate(bodyTracks.track(i) || history, own.tick, i, own.ahead, true), guessed: own.ahead > 0 }
     : { p: interpolate(history, tick, i, playback.ahead || 0), guessed: (playback.ahead || 0) > 0 };
@@ -1940,6 +1942,17 @@ function holdSound(take) {
 const sfx = new Sfx({ audible: () => listeningToWorld() && !document.hidden && soundsHere, clock: () => roomUTC(),
   musicClock: () => netClock ? Date.now()+clockOffset : roomUTC() });
 const padPlayback = new PadPlayback(sfx,kick.pad);
+const duelPlayback = new DuelPlayback();
+let saberPreview = null, readyMove = null;
+function swingSound(name,at) {
+  sfx.noise(.17,{place:at,from:4100,to:name==='parry'?1900:320,volume:.08});
+}
+function saberSound(event) {
+  if (event.type==='saberMove') return swingSound(event.name,event.at);
+  const hz=event.type==='hit' ? 932 : event.seat==null ? 1175 : 1568;
+  for (const ratio of [1,1.011,2.71])
+    sfx.voice(hz*ratio,.53/ratio,{place:event.at,type:'sine',attack:.002,volume:.095/ratio});
+}
 function receivePads(run,tick,ack,life,now) {
   padPlayback.receive(run,{tick,seat,ack,life,rate:simulationRate,now,roomTick:matClock.tick(now) ?? tick});
 }
@@ -3255,7 +3268,7 @@ if (query.has('debug'))
     floorAim,
     corrections: { ...corrections },
     wristBounds: view.wristBounds(), wristButtons: deckOut() ? wristMenuPiece.buttons : [], wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
-    simulationRate, hop, ballPreview, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
+    simulationRate, hop, ballPreview, saberPreview, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
     ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
@@ -3701,6 +3714,8 @@ function dropPicture(keepMotion = false) {
   pausedView = null;
   bowlTransfer?.abort();
   bowlPlayback.reset();
+  duelPlayback.reset();
+  saberPreview = readyMove = null;
   ballPreview = ballStride = null;
   if (balls[0]?.panels) balls = [];
   showDepartures([]);
@@ -3814,6 +3829,17 @@ function connect(adopt = null) {
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || []).map(b => ({ ...b, at }))];
   }
   const lane = movement = movementChannel(socket, (state, source) => {
+    if (state.blades) {
+      if (socket!==ws || socket.readyState!==WebSocket.OPEN || state.epoch!==movementEpoch ||
+          state.room!==room || held || passage || replay || deathShow || !canPlayDuel(state,snapshot,seat,seq)) return false;
+      if (duelPlayback.receive(state.duel,{...state,now:simulationTime(performance.now())})) {
+        for (const event of state.blades) if (saberEvent(event) && duelPlayback.audible(event)) {
+          saberSound(event);
+          if (event.type==='saberClash') view.effect(event);
+        }
+      }
+      return false;
+    }
     if (state.pads) {
       if (socket!==ws || socket.readyState!==WebSocket.OPEN || state.epoch!==movementEpoch ||
           state.room!==room || !snapshot?.obby || state.pads.startedAt!==snapshot.obby.startedAt ||
@@ -3890,6 +3916,8 @@ function connect(adopt = null) {
       movementEpoch = data.movementEpoch || 0;
       ballClock = new BallClock();
       bowlPlayback.reset();
+      duelPlayback.reset();
+      saberPreview = readyMove = null;
       ballPreview = ballStride = null;
       calls(null);
       predictionTick = -1;
@@ -4548,6 +4576,9 @@ function connect(adopt = null) {
     if (!data.obby || replay || deathShow) {
       if (padPlayback.run) padPlayback.clear();
     } else receivePads(data.obby,data.tick,data.acks[seat],own?.life,messageAt);
+    if (data.duel || duelPlayback.duel)
+      duelPlayback.receive(replay || deathShow ? null : data.duel,
+        {tick:data.tick,seat,ack:data.acks[seat],life:own?.life,now:simulationTime(messageAt)});
     snapshot = data;
     if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
     if (room === STAGE && !practiceHere()) {
@@ -4623,8 +4654,9 @@ function connect(adopt = null) {
           streakNote = { text: 'device down', until: performance.now() + 1500, color: 0xff6b6b };
         }
       }
+      const blade=saberEvent(event) && duelPlayback.audible(event);
       if (currentDecals) {
-        view.effect(event);
+        if (event.type!=='saberClash' || blade) view.effect(event);
         // Some impacts (including a drone collision) only announce the frag.
         const body = event.type === 'frag' && data.players[event.seat];
         if (body && !body.alive && !data.events.some(e => e.type === 'gib' && e.seat === event.seat && e.tick === event.tick)) {
@@ -4645,12 +4677,7 @@ function connect(adopt = null) {
       if (event.type === 'kick') sfx.noise(.15, {from:780, to:180, volume:.055, place:event.at});
       if (event.type === 'kickHit') sfx.voice(84, .14, {type:'triangle', slide:.32, volume:.21, place:event.at});
       if (event.type==='saberDraw') sfx.voice(event.blade ? 660 : 494,.38,{place:RACK,type:'triangle',slide:2.04,volume:.08});
-      if (event.type==='saberMove') sfx.noise(.17,{place:event.at,from:4100,to:event.name==='parry'?1900:320,volume:.08});
-      if (event.type==='saberClash' || (event.type==='hit' && typeof event.item==='string' && event.item.startsWith('saber-'))) {
-        const hz=event.type==='hit' ? 932 : event.seat==null ? 1175 : 1568;
-        for (const ratio of [1,1.011,2.71])
-          sfx.voice(hz*ratio,.53/ratio,{place:event.at,type:'sine',attack:.002,volume:.095/ratio});
-      }
+      if (blade) saberSound(event);
       if (event.type==='duelWon' && event.seat===seat)
         [659,784,988,1318].forEach((hz,i)=>sfx.voice(hz,.38,{at:i*.08,volume:.063}));
       if (event.type === 'punchHit') sfx.voice(112, .09, {type:'triangle', slide:.35, volume:.16, place:event.at});
@@ -9320,6 +9347,11 @@ function step(now, xr) {
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
       if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || padPlayback.pending))
         padPlayback.predict(before,player,c.seq,worldTick);
+      readyMove = statsShown && duelPlayback.duel ? saberMove(player,c) : null;
+      if (c.use && duelPlayback.duel && !replay && !deathShow) {
+        const swing=duelPlayback.predict(player,c,simNow-debt*1000);
+        if (swing) swingSound(swing,player);
+      }
       if (balls[0]?.panels && !replay && !deathShow && !player.midlife && !player.skyEntry) {
         // The unacknowledged movement steps can reveal a stall before a
         // ping comes back. They are already counted in simulation time.
@@ -10073,7 +10105,7 @@ function step(now, xr) {
     officePatrol: then ? then.officePatrol : officePatrol,
     flower: (then || snapshot)?.flower,
     flowerPaint, flowerBeat: then ? undefined : flowerBeat,
-    duel: (then || snapshot)?.duel,
+    duel: then ? then.duel : duelPlayback.frame(snapshot?.duel,simNow),
     heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
@@ -10377,9 +10409,11 @@ function step(now, xr) {
   }
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
   // Sample after scene.balls has advanced playback exactly once for this draw.
-  ballPreview = scene.stats && scene.physicsDebug && !archived && !scene.bare && !scene.camera && !scene.docked && !scene.deckIn && !xr
-    ? trackBall(ballPreview, balls[0], bowlPlayback, ballStride) : null;
+  const preview = scene.stats && scene.physicsDebug && !then && !scene.bare && !scene.camera && !scene.docked && !scene.deckIn && !xr;
+  ballPreview = preview ? trackBall(ballPreview, balls[0], bowlPlayback, ballStride) : null;
   if (ballPreview) scene.physicsDebug.ball = ballPreview;
+  saberPreview = preview && duelPlayback.duel ? duelPreview(scene,readyMove,solids()) : null;
+  if (saberPreview) scene.physicsDebug.duel = saberPreview;
   const watching = !scene.bare && guestControls();
   if (!window.raxSteam && !scene.bare && !scene.replaying && !film && !xr && !down &&
       !typing() && !deckOut() && !dock && !signal.shown && !globalThis.liveSubjectSeat &&

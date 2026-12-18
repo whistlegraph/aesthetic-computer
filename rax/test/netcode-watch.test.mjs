@@ -28,3 +28,14 @@ test('a new body in a seat counts its steps from nothing, and a server that does
   const history = [{ tick: 1, moves: [500], players: [{ ...body, x: 9 }] }, { tick: 2, moves: [1], players: [{ ...body, x: 1 }] }, { tick: 3, moves: [3], players: [{ ...body, x: 3 }] }];
   assert.equal(interpolate(history, 2, 0, 0, true).x, 2);
 });
+
+test('duelists see each other sooner on steady links and keep the buffer for late input', () => {
+  for (const [name,up,down] of LINKS) {
+    const ordinary=watch({up,down}), duel=watch({up,down,dueling:true});
+    assert.equal(duel.stops,0,name);
+    assert.ok(duel.aim<.12 && duel.walk<.15,name);
+    assert.ok(duel.behind<=ordinary.behind+1,name);
+    if (name==='wired') assert.ok(ordinary.behind-duel.behind>55);
+    if (name==='phone') assert.ok(ordinary.behind-duel.behind<10);
+  }
+});

@@ -98,12 +98,13 @@ export function saberPose(p,move,tick) {
     z:p.z+d*Math.cos(yaw)+right*Math.sin(yaw), yaw,pitch:angle-pitch,roll};
 }
 
-export function drawSabers(draw,duel,players,me,seat,tick,grips,still) {
+export function drawSabers(draw,duel,players,me,seat,worldTick,grips,still) {
   duel?.holders.forEach((id,i)=>{
     if (id==null) return;
     const p = id===seat && me ? me : players[id];
     if (!p?.alive || p.obbyGrip || p.limp) return;
     const move=duel.moves?.[i];
+    const tick=move?.age==null ? worldTick : move.at+move.age;
     const pose=saberPose(p,move,tick), {x,y,z,yaw,pitch,roll}=pose;
     grips.set(id,{...pose,pose,reach:1,socket,wrist:gripPoint(pose,socket.wrist)});
     draw(blades[i],x,y,z,yaw,pitch,1,roll);

@@ -1,6 +1,9 @@
 // node rax/test/raxette-browser.mjs
 // Two separate browser identities share Origin. No client position or
 // damage overrides. Both players enter by the same address.
+// RAX_TEST_RTT=350 delays both directions of the socket. With RAX_RTC=1
+// delay the snapshots and drop the first or all copies of the fast swing
+// with RAX_TEST_DROP_SWING=1 or RAX_TEST_DROP_SWING=all.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -13,7 +16,9 @@ import { STAGE } from '../world.mjs';
 import { atRack } from '../raxette.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'raxette-'));
-const app = createRaxServer({stateDir,guests:true,listHandles:async()=>['rose','ice'],
+const movementRTC=process.env.RAX_RTC==='1', rtt=Number(process.env.RAX_TEST_RTT) || 0;
+const drop=process.env.RAX_TEST_DROP_SWING;
+const app = createRaxServer({stateDir,guests:true,movementRTC,listHandles:async()=>['rose','ice'],
   verifyIdentity:async token=>({handle:token,sub:'test:'+token})});
 const input=process.env.RAXETTE_INPUT || 'keys', capture=process.env.ART_CAPTURE;
 const gl=!!process.env.RAXETTE_GL, errors=[];
@@ -44,6 +49,7 @@ try {
     if (!process.env.RAXETTE_GUESTS) await page.addInitScript(token=>{ window.acTOKEN=token; },name);
     await page.goto(url);
     await page.waitForFunction(()=>window.raxDebug?.().seat>=0 && raxDebug().player?.x!=null);
+    if (movementRTC) await page.waitForFunction(()=>raxMovement().open);
     const match=app.rooms.get(STAGE).match;
     match.lastWash=null;
     match.now=()=>Date.UTC(2026,11,13,0,0,process.env.RAXETTE_FLOOD ? 20 : 0);
@@ -102,10 +108,87 @@ try {
   await snap(a,'fight');
   const first=await report(a), second=await report(b);
   console.log('fight',first.body,second.body);
+  const watch=movementRTC || rtt;
+  const restore=[];
+  let copies=0, lost=0;
+  if (watch) {
+    for (const tab of [a,b]) {
+      await tab.keyboard.press('Backquote');
+      await tab.waitForFunction(()=>raxDebug().saberPreview && document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='saber-timing'));
+      await tab.evaluate(seat=>{
+        const t=window.bladeTrace={frames:[],sounds:[],rings:0};
+        const noise=raxSfx.noise.bind(raxSfx), voice=raxSfx.voice.bind(raxSfx);
+        raxSfx.noise=(duration,opts)=>{
+          if (opts?.from===4100) t.sounds.push(performance.now());
+          return noise(duration,opts);
+        };
+        raxSfx.voice=(hz,...rest)=>{
+          if (hz===932) t.rings++;
+          return voice(hz,...rest);
+        };
+        function sample() {
+          const d=raxDebug(), row=d.saberPreview?.rows.find(x=>x.seat===seat);
+          if (!row) return;
+          if (d.duel.moves?.some(m=>m?.name==='slash')) t.ordered ??= performance.now();
+          if (row.name==='slash' && row.phase!=='ready')
+            t.frames.push({at:performance.now(),age:row.age,pending:row.pending});
+          requestAnimationFrame(sample);
+        }
+        sample();
+      },first.seat);
+    }
+    for (const ws of app.rooms.get(STAGE).clients.keys()) {
+      const send=ws.send.bind(ws), emit=ws.emit.bind(ws), wait=rtt ? rtt/2 : 225;
+      ws.send=(text,...args)=>{
+        if (typeof text!=='string' || !text.startsWith('{"type":"snapshot",')) return send(text,...args);
+        setTimeout(()=>{if (ws.readyState===1) send(text,...args);},wait);
+      };
+      if (!movementRTC) ws.emit=(type,...args)=>{
+        if (type!=='message') return emit(type,...args);
+        setTimeout(()=>{if (ws.readyState===1) emit(type,...args);},wait);
+        return true;
+      };
+      restore.push(()=>{ws.send=send; ws.emit=emit;});
+      if (!movementRTC) continue;
+      const lane=ws.movementPeer, fast=lane.send.bind(lane);
+      lane.send=(text,...args)=>{
+        const packet=typeof text==='string' && JSON.parse(text);
+        if (packet.blades) {
+          assert.ok(Buffer.byteLength(text)<=1150);
+          if (packet.blades.some(e=>e.type==='saberMove')) copies++;
+          if (drop==='all' || (drop==='1' && packet.blades.some(e=>e.type==='saberMove' && e.tick===packet.tick))) {
+            lost++; return;
+          }
+        }
+        return fast(text,...args);
+      };
+      restore.push(()=>{lane.send=fast;});
+    }
+  }
   await press(a,input);
   await b.waitForFunction(()=>rax.state().you.health<100,null,{timeout:4000});
   await a.waitForFunction(()=>rax.state().duel.fighters.some(f=>f.health<100));
   await snap(a,'hit');
+  if (watch) {
+    await delay(250);
+    for (const restoreLane of restore) restoreLane();
+    for (const tab of [a,b]) {
+      const {frames,sounds,rings,ordered}=await tab.evaluate(()=>bladeTrace);
+      assert.equal(sounds.length,1);
+      assert.equal(rings,1);
+      assert.ok(ordered && frames.length>=2 && frames.every((f,i)=>!i || f.age>=frames[i-1].age),'one continuous stroke');
+      const early=tab===a || (movementRTC && drop!=='all');
+      assert.equal(frames[0].at<ordered,early);
+      if (early) assert.ok(sounds[0]<ordered);
+      if (!movementRTC && tab===a) assert.ok(frames[0].pending);
+      if (tab===b) assert.ok(frames.every(f=>!f.pending),'only the swinging hand predicts');
+      console.log(tab===a ? 'own' : 'rival','stroke preceded snapshot by',Math.round(ordered-frames[0].at),'ms');
+      await tab.keyboard.press('Backquote');
+      await tab.waitForFunction(()=>!raxDebug().saberPreview);
+    }
+    if (movementRTC) assert.equal(copies,4,'two start packets per duelist');
+    if (drop==='1') assert.equal(lost,2);
+  }
   for (let n=0; n<15 && m.duel.startedAt!=null; n++) {
     await delay(490);
     if (m.duel.startedAt==null) break;

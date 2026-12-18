@@ -33,6 +33,7 @@ import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockInd
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
 import { createBowlSoccer } from './bowl-soccer.mjs';
+import { saberEvent } from './raxette.mjs';
 import { tide } from './bowl-ship.mjs';
 import { createDispenser, clearPass, DISPENSER_WALL, MAX_BALLS, FLIGHT_TICKS, carry as carryBall, liftOf } from './ball.mjs';
 import { readFileSync as readBall } from 'node:fs';
@@ -4339,6 +4340,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         // The ordered copy goes out every tick, even when the lane is full.
         if (lanes.size || backups.active) {
           let rows;
+          // A slash connects after six ticks. Offer the two fighters the
+          // action now and once more two ticks later if the first copy drops.
+          const blades=state.duel?.startedAt==null ? null : state.events.filter(e=>
+            (e.tick===state.tick || e.tick===state.tick-2) && saberEvent(e));
           for (const [ws, seat] of room.clients) {
             const lane = ws.movementPeer, udp = lane?.ready();
             const backup = ws.movementBackup;
@@ -4357,6 +4362,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
               else lane.send(fix);
             }
             if (!udp) continue;
+            if (blades?.length && ws.movementEpoch && state.duel.holders.includes(seat)) {
+              const packet=JSON.stringify({epoch:ws.movementEpoch,room:key,tick:state.tick,seat,
+                life:state.players[seat].life,ack:state.acks[seat],duel:state.duel,blades});
+              if (Buffer.byteLength(packet)<=SNAPSHOT_DATAGRAM) lane.send(packet);
+            }
             // A pad edge needn't queue behind a large room snapshot. The
             // reliable copy still goes out this tick, including every lift.
             if (room.match.obby?.changedAt===state.tick && ws.movementEpoch) {

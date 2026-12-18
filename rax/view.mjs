@@ -83,7 +83,8 @@ import { gainInk, motionLines } from './hop-preview.mjs';
 import { ballLines } from './raxball-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
-import { RACK } from './raxette.mjs';
+import { RACK, MOVES } from './raxette.mjs';
+import { saberLines, timingLabel } from './raxette-preview.mjs';
 import { saberSocket, saberRack, drawSabers } from './saber-model.mjs';
 import { flowerSocket, flowerStone } from './stone-plug.mjs';
 import { drawFlowerFire } from './flower-fire.mjs';
@@ -7192,9 +7193,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const paths = stats && me?.alive && !deckIn && !bare && !xr && !camera && !docked ? physicsDebug : null;
     const flight = paths?.hop, ballPath = raxball?.phase === 'play' && paths?.ball;
-    if (flight?.forecast || ballPath) {
+    if (flight?.forecast || ballPath || paths?.duel) {
       const lines = flight?.forecast ? motionLines(me, flight, paths.fraction) : [];
       if (ballPath) lines.push(...ballLines(ballPath));
+      if (paths.duel) lines.push(...saberLines(paths.duel));
       if (lensNow && projector.hudRuns) hudStrokes.project(lines,projector,layoutWidth,layoutHeight,1.5);
       else projector.draw(wireMesh(lines, eye, 0.011));
     }
@@ -10519,6 +10521,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const { grounded, speed, vy, hop } = physicsDebug;
           motion.push({ icon: grounded ? 'ground' : 'air', label: 'spd', value: Math.min(1, speed / 12), text: speed.toFixed(1) });
           motion.push({ icon: vy < 0 ? 's' : 'n', label: 'vert', swing: Math.max(-1, Math.min(1, vy / 10)), text: signed(vy) });
+          if (paths?.duel) {
+            const {distance,rows:[hand]}=paths.duel;
+            motion.push({icon:'fix',label:'rng',text:distance.toFixed(2)+'m',
+              ink:hand.inRange ? GOOD : WARN,value:Math.min(1,distance/(MOVES[hand.name]?.reach || 3))});
+          }
           if (hop?.board && grounded) motion.push({ icon: 'fast', label: 'roll', text: signed(me.monowheel?.speed || 0) });
           else if (hop) motion.push({ icon: 'hop', label: 'hop', text: hop.steps + 't' }, { icon: 'plus', label: 'gain', swing: Math.max(-1, Math.min(1, hop.gain / 2)), text: signed(hop.gain, 2) });
         }
@@ -10635,6 +10642,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         projector.overlay(backing, W, H, true, .25);
         projector.overlay(m, W, H);
+      }
+    }
+    // The two tracks use the same tick scale. The white cursor is the
+    // visible hand, amber while pending. The dot below is the latest sample.
+    if (paths?.duel && !radial) {
+      const u=Math.max(1,Math.min(hud.unit,Math.floor((W-2*hud.safeX)/148)));
+      const w=148*u, h=25*u;
+      const at=hudPack.place('saber-timing',{x:Math.round((W-w)/2),y:Math.round(H*.84-h/2),w,h});
+      if (at) {
+        const left=at.x-W/2, top=H/2-at.y;
+        projector.overlay(model(({rect:worldRect,small})=>{
+          const rect=flip(worldRect);
+          rect(left,top-h,.000008,w,h,0x10192e);
+          const box=(x,y,w,h,c,z=4)=>rect(left+x*u,top-(y+h)*u,z*.000001,w*u,h*u,c);
+          const text=(s,x,y,c)=>shadowed(small,s,left+(x+smallWidth(s)/2)*u,top-y*u,u,c);
+          for (const [i,row] of paths.duel.rows.entries()) {
+            const y=3+i*11, spec=MOVES[row.name], ink=row.pending ? 0xffaa42 : row.color;
+            text(i ? 'foe' : 'you',3,y,row.color);
+            text(row.name || '-',19,y,ink);
+            text(timingLabel(row),110,y,row.phase==='contact' || row.phase==='guard' ? 0x65fa80 : PAPER);
+            if (!spec) continue;
+            const x=t=>47+Math.round(t*1.6);
+            box(x(0),y+2,x(spec.ticks)-x(0),3,0x495575,7);
+            if (spec.contact) box(x(0),y+2,x(spec.contact)-x(0),3,row.color,6);
+            if (spec.guard || spec.contact)
+              box(x(spec.contact || 0),y+1,spec.guard ? x(spec.guard)-x(0) : 2,5,0x65fa80,5);
+            if (row.phase!=='ready') box(x(row.age),y,2,7,row.pending ? 0xffaa42 : PAPER);
+            if (row.sample!=null) box(x(row.sample),y+7,2,2,0xff79db);
+          }
+        }),W,H);
       }
     }
     // The address locates the body or drone and returns to the prompt when tapped.
@@ -11847,7 +11884,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       });
       if (!sheetAim && m.length && lockedOn && focusObject) {
-        if (lockedHead && box) {
+        if ((lockedHead || paths?.duel) && box) {
           lockedBracket = { x: W/2 + box.left - unit, y: H/2 - box.top - unit,
             w: box.right - box.left + 3*unit, h: box.top - box.bottom + 3*unit };
           bracketInk = m;
@@ -12904,7 +12941,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(icon,W,H);
     }
-    if (encounterPanels.length || lockedHead) {
+    if (encounterPanels.length || lockedHead || bracketInk) {
       const u = hud.unit;
       const blocked = [...hudPack.taken, ...markerObstacles, ...nameBounds];
       if (clockInk) blocked.push(clockInk);
@@ -12922,7 +12959,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       for (const paint of encounterPanels) paint(panel);
       if (bracketInk) {
-        // A close head can cover much of the screen. Omit bracket strokes crossing fixed HUD ink.
+        // A close target can cover much of the screen. Omit bracket strokes crossing fixed HUD ink.
         const visible = [];
         for (let i=0; i<bracketInk.length; i+=18) {
           const l = W/2 - Math.max(bracketInk[i], bracketInk[i+6], bracketInk[i+12]);

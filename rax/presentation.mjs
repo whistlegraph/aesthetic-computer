@@ -126,13 +126,13 @@ export class SnapshotClock {
     }
   }
 
-  sample(now) {
+  sample(now, delay = this.delay) {
     if (this.tick === undefined) return 0;
     const elapsed = Math.max(0, now - this.sampledAt) / 1000;
     this.sampledAt = now;
     const target = Math.min(
       this.latest,
-      this.latest + ((now - this.at) * HZ) / 1000 - this.delay,
+      this.latest + ((now - this.at) * HZ) / 1000 - delay,
     );
     if (elapsed > 0.25 || target - this.tick > 20) {
       this.tick = Math.max(this.tick, target);
@@ -276,11 +276,15 @@ export class SeatClocks {
     c.receive(step, now, pose);
   }
   // Where in its own steps this body is shown now, or null to use the tick's clock.
-  sample(seat, now) {
+  sample(seat, now, dueling = false) {
     const c = this.seats.get(seat);
     if (!c || c.tick === undefined) return null;
-    if (c.sampledFor !== now) { c.sampledFor = now; c.shown = c.sample(now); }
-    return { tick: c.shown, ahead: c.ahead || 0, delay: c.delay };
+    // Six buffered steps can put a rival's feet a full slash behind the
+    // hand. Allow two on a steady link and give back the saving as gaps
+    // grow. The normal rate limit brings the body forward during the count.
+    const delay = dueling ? Math.min(c.delay, 2 + 2*c.late) : c.delay;
+    if (c.sampledFor !== now) { c.sampledFor = now; c.shown = c.sample(now,delay); }
+    return { tick: c.shown, ahead: c.ahead || 0, delay };
   }
 }
 
