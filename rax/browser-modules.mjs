@@ -107,7 +107,7 @@ export const browserModules = [
   'shadow',
   'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
   'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
-  'unifont', // 🔤 GNU Unifont's ASCII as pixels, for the $labels on things that come near (bin/unifont-font.mjs)
+  'unifont', // 🔤 GNU Unifont for nearby $labels and the mirror hint (bin/unifont-font.mjs)
   'orbits', // 🪐 the planets going round (view.mjs's sky)
   'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'no-signal', 'device', 'drone-sfx', 'sound-sight', 'pad-colour', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
   'skin', 'texture-keys', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube

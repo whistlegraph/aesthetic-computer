@@ -367,6 +367,22 @@ export function guestViewHint(source) {
   return 'Click or {V} to change view';
 }
 
+// 🪞 A second screen on the same account follows the player. On glass the
+// action already has its own button. Y commits on release after the hold.
+const mirrorHint = (action, instruction, reserve = action) => {
+  const status = 'Just watching';
+  return { status, action, reserve, label: status + '. Another screen controls your player. ' + instruction };
+};
+const mirrorKeys = mirrorHint('{Q} Play here', 'Press Q to play here.');
+const mirrorTouch = mirrorHint('', 'Tap Play here to take control.');
+const mirrorReady = mirrorHint('Release [Y] to play here', 'Release Y to play here.');
+const mirrorPad = mirrorHint('Hold [Y] to play here', 'Hold Y, then release to play here.', mirrorReady.action);
+export function mirrorViewHint(source, ready = false) {
+  if (source === 'touch') return mirrorTouch;
+  if (source === 'pad') return ready ? mirrorReady : mirrorPad;
+  return mirrorKeys;
+}
+
 function controlAction(key, c) {
   if (key === 'R3') key = 'A';
   if (c.disabled) return null;

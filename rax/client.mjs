@@ -20,7 +20,7 @@ import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxArp } from './vox-arp.mjs';
 import { voiceURL, voiceAhead, decodeVoice } from './vox-fetch.mjs';
-import { SPEECH_HOLD, guestViewHint } from './hud.mjs';
+import { SPEECH_HOLD, guestViewHint, mirrorViewHint } from './hud.mjs';
 import { voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -9823,8 +9823,7 @@ function step(now, xr) {
     guestLogin: bowlGuest && !selfMember?.handle && !globalThis.liveSubjectSeat && tvMode() ? 'title' : null,
     guestHint: guestControls() ? guestViewHint(pointerSource) : null,
     mirrorHint: ownMirror >= 0 && useMirror && !typing() && !radial.open && !deckOut() && !dock &&
-      (pointerSource === 'touch' ? 'Playing on another screen' :
-       pointerSource === 'pad' ? 'Mirroring · hold [Y] to play here' : 'Mirroring · {Q} to play here'),
+      mirrorViewHint(pointerSource, holdMeter?.label === 'body' && holdMeter.progress === 1),
     controller: controller.id,
     padLayout: controller.layout,
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
@@ -10091,7 +10090,7 @@ function step(now, xr) {
       'Walk past the tables and drop through the “o” in “rax bowl” at the far end to return.' : '';
   const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
   const shopLabel = gibShop.label;
-  const label = (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint ? 'Rax is playing on another screen. Tap Play here, press Q or hold Y to take control.' :
+  const label = (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
     guestLabels[watching ? 'watch' : scene.guestLogin])) || playLabel;
   if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
   if (bootCover && ((connected && snapshot) || signal.shown)) {

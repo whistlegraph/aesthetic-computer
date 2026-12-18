@@ -393,6 +393,35 @@ import { padColour, tintArt, markInk } from './pad-colour.mjs';
 
 import { PalHair, hairStyle as defaultHairStyle } from './hair.mjs';
 
+// 🪞 Keep the status still as Hold changes to Release. On narrow screens
+// the control sits below it. Touch has a separate Play here button.
+const mirrorPixels = unifontLine('🪞').letters[0];
+function drawMirrorHint(pen, hint, width, bottom, { unit: u, safeX }, progress) {
+  const { rect, small } = pen;
+  const mint = 0x90ef9c, spans = hintSpans(hint.action, mint);
+  const titleW = smallWidth(hint.status), statusW = 20 + titleW + 5;
+  const actionW = hint.action ? smallSpanWidth(hintSpans(hint.reserve), 1) + 10 : 0;
+  const stack = actionW && (statusW + actionW) * u > width - 2 * safeX;
+  const w = stack ? Math.max(statusW, actionW) : statusW + actionW, h = stack ? 34 : 18;
+  const left = Math.round((width - w * u) / 2) - width / 2;
+  const x = c => left + c * u, y = r => bottom + r * u;
+  const bg = 0x132131;
+  rect(x(1), bottom, .000004, (w - 2) * u, h * u, bg);
+  rect(left, y(1), .000004, w * u, (h - 2) * u, bg);
+  const start = stack ? Math.floor((w - statusW) / 2) : 0;
+  for (const [c, r] of mirrorPixels)
+    rect(x(start + 2 + c), y(h - 2 - r), 0, u, u, r < 6 ? 0xbefaff : 0x78ccff);
+  small(hint.status, x(start + 20 + titleW / 2), y(h - 6), 0, u, PAPER);
+  if (!actionW) return;
+  const split = stack ? 0 : statusW;
+  if (stack) rect(x(4), y(16), .000003, (w - 8) * u, u, 0x395064);
+  else rect(x(split), y(4), .000003, u, 10 * u, 0x395064);
+  const inkW = smallSpanWidth(spans, 1);
+  const mid = split + Math.round((w - split - inkW) / 2) + inkW / 2;
+  drawSpans(pen, spans, x(mid), y(stack ? 11 : 12), u, { tiny: true, shadow: null });
+  if (progress) rect(x(split + 2), bottom, 0, Math.round((w - split - 4) * progress) * u, 2 * u, mint);
+}
+
 // A close black crown with ten swept-back spikes and a taller central tuft.
 const cheeseHair = (() => {
   const vertices = [];
@@ -9738,7 +9767,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('obby-grip',m,W,H);
     }
     if (!hold && !deckIn && wristIn > 0) hold = { label: 'wrist', progress: wristIn };
-    if (hold && !gripMeter && !xr) {
+    const mirrorHold = mirrorHint && hold?.label === 'body' ? hold.progress : 0;
+    if (hold && !mirrorHold && !gripMeter && !xr) {
       const unit = hud.unit, w = 40 * unit, h = 3 * unit, y = -Math.round(H * 0.14);
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
@@ -12849,14 +12879,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawObjectLabels?.(blocked);
       drawWorldNames?.(blocked);
     }
-    const watchHint = mirrorHint || guestHint;
-    if (watchHint && !bare && !blueprint && !replaying) {
-      const u = hud.unit, y = -H / 2 + hud.safeY + 28 * u;
-      const key = [watchHint, padLayout, u, y].join('/');
+    if ((mirrorHint || guestHint) && !bare && !blueprint && !replaying) {
+      const u = hud.unit, bottom = -H / 2 + hud.safeY;
+      const key = [mirrorHint?.action ?? guestHint, padLayout, u, W, hud.safeX, bottom, mirrorHold].join('/');
       if (guestHintMesh?.key !== key) {
-        const spans = hintSpans(watchHint, 0xffdf45);
         guestHintMesh = { key, mesh: model(({ rect, small, text }) => {
-          drawSpans({ rect: flip(rect), text, small }, spans, 0, y, u, { tiny: true, shadow: INK });
+          const pen = { rect: flip(rect), text, small };
+          if (mirrorHint) drawMirrorHint(pen, mirrorHint, W, bottom + 15 * u, hud, mirrorHold);
+          else drawSpans(pen, hintSpans(guestHint, 0xffdf45), 0, bottom + 28 * u, u, { tiny: true, shadow: INK });
         }) };
       }
       hudOverlay(mirrorHint ? 'mirror-view' : 'guest-view', guestHintMesh.mesh, W, H, false, { avoid: nameBounds });

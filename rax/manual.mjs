@@ -37,6 +37,7 @@ export const manual = {
       columns: ['Action', 'Keyboard and mouse', 'Standard controller'],
       rows: [
         ['Change view as a gold eye', 'Click the world or press V', 'Tap Y'],
+        ['Take control while “Just watching”', 'Press Q', 'Hold Y until the hint says Release, then let go'],
         ['Move and look', 'WASD and mouse', 'Left and right sticks'],
         ['Serve RAX BALL at the west stone', 'F, O or /', 'RT (C on an M30)'],
         ['Punch empty-handed', '—', 'RT punches. It takes a pickup or presses a switch when aimed at it within reach.'],

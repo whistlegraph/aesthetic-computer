@@ -47,6 +47,8 @@ try {
   await once(other,'open');
   await game.waitForFunction(()=>document.body.classList.contains('body-mirror') &&
     document.querySelector('#game').raxStats.hudRegions?.some(r=>r.id==='mirror-view'));
+  const label = () => game.locator('#game').getAttribute('aria-label');
+  assert.match(await label(), /^Just watching\. Another screen controls your player\. Tap Play here to take control\.$/);
   const capture = async name=>{
     if (process.env.RAX_TOUCH_CAPTURE) await page.screenshot({path:join(process.env.RAX_TOUCH_CAPTURE,name+'.png'),scale:'css'});
   };
@@ -83,6 +85,7 @@ try {
   await ready();
   clearInterval(focusTimer);
   await game.waitForFunction(()=>!document.body.classList.contains('body-mirror'));
+  assert.doesNotMatch(await label(), /Just watching/);
   assert.equal(await game.evaluate(()=>raxDebug().mirroredScreen),null);
   assert.equal(await game.evaluate(()=>raxDebug().seat),seat);
   assert.ok(await game.evaluate(()=>raxDebug().touchButtons.some(b=>b.name==='duck')));

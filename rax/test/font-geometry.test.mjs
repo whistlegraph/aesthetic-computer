@@ -2,6 +2,20 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {glyphRows} from '../handle-font.mjs';
 import {model} from '../paint.mjs';
+import {unifontLine} from '../unifont.mjs';
+
+test('the mirror uses both bytes of U+1FA9E and leaves neighbouring letters intact', () => {
+  const mirror = unifontLine('🪞');
+  assert.deepEqual(mirror, unifontLine('🪞\uFE0F'));
+  assert.equal(mirror.letters.length, 1);
+  assert.equal(mirror.letters[0].length, 60);
+  assert.equal(mirror.width, 14);
+  const mixed = unifontLine('Q🪞Q');
+  const key = unifontLine('Q');
+  assert.deepEqual(mixed.letters[0], key.letters[0]);
+  assert.equal(mixed.letters[2].left, key.width + mirror.width + 2);
+  assert.equal(mixed.width, mixed.letters[2].left + key.width);
+});
 
 test('label and handle geometry covers every source glyph pixel once, including at double scale',()=>{
   let faces=0, originalPixels=0;

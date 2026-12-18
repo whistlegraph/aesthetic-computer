@@ -1,4 +1,4 @@
-// 🔤 GNU Unifont 17.0.05, printable ASCII, 8 by 16: sixteen rows top to bottom, MSB leftmost.
+// 🔤 GNU Unifont 17.0.05, printable ASCII (8×16) and 🪞 (16×16), MSB leftmost.
 // Copyright Unifont contributors, SIL OFL 1.1 (system/public/aesel/UNIFONT-OFL-1.1.txt).
 // Made by rax/bin/unifont-font.mjs: run it again rather than editing these.
 export const HEIGHT = 16, BASELINE = 14; // (the baseline's row from the top)
@@ -98,14 +98,16 @@ export const glyphs = {
   "|": [0,0,8,8,8,8,8,8,8,8,8,8,8,8,8,8],
   "}": [0,0,0,48,8,8,16,16,8,4,8,16,16,8,8,48],
   "~": [0,0,0,49,73,70,0,0,0,0,0,0,0,0,0,0],
+  "🪞": [0,960,1632,3248,2320,6680,12428,12556,12812,12300,6168,6168,3120,1632,960,0],
 };
 // One line: each letter's pixels as [x, y] (y down from the line's top) and the line's width.
 export function unifontLine(text) {
   let pen = 0;
-  const letters = Array.from(String(text), (ch) => {
+  const letters = Array.from(String(text).replaceAll('🪞\uFE0F', '🪞'), (ch) => {
     const rows = glyphs[ch] || glyphs['?'], pixels = [];
+    const width = ch === '🪞' ? 16 : 8;
     let right = 0;
-    rows.forEach((bits, r) => { for (let c = 0; c < 8; c++) if (bits & (128 >> c)) { pixels.push([pen + c, r]); right = Math.max(right, c + 1); } });
+    rows.forEach((bits, r) => { for (let c = 0; c < width; c++) if (bits & (1 << (width - 1 - c))) { pixels.push([pen + c, r]); right = Math.max(right, c + 1); } });
     pixels.left = pen;
     pen += ch === ' ' ? 5 : right + 1; // (set close, by each letter's own ink)
     return pixels;

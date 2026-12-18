@@ -151,6 +151,7 @@ node rax/test/oskie-panel-browser.mjs      # Bell Garden, file changes and recov
 node rax/test/oskie-webgpu-browser.mjs     # WebGPU screen
 node rax/test/oskie-share-browser.mjs      # pictures and sound in a second browser
 node rax/test/oskie-spectator-browser.mjs  # mirror, gold eye and live camera
+node rax/test/mirror-hint-browser.mjs      # Just watching, Q and hold-release Y
 node rax/test/touch-mirror-browser.mjs     # take control from a mirrored phone
 ```
 

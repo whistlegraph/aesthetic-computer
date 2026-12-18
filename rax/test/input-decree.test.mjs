@@ -195,6 +195,28 @@ test('gold eye gives the active device a change-view hint and its own controls',
   assert.match(readFileSync(here('manual.mjs'), 'utf8'), /Change view as a gold eye/);
 });
 
+test('the account mirror pairs Just watching with one usable handoff', async () => {
+  const { mirrorViewHint } = await import('../hud.mjs');
+  const { hintSpans } = await import('../highlight.mjs');
+  const { smallGlyphs } = await import('../paint.mjs');
+  const keys = mirrorViewHint('mouse'), touch = mirrorViewHint('touch');
+  const pad = mirrorViewHint('pad'), ready = mirrorViewHint('pad', true);
+  assert.equal(keys.action, '{Q} Play here');
+  assert.equal(pad.action, 'Hold [Y] to play here');
+  assert.equal(ready.action, 'Release [Y] to play here');
+  assert.equal(touch.action, '');
+  assert.equal(playButtons({mirror:true})[0].label, 'Play here');
+  assert.deepEqual(table('### Player controls').find(r => r[0].includes('Just watching')).slice(1),
+    ['Hold Y until the hint says Release, then let go', 'Q', 'Tap Play here', 'Tap Play here']);
+  assert.match(readFileSync(here('manual.mjs'), 'utf8'), /Take control while “Just watching”/);
+  for (const hint of [keys, touch, pad, ready]) {
+    assert.equal(hint.status, 'Just watching');
+    assert.ok(decree.includes('🪞 ' + hint.status));
+    for (const run of hintSpans(hint.status + hint.action))
+      for (const ch of run.text || run.cap || run.badge) assert.ok(smallGlyphs[ch], 'missing HUD glyph ' + ch);
+  }
+});
+
 test('RAX BALL shows the serve keys before use and names the active controller button', async () => {
   const { serveHint } = await import('../hud.mjs');
   const { padHint } = await import('../controller.mjs');

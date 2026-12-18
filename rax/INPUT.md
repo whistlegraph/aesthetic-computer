@@ -91,6 +91,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Start or join Freaky Flowers at the south stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
 | Switch body and drone | Hold Y for 0.7 s and release | Q or hold Y | — | — |
+| Take control while “Just watching” | Hold Y until the hint says Release, then let go | Q | Tap Play here | Tap Play here |
 | Focus as a drone | Aim + X | Aim + F | Aim + focus | Aim + focus |
 | Return to Prompt | Hold Start | Escape | Tap upper left | Tap upper left |
 
@@ -161,8 +162,10 @@ Step away before you take it again. Another player can take it immediately.
 The bowl defaults to `RAX_BOWL_WRIST=pickup`. Use `attached` for a permanent wrist or `off` for none.
 In the water, hold X to pull yourself onto the walkway.
 
-Another tab mirrors
-the same view until you click or move there.
+**🪞 Just watching** means another screen controls your player. Press **Q**
+or tap **Play here** to take control. On a controller, hold **Y** until
+the hint says **Release**, then let go. In the bowl, clicking or moving
+in the focused tab also takes control.
 
 In the practice bowl, approach the carved figure in the west wall.
 When the hatch is ready, click or press **F**, **O** or **/** on a keyboard.
