@@ -258,6 +258,9 @@ export function gameWorker() {
             seconds: Number(seconds),
           });
         },
+        sample(name, offset = 0, duration = 2, volume = 0.5) {
+          (panel || self).postMessage({type:"sample", name, offset, duration, volume});
+        },
         asset: fileURL,
         screen: () => "game",
         players: () => [],
@@ -286,6 +289,10 @@ export function frameBootstrap(workerSource) {
     audio,
     keys = new Set(),
     pointer = { x: 0, y: 0, down: false, active: false };
+  function unlock() {
+    if (!audio) audio = new AudioContext();
+    if (audio.state === "suspended") void audio.resume();
+  }
   const sendInput = (cancel = false) => {
     let pads = [];
     try {
@@ -323,6 +330,7 @@ export function frameBootstrap(workerSource) {
           rightY: -(p.axes[3] || 0),
         }));
     } catch {}
+    if (!audio && pads.some(p => p.down.length)) unlock();
     worker?.postMessage({ type: "input", pointer, keys: [...keys], pads, cancel });
   };
   const point = (e) => {
@@ -348,11 +356,11 @@ export function frameBootstrap(workerSource) {
     canvas.addEventListener(type, point);
   canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
-    if (!audio) audio = new AudioContext();
-    void audio.resume();
+    unlock();
   });
   addEventListener("keydown", (e) => {
     e.preventDefault();
+    unlock();
     keys.add(e.code);
     sendInput();
   });
@@ -385,7 +393,40 @@ export function frameBootstrap(workerSource) {
       ),
       { name: "AC .oskie game" },
     );
+    // Decode only short, bundled clips inside this opaque frame. A worker
+    // can post its own messages, so constrain every field at the receiver.
+    const files = e.data.bundle.files, clips = new Map();
+    let playing = 0;
+    async function sample({name,offset,duration,volume}) {
+      if (!audio || playing >= 8 || typeof name !== "string" ||
+          !Object.hasOwn(files, name) || ![offset,duration,volume].every(Number.isFinite) ||
+          offset < 0 || duration <= 0 || duration > 2 || volume <= 0 || volume > 1) return;
+      const file = files[name];
+      if (file.type !== "audio/mpeg" || !file.base64 || file.base64.length > 300000) return;
+      if (!clips.has(name)) {
+        if (clips.size >= 4) return;
+        const bytes = Uint8Array.from(atob(file.base64), c => c.charCodeAt(0));
+        clips.set(name, audio.decodeAudioData(bytes.buffer).catch(() => null));
+      }
+      playing++;
+      const buffer = await clips.get(name);
+      if (!buffer || buffer.duration > 30 || offset >= buffer.duration || audio.state === "closed") {
+        playing--;
+        return;
+      }
+      const source = audio.createBufferSource(), gain = audio.createGain();
+      source.buffer = buffer;
+      gain.gain.value = volume;
+      source.connect(gain).connect(audio.destination);
+      source.onended = () => {
+        source.disconnect();
+        gain.disconnect();
+        playing--;
+      };
+      source.start(audio.currentTime, offset, duration);
+    }
     worker.onmessage = ({ data: d }) => {
+      if (d.type === "sample") void sample(d);
       if (["ready", "frame", "error"].includes(d.type)) port.postMessage(d);
       if (
         d.type === "cursor" &&

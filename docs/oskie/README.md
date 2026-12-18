@@ -170,6 +170,12 @@ uses the same logical units as `api.box`. For older players, check for
 `api.bitmap` and draw solid runs with `api.box` as in the
 [Rax rail shooters](../../rax/pieces/rail-ink.mjs).
 
+In `ac-game-1`, `api.sample(name, offset, duration, volume)` plays a cut from a
+bundled `audio/mpeg` file after the player interacts. Offset and duration are in
+seconds. A cut lasts up to two seconds at a volume from 0 to 1. The standalone
+player accepts up to four clips of at most 30 seconds and 300,000 base64
+characters each. Keep captions or tones as a fallback on older players.
+
 Engine source stays in the vault; `/oskie/engine/` serves only the four
 allowlisted runtime assets and Comic Relief font. Games run in an opaque sandbox frame without AC
 credentials, parent access, network access or persistent storage. Original-engine
