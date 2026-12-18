@@ -274,9 +274,28 @@ try {
   await page.locator("#status").filter({hasText:"Revision example"}).waitFor();
   await assertWholeWindow();
   await page.goto(base + "/oskie/");
-  await page.locator("#file").setInputFiles({name:"local.oskie",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(starterGame()))});
+  const tapTest = starterGame();
+  tapTest.files["game.mjs"].text = `
+    let pressed = false, n = 0;
+    export function sim(api) {
+      const p = api.pointer();
+      if (p.down && Math.abs(p.y - 270) < 2) pressed = true;
+      if (pressed && !p.down) {
+        pressed = false;
+        api.cursor(++n % 2 ? "pointer" : "crosshair");
+      }
+    }
+  `;
+  await page.locator("#file").setInputFiles({name:"local.oskie",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(tapTest))});
   await page.locator("#status").filter({hasText:"Revision local-"}).waitFor();
   await assertWholeWindow();
+  // Send down and up without waiting for a game frame between them.
+  for (const cursor of ["pointer", "crosshair", "pointer", "crosshair"]) {
+    await page.mouse.click(150, 211);
+    await page.frameLocator("iframe")
+      .locator(`canvas[style*="cursor: ${cursor}"]`)
+      .waitFor({ timeout: 3000 });
+  }
   const shared = await store.create(owner, {bundle: starterEngineGame()});
   await store.publish(owner, shared.id, shared.revision);
   await page.goto(base + "/oskie/" + shared.id);

@@ -12,6 +12,7 @@ export function gameWorker() {
     mod,
     view = { width: 1920, height: 1080 },
     pointer = { x: 0, y: 0, down: false, active: false },
+    pendingPress,
     keys = [],
     pads = [],
     time = 0,
@@ -78,9 +79,11 @@ export function gameWorker() {
       for (let i = 0; i < steps; i++) {
         time += 1 / 60;
         call("sim");
+        if (typeof mod?.sim === "function") pendingPress = undefined;
       }
       if (panel && typeof mod?.paint === "function") mod.paint(api, alpha);
       else call("paint");
+      if (typeof mod?.sim !== "function") pendingPress = undefined;
       if (panel) {
         const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         panel.postMessage({type: "pixels", pixels, sounds: sounds.splice(0)}, [pixels.buffer]);
@@ -95,6 +98,13 @@ export function gameWorker() {
   self.onmessage = async function receive({ data: d, ports }) {
     try {
       if (d.type === "input" || (panel && d.type === "step")) {
+        // A quick tap can arrive and end between ticks. Give the next tick
+        // the contact position once, even if the pointer has since moved.
+        // Embedded panels already capture presses alongside their steps.
+        if (!panel) {
+          if (d.cancel) pendingPress = undefined;
+          else if (d.pointer.down && !pointer.down) pendingPress = d.pointer;
+        }
         pointer = d.pointer;
         keys = d.keys;
         pads = panel ? (d.pad ? [d.pad] : []) : d.pads;
@@ -146,7 +156,7 @@ export function gameWorker() {
         engine: "ac-game-1",
         view: () => ({ ...view }),
         now: () => time,
-        pointer: () => ({ ...pointer }),
+        pointer: () => ({ ...(pendingPress || pointer) }),
         keys: () => [...keys],
         cursor: (name) => postMessage({ type: "cursor", name: String(name) }),
         pad: (i = 0) =>
@@ -269,7 +279,7 @@ export function frameBootstrap(workerSource) {
     audio,
     keys = new Set(),
     pointer = { x: 0, y: 0, down: false, active: false };
-  const sendInput = () => {
+  const sendInput = (cancel = false) => {
     let pads = [];
     try {
       pads = [...navigator.getGamepads()]
@@ -306,7 +316,7 @@ export function frameBootstrap(workerSource) {
           rightY: -(p.axes[3] || 0),
         }));
     } catch {}
-    worker?.postMessage({ type: "input", pointer, keys: [...keys], pads });
+    worker?.postMessage({ type: "input", pointer, keys: [...keys], pads, cancel });
   };
   const point = (e) => {
     pointer = {
@@ -320,7 +330,7 @@ export function frameBootstrap(workerSource) {
             ? false
             : pointer.down,
     };
-    sendInput();
+    sendInput(e.type === "pointercancel");
   };
   for (const type of [
     "pointerdown",
@@ -346,7 +356,7 @@ export function frameBootstrap(workerSource) {
   addEventListener("blur", () => {
     keys.clear();
     pointer.down = false;
-    sendInput();
+    sendInput(true);
   });
   const width = () => Math.max(1, Math.round(innerWidth / pixelScale));
   const height = () => Math.max(1, Math.round(innerHeight / pixelScale));
