@@ -51,7 +51,9 @@ export class FrameQuality {
     if (gap > 19) this.missed++;
     // One completion marker is issued every six submissions. Two still
     // outstanding means an entire sample period has passed without a
-    // completion. Count the backlog while it lasts, even before it drains.
+    // completion. Timely callbacks during that backlog aren't headroom
+    // for more detail. Only count the backlog as work on missed frames.
+    if (pending >= 2) this.recovery = 0;
     if (workMs >= 9 || gpuMs >= 13 || (pending >= 2 && gap > 19)) this.busy++;
     if (this.elapsed < 1100) return;
     // Only halve the world resolution after two busy windows below 25 fps
@@ -88,7 +90,10 @@ export function lensScales(lens, {width, height}, mapped = false) {
   const core = !!lens.core && !lens.readingDisplay && !lens.bokeh && !lens.daylight && !lens.blueprint;
   if (lens.readingDisplay) {
     const crop = over * fovea;
-    detail = Math.max(crop, Math.min(2 * crop, 2560 / width, 1600 / height));
+    // A docked stone can fill almost the entire iPhone view. Shed the
+    // extra samples with the world, keeping at least one per output pixel.
+    const scale = lens.iphoneDisplay && aa === 1 ? lens.worldScale || 1 : 1;
+    detail = Math.max(crop, Math.min(2 * crop * scale, 2560 / width, 1600 / height));
   } else if (core && aa === 1) {
     // The crop is in the *wide* picture. Buy actual output samples in
     // the middle, independent of HUD density. Scale back before dropping

@@ -41,7 +41,10 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
       let panelPad;
       const sounds = [];
       const cue = (...args) => { if (sounds.length < 32) sounds.push(args); };
-      const pixelScale = event.data.pixelScale === 2 ? 2 : 1;
+      // Standalone 3D games use device pixels. Halve each dimension on
+      // iPhone by default, leaving 2D files and room panels on their grids.
+      const autoPhone = !panel && event.data.autoPhone === true;
+      const pixelScale = autoPhone || event.data.pixelScale === 2 ? 2 : 1;
       // 🔑 Who is playing: a handle and its colours, or nobody. The page holds
       // the sign-in; only the name comes in here, never a token.
       let account = event.data.account?.handle ? event.data.account : null;
@@ -67,11 +70,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
       }
       const options = panel ? {willReadFrequently: true} : undefined;
       const output = canvas.getContext("2d", options);
-      let surface;
-      const backdrop = new OffscreenCanvas(1, 1), ctx = backdrop.getContext("2d", options);
-      const textSurface = new OffscreenCanvas(1, 1);
-      let textContext = textSurface.getContext("2d", options), direct = false, hasText = false;
-      let renderer;
+      let surface, renderer, direct = false, hasText = false;
       const profile = event.data.profile === true;
       // A panel always composites the backdrop, 3D surface and text together.
       // Only the standalone player can present an effect directly to the display.
@@ -93,18 +92,39 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
             canvas.style.position = "relative";
             canvas.before(surface);
             direct = true;
-            textContext = output;
           }
         } catch (error) { console.warn("Oskie WebGPU:", error.message); }
       }
+      // On iPhone let WebKit composite WebGL over the backdrop, with text
+      // above it. Copy all three layers only for a requested preview image.
+      let layered = autoPhone && !renderer;
+      const backdrop = new OffscreenCanvas(1, 1);
+      let ctx = layered ? output : backdrop.getContext("2d", options);
+      const textSurface = layered ? document.createElement("canvas") : new OffscreenCanvas(1, 1);
+      let textContext = direct ? output : textSurface.getContext("2d", options);
       const neutralSound = {low:0,high:0,peak:0,sampleTime:.00001};
       let audioSample, audioRelayMs, outputOffsetMs, sampleToSubmitMs;
       const concert = event.data.cue === true;
       let glLayer, heavyFrames = 0;
       const fallback = () => {
-        const target = new OffscreenCanvas(canvas.width || 1, canvas.height || 1);
+        const target = layered ? document.createElement("canvas") : new OffscreenCanvas(canvas.width || 1, canvas.height || 1);
         const scene = new WebGLOskiewarScene3D(target, {maxTriangles: 65536});
-        if (panel) {
+        if (layered) {
+          target.style.cssText = textSurface.style.cssText =
+            canvas.style.cssText + ";position:absolute;inset:0;pointer-events:none";
+          canvas.after(target, textSurface);
+          // Some drivers lose a displayed GL surface on rotation. Resume
+          // with the single-canvas compositor and the same running game.
+          target.addEventListener("webglcontextlost", () => {
+            if (leaving) return;
+            target.remove();
+            textSurface.remove();
+            layered = false;
+            ctx = backdrop.getContext("2d", options);
+            try { renderer.destroy(); fallback(); resize(); }
+            catch (error) { report(error); }
+          }, {once: true});
+        } else if (panel) {
           // Canvas-to-canvas copies can discard the entire WebGL layer on
           // some ANGLE backends. Read its small framebuffer before presenting
           // and flip GL's bottom-up rows when compositing over the backdrop.
@@ -159,7 +179,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
           surface.width = canvas.width; surface.height = canvas.height;
         }
         if (!direct) {
-          backdrop.width = canvas.width; backdrop.height = canvas.height;
+          if (!layered) { backdrop.width = canvas.width; backdrop.height = canvas.height; }
           textSurface.width = canvas.width; textSurface.height = canvas.height;
         }
         ctx.setTransform(canvas.width / view.width, 0, 0, canvas.height / 1080, 0, 0);
@@ -219,10 +239,19 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
         ? {...mod, paint:api => mod.paint(api,renderAlpha)} : mod;
       const noOp = () => {};
       const buttons = ["A", "B", "X", "Y", "LeftShoulder", "RightShoulder", "LeftTrigger", "RightTrigger", "View", "Menu", "LeftStick", "RightStick", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+      // A WebKit sandbox can deny gamepads for the life of the document.
+      // Don't pay for a security exception on every simulation tick.
+      let padsBlocked = false;
+      const gamepads = () => {
+        if (!panel && !padsBlocked) {
+          try { return navigator.getGamepads?.() ?? []; }
+          catch (error) { padsBlocked = error.name === "SecurityError"; }
+        }
+        return [];
+      };
       const pad = (index = 0) => {
-        let raw;
         if (panel && index === 0 && panelPad) return panelPad;
-        if (!panel) try { raw = navigator.getGamepads()[index]; } catch {}
+        const raw = gamepads()[index];
         if (raw) return {connected: true, down: raw.buttons.flatMap((b, i) => b.pressed ? [buttons[i]] : []), leftX: raw.axes[0] || 0, leftY: -(raw.axes[1] || 0), rightX: raw.axes[2] || 0, rightY: -(raw.axes[3] || 0)};
         return {connected: index === 0, down: index ? [] : [...globalThis.__oskiewarKeys].map(k => ({KeyW:"ArrowUp",KeyA:"ArrowLeft",KeyS:"ArrowDown",KeyD:"ArrowRight",KeyJ:"X",KeyK:"A",KeyI:"Y",Space:"B",Enter:"A",Escape:"Menu",Tab:"View"})[k] || k), leftX:0,leftY:0,rightX:0,rightY:0};
       };
@@ -231,8 +260,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
       // every fight one player against the dummy.
       const controllers = () => {
         if (panel) return panelPad ? [{index:0, name:"Panel", connected:true}] : [];
-        try { return [...navigator.getGamepads()].filter(Boolean).map(raw => ({index: raw.index, name: raw.id, connected: true})); }
-        catch { return []; }
+        return [...gamepads()].filter(Boolean).map(raw => ({index: raw.index, name: raw.id, connected: true}));
       };
       const rgb = (r = 255, g = r, b = r) => `rgb(${r},${g},${b})`;
       const box = (x,y,w,h,r,g,b) => {if (direct) return; ctx.fillStyle=rgb(r,g,b);ctx.fillRect(x,y,w,h);};
@@ -298,8 +326,10 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
         const shrink = Math.min(1, 1280 / canvas.width);
         const small = new OffscreenCanvas(Math.max(1, Math.round(canvas.width * shrink)), Math.max(1, Math.round(canvas.height * shrink)));
         const snapshot = small.getContext("2d");
-        if (direct) snapshot.drawImage(surface, 0, 0, small.width, small.height);
-        if (!direct || hasText) snapshot.drawImage(canvas, 0, 0, small.width, small.height);
+        if (layered) snapshot.drawImage(canvas, 0, 0, small.width, small.height);
+        if (direct || layered) snapshot.drawImage(surface, 0, 0, small.width, small.height);
+        if (hasText || (!direct && !layered))
+          snapshot.drawImage(layered ? textSurface : canvas, 0, 0, small.width, small.height);
         const captured = await small.convertToBlob({type: "image/png"});
         if (!leaving && captured.size < 650000) port.postMessage({type:"frame",bytes:await captured.arrayBuffer()});
       }
@@ -339,7 +369,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
           // Text is the final stratum in the original host, above depth-tested
           // world and HUD geometry. Rebuild the captured canvas so old text
           // cannot stick to the backdrop when a game doesn't wipe every frame.
-          if (!direct) {
+          if (!direct && !layered) {
             output.clearRect(0, 0, canvas.width, canvas.height);
             output.drawImage(backdrop, 0, 0);
             if (renderer.backend === "Panel") output.drawImage(surface, 0, 0, canvas.width, canvas.height);
@@ -417,7 +447,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
         }
         if (data.type === "account") { account = data.account?.handle ? data.account : null; publishAccount(); return; }
         if (data.type !== "capture" || !running) return;
-        if (direct) {
+        if (direct || layered) {
           capturePending = true;
           if (cued) frame(performance.now());
         } else await capture();

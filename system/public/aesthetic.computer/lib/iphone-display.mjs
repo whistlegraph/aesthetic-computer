@@ -1,11 +1,6 @@
-// WKWebView in the installed app uses "Aesthetic" on both iPhone and iPad.
-export function isIPhoneDisplay(ua, width, height) {
-  return /iPhone|iPod/.test(ua) ||
-    (ua === "Aesthetic" && Math.min(width, height) < 600);
-}
+import { iphoneDisplay } from "./iphone-screen.mjs";
+export { iphoneDisplay, isIPhoneDisplay } from "./iphone-screen.mjs";
 
-export const iphoneDisplay = typeof window !== "undefined" &&
-  isIPhoneDisplay(navigator.userAgent, screen.width, screen.height);
 export const iphonePixelSize = 2; // CSS pixels per picture pixel
 
 // The edge-to-edge native web view needs cover for WebKit to report the

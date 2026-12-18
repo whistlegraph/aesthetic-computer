@@ -56,6 +56,8 @@ test('unresolved GPU samples reduce detail only during sustained missed frames',
   assert.equal(q.level, 0);
   run(200, 55, 2);
   assert.equal(q.level, 4);
+  run(700, 16, 2);
+  assert.equal(q.level, 4, 'timely callbacks alone cannot restore detail while the GPU is still behind');
   run(2400, 16, 0);
   assert.equal(q.level, 0);
 });
