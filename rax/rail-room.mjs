@@ -100,5 +100,8 @@ export function railRoom(scores,sendText) {
     }
     broadcast(view(run,notes),ws);
   }
-  return {watch,begin,pulse,expire,release,leave(ws) { watchers.delete(ws); release(ws); }};
+  return {watch,begin,pulse,expire,release,
+    riding:ws=>owned.has(ws),
+    leave(ws) { watchers.delete(ws); release(ws); },
+  };
 }

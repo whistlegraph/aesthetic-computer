@@ -1251,7 +1251,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           tileMesh = tiles.mesh();
           for (const stone of stoneScreens.values())
             stone.mesh = screen(model(({tri})=>stone.cabinet
-              ? railGlass(tri,stone.cabinet,stone.key) : faces[stone.face](tri,stone.key)));
+              ? railGlass(tri,stone.cabinet,stone.key,host.glaze) : faces[stone.face](tri,stone.key)));
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
@@ -9726,7 +9726,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }));
       hudOverlay('touch-tricks', mesh, W, H);
     }
-    const hint = me?.obbyGrip || spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
+    const hint = docked || me?.obbyGrip || spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch && !(touch.stick && touch.look) ? (touch.stick ? '2nd finger looks' : 'drag to move') : null;
     if (hint && me && !watchOnly && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
@@ -12791,7 +12791,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (stone) {
         // Give the screen being read first use of the next upload budget.
-        textures.hint(stone.key, camera?.face?.id === p.id ? 0 : Math.hypot(p.x-eye.x,p.y-eye.y,p.z-eye.z) / zoom);
+        const far = camera?.face?.id === p.id ? 0 : Math.hypot(p.x-eye.x,p.y-eye.y,p.z-eye.z) / zoom;
+        textures.hint(stone.key, far);
+        // A small game stone reaches each screen tier sooner than a billboard.
+        if (stone.cabinet) p.previewHz = screenDetail(far * SCREEN_SPAN / p.w, {
+          level: qualityLevel, seen: screenSeen(eye, look, p),
+        }).hz;
         if (stone.mesh && textures.resolve(stone.key) >= 0) draw(stone.mesh,0,0,0);
         if (scenery) scenery.panels.push({id:p.id,x:p.x,y:p.y,z:p.z,cols:p.cols});
       } else if (!p.texturedFace) {

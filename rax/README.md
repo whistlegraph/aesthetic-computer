@@ -165,12 +165,15 @@ Each catch earns 100 points plus 25 per previous catch in the streak, up to 200.
 
 The [camera and hit test](pieces/rail-rules.mjs) share a world-space point on each model. The [renderer](pieces/rail-stage.mjs) clips faces at the near plane and tests inverse depth at each pixel. It keeps only nearby sections of the track and reuses a single colour and depth buffer for the pool previews.
 
-The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. The six games share a preview canvas. A viewer redraws at most one ordinary preview per room frame, with extra draws for the focused camera. A still cover only changes when its leader changes. The original COP stone keeps its separate file loader and picture stream.
+The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. The original COP stone keeps its separate file loader and picture stream.
+
+The six games share a preview canvas. A viewer redraws at most one ordinary preview per room frame. Distant screens update less often. Outside the [view cone](screen-lod.mjs), a moving preview keeps the latest state without drawing or uploading pixels. Focused and mirrored cameras can draw every frame. Results and new leaders still reach all six screens.
 
 ```sh
 node --test rax/test/rail-*.test.mjs
 RAX_ALL_RAIL_FRAMES=1 node --test rax/test/rail-worlds.test.mjs
 RAX_CHROME_CHANNEL=chrome node rax/test/rail-arcade-browser.mjs
+RAX_CHROME_CHANNEL=chrome node rax/test/rail-entry-browser.mjs
 ```
 
 Rax requests one picture per draw while you play. The sandbox keeps one render in flight and skips obsolete requests if it falls behind. Keep game rules, input and sound in `sim(api)`, which runs at 60 Hz. To show motion between steps on faster displays, save the previous pose in `sim` and mix it with the current pose in `paint(api, alpha = 1)`. Use `previous + (current - previous) * alpha`. See [Bell Garden's camera and walk](../aesel/media/oskie/bell-garden.oskie.mjs).

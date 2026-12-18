@@ -64,7 +64,10 @@ async function players({stage,protocol,handles}) {
     let focused=-Infinity,held=false;
     const status=()=>({...arcade.stats()[i],result,videoFrames});
     return {status,play(now){
-      if (now-focused>=400) {
+      // Skip two seconds of lens updates on one stone. Its active shot
+      // stream should keep the ride through the ordinary 1.5 s lens timeout.
+      const skipLens=slug==='ghost-post' && g.frame>=60 && g.frame<180;
+      if (now-focused>=400 && !skipLens) {
         send({type:'screen-focus',id:'panel:'+panel.id,zoom:1,peekX:0,peekY:0});
         focused=now;
       }
@@ -169,6 +172,14 @@ try {
   assert.ok(active.bytesPerSecond>0 && active.bytesPerSecond<24000);
   await shot('middle');
   assert.ok(await hosts.evaluate(()=>seats.every(s=>!s.status().videoFrames)));
+  // Turn toward the opposite bank. Scores keep advancing without drawing
+  // the six pictures that are now behind the viewer.
+  await faceStone(app,viewer,{x:0,y:2,z:0,yaw:48});
+  await viewer.waitForFunction(()=>raxOskie().rails.every(s=>s.previewHz===0));
+  const away=await sample(viewer,900);
+  console.log('Facing away',JSON.stringify(away));
+  assert.ok([...away.previews,...away.uploads].every(n=>n===0));
+  assert.ok(away.bytesPerSecond>0);
   // Keep all six running while the viewer plays and shares the original
   // .oskie stone. The seventh game still uses the regular picture stream.
   await faceStone(app,viewer,OSKIE_PANEL);
@@ -179,7 +190,9 @@ try {
   await viewer.waitForTimeout(650);
   const seven=await sample(viewer,7000);
   console.log('COP plus six',JSON.stringify(seven));
-  assert.ok(seven.copUploads>0 && seven.uploads.every(n=>n>0));
+  const visible=await viewer.evaluate(()=>raxOskie().rails.map(s=>s.previewHz>0));
+  assert.ok(seven.copUploads>0 && visible.some(Boolean));
+  assert.deepEqual(seven.uploads.map(n=>n>0),visible);
   assert.ok(await viewer.evaluate(()=>raxOskie().rails.every(s=>s.mode==='ride')));
   assert.ok(await hosts.evaluate(()=>seats.every(s=>s.status().videoFrames>0)));
   await shot('seven');
@@ -226,6 +239,15 @@ try {
   await aim(await readPanel(),128,226);
   await viewer.mouse.down();
   await viewer.waitForFunction(()=>raxOskie().rails[0].mode==='ride');
+  // Offer a page replacement during the local run. Even if the rest of
+  // the room is idle, the player gets to finish and see the signed score.
+  const health=await (await fetch(base+'/health')).json();
+  let windows=0;
+  await viewer.route('**/health', route=>route.fulfill({json:{...health,pageBuild:'next-ride',pageLive:null}}));
+  await viewer.route('**/release-window', route=>{
+    windows++;
+    return route.fulfill({json:{active:false,reset:0,reloadAt:1}});
+  });
   const driver=fresh('floss-boss');
   let previous;
   const until=performance.now()+55000;
@@ -249,11 +271,15 @@ try {
   console.log('Mouse',finish.hits,finish.score,finish.leaders);
   assert.ok(finish.hits>=rides[0].goal);
   assert.ok(finish.leaders.some(([who,n])=>who==='@gardener' && n===finish.score));
+  assert.ok(windows>0,'the release arrived during play');
   await viewer.keyboard.press('Space');
   await viewer.waitForFunction(()=>raxOskie().rails[0].mode==='ride');
+  const updated=viewer.waitForEvent('framenavigated',f=>f===viewer.mainFrame());
   await viewer.keyboard.press('Escape');
-  await viewer.waitForFunction(()=>!raxDebug().dock && !document.querySelector('iframe[title="Floss Boss"]'));
+  await updated;
+  await viewer.waitForFunction(()=>window.raxDebug?.().seat>=0 && !raxDebug().dock && !document.querySelector('iframe[title="Floss Boss"]'));
   assert.equal(await viewer.evaluate(()=>raxOskie().rails[0].mode),'ready');
+  assert.equal(await viewer.evaluate(()=>performance.getEntriesByType('navigation')[0].type),'reload');
   assert.deepEqual(errors,[]);
 } catch(e) {
   console.error('Players',await hosts?.evaluate(()=>window.seats?.map(s=>s.status())).catch(()=>{}));

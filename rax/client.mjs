@@ -1652,7 +1652,7 @@ const releaseJSON = async (path) => {
   return response.ok ? response.json() : null;
 };
 function playingThroughUpdate() {
-  return roomUpdate.joining || !!worldCues.stopAt || !!(sheetOpen && (scheme() || snapshot?.training ||
+  return roomUpdate.joining || !!worldCues.stopAt || !!(sheetOpen && (arcade.playing || scheme() || snapshot?.training ||
     snapshot?.obby || snapshot?.wave || snapshot?.schemeStartTick || snapshot?.officePatrol?.phase === 'active' ||
     balls[0]?.panels?.scheme || (snapshot?.flower && snapshot.items?.some(it=>isFlowerGun(it.id) && it.holder >= 0))));
 }
@@ -9693,9 +9693,11 @@ function step(now, xr) {
     }
     const at = displayed || freecam;
     const near = mirroredScreen?.face === gardenPanel || Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
-    const focused=!watchOnly && padFocused && keyPanel();
-    garden.tick(now,near,focused===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
-    arcade.tick(now,focused,cartridgePad,mirroredScreen?.face);
+    const dockedPanel=!watchOnly && keyPanel();
+    garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
+    // Blur releases keys and the pointer. While the window is still visible,
+    // keep the ride running and release the pad too.
+    arcade.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face);
   } else if (!hideBank) { garden.pause(); arcade.pause(); }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);

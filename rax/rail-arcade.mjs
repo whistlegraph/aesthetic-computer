@@ -41,7 +41,7 @@ export function railArcade({panels,send,sound,renderer}) {
   let watching=false, subscribedAt=-Infinity, surface, active, next=0;
   function mount({ride,face}) {
     const {slug,title}=ride;
-    const state={ride,rows:[],note:'',remote:null,paintAt:null,dirty:true,draws:0};
+    const state={ride,rows:[],note:'',remote:null,paintAt:null,previewedAt:-Infinity,dirty:true,draws:0};
     let game=fresh(slug), shots=[], last=0;
     function reset() {
       if (game.mode==='ride') send({type:'rail-stop'});
@@ -57,6 +57,7 @@ export function railArcade({panels,send,sound,renderer}) {
         const before=game.mode;
         controls(game,request);
         if (before!==game.mode) state.dirty=true;
+        if (before!=='board' && game.mode==='board') state.readUntil=performance.now()+4000;
         if (before!=='ride') {
           if (game.mode==='ride') {
             shots=[]; last=0;
@@ -95,6 +96,7 @@ export function railArcade({panels,send,sound,renderer}) {
       const note=other ? state.panel.rider : state.note;
       surface ??= previewSurface();
       surface(api.screen.pixels,g,alpha,{rows:state.rows,note,watching:!!other});
+      state.previewedAt=now;
       state.draws++;
     }
     state.panel=panels.mount({...face,ride,piece:{
@@ -184,16 +186,29 @@ export function railArcade({panels,send,sound,renderer}) {
       next=(next+1)%list.length;
       if (!slot.dirty || slot.paintAt!==null) continue;
       if (active===slot && slot.game().mode!=='ready' && slot.game().mode!=='board') continue;
+      // Keep only the latest snapshot behind the camera. Focus and mirrors
+      // were scheduled above. A result or a new high score always gets drawn.
+      if (slot.remote?.state.mode==='ride') {
+        const hz=slot.panel.previewHz;
+        if (hz===0 || (hz>0 && now-slot.previewedAt<1000/hz)) continue;
+      }
       slot.paintAt=now;
       break;
     }
   }
   return {
     panels:list.map(s=>s.panel), tick,pause,receive,
+    // Defer a page replacement during local play and let the player read the
+    // score. An unattended leaderboard must eventually allow the update.
+    get playing() {
+      if (!active) return false;
+      const {mode}=active.game();
+      return mode==='board' ? performance.now()<active.readUntil : mode!=='ready';
+    },
     stats:()=>list.map(s=>{
       const {mode,frame,hits,score}=s.game();
       return {id:s.panel.id,mode,clock:frame,hits,score,active:s===active,remote:!!s.remote,
-        frames:s.panel.frame,previews:s.draws,leaders:s.rows,note:s.note};
+        frames:s.panel.frame,previews:s.draws,previewHz:s.panel.previewHz,leaders:s.rows,note:s.note};
     }),
   };
 }

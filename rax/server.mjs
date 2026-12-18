@@ -4165,7 +4165,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const m of room.sessions.values()) {
         if (m.screenFocus) {
           const body=room.match.seats[m.seat]?.player;
-          if (m.focusAt < focusFresh || !body?.alive || body.life !== m.focusLife) delete m.screenFocus;
+          // A timed ride owns the screen until its own input timeout. Dropping
+          // focus sooner would cancel the ride on the next focus heartbeat.
+          if (!body?.alive || body.life !== m.focusLife) {
+            arcade.release(m.ws);
+            delete m.screenFocus;
+          } else if (m.focusAt < focusFresh && !arcade.riding(m.ws)) delete m.screenFocus;
           else screens.push([m.seat,m.screenFocus]);
         }
         if (m.device?.at > fresh && room.match.hasWrist(m.seat) && room.match.seats[m.seat]?.player?.alive) list.push([m.seat, m.device.x, m.device.y, m.device.z, m.device.yaw, m.device.pitch]);

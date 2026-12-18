@@ -149,6 +149,20 @@ test('a beam can be cut anywhere along its length, with a bonus for the centre',
   assert.equal(centre.score-g.score,25);
 });
 
+test('only glazed screens compensate for glow, keeping snow below clipping',()=>{
+  for (const {face,ride} of cabinets) {
+    for (const glaze of [false,true]) {
+      railGlass((a,b,c,white)=>{
+        const level=white&255;
+        assert.equal(white,level*0x010101);
+        if (!glaze) assert.equal(level,255);
+        else if (ride.slug==='sock-hop') assert.ok(level*1.30<255 && level*1.30>230);
+        else assert.ok(level>200 && level<255);
+      },face,13,glaze);
+    }
+  }
+});
+
 test('cabinet glass, hit plane, dock and gold spectator lens agree above the waterline',()=>{
   assert.equal(new Set(cabinets.map(c=>c.face.id)).size,6);
   let previous;

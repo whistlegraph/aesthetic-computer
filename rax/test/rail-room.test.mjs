@@ -105,7 +105,11 @@ test('reject impossible shots, overspeed, wrong cabinet, wrong owner and changed
   assert.equal(watcher.messages.at(-1).state.score,0);
   room.pulse(peer,{slug,frame:30,shots:[[29,120,120]]},'yolk',500);
   assert.equal(watcher.messages.length,count+1);
+  room.expire(2100);
+  assert.ok(room.riding(peer));
+  assert.ok(!room.riding(watcher));
   room.expire(2900);
+  assert.ok(!room.riding(peer));
   assert.equal(watcher.messages.at(-1).type,'rail-end');
   assert.deepEqual(scores.rideLeaders(slug),[]);
 });
