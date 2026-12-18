@@ -161,13 +161,37 @@ export const sharpenTransform = contract("sharpen", "Sharpen", "reconstructed-pl
     return output;
   });
 
+// Construct samples a square from a 256-pixel painting, cuts the edges
+// into sand, then spins that sprite. Keep the sand stable across previews.
+const sandSizes = freeze([64, 96, 128, 196]);
 export const quicksandTransform = contract("quicksand", "Quicksand", "reconstructed-plugin-equivalent",
-  { variables: freeze(["swirlAmount", "swirlDirection"]), pixelActions: freeze([129, 130]), limitation: "Pixel-access implementation is opaque; deterministic polar swirl preserves the exposed state model." },
-  ({ random }) => ({ amount: .2 + random() * .8, direction: random() < .5 ? -1 : 1 }),
-  (pixels, width, height, { amount, direction, x: cx = width / 2, y: cy = height / 2 }) => {
-    const output = new Uint8ClampedArray(pixels.length), radius = Math.hypot(width / 2, height / 2);
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-      const dx = x - cx, dy = y - cy, angle = direction * amount * (1 - Math.sqrt(dx * dx + dy * dy) / radius);
+  { variables: freeze(["swirlAmount", "swirlDirection", "size", "radius"]), sizes: sandSizes,
+    pixelActions: freeze([129, 130]), limitation: "The swirl shader is reconstructed. The cutoffs and grain come from the buffer script." },
+  ({ random, width, height }) => {
+    const amount = .2 + random() * .8, direction = random() < .5 ? -1 : 1;
+    const size = sandSizes[Math.floor(random() * sandSizes.length)];
+    return { amount, direction, size, radius: Math.max(3, size * Math.min(width, height) / 512),
+      x: Math.floor(random() * width), y: Math.floor(random() * height) };
+  },
+  (pixels, width, height, { amount, direction, x: cx = width / 2, y: cy = height / 2, radius }) => {
+    // Old recorded parameters addressed the entire picture.
+    const local = radius !== undefined;
+    if (!local) radius = Math.hypot(width / 2, height / 2);
+    const output = local ? new Uint8ClampedArray(pixels) : new Uint8ClampedArray(pixels.length);
+    const outer = radius * .9, inner = radius * .6;
+    const left = local ? Math.max(0, Math.ceil(cx - outer)) : 0;
+    const right = local ? Math.min(width - 1, Math.floor(cx + outer)) : width - 1;
+    const top = local ? Math.max(0, Math.ceil(cy - outer)) : 0;
+    const bottom = local ? Math.min(height - 1, Math.floor(cy + outer)) : height - 1;
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+      const dx = x - cx, dy = y - cy, d = dx * dx + dy * dy;
+      if (local && d > outer * outer) continue;
+      const distance = Math.sqrt(d);
+      if (local && distance > inner) {
+        const grain = Math.imul((dx | 0) ^ Math.imul(dy | 0, 0x9e3779b1), 0x45d9f3b) >>> 0;
+        if (grain / 4294967296 < (distance - inner) / inner) continue;
+      }
+      const angle = direction * amount * (1 - distance / radius);
       const c = Math.cos(angle), s = Math.sin(angle);
       const sx = Math.round(cx + dx * c - dy * s), sy = Math.round(cy + dx * s + dy * c);
       if (sx >= 0 && sx < width && sy >= 0 && sy < height) copyPixel(pixels, output, sx, sy, x, y, width);

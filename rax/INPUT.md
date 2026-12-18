@@ -85,6 +85,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Drop held item | Tap X | Tap X | Drop | Drop |
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
+| Keep or skip a No Paint suggestion | Land on a pad or aim and press RT | Jump onto a pad, click it or aim and press F | Tap a pad or jump onto it | Tap a pad or jump onto it |
 | Draw a Raxette saber at the east wall just south of the radio | RT | Click, F, O or / | Tap the rack | Tap the rack |
 | Strike with a saber | RT | Click, F or E | Strike | Strike |
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
@@ -226,6 +227,13 @@ Press the butterfly stone again to restart.
 When everyone leaves an unfinished climb, the OBBY RESET bar counts down 30 seconds.
 Land on a stone or grab its rim to cancel the countdown.
 At zero, the spiral folds down from the summit and the spikes sink into the pool.
+
+Enter `rax nopaint` to walk to the two floor pads on the southeast side of Origin.
+**No** skips the current brush. **Paint** keeps the frame the room is showing.
+Jump onto a pad, click it, tap it, or aim and press **F** or **RT**.
+With accessible controls, walk to **No pad** or **Paint pad** and choose **Use**.
+The screen stays visible to everybody. Walking across a pad will not press it.
+Only the first answer counts. At 37 accepted marks, the next press after ten seconds starts a new painting.
 
 Press F at the COP stone on the southwest wall or enter `rax cop`.
 Fire to start. Click or drag over drones, use arrows and Space, or aim
@@ -816,6 +824,8 @@ Rax does not have these actions. If a later change adds one, it MUST use the pla
 - It checks the chords, the latch, the hold times and the trigger.
 
 The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, `sticklessDrone`) and in each scheme (`rax/bop.mjs`).
+
+Run `node rax/test/no-paint-browser.mjs` with the No Paint product mounted to try two players, touch, keyboard, RT, simultaneous choices, jumps and late arrival.
 
 Run `node rax/test/raxette-browser.mjs` to play a local Raxette duel.
 Set `RAXETTE_INPUT` to `click`, `pad`, `touch` or `use` for other controls.

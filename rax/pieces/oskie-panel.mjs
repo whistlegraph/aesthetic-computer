@@ -187,7 +187,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
   }
   // Only one step can be in flight. A slow cartridge may skip a draw,
   // but it can immediately pick up the newest request when it finishes.
-  function step(s, {now,pointer,pad,focused}) {
+  function step(s, {now,pointer,pad,focused,shared}) {
     const elapsed = !picture ? 1000/60 : s.last == null ? 0 : Math.min(100, Math.max(0,now-s.last));
     const ticks = (s.remainder || 0) + elapsed * .06;
     const steps = Math.round(ticks);
@@ -201,6 +201,8 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     // Paint can interpolate the last two states on faster displays.
     const request={type:'step', elapsed, steps, focused, alpha:s.remainder+.5, keys:[...pendingKeys],
       pointer:s.press || pointer, pad:pad ? {...pad,down:[...pendingButtons]} : null};
+    // Only a fixed, room-owned display sees the room's shared input.
+    if (shared !== undefined && !cartridge) request.shared=shared;
     s.port.postMessage(request);
     // Only the fixed pool rides replay their host-side input. Never give a
     // dropped file a score channel or read game-supplied data as a result.
@@ -301,6 +303,8 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
 
   return {
     title, keys:true,
+    get hasPicture() { return !!picture; },
+    get settled() { return !!(session?.ready && session.frame.isConnected && !session.pending && picture); },
     async load(file) {
       const {validateGame,MAX_BYTES}=await loadModule('../oskie/format.mjs');
       if (file.size>MAX_BYTES*2) throw Error('File too large');
@@ -352,7 +356,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
       }
       if (event.is('keyboard:up')) keys.delete(event.code);
     },
-    tick(now, near, focused, pen, pad, passive=false) {
+    tick(now, near, focused, pen, pad, passive=false, shared) {
       if (passive) focused=false;
       watch(near || focused ? WATCH_FPS : PREVIEW_FPS,now);
       // Keep short presses between cartridge frames, including while a step is in flight.
@@ -365,8 +369,8 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
       if (passive) pendingPress=null;
       const down = !passive && (pointer.down || !!pendingPress);
       if (!playing && (focused || down)) retryAt = 0;
-      if (playing && !focused && !down) stop();
-      playing = focused || down;
+      if (playing && !focused && !down && shared === undefined) stop();
+      playing = focused || down || (shared !== undefined && !cartridge);
       if (!near && !playing) failures = retryAt = 0;
       if (!session && ((!passive && near) || playing) && now >= retryAt) {
         const s = session = {};
@@ -391,9 +395,10 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
         s.last=null;
         return;
       }
-      const request={now,pointer,pad:focused && pad,focused};
+      const request={now,pointer,pad:focused && pad,focused,shared};
       if (s.pending) s.next=request;
       else step(s,request);
+      return true;
     },
     paint({screen,wipe,ink,write,plot}) {
       if (!dirty) return false;
@@ -407,7 +412,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
       else {
         wipe('#102635');
         ink('#ffda61');
-        write(!session && failures ? 'Retrying' : title, {center:'xy',size:3});
+        write(!session && failures ? 'Retrying' : title, {center:'xy',size:width<=128 ? 2 : 3});
       }
       trim(ink,plot);
     },

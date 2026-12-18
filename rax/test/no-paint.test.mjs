@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {CFG} from '../world.mjs';
+import {noPaintRoom} from '../no-paint-room.mjs';
+import {aimPaintPad,canReachPad,onPaintPad,paintApproach,paintPads,paintScreen,
+  paintOrder,paintFrame,paintLimit,between,lastFrame,exhibition} from '../no-paint.mjs';
+
+const body=({x,z})=>({x,z,y:CFG.eyeHeight,vy:0,alive:true,life:1,onGround:true});
+function setup(dir) {
+  const a={},b={},viewer={},clients=new Map([[a,0],[b,1],[viewer,-1]]);
+  const sessions=new Map([...clients].map(([ws,seat])=>[ws,{seat,signedIn:true,ready:true}]));
+  const match={tick:0,stageScheme:'practice',slab:{ship:true},seats:paintPads.map(p=>({player:body(p)}))};
+  const room={clients,sessions,match};
+  const packets=[];
+  const wall=noPaintRoom(dir,(ws,text)=>packets.push([ws,JSON.parse(text)]));
+  const step=(count=1)=>{match.tick+=count;wall.step(room,false)};
+  const send=(ws,action,version=wall.state())=>wall.press(room,ws,{action,round:version.round,turn:version.turn});
+  return {a,b,viewer,match,room,wall,step,send,packets};
+}
+test('the two floor buttons have separate footprints and the screen cannot capture input',()=>{
+  assert.equal(paintScreen.contains(64,64),false);
+  for(const [i,pad] of paintPads.entries()) {
+    const target=body(pad);
+    assert.ok(onPaintPad(pad,pad.x,pad.z));
+    assert.ok(!onPaintPad(paintPads[1-i],pad.x,pad.z));
+    assert.ok(!onPaintPad(pad,0,0));
+    for (const phone of [true,false]) for (const seat of [0,1]) {
+      const eye=body(paintApproach(seat,phone));
+      const d=[target.x-eye.x,pad.y-eye.y,target.z-eye.z],r=Math.hypot(...d);
+      assert.equal(aimPaintPad(eye,{x:d[0]/r,y:d[1]/r,z:d[2]/r}),pad);
+      assert.ok(canReachPad(eye,pad));
+      assert.equal(aimPaintPad(eye,{x:0,y:1,z:0}),undefined);
+    }
+  }
+});
+test('one decision per turn and only compact, server-timed scores on change or join',()=>{
+  const {a,b,viewer,room,wall,step,send,packets}=setup();
+  assert.equal(send(a,'no'),false);
+  step();
+  assert.equal(packets.length,3);
+  const first=packets.at(-1)[1];
+  step(24);
+  assert.equal(packets.length,3);
+  assert.equal(send(viewer,'paint'),false);
+  assert.equal(send(a,'erase'),false);
+  const member=room.sessions.get(a);
+  for (const [key,bad] of [['signedIn',false],['ready',false],['seat',1]]) {
+    const prev=member[key];
+    member[key]=bad;
+    assert.equal(send(a,'paint'),false,key);
+    member[key]=prev;
+  }
+  assert.equal(send(a,'paint',{round:0,turn:'0'}),false);
+  assert.equal(send(a,'paint'),true);
+  assert.equal(send(b,'no',first),false);
+  step();
+  assert.equal(send(b,'paint'),false);
+  assert.equal(packets.length,6);
+  assert.deepEqual(wall.state(),{round:0,turn:1,marks:[[0,lastFrame]]});
+  assert.equal(packets.at(-1)[1].player,0);
+  step(60);
+  assert.equal(send(a,'no',first),false);
+  const tampered={action:'paint',round:0,turn:1,age:1,marks:[],player:99};
+  assert.equal(wall.press(room,b,tampered),true);
+  assert.deepEqual(wall.state().marks,[[0,lastFrame],[1,paintFrame(61,1)]]);
+  viewer.bufferedAmount=70000;
+  step();
+  assert.equal(packets.length,8);
+  viewer.bufferedAmount=0;
+  step();
+  assert.equal(packets.at(-1)[0],viewer);
+  assert.deepEqual(packets.at(-1)[1].marks,wall.state().marks);
+  wall.leave(viewer);
+  step(75);
+  assert.equal(packets.at(-1)[1].age,77);
+  assert.equal(packets.length,10);
+});
+test('no remote presses, no overlapping bowl games, no stale life or entry',()=>{
+  const {a,room,wall,step,send,match}=setup();
+  const p=match.seats[0].player;
+  step();
+  for (const key of ['bike','swimming','seaTicks','frozen','skyEntry','trampoline','balloon']) {
+    p[key]=true;assert.equal(send(a,'no'),false);delete p[key];
+  }
+  p.alive=false;
+  assert.equal(send(a,'no'),false);
+  p.alive=true;
+  match.bowlScheme='flower';
+  assert.equal(send(a,'no'),false);
+  match.bowlScheme=null;
+  match.stageScheme='versus';
+  assert.equal(send(a,'no'),false);
+  match.stageScheme='practice';
+  room.handoff=true;
+  assert.equal(send(a,'no'),false);
+  room.handoff=false;
+  p.x=p.z=0;
+  assert.equal(send(a,'paint'),false);
+  Object.assign(p,body(paintPads[0]));
+  wall.leave(a);
+  assert.equal(send(a,'no'),false);
+  step();
+  assert.ok(send(a,'no'));
+  assert.deepEqual(wall.state(),{round:0,turn:1,marks:[]});
+});
+test('a fresh landing counts once, walking, standing and concurrent jumps do not repeat it',()=>{
+  const {wall,step,match,room,b,send}=setup();
+  const [p,q]=match.seats.map(s=>s.player);
+  const air=(body,height,vy)=>Object.assign(body,{onGround:false,y:CFG.eyeHeight+height,vy});
+  const land=body=>Object.assign(body,{onGround:true,y:CFG.eyeHeight,vy:0});
+  step();
+  for (let i=0;i<40;i++) step();
+  assert.equal(wall.state().turn,0);
+  air(p,.07,-1);step();land(p);step();
+  air(p,.5,-3);step();p.life++;land(p);step();
+  room.sessions.get(b).signedIn=false;
+  air(q,.5,-3);step();land(q);step();
+  assert.equal(wall.state().turn,0);
+  room.sessions.get(b).signedIn=true;
+  air(p,.7,-2);air(q,.7,-2);step();
+  land(p);land(q);step();
+  assert.equal(wall.state().turn,1);
+  assert.equal(wall.state().marks.length,0);
+  step(60);
+  air(p,.6,-1);step();
+  assert.ok(send(b,'paint'));
+  for(let i=0;i<40;i++) step();
+  land(p);step();
+  assert.equal(wall.state().turn,2,'a jump in flight cannot answer a newer turn');
+  air(q,.9,1);step();air(q,.5,-2);step();land(q);step();
+  for(let i=0;i<190;i++) step();
+  assert.equal(wall.state().turn,3);
+  assert.equal(wall.state().marks.length,2);
+});
+test('Spin keeps going while a completed stroke rests',()=>{
+  const spin=paintOrder.indexOf('spin');
+  assert.equal(paintFrame(between-1,spin),-1);
+  assert.equal(paintFrame(720),lastFrame);
+  assert.notEqual(paintFrame(720,spin),paintFrame(721,spin));
+  assert.equal(paintFrame(720,spin),paintFrame(720+2160,spin));
+});
+test('save, rejoin and a full 37-mark picture with a deliberate next round',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'rax-no-paint-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const s=setup(dir);
+  await s.wall.load();
+  s.step();
+  for (let i=0;i<paintLimit;i++) {
+    assert.ok(s.send(s.a,'paint'));
+    s.step(i===5 ? 2693:42);
+  }
+  const final=s.wall.state();
+  assert.equal(final.marks.length,37);
+  assert.equal(final.marks[6][1],paintFrame(2693,6));
+  assert.equal(s.send(s.a,'no'),false);
+  await s.wall.flush();
+  const back=setup(dir);
+  await back.wall.load();
+  back.step();
+  assert.deepEqual(back.wall.state(),final);
+  s.step(exhibition);
+  assert.ok(s.send(s.b,'paint'));
+  s.step(200);
+  assert.equal(s.send(s.a,'paint',final),false);
+  assert.deepEqual(s.wall.state(),{round:1,turn:0,marks:[]});
+  await s.wall.flush();
+  const onDisk=JSON.parse(await readFile(join(dir,'no-paint.json'),'utf8'));
+  assert.deepEqual(onDisk.previous,final);
+  assert.deepEqual(onDisk.paper,s.wall.state());
+  const bad=JSON.stringify({...onDisk,paper:{...final,marks:[[1,8],[1,11]]}});
+  await writeFile(join(dir,'no-paint.json'),bad);
+  const corrupted=setup(dir);
+  await corrupted.wall.load();
+  corrupted.step();
+  assert.equal(corrupted.send(corrupted.a,'no'),false);
+  assert.equal(await readFile(join(dir,'no-paint.json'),'utf8'),bad);
+});

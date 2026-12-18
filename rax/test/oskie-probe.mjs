@@ -10,7 +10,7 @@ export function probeGarden() {
   window.gameFrames = window.gameSteps = window.gameTicks = 0;
   const ports = new WeakSet(), post = MessagePort.prototype.postMessage;
   MessagePort.prototype.postMessage = function(data,...rest) {
-    if (data?.type === 'step') {
+    if (data?.type === 'step' && data.shared === undefined) {
       window.gameInput = data.pad;
       window.gamePointer = data.pointer;
       window.gameKeys = data.keys;

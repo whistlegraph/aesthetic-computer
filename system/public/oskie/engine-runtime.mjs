@@ -390,6 +390,11 @@ export function engineBootstrap(makeWebGPU, makeScreenFx, makePanelScene) {
           for (const key of data.keys) globalThis.__oskiewarKeys.add(key);
           Object.assign(globalThis.__oskiewarTouch.pointer, data.pointer);
           panelPad = data.pad;
+          // Curated walls can distribute a common score to every viewer.
+          // It arrives before simulation, even on a zero-step display frame.
+          if (data.shared !== undefined && typeof mod?.shared === "function") {
+            try { await mod.shared(data.shared); } catch (error) { report(error); return; }
+          }
           renderAlpha = data.alpha ?? 1;
           frame(previous + data.elapsed, data.steps);
           return;

@@ -57,6 +57,8 @@ import { poolPiece } from './pieces/pool-panel.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
 import { cabinetFor } from './rail-bank.mjs';
 import { railArcade } from './rail-arcade.mjs';
+import { noPaintDisplay } from './no-paint-client.mjs';
+import { paintScreen, paintPads, paintApproach, aimPaintPad, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { windChimes } from './pool-view.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
@@ -199,8 +201,10 @@ const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1
 const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis']]);
 const gameAddress = slug => stoneGames.has(slug) ? 'oskie-panel' : cabinetFor(slug)?.face.id;
 const rackAddress = 'raxette';
+const paintAddress = 'nopaint';
+let visitPaint = askedRoom === paintAddress;
 let visitGarden = gameAddress(askedRoom), visitRack = askedRoom === rackAddress;
-const requestedRoom = visitGarden || visitRack ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
+const requestedRoom = visitGarden || visitRack || visitPaint ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
 try {
@@ -440,12 +444,24 @@ let bowlCorrection;
 function liveBowl() {
   return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
 }
-function wallStone() {
+function pointedPaintPad(x,y) {
+  // A tap is directed at the place touched. Keyboard and pad use the sight,
+  // or the button underfoot when looking up at the painting.
+  const aim=x==null ? view.aimForward() : view.aimRay(x,y);
+  const pad=aimPaintPad(view.aimOrigin(),aim) ||
+    (x==null && player.onGround && paintPads.find(p=>onPaintPad(p,player.x,player.z)));
+  if (pad && canReachPad(player,pad)) return pad;
+}
+function wallStone(x,y) {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
       radial.open || chalkMode || down || replay || deathShow) return null;
   const active = liveBowl()?.bowlScheme;
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
     if (saberFor(snapshot.duel,seat)) return null;
+    if (!active && !paintWall.panel.hidden && !holding()) {
+      const pad=pointedPaintPad(x,y);
+      if (pad) return pad.id;
+    }
     if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
     if (wingPrize(snapshot.items || [],player)) return 'wings';
     if (!active && !snapshot.obby && atObby(player) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
@@ -455,8 +471,18 @@ function wallStone() {
   return null;
 }
 let flowerPressUntil = 0;
-function pressWallStone() {
-  const stone = wallStone();
+function pressWallStone(x,y) {
+  const stone = wallStone(x,y);
+  if (stone?.startsWith('paint-')) {
+    const input=paintWall.input();
+    if (input && send({type:'no-paint-press',in:room,action:stone.slice(6),...input,
+        bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})})) {
+      tapWalk=tapShot=null;
+      if (!sfx.ready) void sfx.wake();
+    }
+    // A second tap during the release must not turn into a walk.
+    return true;
+  }
   const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room,
     bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})});
   // A touch on a stone can precede the usual input that wakes sound.
@@ -559,6 +585,7 @@ const stoneGame = slug => oskiePiece({
 });
 let garden = stoneGame(stoneGames.has(askedRoom) ? askedRoom : 'cop');
 const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
+const paintWall=noPaintDisplay({panels,sound:()=>sfx,renderer:canvas.dataset.engine});
 const arcade=railArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
   send:data=>room===STAGE && send({...data,in:room})});
 const gamePanel=p=>p===gardenPanel || !!p?.ride;
@@ -601,9 +628,9 @@ window.addEventListener('drop', e => {
   if (/\.oskie$/i.test(file.name)) void openGame(file);
   else gardenStatus('Choose an .oskie file');
 });
-const bankPanels = [poolPanel,gardenPanel,...arcade.panels];
+const bankPanels = [poolPanel,gardenPanel,paintWall.panel,...arcade.panels];
 for (const p of bankPanels) p.hidden=true;
-window.addEventListener('pagehide', () => { gardenPanel.leave(); arcade.pause(); });
+window.addEventListener('pagehide', () => { gardenPanel.leave(); paintWall.leave(); arcade.pause(); });
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
 // 🧩 Real AC pieces in the yard, to try them in the world: two `bleep`s side
 // by side on the lobby's front, west of the door, each under a sign that says
@@ -3153,6 +3180,7 @@ if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatI
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
 if (query.has('debug'))
   window.raxDebug = () => ({
+    noPaint:paintWall.stats(),
     heldControls: CONTROL_KEYS.filter(code => keys.has(code)),
     episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,
     gyro: gyro.status(),
@@ -3265,7 +3293,9 @@ const agentSurface = createAgentSurface({
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
         BARE_STAGE && room === STAGE && snapshot?.stageScheme === 'practice' ?
-          [stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
+          [{id:paintScreen.id,name:'No Paint wall',x:paintScreen.x,y:paintScreen.y,z:paintScreen.z},
+           ...paintPads.map(p=>({id:p.id,name:p.text+' pad',x:p.x,y:p.y,z:p.z})),
+           stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
              {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
              {id:'saber-rack',name:'Raxette saber rack',x:RACK.x,y:RACK.y+.25,z:RACK.z}].filter(Boolean) : [],
@@ -3312,6 +3342,7 @@ function placePath() {
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false) {
   visitGarden = gameAddress(to);
   visitRack = to === rackAddress;
+  visitPaint = to === paintAddress;
   if (stoneGames.has(to)) {
     if (garden.title!==stoneGames.get(to)) {
       garden=stoneGame(to);
@@ -3319,7 +3350,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
       gardenPanel.label=garden.title;
     }
   }
-  if (visitGarden || visitRack) to = STAGE;
+  if (visitGarden || visitRack || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
   // 🚶 The body goes on between the two rooms (held): it keeps walking by its
@@ -3667,7 +3698,7 @@ function unseat(keepMotion = false, keepPicture = false) {
 // the sky until the server supplies the first pose.
 let entryView = null, pausedView = null;
 const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
-  !visitGarden && !visitRack && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
+  !visitGarden && !visitRack && !visitPaint && !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function connect(adopt = null) {
   bowlTransfer?.abort();
   setMicIdentity(null);
@@ -3991,6 +4022,10 @@ function connect(adopt = null) {
     }
     if (data.type === 'ball' || data.type === 'balls-away') {
       receiveBalls(data);
+      return;
+    }
+    if (data.type==='no-paint') {
+      if (room===STAGE) paintWall.receive(data);
       return;
     }
     if (data.type?.startsWith('rail-')) {
@@ -4743,7 +4778,7 @@ canvas.addEventListener('click', (e) => {
     return;
   }
   if (!locked() && (canSpray() || gamePanel(keyPanel()))) return;
-  if (!locked() && !touchy(e) && e.button === 0 && pressWallStone()) return;
+  if (!locked() && !touchy(e) && e.button === 0 && pressWallStone(e.offsetX,e.offsetY)) return;
   if (!locked() && !touchy(e) && e.button === 0 && !typing() && !dock && heldKind()==='saber') useQueued = true;
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
@@ -5256,6 +5291,10 @@ function runToward(x, y, now) {
 function tapWalkStep(now, elapsed, stick) {
   if (!tapWalk) return null;
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
+  if (tapWalk.paint && player && !stick && far<.35 && !touch.look && !lockOn && now>=manualLookUntil) {
+    agentSurface.api.look(paintScreen.id);
+    pitch=innerHeight>innerWidth ? -7 : -10;
+  }
   if (tapWalk.rack && !stoneEnabled(liveBowl()?.bowlScheme, 'saber')) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
     agentSurface.api.look('saber-rack');
@@ -5268,7 +5307,7 @@ function tapWalkStep(now, elapsed, stick) {
   if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > 0.25) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
   if (!touch.look && !lockOn && now >= manualLookUntil && far > 1) {
-    const to = tapWalk.rack ? RACK : tapWalk;
+    const to = tapWalk.rack ? RACK : tapWalk.paint ? paintScreen : tapWalk;
     const want = (Math.atan2(to.x - player.x, to.z - player.z) * 180) / Math.PI, turn = ((want - yaw + 540) % 360) - 180;
     yaw = (yaw + tapTurn(turn, elapsed, 5) + 360) % 360;
   }
@@ -5596,7 +5635,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.cornerHit(e.offsetX, e.offsetY)) return leaveScreen() || leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
-  if (!view.chatVoxAt(e.offsetX,e.offsetY) && pressWallStone()) { sightClick = true; return; }
+  if (!view.chatVoxAt(e.offsetX,e.offsetY) && pressWallStone(e.offsetX,e.offsetY)) { sightClick = true; return; }
   if (guestInBowl()) {
     if (watching && !view.chatVoxAt(e.offsetX,e.offsetY)) {
       captureFinger(e.pointerId);
@@ -6298,7 +6337,7 @@ document.addEventListener('mousedown', (e) => {
   if (e.button===0 && !freeCursor && !locked() && e.target===canvas && canSpray()) {
     const x=e.offsetX, y=e.offsetY;
     if (view.cornerHit(x,y) || view.linkAt(x,y) || view.pairHit(x,y) || view.chatVoxAt(x,y) ||
-        view.headsetHit(x,y) || (micAvailable() && view.micHit(x,y)) || pressWallStone()) return;
+        view.headsetHit(x,y) || (micAvailable() && view.micHit(x,y)) || pressWallStone(x,y)) return;
     e.preventDefault();
     useControls('mouse');
     mouseAt={x,y,at:performance.now()};
@@ -7942,6 +7981,8 @@ function step(now, xr) {
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
+    noPaint: !liveBowl()?.bowlScheme && !paintWall.panel.hidden && !holding() && player?.alive &&
+      paintWall.offer(player,view.aimForward(),stone),
     soccer: stone === 'soccer', obby: stone === 'wings' ? 'wings' : stone === 'obby',
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
       fencing ? snapshot.duel.startedAt == null ? 'wait' : 'fight' : null,
@@ -8623,6 +8664,13 @@ function step(now, xr) {
   if (bowlGuest && locked()) document.exitPointerLock();
   if (watchOnly && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
+  if (bowlGuest && visitPaint && connected && !joining() && !globalThis.liveSubjectSeat &&
+      snapshot?.stageScheme==='practice' && atPool() && !liveBowl()?.bowlScheme) {
+    guestMode='nopaint';
+    visitPaint=false;
+    hopping=null;
+  }
+  if (guestMode==='nopaint') ghostOf=-1;
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
@@ -9676,6 +9724,15 @@ function step(now, xr) {
     Object.assign(freecam,{x:eye.x,y:eye.y,z:eye.z,yaw,pitch});
   }
   if (!hideBank && sheetOpen && !document.hidden && !down) {
+    if (visitPaint && sheetShown && connected && !joining() && !held && !typing() &&
+        !watchOnly && room===STAGE && snapshot?.stageScheme==='practice' && player?.alive && !player.skyEntry) {
+      visitPaint=false;
+      if (!liveBowl()?.bowlScheme && !player.bike && !dock) {
+        agentSurface.api.look(paintScreen.id);
+        tapWalk={...paintApproach(seat,innerHeight>innerWidth),y:0,paint:true,until:now+15000,
+          last:{x:player.x,z:player.z},stuckAt:now};
+      }
+    }
     if (visitRack && sheetShown && connected && !joining() && !held && !typing() &&
         !watchOnly && room===STAGE && snapshot.stageScheme==='practice' && player?.alive && !player.skyEntry) {
       visitRack = false;
@@ -9694,6 +9751,12 @@ function step(now, xr) {
     const at = displayed || freecam;
     const near = mirroredScreen?.face === gardenPanel || Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
     const dockedPanel=!watchOnly && keyPanel();
+    // A docked cartridge owns the view and its render budget. The wall
+    // can seek back to the current turn on the first frame out of the dock.
+    if (!mirroredScreen && !dock && !dockedPanel) paintWall.tick(now,at,view.aimForward());
+    paintWall.panel.pulse=paintWall.pulse(now);
+    const pointer=!locked() && mouseAt && now-mouseAt.at<1500 && mouseAt;
+    paintWall.panel.aim=(pointer ? wallStone(pointer.x,pointer.y) : stone)?.slice(6);
     garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
     // Blur releases keys and the pointer. While the window is still visible,
     // keep the ride running and release the pad too.
@@ -10300,7 +10363,7 @@ function changeSheet(open, live = false) {
   if (!open) {
     sheetShown = false;
     clearLogin();
-    visitGarden = visitRack = false;
+    visitGarden = visitRack = visitPaint = false;
     addressVisit = null;
     entryView = null;
     if (wristControls()) stowDeck();

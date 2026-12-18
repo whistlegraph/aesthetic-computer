@@ -94,8 +94,8 @@ export const vignetteProposal = frozen({
       const x = Math.max(0, Math.min(score.width - 1, score.x + (Math.sin(angle) - Math.sin(start)) * reach));
       const y = Math.max(0, Math.min(score.height - 1, score.y + (Math.cos(start) - Math.cos(angle)) * reach));
       const pulse = Math.sin(step * Math.PI / 36);
-      state.canvas.wipe().soft(x, y, score.radius * (1 + .18 * pulse),
-        score.hardness * (1 + .12 * pulse), score.color, { peak: 235, invert: true });
+      state.canvas.soft(x, y, score.radius * (1 + .18 * pulse),
+        score.hardness * (1 + .12 * pulse), score.color, { peak: 235, invert: true, blend: "replace" });
       state.pose = step;
     }
     paste(state.canvas, 0, 0);

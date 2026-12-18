@@ -40,6 +40,7 @@ import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soc
 import { flagstones, holed } from './flagstones.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
+import { paintCase, paintGlass, paintPadsModel } from './no-paint-model.mjs';
 import { cabinets, cabinetAt, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
@@ -1204,6 +1205,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     ['pool-panel', {face:'dial', hz:20}],
     // Check every draw. The panel's frame number suppresses unchanged uploads.
     ['oskie-panel', {face:'oskie', hz:Infinity}],
+    ['no-paint', {face:'no-paint', hz:Infinity, wall:true}],
     ...cabinets.map(({face})=>[face.id,{face:face.id, cabinet:face, hz:Infinity}]),
   ]);
   for (const stone of stoneScreens.values()) {
@@ -1220,6 +1222,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paint.hz = () => stone.hz;
     textures.register(name, paint);
   }
+  const drawPaintPads = paintPadsModel(model,screen);
   const drawCovers = stoneCover(flagstoneMaterial);
   const drawObby = obbyStones(flagstoneMaterial);
   const drawFlowerStone = flowerStone(flagstoneMaterial);
@@ -1250,7 +1253,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (tiles) {
           tileMesh = tiles.mesh();
           for (const stone of stoneScreens.values())
-            stone.mesh = screen(model(({tri})=>stone.cabinet
+            stone.mesh = screen(model(({tri})=>stone.wall ? paintGlass(tri,stone.key) : stone.cabinet
               ? railGlass(tri,stone.cabinet,stone.key,host.glaze) : faces[stone.face](tri,stone.key)));
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
@@ -1263,6 +1266,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           flowerSocket({quad,tri});
           saberSocket({quad,tri});
           railCases({quad});
+          paintCase({quad});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint, handrail }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -4848,7 +4852,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       aim = { x: 0, y: 0, z: 0 };
     let shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
-    let serveOffer = null, obbyOffer = null, flowerOffer = null, saberOffer = null;
+    let serveOffer = null, obbyOffer = null, flowerOffer = null, saberOffer = null, paintOffer = null;
     let through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
@@ -6057,6 +6061,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           finally { projector.thin = thin; projector.resident = resident; }
         }
         if (bowl && BARE_STAGE) {
+          drawPaintPads(draw,stoneScreens.get('no-paint').panel,!!bowlScheme);
           drawCovers(draw, soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
           drawFlowerStone(draw, flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
           drawRack(draw,duel,stoneEnabled(bowlScheme, 'saber'));
@@ -8650,8 +8655,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (held.context?.soccer) serveOffer = serveHint(device);
         if (held.context?.obby) obbyOffer = obbyHint(device,held.context.obby);
         if (held.context?.flower) flowerOffer = flowerHint(device,held.context.flower);
+        const pad=held.context?.noPaint;
+        if (pad && pad!=='done') {
+          const key=device==='pad' ? '[RT]' : device==='touch' ? 'Tap' : '{F}';
+          paintOffer=pad==='new' ? 'Press a pad to start again' :
+            pad==='help' ? device==='touch' ? 'Tap a pad or jump on it' : device==='pad' ?
+              'Jump on a pad or aim and press [RT]' : 'Jump on a pad or click it' :
+            key+(pad==='no' ? ' No' : ' Paint');
+        }
       }
-      const stoneOffer = saberOffer || serveOffer || obbyOffer || flowerOffer;
+      const stoneOffer = saberOffer || serveOffer || obbyOffer || flowerOffer || paintOffer;
       crossRows = stoneOffer ? modeLines(stoneOffer, false)
         : sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
@@ -9708,7 +9721,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const rideHint = vehicleName && (input === 'pad' ? '[Y] ride ' + vehicleName
       : input === 'keys' ? '{B} ride ' + vehicleName
       : (freeCursor ? 'click ' : 'tap ') + vehicleName + ' to ride');
-    const tapSay = !held.context?.saber && touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
+    const tapSay = !held.context?.saber && !held.context?.noPaint && touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     const lastButton = touch?.lastButton;
     const touchAction = touchButtons.find(b => b.held)?.name ??
@@ -11826,7 +11839,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
       if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK, inlineCaps: true });
       if (showCrossRows) {
-        const foot = saberOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
+        const foot = paintOffer ? {x:0,y:-Math.round(H*.05)} : saberOffer ? {x:0,y:-Math.round(H*.28)} : reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
         crossRows.forEach((row, i) => drawSpans(pen, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }));
       }
     });
@@ -12794,7 +12807,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const far = camera?.face?.id === p.id ? 0 : Math.hypot(p.x-eye.x,p.y-eye.y,p.z-eye.z) / zoom;
         textures.hint(stone.key, far);
         // A small game stone reaches each screen tier sooner than a billboard.
-        if (stone.cabinet) p.previewHz = screenDetail(far * SCREEN_SPAN / p.w, {
+        // At the pads the painting follows every display tick. Across the
+        // bowl a viewer needs only the same preview rate as the other games.
+        if (stone.wall && far <= 8.5) p.previewHz = 60;
+        else if (stone.cabinet || stone.wall) p.previewHz = screenDetail(far * SCREEN_SPAN / p.w, {
           level: qualityLevel, seen: screenSeen(eye, look, p),
         }).hz;
         if (stone.mesh && textures.resolve(stone.key) >= 0) draw(stone.mesh,0,0,0);
@@ -12986,7 +13002,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, slot.at);
         return slot;
       }
-      if (targetHintMesh?.length) placeHint(saberOffer ? 'saber-hint' : serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : 'target-hint', targetHintMesh, hintOpacity);
+      if (targetHintMesh?.length) placeHint(paintOffer ? 'no-paint-hint' : saberOffer ? 'saber-hint' : serveOffer ? 'serve-hint' : obbyOffer ? 'obby-hint' : flowerOffer ? 'flower-hint' : 'target-hint', targetHintMesh, hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';

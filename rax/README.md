@@ -144,6 +144,10 @@ The wrist and tabletop radio share a muted, six-frame-per-second rendering of @j
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.
 
+**No Paint.** Enter `rax nopaint` or open [rax.ac/~nopaint](https://rax.ac/~nopaint). The southeast wall in Origin shows a painting that everyone shares. Spectators can watch. Join as a player and jump onto the red **No** pad to skip a suggestion or the green **Paint** pad to keep it. You can also click or tap the pad, or aim and press F or RT. Each suggestion takes one answer. After 37 marks, the finished picture stays up for at least ten seconds. The next press starts a new painting.
+
+[Download No Paint](https://rax.ac/oskie/examples/nopaint.oskie) for solo play in the [AC player](https://aesthetic.computer/oskie/). Drag to adjust a mark and tap the painting for Undo, Redo, New and Done.
+
 **COP** is the rail shooter on the southwest stone in Origin. Aim at the stone and press F, enter `rax cop` at the prompt or open [rax.ac/~cop](https://rax.ac/~cop). Fire to start a 33-second ride. Tag 24 flying drones by clicking, dragging, aiming with the arrows and pressing Space, or steering either stick and pressing RT. Each consecutive hit adds 100 points to the next hit up to 500. Letting a drone fly past resets the streak. Fire again after the score appears to replay.
 
 The stone also plays [Island Crisis](https://rax.ac/~island-crisis) by Artur Matveichenkov and [Bell Garden](https://rax.ac/~bell-garden). Enter `rax island-crisis` or `rax bell-garden`. Drop a local `.oskie` file onto a focused stone or press Ctrl+O (Cmd+O on Mac). Signed-in players share the picture and sound in Origin. View or Escape steps away and releases the stone.

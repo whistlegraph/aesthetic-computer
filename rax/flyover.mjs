@@ -7,6 +7,7 @@ import { EYE_RADIUS } from './spectator-models.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { OSKIE_PANEL, POOL_PANEL } from './bowl-walk.mjs';
 import { cabinetAt } from './rail-bank.mjs';
+import { paintPads, paintScreen } from './no-paint.mjs';
 import { dockPose, peek } from './dock.mjs';
 
 // 🛫 The idle flyover
@@ -160,7 +161,16 @@ export function wristDirector() {
 // Only a change of shot or subject needs to cross the network.
 export function guestShot(mode, body, seconds, half, subject = 0) {
   let x, y, z, lx = 0, ly = 1.2, lz = 0, focalLength = 12;
-  if (!body && mode !== 'overview') {
+  if (mode === 'nopaint') {
+    // A little above head height so a player at the pads can still be seen.
+    x = paintScreen.x * .47;
+    z = paintScreen.z * .47;
+    y = 2.38;
+    lx = paintScreen.x;
+    lz = paintScreen.z;
+    ly = paintPads[0].y + .7;
+    focalLength = 18;
+  } else if (!body && mode !== 'overview') {
     const a = seconds / 9;
     x = half * .72 * Math.sin(a);
     y = 5 + 1.6 * Math.cos(2 * a);
@@ -223,7 +233,7 @@ export function guestHop(from, to, elapsed, previousYaw = from.yaw) {
   };
 }
 
-export const guestEyeKey = ({mode,subject}) => mode === 'overview' ? mode : mode + subject;
+export const guestEyeKey = ({mode,subject}) => mode === 'overview' || mode === 'nopaint' ? mode : mode + subject;
 
 // Smooth local zoom, with only sixteenth steps sent to the room.
 export const guestZoom = z => Number.isFinite(z) ? Math.max(.5, Math.min(4, z)) : 1;
@@ -243,7 +253,7 @@ export function* guestLenses(guests, playerAt, seconds, half, offline) {
   }
   for (const [key, {mode,subject,zoom}] of views) {
     const body = playerAt(subject);
-    const focus = mode !== 'overview' && body?.alive && screens.get(subject);
+    const focus = mode !== 'overview' && mode !== 'nopaint' && body?.alive && screens.get(subject);
     const face = focus?.id === 'panel:oskie-panel' ? OSKIE_PANEL : focus?.id === 'panel:pool-panel' ? POOL_PANEL : focus && cabinetAt(focus.id)?.face;
     const pose = face && dockPose(face,{sx:1,sy:1});
     const {x,y,z,yaw,pitch} = pose ? peek(pose,face,pose.back,focus.peekX,focus.peekY)

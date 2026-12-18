@@ -111,7 +111,10 @@ export function brush(api) {
     last.x = x;
     last.y = y;
   }
-  if (!changed && last.presented && last.tick === Math.floor(tick)) return;
+  if (!changed && last.presented) {
+    const at = Math.floor(tick), key = proposal.contract.frameKey;
+    if (last.tick === at || (key && key(last.score, at) === key(last.score, last.tick))) return;
+  }
   nopaint.buffer.replacesPainting = Boolean(last.effect);
   page(nopaint.buffer).wipe(0, 0);
   if (!api.lift || !last.presented) last.tick = Math.floor(tick);

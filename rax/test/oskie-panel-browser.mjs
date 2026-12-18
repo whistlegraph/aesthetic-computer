@@ -28,6 +28,22 @@ try {
   // Render fewer world pixels on SwiftShader
   // while keeping the viewport, cartridge pixels and input checks the same.
   await page.addInitScript(probeGarden);
+  // There may be several opaque cartridges in the room. Match the worker
+  // to the iframe we actually docked with, regardless of boot order.
+  await page.addInitScript(() => {
+    if (window === top || typeof Worker === 'undefined') return;
+    window.Worker = class extends Worker {
+      constructor(url, options) {
+        super(url, options);
+        window.gameWorkerURL=String(url);
+      }
+    };
+  });
+  const workerFor=async iframe=>{
+    const url=await (await iframe.contentFrame()).evaluate(()=>window.gameWorkerURL);
+    assert.match(url,/^blob:null\//);
+    return page.workers().find(w=>w.url()===url);
+  };
   await page.addInitScript(density => {
     if (window !== top || location.protocol !== 'http:') return;
     window.pad = {id:'Xbox Wireless Controller',mapping:'standard',connected:true,index:0,
@@ -95,7 +111,7 @@ try {
   });
   await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
   await page.waitForFunction(() => gamePointer.down && gamePointer.x > 540,null,{polling:50,timeout:4000});
-  const worker=page.workers().find(w=>w.url().startsWith('blob:null/'));
+  const worker=await workerFor(iframe);
   assert.ok(worker && await worker.evaluate(()=>self.__oskiewarTouch.pointer.down),'worker received touch');
   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await page.waitForFunction(() => !gamePointer.down,null,{polling:50,timeout:4000});
@@ -135,12 +151,12 @@ try {
   await page.goto(base+'/~bell-garden?debug&gl=1');
   await page.waitForFunction(() => window.raxDebug?.().dock?.t === 1 && raxDebug().inside?.id === 'oskie-panel');
   assert.equal(await page.evaluate(() => raxDebug().room),STAGE);
-  await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached'});
+  const wheel=await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached'});
   await page.waitForFunction(() => window.gamePixels?.[(10*256+128)*4+2]===49);
   await capture('wheel');
   await page.keyboard.down('ArrowRight');
   await page.waitForFunction(() => gameKeys.includes('ArrowRight'),null,{polling:50});
-  const secondWorker=page.workers().find(w=>w.url().startsWith('blob:null/'));
+  const secondWorker=await workerFor(wheel);
   assert.ok(secondWorker && await secondWorker.evaluate(()=>self.__oskiewarKeys.has('ArrowRight')));
   await page.keyboard.up('ArrowRight');
   // Focused cartridges own the brackets. Escape leaves the stone and

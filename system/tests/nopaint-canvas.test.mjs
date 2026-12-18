@@ -15,6 +15,18 @@ const rgbAt = (canvas, x, y) => {
   return [canvas.pixels[at], canvas.pixels[at + 1], canvas.pixels[at + 2]];
 };
 
+test("replacing the vignette matches a fresh layer even for a clipped opening", () => {
+  const a = createNoPaintCanvas(81, 52), b = createNoPaintCanvas(81, 52);
+  for (const [x,y,r,h] of [[0,0,12,3], [80.4,51,19,10], [34,25,93,12],
+      [12,40,1.7,1], [44.51,30.3,17.31,9], [-4,61,17,9], [26.2,18.7,8,7.8]]) {
+    for (const color of [RED, [210, 30, 44, 207]]) {
+      a.wipe().soft(x,y,r,h,color,{invert:true,peak:235});
+      b.soft(x,y,r,h,color,{invert:true,peak:235,blend:"replace"});
+      assert.deepEqual(b.pixels,a.pixels);
+    }
+  }
+});
+
 test("a canvas is a plain buffer paste can take", () => {
   const canvas = createNoPaintCanvas(8, 4);
   assert.equal(canvas.width, 8);

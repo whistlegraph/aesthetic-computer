@@ -12,6 +12,7 @@ import { oskieRelay } from './oskie-stream.mjs';
 import { rides } from './pieces/rail-rules.mjs';
 import { cabinetAt, cabinetFor } from './rail-bank.mjs';
 import { railRoom } from './rail-room.mjs';
+import { noPaintRoom } from './no-paint-room.mjs';
 import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
@@ -144,6 +145,7 @@ const fixedAssets = new Map([
   // The stone uses the same sandbox and .oskie format as the AC player.
   ...['format', 'runtime', 'engine-runtime', 'screen-fx', 'webgpu-scene'].map(name =>
     [`/oskie/${name}.mjs`, [`../system/public/oskie/${name}.mjs`, 'text/javascript']]),
+  ['/oskie/examples/nopaint.oskie', ['../nopaint/oskie/nopaint.oskie', 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/bell-garden.oskie', ['../system/public/oskie/examples/bell-garden.oskie', 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/island-crisis.oskie', ['../system/public/oskie/examples/island-crisis-engine-455.oskie', 'application/vnd.aesthetic.oskie+json']],
   ...[{slug:'cop',title:'COP'}, ...rides].map(ride => [
@@ -736,11 +738,12 @@ export function createRaxServer({
     room.production = originEpisode(take, room.match.tick + 1);
     return take;
   }
+  const paintWall = noPaintRoom(stateDir,(ws,text)=>sendText(ws,text,'no-paint'));
   const paintStore = new BowlPaintStore(stateDir), platformStore = new BowlPaintStore(stateDir,true);
   const store = new ObjectStore(stateDir),
     geography = new GeographyStore(stateDir), // 🗺️ who lives where (GEOGRAPHY.md)
     tower = new TowerStore(stateDir), // 🏢 who holds which floor (tower.mjs)
-    loaded = Promise.all([Promise.all([paintStore.load(),platformStore.load()]), store.load(), geography.load(), tower.load(), scores.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
+    loaded = Promise.all([paintWall.load(),Promise.all([paintStore.load(),platformStore.load()]), store.load(), geography.load(), tower.load(), scores.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
       .then((r) => { diagnostics.setRevision(r.trim()); stallRevision = r.trim().slice(0, 10); }).catch(() => {})]);
   // The pool and rooftop remember separate stations, including an explicit Off.
   const stationKey = BARE_STAGE ? 'poolStation' : 'towerStation';
@@ -2551,6 +2554,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const letGo = () => {
       garden.leave(ws);
       arcade.leave(ws);
+      paintWall.leave(ws);
       notepat.leave(ws);
       for (const [finger, {id, actor}] of pressing) {
         const word = JSON.stringify({ type: 'panel', id, seat: member.seat, actor, finger, name: 'lift', x: -1, y: -1 });
@@ -2942,6 +2946,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
+      if (data?.type === 'no-paint-press') {
+        if (key===STAGE && data.in===key && BARE_STAGE && !waiting && !watching &&
+            data.bowlTurn===room.match.bowlTurn &&
+            (ws.movementEpoch===undefined || data.epoch===ws.movementEpoch))
+          paintWall.press(room,ws,data,guests);
+        return;
+      }
       if (data?.type === 'soccer-open' || data?.type === 'obby-open' || data?.type === 'flower-open' ||
           data?.type === 'saber-open' || data?.type === 'wings-take') {
         if (!room.handoff && member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
@@ -3138,7 +3149,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // Share a camera selection only. A guest never drives a physical eye.
       if (data?.type === 'guest-view') {
         if (key !== STAGE || !member.ready || member.seat >= 0 || member.handle ||
-            !['orbit', 'chase', 'overview'].includes(data.mode) ||
+            !['orbit', 'chase', 'overview', 'nopaint'].includes(data.mode) ||
+            (data.mode === 'nopaint' && (data.subject !== -1 || !BARE_STAGE)) ||
             !Number.isInteger(data.subject) || data.subject < -1 || data.subject >= MAX_PLAYERS ||
             now - (member.guestViewAt ?? -Infinity) < 100) return;
         const zoom = sharedZoom(data.zoom);
@@ -4262,6 +4274,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const wasRun = room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null);
         const wasFinished = room.match.phase === 'finished';
         room.match.step();
+        if (key===STAGE && BARE_STAGE) paintWall.step(room,guests);
         if ((wasRun && !room.match.wave && room.match.openingWaveAt === null) ||
             (wasFinished && room.match.phase === 'countdown')) roundResetAt = Date.now();
         if (horde && room.match.zombieKills.length) for (const id of room.match.zombieKills.splice(0)) horde.kill(id);
@@ -4459,7 +4472,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const timer of departures.values()) clearTimeout(timer);
       departures.clear();
       await new Promise((resolve) => builderWss.close(resolve));
-      await Promise.all([paintStore.save(),platformStore.save()]);
+      await Promise.all([paintStore.save(),platformStore.save(),paintWall.flush()]);
       await store.queue;
       await geography.queue;
       await tower.queue;

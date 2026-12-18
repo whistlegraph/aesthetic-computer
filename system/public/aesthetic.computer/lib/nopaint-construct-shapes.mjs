@@ -57,16 +57,17 @@ function shakeOf(seed, count, shakes) {
 // A proposal only ever shows a couple of minutes; keep the shake table bounded.
 const SHAKES = 240;
 const shakes = new WeakMap();
+const shakeFrame = (_, tick) => Math.min(SHAKES, Math.floor(tick / 60 / SHAPE.shakeSeconds));
 function shakeAt(score, count, tick) {
   let history = shakes.get(score);
   if (!history) shakes.set(score, history = shakeOf(score.seed, count, SHAKES));
-  return history[Math.min(history.length - 1,
-    Math.floor(tick / 60 / SHAPE.shakeSeconds))];
+  return history[shakeFrame(score, tick)];
 }
 
 export const triangleProposal = frozen({
   version: 1,
   slug: "triangle",
+  frameKey: shakeFrame,
   label: "Triangle",
   compatible: true,
   source: frozen({ ...SHAPE, actionSheet: "Triangle",
@@ -107,6 +108,7 @@ export const triangleProposal = frozen({
 export const ellipseProposal = frozen({
   version: 1,
   slug: "ellipse",
+  frameKey: shakeFrame,
   label: "Ellipse",
   compatible: true,
   source: frozen({ ...SHAPE, actionSheet: "Ellipse",

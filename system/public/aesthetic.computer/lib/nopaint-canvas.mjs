@@ -53,6 +53,7 @@ export function createNoPaintCanvas(width, height) {
   const w = Math.max(1, Math.round(width));
   const h = Math.max(1, Math.round(height));
   const pixels = new Uint8ClampedArray(w * h * 4);
+  const words = new Uint32Array(pixels.buffer);
 
   // Walk the rows a circle covers, once, so every round operation shares its
   // bounds and its span arithmetic.
@@ -105,6 +106,30 @@ export function createNoPaintCanvas(width, height) {
     soft(x, y, radius, hardness, color, { peak = 255, invert = false, blend = "over" } = {}) {
       const falloff = Math.max(1, radius - hardness);
       const write = blend === "strongest" ? strongest : over;
+      if (invert && blend === "replace") {
+        // Vignette starts with a clean layer. Fill its solid exterior in one
+        // pass, then visit just the opening, taking roots only in the ramp.
+        // Seed the word through the RGBA view to avoid byte order assumptions.
+        const alpha = color[3] === undefined ? peak : peak * color[3] / 255;
+        pixels[0] = color[0];
+        pixels[1] = color[1];
+        pixels[2] = color[2];
+        pixels[3] = alpha;
+        words.fill(words[0]);
+        const reach = hardness + falloff;
+        const left = Math.max(0, Math.ceil(x - reach)), right = Math.min(w - 1, Math.floor(x + reach));
+        const top = Math.max(0, Math.ceil(y - reach)), bottom = Math.min(h - 1, Math.floor(y + reach));
+        const outer = reach * reach, inner = hardness * hardness;
+        for (let py = top; py <= bottom; py++) {
+          const yy = (py - y) * (py - y);
+          for (let px = left, i = py * w + left; px <= right; px++, i++) {
+            const d = yy + (px - x) * (px - x);
+            if (d <= inner) words[i] = 0;
+            else if (d < outer) pixels[4 * i + 3] = (Math.sqrt(d) - hardness) / falloff * alpha;
+          }
+        }
+        return canvas;
+      }
       if (invert) {
         for (let py = 0; py < h; py += 1) {
           for (let px = 0; px < w; px += 1) {
@@ -116,12 +141,21 @@ export function createNoPaintCanvas(width, height) {
         }
         return canvas;
       }
-      spans(x, y, radius, (px, py, at) => {
-        const distance = Math.hypot(px - x, py - y);
-        write(pixels, at, color, distance <= hardness
-          ? peak
-          : peak * (1 - (distance - hardness) / falloff));
-      });
+      // Aura overlaps dozens of these discs. Reject outside and already
+      // covered pixels before taking a square root or invoking the blender.
+      const left = Math.max(0, Math.floor(x - radius)), right = Math.min(w - 1, Math.ceil(x + radius));
+      const top = Math.max(0, Math.floor(y - radius)), bottom = Math.min(h - 1, Math.ceil(y + radius));
+      const outer = (hardness + falloff) ** 2, inner = hardness * hardness;
+      const keep = blend === "strongest";
+      for (let py = top; py <= bottom; py++) {
+        const yy = (py - y) * (py - y);
+        for (let px = left, i = (py * w + left) * 4; px <= right; px++, i += 4) {
+          if (keep && pixels[i + 3] >= peak) continue;
+          const d = yy + (px - x) * (px - x);
+          if (d >= outer) continue;
+          write(pixels, i, color, d <= inner ? peak : peak * (1 - (Math.sqrt(d) - hardness) / falloff));
+        }
+      }
       return canvas;
     },
 
