@@ -3647,7 +3647,7 @@ function connect(adopt = null) {
     calls(replay || deathShow || secondPlayer ? null : data.panels, now, tick, simulationRate);
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || []).map(b => ({ ...b, at }))];
   }
-  const lane = movement = movementChannel(socket, state => {
+  const lane = movement = movementChannel(socket, (state, source) => {
     if (state.pads) {
       if (socket!==ws || socket.readyState!==WebSocket.OPEN || state.epoch!==movementEpoch ||
           state.room!==room || !snapshot?.obby || state.pads.startedAt!==snapshot.obby.startedAt ||
@@ -3677,8 +3677,11 @@ function connect(adopt = null) {
       if (socket !== ws || socket.readyState !== WebSocket.OPEN || state.epoch !== movementEpoch || state.room !== room || held || passage) return false;
       const at = performance.now(), sim = simulationTime(at);
       for (const [s, step] of bodyTracks.datagram(state.tick, state.bodies, seat)) bodies.hear(s, step, sim, bodyTracks.track(s).at(-1).players[s]);
-      wire.datagram('bodies', state.tick, at);
-      return false;
+      if (source === 'udp') {
+        wire.datagram('bodies', state.tick, at);
+        return false;
+      }
+      // A backup frame carries the local correction with the nearby poses.
     }
     if (socket !== ws || socket.readyState !== WebSocket.OPEN || !player || !snapshot || held || passage ||
         seat < 0 || state.epoch !== movementEpoch || state.phase !== snapshot.phase ||
@@ -3686,8 +3689,8 @@ function connect(adopt = null) {
         state.acks[seat] > seq || !Number.isSafeInteger(state.tick) || state.tick <= predictionTick) return false;
     predictionTick = state.tick;
     prediction = movementCorrection(state, snapshot);
-    predictionLane = 'udp';
-    wire.datagram('fix', state.tick);
+    predictionLane = source;
+    if (source === 'udp') wire.datagram('fix', state.tick);
     return true;
   });
   socket.onclose = socket.onerror = null;
@@ -3708,6 +3711,7 @@ function connect(adopt = null) {
     if (data.type === 'aesel-board') { setMissionBoard(data.board); return; }
     if (data.type === 'ask-tape') { postAskTape(data); return; }
     if (agentFlight.hear(data)) return;
+    if (data.type === 'movement-ticket') { lane.ticket(data); return; }
     if (data.type === 'movement-offer') { void lane.offer(data.sdp, data.attempt); return; }
     if (data.type === 'movement-unavailable') { lane.unavailable(data.attempt, data.reason); return; }
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
@@ -3717,7 +3721,7 @@ function connect(adopt = null) {
       calls(null);
       predictionTick = -1;
       prediction = null;
-      lane.start(data.seat >= 0);
+      lane.start(data.seat >= 0, data.movementRecovery === 1 ? movementEpoch : 0);
     }
     if (data.type==='training-reply') {
       if (data.message === 'Training started' && wristTab === 'train') stowDeck();
@@ -9107,14 +9111,16 @@ function step(now, xr) {
     }
     presentation.step(player);
   }
-  // Every command reaches the server once, in order, in batches of twelve
-  // (match.mjs INPUT_BATCH): what a slow link held back goes when it clears.
+  // A blocked game socket must not block a working movement path. The
+  // server deduplicates the two copies under the same simulation budget.
+  if (seat >= 0 && player && movementEpoch && pending.length)
+    movement?.flush(movementEpoch, room, pending, snapshot?.tick, connection);
+  // Keep the ordered copy going in batches of twelve (match.mjs INPUT_BATCH).
   if (seat >= 0 && player && pending.length && pending.at(-1).seq > sentSeq) {
     const due = pending.filter((c) => c.seq > sentSeq);
     for (let i = 0; i < due.length; i += 12) {
       const part = due.slice(i, i + 12).map(compactCommand);
       if (!send({ type: 'input', commands: part, ...(movementEpoch && { epoch: movementEpoch }) })) break;
-      if (movementEpoch) movement?.input(movementEpoch, room, part, snapshot?.tick);
       if (part.some(c => commandActive(wireCommand(c)))) seatActiveAt = Date.now();
       sentSeq = part.at(-1).seq;
     }

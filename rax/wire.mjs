@@ -17,6 +17,9 @@
 //         tick (`bodiesIn`), balls (`ballsIn`), whole snapshots (`snapsIn`). `first` counts the others' ticks
 //         it brought before the socket did, `lead` by how much on average,
 //         `stale` the ones it brought after; `wsFirst` the ones the socket won.
+//   repairs counts requests acted on. backupSent and backupReceived are
+//         batches and accepted corrections on the movement-only WebSocket.
+//         packedIn counts decoded binary body packets.
 //   fix   how far the server's word moved this body from where it was
 //         predicted: how often (`fixes`), the mean and the most (cm), and how
 //         many came by datagram. A centimetre is a nudge; a metre is a cut.
@@ -26,19 +29,24 @@
 // sent and dropped for the budget, and the socket's backlog.
 export const WIRE_REPORT_MS = 5000, WIRE_PANEL_MS = 1000, LATE_MS = 25;
 
+const RECOVERY = ['repairs', 'backupSent', 'backupReceived', 'packedIn'];
+
 class Tally {
   constructor(at, up) {
     Object.assign(this, { at, up, late: [], frames: 0, long: 0, ws: 0, clump: 0, quiet: 0, own: 0, wire: 0,
+      repairs: 0, backupSent: 0, backupReceived: 0, packedIn: 0,
       fixIn: 0, bodiesIn: 0, ballsIn: 0, snapsIn: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
       fixes: 0, fixSum: 0, fixMax: 0, fixUdp: 0, delay: 0, guessed: 0 });
   }
-  read(now, open, up) {
+  read(now, open, up, backup) {
     const late = this.late.sort((a, b) => a - b);
     const q = (p) => late.length ? Math.round(late[Math.min(late.length - 1, Math.floor(p * late.length))]) : 0;
     return {
       ms: Math.round(now - this.at), frames: this.frames, long: this.long,
       ws: this.ws, late50: q(0.5), late95: q(0.95), lateMax: q(1), clump: this.clump, quiet: Math.round(this.quiet), own: this.own, wire: this.wire,
       udp: open ? 1 : 0, up: Math.max(0, up - this.up), fixIn: this.fixIn, bodiesIn: this.bodiesIn, ballsIn: this.ballsIn, snapsIn: this.snapsIn,
+      backup: backup ? 1 : 0, repairs: this.repairs, backupSent: this.backupSent,
+      backupReceived: this.backupReceived, packedIn: this.packedIn,
       first: this.first, wsFirst: this.wsFirst, lead: this.first ? Math.round(this.lead / this.first) : 0, stale: this.stale,
       fixes: this.fixes, fixCm: this.fixes ? Math.round((this.fixSum / this.fixes) * 100) : 0, fixMaxCm: Math.round(this.fixMax * 100), fixUdp: this.fixUdp,
       delay: Math.round(this.delay), guessed: this.guessed,
@@ -53,7 +61,8 @@ export class WireWatch {
   }
   reset() {
     this.up = 0;
-    this.open = false;
+    this.open = this.backup = false;
+    this.totals = {};
     this.rtcState = this.rtcReason = this.rtcAttempts = this.rtcOpens = undefined;
     const at = this.now();
     this.hz = 60;
@@ -125,7 +134,14 @@ export class WireWatch {
     this.each((t) => { if (ms > t.delay) t.delay = ms; if (guessed) t.guessed++; });
   }
   // The datagram lane's state, as movement-channel.mjs counts it (a new lane counts from nothing).
-  lane({ open, sent = 0, rtcState, rtcReason, rtcAttempts, rtcOpens }) {
+  lane(status) {
+    const { open, sent = 0, rtcState, rtcReason, rtcAttempts, rtcOpens } = status;
+    this.backup = !!status.backup;
+    for (const k of RECOVERY) {
+      const total = status[k] ?? 0, last = this.totals[k] ?? 0;
+      if (last !== total) this.each(t => { t[k] += total < last ? total : total - last; });
+      this.totals[k] = total;
+    }
     this.rtcState = rtcState;
     this.rtcReason = rtcReason;
     this.rtcAttempts = rtcAttempts;
@@ -137,20 +153,20 @@ export class WireWatch {
   // Each frame: closes the panel's second and the report's five seconds when
   // they are due. A row to send, or null.
   tick(now) {
-    if (now - this.panel.at >= WIRE_PANEL_MS) { this.shown = this.panel.read(now, this.open, this.up); this.panel = new Tally(now, this.up); }
+    if (now - this.panel.at >= WIRE_PANEL_MS) { this.shown = this.panel.read(now, this.open, this.up, this.backup); this.panel = new Tally(now, this.up); }
     if (now - this.report.at < WIRE_REPORT_MS) return null;
-    const row = this.report.read(now, this.open, this.up);
+    const row = this.report.read(now, this.open, this.up, this.backup);
     this.report = new Tally(now, this.up);
     if (this.rtcState) Object.assign(row, { rtcState: this.rtcState, rtcReason: this.rtcReason,
       rtcAttempts: this.rtcAttempts, rtcOpens: this.rtcOpens });
-    return row.ws || row.bodiesIn || row.fixIn || row.snapsIn ? row : null;
+    return row.ws || row.bodiesIn || row.fixIn || row.snapsIn || row.backupReceived ? row : null;
   }
   reading() { return this.shown; }
 }
 
 // The server's side: a row as a page sent it, kept only if it is one.
 export const WIRE_NUMBERS = ['ms', 'frames', 'long', 'ws', 'late50', 'late95', 'lateMax', 'clump', 'quiet', 'own', 'wire',
-  'rtcAttempts', 'rtcOpens', 'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'snapsIn', 'first', 'wsFirst', 'lead', 'stale',
+  'rtcAttempts', 'rtcOpens', 'backup', ...RECOVERY, 'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'snapsIn', 'first', 'wsFirst', 'lead', 'stale',
   'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'srvSent', 'srvDropped', 'srvQueued'];
 const AGENTS = ['app', 'safari', 'chrome', 'firefox', 'opera', 'other'];
 export function browserFamily(ua) {
@@ -162,7 +178,7 @@ export function browserFamily(ua) {
 const RTC_STATES = new Set(['idle', 'unsupported', 'requesting', 'negotiating', 'open', 'retry', 'fallback', 'closed']);
 const RTC_REASONS = new Set(['ineligible', 'capacity', 'not-ready', 'cooldown', 'server', 'no-offer',
   'signaling', 'negotiation', 'answer', 'timeout', 'ice-failed', 'disconnected', 'peer-closed',
-  'channel-error', 'channel-closed', 'send']);
+  'channel-error', 'channel-closed', 'send', 'no-feedback']);
 export function wireRow(data, { at = Date.now(), session = '', revision = '' } = {}) {
   if (!data || !Number.isFinite(data.ms) || data.ms < 1000 || data.ms > 60000) return null;
   const row = { at, session, revision };
@@ -188,6 +204,7 @@ export function wireSummary(rows) {
     if (row.rtcState && (!s.rtc || row.at >= s.rtc.at)) s.rtc = row;
     s.from = Math.min(s.from, row.at); s.to = Math.max(s.to, row.at); s.rows++; s.seconds += (row.ms || 0) / 1000;
     for (const k of ['ws', 'wire', 'own', 'long', 'frames', 'first', 'wsFirst', 'stale', 'bodiesIn', 'fixes', 'fixUdp', 'guessed', 'srvSent', 'srvDropped']) s[k] += row[k] || 0;
+    for (const k of RECOVERY) if (Number.isFinite(row[k])) s[k] = (s[k] || 0) + row[k];
     s.lead += (row.lead || 0) * (row.first || 0);
     s.late95.push(row.late95 || 0);
     if (Number.isFinite(row.rtt)) s.rtt.push(row.rtt);
@@ -203,6 +220,8 @@ export function wireSummary(rows) {
       lateWire: s.wire, lateOwn: s.own, longFramesPerSecond: +(s.long / Math.max(1, s.seconds)).toFixed(1),
       ...(s.rtc && { rtcState: s.rtc.rtcState, rtcReason: s.rtc.rtcReason,
         rtcAttempts: s.rtc.rtcAttempts, rtcOpens: s.rtc.rtcOpens }),
+      ...(s.packedIn !== undefined && { packedIn: s.packedIn, bodiesIn: s.bodiesIn }),
+      ...(s.repairs !== undefined && { repairs: s.repairs, backupSent: s.backupSent, backupReceived: s.backupReceived }),
       lane: s.udp === s.rows ? 'open' : s.udp ? 'sometimes' : 'closed',
       udpFirst: s.first + s.wsFirst ? Math.round((100 * s.first) / (s.first + s.wsFirst)) : null, udpLead: s.first ? Math.round(s.lead / s.first) : null, udpStale: s.stale,
       fixesPerMinute: Math.round(s.fixes / minutes), fixMaxCm: s.fixMaxCm, fixByUdp: s.fixUdp,
