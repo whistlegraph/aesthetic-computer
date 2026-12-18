@@ -214,7 +214,9 @@ async function recordJumps({actor,match,seat,place},mode) {
       if (holds[n]) {
         const held=await actor.evaluate(n=>{
           const v=raxSfx.obbySpeakers.voices.get(n);
-          return !!v && !v.released && v.src.loop && v.wet.gain.value>.99 && v.dry.gain.value===0;
+          const note=raxSfx.obbySpeakers.notes[n-1];
+          return !!v && !v.released && v.src.loop && v.blend.gain.value>.98 &&
+            Math.abs(v.src.playbackRate.value-note.speed)<.001;
         },n);
         assert.ok(held,'Lost the held vowel on pad '+n);
       }

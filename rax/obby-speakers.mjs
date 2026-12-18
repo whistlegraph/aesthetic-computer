@@ -3,8 +3,19 @@ import { BPM } from './object-language.mjs';
 import { attackDelay, strokeDuration, voiceMillis } from './stone-glyphs.mjs';
 import { HZ } from './world.mjs';
 
-// The melody is the middle number. Keep the two softer voices close
-// to it, opening out to a root-position C major chord on "room".
+// One cycle inside the singer's vowel, measured in the 48 kHz recording.
+// Choose similar amplitudes and slopes at both ends so a single playhead
+// can repeat the vowel and continue through the final consonant on lift.
+const vowels = [
+  [20121,465],[19899,274],[18665,496],[15169,461],[22932,465],
+  [24493,464],[22233,243],[15682,468],[15691,461],[27940,496],
+  [14425,277],[19694,337],[20542,375],[22075,397],[15862,394],
+  [14988,365],[30734,449],[17367,503],[16205,462],[24891,459],
+];
+
+// The middle number is the Notepat melody. Keep the recording near its
+// own pitch by taking the nearer of the two other parts an octave down.
+// The softer pair sings the melody and the remaining part.
 const voicings = {
   60: [3,4,5], // G C E
   62: [4,6,5], // G D B
@@ -13,32 +24,6 @@ const voicings = {
   67: [4,6,5], // C G E
   72: [5,8,6], // E C G
 };
-
-// Where the recording waits for a lift, in ms within each one-second
-// slot, and the measured pitch 100 ms earlier where the stretch begins.
-// Keep the final consonants of "just", "put", etc. after the loop.
-const vowels = [
-  [372,100],[452,175],[385,102],[336,105],[467,104],
-  [480,96],[496,198],[342,104],[348,104],[590,98],
-  [300,173],[444,142],[471,139],[443,124],[324,121],
-  [308,132],[726,107],[362,95],[386,96],[581,105],
-];
-const fadeOut=.021, fadeIn=.010;
-
-function harmony(audio,rate,wave,i) {
-  const [a,lead,b]=STONES[i].summit ? [5,4,6] : voicings[MELODY[i]];
-  // Resample only the steady vowel. Fit whole repeats of all three
-  // parts into the same sample count so the chord cannot drift or beat.
-  const buffer=audio.createBuffer(1,wave.length*lead,rate);
-  const out=buffer.getChannelData(0);
-  function read(t) {
-    const k=Math.floor(t);
-    return wave[k]+(wave[(k+1)%wave.length]-wave[k])*(t-k);
-  }
-  for (let j=0;j<out.length;j++)
-    out[j]=.28*read(j*a%out.length/lead)+.22*read(j*b%out.length/lead);
-  return buffer;
-}
 
 // Average neighboring cycles at the same phase under a Hann window.
 // The output has an exact number of cycles, even at fractional periods.
@@ -65,31 +50,28 @@ function note(audio,bank,i) {
   const x=buffer.getChannelData(0);
   x.set(bank.getChannelData(0).subarray(i*rate,(i+1)*rate));
 
-  // Keep the singer's own vowel just below the tuned AesthetiVox part.
-  // Two cycles fit under four cycles of the melody without beating.
-  const [ms,hz]=vowels[i], at=Math.round(ms*rate/1000), from=at-Math.round(.1*rate);
-  const size=Math.round(4*rate/padHz(i+1));
-  const body=vowelWave(x,from,rate/hz,size,2,2);
-  const tune=vowelWave(x,.976*rate,rate/padHz(i+1),size,4,3);
-  const sustain=audio.createBuffer(1,size,rate), wave=sustain.getChannelData(0);
-  // Keep the held chord below the peak of a loud onset such as "just".
-  const level=Math.min(.19,rms(x.subarray(from-Math.round(.04*rate),from)));
-  const low=Math.min(2.5,level/(rms(body)||1)), high=Math.min(2.5,level/(rms(tune)||1));
-  // Match the polarity of both layers so their shared harmonics add.
-  const sign=body.reduce((sum,v,j)=>sum+v*tune[j],0)<0 ? -1 : 1;
-  for (let j=0;j<size;j++) {
-    tune[j]*=high*sign;
-    wave[j]=.8*low*body[j]+.6*tune[j];
-  }
-  const trim=level/(rms(wave)||1);
-  for (let j=0;j<size;j++) wave[j]*=trim;
+  const [at,length]=vowels[i], first=Math.round(at*rate/48000);
+  const size=Math.round(length*rate/48000), loopEnd=(first+size)/rate;
+  const level=rms(x.subarray(first,first+size));
+  const hz=padHz(i+1);
+  const [a,melody,b]=voicings[MELODY[i]];
+  const base=hz/(2*melody);
+  const sungHz=rate/size;
+  const [low,high]=Math.abs(a*base-sungHz)<Math.abs(b*base-sungHz) ? [a,b] : [b,a];
 
-  // The last 40 ms are for the tuned vowel only. A tap plays the
-  // unmodified recording up to its own end, never the tuning sample.
+  // Fit the entire chord into one period of its common fundamental.
+  // Use the AesthetiVox sample only for the backing pair.
+  const harmony=audio.createBuffer(1,Math.round(rate/base),rate);
+  const out=harmony.getChannelData(0);
+  const tune=vowelWave(x,.976*rate,rate/hz,out.length,2*melody,3);
+  const part=vowelWave(x,.976*rate,rate/hz,out.length,2*high,3);
+  const scale=Math.min(2.5,level/(rms(tune)||1));
+  for (let j=0;j<out.length;j++) out[j]=scale*(.20*tune[j]+.14*part[j]);
+
   const end=Math.round((attackDelay+voiceMillis(i)/1000)*rate);
   x.fill(0,end);
-  return {buffer,sustain,harmony:harmony(audio,rate,tune,i),vowel:from/rate,end:end/rate,
-    loopStart:at/rate,loopEnd:(at+size)/rate,level:Math.min(1,level*4.4)};
+  return {buffer,harmony,end:end/rate,loopStart:first/rate,loopEnd,
+    speed:low*base/sungHz,harmonySpeed:harmony.duration*base,level:Math.min(1,level*4.4)};
 }
 
 function liftHarmony(v,t) {
@@ -171,7 +153,6 @@ export class ObbySpeakers {
     if (!v.released) liftHarmony(v,t);
     v.gain.gain.cancelScheduledValues(t);
     v.gain.gain.setTargetAtTime(0,t,.004);
-    v.sustain.stop(t+.024);
     v.src.stop(t<=v.start ? t : t+.024);
   }
 
@@ -221,19 +202,18 @@ export class ObbySpeakers {
     return !!v && !v.released;
   }
 
-  // Resume the recording right where we held the vowel. Releasing before
-  // the blend cancels it completely, so a tap plays the original verbatim.
+  // Before the first repeat, this leaves the whole recording untouched.
+  // After a hold, ease back to normal speed as we exit the same loop.
   lift(n,v,t) {
     v.released=true;
     liftHarmony(v,t);
     v.src.loop=false;
-    v.dry.gain.cancelScheduledValues(t);
-    v.dry.gain.setTargetAtTime(1,t,.006);
-    v.wet.gain.cancelScheduledValues(t);
-    v.wet.gain.setTargetAtTime(0,t,.012);
-    v.sustain.stop(t+.084);
+    const speed=v.src.playbackRate;
+    speed.cancelScheduledValues(t);
+    speed.setTargetAtTime(1,t,.007);
     const key=this.notes[n-1];
-    v.src.stop(Math.max(v.start-v.offset,t-key.loopStart)+key.end);
+    const end=v.start-v.offset+key.end;
+    v.src.stop(t<=v.start-v.offset+key.loopStart ? end : t+key.end-key.loopStart+.01);
   }
 
   sync(run,tick) {
@@ -282,42 +262,29 @@ export class ObbySpeakers {
     gain.gain.value=joining ? 0 : this.volume*strength;
     if (joining) gain.gain.setTargetAtTime(this.volume*strength,start,.012);
     gain.connect(keyOne?.filter ?? pan);
-    // Let the held note take over *during* the vowel. The original
-    // playhead waits silently inside that vowel until the last foot lifts.
-    const dry=v.dry=a.createGain(), wet=v.wet=a.createGain();
-    const sustain=v.sustain=a.createBufferSource();
-    const vowel=start+Math.max(0,key.vowel-offset);
-    // Enter a partly stretched syllable at its current balance too.
-    const held=offset>=key.loopStart, into=Math.max(0,offset-key.vowel);
-    dry.gain.value=held ? 0 : Math.exp(-into/fadeOut);
-    wet.gain.value=held ? 1 : 1-Math.exp(-into/fadeIn);
-    dry.gain.setTargetAtTime(0,vowel,fadeOut);
-    dry.gain.setValueAtTime(0,start+key.loopStart-offset);
-    wet.gain.setTargetAtTime(1,vowel,fadeIn);
-    sustain.buffer=key.sustain;
-    sustain.loop=true;
-    sustain.connect(wet).connect(gain);
-    sustain.start(vowel);
-    src.connect(dry).connect(gain);
     src.buffer=key.buffer;
     src.loop=true;
     src.loopStart=key.loopStart;
     src.loopEnd=key.loopEnd;
-    // The harmony joins the held vowel without delaying the attack.
+    src.connect(gain);
+    // Leave the attack alone, even on a short vowel. Glide only after
+    // the very first repeat, then bring in the chord on the shared beat.
+    const vowel=start+key.loopEnd-offset;
+    const held=joining && joinAt>=key.loopEnd;
+    src.playbackRate.value=held ? key.speed : 1;
+    if (!held) src.playbackRate.setTargetAtTime(key.speed,vowel,.045);
     const harmony=v.harmony=a.createBufferSource(), blend=v.blend=a.createGain();
     harmony.buffer=key.harmony;
     harmony.loop=true;
+    harmony.playbackRate.value=key.harmonySpeed;
     blend.gain.value=0;
-    blend.gain.setTargetAtTime(1,joining ? vowel : harmonyTime(this.sfx,vowel),.07);
+    blend.gain.setTargetAtTime(1,held ? start : harmonyTime(this.sfx,vowel+.09),.10);
     harmony.connect(blend).connect(gain);
-    harmony.start(vowel);
+    harmony.start(held ? start : vowel);
     this.voices.set(n,v);
     src.onended=()=>{
       if (this.voices.get(n)===v) this.voices.delete(n);
       src.disconnect();
-      sustain.disconnect();
-      dry.disconnect();
-      wet.disconnect();
       v.harmony?.disconnect();
       v.blend?.disconnect();
       gain.disconnect();

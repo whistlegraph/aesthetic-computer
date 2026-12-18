@@ -13,7 +13,9 @@ import { attackDelay, butterfly, sungMillis, voiceMillis } from '../stone-glyphs
 const parts=[
   ["I'm",541,1740,805], ['a',1756,2733,414], ['but',2850,3474,188],
   ['ter',3474,3678,155], ['fly',3678,4876,288], ['flap',5060,6227,389],
-  ['ping',6305,7294,233], ['for',7410,7934,257], ['you',7934,8341,209],
+  ['ping',6305,7294,233],
+  // Keep the r on "for" so "you" starts on the glide.
+  ['for',7410,7998,257], ['you',7998,8341,209],
   // The t releases after the gap. Leave it on "just", before the second "a".
   ['guys',8341,9536,352], ['just',9808,10851,272], ['a',10851,11626,406],
   ['cos',11908,12968,420], ['tume',12968,13915,286], ['I',14346,14967,104],
@@ -26,7 +28,7 @@ const parts=[
 const attacks={
   flap:{breath:139,gain:9,fade:72,keep:214},
   ping:{breath:73,gain:2.8,keep:112},
-  for:{breath:129,gain:4,fade:24},
+  for:{breath:129,gain:4,fade:24,keep:145},
 };
 const source=process.argv[2] || join(import.meta.dirname,
   '../../toolchain/whistlegraph/downloads/whistlegraph-7335667959647456555.wav');
@@ -42,7 +44,7 @@ const pcm=filter(source,'aresample=24000,highpass=f=83');
 const bank=new Float32Array(rate*MELODY.length);
 const rms=x=>Math.sqrt(x.reduce((sum,v)=>sum+v*v,0)/x.length);
 
-// Leave the "fl" and the short p release at their original speed.
+// Leave the two f sounds and the short p release at their original speed.
 // Compress the vowel behind each, joining the two with a crossfade.
 function pronounce(part,ms,lead=0) {
   const keep=samples(lead), blend=Math.min(keep,samples(12));
