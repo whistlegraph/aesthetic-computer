@@ -8,15 +8,20 @@ const edge=y=>Math.max(0,cut-y,y-256+cut);
 function contains(x,y) {
   return y>=0 && y<256 && x>=edge(y) && x<256-edge(y);
 }
-export const cabinets=Object.freeze(rides.map((ride,i)=>{
-  const yaw=-152.3+(rides.length-i)*6.8, a=yaw*Math.PI/180;
+function cabinet(ride,yaw,id='rail-'+ride.slug) {
+  const a=yaw*Math.PI/180;
   const face=Object.freeze({
-    id:'rail-'+ride.slug, label:ride.title, x:13.34*Math.sin(a), y:3.34, z:13.34*Math.cos(a),
+    id, label:ride.title, x:13.34*Math.sin(a), y:3.34, z:13.34*Math.cos(a),
     yaw,pitch:13.6,w:width,h:width,cols:256,rows:256,contains,
   });
   return Object.freeze({ride,face});
-}));
-export const cabinetAt=id=>cabinets.find(c=>'panel:'+c.face.id===id);
+}
+export const cabinets=Object.freeze(rides.map((ride,i)=>cabinet(ride,-152.3+(rides.length-i)*6.8)));
+// Two adjacent faces on the other side of COP, each with its own driver.
+export const driftCabinets=Object.freeze([0xff5033,0x22deff].map((tint,side)=>
+  cabinet({title:'Drift Carts P'+(side+1),slug:'drift-carts',side,tint},-159.9-side*6.8,'drift-carts-'+(side+1))));
+export const allCabinets=Object.freeze([...cabinets,...driftCabinets]);
+export const cabinetAt=id=>allCabinets.find(c=>'panel:'+c.face.id===id);
 export const cabinetFor=slug=>cabinets.find(c=>c.ride.slug===slug);
 
 const rim=[[cut,0],[256-cut,0],[256,cut],[256,256-cut],[256-cut,256],[cut,256],[0,256-cut],[0,cut]];
@@ -37,7 +42,7 @@ export function railGlass(tri,face,texture,glaze=false) {
   }
 }
 export function railCases({quad}) {
-  for (const {ride,face} of cabinets) {
+  for (const {ride,face} of allCabinets) {
     const at=project(face);
     const ring=(size,z)=>rim.map(a=>at(...a,size,z));
     const lip=ring(0,0),band=ring(.042,-.008),outer=ring(.106,.017),back=ring(.106,.16);

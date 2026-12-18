@@ -7,8 +7,10 @@ import { PNG } from 'pngjs';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { originQuery } from '../spectator-state.mjs';
+import { faceStone } from './stone-player.mjs';
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-const app = createRaxServer({ cameraKeys: [publicKey], guests: true, listHandles: async () => [] });
+const app = createRaxServer({ cameraKeys: [publicKey], guests: true, listHandles: async () => [],
+  verifyIdentity: async handle => ({handle, sub:'test:'+handle}), resolveHandleColors: async () => null });
 // A white note with cyan and red edges on a dark tile in the world, away from the HUD.
 function hasBadge(bytes) {
   const { data, width, height } = PNG.sync.read(bytes);
@@ -37,13 +39,17 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const host = '127.0.0.1:' + app.server.address().port;
-  browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader'] });
+  browser = await chromium.launch({ channel: process.env.RAX_CHROME_CHANNEL, args: ['--disable-webgl'] });
   const page = await browser.newPage({viewport:{width:1000,height:660}});
   const errors = [];
   page.on('pageerror', e => { errors.push(e.message); console.log(e.message.slice(0,120)); });
-  await page.goto('http://' + host + '/?debug&room=origin');
-  await page.waitForFunction(() => window.raxDebug?.().player?.y < 3, null, { timeout: 30000 });
-  await page.waitForTimeout(1500);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator,'gpu',{value:undefined});
+    window.acTOKEN = 'sky';
+  });
+  await page.route('**/*', route => route.request().url().startsWith('http://127.0.0.1:') ? route.continue() : route.abort());
+  await page.goto('http://' + host + '/~origin?debug');
+  await faceStone(app, page, {x:0, y:2, z:-4, yaw:0});
   ws = new WebSocket('ws://' + host + '/play?' + originQuery + '&camera=tiktok');
   let proof, pose, ready = false;
   ws.on('message', raw => {
@@ -75,9 +81,9 @@ try {
   for (const [width,height] of [[1000,660],[390,800]]) {
     await page.setViewportSize({width,height});
     const p = await page.evaluate(() => { raxLook({yaw:0,pitch:0}); return raxDebug().player; });
-    pose = [p.x,2.85,p.z+4.5,180,0];
+    pose = [p.x,p.y + .4,p.z+4.5,180,0];
     await expectBadge(true, width);
-    ws.send(JSON.stringify({type:'tv-chat',user:'👩🏿‍🎨🌊',text:'hello Rax'}));
+    ws.send(JSON.stringify({type:'tv-chat',user:'👩🏿‍🎨🌊',text:'hello Rax '+width}));
     // Count cyan and red note edges in the left HUD, away from the world eye.
     const deadline = Date.now() + 12000;
     for (;;) {

@@ -1,5 +1,6 @@
 // COP · a 60 Hz rail shooter for the irregular 256 × 256 Oskie stone.
-// The cartridge runs without DOM access, network, wall clock or imports.
+// The cartridge runs without DOM access, network or wall clock.
+import {radio,caption,effect} from './rail-radio.mjs';
 const {sin,cos,hypot,abs,round,max,min,PI}=Math;
 const clamp=(x,a,b)=>max(a,min(b,x));
 const speed=.15, horizon=110;
@@ -39,7 +40,7 @@ export function targets(frame, broken) {
 }
 
 export function boot() {
-  game={mode:'ready', frame:0, best:0, hits:0, score:0, broken:0, combo:0,
+  game={slug:'cop',mode:'ready', frame:0, best:0, hits:0, score:0, broken:0, combo:0,
     x:128, y:110, down:false, bursts:[], cooldown:0, fired:0, missed:0};
   return game;
 }
@@ -68,12 +69,13 @@ function shoot(api,g) {
   const hit=targets(g.frame,g.broken).find(d=>hypot(g.x-d.x,g.y-d.y)<d.r+5);
   g.cooldown=8;
   g.fired++;
-  if (!hit) { api.tone(139,.032); return; }
+  if (!hit) { effect(api,'fire'); api.tone(139,.032); return; }
   g.broken|=1<<hit.id;
   g.hits++;
   g.combo=min(5,g.combo+1);
   g.score+=100*g.combo;
   g.bursts.push({...hit,start:g.frame,value:g.combo*100});
+  effect(api,'hit');
   api.tone(440*2**(g.combo/5),.08);
   api.tone(110,.055);
 }
@@ -87,6 +89,7 @@ export function sim(api) {
       cooldown:0,fired:0,missed:0,bursts:[]});
     api.tone(440,.12);
     api.tone(660,.18);
+    radio(api,g);
     return;
   }
   g.frame++;
@@ -95,9 +98,11 @@ export function sim(api) {
   for (const d of fleet) if (g.frame===d.enter+158 && !(g.broken & 1<<d.id)) {
     g.combo=0;
     g.missed=g.frame;
+    effect(api,'miss');
     api.tone(87,.095);
   }
   while (g.bursts[0]?.start<=g.frame-26) g.bursts.shift();
+  if (g.frame===960) g.ahead=g.hits>=9;
   if (g.frame>=duration) {
     g.mode='finish';
     g.best=max(g.best,g.score);
@@ -105,6 +110,7 @@ export function sim(api) {
     api.tone(494,.4);
     api.tone(659,.5);
   }
+  radio(api,g);
 }
 
 // Draw the original perspective scene in a square centered in the player.
@@ -118,6 +124,7 @@ const glyph={
   E:0o74647,F:0o74644,G:0o74557,H:0o55755,I:0o72227,K:0o55655,L:0o44447,
   M:0o57755,N:0o57775,O:0o75557,P:0o75744,R:0o75655,S:0o74717,T:0o72222,
   U:0o55557,V:0o55552,X:0o55255,Y:0o55222,'/':0o11244,'+':0o02720,
+  W:0o55575,'!':0o22202,
 };
 function pens(api) {
   const scale=1080/256, offset=(api.view().width-1080)/2;
@@ -279,9 +286,17 @@ export function paint(api,alpha=1) {
   const pen=pens(api),eye=camera(t),{text,box}=pen;
   background(api,pen,eye,t);
   bridge(pen,eye);
+  function subtitle() {
+    const line=caption(g).toUpperCase();
+    if(!line) return;
+    const half=line.length*4+5;
+    box(110-half,176,half*2,16,dark);
+    text(line,110,179,2,aqua);
+  }
   if (playing) {
     for (const d of targets(t,g.broken).reverse()) drone(pen,d);
     cockpit(pen,g,t);
+    subtitle();
     return;
   }
   if (g.mode==='ready') {
@@ -295,6 +310,7 @@ export function paint(api,alpha=1) {
     text(String(g.score).padStart(5,'0'),134,70,4,white);
     text(g.hits+'/'+fleet.length+' HIT',134,97,2,aqua);
     text('BEST '+g.best,134,113,2,gold);
+    subtitle();
   }
   box(71,153,108,22,dark);
   box(73,155,104,17,gold);

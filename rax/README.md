@@ -156,6 +156,12 @@ The stone also plays [Island Crisis](https://rax.ac/~island-crisis) by Artur Mat
 
 [Download COP](https://rax.ac/oskie/examples/cop.oskie) to play it in a standalone AC player. The server packages [the game module](pieces/cop.mjs) directly, so the file always contains the tested source.
 
+**Drift Carts** takes two players on the red and blue screens beside COP. Open [rax.ac/~drift-carts](https://rax.ac/~drift-carts) or enter `rax drift-carts` for a free screen. Use `rax drift-carts-1` for red or `rax drift-carts-2` for blue. Both drivers press gas to start two laps of Breakwater.
+
+Hold W or Up for gas, steer with A and D or Left and Right, and hold Space or Down through a turn. Release the brake to boost. On a controller use RT, the left stick and LT. On touchscreens hold the glass, slide sideways to steer and drag down to drift. After the finish, release gas and press it again to request a rematch. Escape or View releases the seat.
+
+[Download Drift Carts](https://rax.ac/oskie/examples/drift-carts.oskie) for two players on one display. Red uses WASD and blue uses the arrows. Both can also use gamepads.
+
 **The six stones beside COP** each have one 30-second 3D ride. The camera moves for you. Aim at one and press F or use its prompt address. Fire to start. Click, drag, touch, use arrows and Space, or aim with either stick and hold RT. Release and fire again on the high-score screen to replay. Escape or View leaves the game.
 
 | Address | Clear the ride | Cartridge |
@@ -169,6 +175,8 @@ The stone also plays [Island Crisis](https://rax.ac/~island-crisis) by Artur Mat
 
 Each catch earns 100 points plus 25 per previous catch in the streak, up to 200. A centre hit adds 25. An early catch adds 50, or feed a frog on the beat for that bonus. A missed encounter or a wrong target breaks the streak. Clearing the ride adds 5,000. After a win or loss each stone shows the three highest scores, one best per signed-in @handle. The leader stays on the title screen. Guests and standalone files play for a local score.
 
+COP and the six rides each have a [spoken story](pieces/rail-radio.mjs). At 16 seconds the voice reacts to your progress. A perfect run unlocks a third ending. In COP, tag at least 18 drones to get the train home or all 24 for the perfect ending. Each cartridge carries its own voice and effects. Older players keep the captions and tones.
+
 The [camera and hit test](pieces/rail-rules.mjs) share a world-space point on each model. The [renderer](pieces/rail-stage.mjs) clips faces at the near plane and tests inverse depth at each pixel. It keeps only nearby sections of the track and reuses a single colour and depth buffer for the pool previews.
 
 The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. The original COP stone keeps its separate file loader and picture stream.
@@ -179,6 +187,8 @@ The six games share a preview canvas. A viewer redraws at most one ordinary prev
 
 ```sh
 node --test rax/test/rail-*.test.mjs
+node --test rax/test/drift-carts.test.mjs
+RAX_CHROME_CHANNEL=chrome RAX_FULL_RACE=1 node rax/test/drift-carts-browser.mjs
 RAX_ALL_RAIL_FRAMES=1 node --test rax/test/rail-worlds.test.mjs
 RAX_CHROME_CHANNEL=chrome node rax/test/rail-arcade-browser.mjs
 RAX_CHROME_CHANNEL=chrome node rax/test/rail-entry-browser.mjs
@@ -623,6 +633,10 @@ response, browser assets and two-player connection at the public URL.
 ## Chat voices
 
 With sound on, room chat plays from each character in order with timed captions. @jeffrey keeps his own voice. Other players and seated guests keep one of ten stock ElevenLabs voices by handle or drone name. Press the speaker beside a line to replay or stop it.
+
+Incoming TikTok comments have a colored @tag. A local voice reads the name and message through the room mix, including the LIVE camera. The same display name keeps its pitch, pace and voice. Only verified host events can speak as the seated host. Join notices, links, markup and spam stay silent.
+
+Run Rax with eSpeak NG at `/opt/rax-voice/bin/espeak-ng` or `/usr/bin/espeak-ng`, or set `RAX_ESPEAK` to its executable. Viewer speech uses the private, temporary room audio cache. The caption highlights estimate word timing after the spoken name. Without eSpeak NG, browsers use installed English voices for comments. Fresh partition messages also use installed voices. Run `node rax/test/comment-voice-browser.mjs` with eSpeak NG to check two viewers on a signed loopback camera.
 
 Live speech uses credits for each new render. Rax keeps up to 64 renders in memory for five minutes. Deploy `/api/say` before Rax. Stock voices use `PUT` with the `room` format so AC skips the public audio archive and sayings log. Older servers reject these requests and chat stays readable.
 

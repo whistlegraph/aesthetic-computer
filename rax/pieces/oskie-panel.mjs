@@ -49,6 +49,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     playing=false;
   }
   function stop() {
+    session?.radio?.stop();
     if (sharing) send({type:'oskie-end'});
     sharing=false;
     fps=PREVIEW_FPS;
@@ -161,6 +162,35 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     }
   }
 
+  // Only shipped rides can cut cues from their own fixed reel. Files
+  // dropped on the stone and packets from spectators cannot select audio.
+  function radio(file) {
+    let decoded, generation=0;
+    const live=new Set();
+    async function cue({name,offset,duration,volume}) {
+      const mix=sound();
+      if (!mix.ready || name!=='radio.mp3' || ![offset,duration,volume].every(Number.isFinite) ||
+          offset<0 || duration<=0 || duration>2 || volume<=0 || volume>.7) return;
+      const audio=mix.audio, at=generation;
+      decoded ??= audio.decodeAudioData(Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0)).buffer).catch(()=>null);
+      const buffer=await decoded;
+      if (!buffer || at!==generation || offset>=buffer.duration || live.size>=8) return;
+      const src=audio.createBufferSource(), gain=audio.createGain(), out=mix.positionedOutput(face,3);
+      src.buffer=buffer;
+      gain.gain.value=volume;
+      src.connect(gain).connect(out);
+      live.add(src);
+      src.onended=()=>{
+        live.delete(src);
+        src.disconnect(); gain.disconnect();
+        if(out!==mix.output && out!==mix.silent) out.disconnect();
+      };
+      src.start(audio.currentTime,offset,duration);
+    }
+    function stop() { generation++; for(const src of live) src.stop(); live.clear(); }
+    return {cue,stop};
+  }
+
   // Cache successful modules, but give rejected imports a fresh URL even
   // after the player walks out of range and returns.
   const modules = new Map();
@@ -195,6 +225,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     s.last = playing ? now : null;
     s.sentAt = now;
     s.pending = true;
+    s.samples=0;
     s.next = null;
     for (const code of keys) pendingKeys.add(code);
     // Nearest-tick scheduling keeps alternating 16.6/16.7 ms frames even.
@@ -227,6 +258,8 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     const v=s.view=viewport && !cartridge ? viewport : full;
     const inset=v===full ? null : insetPicture(v,width,height);
     const {workerDocument,eventDocument} = await loadModule('./oskie-worker.mjs');
+    if (!cartridge && bundle.files['radio.mp3']?.type==='audio/mpeg')
+      s.radio=radio(bundle.files['radio.mp3']);
     let sandbox = workerDocument, engineSources;
     // A shared bitmap display has no camera, font, drums, player or 3D
     // scene. Use the opaque 2D worker unless that worker failed to start.
@@ -255,6 +288,10 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
     port1.onmessage = ({data}) => {
       if (session !== s) return;
       if (data?.type === 'error') return fail(s,data.error,true);
+      if (data?.type==='sample') {
+        if (s.pending && playing && !remote && s.samples++<4) void s.radio?.cue(data);
+        return;
+      }
       if (data?.type === 'ready') {
         if (s.bitmap && !data.sharedDisplay) return fail(s,'Older display worker',true);
         s.ready = true;

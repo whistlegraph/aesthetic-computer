@@ -10,8 +10,9 @@ import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-fe
 import { POOL_PANEL, OSKIE_PANEL } from './bowl-walk.mjs';
 import { oskieRelay } from './oskie-stream.mjs';
 import { rides } from './pieces/rail-rules.mjs';
-import { cabinetAt, cabinetFor } from './rail-bank.mjs';
+import { cabinetAt, cabinetFor, driftCabinets } from './rail-bank.mjs';
 import { railRoom } from './rail-room.mjs';
+import { driftRoom } from './drift-room.mjs';
 import { noPaintRoom } from './no-paint-room.mjs';
 import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
@@ -83,6 +84,7 @@ import { ballCommentary, raxballVoice } from './raxball-voice.mjs';
 import { releaseSpeech } from './release-catalog.mjs';
 import { installedRelease } from './release-record.mjs';
 import { createChatVoices, releaseRecording } from './vox-line.mjs';
+import { localComments } from './vox-comment.mjs';
 import { validReticle } from './reticle.mjs';
 import { gibTKey, issueGibT, phoneProof } from './gib-t-ticket.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
@@ -148,6 +150,8 @@ const fixedAssets = new Map([
   ['/oskie/examples/nopaint.oskie', ['../nopaint/oskie/nopaint.oskie', 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/bell-garden.oskie', ['../system/public/oskie/examples/bell-garden.oskie', 'application/vnd.aesthetic.oskie+json']],
   ['/oskie/examples/island-crisis.oskie', ['../system/public/oskie/examples/island-crisis-engine-455.oskie', 'application/vnd.aesthetic.oskie+json']],
+  ['/oskie/examples/drift-carts.oskie', ['pieces/drift-carts.mjs','application/vnd.aesthetic.oskie+json',
+    {slug:'drift-carts',title:'Drift Carts',rule:'Two drivers. WASD and arrows. Brake through bends and release to boost.'}]],
   ...[{slug:'cop',title:'COP'}, ...rides].map(ride => [
     '/oskie/examples/'+ride.slug+'.oskie',
     [ride.slug==='cop' ? 'pieces/cop.mjs' : 'pieces/rail-game.mjs', 'application/vnd.aesthetic.oskie+json', ride],
@@ -261,6 +265,7 @@ export function createRaxServer({
   builderToken = process.env.RAX_BUILDER_TOKEN,
   verifyIdentity = verifyAccount,
   sayFetch = (...args) => fetch(...args),
+  readComment = localComments(),
   resolveHandleColors = handleColors,
   // 🧹 Who keeps the ground nobody owns: the plaza and the blocks' commons.
   keeper = process.env.RAX_KEEPER || 'jeffrey',
@@ -685,7 +690,7 @@ export function createRaxServer({
   const diagnostics = createDiagnostics({ enabled: diagnosticsEnabled, write: diagnosticWrite });
   // One short-lived ticket per voiced chat line. The room can wait for it on
   // HTTP while synthesis runs, without queuing MP3s ahead of game snapshots.
-  const speech = createChatVoices(sayFetch);
+  const speech = createChatVoices(sayFetch, readComment);
   const recording = releaseRecording();
   // Elapsed time to the timed MP3, including storage. No line or session data.
   const voiceService = { requests:0, failures:0, totalMs:0, maxMs:0 };
@@ -1234,7 +1239,8 @@ export function createRaxServer({
     if (req.method === 'GET' && path.startsWith('/vox/')) {
       const bytes = await speech.clip(path.slice(5));
       if (!bytes?.length) return void res.writeHead(404, { 'Cache-Control':'no-store' }).end();
-      res.writeHead(200, { 'Content-Type':'audio/mpeg', 'Content-Length':bytes.length,
+      const type = bytes.toString('ascii',0,4) === 'RIFF' ? 'audio/wav' : 'audio/mpeg';
+      res.writeHead(200, { 'Content-Type':type, 'Content-Length':bytes.length,
         'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff', 'Access-Control-Allow-Origin':'*' }).end(bytes);
       return;
     }
@@ -1742,11 +1748,16 @@ export function createRaxServer({
         const {slug,title,rule}=asset[2];
         const source=text=>({type:'text/javascript',text:String(text)});
         const files={'game.mjs':source(body)};
-        if (slug!=='cop') {
-          const modules=['rail-rules','rail-ink','rail-stage','rail-worlds','rail-cast'];
-          const bodies=await Promise.all(modules.map(name=>readFile(resolve(here,'pieces',name+'.mjs'))));
-          modules.forEach((name,i)=>{ files[name+'.mjs']=source(bodies[i]); });
+        const driving=slug==='drift-carts';
+        const modules=driving ? ['drift-track','drift-rules','drift-view','drift-harbor','drift-model',
+          'rail-ink','rail-stage','rail-rules'] : ['rail-radio'];
+        if(!driving && slug!=='cop') modules.push('rail-rules','rail-ink','rail-stage','rail-worlds','rail-cast');
+        const bodies=await Promise.all(modules.map(name=>readFile(resolve(here,'pieces',name+'.mjs'))));
+        if(!driving) {
+          const reel=await readFile(resolve(here,'sounds/rail',slug+'.mp3'));
+          files['radio.mp3']={type:'audio/mpeg',base64:reel.toString('base64')};
         }
+        modules.forEach((name,i)=>{ files[name+'.mjs']=source(bodies[i]); });
         body=JSON.stringify({
           format:'ac.oskiewar.game',version:1,
           manifest:{slug,title,description:rule,author:'Aesthetic.Computer',mode:'own',runtime:'ac-game-1',entry:'game.mjs'},
@@ -2056,6 +2067,7 @@ export function createRaxServer({
       notepat.release(ws);
       garden.stop(ws);
       arcade.release(ws);
+      drift.release(ws);
     }
     if (diagnostics.enabled && ws.diagnosticJobs &&
       ['objects', 'build-accepted', 'build-result'].includes(data.type)) {
@@ -2073,12 +2085,16 @@ export function createRaxServer({
   function sayInRoom(room, member, text, source) {
     const who = room.public(member);
     const present = () => room.sessions.get(member.ws) === member && member.seat === who.seat && member.handle === who.handle;
-    const message = { type: 'said', lineId: randomUUID(), seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) };
+    speakInRoom(room, { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) }, present);
+  }
+  function speakInRoom(room, message, present) {
     const requested = performance.now();
     const { voiceId, line } = speech.request(message, present);
     const listeners = [...room.clients.keys()];
+    if (line) message.lineId = randomUUID();
     if (voiceId) message.voiceId = voiceId;
     for (const client of listeners) send(client, message);
+    if (!line) return;
     if (voiceId) line.then(voice => {
       const ms = Math.round(performance.now() - requested);
       voiceService.requests++;
@@ -2090,7 +2106,7 @@ export function createRaxServer({
     // who were here for the text. A cached answer cannot beat its question.
     room.voiceTail = Promise.all([room.voiceTail, line]).then(([, voice]) => {
       if (!voice || !present()) return;
-      const voiced = { type: 'voiced', lineId: message.lineId, seat: who.seat, text, voiceId, ...voice };
+      const voiced = { type: 'voiced', lineId: message.lineId, seat: message.seat, text: message.text, voiceId, ...voice };
       for (const client of listeners) if (room.clients.has(client)) send(client, voiced);
     });
   }
@@ -2554,6 +2570,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const letGo = () => {
       garden.leave(ws);
       arcade.leave(ws);
+      drift.leave(ws);
       paintWall.leave(ws);
       notepat.leave(ws);
       for (const [finger, {id, actor}] of pressing) {
@@ -3104,7 +3121,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             }
           }
           const message = { type: 'said', seat: -1, source: 'tiktok', name: 'TikTok @' + clean(user), text: clean(text) };
-          for (const client of room.clients.keys()) send(client, message);
+          speakInRoom(room, message, () => room.sessions.has(ws));
         });
         return;
       }
@@ -3129,7 +3146,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // fits it to their own viewport. Never relay a camera pose or input.
       if (data?.type === 'screen-focus') {
         if (data.in !== key || !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
-        if (data.id === null) { delete member.screenFocus; arcade.release(ws); return; }
+        if (data.id === null) { delete member.screenFocus; arcade.release(ws); drift.release(ws); return; }
         const body = room.match.seats[member.seat]?.player;
         if (!body?.alive || now - (member.focusAt ?? -Infinity) < 65 ||
             ![data.zoom,data.peekX,data.peekY].every(Number.isFinite)) return;
@@ -3139,7 +3156,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           (key === 'lobby' && kioskPlan(key).some(k => 'panel:'+k.id === id)) ||
           (id.startsWith('screen:') && store.screens(key).some(s => 'screen:'+s.id === id))
         )) return;
-        if (member.screenFocus?.id!==id) arcade.release(ws);
+        if (member.screenFocus?.id!==id) { arcade.release(ws); drift.release(ws); }
         member.focusAt = now;
         member.focusLife = body.life;
         member.screenFocus = { id, zoom:clamp(data.zoom,1,2*MAX_FOCUS_ZOOM),
@@ -3399,6 +3416,25 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           // 🧍 (The seat it rides in: its own, or its handle's body on another screen. Nobody rides in a stranger.)
           ...(Number.isInteger(data.ride) && data.ride >= 0 && data.ride < MAX_PLAYERS && (data.ride === member.seat || (member.handle && room.members[data.ride]?.handle?.toLowerCase() === member.handle.toLowerCase())) ? { ride: data.ride } : {}) });
         for (const other of room.clients.keys()) if (other !== ws) sendText(other, word);
+        return;
+      }
+      if (data?.type==='drift-watch') {
+        if (key===STAGE && data.in===key && BARE_STAGE && !waiting && (member.ready || watching) &&
+            typeof data.on==='boolean' && (!data.on || now-(member.driftWatchAt ?? -Infinity)>=100)) {
+          if (data.on) {member.driftWatchAt=now;drift.watch(ws,true);}
+          else drift.leave(ws);
+        }
+        return;
+      }
+      if (data?.type==='drift-stop') return drift.release(ws);
+      if (data?.type==='drift-drive') {
+        if (key!==STAGE || data.in!==key || !BARE_STAGE || watching || waiting || !member.ready ||
+            !(member.signedIn || guests) || member.seat<0 || room.clients.get(ws)!==member.seat ||
+            (data.side!==0 && data.side!==1) || member.screenFocus?.id!=='panel:'+driftCabinets[data.side].face.id ||
+            now-member.focusAt>1500) return;
+        const body=room.match.seats[member.seat]?.player;
+        if (body?.alive && body.life===member.focusLife)
+          drift.input(ws,member.seat,member.accountId,data,now);
         return;
       }
       if (data?.type === 'rail-watch') {
@@ -3920,6 +3956,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   const notepat = createCommunalNotepat({ kiosks, send, sendText });
   const garden = oskieRelay(sendText);
   const arcade = railRoom(scores,sendText);
+  const drift = driftRoom(sendText);
   const ballFile = stateDir && resolve(stateDir, 'ball.json');
   let ballSaved = Promise.resolve(), ballRolling = false, ballKeptAt = 0, ballLinkTick = 0;
   const keepBall = () => {
@@ -4181,8 +4218,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           // focus sooner would cancel the ride on the next focus heartbeat.
           if (!body?.alive || body.life !== m.focusLife) {
             arcade.release(m.ws);
+            drift.release(m.ws);
             delete m.screenFocus;
-          } else if (m.focusAt < focusFresh && !arcade.riding(m.ws)) delete m.screenFocus;
+          } else if (m.focusAt < focusFresh && !arcade.riding(m.ws)) {
+            drift.release(m.ws);
+            delete m.screenFocus;
+          }
           else screens.push([m.seat,m.screenFocus]);
         }
         if (m.device?.at > fresh && room.match.hasWrist(m.seat) && room.match.seats[m.seat]?.player?.alive) list.push([m.seat, m.device.x, m.device.y, m.device.z, m.device.yaw, m.device.pitch]);
@@ -4248,6 +4289,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           sendLink({ type: 'balls', balls: dispenser.balls.map(({ ball: b }, id) => ({ id, room: b.room, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, g: b.g || 0 })) });
       }
       horde?.step();
+      drift.step(now);
       tellBeyond();
       tellDevices();
       if (Date.now() - flightAt > 2000) {

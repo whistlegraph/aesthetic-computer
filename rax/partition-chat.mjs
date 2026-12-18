@@ -72,7 +72,8 @@ export async function subOf(token, fetch = globalThis.fetch) {
 
 // 🔌 The join. `tick(chat)` each frame with the partition's chat ({ host })
 // or null; `say(text, at)` when this page's own line has been said in the
-// partition. `heard(line)` is given each line for rax's buffer ({ handle,
+// partition. `heard(line, live)` marks fresh messages for local speech.
+// Each line is given to rax's buffer ({ handle,
 // name, text }); `token()` → the page's AC token or null.
 export function partitionChat({ heard, receive, token = async () => null, Socket = globalThis.WebSocket, fetch = globalThis.fetch, now = () => Date.now() }) {
   let ws = null, host = null, retryAt = 0, open = false, told = false;
@@ -91,7 +92,7 @@ export function partitionChat({ heard, receive, token = async () => null, Socket
       // A read-only display handles edits and deletes as well as new lines.
       if (receive) return receive(packet.type, content);
       if (packet.type === 'connected') for (const line of (content?.messages || []).map(heardLine).filter(Boolean).slice(-RECENT)) heard(line);
-      else if (packet.type === 'message') { const line = heardLine(content); if (line) heard(line); }
+      else if (packet.type === 'message') { const line = heardLine(content); if (line) heard(line, true); }
       else if (['unauthorized', 'muted', 'too-long'].includes(packet.type)) note(packet.type === 'muted' ? 'your line was not sent on: muted there' : packet.type === 'too-long' ? 'your line was too long to send on' : 'your line was not sent on: sign in with a handle');
     };
   }

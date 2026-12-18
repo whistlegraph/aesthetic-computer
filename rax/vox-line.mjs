@@ -1,6 +1,7 @@
 // One render per voice and filtered line, shared by every screen in the room.
 import { createHash, randomUUID } from 'node:crypto';
 import { voxWords } from '../system/public/aesthetic.computer/lib/vox.mjs';
+import { commentLine } from './comment-voice.mjs';
 
 const SAY = process.env.RAX_SAY_URL || 'https://aesthetic.computer/api/say';
 const chatDelivery = { speed: .92, style: .08, stability: .75 };
@@ -63,7 +64,7 @@ async function render(text, spec, ask, signal, local) {
 
 // Only the unguessable /vox/ address and timings travel on the movement
 // socket. The same MP3 serves the initial download and stock voice replays.
-export function createChatVoices(ask) {
+export function createChatVoices(ask, readComment) {
   const said = new Map(), clips = new Map(), closed = new AbortController();
   function forget(key, entry) {
     if (said.get(key) !== entry) return;
@@ -72,8 +73,11 @@ export function createChatVoices(ask) {
     clearTimeout(entry.timer);
   }
   function request(message, present = () => true) {
-    const spec = chatVoice(message);
-    const key = JSON.stringify([spec.provider, spec.voice, message.text]);
+    const external = message.source === 'tiktok';
+    const spec = external ? commentLine(message) : chatVoice(message);
+    if (external && (!readComment || !spec)) return {};
+    const key = external ? JSON.stringify(['viewer', spec.name, spec.text])
+      : JSON.stringify([spec.provider, spec.voice, message.text]);
     if (said.has(key)) return { line: said.get(key).line };
     if (closed.signal.aborted) return { line: Promise.resolve(null) };
     if (said.size >= KEPT) {
@@ -84,7 +88,9 @@ export function createChatVoices(ask) {
     const entry = { id: randomUUID() };
     said.set(key, entry);
     const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(25000)]);
-    entry.line = render(message.text, spec, ask, signal, 'vox/' + entry.id).catch(() => null).then(result => {
+    const audio = 'vox/' + entry.id;
+    const response = external ? readComment(spec, audio, signal) : render(message.text, spec, ask, signal, audio);
+    entry.line = response.catch(() => null).then(result => {
       if (!result || !present() || signal.aborted) {
         forget(key, entry);
         return null;

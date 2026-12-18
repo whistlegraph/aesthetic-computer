@@ -1,6 +1,7 @@
 import { handleInk, INK, PAPER, ASK_MARK, askFaces } from './paint.mjs';
 import { Ask } from './ask-word.mjs';
 import { symbolSquares } from './symbols.mjs';
+import { commentProfile } from './comment-voice.mjs';
 
 const segmenter = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const layouts = new WeakMap();
@@ -63,6 +64,7 @@ export function chatLayout(line, columns, compact = false) {
     last.push({ index: null, offset, width: 3, letters: cells('...') });
   }
   const layout = { tiktok, columns, compact, name, indent, rows };
+  if (tiktok) layout.tagColor = commentProfile(title.replace(/^@/, '')).color;
   layouts.set(line, layout);
   return layout;
 }
@@ -119,7 +121,7 @@ export function drawChatLabel({ rect, text, unit }, label, colors, x, y) {
       rect(x + c * unit, y + (1 - r) * unit, 0, unit, unit, ink));
     x += 12 * unit;
   }
-  drawChatLetters({ rect, text, unit }, label.name, x, y, PAPER, colors);
+  drawChatLetters({ rect, text, unit }, label.name, x, y, label.tagColor ?? PAPER, colors);
 }
 
 export function drawChatLetters({ rect, text, unit }, letters, x, y, color, colors) {

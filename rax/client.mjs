@@ -57,6 +57,7 @@ import { poolPiece } from './pieces/pool-panel.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
 import { cabinetFor } from './rail-bank.mjs';
 import { railArcade } from './rail-arcade.mjs';
+import { driftArcade } from './drift-client.mjs';
 import { noPaintDisplay } from './no-paint-client.mjs';
 import { paintScreen, paintPads, paintApproach, aimPaintPad, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
@@ -199,7 +200,9 @@ const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
 // The address lands at a screen in Origin. Keep the same room and seat.
 const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis']]);
-const gameAddress = slug => stoneGames.has(slug) ? 'oskie-panel' : cabinetFor(slug)?.face.id;
+const gameAddress = slug => stoneGames.has(slug) ? 'oskie-panel' :
+  slug==='drift-carts' ? 'drift-carts-1' : /^drift-carts-[12]$/.test(slug) ? slug : cabinetFor(slug)?.face.id;
+let automaticCart=askedRoom==='drift-carts';
 const rackAddress = 'raxette';
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
@@ -588,6 +591,8 @@ const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:ga
 const paintWall=noPaintDisplay({panels,sound:()=>sfx,renderer:canvas.dataset.engine});
 const arcade=railArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
   send:data=>room===STAGE && send({...data,in:room})});
+const drift=driftArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
+  send:data=>room===STAGE && send({...data,in:room}), choose:chooseCart});
 const gamePanel=p=>p===gardenPanel || !!p?.ride;
 function gardenStatus(text) {
   scrollback.push({at:performance.now(),seat:-1,name:'Oskie',text});
@@ -628,9 +633,9 @@ window.addEventListener('drop', e => {
   if (/\.oskie$/i.test(file.name)) void openGame(file);
   else gardenStatus('Choose an .oskie file');
 });
-const bankPanels = [poolPanel,gardenPanel,paintWall.panel,...arcade.panels];
+const bankPanels = [poolPanel,gardenPanel,paintWall.panel,...arcade.panels,...drift.panels];
 for (const p of bankPanels) p.hidden=true;
-window.addEventListener('pagehide', () => { gardenPanel.leave(); paintWall.leave(); arcade.pause(); });
+window.addEventListener('pagehide', () => { gardenPanel.leave(); paintWall.leave(); arcade.pause(); drift.pause(); });
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
 // 🧩 Real AC pieces in the yard, to try them in the world: two `bleep`s side
 // by side on the lobby's front, west of the door, each under a sign that says
@@ -1394,22 +1399,24 @@ let voxLine = null;
 const voxQueue = [];
 const liveComments = commentVoice(window);
 let muteLiveComments = false;
-document.addEventListener('visibilitychange', () => { if (document.hidden) { liveComments.stop(); voxLeave(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) voxLeave(); });
 const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
 let captionTail = null, voiceTiming = null;
 function voxStop() { voxLine?.voice?.stop(); voxLine = captionTail = null; }
 function voxLeave() {
+  liveComments.stop();
   voxStop();
   voxQueue.length = 0;
 }
 const voxMouth = line => {
+  if (line.seat < 0) return null;
   const at = line.seat, speaker = members.find(m => m.seat === at);
   if (line.room !== room || !speaker || (line.handle ? speaker.handle !== line.handle : speaker.handle || speaker.name !== line.name)) return null;
   const p = at === seat ? player : snapshot?.players?.[at];
   return p ? { x: p.x, y: p.y - 0.12, z: p.z } : null; // (the mouth, under the eyes)
 };
 async function voxPlay(line, saidAt = null) {
-  liveComments.stop();
+  liveComments.stop(false);
   if (!line?.vox) return;
   if (voxLine?.line === line) return voxStop();
   voxStop();
@@ -1434,7 +1441,8 @@ async function voxPlay(line, saidAt = null) {
     const buffer = await voxBuffers.get(key);
     if (voxLine !== my) return;
     my.duration = buffer.duration;
-    my.voice = sfx.speech(buffer, voxMouth(line), { volume: quiet ? .56 : 1 });
+    if (line.source === 'tiktok') my.voice = sfx.speech(buffer, null, { spatial: false, volume: .65 });
+    else my.voice = sfx.speech(buffer, voxMouth(line), { volume: quiet ? .56 : 1 });
     if (!my.voice) voxLine = null;
     else if (saidAt != null) voiceTiming = {
       waitForWordsMs: Math.round(line.at - saidAt),
@@ -1454,6 +1462,7 @@ function voxFrame(now) {
       const next = voxQueue.shift();
       if (next.room === room && chatLog.includes(next)) return void voxPlay(next, next.saidAt);
     }
+    if (sfx.ready && !document.hidden) liveComments.play();
     return;
   }
   if (!v.voice) return;
@@ -1479,8 +1488,17 @@ const SEAT_NOTICE_MS = 12000; let seatIdleAt = null, seatIdleForced = false; // 
 let seatActiveAt = null; // 🪑 the wall time of the last thing sent that the room counts as a hand on this seat (net.mjs SEAT_IDLE_MS): the FF1's countdown runs to the room's own moment (2026-12-06, @jeffrey: "it should follow the server idle rules")
 // 💬 partition-chat (partition-chat.mjs): in a partition with a chat, AC's room is heard in this buffer, and this page's own lines are said there too, as its own handle.
 let laklok = laklokFeed();
+function readIncoming(line) {
+  if (!muteLiveComments && !document.hidden && sfx.ready)
+    liveComments.say(line, sfx.masterVolume?.gain.value, !!voxLine || !!voxQueue.length);
+}
 const partChat = partitionChat({ token: () => (accountExpected() ? accountToken() : null),
-  heard: (line) => { scrollback.push({ at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text: line.text.slice(0, CHAT_MAX) }, true); sfx.ringMove(8); } });
+  heard: (line, live) => {
+    const text = line.text.slice(0, CHAT_MAX);
+    scrollback.push({ at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text }, true);
+    if (live) readIncoming({type:'said',source:'partition',seat:-1,name:line.handle || line.name,text});
+    sfx.ringMove(8);
+  } });
 if (new URLSearchParams(location.search).has('debug')) window.raxPartitionChat = partChat;
 const connection = new Connection();
 let simulationRate = 1, debugClock = false;
@@ -1680,7 +1698,7 @@ const releaseJSON = async (path) => {
   return response.ok ? response.json() : null;
 };
 function playingThroughUpdate() {
-  return roomUpdate.joining || !!worldCues.stopAt || !!(sheetOpen && (arcade.playing || scheme() || snapshot?.training ||
+  return roomUpdate.joining || !!worldCues.stopAt || !!(sheetOpen && (arcade.playing || drift.playing || scheme() || snapshot?.training ||
     snapshot?.obby || snapshot?.wave || snapshot?.schemeStartTick || snapshot?.officePatrol?.phase === 'active' ||
     balls[0]?.panels?.scheme || (snapshot?.flower && snapshot.items?.some(it=>isFlowerGun(it.id) && it.holder >= 0))));
 }
@@ -2747,6 +2765,34 @@ function liftPieceKeys() {
   for (const [code, held] of pieceKeys) held.panel.key('up', { key: held.key, code });
   pieceKeys.clear();
 }
+// Two people can arrive at the empty red screen before either presses
+// gas. Carry the second driver's held inputs to blue, including their
+// eventual release, only if the switch actually succeeded.
+function chooseCart(id) {
+  const from=keyPanel();
+  if(from?.driftSide==null)return;
+  selectTarget('panel:'+id);
+  const to=keyPanel();
+  if(to?.id!==id || to.driftSide==null || to===from)return;
+  for(const [code,held] of pieceKeys)if(held.panel===from) {
+    from.key('up',{code,key:held.key});
+    held.panel=to;
+    to.key('down',{code,key:held.key});
+  }
+  for(const finger of screenFingers.values())if(finger.panel===from) {
+    const point={x:finger.x,y:finger.y};
+    tellScreenFinger(finger,'lift',point);
+    finger.panel=finger.face=to;
+    finger.id='panel:'+to.id;
+    tellScreenFinger(finger,'touch',point);
+  }
+  if(from.pen.down && panels.hot?.panel===from) {
+    const {x,y}=from.pen;
+    panels.release();
+    panels.point({panel:to,x,y,t:dock.to.back});
+    panels.press();
+  }
+}
 function comeOut() {
   if (!dock) return;
   liftPieceKeys();
@@ -3019,6 +3065,7 @@ const send = (data) => {
     ws?.readyState === WebSocket.OPEN &&
     (ws.bufferedAmount < (data.type === 'input' ? 65536 : 32768) || data.type === 'notepat-watch' || data.type === 'oskie-end' ||
       data.type==='rail-stop' || (data.type==='rail-watch' && !data.on) ||
+      data.type==='drift-stop' || (data.type==='drift-watch' && !data.on) ||
       (data.type === 'notepat-key' && data.way === 'up') || (data.type === 'panel' && data.name === 'lift'))
   ) {
     ws.send(JSON.stringify(data));
@@ -3031,6 +3078,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (!gardenPanel.hidden) garden.pause();
   arcade.pause();
+  drift.pause();
   if (focusSaid) {
     send({type:'screen-focus',in:room,id:null});
     focusSaid = null;
@@ -3175,7 +3223,7 @@ if (raxDebug) window.raxOskie = () => {
   const sources=view.textures.sources();
   const uploads=id=>sources.find(s=>s.name==='fn:pool-'+id+':256')?.frames ?? 0;
   return {draws:view.textures.stats().frame, panel:gardenPanel.frame, uploads:uploads('oskie'),
-    rails:arcade.stats().map(s=>({...s,uploads:uploads(s.id)}))};
+    drift:drift.stats(),rails:arcade.stats().map(s=>({...s,uploads:uploads(s.id)}))};
 };
 if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
@@ -3342,6 +3390,7 @@ function placePath() {
 }
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false) {
   visitGarden = gameAddress(to);
+  automaticCart=to==='drift-carts';
   visitRack = to === rackAddress;
   visitPaint = to === paintAddress;
   if (stoneGames.has(to)) {
@@ -4029,6 +4078,10 @@ function connect(adopt = null) {
       if (room===STAGE) paintWall.receive(data);
       return;
     }
+    if (data.type==='drift-state') {
+      if (room===STAGE && !gardenPanel.hidden && !document.hidden) drift.receive(data);
+      return;
+    }
     if (data.type?.startsWith('rail-')) {
       if (room===STAGE && !gardenPanel.hidden && !document.hidden) arcade.receive(data);
       return;
@@ -4262,9 +4315,8 @@ function connect(adopt = null) {
       scrollback.push({ at: performance.now(), room, handle: data.handle || null, name: data.name || null,
         lineId: data.lineId, voiceId: data.voiceId, ahead: sfx.ready && data.voiceId ? voiceAhead(socket.url, data.voiceId) : null,
         source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }, true);
-      if (data.source === 'tiktok' && seat >= 0 && selfMember?.handle === 'jeffrey' && sfx.ready && !voxLine)
-        liveComments.say(data, sfx.masterVolume?.gain.value);
-      if (seat >= 0 && data.seat === seat) liveComments.stop();
+      if (data.source === 'tiktok' && !data.lineId) readIncoming(data);
+      if (seat >= 0 && data.seat === seat) liveComments.stop(false);
       sfx.ringMove(data.seat === seat ? 5 : 8);
       // 💬 (this page's own line, taken by the room: said in the partition's chat too, with where its body stands in the lattice)
       if (data.seat === seat && seat >= 0 && partition(room)?.chat && player) {
@@ -4280,7 +4332,7 @@ function connect(adopt = null) {
       if (line && audio && words.length) {
         line.vox = { audio, words };
         // An older room can still send an earlier clip after a later one.
-        if (sfx.ready && !chatLog.slice(chatLog.indexOf(line) + 1).some(l => l.room === room && l.seat === line.seat && l.vox)) {
+        if (sfx.ready && !document.hidden && !chatLog.slice(chatLog.indexOf(line) + 1).some(l => l.room === room && l.seat === line.seat && l.vox)) {
           line.saidAt = line.at;
           line.at = performance.now();
           if (!voxLine && !voxQueue.length) void voxPlay(line, line.saidAt);
@@ -4698,6 +4750,7 @@ function connect(adopt = null) {
     setMissionBoard(null);
     garden.disconnected();
     arcade.pause();
+    drift.pause();
     voxLeave();
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
@@ -9662,6 +9715,7 @@ function step(now, xr) {
   const inReplay = !!(plan.replaying || episodePicture?.playback);
   if (inReplay && !muteLiveComments) {
     liveComments.stop();
+    if (voxLine?.line.source === 'tiktok') voxStop();
     scrollback.muteComments();
   }
   muteLiveComments = inReplay;
@@ -9715,7 +9769,7 @@ function step(now, xr) {
   const orbit = orbitStep();
   const miniature = orbit >= 0.94;
   const hideBank = miniature || !atPool();
-  if (hideBank && !gardenPanel.hidden) { gardenPanel.leave(); arcade.pause(); }
+  if (hideBank && !gardenPanel.hidden) { gardenPanel.leave(); arcade.pause(); drift.pause(); }
   for (const p of bankPanels) p.hidden=hideBank;
   const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot ? ghostOf : -1;
   mirroredScreen = watchOnly && connected && followedSeat >= 0 && !feedCamera && !globalThis.liveStandby &&
@@ -9748,6 +9802,7 @@ function step(now, xr) {
       }
     }
     if (visitGarden && sheetShown && connected && snapshot && !joining() && !watchOnly && !held && !typing()) {
+      if (automaticCart) visitGarden=drift.preferred(seat);
       selectTarget('panel:'+visitGarden);
       if (dock?.face?.id === visitGarden) visitGarden = false;
     }
@@ -9764,7 +9819,9 @@ function step(now, xr) {
     // Blur releases keys and the pointer. While the window is still visible,
     // keep the ride running and release the pad too.
     arcade.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face);
-  } else if (!hideBank) { garden.pause(); arcade.pause(); }
+    if (!visitGarden && dock?.face?.driftSide==null) automaticCart=false;
+    drift.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face,seat,automaticCart);
+  } else if (!hideBank) { garden.pause(); arcade.pause(); drift.pause(); }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)

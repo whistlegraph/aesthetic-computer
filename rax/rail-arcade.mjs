@@ -105,6 +105,7 @@ export function railArcade({panels,send,sound,renderer}) {
       paint,leave:stop,
     }});
     state.stop=stop;
+    state.loaded=()=>local.hasPicture;
     state.play=(now,pad)=>local.tick(now,false,true,state.panel.pen,pad);
     state.game=()=>state.remote?.state || game;
     state.result=data=>{
@@ -207,7 +208,7 @@ export function railArcade({panels,send,sound,renderer}) {
     },
     stats:()=>list.map(s=>{
       const {mode,frame,hits,score}=s.game();
-      return {id:s.panel.id,mode,clock:frame,hits,score,active:s===active,remote:!!s.remote,
+      return {id:s.panel.id,mode,clock:frame,hits,score,active:s===active,loaded:s.loaded(),remote:!!s.remote,
         frames:s.panel.frame,previews:s.draws,previewHz:s.panel.previewHz,leaders:s.rows,note:s.note};
     }),
   };

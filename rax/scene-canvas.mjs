@@ -155,14 +155,18 @@ export class CanvasScene {
     const { vertices, uvs, triangleCount } = this.scene;
     const { depth: depthBuffer, worldNear } = this, keepNear = spatial || daylight;
     const smokeColor = new Float32Array(4), stoneUV = new Float64Array(6);
-    for (let tri = 0, run = 0; tri < triangleCount; tri++) {
+    // The room can submit a full-screen tint before the cabinet textures.
+    // Keep HUD depth out of the world until every world surface is drawn,
+    // preserving submission order within each pass just like the GPU.
+    const passes = worldOnly ? 1 : 2;
+    for (let pass = 0; pass < passes; pass++) for (let tri = 0, run = 0; tri < triangleCount; tri++) {
       if (worldOnly && tri === hudRuns?.[run]) {
         tri = hudRuns[run+1]-1;
         run += 2;
         continue;
       }
       const a = tri * 18, b = a + 6, c = b + 6;
-      if (worldOnly && vertices[a+2] < -.5) continue;
+      if ((vertices[a+2] < -.5) !== (pass === 1)) continue;
       const ax = (1 + vertices[a]) * width / 2, ay = (1 - vertices[a + 1]) * height / 2;
       const bx = (1 + vertices[b]) * width / 2, by = (1 - vertices[b + 1]) * height / 2;
       const cx = (1 + vertices[c]) * width / 2, cy = (1 - vertices[c + 1]) * height / 2;

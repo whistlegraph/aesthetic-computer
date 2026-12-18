@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { SPEECH_HOLD } from '../hud.mjs';
 import { voxArp } from '../vox-arp.mjs';
 import { voiceURL, decodeVoice } from '../vox-fetch.mjs';
+import { commentVoice } from '../comment-voice.mjs';
 
 function level(samples, rate, hz) {
   const amp = f => samples.reduce((sum, x, i) => sum + x * f(i * 2 * Math.PI * hz / rate), 0);
@@ -46,7 +47,7 @@ test('only seated host playback gets the harmony, exactly once across replays', 
   const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('function voxFrame('));
   const mixes = [], volumes = [];
   const playback = runInNewContext(source + '\nvoxPlay', {
-    window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
+    window: {}, document: { hidden: false, addEventListener() {} }, commentVoice,
     seat: -1, player: null, snapshot: null, members: [], room: undefined,
     decodeVoice,
     sfx: { ready: true, audio: { decodeAudioData: () => Promise.resolve({
@@ -70,7 +71,7 @@ test('only natural completion leaves a brief caption, with no playing voice', as
   const line = { seat: 0, text: 'hey', vox: { audio: 'data:audio/mpeg;base64,AA==', words: [{ w: 'hey', s: 0, e: .5 }] } };
   let seconds = .4;
   const player = runInNewContext(source + '\n({ voxPlay, voxFrame, tail: () => captionTail, voice: () => voxLine })', {
-    window: {}, document: { addEventListener() {} }, commentVoice: () => ({ stop() {} }),
+    window: {}, document: { hidden: false, addEventListener() {} }, commentVoice,
     seat: -1, player: null, snapshot: null, members: [], room: undefined, chatLog: [line],
     voxWordAt: () => 0, SPEECH_HOLD,
     decodeVoice,
@@ -98,10 +99,11 @@ test('only natural completion leaves a brief caption, with no playing voice', as
 test('out-of-order speech leaves replay available without interrupting a newer line', () => {
   const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
   const source = client.slice(client.indexOf("if (data.type === 'voiced'"), client.indexOf('const tvSocket ='));
-  const chatLog = ['first', 'second'].map(voiceId => ({seat:0, text:'line', voiceId}));
+  const document = {hidden:false};
+  const chatLog = ['first', 'second', 'hidden'].map(voiceId => ({seat:0, text:'line', voiceId}));
   const plays = [];
   const deliver = runInNewContext('(data) => { ' + source + ' }', {
-    CHAT_MAX:140, chatLog, performance, room:undefined, socket:{}, sfx:{ready:true}, voiceURL, voxLine:null, voxQueue:[], voxPlay:line => plays.push(line.voiceId),
+    document, CHAT_MAX:140, chatLog, performance, room:undefined, socket:{}, sfx:{ready:true}, voiceURL, voxLine:null, voxQueue:[], voxPlay:line => plays.push(line.voiceId),
   });
   for (const voiceId of ['second', 'first']) deliver({
     type:'voiced', seat:0, text:'line', voiceId,
@@ -110,4 +112,9 @@ test('out-of-order speech leaves replay available without interrupting a newer l
   assert.deepEqual(plays, ['second']);
   assert.ok(chatLog[0].vox.audio.endsWith('/first'));
   assert.ok(chatLog[1].vox.audio.endsWith('/second'));
+  document.hidden = true;
+  deliver({type:'voiced', seat:0, text:'line', voiceId:'hidden',
+    audio:'https://art.aesthetic.computer/tts-cache/hidden', words:[{w:'line',s:0,e:.5}]});
+  assert.deepEqual(plays, ['second']);
+  assert.ok(chatLog[2].vox.audio.endsWith('/hidden'));
 });

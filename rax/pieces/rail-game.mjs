@@ -3,13 +3,16 @@
 import {controls,duration,fresh,rideFor,targets,eyeAt,FOCAL} from './rail-rules.mjs';
 import {brush,ink,milk,gold,coral} from './rail-ink.mjs';
 import {world} from './rail-worlds.mjs';
+import {radio,caption,effect} from './rail-radio.mjs';
 
 let game;
 export function boot(api) {
   return game=fresh(api.manifest.slug);
 }
 export function sim(api) {
-  controls(game,{...api.view(),keys:api.keys(),pad:api.pad(),pointer:api.pointer()},api.tone);
+  const before=game.mode;
+  controls(game,{...api.view(),keys:api.keys(),pad:api.pad(),pointer:api.pointer()},api.tone,name=>effect(api,name));
+  if (game.mode==='ride' || before==='ride') radio(api,game);
 }
 export function paint(api,alpha=1) {
   api.wipe(15,10,34);
@@ -60,6 +63,7 @@ function result(p,g,r,board) {
     stamp(p,win?'YOU WIN':'YOU LOSE',86,4,win ? r.tint : coral);
     text(g.hits+'/'+r.goal+' '+r.unit,128,132,2,milk);
     text(win ? '+5000 CLEAR' : 'TIME UP',128,153,2,win ? gold : coral);
+    subtitle(p,g,r);
     return;
   }
   box(11,14,234,190,ink);
@@ -84,6 +88,15 @@ function result(p,g,r,board) {
   if (!board?.watching) play(p,true,r.tint);
 }
 
+function subtitle({box,text},g,r) {
+  const line=caption(g);
+  if(!line) return false;
+  const half=6*line.length+7;
+  box(128-half,226,half*2,22,ink);
+  box(128-half,226,3,22,r.tint);
+  text(line,128,230,2,milk);
+  return true;
+}
 function cockpit(p,g,r,t) {
   const {x,y}=g,{box,line,dot,text,star}=p;
   const fired=t-g.fired;
@@ -128,8 +141,10 @@ function cockpit(p,g,r,t) {
   text(g.hits+'/'+r.goal,128,12,2,g.hits>=r.goal ? gold : milk);
   text(Math.ceil((duration-g.frame)/60)+'S',223,12,2,r.tint,{align:'right'});
   box(22,30,212*(1-g.frame/duration),3,r.tint);
-  box(98,229,60,19,ink);
-  text('X'+g.combo,128,232,2,r.tint);
+  if(!subtitle(p,g,r)) {
+    box(98,229,60,19,ink);
+    text('X'+g.combo,128,232,2,r.tint);
+  }
 }
 
 // Covers use the actual level and posed models. All six share one frozen

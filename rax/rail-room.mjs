@@ -46,6 +46,8 @@ export function railRoom(scores,sendText) {
   function view({game:g,handle},notes=[]) {
     const {slug,mode,frame,hits,score,x,y,combo,mark,pick,charge,done,cracked,traps,fired,flash}=g;
     const state={mode,frame,hits,score,x,y,combo,done,fired};
+    if (g.ahead && frame<1080) state.ahead=true;
+    if (mode==='win' && !g.misses) state.misses=0;
     if (mark>=0) Object.assign(state,{mark,pick,charge});
     if (cracked) state.cracked=cracked;
     if (traps) state.traps=traps;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chatLayout, chatColors, chatGlyphCache, drawChatLabel, drawChatLetters } from '../chat-label.mjs';
 import { PAPER } from '../paint.mjs';
+import { commentProfile } from '../comment-voice.mjs';
 
 test('only TikTok comments replace the prefix with the icon and reserve its width', () => {
   const line = { source: 'tiktok', name: 'TikTok @🧑🏽‍🎨🇯🇵❤️', text: 'hello' };
@@ -28,7 +29,7 @@ test('AC colors start at @ and follow handles across seat changes', () => {
   assert.equal(chatColors({ ...line, source: 'tiktok' }, members), null);
 });
 
-test('AC handles default to pink and purple while external and guest labels stay plain', () => {
+test('AC handles keep their colors, guest labels stay plain and viewer tags match their voices', () => {
   for (const line of [
     { handle: 'Ab', text: 'hi' },
     { name: '@Ab', seat: 2, text: 'hi' },
@@ -37,7 +38,8 @@ test('AC handles default to pink and purple while external and guest labels stay
     const inks = [];
     const pen = { unit: 1, rect() {}, text(ch, x, y, z, unit, ink) { if (!z) inks.push([ch, ink]); } };
     drawChatLabel(pen, chatLayout(line, 24), chatColors(line, []), 0, 0);
-    assert.deepEqual(inks, line.handle ? [['@', 0xff69b4], ['A', 0xc498ff], ['b', 0xc498ff]] : [['@', PAPER], ['A', PAPER], ['b', PAPER]]);
+    const color = line.source ? commentProfile('ab').color : PAPER;
+    assert.deepEqual(inks, line.handle ? [['@', 0xff69b4], ['A', 0xc498ff], ['b', 0xc498ff]] : [['@', color], ['A', color], ['b', color]]);
   }
 });
 

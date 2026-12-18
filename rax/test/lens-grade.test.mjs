@@ -77,6 +77,26 @@ test('software scanlines cover a shared diagonal once in either winding', () => 
   assert.equal(host.image.data[4 * (480 * 110 + 202)], 0);
 });
 
+test('a translucent HUD drawn before a cabinet still shows its picture on the software lens', () => {
+  const context = {createImageData: (width, height) =>
+    ({width, height, data: new Uint8ClampedArray(width * height * 4)}), putImageData() {}};
+  const host = new CanvasScene({getContext: () => context}, {maxTriangles: 3});
+  host.resize(1, 1);
+  host.texture(0,{width:1,height:1,pixels:new Uint8ClampedArray([255,0,0,255])});
+  const {vertices,uvs} = host.scene;
+  host.scene.triangleCount = 3;
+  // Blue wall, 1/8 green tint, then a nearer red textured screen.
+  for (const [i,color] of [[.98,0,0,1],[-.9999,4,1,0],[.97,1,5,9]].entries())
+    for (const [j,xy] of [[-1,-1],[1,-1],[0,1]].entries()) {
+      vertices.set([...xy,...color],18*i+6*j);
+      uvs.set([.5,.5,1,0],12*i+4*j);
+    }
+  host.present({clear:[0,0,0,1]});
+  assert.deepEqual([...host.image.data],[223,32,0,255]);
+  host.present({clear:[0,0,0,1],worldOnly:true});
+  assert.deepEqual([...host.image.data],[255,0,0,255]);
+});
+
 test('software waves reuse only the same projection, including after a resize', () => {
   const make = () => Object.assign(Object.create(CanvasScene.prototype), {
     canvas: {}, context: {createImageData: (width, height) =>

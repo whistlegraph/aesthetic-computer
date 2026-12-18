@@ -41,7 +41,7 @@ import { flagstones, holed } from './flagstones.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
 import { paintCase, paintGlass, paintPadsModel } from './no-paint-model.mjs';
-import { cabinets, cabinetAt, railCases, railGlass } from './rail-bank.mjs';
+import { allCabinets, cabinetAt, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
@@ -1210,7 +1210,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Check every draw. The panel's frame number suppresses unchanged uploads.
     ['oskie-panel', {face:'oskie', hz:Infinity}],
     ['no-paint', {face:'no-paint', hz:Infinity, wall:true}],
-    ...cabinets.map(({face})=>[face.id,{face:face.id, cabinet:face, hz:Infinity}]),
+    ...allCabinets.map(({face})=>[face.id,{face:face.id, cabinet:face, hz:Infinity}]),
   ]);
   for (const stone of stoneScreens.values()) {
     const name = 'pool-' + stone.face;
@@ -8488,6 +8488,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Locked on, the top-right controls become the lock's own, row for
       // row in the hand in use (2026-11-08).
       const stoneHint = name => focusObject.rider ? 'watching '+focusObject.rider
+        : focusObject.id.startsWith('panel:drift-carts-')
+        ? input==='touch' ? 'hold + drag / low to drift' : pad ? '[LS] steer / [RT] gas / [LT] drift' : 'arrows or WASD / space to drift'
         : name==='COP' || cabinetAt(focusObject.id)
         ? input==='touch' ? 'tap or drag to fire' : pad ? '[LS] aim / [RT] fire / [BACK] leave' : 'click or arrows + space'
         : name==='Island Crisis'

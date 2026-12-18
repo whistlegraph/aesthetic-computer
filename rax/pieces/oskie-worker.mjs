@@ -17,7 +17,17 @@ function bridge(source) {
   }, {once:true});
 }
 
-export function workerDocument(nonce, source = '('+gameWorker+')()') {
+// On the Rax panel the cue travels on the existing game port ahead of the
+// corresponding pixels. No audio bytes or general-purpose URL cross it.
+function samplePort() {
+  addEventListener('message',event=>{
+    const port=event.ports[0];
+    if (port) self.oskieSample=(name,offset,duration,volume)=>
+      port.postMessage({type:'sample',name,offset,duration,volume});
+  },{once:true});
+}
+
+export function workerDocument(nonce, source = '('+samplePort+')();('+gameWorker+')()') {
   const script = ('('+bridge+')('+JSON.stringify(source)+')').replaceAll('</','<\\/');
   return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' blob:; worker-src blob:; img-src blob: data:; media-src blob:; font-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'"><body><script nonce="${nonce}">${script}</script></body>`;
 }

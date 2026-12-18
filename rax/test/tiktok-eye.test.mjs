@@ -23,7 +23,7 @@ test('only a signed TV camera gets an eye and relays verified host speech withou
   };
   const http = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', speechFetch);
-  const app = createRaxServer({ cameraKeys: [publicKey], keeper:'jeffrey',
+  const app = createRaxServer({ cameraKeys: [publicKey], keeper:'jeffrey', readComment:null,
     verifyIdentity:async token => token === 'keeper' ? {sub:'test',handle:'jeffrey'} : null, guests: true, listHandles: async () => [] });
   const sockets = [];
   try {

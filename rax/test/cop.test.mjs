@@ -126,6 +126,8 @@ test('the room serves the tested source as a portable game, alongside the two ol
     assert.equal(bundle.manifest.slug,slug);
     if(slug==='cop') {
       assert.equal(bundle.manifest.runtime,'ac-game-1');
+      assert.equal(bundle.files['radio.mp3'].type,'audio/mpeg');
+      assert.ok(bundle.files['rail-radio.mjs'].text);
       assert.equal(bundle.files[bundle.manifest.entry].text,await readFile(new URL('../pieces/cop.mjs',import.meta.url),'utf8'));
     }
   }

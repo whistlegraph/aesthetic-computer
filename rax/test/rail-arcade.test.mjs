@@ -208,8 +208,12 @@ test('the server packages all six games from their tested source in a stable ord
     assert.equal(await (await fetch(url)).text(),file);
     const {manifest,files}=validateGame(JSON.parse(file));
     assert.deepEqual([manifest.slug,manifest.title,manifest.runtime],[slug,title,'ac-game-1']);
-    assert.equal(Object.keys(files).length,6);
+    assert.equal(Object.keys(files).length,8);
+    assert.equal(files['radio.mp3'].type,'audio/mpeg');
+    assert.deepEqual(Buffer.from(files['radio.mp3'].base64,'base64'),
+      await readFile(new URL('../sounds/rail/'+slug+'.mp3',import.meta.url)));
     for (const [name,source] of Object.entries(files)) {
+      if (name==='radio.mp3') continue;
       const local=name===manifest.entry ? 'rail-game.mjs' : name;
       assert.equal(source.text,await readFile(new URL('../pieces/'+local,import.meta.url),'utf8'));
     }

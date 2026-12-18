@@ -38,6 +38,18 @@ function fakeSocket() {
 }
 const jwt = (sub) => `x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.y`;
 
+test('only a new external message can be spoken, excluding history, notices and stamped echoes', () => {
+  const { Socket, made } = fakeSocket(), spoken = [];
+  const join = partitionChat({Socket, heard: (line, live) => { if (live) spoken.push(line); }});
+  join.tick({host:'chat-clock.aesthetic.computer'});
+  made[0].hear('connected', {messages:[{from:'@a',text:'earlier'}]});
+  made[0].hear('message', {from:'@a',text:'now'});
+  made[0].hear('message', {from:'@a',text:'again rax 1,2,3'});
+  made[0].hear('muted', {});
+  assert.deepEqual(spoken,[{handle:'a',name:null,text:'now'}]);
+  join.close();
+});
+
 test('partition-chat: the room is heard only while in the partition, and a line is said there as the page\'s own account', async () => {
   const { Socket, made } = fakeSocket(), heard = [];
   let token = jwt('auth0|ada'), clock = 0;

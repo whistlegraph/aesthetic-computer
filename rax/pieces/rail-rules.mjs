@@ -171,39 +171,41 @@ export function start(g) {
   const {slug,best,x,y,down,px,py}=g;
   Object.assign(g,fresh(slug),{mode:'ride',best,x,y,down,px,py});
 }
-function fault(g,x,y,word,tone) {
+function fault(g,x,y,word,tone,fx) {
   g.combo=0;
   g.flash={frame:g.frame, x,y, word, bad:true};
+  fx?.(word==='SKULL' || word==='BITTEN' ? 'danger' : 'miss');
   tone?.(98,.09);
 }
-function fire(g,tone) {
+function fire(g,tone,fx) {
   g.fired=g.frame;
   const {x,y,slug}=g;
   const d=targets(g).find(d=>!(d.skull && (g.traps & (1<<d.i))) && (slug==='cow-tow'
     ? abs(x-d.x)<=d.r+4 && abs(y-d.y)<=d.beam
     : hypot(x-d.x,y-d.y)<=d.r+5));
-  if (!d) { tone?.(145,.027); return; }
+  if (!d) { fx?.('fire'); tone?.(145,.027); return; }
   const {i,j}=d;
   if (d.skull) {
     g.traps|=1<<i;
     g.score=max(0,g.score-150);
-    fault(g,x,y,'SKULL',tone);
+    fault(g,x,y,'SKULL',tone,fx);
     return;
   }
   if (slug==='croak' && !d.open) {
-    fault(g,x,y,'WAIT',tone);
+    fault(g,x,y,'WAIT',tone,fx);
     return;
   }
   if (slug==='sock-hop') {
     if (g.mark!==i) {
       g.mark=i; g.pick=j; g.charge=d.pattern;
+      fx?.('contact');
       tone?.(520,.07);
       return;
     }
     if (j===g.pick) return;
     if (d.pattern!==g.charge) {
       g.mark=-1;
-      fault(g,x,y,'ODD',tone);
+      fault(g,x,y,'ODD',tone,fx);
       return;
     }
   }
@@ -211,12 +213,14 @@ function fire(g,tone) {
     g.charge=g.mark===i ? g.charge+1 : 1;
     g.mark=i; g.contact=g.frame;
     if (g.charge<3) {
+      fx?.('contact');
       tone?.((d.boss?130:260)*g.charge,.06);
       return;
     }
   }
   if (slug==='egg-moon' && !d.yolk) {
     g.cracked|=1<<i;
+    fx?.('contact');
     tone?.(760,.04);
     tone?.(210,.09);
     return;
@@ -232,6 +236,7 @@ function fire(g,tone) {
   // The encounter index locates flying fragments on other players' screens
   // too. No pose, pixel data or extra input messages travel with the hit.
   g.flash={frame:g.frame,x:d.x,y:d.y,word:'+'+value,hit:i,part:j};
+  fx?.('hit');
   const note=[330,494,294,392,440,247][rides.indexOf(rideFor(slug))];
   tone?.(note*2**(g.combo/5),.11);
   tone?.(note/2,.07);
@@ -239,7 +244,7 @@ function fire(g,tone) {
 
 // Score only shots that could have been fired by the cartridge. The server
 // advances through the quiet ticks too, so misses break the same streak.
-export function tick(g, shot, tone) {
+export function tick(g, shot, tone, fx) {
   g.frame++;
   if (g.slug==='floss-boss' && g.frame-g.contact>13) g.mark=-1;
   for (const wave of tracks.get(g.slug)) {
@@ -247,9 +252,10 @@ export function tick(g, shot, tone) {
     if (wave.enter+wave.life!==g.frame || (g.done & (1<<wave.i))) continue;
     if (g.mark===wave.i) g.mark=-1;
     g.misses++;
-    fault(g,128,182,g.slug==='sock-hop'?'SPLAT':g.slug==='ghost-post'?'BITTEN':'MISSED',tone);
+    fault(g,128,182,g.slug==='sock-hop'?'SPLAT':g.slug==='ghost-post'?'BITTEN':'MISSED',tone,fx);
   }
-  if (shot && g.frame-g.fired>=cooldown) fire(g,tone);
+  if (shot && g.frame-g.fired>=cooldown) fire(g,tone,fx);
+  if (g.frame===960) g.ahead=g.hits*2>=rideFor(g.slug).goal;
   if (g.frame===duration) {
     const won=g.hits>=rideFor(g.slug).goal;
     g.mode=won ? 'win' : 'lose';
@@ -259,7 +265,7 @@ export function tick(g, shot, tone) {
   }
 }
 
-export function controls(g, {keys, pad, pointer:p, width=1080, height=1080}, tone) {
+export function controls(g, {keys, pad, pointer:p, width=1080, height=1080}, tone, fx) {
   const has=key=>keys.includes(key) || !!pad?.down.includes(key);
   const axis=(a,b)=>abs(b)>.17 ? b : abs(a)>.17 ? a : 0;
   const dx=axis(pad?.leftX,pad?.rightX)+Number(has('ArrowRight')||has('KeyD'))-Number(has('ArrowLeft')||has('KeyA'));
@@ -291,5 +297,5 @@ export function controls(g, {keys, pad, pointer:p, width=1080, height=1080}, ton
   if (down && g.frame+1-g.fired>=cooldown) {
     g.x=round(g.x); g.y=round(g.y);
   }
-  tick(g,down,tone);
+  tick(g,down,tone,fx);
 }

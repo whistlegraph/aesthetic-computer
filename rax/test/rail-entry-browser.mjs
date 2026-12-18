@@ -31,7 +31,9 @@ try {
     page.on('console',m=>{ if(m.text().startsWith('Oskie panel:')) errors.push(m.text()); });
     for (const [i,{slug,title}] of rides.entries()) {
       await page.goto(base+'/~'+slug+'?debug&gl=1',{waitUntil:'domcontentloaded'});
-      await page.waitForFunction(i=>window.raxDebug?.().dock?.t===1 && raxOskie().rails[i].active && window.gameFrames,i);
+      // A neighbouring stone can deliver its first frame during the approach.
+      await page.waitForFunction(i=>window.raxDebug?.().dock?.t===1 && raxOskie().rails[i].active &&
+        raxOskie().rails[i].loaded && window.gameFrames,i);
       assert.equal(await page.evaluate(()=>raxDebug().room),STAGE);
       assert.equal(await page.locator('iframe[title="'+title+'"]').count(),1);
       const {x,y,mode,id}=await page.evaluate(i=>{
