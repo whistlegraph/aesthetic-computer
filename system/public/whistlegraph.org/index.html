@@ -83,8 +83,22 @@
   a:visited{color:var(--seen)}
   a:hover{background:var(--hi); text-decoration:none}
 
-  header{padding:8px 0 4px;position:relative}
-  .site-links{display:flex; flex-wrap:wrap; gap:2px 1em; margin:6px 0 0; font-size:15px}
+  header{
+    display:flex;flex-wrap:wrap;
+    align-items:center;column-gap:clamp(9px,2.5vw,20px);padding:8px 0 4px;
+  }
+  header .logo{flex:1 1 0;min-width:0}
+  header .theme-open{position:static;margin-left:auto}
+  .rax-obby,.rax-obby:visited{
+    display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+    padding:0 clamp(9px,2.5vw,16px);border:2px solid #25204a;border-radius:6px;
+    background:#fff3a0;color:#25204a;box-shadow:2px 3px 0 var(--margin);
+    font:700 clamp(14px,3.8vw,18px)/1 var(--mono);text-decoration:none;
+  }
+  .rax-obby:hover,.rax-obby:focus-visible{background:#ffabd6}
+  .rax-obby:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+  .rax-obby:active{transform:translate(2px,3px);box-shadow:none}
+  .site-links{flex-basis:100%;display:flex; flex-wrap:wrap; gap:2px 1em; margin:6px 0 0; font-size:15px}
   .site-links a{padding:3px 0}
   .theme-open{position:absolute;right:0;top:0;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:18px/1 var(--sans);padding:8px;cursor:pointer;z-index:2}
   /* the settings gear — the exact Feather gear from kidlisp.com, spin and all */
@@ -299,9 +313,6 @@
      gutter goes narrow and, above all, EQUAL: the column is centred glass. */
   @media (max-width:560px){
     .pad{padding-left:11px; padding-right:11px}
-    /* the gear parks in the header's top-right corner; give the wordmark a
-       lane of its own so the two never overlap on a phone */
-    header{padding-right:46px}
     table.idx td{padding:4px 4px}
     table.idx tr{grid-template-columns:60px 70px minmax(0,1fr) 54px}
     td.cd .sw{display:none}
@@ -356,7 +367,6 @@
   <!-- ══════════ INDEX ══════════ -->
   <div id="index">
     <header>
-      <button class="theme-open" type="button" aria-label="Appearance settings" title="Appearance settings" data-i18n-attrs="aria-label:appearance.open,title:appearance.open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <div class="logo" role="img" aria-label="Whistlegraph">
         <img src="/letters/00-w.png" alt="" width="164" height="180" style="left:0.066%;top:0.376%;width:10.811%">
         <img src="/letters/01-h.png" alt="" width="125" height="174" style="left:11.668%;top:21.053%;width:8.240%">
@@ -371,6 +381,8 @@
         <img src="/letters/10-p.png" alt="" width="106" height="173" style="left:83.059%;top:16.917%;width:6.987%">
         <img src="/letters/11-h.png" alt="" width="136" height="178" style="left:91.035%;top:32.707%;width:8.965%">
       </div>
+      <a class="rax-obby" href="https://rax.ac/">rax obby</a>
+      <button class="theme-open" type="button" aria-label="Appearance settings" title="Appearance settings" data-i18n-attrs="aria-label:appearance.open,title:appearance.open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <nav class="site-links" aria-label="Whistlegraph links">
         <a href="https://laklok.com/" data-i18n="links.chat">Chat on Laklok</a>
         <a href="https://aesthetic.computer/">Aesthetic.Computer</a>
