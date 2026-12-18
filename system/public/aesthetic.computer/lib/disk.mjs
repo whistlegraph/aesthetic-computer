@@ -1,6 +1,7 @@
 import { createNetworkClock, monotonicEpoch } from "./network-clock.mjs";
 import { merryHudLine } from "./merry-order.mjs";
 import { createFrameChart } from "./frame-chart.mjs";
+import { renderFrameMeter } from "./frame-meter.mjs";
 import { recordingHistory } from "./painting-playback.mjs";
 import { pieceFromFactory } from "./piece-factory.mjs";
 import { HUD_DEFAULT_OFFSET, HUD_TEXT_INSET_Y } from "./prompt-layout.mjs";
@@ -9275,6 +9276,9 @@ async function load(
   //    comes up holding `new`, one Enter from a blank painting. 2026-12-12
   if (
     !Array.isArray(loadedModule) &&
+    // No Paint can seed its own paper. Opening a playlist must keep all
+    // of its words even on the first visit to this host.
+    loadedModule.createsPainting !== true &&
     (loadedModule.system?.startsWith("nopaint") ||
       typeof loadedModule.brush === "function" ||
       typeof loadedModule.lift === "function" ||
@@ -9286,7 +9290,10 @@ async function load(
     leaving = false;
     // Keep an explicitly chosen brush while the artist chooses a canvas.
     // Filters still require a separate command on an existing painting.
-    if (loadedModule.brush || loadedModule.lift) $commonApi.system.nopaint.pendingBrush = slug;
+    if (loadedModule.brush || loadedModule.lift ||
+        (loadedModule.nopaintProposal?.compatible && loadedModule.bake && !loadedModule.filter)) {
+      $commonApi.system.nopaint.pendingBrush = slug;
+    }
     // On a direct brush URL there is no previous piece to leave yet.
     if (firstLoad) return load(parse("prompt~new"), fromHistory, false, false, loadedCallback);
     $commonApi.jump("prompt~new");
@@ -15447,7 +15454,9 @@ async function makeFrame({ data: { type, content } }) {
             content: "running boot"
           });
 
-          if (system === "nopaint") nopaint_boot({ ...$api, params: $api.params, colon: $api.colon });
+          if (system === "nopaint" && sys.painting) {
+            nopaint_boot({ ...$api, params: $api.params, colon: $api.colon });
+          }
           await boot($api);
           if (system === "nopaint" && !/^nopaint(?:[:~]|$)/.test($api.slug || "")) {
             sys.nopaint.syncWip($api).catch((error) => console.warn("Painting WIP:", error.message));
@@ -17279,15 +17288,7 @@ async function makeFrame({ data: { type, content } }) {
       // Draw on a separate viewport layer after recording. This also works for
       // direct GPU frames, which can skip the screen raster altogether.
       if (chart) {
-        const { left, top, width, height, rows } = chart;
-        const image = $api.painting(width, height, ({ ink }) => {
-          const color = (value, alpha = 1) => ink(value >> 16, (value >> 8) & 255, value & 255, Math.round(alpha * 255));
-          frameChart.draw({
-            box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(x, y, w, h),
-            text: (value, x, y, c) => color(c).write(value, { x, y }, undefined, undefined, false, "MatrixChunky8"),
-          }, rows, chart);
-        });
-        sendData.reelMeter = { left, top, width, height, pixels: image.pixels };
+        sendData.reelMeter = renderFrameMeter(frameChart, chart);
         fpsHud.meterAt = performance.now();
       }
 

@@ -145,10 +145,13 @@ function walkerLife(score, tick) {
     const sprite = walkerAnimations[animation].frames[0];
     const step = walkerStep(sprite) * scale;
     const reach = vertical ? score.height : score.width;
-    const span = reach + Math.max(sprite.w, sprite.h) * scale * 2;
-    const frames = Math.max(1, Math.ceil(span / step));
+    const margin = Math.max(sprite.w, sprite.h) * scale;
+    // A quick tap or Nudge can keep frame zero. Start the first crossing
+    // on the paper so it leaves a mark. Later walkers still enter from outside.
+    const start = index === 0 ? Math.min(reach / 2, margin / 2) : -margin;
+    const frames = Math.max(1, Math.ceil((reach + margin - start) / step));
     if (tick < elapsed + frames) {
-      const travel = (tick - elapsed) * step - Math.max(sprite.w, sprite.h) * scale;
+      const travel = start + (tick - elapsed) * step;
       const across = (vertical ? score.width : score.height) * wobble;
       return { animation, scale, vertical, forward, step, travel, across, score };
     }

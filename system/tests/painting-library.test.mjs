@@ -211,6 +211,43 @@ test("every listed brush can preview on an isolated buffer, discard, and regener
   assert.equal(cache.size, new Set(npBrushes.flatMap(b => b.assets || [])).size);
 });
 
+test("a short drag ending before the next frame has the same nudged mark as a rendered drag", async () => {
+  const standalone = await Promise.all([
+    "aura", "banner", "bubbles", "build", "caterpillar", "dark-window", "ellipse",
+    "frames", "grid-worm", "softy", "triangle", "vignette", "wafer", "walker",
+  ].map(name => import("../public/aesthetic.computer/disks/" + name + ".mjs")));
+  async function stroke(disk, mode, from = { x: 96, y: 75 }, to = { x: 103, y: 79 }) {
+    const painting = image(200, 160), buffer = image(200, 160), screen = image(300, 210);
+    const nopaint = { buffer, startDrag: from, is: name => name === "painting" };
+    api.system = { painting, nopaint };
+    const ctx = { ...api, screen, hud: { label() {} }, needsPaint() {}, colon: ["line"], params: [] };
+    await disk.boot(ctx);
+    if (mode !== "batched") {
+      for (const pen of mode === "rendered" ? [from, to] : [from]) {
+        nopaint.brush = pen;
+        (disk.brush || disk.paint)(ctx);
+      }
+    }
+    Object.assign(nopaint, { brush: null, startDrag: null, finalStartDrag: from, finalEndPoint: to });
+    disk.brush?.({ ...ctx, lift: true });
+    api.page(painting);
+    disk.bake(ctx);
+    return painting.pixels;
+  }
+  const softy = standalone.find(piece => piece.nopaintProposal.slug === "softy");
+  // The press seeds Softy's start at y=157.86. This real ten-pixel drag
+  // used to erase the entire preview on a 160-pixel-high canvas.
+  const edge = await stroke(softy, "batched", { x: 85, y: 82 }, { x: 100, y: 92 });
+  assert.ok(edge.some(Boolean), "the first stamp stays on the bottom edge");
+  for (const disk of [np, ...standalone]) {
+    const pixels = await stroke(disk, "rendered");
+    assert.ok(pixels.some(Boolean), disk.meta().title);
+    for (const mode of ["batched", "late lift"]) {
+      assert.ok((await stroke(disk, mode)).every((v, i) => v === pixels[i]), disk.meta().title + " " + mode);
+    }
+  }
+});
+
 test("Nudge moves the preview of every brush and returns exactly to its original pixels", async () => {
   const cache = new Map(), paper = image(260, 200);
   for (let i = 0; i < paper.pixels.length; i++) paper.pixels[i] = i % 4 === 3 ? 255 : i % 241;

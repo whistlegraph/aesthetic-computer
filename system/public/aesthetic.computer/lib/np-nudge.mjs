@@ -108,8 +108,18 @@ export function nudgeProposal(score, from, to, { width, height }, turn = 0) {
     default: {
       // Stamps in motion and accumulated strokes can be translated at paste
       // time. Keep Softy's mask and the walk caches keyed by the first score.
-      const next = adjusted({ offsetX: clamp((score.offsetX || 0) + dx, 1 - width, width - 1),
-        offsetY: clamp((score.offsetY || 0) + dy, 1 - height, height - 1) }, "place");
+      let offsetX = clamp((score.offsetX || 0) + dx, 1 - width, width - 1);
+      let offsetY = clamp((score.offsetY || 0) + dy, 1 - height, height - 1);
+      let point;
+      if (kind === "softy" || kind === "caterpillar" || kind === "banner") {
+        // Even a short drag can otherwise push an entire new stroke off
+        // the paper when its generated starting point is near a corner.
+        const sx = Math.round(score.x), sy = Math.round(score.y);
+        point = { x: x(sx + offsetX), y: y(sy + offsetY) };
+        offsetX = point.x - sx;
+        offsetY = point.y - sy;
+      }
+      const next = adjusted({ offsetX, offsetY }, "place", point);
       originalScore.set(next, originalScore.get(score) || score);
       return next;
     }
@@ -117,10 +127,12 @@ export function nudgeProposal(score, from, to, { width, height }, turn = 0) {
 }
 
 export function renderNudged(contract, api, score, frame) {
-  if ((!score.offsetX && !score.offsetY) || score.kind === "wipe") return contract.render(api, score, frame);
+  if (score.kind === "wipe") return contract.render(api, score, frame);
+  const original = originalScore.get(score) || score;
+  if (!score.offsetX && !score.offsetY) return contract.render(api, original, frame);
   const { offsetX, offsetY } = score;
   const paste = (img, x, y, ...rest) => api.paste(img, x + offsetX, y + offsetY, ...rest);
-  return contract.render({ ...api, paste }, originalScore.get(score) || score, frame);
+  return contract.render({ ...api, paste }, original, frame);
 }
 
 export function nudgedPixels(contract, score, { width, height, pixels }, full) {

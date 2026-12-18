@@ -92,9 +92,9 @@ export function brush(api) {
     return;
   }
   if (!last) {
-    const seed = `${address}:${++gesture}:${x}:${y}`;
-    last = proposal.start(painting, seed);
     const start = (api.lift ? nopaint.finalStartDrag : nopaint.startDrag) ?? pen;
+    const seed = `${address}:${++gesture}:${start.x}:${start.y}`;
+    last = proposal.start(painting, seed);
     last.anchor = { x: start.x, y: start.y };
   }
   const changed = x !== last.x || y !== last.y;
@@ -105,7 +105,8 @@ export function brush(api) {
     last.y = y;
   }
   page(nopaint.buffer).wipe(0, 0);
-  proposal.preview(api, last, Math.floor(tick));
+  if (!api.lift || !last.presented) last.tick = Math.floor(tick);
+  proposal.preview(api, last, last.tick);
 }
 
 export function bake({ paste, system: { painting, nopaint } }) {
