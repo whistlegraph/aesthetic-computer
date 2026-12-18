@@ -210,7 +210,7 @@ test('only held strokes and pads light on the wall, with a face for every foot',
     assert.equal(inkCounts(strokes[0]).get(0xf4ffec),6*(IMAB[i].length-1),'only the matching stroke');
     run.steps=[[0,stone.n,null]];
     const released=wall(430), past=inkCounts(released);
-    assert.equal(strokes.length,1,'the stroke returns as the face leaves');
+    assert.equal(strokes.length,0,'the moving pen leaves with the face');
     assert.ok(!past.has(0xf4ffec) && !past.has(0xcffff6) && !past.has(seatColor(0)));
     assert.equal(past.get(0xd89a63),6*(IMAB[i].length-1));
     run.visited=1<<i;
@@ -316,7 +316,7 @@ test('each pad spells its recorded syllable below the drawing and lights it with
   }
 });
 
-test('each pen runs backwards from the release point and retraces the same mesh on a hop',()=>{
+test('each pen disappears on lift and retraces its groove on the next press',()=>{
   const wire=new Obby(0).snapshot([]);
   for (const [i,stone] of STONES.entries()) {
     const render=obbyStones();
@@ -339,13 +339,14 @@ test('each pen runs backwards from the release point and retraces the same mesh 
     const scale=Math.hypot(x,z)/Math.hypot(u,v)/Math.hypot(dx,dz);
     assert.ok(Math.hypot(x-scale*(dx*v-dz*u),z-scale*(dz*v+dx*u))<1e-5,score.syllable);
     const later=drawing(500,510);
-    assert.equal(drawing(null,510),later);
-    assert.equal(drawing(null,516),mark);
-    assert.equal(drawing(516,516),mark);
-    assert.equal(drawing(516,522),later);
+    assert.equal(drawing(null,510),undefined);
+    assert.equal(drawing(null,516),undefined);
+    assert.notEqual(drawing(516,516),mark);
+    assert.equal(drawing(516,520),mark);
+    assert.equal(drawing(516,526),later);
     const full=drawing(516,590);
     assert.equal(full.length,(IMAB[i].length-1)*36);
-    assert.equal(drawing(null,590),full);
+    assert.equal(drawing(null,590),undefined);
     assert.equal(drawing(null,650),undefined);
     for (const ink of [mark,full]) for (let j=0;j<ink.length;j+=6)
       assert.ok(insideOutline(stone.outline,ink[j],ink[j+2]),score.syllable);
@@ -400,9 +401,10 @@ test('a quiet pad follows the last rider across missed frames, seeks, reduced mo
   const duet=frame(418,[...down,[1,n,418]]);
   assert.ok(duet>partial);
   assert.ok(frame(420,[[1,n,418]])>duet);
-  assert.equal(frame(426,off),partial,'a missed lift frame cannot advance the record');
-  assert.equal(frame(438,[[1,n,436]]),butterflyFrame(n,6/HZ).phase,
-    'rewind ten ticks and play two when a foot returns between frames');
+  assert.equal(frame(426,off),0);
+  assert.equal(frame(438,[[1,n,436]]),butterflyFrame(n,2/HZ).phase);
+  assert.equal(frame(454,[[1,n,453]]),butterflyFrame(n,1/HZ).phase,
+    'a missed lift must not leave the previous tip on the pad');
   assert.equal(frame(456,off),0);
   assert.equal(frame(457,[[1,n,457]],true),1);
   assert.equal(frame(458,off,true),0);
@@ -411,12 +413,23 @@ test('a quiet pad follows the last rider across missed frames, seeks, reduced mo
   assert.equal(frame(416,off),0);
 });
 
-test('the summit score follows the audible pen all the way back to rest',()=>{
+test('a shared stroke stays pink on the wall and only on the remaining rider’s card',()=>{
+  const run={...new Obby(0).snapshot([]),steps:[[0,1,null],[1,1,405]],scores:[[0,1],[1,1]]};
+  const drawing=padStrokes()(run,423,heldPads(run),false);
+  const card=seat=>obbyObjective(run,seat,{alive:true},423,false,[],drawing);
+  assert.ok(drawing.get(1).phase>0);
+  assert.equal(card(1).butterfly,drawing.get(1));
+  assert.equal(card(0).butterfly.phase,0);
+  assert.equal(card(0).settled,1);
+});
+
+test('a ringing syllable cannot draw a ghost on the summit after lift',()=>{
   const n=STONES.length, run={...new Obby(0).snapshot([]),winner:0,summitAt:600,steps:[[0,n,null]]};
   const read=padStrokes();
   const voices=new Map([[n,{position:.12,level:.5}]]);
   const drawing=read(run,639,heldPads(run),false,voices);
-  assert.deepEqual(obbyObjective(run,0,{alive:true},639,false,[],drawing).butterfly,butterflyFrame(n,.12));
+  assert.equal(drawing.size,0);
+  assert.equal(obbyObjective(run,0,{alive:true},639,false,[],drawing).butterfly.phase,0);
   const empty=read(run,670,heldPads(run),false);
   assert.equal(obbyObjective(run,0,{alive:true},670,false,[],empty).butterfly.phase,0);
 });
@@ -1711,12 +1724,15 @@ test('a moving stone remembers first contact until lift-off and shares the loude
   assert.equal(padVolume(snap(),18),.64);
 });
 
-test('the sounding cone moves with its stone after takeoff and stays still under reduced motion',()=>{
+test('the cone follows a moving pad only underfoot and stays still under reduced motion',()=>{
   const render=obbyStones(), run=new Obby(0).snapshot([]);
   const speakers=new Map([[18,{age:.33,level:.71}]]);
   run.steps=[[0,18,null]];
   const pressure=[];
   const draw=(t,still)=>render(()=>{},run,t,still,[],speakers,(...args)=>pressure.push(args));
+  draw(420,true);
+  draw(420,false);
+  run.steps=[[0,18,420]];
   draw(420,true);
   assert.deepEqual(pressure,[]);
   draw(420,false);

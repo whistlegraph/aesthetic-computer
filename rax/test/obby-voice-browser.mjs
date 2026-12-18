@@ -41,7 +41,6 @@ try {
         const rendering=audio.startRendering();
         await pause;
         speakers.sync({startedAt:0,steps:[]},120);
-        speakers.voices.get(n).src.connect(merger,0,2);
         const lift=Math.round(audio.currentTime*rate);
         await audio.resume();
         const rendered=await rendering;
@@ -67,16 +66,14 @@ try {
         const rms=arr=>Math.sqrt(arr.reduce((sum,v)=>sum+v*v,0)/arr.length);
         const first=Math.floor((voice.start+voice.src.loopEnd)*rate);
         const attack=rms(y.slice(0,first).map((v,i)=>v-x[i]));
-        // Only the crossfade into the sustain may change the recording.
-        // After the turn, compare every sample against the forward take.
-        const original=speakers.bank.getChannelData(0).subarray((n-1)*rate,n*rate);
+        // The entire recording must survive, right through the end of
+        // the consonant. The held voice may use only the remaining space.
+        const original=speakers.bank.getChannelData(0);
         const key=voice.src.buffer.getChannelData(0);
-        const from=voice.src.loopStart-.096, to=voice.src.loopEnd+.001;
-        const changed=original.some((v,i)=>(i/rate<from || i/rate>to) && v!==key[i]);
-        const turn=Math.round(voice.src.loopStart*rate), skip=Math.ceil(.04*rate);
-        const tail=rms(x.slice(lift+skip,lift+turn).map((v,i)=>v-key[turn-skip-1-i]));
-        // Measure the actual mix over complete chord periods. The two
-        // backing voices must fade back out before the final consonant.
+        const count=Math.round(speakers.notes[n-1].end*rate);
+        const changed=key.subarray(0,count).some((v,i)=>v!==original[(n-1)*rate+i]);
+        const tail=rms(mix.subarray(lift+Math.ceil(.09*rate)));
+        // Measure the actual mix over complete chord periods.
         const backing=mix.map((v,i)=>v-x[i]);
         const chord=Math.round(voice.harmony.buffer.duration*rate);
         const settled=Math.round(1.25*rate);
@@ -111,61 +108,46 @@ try {
     }
     const worst=Math.max(...notes.map(note=>note.rippleDb)).toFixed(3);
     const chord=Math.max(...notes.map(note=>note.chordDb)).toFixed(3);
-    console.log(notes.length,'sung attacks, holds, reversals and rests passed at',rate,'Hz. Maximum ripple',worst,'dB lead,',chord,'dB chord.');
+    console.log(notes.length,'sung attacks, holds, releases and rests passed at',rate,'Hz. Maximum ripple',worst,'dB lead,',chord,'dB chord.');
 
-    // Turn around mid-word several times without reaching either end.
-    // Compare the dry output with the same part of the original take,
-    // including each re-press before a rewind has finished.
-    const scratch=await page.evaluate(async rate=>{
+    // Compare actual quick taps with a one-shot copy of the decoded
+    // bank. This catches lost consonants, late swells and slot bleed.
+    await page.evaluate(async rate=>{
       const {ObbySpeakers}=await import('./obby-speakers.mjs');
       const {STONES}=await import('./obby.mjs');
-      const audio=new OfflineAudioContext(2,rate*2,rate);
-      const channels=audio.createChannelMerger(2), out=audio.createGain();
-      out.connect(channels,0,0);
-      channels.connect(audio.destination);
-      const s=new ObbySpeakers({audio,ready:true,positionedOutput:()=>out},.5);
-      await s.prepare();
-      const press=()=>s.strike(2,STONES[1],1);
-      press();
-      const key=s.voices.get(2).src.buffer.getChannelData(0);
-      const turns=[], times=[.315,.428,.573,.682,.916];
-      let offset=0, last=s.voices.get(2).start;
-      const pauses=times.map((t,i)=>audio.suspend(t).then(()=>{
-        const now=audio.currentTime, reverse=i%2===0;
-        offset+=(now-last)*(reverse ? 1 : -1);
-        last=now;
-        if (reverse) s.sync({startedAt:0,steps:[]},now*60);
-        else press();
-        const v=s.voices.get(2);
-        if (v.reverse!==reverse || Math.abs(v.offset-offset)>1/rate) throw Error('Lost the playhead on turn '+i);
-        v.src.connect(channels,0,1);
-        turns.push({at:Math.round(v.start*rate),pos:Math.round(offset*rate),reverse});
-        return audio.resume();
-      }));
-      const [render]=await Promise.all([audio.startRendering(),...pauses]);
-      const mix=render.getChannelData(0), dry=render.getChannelData(1);
-      let error=0, step=0;
-      for (const [i,{at,pos,reverse}] of turns.entries()) {
-        // Ignore the 24 ms tail from the previous direction. A start at a
-        // fractional sample may round to the neighboring buffer offset.
-        const end=(turns[i+1]?.at ?? at+pos)-2;
-        const compare=shift=>{
-          let peak=0;
-          for (let j=at+Math.ceil(.03*rate);j<end;j++) {
-            const k=pos+shift+(reverse ? at-j-1 : j-at);
-            peak=Math.max(peak,Math.abs(dry[j]-key[k]));
-          }
-          return peak;
-        };
-        error=Math.max(error,Math.min(...[-1,0,1].map(compare)));
-        step=Math.max(step,Math.abs(mix[at]-mix[at-1]));
+      const {attackDelay,voiceMillis}=await import('./stone-glyphs.mjs');
+      const sfx={ready:true,positionedOutput:()=>sfx.output};
+      const s=new ObbySpeakers(sfx);
+      for (const {n} of STONES) {
+        const audio=sfx.audio=new OfflineAudioContext(2,rate*1.2,rate);
+        const channels=audio.createChannelMerger(2);
+        channels.connect(audio.destination);
+        sfx.output=audio.createGain();
+        sfx.output.connect(channels,0,0);
+        await s.prepare();
+        s.strike(n,STONES[n-1],1);
+        const v=s.voices.get(n);
+        const count=Math.round((attackDelay+voiceMillis(n-1)/1000)*rate);
+        const ref=audio.createBufferSource();
+        ref.buffer=audio.createBuffer(1,count,rate);
+        ref.buffer.copyToChannel(s.bank.getChannelData(0).subarray((n-1)*rate,(n-1)*rate+count),0);
+        ref.connect(channels,0,1);
+        ref.start(v.start);
+        const up=audio.suspend(.12);
+        const rendering=audio.startRendering();
+        await up;
+        s.sync({startedAt:0,steps:[]},7);
+        if (s.holding(n)) throw Error('Stuck pad '+n);
+        await audio.resume();
+        const render=await rendering;
+        const mix=render.getChannelData(0), expected=render.getChannelData(1);
+        const peak=(a,b)=>mix.subarray(a,b).reduce((p,x)=>Math.max(p,Math.abs(x)),0);
+        const error=Math.sqrt(mix.reduce((sum,x,i)=>sum+(x-expected[i])**2,0)/mix.length);
+        if (!(error<.0001 && peak(.16*rate,count)>.05 && !peak(count+.01*rate)))
+          throw Error('Tap on pad '+n+' failed at '+rate+' Hz, RMS error '+error);
       }
-      const peak=x=>x.reduce((p,v)=>Math.max(p,Math.abs(v)),0);
-      return {error,step,peak:peak(mix),rest:peak(mix.subarray(Math.ceil(1.6*rate)))};
     },rate);
-    assert.ok(scratch.error<.0001 && scratch.step<.1 && scratch.peak>.05 &&
-      scratch.peak<1 && scratch.rest<.0001,JSON.stringify({rate,...scratch}));
-    console.log('Five partial turns retraced the recording at',rate,'Hz.');
+    console.log('All 20 taps played the full recording once at',rate,'Hz.');
 
     // Hold one vowel through a dip and a drain. Record the same complete
     // chord on the other channel just before the flower's moving filter.
@@ -229,7 +211,7 @@ try {
       const [render]=await Promise.all([audio.startRendering(),...turns]);
       const peak=(channel,from,to)=>render.getChannelData(channel).subarray(
         Math.round(from*rate),Math.round(to*rate)).reduce((max,x)=>Math.max(max,Math.abs(x)),0);
-      return {held,short:peak(0,.10,.91)===0,early:peak(1,0,1.1),full:peak(0,0,3),chord:peak(1,1.5,1.8),
+      return {held,short:peak(0,.1,.8)>.05 && peak(0,.86,.91)===0,early:peak(1,0,1.1),full:peak(0,0,3),chord:peak(1,1.5,1.8),
         solo:peak(1,1.97,2.08),reset:peak(0,2.15,3),tail:peak(1,2.2,3),left:s.voices.size};
     },rate);
     assert.ok(stress.held && stress.short && stress.early===0 && stress.full<1 &&

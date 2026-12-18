@@ -10,20 +10,32 @@ import { WASH_END } from '../bowl-ship.mjs';
 import { STONES, OBBY_BUTTON, POOL_SPIKES, WING_POP_TICKS, stoneAt } from '../obby.mjs';
 import { WINGS } from '../wings.mjs';
 
-const app = createRaxServer({guests:true, debugClock:'film', listHandles:async()=>['tester'],
-  verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 const capture = process.env.OBBY_CAPTURE;
 const touch = process.env.OBBY_INPUT === 'touch';
-let browser;
-try {
-  await app.ready;
-  app.server.listen(0,'127.0.0.1');
-  await once(app.server,'listening');
+
+// The listening test starts from the same real button press, clients and
+// room, then follows its own route up all twenty pads in score order.
+export async function playObby(climb) {
+  const app = createRaxServer({guests:true, debugClock:'film', listHandles:async()=>['tester'],
+    verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
+  let browser;
+  try {
+    await app.ready;
+    app.server.listen(0,'127.0.0.1');
+    await once(app.server,'listening');
+    const channel=process.env.RAX_CHROME_CHANNEL || undefined;
+    const gpu=channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
+    browser = await chromium.launch({channel,
+      args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',...gpu]});
+    await pressStone(app,browser,climb);
+  } finally {
+    await browser?.close();
+    await app.close();
+  }
+}
+
+async function pressStone(app,browser,climbRoute) {
   const base = 'http://127.0.0.1:'+app.server.address().port+'/?debug&gl=1&grain=0&lens=0&fovea=0';
-  const channel=process.env.RAX_CHROME_CHANNEL || undefined;
-  const gpu=channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [];
-  browser = await chromium.launch({channel,
-    args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',...gpu]});
   const errors = [];
   async function join(viewer) {
     const viewport = touch && !viewer ? {width:320,height:540}
@@ -198,6 +210,14 @@ try {
     },HZ);
     await shot('floating',flowerView);
     await tide(60000);
+  }
+  if (climbRoute) {
+    await tide(60000);
+    await actor.waitForFunction(t=>raxDebug().tick>=t,start+8*HZ,{timeout:30000});
+    match.obby.until+=60*HZ;
+    await climbRoute({actor,viewer,match,seat,place});
+    assert.deepEqual(errors,[]);
+    return;
   }
   const deaths = match.seats[seat].deaths || 0;
   // The camera skips from 2 to 4, then fills in 3 on the way to the eyes.
@@ -516,7 +536,6 @@ try {
   await shot('reset');
   assert.deepEqual(errors,[]);
   console.log('OBBY shared summit, wall drop, manual pickup, replay, spike death and idle reset passed in Chrome with',process.env.OBBY_INPUT || 'F');
-} finally {
-  await browser?.close();
-  await app.close();
 }
+
+if (import.meta.main) await playObby();

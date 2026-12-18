@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ObbySpeakers, coneLevels } from '../obby-speakers.mjs';
 import { MELODY, padHz, STONES, stoneAt } from '../obby.mjs';
+import { strokeDuration } from '../stone-glyphs.mjs';
 import { Sfx, obbyTones } from '../sfx.mjs';
 
 const run={startedAt:0}, n=18;
@@ -78,6 +79,22 @@ test('the moving sound and visible excursion follow the first landing and the au
   assert.ok(v.src.stopped-a.currentTime<.025);
 });
 
+test('the pen finishes every stroke even if the loop starts sooner or a listener joins late',()=>{
+  for (const stone of STONES) {
+    const s=instrument(), {n}=stone;
+    const duration=strokeDuration(n), a=s.sfx.audio;
+    s.strike(n,stone,1);
+    const key=s.notes[n-1];
+    assert.ok(key.end<=duration+1/s.bank.sampleRate);
+    assert.ok(key.loopEnd<1);
+    a.currentTime=s.voices.get(n).start+duration+.06;
+    assert.equal(s.frame(run,500).get(n).position,duration);
+    s.clear();
+    s.sync({...run,steps:[[0,n,300,1]]},500);
+    assert.equal(s.frame(run,500).get(n).position,duration);
+  }
+});
+
 test('a steady vowel does not flicker between two meter readings',()=>{
   const s=instrument(), a=s.sfx.audio;
   s.strike(n,place,.5);
@@ -92,7 +109,7 @@ test('a steady vowel does not flicker between two meter readings',()=>{
   }
   s.sync({...run,steps:[]});
   a.currentTime+=.15;
-  assert.ok(Math.abs(s.frame(run,410).get(n).level-.15)<1e-6);
+  assert.equal(s.frame(run,410).size,0);
 });
 
 test('the first cone, strike and harmony go under together and brighten without retriggering',()=>{
@@ -133,7 +150,7 @@ test('the first cone, strike and harmony go under together and brighten without 
   assert.ok(!s.flower && !filter.dest && !level.dest);
 });
 
-test('one vowel follows the strongest foot until the last one leaves, then rewinds once',()=>{
+test('one vowel follows the strongest foot until the last one leaves, then fades once',()=>{
   const s=instrument(), a=s.sfx.audio;
   const chord={...run,steps:[[0,n,400,.38],[1,n,408,1],[2,1,408,.5]]};
   s.strike(n,place,.38);
@@ -154,23 +171,16 @@ test('one vowel follows the strongest foot until the last one leaves, then rewin
   assert.ok(s.holding(n));
   chord.steps=[];
   s.sync(chord,580);
-  const back=s.voices.get(n), other=s.voices.get(1);
-  assert.ok(v.src.stopped && joining.src.stopped);
-  assert.ok(!back.src.loop && !other.src.loop);
-  assert.equal(back.offset,v.src.loopStart);
-  assert.deepEqual(back.src.began,[a.currentTime,0]);
-  assert.equal(s.frame(chord,582).get(n).level,.38);
+  assert.ok(v.released && joining.released);
+  assert.equal(v.src.stopped,a.currentTime+.063);
+  assert.equal(joining.src.stopped,v.src.stopped);
+  assert.equal(s.frame(chord,582).size,0);
   a.currentTime+=.1;
   s.sync(chord,580);
-  assert.equal(s.voices.get(n),back);
-  assert.equal(s.frame(chord,588).get(n).level,.38);
-  a.currentTime+=1;
-  assert.equal(s.frame(chord,648).size,0);
+  assert.equal(s.voices.get(n),v);
+  assert.ok(v.src.stopped<a.currentTime);
   v.src.onended();
   joining.src.onended();
-  assert.equal(s.voices.size,2);
-  back.src.onended();
-  other.src.onended();
   assert.equal(s.voices.size,0);
 });
 
@@ -219,7 +229,7 @@ test('both backing parts sing the intended intervals and loop in step with the l
   }
 });
 
-test('a tap before the attack makes no reverse note and a reset silences all looping voices',()=>{
+test('a tap before the attack sings once without swelling and a reset silences all looping voices',()=>{
   const s=instrument(), a=s.sfx.audio;
   s.strike(11,place,1);
   const tap=s.voices.get(11);
@@ -229,10 +239,10 @@ test('a tap before the attack makes no reverse note and a reset silences all loo
   assert.equal(tap.blend.gain.cleared,a.currentTime);
   assert.equal(tap.blend.gain.target[0],0);
   assert.ok(tap.harmony.stopped<tap.harmony.began[0]);
-  assert.ok(tap.src.stopped);
-  assert.equal(s.voices.size,0);
+  assert.equal(tap.src.stopped,tap.start+s.notes[10].end);
+  assert.equal(s.holding(11),false);
   a.currentTime+=.3;
-  assert.equal(s.frame(run,412),null);
+  assert.equal(s.frame(run,412).size,0);
   s.strike(11,place,1);
   const again=s.voices.get(11);
   assert.equal(tap.src.buffer,again.src.buffer);
@@ -246,34 +256,35 @@ test('a tap before the attack makes no reverse note and a reset silences all loo
   assert.equal(s.voices.size,0);
 });
 
-test('hopping reverses the audible sample, then resumes at the same groove',()=>{
+test('all twenty short taps finish their own word once and restart cleanly',()=>{
   const s=instrument(), a=s.sfx.audio;
-  const pcm=s.bank.getChannelData(0);
-  for (let j=0;j<6000;j++) pcm[(n-1)*6000+j]=j/6000;
-  s.strike(n,place,1);
-  const forward=s.voices.get(n);
-  a.currentTime=forward.start+.32;
-  s.sync({...run,steps:[[0,n,null]]},419);
-  const back=s.voices.get(n), samples=back.src.buffer.getChannelData(0);
-  const at=Math.round(back.src.began[1]*6000);
-  assert.equal(samples[at],forward.src.buffer.getChannelData(0)[1919]);
-  assert.equal(samples[at+480],forward.src.buffer.getChannelData(0)[1439]);
-  a.currentTime+=.12;
-  assert.ok(Math.abs(s.frame(run,426).get(n).position-.25)<1e-6,'includes speaker latency');
-  s.strike(n,place,.7);
-  const next=s.voices.get(n);
-  assert.ok(Math.abs(next.src.began[1]-.2)<1e-6);
-  assert.equal(next.src.buffer,forward.src.buffer);
-  assert.ok(back.src.stopped);
-  back.src.onended();
-  assert.equal(s.voices.get(n),next);
-  a.currentTime+=.03;
-  s.sync({...run,steps:[]},428);
-  const again=s.voices.get(n);
-  assert.ok(Math.abs(again.offset-.23)<1e-6);
-  assert.equal(again.src.buffer,back.src.buffer);
-  s.clear();
-  assert.ok(again.src.stopped);
+  const pcm=s.bank.getChannelData(0), rate=s.bank.sampleRate;
+  for (let j=0;j<pcm.length;j++) pcm[j]=j/pcm.length;
+  for (const stone of STONES) {
+    const {n}=stone;
+    s.strike(n,stone,1);
+    const voice=s.voices.get(n), key=s.notes[n-1];
+    a.currentTime=voice.start+.12;
+    const off={...run,steps:[[0,n,null]]};
+    s.sync(off,419);
+    const forward=voice.src.buffer.getChannelData(0), count=Math.round(key.end*rate);
+    assert.deepEqual(forward.subarray(0,count),pcm.subarray((n-1)*rate,(n-1)*rate+count));
+    assert.equal(voice.src.stopped,voice.start+key.end);
+    assert.ok(voice.src.stopped<voice.start+voice.src.loopStart);
+    assert.equal(s.holding(n),false);
+    assert.equal(s.frame(off,419).size,0);
+    a.currentTime+=.12;
+    s.sync(off,426);
+    assert.equal(s.voices.get(n),voice);
+    assert.equal(voice.src.stopped,voice.start+key.end);
+    s.strike(n,stone,.7);
+    const next=s.voices.get(n);
+    assert.equal(next.offset,0);
+    assert.equal(next.src.buffer,voice.src.buffer);
+    voice.src.onended();
+    assert.equal(s.voices.get(n),next);
+    s.clear();
+  }
 });
 
 test('re-striking a plate fades the old voice and its cleanup cannot cut the new one',()=>{

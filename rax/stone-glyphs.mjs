@@ -55,13 +55,19 @@ const stages = IMAB.map((_,i)=>IMAB.slice(0,i+1));
 export const padGlyph = i => stages[i] || [];
 
 // The bank leaves 8 ms for the attack and gives even a short vowel 440 ms.
-// The silent remainder of the one-second slot is never on the turntable.
+// Each one-second slot reserves its final margin for the sustained vowel.
 export const attackDelay = .008;
 export function sungMillis(i) {
   const [,from,to]=butterfly[i];
   return Math.max(440,to-from);
 }
 export const strokeDuration = n => attackDelay+sungMillis(n-1)/1000;
+
+// Keep the drawing on the score. In the recording these long pairs
+// finish a little sooner so a fast second landing won't bury the first.
+const phraseMillis = {0:655,1:610,5:675,6:680,11:610,12:610,13:610};
+export const voiceMillis = i => phraseMillis[i] ?? sungMillis(i);
+
 // Give a 144 Hz display a new pen position on each refresh. Round up to
 // even counts for an exact midpoint and fewer cached meshes on short notes.
 export const strokeFrames = butterfly.map((_,i)=>2*Math.ceil(72*strokeDuration(i+1)));

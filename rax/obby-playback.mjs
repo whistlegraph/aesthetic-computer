@@ -117,8 +117,12 @@ export class PadPlayback {
       // Recover a missed edge from a later held state, but never play a
       // late consonant on joining the room or catching up after a stall.
       for (const [n,at] of heldPads(run)) {
-        if (struck.has(n) || at<=this.tick || roomTick-at>=HZ/2) continue;
+        if (struck.has(n) || roomTick-at>=HZ/2) continue;
         const who=run.steps.find(([,key,t])=>key===n && t===at)[0];
+        // An unacknowledged foot on another key may have hidden this
+        // contact when its own tick arrived. Restore its attack once.
+        if (at<=this.tick && !(who===seat && predicted && !this.pending &&
+            predicted.n!==n && !padVolume(last,n))) continue;
         if (who===seat && (this.pending || last.steps.some(([i,key,t])=>i===seat && key===n && t===at))) continue;
         play(who,n,at,padVolume(run,n,at),.5);
       }

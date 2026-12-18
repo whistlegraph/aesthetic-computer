@@ -38,9 +38,11 @@ In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Sw
 
 Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump to cut down or hold Duck to parry. Simultaneous hits clash. The first death ends the duel and returns both sabers to the wall.
 
-**Obby.** Press F at the butterfly stone by the north mirror. Stand on a pad to draw one pink stroke of *Butterfly Cosplayer* as [@jeffrey sings](sounds/CREDITS.md). Stay to hold the vowel and hear two voices join in harmony. Jump off to play the syllable and stroke backwards. Land again mid-stroke to scratch it like a record.
+**Obby.** Press F at the butterfly stone by the north mirror. Stand on a pad to draw one pink stroke of *Butterfly Cosplayer* as [@jeffrey sings](sounds/CREDITS.md). Even a quick tap plays the whole syllable. Stay to hold the vowel and hear two voices join in harmony.
 
-Each glossy pad shows the earlier marks in gold and one dark groove for the next stroke. The pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The stroke reverses when the last foot lifts. Jump as it springs back for a little extra lift.
+Each glossy pad shows the earlier marks in gold and one dark groove for the next stroke. The pad dips and tips toward your feet. Two people on opposite sides balance the tilt and press it deeper. The last foot off releases the light and chord. Jump as it springs back for a little extra lift.
+
+The butterfly on the wall lights up under each player. Gold strokes show the pads reached so far. Your score keeps your own marks, including gaps. The leaderboard shows the highest pad and the number of distinct pads each player reached.
 
 When a wave fills the bowl, the five lowest pads rise and the spikes retract. Stand on the first flower to push its speaker underwater. The voice and clang muffle as it sinks and brighten as it comes up.
 

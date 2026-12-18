@@ -137,6 +137,21 @@ test('a batched touch survives a lift, but old room history does not sound',()=>
   assert.deepEqual(cues.map(c=>[c.n,c.impact]),[[1,.7]]);
 });
 
+test('the next syllable starts once when an unconfirmed takeoff hid the landing',()=>{
+  const {receive,move,cues}=rig();
+  receive(400,0,[[seat,1,390]]);
+  move(0,1);
+  receive(410,0,[[seat,2,410]],[[seat,2,1,.6]]);
+  assert.equal(cues.length,0);
+  receive(418,1,[[seat,2,410]]);
+  receive(419,1,[[seat,2,410]]);
+  assert.deepEqual(cues.map(c=>[c.cue,c.n]),[['land',2]]);
+  move(0,2,420);
+  receive(421,1,[[seat,2,410]]);
+  receive(422,2,[[seat,2,410]]);
+  assert.equal(cues.length,1,'correcting the same foot does not strike twice');
+});
+
 test('the rise uses the AC triplet grid and compensates for device delay',()=>{
   const epoch=Date.UTC(2026,11,17,2,9,1,93);
   const run=new Obby(0,epoch).snapshot([]);
@@ -187,11 +202,23 @@ test('the backing harmony joins the next sixteenth after the lead vowel',()=>{
   }
 });
 
+test('jump and hop leave room for the local key, including its release',()=>{
+  const sfx=new Sfx(), keys=sfx.obbySpeakers.voices;
+  assert.equal(sfx.takeoffLevel(3),1);
+  keys.set(3,{strength:1});
+  assert.equal(sfx.takeoffLevel(3),.4);
+  keys.set(3,{strength:.25,released:true});
+  assert.equal(sfx.takeoffLevel(3),.2);
+  assert.equal(sfx.takeoffLevel(4),1);
+  assert.equal(sfx.takeoffLevel(),1);
+});
+
 test('harder falls excite the plate and edge hits ring brighter at the point of contact',()=>{
   assert.deepEqual([4,0,-7,-25].map(vy=>padImpact({vy})),[0,0,.5,1]);
-  function strike(level,speed) {
+  function strike(level,speed,sung=false) {
     const calls=[],bus={};
-    Sfx.prototype.padStrike.call({ready:true,positionedOutput:p=>{assert.equal(p,STONES[0]);return bus;},
+    Sfx.prototype.padStrike.call({ready:true,obbySpeakers:{bank:sung},
+      positionedOutput:p=>{assert.equal(p,STONES[0]);return bus;},
       voice:(hz,d,opts)=>calls.push({...opts,hz,d}), noise:(d,opts)=>calls.push({...opts,d})},
       STONES[0],261,level,speed);
     assert.ok(calls.every(c=>c.bus===bus && !c.at));
@@ -200,4 +227,10 @@ test('harder falls excite the plate and edge hits ring brighter at the point of 
   const hard=strike(1,1),soft=strike(1,0),edge=strike(.28,1);
   assert.ok(hard.every(({volume},i)=>volume>soft[i].volume));
   assert.ok(hard[1].volume>edge[1].volume && hard[3].volume<edge[3].volume);
+  const centerMix=strike(1,1,true), rimMix=strike(.28,1,true);
+  // The rim still sounds brighter, but no transient should stay loud
+  // enough to bury a voice playing at only 28 percent pressure.
+  assert.ok(centerMix.every(({volume},i)=>volume>0 && volume<hard[i].volume));
+  assert.ok(rimMix.every(({volume},i)=>volume>0 && volume<centerMix[i].volume));
+  assert.ok(rimMix[3].volume/rimMix[1].volume>centerMix[3].volume/centerMix[1].volume);
 });

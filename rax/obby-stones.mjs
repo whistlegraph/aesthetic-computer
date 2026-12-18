@@ -129,7 +129,7 @@ function scoreMap({quad,tri,face},visited,players) {
 }
 
 // Cache the moving ink separately from the room's faces and high score.
-// Each side of a duet can turn around without rebuilding the stone.
+// Two people can draw their strokes without rebuilding the stone.
 function wallStroke(frame) {
   const point=(u,v,h)=>north.face(-1.26*u,.055+1.04*(v-faceOffset(frame.i)),.021+.004*h);
   const cut=strokeCut(frame), path=penStroke(frame,cut);
@@ -431,27 +431,21 @@ export function padStrokes() {
       last=tick;
       if (!run) return frames;
     }
-    const dt=Math.max(0,(tick-last)/HZ);
+    const prior=last;
     last=Math.max(last,tick);
     for (const {n} of STONES) {
-      const down=held.has(n), prev=heads.get(n), voice=speakers?.get(n);
-      if (!down && !prev && voice?.position==null) continue;
+      if (!held.has(n)) { heads.delete(n); continue; }
       const length=strokeDuration(n);
-      let from=voice?.position;
+      let from=speakers?.get(n)?.position;
       if (from==null) {
-        // A missed lift frame cannot add ink. If a foot returns between
-        // frames, rewind up to the landing before advancing again.
-        if (!down) from=prev.position-dt;
-        else if (prev?.down) from=prev.position+dt;
-        else {
-          const age=Math.max(0,(tick-held.get(n))/HZ);
-          const heldTime=Math.min(dt,age);
-          from=prev ? Math.max(0,prev.position-(dt-heldTime))+heldTime : age;
-        }
+        // The newest foot needn't be the first. Keep drawing when a
+        // rider joins, but start over after even a missed lift frame.
+        const at=held.get(n), prev=heads.get(n);
+        const heldOver=at<=prior || run.steps.some(([,k,t])=>k===n && t!=null && t<=prior);
+        from=prev!=null && heldOver ? prev+(last-prior)/HZ : (tick-at)/HZ;
       }
-      const position=still ? (down ? length : 0) : Math.min(length,Math.max(0,from));
-      if (!down && !position) { heads.delete(n); continue; }
-      heads.set(n,{position,down});
+      const position=still ? length : Math.min(length,Math.max(0,from));
+      heads.set(n,position);
       frames.set(n,butterflyFrame(n,position));
     }
     return frames;
@@ -522,7 +516,7 @@ export function obbyStones(texture) {
       }
       // The rim, ink, speaker and light turn as one rigid body.
       const place=mesh=>pitch || roll ? draw(mesh,x,y,z,0,pitch,1,roll) : draw(mesh,x,y,z);
-      const down=held.has(n), voice=speakers?.get(n);
+      const down=held.has(n), voice=down && speakers?.get(n);
       // A wave of completed drawings runs down the spiral before it opens.
       const finished=win && age>hatch+.071*(STONES.length-n);
       if (finished) {
@@ -542,18 +536,16 @@ export function obbyStones(texture) {
         place(mark);
       }
       // The syllable changes only at a new column of pixels. Reuse
-      // those letters across pen positions in either direction.
+      // those letters across pen positions.
       if (!finished && frame) {
         const tip=Math.floor(frame.phase*face.width), words=face.words ??= [];
         place(words[tip] ??= model(({quad})=>lyric(quad,face.project,i,tip)));
       }
-      if (down || voice) {
+      if (down) {
         const key=face.key ??= keyLight(stone);
-        if (down) {
-          place(key.lit);
-          lights?.push([key.spill,x,0,z]);
-          if (!volumes) lights?.push(pitch || roll ? [key.rays,x,y,z,0,pitch,roll] : [key.rays,x,y,z,0]);
-        }
+        place(key.lit);
+        lights?.push([key.spill,x,0,z]);
+        if (!volumes) lights?.push(pitch || roll ? [key.rays,x,y,z,0,pitch,roll] : [key.rays,x,y,z,0]);
         if (!still) {
           const level=voice?.level ?? padVolume(run,n)*.48;
           const index=Math.round(level*10);

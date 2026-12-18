@@ -1058,14 +1058,14 @@ export class Sfx {
   }
   // 🐇 A jump's own sound, the other way up from a fall's: a short voiced "hup" that goes up as the body does. The same throat as the scream (a saw through formants), but a closed, round vowel, a third of an octave upward in a tenth of a second, and no shake on it.
   // (`at`: where in the world, for anyone else's jump: otherHops. Your own is in your head.)
-  hop(at = null) {
+  hop(at = null, pad) {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = 250 * (0.97 + Math.random() * 0.06);
     o.type = 'sawtooth';
     o.frequency.setValueAtTime(f, t);
     o.frequency.exponentialRampToValueAtTime(f * 1.55, t + 0.085);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.045 * MASTER, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.045 * MASTER * this.takeoffLevel(pad), t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
     for (const [hz, q, level] of [[520, 5, 1], [980, 7, 0.55], [2400, 9, 0.18]]) {
       const band = a.createBiquadFilter(), lift = a.createGain();
@@ -2179,13 +2179,20 @@ export class Sfx {
     this.noise(down ? .09 : .07, { volume: down ? .03 : .02, from: down ? 900 : 260, to: down ? 220 : 800 });
     this.voice(down ? 120 : 90, .07, { volume: .02, type: 'sine', slide: down ? .6 : 1.5 });
   }
-  jump() {
+  // Both the button's click and the voiced hop can fall in the middle
+  // of a syllable. Tuck them under the key this player just left.
+  takeoffLevel(pad) {
+    const voice=pad && this.obbySpeakers.voices.get(pad);
+    return voice ? .4*Math.sqrt(voice.strength) : 1;
+  }
+  jump(pad) {
     if (!this.ready) return;
+    const level=this.takeoffLevel(pad);
     const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = 190 * (0.96 + Math.random() * 0.08);
     o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.7, t + 0.12);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08 * MASTER, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08 * MASTER * level, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
     o.connect(g).connect(this.output); o.start(t); o.stop(t + 0.19);
-    this.noise(0.03, { volume: 0.02, from: 2600, to: 900 });
+    this.noise(0.03, { volume: 0.02 * level, from: 2600, to: 900 });
   }
   // Two palms slap the moss just apart.
   catchRim() {
@@ -2432,7 +2439,10 @@ export class Sfx {
   padStrike(place,hz,strength,impact,bus) {
     if (!this.ready) return;
     bus ??= this.positionedOutput(place,3);
-    const weight=.34+.66*unit(impact), rim=1-unit(strength);
+    // The voice drops with pressure. Keep the ring below its consonants,
+    // especially where the thin rim used to drown them out.
+    const rim=1-unit(strength);
+    const weight=(.34+.66*unit(impact))*(this.obbySpeakers?.bank ? .32*strength : 1);
     const body=weight*(1-.67*rim), metal=weight*(.8+.55*rim);
     this.noise(.036,{bus,volume:.092*weight,from:1900+4100*weight,to:560});
     this.voice(hz*.68,.154,{bus,type:'sine',attack:.001,slide:.52,sweep:.056,volume:.118*body});

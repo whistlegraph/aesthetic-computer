@@ -777,7 +777,8 @@ let matSoundPhase = null;
 function queueJump() {
   // Two taps can arrive before the next physics step. Send each on its own
   // tick and let the predicted takeoff decide whether the second one sounds.
-  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat && !player?.obbyGrip) sfx.jump();
+  if (!jumpPresses && player?.airJump == null && !player?.trampolineBeat && !player?.obbyGrip)
+    sfx.jump(player?.obbyRide?.[0]);
   const onFoot = player?.onGround && (!player.bike || (bikeQueued && skating())) && !flat();
   jumpPresses = Math.min(jumpPresses + 1, onFoot ? 2 : 1);
 }
@@ -9542,13 +9543,15 @@ function step(now, xr) {
     sfx.edge(edge * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))));
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
-    if (continuous && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike) sfx.hop(); // 🐇 (leaving the ground upward: a jump, not a step off an edge)
+    if (continuous && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike)
+      sfx.hop(null,prev.pad);
     if (continuous && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && !movingBody.obbyRide && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).
     if (continuous && (movingBody.flaps || 0) > (prev.flaps || 0)) sfx.flap(movingBody.flaps);
     const flutterNow = seat >= 0 ? flutterLevel(movingBody) : 0; // (🎚️ as loud as the flutter's envelope pushes, over the glide's own hum)
     sfx.flutter(seat >= 0 && (!!movingBody.glide || flutterNow > 0), flutterNow);
-    lastMotionLook = { room, seat, wetFeet, life: movingBody.life, flaps: movingBody.flaps || 0, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
+    lastMotionLook = { room, seat, wetFeet, life: movingBody.life, pad: movingBody.obbyRide?.[0],
+      flaps: movingBody.flaps || 0, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
   } else if (lastMotionLook) {
     lastMotionLook = null;
     sfx.wheelMotor();

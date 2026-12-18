@@ -1,13 +1,7 @@
 import { MELODY, STONES, heldPads, padHz, stoneAt, padVolume, speakerDepth } from './obby.mjs';
 import { BPM } from './object-language.mjs';
-import { strokeDuration } from './stone-glyphs.mjs';
+import { attackDelay, strokeDuration, voiceMillis } from './stone-glyphs.mjs';
 import { HZ } from './world.mjs';
-
-// Center of each sung vowel in imab-pop.mp3, in ms within its one-second slot.
-const vowels = [
-  396,414,188,155,288,389,78,257,209,352,
-  272,406,549,286,104,146,410,149,207,318,
-];
 
 // The melody is the middle number. Keep the two softer voices close
 // to it, opening out to a root-position C major chord on "room".
@@ -47,7 +41,9 @@ function note(audio,bank,i) {
   // under a Hann window to hold one stable shape of the singer's vowel.
   // Round four cycles together to keep the note in tune at device rates.
   const size=Math.round(4*rate/padHz(i+1)), period=size/4;
-  const a=Math.round(vowels[i]*rate/1000-size/2);
+  // The last 40 ms of each slot carry a separate AesthetiVox vowel.
+  // Take the loop from there before writing the sustain over that margin.
+  const a=Math.round(.976*rate-size/2);
   const wave=new Float32Array(size);
   let energy=0;
   for (let j=0;j<size;j++) {
@@ -59,23 +55,15 @@ function note(audio,bank,i) {
     }
     energy+=wave[j]*wave[j];
   }
-  // Keep the consonants on the record. Crossfade its tail into the steady
-  // vowel, then hold that loop just beyond the end of the drawing.
-  const end=Math.round(strokeDuration(i+1)*rate), fade=Math.round(.095*rate);
+  // Keep every sample of the word, including its closing consonant.
+  // A held foot brings the vowel back up in the slot's silent margin.
+  const end=Math.round((attackDelay+voiceMillis(i)/1000)*rate), fade=Math.round(.024*rate);
   for (let j=-fade;j<size;j++) {
     const mix=j<0 ? .5+.5*Math.cos(Math.PI*j/fade) : 1;
-    x[end+j]+=mix*(wave[((j%size)+size)%size]-x[end+j]);
+    x[end+fade+j]=mix*wave[((j%size)+size)%size];
   }
-  const reverse=audio.createBuffer(1,end,rate);
-  reverse.getChannelData(0).set(x.subarray(0,end));
-  reverse.getChannelData(0).reverse();
-  return {buffer,reverse,harmony:harmony(audio,rate,wave,i),vowel:a/rate,
-    loopStart:end/rate,loopEnd:(end+size)/rate,level:coneLevel(energy,size)};
-}
-
-function cursor(v,now,end) {
-  const dt=Math.max(0,now-v.start);
-  return v.reverse ? Math.max(0,v.offset-dt) : Math.min(end,v.offset+dt);
+  return {buffer,harmony:harmony(audio,rate,wave,i),vowel:end/rate-.17,end:end/rate,
+    loopStart:(end+fade)/rate,loopEnd:(end+fade+size)/rate,level:coneLevel(energy,size)};
 }
 
 function liftHarmony(v,t) {
@@ -96,7 +84,7 @@ export function harmonyTime(sfx,vowel) {
   return audible+(Math.ceil(earliest/unit)*unit-clock)/1000;
 }
 
-// One second of @jeffrey's AesthetiVox voice per Whistlegraph stroke.
+// One second of @jeffrey's voice per Whistlegraph stroke.
 // Measure before panning so someone across the bowl
 // sees the same cone excursion as the person who landed on the stone.
 const frames = 60;
@@ -154,7 +142,7 @@ export class ObbySpeakers {
     if (!v) return;
     this.voices.delete(n);
     const t=this.sfx.audio.currentTime;
-    if (v.src.loop) liftHarmony(v,t);
+    if (!v.released) liftHarmony(v,t);
     v.gain.gain.cancelScheduledValues(t);
     v.gain.gain.setTargetAtTime(0,t,.004);
     v.src.stop(t<=v.start ? t : t+.024);
@@ -202,19 +190,33 @@ export class ObbySpeakers {
   }
 
   holding(n) {
-    return this.voices.get(n)?.src.loop === true;
+    const v=this.voices.get(n);
+    return !!v && !v.released;
   }
 
-  // The last foot turns the record around, including on a predicted lift.
+  // A lift ends the chord and light now. Let a short press finish the
+  // syllable once, without entering the loop or repeating its attack.
+  lift(n,v,t) {
+    v.released=true;
+    liftHarmony(v,t);
+    const end=v.start+this.notes[n-1].end-v.offset;
+    if (t<end) v.src.stop(end);
+    else {
+      v.gain.gain.cancelScheduledValues(t);
+      v.gain.gain.setTargetAtTime(0,t,.009);
+      v.src.stop(t+.063);
+    }
+  }
+
   sync(run,tick) {
     if (!this.voices.size && !run?.steps?.length) return;
     if (!run || !this.sfx.ready) return this.clear();
     const t=this.sfx.audio.currentTime;
     for (const [n,v] of this.voices) {
-      if (!v.src.loop) continue;
+      if (v.released) continue;
       const strength=padVolume(run,n);
       if (!strength) {
-        this.play(n,stoneAt(STONES[n-1],run,tick),v.strength,true);
+        this.lift(n,v,t);
       } else if (strength!==v.strength) {
         v.strength=strength;
         v.gain.gain.setTargetAtTime(this.volume*strength,t,.012);
@@ -224,54 +226,47 @@ export class ObbySpeakers {
     // a missed consonant or steal an active voice.
     if (!this.bank || !run.steps.length) return;
     for (const [n,at] of heldPads(run)) {
-      // A corrected lift can arrive while the record is rewinding.
+      // A corrected lift can arrive while a short tap is still ringing.
       if (this.holding(n) || (this.voices.size>=8 && !this.voices.has(n))) continue;
-      this.play(n,stoneAt(STONES[n-1],run,tick),padVolume(run,n),false,Math.max(0,(tick-at)/HZ));
+      this.play(n,stoneAt(STONES[n-1],run,tick),padVolume(run,n),Math.max(0,(tick-at)/HZ));
     }
   }
 
   strike(n,place,strength) {
     if (!this.bank || !this.sfx.ready || !STONES[n-1]) return false;
-    return this.play(n,place,strength,false);
+    return this.play(n,place,strength);
   }
 
-  play(n,place,strength,reverse,joinAt) {
+  play(n,place,strength,joinAt) {
     const a=this.sfx.audio;
     const key=this.notes[n-1] ??= note(a,this.bank,n-1);
-    const old=this.voices.get(n);
-    const turn=old && old.reverse!==reverse, joining=joinAt!=null;
-    const offset=turn ? cursor(old,a.currentTime,key.loopStart) : Math.min(joinAt ?? 0,key.loopStart);
+    const joining=joinAt!=null;
+    const offset=Math.min(joinAt ?? 0,key.loopStart);
     this.release(n);
-    if (reverse && !offset) return false;
     if (this.voices.size>=8) {
       const keys=[...this.voices.keys()];
       this.release(keys.find(k=>!this.holding(k)) ?? keys[0]);
     }
     const keyOne=n===1 && this.firstKey(place);
     const src=a.createBufferSource(), gain=a.createGain(), pan=keyOne?.pan ?? this.sfx.positionedOutput(place,3);
-    const start=a.currentTime+(turn ? 0 : .003);
-    const v={src,gain,pan,start,offset,strength,reverse};
-    // The old direction is still leaving the device until the turn is
-    // audible. Retain one clock only, never a chain of old audio nodes.
-    if (turn) v.prior={start:old.start,offset:old.offset,strength:old.strength,reverse:old.reverse};
-    gain.gain.value=turn || joining ? 0 : this.volume*strength;
-    if (turn || joining) gain.gain.setTargetAtTime(this.volume*strength,start,turn ? .004 : .012);
+    const start=a.currentTime+.003;
+    const v={src,gain,pan,start,offset,joinAt,strength,released:false};
+    gain.gain.value=joining ? 0 : this.volume*strength;
+    if (joining) gain.gain.setTargetAtTime(this.volume*strength,start,.012);
     src.connect(gain).connect(keyOne?.filter ?? pan);
-    src.buffer=reverse ? key.reverse : key.buffer;
-    src.loop=!reverse;
-    if (!reverse) {
-      src.loopStart=key.loopStart;
-      src.loopEnd=key.loopEnd;
-      // The chord follows the strongest foot. Only the lead scratches.
-      const harmony=v.harmony=a.createBufferSource(), blend=v.blend=a.createGain();
-      harmony.buffer=key.harmony;
-      harmony.loop=true;
-      blend.gain.value=0;
-      const vowel=start+Math.max(0,key.vowel-offset);
-      blend.gain.setTargetAtTime(1,joining ? vowel : harmonyTime(this.sfx,vowel),.07);
-      harmony.connect(blend).connect(gain);
-      harmony.start(vowel);
-    }
+    src.buffer=key.buffer;
+    src.loop=true;
+    src.loopStart=key.loopStart;
+    src.loopEnd=key.loopEnd;
+    // The harmony comes up under the end of the word on a held note.
+    const harmony=v.harmony=a.createBufferSource(), blend=v.blend=a.createGain();
+    harmony.buffer=key.harmony;
+    harmony.loop=true;
+    blend.gain.value=0;
+    const vowel=start+Math.max(0,key.vowel-offset);
+    blend.gain.setTargetAtTime(1,joining ? vowel : harmonyTime(this.sfx,vowel),.07);
+    harmony.connect(blend).connect(gain);
+    harmony.start(vowel);
     this.voices.set(n,v);
     src.onended=()=>{
       if (this.voices.get(n)===v) this.voices.delete(n);
@@ -281,7 +276,7 @@ export class ObbySpeakers {
       gain.disconnect();
       if (!keyOne && (pan.positionX || pan.setPosition)) pan.disconnect();
     };
-    src.start(start,reverse ? key.reverse.duration-offset : offset);
+    src.start(start,offset);
     return true;
   }
 
@@ -301,16 +296,16 @@ export class ObbySpeakers {
     const active=new Map();
     for (const [n,v] of this.voices) {
       if (n!==1) moveSpeaker(v.pan,stoneAt(STONES[n-1],run,tick),t);
-      const heard=now<v.start && v.prior ? v.prior : v;
-      const age=now-heard.start;
+      if (v.released) continue;
+      const age=now-v.start;
       // During output latency keep the cone still, with no synthesized
       // attack ahead of the word.
-      const {loopStart,level}=this.notes[n-1];
-      const position=cursor(heard,now,loopStart);
+      const {end,level}=this.notes[n-1];
+      // The pen can still be moving after the voice reaches the loop.
+      const position=Math.min(strokeDuration(n),(v.joinAt ?? 0)+Math.max(0,age));
       if (age<0) { active.set(n,{age:0,position,level:0}); continue; }
-      if (heard.reverse && !position) continue;
       const i=(n-1)*frames+Math.floor(position*frames);
-      active.set(n,{age,position,level:(position>=loopStart ? level : this.levels[i])*heard.strength});
+      active.set(n,{age,position,level:(position>=end ? level : this.levels[i])*v.strength});
     }
     return active;
   }

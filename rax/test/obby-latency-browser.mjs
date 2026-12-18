@@ -51,8 +51,8 @@ try {
       try { return predicted.apply(this,args); } finally {
         if (down && !raxSfx.obbySpeakers.holding(1)) {
           const voice=raxSfx.obbySpeakers.voices.get(1);
-          lifts.push({ms:performance.now()-contact,offset:voice?.offset,
-            reversing:voice?.src.buffer===raxSfx.obbySpeakers.notes[0].reverse});
+          lifts.push({ms:performance.now()-contact,released:voice?.released,
+            forward:voice?.src.buffer===raxSfx.obbySpeakers.notes[0].buffer});
         }
         if (!down && raxSfx.obbySpeakers.holding(1)) window.strikeSpring=this.run.springs?.[1];
         contact=null;
@@ -112,7 +112,7 @@ try {
   });
   const lifts=await page.evaluate(()=>window.lifts);
   assert.equal(lifts.length,1);
-  assert.ok(lifts[0].reversing && lifts[0].offset>0,'the predicted jump reverses the recording in the same call');
+  assert.ok(lifts[0].forward && lifts[0].released,'the predicted jump lets the word finish without holding the key');
   const hit=await page.evaluate(()=>events.find(e=>e.type==='land'));
   const predicted=await page.evaluate(()=>window.strikeSpring);
   assert.ok(predicted?.[1]===1 && predicted[7]>0,'the landing compresses the pad before the room can answer');

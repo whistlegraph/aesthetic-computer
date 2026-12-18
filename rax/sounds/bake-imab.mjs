@@ -1,95 +1,116 @@
-// Rebuild the landing voices once. No speech requests or synthesis in play.
-// node rax/sounds/bake-imab.mjs [directory with take.mp3 and timing.json]
+// Rebuild the landing bank offline from @jeffrey's sung Whistlegraph.
+// node rax/sounds/bake-imab.mjs [whistlegraph-7335667959647456555.wav]
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WASI } from 'node:wasi';
 import { MELODY } from '../obby.mjs';
-import { attackDelay, butterfly, sungMillis } from '../stone-glyphs.mjs';
-import { voiceLine } from '../vox-line.mjs';
+import { attackDelay, butterfly, sungMillis, voiceMillis } from '../stone-glyphs.mjs';
 
-// Give the update voice the separated syllables as they'd be pronounced.
-// Give the short vowels a pause on either side so they get a full note.
-const say = {a:'A', but:'Buh', ter:'Turr', fly:'Fly', just:'Just', cos:'Coss', tume:'toom'};
-const pause = new Set(["I'm",'a','but','ter','guys','just','room']);
-const text = butterfly.map(([word])=>(say[word] ?? word)+(pause.has(word)?'.':',')).join(' ');
-async function recording(dir) {
-  if (dir) {
-    const take=JSON.parse(await readFile(join(dir,'timing.json'),'utf8'));
-    if (take.text!==text) throw Error('Wrong take');
-    return {words:take.words, audio:await readFile(join(dir,'take.mp3'))};
-  }
-  let audio;
-  const line=await voiceLine(text,fetch,bytes=>audio=bytes,false);
-  if (!line) throw Error('No update voice');
-  audio ??= Buffer.from(await (await fetch(line.audio)).arrayBuffer());
-  return {words:line.words,audio};
+// The performance includes a pickup ("it's") outside the twenty marks.
+// Keep each consonant with its vowel. Times are ms in the source recording,
+// followed by a stable vowel or hum in the AesthetiVox rendition.
+const parts=[
+  ["I'm",541,1740,805], ['a',1756,2733,414], ['but',2850,3474,188],
+  ['ter',3474,3678,155], ['fly',3678,4876,288], ['flap',5060,6227,389],
+  ['ping',6305,7294,233], ['for',7410,7934,257], ['you',7934,8341,209],
+  // The t releases after the gap. Leave it on "just", before the second "a".
+  ['guys',8341,9536,352], ['just',9808,10851,272], ['a',10851,11626,406],
+  ['cos',11908,12968,420], ['tume',12968,13915,286], ['I',14346,14967,104],
+  ['put',14967,15598,146], ['on',15598,16653,410], ['in',16653,17226,149],
+  ['my',17226,18010,207], ['room',18010,18970,318],
+];
+// Lift both f's and the p above the plate. On "flap" ease back over
+// the whole breath so the burst before the l doesn't sound like "clap".
+// All times are in ms from the start of each source syllable.
+const attacks={
+  flap:{breath:139,gain:9,fade:72,keep:214},
+  ping:{breath:73,gain:2.8,keep:112},
+  for:{breath:129,gain:2.3},
+};
+const source=process.argv[2] || join(import.meta.dirname,
+  '../../toolchain/whistlegraph/downloads/whistlegraph-7335667959647456555.wav');
+const rate=24000, samples=ms=>Math.round(ms*rate/1000);
+const format=['-f','f32le','-ar',String(rate),'-ac','1'];
+function filter(input,effect) {
+  const args=typeof input==='string' ? ['-i',input] : [...format,'-i','pipe:0'];
+  const raw=execFileSync('ffmpeg',['-v','error','-filter_threads','1',...args,'-af',effect,...format,'pipe:1'],
+    {input:typeof input==='string' ? undefined : input,maxBuffer:4<<20});
+  return new Float32Array(raw.buffer,raw.byteOffset,raw.byteLength/4);
 }
-const {words,audio}=await recording(process.argv[2]);
-if (words.map(w=>w.w).join(' ')!==text) throw Error('Voice and score disagree');
-const rate=24000;
-const raw=execFileSync('ffmpeg',['-v','error','-i','pipe:0','-af','highpass=f=75',
-  '-ac','1','-ar',String(rate),'-f','f32le','pipe:1'],{input:audio,maxBuffer:4<<20});
-const pcm=new Float32Array(raw.buffer,raw.byteOffset,raw.byteLength/4);
+const pcm=filter(source,'aresample=24000,highpass=f=83');
+const bank=new Float32Array(rate*MELODY.length);
+const rms=x=>Math.sqrt(x.reduce((sum,v)=>sum+v*v,0)/x.length);
 
-// Word timestamps can land on the vowel. Cut in the nearest quiet gap
-// so the consonant stays on its own key.
-const sample=t=>Math.round(t*rate);
-const cuts=words.map(({s},i)=>{
-  if (!i) return 0;
-  const middle=(words[i-1].e+s)/2;
-  let best=Infinity, cut;
-  for (let j=sample(middle-.16);j<=sample(middle+.09);j+=24) {
-    let energy=0;
-    for (let k=j-192;k<j+192;k++) energy+=pcm[k]**2;
-    energy+=.001*(j/rate-middle)**2;
-    if (energy<best) { best=energy; cut=j; }
-  }
-  return cut;
-});
-cuts.push(pcm.length);
+// Leave the "fl" and the short p release at their original speed.
+// Compress the vowel behind each, joining the two with a crossfade.
+function pronounce(part,ms,lead=0) {
+  const keep=samples(lead), blend=Math.min(keep,samples(12));
+  const offset=keep-blend;
+  const onset=part.subarray(0,keep);
+  part=part.subarray(offset);
+  const count=samples(ms)-offset, tempo=part.length/count;
+  const padded=new Float32Array(part.length+samples(140));
+  for (let i=0;i<part.length;i++)
+    padded[samples(40)+i]=part[i]*Math.min(1,i/95,(part.length-1-i)/359);
+  const clip=filter(padded,'rubberband=tempo='+tempo.toFixed(6)+
+    ':formant=preserved:transients=mixed:detector=soft:window=short');
+  const start=Math.round(samples(40)/tempo);
+  const body=clip.subarray(start,start+count);
+  if (!keep || body.length!==count) return body;
+  const out=new Float32Array(samples(ms));
+  out.set(onset);
+  out.set(body.subarray(blend),keep);
+  for (let j=0;j<blend;j++) out[offset+j]+=(body[j]-out[offset+j])*j/blend;
+  return out;
+}
 
-// Use the same AesthetiVox WORLD singer as the update announcements.
 const wasi=new WASI({version:'preview1'});
 const wasm=await readFile(new URL('../../system/public/aesthetic.computer/lib/aesthetivox.wasm',import.meta.url));
 const {instance}=await WebAssembly.instantiate(wasm,wasi.getImportObject());
 wasi.initialize(instance);
 const api=instance.exports;
-const bank=new Float32Array(rate*MELODY.length);
-function sing(key,ms) {
-  const word=key+1, end=cuts[word];
-  let a=cuts[key], b=end;
-  // On “buh” preserve the lip closure, then cut the trailing breath
-  // before stretching the vowel. Other notes need their final consonants.
-  const buh=butterfly[key][0]==='but';
-  const peak=pcm.subarray(a,b).reduce((p,x)=>Math.max(p,Math.abs(x)),0);
-  const threshold=Math.max(.001,peak*(buh ? .095 : .012));
-  while (a<b && Math.abs(pcm[a])<threshold) a++;
-  while (b>a && Math.abs(pcm[b-1])<threshold) b--;
-  if (b-a<512) throw Error('Silent word '+word);
-  const part=pcm.subarray(Math.max(cuts[key],a-(buh ? 960 : 240)),Math.min(end,b+(buh ? 160 : 480)));
+
+// Store a separate pitched vowel for long holds. The game can sustain
+// it without looping the closing consonant or overwriting the word.
+function vowel(part,key,center) {
   const input=api.malloc(part.length*8);
   new Float64Array(api.memory.buffer,input,part.length).set(part);
   const singer=api.singer_create(input,part.length,rate);
   api.singer_analyze_chunk(singer,0,api.singer_total_frames(singer));
   const length=api.malloc(4);
-  const output=api.singer_render_glyph(singer,MELODY[key],ms,length);
+  const output=api.singer_render_glyph(singer,MELODY[key],sungMillis(key),length);
   const count=new Int32Array(api.memory.buffer,length,1)[0];
-  if (!output || !count) throw Error('Could not sing word '+word);
+  if (!output || count<samples(center+20)) throw Error('Missing vowel '+key);
   const note=new Float64Array(api.memory.buffer,output,count);
-  const rms=Math.sqrt(note.reduce((sum,x)=>sum+x*x,0)/count);
-  if (!(rms>.001)) throw Error('Empty note '+word);
-  const start=sample(key+attackDelay);
-  if (start+count>rate*(key+1)-480) throw Error('Note exceeds key '+key);
-  for (let j=0;j<count;j++) {
-    const envelope=Math.min(1,j/96,(count-1-j)/600);
-    bank[start+j]=.84*envelope*Math.tanh(note[j]*.235/rms);
-  }
+  const held=note.slice(samples(center-20),samples(center+20));
   api.free(output);
   api.free(length);
   api.singer_destroy(singer);
   api.free(input);
+  return held;
 }
-butterfly.forEach((_,i)=>sing(i,sungMillis(i)));
-execFileSync('ffmpeg',['-v','error','-y','-f','f32le','-ar',String(rate),'-ac','1','-i','pipe:0',
-  '-ar','48000','-c:a','libmp3lame','-b:a','96k',join(import.meta.dirname,'imab-pop.mp3')],{input:bank});
+
+function place(start,clip,drive,peak,attack,release) {
+  const energy=rms(clip);
+  if (!(energy>.001)) throw Error('Silent key at '+start/rate);
+  for (let j=0;j<clip.length;j++) {
+    const envelope=Math.min(1,j/attack,(clip.length-1-j)/release);
+    bank[start+j]=peak*envelope*Math.tanh(clip[j]*drive/energy);
+  }
+}
+butterfly.forEach(([word],i)=>{
+  const [label,a,b,center]=parts[i];
+  if (word!==label || samples(b)>pcm.length) throw Error('Voice and score disagree at '+word);
+  const part=pcm.slice(samples(a),samples(b));
+  const {breath=0,gain,fade=16,keep}=attacks[word] ?? {};
+  for (let j=0;j<samples(breath);j++)
+    part[j]*=1+(gain-1)*Math.min(1,(samples(breath)-j)/samples(fade));
+  const ms=voiceMillis(i);
+  const spoken=pronounce(part,ms,keep);
+  if (spoken.length!==samples(ms) || attackDelay*1000+ms>950) throw Error('Invalid slot for '+word);
+  place(i*rate+samples(attackDelay*1000),spoken,.26,.83,95,431);
+  place(i*rate+samples(956),vowel(part,i,center),.33,.59,120,120);
+});
+execFileSync('ffmpeg',['-v','error','-y',...format,'-i','pipe:0','-ar','48000',
+  '-c:a','libmp3lame','-b:a','96k',join(import.meta.dirname,'imab-pop.mp3')],{input:bank});

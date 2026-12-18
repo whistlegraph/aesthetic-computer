@@ -1,6 +1,10 @@
-@jeffrey sings the 20 [Whistlegraph marks](../../aesel/media/whistlegraph/examples/imab.whistlegraph) in the same [AesthetiVox voice](../vox-line.mjs) used for Rax updates. Each landing plays one note from [the Notepat score](../../pop/imab/melody.json). Stone 3 sings the opening “buh” of “butterfly.” Stone 11 sings “just.”
+@jeffrey sings the 20 [Whistlegraph marks](../../aesel/media/whistlegraph/examples/imab.whistlegraph) in [take 7335667959647456555](../../pop/imab/vocal-sets.json) of *Butterfly Cosplayer*. Each landing plays one complete syllable. A held note sustains a separate vowel from the same take, pitched by [AesthetiVox](../../system/public/aesthetic.computer/lib/aesthetivox.wasm) to [the Notepat melody](../../pop/imab/melody.json).
 
-Run `node rax/sounds/bake-imab.mjs` with FFmpeg on PATH to rebuild `imab-pop.mp3`. The script requests one timed take from AC and sings it locally with [AesthetiVox](../../system/public/aesthetic.computer/lib/aesthetivox.wasm). Only the mono notes ship with Rax. When changing the take, match the vowel loops in [obby-speakers.mjs](../obby-speakers.mjs) to the new recording and run `node rax/test/obby-voice-browser.mjs` to check the holds and reversals.
+Run `node rax/sounds/bake-imab.mjs [path/to/whistlegraph-7335667959647456555.wav]` with FFmpeg and its Rubber Band filter to rebuild `imab-pop.mp3`. The default input is the [local recording](../../pop/imab/README.md#where-the-work-lives). Only the processed mono bank ships with Rax. Keep the consonant boundaries and vowel centers in the bake script aligned with the take.
+
+Run `node rax/test/obby-voice-browser.mjs` to check taps and sustained chords at 44.1 and 48 kHz. Run `node rax/test/obby-sonic-browser.mjs /tmp/obby` to record three controlled climbs (centers, rims and 120 ms taps) and one full game mix. In the game, the server places the climber on each pad and Space triggers each jump. To record a single run, append `score`, `edge`, `quick` or `jump`.
+
+Set `OBBY_WHISPER=whisper` to check the recordings with the local OpenAI Whisper CLI. It transcribes each stereo WAV with small.en without a lyric prompt. Read the transcripts beside the recordings. The test checks the sixteen words in order, ignoring punctuation and case.
 
 The 16 Freaky Flowers speak original lines synthesized locally with eSpeak NG.
 Run `node rax/sounds/bake-flower-voices.mjs` with eSpeak NG and FFmpeg on PATH

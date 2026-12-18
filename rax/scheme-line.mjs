@@ -61,10 +61,11 @@ export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=
   const step=summit ? STONES.length : n;
   const start=summit ? run.steps.find(([,k,t])=>k===step && t!=null)?.[2] : landed;
   const marks=scores.get(summit ? run.winner : seat) ?? visitedPads(run);
-  // A pressed key draws over an empty groove. Its pink pen rewinds on
-  // release, revealing the saved gold mark underneath.
+  // A lift reveals your saved gold mark, even if another rider is
+  // still drawing on the same stone.
   const settled=start==null ? marks : marks & ~(1<<(step-1));
-  const butterfly=strokes?.get(step) ?? (step ? butterflyFrame(step,start==null ? 0 : (tick-start)/HZ,still)
+  const active=start!=null ? strokes?.get(step) : null;
+  const butterfly=active ?? (step ? butterflyFrame(step,start==null ? 0 : (tick-start)/HZ,still)
     : {i:-1,phase:0,syllable:''});
   return {name:'OBBY', progress:step+'/'+STONES.length, count:0, won, butterfly, settled, leaders,
     syllable:butterfly.syllable || null,
