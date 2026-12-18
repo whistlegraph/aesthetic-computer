@@ -2339,9 +2339,9 @@ export class Sfx {
     this.voice(mine ? 120 : 180, 0.16, { slide: 0.6, volume: 0.05, type: 'square' });
     this.noise(0.1, { volume: 0.04, from: 1200, to: 200 });
   }
-  flowerInhale() {
-    this.noise(.75, {volume:.026, from:380, to:2450});
-    this.voice(165,.73,{type:'triangle',slide:3,volume:.047,attack:.42,hold:.13});
+  flowerInhale(windup=.8) {
+    this.noise(.94*windup, {volume:.026, from:380, to:2450});
+    this.voice(165,.92*windup,{type:'triangle',slide:3,volume:.047,attack:.35*windup,hold:.59*windup});
   }
   flowerSpit(place) {
     this.voice(235,.26,{type:'sine',slide:.24,volume:.074,place});

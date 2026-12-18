@@ -1,7 +1,7 @@
 // FF 0 is the sign on the stone. The simulation and the view always pose
 // the same painted strokes for each of the sixteen living sculptures.
 import { FLOWER_COUNT, flowerModel } from './flower-cast.mjs';
-import { finishFlower } from './flower-finish.mjs';
+import { finishFlower, skinFlower } from './flower-finish.mjs';
 export { FLOWER_COUNT, flowerTitle } from './flower-cast.mjs';
 import { WINDUP, flowerPose, flowerRig, parts as names } from './flower-rig.mjs';
 
@@ -15,14 +15,14 @@ export const FIRE_SPEED = 13, FIRE_RADIUS = .35, FIRE_DAMAGE = 36;
 export const FLOWER_HP = [12, 12, 12, 18, 6]; // unnumbered FF 80 tapes
 
 // The first few fights teach the dodge. Add an alternating flank on FF 5,
-// both flanks on FF 9, then narrow the gaps as the volleys speed up.
+// both flanks on FF 9, then a quick second inhale from FF 13 on.
 const rounds=Array.from({length:FLOWER_COUNT+1},(_,n)=>{
   if (!n) return {hp:FLOWER_HP,speed:FIRE_SPEED,damage:FIRE_DAMAGE,windup:WINDUP,wait:1.15,first:1.1};
-  const k=n-1, petal=4+Math.ceil(k/2);
+  const k=n-1, petal=5+Math.ceil(k*2/3);
   return {
-    hp:[petal,petal,petal,8+k,3+Math.floor(k/3)],
-    speed:10.5+.6*k, damage:24+2*k, windup:1.05-.032*k,
-    wait:1.38-.058*k, first:1.25-.022*k,
+    hp:[petal,petal,petal,9+k+Math.floor(k/4),3+Math.floor(k/3)],
+    speed:11+.64*k, damage:24+2*k, windup:.99-.029*k,
+    wait:1.15-.043*k, first:1.24-.021*k,
   };
 });
 export const flowerStats = f => rounds[f.number || 0];
@@ -49,8 +49,13 @@ export function strikeFlower(f, part, seconds) {
   if (!hp[part]) {
     // A detached stroke keeps the pose at separation, even as the head turns.
     next.breaks = {...f.breaks, [part]:flowerPose(f,seconds)};
-    if (part === FACE) delete next.charge;
-    if (part === STEM) delete next.ball;
+    // Once only the stem is left the fight is harmless, even if a
+    // previous fan was still crossing the court when the face broke.
+    if (part >= FACE) {
+      delete next.charge;
+      delete next.ball;
+      delete next.older;
+    }
   }
   return next;
 }
@@ -80,52 +85,75 @@ export function flowerVolley(f,aim,mouth,time) {
     return {x:dx/d,y:y/d,z:dz/d};
   };
   const ball={...mouth,at:time,seat:aim.seat,dir:direction(0),speed:flowerStats(f).speed};
-  if (f.number>=5) {
-    const gap=4.65-.09*Math.max(0,f.number-9);
+  if (aim.radius) ball.radius=aim.radius;
+  const gap=f.number>=5 ? 4.65-.09*Math.max(0,f.number-9) : 0;
+  if (gap) {
     ball.flanks=f.number>=9 ? [direction(-gap),direction(gap)] :
       [direction(f.volley%2 ? -gap : gap)];
   }
+  // Wait for the spread to cross the warned spot before asking that
+  // player to dodge back. A high shot may keep flying long after this.
+  ball.crossing=time+Math.hypot(x,y,z,gap)/ball.speed;
   return ball;
 }
 
 // The eyes lead. Bend the stem behind them and take turns in seat order.
 // Commit to a spot at the start of the inhale. Movement after that can dodge.
-export function trackFlower(f,players,time,dt) {
+export function trackFlower(f,players,time,dt,waterLevel=0) {
   if (!players.length) {
-    if (!f.gaze && !f.charge && !f.ball) return f;
+    if (!f.gaze && !f.charge && !f.ball && !f.older) return f;
     const next = {...f};
     delete next.gaze;
     delete next.charge;
     delete next.ball;
+    delete next.older;
     return next;
   }
   if (!f.hp[FACE]) return f;
-  const p = players.find(p => p.seat === f.charge?.seat) ||
-    players.find(p => p.seat > (f.last ?? -1)) || players[0];
+  const follow = f.charge?.seat ?? (time-f.spit<.22 ? f.last : null);
+  const within = p=>Math.hypot(p.x-.13,p.z-5.73)<26;
+  // One borrower skating away must not hold up the whole room. Finish
+  // an announced shot, then rotate among players still in reach.
+  const p = players.find(p => p.seat === follow) ||
+    players.find(p => p.seat > (f.last ?? -1) && within(p)) ||
+    players.find(within) || players[0];
   const aim = f.charge?.seat === p.seat ? f.charge : p;
-  const x = aim.x-.13, z = 5.73-aim.z;
+  // Commit only the shot. The neck and pupils still follow a sidestep.
+  const x = p.x-.13, z = 5.73-p.z;
   const yaw = f.gaze?.yaw || 0, pitch = f.gaze?.pitch || 0;
   const delta = Math.atan2(x,z)-yaw;
   const turn = Math.atan2(Math.sin(delta),Math.cos(delta));
   const reach = Math.hypot(x,z), tuck = f.gaze?.tuck || 0;
   const pull = Math.min(4,Math.max(0,5.5-reach));
-  const nod = Math.max(-1.15, Math.atan2(aim.y-5.95,Math.max(.1,reach+pull-3.6)));
+  const nod = Math.max(-1.15, Math.atan2(p.y-5.95,Math.max(.1,reach+pull-3.6)));
   const gaze = {seat:p.seat, x:p.x,y:p.y,z:p.z, tuck:tuck+dt*8*(pull-tuck),
-    yaw:yaw+dt*Math.max(-3,Math.min(3,turn*6)), pitch:pitch+dt*6*(nod-pitch)};
+    yaw:yaw+dt*Math.max(-4,Math.min(4,turn*8)), pitch:pitch+dt*8*(nod-pitch)};
   const next = {...f,gaze}, stats=flowerStats(f);
   if (f.charge && aim !== f.charge) delete next.charge;
   if (next.charge) {
-    if (time+1e-6 < aim.at+(aim.windup ?? WINDUP) || f.ball) return next;
+    if (time+1e-6 < aim.at+(aim.windup ?? WINDUP)) return next;
     const mouth = flowerRig(flowerPose(next,time),time).mouth;
+    // A stray flank can still be in flight over the rim. Finish sweeping
+    // it independently so a long miss never holds the next note.
+    if (f.ball) next.older = [...(f.older||[]),f.ball];
     next.ball = flowerVolley(f,aim,mouth,time);
     next.volley = (f.volley||0)+1;
     next.spit = time;
     next.last = p.seat;
     delete next.charge;
   } else {
-    const ready = f.spit == null ? f.startedAt+stats.first : f.spit+stats.wait*(flowerStage(f)==='face' ? .75 : 1);
-    if (!f.ball && time+1e-6 >= ready && Math.abs(turn)<.32 && reach<26)
-      next.charge = {at:time,windup:stats.windup,seat:p.seat,x:p.x,y:p.y-.62,z:p.z};
+    const quick = f.number>=13 && f.volley%2;
+    const wait = stats.wait*(quick ? .58 : flowerStage(f)==='face' ? .75 : 1);
+    const ready = f.spit == null ? f.startedAt+stats.first : f.spit+wait;
+    if (f.ball?.seat===p.seat && time<f.ball.crossing) return next;
+    if (time+1e-6 >= ready && Math.abs(turn)<.32 && reach<26) {
+      // Wading cuts a quarter-second sidestep to about 60 cm. Warn
+      // earlier and keep the smaller ember the same size in both views.
+      const wet=p.swimming || waterLevel>0 && p.y<waterLevel+1.38;
+      const windup=stats.windup*(quick ? .82 : 1)+(wet ? .27 : 0);
+      next.charge={at:time,windup,seat:p.seat,x:p.x,y:p.y-.62,z:p.z};
+      if (wet) next.charge.radius=.15;
+    }
   }
   return next;
 }
@@ -148,13 +176,19 @@ function target(part, index, exposed, max) {
     x, y, z, box, collider:{box,mesh}};
 }
 
-export function flowerTargets(f, time) {
+export function flowerTargets(f, time, frame) {
   // Keep the opening gesture free of hits until the sculpture is in place.
   if (flowerSize(f,time) < 1 || !f.hp[STEM]) return [];
   const stage = flowerStage(f), targets = [];
-  const rig = flowerRig(flowerPose(f,time),time);
+  const pose=flowerPose(f,time), rig=flowerRig(pose,time);
+  // The client poses these same triangles for aim and for the camera.
+  // Share one frame, never a previous tick or a server snapshot's ink.
+  if (frame) Object.assign(frame,{f,time,pose,rig,parts:[]});
   names.forEach((name,i) => {
-    if (f.hp[i]) targets.push(target(rig.part(i), i, stage === (i < FACE ? 'petals' : name), flowerStats(f).hp[i]));
+    if (!f.hp[i]) return;
+    const part=rig.part(i,!!frame && f.hit[i]!=null && time-f.hit[i]<.07);
+    if (frame) frame.parts[i]=part;
+    targets.push(target(part,i,stage===(i<FACE ? 'petals' : name),flowerStats(f).hp[i]));
   });
   return targets;
 }
@@ -214,19 +248,24 @@ function fall(draw, f, i, age) {
   }
 }
 
-export function drawFlower(draw, f, time, eye) {
+export function drawFlower(draw, f, time, eye, {frame,shaders,pulse}={}) {
   const size = flowerSize(f,time);
   if (!size) return;
   const z = 5.73*(1-size); // The bottom stroke stays planted as the flower grows.
-  const pose=flowerPose(f,time), rig=flowerRig(pose,time);
+  const ready=frame?.f===f && frame.time===time;
+  const pose=ready ? frame.pose : flowerPose(f,time), rig=ready ? frame.rig : flowerRig(pose,time);
   names.forEach((_,i) => {
     const age = f.hit[i] == null ? Infinity : Math.max(0,time-f.hit[i]);
     if (!f.hp[i]) {
       if (age < FALL_SECONDS) fall(draw,f,i,age);
       return;
     }
-    const {mesh,marks} = rig.part(i,age < .07);
-    if (f.number && eye && age>=.07) finishFlower(mesh,flowerModel(f.number).parts[i].runs,pose,rig.mouth,eye);
+    const {mesh,marks}=ready ? frame.parts[i] : rig.part(i,age<.07);
+    if (f.number && eye && age>=.07) {
+      const part=flowerModel(f.number).parts[i];
+      if (shaders) skinFlower(mesh,part,pose,pulse);
+      else finishFlower(mesh,part.runs,pose,rig.mouth,eye);
+    }
     draw(mesh,0,0,z,0,0,size,0);
     if (marks) draw(marks,0,0,z,0,0,size,0);
   });

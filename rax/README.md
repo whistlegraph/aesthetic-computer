@@ -218,13 +218,16 @@ In Origin, walk up to the pink-rimmed stone on the south wall with empty hands.
 Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
 The stone turns you toward the flower and gives each player without a saber a flower SMG.
 The FF card shows the number and name, then counts down to the next flower.
-Each flower greets you, sings as it winds up and flinches when a petal breaks.
-The dome pulses to the flower’s four-note tune, which speeds up from 112 to 142 BPM.
+Each flower greets you, inhales before a shot and screams as the seeds fly.
+The techno beat and dome lights follow your character’s pulse. Sprinting, firing
+and getting hurt push the tempo up. The flowers start at 112–142 BPM and can reach 176.
 
 Shoot the three outer parts in any order, then the face, then the stem.
 Tab tracks exposed parts.
-Sidestep when the mouth glows orange. FF 5 adds a shot on one flank and FF 9 fires
-a three-way spread. Breaking the face stops new shots.
+Sidestep when the mouth glows orange. The eyes follow you, but the shot goes
+where you were at the warning. In water, swim sideways for half a second.
+FF 5 adds a shot on one flank. FF 9 fires a three-way spread. From FF 13 on,
+listen for a shorter second inhale. Breaking the face puts out all flying seeds.
 
 Each victory restores one hit of health and the next flower grows after 3.5 seconds.
 Press X to sit out and get your previous item back. Only players holding a flower
@@ -235,6 +238,8 @@ After [FF 16, *Snack Back*](https://aesthetic.computer/ff~16), the stone rearms 
 
 The [stroke selections](bin/flower-strokes.mjs) isolate each flower from its Wand scene.
 Run `node rax/bin/bake-flowers.mjs` from the repository root to rebuild the meshes.
+The little plants around the roots replay strokes from the original Wand recordings.
+Rebuild those paths with `node rax/bin/bake-flower-seeds.mjs`.
 
 In Origin, walk to the butterfly stone just right of the north mirror. Click, tap, press F or squeeze RT.
 The wall maps the 20 steps of *Butterfly Cosplayer* clockwise from the lower left.

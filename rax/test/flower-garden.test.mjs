@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
+import { Projector } from '../project.mjs';
+import { drawFlowerGarden } from '../flower-garden.mjs';
+import { drawFlower, flowerTargets, plantFlower, FLOWER_COUNT } from '../freaky-flower.mjs';
+import {
+  skinOf, setSkin, SKIN_FLOATS, PETAL_SURFACE, EYE_SURFACE, STEM_SURFACE, FACE_SURFACE,
+} from '../skin.mjs';
+
+const eye={x:.5,y:1.7,z:-8};
+const garden=(f,t,still=false)=>{
+  const calls=[];
+  drawFlowerGarden((...args)=>calls.push(args),f,t,null,still);
+  return calls;
+};
+const tris=calls=>calls.reduce((n,[mesh])=>n+mesh.length/18,0);
+
+test('each recording grows in shared instances that sway, settle and fade with the root',()=>{
+  const seeds=new Set();
+  for (let n=1;n<=FLOWER_COUNT;n++) {
+    const f=plantFlower(1,n);
+    assert.equal(garden(f,1).length,0);
+    const alive=garden(f,4);
+    assert.ok(tris(alive)>tris(garden(f,1.7)) && tris(alive)<1500);
+    const meshes=[...new Set(alive.map(a=>a[0]))];
+    assert.equal(meshes.length,2);
+    for(const mesh of meshes) {
+      assert.ok(mesh.length>0 && mesh.length%18===0 && mesh.every(Number.isFinite));
+      assert.ok(alive.filter(a=>a[0]===mesh).length>=2);
+    }
+    seeds.add(meshes[1]);
+    assert.notEqual(garden(f,4.2)[0][7],alive[0][7]);
+    assert.deepEqual(garden(f,4,true),garden(f,5,true));
+    assert.equal(flowerTargets(f,4).length,5);
+    f.hp.fill(0); f.hit.fill(5);
+    assert.equal(garden(f,7).length,0);
+  }
+  assert.equal(seeds.size,FLOWER_COUNT);
+  assert.equal(garden({startedAt:0},4).length,0); // FF 80
+});
+
+test('animated ink and aiming share one pose and the pigment coordinates stay on the original paint',()=>{
+  for (let n=1;n<=FLOWER_COUNT;n++) {
+    const f={...plantFlower(0,n),gaze:{...eye,yaw:.15,pitch:-.3}};
+    const draw=(t,frame={})=>{
+      const targets=flowerTargets(f,t,frame);
+      const inks=[];
+      drawFlower(mesh=>inks.push(mesh),f,t,eye,{frame,shaders:true,pulse:.86});
+      for (const [i,mesh] of inks.entries()) {
+        assert.equal(mesh,frame.parts[i].mesh);
+        const hit=targets[i].collider.mesh;
+        for (let k=0;k<hit.length;k++) assert.equal(mesh[k+(k-k%3)],hit[k]);
+        const skin=skinOf(mesh);
+        assert.equal(skin.length,mesh.length/18*SKIN_FLOATS);
+        assert.ok(skin.every(Number.isFinite));
+      }
+      return inks;
+    };
+    const original=draw(1.1), moved=draw(1.7);
+    for (const [i,mesh] of moved.entries()) {
+      assert.equal(skinOf(mesh),skinOf(original[i]));
+      assert.notEqual(mesh,original[i]);
+    }
+    const tags=new Set();
+    for (const mesh of original) {
+      const skin=skinOf(mesh);
+      for(let i=0;i<skin.length;i+=SKIN_FLOATS) tags.add(skin[i]);
+    }
+    assert.deepEqual(tags,new Set([PETAL_SURFACE,EYE_SURFACE,STEM_SURFACE,FACE_SURFACE]));
+  }
+});
+
+test('flower UVs survive both direct projection and a near plane clip',()=>{
+  for (const z of [-4,-5]) {
+    const scene=new OskiewarScene3D({maxTriangles:32});
+    scene.uvs=new Float32Array(scene.maxTriangles*12);
+    const p=new Projector(scene);
+    p.card=true;
+    p.camera({x:0,y:1,z:-5},{x:0,y:1,z:0},1);
+    p.frame();
+    const mesh=new Float32Array([0,1,z,1,0,0, .2,1,-4,0,1,0, 0,1.2,-4,0,0,1]);
+    setSkin(mesh,new Float32Array([PETAL_SURFACE,.5,.5,.8,.1,.1,.8]));
+    p.draw(mesh);
+    assert.equal(scene.triangleCount,z===-5 ? 2 : 1);
+    for(let j=0;j<scene.triangleCount*12;j+=4) {
+      assert.equal(scene.uvs[j+3],PETAL_SURFACE);
+      for (const k of [0,1]) {
+        const uv=scene.uvs[j+k]/scene.uvs[j+2];
+        assert.ok(uv>.099 && uv<.801);
+      }
+    }
+  }
+});

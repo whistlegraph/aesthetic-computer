@@ -1150,30 +1150,42 @@ export class Match {
     });
     return players;
   }
-  stepFlower() {
+  stepFlower(waterLevel=0) {
     if (flowerStage(this.flower) === 'down') return;
     const now = this.tick/HZ, players=this.flowerPlayers(), last=this.flower;
-    this.flower = trackFlower(last,players,now,DT);
-    const {charge,ball} = this.flower;
-    if (charge && charge !== last.charge) this.emit('flowercharge', {seat:charge.seat});
-    if (!ball) return;
-    if (ball !== last.ball) {
-      this.emit('flowerspit', {seat:ball.seat,at:fireballAt(ball,now)});
-      return;
+    this.flower = trackFlower(last,players,now,DT,waterLevel);
+    const {charge,ball,older} = this.flower;
+    if (charge && charge !== last.charge) this.emit('flowercharge', {seat:charge.seat,windup:charge.windup});
+    if (!ball && !older) return;
+    if (this.flower===last) this.flower={...last};
+    if (older) {
+      const live=older.map(shot=>this.stepFlowerVolley(shot,players,now)).filter(Boolean);
+      if (live.length) this.flower.older=live;
+      else delete this.flower.older;
     }
+    if (ball && ball!==last.ball) {
+      this.emit('flowerspit', {seat:ball.seat,at:fireballAt(ball,now)});
+    } else if (ball) {
+      const live=this.stepFlowerVolley(ball,players,now);
+      if (live) this.flower.ball=live;
+      else delete this.flower.ball;
+    }
+    if (!players.some(p=>p.alive)) this.clearFlower(this.flower.number);
+  }
+  stepFlowerVolley(ball,players,now) {
     // Sweep each seed separately. A close-range fan can hit each player
     // once, even where all three paths still overlap at the mouth.
-    const live=[], struck=[...(ball.struck || [])];
+    const live=[], struck=[...(ball.struck || [])], radius=ball.radius??FIRE_RADIUS;
     for (const dir of fireDirections(ball)) {
       const from=fireballAt(ball,now-DT,dir), step=ball.speed*DT;
       const surface=surfaceHit(from,dir,step,this.objects,now,this.half,this.open,this.slab,this.roundSolids(from));
       let distance=surface?.t ?? Infinity, victim;
       for (const p of players) {
-        if (struck.includes(p.seat)) continue;
+        if (!p.alive || struck.includes(p.seat)) continue;
         const box=bodyBox(p);
         for (const axis of ['x','y','z']) {
-          box[axis+'Min'] -= FIRE_RADIUS;
-          box[axis+'Max'] += FIRE_RADIUS;
+          box[axis+'Min'] -= radius;
+          box[axis+'Max'] += radius;
         }
         const d=rayBox(from,dir,box,step);
         if (d<distance) { distance=d; victim=p; }
@@ -1185,11 +1197,8 @@ export class Match {
       this.hit(victim,-1,flowerStats(this.flower).damage,dir,3.5,FLOWER_KIND);
       if (!victim.alive) this.returnFlowerGun(this.items.get(FLOWER_GUN+victim.seat));
     }
-    if (!players.some(p=>p.alive)) { this.clearFlower(this.flower.number); return; }
-    if (live.length===1+(ball.flanks?.length || 0)) return;
-    this.flower={...this.flower};
-    if (!live.length) delete this.flower.ball;
-    else this.flower.ball={...ball,dir:live[0],flanks:live.slice(1),struck};
+    if (live.length===1+(ball.flanks?.length || 0)) return ball;
+    if (live.length) return {...ball,dir:live[0],flanks:live.slice(1),struck};
   }
   pressObby(seat) {
     if (this.obby || !this.slab?.ship || this.stageScheme !== 'practice' ||
@@ -2927,7 +2936,7 @@ export class Match {
       this.stepItems();
       if (this.waves) this.aimHeads();
       this.stepPracticeDrone();
-      if (this.flower) this.stepFlower();
+      if (this.flower) this.stepFlower(front ? bowlLevel(front.age) : 0);
       this.stepBullets();
       this.stepBikes(seaSeconds);
       if (seaSeconds != null && this.stageScheme === 'practice')
