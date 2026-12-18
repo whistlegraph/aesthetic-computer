@@ -19,7 +19,8 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.ok(controls.includes('Use a Gib sample</th><td>Aim + X or RT</td><td>Click or aim + F or E'));
   assert.ok(controls.includes('Move menu focus</th><td>D-pad or left stick'));
   assert.ok(controls.includes('Select a menu item</th><td>A or R3'));
-  for (const device of ['Xbox', 'iPhone', 'iPad']) assert.ok(controls.includes('<figcaption>' + device + '</figcaption>'));
+  for (const device of ['Xbox', 'Phone', 'Tablet']) assert.ok(controls.includes('<figcaption>' + device + '</figcaption>'));
+  assert.equal(controls.match(/<use href="#touch-use"/g)?.length, 4); // On foot, show the hand in both diagrams and keys.
   assert.match(controls, /Jump off<\/th><td>Click L3/);
   assert.equal(controls.match(/<use href="#touch-jump-off"/g)?.length, 4); // Two screens and two keys.
   assert.doesNotMatch(controls, />off</i);

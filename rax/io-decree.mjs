@@ -1,11 +1,11 @@
 import { raxMarkSVG } from './rax-mark.mjs';
 import { guideHead } from './meta/guide.mjs';
 import { touchArt } from './touch-art.mjs';
-import { playButtons, touchButtons } from './touch.mjs';
+import { playButtons, touchButtons, stickHome } from './touch.mjs';
 
 const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const modes = [
-  ['aim', 'On foot', {body:true, face:true}, 'RB · focus', 'L3 · dash', 'A / R3 · jump'],
+  ['aim', 'On foot', {body:true}, 'RB · focus', 'L3 · dash', 'A / R3 · jump'],
   ['display', 'In a display', {docked:true}, 'RB · leave', 'L3 · 2×', 'A / R3 · press'],
   ['board', 'Skateboard', {body:true, skate:true}, 'Y · step off', 'L3 · jump off', 'A / R3 · ollie'],
 ];
@@ -58,25 +58,26 @@ function cap({name,color,w,h,x,y}) {
 }
 
 // Use the same button placement, colours and labels as the game.
-function glass([id, , state], tablet) {
-  const [w,h,inset] = tablet ? [1024,768,20] : [844,390,21];
+function glass([, , state], tablet) {
+  const [w,h,inset] = tablet ? [1024,768,20] : [390,740,34];
   const caps = touchButtons('play', w, h, {context:playButtons(state), inset, device:tablet ? 'ipad' : 'iphone'});
-  const unit = tablet ? 1.26 : 1;
-  const gestures = state.docked ? ['tap to press', 'drag on panel'] :
-    [state.skate ? 'hold to steer' : 'tap to walk', 'drag to look'];
-  return `<svg viewBox="-12 -12 ${w+24} ${h+24}" aria-hidden="true">
-    <rect width="${w}" height="${h}" rx="48" stroke="#84819a" stroke-width="10" fill="#202335"/>
-    <g transform="translate(${w/2} ${h*.43}) scale(${unit})" text-anchor="middle">
-      <path d="M-16 0H16M0 -16V16" stroke="#c2c2d9" stroke-width="4"/>
-      <g fill="#fff2dc" font-size="29">
-        <text x="-211" y="63">${gestures[0]}</text><text x="211" y="63">${gestures[1]}</text>
-      </g>
-      <g stroke="#9de6ff" fill="none" stroke-width="5">
-        <circle cx="-211" cy="-21" r="29"/><circle cx="-211" cy="-21" r="11" fill="#9de6ff"/>
-        <circle cx="168" cy="-21" r="15"/><path d="M184 -21H266m-20 -20 20 20-20 20"/>
-      </g>
+  const { x,y,r } = stickHome(w,h,0,inset);
+  const side = tablet ? 12 : 155;
+  const arrows = state.docked ? `<text x="${w/2}" y="${h*.4}" text-anchor="middle">tap or drag</text>` : `
+    <g transform="translate(${x} ${y})">
+      <circle r="${r}" stroke="#9de6ff" fill="none" stroke-width="6"/>
+      <rect x="-17" y="-17" width="34" height="34" rx="3" fill="#9de6ff"/>
+      <text x="${tablet ? r + 36 : -r - 78}" y="12" text-anchor="${tablet ? 'start' : 'end'}">${state.skate?'steer':'move'}</text>
+      ${tablet ? '' : '<path d="M-60 0H-115" stroke="#9de6ff" stroke-width="4"/>'}
     </g>
-    ${caps.filter(b=>b.name==='duck').map(b=>`<text text-anchor="middle" fill="#b0e9ab" font-size="22"
+    <g transform="translate(${w*.69} ${h*.42})" text-anchor="middle">
+      <path d="M-63 0H63m-20 -20 20 20-20 20M-43 -20-63 0-43 20M0 -63V63m-20 -20 20 20 20-20M-20 -43 0-63 20-43" fill="none" stroke="#9de6ff" stroke-width="7"/>
+      <text y="111">look</text>
+    </g>`;
+  return `<svg viewBox="${-side} -12 ${w+2*side} ${h+24}" aria-hidden="true">
+    <rect width="${w}" height="${h}" rx="48" stroke="#84819a" stroke-width="10" fill="#202335"/>
+    <g fill="#fff2dc" font-size="40">${arrows}</g>
+    ${caps.filter(b=>b.name==='duck').map(b=>`<text text-anchor="middle" fill="#b0e9ab" font-size="28"
       x="${b.x+b.w/2}" y="${b.y-9}">hold</text>`).join('')}
     ${caps.map(cap).join('')}
     <rect x="${w*.38}" y="${h-15}" rx="4" width="${w*.24}" height="7" fill="#c4c6de"/>
@@ -99,7 +100,7 @@ ${modes.map(([id])=>`#${id}:checked~.choices [for="${id}"]{background:#ffe066;co
 #${id}:checked~.layouts .${id}{display:grid}`).join('\n')}
 figure{margin:0;min-width:0}figcaption{font-weight:700;font-size:1.15em}
 .layouts{display:grid;grid-template-columns:1fr 1.12fr 1fr;gap:3vw;margin-bottom:1.4em}
-.device{display:none;height:clamp(220px,21vw,510px);place-items:center}
+.device{display:none;height:clamp(334px,25vw,510px);place-items:center}
 .device>svg{width:100%;height:100%;min-height:0;background:transparent;font-family:ui-monospace,monospace;font-weight:bold}
 .key{display:flex;justify-content:center;gap:min(1.1em, 1.6vw);text-align:center}
 .key span{min-width:4.2em;white-space:nowrap}
@@ -110,18 +111,18 @@ th,td{padding:.52em .6em;border-bottom:1px solid #36374d;text-align:left}
 thead th{color:#9de6ff;background:#24263a}tbody th{color:#fff4d8}td{color:#dedcf1}
 td:first-of-type{color:#ffe066}tr:hover{background:#24263a}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
-@media(max-width:820px){.layouts{grid-template-columns:1fr}.device{height:min(67vw,340px)}.choices{font-size: .86em}label{padding:.5em}body{padding:1em}}
+@media(max-width:820px){.layouts{grid-template-columns:1fr}.phone{order:-1}.phone .device{height:min(119vw,465px)}.device{height:min(67vw,340px)}.choices{font-size: .86em}label{padding:.5em}body{padding:1em}}
 `;
 
 export function renderDecree(source) {
   const rows = source.split('### Player controls and platform layouts\n')[1].trimStart().split('\n\n')[0]
     .split('\n').map(row => row.split('|').slice(1,-1).map(s => escape(s.trim())));
   const [head, , ...body] = rows;
-  const figures = ['Xbox','iPhone','iPad'].map((name,i) =>
-    `<figure><figcaption>${name}</figcaption>${modes.map(mode =>
+  const figures = ['Xbox','Phone','Tablet'].map((name,i) =>
+    `<figure class="${name.toLowerCase()}"><figcaption>${name}</figcaption>${modes.map(mode =>
       `<div class="device ${mode[0]}">${i ? glass(mode,i===2) : controller(mode)}</div>`).join('')}</figure>`);
   const headTags = guideHead('io', 'Rax controls · Keyboard, controller and touch',
-    'See the Rax controls for keyboard and mouse, Xbox controller, iPhone and iPad. Switch layouts for walking, skateboarding and using displays.');
+    'See the Rax controls for keyboard and mouse, Xbox controller, phones and tablets. Switch layouts for walking, skateboarding and using displays.');
   return `${headTags}<style>${css}</style>
   <body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...touchArt].map(([name,runs])=>symbol(name,runs)).join('')}</defs></svg>
   <header><h1 aria-label="Rax controls">${raxMarkSVG({em:true})} Controls</h1><nav><a href="./">Play Rax</a><a href="./about">How to play</a><a href="./manual">Manual</a><a href="#full">Rax IO Decree</a></nav></header>

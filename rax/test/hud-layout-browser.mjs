@@ -11,6 +11,7 @@ import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 import { smallWidth } from '../paint.mjs';
 import { guestViewHint } from '../hud.mjs';
+import { stickHome, touchButtons, playButtons } from '../touch.mjs';
 
 const probe = `
 import { createView } from './view.mjs';
@@ -168,13 +169,16 @@ try {
       return box;
     };
     assert.deepEqual(await reconnect(500), await reconnect(100), 'the cursor blink must not move the reconnecting line');
+    const home = stickHome(width, height);
+    const play = touchButtons('play',width,height,{context:playButtons({body:true})});
     for (const [stats,peer,extra] of [
       [false,'lila',{}],
       [false,'someone-with-a-long-name',{nearZoom:2.5, micLevel:4, micCaption:'hello there', subtitle:'hello', hold:{label:'watch',progress:.4}}],
       [true,'lila',{nowPlaying:{label:'radio', title:'blue', out:0}, phonesLink:{linked:false,why:'range',lostFor:400}}],
       [false,'lila',{input:'touch', touchButtons:[{x:width-56, y:height-54, w:48, h:44, name:'A',color:0xffae00}]}],
       [false,'lila',{input:'touch', touchButtons:[{x:8, y:height-54, w:48, h:44, name:'B',color:0x00ff55}]}],
-      [false,'lila',{input:'touch',touch:{stick:{ox:75,oy:height-65,x:115,y:height-64}}}],
+      [false,'lila',{input:'touch',touchButtons:play,touch:{scheme:'sticks', home, untaught:'drag to look',
+        stick:{ox:home.x,oy:home.y,x:home.x+home.r,y:home.y}}}],
       [false,'lila',{freeCursor:true, cursorHover:{}, cursor:{x:width-32,y:height-52}}],
       [false,'lila',{sticks:{move:[0,0],look:[0,0],buttons:[]}, gauge:{mph:10,rpm:3120,feet:18}}],
       [false,'lila',{third:false, wheelDevice:0, nearZoom:1.4, lockedOn:true, canCycleTargets:true, reticle:true,

@@ -7,7 +7,7 @@ const buttons = {
   chalk: [B('build', 'Enter', 'Enter', 0xffe066), B('cancel', 'Escape', 'Escape', 0xff6b6b), B('draw', 'KeyC', 'c', 0xe8e8e8)],
   play: [],
 };
-export function playButtons({ body, skate, held, fencing, face, docked, extended, mirror, guest }) {
+export function playButtons({ body, skate, held, shot, ride, fencing, face, docked, extended, mirror, guest }) {
   const action = (name, color, act) => ({ name, color, act });
   if (guest) return [action('hop', 0xbda8ff, 'hop')];
   if (mirror) return [{ ...action('play here', 0x90ef9c, 'play-here'), label: 'Play here' }];
@@ -20,9 +20,15 @@ export function playButtons({ body, skate, held, fencing, face, docked, extended
     B('duck', 'ShiftLeft', 'Shift', 0xb0e9ab),
   ] : [];
   if (skate) caps.push(action('ollie', 0xffb764, 'ollie'));
-  if (fencing==='fight') caps.push(B('strike', 'KeyF', 'f', 0xff9dcb));
+  if (fencing === 'fight') caps.push(B('strike', 'KeyF', 'f', 0xff9dcb));
   else if (face && !fencing) caps.push(action('focus', 0x8be2ff, 'focus'));
-  else if (held) caps.push(B('drop', 'KeyX', 'x', 0xff9078));
+  else {
+    if (body && !skate && !fencing) {
+      if (ride && !held) caps.push(B('ride', 'KeyB', 'b', 0x8be2ff));
+      else caps.push(B(shot ? 'fire' : 'use', 'KeyF', 'f', shot ? 0xff9078 : 0x8be2ff));
+    }
+    if (held) caps.push(B('drop', 'KeyX', 'x', 0xc7b2ff));
+  }
   return caps;
 }
 // 👆 A tap: a finger down and up again inside TAP_MS that went nowhere (TAP_PX). It still began a stick or a look, which did nothing in that time.
@@ -62,43 +68,59 @@ export function touchButtons(mode, width, height, { context = [], inset = 0, dev
   const margin = large ? 20 : 10;
   const bottom = apple ? Math.max(12, (tablet ? 24 : 28) - inset) : margin;
   const edge = apple ? Math.max(12, (tablet ? 28 : 22) - rightInset) : margin;
-  // Tighten the gaps before shrinking the caps on a narrow four-button row.
+  // Keep jump and duck in the same places as equipment changes. Stack
+  // secondary controls above them so the left thumb stays free in portrait.
+  const cluster = play && caps.some(b => b.name === 'jump' || b.name === 'jump off');
+  const columns = cluster ? 2 : caps.length;
   const gap = apple && width >= 340 ? (tablet ? 16 : 12) : large ? 12 : play ? 9 : 6;
   const wide = caps.length === 1 && caps[0].label;
   const w = Math.min(wide ? (large ? 176 : 148) : large ? 80 : play ? 68 : 62,
-    Math.floor((width - 2 * margin + gap) / Math.max(1, caps.length)) - gap);
+    Math.floor((width - 2 * margin + gap) / columns) - gap,
+    cluster ? Math.floor((height - inset - bottom - margin - gap) / 2) : Infinity);
   const h = wide ? (large ? 54 : 46) : play ? w : 36;
-  const right = Math.min(edge, width - margin - caps.length*w - (caps.length-1)*gap);
+  const right = Math.min(edge, width - margin - columns*w - (columns-1)*gap);
   return caps.map((b, i) => ({
-    ...b, x: width - right - w - i * (w + gap), y: height - inset - bottom - h, w, h,
+    ...b, x: width - right - w - (i % columns) * (w + gap),
+    y: height - inset - bottom - h - Math.floor(i / columns) * (h + gap), w, h,
   }));
 }
 // 👆 How long a finger stays put before it is a hold: the body runs toward it while it is down (tap scheme).
 export const HOLD_MS = 320;
 export const TOUCH_LOOK_GAIN = LOOK.finger; // degrees per CSS pixel (controller.mjs LOOK)
 
-// 📱 Two schemes. 'tap' (the default, 2026-12-01, @jeffrey: "its all just tap to do everything"): one finger dragged turns the eye, a tap is an order (go there, take that, shoot that, press that), a finger held still runs the body toward it and steers it as it slides, and two fingers pinch the camera in and out of third person. 'sticks' (?sticks): the first finger walks, the second looks.
+// Use CSS pixels for both thumb travel and the HUD. Leave the health strip
+// and the lower safe area below the resting pad, even on a short screen.
+export const stickRadius = (width, height) => Math.max(36, Math.min(64, Math.min(width, height) * .12));
+export function stickHome(width, height, left = 0, bottom = 0) {
+  const r = stickRadius(width, height);
+  return { x: left + Math.min((width-left)*.24, r*2.1),
+    y: Math.max(height*.54, height - bottom - r - Math.max(134, Math.min(156, height*.18))), r };
+}
+// Either thumb may land first. The upper part of a portrait display is
+// available for long camera swipes across the center line.
+export const moveZone = (x,y,width,height) => x < width/2 && y >= height*.36;
+
 export class TouchPad {
-  constructor(scheme = 'tap') {
+  constructor(scheme = 'sticks') {
     this.scheme = scheme;
     this.reset();
     this.active = false;
-    this.taught = { look: false, tap: false, pinch: false };
+    this.taught = { look: false, move: false, tap: false, pinch: false };
   }
   reset() {
     this.stick = null;
     this.look = null;
     this.run = null; // (tap scheme) the held finger the body runs toward
-    this.pinch = null; // (tap scheme) { a, b, d }: two fingers and how far apart they were last
+    this.pinch = null; // Two camera fingers and their previous distance.
     this.menu = new Map();
     this.lastButton = null;
     this.pressed = new Map(); // Pointer id to the button under it.
     this.dx = this.dy = 0;
-    this.zoom = 0; // (tap scheme) the pinch since the last sample: log of how much further apart, so apart is +
+    this.zoom = 0; // Log distance change since the last sample. Spreading is positive.
     this.events = [];
   }
   radius(width, height) {
-    return Math.max(36, Math.min(width, height) * 0.12);
+    return stickRadius(width, height);
   }
   buttonAt(buttons, x, y) {
     return buttons.find(b => x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 3 && y <= b.y + b.h + 3);
@@ -110,14 +132,24 @@ export class TouchPad {
     this.lastButton = null;
     const hit = this.buttonAt(buttons, x, y);
     if (hit) {
+      if ([...this.pressed.values()].some(b => b.name === hit.name)) return;
+      // Hold fire or jump with the aiming thumb and keep tracking. The
+      // button still owns the press when that finger slides off its cap.
+      if (scheme === 'sticks' && !this.look && !this.pinch &&
+          (hit.code === 'KeyF' || hit.code === 'Space'))
+        this.look = { id, x, y, sx: x, sy: y, at: now, far: 0, button: true };
       this.pressed.set(id, hit.act === 'hop' ? { ...hit, sx: x, sy: y } : hit);
       return hit;
     }
     if (menu) return void this.menu.set(id, { x, y });
-    if (scheme === 'tap') {
-      // ☝️ One finger looks (or, held, runs); a second, with it, pinches. A third is the client's (the trigger).
+    if (scheme === 'sticks' && !flight && moveZone(x,y,width,height)) {
+      if (!this.stick) this.stick = { id, ox: x, oy: y, x, y, sx: x, sy: y, at: now, far: 0 };
+      return;
+    }
+    if (!this.look?.button) {
+      // A second camera finger pinches. The movement finger stays independent.
       const first = this.look || this.run;
-      if (!first && !this.pinch) this.look = { id, x, y, sx: x, sy: y, at: now, far: 0, flight };
+      if (!first && !this.pinch) this.look = { id, x, y, sx: x, sy: y, at: now, far: 0, flight, orders: scheme === 'tap' };
       else if (first && !this.pinch) {
         const a = { id: first.id, x: first.x, y: first.y };
         this.pinch = { a, b: { id, x, y }, d: Math.hypot(x - a.x, y - a.y) || 1 };
@@ -125,15 +157,11 @@ export class TouchPad {
       }
       return;
     }
-    // ☝️ The first finger down walks and the second looks, wherever on the glass each lands (2026-11-29: it went by halves, the left to walk and the right to look, and a thumb on the wrong side did the other thing). A finger that comes down while one is walking looks; while one is only looking, walks.
-    if (!this.stick) this.stick = { id, ox: x, oy: y, x, y, sx: x, sy: y, at: now, far: 0 };
-    else if (!this.look)
-      this.look = { id, x, y, sx: x, sy: y, at: now, far: 0 };
   }
   move({ pointerId: id, clientX: x, clientY: y }, width, height) {
     const held = this.pressed.get(id);
     if (held?.act === 'hop' && Math.hypot(x - held.sx, y - held.sy) > TAP_PX) this.pressed.delete(id);
-    if (this.pinch) {
+    if (this.pinch && this.stick?.id !== id) {
       const p = this.pinch, f = p.a.id === id ? p.a : p.b.id === id ? p.b : null;
       if (!f) return;
       const mx = (p.a.x + p.b.x) / 2, my = (p.a.y + p.b.y) / 2;
@@ -159,6 +187,7 @@ export class TouchPad {
         this.stick.ox = x - (dx / d) * r;
         this.stick.oy = y - (dy / d) * r;
       }
+      if (d > r * .15) this.taught.move = true;
       this.stick.x = x;
       this.stick.y = y;
     } else if (this.look?.id === id) {
@@ -174,6 +203,7 @@ export class TouchPad {
     const held = this.pressed.get(id);
     if (held) {
       this.pressed.delete(id);
+      if (this.look?.id === id) this.look = null;
       if (held.act === 'hop' && Math.hypot(x - held.sx, y - held.sy) > TAP_PX) return;
       this.lastButton = { name: held.name, at: now };
       return held;
@@ -183,7 +213,7 @@ export class TouchPad {
       this.events.push({ type: 'tap', x, y, menu: true });
       return;
     }
-    if (this.pinch) {
+    if (this.pinch && this.stick?.id !== id) {
       // (One of the two let go: the other goes on looking, from where it is, and is no tap.)
       const p = this.pinch, other = p.a.id === id ? p.b : p.b.id === id ? p.a : null;
       if (!other) return;
@@ -195,7 +225,7 @@ export class TouchPad {
     for (const side of ['stick', 'look']) {
       const f = this[side];
       if (f?.id !== id) continue;
-      if (!f.flight && now - f.at <= TAP_MS && f.far <= TAP_PX) { this.events.push({ type: 'tap', x: f.sx, y: f.sy }); this.taught.tap = true; }
+      if (f.orders && !f.flight && now - f.at <= TAP_MS && f.far <= TAP_PX) { this.events.push({ type: 'tap', x: f.sx, y: f.sy }); this.taught.tap = true; }
       this[side] = null;
     }
   }
@@ -212,7 +242,7 @@ export class TouchPad {
   // Once per frame: stick vector, look delta in CSS pixels, pinch, the held finger, ring taps.
   sample(width, height, now, allowRun = true) {
     // (tap scheme) A look finger that has stayed put for HOLD_MS becomes the run finger.
-    if (allowRun && this.scheme === 'tap' && this.look && !this.look.flight && !this.run && this.look.far <= TAP_PX && now - this.look.at >= HOLD_MS) {
+    if (allowRun && this.scheme === 'tap' && this.look?.orders && !this.look.flight && !this.run && this.look.far <= TAP_PX && now - this.look.at >= HOLD_MS) {
       const { id, x, y } = this.look;
       this.run = { id, x, y };
       this.look = null;
@@ -235,17 +265,18 @@ export class TouchPad {
     return result;
   }
   // What the view draws, in CSS pixels.
-  state() {
+  state(home = null) {
     return this.active
       ? {
           scheme: this.scheme,
           lastButton: this.lastButton,
+          home: this.scheme === 'sticks' ? home : null,
           stick: this.stick && { ox: this.stick.ox, oy: this.stick.oy, x: this.stick.x, y: this.stick.y },
           look: this.look && { x: this.look.x, y: this.look.y },
           run: this.run && { x: this.run.x, y: this.run.y },
           pinch: !!this.pinch,
-          taught: this.taught.look && this.taught.tap && this.taught.pinch,
-          untaught: !this.taught.tap ? 'tap to go' : !this.taught.look ? 'drag to look' : !this.taught.pinch ? 'pinch to zoom' : null,
+          taught: this.taught.look && (this.scheme === 'sticks' ? this.taught.move : this.taught.tap && this.taught.pinch),
+          untaught: this.scheme === 'sticks' ? (!this.taught.look ? 'drag to look' : null) : !this.taught.tap ? 'tap to go' : !this.taught.look ? 'drag to look' : !this.taught.pinch ? 'pinch to zoom' : null,
         }
       : null;
   }

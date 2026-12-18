@@ -107,7 +107,7 @@ import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
-import { TouchPad, appleTouchDevice, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, appleTouchDevice, moveZone, stickHome, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, obbyTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
@@ -1235,7 +1235,7 @@ let yaw = 0,
   latestAt = 0,
   trainingCueAt = -Infinity,
   eventId = 0;
-let takeoverAt = -Infinity;
+let takeoverAt = -Infinity, arrivalPitch = null;
 let wheelCamera = null, launchingDrone = false, launchedEye = null, bodyRequest = null;
 // A wearable belongs to a seat. Never inherit another body's camera on entry.
 function hasWrist() {
@@ -1862,13 +1862,12 @@ const controller = new Controller({ doubleView: !!view.toggleWorldGlass });
 // A kiosk can show the code before the browser exposes the first gamepad.
 const tvMode = () => !!(consoleMode || controller.id);
 const radial = new Radial();
-const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
 // Use the touch HUD before the first gesture on a phone.
 const touchDevice = appleTouchDevice(iphoneDisplay, navigator);
 const touchDefault = !!touchDevice || (COARSE && !window.matchMedia?.('(any-pointer: fine)').matches);
+// First-person on glass. A free mouse keeps its click-to-walk controls.
+const touch = new TouchPad(touchDefault || query.has('sticks') ? 'sticks' : 'tap');
 touch.active = touchDefault;
-// 🎥 On a phone the body is seen from behind to begin with (2026-12-01, @jeffrey: "default to a 3rd person view"): a tap order is easier to follow with the body in the picture. A pinch brings the camera in, all the way to the eye.
-if (touch.active && touch.scheme === 'tap') third = true;
 // 🎮 Which hands were last on it, kept across a reload (2026-11-29, @jeffrey: "when rax restarts it doesn't remember I'm a controller user … when we do the live update"). A browser hides a pad from a page until a button is pressed on it after the page loads, so a reload showed the keys' controls and the mouse's pointer until then. 'pad' or 'keys'.
 const keptHands = () => { try { return localStorage.getItem('rax-hands'); } catch { return null; } };
 let padRemembered = !touchDefault && keptHands() === 'pad';
@@ -1880,6 +1879,8 @@ const controlMode = () => pointerSource === 'pad' ? 'pad' : touch.active ? 'touc
 function useControls(source) {
   if (pointerSource === source) return;
   pointerSource = source;
+  touch.scheme = source === 'touch' || query.has('sticks') ? 'sticks' : 'tap';
+  if (source === 'touch') tapWalk = tapShot = null;
   keepHands(source === 'pad' ? 'pad' : 'keys');
   if (source === 'pad') {
     for (const button of touch.pressed.values()) if (button.code) pressKey('keyup', button.code, button.key);
@@ -3245,6 +3246,7 @@ if (query.has('debug'))
     yaw,
     pitch,
     locked: locked(),
+    touchPad: touch.state(movePad(shownButtons())), walkingToPoint: !!tapWalk,
     freeCursor, controlMode:controlMode(), pointerSource, touchButtons: shownButtons().map(({ name, x, y, w, h }) => ({ name, x, y, w, h })),
     origin: view.aimOrigin(),
     forward: view.aimForward(),
@@ -5377,12 +5379,13 @@ const canBike = () => !!player && !saberFor(snapshot?.duel,seat) && rideable(fix
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
 insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none;';
 document.body.append(insetProbe);
-let fullscreenInsets = null, homeInset = 0, rightInset = 0;
+let fullscreenInsets = null, homeInset = 0, leftInset = 0, rightInset = 0;
 const fullscreenDisplay = matchMedia('(display-mode: fullscreen)');
 function readDisplayInsets() {
   const css = getComputedStyle(insetProbe);
   homeInset = parseFloat(css.height) || 0;
   rightInset = parseFloat(css.paddingRight) || 0;
+  leftInset = parseFloat(css.paddingLeft) || 0;
   let host = window;
   try { if (window.top.document) host = window.top; } catch {}
   // The native Mac window can go borderless without entering DOM fullscreen.
@@ -5391,7 +5394,7 @@ function readDisplayInsets() {
   const full = ff1Player || fullscreenDisplay.matches || document.fullscreenElement || document.webkitFullscreenElement ||
     host.document.fullscreenElement || host.document.webkitFullscreenElement || borderless;
   fullscreenInsets = full || iphoneDisplay ? {
-    x: Math.max(parseFloat(css.paddingLeft) || 0, rightInset),
+    x: Math.max(leftInset, rightInset),
     y: Math.max(parseFloat(css.paddingTop) || 0, homeInset),
   } : null;
 }
@@ -5417,9 +5420,12 @@ function playCaps() {
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
   return playButtons({ body, skate: skating(), held: body && holding(), face: aimedDisplay(),
+    shot: heldKind() === 'shoot', ride: !!vehicleAction(),
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     docked: dock?.way > 0, extended: dock?.extended });
 }
+const movePad = caps => pointerSource === 'touch' && caps.some(b => b.code === 'Space')
+  ? stickHome(canvas.clientWidth, canvas.clientHeight, leftInset, bottomInset()) : null;
 const shownButtons = (includeShortcut = true) => {
   const mode = activeTouchMode();
   if (!mode) return [];
@@ -5668,13 +5674,13 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   // ⌚ The wrist out (a death's tape, or tapped open): a tap on its face presses there, anywhere else puts it away.
-  if ((replay?.held && !replay.whole) || (deckOut() && touch.scheme === 'tap')) {
+  if ((replay?.held && !replay.whole) || deckOut()) {
     e.preventDefault();
     const point = view.wristPoint(e.offsetX, e.offsetY);
     if (reelPointer !== null) return;
     if (!point) {
       captureFinger(e.pointerId);
-      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), false, [], false, 'tap');
       return;
     }
     wristCursor = point;
@@ -5691,6 +5697,17 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.cornerHit(e.offsetX, e.offsetY)) return leaveScreen() || leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
+  // The resting stick always wins over a stone, instrument or canvas
+  // behind it. Keep the rest of those surfaces directly playable.
+  const home = movePad(caps);
+  const walking = home && moveZone(e.clientX, e.clientY, canvas.clientWidth, canvas.clientHeight);
+  if (walking && Math.hypot(e.clientX-home.x,e.clientY-home.y) <= home.r + 12) {
+    captureFinger(e.pointerId);
+    const had = [!!touch.stick, !!touch.look];
+    touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+    fingerSound(had);
+    return;
+  }
   if (!view.chatVoxAt(e.offsetX,e.offsetY) && pressWallStone(e.offsetX,e.offsetY)) { sightClick = true; return; }
   if (guestInBowl()) {
     if (watching && !view.chatVoxAt(e.offsetX,e.offsetY)) {
@@ -5700,7 +5717,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
-  if (touch.scheme === 'tap' && !third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
+  if (!third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
     touch.active = true; toggleWristPage(); return;
   }
   if (!typing() && !chalkMode && !radial.open && beginScreenFinger(e)) {
@@ -5727,15 +5744,17 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   captureFinger(e.pointerId);
   const first = !touch.active;
-  // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
-  if (!wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || touch.pinch || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
+  // The trigger card and spare-finger shortcut are for layouts without
+  // a Use button. In thumbstick play, aiming or pinching must never fire.
+  if (!home && !wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open &&
+      ((touch.stick && touch.look) || touch.pinch || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
     touch.active = true; gunFinger = e.pointerId; mouseFiring = holding(); useQueued = true;
     if (first) void capture();
     return;
   }
   const had = [!!touch.stick, !!touch.look];
   const flight = e.pointerType === 'touch' && (seat < 0 || player?.midlife) && !typing() && !radial.open && !dock && !deckOut();
-  touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, shownButtons(), flight), true);
+  touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, caps, flight), true);
   fingerSound(had);
   if (first) void capture();
 });
@@ -5851,13 +5870,16 @@ canvas.addEventListener('pointercancel', (e) => {
   if (headsetTap?.id === e.pointerId) headsetTap = null;
   endScreenFinger(e.pointerId, null);
   if (!touchy(e)) return;
-  if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; }
   const had = [!!touch.stick, !!touch.look];
-  const held = touch.cancel(e);
+  cancelTouch(e);
   fingerSound(had);
-  if (held?.code) pressKey('keyup', held.code, held.key);
 });
-canvas.addEventListener('lostpointercapture', e => { if (capDrag?.id===e.pointerId) capDrag=null; if (touch.look?.flight && touch.look.id === e.pointerId) touch.cancel(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
+function cancelTouch(e) {
+  if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; }
+  const held = touch.cancel(e);
+  if (held?.code) pressKey('keyup', held.code, held.key);
+}
+canvas.addEventListener('lostpointercapture', e => { if (capDrag?.id===e.pointerId) capDrag=null; cancelTouch(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
   guestClick = null;
   wheelCamera = null;
@@ -6602,7 +6624,7 @@ const keepBoom = () => {
   clearTimeout(boomSaveTimer);
   boomSaveTimer = setTimeout(() => { try { localStorage.setItem('rax-boom', boomLength.toFixed(2)); } catch {} }, 400);
 };
-// 🤏 Two fingers pinched (touch.mjs, tap scheme) move the third-person camera along its boom, as the wheel does: apart is closer, and closer than BOOM_NEAR is the eye itself; together from the eye steps back out behind the body. `amount`: the log of how much further apart the fingers went.
+// 🤏 Two camera fingers pinched move the third-person camera along its boom, as the wheel does: apart is closer, and closer than BOOM_NEAR is the eye itself; together from the eye steps back out behind the body. `amount`: the log of how much further apart the fingers went.
 // (A pinch that crosses between the eye and behind is caught there until its fingers lift, as a scroll is: the rest of it does not go on to close the lens or pull the camera out.)
 let pinchCaught = false;
 function pinchBoom(amount) {
@@ -7727,6 +7749,7 @@ function applyPrediction() {
   const changedLife = !player || own.life !== player.life;
   const wasSwimming = !!player?.midlife;
   if (changedLife) {
+    arrivalPitch = null;
     fastKickHeld = false;
 
   }
@@ -7760,6 +7783,10 @@ function applyPrediction() {
     if (lockOn) selectTarget(null);
     yaw = own.yaw;
     pitch = SKY_ENTRY_PITCH;
+    if (room === STAGE && pointerSource === 'touch' && !third && !own.reborn) {
+      if (reducedMotion.matches) pitch = -9;
+      else arrivalPitch = pitch;
+    }
   } else if (back) { yaw = back.yaw; pitch = back.pitch; }
   else if (woke) { yaw = lastBody.yaw; pitch = lastBody.pitch; }
   else if (changedLife && !carried) { yaw = own.yaw; pitch = own.pitch; }
@@ -8268,7 +8295,7 @@ function step(now, xr) {
     if (event.type === 'tap' && !event.menu && !radial.open) {
       if (deckOut()) stowDeck();
       else if (guestInBowl() && !typing()) nextGuestShot();
-      else tapOrder(event.x, event.y, now);
+      else if (touch.scheme === 'tap') tapOrder(event.x, event.y, now);
     }
     if (event.type === 'tap' && radial.open && event.menu) {
       const ring = touchRing();
@@ -8532,6 +8559,17 @@ function step(now, xr) {
     }
   }
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
+  // In portrait the initial dive points at your feet. Raise the eye
+  // with the last part of the descent, unless the player has taken aim.
+  if (arrivalPitch !== null) {
+    if (!player?.alive || pointerSource !== 'touch' || third || dock || lockOn || typing() ||
+        touch.look || touch.pinch || pad.dx || pad.dy || pitch !== arrivalPitch) arrivalPitch = null;
+    else {
+      const t = player.skyEntry ? clamp((player.y - CFG.eyeHeight) / 18, 0, 1) : 0;
+      pitch = -9 + (SKY_ENTRY_PITCH + 9) * t*t*(3-2*t);
+      arrivalPitch = t > 0 ? pitch : null;
+    }
+  }
   const cameraStick = false; // (🦘 the left stick held in no longer moves the camera: 2026-12-06, @jeffrey: "we need to remove L3 as camera distance function now too". It is the jump. The wheel, a pinch and Y are the camera's.)
   if (!prompt.open) {
     const dragScale = touch.fingerInput && !wristInput ? TOUCH_LOOK_GAIN : touch.scheme === 'tap' && !wristInput ? LOOK.tap : LOOK.drag;
@@ -10197,7 +10235,7 @@ function step(now, xr) {
           ready: !!prompt.text.trim(),
         }
       : null,
-    touch: touch.state(),
+    touch: touch.state(movePad(caps)),
     showMouseLookShortcut: showMouseLookShortcut(),
     mouseLookHovered: !!hovered?.mouseLook,
     touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),

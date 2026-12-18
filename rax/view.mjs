@@ -4668,9 +4668,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudPack.claim('touch-' + b.name, { x: b.x * pixel, y: b.y * pixel,
         w: b.w * pixel + hud.unit, h: b.h * pixel + hud.unit });
     }
-    const stickRadius = touch?.stick ? Math.max(36, Math.min(canvas.clientWidth, canvas.clientHeight) * .12) * pixel : 0;
-    if (touch?.stick) {
-      const { ox, oy, x, y } = touch.stick, knob = stickRadius * .3;
+    const thumb = touch?.stick || touch?.home;
+    const stickRadius = (touch?.home?.r || 0) * pixel;
+    if (thumb && stickRadius) {
+      const { x, y, ox=x, oy=y } = thumb, knob = stickRadius * .36;
       const left = Math.min(ox * pixel - stickRadius, x * pixel - knob);
       const top = Math.min(oy * pixel - stickRadius, y * pixel - knob);
       hudPack.claim('touch-stick', { x: left, y: top,
@@ -8494,7 +8495,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ? input==='touch' ? 'tap or drag to fire' : pad ? '[LS] aim / [RT] fire / [BACK] leave' : 'click or arrows + space'
         : name==='Island Crisis'
         ? pad ? '[LS] move / [RS] aim / [RT] fire' : '{w}{a}{s}{d} move / click to fire'
-        : input === 'touch' ? 'hold to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O';
+        : input === 'touch' ? 'left stick to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O';
       const screenHint = docked && focusObject
         ? focusObject.id === 'panel:oskie-panel' || cabinetAt(focusObject.id)
           ? [named(focusObject), stoneHint(named(focusObject))].join('\n')
@@ -9648,7 +9649,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const center = Math.round((layoutWidth-width)/2);
       const x = isFlowerGun(holding?.id) && layoutWidth > layoutHeight
         ? Math.min(layoutWidth-hud.safeX-width,center+width) : center;
-      const desired = { x, y:layoutHeight-hud.safeY-height, w:width, h:height };
+      // On a short portrait screen the full magazine would cover the sight
+      // if stacked above the action buttons. Give it the upper left instead.
+      const nearAim = touch?.home && layoutHeight > layoutWidth &&
+        Math.min(...touchButtons.map(b => b.y))*pixel - height < H/2 + 12*hud.unit;
+      const desired = nearAim ? {x:hud.safeX,y:hud.safeY+16*hud.unit,w:width,h:height}
+        : {x,y:layoutHeight-hud.safeY-height,w:width,h:height};
       triggerBox = hudPack.place('trigger', desired);
     }
     // Leave the lower center to equipment. A touch fires directly on the card.
@@ -9717,8 +9723,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(m, W, H);
       }
     }
-    // ☝️ What a hand on the glass is missing, in words: 'drag to move' while no finger walks, '2nd finger looks' while one walks and none looks. Gone with both down, which is how it is played.
-    // (The tap scheme says what is not yet done, in turn: 'tap to go', 'drag to look', 'pinch to zoom', and is quiet once all three have been, or while a finger is down.)
+    // Movement has its own visible control. Teach the camera once.
     const nearOwnBike = seat >= 0 && me?.alive && !me.bike && myHandle &&
       boardable(bikes.filter(b => b[0] === 'bike-@' + myHandle.toLowerCase()), me);
     const gestureHint = freeCursor && touch?.untaught === 'pinch to zoom' ? null : touch?.untaught;
@@ -9738,7 +9743,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const { unit } = hud, first = touchButtons[0];
       const wide = Math.max(...tips.map(smallWidth)) * unit;
       const x = Math.max(hud.safeX, Math.round((first.x + first.w) * pixel - wide)) + wide/2 - W/2;
-      const y = H/2 - Math.round(first.y * pixel) + (tips.length * 10 + 3)*unit;
+      const y = H/2 - Math.round(Math.min(...touchButtons.map(b => b.y)) * pixel) + (tips.length * 10 + 3)*unit;
       const mesh = model(({ small }) => tips.forEach((line, i) => {
         small(line, x+unit, y-(10*i+1)*unit, .000002, unit, INK);
         small(line, x, y-10*i*unit, 0, unit, i ? PAPER : 0xffe066);
@@ -9746,18 +9751,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('touch-tricks', mesh, W, H);
     }
     const hint = docked || me?.obbyGrip || spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
-      : touch && !(touch.stick && touch.look) ? (touch.stick ? '2nd finger looks' : 'drag to move') : null;
+      : touch?.home && !touch.look && !touch.pinch ? gestureHint : null;
     if (hint && me && !watchOnly && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect), spans = hintSpans(say, Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff);
         // (Each where its finger would rest, low on the glass, and for either hand: the words for the finger that is missing stand on the other side from the one that is down, and in the middle while none is. They dance about the spot, a square at a time, to be seen.)
-        const down = touch?.stick ? touch.stick.ox : touch?.look ? touch.look.x : null, side = down === null ? 0 : down < canvas.clientWidth / 2 ? 1 : -1, hop = (ms, reach) => Math.round(Math.sin(now / ms) * reach) * unit;
-        drawSpans({ rect, text }, spans, side * Math.round((W * 0.25) / unit) * unit + hop(260, 5), -H / 2 + Math.round((H * 0.24) / unit) * unit + hop(170, 4), unit, { shadow: INK });
+        const down = touch?.stick ? touch.stick.ox : touch?.look ? touch.look.x : null;
+        const side = touch?.home ? 1 : down === null ? 0 : down < canvas.clientWidth / 2 ? 1 : -1;
+        const hop = (ms, reach) => touch?.home ? 0 : Math.round(Math.sin(now / ms) * reach) * unit;
+        const hintHeight = touch?.home ? Math.max(H*.34, H - Math.min(...touchButtons.map(b => b.y))*pixel + 16*unit) : H*.24;
+        drawSpans({ rect, text }, spans, side * Math.round((W * 0.25) / unit) * unit + hop(260, 5), -H / 2 + Math.round(hintHeight / unit) * unit + hop(170, 4), unit, { shadow: INK });
       });
       hudOverlay('touch-hint', m, W, H);
     }
-    if (touch?.stick || touchButtons.length) {
+    if ((thumb && stickRadius) || touchButtons.length) {
       // Pixel squares, like everything else: a ring for the anchor, a knob for the thumb.
       const { unit } = hud;
       const m = model(({ rect: worldRect, text, small }) => {
@@ -9797,21 +9805,35 @@ export async function createView(canvas, onSubmit, onRainHits) {
             rect(left + run.x*u, upper - (run.y+1)*u, 0.000001, run.w*u, u, run.color);
           }
         }
-        const frame = (cx, cy, size, thick, color, z) => {
-          rect(cx - size / 2, cy + size / 2 - thick, z, size, thick, color);
-          rect(cx - size / 2, cy - size / 2, z, size, thick, color);
-          rect(cx - size / 2, cy - size / 2, z, thick, size, color);
-          rect(cx + size / 2 - thick, cy - size / 2, z, thick, size, color);
-        };
-        if (touch?.stick) {
-          const radius = stickRadius;
-          const [ox, oy] = at(touch.stick.ox, touch.stick.oy),
-            [kx, ky] = at(touch.stick.x, touch.stick.y);
-          frame(ox + unit, oy - unit, radius * 2, 2 * unit, INK, 0.000003);
-          frame(ox, oy, radius * 2, 2 * unit, PAPER, 0.000002);
-          const k = radius * 0.6;
-          rect(kx - k / 2 + unit, ky - k / 2 - unit, 0.000003, k, k, INK);
-          rect(kx - k / 2, ky - k / 2, 0.000002, k, k, PAPER);
+        if (thumb && stickRadius) {
+          const { x, y, ox=x, oy=y } = thumb;
+          const [baseX,baseY] = at(ox,oy), [tipX,tipY] = at(x,y);
+          const r = Math.round(stickRadius / unit) * unit;
+          const color = touch.stick ? 0xffe066 : 0x9de6ff;
+          // Four pixel arcs leave the terrain visible between the knob and rim.
+          // Draw the same silhouette under each pass for contrast on light floors.
+          for (const [offset, z, ink] of [[unit, .000003, INK], [0, .000002, color]]) {
+            const cx = baseX + offset, cy = baseY - offset;
+            const step = Math.max(unit, Math.round(r / (6*unit))*unit);
+            for (const sign of [-1,1]) {
+              const edge = sign > 0 ? r - 2*unit : -r;
+              rect(cx - 2*step, cy + edge, z, 4*step, 2*unit, ink);
+              rect(cx + edge, cy - 2*step, z, 2*unit, 4*step, ink);
+              for (const cross of [-1,1]) {
+                const end = cross > 0 ? 2*step : -3*step;
+                rect(cx + end, cy + edge - sign*unit, z, step, 2*unit, ink);
+                rect(cx + edge - sign*unit, cy + end, z, 2*unit, step, ink);
+              }
+            }
+          }
+          const k = Math.max(3*unit, Math.round(r*.35/unit)*unit);
+          const knob = (a, z, ink) => {
+            rect(tipX-k-a, tipY-k+unit-a, z, 2*(k+a), 2*(k-unit+a), ink);
+            rect(tipX-k+unit-a, tipY-k-a, z, 2*(k-unit+a), 2*(k+a), ink);
+          };
+          knob(unit, .000001, INK);
+          knob(0, 0, color);
+          rect(tipX-k+2*unit,tipY+k-2*unit,-.000001,2*k-4*unit,unit,PAPER);
         }
       });
       projector.overlay(m, W, H);
@@ -11161,7 +11183,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       netLog.forEach((l, i) => { if (l.good && netLog.slice(i + 1).some((x) => x.bad)) from = i + 1; });
       const outage = netLog.slice(from).slice(-8);
       const back = !!outage.at(-1) && !outage.at(-1).bad;
-      const lines = !debug || now-netSince<5000 ? [{text:outageAge === null ? 'reconnecting' : 'reconnecting after update',color:THEME.dim}] : [
+      // Leave a column for the blinking cursor on narrow phones.
+      const updated = 'reconnecting after update';
+      const lines = !debug || now-netSince<5000 ? [{text:outageAge === null || cols <= updated.length ? 'reconnecting' : updated,color:THEME.dim}] : [
         { text: outageAge === null ? 'room connection lost' : 'rax is shutting down', color: 0xff6b6b },
         ...outage.map((l) => ({ text: `${l.when} ${l.text}`.slice(0, cols), color: l.bad ? 0xff6b6b : l.good ? 0x3fb950 : THEME.text })),
         { text: back ? 'rebooting' : 'waiting for the server', color: THEME.dim },
@@ -11803,6 +11827,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         else if (threat !== null || (threatK > 0 && threatCore)) { const px = Math.round(restAt.x * (1 - eased)), py = Math.round(restAt.y * (1 - eased)); rect0(px - 2 * t, py - 2 * t, 0.000002, 4 * t, 4 * t, INK); rect0(px - t, py - t, 0, 2 * t, 2 * t, lockMode ? lockInk : threat !== null && eased >= 1 ? (Math.floor(now / 110) % 2 ? 0xff3b3b : 0xffffff) : color); } // (the point goes from where it rested to the true aim as the bracket opens, and blinks only once it is there)
         else if (sight) { rect(-2 * t, -2 * t, 0.000002, 4 * t, 4 * t, INK); rect(-t, -t, 0, 2 * t, 2 * t, (lockMode ? lockInk : 0xff2020)); }
+        else if (pointerSource === 'touch' && touch?.home && gunEquipped && !third && !noCross && !screenCursor && !lockCursor) {
+          dot(0, 0);
+        }
         else if (symbolPoint && (!Number.isFinite(cursorX) || (Math.abs(cursorX) < 6 * t && Math.abs(cursorY) < 6 * t))) { /* the symbol is the point */ }
         else if (Number.isFinite(cursorX)) {
           if (pointerSource === 'pad') {
