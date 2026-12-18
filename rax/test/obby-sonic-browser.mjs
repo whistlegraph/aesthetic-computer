@@ -12,10 +12,11 @@ import { playObby } from './obby-browser.mjs';
 
 const [dir,...tests]=process.argv.slice(2);
 assert.ok(dir,'Give a directory for the test recordings');
-const modes=['score','edge','quick','jump'];
-for (const name of tests) assert.ok(modes.includes(name),'Unknown climb '+name);
+const rendered=['score','edge','quick'];
+const modes=[...rendered,'jump'];
+for (const name of tests) assert.ok(modes.includes(name) || name==='hold','Unknown climb '+name);
 const climbs=tests.length ? tests : modes;
-const controlled=climbs.filter(name=>name!=='jump');
+const controlled=climbs.filter(name=>rendered.includes(name));
 await mkdir(dir,{recursive:true});
 if (controlled.length) {
   const app=createRaxServer({guests:true});
@@ -31,7 +32,9 @@ if (controlled.length) {
     await app.close();
   }
 }
-if (climbs.includes('jump')) await playObby(recordJumps);
+for (const mode of ['jump','hold']) {
+  if (climbs.includes(mode)) await playObby(game=>recordJumps(game,mode));
+}
 
 async function recordPads(browser,port) {
   const page=await browser.newPage();
@@ -134,7 +137,10 @@ async function save(mode,pcm,rate,starts) {
 // Record what reaches the climber after the limiter, including takeoffs,
 // the room and the summit. Aim landings from the server. Space and the
 // real movement code must release each pad before the following landing.
-async function recordJumps({actor,match,seat,place}) {
+async function recordJumps({actor,match,seat,place},mode) {
+  // Hold the opening, the two halves of "flapping" and several different
+  // consonant endings long past the original one-second sample slot.
+  const holds=mode==='hold' ? {1:1.45,5:1.3,6:1.25,7:1.35,10:1.45,11:1.3,14:1.4,17:1.5} : {};
   const first=await actor.evaluate(async()=>{
     await raxSfx.protected;
     if (!raxSfx.limiter) throw Error('Missing limiter');
@@ -204,11 +210,18 @@ async function recordJumps({actor,match,seat,place}) {
     if (n<STONES.length) {
       // Aim the next landing just past the apex of the jump, before a
       // slow browser could let the player fall back onto the same pad.
-      await waitUntil(at+.32);
+      await waitUntil(at+(holds[n] ?? .32));
+      if (holds[n]) {
+        const held=await actor.evaluate(n=>{
+          const v=raxSfx.obbySpeakers.voices.get(n);
+          return !!v && !v.released && v.src.loop && v.wet.gain.value>.99 && v.dry.gain.value===0;
+        },n);
+        assert.ok(held,'Lost the held vowel on pad '+n);
+      }
       await actor.keyboard.press('Space');
       await actor.waitForFunction(n=>!raxSfx.obbySpeakers.holding(n),n,{polling:15,timeout:2600});
     } else assert.equal(winner,seat);
-    await waitUntil(at+.76);
+    await waitUntil(at+(holds[n] ?? .32)+.44);
   }
   await waitUntil(starts.at(-1)+1.26);
   const {pcm,rate,peak}=await actor.evaluate(()=>stopClimb());
@@ -222,8 +235,8 @@ async function recordJumps({actor,match,seat,place}) {
   assert.deepEqual([...new Set(quiet)],STONES.slice(0,-1).map(stone=>stone.n),
     'A jump masked a singing key');
   assert.ok(Buffer.byteLength(pcm,'base64')>4*rate*starts.at(-1));
-  await save('jump',pcm,rate,starts);
-  console.log('jump',starts.length,'landings, peak',peak.toFixed(3),'and completed butterfly');
+  await save(mode,pcm,rate,starts);
+  console.log(mode,starts.length,'landings, peak',peak.toFixed(3),'and completed butterfly');
 }
 
 // First transcribe the mixed recordings without a lyric prompt. Only

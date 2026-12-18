@@ -2180,10 +2180,11 @@ export class Sfx {
     this.voice(down ? 120 : 90, .07, { volume: .02, type: 'sine', slide: down ? .6 : 1.5 });
   }
   // Both the button's click and the voiced hop can fall in the middle
-  // of a syllable. Tuck them under the key this player just left.
+  // of a syllable. Follow the voice level all the way to the rim so
+  // the hop doesn't add a second vowel as the singer lets go.
   takeoffLevel(pad) {
     const voice=pad && this.obbySpeakers.voices.get(pad);
-    return voice ? .4*Math.sqrt(voice.strength) : 1;
+    return voice ? .2*voice.strength : 1;
   }
   jump(pad) {
     if (!this.ready) return;

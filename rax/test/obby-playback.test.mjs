@@ -206,9 +206,9 @@ test('jump and hop leave room for the local key, including its release',()=>{
   const sfx=new Sfx(), keys=sfx.obbySpeakers.voices;
   assert.equal(sfx.takeoffLevel(3),1);
   keys.set(3,{strength:1});
-  assert.equal(sfx.takeoffLevel(3),.4);
-  keys.set(3,{strength:.25,released:true});
   assert.equal(sfx.takeoffLevel(3),.2);
+  keys.set(3,{strength:.25,released:true});
+  assert.equal(sfx.takeoffLevel(3),.05);
   assert.equal(sfx.takeoffLevel(4),1);
   assert.equal(sfx.takeoffLevel(),1);
 });

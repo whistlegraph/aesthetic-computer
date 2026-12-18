@@ -26,7 +26,7 @@ const parts=[
 const attacks={
   flap:{breath:139,gain:9,fade:72,keep:214},
   ping:{breath:73,gain:2.8,keep:112},
-  for:{breath:129,gain:2.3},
+  for:{breath:129,gain:4,fade:24},
 };
 const source=process.argv[2] || join(import.meta.dirname,
   '../../toolchain/whistlegraph/downloads/whistlegraph-7335667959647456555.wav');

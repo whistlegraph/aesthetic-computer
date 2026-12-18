@@ -29,8 +29,9 @@ try {
         await speakers.prepare();
         if (!speakers.strike(n,STONES[n-1],1)) throw Error('Missing syllable '+n);
         const voice=speakers.voices.get(n);
-        // Check the dry lead independently of the audible chord.
-        voice.src.connect(merger,0,2);
+        // Both sides of the lead crossfade without the backing chord.
+        voice.dry.connect(merger,0,2);
+        voice.wet.connect(merger,0,2);
         // The right channel is the uninterrupted record, including
         // Web Audio's fractional start time.
         const tap=audio.createBufferSource();
@@ -45,7 +46,8 @@ try {
         await audio.resume();
         const rendered=await rendering;
         const mix=rendered.getChannelData(0), y=rendered.getChannelData(1), x=rendered.getChannelData(2);
-        const cycle=rate/padHz(n), lag=Math.floor(cycle), fraction=cycle-lag;
+        // One repeat of the recorded vowel spans two melody cycles.
+        const cycle=2*rate/padHz(n), lag=Math.floor(cycle), fraction=cycle-lag;
         // A loop can have the right pitch and no click at its seam, yet
         // pulse loudly. Track short-term power over three sung cycles.
         const span=Math.round(3*cycle);
@@ -64,15 +66,47 @@ try {
           }
         }
         const rms=arr=>Math.sqrt(arr.reduce((sum,v)=>sum+v*v,0)/arr.length);
-        const first=Math.floor((voice.start+voice.src.loopEnd)*rate);
+        const note=speakers.notes[n-1];
+        const first=Math.floor((voice.start+note.vowel)*rate);
         const attack=rms(y.slice(0,first).map((v,i)=>v-x[i]));
-        // The entire recording must survive, right through the end of
-        // the consonant. The held voice may use only the remaining space.
+        // Both f sounds have to survive the plate and the room. Keep
+        // the breath within 12 dB of the vowel but softer than it.
+        if (n===6 || n===8) {
+          const level=(a,b)=>rms(x.subarray((voice.start+a)*rate,(voice.start+b)*rate));
+          const ratio=level(.018,.105)/level(.15,.225);
+          if (!(ratio>.25 && ratio<1)) throw Error('Unbalanced f on pad '+n+' at '+rate+' Hz: '+ratio);
+        }
+        // The original must play on after a lift. Only whole repeats of
+        // the parked vowel separate that ending from the one-shot copy.
         const original=speakers.bank.getChannelData(0);
         const key=voice.src.buffer.getChannelData(0);
-        const count=Math.round(speakers.notes[n-1].end*rate);
+        const count=Math.round(note.end*rate);
         const changed=key.subarray(0,count).some((v,i)=>v!==original[(n-1)*rate+i]);
-        const tail=rms(mix.subarray(lift+Math.ceil(.09*rate)));
+        const size=note.sustain.length;
+        // Pitch alone would also pass if the recorded octave vanished.
+        const wave=note.sustain.getChannelData(0);
+        const amplitude=cycles=>{
+          let sin=0,cos=0;
+          for (let j=0;j<size;j++) {
+            const phase=2*Math.PI*cycles*j/size;
+            sin+=wave[j]*Math.sin(phase);
+            cos+=wave[j]*Math.cos(phase);
+          }
+          return 2*Math.hypot(sin,cos)/size;
+        };
+        const delay=size*Math.floor((lift-(voice.start+note.loopStart)*rate)/size);
+        const end=Math.round(voice.start*rate)+count+delay;
+        const back=lift+Math.ceil(.075*rate);
+        const coda=rms(x.slice(back,end).map((v,i)=>v-y[back+i-delay]));
+        const tail=rms(mix.subarray(end+2));
+        // A stable note after a silent gap would still pass a pitch check.
+        // Follow the actual lead across the vowel and both transitions.
+        const spanMs=ms=>Math.round(rate*ms/1000);
+        let floor=Infinity;
+        for (const from of [first,lift]) {
+          for (let i=from;i<from+spanMs(80);i+=spanMs(3))
+            floor=Math.min(floor,rms(x.subarray(i,i+spanMs(16))));
+        }
         // Measure the actual mix over complete chord periods.
         const backing=mix.map((v,i)=>v-x[i]);
         const chord=Math.round(voice.harmony.buffer.duration*rate);
@@ -87,7 +121,7 @@ try {
           }
         }
         const vowel=Math.floor((voice.start+speakers.notes[n-1].vowel)*rate);
-        results.push({n,changed,attack,tail,
+        results.push({n,changed,attack,tail,coda,floor,dc:amplitude(0),octave:amplitude(2),melody:amplitude(4),
           level:Math.sqrt(xx/(lift-rate)),pitch:xy/Math.sqrt(xx*yy),rippleDb:10*Math.log10(high/low),
           peak:mix.reduce((p,v)=>Math.max(p,Math.abs(v)),0),chordDb:10*Math.log10(max/min),
           harmonies:rms(backing.subarray(settled,lift)),early:rms(backing.subarray(0,vowel)),
@@ -99,6 +133,8 @@ try {
     for (const note of notes) {
       const info=JSON.stringify({rate,...note});
       assert.ok(!note.changed && note.attack<.0001 && note.tail<.0001,info);
+      assert.ok(note.coda<.001 && note.floor>.02,info);
+      assert.ok(note.dc<.00001 && note.octave>.001 && note.melody>.001,info);
       assert.ok(note.rippleDb<.2,info);
       assert.ok(note.level>.05 && note.pitch>.99,info);
       assert.ok(note.chordDb<.1 && note.peak<1,info);

@@ -14,6 +14,17 @@ const voicings = {
   72: [5,8,6], // E C G
 };
 
+// Where the recording waits for a lift, in ms within each one-second
+// slot, and the measured pitch 100 ms earlier where the stretch begins.
+// Keep the final consonants of "just", "put", etc. after the loop.
+const vowels = [
+  [372,100],[452,175],[385,102],[336,105],[467,104],
+  [480,96],[496,198],[342,104],[348,104],[590,98],
+  [300,173],[444,142],[471,139],[443,124],[324,121],
+  [308,132],[726,107],[362,95],[386,96],[581,105],
+];
+const fadeOut=.021, fadeIn=.010;
+
 function harmony(audio,rate,wave,i) {
   const [a,lead,b]=STONES[i].summit ? [5,4,6] : voicings[MELODY[i]];
   // Resample only the steady vowel. Fit whole repeats of all three
@@ -29,41 +40,56 @@ function harmony(audio,rate,wave,i) {
   return buffer;
 }
 
+// Average neighboring cycles at the same phase under a Hann window.
+// The output has an exact number of cycles, even at fractional periods.
+function vowelWave(x,center,period,size,cycles,radius) {
+  const wave=new Float32Array(size);
+  for (let j=0;j<size;j++) {
+    const phase=j*cycles/size%1;
+    for (let k=-radius;k<radius;k++) {
+      const d=phase+k, t=center+d*period, p=Math.floor(t);
+      const sample=x[p]+(x[p+1]-x[p])*(t-p);
+      wave[j]+=sample*(1+Math.cos(Math.PI*d/radius))/(2*radius);
+    }
+  }
+  // A short window can have a strong DC offset, especially on "ping".
+  const mean=wave.reduce((sum,v)=>sum+v,0)/size;
+  for (let j=0;j<size;j++) wave[j]-=mean;
+  return wave;
+}
+
+const rms=x=>Math.sqrt(x.reduce((s,v)=>s+v*v,0)/x.length);
+
 function note(audio,bank,i) {
-  // Give the note its own end so releasing the loop can never sing the
-  // next syllable. The browser decodes the bank at the device's rate.
   const rate=bank.sampleRate, buffer=audio.createBuffer(1,rate,rate);
   const x=buffer.getChannelData(0);
   x.set(bank.getChannelData(0).subarray(i*rate,(i+1)*rate));
 
-  // Repeating a fragment of speech also repeats its changes in loudness
-  // and tone. Average the same phase of six neighboring pitch cycles
-  // under a Hann window to hold one stable shape of the singer's vowel.
-  // Round four cycles together to keep the note in tune at device rates.
-  const size=Math.round(4*rate/padHz(i+1)), period=size/4;
-  // The last 40 ms of each slot carry a separate AesthetiVox vowel.
-  // Take the loop from there before writing the sustain over that margin.
-  const a=Math.round(.976*rate-size/2);
-  const wave=new Float32Array(size);
-  let energy=0;
+  // Keep the singer's own vowel just below the tuned AesthetiVox part.
+  // Two cycles fit under four cycles of the melody without beating.
+  const [ms,hz]=vowels[i], at=Math.round(ms*rate/1000), from=at-Math.round(.1*rate);
+  const size=Math.round(4*rate/padHz(i+1));
+  const body=vowelWave(x,from,rate/hz,size,2,2);
+  const tune=vowelWave(x,.976*rate,rate/padHz(i+1),size,4,3);
+  const sustain=audio.createBuffer(1,size,rate), wave=sustain.getChannelData(0);
+  // Keep the held chord below the peak of a loud onset such as "just".
+  const level=Math.min(.19,rms(x.subarray(from-Math.round(.04*rate),from)));
+  const low=Math.min(2.5,level/(rms(body)||1)), high=Math.min(2.5,level/(rms(tune)||1));
+  // Match the polarity of both layers so their shared harmonics add.
+  const sign=body.reduce((sum,v,j)=>sum+v*tune[j],0)<0 ? -1 : 1;
   for (let j=0;j<size;j++) {
-    const phase=j%period;
-    for (let k=-3;k<3;k++) {
-      const d=phase+k*period, t=a+size/2+d, p=Math.floor(t);
-      const sample=x[p]+(x[p+1]-x[p])*(t-p);
-      wave[j]+=sample*(1+Math.cos(Math.PI*d/(3*period)))/6;
-    }
-    energy+=wave[j]*wave[j];
+    tune[j]*=high*sign;
+    wave[j]=.8*low*body[j]+.6*tune[j];
   }
-  // Keep every sample of the word, including its closing consonant.
-  // A held foot brings the vowel back up in the slot's silent margin.
-  const end=Math.round((attackDelay+voiceMillis(i)/1000)*rate), fade=Math.round(.024*rate);
-  for (let j=-fade;j<size;j++) {
-    const mix=j<0 ? .5+.5*Math.cos(Math.PI*j/fade) : 1;
-    x[end+fade+j]=mix*wave[((j%size)+size)%size];
-  }
-  return {buffer,harmony:harmony(audio,rate,wave,i),vowel:end/rate-.17,end:end/rate,
-    loopStart:(end+fade)/rate,loopEnd:(end+fade+size)/rate,level:coneLevel(energy,size)};
+  const trim=level/(rms(wave)||1);
+  for (let j=0;j<size;j++) wave[j]*=trim;
+
+  // The last 40 ms are for the tuned vowel only. A tap plays the
+  // unmodified recording up to its own end, never the tuning sample.
+  const end=Math.round((attackDelay+voiceMillis(i)/1000)*rate);
+  x.fill(0,end);
+  return {buffer,sustain,harmony:harmony(audio,rate,tune,i),vowel:from/rate,end:end/rate,
+    loopStart:at/rate,loopEnd:(at+size)/rate,level:Math.min(1,level*4.4)};
 }
 
 function liftHarmony(v,t) {
@@ -145,6 +171,7 @@ export class ObbySpeakers {
     if (!v.released) liftHarmony(v,t);
     v.gain.gain.cancelScheduledValues(t);
     v.gain.gain.setTargetAtTime(0,t,.004);
+    v.sustain.stop(t+.024);
     v.src.stop(t<=v.start ? t : t+.024);
   }
 
@@ -194,18 +221,19 @@ export class ObbySpeakers {
     return !!v && !v.released;
   }
 
-  // A lift ends the chord and light now. Let a short press finish the
-  // syllable once, without entering the loop or repeating its attack.
+  // Resume the recording right where we held the vowel. Releasing before
+  // the blend cancels it completely, so a tap plays the original verbatim.
   lift(n,v,t) {
     v.released=true;
     liftHarmony(v,t);
-    const end=v.start+this.notes[n-1].end-v.offset;
-    if (t<end) v.src.stop(end);
-    else {
-      v.gain.gain.cancelScheduledValues(t);
-      v.gain.gain.setTargetAtTime(0,t,.009);
-      v.src.stop(t+.063);
-    }
+    v.src.loop=false;
+    v.dry.gain.cancelScheduledValues(t);
+    v.dry.gain.setTargetAtTime(1,t,.006);
+    v.wet.gain.cancelScheduledValues(t);
+    v.wet.gain.setTargetAtTime(0,t,.012);
+    v.sustain.stop(t+.084);
+    const key=this.notes[n-1];
+    v.src.stop(Math.max(v.start-v.offset,t-key.loopStart)+key.end);
   }
 
   sync(run,tick) {
@@ -253,17 +281,33 @@ export class ObbySpeakers {
     const v={src,gain,pan,start,offset,joinAt,strength,released:false};
     gain.gain.value=joining ? 0 : this.volume*strength;
     if (joining) gain.gain.setTargetAtTime(this.volume*strength,start,.012);
-    src.connect(gain).connect(keyOne?.filter ?? pan);
+    gain.connect(keyOne?.filter ?? pan);
+    // Let the held note take over *during* the vowel. The original
+    // playhead waits silently inside that vowel until the last foot lifts.
+    const dry=v.dry=a.createGain(), wet=v.wet=a.createGain();
+    const sustain=v.sustain=a.createBufferSource();
+    const vowel=start+Math.max(0,key.vowel-offset);
+    // Enter a partly stretched syllable at its current balance too.
+    const held=offset>=key.loopStart, into=Math.max(0,offset-key.vowel);
+    dry.gain.value=held ? 0 : Math.exp(-into/fadeOut);
+    wet.gain.value=held ? 1 : 1-Math.exp(-into/fadeIn);
+    dry.gain.setTargetAtTime(0,vowel,fadeOut);
+    dry.gain.setValueAtTime(0,start+key.loopStart-offset);
+    wet.gain.setTargetAtTime(1,vowel,fadeIn);
+    sustain.buffer=key.sustain;
+    sustain.loop=true;
+    sustain.connect(wet).connect(gain);
+    sustain.start(vowel);
+    src.connect(dry).connect(gain);
     src.buffer=key.buffer;
     src.loop=true;
     src.loopStart=key.loopStart;
     src.loopEnd=key.loopEnd;
-    // The harmony comes up under the end of the word on a held note.
+    // The harmony joins the held vowel without delaying the attack.
     const harmony=v.harmony=a.createBufferSource(), blend=v.blend=a.createGain();
     harmony.buffer=key.harmony;
     harmony.loop=true;
     blend.gain.value=0;
-    const vowel=start+Math.max(0,key.vowel-offset);
     blend.gain.setTargetAtTime(1,joining ? vowel : harmonyTime(this.sfx,vowel),.07);
     harmony.connect(blend).connect(gain);
     harmony.start(vowel);
@@ -271,6 +315,9 @@ export class ObbySpeakers {
     src.onended=()=>{
       if (this.voices.get(n)===v) this.voices.delete(n);
       src.disconnect();
+      sustain.disconnect();
+      dry.disconnect();
+      wet.disconnect();
       v.harmony?.disconnect();
       v.blend?.disconnect();
       gain.disconnect();
@@ -300,12 +347,12 @@ export class ObbySpeakers {
       const age=now-v.start;
       // During output latency keep the cone still, with no synthesized
       // attack ahead of the word.
-      const {end,level}=this.notes[n-1];
+      const {loopStart,level}=this.notes[n-1];
       // The pen can still be moving after the voice reaches the loop.
       const position=Math.min(strokeDuration(n),(v.joinAt ?? 0)+Math.max(0,age));
       if (age<0) { active.set(n,{age:0,position,level:0}); continue; }
       const i=(n-1)*frames+Math.floor(position*frames);
-      active.set(n,{age,position,level:(position>=end ? level : this.levels[i])*v.strength});
+      active.set(n,{age,position,level:(position>=loopStart ? level : this.levels[i])*v.strength});
     }
     return active;
   }
