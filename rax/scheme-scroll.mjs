@@ -2,18 +2,19 @@ import {hintSpans,drawSpans,spanWidth} from './highlight.mjs';
 import { drawSchemeLine as initialLine } from './scheme-line.mjs';
 import { drawRaxballBoard as initialBoard } from './raxball-board.mjs';
 import { SYMBOLS, symbolSquares } from './symbols.mjs';
-import { IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
+import { IMAB, strokeCut } from './stone-glyphs.mjs';
 import { seatColor } from './world.mjs';
 
 // Pixel version of the inlay. The climber can read it even when looking
 // ahead to the next jump. Keep the two tiny eyes a pixel apart.
 function drawButterfly(stamp,cx,cy,frame,size=24) {
   const thick=Math.round(size/26), shift=Math.floor(thick/2);
-  function trace(path,color,layer,width=thick) {
+  function trace(path,color,layer,width=thick,through=Infinity) {
     const offset=Math.floor(width/2);
     const dot=(x,y)=>stamp(x-offset,y-offset,width,width,color,layer);
     let x,y;
-    for (const [u,v] of path) {
+    for (let j=0;j<path.length;j++) {
+      const [u,v]=path[j];
       // Widen the head slightly at this resolution so each eye and the
       // mouth get a row of breathing room inside its outline.
       const head=v>.24 && Math.abs(u)<.08, face=head && v<.48 && Math.abs(u)<.035;
@@ -30,23 +31,32 @@ function drawButterfly(stamp,cx,cy,frame,size=24) {
         if (v>.48) b=top;
         if (face) b=top+(v>.43 ? thick+1 : Math.max(2*(thick+1),Math.round(size*.13)));
       }
-      if (x==null) dot(a,b);
-      else {
-        const steps=Math.max(Math.abs(a-x),Math.abs(b-y));
-        for(let k=1;k<=steps;k++)
-          dot(x+Math.round((a-x)*k/steps),y+Math.round((b-y)*k/steps));
+      if (!j) {
+        x=a;
+        y=b;
+        dot(x,y);
+      } else {
+        // Round the guide once, then uncover its pixels in order. Rounding
+        // a moving endpoint instead would change the slope as the pen moves.
+        const x0=x, y0=y, dx=a-x0, dy=b-y0, steps=Math.max(Math.abs(dx),Math.abs(dy));
+        const end=Math.round(steps*Math.min(1,through-j+1));
+        for(let k=1;k<=end;k++) {
+          x=x0+Math.round(dx*k/steps);
+          y=y0+Math.round(dy*k/steps);
+          dot(x,y);
+        }
       }
-      x=a; y=b;
+      if (j>=through) break;
     }
     return [x,y];
   }
-  if (frame.phase<1) {
+  if (frame.i>=0 && frame.phase<1 && !(frame.settled & (1<<frame.i))) {
     trace(IMAB[frame.i],0x80688e,6,thick+2);
     trace(IMAB[frame.i],0x07081c,5);
   }
-  for(const path of padGlyph(frame.i-1)) trace(path,0xffefa7,4);
+  for (let i=0;i<IMAB.length;i++) if (frame.settled & (1<<i)) trace(IMAB[i],0xffefa7,4);
   if (!frame.phase) return;
-  const [x,y]=trace(penStroke(frame),0xff89c6,3);
+  const [x,y]=trace(IMAB[frame.i],0xff89c6,3,thick,strokeCut(frame));
   if(frame.phase<1) {
     stamp(x-thick,y-shift,2*thick+1,thick,0xff89c6,2);
     stamp(x-shift,y-thick,thick,2*thick+1,0xff89c6,2);
@@ -114,9 +124,12 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
     band(w-20,1,14,2,0xff82b0,9);
     for (const x of [5,w-7]) band(x,h-6,2,2,0x92a6c7,8);
   }
+  // The compact score has no scroll rolls. Leave room for both the
+  // bottom of the feet and the nib in the shortest 36-pixel card.
+  const margin=card.traceSize ? 4 : 6;
   const clipped = (x,y,z,bw,bh,ink) => {
-    const bottom = Math.max(top-(h-6)*u,y);
-    const end = Math.min(top-6*u,y+bh);
+    const bottom = Math.max(top-(h-margin)*u,y);
+    const end = Math.min(top-margin*u,y+bh);
     if (end>bottom) rect(x,bottom,z,bw,end-bottom,ink);
   };
   const stamp = (x,y,bw,bh,ink,layer) =>

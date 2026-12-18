@@ -187,18 +187,6 @@ try {
   await shot('spikes',{x:0,y:1.65,z:1.8,yaw:24,pitch:-13});
   await shot('garden',{x:-3.1,y:6.2,z:2.1,yaw:-52,pitch:-37});
   await shot('wall-empty',wall);
-  await shot('groove',{x:-5.18,y:5.35,z:6.3,yaw:-148,pitch:-75});
-  if (capture) {
-    // Compare the empty channel with the pink tip partway along it.
-    await viewer.emulateMedia({reducedMotion:'no-preference'});
-    await viewer.waitForFunction(hz=>{
-      const {tick,obby}=raxDebug();
-      const t=(tick-obby.startedAt)/hz%1.74;
-      return t>.08 && t<.28;
-    },HZ,{polling:25});
-    await viewer.screenshot({path:capture+'/tracing.png'});
-    await viewer.emulateMedia({reducedMotion:'reduce'});
-  }
   await shot('meadow',{x:-4.8,y:7.3,z:-.2,yaw:-119,pitch:-28});
   await shot('inferno',{x:4.8,y:31.8,z:.2,yaw:61,pitch:-28});
   const flowerView={x:-3.2,y:4.6,z:2.5,yaw:-43,pitch:-22};
@@ -214,6 +202,12 @@ try {
   const deaths = match.seats[seat].deaths || 0;
   // The camera skips from 2 to 4, then fills in 3 on the way to the eyes.
   const tour=capture ? STONES.slice(2,-1).filter(stone=>stone.n!==4) : [];
+  const climb=capture ? [2,4,...tour.map(stone=>stone.n)] : [];
+  const padShot=async (name,n)=>{
+    const {x,y,z}=stoneAt(STONES[n-1],match.obby,match.tick);
+    const angle=Math.atan2(STONES[n].x-x,STONES[n].z-z);
+    await shot(name,{x:x-Math.sin(angle),y:y+3.8,z:z-Math.cos(angle),yaw:angle*180/Math.PI,pitch:-75});
+  };
   let dropAt;
   for (const i of [0,STONES.length-1]) {
     if (i) {
@@ -223,6 +217,11 @@ try {
       await actor.keyboard.press('Shift+Backslash');
       await actor.waitForFunction(()=>raxDebug().simulationRate===.5);
       await actor.evaluate(()=>window.raxStatsPanel(false));
+    }
+    if (!i && capture) {
+      // The pen only moves when a player presses the stone.
+      await viewer.emulateMedia({reducedMotion:'no-preference'});
+      await shot('groove',{x:-5.18,y:5.35,z:6.3,yaw:-148,pitch:-75});
     }
     place(stoneAt(STONES[i],match.obby,match.tick));
     // Read the transient summit state and its voice in the same frame.
@@ -256,9 +255,15 @@ try {
       if (capture) {
         await viewer.emulateMedia({reducedMotion:'no-preference'});
         await shot('wall-before',{...approach(8.9),y:3.45,yaw,pitch:-29});
+        await actor.waitForFunction(t=>raxDebug().tick>=t,summitAt+HZ);
+        assert.deepEqual(await actor.evaluate(()=>raxDebug().obby.scores),[[seat,(1<<STONES.length)-1]]);
       }
     }
     if (i===0) {
+      if (capture) {
+        await viewer.screenshot({path:capture+'/tracing.png'});
+        await viewer.emulateMedia({reducedMotion:'reduce'});
+      }
       await shot('glow',{x:-3.5,y:4.6,z:3.8,yaw:-50,pitch:-26});
       const partner = match.join();
       const edge=stoneAt(STONES[1],match.obby,match.tick);
@@ -298,6 +303,7 @@ try {
         place(stoneAt(STONES[3],match.obby,match.tick),partner);
         await viewer.waitForFunction(()=>raxDebug().obby.steps.some(([,n])=>n===4));
         await shot('wall-skip',wall);
+        await padShot('ink-skip',2);
         await shot('under',{x:-3.3,y:1.7,z:-3.55,yaw:-137,pitch:37});
         await shot('rays',{x:-.6,y:1.55,z:-.6,yaw:-137,pitch:12});
       }
@@ -332,11 +338,8 @@ try {
           padVoices.has('pad:'+n) && (raxDebug().obby.visited & (1<<(n-1))),stone.n,{timeout:5000})));
         if (stone.n===12 || stone.n===19) await shot('wall-'+stone.n,wall);
         if (stone.n===12) await shot('leaderboard');
-        if (stone.n===16) {
-          const {x,y,z}=stoneAt(stone,match.obby,match.tick);
-          const angle=Math.atan2(STONES[16].x-x,STONES[16].z-z);
-          await shot('lyric',{x:x-Math.sin(angle),y:y+3.8,z:z-Math.cos(angle),yaw:angle*180/Math.PI,pitch:-75});
-        }
+        if (stone.n===16) await padShot('lyric',16);
+        if (stone.n===19) await padShot('eye-groove',18);
       }
       match.leave(partner);
       await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.src);
@@ -383,11 +386,27 @@ try {
     if (capture) await actor.evaluate(pos=>raxLook(pos),
       i ? {yaw:yaw+165,pitch:-42} : {yaw:yaw-123,pitch:-15});
     await shot(i?'summit':'first');
+    // The actor's badge must still have only one mark after a partner's
+    // tour. Fill it with the actor's own landings, including a backtrack.
+    if (capture && !i) {
+      let marks=1;
+      for (const n of climb) {
+        place(stoneAt(STONES[n-1],match.obby,match.tick));
+        marks|=1<<(n-1);
+        await Promise.all([actor,viewer].map(page=>page.waitForFunction(({n,seat,marks})=>
+          padVoices.has('pad:'+n) && raxDebug().obby?.scores?.some(([s,b])=>s===seat && b===marks),
+          {n,seat,marks},{timeout:5000})));
+        if (n===4 || n===3 || n===19) {
+          await actor.waitForFunction(t=>raxDebug().tick>=t,match.tick+HZ);
+          await shot('badge-'+n);
+        }
+      }
+    }
   }
   assert.ok(!await viewer.evaluate(()=>cues.some(c=>c==='summit' || c==='crown')));
   for (const page of [actor,viewer]) {
     const keys=await page.evaluate(()=>syllables.map(v=>v[0]));
-    assert.deepEqual(keys,capture?[1,2,4,...tour.map(stone=>stone.n),STONES.length]:[1,2,STONES.length]);
+    assert.deepEqual(keys,capture?[1,...climb,...climb,STONES.length]:[1,2,STONES.length]);
     assert.deepEqual(await page.evaluate(()=>doubled),[]);
   }
   // Both clients return to free play even if the winner never moves.

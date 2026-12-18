@@ -1,5 +1,5 @@
 import { HZ, seatColor } from './world.mjs';
-import { butterfly, butterflyFrame, engrave, IMAB, padGlyph, penStroke, strokeDuration, strokeFrames } from './stone-glyphs.mjs';
+import { butterfly, butterflyFrame, engrave, IMAB, penStroke, strokeCut, strokeDuration, strokeFrames } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
 import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug, mutedStone } from './stone-plug.mjs';
@@ -37,7 +37,9 @@ function wingHatch(ready) {
 
 // Keep the original aspect ratio and set the lyric below the feet.
 // Both face the next jump and ride the same spring as the stone.
-const figure=project=>(u,v,h)=>project(.78*u,.14+.78*v,h);
+// Give the eyes and mouth an extra pixel below the head on small pads.
+const faceOffset=i=>i>=IMAB.length-3 ? .02 : 0;
+const figure=(project,i)=>(u,v,h,mark=i)=>project(.78*u,.14+.78*(v-faceOffset(mark)),h);
 function lyric(quad,project,i,tip) {
   const text=butterfly[i][0], width=smallWidth(text), pixel=.03;
   const at=(x,y)=>project((x-width/2)*pixel,-.325+y*pixel,tip==null ? 0 : 2);
@@ -53,22 +55,27 @@ function lyric(quad,project,i,tip) {
   }
 }
 
-// Keep earlier strokes in gold and cut just the current groove.
-function carving(quad,project,i) {
-  const guide=[IMAB[i]];
-  engrave(quad,project,guide,null,0x685681,false,1.06);
-  engrave(quad,(u,v,h)=>project(u,v,h+.5),guide,null,0x060618,false,.77);
-  engrave(quad,(u,v,h)=>project(u,v,h+1),padGlyph(i-1),paper,null,false,.87);
+// Use the same ribbon for the empty groove, moving pen and gold inlay.
+// Thinner cuts keep the eyes separate from each other and the head.
+const strokeWeight=i=>i>=IMAB.length-3 ? .57 : i>=2 && i<=4 ? .79 : 1.04;
+function carving(quad,face,i) {
+  const guide=[IMAB[i]], project=figure(face,i), weight=strokeWeight(i);
+  engrave(quad,project,guide,null,0x685681,false,weight*.8);
+  engrave(quad,(u,v)=>project(u,v,.5),guide,0x060618,null,false,weight);
+  for (let j=0;j<i;j++) {
+    const prior=figure(face,j);
+    engrave(quad,(u,v)=>prior(u,v,2),[IMAB[j]],paper,null,false,strokeWeight(j));
+  }
 }
 
 // A small bright nib leads the pink stroke. Lift the ink above the groove
 // so it stays legible from a grazing angle across the pool.
 function write(quad,project,frame) {
   if (!frame.phase) return;
-  const path = penStroke(frame);
-  engrave(quad,project,[path],rose,null,false,1.02);
+  const cut=strokeCut(frame);
+  engrave(quad,project,[IMAB[frame.i]],rose,null,false,strokeWeight(frame.i),cut);
   if (frame.phase===1) return;
-  const [x,y] = path.at(-1);
+  const [x,y] = penStroke(frame,cut).at(-1);
   for (const [r,h,ink] of [[.042,2,0xca276a],[.027,3,0xfffbbe]])
     quad(project(x-r,y,h),project(x,y+r,h),project(x+r,y,h),project(x,y-r,h),ink);
 }
@@ -84,7 +91,7 @@ function scoreMap({quad,tri,face},visited,players) {
     const a=(i/(STONES.length-1)-.5)*4.88;
     const x=.666*Math.sin(a), y=.035+.696*Math.cos(a);
     if (passed) {
-      const stroke=(u,v,h)=>point(1.26*u,.055+1.04*v,.013+.004*h);
+      const stroke=(u,v,h)=>point(1.26*u,.055+1.04*(v-faceOffset(i)),.013+.004*h);
       engrave(quad,stroke,[IMAB[i]],down ? null : 0xd89a63,0x241d30,false,
         i>=STONES.length-3 ? .65 : .87);
     }
@@ -124,10 +131,10 @@ function scoreMap({quad,tri,face},visited,players) {
 // Cache the moving ink separately from the room's faces and high score.
 // Each side of a duet can turn around without rebuilding the stone.
 function wallStroke(frame) {
-  const point=(u,v,h)=>north.face(-1.26*u,.055+1.04*v,.021+.004*h);
-  const path=penStroke(frame);
-  const mesh=model(({quad})=>engrave(quad,point,[path],0xf4ffec,0x29dabb,false,
-    frame.i>=STONES.length-3 ? .65 : 1.1));
+  const point=(u,v,h)=>north.face(-1.26*u,.055+1.04*(v-faceOffset(frame.i)),.021+.004*h);
+  const cut=strokeCut(frame), path=penStroke(frame,cut);
+  const mesh=model(({quad})=>engrave(quad,point,[IMAB[frame.i]],0xf4ffec,0x29dabb,false,
+    frame.i>=STONES.length-3 ? .65 : 1.1,cut));
   return {mesh,path:path.map(([u,v])=>point(u,v,2))};
 }
 
@@ -151,7 +158,7 @@ function stoneFace(stone,i) {
   const inner=Math.min(...stone.outline.map(([x,z])=>Math.hypot(x,z)));
   const size=inner*1.63;
   const project=(u,v,h)=>[size*(-dz*u+dx*v),.012+.005*h,size*(dx*u+dz*v)];
-  return {project,figure:figure(project),yaw,size,width:smallWidth(butterfly[i][0])};
+  return {project,figure:figure(project,i),yaw,size,width:smallWidth(butterfly[i][0])};
 }
 
 const mint=0x8bfbe2, rose=0xff80c7, paper=0xfff1b2, blue=0x342a59;
@@ -208,7 +215,7 @@ function slab(stone,i,project) {
   return model(mesh=>{
     shell(mesh,stone,ink);
     cone(mesh,stone,tint(ink,.55),0);
-    carving(mesh.quad,figure(project),i);
+    carving(mesh.quad,project,i);
     lyric(mesh.quad,project,i);
   });
 }
@@ -263,10 +270,10 @@ function padLight(volumes,stone,face,pose,frame,down,level) {
     if (eye.y<y-.42) volumes.glint(lamp,.75*radius,pinkLight,.68);
   }
   if (eye.y<y-.25 || distance>24) return;
-  function path(points,color,width,power) {
+  function path(points,color,width,power,i=n-1) {
     let last;
     for (const [u,v] of points) {
-      const p=world(face.figure(u,v,4));
+      const p=world(face.figure(u,v,4,i));
       if (last) volumes.line(last,p,width*face.size,color,power);
       last=p;
     }
@@ -274,7 +281,7 @@ function padLight(volumes,stone,face,pose,frame,down,level) {
   }
   // Only lit ribbons scatter. A dark groove never projects a future mark.
   if (volumes.quality<2 && distance<12)
-    for (const prior of padGlyph(n-2)) path(prior,amberLight,.084,down ? .28 : .13);
+    for (let i=0;i<n-1;i++) path(IMAB[i],amberLight,.084,down ? .28 : .13,i);
   if (frame?.phase) {
     const tip=path(penStroke(frame),pinkLight,.124,.74);
     const pulse=volumes.still ? .5 : .5+.5*Math.sin(4*volumes.time+n);

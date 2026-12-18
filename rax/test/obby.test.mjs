@@ -14,7 +14,7 @@ const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, s
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { bowlLevel } = await import('../bowl-ship.mjs');
 const { WINGS } = await import('../wings.mjs');
-const { IMAB, L8LY, padGlyph, butterfly, butterflyFrame, penStroke, strokeDuration } = await import('../stone-glyphs.mjs');
+const { IMAB, L8LY, padGlyph, butterfly, butterflyFrame, engrave, penStroke, strokeDuration } = await import('../stone-glyphs.mjs');
 const { smallGlyphs, smallWidth } = await import('../paint.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
@@ -331,7 +331,7 @@ test('each pen runs backwards from the release point and retraces the same mesh 
     const mark=drawing(500,504);
     const score=obbyObjective(wire,0,{alive:true},504);
     const [px,py]=penStroke(score.butterfly).at(-1);
-    const u=px*.78, v=py*.78+.14;
+    const u=px*.78, v=(py-(i>=17 ? .02 : 0))*.78+.14;
     const to=STONES[i+1] ?? stone, from=stone.summit ? STONES[i-1] : stone;
     const dx=to.x-from.x, dz=to.z-from.z;
     // Centre of the tip's diamond, in the pad's local coordinates.
@@ -349,6 +349,42 @@ test('each pen runs backwards from the release point and retraces the same mesh 
     assert.equal(drawing(null,650),undefined);
     for (const ink of [mark,full]) for (let j=0;j<ink.length;j+=6)
       assert.ok(insideOutline(stone.outline,ink[j],ink[j+2]),score.syllable);
+  }
+});
+
+test('the moving pen uncovers the original ribbon without shifting its bends',()=>{
+  for (const path of IMAB) {
+    const ribbon=through=>{
+      const edges=[];
+      engrave((a,b,c,d)=>edges.push([a,b,c,d]),(x,y)=>[x,y],[path],0xff80c7,null,false,1,through);
+      return edges;
+    };
+    const full=ribbon();
+    const mid=(a,b)=>a.map((v,j)=>(v+b[j])/2);
+    assert.deepEqual(ribbon(0),[]);
+    for (const [i,[a,b,c,d]] of full.entries()) {
+      assert.deepEqual(ribbon(i+.5),[...full.slice(0,i),[a,b,mid(b,c),mid(a,d)]]);
+    }
+  }
+});
+
+test('the full pink inlay covers the carved edges exactly, including the tiny face',()=>{
+  const render=obbyStones(), wire=new Obby(0).snapshot([]);
+  const edges=(mesh,ink)=>{
+    const points=[];
+    for (let k=0;k<mesh.length;k+=6)
+      if (vertexInk(mesh,k)===ink) points.push([mesh[k],mesh[k+2]]);
+    return points;
+  };
+  for (const [i,stone] of STONES.entries()) {
+    wire.steps=[[0,stone.n,400]];
+    for (const still of [false,true]) {
+      const layers=[];
+      render((mesh,x,y)=>{ if (y===stone.y) layers.push(mesh); },wire,504,still);
+      const groove=edges(layers[0],0x060618);
+      assert.equal(groove.length,6*(IMAB[i].length-1));
+      assert.deepEqual(edges(layers[1],0xff80c7),groove,butterfly[i][0]);
+    }
   }
 });
 

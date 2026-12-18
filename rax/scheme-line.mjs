@@ -2,7 +2,7 @@ import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
 import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
-import { atObby, climberPads, STONES } from './obby.mjs';
+import { atObby, climberPads, visitedPads, STONES } from './obby.mjs';
 import { butterflyFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
 import { atRack, duelCount, SABERS, saberFor } from './raxette.mjs';
@@ -28,15 +28,15 @@ export function schemeHeadline(run, result, heldGun) {
 
 // The first summit wins. Until then, compare the highest landing, then
 // the number of different stones played. A tie gets one shared rank.
-function obbyLeaders(run,seat,members) {
+function obbyLeaders(scores,winner,seat,members) {
   const leaders=[];
-  for (const [id,bits] of climberPads(run)) {
+  for (const [id,bits] of scores) {
     const high=32-Math.clz32(bits);
     if (!STONES[high-1]) continue;
     let pads=0;
     for (let b=bits;b;b&=b-1) pads++;
     const member=members.find(m=>m.seat===id);
-    leaders.push({seat:id,own:id===seat,won:run.winner===id,high,pads,
+    leaders.push({seat:id,own:id===seat,won:winner===id,high,pads,
       name:member?.handle ? '@'+member.handle : member?.name || 'P'+(id+1)});
   }
   leaders.sort((a,b)=>b.won-a.won || b.high-a.high || b.pads-a.pads || a.seat-b.seat);
@@ -51,20 +51,24 @@ function obbyLeaders(run,seat,members) {
 export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=[],strokes) {
   if (!run || seat < 0 || !player?.alive) return null;
   const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
-  if (run.summitAt!=null) {
-    const age=tick-run.summitAt, won=run.winner===seat;
-    if (age>=SCHEME_CELEBRATION || (!won && !n && !player.obbyGrip && !atObby(player))) return null;
-    const butterfly=strokes?.get(STONES.length) ?? butterflyFrame(STONES.length,
-      n===STONES.length && landed!=null ? (tick-landed)/HZ : 0,still);
-    return {name:'OBBY', progress:STONES.length+'/'+STONES.length, count:0, won, butterfly,
-      leaders:obbyLeaders(run,seat,members),syllable:butterfly.syllable, action:won ? 'Summit' : 'Complete'};
-  }
-  if (n ? !STONES[n-1] : !player.obbyGrip && !atObby(player)) return null;
-  const won = n === STONES.length && run.predicted!==seat;
-  const butterfly = strokes?.get(n) ?? butterflyFrame(n || 1,landed==null ? 0 : (tick-landed)/HZ,still);
-  return {name:'OBBY', progress:n+'/'+STONES.length, count:0, won, butterfly,
-    leaders:obbyLeaders(run,seat,members),syllable:n ? butterfly.syllable : null,
-    action:won ? 'Summit' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
+  const summit=run.summitAt!=null;
+  const won=summit ? run.winner===seat : n===STONES.length && run.predicted!==seat;
+  if (summit && tick-run.summitAt>=SCHEME_CELEBRATION) return null;
+  if (n ? !STONES[n-1] : !won && !player.obbyGrip && !atObby(player)) return null;
+  const scores=climberPads(run), leaders=obbyLeaders(scores,run.winner,seat,members);
+  // At the wall follow the room until your first landing. The final
+  // card shows the winner's drawing, including any gaps in their route.
+  const step=summit ? STONES.length : n;
+  const start=summit ? run.steps.find(([,k,t])=>k===step && t!=null)?.[2] : landed;
+  const marks=scores.get(summit ? run.winner : seat) ?? visitedPads(run);
+  // A pressed key draws over an empty groove. Its pink pen rewinds on
+  // release, revealing the saved gold mark underneath.
+  const settled=start==null ? marks : marks & ~(1<<(step-1));
+  const butterfly=strokes?.get(step) ?? (step ? butterflyFrame(step,start==null ? 0 : (tick-start)/HZ,still)
+    : {i:-1,phase:0,syllable:''});
+  return {name:'OBBY', progress:step+'/'+STONES.length, count:0, won, butterfly, settled, leaders,
+    syllable:butterfly.syllable || null,
+    action:won ? 'Summit' : summit ? 'Complete' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
 // Keep the fallen flower's name through the hit, then use the scheme
@@ -199,13 +203,13 @@ function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,u
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
-export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, syllable, fighters}, makeBoard = raxballBoard) {
+export function schemeDisplay({name, action, progress, elapsedTicks, count, result, pulse, width, height = Infinity, unit, credit, won, leaders=[], butterfly, settled, syllable, fighters}, makeBoard = raxballBoard) {
   const elapsed = Math.max(0, elapsedTicks || 0);
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
   const timer = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
   if (name==='OBBY' && butterfly)
-    return obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,unit});
+    return obbyCard({progress,action,won,butterfly:{...butterfly,settled},syllable,leaders,width,height,unit});
   const theme = themes[name] || themes['RAX BALL'];
   if (theme.paper==='court') {
     const card=makeBoard({theme,action,progress,timer:elapsedTicks==null ? null : timer,remaining,

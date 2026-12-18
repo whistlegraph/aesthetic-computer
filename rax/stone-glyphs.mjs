@@ -80,24 +80,33 @@ const distances = IMAB.map(path=>{
     d.push(d[k-1]+Math.hypot(path[k][0]-path[k-1][0],path[k][1]-path[k-1][1]));
   return d;
 });
-export function penStroke({i,phase}) {
-  const path = IMAB[i], d = distances[i];
-  if (phase>=1) return path;
-  if (phase<=0) return [path[0]];
+// A fractional vertex index lets the stone and the pixel score reveal
+// their original geometry, even where a bend would move a new end cap.
+export function strokeCut({i,phase}) {
+  const d = distances[i];
+  if (phase>=1) return d.length-1;
+  if (phase<=0) return 0;
   const at = d.at(-1)*(1-(1-phase)**2);
   const k = d.findIndex(v=>v>=at), f = (at-d[k-1])/(d[k]-d[k-1]);
+  return k-1+f;
+}
+export function penStroke(frame,cut=strokeCut(frame)) {
+  const path = IMAB[frame.i];
+  if (cut>=path.length-1) return path;
+  if (cut<=0) return [path[0]];
+  const k = Math.ceil(cut), f = cut-(k-1);
   const tip = path[k-1].map((v,j)=>v+(path[k][j]-v)*f);
   return [...path.slice(0,k),tip];
 }
 
 // Continuous ribbons, with a dark cut under the lighter inlay. Short spans
 // also let the strokes follow the curvature of the rolling ball.
-export function engrave(quad,project,paths,ink,shade,curved=false,weight=1) {
+export function engrave(quad,project,paths,ink,shade,curved=false,weight=1,through=Infinity) {
   for (const [width,layer,color] of [[.033,0,shade],[.017,1,ink]]) {
     if (color==null) continue;
     for (const path of paths) {
       let prev;
-      for (let i=0;i<path.length;i++) {
+      for (let i=0;i<path.length && i-1<through;i++) {
         const [x,y]=path[i], a=path[Math.max(0,i-1)], b=path[Math.min(path.length-1,i+1)];
         const dx=b[0]-a[0], dy=b[1]-a[1], scale=width*weight/(Math.hypot(dx,dy)||1);
         const cap=i===0 ? -1 : i===path.length-1 ? 1 : 0;
@@ -106,8 +115,9 @@ export function engrave(quad,project,paths,ink,shade,curved=false,weight=1) {
           const count=curved ? Math.ceil(Math.hypot(x-a[0],y-a[1])/.085) : 1;
           const cross = t=>edge.map(([u,v],j)=>project(prev[j][0]*(1-t)+u*t,prev[j][1]*(1-t)+v*t,layer));
           let pair=cross(0);
-          for (let k=1;k<=count;k++) {
-            const next=cross(k/count);
+          const end=Math.min(1,through-(i-1)), segments=Math.ceil(end*count);
+          for (let k=1;k<=segments;k++) {
+            const next=cross(Math.min(k/count,end));
             quad(pair[0],pair[1],next[1],next[0],color);
             pair=next;
           }

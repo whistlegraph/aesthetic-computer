@@ -10715,7 +10715,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Rebuild only when the visible second, pen, task or layout changes.
       const key=JSON.stringify([W,H,x,y,u,width,height,credit,open,objective.name,objective.action,
         objective.progress,objective.count,objective.result,objective.won,objective.pulse,objective.leaders,
-        objective.butterfly?.i,objective.butterfly?.phase,Math.floor((objective.elapsedTicks || 0)/HZ)]);
+        objective.butterfly?.i,objective.butterfly?.phase,objective.settled,Math.floor((objective.elapsedTicks || 0)/HZ)]);
       if (schemeInk?.key!==key) {
         const card=schemeText.schemeDisplay({...objective,credit,width,height,unit:u},scoreBoard.raxballBoard);
         const mesh=model(({rect})=>{

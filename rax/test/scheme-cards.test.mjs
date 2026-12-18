@@ -5,6 +5,7 @@ import { drawSchemeCard } from '../scheme-scroll.mjs';
 import { handleInk, model, smallWidth } from '../paint.mjs';
 import { HZ, SCHEME_LEAD } from '../world.mjs';
 import { STONES } from '../obby.mjs';
+import { strokeFrames } from '../stone-glyphs.mjs';
 import { FLOWER_COUNT, flowerTitle, plantFlower } from '../freaky-flower.mjs';
 
 const ball = {name:'RAX BALL', progress:'0/1', action:'Kick it back in first', credit:'#ugv @jeffrey'};
@@ -58,7 +59,7 @@ test('the obby badge draws one mark per stone, keeping both eyes and the mouth s
   for (const unit of [1,2]) {
     const stages=new Set();
     for (let n=1;n<=last;n++) {
-      const objective=obbyObjective({steps:[[0,n,0]]},0,{alive:true},2*HZ);
+      const objective=obbyObjective({steps:[[0,n,0]],scores:[[0,(1<<n)-1]]},0,{alive:true},2*HZ);
       const card=schemeDisplay({...objective,width:160*unit,height:48*unit,unit});
       assert.equal(card.task.spans[0].text.trim(),objective.syllable);
       const trace=new Set();
@@ -78,11 +79,76 @@ test('the obby badge draws one mark per stone, keeping both eyes and the mouth s
   }
 });
 
+function butterflyPixels(card,ink,layer) {
+  const pixels=new Set();
+  drawSchemeCard((x,y,z,w,h,color)=>{
+    if (x<card.inset && color===ink && Math.round(z*1e6)===layer) pixels.add(x+','+y);
+  },card,0,0);
+  return pixels;
+}
+
+test('the butterfly keeps only landed strokes through skips, backtracking and a fall',()=>{
+  const player={alive:true,obbyGrip:{n:1}};
+  const run={startedAt:0,steps:[]};
+  const read=(seat=0)=>schemeDisplay({...obbyObjective(run,seat,player,800),width:142,height:48,unit:1});
+  const done=card=>butterflyPixels(card,0xffefa7,4);
+  const active=card=>butterflyPixels(card,0xff89c6,3);
+  const empty=read();
+  assert.equal(done(empty).size+active(empty).size,0,'waiting does not earn strokes');
+  run.steps=[[0,1,10],[1,3,30]];
+  const first=active(read()), third=active(read(1));
+  assert.ok(first.size && third.size);
+  run.steps[0]=[0,4,100];
+  run.scores=[[0,9],[1,4]];
+  run.visited=13;
+  const skipped=read(), fourth=active(skipped);
+  assert.deepEqual(done(skipped),first,'skipped steps and other players stay dim');
+  run.steps[0]=[0,2,200];
+  run.scores[0][1]=11;
+  const back=read(), second=active(back);
+  assert.deepEqual(done(back),new Set([...first,...fourth]));
+  run.steps[0][2]=null;
+  assert.equal(active(read()).size,0,'the pink pen returns to rest');
+  assert.deepEqual(done(read()),new Set([...first,...second,...fourth]));
+  run.steps.shift();
+  run.visited=15;
+  assert.deepEqual(done(read()),new Set([...first,...second,...fourth]));
+  assert.equal(active(read()).size,0);
+  assert.deepEqual(done(read(2)),new Set([...first,...second,...third,...fourth]),'wall spectator');
+  run.scores[0][1]=13;
+  assert.deepEqual(done(read()),new Set([...first,...third,...fourth]),'correction with same count and best');
+  run.steps=[[1,20,500]];
+  run.summitAt=500;
+  run.winner=1;
+  const end=schemeDisplay({...obbyObjective(run,0,player,501,true),width:142,height:48,unit:1});
+  assert.deepEqual(done(end),third,'the winner drew 3 and 20');
+  assert.ok(active(end).size);
+});
+
+test('each badge stroke fills the exact guide without losing pixels at a bend',()=>{
+  for (const height of [36,48,55]) for (const {n} of STONES) {
+    const objective=obbyObjective({steps:[[0,n,0]]},0,{alive:true},0);
+    const card=schemeDisplay({...objective,width:142,height,unit:1});
+    const groove=butterflyPixels(card,0x07081c,5);
+    assert.ok(groove.size,'empty guide at '+n+' / '+height);
+    let previous=new Set();
+    const frames=strokeFrames[n-1];
+    for (let i=0;i<=frames;i++) {
+      card.butterfly.phase=i/frames;
+      const pink=butterflyPixels(card,0xff89c6,3);
+      for (const p of previous) assert.ok(pink.has(p),'lost '+p+' on '+n);
+      for (const p of pink) assert.ok(groove.has(p),'stray '+p+' on '+n);
+      previous=pink;
+    }
+    assert.deepEqual(previous,groove);
+  }
+});
+
 test('the compact Obby card fits the stroke and syllable through every landing',()=>{
   for (const unit of [1,2]) for (const [w,h] of [[131,96],[127,68],[172,82],[200,66],[270,82],[316,98],[480,155]]) {
     const layouts=new Set();
     for (const {n} of STONES) {
-      const objective=obbyObjective({steps:[[0,n,0]]},0,{alive:true},4);
+      const objective=obbyObjective({steps:[[0,n,0]],scores:[[0,(1<<n)-1]]},0,{alive:true},4);
       const card=schemeDisplay({...objective,width:w*unit,height:h*unit,unit});
       assert.ok(card.traceSize>=24 && card.task.unit===unit);
       assert.ok(card.width<=w*unit && card.height<=h*unit);

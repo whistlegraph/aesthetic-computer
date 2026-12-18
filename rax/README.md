@@ -274,7 +274,9 @@ Each face marks a player. Only occupied steps and their strokes light up.
 Copper marks show past landings. The number records the highest step reached this round.
 As the 20 steps rise, jump to your right and follow the arrows to the crystal
 27.2 metres above the bowl. Your foot moves the pink line on the stone and in your score badge.
-The last three strokes add the eyes and mouth.
+The badge saves your landings in gold, even after a fall. Skip a pad and its stroke stays
+empty until you go back for it. The final three add the eyes and mouth.
+At the summit everyone sees the winner's drawing.
 Jump over the lip to land on the moss. The sides and underside follow the moving petals and star points.
 Release movement to brake. Each stone lights up underneath and holds a note while you stand on it.
 Stand on different stones together to play chords. The flower pads give way to smaller,
