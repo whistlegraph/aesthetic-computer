@@ -275,8 +275,9 @@ export function aiSheet(project) {
 export function aiLayout(project) {
   const row = structuredClone(at.layout("Load")(project));
   const taken = allSids(project);
-  // UIDs after the highest in the project; the AI brush's own come first in its layer order.
-  let uid = Math.max(...project[5].filter((layout) => layout[0] !== "AI").flatMap((layout) => layout[6].flatMap((layer) => layer[14].map((instance) => instance[2]))));
+  // UIDs 791–793 in the source follow the last instance in the 2021
+  // archive. Later additions to Splash must not renumber the brush.
+  let uid = 790;
   row[0] = "AI"; row[4] = "AI"; row[5] = fresh(row[5]);
   for (const layer of row[6]) {
     layer[2] = fresh(layer[2]);
@@ -287,13 +288,31 @@ export function aiLayout(project) {
   return row;
 }
 
+// The Cursor layer belongs to Splash and stays above the light switch. Use
+// the game's own plate and letters so the link survives both title states.
+function raxLabel(project, words) {
+  const row = structuredClone(at.instance("Splash", words ? 114 : 158)(project));
+  row[2] = words ? 795 : 794;
+  row[0].splice(0, 5, 150, 0, 0, 106, 26);
+  row[0][7] = words ? [0, 0, 0, 1] : [0.25, 1, 1, 1];
+  if (words) {
+    row[3] = ["Rax"];
+    row[5][0] = "rax.ac";
+    row[5][6] = 2;
+  }
+  return row;
+}
+
 // Ordered. Appends go after replacements on the same file.
 export const PATCHES = [
-  // 2026-11-04 (762637e3e1): the splash link follows the studio's move.
-  replace("scripts/c3runtime.js", "whistlegraph-org", '"https://whistlegraph.com"', '"https://whistlegraph.org"'),
-  // 2026-11-18: the title screen's Community button goes to laklok.com, where
-  // the conversation is now, and no longer to the 2021 Discord.
-  replace("scripts/c3runtime.js", "community-laklok", '"https://discord.gg/4BdxKC5gd9"', '"https://laklok.com"'),
+  // Preserve the expression numbers in the archive. The old Community and
+  // App controls are disabled below. The top-right button still works if
+  // the page module hasn't started yet.
+  replace("scripts/c3runtime.js", "rax-links",
+    '"https://discord.gg/4BdxKC5gd9",()=>"https://whistlegraph.com",()=>\n"Your Ad Here",()=>"https://tally.so/r/3EQbo3",()=>"https://apps.apple.com/us/app/no-paint/id1107427275"',
+    '"",()=>"https://rax.ac/",()=>\n"",()=>"",()=>""'),
+  replace("scripts/c3runtime.js", "account-slot",
+    '"Download App",()=>"paintingRetrievalComplete"', '"",()=>"paintingRetrievalComplete"'),
   // 2026-11-18: the odds of each proposal, as parameters. The picker is the
   // rule; the tuning is the numbers (classic-tuning.json; print them with
   // classic-odds.mjs). To tune: edit the JSON, run this script, test, deploy.
@@ -307,6 +326,23 @@ export const PATCHES = [
   json("data.json", "ai-brush", [
     { insert: at.project(), path: [5], row: aiLayout },
     { insert: at.project(), path: [6], row: aiSheet },
+  ]),
+  json("data.json", "rax-title", [
+    // The first runtime-created object must follow both the AI brush and
+    // the title. An older counter silently shadows these UIDs after boot.
+    { set: at.project(), path: [21], from: 791, to: 796 },
+    // Retire the footer promo, the old artwork, and the App slot's action.
+    // The page still uses the slot's letters for sign-in and the handle.
+    ...[48, 159].map(uid => ({ set: at.instance("Splash", uid), path: [3, 0], from: 0, to: 1 })),
+    ...[49, 789].map(uid => ({ set: at.instance("Splash", uid), path: [5, 0], from: true, to: false })),
+    { set: at.instance("Splash", 9), path: [5, 0], from: "Community", to: "" },
+    { set: at.instance("Splash", 114), path: [5, 0], from: "Your Ad Here", to: "" },
+    ...[[46, 131], [89, 131], [44, 130], [96, 3], [97, 0]].map(([uid, x]) =>
+      ({ set: at.instance("Splash", uid), path: [0, 0], from: x, to: x + 79 })),
+    ...[[0, 166, 150], [3, 90, 106], [4, 16, 26]].map(([key, from, to]) =>
+      ({ set: at.instance("Splash", 790), path: [0, key], from, to })),
+    { insert: at.layer("Splash", "Cursor"), path: [14], index: 0, row: p => raxLabel(p, false) },
+    { insert: at.layer("Splash", "Cursor"), path: [14], index: 1, row: p => raxLabel(p, true) },
   ]),
 ];
 
