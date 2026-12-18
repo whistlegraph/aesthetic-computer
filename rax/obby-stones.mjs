@@ -1,5 +1,5 @@
 import { HZ, seatColor } from './world.mjs';
-import { butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
+import { butterfly, butterflyFrame, engrave, IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
 import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
 import { band, stonePlane, stonePlug } from './stone-plug.mjs';
@@ -31,6 +31,25 @@ function wingHatch(ready) {
   };
 }
 
+// Keep the original aspect ratio and set the lyric below the feet.
+// Both face the next jump and ride the same spring as the stone.
+const figure=project=>(u,v,h)=>project(.78*u,.14+.78*v,h);
+function lyric(quad,project,i,phase) {
+  const text=butterfly[i][0], width=smallWidth(text), pixel=.03;
+  const at=(x,y)=>project((x-width/2)*pixel,-.325+y*pixel,phase==null ? 0 : 2);
+  const tip=Math.floor(phase*width);
+  let x=0;
+  for (const ch of text) {
+    const {advance,rects}=smallGlyphs[ch];
+    for (const {left,right,y,h} of rects) {
+      const a=x+left, b=x+right;
+      const ink=phase==null ? 0x9589b4 : a<=tip && tip<b ? 0xfffbbe : 0xff9bd3;
+      quad(at(a,y),at(b,y),at(b,y+h),at(a,y+h),ink);
+    }
+    x+=advance;
+  }
+}
+
 // Leave the entire figure in the stone. A thin, lit lip round a deep
 // channel distinguishes this stroke from the faint lines still to come.
 function carving(quad,project,i) {
@@ -43,7 +62,9 @@ function carving(quad,project,i) {
 
 // A small bright nib leads the pink stroke. Lift the ink above the groove
 // so it stays legible from a grazing angle across the pool.
-function write(quad,project,frame) {
+function write(quad,face,frame) {
+  lyric(quad,face,frame.i,frame.phase);
+  const project=figure((u,v,h)=>face(u,v,h+2));
   const path = penStroke(frame);
   engrave(quad,project,[path],rose,null,false,1.02);
   if (frame.phase===1) return;
@@ -170,8 +191,9 @@ function slab(stone,i,project,filled=false) {
   return model(mesh=>{
     shell(mesh,stone,ink);
     cone(mesh,stone,tint(ink,.55),0);
-    carving(mesh.quad,project,i);
-    if (filled) write(mesh.quad,(u,v,h)=>project(u,v,h+2),{i,phase:1});
+    carving(mesh.quad,figure(project),i);
+    if (filled) write(mesh.quad,project,{i,phase:1});
+    else lyric(mesh.quad,project,i);
   });
 }
 
@@ -380,8 +402,7 @@ export function obbyStones(texture) {
           : {i,phase:Math.min(1,Math.floor(((tick-run.startedAt)/HZ%1.74)*24)/24)};
         // Both the HUD and this pen cut the same path by distance.
         const strokes=face.strokes ??= [];
-        const mark=strokes[Math.round(24*frame.phase)] ??= model(({quad})=>
-          write(quad,(u,v,h)=>face.project(u,v,h+2),frame));
+        const mark=strokes[Math.round(24*frame.phase)] ??= model(({quad})=>write(quad,face.project,frame));
         place(mark);
       }
       if (down || voice) {

@@ -10633,7 +10633,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drillResultAt=now;
     }
     let objective;
-    const climb = !offline && obby && schemeText.obbyObjective(obby,seat,me,obbyTick,reducedMotion?.matches);
+    const climb = !offline && obby && schemeText.obbyObjective(obby,seat,me,obbyTick,reducedMotion?.matches,members);
     const inDuel = duel && (duel.holders.includes(seat) || duel.result?.winner===seat || duel.result?.loser===seat);
     const bout = !offline && duel && (inDuel || (!flowerCard && !climb && soccer?.scheme!=='soccer')) &&
       schemeText.duelObjective(duel,members,seat,players,trainingTick,
@@ -10669,10 +10669,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // On phones, start below the clock so the whole board fits beside the action.
       if ((court || obbyCard) && clockBox && clockBox.x<x+166*u) y=Math.max(y,clockBox.y+clockBox.h+2*u);
       // Keep the centre open and leave room for the right-hand performance chart.
-      const height=Math.max(20*u,Math.floor(Math.min(H*(court ? .38 : .32),H/2-y-8*u)));
+      const height=Math.max(20*u,Math.floor(Math.min(H*(court ? .38 : .32),H/2-y-8*u,obbyCard ? 55*u : Infinity)));
       const right=Math.min(W-hud.safeX,...hudPack.taken
         .filter(r=>r.x>x && r.y<y+height && r.y+r.h>y).map(r=>r.x-2*u));
-      const width=Math.max(0,Math.min(right-x,Math.max((obbyCard ? 270 : 208)*u,Math.floor(W*.5))));
+      const width=Math.max(0,Math.min(right-x,obbyCard ? 142*u : Math.max(208*u,Math.floor(W*.5))));
       const painting=court && soccer.painting;
       const credit=painting && '#'+painting.code+' '+painting.artist;
       const open=reducedMotion?.matches ? 1 : clamp((now-schemeAt)/280,0,1);

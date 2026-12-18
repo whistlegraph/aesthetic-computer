@@ -3,6 +3,7 @@ import { drawSchemeLine as initialLine } from './scheme-line.mjs';
 import { drawRaxballBoard as initialBoard } from './raxball-board.mjs';
 import { SYMBOLS, symbolSquares } from './symbols.mjs';
 import { IMAB, padGlyph, penStroke } from './stone-glyphs.mjs';
+import { seatColor } from './world.mjs';
 
 // Pixel version of the inlay. The climber can read it even when looking
 // ahead to the next jump. Keep the two tiny eyes a pixel apart.
@@ -41,7 +42,7 @@ function drawButterfly(stamp,cx,cy,frame,size=24) {
   }
   for(let i=frame.i+1;i<IMAB.length;i++) trace(IMAB[i],0x51496f,size===24 ? 6 : 7,Math.max(1,thick-1));
   if (frame.phase<1) {
-    if (size>24) trace(IMAB[frame.i],0x80688e,6,thick+2);
+    trace(IMAB[frame.i],0x80688e,6,thick+2);
     trace(IMAB[frame.i],0x07081c,5);
   }
   for(const path of padGlyph(frame.i-1)) trace(path,0xffefa7,4);
@@ -69,7 +70,7 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
     band(0,3,w,h-6,0x11132b,12);
     band(2,2,w-4,h-4,0x211e41,10);
     band(1,3,2,h-6,edge,8);
-    if (inset/u>card.traceSize) band(inset/u-6,6,1,h-12,0x554771,8);
+    band(inset/u-3,6,1,h-12,0x554771,8);
   } else if (theme.paper === 'notebook') {
     // A folded page, narrow red margin and the wire through each punched hole.
     band(2,4,w-3,h-4,0x172744,13);
@@ -120,9 +121,29 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
   };
   const stamp = (x,y,bw,bh,ink,layer) =>
     clipped(left+x*u,top-(y+bh)*u,layer*.000001,bw*u,bh*u,ink);
-  const cx=card.traceSize ? Math.floor(inset/u/2)-1 : theme.paper==='scoreboard' ? 19 : 18;
+  if (card.traceSize) {
+    const cx=17, cy=Math.floor((height-(card.stack ? 11 : 0))/2);
+    drawButterfly(stamp,cx,cy,card.butterfly,card.traceSize);
+    if (card.stack)
+      drawSchemeLine(clipped,task,left+cx*u-Math.floor(task.width/(2*u))*u,top-(height-15)*u,theme.shade,u);
+    const y=Math.floor((height-11*card.rows.length-9)/2);
+    drawSchemeLine(clipped,title,left+inset,top-y*u,theme.shade,u);
+    card.rows.forEach((entry,i)=>{
+      const line=y+11*(i+1);
+      if (entry.own) stamp(inset/u-1,line,w-inset/u-2,10,0x343354,8);
+      if (entry.seat!=null) {
+        const x=inset/u;
+        stamp(x,line+2,5,5,seatColor(entry.seat),5);
+        for (const dx of [1,3]) stamp(x+dx,line+3,1,2,edge,3);
+        if (entry.won) for (const dx of [0,2,4]) stamp(x+dx,line,1,2,theme.score,4);
+      }
+      drawSchemeLine(clipped,entry,left+inset,top-line*u,theme.shade,u);
+    });
+    return;
+  }
+  const cx=theme.paper==='scoreboard' ? 19 : 18;
   const cy=Math.floor(height/2);
-  if (theme.paper==='scoreboard' && !card.traceSize) {
+  if (theme.paper==='scoreboard') {
     const seal = (r,dy,ink,layer) => {
       stamp(cx-r+4,cy-r+dy,2*r-8,2*r,ink,layer);
       stamp(cx-r+2,cy-r+2+dy,2*r-4,2*r-4,ink,layer);
@@ -150,10 +171,7 @@ export function drawSchemeCard(rect, card, left, top, open = 1, drawSchemeLine =
     const rows=SYMBOLS[icon];
     symbolSquares(icon,theme.paper==='marquee' ? 0xff5999 : light,(x,y,color)=>stamp(cx-rows[0].length+2*x,cy-rows.length+2*y,2,2,color,3));
   }
-  const gap=card.traceSize ? 3*u : u;
-  const textHeight=title.height+task.height+(caption?.height || 0)+gap;
-  const margin=card.traceSize ? Math.round((card.height-textHeight)/(2*u))*u : 9*u;
-  const titleTop = top-margin, taskTop = titleTop-title.height-gap;
+  const titleTop = top-9*u, taskTop = titleTop-title.height-u;
   const ink = (line,y) => drawSchemeLine(clipped,line,left+inset,y,theme.shade,u);
   ink(title,titleTop);
   ink(task,taskTop);

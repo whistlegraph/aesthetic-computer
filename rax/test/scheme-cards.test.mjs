@@ -69,23 +69,24 @@ test('the obby badge draws one mark per stone, keeping both eyes and the mouth s
         trace.add([x/unit,-y/unit-1].join(','));
       },card,0,0);
       stages.add([...trace].join(' '));
-      assert.equal(trace.has('18,12'),n>=last-2);
-      assert.equal(trace.has('20,12'),n>=last-1);
-      assert.ok(!trace.has('19,12'));
-      assert.equal(trace.has('19,14'),n===last);
+      assert.equal(trace.has('16,8'),n>=last-2);
+      assert.equal(trace.has('18,8'),n>=last-1);
+      assert.ok(!trace.has('17,8'));
+      assert.equal(trace.has('17,10'),n===last);
     }
     assert.equal(stages.size,last);
   }
 });
 
-test('the enlarged Obby card fits the stroke and syllable through every landing',()=>{
+test('the compact Obby card fits the stroke and syllable through every landing',()=>{
   for (const unit of [1,2]) for (const [w,h] of [[131,96],[127,68],[172,82],[200,66],[270,82],[316,98],[480,155]]) {
     const layouts=new Set();
     for (const {n} of STONES) {
       const objective=obbyObjective({steps:[[0,n,0]]},0,{alive:true},4);
       const card=schemeDisplay({...objective,width:w*unit,height:h*unit,unit});
-      assert.ok(card.traceSize>=38 && card.task.unit>=2*unit);
+      assert.ok(card.traceSize>=24 && card.task.unit===unit);
       assert.ok(card.width<=w*unit && card.height<=h*unit);
+      assert.ok(card.width<=124*unit && card.height<=48*unit);
       assert.equal(card.task.spans[0].text.trim(),objective.syllable);
       assert.equal(card.title.spans[1].text,objective.progress);
       layouts.add([card.width,card.height,card.inset,card.title.unit,card.task.unit].join());
@@ -99,6 +100,60 @@ test('the enlarged Obby card fits the stroke and syllable through every landing'
     }
     assert.equal(layouts.size,1,'card stays put at '+w+' x '+h);
   }
+});
+
+test('Obby ranks the highest landing, counts distinct pads and honours the first summit',()=>{
+  const members=[{seat:0,handle:'clover'},{seat:1,handle:'drew'},{seat:2,handle:'reed'},{seat:3,name:'leaf'}];
+  const run={scores:[[0,7],[1,8],[2,9],[3,12]],steps:[[0,2,5],[1,4,null]]};
+  const score=()=>obbyObjective(run,0,{alive:true},10,false,members);
+  const board=score();
+  assert.equal(board.progress,'2/20','the current step stays separate from the best');
+  assert.deepEqual(board.leaders.map(p=>[p.rank,p.name,p.high,p.pads]),[
+    [1,'@reed',4,2],[1,'leaf',4,2],[3,'@drew',4,1],[4,'@clover',3,3],
+  ]);
+  run.predicted=0;
+  run.steps[0]=[0,5,9];
+  assert.deepEqual(score().leaders[0],{seat:0,name:'@clover',own:true,won:false,rank:1,high:5,pads:4});
+  assert.equal(run.scores[0][1],7,'prediction leaves the confirmed snapshot intact');
+  run.steps[0]=[0,2,5];
+  assert.deepEqual(score().leaders,board.leaders,'a corrected jump cannot leave points behind');
+  run.summitAt=9;
+  run.winner=1;
+  run.steps=[[0,20,10],[1,20,9]];
+  assert.deepEqual(score().leaders.slice(0,2).map(p=>[p.seat,p.rank,p.won]),[[1,1,true],[0,2,false]]);
+  const finish=schemeDisplay({...score(),width:144,height:56,unit:1});
+  assert.equal(finish.title.spans[0].text,'WINNER');
+  assert.equal(finish.rows[0].spans[1].text,'@drew');
+});
+
+test('the Obby board keeps the leader and my rank visible in a full room',()=>{
+  const members=Array.from({length:16},(_,seat)=>({seat,handle:'long_handle_number_'+seat}));
+  const run={steps:members.map(({seat})=>[seat,16-seat,2])};
+  const board=obbyObjective(run,15,{alive:true},8,false,members);
+  for (const unit of [1,2]) for (const [w,h] of [[121,36],[125,45],[142,48],[134,55],[480,162]]) {
+    const card=schemeDisplay({...board,width:w*unit,height:h*unit,unit});
+    assert.ok(card.width<=Math.min(w,142)*unit && card.height<=Math.min(h,55)*unit);
+    assert.equal(card.rows[0].seat,0);
+    assert.equal(card.rows[0].spans[2].text,'1');
+    assert.equal(card.rows[0].spans[3].text,STONES[15].y.toFixed(1)+'m');
+    if (h>=45) {
+      assert.equal(card.rows.at(-1).seat,15);
+      assert.deepEqual(card.rows.at(-1).spans.slice(0,2).map(s=>s.text),['16','You']);
+    }
+    for (const line of [card.title,...card.rows]) {
+      let end=0;
+      for (const s of line.spans) {
+        assert.ok((s.x ?? end)>=end,'the score columns do not overlap');
+        end=(s.x ?? end)+smallWidth(s.text)+1;
+      }
+    }
+    for (const open of [0,.3,1]) drawSchemeCard((x,y,z,width,height)=>{
+      assert.ok(x>=0 && x+width<=card.width && y>=-card.height && y+height<=0);
+    },card,0,0,open);
+  }
+  const tiny=schemeDisplay({...board,width:98,height:20,unit:1});
+  assert.ok(tiny.task.width<=98);
+  assert.match(tiny.task.spans.map(s=>s.text).join(''),/^1 @long.*21\.8m.*1 pad$/);
 });
 
 test('each activity has its own material, readable type and a steady score through launch', () => {

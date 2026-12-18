@@ -2,7 +2,7 @@ import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
 import { glyphs } from './chunky-font.mjs';
 import { HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
-import { atObby, STONES } from './obby.mjs';
+import { atObby, climberPads, STONES } from './obby.mjs';
 import { butterflyFrame } from './stone-glyphs.mjs';
 import { raxballBoard } from './raxball-board.mjs';
 import { atRack, duelCount, SABERS, saberFor } from './raxette.mjs';
@@ -26,23 +26,44 @@ export function schemeHeadline(run, result, heldGun) {
   return {phase,action:(needsGun?'Pick up':verb)+' '+object,color,icon};
 }
 
+// The first summit wins. Until then, compare the highest landing, then
+// the number of different stones played. A tie gets one shared rank.
+function obbyLeaders(run,seat,members) {
+  const leaders=[];
+  for (const [id,bits] of climberPads(run)) {
+    const high=32-Math.clz32(bits);
+    if (!STONES[high-1]) continue;
+    let pads=0;
+    for (let b=bits;b;b&=b-1) pads++;
+    const member=members.find(m=>m.seat===id);
+    leaders.push({seat:id,own:id===seat,won:run.winner===id,high,pads,
+      name:member?.handle ? '@'+member.handle : member?.name || 'P'+(id+1)});
+  }
+  leaders.sort((a,b)=>b.won-a.won || b.high-a.high || b.pads-a.pads || a.seat-b.seat);
+  leaders.forEach((p,i)=>{
+    const prior=leaders[i-1];
+    p.rank=prior && prior.won===p.won && prior.high===p.high && prior.pads===p.pads ? prior.rank : i+1;
+  });
+  return leaders;
+}
+
 // The stones are shared, but the score follows the person doing the jump.
-export function obbyObjective(run,seat,player,tick=Infinity,still=false) {
+export function obbyObjective(run,seat,player,tick=Infinity,still=false,members=[]) {
   if (!run || seat < 0 || !player?.alive) return null;
   const [,n=0,landed] = run.steps.find(([s])=>s===seat) || [];
   if (run.summitAt!=null) {
     const age=tick-run.summitAt, won=run.winner===seat;
-    if (age>=SCHEME_CELEBRATION || (!won && !n && !player.obbyGrip)) return null;
+    if (age>=SCHEME_CELEBRATION || (!won && !n && !player.obbyGrip && !atObby(player))) return null;
     const butterfly=butterflyFrame(STONES.length,age/HZ,still);
     return {name:'OBBY', progress:STONES.length+'/'+STONES.length, count:0, won, butterfly,
-      syllable:butterfly.syllable, action:won ? 'Summit' : 'Complete'};
+      leaders:obbyLeaders(run,seat,members),syllable:butterfly.syllable, action:won ? 'Summit' : 'Complete'};
   }
-  if (n ? !STONES[n-1] : !atObby(player)) return null;
+  if (n ? !STONES[n-1] : !player.obbyGrip && !atObby(player)) return null;
   const won = n === STONES.length && run.predicted!==seat;
   const start = n ? landed : run.startedAt;
   const butterfly = butterflyFrame(n,start==null ? null : (tick-start)/HZ,still);
   return {name:'OBBY', progress:n+'/'+STONES.length, count:0, won, butterfly,
-    syllable:n ? butterfly.syllable : null,
+    leaders:obbyLeaders(run,seat,members),syllable:n ? butterfly.syllable : null,
     action:won ? 'Summit' : n ? STONES[n-1].y.toFixed(1)+' m' : 'Climb the spiral'};
 }
 
@@ -116,9 +137,65 @@ const themes = {
 
 // Heading, instruction and frame in whole HUD pixels, largest first.
 const sizes = [[6,5,3],[4,4,2],[4,3,2],[3,3,1],[3,2,1],[2,2,1],[2,1,1],[1,1,1]];
-// Reserve the longest line and the two-digit count for the whole climb.
-// The pen gets the full height of the card, independent of the type size.
-const obbySizes = [[5,4,104],[4,3,86],[3,3,76],[3,2,66],[2,2,56]];
+const span = (text,color) => ({text,color});
+const row = (spans, scale) => ({spans, unit:scale, font:regular,
+  width:lineWidth(spans,regular)*scale, height:9*scale});
+
+// Leave room for the next jump. Keep the leader and, when possible, the
+// local climber on screen even in a full room. Ranks stay room-wide.
+function obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,unit}) {
+  const theme=themes.OBBY, pink=0xff9bd3;
+  const available=Math.floor(width/unit), h=Math.floor(height/unit);
+  const measure=text=>lineWidth([{text}],regular)-1;
+  const name=p=>p.own ? 'You' : p.name;
+  const shorten=(text,room)=>{
+    if (measure(text)<=room) return text;
+    while (text && measure(text+'.')>room) text=text.slice(0,-1);
+    return text ? text+'.' : '';
+  };
+  const best=p=>STONES[p.high-1].y.toFixed(1)+'m';
+  const title=span(won ? 'WON ' : 'OBBY ',theme.title), score=span(progress,theme.score);
+  const word=span(syllable || butterfly.syllable,pink);
+  if (available<121 || h<36) {
+    // A short split screen has just two text lines.
+    const fit=(parts)=>{
+      while (parts.length && row(parts,unit).width>width) parts.pop();
+      return row(parts,unit);
+    };
+    const first=leaders[0];
+    const task=first ? fit([span('1 '+shorten(name(first),Math.max(16,available-65)),theme.score),
+      span('  '+best(first),theme.ink),span('  '+first.pads+(first.pads===1 ? ' pad' : ' pads'),theme.time)]) :
+      fit([span(action,theme.ink)]);
+    return {title:fit([score,span('  '+word.text,pink)]),task,rows:[],digit:null,inset:0,
+      width:available*unit,height:20*unit};
+  }
+  const count=h>=55 ? 3 : h>=45 ? 2 : 1;
+  const visible=leaders.slice(0,count), own=leaders.find(p=>p.own);
+  if (count>1 && own && !visible.includes(own)) visible[count-1]=own;
+  const tall=visible.length===3, stack=h>=48;
+  const size=tall ? 55 : Math.min(48,h);
+  // Reserve the face, two rank digits and both numeric columns before
+  // fitting names. Keep the same width as players trade places.
+  const inset=34, margin=4, columns=44, nameX=18;
+  const fixed=inset+margin+columns+nameX;
+  const target=leaders.length ? Math.max(124,...leaders.map(p=>fixed+measure(name(p)))) : 106;
+  const w=Math.min(142,available,target), end=w-inset-margin;
+  const right=(text,color,x)=>({text,color,x:x-measure(text)});
+  const header=leaders[0]?.won && !won ? [span('WINNER',theme.score)] :
+    [stack ? title : span(word.text+' ',pink),score];
+  if (visible.length) header.push(right('PADS',0xc4b5de,end-25),right('BEST',0xc4b5de,end));
+  const rows=visible.map(p=>{
+    const color=p.rank===1 ? theme.score : p.own ? theme.time : theme.ink;
+    const rank=String(p.rank), x=10+measure(rank);
+    const label=shorten(name(p),end-columns-x);
+    return {...row([{text:rank,color,x:8},{text:label,color,x},
+      right(String(p.pads),theme.ink,end-25),right(best(p),color,end)],unit),
+      seat:p.seat,own:p.own,won:p.won};
+  });
+  if (!rows.length) rows.push(row([span(action,theme.ink)],unit));
+  return {title:row(header,unit),task:row([word],unit),rows,stack,
+    inset:inset*unit,width:w*unit,height:size*unit,frame:unit,theme,won,butterfly,traceSize:tall ? 30 : 24};
+}
 
 // The clock and countdown follow the room tick, even for a late arrival.
 // Fit whole font pixels. Keep the same space for the seal and clock at launch.
@@ -127,9 +204,8 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   const remaining = result ? 0 : count ?? Math.ceil((SCHEME_LEAD - elapsed) / HZ);
   const seconds = Math.floor(Math.max(0, elapsed - SCHEME_LEAD) / HZ);
   const timer = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
-  const span = (text,color) => ({text,color});
-  const row = (spans, scale) => ({spans, unit:scale, font:regular,
-    width:lineWidth(spans,regular)*scale, height:9*scale});
+  if (name==='OBBY' && butterfly)
+    return obbyCard({progress,action,won,butterfly,syllable,leaders,width,height,unit});
   const theme = themes[name] || themes['RAX BALL'];
   if (theme.paper==='court') {
     const card=makeBoard({theme,action,progress,timer:elapsedTicks==null ? null : timer,remaining,
@@ -147,29 +223,6 @@ export function schemeDisplay({name, action, progress, elapsedTicks, count, resu
   const note = credit && span(credit,board ? 0xadbfdb : 0x68452e);
   const headingWidth = lineWidth(header,regular), actionWidth = lineWidth(instruction,regular);
   const creditWidth = note ? lineWidth([note],regular) : 0;
-  if (name==='OBBY' && butterfly) {
-    for (const [head,body,h] of obbySizes) {
-      const inset=Math.ceil(h*.9)*unit;
-      const letters=Math.max(Math.max(40,headingWidth)*head,Math.max(63,actionWidth)*body);
-      const w=inset+(letters+10)*unit;
-      if (w>width || h*unit>height) continue;
-      score.x=Math.floor(letters/head)-lineWidth([score],regular);
-      if (syllable) label.x=Math.floor(letters/body)-lineWidth([label],regular);
-      return {title:row(header,head*unit),task:row(instruction,body*unit),
-        rows:[],digit:null,inset,width:w,height:h*unit,frame:unit,theme,won,butterfly,traceSize:h-18};
-    }
-    // A phone with the performance panel open has room vertically.
-    // Stack the syllable and altitude instead of shrinking the drawing.
-    for (const [head,body,caption,h,inset,size] of [[2,3,2,80,46,48],[2,2,1,64,42,42],[1,2,1,56,42,38]]) {
-      const title=row(header,head*unit);
-      const task=syllable ? row([span(syllable,0xff9bd3)],body*unit) : row([label],unit);
-      const detail=syllable ? row([label],caption*unit) : null;
-      const w=(inset+(head===2 ? 80 : 63)+5)*unit;
-      if (w>width || h*unit>height || Math.max(title.width,task.width,detail?.width || 0)>w-inset*unit-5*unit) continue;
-      return {title,task,caption:detail,rows:[],digit:null,inset:inset*unit,
-        width:w,height:h*unit,frame:unit,theme,won,butterfly,traceSize:size};
-    }
-  }
   // Leave enough paper for the full instruction when a short result replaces it.
   for (const [head,body,frame] of sizes) {
     if (theme.paper==='court') break;

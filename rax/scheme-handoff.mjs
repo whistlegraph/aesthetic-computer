@@ -54,7 +54,7 @@ function validRun(run) {
   }
   const records = [run.items,run.heads,run.rockets,run.bullets,run.flowerGuns,run.round.bikes,
     run.round.drones,run.office?.soldiers];
-  const rows = [run.obby?.steps,run.ball?.scores,run.ball?.bops];
+  const rows = [run.obby?.steps,run.obby?.scores,run.ball?.scores,run.ball?.bops];
   return Array.isArray(run.office?.participants) && (!run.obby || Array.isArray(run.obby.steps)) &&
     records.every(a => Array.isArray(a) && a.every(v => v && typeof v === 'object')) &&
     rows.every(a => a == null || (Array.isArray(a) && a.every(Array.isArray)));

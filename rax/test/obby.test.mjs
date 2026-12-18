@@ -14,7 +14,8 @@ const { OBBY_BUTTON, STONES, MELODY, POOL_SPIKES, spikeHit, Obby, buttonDepth, s
 const { SERVE } = await import('../bowl-soccer.mjs');
 const { bowlLevel } = await import('../bowl-ship.mjs');
 const { WINGS } = await import('../wings.mjs');
-const { IMAB, L8LY, padGlyph, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
+const { IMAB, L8LY, padGlyph, butterfly, butterflyFrame, penStroke } = await import('../stone-glyphs.mjs');
+const { smallGlyphs, smallWidth } = await import('../paint.mjs');
 const { Sfx, obbyTones, fallDepth } = await import('../sfx.mjs');
 const { GRIP, gripPose, carryGrip } = await import('../obby-grip.mjs');
 const { edgePoint, insideOutline, padContact, padTop } = await import('../obby-shapes.mjs');
@@ -157,17 +158,29 @@ test('the wall remembers actual landings across a fall, seat change and restart,
   run.contact(b,{alive:true,onGround:false,obbyGrip:{n:5}},401);
   const jump=run.snapshot([a,b]);
   assert.equal(first.visited,1,'earlier frames never acquire later strokes');
+  assert.deepEqual(first.scores,[[0,1]]);
+  assert.deepEqual(jump.scores,[[0,1],[1,8]],'a grip does not award the next pad');
   assert.equal(jump.visited,9,'skipped steps and handholds stay empty');
   assert.deepEqual([...heldPads(jump).keys()],[1]);
   land(b,2,420);
   run.contact(a,{alive:false},421);
   run.contact(b,{alive:true,swimming:true},421);
+  const fallen=run.snapshot([a,b]);
+  assert.deepEqual(fallen.steps,[]);
+  assert.deepEqual(fallen.scores,[[0,1],[1,10]]);
+  land(b,4,430);
+  assert.deepEqual(run.snapshot([a,b]).scores,fallen.scores,'repeating a landing scores once');
+  const visitors=[{},{}];
+  assert.deepEqual(Obby.restore(fallen,visitors).snapshot(visitors).scores,fallen.scores);
+  assert.deepEqual(Obby.restore({...jump,scores:undefined},visitors).snapshot(visitors).scores,jump.scores);
   const empty=run.snapshot([{},{}]);
+  assert.equal(empty.scores,undefined,'a new occupant does not inherit a score');
   assert.deepEqual(empty.steps,[]);
   assert.equal(empty.visited,11);
   assert.equal(Obby.restore(empty,[]).snapshot([]).visited,11);
   assert.equal(Obby.restore({...jump,visited:undefined},[]).visited,9,'older checkpoints keep known steps');
   assert.equal(visitedPads(new Obby(500).snapshot([a,b])),0);
+  assert.equal(new Obby(500).snapshot([a,b]).scores,undefined);
 });
 
 test('only held strokes and pads light on the wall, with a face for every foot',()=>{
@@ -246,6 +259,48 @@ test('every unplayed pad shows the whole butterfly with one empty groove',()=>{
   }
 });
 
+test('each pad spells its recorded syllable below the drawing and lights it with the pen',()=>{
+  const render=obbyStones(), run=new Obby(0).snapshot([]);
+  for (const [i,stone] of STONES.entries()) {
+    const word=butterfly[i][0], width=smallWidth(word);
+    const to=STONES[i+1] ?? stone, from=stone.summit ? STONES[i-1] : stone;
+    const angle=Math.atan2(to.x-from.x,to.z-from.z), dx=Math.sin(angle), dz=Math.cos(angle);
+    const size=Math.min(...stone.outline.map(([x,z])=>Math.hypot(x,z)))*1.63;
+    const expected=[];
+    let pen=0;
+    for (const ch of word) {
+      const {advance,rects}=smallGlyphs[ch];
+      for (const r of rects) expected.push([pen+r.left,pen+r.right,r.y,r.y+r.h]);
+      pen+=advance;
+    }
+    const read=(steps,still,layer,ink)=>{
+      run.steps=steps;
+      const layers=[];
+      render((m,x,y)=>{if (y===stone.y) layers.push(m);},run,500,still);
+      const mesh=layers[layer], xs=[], ys=[], rects=[];
+      for (let k=0;k<mesh.length;k+=6) {
+        if (vertexInk(mesh,k)!==ink) continue;
+        const x=mesh[k], z=mesh[k+2];
+        const u=(dx*z-dz*x)/size, v=(dx*x+dz*z)/size;
+        if (v>-.28) continue; // Exclude the moving pen tip.
+        assert.ok(insideOutline(stone.outline,x,z),word);
+        xs.push(Math.floor(u/.03+width/2+.5));
+        ys.push(Math.floor((v+.325)/.03+.5));
+        if (xs.length===6) {
+          rects.push([Math.min(...xs),Math.max(...xs),Math.min(...ys),Math.max(...ys)]);
+          xs.length=ys.length=0;
+        }
+      }
+      return rects;
+    };
+    const down=[[0,stone.n,500]], jump=[[0,stone.n,null]];
+    assert.deepEqual(read([],true,0,0x9589b4),expected,word+' unplayed');
+    assert.deepEqual(read(down,false,1,0xfffbbe),expected.filter(([x])=>x===0),word+' onset');
+    assert.deepEqual(read(jump,false,1,0xff9bd3),expected,word+' on release');
+    assert.deepEqual(read(down,true,0,0xff9bd3),expected,word+' reduced motion');
+  }
+});
+
 test('each pen follows the score towards the next jump and finishes in midair',()=>{
   const render=obbyStones(), wire=new Obby(0).snapshot([]);
   for (const [i,stone] of STONES.entries()) {
@@ -257,7 +312,8 @@ test('each pen follows the score towards the next jump and finishes in midair',(
     }
     const mark=drawing(500);
     const score=obbyObjective(wire,0,{alive:true},504);
-    const [u,v]=penStroke(score.butterfly).at(-1);
+    const [px,py]=penStroke(score.butterfly).at(-1);
+    const u=px*.78, v=py*.78+.14;
     const to=STONES[i+1] ?? stone, from=stone.summit ? STONES[i-1] : stone;
     const dx=to.x-from.x, dz=to.z-from.z;
     // Centre of the tip's diamond, in the pad's local coordinates.
@@ -265,7 +321,7 @@ test('each pen follows the score towards the next jump and finishes in midair',(
     const scale=Math.hypot(x,z)/Math.hypot(u,v)/Math.hypot(dx,dz);
     assert.ok(Math.hypot(x-scale*(dx*v-dz*u),z-scale*(dz*v+dx*u))<1e-5,score.syllable);
     const full=drawing(null);
-    assert.equal(full.length,(IMAB[i].length-1)*36);
+    assert.equal(inkCounts(full).get(0xff80c7),(IMAB[i].length-1)*6);
     for (const ink of [mark,full]) for (let j=0;j<ink.length;j+=6)
       assert.ok(insideOutline(stone.outline,ink[j],ink[j+2]),score.syllable);
   }
@@ -810,7 +866,10 @@ test('the first summit finishes the shared climb, drops everyone safely and rear
   assert.equal(obbyObjective({...won,steps:[]},seat,visitor.player,end-1).won,true,'jumping keeps the result');
   assert.equal(card(other,end-1).action,'Complete');
   assert.equal(card(seat,end),null);
-  assert.equal(obbyObjective(won,10,{...start,alive:true},summitAt),null);
+  const watched=obbyObjective(won,10,{...start,alive:true},summitAt);
+  assert.equal(watched.leaders[0].seat,seat,'the wall also shows who won');
+  assert.equal(watched.won,false);
+  assert.equal(obbyObjective(won,10,{...start,alive:true,x:40},summitAt),null);
   assert.equal(obbyResetSeconds({...won,steps:[]},end),null);
   const tooth=POOL_SPIKES[0], falling={...tooth,alive:true,y:CFG.eyeHeight};
   assert.equal(spikeHit({...falling,y:3},falling,run,summitAt,visitor),null);

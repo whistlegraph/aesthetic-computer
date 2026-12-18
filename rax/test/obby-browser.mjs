@@ -282,8 +282,12 @@ try {
         },null,{polling:50,timeout:5000});
         assert.ok(Math.abs(await ratio.jsonValue()-soft[1])<.001);
       }
-      for (const page of [actor,viewer])
-        assert.equal(await page.evaluate(()=>raxDebug().obby.visited),3);
+      for (const page of [actor,viewer]) {
+        const {visited,scores}=await page.evaluate(()=>raxDebug().obby);
+        assert.equal(visited,3);
+        assert.deepEqual(scores,[[seat,1],[partner,2]]);
+      }
+      await shot('duet');
       await shot('wall-duet',wall);
       await actor.evaluate(()=>window.firstTone = padVoices.get('pad:1').src);
       for (const page of [actor,viewer]) await page.waitForFunction(()=>{
@@ -315,8 +319,9 @@ try {
         throw Error('Shared pad '+JSON.stringify({feet,room:match.snapshot().obby,client}),{cause:error});
       })));
       for (const page of [actor,viewer]) {
-        const {visited,steps}=await page.evaluate(()=>raxDebug().obby);
+        const {visited,steps,scores}=await page.evaluate(()=>raxDebug().obby);
         assert.equal(visited,capture ? 11 : 3);
+        assert.deepEqual(scores,[[seat,1],[partner,capture ? 11 : 3]]);
         assert.deepEqual(steps.map(([,n])=>n),[1,1]);
       }
       await shot('wall-shared',wall);
@@ -326,6 +331,12 @@ try {
         await Promise.all([actor,viewer].map(page=>page.waitForFunction(n=>
           padVoices.has('pad:'+n) && (raxDebug().obby.visited & (1<<(n-1))),stone.n,{timeout:5000})));
         if (stone.n===12 || stone.n===19) await shot('wall-'+stone.n,wall);
+        if (stone.n===12) await shot('leaderboard');
+        if (stone.n===16) {
+          const {x,y,z}=stoneAt(stone,match.obby,match.tick);
+          const angle=Math.atan2(STONES[16].x-x,STONES[16].z-z);
+          await shot('lyric',{x:x-Math.sin(angle),y:y+3.8,z:z-Math.cos(angle),yaw:angle*180/Math.PI,pitch:-75});
+        }
       }
       match.leave(partner);
       await actor.waitForFunction(()=>padVoices.size===1 && firstTone===padVoices.get('pad:1')?.src);
@@ -437,7 +448,11 @@ try {
       return run?.startedAt>t && run.summitAt==null && !run.steps.length && raxDebug().tick-run.startedAt>60;
     },start);
   const again=match.obby.startedAt;
-  for (const page of [actor,viewer]) assert.equal(await page.evaluate(()=>raxDebug().obby.visited || 0),0);
+  for (const page of [actor,viewer]) {
+    const {visited,scores}=await page.evaluate(()=>raxDebug().obby);
+    assert.equal(visited || 0,0);
+    assert.equal(scores,undefined);
+  }
   place(stoneAt(STONES[0],match.obby,match.tick));
   await actor.waitForFunction(()=>padVoices.has('pad:1'),null,{timeout:8000}).catch(async error=>{
     const state=await actor.evaluate(()=>({run:raxDebug().obby,rate:raxDebug().simulationRate,held:[...padVoices.keys()]}));
@@ -457,6 +472,8 @@ try {
   const until=match.obby.until;
   for (const page of [actor,viewer])
     await page.waitForFunction(t=>raxDebug().obby?.until===t,until);
+  for (const page of [actor,viewer])
+    assert.deepEqual(await page.evaluate(()=>raxDebug().obby.scores),[[seat,1]],'a fall keeps the score');
   // The fall and both clients' acknowledgements already spent some of the
   // idle clock. Leave the warning and fold intact even with slow software GL.
   if (!capture) match.obby.until=Math.min(until,match.tick+6*HZ);

@@ -218,6 +218,7 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   const {x,y,z} = stoneAt(STONES[3],m.obby,m.tick);
   Object.assign(s.player,{x,y:y+CFG.eyeHeight,z,onGround:true,skyEntry:false});
   m.obby.steps.set(s,{n:4,landed:322,strength:.46});
+  m.obby.scores.set(s,0b1001);
   m.obby.visited=0b1101;
   m.obby.step(m);
   const spring=m.obby.springs[4];
@@ -234,6 +235,7 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   assert.deepEqual(n.obby.steps.get(n.seats[0]),{n:4,landed:322,strength:.46,air:false});
   assert.equal(n.obby.startedAt,2);
   assert.equal(n.obby.visited,0b1101,'the wall keeps earlier landings too');
+  assert.deepEqual(n.obby.snapshot(n.seats).scores,[[0,0b1001]],'personal landings stay separate from the wall');
   assert.deepEqual(n.obby.springs[4],spring,'a server change keeps the pad in motion');
   assert.equal(riseTick(n.obby,4),riseTick(m.obby,4));
   assert.deepEqual(n.paintFlights,m.paintFlights);
@@ -244,6 +246,7 @@ test('Obby restores the visit on the same stone, Raxball restores its scores, la
   assert.deepEqual(n.bowlBall.panels.bops,[[0,3]]);
   n.leave(0);
   n.join();
+  assert.equal(n.obby.snapshot(n.seats).scores,undefined);
   assert.equal(n.bowlBall.panels.scores,undefined);
   assert.equal(n.bowlBall.panels.lastTouch,null);
 });
