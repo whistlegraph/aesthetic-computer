@@ -7,6 +7,7 @@ export function gameWorker() {
   const sounds = [];
   let canvas,
     ctx,
+    bitmap,
     game,
     mod,
     view = { width: 1920, height: 1080 },
@@ -172,6 +173,25 @@ export function gameWorker() {
         wipe: (r = 0, g = r, b = r) => {
           ctx.fillStyle = color(r, g, b);
           ctx.fillRect(0, 0, view.width, 1080);
+        },
+        // A cartridge can supply its own depth-tested pixels. Draw in the
+        // existing 2D context so the HUD and the room still see one image.
+        bitmap: (pixels, cols, rows, x, y, w, h) => {
+          if (!(pixels instanceof Uint8ClampedArray) || !Number.isInteger(cols) ||
+              !Number.isInteger(rows) || cols <= 0 || rows <= 0 || cols > 2048 ||
+              rows > 2048 || pixels.length !== 4 * cols * rows ||
+              ![x, y, w, h].every(Number.isFinite)) return;
+          const image = new ImageData(pixels, cols, rows);
+          if (cols === canvas.width && rows === canvas.height && !x && !y &&
+              w === view.width && h === view.height) {
+            ctx.putImageData(image, 0, 0);
+            return;
+          }
+          if (bitmap?.width !== cols || bitmap?.height !== rows)
+            bitmap = new OffscreenCanvas(cols, rows);
+          bitmap.getContext("2d").putImageData(image, 0, 0);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(bitmap, x, y, w, h);
         },
         box: (x, y, w, h, r, g, b) => {
           ctx.fillStyle = color(r, g, b);

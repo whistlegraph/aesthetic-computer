@@ -162,6 +162,14 @@ keyboard, pointer, gamepads and sound. `game_guide` documents these APIs.
 Original bundles without a runtime field select this engine. The earlier
 `ac-game-1` canvas runtime remains available for already-authored games.
 
+A game that renders its own pixels in `ac-game-1` can call
+`api.bitmap(pixels, cols, rows, x, y, width, height)` before drawing its HUD.
+Supply a row-major RGBA `Uint8ClampedArray` with four bytes per pixel.
+Each source dimension must be between 1 and 2048. The destination rectangle
+uses the same logical units as `api.box`. For older players, check for
+`api.bitmap` and draw solid runs with `api.box` as in the
+[Rax rail shooters](../../rax/pieces/rail-ink.mjs).
+
 Engine source stays in the vault; `/oskie/engine/` serves only the four
 allowlisted runtime assets and Comic Relief font. Games run in an opaque sandbox frame without AC
 credentials, parent access, network access or persistent storage. Original-engine

@@ -18,6 +18,7 @@ function previewSurface() {
   }
   const pen=brush({
     view:()=>({width:256,height:256}),
+    bitmap(pixels,w,h) { ctx.putImageData(new ImageData(pixels,w,h),0,0); },
     box(x,y,w,h,r,g,b) { ctx.fillStyle=color(r,g,b); ctx.fillRect(x,y,w,h); },
     circle(x,y,radius,r,g,b) {
       ctx.fillStyle=color(r,g,b); ctx.beginPath(); ctx.arc(x,y,radius,0,2*Math.PI); ctx.fill();

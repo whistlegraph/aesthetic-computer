@@ -71,5 +71,18 @@ export function brush(api) {
         box(x+(a+6*i)*k-fat,y+b*k+lift-fat,w*k+fat*2,k+fat*2,c);
     }
   }
-  return {box,dot,line,tri,quad,oval,star,text};
+  const cols=Math.min(512,Math.round(width/k)),rows=Math.min(512,Math.round(height/k));
+  function bitmap(pixels) {
+    const x=(width-cols*k)/2,y=(height-rows*k)/2;
+    if (api.bitmap) return api.bitmap(pixels,cols,rows,x,y,cols*k,rows*k);
+    // Older offline players have only vector primitives. Send runs of
+    // equal colour instead of asking them to draw one box per pixel.
+    const raw=new Uint32Array(pixels.buffer,pixels.byteOffset,cols*rows);
+    for(let j=0;j<rows;j++) for(let i=0;i<cols;) {
+      const at=j*cols+i, c=raw[at], start=i++;
+      while(i<cols && raw[j*cols+i]===c) i++;
+      api.box(x+start*k,y+j*k,(i-start)*k+.25,k+.25,pixels[at*4],pixels[at*4+1],pixels[at*4+2]);
+    }
+  }
+  return {box,dot,line,tri,quad,oval,star,text,cols,rows,bitmap};
 }

@@ -150,23 +150,26 @@ The stone also plays [Island Crisis](https://rax.ac/~island-crisis) by Artur Mat
 
 [Download COP](https://rax.ac/oskie/examples/cop.oskie) to play it in a standalone AC player. The server packages [the game module](pieces/cop.mjs) directly, so the file always contains the tested source.
 
-**The six stones beside COP** each have one 30-second ride. Aim at one and press F or use its prompt address. Fire to start. Click, drag, touch, use arrows and Space, or aim with either stick and hold RT. Release and fire again on the high-score screen to replay. Escape or View leaves the game.
+**The six stones beside COP** each have one 30-second 3D ride. The camera moves for you. Aim at one and press F or use its prompt address. Fire to start. Click, drag, touch, use arrows and Space, or aim with either stick and hold RT. Release and fire again on the high-score screen to replay. Escape or View leaves the game.
 
 | Address | Clear the ride | Cartridge |
 | --- | --- | --- |
-| `rax floss-boss` | Hold the drill on 10 cavity bugs for three hits each. | [Floss Boss](https://rax.ac/oskie/examples/floss-boss.oskie) |
-| `rax egg-moon` | Crack 13 orbiting eggs and catch the yolks as they jump out. | [Egg Moon](https://rax.ac/oskie/examples/egg-moon.oskie) |
-| `rax sock-hop` | Find 6 matching pairs in the spin cycle. | [Sock Hop](https://rax.ac/oskie/examples/sock-hop.oskie) |
-| `rax croak` | Feed 12 frogs while their mouths are open. | [Croak](https://rax.ac/oskie/examples/croak.oskie) |
-| `rax ghost-post` | Deliver 11 letters to ghosts. Red skulls cost 150 points. | [Ghost Post](https://rax.ac/oskie/examples/ghost-post.oskie) |
-| `rax cow-tow` | Cut tractor beams to save 10 cows. | [Cow Tow](https://rax.ac/oskie/examples/cow-tow.oskie) |
+| `rax floss-boss` | Ride between the molars. Drill 10 bugs with three hits each. | [Floss Boss](https://rax.ac/oskie/examples/floss-boss.oskie) |
+| `rax egg-moon` | Fly through the lunar gates. Crack 13 eggs and hit their escaping yolks. | [Egg Moon](https://rax.ac/oskie/examples/egg-moon.oskie) |
+| `rax sock-hop` | Throw snowballs at 6 matching pairs of sock hats on the ski run. | [Sock Hop](https://rax.ac/oskie/examples/sock-hop.oskie) |
+| `rax croak` | Follow the marsh at sunset. Feed 12 frogs with open mouths. | [Croak](https://rax.ac/oskie/examples/croak.oskie) |
+| `rax ghost-post` | Climb the haunted stairs and shoot 11 zombies. Red skulls cost 150 points. The postmaster takes three hits. | [Ghost Post](https://rax.ac/oskie/examples/ghost-post.oskie) |
+| `rax cow-tow` | Race through the barns. Cut tractor beams to save 10 cows. | [Cow Tow](https://rax.ac/oskie/examples/cow-tow.oskie) |
 
 Each catch earns 100 points plus 25 per previous catch in the streak, up to 200. A centre hit adds 25. An early catch adds 50, or feed a frog on the beat for that bonus. A missed encounter or a wrong target breaks the streak. Clearing the ride adds 5,000. After a win or loss each stone shows the three highest scores, one best per signed-in @handle. The leader stays on the title screen. Guests and standalone files play for a local score.
+
+The [camera and hit test](pieces/rail-rules.mjs) share a world-space point on each model. The [renderer](pieces/rail-stage.mjs) clips faces at the near plane and tests inverse depth at each pixel. It keeps only nearby sections of the track and reuses a single colour and depth buffer for the pool previews.
 
 The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. The six games share a preview canvas. A viewer redraws at most one ordinary preview per room frame, with extra draws for the focused camera. A still cover only changes when its leader changes. The original COP stone keeps its separate file loader and picture stream.
 
 ```sh
 node --test rax/test/rail-*.test.mjs
+RAX_ALL_RAIL_FRAMES=1 node --test rax/test/rail-worlds.test.mjs
 RAX_CHROME_CHANNEL=chrome node rax/test/rail-arcade-browser.mjs
 ```
 

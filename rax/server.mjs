@@ -1722,7 +1722,7 @@ export function createRaxServer({
         const source=text=>({type:'text/javascript',text:String(text)});
         const files={'game.mjs':source(body)};
         if (slug!=='cop') {
-          const modules=['rail-rules','rail-ink','rail-worlds','rail-cast'];
+          const modules=['rail-rules','rail-ink','rail-stage','rail-worlds','rail-cast'];
           const bodies=await Promise.all(modules.map(name=>readFile(resolve(here,'pieces',name+'.mjs'))));
           modules.forEach((name,i)=>{ files[name+'.mjs']=source(bodies[i]); });
         }

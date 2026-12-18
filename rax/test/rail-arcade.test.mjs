@@ -194,7 +194,7 @@ test('the server packages all six games from their tested source in a stable ord
     assert.equal(await (await fetch(url)).text(),file);
     const {manifest,files}=validateGame(JSON.parse(file));
     assert.deepEqual([manifest.slug,manifest.title,manifest.runtime],[slug,title,'ac-game-1']);
-    assert.equal(Object.keys(files).length,5);
+    assert.equal(Object.keys(files).length,6);
     for (const [name,source] of Object.entries(files)) {
       const local=name===manifest.entry ? 'rail-game.mjs' : name;
       assert.equal(source.text,await readFile(new URL('../pieces/'+local,import.meta.url),'utf8'));
