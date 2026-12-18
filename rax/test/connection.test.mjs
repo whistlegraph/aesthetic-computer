@@ -113,7 +113,7 @@ test('presence uses verified AC handles, survives match reset and clears departe
 });
 
 test('duplicate handle: a mirror watches until it takes the seat over; the older one watches and cannot play, build, or take a second slot', async () => {
-  const app=createRaxServer({verifyIdentity:async token=>({handle:token==='another'?'another':'jeffrey',sub:'unused'}),resolveHandleColors:async()=>null});
+  const app=createRaxServer({movementRTC:true,verifyIdentity:async token=>({handle:token==='another'?'another':'jeffrey',sub:'unused'}),resolveHandleColors:async()=>null});
   await app.ready;app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
   const url=`ws://127.0.0.1:${app.server.address().port}/play?room=watch&mirror=1&protocol=${PROTOCOL}`;
   const sockets=[];const wait=async f=>{for(let i=0;i<200;i++){if(f())return;await delay(10);}throw Error('role timeout');};
@@ -124,14 +124,37 @@ test('duplicate handle: a mirror watches until it takes the seat over; the older
     await wait(()=>b.messages.some(m=>m.type==='presence' && m.self?.canTakeBody));
     assert.equal(app.rooms.get('watch').match.seats.filter(Boolean).length,1);
     assert.equal(a.messages.some(m=>m.type==='role' && m.seat===-1),false);
+    await wait(() => a.messages.some(m => m.seat === 0 && m.movementEpoch));
+    const epoch = a.messages.findLast(m => m.seat === 0 && m.movementEpoch).movementEpoch;
+    a.send(JSON.stringify({type:'movement-backup',epoch}));
+    await wait(() => a.messages.some(m => m.type === 'movement-ticket'));
+    const backup = new WebSocket(url.split('?')[0] + '?movement=backup');
+    sockets.push(backup);
+    await once(backup,'open');
+    let ready;
+    backup.once('message', raw => { ready = JSON.parse(raw).ready; });
+    backup.send(a.messages.find(m => m.type === 'movement-ticket').ticket);
+    await wait(() => ready === epoch);
+
+    // The sockets can receive roles in either order. Hold back the new
+    // tab's notification and check that the old one loses both paths.
+    b.pause();
     b.send(JSON.stringify({type:'take-body'}));
     await wait(()=>a.messages.some(m=>m.type==='role'&&m.seat===-1));
-    assert.ok(b.messages.some(m=>m.type==='role'&&m.seat===0),'the newer session holds seat 0');
+    await wait(() => backup.readyState === WebSocket.CLOSED);
+    assert.equal(b.messages.some(m => m.type==='role' && m.seat===0),false);
+    assert.deepEqual([...app.rooms.get('watch').clients.values()].sort(),[-1,0]);
     assert.equal(app.rooms.get('watch').match.seats.filter(Boolean).length,1);
     a.send(JSON.stringify({type:'input',commands:[{seq:1,fwd:1,right:1,yaw:90,pitch:0,buttons:1}]}));
     a.send(JSON.stringify({type:'prompt',prompt:'build something'}));
     await wait(()=>a.messages.some(m=>m.error==='Spectators cannot build'));
     assert.equal(app.rooms.get('watch').match.seats[0].ack,0);
+    b.resume();
+    await wait(() => b.messages.some(m => m.type==='role' && m.seat===0));
+    const role = b.messages.findLast(m => m.type === 'role');
+    b.send(JSON.stringify({type:'input',epoch:role.movementEpoch,
+      commands:[{seq:1,fwd:1,right:0,yaw:30,pitch:0}]}));
+    await wait(() => app.rooms.get('watch').match.seats[0].ack===1);
     const c=await connect('another');await wait(()=>app.rooms.get('watch').members[1]?.handle==='another');
     assert.equal(app.rooms.get('watch').match.seats.filter(Boolean).length,2);
     a.close();await once(a,'close');assert.equal(app.rooms.get('watch').match.seats.filter(Boolean).length,2);
