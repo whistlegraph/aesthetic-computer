@@ -1,9 +1,16 @@
-// Raxette. The two hooks on the northeast bank belong to this court.
+// Raxette. The two sabers are set into a single stone in the bank.
 // A saber has no loose or thrown state. It is on its hook or in one hand.
 import { bankButton, atButton } from './bank-stone.mjs';
 import { direction, eyeHeightOf, HZ, SCHEME_LEAD, SCHEME_CELEBRATION } from './world.mjs';
 
-export const RACK = bankButton(Math.PI/4);
+// The dye faucet moves each wave. Halfway between the east and southeast
+// ports gives this stone the same clearance in either wave.
+export const RACK = bankButton(5*Math.PI/8);
+export function rackApproach(seat) {
+  const side = seat%2 ? -.85 : .85;
+  const nx = Math.sin(RACK.bearing), nz = Math.cos(RACK.bearing);
+  return {x:RACK.x-2.7*nx+side*nz, z:RACK.z-2.7*nz-side*nx};
+}
 export const SABERS = [
   { id:'saber-rose', kind:'saber', color:0xff619b },
   { id:'saber-ice', kind:'saber', color:0x53eaff },

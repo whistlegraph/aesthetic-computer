@@ -1,4 +1,4 @@
-import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
+import { model, tint } from './paint.mjs';
 import { stonePlug, band } from './stone-plug.mjs';
 import { RACK, SABERS, MOVES } from './raxette.mjs';
 import { gripPoint } from './sights.mjs';
@@ -10,7 +10,7 @@ const rack = stonePlug(RACK,0xf4c165);
 export const saberSocket = rack.socket;
 
 // Local +y runs from the pommel through the fist to the tip. The very
-// same blade fits the pegs on the wall and the moving hand in the bowl.
+// same blade fits the inlay on the wall and the moving hand in the bowl.
 function saber({tri,quad},pt,ink) {
   const circle = (y,r,n=8) => Array.from({length:n},(_,i)=>{
     const a = i*2*Math.PI/n;
@@ -45,44 +45,18 @@ function saber({tri,quad},pt,ink) {
   for (let i=0;i<4;i++) tri(b[i],b[(i+1)%4],pt(0,1.38,.082),i%2 ? 0xffffff : ink);
 }
 
-function onWall(face,i) {
-  const side=i ? -1 : 1;
-  return (x,y,z) => face(side*.454+.495*x-side*.642*y,
-    -.406+side*.642*x+.495*y,.947+i*.069+z*.81);
-}
-
 export function saberRack(texture) {
-  let point;
-  const plaque = rack.plug(texture,({quad,face})=>{
-    point=face;
-    const tile = (x,y,w,h,d,color) =>
-      quad(face(x,y,d),face(x-w,y,d),face(x-w,y+h,d),face(x,y+h,d),color);
-    tile(.654,.423,1.308,.295,.914,gold);
-    tile(.629,.448,1.258,.245,.925,night);
-    const name='RAXETTE', u=.03;
-    let left=smallWidth(name)*u/2;
-    for (const ch of name) {
-      const glyph=smallGlyphs[ch];
-      for (const r of glyph.rects) tile(left-r.left*u,.645+r.y*u,(r.right-r.left)*u,r.h*u,.936,light);
-      left-=glyph.advance*u;
-    }
-    for (const i of [0,1]) {
-      const color = SABERS[i].color, side = i ? -1 : 1;
-      tile(.052+side*.52,.51,.102,.102,.936,color);
-      const pt=onWall(face,i);
-      for (const y of [-.031,1.09]) {
-        const pin = (r,z) => [[-r,-r],[r,-r],[r,r],[-r,r]].map(([x,v])=>pt(x,y+v,z));
-        const end=pin(.037,.048);
-        band(quad,pin(.043,-.29),end,0x956639);
-        quad(...end,gold);
-        quad(...pin(.024,.051),color);
-      }
-    }
+  const stone = rack.plug(texture);
+  // Compress only the wall relief. The two layers cross without touching.
+  const inlays = SABERS.map(({color},i) => {
+    const side = i ? -1 : 1;
+    const point = (x,y,z) => rack.face(side*.44+.705*x-side*.67*y,
+      -.414+side*.67*x+.705*y,.018+i*.015+z*.09);
+    return model(brush=>saber(brush,point,color));
   });
-  const blades = SABERS.map(({color},i)=>model(brush=>saber(brush,onWall(point,i),color)));
   return (draw,duel) => {
-    draw(plaque);
-    for (const i of [0,1]) if (duel?.holders[i]==null) draw(blades[i]);
+    draw(stone);
+    for (const i of [0,1]) if (duel?.holders[i]==null) draw(inlays[i]);
   };
 }
 

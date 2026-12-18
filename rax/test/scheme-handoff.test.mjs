@@ -17,6 +17,7 @@ const { Room } = await import('../room.mjs');
 const { LEDGES } = await import('../bop.mjs');
 const { Obby, STONES, stoneAt, riseTick, RISE_MS } = await import('../obby.mjs');
 const { SchemeHandoff, playingScheme } = await import('../scheme-handoff.mjs');
+const { rackApproach } = await import('../raxette.mjs');
 const { strikeFlower, plantFlower } = await import('../freaky-flower.mjs');
 if (context !== undefined) process.env.NODE_TEST_CONTEXT = context;
 
@@ -122,8 +123,8 @@ for (const both of [true,false]) test('Raxette after a server update with '+(bot
   await enter('bravo');
   const m = room().match;
   m.tick = 6*HZ;
-  for (const [i,side] of [[0,.42],[1,-.42]]) {
-    Object.assign(m.seats[i].player,{x:7.45+side,z:7.45-side,y:CFG.eyeHeight,onGround:true,skyEntry:false});
+  for (const i of [0,1]) {
+    Object.assign(m.seats[i].player,{...rackApproach(i),y:CFG.eyeHeight,onGround:true,skyEntry:false});
     assert.ok(m.duel.take(m,i));
     assert.equal(await active(),i===1);
   }

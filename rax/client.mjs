@@ -44,7 +44,7 @@ import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower } from './bank-stone.mjs';
-import { RACK, atRack, saberFor, rival, duelCount, duelState } from './raxette.mjs';
+import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState } from './raxette.mjs';
 import { flowerPose, flowerRig } from './flower-rig.mjs';
 import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
@@ -9545,9 +9545,8 @@ function step(now, xr) {
       if (!holding() && !player.bike && !dock) {
         // Opposite sides of the rack for successive arrivals. Any stick or
         // movement key takes over, just as it does after a tap on the floor.
-        const side = seat%2 ? -.62 : .62;
         agentSurface.api.look('saber-rack');
-        if (!atRack(player)) tapWalk = {x:RACK.x-1.975+side,z:RACK.z-1.975-side,y:0,
+        if (!atRack(player)) tapWalk = {...rackApproach(seat),y:0,
           until:now+15000,last:{x:player.x,z:player.z},stuckAt:now,rack:true};
       }
     }

@@ -27,7 +27,7 @@ Raxball’s announcer is Pruttivox, a synthetic ElevenLabs voice of @prutti. Aes
 
 In Raxball each wave delivers a skateboard, three spray cans and a skimboard. Swim into the striped board to ride it. Press B to step off.
 
-**Raxette.** Open [the local rack](http://127.0.0.1:8787/~raxette) in two browser profiles or enter `rax raxette` in the prompt. At the northeast wall in Origin, each player takes one saber with F, a click, RT or a tap. X returns the first saber while you wait. The second draw starts a three-count.
+**Raxette.** Open [the local rack](http://127.0.0.1:8787/~raxette) in two browser profiles or enter `rax raxette` in the prompt. At the east wall in Origin, south of the radio, each player takes one saber with F, a click, RT or a tap. X returns the first saber while you wait. The second draw starts a three-count.
 
 Press F, click, squeeze RT or tap Strike to slash. Move forward to thrust, jump to cut down or hold Duck to parry. Simultaneous hits clash. The first death ends the duel and returns both sabers to the wall.
 

@@ -22,7 +22,7 @@ function write(quad,project,frame) {
 
 function button(texture, frame) {
   return north.plug(texture, ({quad,face}) => {
-    const project=(u,v,h)=>face(-1.4*u,1.18*v+.115,.806+.005*h);
+    const project=(u,v,h)=>face(-1.4*u,1.18*v+.115,.006+.005*h);
     if (!frame) engrave(quad,project,IMAB,light,shadow,false,.69);
     else {
       engrave(quad,project,padGlyph(frame.i-1),0x7fffe1,shadow,false,.69);
@@ -243,12 +243,11 @@ export function obbyStones(texture) {
   const faces=STONES.map(stoneFace);
   let bed,wall;
   return (draw,run,tick,still,lights,speakers,pressure) => {
-    const depth=.53*buttonDepth(run,tick);
     if (!run) return draw(ready,0,0,0);
     const demo=butterflyFrame(0,(tick-run.startedAt)/HZ,still);
     if (wall?.i!==demo.i || wall.phase!==demo.phase)
       wall={...demo,mesh:button(texture,demo)};
-    north.press(draw,wall.mesh,depth);
+    north.press(draw,wall.mesh,buttonDepth(run,tick));
     const rise=spikeRise(run,tick);
     if (rise===1 || (!still && rise>0)) draw(bed ??= model(spikeBed),0,-.75*(1-rise),0);
 

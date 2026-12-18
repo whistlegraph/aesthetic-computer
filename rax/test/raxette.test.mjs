@@ -6,7 +6,8 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
 const { CFG, STAGE_HALF, STAGE, SCHEME_LEAD, SCHEME_CELEBRATION, roofBoxes } = await import('../world.mjs');
-const { SABERS, MOVES, atRack, saberFor, rival, duelState } = await import('../raxette.mjs');
+const { RACK, SABERS, MOVES, atRack, rackApproach, saberFor, rival, duelState } = await import('../raxette.mjs');
+const { dyePort } = await import('../bowl-wash.mjs');
 const { saberRack, drawSabers, saberPose } = await import('../saber-model.mjs');
 const { duelObjective, schemeDisplay } = await import('../scheme-line.mjs');
 const { drawSchemeCard } = await import('../scheme-scroll.mjs');
@@ -21,8 +22,7 @@ function court(n=3) {
   m.setWalls([...roofBoxes(STAGE_HALF,STAGE)]);
   m.setStageScheme('practice');
   for (let i=0; i<n; i++) {
-    const side = i===1 ? -.42 : .42;
-    Object.assign(m.seats[m.join()].player, {x:7.45+side,z:7.45-side,y:CFG.eyeHeight,
+    Object.assign(m.seats[m.join()].player, {...rackApproach(i),y:CFG.eyeHeight,
       onGround:true,skyEntry:false,vx:0,vy:0,vz:0,health:54});
   }
   return m;
@@ -46,6 +46,17 @@ function duel() {
   positions(m);
   return m;
 }
+
+test('the rack clears all eight faucet positions and both approaches face the same stone', () => {
+  for (let cycle=0;cycle<8;cycle++) {
+    const port=dyePort(cycle);
+    const clearance=Math.abs(RACK.x*port.z-RACK.z*port.x);
+    assert.ok(clearance>4.8);
+  }
+  const [a,b]=[0,1].map(rackApproach);
+  assert.ok(Math.hypot(a.x-b.x,a.z-b.z)<MOVES.slash.reach);
+  for (const p of [a,b]) assert.ok(atRack({...p,alive:true,y:CFG.eyeHeight}));
+});
 
 test('each hook arms one distinct player in reach on foot or in the pool', () => {
   const m = court(), p = m.seats[0].player;
@@ -191,7 +202,7 @@ test('a lethal strike awards one win and returns both sabers immediately for a f
   assert.equal(m.held(1),null);
   assert.ok(m.duel.take(m,2));
   assert.equal(m.duel.result,null);
-  Object.assign(m.seats[0].player,{x:7.2,z:7.4});
+  Object.assign(m.seats[0].player,rackApproach(0));
   assert.ok(m.duel.take(m,0));
   assert.equal(rival(m.duel,0),2);
   assert.equal(m.duel.startedAt,m.tick);

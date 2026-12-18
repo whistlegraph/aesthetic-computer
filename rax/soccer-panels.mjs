@@ -3,6 +3,7 @@ import { setSkin, skinOf, SKIN_FLOATS } from './skin.mjs';
 import { BALL } from './ball.mjs';
 import { SERVE, wallPoint } from './bowl-soccer.mjs';
 import { engrave, L8LY } from './stone-glyphs.mjs';
+import { stonePlane } from './stone-plug.mjs';
 
 const plum = 0x321452, citrus = 0xffed65, mint = 0x5affde, flame = 0xff5124;
 const letter = ['#####.','##..##','##..##','#####.','####..','##.##.','##..##'];
@@ -139,13 +140,10 @@ export function rollingBall(base) {
   };
 }
 
-// Trace the actual bank, including the change in slope across the stone.
-const {edge,s,c,x,y,z} = SERVE;
-const center = -.23, face = -.24;
-const rim = (scale,offset,flat=false) => edge.map(([a,b,f]) => {
-  const u=(a-x)*c-(b-y)*s, depth=(a-x)*s+(b-y)*c;
-  return wallPoint(center+(u-center)*scale,flat ? offset : depth+offset,(f-z)*scale);
-});
+// Keep the launch and score plane independent of the stone's tilt.
+const {edge} = SERVE;
+const {point,local,rim,normal} = stonePlane(SERVE);
+const face = -.055;
 function band(quad,outer,inner,ink,texture) {
   outer.forEach((p,i) => {
     const j=(i+1)%outer.length, pts=[p,outer[j],inner[j],inner[i]];
@@ -154,37 +152,36 @@ function band(quad,outer,inner,ink,texture) {
 }
 
 export function stoneSocket({quad}) {
-  band(quad,edge,rim(.965,-.05),0x4a413e);
-  band(quad,rim(.965,-.05),rim(.96,-.12),0x231934);
+  band(quad,edge,rim(.96,-.03),0x4a413e);
+  band(quad,rim(.96,-.03),rim(.96,-.12),0x231934);
   band(quad,rim(.96,-.12),rim(.96,-.16),flame);
-  band(quad,rim(.96,-.16),rim(.96,-1.3,true),[0x483d44,0x483d44,0x100e20,0x100e20]);
-  band(quad,rim(.96,-1.3,true),rim(0,-1.3,true),0x100e20);
+  band(quad,rim(.96,-.16),rim(.96,-1.3),[0x483d44,0x483d44,0x100e20,0x100e20]);
+  band(quad,rim(.96,-1.3),rim(0,-1.3),0x100e20);
 }
 
 export function stoneCover(texture) {
   const lid = model(({quad}) => {
-    band(quad,rim(.951,-.073),rim(.89,-.015),0x766960,texture);
-    band(quad,rim(.89,-.015),rim(.56,face,true),[0x948b82,0x948b82,0xaaa08e,0xaaa08e],texture);
+    band(quad,rim(.93,-.073),rim(.89,-.042),0x766960,texture);
+    const outer = rim(.56,face);
+    band(quad,rim(.89,-.042),outer,[0x948b82,0x948b82,0xaaa08e,0xaaa08e],texture);
     // Cut a V around the cap, enclosing the same sign as the ball.
-    const outer = rim(.56,face,true);
     const rays = [];
     outer.forEach((p,i)=>{
       const next = outer[(i+1)%outer.length];
       const steps = Math.ceil(Math.hypot(...p.map((v,j)=>v-next[j]))/.045);
       for (let k=0;k<steps;k++) {
         const pt = p.map((v,j)=>v+(next[j]-v)*k/steps);
-        const u = (pt[0]-x)*c-(pt[1]-y)*s-center;
-        rays.push({pt,a:Math.atan2(pt[2]-z,u)});
+        const [u,v] = local(pt);
+        rays.push({pt,a:Math.atan2(u,-v)});
       }
     });
     const ring = (r,cut=()=>0)=>rays.map(({a})=>
-      wallPoint(center+r*Math.cos(a),face-cut(a),r*Math.sin(a)));
+      point(r*Math.sin(a),-r*Math.cos(a),face-cut(a)));
     const stone=0xaaa08e, dark=0x40342d;
     const bevel = (a,b,base) => {
       for (let i=0;i<a.length;i++) {
         const j=(i+1)%a.length;
-        const depth=p=>face-((p[0]-x)*s+(p[1]-y)*c);
-        const shade=p=>depth(p)>.005 ? dark : base;
+        const shade=p=>face-local(p)[2]>.005 ? dark : base;
         const pts=[a[i],a[j],b[j],b[i]];
         quad(...pts,pts.map(shade),texture==null ? null : {texture,uv:pts.map(([,y,z])=>[y/1.7,z/1.7])});
       }
@@ -197,15 +194,15 @@ export function stoneCover(texture) {
       bevel(prev,next,ink);
       prev=next;
     }
-    engrave(quad,(u,v,h)=>wallPoint(center-.51*v,face+.005+.007*h,-.51*u),L8LY,0xfff1be,dark);
+    engrave(quad,(u,v,h)=>point(-.51*u,.51*v,face+.005+.007*h),L8LY,0xfff1be,dark);
   });
   const ends=edge.map(p=>p[2]), travel=Math.max(...ends)-Math.min(...ends)+.05;
   // The winning stone keeps its own irregular outline. The warm inner
   // edge stays visible as the lid slides back and when the pool fills.
   const trim = model(({quad}) => {
-    band(quad,rim(1.09,.035),rim(1.04,.04),[0xc4470a,0xc4470a,0xff9d26,0xff9d26]);
-    band(quad,rim(1.04,.04),rim(.956,.04),[0xffb319,0xffb319,0xfffaca,0xfffaca]);
-    band(quad,rim(.956,.04),rim(.95,-.19),[0xffef80,0xffef80,flame,flame]);
+    band(quad,rim(.96,-.022),rim(.928,-.016),[0xc4470a,0xc4470a,0xff9d26,0xff9d26]);
+    band(quad,rim(.928,-.016),rim(.893,-.021),[0xffb319,0xffb319,0xfffaca,0xfffaca]);
+    band(quad,rim(.893,-.021),rim(.893,-.19),[0xffef80,0xffef80,flame,flame]);
   });
   return (draw,panels,game) => {
     if (game) draw(trim,0,0,0,0,0,1,0,false);
@@ -214,7 +211,7 @@ export function stoneCover(texture) {
       const scraps = model(({quad})=>{
         for (let i=0;i<36;i++) {
           const a=i*2.39996, reach=.32+(1+i%5*.59)*t;
-          const d=t*(3+i%7*.75), u=center+reach*Math.cos(a)-t*2+4.9*t*t, v=reach*Math.sin(a);
+          const d=t*(3+i%7*.75), u=-.23+reach*Math.cos(a)-t*2+4.9*t*t, v=reach*Math.sin(a);
           const width=.044*(1-t/.76), spin=a+t*(10+i%9);
           const point=(h,k)=>wallPoint(u+h*width*Math.cos(spin),d+h*width*Math.sin(spin),v+k*width*.59);
           quad(point(-1,-1),point(1,-1),point(1,1),point(-1,1),[mint,citrus,flame,0xff7dbf,0xffffff][i%5]);
@@ -225,7 +222,7 @@ export function stoneCover(texture) {
     const open=panels?.serve || 0;
     if (open<1) {
       const recess=Math.min(1,open*4)*.98;
-      draw(lid,-s*recess,-c*recess,Math.max(0,(open-.25)/.75)*travel);
+      draw(lid,-normal.x*recess,-normal.y*recess,Math.max(0,(open-.25)/.75)*travel);
     }
   };
 }

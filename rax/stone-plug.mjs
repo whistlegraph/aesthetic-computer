@@ -1,4 +1,6 @@
 import { model, tint } from './paint.mjs';
+import { bowlRay } from './skate-bowl.mjs';
+import { STAGE_HALF } from './world.mjs';
 import { FLOWER_BUTTON } from './bank-stone.mjs';
 import { sculpture } from './flower-cast.mjs';
 import { resetAt } from './freaky-flower.mjs';
@@ -10,42 +12,51 @@ export function band(quad, a, b, ink) {
   }
 }
 
-// The socket stays in the bank. The stone slides in along its normal.
-// The outline follows the split grout of the actual flagstone cell.
-export function stonePlug(button, trim = 0xeac392) {
-  const c = Math.cos(.34), s = Math.sin(.34);
-  const {x:bx, y:by, z:bz, edge, bearing} = button;
-  const nx = Math.sin(bearing), nz = Math.cos(bearing);
-  const face = (u,v,d) => [bx+nz*u+nx*(s*v-c*d), by+c*v+s*d, bz-nx*u+nz*(s*v-c*d)];
-  const rim = (scale,d) => edge.map(([x,y,z]) => {
-    const u = (x-bx)*nz-(z-bz)*nx;
-    const v = (y-by)*c+((x-bx)*nx+(z-bz)*nz)*s;
-    return face(u*scale,v*scale,d);
-  });
+// Fit a flat inlay to the actual slope at the centre of this cell. Measure
+// from the bank even when the interaction point sits in front of it (the
+// ball goal). Positive depth points into the bowl, zero is the tangent.
+export function stonePlane({x,y,z,edge}) {
+  const radius = Math.hypot(x,z), nx = x/radius, nz = z/radius;
+  const {t,normal} = bowlRay({x:0,y,z:0},{x:nx,y:0,z:nz},STAGE_HALF,STAGE_HALF);
+  const bx = nx*t, bz = nz*t, s = normal.y, c = Math.hypot(normal.x,normal.z);
+  const point = (u,v,d) => [bx+nz*u+nx*(s*v-c*d), y+c*v+s*d, bz-nx*u+nz*(s*v-c*d)];
+  const local = ([a,b,f]) => {
+    const h = (a-bx)*nx+(f-bz)*nz;
+    return [(a-bx)*nz-(f-bz)*nx, (b-y)*c+h*s, (b-y)*s-h*c];
+  };
+  const outline = edge.map(local);
+  const rim = (scale,d) => outline.map(([u,v]) => point(u*scale,v*scale,d));
+  return {point,local,rim,normal};
+}
 
+export function stonePlug(button, trim = 0xeac392) {
+  const {point,rim,normal} = stonePlane(button);
+  // Leave the entire carving below the bank, including both crossed blades.
+  const face = (u,v,relief=0) => point(u,v,-.055+relief);
   function socket({quad,tri}) {
-    const lip = rim(.96,.18), back = rim(.91,-.61);
-    band(quad,edge,lip,i=>tint(0x847268,.82+.16*Math.sin(i)));
+    const lip = rim(.96,-.03), back = rim(.96,-.28);
+    band(quad,button.edge,lip,i=>tint(0x847268,.82+.16*Math.sin(i)));
     band(quad,lip,back,0x27202d);
-    for (let i=0; i<back.length; i++) tri(face(0,0,-.61),back[i],back[(i+1)%back.length],0x191620);
+    for (let i=0; i<back.length; i++) tri(point(0,0,-.28),back[i],back[(i+1)%back.length],0x191620);
   }
 
   function plug(texture, carve) {
     return model(({quad,tri}) => {
-      const base = rim(.86,-.05), shoulder = rim(.88,.69), top = rim(.77,.8);
+      const base = rim(.93,-.18), shoulder = rim(.93,-.042), top = rim(.88,-.055);
       band(quad,base,shoulder,i=>tint(0x776054,.85+.22*Math.cos(i*.9)));
       band(quad,shoulder,top,i=>tint(trim,.87+.17*Math.cos(i*.55+2)));
       for (let i=0; i<top.length; i++) {
-        const pts = [face(0,0,.8),top[i],top[(i+1)%top.length]];
+        const pts = [face(0,0),top[i],top[(i+1)%top.length]];
         tri(...pts,[0x74645d,0x594a46,0x66524a],{texture,uv:pts.map(([x,y])=>[x/1.7,y/1.7])});
       }
-      carve({quad,tri,face});
+      carve?.({quad,tri,face});
     });
   }
-  function press(draw,mesh,depth) {
-    draw(mesh,nx*c*depth,-s*depth,nz*c*depth);
+  function press(draw,mesh,amount) {
+    const depth = -.065*amount;
+    draw(mesh,normal.x*depth,normal.y*depth,normal.z*depth);
   }
-  return {socket,plug,press};
+  return {socket,plug,press,face};
 }
 
 const south = stonePlug(FLOWER_BUTTON,0xf79ac6);
@@ -56,13 +67,13 @@ export function flowerStone(texture) {
   const relief = south.plug(texture, ({tri,face}) => {
     for (const {color,points,indices} of sculpture(0).sign) {
       const ink=color.reduce((a,c)=>(a<<8)|Math.round(c*255),0);
-      const v=points.map(([x,y,z])=>face(-1.84*x+.05,1.84*y+.025,.86+z*.12));
+      const v=points.map(([x,y,z])=>face(-1.84*x+.05,1.84*y+.025,.026+z*.062));
       for (let i=0;i<indices.length;i+=3)
         tri(v[indices[i]],v[indices[i+1]],v[indices[i+2]],ink);
     }
   });
   return (draw,flower,time) => {
     const t = flower ? Math.max(0, Math.min(1,(time-flower.startedAt)*6,(resetAt(flower)-time)*4)) : 0;
-    south.press(draw,relief,.53*t);
+    south.press(draw,relief,t);
   };
 }

@@ -1,6 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { flagstones, flagstoneGround } from '../flagstones.mjs';
+import { bowlHeight, BOWL_COURT } from '../skate-bowl.mjs';
+import { STAGE_HALF } from '../world.mjs';
+import { BANK_INSETS } from '../bowl-walk.mjs';
+import { SERVE } from '../bowl-soccer.mjs';
+import { stoneCover, stoneSocket } from '../soccer-panels.mjs';
+import { OBBY_BUTTON, Obby } from '../obby.mjs';
+import { obbySocket, obbyStones } from '../obby-stones.mjs';
+import { FLOWER_BUTTON } from '../bank-stone.mjs';
+import { plantFlower } from '../freaky-flower.mjs';
+import { flowerSocket, flowerStone } from '../stone-plug.mjs';
+import { RACK } from '../raxette.mjs';
+import { saberRack, saberSocket } from '../saber-model.mjs';
+import { model } from '../paint.mjs';
+
+test('the four game stones fit their grout without moving the two touch screens', () => {
+  const stones = [SERVE,OBBY_BUTTON,FLOWER_BUTTON,RACK], edges = [];
+  const screens = socket => {
+    const triangles = [];
+    flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF), {
+      court:BOWL_COURT, socket, bankInset:BANK_INSETS,
+      bankFace(a,b,c,panel) { if (panel) triangles.push([a,b,c]); },
+    });
+    return triangles;
+  };
+  const withGames = screens(stones.map((stone,i)=>({...stone,capture:(_,edge)=>{ edges[i]=edge; }})));
+  assert.ok(withGames.length);
+  assert.deepEqual(withGames,screens([]));
+  assert.deepEqual(edges,stones.map(stone=>stone.edge));
+});
+
+test('the game stones, their trim and both sabers stay behind the skating surface', () => {
+  function embedded(mesh,dx=0,dy=0,dz=0) {
+    assert.ok(mesh.length);
+    for (let i=0;i<mesh.length;i+=6) {
+      const x=mesh[i]+dx, y=mesh[i+1]+dy, z=mesh[i+2]+dz;
+      assert.ok(Math.hypot(x,z)>STAGE_HALF || y<=bowlHeight(x,z,STAGE_HALF)+1e-5,
+        'a game stone protrudes through the bank');
+    }
+  }
+  for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket]) embedded(model(socket));
+  saberRack()(embedded);
+  const cover=stoneCover(), flower=flowerStone(), climb=obbyStones();
+  cover(embedded);
+  for (const serve of [0,.12,.25,.5,.75,1]) cover(embedded,{serve},{still:true});
+  flower(embedded);
+  flower(embedded,plantFlower(0),1);
+  climb(embedded);
+  // The first mesh is the wall switch. Only the platforms should rise.
+  let switchDrawn=false;
+  climb((...args)=>{
+    if (!switchDrawn) embedded(...args);
+    switchDrawn=true;
+  },new Obby(0).snapshot([]),20,true);
+  assert.ok(switchDrawn);
+});
 
 test('stone texture bands decode into reusable corner coordinates without rounding', () => {
   const out = new Float64Array(6);

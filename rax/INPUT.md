@@ -85,7 +85,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Drop held item | Tap X | Tap X | Drop | Drop |
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
-| Draw a Raxette saber at the northeast wall | RT | Click, F, O or / | Tap the rack | Tap the rack |
+| Draw a Raxette saber at the east wall just south of the radio | RT | Click, F, O or / | Tap the rack | Tap the rack |
 | Strike with a saber | RT | Click, F or E | Strike | Strike |
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
 | Raise OBBY at the butterfly stone | RT | Click, F, O or / | Tap the stone | Tap the stone |
@@ -177,7 +177,7 @@ Land on another player to bop them. Each bop bounces you high enough to chain an
 The board shows the chain beside your bops. Goals come first and bops break ties.
 Both totals carry across serves until you leave. Return to the stone to check the standings and serve again.
 
-Enter `rax raxette` or walk to the crossed sabers on the northeast wall in Origin.
+Enter `rax raxette` or walk to the crossed sabers on the east wall in Origin, south of the radio.
 Walk or swim up empty-handed. Click, tap or press **F** or **RT** to take one saber.
 Press **X** or tap **Drop** to return it while you wait.
 
@@ -269,7 +269,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | LB | 4 | wrist | press | Hold to raise the wrist. Tap to close. |
 | RB | 5 | focus | press | Tap to enter an aimed display or leave a focused display. Otherwise toggle combat tracking. Tap again within 150 ms to restore your previous aim. Hold for 180 ms to select a nearby enemy or, with a gun, another player. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | Draw a saber at the northeast rack or strike during a duel. Raise OBBY at the butterfly stone or serve RAX BALL at the west stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
+| RT | 7 | rt | analog | Draw a saber at the rack south of the radio or strike during a duel. Raise OBBY at the butterfly stone or serve RAX BALL at the west stone. Elsewhere, punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Double-tap to toggle world glass on WebGPU. Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomClick | press | Inspect the Gib T print. Toggle 2× inside a display. Jump off a skateboard with your momentum. On foot, tilt and click to dash. |
@@ -461,7 +461,7 @@ also opens the menu. The in-game build prompt stays on G.
 | Input | Edge | Body on foot |
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
-| F, O or / | press | Serve RAX BALL beside the west stone or draw a saber at the northeast rack. In chat, these keys type text. |
+| F, O or / | press | Serve RAX BALL beside the west stone or draw a saber at the rack south of the radio. In chat, these keys type text. |
 | M or tap the mic beside the portrait | press | As @jeffrey, toggle the microphone for private live captions. It starts off. |
 | Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
