@@ -6,9 +6,9 @@ import { gibT, shirtColors, shopName } from './gib-t-product.mjs';
 import { POP_COST } from './pop.mjs';
 
 export const sizes=Object.keys(gibT.variants);
-export const amounts=[1,4,8,16];
-export const price=(item,amount=8)=>item.sku==='pop' ? POP_COST+' bops' :
-  item.sku==='handle-colors' ? '$'+amount+'/mo' : '$'+item.cents/100;
+export const handleMonthlyUSD=8;
+export const price=item=>item.sku==='pop' ? POP_COST+' bops' :
+  item.sku==='handle-colors' ? '$'+handleMonthlyUSD+'/mo' : '$'+item.cents/100;
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 export function sampleRect(hit,{W,H,pixelScale}) {
@@ -102,9 +102,7 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
         row(sizes.slice(0,5));
         row(sizes.slice(5));
       }
-    } else if(item.sku==='handle-colors') {
-      row(amounts.map(n=>'$'+n));
-    } else {
+    } else if(item.sku==='pop') {
       detail=y;
       y+=15;
     }
@@ -150,7 +148,7 @@ export function paintHint(canvas,word) {
 }
 
 export function paintTag(canvas,tag,state,scale) {
-  const {item,handle,size,amount,focus,labels,disabled,localOnly,proof,qr,message,bops,owned}=state;
+  const {item,handle,size,focus,labels,disabled,localOnly,proof,qr,message,bops,owned}=state;
   const {w,h,targets,signature,detail,footer}=tag;
   const {rect,text}=pen(canvas,w,h,scale);
   const fill=(b,c)=>rect(b.x,b.y,b.w,b.h,c);
@@ -158,7 +156,7 @@ export function paintTag(canvas,tag,state,scale) {
   rect(0,0,w,h,mint);
   rect(1,1,w-2,h-2,ink);
   const title=localOnly?'Gib pic':colors?'Custom handle colors':shopName(item);
-  const cost=localOnly?'':price(item,amount);
+  const cost=localOnly?'':price(item);
   const costWidth=smallWidth(cost)+5;
   const head=targets.close;
   const titleWidth=tag.wide && signature?signature.x-8:head.x-10-costWidth;
@@ -169,7 +167,7 @@ export function paintTag(canvas,tag,state,scale) {
     const dot=Math.min(signature.h===16?1.5:1,(signature.w-4)/handle.width);
     drawHandle(rect,handle,signature.x+(signature.w-dot*handle.width)/2,signature.y+signature.h/2-5*dot,dot);
   }
-  if(detail!==undefined) text(pop ? (owned?'Equipped':bops+' bops in bank') : item.size+' / '+item.detail,
+  if(detail!==undefined) text(owned?'Equipped':bops+' bops in bank',
     {x:4,y:detail,w:w-8,h:13},dim);
   for(const id of tag.rows.flat()) {
     if(id==='image') {
@@ -178,7 +176,7 @@ export function paintTag(canvas,tag,state,scale) {
       continue;
     }
     const b=targets[id], shirt=shirtColors.find(s=>s.color===id);
-    const chosen=shirt ? item===shirt : id===size || id==='$'+amount;
+    const chosen=shirt ? item===shirt : id===size;
     const active=focus===id;
     const action=!disabled.has(id) && ['scan','buy','pay','pop'].includes(id);
     const bg=shirt ? parseInt(shirt.hex.slice(1),16) : chosen ? mint : action ? gold : 0x192d40;

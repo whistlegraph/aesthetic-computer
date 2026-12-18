@@ -66,7 +66,7 @@ checks the listing on demand and shares the result for three minutes.
 Enter the **Gib Room** through the **o** in **gib shop**. In water, swim
 through the blue ring within four seconds of flatline. After any other
 death, move forward through the red ring. Miss it to respawn as usual.
-Both rings close behind you. Walk past both pairs of tables and drop
+Both rings close behind you. Walk between the two tables and drop
 through the **o** in **rax bowl** at the far end to return. You can stop,
 turn around and browse for as long as you like. No purchase is required.
 
@@ -76,8 +76,7 @@ drowning, the print stages a burst at the waterline. The camera only keeps
 a shot if both the body and the world are visible. The 1800 × 1800 print
 leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
-The tables display the Gib T, 12 × 12 inch matte print, 15 inch laptop
-sleeve, Pop and a keyboard for custom handle colors. The
+The tables display the Gib T, Pop and a keyboard for custom handle colors. The
 [Laklok](https://laklok.com) ticker hangs above the exit. Click or tap a
 sample, or aim and press F, E, X or RT. Its controls stay beside it while
 you browse. Use the D-pad, arrows or Tab to move focus. A, R3, Enter or
@@ -89,15 +88,13 @@ files. Guests get an unsigned picture. Choose one of four colors and a size
 for the shirt. **Print**, X, L3 or Z shows the image. US shipping is included.
 Tax is calculated at checkout. Pop costs 8 banked bops and asks you to confirm.
 
-At **Handle colors**, choose a monthly amount and select **Subscribe** or
-**Get QR**. The [AC support flow](../docs/monthly-handle-colors.md) verifies
-the account on the device that pays and returns to the handle editor. Its
-link carries the chosen amount and currency. The picture stays in the game.
+At **Handle colors**, select **Subscribe** or **Get QR** for $8 a month. The [AC support flow](../docs/monthly-handle-colors.md) verifies
+the account on the device that pays and returns to the handle editor. The picture stays in the game.
 
 The [rack](gib-t-product.mjs) lists the products for sale. The full catalog
 preserves the variants, print dimensions and placements for earlier orders.
 
-Browsing stays local. For a print, **Get QR** uploads the gib pic and shows
+Browsing stays local. For the shirt, **Get QR** uploads the gib pic and shows
 a code that opens Stripe on your phone. On mobile or desktop, **Checkout**
 uploads the picture and opens Stripe directly. Desktop keeps a QR and
 a link in the room for up to ten minutes. The badge on the print
@@ -125,10 +122,8 @@ node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 GIB_T_MOBILE=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
-GIB_T_GEAR=sleeve node rax/test/gib-t-browser.mjs
-GIB_T_SOFT=1 GIB_T_GEAR=sleeve node rax/test/gib-t-browser.mjs
-GIB_T_MOBILE=1 GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
-GIB_T_FF1=1 GIB_T_AIR=shot GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
+GIB_T_SOFT=1 node rax/test/gib-t-browser.mjs
+GIB_T_FF1=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs
 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
 GIB_T_MOBILE=1 node rax/test/gib-t-browser.mjs

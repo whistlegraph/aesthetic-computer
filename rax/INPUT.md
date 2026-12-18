@@ -455,19 +455,18 @@ beside it. Use the arrows, Tab or D-pad to move focus. Press Enter, Space,
 A or R3 to select. Walk with WASD or the left stick. Turn away or walk
 past the sample to close its controls.
 
-Choose a color and size for the Gib T. The matte print and laptop sleeve
-each come in one size. Each print includes your @handle and its colors if
-you have one. Select **Print** or press X, L3 or Z to see the image.
+Choose a color and size for the Gib T. The print includes your @handle
+and its colors if you have one. Select **Print** or press X, L3 or Z to see the image.
 Escape, Backspace or B goes back one step.
 
 Select **Pop** twice to spend 8 banked bops on a lollipop. It stays on
 your face through respawns until you leave your seat.
 
-At **Handle colors**, choose a monthly amount for AC support. Select
+For **Handle colors**, support AC for $8 a month. Select
 **Subscribe** or **Get QR**. Sign in to AC on the device you use to pay.
 The handle editor opens after you subscribe.
 
-For a print, select **Checkout** or **Get QR** to upload the image. On TV,
+For the shirt, select **Checkout** or **Get QR** to upload the image. On TV,
 scan the code with your phone. On desktop, **Checkout** opens Stripe in a
 new tab and leaves a link and code beside the sample. On a phone it opens
 Stripe directly.

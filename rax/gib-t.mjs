@@ -1,6 +1,6 @@
 import { orderable, oneSize, shirtColors, shopName } from './gib-t-product.mjs';
 import { exhibits, handleColors, pop } from './gib-showroom.mjs';
-import { amounts, sizes, price, sampleRect, tagPosition, tagLayout, paintTag, paintHint } from './gib-tag.mjs';
+import { handleMonthlyUSD, sizes, price, sampleRect, tagPosition, tagLayout, paintTag, paintHint } from './gib-tag.mjs';
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { POP_COST } from './pop.mjs';
 import { menuStep } from './menu-controls.mjs';
@@ -9,10 +9,9 @@ const api='https://aesthetic.computer/api/gib-t';
 
 // The existing verified monthly checkout signs in on the device that pays.
 // Neither a Rax credential nor a picture belongs in this handoff.
-export function supportLink(amount) {
-  if(!amounts.includes(amount)) throw Error('Unknown monthly amount');
+export function supportLink() {
   const url=new URL('https://aesthetic.computer/support.html');
-  url.search=new URLSearchParams({source:'handle-colors',amount,currency:'usd',checkout:'1'});
+  url.search=new URLSearchParams({source:'handle-colors',amount:handleMonthlyUSD,currency:'usd',checkout:'1'});
   return url.href;
 }
 
@@ -65,7 +64,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     node.dataset.sku=item.sku;
     node.setAttribute('aria-controls',tag.id);
     node.setAttribute('aria-expanded','false');
-    node.setAttribute('aria-label',localOnly?'View gib pic':item===handleColors?'Custom handle colors, monthly support':
+    node.setAttribute('aria-label',localOnly?'View gib pic':item===handleColors?'Custom handle colors, $'+handleMonthlyUSD+' per month':
       shopName(item)+', '+price(item));
     node.hidden=true;
     node.onclick=()=>open(index);
@@ -79,7 +78,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     node.addEventListener('pointerdown',e=>useControls(e.pointerType==='mouse'?'mouse':'touch'));
   document.body.append(layer,tag);
 
-  let current,layout,active=-1,aimed,selected,signature,art,size,amount=8;
+  let current,layout,active=-1,aimed,selected,signature,art,size;
   let tv=false,mobile=false,landscape=false,relock=false,releasing=false,column=2;
   let bops=0,owned=false,confirm=false;
   let proof=false,link,pending,expiry,card,drawn,restoreFocus;
@@ -114,11 +113,6 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       size=sizes[i];
       change(primary());
     });
-    group('US dollars per month',amounts.map(n=>'$'+n),i=>{
-      if(selected!==handleColors || link) return;
-      amount=amounts[i];
-      change('$'+amount);
-    });
     const pay=document.createElement('a');
     pay.className='pay';
     pay.rel='noopener noreferrer';
@@ -134,7 +128,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   tag.append(image,back);
   const idOf=node=>node?.className;
   const primary=()=>tv?'scan':'buy';
-  const start=()=>localOnly?'image':selected===pop?'pop':selected===handleColors?'$'+amount:
+  const start=()=>localOnly?'image':selected===pop?'pop':
     selected.color&&!size?'M':primary();
   const fullPrint=()=>art??=current.proof(selected);
   function change(id) {
@@ -164,7 +158,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     const disabled=new Set();
     if(pending || needsSize) { disabled.add('buy'); disabled.add('scan'); }
     if(owned || bops<POP_COST) disabled.add('pop');
-    return {item:selected,handle:signature,size,amount,tv,touch:mobile,landscape,localOnly,proof,qr:link?.bitmap.width,
+    return {item:selected,handle:signature,size,tv,touch:mobile,landscape,localOnly,proof,qr:link?.bitmap.width,
       bops,owned,labels,disabled,focus:idOf(document.activeElement),
       message:message.textContent};
   }
@@ -174,7 +168,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     card=tagLayout(s);
     const title=selected===handleColors?'Custom handle colors':selected.color?selected.name+' Gib T':shopName(selected);
     tag.dataset.sku=selected.sku;
-    tag.setAttribute('aria-label',localOnly?'Your raX gib pic':title+', '+price(selected,amount)+
+    tag.setAttribute('aria-label',localOnly?'Your raX gib pic':title+', '+price(selected)+
       (signature?', '+signature.text:''));
     terms.textContent=localOnly?'':selected===pop?bops+' bops in bank.':selected===handleColors?
       'Monthly AC support. Renews monthly. Cancel anytime.':
@@ -193,10 +187,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       if(id==='proof') node.setAttribute('aria-label','Inspect print');
       if(id==='pop') node.setAttribute('aria-label',s.labels.pop+', '+POP_COST+' bops. You have '+bops+'.');
       if(id==='qr') node.setAttribute('aria-label',(selected===handleColors?'Scan to subscribe, ':'Scan to buy ')+
-        title+(selected.color?', '+size:'')+', '+price(selected,amount));
+        title+(selected.color?', '+size:'')+', '+price(selected));
       if(node.tagName==='BUTTON') node.disabled=s.disabled.has(id) || (!!pending && id!=='close');
       if(node.parentElement!==tag) {
-        const chosen=id===selected.color || id===size || id==='$'+amount;
+        const chosen=id===selected.color || id===size;
         node.setAttribute('aria-pressed',String(chosen));
       }
     }
@@ -324,7 +318,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
 
   async function checkout(scan) {
     if(!current || active<0 || localOnly || pending || link || proof || (!scan && tv)) return;
-    if(selected===handleColors) return showLink(makeLink(supportLink(amount)),scan);
+    if(selected===handleColors) return showLink(makeLink(supportLink()),scan);
     if(!orderable(selected) || (selected.color && !size)) return;
     const frame=current,sku=selected.sku,choice=selected.color?size:oneSize;
     const key=sku+'/'+choice;
@@ -433,7 +427,6 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         current=frame;
         signature=frame?.handle;
         size=null;
-        amount=8;
         aimed=undefined;
         for(const node of displays) node.hidden=true;
       }
@@ -455,7 +448,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         const item=items[i].item;
         const hint=node.firstElementChild;
         const word=(input==='touch'?'':tv||input==='pad'?'X  ':'F  ')+(localOnly?'Gib pic':
-          shopName(item)+(item===handleColors?'':'  '+price(item)));
+          shopName(item)+'  '+price(item));
         if(hint.dataset.word!==word || hint.dataset.scale!==String(pixelScale)) {
           const {w,h}=paintHint(hint,word);
           const scale=Math.max(1,Math.min(2,pixelScale));

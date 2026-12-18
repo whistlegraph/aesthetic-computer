@@ -8,11 +8,11 @@ const {width,ceiling,end,exit}=showroom, floor=exit.y;
 const water={deep:0x041937,shade:0x09537e,accent:0x16a9e7,glow:0x81f7ff,sky:0xb8efff,glass:0x649dcc};
 const air={deep:0x320e2b,shade:0x98123f,accent:0xf6374b,glow:0xffb46a,sky:0xffe6d3,glass:0xed8293};
 
-// The last table holds two independent items. Neither is a print SKU.
+// The shirt has one table. Pop and the handle keyboard share the other.
 export const pop={sku:'pop',name:'Pop',hex:'#ff387b'};
 export const handleColors={sku:'handle-colors',name:'Handle colors',hex:'#b778f8'};
 export const exhibits=[...rack,pop,handleColors].map((item,index)=>{
-  const table=tables[Math.min(index,rack.length)];
+  const table=tables[item.color ? 0 : 1];
   const x=-table.x+(item===pop ? -.66 : item===handleColors ? .45 : 0);
   const z=table.z+(item===pop ? -.24 : item===handleColors ? .08 : 0);
   return {item,index,table,x,y:floor+table.height,z,yaw:-table.side*(.16+.07*Math.abs(x))};
@@ -262,7 +262,6 @@ function drawTables(p,state,display) {
     const distance=Math.hypot(state.x+x,state.z-z);
     if(distance<6.5) {
       p.draw(sample.plate??=nameplate(item),x,y-.07,table.z-table.depth/2-.004);
-      // Never put a distant row's button over a nearby one or the aisle.
       if(display && state.phase==='hall')
         display.hits[index]=hitBox(p,mesh,x,y,z,yaw);
     }

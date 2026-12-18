@@ -9,8 +9,9 @@ import { skinOf, SKIN_FLOATS } from '../skin.mjs';
 const keys=rack.map((_,i)=>100+i);
 const meshes=samples(keys);
 
-test('three print samples plus distinct Pop and handle color stands fit the same tables',()=>{
-  const all=['royal','art','sleeve','pop','handle-colors'];
+test('the shirt, Pop and handle colors fit two tables with a clear aisle',()=>{
+  const all=['royal','pop','handle-colors'];
+  assert.equal(tables.length,2);
   assert.deepEqual(exhibits.map(e=>e.item.sku),all);
   assert.deepEqual(new Set(exhibits.map(e=>e.table)),new Set(tables));
   for(const {index,item,table,x,y,z,yaw} of exhibits) {
@@ -41,22 +42,19 @@ test('projected targets follow the table in front of either camera and clear whe
   p.draw=()=>{};
   const targets=()=>frame.hits.flatMap((h,i)=>h?[i]:[]).sort((a,b)=>a-b);
   for(const kind of ['water','air']) {
-    for(const {row,z} of tables.filter(t=>t.side===-1)) {
-      const s={phase:'hall',kind,x:0,y:0,z:z-3.85};
-      drawMidlife(p,s,16/10,0,true,s,frame);
-      const items=exhibits.filter(e=>e.table.row===row);
-      assert.deepEqual(targets(),items.map(e=>e.index).sort((a,b)=>a-b));
-      if(row===1) assert.ok(frame.hits[4].right<frame.hits[3].left,'two independent targets');
-      for(const {index,x,z} of items) {
-        const h=frame.hits[index];
-        assert.ok(h.left>0 || h.right<0,'center aisle accepts movement');
-        const pt=p.project(x,showroom.exit.y+.98,z);
-        assert.ok(pt && pt.x>h.left && pt.x<h.right);
-      }
-      drawMidlife(p,s,16/10,0,true,{yaw:180},frame);
-      assert.ok(items.every(e=>!frame.hits[e.index]));
+    const s={phase:'hall',kind,x:0,y:0,z:tables[0].z-3.85};
+    drawMidlife(p,s,16/10,0,true,s,frame);
+    assert.deepEqual(targets(),exhibits.map(e=>e.index));
+    assert.ok(frame.hits[2].right<frame.hits[1].left,'two independent targets');
+    for(const {index,x,z} of exhibits) {
+      const h=frame.hits[index];
+      assert.ok(h.left>0 || h.right<0,'center aisle accepts movement');
+      const pt=p.project(x,showroom.exit.y+.98,z);
+      assert.ok(pt && pt.x>h.left && pt.x<h.right);
     }
-    const s={kind,phase:'hall',x:0,y:0,z:showroom.exit.z-2};
+    drawMidlife(p,s,16/10,0,true,{yaw:180},frame);
+    assert.ok(exhibits.every(e=>!frame.hits[e.index]));
+    s.z=showroom.exit.z-2;
     drawMidlife(p,s,9/16,0,true,s,frame);
     assert.deepEqual(targets(),[]);
   }

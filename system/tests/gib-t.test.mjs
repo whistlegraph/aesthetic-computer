@@ -121,47 +121,16 @@ test('each color has a distinct signed proof for this life and the matching Prin
     assert.equal(issueGibT(member,swimmer,key,now,color),null);
 });
 
-test('every accessory has a separate signed phone link with its own proof, price and checkout policy',async()=>{
-  const grants=new Set();
-  const member={};
-  for(const item of rack.filter(item=>item.catalog)) {
-    const service=fixture(null);
-    const handler=createGibTHandler({stripe:service.stripe,key,collection:async()=>service.store});
-    const ticket=issueGibT(member,swimmer,key,Date.now(),item.sku);
-    const width=gearWidth(item), height=Math.round(width/item.aspect);
-    const headers={'content-type':'image/png',authorization:'Bearer '+ticket};
-    const post={httpMethod:'POST',path:'/api/gib-t/phone',headers,rawBody:await png(width,height)};
-    assert.equal((await handler({...post,path:'/api/gib-t/M'})).statusCode,400);
-    assert.equal((await handler({...post,rawBody:await png(200,200)})).statusCode,400);
-    const result=await handler(post);
-    assert.equal(result.statusCode,200);
-    const path=new URL(JSON.parse(result.body).url).pathname;
-    grants.add(path);
-    const {body}=await handler({httpMethod:'GET',path});
-    assert.ok(body.includes(item.name) && body.includes('$'+item.cents/100));
-    assert.doesNotMatch(body,/type="radio"/);
-    const submit={httpMethod:'POST',path,headers:{'content-type':'application/x-www-form-urlencoded'}};
-    assert.equal((await handler({...submit,body:'size=M'})).statusCode,400);
-    const response=await handler({...submit,body:'size=OS'});
-    assert.equal(response.statusCode,303);
-    const {metadata,line_items}=service.calls[0].params;
-    assert.equal(line_items[0].price_data.unit_amount,item.cents);
-    assert.equal(metadata.color,item.sku);
-    const paid={...session,metadata,amount_total:item.cents,amount_subtotal:item.cents};
-    assert.equal(await fulfillGibT(paid,service),'ordered');
-    const [ordered]=service.calls.at(-1).data.items;
-    assert.equal(ordered.variant_id,item.variant);
-    assert.equal(ordered.files[0].position,undefined);
+test('only the Gib T and its four colors can start a new print checkout',()=>{
+  assert.deepEqual(rack.map(i=>i.sku),['royal']);
+  assert.deepEqual(catalog.filter(orderable).map(i=>i.sku).sort(),['ash','black','red','royal']);
+  for(const sku of ['art','sleeve']) {
+    assert.equal(issueGibT({},swimmer,key,Date.now(),sku),null);
+    assert.throws(()=>checkoutParams(id,'OS',sku),/unavailable/);
   }
-  assert.equal(grants.size,2);
 });
 
-test('new sales are limited to the three displays and all four shirt colors',()=>{
-  assert.deepEqual(rack.map(i=>i.sku),['royal','art','sleeve']);
-  assert.deepEqual(catalog.filter(orderable).map(i=>i.sku).sort(),['art','ash','black','red','royal','sleeve']);
-});
-
-test('listed items and past purchases retain their approved artwork, placement and price',async()=>{
+test('retired items keep their approved artwork, placement and price for existing orders',async()=>{
   // Checked against Printful's US variants, panel sizes and named placements.
   const expected={
     gaming:[14942,293,10950,5550,4000], desk:[22327,757,9921,5197,3500],
@@ -191,94 +160,64 @@ test('listed items and past purchases retain their approved artwork, placement a
     const upload={httpMethod:'POST',path:'/api/gib-t/OS',rawBody:bytes,
       headers:{authorization:'Bearer '+ticket,'content-type':'image/png'}};
     const get=url=>handler({httpMethod:'GET',path:new URL(url).pathname});
-    if (!orderable(item)) {
-      assert.equal(ticket,null);
-      assert.throws(()=>checkoutParams(id,'OS',sku),/unavailable/);
-      const grant=randomBytes(20).toString('hex'), frame=frameId(grant);
-      const old=grant+'.'+(Date.now()+60000)+'.'+sku;
-      const signed=old+'.'+createHmac('sha256',key).update(old).digest('hex');
-      assert.equal(gibTicket(signed,key),null);
-      upload.headers.authorization='Bearer '+signed;
-      assert.equal((await handler(upload)).statusCode,403);
-      const saved={_id:frame,hash:frameId(bytes),color:sku,...await printFiles(bytes,sku),
-        expiresAt:new Date(Date.now()+60000)};
-      await service.store.insertOne(structuredClone(saved));
-      const path='/api/gib-t/choose/'+issueGibPhone(grant,key);
-      const page=await handler({httpMethod:'GET',path});
-      assert.equal(page.statusCode,410);
-      assert.doesNotMatch(page.body,/Continue to Stripe|<form/);
-      assert.equal((await handler({httpMethod:'POST',path,body:'size=OS',
-        headers:{'content-type':'application/x-www-form-urlencoded'}})).statusCode,410);
-      assert.equal((await beginCheckout({...service,grant,size:'OS',saved})).status,410);
-      assert.equal(service.calls.length,0);
-      // A session Stripe already opened at the previous price can still be paid.
-      const bill={id:session.id,cents,color:sku,expires:Date.now()+60000,url:stripeLink};
-      await service.store.updateOne({_id:frame},{$set:{'checkout.OS':bill}});
-      const pay=origin+'/pay/'+grant+'/OS';
-      assert.equal((await get(pay)).headers.Location,stripeLink);
-      const paid={...session,metadata:{type:productType,frame,size:'OS',color:sku},amount_total:cents,amount_subtotal:cents};
-      await verifyPrint(paid,saved,0,pay);
-      continue;
-    }
-    const grant=readGibT(ticket,key);
-    assert.equal((await handler({...upload,path:'/api/gib-t/XL'})).statusCode,400);
-    assert.equal((await handler({...upload,rawBody:await png(960,Math.round(960/item.aspect))})).statusCode,400);
+    assert.equal(orderable(item),false);
+    assert.equal(ticket,null);
+    assert.throws(()=>checkoutParams(id,'OS',sku),/unavailable/);
+    const grant=randomBytes(20).toString('hex'), frame=frameId(grant);
+    const old=grant+'.'+(Date.now()+60000)+'.'+sku;
+    const signed=old+'.'+createHmac('sha256',key).update(old).digest('hex');
+    assert.equal(gibTicket(signed,key),null);
+    upload.headers.authorization='Bearer '+signed;
+    assert.equal((await handler(upload)).statusCode,403);
+    const saved={_id:frame,hash:frameId(bytes),color:sku,...await printFiles(bytes,sku),
+      expiresAt:new Date(Date.now()+60000)};
+    await service.store.insertOne(structuredClone(saved));
+    const path='/api/gib-t/choose/'+issueGibPhone(grant,key);
+    const page=await handler({httpMethod:'GET',path});
+    assert.equal(page.statusCode,410);
+    assert.doesNotMatch(page.body,/Continue to Stripe|<form/);
+    assert.equal((await handler({httpMethod:'POST',path,body:'size=OS',
+      headers:{'content-type':'application/x-www-form-urlencoded'}})).statusCode,410);
+    assert.equal((await beginCheckout({...service,grant,size:'OS',saved})).status,410);
     assert.equal(service.calls.length,0);
-    const result=await handler(upload);
-    assert.equal(result.statusCode,200,sku);
-    assert.deepEqual(await handler(upload),result);
-    const pay=JSON.parse(result.body).url;
-    assert.equal(pay,origin+'/pay/'+grant+'/OS');
-    assert.equal((await get(pay.replace('/OS','/L'))).statusCode,404);
+    // A session Stripe already opened at the previous price can still be paid.
+    const bill={id:session.id,cents,color:sku,expires:Date.now()+60000,url:stripeLink};
+    await service.store.updateOne({_id:frame},{$set:{'checkout.OS':bill}});
+    const pay=origin+'/pay/'+grant+'/OS';
     assert.equal((await get(pay)).headers.Location,stripeLink);
-    assert.equal(service.calls.length,1);
-    const {metadata,line_items,automatic_tax,custom_text}=service.calls[0].params;
-    assert.deepEqual(metadata,{type:productType,frame:frameId(grant),size:'OS',color:sku});
-    const saved=await service.store.findOne({_id:metadata.frame},{projection:{variant:1,printfile:1,panels:1}});
-    assert.deepEqual([saved.variant,saved.printfile],[variant,printfile],sku);
-    assert.equal(line_items[0].price_data.unit_amount,cents);
-    const tax={socks:'txcd_30011000',pillow:'txcd_33080301',blanket:'txcd_33080301',notebook:'txcd_37060012'};
-    assert.equal(line_items[0].price_data.product_data.tax_code,tax[sku] ?? 'txcd_99999999');
-    assert.ok(automatic_tax.enabled);
-    assert.doesNotMatch(line_items[0].price_data.product_data.name,/Gib T|\bOS\b/);
-    const proofUrl=origin+'/proof/'+metadata.frame+'.png';
-    assert.equal(custom_text.submit.message,'[Enlarge product image]('+proofUrl+')');
+    const paid={...session,metadata:{type:productType,frame,size:'OS',color:sku},amount_total:cents,amount_subtotal:cents};
+
+    const {metadata}=paid,proofUrl=origin+'/proof/'+metadata.frame+'.png';
     const proof=await get(proofUrl);
+    assert.equal(proof.statusCode,200);
     assert.equal(proof.headers['Content-Type'],'image/png');
     assert.equal((await sharp(Buffer.from(proof.body,'base64')).metadata()).width,source);
-    const paid={...session,metadata,amount_total:cents,amount_subtotal:cents};
-    await verifyPrint(paid,saved,1,pay);
-
-    async function verifyPrint(paid,saved,calls,pay) {
-      const {metadata}=paid,proofUrl=origin+'/proof/'+metadata.frame+'.png';
-      assert.equal((await get(proofUrl)).statusCode,200);
-      assert.deepEqual([saved.variant,saved.printfile],[variant,printfile],sku);
-      await assert.rejects(fulfillGibT({...paid,metadata:{...metadata,color:sku==='art'?'desk':'art'}},service),/matching checkout/);
-      for(const field of saved.panels ? ['variant','printfile','panels'] : ['variant','printfile']) {
-        await service.store.updateOne({_id:metadata.frame},{$set:{[field]:-1}});
-        assert.equal((await get(pay)).statusCode,404);
-        assert.equal((await get(proofUrl)).statusCode,404);
-        assert.equal((await handler(upload)).statusCode,calls?409:403);
-        await assert.rejects(fulfillGibT(paid,service),/matching print file/);
-        assert.equal(service.calls.length,calls);
-        await service.store.updateOne({_id:metadata.frame},{$set:{[field]:saved[field]}});
-      }
-      assert.equal(await fulfillGibT(paid,service),'ordered');
-      assert.equal(await fulfillGibT(paid,service),'ordered');
-      assert.equal(service.calls.filter(c=>c.data).length,1);
-      const order=service.calls.at(-1).data.items[0];
-      assert.equal(order.variant_id,variant);
-      assert.deepEqual(order.files.map(f=>f.type),panels.split(' '),sku);
-      assert.ok(order.files.every(f=>f.url===origin+'/frame/'+metadata.frame+'.png'));
-      assert.deepEqual(order.options,['flag','pillow'].includes(sku) ? [{id:'stitch_color',value:'black'}] : undefined);
-      const printed=await get(order.files[0].url);
-      const raster=await sharp(Buffer.from(printed.body,'base64')).metadata();
-      assert.deepEqual([raster.width,raster.height],[width,height],sku);
-      assert.equal(raster.hasAlpha,!!item.cut,sku);
+    assert.deepEqual([saved.variant,saved.printfile],[variant,printfile],sku);
+    await assert.rejects(fulfillGibT({...paid,metadata:{...metadata,color:sku==='art'?'desk':'art'}},service),/matching checkout/);
+    for(const field of saved.panels ? ['variant','printfile','panels'] : ['variant','printfile']) {
+      await service.store.updateOne({_id:metadata.frame},{$set:{[field]:-1}});
       assert.equal((await get(pay)).statusCode,404);
-      await service.store.updateOne({_id:metadata.frame},{$set:{expiresAt:new Date(0)}});
       assert.equal((await get(proofUrl)).statusCode,404);
+      assert.equal((await handler(upload)).statusCode,403);
+      await assert.rejects(fulfillGibT(paid,service),/matching print file/);
+      assert.equal(service.calls.length,0);
+      await service.store.updateOne({_id:metadata.frame},{$set:{[field]:saved[field]}});
     }
+    assert.equal(await fulfillGibT(paid,service),'ordered');
+    assert.equal(await fulfillGibT(paid,service),'ordered');
+    assert.equal(service.calls.filter(c=>c.data).length,1);
+    const order=service.calls.at(-1).data.items[0];
+    assert.equal(order.variant_id,variant);
+    assert.deepEqual(order.files.map(f=>f.type),panels.split(' '),sku);
+    assert.ok(order.files.every(f=>f.url===origin+'/frame/'+metadata.frame+'.png'));
+    assert.deepEqual(order.options,['flag','pillow'].includes(sku) ? [{id:'stitch_color',value:'black'}] : undefined);
+    const printed=await get(order.files[0].url);
+    const raster=await sharp(Buffer.from(printed.body,'base64')).metadata();
+    assert.deepEqual([raster.width,raster.height],[width,height],sku);
+    assert.equal(raster.hasAlpha,!!item.cut,sku);
+    assert.equal((await get(pay)).statusCode,404);
+    await service.store.updateOne({_id:metadata.frame},{$set:{expiresAt:new Date(0)}});
+    assert.equal((await get(proofUrl)).statusCode,404);
   }
 });
 
@@ -290,10 +229,11 @@ test('a saved preview from before sales cannot authorize an order',async()=>{
   const handler=createGibTHandler({key,stripe,collection:async()=>store});
   const path='/api/gib-t/choose/'+issueGibPhone(grant,key);
   const page=await handler({httpMethod:'GET',path});
-  assert.match(page.body,/Preview only/);
+  assert.equal(page.statusCode,410);
+  assert.match(page.body,/no longer for sale/);
   assert.doesNotMatch(page.body,/Continue to Stripe|<form/);
   assert.equal((await handler({httpMethod:'POST',path,body:'size=OS',
-    headers:{'content-type':'application/x-www-form-urlencoded'}})).statusCode,400);
+    headers:{'content-type':'application/x-www-form-urlencoded'}})).statusCode,410);
   assert.equal((await handler({httpMethod:'GET',path:'/api/gib-t/frame/'+legacy._id+'.png'})).statusCode,404);
   assert.equal(calls.length,0);
 });

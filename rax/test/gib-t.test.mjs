@@ -5,7 +5,7 @@ import { issueGibT, readGibT } from '../gib-t-ticket.mjs';
 import { exhibits, handleColors, pop } from '../gib-showroom.mjs';
 import { gibDisplay } from '../midlife-view.mjs';
 import { drawHandle, gibHandle } from '../gib-handle.mjs';
-import { tagLayout, tagPosition, sampleRect, amounts } from '../gib-tag.mjs';
+import { tagLayout, tagPosition, sampleRect, price } from '../gib-tag.mjs';
 import { aimedItem, supportLink } from '../gib-t.mjs';
 import { qrcode, ErrorCorrectLevel } from '../qr.mjs';
 
@@ -71,10 +71,12 @@ test('checkout grants track artwork changes without putting the name in a ticket
   assert.equal(issueGibT(user,player,'fixture',Date.now(),handleColors.sku),null);
 });
 
-test('each subscription QR opens the selected AC monthly amount, without personal data',()=>{
-  for(const n of amounts) assert.equal(supportLink(n),
-    'https://aesthetic.computer/support.html?source=handle-colors&amount='+n+'&currency=usd&checkout=1');
-  for(const n of [0,-1,Infinity,'8','4&email=abc']) assert.throws(()=>supportLink(n));
+test('handle colors advertise and hand off only $8 per month without personal data',()=>{
+  assert.equal(price(handleColors),'$8/mo');
+  assert.equal(supportLink(),
+    'https://aesthetic.computer/support.html?source=handle-colors&amount=8&currency=usd&checkout=1');
+  assert.equal(price(pop),'8 bops');
+  for(const shirt of shirtColors) assert.equal(price(shirt),'$30');
 });
 
 test('aim picks the closest sample and leaves the empty aisle free',()=>{
@@ -90,7 +92,7 @@ const inside=(b,o)=>b.x>=o.x && b.y>=o.y && b.x+b.w<=o.x+o.w+.001 && b.y+b.h<=o.
 const overlap=(a,b)=>a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h;
 const payment='https://aesthetic.computer/api/gib-t/pay/'+'f'.repeat(40)+'/5XL';
 const modules=url=>qrcode(url,{errorCorrectLevel:ErrorCorrectLevel.M}).modules.length+8;
-const order=modules(payment),subscription=modules(supportLink(16));
+const order=modules(payment),subscription=modules(supportLink());
 
 test('each item has only its own options, proof and handoff, with disjoint targets inside one seat',()=>{
   for(const {item} of exhibits) for(const input of ['keys','pad','touch']) {
@@ -120,7 +122,7 @@ test('each item has only its own options, proof and handoff, with disjoint targe
         assert.equal(!!targets.proof,rack.includes(item));
         for(const id of [...Object.keys(gibT.variants),...shirtColors.map(s=>s.color)])
           assert.equal(!!targets[id],!!item.color);
-        for(const n of amounts) assert.equal(!!targets['$'+n],item===handleColors);
+        assert.ok(!Object.keys(targets).some(id=>id.startsWith('$')));
       }
       for(const [W,H,pixelScale,inset,dpr=1] of [
         [640,360,6,13],[640,360,3,13],[320,360,3,9],[320,180,3,9],[240,135,2,8],

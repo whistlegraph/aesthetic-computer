@@ -30,13 +30,15 @@ test('the mounted Rax server serves the same current and retired schemes as read
   const { sections } = await index.json();
   assert.match(html, /swim through the blue ring/);
   assert.match(html, /move forward through the red ring/);
-  assert.match(html, /past both pairs of tables/);
+  assert.match(html, /between the two tables/);
   assert.match(html, /Drop through the .*rax bowl.* at the far end to return/);
   assert.match(html, /Choose options beside the item/);
   assert.match(html, /Select Subscribe or Get QR/);
   assert.match(html, /@handle and its colors/);
-  assert.match(html, /Gib T, matte print or laptop sleeve/);
-  assert.match(html, /Choose a color and size for the shirt/);
+  assert.match(html, /Gib T/);
+  assert.match(html, /Choose a color and size/);
+  assert.match(html, /Support AC for \$8 a month/);
+  assert.doesNotMatch(html, /matte print|laptop sleeve/i);
   assert.match(html, /Hold C, Shift or Left Ctrl to duck/);
   assert.doesNotMatch(JSON.stringify(sections), /\bcrouch(?:es|ed|ing)?\b/i);
   const roof = sections.filter(s => s.room === 'origin');

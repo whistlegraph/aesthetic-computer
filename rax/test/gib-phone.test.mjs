@@ -57,7 +57,8 @@ test('TV handoff streams only a signed PNG and returns the phone link for that v
   const checkout=(size='2XL',auth=ticket)=>post(auth,'image/png','checkout/'+size);
   const gear=issueGibT({seat:1},{life:2,alive:false,midlife:{kind:'air',phase:'hall',tick:1}},key,Date.now(),'art');
   assert.equal((await checkout('OS')).status,400);
-  assert.equal((await checkout('XL',gear)).status,400);
+  assert.equal(gear,null);
+  assert.equal((await checkout('XL',gear)).status,403);
   assert.equal((await checkout('XL','bad')).status,403);
   assert.equal(count,2);
   route='2XL';
