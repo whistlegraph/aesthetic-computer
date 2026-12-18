@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {descent,falling,swim,drop,warning,gate,chamber,shaft,pullSeconds,pullPose} from '../midlife.mjs';
+import {descent,falling,swim,drop,warning,gate,showroom,tables,pullSeconds,pullPose} from '../midlife.mjs';
 import {drawMidlife} from '../midlife-view.mjs';
 import {LOOK_LENS,Projector} from '../project.mjs';
 const dt=1/60;
@@ -19,7 +19,7 @@ test('the holes complete gib shop on entry and rax bowl on the way back',()=>{
     p.draw=(mesh,x,y,z,yaw,pitch,scale)=>{
       if(x!==-hole.x || z!==hole.z) return;
       close(y,hole.y??0);
-      close(yaw,!out ? 0 : hole===gate ? Math.PI : Math.atan2(-(hole.x-state.x),hole.z-state.z));
+      close(yaw,!out ? 0 : Math.atan2(-(hole.x-state.x),hole.z-state.z));
       close(pitch,hole===gate ? 0 : Math.PI/2);
       close(scale,hole.radius);
       let left=0,right=0;
@@ -46,26 +46,19 @@ test('the holes complete gib shop on entry and rax bowl on the way back',()=>{
     return parts;
   }
   const words=new Set(['above','left','right']);
-  for(const [start,hole] of [[descent(),gate],[falling(0),shaft.entry]]) {
+  const {exit}=showroom;
+  for(const start of [descent(),falling(0)]) {
     for(const aspect of [9/16,4/3,16/9]) {
       for(const state of [start,run(start,idle,.7)])
-        assert.deepEqual(sign(state,hole,aspect),words);
-      if(hole===gate) {
-        const turn={...run(start,forward,4),yaw:180};
-        assert.deepEqual(sign(turn,gate,aspect,true),words);
-        assert.deepEqual(sign({...turn,z:gate.z+3},gate,aspect,true),words);
-        assert.equal(sign(run(turn,{fwd:1,yaw:180},2),gate,aspect).size,0);
-      } else {
-        const landed=run(run(start,forward,.6),idle,1);
-        assert.equal(sign(landed,hole,aspect).size,0);
-        assert.equal(sign(start,shaft.exit,aspect).size,0);
-        assert.deepEqual(sign({...landed,yaw:34,pitch:-23},shaft.exit,aspect,true),words);
-        for(const side of [-1,1]) {
-          const approach={...landed,x:shaft.exit.x,z:shaft.exit.z+side*3,yaw:side>0?180:0,pitch:-25};
-          assert.deepEqual(sign(approach,shaft.exit,aspect,true),words);
-        }
-        assert.equal(sign({...landed,phase:'exit',y:shaft.exit.y-.1},shaft.exit,aspect).size,0);
+        assert.deepEqual(sign(state,gate,aspect),words);
+      const landed=run(start,forward,start.kind ? 1 : 2.6);
+      assert.equal(sign(landed,gate,aspect).size,0);
+      assert.equal(sign(start,exit,aspect).size,0);
+      for(const side of [-1,1]) {
+        const approach={...landed,x:exit.x,z:exit.z+side*3,yaw:side>0?180:0};
+        assert.deepEqual(sign(approach,exit,aspect,true),new Set(['left','right']));
       }
+      assert.equal(sign({...landed,phase:'exit',y:exit.y-.1},exit,aspect).size,0);
     }
   }
 });
@@ -89,53 +82,83 @@ test('held movement works on the first tick, while idle or stale input cannot en
   assert.equal(run(s,idle,drop).phase,'return');
 });
 test('the four seconds include the swim to the opening',()=>{
-  const late=run(descent(),idle,1.5);
+  const late=run(descent(),idle,1.7);
   const level=run(late,forward,2.6);
   assert.equal(level.phase,'return');
   assert.ok(level.z<gate.z);
   const towardGate={fwd:1,pitch:8};
   const near=run(late,towardGate,2);
   assert.ok(near.y>late.y && near.z<gate.z);
-  assert.equal(run(near,towardGate,.4).phase,'hall');
+  assert.equal(run(near,towardGate,.25).phase,'hall');
   const tooLate=run(descent(),idle,2);
   assert.equal(run(tooLate,{fwd:1,pitch:10},2).phase,'return');
 });
-test('swim in and back out through the same opening to respawn',()=>{
-  const inside=run(swim(descent(),idle,dt),forward,3);
-  assert.equal(inside.phase,'hall');
-  const rest=run(inside,idle,30);
-  assert.equal(rest.phase,'hall');
-  close(rest.z,inside.z);
-  assert.equal(run(rest,{fwd:-1},1).phase,'pull');
-  assert.equal(run(rest,{fwd:1,yaw:180},1).phase,'pull');
-  // No lift at the far end and no exit through the sides of the ring.
-  const left=run(rest,{right:-1},.4);
-  const end=run(left,forward,5);
-  assert.equal(end.phase,'hall');
-  assert.ok(end.z>25 && end.z<chamber.end);
-  const blocked=run(end,{fwd:-1},4);
-  assert.equal(blocked.phase,'hall');
-  assert.ok(blocked.z>gate.z);
-  const aligned=run(blocked,{right:1},.6);
-  assert.equal(aligned.phase,'hall');
-  assert.equal(run(aligned,{fwd:-1},.2).phase,'pull');
-  const high=run(rest,{buttons:1},.6);
-  assert.equal(run(high,{fwd:-1},2).phase,'hall');
+test('both portals lead to the same walk past every table, even after turning back or resting',()=>{
+  for(const start of [descent(),falling(0)]) {
+    const inside=run(start,forward,start.kind ? 1 : 2.6);
+    assert.equal(inside.phase,'hall');
+    const rest=run(inside,idle,30);
+    assert.equal(rest.phase,'hall');
+    close(rest.z,inside.z);
+    assert.ok(rest.grounded);
+    for(const reverse of [{fwd:-1},{fwd:1,yaw:180}]) {
+      const back=run(rest,reverse,3);
+      assert.equal(back.phase,'hall');
+      assert.ok(back.z>gate.z && back.z<gate.z+.5);
+    }
+    const jump=run(rest,{buttons:1},.25);
+    assert.ok(jump.y>rest.y+.5);
+    assert.ok(run(jump,{buttons:1},2).grounded);
+    let walking=rest;
+    for(const table of tables) {
+      while(walking.z<table.z+table.depth/2) {
+        const last=walking;
+        walking=swim(walking,forward,dt);
+        assert.equal(walking.phase,'hall');
+        assert.ok(walking.z>last.z);
+        close(walking.x,0);
+      }
+    }
+    const lip=run(walking,forward,(showroom.exit.z-showroom.exit.radius-walking.z)/5);
+    assert.equal(lip.phase,'hall');
+    const out=run(lip,forward,.1);
+    assert.equal(out.phase,start.kind?'exit':'pull');
+    assert.equal(run(out,forward,2).phase,'return');
+  }
 });
 
-test('the exit carries the swimmer clear and accelerates downward until respawn',()=>{
-  const start={...descent(),phase:'hall',z:gate.z+.01};
-  const out=swim(start,{fwd:-1},dt);
+test('tables block from all sides and the end wall has no second exit',()=>{
+  const inside=run(descent(),forward,2.45);
+  for(const table of tables) {
+    const front={...inside,x:table.x,z:table.z-1.8};
+    const hit=run(front,forward,.7);
+    assert.ok(hit.z<table.z-table.depth/2);
+    const rear=run({...front,z:table.z+1.8},{fwd:-1},.7);
+    assert.ok(rear.z>table.z+table.depth/2);
+    const inner=run({...inside,z:table.z},{right:table.side},.4);
+    assert.ok(Math.abs(inner.x)<Math.abs(table.x)-table.width/2);
+    const slide=run(inner,{right:table.side,fwd:1},.18);
+    assert.ok(slide.z>table.z+.5);
+    close(slide.x,inner.x);
+  }
+  const beyond={...inside,z:tables.at(-1).z+1.5,x:3};
+  const wall=run(beyond,forward,5);
+  assert.equal(wall.phase,'hall');
+  assert.ok(wall.z>showroom.exit.z && wall.z<showroom.end);
+  const aimed=run(wall,{right:-1},.6);
+  assert.equal(run(aimed,{fwd:-1},.6).phase,'pull');
+});
+
+test('the water exit is steerable, confined to the hole and accelerates until sky entry',()=>{
+  const {exit}=showroom;
+  const start={...descent(),phase:'hall',grounded:true,z:exit.z};
+  const out=swim(start,idle,dt);
   assert.equal(out.phase,'pull');
-  assert.ok(out.z<gate.z && out.z>gate.z-.1);
-  const early=run(out,null,.4), late=run(early,null,.4);
-  assert.ok(early.z<gate.z-1 && late.z<early.z);
+  const early=run(out,null,.4),late=run(early,null,.4);
   assert.ok(early.y<out.y && early.y-late.y>2*(out.y-early.y));
   const steered=run(early,{buttons:1,right:1},.4);
-  assert.ok(steered.x>late.x+1 && steered.y>late.y+1);
+  assert.ok(steered.x>late.x+1 && steered.x<exit.radius);
   assert.ok(run(early,{fwd:-1},.4).z<late.z-1);
-  drawMidlife({look(){},camera(eye,aim){close(aim.y-eye.y,.5)},draw(){}},
-    steered,1,0,false,{pitch:30,yaw:45});
   const between=pullPose(early,.425), next=pullPose(late,.425);
   assert.ok(between.y<early.y && between.y>late.y);
   close(between.y,next.y); close(between.z,next.z);

@@ -5553,6 +5553,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // Draw the live stroke through both dissolves. The first visible
       // opening already has a position, heading and a moving camera.
+      // The CPU rasterizer bends each triangle before its depth test.
+      // Use a straight lens here so the tile joints stay behind the tiles.
+      if (backend==='canvas2d') projector.lens=0;
       drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, gibShop?.open ? null : gib.frame);
       if (marquee && !gibShop?.open) drawMarquee(projector, depth, marquee, now, reducedMotion?.matches);
       // Midlife presents before the ordinary HUD. Use this camera's logical

@@ -61,7 +61,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Press a panel | Right stick + A, R3 or RT | Point + click | Touch the panel | Touch the panel |
 | Leave a display | B or RB | Escape or F | Back | Back |
 | Open the Gib shop | X | F or E | Tap Gib shop | Tap Gib shop |
-| Preview a product | A or R3 in the shop | Click the product or press Enter in the shop | Tap the product | Tap the product |
+| Preview a product | Aim at a sample + RT, or A or R3 in the shop | Click the product or press Enter in the shop | Tap the product | Tap the product |
 | Move menu focus | D-pad or left stick | Arrows or Tab | Tap the option | Tap the option |
 | Select a menu item | A or R3 | Enter, Space or click | Tap | Tap |
 | Inspect the print | X or L3 | Z or click the image | Tap the image | Tap the image |
@@ -420,16 +420,17 @@ a game inside a display keep their own controls.
 Steer from the first stroke or fall. Use WASD, the arrows or the left stick.
 Aim with the mouse or right stick. On touch, hold to move and drag to steer.
 
-In water, swim through the ring within four seconds of flatline. Space or A
-lifts you. C, Shift, Left Ctrl or B takes you down. Swim back out to return.
+In water, swim through the blue ring within four seconds of flatline.
+Space or A lifts you. C, Shift, Left Ctrl or B takes you down.
 
-After any other death, move forward to drop through the first hole. Space or
-A jumps from a ledge. C, Shift, Left Ctrl or B speeds up the fall. Drop
-through the hole in the floor to return. Miss the first hole to respawn as usual.
+After any other death, move forward through the red ring. C, Shift, Left
+Ctrl or B speeds up the fall. Miss the entrance to respawn as usual.
 
-Enter through the **o** in **gib shop**. Return through the **o** in **rax bowl**.
+Both rings form the **o** in **gib shop**. Once inside, walk or run past
+the tables to the **o** in **rax bowl** at the far end. Drop through it to
+return. Space or A jumps. You can turn back to browse any table.
 
-Click a product on the wall to see its preview. Press F, E or controller X
+Click a sample on a table or aim at it and press RT. Press F, E or controller X
 to see all products and prices. Use the arrows, Tab, D-pad or left stick
 to move focus. Page Up and Page Down jump between product groups.
 Press Enter, Space, A or R3 to select.
@@ -512,7 +513,7 @@ also opens the menu. The in-game build prompt stays on G.
 
 ## 7. Glass
 
-In the Gib Room, tap **Gib shop** to see all products and prices. Tap a product on the wall or in the shop to open its preview. Tap its image to inspect the print. For shirts, tap a size to select it. Tap Back to return one level.
+In the Gib Room, tap **Gib shop** to see all products and prices. Tap a sample on a table or a product in the shop to open its preview. Tap its image to inspect the print. For shirts, tap a size to select it. Tap Back to return one level.
 
 The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
 

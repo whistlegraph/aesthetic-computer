@@ -77,7 +77,8 @@
     color:transparent; font-size:1px; background:transparent; touch-action:manipulation;
   }
   #gib-offer, #gib-shop { position:fixed; z-index:5; max-width:none; max-height:none; overflow:hidden; }
-  .gib-wall { position:fixed; z-index:4; padding:0; border:0; background:transparent; touch-action:manipulation; cursor:pointer; }
+  .gib-displays { position:fixed; inset:0; z-index:4; pointer-events:none; }
+  .gib-wall { position:fixed; pointer-events:auto; padding:0; border:0; background:transparent; touch-action:manipulation; cursor:pointer; }
   .gib-wall:is(:hover,:focus-visible) { outline:2px solid #ffdf90; }
   #gib-ink { position:fixed; z-index:4; pointer-events:none; }
   #gib-ink[hidden] { display:none; }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { falling, shaft, swim } from '../midlife.mjs';
+import { falling, gate, showroom, tables, swim } from '../midlife.mjs';
 import { gibDisplay, printScene } from '../midlife-view.mjs';
 import { impactParts, renderImpact, seaImpact, visibleImpact } from '../gib-print.mjs';
 import { voyage, waterSurface } from '../bowl-ship.mjs';
@@ -17,24 +17,24 @@ const advance=(s,c,ticks)=>{
 const forward={fwd:1}, left={right:-1}, idle={fwd:0};
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b);
 
-test('a fall takes input before either ledge, even if forward was already held',()=>{
+test('a fall takes input before the ring, even if forward was already held',()=>{
   const top=falling(29);
   const first=swim(top,forward,1/HZ);
-  near(first.z,5/HZ);
+  assert.ok(first.z>0);
   assert.ok(first.y<top.y);
-  near(swim(top,left,1/HZ).x,-5/HZ);
-  near(swim(top,{yaw:-90,fwd:1},1/HZ).x,5/HZ);
+  near(swim(top,left,1/HZ).x,-first.z);
+  near(swim(top,{yaw:-90,fwd:1},1/HZ).x,first.z);
   assert.ok(swim(top,{buttons:2},1/HZ).y<first.y);
   const ledge=advance(top,idle,36);
   assert.ok(ledge.grounded && ledge.phase==='fall');
   const late=advance(ledge,forward,23);
-  assert.equal(late.phase,'enter');
-  assert.equal(advance(late,forward,20).phase,'hall');
+  assert.ok(late.z>0 && late.phase==='fall');
+  assert.equal(advance(late,forward,35).phase,'hall');
   const gap=advance(first,{noInput:true},HZ);
   assert.equal(gap.phase,'fall');
-  assert.ok(gap.z<shaft.entry.z-shaft.entry.radius);
-  const above=advance(top,forward,33);
-  assert.equal(above.phase,'enter');
+  assert.ok(gap.z<gate.z-gate.radius);
+  const above=advance(top,forward,10);
+  assert.equal(above.phase,'fall');
   const turn=swim(above,left,1/HZ);
   assert.ok(turn.x<above.x && turn.y<above.y);
   const below=advance(turn,forward,HZ);
@@ -43,7 +43,7 @@ test('a fall takes input before either ledge, even if forward was already held',
   const jump=swim(below,{buttons:1},1/HZ);
   assert.ok(jump.y>below.y);
   assert.ok(advance(jump,{buttons:1},HZ).grounded,'a held jump cannot bounce forever');
-  assert.equal(advance(below,forward,3*HZ).phase,'hall','straight ahead never drops through the exit');
+  assert.equal(advance(below,forward,3*HZ).phase,'hall','the exit is beyond all the tables');
 });
 
 function frag(){
@@ -67,7 +67,7 @@ function frag(){
 test('one frag, a patient room, one steerable exit and a fresh life at the same score',()=>{
   const {match,s,step,life,killer}=frag();
   for(let i=0;i<HZ;i++) step(forward);
-  near(s.player.midlife.z,5);
+  assert.ok(s.player.midlife.z>gate.z);
   assert.equal(s.player.midlife.phase,'hall');
   for(let i=0;i<6*HZ;i++) match.step();
   assert.equal(s.player.midlife.phase,'hall');
@@ -76,9 +76,13 @@ test('one frag, a patient room, one steerable exit and a fresh life at the same 
   assert.ok(!s.player.drowned);
   for(let i=0;i<32;i++) step(left);
   near(s.player.midlife.x,-32*5/HZ);
-  for(let i=0;i<HZ && s.player.midlife.phase==='hall';i++) step(forward);
+  for(let i=0;i<HZ;i++) step(forward);
+  assert.ok(s.player.midlife.z<tables[0].z);
+  for(let i=0;i<32;i++) step({right:1});
+  for(let i=0;i<8*HZ && s.player.midlife.phase==='hall';i++) step(forward);
   const exit=s.player.midlife;
   assert.equal(exit.phase,'exit');
+  assert.ok(exit.z>showroom.exit.z-showroom.exit.radius);
   assert.ok(step(left).x<exit.x);
   for(let i=0;i<HZ && s.player.midlife?.phase!=='return';i++) step(idle);
   assert.equal(s.player.midlife.phase,'return');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawMarquee, laklokFeed } from '../laklok-marquee.mjs';
-import { chamber, shaft } from '../midlife.mjs';
+import { showroom } from '../midlife.mjs';
 
 function room() {
   let now = 0;
@@ -106,13 +106,14 @@ function render(display, state, now = 0, still = false) {
 const hall = {phase:'hall'};
 const lines = [{who:'@otto', text:'See you on the roof!'}, {who:'@mira', text:'Hej'}];
 
-test('only the two shop interiors have a sign, below the shirts and above the floor', () => {
+test('only the two shop interiors have a sign, above the exit and below the ceiling', () => {
   const display = {lines, flashUntil:520};
   for (const phase of ['sink','pull','fall','enter','exit','return']) {
     assert.deepEqual(render(display,{phase}),[]);
   }
   assert.deepEqual(render(null,hall),[]);
-  for (const [kind,room,floor,shirt] of [['water',chamber,-chamber.height,-1.9],['air',shaft,shaft.exit.y,-5.35]]) {
+  const room=showroom;
+  for (const kind of ['water','air']) {
     const [face,post] = render(display,{kind,...hall});
     assert.ok(post.z < face.z && face.z < room.end && post.z > room.end-.5);
     assert.equal(post.unit,face.unit);
@@ -121,10 +122,10 @@ test('only the two shop interiors have a sign, below the shirts and above the fl
       const x = face.x + face.unit*face.mesh[i], y = face.y + face.unit*face.mesh[i+1];
       left = Math.min(left,x);
       right = Math.max(right,x);
-      assert.ok(y > floor && y < shirt);
+      assert.ok(y > 1.2 && y < room.ceiling);
     }
-    assert.equal(left,-room.width);
-    assert.equal(right,room.width);
+    assert.ok(Math.abs(left+room.width)<1e-6);
+    assert.ok(Math.abs(right-room.width)<1e-6);
   }
 });
 

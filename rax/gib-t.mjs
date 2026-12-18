@@ -32,14 +32,17 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   const productButton=(item,name,select)=>{
     const button=document.createElement('button');
     button.className=name;
-    button.setAttribute('aria-label',item.name+(item.color?' Gib T':'')+', $'+item.cents/100);
+    button.dataset.sku=item.sku;
+    button.setAttribute('aria-label',item.name+(item.color?' Gib T':'')+
+      (item.sku==='pop'?', '+POP_COST+' bops':', $'+item.cents/100));
     button.setAttribute('aria-haspopup','dialog');
     button.hidden=true;
     button.onclick=select;
     button.onpointerdown=e=>useControls(e.pointerType==='mouse'?'mouse':'touch');
     return button;
   };
-  const wall=items.map((item,i)=>productButton(item,'gib-wall',()=>open(i)));
+  const displays=items.map((item,i)=>productButton(item,'gib-wall',()=>open(i)));
+  if(!localOnly) displays.push(productButton({sku:'pop',name:'Pop'},'gib-wall',()=>open(items.length)));
   const tiles=items.map((item,i)=>productButton(item,'gib-product',()=>preview(i)));
   const sections=tiles.filter((_,i)=>items[i].section!==items[i-1]?.section);
   const pop=document.createElement('button');
@@ -65,7 +68,10 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   ink.hidden = true;
   ink.setAttribute('aria-hidden','true');
   dialog.prepend(...catalogButtons);
-  document.body.append(ink,...wall,offer,dialog);
+  const layer=document.createElement('div');
+  layer.className='gib-displays';
+  layer.append(...displays);
+  document.body.append(ink,layer,offer,dialog);
 
   const get=selector=>dialog.querySelector(selector);
   const image=get('.proof'), buy=get('.buy'), pay=get('.pay'), back=get('.close');
@@ -167,7 +173,9 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     controls();
     focus(on?image:beforeZoom || image);
   }
-  function showCatalog() {
+  let catalogStart;
+  function showCatalog(start=tiles[current.index]) {
+    catalogStart=start;
     catalog=true;
     confirmPop=false;
     popLabel();
@@ -231,18 +239,31 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
   function open(index) {
     if(!current || offer.hidden || dialog.open) return;
     sound('open');
-    for(const product of wall) product.hidden=true;
+    for(const product of displays) product.hidden=true;
     relock=document.pointerLockElement===canvas;
     release();
     stick=menuStick();
     offer.hidden=true;
-    fromCatalog=!localOnly && index===undefined;
+    fromCatalog=!localOnly && (index===undefined || index===items.length);
     // A modal in the first seat would make the other seats' frames inert.
     if(consoleMode || document.documentElement.classList.contains('rax-split')) dialog.show();
     else dialog.showModal();
     if(relock) document.exitPointerLock();
-    if(fromCatalog) showCatalog();
+    if(fromCatalog) showCatalog(index===items.length ? pop : undefined);
     else preview(index??0);
+  }
+  function inspect() {
+    if(localOnly || !current || dialog.open || offer.hidden) return false;
+    let closest, depth=Infinity;
+    current.hits.forEach((hit,i)=>{
+      if(hit && hit.left<=0 && hit.right>=0 && hit.bottom<=0 && hit.top>=0 && hit.depth<depth) {
+        closest=i;
+        depth=hit.depth;
+      }
+    });
+    if(closest===undefined) return false;
+    open(closest);
+    return true;
   }
   function close(restore=true) {
     if(!dialog.open) return;
@@ -422,6 +443,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
     focus(next);
   }
   return {
+    inspect,
     get open(){return dialog.open;},
     get label(){
       if(!current) return '';
@@ -449,7 +471,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
         if (ink.width) ink.width = 0;
         offer.hidden = !frame;
         for(const tile of tiles) tile.replaceChildren();
-        for(const product of wall) product.hidden=true;
+        for(const product of displays) product.hidden=true;
         mobile=!!frame && !!handheld();
       }
       if (!current) return;
@@ -471,18 +493,22 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       if (!dialog.open) {
         if(consoleMode) mobile=false;
         tv = consoleMode || (!mobile && tvMode && device==='pad');
-        // Clip the projected wall to this seat. Leave movement free around it.
-        for(const [i,product] of wall.entries()) {
+        // Clip the projected samples to this seat. The nearest item gets
+        // the tap where two bounds overlap, even after turning around.
+        for(const [i,product] of displays.entries()) {
           const hit=current.hits[i];
           if(!hit) { product.hidden=true; continue; }
           const x=Math.max(0,(1+hit.left)*W/2), y=Math.max(0,(1-hit.top)*H/2);
           const w=Math.min(W,(1+hit.right)*W/2)-x, h=Math.min(H,(1-hit.bottom)*H/2)-y;
           product.hidden=w<=0 || h<=0;
-          if(!product.hidden) place(product,{x,y,w,h},pixelScale,pointerBox.left,pointerBox.top);
+          if(!product.hidden) {
+            place(product,{x,y,w,h},pixelScale,pointerBox.left,pointerBox.top);
+            product.style.zIndex=String(Math.round(1000-100*hit.depth));
+          }
         }
       }
       const openingCatalog=catalog && tiles[0].hidden;
-      const active=openingCatalog ? tiles[current.index] : document.activeElement;
+      const active=openingCatalog ? catalogStart : document.activeElement;
       const focusIndex = (catalog?tiles:buttons).indexOf(active);
       const focusName = active?.className;
       const key = [W,H,safeX,safeY,pixelScale,devicePixelRatio,pointerBox.left,pointerBox.top,device,padLayout,tv,
@@ -538,7 +564,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       return hud;
     },
     key(e) {
-      if((e.target===offer || wall.includes(e.target)) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
+      if((e.target===offer || displays.includes(e.target)) && ['Enter','NumpadEnter','Space'].includes(e.code)) {
         e.stopPropagation();
         return true;
       }
@@ -569,6 +595,7 @@ export function createGibShop({ canvas, send, release, resume, useControls, loca
       releasing=false;
       if(!dialog.open) {
         if(offer.hidden) return false;
+        if(input.use && inspect()) return true;
         if(!input.prompt) return false;
         useControls('pad');
         open();

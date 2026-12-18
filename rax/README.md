@@ -50,11 +50,12 @@ to sign-in. [rax.ac/steam](https://rax.ac/steam) shows the gameplay trailer
 until Steam lists raX publicly. It then opens the store page. The server
 checks the listing on demand and shares the result for three minutes.
 
-The **Gib Room** has two entrances. Enter through the **o** in **gib shop**
-and return through the **o** in **rax bowl**. Swim through the ring within
-four seconds of flatline, then swim back out to respawn. After any other
-death, move forward into the first hole and drop through the floor to return.
-Miss the entrance to respawn as usual.
+Enter the **Gib Room** through the **o** in **gib shop**. In water, swim
+through the blue ring within four seconds of flatline. After any other
+death, move forward through the red ring. Miss it to respawn as usual.
+Both rings close behind you. Walk past the six pairs of tables and drop
+through the **o** in **rax bowl** at the far end to return. You can stop,
+turn around and browse for as long as you like. No purchase is required.
 
 **Gib T** frames your impact in the room where it happened. A separate
 camera reconstructs the hit and flying parts from your last pose. For a
@@ -62,8 +63,9 @@ drowning, the print stages a burst at the waterline. The camera only keeps
 a shot if both the body and the world are visible. The 1800 × 1800 print
 leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
-Four shirts and 30 other products hang above the [Laklok](https://laklok.com)
-ticker. Click or tap a product to open its preview. Tap **Gib shop** or press
+The tables display four shirts, 30 other print products and Pop. The
+[Laklok](https://laklok.com) ticker hangs above the exit. Click or tap a sample,
+or aim and press RT, to inspect it. Tap **Gib shop** or press
 F, E or controller X to see all products and prices together. The D-pad,
 left stick and arrows move focus. Page Up and Page Down jump between
 product groups. A, R3 or Enter selects. In a preview,
@@ -100,6 +102,8 @@ The flag test opens all 30 one-size previews before checkout.
 ```sh
 node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t}.test.mjs
 node rax/test/gib-t-browser.mjs
+GIB_T_WALK=1 node rax/test/gib-t-browser.mjs
+GIB_T_WALK=1 GIB_T_MOBILE=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
 GIB_T_GEAR=holo node rax/test/gib-t-browser.mjs
 GIB_T_GEAR=flag node rax/test/gib-t-browser.mjs
 GIB_T_SOFT=1 GIB_T_GEAR=gaming node rax/test/gib-t-browser.mjs

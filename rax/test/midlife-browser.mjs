@@ -3,13 +3,14 @@ import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
-import {gate} from '../midlife.mjs';
+import {gate,showroom,tables} from '../midlife.mjs';
 import {LOOK} from '../controller.mjs';
 const app=createRaxServer({guests:true,listHandles:async()=>[],prefix:'/rax'});
 await app.ready;
 app.server.listen(0,'127.0.0.1');
 await once(app.server,'listening');
-const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu','--disable-background-timer-throttling']});
+const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu','--disable-background-timer-throttling','--enable-unsafe-swiftshader',
+  ...(process.platform==='linux'?['--use-angle=gl','--ignore-gpu-blocklist']:[])]});
 try {
   const page=await browser.newPage({viewport:{width:520,height:320}});
   const errors=[];
@@ -87,7 +88,7 @@ try {
   await wait(()=>state()?.z < entered-.5);
   await page.keyboard.up('s');
   await page.keyboard.down('Space');
-  await wait(()=>state()?.y > .6);
+  await wait(()=>state()?.y > .3);
   await page.keyboard.up('Space');
   await page.keyboard.down('c');
   await wait(()=>state()?.vertical===-1 && state().y < .1);
@@ -102,8 +103,22 @@ try {
     for(let i=0;i<10;i++) document.dispatchEvent(new MouseEvent('mousemove',{movementX:dx}));
   },18/LOOK.mouse);
   await wait(()=>Math.abs(state()?.yaw-180)<.5);
-  await shot('exit');
   await page.keyboard.down('w');
+  await wait(()=>state()?.z<gate.z+.4);
+  await delay(350);
+  assert.equal(state()?.phase,'hall','the entrance closes behind the player');
+  await page.keyboard.up('w');
+  await page.evaluate(dx=>{
+    for(let i=0;i<10;i++) document.dispatchEvent(new MouseEvent('mousemove',{movementX:dx}));
+  },18/LOOK.mouse);
+  await wait(()=>Math.abs((state()?.yaw+180)%360-180)<.5);
+  await page.keyboard.down('w');
+  for(const table of tables) {
+    await wait(()=>state()?.z>table.z);
+    assert.equal(state().phase,'hall');
+  }
+  await wait(()=>state()?.z>showroom.exit.z-4.5);
+  await shot('exit');
   await wait(()=>state()?.phase==='pull' && state().y < -2);
   assert.equal(seat.player.life,life+2);
   await shot('pull');
@@ -113,5 +128,5 @@ try {
   await page.keyboard.up('w');
   assert.equal(await page.evaluate(()=>window.chimes),2);
   assert.deepEqual(errors,[]);
-  console.log('Idle and off-target forward misses, one chime per miss, mouse look, reverse, rise, dive, swim, rest and return through the entrance passed.');
+  console.log('Idle and off-target forward misses, one chime per miss, mouse look, reverse, jump, rest, all tables and the far exit passed.');
 } finally {await browser.close();await app.close();}

@@ -1,199 +1,12 @@
-import { placement, proof, rack, gibT, orderable } from './gib-t-product.mjs';
+import { placement, rack, gibT, orderable } from './gib-t-product.mjs';
 import { drawPop, POP_COST } from './pop.mjs';
 import { keyOf } from './textures.mjs';
 import { model, smallWidth } from './paint.mjs';
 import { drawSpans, hintSpans, smallSpanWidth } from './highlight.mjs';
 import { gearPreview, shirtPrint } from './gib-gear.mjs';
 export { gearPreview, shirtPrint } from './gib-gear.mjs';
-import { gate, chamber, shaft, swimAxes, pullSeconds } from './midlife.mjs';
-
-// The real opening supplies the o on both sides. One unit is its radius.
-function holeLetters(top,left,right,unit,ink,shadow) {
-  return model(({text})=>{
-    function label(x,y,z,color) {
-      // text() centres each run. Leave a quarter radius clear on each side.
-      const half=word=>(6*word.length-1)*unit/2;
-      text(top,x,y+2.2,z,.125,color);
-      text(left,x-1.25-half(left),y+3.5*unit,z,unit,color);
-      text(right,x+1.25+half(right),y+3.5*unit,z,unit,color);
-    }
-    label(.02,-.04,-.006,shadow);
-    label(0,0,-.012,ink);
-  });
-}
-const swimShop=holeLetters('gib','sh','p',.21,0xe1fff0,0x10a2c4);
-const fallShop=holeLetters('gib','sh','p',.135,0xfffcda,0xff2555);
-const swimBowl=holeLetters('rax','b','wl',.18,0xe1fff0,0x10a2c4);
-const fallBowl=holeLetters('rax','b','wl',.12,0xfff4c2,0xff4736);
-// Tip each line up from its foot so it reads from walking height.
-for(let i=0;i<fallBowl.length;i+=6) {
-  const y=fallBowl[i+1];
-  fallBowl[i+2]-=y>1 ? .57*(y-1.36) : .35*(y+.38);
-}
-
-// Ease out to a wider lens when facing an opening at close range.
-function holeFov(normal,aspect,amount) {
-  const fov=Math.atan(Math.max(1.22,1.34/Math.max(1,aspect)))*360/Math.PI;
-  return normal+(fov-normal)*amount*amount*(3-2*amount);
-}
-
-// A single opening seen from both sides. Fade the light into the wall.
-const threshold = model(({quad})=>{
-  const {radius:r,z} = gate;
-  const bands = [
-    [r,0xe1fff0], [r+.064,0xbef7e9], [r+.08,0x488895],
-    [r+.32,0x15445b], [r+1.8,0x072238], [32,0x031529],
-  ];
-  const point = (i,radius) => {
-    const a = i*Math.PI/48;
-    return [-gate.x+radius*Math.cos(a),radius*Math.sin(a),z];
-  };
-  for(let i=0;i<96;i++) for(let j=1;j<bands.length;j++) {
-    const [a,c] = bands[j-1], [b,d] = bands[j];
-    quad(point(i,a),point(i+1,a),point(i+1,b),point(i,b),[c,c,d,d]);
-  }
-});
-
-const room = model(({quad})=>{
-  const {width:w,height:h,end} = chamber;
-  const z=gate.z, deep=0x042336, light=0x217487;
-  const wall = (a,b,c,d)=>quad(a,b,c,d,[light,light,deep,deep]);
-  wall([-w,h,end],[w,h,end],[w,-h,end],[-w,-h,end]);
-  for (const x of [-w,w]) wall([x,h,z],[x,h,end],[x,-h,end],[x,-h,z]);
-  quad([-w,h,z],[w,h,z],[w,h,end],[-w,h,end],0x318594);
-  quad([-w,-h,z],[w,-h,z],[w,-h,end],[-w,-h,end],0x093249);
-});
-const mote = model(({box})=>box(0,0,0,.03,.03,.03,0x4c8796));
-
-// Warm light falls through the ceiling. The second hole opens onto the
-// sky. Connect each rim to the four corners without a hidden solid floor.
-function deckWithHole(hole, outside) {
-  return model(({quad})=>{
-    const {x,y,z,radius} = hole;
-    const wide=outside ? 38 : shaft.width;
-    const near=outside ? -38 : shaft.back, far=outside ? 38 : shaft.end;
-    const corners=[[-wide,near],[wide,near],[wide,far],[-wide,far]];
-    const point=(a,r)=>[-x+r*Math.cos(a),y,z+r*Math.sin(a)];
-    const edge=(side,i)=>{
-      const a=corners[side], b=corners[(side+1)%4], t=i/24;
-      return [a[0]+t*(b[0]-a[0]),y,a[1]+t*(b[1]-a[1])];
-    };
-    const bands=outside
-      ? [[0,0xfffcda],[.08,0xffd45a],[.16,0xff4736],[.31,0xdb1758],[.72,0x77163e],[1.32,0x300e31]]
-      : [[0,0xfff4c2],[.07,0xffc988],[.13,0xff7542],[.26,0xab284b],[.61,0x631b4e],[1,0x321634]];
-    for(let k=0;k<4;k++) for(let i=0;i<24;i++) {
-      const a=edge(k,i), b=edge(k,i+1);
-      const angle=p=>Math.atan2(p[2]-z,p[0]+x);
-      const row=p=>bands.map(([r])=>point(angle(p),radius+r)).concat([p]);
-      const A=row(a), B=row(b);
-      for(let j=0;j<bands.length;j++){
-        const c=bands[j][1], d=bands[j+1]?.[1] ?? 0x130d24;
-        quad(A[j],B[j],B[j+1],A[j+1],[c,c,d,d]);
-      }
-      const lip=p=>[p[0],y-.36,p[2]];
-      quad(A[0],B[0],lip(B[0]),lip(A[0]),[0xffb74d,0xffb74d,0xba175a,0xba175a]);
-    }
-  });
-}
-const ceiling=deckWithHole(shaft.entry,true), floor=deckWithHole(shaft.exit,false);
-const walls=model(({quad,box})=>{
-  const {width:w,end,back,exit:{y}}=shaft;
-  const panel=(a,b)=>quad([a[0],0,a[1]],[b[0],0,b[1]],[b[0],y,b[1]],[a[0],y,a[1]],
-    [0x5f123e,0x5f123e,0x120c22,0x120c22]);
-  panel([-w,end],[w,end]);
-  panel([-w,back],[w,back]);
-  for(const x of [-w,w]) {
-    panel([x,back],[x,end]);
-    for(let z=back+.6;z<end;z+=2)
-      box(x,-3.6,z,.12,7.17,.075,0x762352,0xe03854,0x462043);
-  }
-  for(let i=0;i<3;i++) {
-    const d=3.8+i*.47, color=[0xffb967,0xfb484c,0x982848][i];
-    for(const side of [-1,1]) box(side*d,-3.6,end-.09,.052,6.2,.052,color);
-  }
-});
-const ember=model(({box})=>box(0,0,0,.024,.083,.024,0xffbb52,0xff512c,0xffdd86));
-
-// Fill the wall above the ticker. Keep the touch targets in the same plane
-// as the products, even when a player looks across the wall at an angle.
-function drawRack(p,display,room,t) {
-  if(!display) return;
-  const dry=room===shaft, z=room.end-.48;
-  const columns=7, rows=Math.ceil(rack.length/columns);
-  const dx=room.width*1.84/columns, dy=(dry?5.10:5.92)/rows;
-  display.meshes.forEach((mesh,i)=>{
-    const row=Math.floor(i/columns), count=Math.min(columns,rack.length-row*columns);
-    const x=((count-1)/2-i%columns)*dx, y=(dry?-.51:3.83)-(row+.5)*dy;
-    const item=rack[i], aspect=item.aspect || 1;
-    const h=Math.min(dy*.90,dx*.93/aspect);
-    const w=item.color ? h*1.11 : h*aspect;
-    const scale=w/(item.color ? 7.7 : aspect>1.8 ? 7.5 : 5.5);
-    p.draw(mesh,x,y+.035*Math.sin(t*.9+i*2),z,0,0,scale);
-    const corners=[p.project(x+w/2,y+h/2,z),p.project(x-w/2,y+h/2,z),
-      p.project(x+w/2,y-h/2,z),p.project(x-w/2,y-h/2,z)];
-    if(corners.some(c=>!c)) { display.hits[i]=null; return; }
-    const xs=corners.map(c=>c.x), ys=corners.map(c=>c.y);
-    display.hits[i]={left:Math.min(...xs),right:Math.max(...xs),bottom:Math.min(...ys),top:Math.max(...ys)};
-  });
-}
-
-function drawFall(p,s,aspect,time,look,display) {
-  const {entry,exit}=shaft;
-  const t=Math.min(1,Math.max(0,(s.y+5)/6));
-  const tilt=t*t*(3-2*t);
-  const pitch=Math.max(-89,(look.pitch||0)-54*tilt);
-  const {forward:f}=swimAxes(look.yaw,pitch);
-  const eye={x:-s.x,y:s.y,z:s.z};
-  // Keep the name in frame from the ledge, then ease back to the room's lens.
-  const entryFov=Math.max(84,Math.atan(1.5/Math.max(1,aspect))*360/Math.PI);
-  const dx=exit.x-s.x,dz=exit.z-s.z, distance=Math.hypot(dx,dz);
-  const facing=(dx*f.x+dz*f.z)/Math.max(1,distance);
-  const nearExit=s.y<entry.y ? Math.max(0,Math.min(1,5-distance,3*facing-2)) : 0;
-  const fov=holeFov(78,aspect,nearExit);
-  p.camera(eye,{x:eye.x-f.x,y:s.y+f.y,z:s.z+f.z},aspect,0,fov+(entryFov-fov)*tilt);
-  p.draw(ceiling);
-  if(s.y>entry.y) p.draw(fallShop,-entry.x,entry.y,entry.z,0,Math.PI/2,entry.radius);
-  p.draw(walls);
-  p.draw(floor);
-  // The exit can be approached from any side, including from the rack.
-  if(s.phase==='hall' || (s.phase==='exit' && s.y>exit.y))
-    p.draw(fallBowl,-exit.x,exit.y,exit.z,Math.atan2(-dx,dz),Math.PI/2,exit.radius);
-  drawRack(p,display,shaft,time);
-  for(let i=0;i<104;i++){
-    const h=(i*4.37+time*(.52+.08*(i%7)))%18-9;
-    p.draw(ember,5.9*Math.cos(i*1.31),h,-3+i*3.95%15,0,0,.34+(i%9)*.09);
-  }
-}
-
-export function drawMidlife(p, state, aspect, time, still, look = state, display = null) {
-  p.look();
-  p.planet=0;
-  p.shiftX=p.shiftY=0;
-  if (state.kind==='air') return drawFall(p,state,aspect,still?0:time,look,display);
-  const {x,y,z} = state;
-  const eye = {x:-x,y,z};
-  const pull = still ? 0 : (state.pull || 0)/pullSeconds;
-  const tilt = pull*pull*(3-2*pull);
-  const pitch = state.phase ? look.pitch ?? 0 : 0;
-  const {forward} = swimAxes(state.phase ? look.yaw : 0,pitch);
-  const outward=state.phase==='hall' || state.phase==='pull';
-  const nearExit=outward ? Math.max(0,Math.min(-forward.z,(gate.z+7-z)/4)) : 0;
-  const fov=holeFov(72,aspect,nearExit);
-  p.camera(eye,{x:eye.x-forward.x,y:y+forward.y,z:z+forward.z},aspect,0,fov+(84-fov)*tilt);
-  p.draw(room);
-  p.draw(threshold);
-  if(state.phase==='sink') p.draw(swimShop,-gate.x,0,gate.z,0,0,gate.radius);
-  if(state.phase==='hall') p.draw(swimBowl,-gate.x,0,gate.z,Math.PI,0,gate.radius);
-  // A few specks give depth when the opening is out of sight.
-  // Specks below the lip rush up past the swimmer even facing open water.
-  if (pull) for(let i=0;i<64;i++) {
-    const a = i*2.4, r = 1.3+i%7*.42;
-    p.draw(mote,-gate.x+r*Math.cos(a),-2-i*.32,gate.z-2+r*Math.sin(a));
-  }
-  const t = still ? 0 : time;
-  if (state.phase==='hall') drawRack(p,display,chamber,t);
-  for(let i=0;i<120;i++) p.draw(mote,17*Math.sin(i*17),((i*3.73+t*.17)%18)-9,(i*7.13%46)-19);
-}
+import { samples } from './gib-showroom.mjs';
+export { drawMidlife } from './gib-showroom.mjs';
 
 // Only the dedicated square camera can supply the print. Keep the live
 // lens, dissolves, overlays and saved ocean out of its render pass.
@@ -251,7 +64,7 @@ export function gibDisplay(textures) {
     textures.register(name,paint);
     return keyOf('fn:'+name+':256');
   });
-  const meshes=rack.map((item,i)=>garment(keys[i],areaOnShirt,item));
+  let meshes;
   return {
     get frame() { return frame; },
     clear() {
@@ -274,10 +87,10 @@ export function gibDisplay(textures) {
         return;
       }
       revision++;
-      // The wall and menu share small previews. Only the open item needs
+      // The tables and menu share small previews. Only the open item needs
       // its full-size print, which is also the one approved at checkout.
       const thumbs=[];
-      frame = { seat, life, room, kind, canvas, patch:areaOnShirt, hits:[], meshes,
+      frame = { seat, life, room, kind, canvas, patch:areaOnShirt, hits:[], meshes:meshes??=samples(keys),
         index:0, item:rack[0], sample:null,
         thumbnail(i) {
           const item=rack[i];
@@ -292,42 +105,6 @@ export function gibDisplay(textures) {
       for(const key of keys) textures.resolve(key);
     },
   };
-}
-
-function garment(texture, patch, item) {
-  return model(({quad,tri})=>{
-    // Cloth faces the entrance. The side seams and sleeves turn away from it.
-    const point = ([x,y,z=0]) => [(240-x)/60,(240-y)/60,z];
-    const panel = (points,ink,wear) => quad(...points.map(point),ink,wear);
-    if (!item.color) {
-      const w=item.aspect>1.8?450:330, h=w/item.aspect;
-      panel([[240-w/2,240-h/2],[240+w/2,240-h/2],[240+w/2,240+h/2],[240-w/2,240+h/2]],0xffffff,{texture});
-      return;
-    }
-    const tint = gain => item.hex.slice(1).match(/../g).reduce((c,byte)=>c*256+Math.min(255,Math.round(parseInt(byte,16)*gain)),0);
-    const cloth=tint(1), fold=tint(.74), rim=0x7bd5ce;
-    panel([[100,96],[380,96],[385,443],[95,443]],[fold,cloth,fold,cloth]);
-    for (const side of [-1,1]) {
-      const half = (points,ink) => panel(points.map(([x,y,z])=>[240+side*x,y,z]),ink);
-      half([[52,31],[142,61,.08],[140,96],[0,96]],[tint(1.2),fold,cloth,fold]);
-      half([[142,61,.08],[231,178,.44],[152,223,.39],[140,197]],[tint(1.1),fold,cloth,fold]);
-      half([[140,96],[142,61,.08],[140,197,-.02],[119,265,-.04]],[cloth,fold,cloth,fold]);
-      half([[225,170,.39],[230,177,.41],[152,222,.36],[151,215,.34]],fold);
-      half([[142,61,.08],[144,60,.08],[233,178,.44],[231,178,.44]],rim);
-      half([[51,30],[53,32],[142,63,.08],[144,60,.08]],rim);
-      half([[140,197],[142,197],[147,445],[145,443]],0x3a676e);
-      half([[0,96],[0,70],[52,31],[90,96]],fold);
-    }
-    for (let i=0;i<24;i++) {
-      const edge = (j,r) => [240+r*Math.cos(j*Math.PI/24),31+.68*r*Math.sin(j*Math.PI/24),-.04];
-      tri(point([240,38]),point(edge(i,52)),point(edge(i+1,52)),0x050a10);
-      panel([edge(i,52),edge(i+1,52),edge(i+1,58),edge(i,58)],0x42616b);
-    }
-    panel([[96,437,-.01],[384,437,-.01],[385,443,-.01],[95,443,-.01]],fold);
-    const x=proof.left+patch.left/10, y=proof.top+patch.top/10;
-    const r=x+patch.width/10, b=y+patch.height/10;
-    panel([[x,y,-.05],[r,y,-.05],[r,b,-.05],[x,b,-.05]],0xffffff,{ texture });
-  });
 }
 
 // The picker fits side by side or stacked. The code needs a square with

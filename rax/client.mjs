@@ -5403,6 +5403,10 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
+  if (locked() && e.pointerType==='mouse' && e.button===0 && gibShop.inspect()) {
+    e.preventDefault();
+    return;
+  }
   if (!locked() && !freeCursor && e.pointerType==='mouse' && e.button===0 &&
       keyPanel()===gardenPanel && beginScreenFinger(e)) {
     e.preventDefault();
@@ -10076,7 +10080,9 @@ function step(now, xr) {
   const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !down && sheetOpen && !xr && !scene.bare && !scene.mirrored &&
     !typing() && !dock && !radial.open && !deckOut() && !signal.shown && !scene.camera && !scene.replaying &&
     !document.documentElement.classList.contains('rax-second-alone');
-  laklok.tick(connected && shopping && !archived);
+  // A predicted crossing can move back outside on the next snapshot.
+  // Start the ticker only once the room has accepted this visit.
+  laklok.tick(connected && shopping && !archived && snapshot?.players?.[seat]?.midlife?.phase==='hall');
   if (shopping) {
     scene.gibShop = gibShop;
     scene.marquee = laklok.display;
@@ -10085,11 +10091,10 @@ function step(now, xr) {
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);
   const approach = !scene.bare && seat>=0 && player?.midlife?.phase;
-  const roomLabel = approach==='fall' ? 'Move forward to drop through the “o” in “gib shop”.' :
+  const roomLabel = approach==='fall' ? 'Move forward through the “o” in “gib shop”.' :
     approach==='sink' ? 'Swim forward through the “o” in “gib shop”.' :
-    approach==='hall' && !gibShop.open ? (player.midlife.kind==='air' ?
-      'Drop through the floor to return. The hole is the “o” in “rax bowl”.' :
-      'Swim back through the ring to return. The ring is the “o” in “rax bowl”.') : '';
+    approach==='hall' && !gibShop.open ?
+      'Walk past the tables and drop through the “o” in “rax bowl” at the far end to return.' : '';
   const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
   const shopLabel = gibShop.label;
   const label = (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint ? 'Rax is playing on another screen. Tap Play here, press Q or hold Y to take control.' :

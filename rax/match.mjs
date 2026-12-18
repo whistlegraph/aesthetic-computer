@@ -1,4 +1,4 @@
-import { approachingEntry, drop as sinkSeconds, falling } from './midlife.mjs';
+import { approachingEntry, entryGrace, drop as sinkSeconds, falling } from './midlife.mjs';
 import { POP_COST } from './pop.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
 import { CUT, cutBox, addBox, cutsDone, rebuilt, holeAt } from './cuts.mjs';
@@ -2592,7 +2592,7 @@ export class Match {
       let p = s.player;
       if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') &&
           this.tick >= p.respawnAt && !(s.lingerUntil > this.tick) &&
-          !(this.tick-p.respawnAt < .35*HZ && approachingEntry(p.midlife))) {
+          !(this.tick-p.respawnAt < entryGrace*HZ && approachingEntry(p.midlife))) {
         s.lingerUntil = 0;
         if (p.gibbed && this.roofBound && !p.roofAsked && !p.cloudFall && !s.combatRespawn) {
           // Up to the roof (the server moves the seat after this tick); if it

@@ -12,7 +12,8 @@ import { createGibTHandler } from '../../system/netlify/functions/gib-t.mjs';
 import { createRaxServer } from '../server.mjs';
 import { readGibT } from '../gib-t-ticket.mjs';
 import { product, rack, gearWidth } from '../gib-t-product.mjs';
-import { gate, shaft } from '../midlife.mjs';
+import { gate, tables } from '../midlife.mjs';
+import { exhibits } from '../gib-showroom.mjs';
 import { SINK_TICKS, SWIM_TICKS } from '../world.mjs';
 
 const gibKey = randomBytes(32);
@@ -40,9 +41,14 @@ async function exercise() {
   await app.ready;
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
+  const linux=process.platform==='linux';
   browser = await chromium.launch({
-    channel:existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined,
-    args:['--enable-unsafe-webgpu','--disable-background-timer-throttling','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+    channel:existsSync('/Applications/Google Chrome.app') || (!ff1 && existsSync('/usr/bin/google-chrome')) ? 'chrome' : undefined,
+    args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--disable-background-timer-throttling',
+      ...(linux?['--ignore-gpu-blocklist',...(ff1 ?
+        ['--use-angle=vulkan','--enable-features=Vulkan','--use-vulkan=native','--disable-vulkan-surface'] :
+        ['--use-angle=gl'])]:[]),
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
   const page = await browser.newPage({viewport:ff1?{width:1280,height:720}:{width:960,height:600},hasTouch:mobile||ff1,isMobile:mobile});
   page.context().setDefaultTimeout(12000);
@@ -170,7 +176,8 @@ async function exercise() {
   };
   const offer=page.locator('#gib-offer'), dialog=page.locator('#gib-shop');
   const buy=dialog.locator('.buy');
-  const tiles=dialog.locator('.gib-product'), wall=page.locator('.gib-wall');
+  const tiles=dialog.locator('.gib-product'), samples=page.locator('.gib-wall');
+  const sample=sku=>page.locator('.gib-wall[data-sku="'+sku+'"]');
   const open=()=>dialog.locator('.proof').waitFor({state:'visible',timeout:4500});
   const catalog=async()=>{
     await tiles.first().waitFor({state:'visible',timeout:4500});
@@ -260,26 +267,91 @@ async function exercise() {
     await shot('entry');
   }
   else assert.ok(seat.player.alive && swim().elapsed<0,'steering during the dissolve');
-  await wait(()=>swim()?.phase==='hall' && swim().z>(air?4.3:gate.z+3));
+  await wait(()=>swim()?.phase==='hall');
   if(ff1) await page.evaluate(()=>{testPad.axes[1]=0;});
   else await page.keyboard.up('w');
   await wait(()=>swim()?.forward===0);
   await offer.waitFor({state:'visible',timeout:3500});
-  assert.match(await page.locator('#game').getAttribute('aria-label'),steam?/View your print/:air?/Drop through the floor/:/Swim back through the ring/);
+  assert.match(await page.locator('#game').getAttribute('aria-label'),steam?/View your print/:/Walk past the tables/);
   await delay(300);
   assert.equal(feeds,1,'the Gib Room opens the ticker');
   await shot('midlife');
   assert.match(await page.locator('#game').getAttribute('aria-label'),/“o” in “rax bowl”/);
-  assert.equal(await wall.count(),steam?0:rack.length);
+  assert.equal(await samples.count(),steam?0:rack.length+1);
   assert.equal(await page.locator('.gib-arrow').count(),0);
+  if(process.env.GIB_T_WALK) {
+    assert.ok(!ff1 && !steam && !gear);
+    const touch=mobile && await page.context().newCDPSession(page);
+    const walk=async stop=>{
+      if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:480,y:300}]});
+      else await page.keyboard.down('w');
+      await wait(stop);
+      if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      else await page.keyboard.up('w');
+      await wait(()=>swim()?.forward===0);
+    };
+    const seen=new Set();
+    for(const row of tables.filter(t=>t.side<0)) {
+      await walk(()=>swim()?.phase==='hall' && swim().z>row.z-4.1);
+      await delay(200);
+      await shot('row-'+row.row);
+      for(const {item} of exhibits.filter(e=>e.table.row===row.row)) {
+        const button=sample(item.sku);
+        await button.waitFor({state:'visible'});
+        if(mobile) await button.tap(); else await button.click();
+        if(item.sku==='pop') {
+          await catalog();
+          assert.ok(await dialog.locator('.gib-pop').evaluate(el=>el===document.activeElement));
+          assert.ok(!seat.pop);
+        } else {
+          await open();
+          assert.ok((await dialog.getAttribute('aria-label')).includes(item.name),item.sku);
+        }
+        seen.add(item.sku);
+        await page.keyboard.press('Escape');
+        await closed();
+        assert.equal(swim().phase,'hall');
+      }
+    }
+    assert.deepEqual(seen,new Set([...rack.map(item=>item.sku),'pop']));
+    assert.equal(tickets,0);
+    assert.equal(posts.length,0);
+    await walk(()=>swim()?.phase===(air?'exit':'pull'));
+    await wait(()=>seat.player.life===life+1);
+    await offer.waitFor({state:'hidden'});
+    await wait(()=>closedFeeds===feeds);
+    assert.deepEqual(errors,[]);
+    console.log(label,seen.size,'table previews and forward exit passed without a purchase');
+    return;
+  }
   if(!steam) {
-    await wall.last().waitFor({state:'visible'});
-    if(!ff1) {
-      // Direct hits on gear and cloth both return to the room.
-      for(const index of [rack.length-1,0]) {
-        if(mobile) await wall.nth(index).tap(); else await wall.nth(index).click();
+    await sample('royal').waitFor({state:'visible'});
+    assert.ok(await sample('flag').isHidden(),'distant tables leave the aisle free');
+    if(ff1) {
+      const shirt=exhibits.find(e=>e.item.sku==='royal');
+      const yaw=Math.atan2(shirt.x+swim().x,shirt.z-swim().z)*180/Math.PI;
+      await page.evaluate(yaw=>raxLook({yaw,pitch:0}),yaw);
+      await wait(()=>Math.abs(swim().yaw-yaw)<.2);
+      await press(7);
+      await open();
+      assert.match(await dialog.getAttribute('aria-label'),/True Royal/);
+      await press(1);
+      await closed();
+      await page.evaluate(()=>raxLook({yaw:0,pitch:0}));
+      await wait(()=>Math.abs(swim().yaw)<.2);
+      assert.equal(tickets,0);
+    } else {
+      // Approach the next row for a mat, then double back for a shirt.
+      for(const [key,stop,sku] of [
+        ['w',z=>z>tables[0].z+.28,'gaming'],['s',z=>z<gate.z+.77,'royal'],
+      ]) {
+        await page.keyboard.down(key);
+        await wait(()=>swim()?.phase==='hall' && stop(swim().z));
+        await page.keyboard.up(key);
+        await wait(()=>swim()?.forward===0);
+        if(mobile) await sample(sku).tap(); else await sample(sku).click();
         await open();
-        assert.ok((await dialog.getAttribute('aria-label')).includes(rack[index].name));
+        assert.ok((await dialog.getAttribute('aria-label')).includes(product(sku).name));
         await page.keyboard.press('Escape');
         await closed();
       }
@@ -616,7 +688,7 @@ async function exercise() {
   } else if(mobile) {
     await page.setViewportSize({width:390,height:844});
     await page.waitForFunction(()=>document.querySelector('#game').clientWidth===390);
-    await wall.first().tap();
+    await sample('royal').tap();
     await open();
     await dialog.getByRole('button',{name:'XL',exact:true}).tap();
     await shot('selected');
@@ -636,7 +708,7 @@ async function exercise() {
     assert.equal(page.url(),root+'/pay/'+posts[0].grant+'/XL');
     console.log('Mobile opened Stripe directly');
   } else {
-    await wall.first().click();
+    await sample('royal').click();
     await open();
     assert.equal(await active(),'M');
     await page.keyboard.press('ArrowDown');
@@ -678,16 +750,12 @@ async function exercise() {
   if (mobile) {
     assert.equal(sessions.length,1);
   } else {
-    if (air) {
-      await page.keyboard.down('a');
-      await wait(()=>swim()?.x<shaft.exit.x+.45);
-      await page.keyboard.up('a');
-      await page.keyboard.down('w');
-      await wait(()=>swim()?.phase==='exit');
-      await shot('exit');
-    } else await page.keyboard.down('s');
+    await page.keyboard.down('w');
+    await wait(()=>swim()?.phase===(air?'exit':'pull'));
+    assert.ok(swim().z>tables.at(-1).z);
+    await shot('exit');
     await wait(()=>seat.player.life===life+1);
-    await page.keyboard.up(air?'w':'s');
+    await page.keyboard.up('w');
     await offer.waitFor({state:'hidden'});
     assert.equal(await dialog.locator('.frame').count(),0);
     await wait(()=>closedFeeds===feeds);

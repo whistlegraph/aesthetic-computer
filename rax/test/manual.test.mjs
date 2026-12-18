@@ -27,9 +27,10 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.equal(index.headers.get('access-control-allow-origin'), '*');
   const html = await guide.text();
   const { sections } = await index.json();
-  assert.match(html, /Drop through the hole in the floor to return/);
-  assert.match(html, /swim forward through the ring/);
-  assert.match(html, /rax bowl/);
+  assert.match(html, /swim through the blue ring/);
+  assert.match(html, /move forward through the red ring/);
+  assert.match(html, /past all six pairs of tables/);
+  assert.match(html, /Drop through the .*rax bowl.* at the far end to return/);
   assert.match(html, /all products and prices/);
   assert.match(html, /Hold C, Shift or Left Ctrl to duck/);
   assert.doesNotMatch(JSON.stringify(sections), /\bcrouch(?:es|ed|ing)?\b/i);

@@ -1,6 +1,6 @@
 // The Gib Rooms listen to Laklok without sending the player's token or chat.
 import { partitionChat, heardLine, PARTITION_CHAT_MAX } from './partition-chat.mjs';
-import { chamber, shaft } from './midlife.mjs';
+import { showroom } from './midlife.mjs';
 import { model, textSet } from './paint.mjs';
 
 const CLOCK_ROOM = { host: 'chat-clock.aesthetic.computer' };
@@ -54,7 +54,7 @@ export function laklokFeed({ Socket, now = () => performance.now() } = {}) {
   };
 }
 
-// One wall-wide sign beneath the shirts. Model it in font pixels and scale
+// One wall-wide sign above the exit. Model it in font pixels and scale
 // the whole fixture to the room. The two side walls mask the moving ends.
 const columns = 152, columnsPerSecond = 21;
 function panel(flash) {
@@ -103,9 +103,9 @@ export function drawMarquee(p, state, display, now, still) {
     tape = strip(display.lines, now);
     strips.set(display, tape);
   }
-  const air = state.kind === 'air', room = air ? shaft : chamber;
+  const room = showroom;
   const unit = 2 * room.width / columns;
-  const y = air ? shaft.exit.y + 1.1 : -2.95;
+  const y = room.exit.y + 3.95;
   const z = room.end - .18;
   p.draw(!still && now < display.flashUntil ? pulse : trim, 0, y, z, 0, 0, unit);
   // Start with the newest handle in view. A new post brings it back to
