@@ -55,6 +55,12 @@ test('the piano goes all the way round: 88 keys, each under its own place, black
     assert.equal(padUnder({x:Math.sin(p.yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(p.yaw)*PAD.r,onGround:false}),-1);
   }
   assert.equal(padUnder({x:0,y:WALK.y+1.7,z:0,onGround:true}),-1);
+  // The whole strip is the key: at the bowl's lip, at the rail, and between two tiles.
+  const at = (yaw,r)=>({x:Math.sin(yaw)*r,y:WALK.y+1.7,z:Math.cos(yaw)*r,onGround:true});
+  assert.equal(padUnder(at(pads[39].yaw,WALK.inner+.05)),39);
+  assert.equal(padUnder(at(pads[39].yaw,WALK.outer-.05)),39);
+  assert.equal(padUnder(at(pads[39].yaw+PAD.turn*.49,PAD.r)),39);
+  assert.equal(padUnder(at(pads[39].yaw,WALK.inner-.2)),-1);
 });
 
 test('a key sounds as a foot comes on to it, not for a body found standing there, and louder from the air', () => {

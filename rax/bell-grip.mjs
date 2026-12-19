@@ -31,12 +31,13 @@ export const padMounts = () => Array.from({length:PAD.count}, (_,k) => {
   const yaw = PAD.at+(k-PAD.middle)*PAD.turn, black = blackKey(k), r = PAD.r+(black ? PAD.deep/4 : 0);
   return {k, yaw, black, x:Math.sin(yaw)*r, y:WALK.y+(black ? .03 : .012), z:Math.cos(yaw)*r, step:k, lit:-Infinity};
 });
-// Which key a standing body's feet are on, or -1. (A place is one key for all its depth.)
+// Which key a standing body's feet are on, or -1. A key is its whole slice of the walkway, from the bowl's lip to the rail, with no gap between it and the next (2026-12-19, @jeffrey: "can the hit area be the whole strip"); it was the drawn tile alone.
 export function padUnder(p) {
   if (p.onGround === false || !(p.y-WALK.y > .7 && p.y-WALK.y < 2.4)) return -1;
-  if (Math.abs(Math.hypot(p.x,p.z)-PAD.r) > PAD.deep/2) return -1;
-  const u = (Math.atan2(p.x,p.z)-PAD.at)/PAD.turn+PAD.middle, k = ((Math.round(u)%PAD.count)+PAD.count)%PAD.count;
-  return Math.abs(u-Math.round(u))*PAD.turn*PAD.r < (PAD.turn*PAD.r-PAD.gap)/2 ? k : -1;
+  const r = Math.hypot(p.x,p.z);
+  if (r < WALK.inner || r > WALK.outer) return -1;
+  const k = Math.round((Math.atan2(p.x,p.z)-PAD.at)/PAD.turn+PAD.middle);
+  return ((k%PAD.count)+PAD.count)%PAD.count;
 }
 // The cord is held this far down from the pin; a hand reaches it from this near.
 
