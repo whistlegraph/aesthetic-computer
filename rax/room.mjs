@@ -167,6 +167,7 @@ export class Room {
     for (const r of this.sessions.values()) {
       const previous = this.clients.get(r.ws);
       if (previous !== r.seat) {
+        delete r.tvPlayedAt;
         delete r.wristFace;
         delete r.screenFocus;
         if (r.seat >= 0) r.lastSeatInputAt = Date.now();

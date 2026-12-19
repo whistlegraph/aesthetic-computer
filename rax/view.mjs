@@ -2744,7 +2744,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   let panelTop = null;
   let objectHintSpans = null; // What the highlighted object offers, drawn at the object.
-  let previousRegions = [], screenFrame = null, frameLayoutKey = '', handleRect = null, micRect = null;
+  let previousRegions = [], screenFrame = null, frameLayoutKey = '', handleRect = null, micRect = null, broadcastRect = null;
   const overlayBounds = new WeakMap();
   let headsetRects = [];
   let wristHitBox = null;
@@ -4474,7 +4474,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     devices = null, devicesDown = null, // 🛸 Map seat → { x, y, z, yaw, pitch }: the others' devices out behind them; Map seat → ms: whose was shot down and how long until it has rebuilt (this page's own too)
     filmingEye = null,
     eyes = [], // 🚁 whoever looks on, each a small drone where their eye is: { name, x, y, z, yaw, vx, vz }
-    tvEye = null, offlineEyes = null,
+    tvEye = null, offlineEyes = null, broadcast = null,
     beyond = [], // 👀 the people in the rooms around this one, in this room's metres: { name, seat, x, y, z, yaw, pitch, vx, vz }
     hung = [], // 🪐 the planets hung over home, in this room's metres (orbits.mjs hungFor): { id, x, y, z, r, ink, dark }
     windSeconds = Date.now() / 1000,
@@ -4808,7 +4808,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       return slot;
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
-    mouseLookRect = micRect = null;
+    mouseLookRect = micRect = broadcastRect = null;
     if (!chat?.lines?.length) chatVoxBoxes = [];
     const gazePoint = gazePointer || (freeCursor && cursor);
     eyeAim = gazePoint && canvas.clientWidth && canvas.clientHeight ? {
@@ -9028,6 +9028,63 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
+    if (broadcast && !bare && !xr && !watchOnly && !episodeCamera && !replaying && seat >= 0) {
+      const u = hud.unit, width = smallWidth(broadcast.text);
+      const right = W / 2 - hud.safeX - 2*u, top = H / 2 - chartTop - 2*u;
+      const choices = broadcast.choices || [], row = 20;
+      const detail = choices.length && broadcast.detail;
+      const health = (choices.length || broadcast.warning) && broadcast.health;
+      const button = broadcast.cancel || broadcast.center ? 36 : 0;
+      const timer = broadcast.timer ? Math.max(21,smallWidth(broadcast.timer)) + 5 : 0;
+      const wide = Math.max(width + 14 + timer + button, button ? 134 : 0, health ? smallWidth(health) + 6 : 0,
+        detail ? smallWidth(detail) + 6 : 0, ...(broadcast.buttons || []).map(text => smallWidth(text) + 8));
+      const header = button ? 22 : 13, detailAt = header + (health ? 13 : 0), rowsAt = detailAt + (detail ? 13 : 0);
+      const high = rowsAt + row*choices.length;
+      const mesh = model(({ rect, small }) => {
+        const paint = flip(rect);
+        paint(right - (wide + 2)*u, top - (high - 2)*u, 0.000004, (wide + 4)*u, high*u, 0x10131c);
+        const left = right - wide*u, end = right - button*u;
+        drawSymbol(paint, 'tiktok', left, top, u);
+        shadowed(small, broadcast.text, left + (width / 2 + 13)*u, top - 2*u, u, broadcast.color);
+        if (timer) shadowed(small, broadcast.timer, end - (smallWidth(broadcast.timer)/2+2)*u, top-2*u,u,0xffffff);
+        if (broadcast.cancel) {
+          // The moving light stays in the current step until it succeeds.
+          const segment = Math.floor((wide - button - 8) / 4);
+          for (let i=0; i<4; i++) {
+            const x = left + i*(segment+2)*u;
+            paint(x,top-17*u,0.000003,segment*u,3*u,
+              i < broadcast.step ? 0x62eed8 : i === broadcast.step ? 0xd29438 : 0x343e55);
+            if (i === broadcast.step) {
+              const pos = reducedMotion?.matches ? 0 : Math.floor(now/90) % (segment-3);
+              paint(x+pos*u,top-17*u,0,4*u,3*u,0xfff6cf);
+            }
+          }
+        } else if (broadcast.center) {
+          const width = wide - button - 3;
+          paint(left,top-17*u,0.000003,width*u,3*u,0x343e55);
+          paint(left,top-17*u,0,Math.round(width*Math.min(1,broadcast.left/120))*u,3*u,0xffdc76);
+        }
+        if (button) {
+          paint(end+u, top-19*u,0.000003,(button-1)*u,20*u,broadcast.center ? 0x10544c : 0x722135);
+          shadowed(small,broadcast.center ? 'Center' : 'Cancel',end+button*u/2,top-6*u,u,0xffffff);
+        }
+        if (health) shadowed(small, health, right - wide*u/2, top - (header + 1)*u, u,
+          broadcast.warning ? 0xffdc76 : 0xf2f9ff);
+        if (detail) shadowed(small, detail, right - wide*u/2, top - (detailAt + 1)*u, u, 0x89eee1);
+        choices.forEach((action,i) => {
+          const y = top - (rowsAt - 2 + i*row)*u;
+          const fill = action === 'off' ? 0x702038 : action === 'on' ? 0x10544c : 0x293854;
+          paint(right - (wide + 1)*u, y - (row - 1)*u, 0.000003, (wide + 2)*u, (row - 1)*u, fill);
+          shadowed(small, broadcast.buttons[i], right - wide*u/2, y - 6*u, u, 0xffffff);
+        });
+      });
+      const placed = hudOverlay('tiktok', mesh, W, H, false);
+      if (placed) {
+        broadcastRect = { ...placed.at, choices, header:header*u, button:button*u, center:broadcast.center,
+          rowsAt:rowsAt*u, row:row*u };
+        chartTop = Math.max(chartTop, placed.at.y + placed.at.h + 2*u);
+      }
+    }
     inviteRect = null;
     pairAt = null;
     let titleSign, haveJoinPatch;
@@ -13608,6 +13665,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     headsetHit(cssX, cssY) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       return headsetRects.find(r => x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h)?.mode;
+    },
+    broadcastHit(cssX, cssY) {
+      const r = broadcastRect;
+      if (!r) return;
+      const x = cssX * layoutWidth / canvas.clientWidth - r.x;
+      const y = cssY * layoutHeight / canvas.clientHeight - r.y;
+      if (x < 0 || x >= r.w || y < 0 || y >= r.h) return;
+      if (r.button && x >= r.w - r.button - 1 && y < r.header) return r.center ? 'open' : 'cancel';
+      return y < r.rowsAt ? 'menu' : r.choices[Math.floor((y - r.rowsAt) / r.row)];
     },
     micHit(cssX, cssY) {
       if (!micRect) return false;

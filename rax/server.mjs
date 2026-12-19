@@ -1,4 +1,6 @@
 import { freshComments, viewerName, hostComment } from './tiktok-chat.mjs';
+import { studioReader } from './studio-reader.mjs';
+import { broadcastOwner, tiktokStation } from './tiktok-station.mjs';
 import { emoteOf } from './emotes.mjs';
 import { PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
@@ -267,6 +269,7 @@ export function createRaxServer({
   verifyIdentity = verifyAccount,
   sayFetch = (...args) => fetch(...args),
   readComment = localComments(),
+  viewerCharacters = Number(process.env.RAX_STUDIO_ELEVEN_CHARS || 0),
   resolveHandleColors = handleColors,
   // 🧹 Who keeps the ground nobody owns: the plaza and the blocks' commons.
   keeper = process.env.RAX_KEEPER || 'jeffrey',
@@ -691,7 +694,7 @@ export function createRaxServer({
   const diagnostics = createDiagnostics({ enabled: diagnosticsEnabled, write: diagnosticWrite });
   // One short-lived ticket per voiced chat line. The room can wait for it on
   // HTTP while synthesis runs, without queuing MP3s ahead of game snapshots.
-  const speech = createChatVoices(sayFetch, readComment);
+  const speech = createChatVoices(sayFetch, readComment, viewerCharacters);
   const recording = releaseRecording();
   // Elapsed time to the timed MP3, including storage. No line or session data.
   const voiceService = { requests:0, failures:0, totalMs:0, maxMs:0 };
@@ -1826,6 +1829,7 @@ export function createRaxServer({
   });
   // 🛸 An agent flying its own person's tab (agent-lane.mjs): small asks only.
   const agentWss = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
+  const tvWss = new WebSocketServer({ noServer: true, maxPayload: 512, perMessageDeflate: false });
   // 🔗 The link: hosts that keep neighbouring rooms tell each other who
   // stands in them (tellBeyond), so a seam between hosts is looked across
   // like any other. lith dials; a satellite answers only lith's address,
@@ -2003,6 +2007,14 @@ export function createRaxServer({
       builderWss.handleUpgrade(req, socket, head, (ws) => builders.attach(ws));
       return;
     }
+    if (url.pathname === `${prefix}/tv`) {
+      if (req.headers.origin || satellite || tvWss.clients.size >= 8) {
+        socket.destroy();
+        return;
+      }
+      tvWss.handleUpgrade(req, socket, head, station.attach);
+      return;
+    }
     if (url.pathname === `${prefix}/agent`) {
       // (A page has an Origin; Aesel and an agent's tool have none. A piece can hold its person's token, so no page may fly.)
       if (req.headers.origin) {
@@ -2037,7 +2049,7 @@ export function createRaxServer({
     detach.push(
       attachSocketRoute(
         host,
-        [prefix, ...(alias ? [alias] : [])].flatMap((p) => [`${p}/play`, `${p}/builder`, `${p}/link`, `${p}/agent`]),
+        [prefix, ...(alias ? [alias] : [])].flatMap((p) => [`${p}/play`, `${p}/builder`, `${p}/link`, `${p}/agent`, `${p}/tv`]),
         upgrade,
         {
           allowQuery: true,
@@ -2081,6 +2093,7 @@ export function createRaxServer({
     }
     writeFrame(ws, JSON.stringify(data), data.type);
   };
+  const station = tiktokStation({ keys: cameraKeys, origin: () => rooms.get(STAGE), send });
   // Broadcast speech independently of the private Aesel receipt.
   // Derive the identity and mouth exclusively from the current player.
   function sayInRoom(room, member, text, source) {
@@ -2089,13 +2102,21 @@ export function createRaxServer({
     speakInRoom(room, { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) }, present);
   }
   function speakInRoom(room, message, present) {
+    // Never put merged service chat into the camera or a spectator replay.
+    // Check seats again when synthesis finishes, including after a handoff.
+    const listening = client => {
+      if (!message.studio) return room.clients.has(client);
+      const seat = room.clients.get(client);
+      return seat >= 0 && room.sessions.get(client)?.seat === seat;
+    };
+    const listeners = [...room.clients.keys()].filter(listening);
+    if (!listeners.length) return false;
     const requested = performance.now();
     const { voiceId, line } = speech.request(message, present);
-    const listeners = [...room.clients.keys()];
     if (line) message.lineId = randomUUID();
     if (voiceId) message.voiceId = voiceId;
     for (const client of listeners) send(client, message);
-    if (!line) return;
+    if (!line) return true;
     if (voiceId) line.then(voice => {
       const ms = Math.round(performance.now() - requested);
       voiceService.requests++;
@@ -2108,8 +2129,9 @@ export function createRaxServer({
     room.voiceTail = Promise.all([room.voiceTail, line]).then(([, voice]) => {
       if (!voice || !present()) return;
       const voiced = { type: 'voiced', lineId: message.lineId, seat: message.seat, text: message.text, voiceId, ...voice };
-      for (const client of listeners) if (room.clients.has(client)) send(client, voiced);
+      for (const client of listeners) if (listening(client)) send(client, voiced);
     });
+    return true;
   }
   // One frame for a whole room: serialize once, then hand the same text to
   // every socket (the relay's lesson — per-socket stringify scales with the room).
@@ -2406,6 +2428,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     let cameraChallenge = watching && key === STAGE && url.searchParams.get('camera') === 'tiktok'
       ? randomBytes(24).toString('hex') : null;
     let cameraVerified = false;
+    const reader = watching && key === STAGE && url.searchParams.get('camera') === 'studio-chat'
+      ? studioReader({room, ws, keys:cameraKeys, send, speak:speakInRoom, cleanChat:chatFilter, fresh:freshComment}) : null;
     // 🚪 wait=1 stands at the door: a walker near a seam opens the next
     // room ahead of the step and says who they are, and is seated only when
     // they hand in the passage (an `arrive` message). So the step over the
@@ -2676,6 +2700,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       member.signedIn = !!account?.sub; // A verified account, with or without a handle yet.
       const handle = handleOf(account);
       const micAccount = handle?.toLowerCase() === 'jeffrey' ? account.sub : null;
+      if (!micAccount || micAccount !== member.accountId) delete member.tvPlayedAt;
       const revoked = member.micGrant && member.micAccount !== micAccount;
       member.micAccount = micAccount;
       if (revoked) delete member.micGrant;
@@ -2801,6 +2826,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       type: 'welcome', lifecycle, epoch: Date.now(),
       ...(room.handoff && {resuming:true, resumeUntil:room.handoff.until}),
       ...(cameraChallenge && { cameraChallenge }),
+      ...(reader && { studioChallenge:reader.challenge }),
       eye: (member.eye ||= randomUUID().slice(0, 8)), // 🚁 its drone's name among the rest, to leave its own undrawn
       seat: member.seat,
       role: member.seat < 0 ? 'spectator' : 'player',
@@ -3099,6 +3125,16 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             ws.diagnosticJobs.has(id) && Date.now() - ws.diagnosticJobs.get(id) <= 300000) : [] });
         return;
       }
+      if (data?.type === 'tv-control') {
+        station.control(member, data.enabled);
+        return;
+      }
+      if (data?.type === 'studio-proof' || data?.type === 'studio-comment') {
+        if (!reader || !watching || key !== STAGE || member.seat >= 0) return;
+        if (data.type === 'studio-proof') reader.prove(data.proof);
+        else void reader.comment(data).catch(() => {});
+        return;
+      }
       // Only the current signed camera can relay a public TikTok comment.
       // An external label alone can never identify a speaker.
       if (data?.type === 'tv-chat') {
@@ -3138,7 +3174,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         }
         if (!cameraVerified || !Array.isArray(data.pose) || data.pose.length !== 5 ||
             !data.pose.every(n => Number.isFinite(n) && Math.abs(n) <= 50000)) return;
-        const platforms = ['tiktok','youtube','instagram'].filter(name =>
+        const platforms = ['tiktok','youtube','twitch','instagram'].filter(name =>
           Array.isArray(data.platforms) ? data.platforms.includes(name) : name === 'tiktok');
         room.tvEye = { ws, at: Date.now(), pose: data.pose, platforms };
         return;
@@ -3350,7 +3386,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (now - saidAt < 700) return;
         saidAt = now;
         const text = data.text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
-        if (!text) return;
+        // Older clients must never turn a private TV control into public chat.
+        if (!text || /^\/tiktok(?:\s|$)/i.test(text)) return;
         // 🎙️ A spoken ask with a recording on the page (`tape`): that socket alone is given a one-time grant to post it.
         const heard = (ask) => {
           if (data.voice === true && askAudio && typeof data.tape === 'string' && /^[a-z0-9]{1,24}$/.test(data.tape))
@@ -3865,7 +3902,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (passing && Array.isArray(data.commands) && data.commands.some((c) => c?.fwd || c?.right || c?.buttons)) passing = false;
         const active = movementInput ? movementInput.receive(room.match, member.seat, ws.movementEpoch, data.commands, fast)
           : room.match.input(member.seat, data.commands);
-        if (active) member.lastSeatInputAt = Date.now();
+        if (active) {
+          member.lastSeatInputAt = Date.now();
+          if (key === STAGE && broadcastOwner(member, room)) member.tvPlayedAt = member.lastSeatInputAt;
+        }
         const reply = fast === 'backup' ? ws.movementBackup :
           fast === 'udp' && feedback && ws.movementPeer?.ready() ? ws.movementPeer : null;
         if (reply && (fast !== 'backup' || reply.bufferedAmount < 4096)) {
@@ -4499,6 +4539,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     pairing,
     ready,
     async close() {
+      station.close();
+      for (const ws of tvWss.clients) ws.terminate();
+      await new Promise(resolve => tvWss.close(resolve));
       speech.close();
       stopWatching?.();
       for (const feed of radioFeeds.values()) closeStation(feed);
