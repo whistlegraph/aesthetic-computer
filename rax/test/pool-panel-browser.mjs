@@ -73,6 +73,10 @@ try {
     m.look && Math.abs(m.look.x - (POOL_PANEL.x-2)) < .1);
   for (let i=0; !near() && i<100; i++) await page.waitForTimeout(100);
   assert.ok(near(), 'room received the drone position at the wall');
+  assert.equal(await page.evaluate(()=>raxDebug().poolSurface),'stone');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>raxDebug().poolSurface === 'radio');
+  assert.deepEqual(other.events, [],'first press only wakes the stone');
   if (process.env.ART_CAPTURE) await page.screenshot({path:process.env.ART_CAPTURE+'.radio.png'});
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => raxSfx.radios?.get('tower')?.channel.id === 'kpbj' && raxSfx.towerWave()?.some(v => v > .2));

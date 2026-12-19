@@ -344,9 +344,11 @@ export class Match {
     return true;
   }
 
+  trialGuest(seat) { return !!this.seats[seat]?.trial; }
+
   buyPop(seat, life) {
     const s = this.seats[seat];
-    if (!s || s.player.life !== life || s.player.midlife?.phase !== 'hall' ||
+    if (!s || s.trial || s.player.life !== life || (this.shop ? !s.player.alive : s.player.midlife?.phase !== 'hall') ||
         s.pop || !(s.bops >= POP_COST)) return false;
     s.bops -= POP_COST;
     s.pop = true;
@@ -362,6 +364,7 @@ export class Match {
   // counts it. In the arena the bopped body is gone for a second; anywhere
   // else it only feels it.
   bop(s, input) {
+    if (this.shop) return;
     const a = s.player;
     // 🔗 Touching down ends the chain and banks what it earned; a body that
     // is bopped out of the air loses it.
@@ -379,10 +382,11 @@ export class Match {
       if (!landsOnDrone(a, d)) continue;
       a.vy = BOP.bounce;
       a.onGround = false;
-      this.chain(s);
+      const counted = !this.trialGuest(a.seat);
+      if (counted) this.chain(s);
       d.alive = false;
       d.backAt = this.tick + DRONE.away;
-      this.emit('bop', { drone: d.id, attacker: a.seat, combo: s.combo, points: s.pending, at: { x: d.x, y: d.y + DRONE.tall, z: 0 } });
+      this.emit('bop', { drone: d.id, attacker: a.seat, combo: counted ? s.combo : 0, points: counted ? s.pending : 0, at: { x: d.x, y: d.y + DRONE.tall, z: 0 } });
       return;
     }
     for (const o of this.seats) {
@@ -390,12 +394,13 @@ export class Match {
       const q = o.player;
       // A live Raxball hit always clears the other player's recovery time.
       // In free play the same longer arc still requires holding jump.
-      const rally = this.onPlayerBop?.(s, o);
+      const counted = !this.trialGuest(a.seat) && !this.trialGuest(q.seat);
+      const rally = counted && this.onPlayerBop?.(s, o);
       a.vy = !this.arena && (rally || (input.buttons & 1)) ? BOP.multiBounce : BOP.bounce;
       a.onGround = false;
-      this.chain(s);
+      if (counted) this.chain(s);
       o.bopRest = this.tick + BOP.rest;
-      this.emit('bop', { seat: q.seat, attacker: a.seat, combo: s.combo, points: s.pending, at: { x: q.x, y: q.y + 0.2, z: q.z } });
+      this.emit('bop', { seat: q.seat, attacker: a.seat, combo: counted ? s.combo : 0, points: counted ? s.pending : 0, at: { x: q.x, y: q.y + 0.2, z: q.z } });
       if (this.arena) {
         q.alive = false;
         q.midlife = falling(this.tick);
@@ -841,7 +846,7 @@ export class Match {
   }
 
   ballBodies() {
-    return this.seats.filter(s => s?.player.alive).map(s => {
+    return this.seats.filter(s => s?.player.alive && !s.trial).map(s => {
       const p = s.player, steps = s.ballSteps;
       const end = steps?.at(-1);
       // A room change or a respawn can replace the body between the two clocks.
@@ -858,7 +863,7 @@ export class Match {
   }
   // 🦋 The bag on a body's back (wings.mjs): apart from the hand, so a body holds a gun and wears wings at once. 🎧 And a pair of headphones on its head (phones.mjs), one of each kind a body. (`kind`: which; none, either.)
   hasWrist(seat) {
-    return !!this.seats[seat]?.player.alive && (this.wristMode === 'attached' ||
+    return !this.trialGuest(seat) && !!this.seats[seat]?.player.alive && (this.wristMode === 'attached' ||
       (this.wristMode === 'pickup' && !!this.worn(seat, 'wrist')));
   }
   worn(seat, kind) {
@@ -1026,6 +1031,7 @@ export class Match {
     return active;
   }
   pressStone(stone, seat, turn) {
+    if (this.trialGuest(seat) && stone !== 'obby') return false;
     const active = this.syncBowl();
     if (this.stageScheme !== 'practice' || !this.seats[seat] ||
         (turn !== undefined && turn !== this.bowlTurn) || !stoneEnabled(active, stone)) return false;
@@ -1106,13 +1112,13 @@ export class Match {
   // or come back in without disturbing anyone else.
   pressFlower(seat) {
     const s = this.seats[seat], p = s?.player;
-    if (!this.slab?.ship || this.stageScheme !== 'practice' || !this.canPlay('flower') || !atFlower(p) ||
+    if (s?.trial || !this.slab?.ship || this.stageScheme !== 'practice' || !this.canPlay('flower') || !atFlower(p) ||
         this.held(seat) || s.grab || (this.flower && flowerStage(this.flower) === 'down')) return false;
     if (!this.flower) {
       this.flower = plantFlower(this.tick/HZ,this.flowerRetry?.until>this.tick ? this.flowerRetry.number : 1);
       this.flowerRetry = null;
       for (const other of this.seats)
-        if (other && !saberFor(this.duel,other.player.seat)) this.flowerWaiting.add(other);
+        if (other && !other.trial && !saberFor(this.duel,other.player.seat)) this.flowerWaiting.add(other);
     } else this.flowerWaiting.add(s);
     this.lendFlowerGuns();
     return true;
@@ -1253,6 +1259,7 @@ export class Match {
     Object.assign(this.items.get(id),{popAt:this.tick,y:OBBY_BUTTON.y});
   }
   takeWings(seat) {
+    if (this.trialGuest(seat)) return false;
     const p=this.seats[seat]?.player, it=wingPrize(this.items.values(),p);
     if (!it || this.worn(seat,'wings')) return false;
     it.wearer=seat;
@@ -1897,6 +1904,7 @@ export class Match {
   // A press chooses by the eye ray; walking into a slot chooses by distance.
   // The gun stays on its support until the reaching hand has arrived.
   reachForItem(s, aimed) {
+    if (this.trialGuest(s.player.seat)) return;
     const p = s.player;
     if (!p.alive || p.bike || s.grab || this.held(p.seat)) return;
     const facing = direction(p.yaw, p.pitch);
@@ -1929,7 +1937,7 @@ export class Match {
       const g = it.grab;
       if (!g) continue;
       const s = this.seats[g.seat], p = s?.player;
-      const valid = s?.grab === it.id && p.alive && !p.bike && p.life === g.life && !this.held(g.seat) &&
+      const valid = !this.trialGuest(g.seat) && s?.grab === it.id && p.alive && !p.bike && p.life === g.life && !this.held(g.seat) &&
         it.holder < 0 && !it.spent && !it.fuseAt && !it.awayUntil && Math.hypot(p.x - it.x, p.y - it.y - 0.16, p.z - it.z) <= 2.65;
       if (valid && this.tick - g.start < g.ticks) continue;
       if (valid) {
@@ -2157,6 +2165,7 @@ export class Match {
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
+          if (this.trialGuest(q.seat)) continue;
           // A dropped wrist can land inside its owner's reach. Step away before reclaiming it.
           if (it.kind === 'wrist' && it.droppedBy === q.seat) {
             if (Math.hypot(q.x-it.x, q.z-it.z) < 1.5) continue;
@@ -2414,6 +2423,7 @@ export class Match {
 
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
   parkBikes() {
+    if (this.shop) return;
     if (this.stageScheme === 'practice' || this.stageScheme === TRAINING) {
       for (const {id, ...at} of BARE_STAGE ? [] : WHEEL_BAYS) {
         if (this.bikes.some(b => b.id === id)) continue;
@@ -2583,7 +2593,13 @@ export class Match {
       )
         continue;
       if (commandActive(c)) active = true;
-      s.queue.push(c);
+      if (s.trial || this.shop) {
+        // Both movement transports enter here. Keep only locomotion,
+        // camera and jumping (including the obby's ledge grip).
+        const {seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed}=c;
+        s.queue.push({seq,fwd,right,yaw,pitch,buttons,jumpPressed,posturePress,freeWalk,outside,focusZoom,dashPressed});
+        if (s.trial && (c.use || c.bike || c.stageScheme || c.chalk || c.drop)) this.handleNeeded?.(seat);
+      } else s.queue.push(c);
     }
     s.queue.sort((a, b) => a.seq - b.seq);
     return active;
@@ -2743,7 +2759,7 @@ export class Match {
         let takeSkim;
         const fencing = !!saberFor(this.duel,p.seat);
         if (fencing && input.bike) input = {...input,bike:false};
-        if (course && p.swimming && !p.boat && p.alive && !fencing) {
+        if (!s.trial && course && p.swimming && !p.boat && p.alive && !fencing) {
           const nearby = it => (input.bike || s.skimCooldown?.id !== it.id) &&
             Math.abs(p.y-it.y)<.9 && Math.hypot(p.x-it.x,p.z-it.z)<.85;
           takeSkim = this.looseSkims.find(nearby) || (this.skim && nearby(this.skim) ? this.skim : null);

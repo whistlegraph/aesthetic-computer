@@ -21,9 +21,9 @@
   gtag('config', 'UA-166851838-2');
 </script>
 <script>
-	// Prevent TAB and Alt keys from losing focus.
+	// Keep keyboard focus in the game except for the title's link.
 	window.addEventListener('keydown', (e) => {
-		if (e.keyCode === 9 || e.keyCode === 18) {
+		if ((e.key === 'Tab' && document.getElementById('rax-link')?.hidden) || e.key === 'Alt') {
 			e.preventDefault();
 		}
 	})
@@ -37,11 +37,14 @@
 		background:  #ebebeb url('loader.gif') no-repeat center/32px !important;
 		image-rendering: pixelated;
 	}
+	#rax-link { position: fixed; z-index: 1; touch-action: manipulation; cursor: none; }
+	#rax-link:focus-visible { outline: 3px solid white; outline-offset: -4px; }
 </style>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261105-notepat" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
 <div id="fb-root"></div>
+<a id="rax-link" hidden href="https://rax.ac/" target="_blank" rel="noopener" referrerpolicy="origin" aria-label="Visit rax.ac (opens in a new tab)"></a>
 	<noscript>
 		<div id="notSupportedWrap">
 			<h2 id="notSupportedTitle">This content requires JavaScript</h2>
@@ -52,7 +55,7 @@
 	<script src="scripts/offlineclient.js"></script>
 	<script src="scripts/main.js"></script>
 	<!-- Every Paint and No is a step of an Aesthetic Computer #painting. -->
-	<script type="module" src="classic-steps.mjs?v=20261125a"></script>
+	<script type="module" src="classic-steps.mjs?v=20261218-rax"></script>
 	<!-- The archived release intentionally omits sw.js; keep it uncached. -->
 </body>
 </html>

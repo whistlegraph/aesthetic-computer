@@ -1,3 +1,6 @@
+// Sack, 26.11.18
+// Share files with one link. Use delete sack to move a sack to Trash.
+
 import { LAK_THEMES, temaTick } from "./common/laklok-tema.mjs";
 import { sackPalette } from "./common/sack-palette.mjs";
 export { sackPalette };
@@ -14,17 +17,31 @@ export function meta({ params }) {
   };
 }
 
+const isCode = code => /^[a-z0-9]{1,12}$/i.test(code);
+
 export function boot({ params, dom }) {
+  openSack(dom, "sack", isCode(params[0] || "") ? params[0] : "");
+}
+
+// Both prompt lines and their addresses open a review screen. Only an
+// explicit choice there can change a sack.
+export function manageSacks({ params, dom }, mode) {
+  const [kind, code, extra] = params.filter(Boolean);
+  const sack = /^(?:(?:https:\/\/)?aesthetic\.computer\/|\/)?sack$/i;
+  const valid = (!kind || sack.test(kind)) && (!code || isCode(code)) && !extra;
+  openSack(dom, valid ? mode : "invalid", valid && code ? code : "");
+}
+
+function openSack(dom, mode, code) {
   const { html } = dom;
   place = dom.placeControls;
   palette = sackPalette(LAK_THEMES.himmel);
   doc = layout = pending = undefined;
   view = { scroll: 0, focus: 0 };
-  const code = /^[a-z0-9]{1,12}$/i.test(params[0] || "") ? params[0] : "";
   html`
     <link rel="stylesheet" href="/aesthetic.computer/sack/style.css">
     <a class="sack-corner-link" href="/prompt">Return to AC prompt</a>
-    <main id="sack" lang="en" data-native-controls tabindex="-1" data-code="${code}" aria-labelledby="sack-title">
+    <main id="sack" lang="en" data-native-controls tabindex="-1" data-mode="${mode}" data-code="${code}" aria-labelledby="sack-title">
       <div class="sack-wrap">
         <header>
           <a class="sack-brand" href="/sack" aria-label="Sack home"></a>
@@ -34,6 +51,7 @@ export function boot({ params, dom }) {
         </header>
         <p role="status" id="sack-status">Opening Sack…</p>
         <p role="alert" id="sack-error"></p>
+        <ul id="sack-items" aria-labelledby="sack-title" hidden></ul>
         <section id="sack-upload" aria-label="Upload files" hidden>
           <button type="button" class="upload">Upload files</button>
           <span id="sack-drop-hint"></span>
@@ -80,7 +98,7 @@ export function sim({ signal, needsPaint }) {
   pending = undefined;
 }
 
-export function act({ event, hud, net, jump, store, needsPaint }) {
+export function act({ event, hud, net, needsPaint }) {
   if (event.is("reframed")) { layout = undefined; needsPaint(); }
   if (!event.is("signal")) return;
   for (const message of event.signal) {
@@ -95,8 +113,7 @@ export function act({ event, hud, net, jump, store, needsPaint }) {
       hud.label("sack " + message.code);
       net.rewrite("sack~" + message.code);
     } else if (message.type === "sack:login") {
-      store["prompt:splash"] = true;
-      jump("prompt");
+      net.login();
     }
   }
 }

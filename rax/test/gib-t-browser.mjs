@@ -13,8 +13,10 @@ import { join } from 'node:path';
 import { createGibTHandler } from '../../system/netlify/functions/gib-t.mjs';
 import { createRaxServer } from '../server.mjs';
 import { readGibT } from '../gib-t-ticket.mjs';
-import { product, rack, gearWidth, shopName, shirtColors } from '../gib-t-product.mjs';
+import { rack, shopName, shirtColors } from '../gib-t-product.mjs';
 import { tables } from '../midlife.mjs';
+import { GIB_ROOM } from '../partitions.mjs';
+import { shopPose } from '../gib-place.mjs';
 import { exhibits } from '../gib-showroom.mjs';
 import { supportLink } from '../gib-t.mjs';
 import { SINK_TICKS, SWIM_TICKS } from '../world.mjs';
@@ -24,8 +26,6 @@ const split = !!process.env.GIB_T_SPLIT;
 const steam = !!process.env.GIB_T_STEAM;
 const ff1 = split || !!process.env.GIB_T_FF1;
 const mobile = !!process.env.GIB_T_MOBILE;
-const gear = process.env.GIB_T_GEAR && product(process.env.GIB_T_GEAR);
-if (process.env.GIB_T_GEAR) assert.ok(gear?.variant && rack.includes(gear) && !steam,'choose a Gib Room accessory');
 const air = !!process.env.GIB_T_AIR;
 const impact = ['shot','landing'].includes(process.env.GIB_T_AIR)?process.env.GIB_T_AIR:'blast';
 const software=!ff1 && !!process.env.GIB_T_SOFT;
@@ -90,7 +90,7 @@ async function exercise() {
   };
   const handler=createGibTHandler({stripe,key:gibKey,collection:async()=>store});
   postPhone=async (destination,{body,headers,method})=>{
-    const size=gear?'OS':ff1?'2XL':'XL';
+    const size=ff1?'2XL':'XL';
     assert.equal(destination,'http://127.0.0.1:8888/api/gib-t/'+size);
     const parts=[];
     for await(const part of body) parts.push(part);
@@ -189,9 +189,10 @@ async function exercise() {
   // surface reflects the orange sky, so use a repeatable daylight sky.
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/rax/?debug&sun=0.42&'+(ff1?'console=ff1':'gl'));
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0);
-  const room = [...app.rooms.values()].find(r=>r.match.seats.some(s=>s?.player));
+  let room = [...app.rooms.values()].find(r=>r.match.seats.some(s=>s?.player));
   room.match.now=()=>Date.UTC(2026,11,13);
-  const seat=room.match.seats[await page.evaluate(()=>raxDebug().seat)];
+  let seat=room.match.seats[await page.evaluate(()=>raxDebug().seat)];
+  const member=[...room.sessions.values()].find(m=>m.seat===seat.player.seat);
   let other;
   if(split) {
     await page.evaluate(()=>pads.push({...structuredClone(testPad),index:1}));
@@ -202,7 +203,11 @@ async function exercise() {
     await page.waitForFunction(()=>document.querySelector('#game').clientWidth===640);
     assert.equal(await other.locator('#game').evaluate(c=>c.clientWidth),640);
   }
-  const swim=()=>seat.player.midlife;
+  const swim=()=>{
+    if (member.room.key !== GIB_ROOM) return member.room.match.seats[member.seat]?.player.midlife;
+    const s=member.room.match.seats[member.seat];
+    return {...shopPose(s.player,member.gibVisit?.kind),forward:s.last.fwd||0};
+  };
   const wait=async test=>{
     for(let i=0;i<360 && !test();i++) await delay(50);
     assert.ok(test(),JSON.stringify({state:swim(),errors}));
@@ -227,6 +232,7 @@ async function exercise() {
   assert.ok(await tag.isHidden());
   assert.equal(await page.locator('#gib-offer,#gib-shop,.gib-product,dialog[open]').count(),0);
   const life=seat.player.life;
+  seat.bops=3;
   if(air){
     const p=seat.player;
     if(impact==='landing'){
@@ -244,7 +250,7 @@ async function exercise() {
   }
   if(ff1) await page.evaluate(()=>{testPad.axes[1]=-1;});
   else await page.keyboard.down('w');
-  if(software && gear && !air) {
+  if(software && !air) {
     // Let the next snapshot skip the old .22–.35 capture window entirely.
     seat.player.seaTicks=Math.max(seat.player.seaTicks,SWIM_TICKS+Math.ceil(.4*SINK_TICKS));
   }
@@ -256,7 +262,11 @@ async function exercise() {
     await shot('entry');
   }
   else assert.ok(seat.player.alive && swim().elapsed<0,'steering during the dissolve');
-  await wait(()=>swim()?.phase==='hall');
+  await wait(()=>member.room.key===GIB_ROOM);
+  room=member.room;
+  seat=room.match.seats[member.seat];
+  assert.ok(seat.player.alive && !seat.player.midlife,'in the shared shop as a walking player');
+  assert.equal(seat.bops,3,'keep the bank on arrival');
   if(ff1) await page.evaluate(()=>{testPad.axes[1]=0;});
   else await page.keyboard.up('w');
   await wait(()=>swim()?.forward===0);
@@ -280,6 +290,7 @@ async function exercise() {
   const show=async (sku,how)=>{
     if(ff1 || how) {
       await look(sku);
+      await page.locator('.gib-wall.aimed[data-sku="'+sku+'"]').waitFor({state:'visible',timeout:4500});
       if(ff1) await press(how??7);
       else await page.keyboard.press(how);
     } else await tap(sample(sku));
@@ -297,7 +308,11 @@ async function exercise() {
   const back=async ()=>ff1?press(1):mobile?tap(tag.locator('.close')):page.keyboard.press('Escape');
   const touch=mobile && await page.context().newCDPSession(page);
   const walk=async stop=>{
-    if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:480,y:300}]});
+    if(touch) {
+      const {x,y,r}=await page.evaluate(()=>raxDebug().touchPad.home);
+      await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:1,x,y}]});
+      await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{id:1,x,y:y-r-4}]});
+    }
     else if(ff1) await page.evaluate(()=>{testPad.axes[1]=-1;});
     else await page.keyboard.down('w');
     await wait(stop);
@@ -310,7 +325,11 @@ async function exercise() {
     await walk(()=>swim()?.phase===(air?'exit':'pull'));
     assert.ok(swim().z>tables.at(-1).z);
     await shot('exit');
-    await wait(()=>seat.player.life===life+1);
+    assert.notEqual(member.room.key,GIB_ROOM);
+    await wait(()=>member.room.match.seats[member.seat]?.player.life===life+1);
+    const returned=member.room.match.seats[member.seat];
+    assert.equal(!!returned.pop,!!seat.pop);
+    assert.equal(returned.bops||0,seat.bops||0);
     await closed();
     await wait(()=>closedFeeds===feeds);
     assert.equal(await page.locator('.gib-wall:visible').count(),0);
@@ -339,17 +358,13 @@ async function exercise() {
   const monthlyStand=async ()=>{
     const before=tickets,uploaded=posts.length,orders=sessions.length;
     await show('handle-colors',ff1?2:undefined);
-    assert.equal(await choice('$8').getAttribute('aria-pressed'),'true');
+    assert.match(await tag.getAttribute('aria-label'),/\$8\/mo/);
+    assert.equal(await tag.locator('[aria-pressed]:visible').count(),0);
     assert.ok(await tag.locator('.proof').isHidden());
-    if(ff1) {
-      await press(14);
-      await press(0);
-      await press(13);
-    } else await tap(choice('$4'));
-    assert.equal(await choice('$4').getAttribute('aria-pressed'),'true');
+    assert.equal(await active(),ff1?'scan':'buy');
     await shot('handle-colors');
     if(ff1) await press(0); else await tap(scan);
-    await code('support',supportLink(4));
+    await code('support',supportLink());
     assert.equal(monthly.length,0,'generating a subscription code stays local');
     await back();
     if(!mobile && !ff1) {
@@ -360,7 +375,7 @@ async function exercise() {
         await buy.click();
         const checkout=await tab;
         await checkout.waitForURL(duplicate?'https://aesthetic.computer/handle':'https://pay.aesthetic.computer/monthly');
-        assert.deepEqual(monthly.at(-1),{amount:400,currency:'usd',recurring:true,source:'handle-colors'});
+        assert.deepEqual(monthly.at(-1),{amount:800,currency:'usd',recurring:true,source:'handle-colors'});
         await checkout.close();
         await page.bringToFront();
         await tap(tag.locator('.back'));
@@ -374,24 +389,20 @@ async function exercise() {
     assert.equal(sessions.length,orders);
   };
   if(process.env.GIB_T_WALK) {
-    assert.ok(!steam && !gear);
+    assert.ok(!steam);
     await page.keyboard.press('f');
     assert.ok(await tag.isHidden(),'no item in the center aisle');
     await show('royal');
     await shot('walk-shirt');
     if(!mobile && !ff1) {
-      await show('art');
+      await show('pop');
       assert.ok(await choice('M').isHidden(),'switch directly between nearby samples');
-      await look('royal');
       await back();
+      await closed();
       await show('royal','e');
       await look();
     } else if(ff1) await look();
     assert.equal(tickets,0);
-    await walk(()=>swim().z>tables[0].z+.25);
-    await closed();
-    await shot('row-2');
-    await show('sleeve');
     await back();
     await closed();
     await monthlyStand();
@@ -422,13 +433,7 @@ async function exercise() {
     return;
   }
 
-  if(gear?.sku==='sleeve') {
-    await show('art');
-    await back();
-    if(ff1) await look();
-    await walk(()=>swim().z>tables[0].z+.25);
-  }
-  const display=gear||rack[0];
+  const display=rack[0];
   if(label==='tv') {
     await page.setViewportSize({width:1920,height:1080});
     await grid(640);
@@ -444,10 +449,6 @@ async function exercise() {
   if(steam) {
     assert.equal(await tag.locator('.qr,.pay,.buy,.scan,a,.pop,[aria-pressed]').count(),0);
     assert.doesNotMatch(await tag.innerText(),/Stripe|Printful|\$|checkout|phone/i);
-  } else if(gear) {
-    assert.ok(await choice('M').isHidden());
-    assert.equal(await active(),ff1?'scan':'buy');
-    assert.equal(await tag.locator('[aria-pressed=true]:visible').count(),0);
   } else {
     assert.equal(await active(),'M');
     if(!ff1) assert.ok(await buy.isDisabled());
@@ -475,7 +476,7 @@ async function exercise() {
   }
   const preview=await image.evaluate(c=>c.toDataURL().split(',')[1]);
   const bytes=Buffer.from(preview,'base64'),frozen=PNG.sync.read(bytes);
-  const testPresence=label==='web' && !gear && !process.env.GIB_T_GUEST;
+  const testPresence=label==='web' && !process.env.GIB_T_GUEST;
   if(testPresence) {
     // Presence can follow the picture. Each revision starts with the same
     // underlying exposure, including while inspecting a print.
@@ -491,8 +492,8 @@ async function exercise() {
   }
   if(capture) writeFileSync(capture+'/'+label+'-print.png',bytes);
   await shot('proof');
-  assert.equal(frozen.width,gear?gearWidth(gear):1800);
-  assert.equal(frozen.height,gear?Math.round(frozen.width/gear.aspect):1800);
+  assert.equal(frozen.width,1800);
+  assert.equal(frozen.height,1800);
   decode(bytes,'https://rax.ac/');
   if(!process.env.GIB_T_GUEST) {
     const hits=new Map();
@@ -503,27 +504,25 @@ async function exercise() {
     }
     for(const color of palette) assert.ok(hits.get(color)>100,'print includes ink #'+color.toString(16));
   }
-  if(!gear) {
-    assert.equal(frozen.data[3],0,'transparent corner');
-    const alpha=(x,y)=>frozen.data[(y*1800+x)*4+3];
-    for(let y=0;y<255;y+=15) for(let x=600;x<900;x+=15) {
-      assert.ok([0,255].includes(alpha(x,y)));
-      for(let v=0;v<15;v++) for(let u=0;u<15;u++) assert.equal(alpha(x+u,y+v),alpha(x,y));
-    }
-    assert.equal(frozen.data[(900*1800+900)*4+3],255,'solid center');
-    // This seat wears red. Sample inside the cotton fade and away from the
-    // badge. The old burst backdrop had no flagstones and the sinking eye
-    // saw only the blue ocean, even though both produced valid PNGs.
-    let red=0,stone=0,sea=0;
-    for(let y=360;y<1440;y+=12) for(let x=360;x<1440;x+=12) {
-      const i=4*(y*frozen.width+x), r=frozen.data[i], g=frozen.data[i+1], b=frozen.data[i+2];
-      if(r>110 && r>1.7*g && r>1.7*b) red++;
-      if(Math.max(r,g,b)-Math.min(r,g,b)<49 && Math.min(r,g,b)>57 && Math.max(r,g,b)<195) stone++;
-      if(b>1.27*r && b>58 && b>g) sea++;
-    }
-    assert.ok(red>125,'the local gib is visible');
-    assert.ok(air ? stone>600 : sea>200,'the bowl or the sea is visible');
+  assert.equal(frozen.data[3],0,'transparent corner');
+  const alpha=(x,y)=>frozen.data[(y*1800+x)*4+3];
+  for(let y=0;y<255;y+=15) for(let x=600;x<900;x+=15) {
+    assert.ok([0,255].includes(alpha(x,y)));
+    for(let v=0;v<15;v++) for(let u=0;u<15;u++) assert.equal(alpha(x+u,y+v),alpha(x,y));
   }
+  assert.equal(frozen.data[(900*1800+900)*4+3],255,'solid center');
+  // This seat wears red. Sample inside the cotton fade and away from the
+  // badge. The old burst backdrop had no flagstones and the sinking eye
+  // saw only the blue ocean, even though both produced valid PNGs.
+  let red=0,stone=0,sea=0;
+  for(let y=360;y<1440;y+=12) for(let x=360;x<1440;x+=12) {
+    const i=4*(y*frozen.width+x), r=frozen.data[i], g=frozen.data[i+1], b=frozen.data[i+2];
+    if(r>110 && r>1.7*g && r>1.7*b) red++;
+    if(Math.max(r,g,b)-Math.min(r,g,b)<49 && Math.min(r,g,b)>57 && Math.max(r,g,b)<195) stone++;
+    if(b>1.27*r && b>58 && b>g) sea++;
+  }
+  assert.ok(red>125,'the local gib is visible');
+  assert.ok(air ? stone>600 : sea>200,'the bowl or the sea is visible');
   assert.equal(tickets,0);
   assert.equal(posts.length,0,'viewing and customizing a sample stays local');
   await back();
@@ -534,32 +533,30 @@ async function exercise() {
     console.log(label,'local image only');
     return;
   }
-  const size=gear?'OS':ff1?'2XL':'XL';
-  const sku=gear?gear.sku:ff1?'red':mobile?'black':'royal';
-  if(!gear) {
-    if(ff1) {
-      await press(12);
-      assert.equal(await active(),'red');
-      await press(0);
-      assert.equal(await tag.locator('.red').getAttribute('aria-pressed'),'true');
-      for(const button of [13,13,14,14]) await press(button);
-      assert.equal(await active(),size);
-      await press(0);
-    } else if(mobile) {
-      await tap(tag.locator('.black'));
-      await tap(choice(size));
-    } else {
-      await page.keyboard.press('ArrowRight');
-      await page.keyboard.press('ArrowRight');
-      assert.equal(await active(),size);
-      assert.equal(await choice(size).getAttribute('aria-pressed'),'false');
-      await page.keyboard.press('Enter');
-    }
-    assert.equal(await choice(size).getAttribute('aria-pressed'),'true');
-    assert.equal(await active(),ff1?'scan':'buy');
+  const size=ff1?'2XL':'XL';
+  const sku=ff1?'red':mobile?'black':'royal';
+  if(ff1) {
+    await press(12);
+    assert.equal(await active(),'red');
+    await press(0);
+    assert.equal(await tag.locator('.red').getAttribute('aria-pressed'),'true');
+    for(const button of [13,13,14,14]) await press(button);
+    assert.equal(await active(),size);
+    await press(0);
+  } else if(mobile) {
+    await tap(tag.locator('.black'));
+    await tap(choice(size));
+  } else {
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await active(),size);
+    assert.equal(await choice(size).getAttribute('aria-pressed'),'false');
+    await page.keyboard.press('Enter');
   }
+  assert.equal(await choice(size).getAttribute('aria-pressed'),'true');
+  assert.equal(await active(),ff1?'scan':'buy');
   await shot('selected');
-  if(!gear && !mobile) {
+  if(!mobile) {
     if(ff1) await press(0); else await page.keyboard.press('Enter');
     await tag.locator('.message',{hasText:'Shop offline'}).waitFor({state:'attached'});
     assert.equal(page.context().pages().length,1,'no blank checkout popup');
@@ -590,7 +587,6 @@ async function exercise() {
       await page.waitForFunction(()=>document.querySelector('#gib-item').clientWidth>960);
     }
     await code('checkout',phoneURL);
-    if(gear) assert.doesNotMatch(await qr.getAttribute('aria-label'),/Gib T|\bOS\b/);
     if(ff1) {
       const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
       await intercept(phone.context());
@@ -620,15 +616,13 @@ async function exercise() {
       await checkout.close();
       await page.bringToFront();
       assert.ok(await pay.isVisible(),'a link remains if a popup is blocked');
-      if(!gear) {
-        await page.setViewportSize({width:520,height:320});
-        await delay(400);
-        await code('compact',phoneURL);
-        await page.setViewportSize({width:960,height:600});
-      }
+      await page.setViewportSize({width:520,height:320});
+      await delay(400);
+      await code('compact',phoneURL);
+      await page.setViewportSize({width:960,height:600});
     }
   }
-  assert.equal(posts.length,gear||mobile?1:2);
+  assert.equal(posts.length,mobile?1:2);
   assert.ok(posts[0].grant);
   for(const post of posts) {
     assert.equal(post.grant,posts[0].grant);
@@ -652,10 +646,10 @@ async function exercise() {
       await scan.click();
       await wait(()=>posts.length===3);
       assert.notEqual(posts.at(-1).grant,posts[0].grant);
-      await show('art');
+      await show('pop');
     } finally { release(); }
     await delay(300);
-    assert.equal(await tag.getAttribute('data-sku'),'art');
+    assert.equal(await tag.getAttribute('data-sku'),'pop');
     assert.ok(await qr.isHidden());
     assert.equal(await tag.locator('.message').textContent(),'');
     assert.equal(sessions.length,1);

@@ -65,7 +65,17 @@ export function gameWorker() {
     if (typeof mod?.[name] === "function") mod[name](api);
   };
   let previous = 0,
-    accumulator = 0;
+    accumulator = 0,
+    nextPaint = 0;
+  const interval = 1000 / 60;
+  // Clock standalone games from the display. Keep the 60 Hz paint budget
+  // on faster screens and discard missed deadlines after a pause.
+  function refresh(stamp) {
+    if (stamp < nextPaint - 1) return self.requestAnimationFrame(refresh);
+    nextPaint += interval;
+    if (nextPaint <= stamp) nextPaint = stamp + interval;
+    frame();
+  }
   function frame(steps, alpha) {
     if (!running) return;
     if (!panel) {
@@ -93,7 +103,8 @@ export function gameWorker() {
       fault(e);
       return;
     }
-    setTimeout(frame, 1000 / 60);
+    if (typeof self.requestAnimationFrame === "function") self.requestAnimationFrame(refresh);
+    else setTimeout(frame, Math.max(0, interval - (performance.now() - previous)));
   }
   self.onmessage = async function receive({ data: d, ports }) {
     try {
@@ -293,8 +304,13 @@ export function frameBootstrap(workerSource) {
     if (!audio) audio = new AudioContext();
     if (audio.state === "suspended") void audio.resume();
   }
+  let pads = [], inputTimer;
   const sendInput = (cancel = false) => {
-    let pads = [];
+    worker?.postMessage({ type: "input", pointer, keys: [...keys], pads, cancel });
+  };
+  // A touch-only game needs no polling timer. WebKit can also deny
+  // gamepad access in this frame, so keep it off the pointer path.
+  const pollPads = () => {
     try {
       pads = [...navigator.getGamepads()]
         .filter(Boolean)
@@ -329,9 +345,15 @@ export function frameBootstrap(workerSource) {
           rightX: p.axes[2] || 0,
           rightY: -(p.axes[3] || 0),
         }));
-    } catch {}
-    if (!audio && pads.some(p => p.down.length)) unlock();
-    worker?.postMessage({ type: "input", pointer, keys: [...keys], pads, cancel });
+    } catch { pads = []; }
+    if (pads.length) {
+      if (!audio && pads.some(p => p.down.length)) unlock();
+      inputTimer ??= setInterval(pollPads, 100);
+    } else if (inputTimer != null) {
+      clearInterval(inputTimer);
+      inputTimer = undefined;
+    }
+    sendInput();
   };
   const point = (e) => {
     pointer = {
@@ -469,7 +491,9 @@ export function frameBootstrap(workerSource) {
       { type: "start", canvas: offscreen, bundle: e.data.bundle },
       [offscreen],
     );
-    const inputTimer = setInterval(sendInput, 100);
+    addEventListener("gamepadconnected", pollPads);
+    addEventListener("gamepaddisconnected", pollPads);
+    pollPads();
     addEventListener("pagehide", () => {
       clearInterval(inputTimer);
       worker.terminate();

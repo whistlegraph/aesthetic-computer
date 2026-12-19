@@ -6,9 +6,9 @@ import { gibT, shirtColors, shopName } from './gib-t-product.mjs';
 import { POP_COST } from './pop.mjs';
 
 export const sizes=Object.keys(gibT.variants);
-export const amounts=[1,4,8,16];
-export const price=(item,amount=8)=>item.sku==='pop' ? POP_COST+' bops' :
-  item.sku==='handle-colors' ? '$'+amount+'/mo' : '$'+item.cents/100;
+export const handleMonthlyUSD=8;
+export const price=item=>item.sku==='pop' ? POP_COST+' bops' :
+  item.sku==='handle-colors' ? '$'+handleMonthlyUSD+'/mo' : '$'+item.cents/100;
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 export function sampleRect(hit,{W,H,pixelScale}) {
@@ -19,14 +19,15 @@ export function sampleRect(hit,{W,H,pixelScale}) {
   return right>x && bottom>y ? {x,y,w:right-x,h:bottom-y} : null;
 }
 
-export function tagPosition({W,H,pixelScale,safeX,safeY},sample,tag,tv,dpr=1) {
+export function tagPosition({W,H,pixelScale,unit=1,safeX,safeY,foot=0},sample,tag,tv,dpr=1) {
   const left=Math.ceil(safeX*pixelScale),top=Math.ceil(safeY*pixelScale);
-  const width=Math.floor(W*pixelScale)-2*left,height=Math.floor(H*pixelScale)-2*top;
+  const width=Math.floor(W*pixelScale)-2*left,height=Math.floor(H*pixelScale)-top-Math.max(top,Math.ceil(foot*pixelScale));
   // One whole device dot per QR module at minimum, even on split screens.
   const fit=Math.min(width/tag.w,height/tag.h);
-  const preferred=tv ? Math.max(2,Math.round(Math.min(width/420,height/240))) :
-    Math.max(2,Math.round(Math.min(width/560,height/380)));
-  const scale=Math.floor(Math.min(fit,preferred)*dpr)/dpr || fit;
+  // One ink dot per HUD dot. Shrink only for the seat's actual safe
+  // area, keeping the same device-pixel grid as the game and QR modules.
+  const preferred=Math.max(tag.touch ? 2 : 1,pixelScale*unit);
+  const scale=Math.min(Math.floor(fit*dpr+1e-6),Math.round(preferred*dpr))/dpr || fit;
   const w=tag.w*scale,h=tag.h*scale,gap=5*scale;
   const cx=sample.x+sample.w/2,cy=sample.y+sample.h/2;
   const center=cx-w/2,middle=cy-h/2;
@@ -57,14 +58,19 @@ export function tagPosition({W,H,pixelScale,safeX,safeY},sample,tag,tv,dpr=1) {
 }
 
 // Rows are also the focus order for keyboard and controller navigation.
-export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,landscape=false}) {
+export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,landscape=false,preview=false}) {
   // In landscape, one row of nine touch targets leaves the aisle open
   // below the shirt without shrinking the buttons.
-  const wide=touch && landscape && item.color && !qr && !proof;
-  const w=wide?222:136, gap=touch?2:1, inset=4, span=w-2*inset;
-  const line=touch?22:15;
+  const wide=touch && landscape && item.color && !qr && !proof && !preview;
+  // A TV handoff needs a readable code across the room. Enlarge the
+  // QR itself in whole modules without inflating all the menu lettering.
+  const w=wide?222:tv&&qr?Math.max(164,3*qr+8):136;
+  const gap=touch?2:1, inset=4, span=w-2*inset;
+  // Keep the full handoff inside a 238-dot split view, including a handle.
+  const scan=tv && qr;
+  const line=touch?22:scan?13:15;
   const targets={}, rows=[];
-  let y=3;
+  let y=scan?2:3;
   const row=(ids,h=line)=>{
     const dx=(span+gap)/ids.length;
     ids.forEach((id,i)=>{
@@ -73,7 +79,7 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
     rows.push(ids);
     y+=h+gap;
   };
-  const head=touch?22:17;
+  const head=touch?22:scan?13:17;
   targets.close={x:w-3-head,y,w:head,h:head};
   rows.push(['close']);
   y+=head+gap;
@@ -81,10 +87,12 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
   if(handle && wide) {
     signature={x:64,y:6,w:104,h:16};
   } else if(handle && !proof) {
-    signature={x:inset,y,w:span,h:touch?16:13};
+    signature={x:inset,y,w:span,h:touch?16:scan?11:13};
     y+=signature.h+gap;
   }
-  if(qr) {
+  if(preview) {
+    if (item.color) row(shirtColors.map(s=>s.color));
+  } else if(qr) {
     const side=qr*Math.floor(span/qr);
     targets.qr={x:Math.floor((w-side)/2),y,w:side,h:side};
     y+=side+gap;
@@ -102,9 +110,7 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
         row(sizes.slice(0,5));
         row(sizes.slice(5));
       }
-    } else if(item.sku==='handle-colors') {
-      row(amounts.map(n=>'$'+n));
-    } else {
+    } else if(item.sku==='pop') {
       detail=y;
       y+=15;
     }
@@ -112,7 +118,7 @@ export function tagLayout({item,handle,qr=0,proof=false,tv=false,touch=false,lan
     else row([...(item.sku==='handle-colors'?[]:['proof']),...(tv?[]:['buy']), 'scan']);
   }
   const footer=y;
-  return {w,h:y+13,targets,rows,signature,detail,footer,wide};
+  return {w,h:y+(scan?12:13),targets,rows,signature,detail,footer,wide,touch};
 }
 
 const mint=0x9ef1d9, paper=0xfafffa, gold=0xffdf87, ink=0x0d1225, rim=0x416074, dim=0xbad9de;
@@ -150,7 +156,7 @@ export function paintHint(canvas,word) {
 }
 
 export function paintTag(canvas,tag,state,scale) {
-  const {item,handle,size,amount,focus,labels,disabled,localOnly,proof,qr,message,bops,owned}=state;
+  const {item,handle,size,focus,labels,disabled,localOnly,proof,qr,message,bops,owned}=state;
   const {w,h,targets,signature,detail,footer}=tag;
   const {rect,text}=pen(canvas,w,h,scale);
   const fill=(b,c)=>rect(b.x,b.y,b.w,b.h,c);
@@ -158,7 +164,7 @@ export function paintTag(canvas,tag,state,scale) {
   rect(0,0,w,h,mint);
   rect(1,1,w-2,h-2,ink);
   const title=localOnly?'Gib pic':colors?'Custom handle colors':shopName(item);
-  const cost=localOnly?'':price(item,amount);
+  const cost=localOnly?'':price(item);
   const costWidth=smallWidth(cost)+5;
   const head=targets.close;
   const titleWidth=tag.wide && signature?signature.x-8:head.x-10-costWidth;
@@ -169,7 +175,7 @@ export function paintTag(canvas,tag,state,scale) {
     const dot=Math.min(signature.h===16?1.5:1,(signature.w-4)/handle.width);
     drawHandle(rect,handle,signature.x+(signature.w-dot*handle.width)/2,signature.y+signature.h/2-5*dot,dot);
   }
-  if(detail!==undefined) text(pop ? (owned?'Equipped':bops+' bops in bank') : item.size+' / '+item.detail,
+  if(detail!==undefined) text(owned?'Equipped':state.trial?'Bops need a handle':bops+' bops in bank',
     {x:4,y:detail,w:w-8,h:13},dim);
   for(const id of tag.rows.flat()) {
     if(id==='image') {
@@ -178,7 +184,7 @@ export function paintTag(canvas,tag,state,scale) {
       continue;
     }
     const b=targets[id], shirt=shirtColors.find(s=>s.color===id);
-    const chosen=shirt ? item===shirt : id===size || id==='$'+amount;
+    const chosen=shirt ? item===shirt : id===size;
     const active=focus===id;
     const action=!disabled.has(id) && ['scan','buy','pay','pop'].includes(id);
     const bg=shirt ? parseInt(shirt.hex.slice(1),16) : chosen ? mint : action ? gold : 0x192d40;

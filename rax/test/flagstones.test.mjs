@@ -32,7 +32,7 @@ test('the four game stones fit their grout without moving the two touch screens'
   assert.deepEqual(edges,stones.map(stone=>stone.edge));
 });
 
-test('the folded lip has no open edges, including the two inset screens and the mirror view', () => {
+test('the folded lip has no open edges, including the radio inset and the mirror view', () => {
   const key = point => point.map(v=>Math.round(v*1e6)).join(',');
   for (const bevel of [true,false]) {
     const mesh = flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF), {
@@ -52,7 +52,7 @@ test('the folded lip has no open edges, including the two inset screens and the 
   }
 });
 
-test('the game stones, their trim and both sabers stay behind the skating surface', () => {
+test('game stones have neutral seams and stay behind the skating surface', () => {
   function embedded(mesh,dx=0,dy=0,dz=0) {
     assert.ok(mesh.length);
     for (let i=0;i<mesh.length;i+=6) {
@@ -61,7 +61,14 @@ test('the game stones, their trim and both sabers stay behind the skating surfac
         'a game stone protrudes through the bank');
     }
   }
-  for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket]) embedded(model(socket));
+  for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket]) {
+    const mesh=model(socket);
+    embedded(mesh);
+    for (let i=3; i<mesh.length; i+=6) {
+      assert.equal(mesh[i],mesh[i+1]);
+      assert.equal(mesh[i],mesh[i+2]);
+    }
+  }
   saberRack()(embedded);
   const cover=stoneCover(), flower=flowerStone(), climb=obbyStones();
   cover(embedded);

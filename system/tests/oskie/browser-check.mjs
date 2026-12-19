@@ -28,6 +28,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (["/aesthetic.computer/dep/@akamfoad/qr/qr.mjs", "/aesthetic.computer/lib/fight/login.mjs",
+      "/aesthetic.computer/lib/iphone-screen.mjs",
       "/oskie/scores/sets.mjs", "/oskie/examples/bell-garden.oskie"].includes(path)) {
       res.setHeader("Content-Type", path.endsWith(".mjs") ? "text/javascript" : "application/json");
       return res.end(await readFile(new URL("../../public" + path, import.meta.url)));
@@ -118,14 +119,19 @@ try {
     document.querySelector("#status").textContent.includes("Revision"),
   );
   // Wait for actual browser pixels to reach the same server path Claude reads.
-  let feedback;
-  for (let i = 0; i < 40; i++) {
-    feedback = await store.feedback(owner, project.id);
-    if (feedback.frame) break;
-    await new Promise((r) => setTimeout(r, 250));
+  async function previewFrame(id) {
+    for (let i = 0; i < 40; i++) {
+      const feedback = await store.feedback(owner, id);
+      if (feedback.frame) {
+        assert.equal(feedback.status, "running");
+        assert.ok(feedback.frame.startsWith("data:image/png;base64,"));
+        return feedback.frame;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.fail("No preview frame");
   }
-  assert.equal(feedback.status, "running");
-  assert.ok(feedback.frame?.startsWith("data:image/png;base64,"));
+  await previewFrame(project.id);
   await page.screenshot({ path: "/tmp/ac-oskie-check/played.png" });
   // A new revision must replace the running game in the open tab.
   const updated = starterGame("changed-game", "Live update");
@@ -305,6 +311,67 @@ try {
   await page.waitForTimeout(150);
   await assertWholeWindow();
   await page.screenshot({path:"/tmp/ac-oskie-check/full-window-landscape.png"});
+
+  // The installed app reports the same UA on iPhone and iPad. Check the
+  // actual backing store through rotation, including the native override.
+  const phone = await browser.newPage({
+    userAgent:"Aesthetic", isMobile:true, hasTouch:true, deviceScaleFactor:3,
+    viewport:{width:390,height:844}, screen:{width:390,height:844},
+  });
+  phone.on("pageerror", e => errors.push(e.message));
+  async function checkPixels(pixelsPerCSSPixel, landscape) {
+    await phone.locator("#status").filter({hasText:"Revision "}).waitFor();
+    const frame = phone.frames().find(f => f.parentFrame());
+    await frame.waitForFunction(([scale,wide]) => {
+      const canvases = [...document.querySelectorAll("canvas")];
+      return (innerWidth > innerHeight) === wide && canvases.length &&
+        canvases.every(c => c.width === Math.round(innerWidth * scale) &&
+          c.height === Math.round(innerHeight * scale));
+    }, [pixelsPerCSSPixel,landscape], {timeout:5000});
+    return frame;
+  }
+  const mobile = await store.create(owner, {bundle:layers});
+  const preview = new URL(mobile.preview);
+  await phone.goto(base + preview.pathname + preview.hash);
+  await checkPixels(1.5,false);
+  await phone.setViewportSize({width:844,height:390});
+  const display = await checkPixels(1.5,true);
+  assert.ok(await display.evaluate(() =>
+    document.elementFromPoint(50,50) === document.querySelector("canvas")));
+  // The saved preview must contain the backdrop, GL triangles and text.
+  assert.ok(await phone.evaluate(async src => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const ctx = new OffscreenCanvas(image.width,image.height).getContext("2d");
+    ctx.drawImage(image,0,0);
+    const {data} = ctx.getImageData(0,0,image.width,image.height);
+    let black = false, green = false, white = false;
+    for (let i=0; i<data.length; i+=4) {
+      black ||= data[i+1] === 0 && data[i] === 0 && data[i+2] === 0 && data[i+3] === 255;
+      green ||= data[i+1] > 245 && data[i] < 10 && data[i+2] < 10;
+      white ||= data[i] > 220 && data[i+1] > 220 && data[i+2] > 220;
+    }
+    return black && green && white;
+  }, await previewFrame(mobile.id)));
+  await display.evaluate(() => {
+    const gl = document.querySelectorAll("canvas")[1]?.getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  });
+  await display.waitForFunction(() => {
+    const [canvas, extra] = document.querySelectorAll("canvas");
+    if (extra || !globalThis.renderProbe) return false;
+    const {p} = renderProbe, s = canvas.height / 1080;
+    return canvas.getContext("2d").getImageData(p.x*s,p.y*s,1,1).data[0] > 245;
+  }, null, {timeout:5000});
+  await phone.goto(base + "/oskie/?example=bell-garden&pixelScale=1");
+  await checkPixels(3,true);
+  await phone.goto(base + "/oskie/");
+  await phone.locator("#file").setInputFiles({
+    name:"local.oskie", mimeType:"application/json", buffer:Buffer.from(JSON.stringify(tapTest)),
+  });
+  await checkPixels(1,true);
+  await phone.close();
   assert.deepEqual(errors, []);
   console.log(
     "PASS: rendering, pointer input, preview pixels, live reload, error reporting, sandbox restrictions, runaway navigation, mobile layout; preview/public/example/local play fills the whole window. Screenshots: /tmp/ac-oskie-check",

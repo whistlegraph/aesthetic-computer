@@ -1,11 +1,12 @@
-import { bowlAt, bowlHorizon, kickBall } from './ball.mjs';
-import { HZ } from './world.mjs';
+import { FLIGHT_TICKS, bowlAt, bowlHorizon, kickBall } from './ball.mjs';
+import { DT, HZ } from './world.mjs';
 
 const playing = b => b?.panels?.scheme === 'soccer' && b.panels.phase === 'play';
 const moving = b => b.vx*b.vx + b.vy*b.vy + b.vz*b.vz > .25;
 const axes = ['x','y','z'];
 const stale = 800;
-const withinFlight = (b,t) => Math.max(0,Math.min(bowlHorizon(b),t));
+const flightInterval = FLIGHT_TICKS * DT;
+const blend = .1; // seconds to match the room's kick speed
 
 // A motion update may pass older positions, never a missing kick, call,
 // serve or goal. BallClock still rejects duplicates on either transport.
@@ -18,10 +19,34 @@ export const canPlayFlight = (previous, flight, after) =>
 function ageOf(b, now, tick) {
   const room = tick != null && b.roomTick != null ? (tick-b.roomTick)/HZ : 0;
   let elapsed = (now-b.at)/1000;
-  // On long links keep the first 50 ms of a strike at full speed, then
-  // spread the preview over the wait rather than freezing at the cap.
-  if (b.preview && elapsed>.05) elapsed = .05 - .2*Math.expm1(-((elapsed-.05)/.2));
+  // A sudden stall can precede the first slow ping. Even on a fast link,
+  // ease into the prediction limit with continuous position and speed.
+  if (b.cruise && elapsed > b.cruise) {
+    const left = bowlHorizon(b) - b.cruise;
+    elapsed = b.cruise - left * Math.expm1(-(elapsed-b.cruise)/left);
+  }
   return Math.min(bowlHorizon(b), Math.max(0, elapsed, room));
+}
+
+// Match the preview's speed at the echo, then return to the room clock.
+// A linear change of speed integrates to a quadratic change of position.
+// Ease the remaining time difference out with zero slope at both ends.
+function leadAt(lead, now) {
+  if (!lead) return 0;
+  const elapsed = Math.max(0, (now-lead.at)/1000);
+  const t = elapsed/lead.duration;
+  if (t >= 1) return 0;
+  return lead.ramp * Math.max(0,1-elapsed/lead.blend)**2 + lead.seconds * (1-t)**2 * (1+2*t);
+}
+
+// Keep a send interval of travel in hand. The first flight slot repeats
+// the kick, so spend that interval over two slots. Ease out the last tick
+// in case the next packet is late.
+function reserveAt(lead, now) {
+  if (!lead) return 0;
+  const elapsed = Math.max(0,now-lead.packetAt)/1000;
+  const left = lead.interval - (lead.retry ? elapsed/2 : elapsed);
+  return left > DT ? left : DT*Math.exp(left/DT-1);
 }
 
 // The hatch, possession and points only ever come from the room. A local
@@ -39,7 +64,7 @@ export class BowlPlayback {
 
   reset() {
     this.pending = this.last = this.lead = this.strike = null;
-    this.movingAt = null;
+    this.movingAt = this.missedAt = null;
     this.quietUntil = 0;
   }
 
@@ -70,23 +95,28 @@ export class BowlPlayback {
     // have arrived between that stamp and this draw, even in a batch.
     const dt = shift == null ? 0 : (now-this.last.at)/1000;
     if (lead && now<lead.at) { now=lead.at; tick=lead.tick; }
-    const extra = lead ? Math.max(0,lead.seconds-(now-lead.at)*.0004) : 0;
+    const extra = leadAt(lead,now);
     const horizon = bowlHorizon(b);
     const target = Math.min(horizon, ageOf(b,now,tick) + extra);
     if (shift == null) return target;
-    // Repay a local kick's head start at up to 40% of its speed. For normal
-    // clock jitter limit the rate change to 10% and ease small differences.
-    const next = this.last.age + dt - shift;
-    const limit = dt * (extra ? .4 : .1);
-    const adjust = (target-next) * (extra ? 1 : -Math.expm1(-dt/.1));
+    // Follow the scheduled change in pace. Only clock jitter is limited
+    // to 10%, so a new ping cannot restart or reverse the handoff.
+    const next = this.last.age + dt - shift + extra - leadAt(lead,this.last.at);
+    const limit = dt * .1;
+    const adjust = (target-next) * -Math.expm1(-dt/.1);
     // A newer packet can land ahead of this instant. Keep the signed time
     // for the comparison with the old path. Only draw within the sample.
-    return next + Math.max(-limit,Math.min(limit,adjust));
+    const time = next + Math.max(-limit,Math.min(limit,adjust));
+    if (!lead || this.last.rate == null || dt <= 0) return time;
+    // After easing into the prediction limit, regain full speed over a
+    // flight interval instead of spending the new packet on one frame.
+    const rate = Math.max(1/3,this.last.rate) + dt/flightInterval;
+    return Math.min(time,this.last.age-shift + dt*rate);
   }
 
   // Remember one-tick hits even if several more samples arrive before paint.
   // Returning false silences a confirmation of a kick we already heard.
-  receive(previous, b, now, tick, seat, fast = false) {
+  receive(previous, b, now, tick, seat, fast = false, repeated = false) {
     if (!playing(b) || previous?.panels?.startedAt !== b.panels.startedAt) this.reset();
     if (!playing(b)) return true;
     this.wire?.ballPacket(true, fast, this.movingAt == null ? 0 : now-this.movingAt);
@@ -109,20 +139,45 @@ export class BowlPlayback {
       : echo ? shot.hit : {tick,at:now,x:b.x,y:b.y,z:b.z};
     const target = bop ? {tick,at:now,target:bop.target} : keep(old?.bop);
     if (kick || target) b.contacts = {kick,bop:target};
-    if (cue === 'kick') {
+    if (follow) {
+      // Keep the same trajectory identity when a later step of the same
+      // stride adds speed. Restarting the clock here can lose a whole frame.
+      this.strike.tick = b.roomTick;
+    } else if (cue === 'kick') {
       this.strike = {tick:b.roomTick,seat:lastTouch,echo};
-      if (!follow) this.lead = null;
+      this.lead = null;
     }
+    const interval = fast ? flightInterval : DT;
+    const retry = fast && !repeated && !!echo;
     if (echo) {
-      const seen = bowlAt(shot.source,ageOf(shot.source,now,tick));
+      const previewAge = ageOf(shot.source,now,tick);
+      const seen = bowlAt(shot.source,previewAge);
       const age = ageOf(b,now,tick), here = bowlAt(b,age);
       const speed2 = here.vx**2+here.vz**2;
       const ahead = (seen.x-here.x)*here.vx + (seen.z-here.z)*here.vz;
-      // Even a confirmation that starts ahead can lose ground on the
-      // next ping when the clock adjusts. Track it with zero extra time.
-      if (speed2 > 1 && here.vx*seen.vx+here.vz*seen.vz>0) {
-        this.lead = {at:now,tick,roomTick:b.roomTick,seconds:Math.min(.18,.25-age,Math.max(0,ahead/speed2))};
+      // Match travel along the shot in either direction. A paced preview
+      // can already be behind a packet that spent a long time in transit.
+      const along = here.vx*seen.vx+here.vz*seen.vz;
+      if (speed2 > 1 && along>0) {
+        const limit = bowlHorizon(shot.source);
+        const pace = Math.min(1,(limit-previewAge)/(limit-shot.source.cruise));
+        const rate = Math.max(-.85,Math.min(.7,pace*along/speed2-1));
+        // Leave a tick for easing into the retry, or more for a speed-up.
+        const margin = Math.max(retry ? interval+DT : interval,interval*(1+rate));
+        const start = Math.max(-age,Math.min(.18,bowlHorizon(b)-margin-age,ahead/speed2));
+        // When the retry itself confirms the shot, the next slot is free.
+        const match = retry ? blend+flightInterval : blend;
+        const ramp = -rate*match/2, seconds = start-ramp;
+        // Smoothstep peaks at 1.5 times its mean rate. Allow a 40% slowdown
+        // when ahead and a 25% catch-up when behind.
+        const duration = Math.max(.18,1.5*Math.abs(seconds)/(seconds>0 ? .4 : .25));
+        this.lead = {at:now,tick,seconds,ramp,duration,blend:match};
       }
+    }
+    if (this.lead) {
+      this.lead.packetAt = now;
+      this.lead.interval = interval;
+      this.lead.retry = retry;
     }
     // Over a long stall the foot can still be approaching after the room
     // consumes the first batch. Give it one input batch to finish the stride.
@@ -130,37 +185,42 @@ export class BowlPlayback {
     const miss = shot?.processedAt!=null && b.roomTick>=shot.processedAt+grace;
     if (shot && (cue==='kick' || expired || miss)) {
       this.wire?.ballKick(echo ? 'confirmed' : 'rejected',elapsed);
+      if (cue !== 'kick' && this.last?.source === shot.source) this.missedAt = this.last.at;
       this.pending=null;
     }
+    if (cue === 'kick') this.missedAt = null;
     if (cue === 'kick' && lastTouch === seat) this.quietUntil = now + 150;
     return !echo && !follow;
+  }
+
+  canPreview(b, now) {
+    return playing(b) && now-b.at <= stale && !this.pending && this.missedAt == null;
   }
 
   // Called on the local movement steps, including catch-up steps between
   // two renders. Never apply a preview to an old image of the room.
   touch(b, player, seat, now, tick, rtt = 0, seq) {
-    if (!playing(b) || seat < 0 || !player?.alive || now-b.at > stale ||
-        now < this.quietUntil || this.pending) return;
-    const age = withinFlight(b,this.flightTime(b,now,tick));
+    if (!this.canPreview(b,now) || seat < 0 || !player?.alive || now < this.quietUntil) return;
+    // Use the pose we would draw at this footstep, including any correction
+    // still easing out. Sampling here must not advance the display clock.
+    const {age, position:flight} = this.pose(b,now,tick);
     if (age > .25) return; // extended coasting is only for drawing
-    const flight = bowlAt(b,age);
     if (!kickBall(flight,player,0,0,true)) return;
     // A lost datagram can put the ordered copy well behind the ping.
-    // Bound travel at 250 ms, then hold that position until fresh evidence.
-    const preview = rtt>100;
+    // Bound travel at 250 ms. Start pacing earlier on known slow links.
+    const cruise = rtt > 100 ? .05 : .1;
     this.quietUntil = now + 110;
     this.lead = null;
     this.wire?.ballKick('preview');
     this.pending = {
       seat, seq,
       hit:{tick,at:now,x:flight.x,y:flight.y,z:flight.z},
-      source:{...flight, at:now, wash:(b.wash || 0)+age, preview},
+      source:{...flight, at:now, wash:(b.wash || 0)+age, cruise},
     };
     return flight;
   }
 
-  frame(b, now, tick) {
-    if (!playing(b)) return {...b, shownTick:tick};
+  pose(b, now, tick) {
     const shot = this.pending;
     const source = shot?.source || b;
     const last = this.last;
@@ -168,7 +228,8 @@ export class BowlPlayback {
     const follow = last && dt>=0 && dt<.18 && (!shot || last.source===source);
     const shift = this.sampleStep(source,now);
     const time = this.flightTime(source,now,tick,shift);
-    const age = withinFlight(source,time);
+    const age = Math.max(0,Math.min(bowlHorizon(source)-reserveAt(this.lead,now),time));
+    const rate = this.lead && shift!=null && dt>0 ? (age+shift-last.age)/dt : null;
     const raw = bowlAt(source,age);
     const position = {...raw};
     const offset = {x:0,y:0,z:0};
@@ -190,36 +251,45 @@ export class BowlPlayback {
       for (const k of axes) offset[k] = last.offset[k]+previous[k]-position[k];
       const gap = Math.hypot(offset.x,offset.y,offset.z);
       let decay = Math.exp(-dt/.038);
-      // After a stall, spread a forward catch-up along the same shot.
-      // Allow a third of the ball's speed, with faster recovery for a
-      // big miss. Leave a steal, turn or rebound free to take effect.
       const {vx,vz} = raw;
-      if (gap<3 && (shift != null || this.strike?.echo) && last.raw.vx*vx+last.raw.vz*vz>0 &&
-          offset.x*vx+offset.z*vz<0) {
+      const forward = last.raw.vx*vx+last.raw.vz*vz>0;
+      const joining = this.lead && forward;
+      if (this.missedAt != null && gap>0) {
+        // A late denial can leave several metres to return. Turn around
+        // over 50 ms and bound the return by a running kick's speed.
+        const speed = 15 * Math.min(1,(now-this.missedAt)/50);
+        decay = Math.max(decay,1-dt*speed/gap);
+      } else if (joining && gap>0) {
+        // The confirmed kick can be slower or at an angle. Spend only part
+        // of this frame's travel on a correction and carry the rest forward
+        // in the offset. Pinning the ball at its last position loses motion.
+        const travel = Math.hypot(previous.x-last.raw.x,previous.y-last.raw.y,previous.z-last.raw.z);
+        const weight = Math.min(1,Math.max(0,(now-this.lead.at)/1000/blend));
+        const correction = Math.min(dt * 4 * weight, .095, travel*.55);
+        decay = Math.max(decay,1-correction/gap);
+      } else if (gap<3 && shift != null && forward && offset.x*vx+offset.z*vz<0) {
+        // Spread ordinary forward catch-up over a few frames after a stall.
         const rate = Math.max(2, Math.hypot(vx,vz)/3, gap/.1);
         decay = Math.max(decay,1-dt*rate/gap);
       }
-      if (gap*decay>3) decay=0;
+      if (!joining && this.missedAt == null && gap*decay>3) decay=0;
       for (const k of axes) {
         offset[k] *= decay;
         position[k] += offset[k];
       }
     }
-    // A slower confirmed shot can fall short of the preview even at the
-    // 250 ms limit. Hold its progress along the new path until it catches
-    // up. A real turn or rebound is free to change direction immediately.
-    if (last && this.lead && b.roomTick-this.lead.roomTick < .5*HZ) {
-      const p=last.position, {vx,vz}=position;
-      const speed2=vx*vx+vz*vz;
-      const back=(p.x-position.x)*vx+(p.z-position.z)*vz;
-      if (speed2>1 && back>0 && p.vx*vx+p.vz*vz>0) {
-        position.x+=vx*back/speed2;
-        position.z+=vz*back/speed2;
-      }
-    }
+    return {at:now,source,offset,position,raw,age,rate,strike:this.strike,previous};
+  }
+
+  frame(b, now, tick) {
+    if (!playing(b)) return {...b, shownTick:tick};
+    const last = this.last, shot = this.pending;
+    const pose = this.pose(b,now,tick);
+    const {source,position,raw,age,previous} = pose;
     if (this.wire) {
       let jump = 0, held = false;
-      if (follow && dt>0 && dt<=.1 && (last.strike===this.strike || this.strike?.echo)) {
+      const dt = last && (now-last.at)/1000;
+      if (previous && dt>0 && dt<=.1 && (last.strike===this.strike || this.strike?.echo)) {
         // Subtract the old path's planned travel, including bounces and
         // the intentional slowdown while a preview gives up its lead.
         const dx=position.x-last.position.x, dy=position.y-last.position.y, dz=position.z-last.position.z;
@@ -229,7 +299,9 @@ export class BowlPlayback {
       }
       this.wire.ballFrame(moving(source) ? age : 0,held,jump,this.movingAt == null ? 0 : now-this.movingAt);
     }
-    this.last = {at:now,source,offset,position,raw,age,strike:this.strike};
+    if (this.missedAt != null && Math.hypot(pose.offset.x,pose.offset.y,pose.offset.z)<.01)
+      this.missedAt = null;
+    this.last = pose;
     const contacts = shot ? {...b.contacts, kick:shot.hit} : b.contacts;
     return {...b, ...position, shownTick:tick, contacts};
   }

@@ -21,10 +21,16 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
-Only one scheme can run in the Bowl. The first valid press takes the court.
-The other stones turn gray and their prompts disappear. A second player can
+Browser guests can run, jump, bop and start the Whistlegraph obby in Origin.
+A bop counts only when both players have handles. Press H or select **Get a
+handle** for pickups, scoring and other games. The server limits these seats
+to Origin and the shop. `RAX_GUEST_PLAY=0` returns them to spectator mode.
+`RAX_GUESTS=1` still grants unrestricted local play.
+
+Four faint marks in the bank open the Bowl games. The first valid press takes the court.
+The other stones go blank and their prompts disappear. A second player can
 still draw the other saber and teammates can join a running flower fight.
-The stones light up again when the game ends. A ball left for a minute
+The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. Sabers return to the rack after a minute
 without a draw or a move.
 
@@ -66,7 +72,10 @@ checks the listing on demand and shares the result for three minutes.
 Enter the **Gib Room** through the **o** in **gib shop**. In water, swim
 through the blue ring within four seconds of flatline. After any other
 death, move forward through the red ring. Miss it to respawn as usual.
-Both rings close behind you. Walk past both pairs of tables and drop
+Both rings teleport you to [the shared shop](https://rax.ac/~gib) at
+[`0,-4,0`](https://rax.ac/~0,-4,0). You can see other shoppers. Only you
+see your print and checkout. The direct address opens a preview without
+a print. Walk between the two tables and drop
 through the **o** in **rax bowl** at the far end to return. You can stop,
 turn around and browse for as long as you like. No purchase is required.
 
@@ -76,8 +85,7 @@ drowning, the print stages a burst at the waterline. The camera only keeps
 a shot if both the body and the world are visible. The 1800 × 1800 print
 leaves out Midlife and the HUD. Square pixels fade into the fabric at the edge.
 
-The tables display the Gib T, 12 × 12 inch matte print, 15 inch laptop
-sleeve, Pop and a keyboard for custom handle colors. The
+The tables display the Gib T, Pop and a keyboard for custom handle colors. The
 [Laklok](https://laklok.com) ticker hangs above the exit. Click or tap a
 sample, or aim and press F, E, X or RT. Its controls stay beside it while
 you browse. Use the D-pad, arrows or Tab to move focus. A, R3, Enter or
@@ -89,15 +97,13 @@ files. Guests get an unsigned picture. Choose one of four colors and a size
 for the shirt. **Print**, X, L3 or Z shows the image. US shipping is included.
 Tax is calculated at checkout. Pop costs 8 banked bops and asks you to confirm.
 
-At **Handle colors**, choose a monthly amount and select **Subscribe** or
-**Get QR**. The [AC support flow](../docs/monthly-handle-colors.md) verifies
-the account on the device that pays and returns to the handle editor. Its
-link carries the chosen amount and currency. The picture stays in the game.
+At **Handle colors**, select **Subscribe** or **Get QR** for $8 a month. The [AC support flow](../docs/monthly-handle-colors.md) verifies
+the account on the device that pays and returns to the handle editor. The picture stays in the game.
 
 The [rack](gib-t-product.mjs) lists the products for sale. The full catalog
 preserves the variants, print dimensions and placements for earlier orders.
 
-Browsing stays local. For a print, **Get QR** uploads the gib pic and shows
+Browsing stays local. For the shirt, **Get QR** uploads the gib pic and shows
 a code that opens Stripe on your phone. On mobile or desktop, **Checkout**
 uploads the picture and opens Stripe directly. Desktop keeps a QR and
 a link in the room for up to ten minutes. The badge on the print
@@ -121,14 +127,14 @@ checks monthly support and the return path for existing supporters.
 
 ```sh
 node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t,showroom}.test.mjs
+node --test rax/test/trial.test.mjs
+node rax/test/guest-shop-browser.mjs
 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 GIB_T_MOBILE=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
-GIB_T_GEAR=sleeve node rax/test/gib-t-browser.mjs
-GIB_T_SOFT=1 GIB_T_GEAR=sleeve node rax/test/gib-t-browser.mjs
-GIB_T_MOBILE=1 GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
-GIB_T_FF1=1 GIB_T_AIR=shot GIB_T_GEAR=art node rax/test/gib-t-browser.mjs
+GIB_T_SOFT=1 node rax/test/gib-t-browser.mjs
+GIB_T_FF1=1 GIB_T_AIR=shot node rax/test/gib-t-browser.mjs
 GIB_T_AIR=1 node rax/test/gib-t-browser.mjs
 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs
 GIB_T_MOBILE=1 node rax/test/gib-t-browser.mjs
@@ -142,27 +148,29 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
-**Pool radio.** Tune any station on the east wall of the bowl. After eight idle seconds the controls fade into a live KidLisp visualizer. Aim or walk up without interrupting the picture. Tap once to reveal the controls and again to use them. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
+**Pool radio.** Look for a glint in the stone on the east wall. A tap wakes the dial without tuning. The stone returns eight seconds after leaving focus or thirty seconds after a tap from outside. Playback continues. While focused, eight idle seconds bring up the live KidLisp visualizer. Aim or walk up without interrupting the picture. Tap once to reveal the controls and again to use them. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.
 
-**No Paint.** Enter `rax nopaint` or open [rax.ac/~nopaint](https://rax.ac/~nopaint). The southeast wall in Origin shows a painting that everyone shares. Spectators can watch. Join as a player and jump onto the red **No** pad to skip a suggestion or the green **Paint** pad to keep it. You can also click or tap the pad, or aim and press F or RT. Each suggestion takes one answer. After 37 marks, the finished picture stays up for at least ten seconds. The next press starts a new painting.
+**No Paint.** Enter `rax nopaint` or open [rax.ac/~nopaint](https://rax.ac/~nopaint) to focus the shared screen on the southeast bank in Origin. Spectators can watch. Players can also click or tap the picture to focus it. **No** (N or controller B) skips a suggestion with a low note. **Paint** (P or controller A) keeps it with a high note. You can also click or tap a choice, or move the stick and press RT. Escape or View steps back. You can still jump at a choice from the bowl. Each suggestion takes one answer. After 37 marks, the finished picture stays up for at least ten seconds. The next press starts a new painting.
 
 [Download No Paint](https://rax.ac/oskie/examples/nopaint.oskie) for solo play in the [AC player](https://aesthetic.computer/oskie/). Drag to adjust a mark and tap the painting for Undo, Redo, New and Done.
 
-**COP** is the rail shooter on the southwest stone in Origin. Aim at the stone and press F, enter `rax cop` at the prompt or open [rax.ac/~cop](https://rax.ac/~cop). Fire to start a 33-second ride. Tag 24 flying drones by clicking, dragging, aiming with the arrows and pressing Space, or steering either stick and pressing RT. Each consecutive hit adds 100 points to the next hit up to 500. Letting a drone fly past resets the streak. Fire again after the score appears to replay.
+The [game jukebox](https://rax.ac/~jukebox) on the southwest wall in Origin rotates through ten `.oskie` games every twelve seconds when idle. Spectators can watch the rotation and tap to leave. Press F at the glass or enter `rax jukebox` to hold the current game. Tap the side arrows, press `[` or `]`, or use either controller bumper on its own to change games. Each player can choose independently. Escape or View leaves the cabinet. Drop an `.oskie` file onto the focused cabinet or use Ctrl+O to play your own game.
+
+For **COP**, enter `rax cop` at the prompt or open [rax.ac/~cop](https://rax.ac/~cop). Fire to start a 33-second ride. Tag 24 flying drones by clicking, dragging, aiming with the arrows and pressing Space, or steering either stick and pressing RT. Each consecutive hit adds 100 points to the next hit up to 500. Letting a drone fly past resets the streak. Fire again after the score appears to replay.
 
 The stone also plays [Island Crisis](https://rax.ac/~island-crisis) by Artur Matveichenkov and [Bell Garden](https://rax.ac/~bell-garden). Enter `rax island-crisis` or `rax bell-garden`. Drop a local `.oskie` file onto a focused stone or press Ctrl+O (Cmd+O on Mac). Signed-in players share the picture and sound in Origin. View or Escape steps away and releases the stone.
 
 [Download COP](https://rax.ac/oskie/examples/cop.oskie) to play it in a standalone AC player. The server packages [the game module](pieces/cop.mjs) directly, so the file always contains the tested source.
 
-**Drift Carts** takes two players on the red and blue screens beside COP. Open [rax.ac/~drift-carts](https://rax.ac/~drift-carts) or enter `rax drift-carts` for a free screen. Use `rax drift-carts-1` for red or `rax drift-carts-2` for blue. Both drivers press gas to start two laps of Breakwater.
+**Drift Carts** gives two drivers a red seat and a blue seat in the same cabinet. Open [rax.ac/~drift-carts](https://rax.ac/~drift-carts) or enter `rax drift-carts` for a free seat. Use `rax drift-carts-1` for red or `rax drift-carts-2` for blue. Both drivers press gas to start two laps of Breakwater.
 
 Hold W or Up for gas, steer with A and D or Left and Right, and hold Space or Down through a turn. Release the brake to boost. On a controller use RT, the left stick and LT. On touchscreens hold the glass, slide sideways to steer and drag down to drift. After the finish, release gas and press it again to request a rematch. Escape or View releases the seat.
 
 [Download Drift Carts](https://rax.ac/oskie/examples/drift-carts.oskie) for two players on one display. Red uses WASD and blue uses the arrows. Both can also use gamepads.
 
-**The six stones beside COP** each have one 30-second 3D ride. The camera moves for you. Aim at one and press F or use its prompt address. Fire to start. Click, drag, touch, use arrows and Space, or aim with either stick and hold RT. Release and fire again on the high-score screen to replay. Escape or View leaves the game.
+**Six 30-second rides** share the jukebox. The camera moves for you. Choose one with the arrows or use its prompt address. Fire to start. Click, drag, touch, use arrows and Space, or aim with either stick and hold RT. Release and fire again on the high-score screen to replay. Escape or View leaves the game.
 
 | Address | Clear the ride | Cartridge |
 | --- | --- | --- |
@@ -179,11 +187,11 @@ COP and the six rides each have a [spoken story](pieces/rail-radio.mjs). At 16 s
 
 The [camera and hit test](pieces/rail-rules.mjs) share a world-space point on each model. The [renderer](pieces/rail-stage.mjs) clips faces at the near plane and tests inverse depth at each pixel. It keeps only nearby sections of the track and reuses a single colour and depth buffer for the pool previews.
 
-The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. The original COP stone keeps its separate file loader and picture stream.
+The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. COP, Bell Garden, Island Crisis and custom cartridges share a file loader and picture stream.
 
 When a viewer’s connection fills up, the server keeps only the newest update per ride and sends the waiting screens in turn. Scores and exits go through immediately.
 
-The six games share a preview canvas. A viewer redraws at most one ordinary preview per room frame. Distant screens update less often. Outside the [view cone](screen-lod.mjs), a moving preview keeps the latest state without drawing or uploading pixels. Focused and mirrored cameras can draw every frame. Results and new leaders still reach all six screens.
+The six rides share one preview canvas. Only the visible title draws. Outside the [view cone](screen-lod.mjs), a moving preview keeps the latest state without drawing or uploading pixels. Focused and mirrored cameras can draw every frame. Returning to the rides fetches their latest scores.
 
 ```sh
 node --test rax/test/rail-*.test.mjs
@@ -237,6 +245,10 @@ The pink line follows the front truck and the blue line follows the rear. The wh
 The landing ring and signed crosshair readout show the projected horizontal speed change since takeoff.
 Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera look, frame timing, and network latency use real time.
 
+In Raxball, Backquote shows the last second of ball travel in blue and the next second in green, with crossbars every 0.2 seconds. A dashed ring marks kicking range on a nearby resting ball. If your current stride would reach the ball within 0.4 seconds, the ring turns orange at the predicted contact. The shot stays orange until the room confirms it. A pink wire ball marks the latest server position when it separates from the picture. The forecast includes the bank and water. Other players can still intercept.
+
+In Raxette, Backquote shows both hands on the same 60 Hz timing scale. The colored part of a bar is windup, green is the contact tick or guard window, and gray is recovery. The cursor is amber until the room confirms your input, then white. The pink dot underneath shows the latest room sample. The arcs show reach and facing for the selected move. Green brackets mean the visible rival passes the contact checks. A parry checks facing alone.
+
 The microphone starts off. Only signed-in **@jeffrey** sees the control beside the portrait. Press **M** or tap the mic to start private live captions. Press or tap again to stop. Hiding Rax, disconnecting, signing out or switching accounts stops capture and discards unfinished requests. Returning leaves the mic off.
 
 Captions stay on the device and out of chat. The site and app use the browser’s installed English speech pack when available. Otherwise the browser downloads and caches a [Vosk English model](https://alphacephei.com/vosk/models) (about 40 MB) on first use. Wait for the loading hint to clear before speaking.
@@ -264,7 +276,7 @@ The renderer follows canvas resizes, adapts portrait camera framing and draws
 without antialiasing. Solid triangle faces, geometric bitmap letters and pixelated canvas
 scaling keep the pixel edges sharp. Resizing is supported.
 
-In Origin, walk up to the pink-rimmed stone on the south wall with empty hands.
+In Origin, walk up to the Freaky Flowers lettering on the south wall with empty hands.
 [FF 0, *Title Sign*](https://aesthetic.computer/ff~0) marks the start.
 Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
 The stone turns you toward the flower and gives each player without a saber a flower SMG.
@@ -327,7 +339,7 @@ The east side inside the plaza lobby has stairs marked B1. Walk down into the ba
 
 **Quest.** Open Rax from the prompt in Quest Browser. Tap the bottom-right pixel goggles marked **VR** for full immersion or **MR** for passthrough. Select or draw a Roomscale boundary on your Quest before entering MR. Rax uses the play area reported by the headset for both drone and character tracking. In MR, the sky opens onto your room and the world draws at 66% opacity. Buttons appear for the modes your browser offers. Allow hand tracking to touch and drag AC screens with your fingertips. Pinch your left thumb and middle finger together away from a screen to move where you’re looking, then release to stop. With Touch controllers, move with the left stick, snap-turn with the right, jump with A on foot, and point and squeeze the trigger to press a screen. End the session from the headset menu to return to Rax.
 
-**Touch.** On the home stage, the camera follows the action and the player advances toward a pickup or into firing range. Tap the ground to walk there, hold to run, drag to look, or tap an enemy to lock on and fire an equipped gun. Touch or drag directly on a screen. Each finger controls its own contact, so you can hold one note on a kiosk while sliding another. Tap the global x,y,z coordinates at the upper left to return to the prompt.
+**Touch.** Drag the left stick to move. Swipe on the right to look, even before you start walking. Lift to stop. Tap Jump with the right thumb and land on someone to bop them. Use the hand above Jump to pick up or use an item. With a gun, hold Fire and drag to aim. Touch or drag directly on a screen. Each finger controls its own contact, so you can hold one note on a kiosk while sliding another. Tap the global x,y,z coordinates at the upper left to return to the prompt.
 
 The courtyard Notepat is one instrument for the lobby. Touch its keys, or aim at it and press F to play from your keyboard. Press Escape to step away. Other players see the same screen and hear the chord from the board. Joining mid-note picks up the held notes. The server remembers the instrument, octave and layout across restarts.
 
@@ -536,7 +548,7 @@ The world dims around Los Angeles midnight. Lights under the coping spill onto t
 
 `raxball-playback.mjs` previews a local kick using the same contact, bank and water physics as the room. The room owns possession and scoring. An unfinished serve or ball in play pauses when the room empties. The room checkpoint keeps the ball and its painting across restarts without assigning a former player's kick or points to a new occupant.
 
-Ordinary clock corrections change playback speed by at most 10%. Drawing and local contact use the same clock. A kick on a delayed link starts at full speed for 50 ms and eases toward the 250 ms prediction limit while waiting for the room. The room can mark an open pass clear of the bank and sprinting players. Only the picture of that pass can coast for up to 450 ms.
+Ordinary clock corrections change playback speed by at most 10%. Each footstep samples the visible ball, including corrections. A local kick runs at full speed for 100 ms (50 ms on a delayed link), then eases toward the 250 ms prediction limit. Confirmation blends the shot back onto the room clock. A rejected kick eases back and cannot be kicked again during the correction. The room can mark an open pass clear of the bank and sprinting players. Only the picture of that pass can coast for up to 450 ms.
 
 `presentation.mjs` keeps displayed movement separate from physics. Local position
 interpolation adds one simulation tick (16.7 ms) of visual delay. Corrections over
@@ -673,7 +685,7 @@ With sound on, room chat plays from each character in order with timed captions.
 
 Each viewer has a colored @tag. A local voice reads the name and message. The same display name keeps its pitch, pace and voice. Join notices, links, markup and spam stay silent. Use `/livevoice off` to keep reading without automatic playback in this tab. Resume with `/livevoice on`.
 
-The TikTok-only camera hears its own viewer comments. Only verified host events can speak as the seated host. In [Studio](../toolchain/tv/rax-live/README.md), one gold eye shows the confirmed platform badges. A separately authenticated reader brings YouTube, Twitch and TikTok comments to seated Origin players. The camera and spectators receive neither the combined messages nor their speech. Each platform keeps its own native replies.
+The TikTok-only camera hears its own viewer comments. Only verified host events can speak as the seated host. In Studio, one gold eye shows the confirmed platform badges. A separately authenticated reader brings YouTube, Twitch and TikTok comments to seated Origin players. The camera and spectators receive neither the combined messages nor their speech. Each platform keeps its own native replies.
 
 Studio can use stock ElevenLabs voices with `RAX_STUDIO_ELEVEN_CHARS` set to a positive integer on the Rax server. This opts into sending the filtered display tag and message through AC's room speech endpoint to ElevenLabs. The character allowance covers all Studio requests in that server process and resets on restart. Attempts count even on failure. The default is zero. Lines over 140 characters including the spoken tag, failed requests and lines beyond the allowance use eSpeak NG. The TikTok-only reader stays local.
 
@@ -809,9 +821,15 @@ compare how evenly a remote body is drawn on simulated links.
 five-second wire reports count input repairs, packed poses and backup
 traffic separately from UDP corrections.
 
-During play the server offers a moving Raxball over UDP at up to 15 Hz. Each flight packet is at most 512 bytes and leaves 2 KiB in the shared budget for higher-priority traffic. After a kick, the next flight slot repeats the strike with its original tick. The receiver waits for the latest kick, stop, call or phase transition before accepting newer motion. The ordered copy still arrives over WebSocket.
+During play the server offers a moving Raxball over UDP at up to 15 Hz. Each flight packet is at most 512 bytes and leaves 2 KiB in the shared budget for higher-priority traffic. After a kick, the next flight slot repeats the strike with its original tick. The kicker keeps enough motion in reserve for two slots if the first copy arrives, one if the retry arrives first. The receiver waits for the latest kick, stop, call or phase transition before accepting newer motion. The ordered copy still arrives over WebSocket.
 
-`node rax/test/raxball-watch.mjs` compares a pass against the undelayed room at 30, 60 and 120 FPS. `worstStepCm` is the largest error in one frame's displacement. `drift95Cm` measures how far the picture strays from the ball's actual position. Run `RAX_RTC=1 RAX_TEST_DROP_KICK=1 node rax/test/raxball-kick-browser.mjs` to drop the first copy of a kick, or `RAX_TEST_RTT=350 RAX_TEST_SPIKE=1 node rax/test/raxball-kick-browser.mjs` to kick before a new ping returns. Add `RAX_TEST_OBSERVER=1` for a second player's view. Set `RAX_TEST_DROP_KICK=all` to force both players to wait for the ordered confirmation.
+In Raxette, `raxette-playback.mjs` starts your swing and sound on the input step. The command sequence ties confirmation to that swing. The room decides hits, parries, knockback and wins. It offers both fighters the move or impact over UDP and repeats it two ticks later. The ordered snapshots carry the same moves and events. Each hand advances from its first sample and each sound plays once. The rival's body uses a two-tick buffer on a steady link. The usual buffer returns as packet gaps grow.
+
+Run `RAX_TEST_RTT=350 node rax/test/raxette-browser.mjs` for a delayed two-player duel. Run `RAX_RTC=1 RAX_TEST_DROP_SWING=1 node rax/test/raxette-browser.mjs` to test the retry or set `RAX_TEST_DROP_SWING=all` to exercise the ordered fallback.
+
+`node rax/test/raxball-watch.mjs` compares a pass against the undelayed room at 30, 60 and 120 FPS. `worstStepCm` is the largest error in one frame's displacement. `drift95Cm` measures how far the picture strays from the ball's actual position. `node --test rax/test/raxball-*.test.mjs` also checks local kicks, slower and angled confirmations, and the physics overlay.
+
+Run `RAX_RTC=1 RAX_TEST_DROP_KICK=1 node rax/test/raxball-kick-browser.mjs` to drop the first copy of a kick, or `RAX_TEST_RTT=350 RAX_TEST_SPIKE=1 node rax/test/raxball-kick-browser.mjs` to kick before a new ping returns. Add `RAX_TEST_OBSERVER=1` for a second player's view or `RAX_TEST_PREVIEW=1` to toggle the prediction overlay. Set `RAX_TEST_DROP_KICK=all` to force both players to wait for the ordered confirmation.
 
 Run `node rax/test/bowl-stream-browser.mjs` to check WebP, fallback, immediate
 reloads, sparse patches and blocked storage. Run `node rax/test/bowl-paint-browser.mjs` to check paint

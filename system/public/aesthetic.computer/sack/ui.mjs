@@ -6,6 +6,7 @@ const PARALLEL = 3; // parts in flight per file
 const TRIES = 4; // per part
 
 const root = document.querySelector("#sack");
+const mode = root?.dataset.mode || "sack";
 const state = { code: root?.dataset.code || "", sack: null, mine: null, uploads: [] };
 let authToken;
 const get = id => root.querySelector("#sack-" + id);
@@ -77,7 +78,7 @@ async function sendFile(upload, partBytes) {
 }
 
 async function drop(fileList) {
-  if (uploading) return;
+  if (mode !== "sack" || uploading) return;
   uploading = true;
   setUploadAvailable();
   get("error").textContent = "";
@@ -331,23 +332,115 @@ function makeRow(file) {
 }
 
 function removal(file) {
-  const name = file?.name || state.sack.name;
-  const label = file ? "Remove" : "Delete sack";
-  const b = button(label, "danger", async () => {
-    if (!window.confirm(file ? `Remove “${name}” from this sack?` : `Delete “${name}” and all its files?`)) return;
+  const b = button("Remove", "danger", async () => {
+    if (!window.confirm(`Permanently remove “${file.name}”? Individual files do not go to Trash.`)) return;
     b.disabled = true;
     try {
-      await api("DELETE", { query: "?code=" + encodeURIComponent(state.code) + (file ? "&file=" + encodeURIComponent(file.id) : "") });
-      if (!file) { location.assign("/sack"); return; }
+      await api("DELETE", { query: "?code=" + encodeURIComponent(state.code) + "&file=" + encodeURIComponent(file.id) });
       if (active === file.id) stopPlaying();
       await load();
       get("title").focus();
-      say("Removed " + name + ".");
+      say("Removed " + file.name + ".");
     } catch (error) { report(error); b.disabled = false; }
   });
-  b.setAttribute("aria-label", label + " " + name);
+  b.setAttribute("aria-label", "Remove " + file.name);
   return b;
 }
+
+function moveToTrash(sack, label = "Move to Trash") {
+  const { name, code } = sack;
+  const b = button(label, "danger", async () => {
+    if (uploading) return say("Wait for the upload to finish.");
+    if (!window.confirm(`Move “${name}” (sack ${code}) to Trash? Its shared links will stop working. You can restore it in Trash.`)) return;
+    b.disabled = true;
+    try {
+      // Older servers only know permanent DELETE. Never fall back to it.
+      await api("POST", { body: { action: "trash", code } });
+      if (root.isConnected) location.assign("/trash");
+    } catch (error) { report(error); b.disabled = false; }
+  });
+  b.setAttribute("aria-label", label + " " + name + (mode === "delete" ? " (sack " + code + ")" : ""));
+  return b;
+}
+
+function trashAction(sack, action) {
+  const { name, code, trashId, purging } = sack;
+  const restore = action === "restore";
+  const label = restore ? "Restore" : purging ? "Retry deletion" : "Delete forever";
+  const target = `“${name}” (sack ${code})`;
+  const b = button(label, restore ? "upload" : "danger", async () => {
+    if (!window.confirm(restore ? `Restore ${target}? Anyone with the original link can access it again.`
+      : `Delete ${target} and all its files forever? This cannot be undone.`)) return;
+    for (const other of b.parentElement.children) other.disabled = true;
+    get("error").textContent = "";
+    say(restore ? "Restoring…" : "Deleting…");
+    try {
+      await api("POST", { body: { action, code, trashId } });
+      if (!root.isConnected) return;
+      if (restore) return location.assign("/sack~" + encodeURIComponent(code));
+      if (state.code) return location.assign("/trash");
+      await load();
+      if (!get("error").textContent) say(`Deleted ${name} forever.`);
+    } catch (error) {
+      // A partial deletion leaves only Retry. Never offer to restore it.
+      if (!root.isConnected) return;
+      await load();
+      report(error);
+    }
+    get("title").focus();
+  });
+  b.setAttribute("aria-label", label + " " + name + " (sack " + code + ")");
+  return b;
+}
+
+async function loadManagement() {
+  const trash = mode === "trash";
+  const title = get("title"), tools = get("tools"), list = get("items");
+  title.textContent = trash ? "Trash" : "Delete";
+  tools.replaceChildren();
+  list.replaceChildren();
+  list.hidden = true;
+  get("error").textContent = "";
+  say("");
+  if (mode === "invalid") {
+    title.textContent = "Sacks";
+    get("meta").textContent = "Enter delete sack followed by a code, or choose a sack.";
+    tools.append(link("Choose a sack", "/delete~sack"), link("Trash", "/trash"));
+    return;
+  }
+  if (!(await token())) {
+    tools.append(button("Log in", "upload", () => window.signal({ type: "sack:login" })));
+    return;
+  }
+  const query = new URLSearchParams();
+  if (trash) query.set("trash", "1");
+  if (state.code) query.set("only", state.code);
+  const mine = await api("GET", { query: query.size ? "?" + query : "" });
+  if (!root.isConnected) return;
+  const sacks = mine.sacks.filter(sack => (!state.code || sack.code === state.code) && !!sack.trashId === trash);
+  tools.append(link("Your sacks", "/sack"));
+  if (!trash || state.code) tools.append(link("Trash", "/trash"));
+  get("meta").textContent = trash && sacks.length ? mine.handle + "\nTrash still uses space." : mine.handle;
+  if (!sacks.length) {
+    if (state.code) report(new Error(trash ? "No such sack in your Trash." : "No such sack of yours."));
+    else say(trash ? "Trash is empty." : "You have no sacks.");
+    return;
+  }
+  for (const sack of sacks) {
+    const li = el("li"), actions = el("div");
+    const count = sack.files + (sack.files === 1 ? " file" : " files");
+    li.append(el("h2", sack.name), el("p", `${sack.code} / ${count} / ${size(sack.bytes)}`), actions);
+    if (trash) {
+      if (!sack.purging) actions.append(trashAction(sack, "restore"));
+      actions.append(trashAction(sack, "purge"));
+    } else {
+      actions.append(link("Open", "/sack~" + encodeURIComponent(sack.code)), moveToTrash(sack));
+    }
+    list.append(li);
+  }
+  list.hidden = false;
+}
+
 function renderSack() {
   const sack = state.sack;
   if (!sack) return;
@@ -383,13 +476,15 @@ function renderSack() {
     previews.delete(title);
     row.li.remove(); rows.delete(id);
   }
-  if (yours() && !get("manage").firstChild) get("manage").append(removal());
+  if (yours() && !get("manage").firstChild)
+    get("manage").append(moveToTrash(sack, "Delete sack"), link("Trash", "/trash"));
   if (!yours()) get("manage").replaceChildren();
   setUploadAvailable();
 }
 
 async function load() {
   try {
+    if (mode !== "sack") return await loadManagement();
     const [sack, mine] = await Promise.all([
       state.code ? api("GET", { query: "?code=" + encodeURIComponent(state.code) }) : null,
       token().then(auth => auth ? api("GET").catch(error => { report(error); return null; }) : null),
@@ -402,6 +497,7 @@ async function load() {
       get("meta").textContent = "Upload files and share them with one link.";
       get("tools").replaceChildren();
       if (!mine) get("tools").append(button("Log in to upload", "upload", () => window.signal({ type: "sack:login" })));
+      else get("tools").append(link("Delete a sack", "/delete~sack"), link("Trash", "/trash"));
     }
     setUploadAvailable();
     const storage = get("storage");
@@ -413,7 +509,9 @@ async function load() {
       const list = storage.querySelector("ul");
       list.replaceChildren();
       if (!state.code || yours()) for (const item of mine.sacks.filter(item => item.files && item.code !== state.code)) {
-        const li = el("li"); li.append(link(item.name, "/sack~" + item.code), ` / ${size(item.bytes)}`); list.append(li);
+        const li = el("li");
+        li.append(link(item.name, "/sack~" + item.code), el("span", `sack ${item.code} / ${size(item.bytes)}`));
+        list.append(li);
       }
     }
     say("");
@@ -439,6 +537,12 @@ function describeSack(item) {
   else text(meta, "muted");
   line(...Array.from(get("tools").children, action));
   text(get("status")); text(get("error"), "error");
+  for (const li of get("items")?.children || []) {
+    const [name, detail, actions] = li.children;
+    line({ ...item(name, "file"), rowCount: 3 });
+    text(detail, "muted");
+    line(...Array.from(actions.children, action));
+  }
   if (!get("upload").hidden) {
     const upload = action(get("upload").querySelector("button"));
     if (root.hasAttribute("data-over")) upload.text = "Drop to upload";

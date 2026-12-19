@@ -54,10 +54,10 @@ export const catalog = [
 
 export const product = sku => catalog.find(item=>item.sku===sku);
 export const shirtColors = catalog.filter(item=>item.color);
-export const rack = [product('royal'),product('art'),product('sleeve')];
+export const rack = [product('royal')];
 export const shopName = item => item.color ? 'Gib T' : item.name;
 const hasPrint = item => !!(item?.color || (item?.variant && item.printfile));
-export const orderable = item => hasPrint(item) && (rack.includes(item) || shirtColors.includes(item));
+export const orderable = item => shirtColors.includes(item);
 // A purchase authorizes the exact panels and thread in its proof. Older
 // one-panel items have no extra options and keep their existing grants.
 export const panelKey = item => item.placements && JSON.stringify([item.placements,item.stitch,item.width,item.height]);

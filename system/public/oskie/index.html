@@ -720,6 +720,7 @@
       </footer>
     </main>
     <script type="module">
+      import { iphoneDisplay } from "/aesthetic.computer/lib/iphone-screen.mjs";
       import { sets } from "/oskie/scores/sets.mjs";
       import { validateGame, starterEngineGame } from "/oskie/format.mjs";
       import { sandboxDocument } from "/oskie/runtime.mjs";
@@ -741,9 +742,11 @@
         health = "waiting",
         generation = 0,
         local = false;
-      const pixelScale = new URLSearchParams(location.search).get("pixelScale") === "2" ? 2 : 1;
-      const profile = new URLSearchParams(location.search).has("fps");
-      const cue = new URLSearchParams(location.search).has("cue");
+      const query = new URLSearchParams(location.search);
+      const pixelScale = query.get("pixelScale") === "2" ? 2 : 1;
+      const autoPhone = iphoneDisplay && !query.has("pixelScale");
+      const profile = query.has("fps");
+      const cue = query.has("cue");
       if (cue) addEventListener("message", event => {
         if (event.source !== parent || event.origin !== location.origin) return;
         const {type, audio, refresh} = event.data || {};
@@ -884,7 +887,7 @@
           "load",
           () =>
             frameElement.contentWindow?.postMessage(
-              { type: "start", bundle: cue && score ? {...game, files:{...game.files, "sound.mjs":{type:"text/javascript",text:"export function start() {}"}}} : game, engineSources, pixelScale, profile, cue, renderer: new URLSearchParams(location.search).get("renderer"), account: shared(account) },
+              { type: "start", bundle: cue && score ? {...game, files:{...game.files, "sound.mjs":{type:"text/javascript",text:"export function start() {}"}}} : game, engineSources, pixelScale, autoPhone, profile, cue, renderer: query.get("renderer"), account: shared(account) },
               "*",
               [channel.port2],
             ),
@@ -912,7 +915,6 @@
       // phone signed in to AC (/api/device-pair, the fight piece's way), the
       // screen is that handle's. The token stays on this page, kept as AC keeps
       // a handed session (session-aesthetic); the game only ever gets the name.
-      const query = new URLSearchParams(location.search);
       const AUTH0_CLIENT = "LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt"; // AC's own sign-in, on this origin
       let account = null, pairing = null, pairTimer = 0;
       const shared = (a) => a ? { handle: a.handle, colors: a.colors } : null;

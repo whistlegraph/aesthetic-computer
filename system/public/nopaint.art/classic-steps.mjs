@@ -10,9 +10,7 @@
 // through /api/painting-wip. A Paint is a layer holding the pixels that
 // changed. A No is a layer with its line and no pixels.
 //
-// Painting takes a handle. A guest gets as far as the lit title screen, where
-// Sign In is the one thing that answers a tap: no link, no start. Every
-// painting belongs to the handle that made it.
+// Painting takes a handle. Anyone can open Rax from either title screen.
 // Sign-in is AC's own turnstile, the hosted page at hi.aesthetic.computer
 // (where a new person also picks a handle); this page has no form of its own.
 //
@@ -354,23 +352,22 @@ async function aiTurn({ id, note, strength, model, provider, line }) {
 // placed and written through the bridge, and a tap on it is taken here before
 // the game takes it.
 //
-// A guest's lit screen is the sign-in and nothing else. The slot becomes a
+// On a guest's lit screen the slot becomes a
 // button in the middle of the screen, over the instructions: its plate yellow
 // in a black frame, Sign In on it in black at three times the size, the three
-// swapping under the pointer, which turns to the game's hand there and nowhere
-// else. Everything else is shut, and the whole screen is reddened to say so.
+// swapping under the pointer. The other painting controls are red and inactive.
 const LIT = 114, DARK = 98, PLATE = 158; // UIDs in the Construct source (layout Splash)
 const COUNT = 398;                       // "38 Brushes & 684 Stamps"
 const LETTER = { [LIT]: 8.4, [DARK]: 9.7 }; // each label's letter advance, in layout pixels
 const BUTTON = { frame: { x: 34, y: 124, width: 188, height: 36 }, plate: { x: 36, y: 126, width: 184, height: 32 }, words: { x: 40, y: 130, width: 177, height: 24 } }; // the middle of the screen
 const SLOT = { x: 0, y: 0, width: 101, height: 16 }; // the plate's own place
 const YELLOW = [1, 0.92, 0.2], BLACK = [0, 0, 0], GROUND = [1.22, 0.72, 0.9]; // GROUND: a guest's red where the game has green (the plate is pale green, so more than 1 of red)
-// What is shut for a guest, and the red each turns: Whistlegraph, Painter Stories,
-// the camera and its label, About and Community (plate, then letters), and then
+// What is shut for a guest, and the red each turns: Painter Stories,
+// the camera and its label, About (plate, then letters), and then
 // the rest of the screen: the ground (a plate laid over it), NO and PAINT, the instructions (paper,
 // then words), the butterfly and the date.
-const SHUT = [[789, [1, 0.35, 0.35]], [346, [1, 0.3, 0.3]], [710, [1, 0.4, 0.4]], [711, [1, 0.4, 0.4]],
-  [89, [1, 0.72, 0.72]], [44, [0.8, 0.1, 0.1]], [49, [1, 0.72, 0.72]], [9, [0.8, 0.1, 0.1]],
+const SHUT = [[346, [1, 0.3, 0.3]], [710, [1, 0.4, 0.4]], [711, [1, 0.4, 0.4]],
+  [89, [1, 0.72, 0.72]], [44, [0.8, 0.1, 0.1]],
   [84, [1, 0.3, 0.3]], [85, [1, 0.3, 0.3]], [45, [1, 0.72, 0.72]], [38, [0.75, 0.2, 0.2]],
   [108, [0.8, 0.15, 0.15]], [91, [0.8, 0.1, 0.1]]];
 let layoutNow = null, spots = [], labels = { who: null, lights: null }, asking = 0, titling = Promise.resolve(), watching = null;
@@ -399,17 +396,35 @@ async function dress(guest) {
     await ask("write", { uid: COUNT, visible: true });
   }
 }
-// The cursor on a guest's lit screen: a hand over Sign In, an arrow over all that is shut.
+// Construct draws the link above the light switch. Fit a native anchor to
+// that plate for touch, keyboard and screen readers without redrawing it.
+const raxLink = document.getElementById("rax-link");
+const RAX_PLATE = 794;
+async function placeRaxLink() {
+  const plate = await ask("look", { uid: RAX_PLATE }).catch(() => null);
+  if (!plate?.shown || layoutNow !== "Splash") { raxLink.hidden = true; return; }
+  const [[x, y], [right, bottom]] = plate.css;
+  Object.assign(raxLink.style, { left: x + "px", top: y + "px", width: (right - x) + "px", height: (bottom - y) + "px" });
+  raxLink.hidden = false;
+}
+// Let the browser follow the link. Neither the light switch nor the sign-in
+// gate should see the same press. Pointer movement still drives the game cursor.
+for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "keydown", "keyup"]) {
+  addEventListener(type, event => { if (event.target === raxLink && !held) event.stopImmediatePropagation(); }, true);
+}
+raxLink.addEventListener("pointerenter", point);
+raxLink.addEventListener("pointerleave", point);
 function point() {
-  const as = shut() ? (hot ? "hand" : "arrow") : null;
+  const as = !raxLink.hidden && raxLink.matches(":hover") ? "hand" : shut() ? (hot ? "hand" : "arrow") : null;
   if (as === pointing) return;
   pointing = as;
   ask("pointer", { as }).catch(() => { pointing = undefined; });
 }
 async function drawTitle() {
-  if (layoutNow !== "Splash") { spots = []; labels = { who: null, lights: null }; worn = null; frame = ground = null; hot = false; point(); clearInterval(watching); watching = null; return; }
+  if (layoutNow !== "Splash") { raxLink.hidden = true; spots = []; labels = { who: null, lights: null }; worn = null; frame = ground = null; hot = false; point(); clearInterval(watching); watching = null; return; }
   // The lights come on without the layout changing, so keep looking while here.
   watching ||= setInterval(title, 600);
+  await placeRaxLink();
   try {
     const sure = account && Date.now() - asking < 4000;
     // Not known yet who is here: say nothing, and take no taps.
@@ -478,9 +493,7 @@ async function sign() {
   } catch (error) { log(`handle line: ${error.message}`); }
 }
 
-// A tap inside a label never reaches the game. Nor does any tap on a guest's
-// lit title screen: there, Sign In is all there is. (The tap that turns the
-// lights on is the game's, and it is the one that wakes the sound.)
+// The game still owns the first tap outside either control to wake the sound.
 let held = false;
 const shut = () => layoutNow === "Splash" && !account && labels.lights === true;
 const inside = (event) => spots.find(({ box }) => event.clientX >= box[0][0] && event.clientX <= box[1][0] && event.clientY >= box[0][1] && event.clientY <= box[1][1]);

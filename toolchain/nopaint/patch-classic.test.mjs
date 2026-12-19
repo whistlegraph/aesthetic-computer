@@ -136,3 +136,23 @@ test("a generated model is rolled only among the codes the free day covers, weig
   assert.ok(picker.aiParams([], ai, () => 0.999, [])[1].value in ai.models);
   assert.equal(picker.aiParams([], ai, () => 0, null)[1].value, "hy");
 });
+
+test("Splash promotes only Rax and the archive builds from pristine or patched", () => {
+  const p = project(), splash = uid => at.instance("Splash", uid)(p);
+  assert.equal(p[21], 796);
+  assert.deepEqual([48, 159].map(uid => splash(uid)[3][0]), [1, 1]);
+  assert.deepEqual([49, 789].map(uid => splash(uid)[5][0]), [false, false]);
+  assert.deepEqual([9, 114, 795].map(uid => splash(uid)[5][0]), ["", "", "rax.ac"]);
+  assert.deepEqual(at.layer("Splash", "Cursor")(p)[14].slice(0, 2).map(row => row[2]), [794, 795]);
+  for (const uid of [794, 795]) assert.deepEqual(splash(uid)[0].slice(0, 5), splash(790)[0].slice(0, 5));
+  for (const file of ["data.json", "scripts/c3runtime.js"]) {
+    const patches = PATCHES.filter(item => item.file === file);
+    const served = readFileSync(new URL("../../system/public/nopaint.art/" + file, import.meta.url), "utf8");
+    const revert = source => patches.toReversed().reduce((text, patch) => patch.revert(text), source);
+    const pristine = revert(served);
+    assert.ok(pristine === revert(pristine));
+    assert.ok(served === patches.reduce((text, patch) => patch.apply(text), pristine));
+    assert.ok(!/laklok\.com|whistlegraph\.org|discord\.gg|tally\.so|apps\.apple\.com\/us\/app\/no-paint|Your Ad Here|Download App/.test(served));
+    if (file.endsWith(".js")) assert.equal(served.split("https://rax.ac/").length, 2);
+  }
+});

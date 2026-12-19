@@ -125,6 +125,7 @@ export function radioVisualizer({loadVisualizer = loadScreen} = {}) {
   return {
     get enabled() { return enabled; },
     get active() { return run?.start != null; },
+    sleep() { run = meter = null; },
     toggle(now) {
       enabled = !enabled;
       try { localStorage.setItem(preference, enabled ? 'on' : 'off'); } catch {}

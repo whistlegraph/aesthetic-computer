@@ -4,44 +4,47 @@ import { oskiePad } from '../pieces/oskie-panel.mjs';
 import { createPanelScene } from '../pieces/oskie-scene.mjs';
 import { packPicture, readPicture } from '../oskie-stream.mjs';
 import { panelAxes, panelHit } from '../panel.mjs';
-import { BANK_INSETS, OSKIE_INSET, OSKIE_PANEL, POOL_PANEL, poolFaces, WALK } from '../bowl-walk.mjs';
-import { flagstones } from '../flagstones.mjs';
-import { BOWL_COURT, bowlHeight, bowlRay } from '../skate-bowl.mjs';
+import { OSKIE_PANEL, POOL_PANEL, WALK } from '../bowl-walk.mjs';
+import { jukebox, jukeboxAt, gameAddress, nextGame, jukeboxStepAt, allCabinets, railGlass } from '../rail-bank.mjs';
+import { bowlRay } from '../skate-bowl.mjs';
 import { bowlLevel, DRAIN_AT } from '../bowl-ship.mjs';
 
-test('the garden occupies its own stone on the southwest bank, across the bowl from the radio', () => {
-  const faces = poolFaces(), centers = new Set();
-  flagstones(WALK.inner, (x,z) => bowlHeight(x,z,WALK.inner), {
-    court:BOWL_COURT, bankInset:BANK_INSETS,
-    bankFace(a,b,c,inset) {
-      if (inset) centers.add(a.join());
-      faces.face(a,b,c,inset);
-    },
-  });
-  assert.equal(centers.size,2);
+test('ten games rotate on the room clock and can be stepped in both directions',()=>{
+  assert.equal(new Set(jukebox).size,10);
+  for (const [i,slug] of jukebox.entries()) {
+    assert.ok(gameAddress(slug));
+    assert.equal(jukeboxAt(12000*i),slug);
+    assert.equal(jukeboxAt(12000*i+11999),slug);
+    assert.equal(nextGame(slug,1),jukeboxAt(12000*(i+1)));
+    assert.equal(nextGame(nextGame(slug,1),-1),slug);
+  }
+  assert.equal(jukeboxAt(120000),jukebox[0]);
+  assert.equal(gameAddress('drift-carts-2'),'drift-carts-2');
+  assert.equal(gameAddress('nopaint'),undefined);
+});
+
+test('one southwest glass and two switches clear the water and the bank', () => {
   const p = OSKIE_PANEL, {across,up,through} = panelAxes(p);
   assert.ok(p.x < 0 && p.z < 0);
   assert.ok(Math.hypot(p.x-POOL_PANEL.x,p.z-POOL_PANEL.z) > 20);
-  const dot = (v,axis) => (v[0]-p.x)*axis[0]+(v[1]-p.y)*axis[1]+(v[2]-p.z)*axis[2];
-  let triangles = 0;
-  faces.oskie((a,b,c,ink,{uv,texture}) => {
+  for (const {face} of allCabinets) for (const key of Object.keys(p)) assert.equal(face[key],p[key]);
+  const dir = {x:through[0],y:through[1],z:through[2]};
+  const eyeAt = ([x,y,z]) => ({x:x-dir.x,y:y-dir.y,z:z-dir.z});
+  railGlass((a,b,c,ink,{uv,texture})=>{
     assert.equal(texture,23);
     for (const [i,v] of [a,b,c].entries()) {
-      assert.ok(dot(v,through)>0 && dot(v,through)<OSKIE_INSET.depth);
       assert.ok(v[1]>bowlLevel(DRAIN_AT));
-      assert.ok(uv[i].every(t => t>0 && t<1));
-      assert.ok(Math.abs(uv[i][0]-(.5-dot(v,across)/p.w))<1e-9);
-      assert.ok(Math.abs(uv[i][1]-(.5-dot(v,up)/p.h))<1e-9);
+      assert.ok(uv[i].every(t=>t>0 && t<1));
+      assert.ok(bowlRay(eyeAt(v),dir,1.4,WALK.inner).t>1);
     }
-    triangles++;
-  },23);
-  assert.ok(triangles>8);
-  const dir = {x:through[0],y:through[1],z:through[2]};
-  for (const [col,row,inside] of [[128,128,true],[92,30,true],[46,30,false],[28,193,false],[139,214,true]]) {
-    const [x,y,z] = [p.x,p.y,p.z].map((n,i) => n+up[i]*(.5-row/p.rows)*p.h+across[i]*(.5-col/p.cols)*p.w);
-    const eye = {x:x-dir.x,y:y-dir.y,z:z-dir.z};
+  },p,23);
+  for (const [col,row,inside,step] of [[128,128,true,0],[6,6,false,0],[14,2,true,0],
+      [-28,128,false,-1],[284,128,false,1],[283,180,false,0],[257,10,false,0]]) {
+    const eye = eyeAt([p.x,p.y,p.z].map((n,i) => n+up[i]*(.5-row/p.rows)*p.h+across[i]*(.5-col/p.cols)*p.w));
     assert.equal(!!panelHit(p,eye,dir),inside);
-    if (inside) {
+    assert.equal(jukeboxStepAt(eye,dir,1.5),step);
+    assert.equal(jukeboxStepAt(eye,dir,.5),0);
+    if (inside || step) {
       assert.ok(bowlRay(eye,dir,1.3,WALK.inner).t>1);
       assert.equal(panelHit(POOL_PANEL,eye,dir),null);
     }

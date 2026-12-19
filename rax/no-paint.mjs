@@ -1,19 +1,28 @@
-// Origin, between the saber rack and the flower. Positive lateral distance
-// goes left when walking out toward the bank. The two pads fit on the flat
-// marble, outside the trampoline and clear of the climbing part of the wall.
+// The square cartridge and its controls share one plane. Anchor the bottom
+// row at jumping height on the southeast bank, with positive side to the left.
+import {panelHit} from './panel.mjs';
 const yaw = 146, rad = yaw * Math.PI / 180;
 const nx = Math.sin(rad), nz = Math.cos(rad);
 const at = (r, side) => ({x: r*nx + side*nz, z: r*nz - side*nx});
+const pitch=28, tilt=pitch*Math.PI/180;
+const cols=128, bar=32, rows=cols+bar, pixel=2.92/cols;
+const radius=11.5, height=.9, lift=cols*pixel/2;
 export const paintScreen = Object.freeze({
-  ...at(12.77,0), y:2.58, yaw, pitch:28, w:2.92,h:2.92,cols:128,rows:128,
-  id:'no-paint', contains:()=>false, // Output only. Never takes the aim or locks a player.
+  ...at(radius+lift*Math.sin(tilt),0), y:height+lift*Math.cos(tilt),
+  id:'no-paint', label:'No Paint', yaw,pitch,cols,rows,
+  w:cols*pixel,h:rows*pixel,fw:cols*pixel+.26,fh:rows*pixel+.26,
 });
-export const paintPads = ['no','paint'].map((action,i)=>Object.freeze({
-  ...at(9.46,i ? -.94:.94), y:.105, yaw, w:1.68, d:1.18,
-  action, id:'paint-'+action, text:i ? 'Paint':'No', color:i ? 0x128249:0xc62239,
-  flash:i ? 0x19ad65:0xf44152,
-}));
-export const paintApproach = (seat,portrait=false) => at(portrait ? 6.02 : 6.46, (seat%2 ? -1:1)*.43);
+export const paintPads = ['no','paint'].map((action,i)=>{
+  const box={x:i ? cols/2+1 : 0, y:cols, w:cols/2-1, h:bar};
+  return Object.freeze({
+    ...at(radius,(cols/2-box.x-box.w/2)*pixel), y:height, w:box.w*pixel, h:box.h*pixel,
+    action, id:'paint-'+action, text:i ? 'Paint':'No', box,
+  });
+});
+export function paintPadAt(x,y) {
+  return paintPads.find(({box:b})=>x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h);
+}
+export const paintApproach = (seat,portrait=false) => at(portrait ? 8.56 : 7.8, (seat%2 ? -1:1)*.43);
 // The cartridge build imports this order and checks it against the brush
 // library. Saved marks address it by turn, so keep this order stable.
 export const paintOrder=Object.freeze([
@@ -25,23 +34,27 @@ export const paintOrder=Object.freeze([
 ]);
 export const paintLimit=paintOrder.length, lastFrame=144, between=18, exhibition=600;
 
-export function onPaintPad(pad,x,z,margin=0) {
-  const dx=x-pad.x, dz=z-pad.z;
-  const u=pad.w/2+margin-Math.abs(dx*nz-dz*nx);
-  const v=pad.d/2+margin-Math.abs(dx*nx+dz*nz);
-  return u>=0 && v>=0 && u+v>=.12;
+// A jumper reaches the lip with the front of the body. Keep the gap
+// between buttons so a jump centred in the gap never chooses a side.
+export function onPaintPad(pad,x,z,feet=0,radius=.4) {
+  const dx=x-pad.x, dz=z-pad.z, depth=dx*nx+dz*nz;
+  const half=pad.h/2, back=half*Math.sin(tilt);
+  if (feet>pad.y+half*Math.cos(tilt)) return false;
+  const front=Math.max(-back,(feet-pad.y)*Math.tan(tilt))-radius;
+  const u=pad.w/2-Math.abs(dx*nz-dz*nx);
+  const v=Math.min(depth-front,back-depth);
+  return u>=0 && v>=0;
 }
 export function canReachPad(body, pad) {
   return !!body?.alive && !body.skyEntry && !body.seaTicks && !body.swimming &&
     !body.frozen && !body.bike && !body.balloon && !body.trampoline &&
-    Math.hypot(body.x-pad.x,body.z-pad.z)<4.5 && body.y>0 && body.y<3.65;
+    Math.hypot(body.x-pad.x,body.z-pad.z)<5.7 && body.y>0 && body.y<3.65;
 }
 
-export function aimPaintPad(eye, ray) {
-  if (!eye || !ray || ray.y>=-.001) return;
-  const t=(paintPads[0].y-eye.y)/ray.y;
-  if (t<=0 || t>7) return;
-  return paintPads.find(pad=>onPaintPad(pad,eye.x+t*ray.x,eye.z+t*ray.z,.045));
+export function aimPaintTarget(eye, ray) {
+  if (!eye || !ray) return;
+  const hit=panelHit(paintScreen,eye,ray,7);
+  if (hit) return paintPadAt(hit.x,hit.y) || paintScreen;
 }
 
 // A stroke finishes and rests. An effect keeps moving until somebody

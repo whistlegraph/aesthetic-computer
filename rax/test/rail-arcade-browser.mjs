@@ -8,8 +8,8 @@ import {createRaxServer} from '../server.mjs';
 import {STAGE, PROTOCOL} from '../world.mjs';
 import {OSKIE_PANEL} from '../bowl-walk.mjs';
 import {rides,fresh,targets} from '../pieces/rail-rules.mjs';
-import {cabinets} from '../rail-bank.mjs';
-import {faceStone} from './stone-player.mjs';
+import {jukebox} from '../rail-bank.mjs';
+import {faceStone,gameGlass} from './stone-player.mjs';
 import {probeGarden} from './oskie-probe.mjs';
 
 const handles=['plaque','omelet','dryer','toad','stamp','tractor'];
@@ -107,8 +107,8 @@ async function sample(page,ms) {
       const p=(v,k)=>Math.round(10*v.sort((a,b)=>a-b)[Math.floor(k*v.length)])/10;
       resolve({render:stats.backend,grid:stats.grid,fps:rate(after.draws-before.draws),
         frameP50:p(frames,.5),frameP95:p(frames,.95),workP50:p(work,.5),workP95:p(work,.95),
-        bytesPerSecond:rate(window.railBytes-bytes),previews:delta('previews'),uploads:delta('uploads'),
-        copUploads:after.uploads-before.uploads});
+        bytesPerSecond:rate(window.railBytes-bytes),previews:delta('previews'),
+        uploads:after.uploads-before.uploads});
     }
     requestAnimationFrame(measure);
   }),ms);
@@ -148,18 +148,22 @@ try {
     };
   });
   await viewer.goto(base+'/?debug&gl=1');
-  const yaw=-132, rad=yaw*Math.PI/180;
-  const row={x:11.5*Math.sin(rad),y:2.86,z:11.5*Math.cos(rad),yaw};
-  await faceStone(app,viewer,row);
+  await faceStone(app,viewer,OSKIE_PANEL);
   await hosts.addInitScript(probeGarden);
   await hosts.goto(base+'/health');
   await hosts.evaluate(players,{stage:STAGE,protocol:PROTOCOL,handles});
   await hosts.waitForFunction(()=>window.gameFrames>=6 && document.querySelectorAll('iframe').length===6);
-  await viewer.waitForFunction(()=>raxOskie().rails.every(s=>s.frames));
+  await viewer.waitForFunction(()=>raxOskie().rails.some(s=>s.id===raxOskie().id && s.frames));
+  const choose=async title=>{
+    const current=await viewer.evaluate(()=>raxOskie().slug);
+    const count=(jukebox.indexOf(title)-jukebox.indexOf(current)+jukebox.length)%jukebox.length;
+    for(let i=0;i<count;i++) await viewer.keyboard.press(']');
+    await viewer.waitForFunction(slug=>raxOskie().slug===slug,title);
+  };
   await viewer.waitForTimeout(1000);
   const idle=await sample(viewer,4000);
   console.log('Idle',JSON.stringify(idle));
-  assert.ok([...idle.previews,...idle.uploads].every(n=>n===0));
+  assert.ok(!idle.uploads && idle.previews.every(n=>n===0));
   await shot('idle');
   await hosts.evaluate(()=>{window.shoot=true;});
   await viewer.waitForFunction(()=>raxOskie().rails.every(s=>s.remote && s.mode==='ride'),null,{timeout:8000});
@@ -167,39 +171,39 @@ try {
   await shot('playing');
   const active=await sample(viewer,12000);
   console.log('Six rides',JSON.stringify(active));
-  assert.ok(active.previews.every(n=>n>0 && n<=126));
-  assert.ok(active.uploads.every(n=>n>0 && n<=126));
+  assert.equal(active.previews.filter(n=>n>0).length,1,'only the occupied glass redraws');
+  assert.ok(active.uploads>0 && active.uploads<=126);
   assert.ok(active.bytesPerSecond>0 && active.bytesPerSecond<24000);
   await shot('middle');
   assert.ok(await hosts.evaluate(()=>seats.every(s=>!s.status().videoFrames)));
   // Turn toward the opposite bank. Scores keep advancing without drawing
-  // the six pictures that are now behind the viewer.
+  // the one picture that is now behind the viewer.
   await faceStone(app,viewer,{x:0,y:2,z:0,yaw:48});
-  await viewer.waitForFunction(()=>raxOskie().rails.every(s=>s.previewHz===0));
+  await viewer.waitForFunction(()=>raxOskie().rails.every(s=>!s.previewHz));
   const away=await sample(viewer,900);
   console.log('Facing away',JSON.stringify(away));
-  assert.ok([...away.previews,...away.uploads].every(n=>n===0));
+  assert.ok(!away.uploads && away.previews.every(n=>n===0));
   assert.ok(away.bytesPerSecond>0);
   // Keep all six running while the viewer plays and shares the original
   // .oskie stone. The seventh game still uses the regular picture stream.
   await faceStone(app,viewer,OSKIE_PANEL);
-  await viewer.waitForFunction(()=>raxDebug().focus==='panel:oskie-panel');
+  await viewer.waitForFunction(()=>raxDebug().focus==='panel:'+raxOskie().id);
   await viewer.keyboard.press('f');
+  await viewer.waitForFunction(()=>raxDebug().dock?.t===1);
+  await choose('cop');
   await viewer.waitForFunction(()=>raxDebug().dock?.t===1 && raxDebug().inside?.id==='oskie-panel');
   await viewer.keyboard.down('Space');
   await viewer.waitForTimeout(650);
   const seven=await sample(viewer,7000);
   console.log('COP plus six',JSON.stringify(seven));
-  const visible=await viewer.evaluate(()=>raxOskie().rails.map(s=>s.previewHz>0));
-  assert.ok(seven.copUploads>0 && visible.some(Boolean));
-  assert.deepEqual(seven.uploads.map(n=>n>0),visible);
-  assert.ok(await viewer.evaluate(()=>raxOskie().rails.every(s=>s.mode==='ride')));
+  assert.ok(seven.uploads>0);
+  assert.ok(seven.previews.every(n=>n===0),'hidden rides do no work');
+  assert.equal(seven.bytesPerSecond,0,'hidden rides are unsubscribed');
   assert.ok(await hosts.evaluate(()=>seats.every(s=>s.status().videoFrames>0)));
   await shot('seven');
   await viewer.keyboard.up('Space');
-  await viewer.keyboard.press('Escape');
-  await viewer.waitForFunction(()=>!raxDebug().dock);
-  await faceStone(app,viewer,row);
+  await choose('floss-boss');
+  await viewer.waitForFunction(()=>raxOskie().rails.every(s=>s.remote));
   await viewer.waitForFunction(()=>raxOskie().rails.every(s=>s.mode==='board'),null,{timeout:50000});
   await viewer.waitForTimeout(350);
   await shot('boards');
@@ -223,18 +227,15 @@ try {
 
   // Leave the viewing position, dock with F and beat a ride with a held
   // mouse. Use only the projected screen, like a person in the room.
-  await faceStone(app,viewer,cabinets[0].face);
+  await viewer.keyboard.press('Escape');
+  await viewer.waitForFunction(()=>!raxDebug().dock);
+  await faceStone(app,viewer,OSKIE_PANEL);
   await viewer.waitForFunction(()=>raxDebug().focus==='panel:rail-floss-boss');
   await viewer.keyboard.press('f');
   await viewer.waitForFunction(()=>raxDebug().dock?.t===1 && document.querySelector('iframe[title="Floss Boss"]'));
   // HUD regions can move after a player leaves. Follow the current screen
   // rectangle throughout the run, including when the density changes.
-  const readPanel=()=>viewer.evaluate(()=>{
-    const canvas=document.querySelector('#game'), {screenFrame:f,grid}=canvas.raxStats;
-    const r=canvas.getBoundingClientRect();
-    return {...raxOskie().rails[0],left:r.left+f.x*r.width/grid.width,top:r.top+f.y*r.height/grid.height,
-      dx:f.w*r.width/grid.width/256,dy:f.h*r.height/grid.height/256};
-  });
+  const readPanel=async()=>({...await viewer.evaluate(()=>raxOskie().rails[0]),...await gameGlass(viewer)});
   const aim=(b,x,y)=>viewer.mouse.move(b.left+x*b.dx,b.top+y*b.dy);
   await aim(await readPanel(),128,226);
   await viewer.mouse.down();

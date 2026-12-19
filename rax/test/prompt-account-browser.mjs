@@ -7,13 +7,16 @@ import { chromium } from 'playwright';
 
 const rax = 'https://rax.ac', ac = 'https://aesthetic.computer';
 const root = new URL('../../', import.meta.url);
-const browser = await chromium.launch({ channel: process.env.RAX_CHROME_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ channel: process.env.RAX_CHROME_CHANNEL || 'chrome',
+  args:['--window-size=940,680'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 940, height: 570 } });
+  // Chrome clips input into a cross-origin frame to the native window.
+  // Use that actual height for the handle button at the foot of Prompt.
+  const page = await browser.newPage({ viewport:null });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(15000);
-  let releaseGame;
+  let releaseGame, handleName = 'fixture';
   const game = new Promise(resolve => { releaseGame = resolve; });
   await page.addInitScript(() => {
     if (window !== top) return;
@@ -36,7 +39,7 @@ try {
           constructor({clientId}) { this.key = '@@auth0spajs@@::' + clientId; }
           async handleRedirectCallback() {
             localStorage.setItem(this.key, 'fixture');
-            return {};
+            return {appState: JSON.parse(sessionStorage.getItem('appState') || '{}')};
           }
           loginWithRedirect(options) { window.logins.push(options); }
           async getTokenSilently() { await window.refresh; return window.access; }
@@ -48,14 +51,16 @@ try {
         await game;
         return js(`
           import {promptLayer} from './prompt-layer.mjs';
-          import './account.mjs';
+          import {askAccount,takeHandleRequest} from './account.mjs';
+          window.signup = () => askAccount('account','signup',true);
           addEventListener('message', e => {
             if (e.data?.type === 'rax:prompt' && e.data.action === 'login') window.gotLogin = true;
           });
           const paper = promptLayer({density: () => 2,
             resume(){}, cover(){}, enter(){}, grid(){}, toggleChart(){}});
           addEventListener('keydown', e => { if (e.key === 'Escape') paper.show(); });
-          if (!paper.restore()) paper.warm();
+          if (takeHandleRequest()) paper.show();
+          else if (!paper.restore()) paper.warm();
           window.attached = true;
         `);
       }
@@ -69,7 +74,8 @@ try {
         <script>window.acAutomation = true;</script>
         <script type="module" src="/aesthetic.computer/boot.mjs"></script>`);
       if (path === '/mime-reel' || path === '/other') return html('<body></body>');
-      if (path === '/handle') return route.fulfill({json: {handle: 'fixture'}});
+      if (path === '/handle') return route.fulfill(handleName
+        ? {json:{handle:handleName}} : {status:404,json:{message:'not found'}});
       const local = path.replace(/^\/aesthetic\.computer\//, '/');
       if (!local.includes('..') && /^\/(lib\/|dep\/|disks\/|systems\/|cursors\/|boot\.mjs|bios\.mjs|style\.css)/.test(local)) {
         const contentType = {'.json':'application/json', '.css':'text/css', '.wasm':'application/wasm', '.svg':'image/svg+xml'}[extname(local)] || 'text/javascript';
@@ -85,7 +91,7 @@ try {
   const button = name => prompt().getByRole('button', {name, exact: true});
   const opened = async () => {
     await overlay.contentFrame().locator('#console').waitFor({state: 'attached'});
-    await prompt().waitForFunction(() => document.hasFocus() && window.acBOOTED && !window.__acLoopPaused);
+    await prompt().waitForFunction(() => window.acBOOTED && !window.__acLoopPaused);
   };
   await page.goto(rax + '/?smooth=0', {waitUntil: 'commit'});
   await overlay.waitFor({state: 'attached'});
@@ -102,12 +108,13 @@ try {
   await page.waitForFunction(() => window.gotLogin);
   await page.keyboard.press('Escape');
   await opened();
+  await prompt().waitForFunction(() => document.hasFocus());
   assert.equal(page.url(), rax + '/prompt?smooth=0');
   assert.deepEqual(await page.evaluate(() => logins), [], 'a parked prompt cannot redirect the game');
   await button('Log in').waitFor();
   // Wait for the paper's clip path to uncover the center of the canvas.
   await overlay.evaluate(f => Promise.all(f.getAnimations().map(a => a.finished)).then(() => true));
-  await page.mouse.click(470, 285);
+  await page.mouse.click(...await page.evaluate(()=>[innerWidth/2,innerHeight/2]));
   await page.waitForFunction(() => logins.length === 1);
   assert.equal(await page.evaluate(() => sessionStorage.getItem('rax-asked-hi-back')), '/prompt?smooth=0');
 
@@ -144,6 +151,12 @@ try {
   await overlay.waitFor({state: 'attached'});
   await opened();
   await button('Log in').waitFor();
+  // Let the first tap unlock the keyboard before sending text. A
+  // navigation can leave the cross-origin frame without keyboard focus.
+  await overlay.evaluate(f=>Promise.all(f.getAnimations().map(a=>a.finished)).then(()=>true));
+  await page.mouse.click(480,243);
+  await button('Log in').waitFor({state:'hidden'});
+  await prompt().waitForFunction(() => document.hasFocus() && document.activeElement?.tagName==='INPUT');
   await page.keyboard.type('ink');
   await prompt().waitForFunction(() => document.activeElement?.value === 'ink');
   const handle = page.waitForResponse(r => {
@@ -156,6 +169,39 @@ try {
   assert.equal(await prompt().evaluate(() => document.activeElement.value), 'ink');
   await prompt().evaluate(() => window.acLOGOUT());
   await page.waitForFunction(() => window.loggedOut);
+
+  // The explicit game signup carries the choice to the return page.
+  handleName='';
+  await page.evaluate(()=>sessionStorage.removeItem('slow'));
+  await page.goto(rax+'/',{waitUntil:'commit'});
+  await page.waitForFunction(()=>window.attached);
+  await page.evaluate(async () => {
+    await window.signup();
+    sessionStorage.setItem('appState',JSON.stringify(logins.at(-1).appState));
+  });
+  assert.deepEqual(await page.evaluate(()=>logins.at(-1)),
+    {appState:{getHandle:true},authorizationParams:{screen_hint:'signup'}});
+  await page.goto(rax+'/?code=fixture&state=fixture',{waitUntil:'commit'});
+  await page.waitForURL(rax+'/prompt');
+  await opened();
+  assert.equal(new URL(prompt().url()).pathname,'/prompt:noglaze');
+  await button('Create handle').waitFor();
+  assert.equal(await access(),'fixture-access');
+  // Touch the painted button, which is above its accessibility proxy.
+  await overlay.evaluate(f=>Promise.all(f.getAnimations().map(a=>a.finished)).then(()=>true));
+  const y=await page.evaluate(()=>innerHeight-30);
+  await page.mouse.move(84,y,{steps:8});
+  await page.mouse.click(84,y,{delay:90});
+  await prompt().waitForFunction(()=>document.getElementById('software-keyboard-input')?.value?.trim()==='handle');
+
+  // The user and the missing handle can both arrive after the guest UI.
+  await page.evaluate(()=>{sessionStorage.slow='1';});
+  await page.reload();
+  await opened();
+  await button('Log in').waitFor();
+  await page.evaluate(()=>finishRefresh());
+  await button('Create handle').waitFor();
+  assert.equal(await button('Log in').count(),0);
   assert.deepEqual(errors, []);
-  console.log('Rax Prompt warmed before Escape, restored login, and kept typing through a slow refresh.');
+  console.log('Prompt restored login, preserved typing and offered handle creation for fast and late sessions.');
 } finally { await browser.close(); }

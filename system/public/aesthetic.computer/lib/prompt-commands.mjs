@@ -32,6 +32,11 @@ export const commandDescriptions = {
   handle: "Set or view your handle",
   login: "Log in to your account",
   logout: "Log out of your account",
+
+  // Sacks
+  sack: "Share files by link or open a sack by code",
+  delete: "Use delete sack to choose a sack, or delete sack followed by its code, then confirm the move to Trash",
+  trash: "Restore a sack at its original link or delete it forever to free space",
   
   // 🔔 Notifications
   notifs: "Enable notifications",

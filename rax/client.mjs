@@ -35,6 +35,7 @@ import { BASEMENT, DEPTH, cellarFixtures, canUseBoat, mooredBoats } from './base
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
+import { openingAudience } from './entry-client.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
 import { actionShot, cameraLenses, flyover, guestHop, guestShot, guestZoom, sharedZoom, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
@@ -45,7 +46,9 @@ import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
 import { FLOWER_BUTTON, atFlower, stoneEnabled } from './bank-stone.mjs';
-import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState } from './raxette.mjs';
+import { RACK, atRack, rackApproach, saberFor, rival, duelCount, duelState, saberEvent, saberMove } from './raxette.mjs';
+import { DuelPlayback, canPlayDuel } from './raxette-playback.mjs';
+import { duelPreview } from './raxette-preview.mjs';
 import { flowerPose, flowerRig } from './flower-rig.mjs';
 import { flowerStage, flowerTargets, flowerWalls, isFlowerGun } from './freaky-flower.mjs';
 import { cube as actorBox, watcherBox, headRadius, shotContact } from './hitboxes.mjs';
@@ -56,11 +59,11 @@ import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
-import { cabinetFor } from './rail-bank.mjs';
+import { gameAddress, jukeboxAt, jukeboxStepAt, nextGame, rotationMs, stoneGames } from './rail-bank.mjs';
 import { railArcade } from './rail-arcade.mjs';
 import { driftArcade } from './drift-client.mjs';
 import { noPaintDisplay } from './no-paint-client.mjs';
-import { paintScreen, paintPads, paintApproach, aimPaintPad, onPaintPad, canReachPad } from './no-paint.mjs';
+import { paintScreen, paintPads, paintPadAt, paintApproach, aimPaintTarget, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { windChimes } from './pool-view.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
@@ -96,7 +99,7 @@ import { profile } from './profiler.mjs';
 import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { idleSleep, livePaperPacer, APP_PAPER_FPS, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
-import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
+import { accountToken, accountExpected, askAccount, takeHandleRequest, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { BUTTON, readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { droneAxes } from '../system/public/aesthetic.computer/lib/drone-controls.mjs';
@@ -108,7 +111,7 @@ import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
-import { TouchPad, appleTouchDevice, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, appleTouchDevice, moveZone, stickHome, TAP_PX, TOUCH_LOOK_GAIN, playButtons, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, obbyTones, wristStations, wristBlipHz, radioPreview, fallDepth, edgeProximity } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
@@ -135,11 +138,12 @@ import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world pan
 import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
-import { partition, crossing as partitionCrossing } from './partitions.mjs';
+import { GIB_ROOM, partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
 import { BowlPlayback, canPlayFlight, visibleBall } from './raxball-playback.mjs';
+import { trackBall, trackStride } from './raxball-preview.mjs';
 import { atObby, obbyWalls, wingPrize } from './obby.mjs';
 import { PadPlayback } from './obby-playback.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
@@ -180,7 +184,7 @@ const chalkTrail = new ChalkTrail();
 const canvas = view.canvas,
   keys = new Set();
 const gibShop = createGibShop({
-  localOnly:window.raxSteam===true,
+  localOnly:window.raxSteam===true, join:requestHandle,
   handheld:()=>touchDefault || navigator.userAgentData?.mobile || /Android|Mobile|iPhone|iPod/i.test(navigator.userAgent),
   sound:(cue,index)=>{
     if(cue==='move') sfx.ringMove(index);
@@ -200,14 +204,13 @@ const consoleMode = query.has('console') ? query.get('console') !== '0' : (windo
 const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a finger, not a mouse
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
 // The address lands at a screen in Origin. Keep the same room and seat.
-const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis']]);
-const gameAddress = slug => stoneGames.has(slug) ? 'oskie-panel' :
-  slug==='drift-carts' ? 'drift-carts-1' : /^drift-carts-[12]$/.test(slug) ? slug : cabinetFor(slug)?.face.id;
-let automaticCart=askedRoom==='drift-carts';
+let visitJukebox = askedRoom==='jukebox';
+let visitTitle = visitJukebox ? jukeboxAt(Date.now()) : askedRoom;
+let automaticCart=visitTitle==='drift-carts';
 const rackAddress = 'raxette';
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
-let visitGarden = gameAddress(askedRoom), visitRack = askedRoom === rackAddress;
+let visitGarden = gameAddress(visitTitle), visitRack = askedRoom === rackAddress;
 const requestedRoom = visitGarden || visitRack || visitPaint ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
@@ -243,6 +246,7 @@ const gameLabel = canvas.getAttribute('aria-label');
 const playLabel = window.raxSteam ? gameLabel
   .replace('Escape returns to the prompt', 'Escape opens the game menu')
   .replace('return to the prompt', 'open the game menu') : gameLabel;
+const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
 const guestLabels = {
   title: 'Rax gold eye. Scan the code under raX to log in.',
   watch: 'Rax gold eye. Tap the gold eye, tap or click the world, press V, or tap Y on a controller to change view. Pinch to zoom. Tap the upper-left corner, press Escape or hold Start to ' + (window.raxSteam ? 'open the game menu.' : 'return to Prompt.'),
@@ -259,8 +263,9 @@ function tendPagePointer(painting = false, watching = false) {
   const mouse = pointerSource === 'mouse' && !!pointerAt;
   // A spectator on glass taps anywhere. Only draw an actual mouse or
   // trackpad pointer there, including before the first touch.
-  const centered = watching && !mouse && !COARSE && pointerSource !== 'touch';
-  const swimming = player?.midlife && (player.midlife.phase !== 'hall' || gibShop.open);
+  // Leave the shared picture unobstructed until a spectator moves the mouse.
+  const centered = watching && !mouse && !COARSE && pointerSource !== 'touch' && mirroredScreen?.face !== paintWall.panel;
+  const swimming = gibShop.open || (player?.midlife && player.midlife.phase !== 'hall');
   const on = !swimming && !painting && sheetOpen && !locked() && !document.hidden && (mouse || centered) && !badge;
   const cursor = badge ? 'pointer' : on || painting ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
@@ -388,7 +393,13 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (gibShop.key(e)) return;
-  if ((e.target === steamLink || e.target === steamSwitch) &&
+  if (e.code === 'KeyH' && !handleButton.hidden && !typing() && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    handleButton.click();
+    return;
+  }
+  if ((e.target === steamLink || e.target === steamSwitch || e.target === handleButton) &&
       (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) {
     e.stopImmediatePropagation();
     return;
@@ -442,19 +453,65 @@ let crossing = null, crossedFrom = null, crossedAt = -Infinity;
 // ⚽ The park's ball as last heard, in this room's metres, and when.
 let balls = [];
 const bowlPlayback = new BowlPlayback();
+let ballPreview = null, ballStride = null;
 // A correction can arrive before a full snapshot, including the end
 // of a round. Use it for live controls without rewriting replay history.
 let bowlCorrection;
 function liveBowl() {
   return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
 }
-function pointedPaintPad(x,y) {
-  // A tap is directed at the place touched. Keyboard and pad use the sight,
-  // or the button underfoot when looking up at the painting.
+function pointedPaint(x,y) {
+  // A tap lands where it was made. A jumper can also use the button underfoot.
   const aim=x==null ? view.aimForward() : view.aimRay(x,y);
-  const pad=aimPaintPad(view.aimOrigin(),aim) ||
-    (x==null && player.onGround && paintPads.find(p=>onPaintPad(p,player.x,player.z)));
-  if (pad && canReachPad(player,pad)) return pad;
+  const pad=aimPaintTarget(view.aimOrigin(),aim) ||
+    (x==null && player.onGround && aim &&
+      (paintScreen.x-player.x)*aim.x+(paintScreen.z-player.z)*aim.z>0 &&
+      paintPads.find(p=>onPaintPad(p,player.x,player.z)));
+  if (pad) return pad===paintScreen || !canReachPad(player,pad) ? paintScreen : pad;
+}
+function approachPaint() {
+  agentSurface.api.look(paintScreen.id);
+  const now=performance.now();
+  tapWalk={...paintApproach(seat,innerHeight>innerWidth),y:0,paint:true,until:now+15000,
+    last:{x:player.x,z:player.z},stuckAt:now};
+}
+function choosePaint(pad) {
+  if (!pad || seat<0 || !canReachPad(player,pad) || !practiceHere() || liveBowl()?.bowlScheme ||
+      paintWall.panel.hidden || holding() || watchOnly || down || replay || deathShow || typing() ||
+      deckOut() || radial.open || chalkMode || saberFor(snapshot?.duel,seat)) return;
+  const input=paintWall.input();
+  if (input && send({type:'no-paint-press',in:room,action:pad.action,...input,
+      bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})})) {
+    tapWalk=tapShot=null;
+    if (!sfx.ready) void sfx.wake();
+  }
+}
+function pointPaintChoice(index) {
+  const {x,y,w,h}=paintPads[index].box;
+  dock.cursor={x:x+w/2,y:y+h/2};
+}
+function paintShortcut(index) {
+  pointPaintChoice(index);
+  choosePaint(paintPads[index]);
+}
+function paintAct({event}) {
+  if (event.device==='remote') return;
+  if (event.is('touch')) {
+    if (dock && (dock.way<0 || dock.face!==paintWall.panel)) return;
+    const pad=paintPadAt(event.x,event.y);
+    if (pad) choosePaint(pad);
+    else if (!dock) selectTarget('panel:'+paintScreen.id);
+    return;
+  }
+  if (!event.is('keyboard:down') || event.repeat || event.alt || dock?.face!==paintWall.panel) return;
+  switch (event.code) {
+    case 'ArrowLeft': case 'KeyA': return pointPaintChoice(0);
+    case 'ArrowRight': case 'KeyD': return pointPaintChoice(1);
+    case 'KeyN': return paintShortcut(0);
+    case 'KeyP': return paintShortcut(1);
+    case 'Enter': case 'NumpadEnter': case 'Space': case 'KeyF': case 'KeyE':
+      choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
+  }
 }
 function wallStone(x,y) {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
@@ -463,7 +520,7 @@ function wallStone(x,y) {
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
     if (saberFor(snapshot.duel,seat)) return null;
     if (!active && !paintWall.panel.hidden && !holding()) {
-      const pad=pointedPaintPad(x,y);
+      const pad=pointedPaint(x,y);
       if (pad) return pad.id;
     }
     if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
@@ -477,13 +534,16 @@ function wallStone(x,y) {
 let flowerPressUntil = 0;
 function pressWallStone(x,y) {
   const stone = wallStone(x,y);
+  if (stone && stone!=='obby' && selfMember?.trial) {
+    remindGuest(stone==='wings'?'items':'games');
+    return true;
+  }
+  if (stone===paintScreen.id) {
+    selectTarget('panel:'+paintScreen.id);
+    return true;
+  }
   if (stone?.startsWith('paint-')) {
-    const input=paintWall.input();
-    if (input && send({type:'no-paint-press',in:room,action:stone.slice(6),...input,
-        bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})})) {
-      tapWalk=tapShot=null;
-      if (!sfx.ready) void sfx.wake();
-    }
+    choosePaint(paintPads.find(p=>p.id===stone));
     // A second tap during the release must not turn into a walk.
     return true;
   }
@@ -567,6 +627,8 @@ const towerDialPanel = panels.mount({
 });
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC,
+  focused: () => (dock?.face === poolPanel && dock.way > 0) || mirroredScreen?.face === poolPanel,
+  visible: () => poolPanel.previewHz !== 0,
   initialVolume: radioVolume('pool'),
   saveVolume: volume => saveRadioVolume('pool', volume),
   signal(hz = 10) {
@@ -585,21 +647,67 @@ const stoneGame = slug => oskiePiece({
   send:data => room === STAGE && send({...data,in:room}),
   writable:() => ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 8192,
   status:gardenStatus,
-  safe:{left:.23,right:.62,top:.1,bottom:.78,scale:1.75},
+  // Keep the enlarged score and round text inside the clipped glass.
+  safe:{left:.1,right:.8,top:.1,bottom:.9,scale:1.5},
 });
-let garden = stoneGame(stoneGames.has(askedRoom) ? askedRoom : 'cop');
+let gardenSlug = stoneGames.has(visitTitle) ? visitTitle : 'cop';
+let garden = stoneGame(gardenSlug);
 const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
-const paintWall=noPaintDisplay({panels,sound:()=>sfx,renderer:canvas.dataset.engine});
+const paintWall=noPaintDisplay({panels,sound:()=>sfx,renderer:canvas.dataset.engine,act:paintAct});
 const arcade=railArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
   send:data=>room===STAGE && send({...data,in:room})});
 const drift=driftArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
   send:data=>room===STAGE && send({...data,in:room}), choose:chooseCart});
-const gamePanel=p=>p===gardenPanel || !!p?.ride;
+const gamePanel=p=>p===paintWall.panel || !!p?.jukebox;
+const stationPanels = [gardenPanel,...arcade.panels,...drift.panels];
+const gameFaces = new Map(stationPanels.map(p=>['panel:'+p.id,p]));
+for (const p of stationPanels) p.jukebox=true;
+let station = gardenPanel, resumeAt = 0;
+const stationTitle = () => station.ride?.slug ?? gardenSlug;
+const customGame = () => station===gardenPanel && garden.custom;
+function showGame(slug,id=gameAddress(slug),carry=false) {
+  const next = gameFaces.get('panel:'+id);
+  if (!next || (next===station && (next!==gardenPanel || slug===gardenSlug))) return;
+  const previous=station, playing=dock?.face===previous;
+  if (!carry) {
+    if (playing) {
+      liftPieceKeys();
+      padHolds=keyHolds=false;
+    }
+    for (const [pointer,f] of screenFingers) if (f.panel===previous) endScreenFinger(pointer,f);
+    if (panels.hot?.panel===previous) { panels.release(); panels.point(null); }
+  }
+  if (next!==previous) {
+    previous.leave();
+    previous.hidden=true;
+    previous.previewHz=0;
+  }
+  if (next===gardenPanel && slug!==gardenSlug) {
+    gardenSlug=slug;
+    garden=stoneGame(slug);
+    gardenPanel.renew({piece:garden});
+    gardenPanel.label=garden.title;
+  }
+  station=next;
+  station.hidden=poolPanel.hidden;
+  if (playing) {
+    // The plane stays put. Keep the original approach and exit camera.
+    dock.face=station;
+    dock.id='panel:'+station.id;
+  }
+}
+function stepGame(direction) {
+  const slug=nextGame(stationTitle(),direction);
+  automaticCart=slug==='drift-carts';
+  showGame(slug,automaticCart ? drift.preferred(seat) : gameAddress(slug));
+  resumeAt=performance.now()+rotationMs;
+}
 function gardenStatus(text) {
   scrollback.push({at:performance.now(),seat:-1,name:'Oskie',text});
 }
 async function openGame(file) {
-  if (!file || keyPanel() !== gardenPanel) return;
+  if (!file || !keyPanel()?.jukebox) return;
+  if (station!==gardenPanel) showGame('cop');
   try {
     const name = await garden.load(file);
     gardenStatus('Playing '+name);
@@ -608,7 +716,7 @@ async function openGame(file) {
   }
 }
 window.addEventListener('keydown', e => {
-  if (keyPanel() === gardenPanel && e.code === 'KeyO' && (e.ctrlKey || e.metaKey)) {
+  if (keyPanel()?.jukebox && e.code === 'KeyO' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     e.stopPropagation();
     if (!e.repeat) {
@@ -625,16 +733,16 @@ window.addEventListener('keydown', e => {
   }
 }, true);
 window.addEventListener('dragover', e => {
-  if (keyPanel() === gardenPanel && e.dataTransfer?.types.includes('Files')) e.preventDefault();
+  if (keyPanel()?.jukebox && e.dataTransfer?.types.includes('Files')) e.preventDefault();
 });
 window.addEventListener('drop', e => {
   const file=e.dataTransfer?.files[0];
-  if (keyPanel() !== gardenPanel || !file) return;
+  if (!keyPanel()?.jukebox || !file) return;
   e.preventDefault();
   if (/\.oskie$/i.test(file.name)) void openGame(file);
   else gardenStatus('Choose an .oskie file');
 });
-const bankPanels = [poolPanel,gardenPanel,paintWall.panel,...arcade.panels,...drift.panels];
+const bankPanels = [poolPanel,paintWall.panel,...stationPanels];
 for (const p of bankPanels) p.hidden=true;
 window.addEventListener('pagehide', () => { gardenPanel.leave(); paintWall.leave(); arcade.pause(); drift.pause(); });
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
@@ -1234,7 +1342,7 @@ let yaw = 0,
   latestAt = 0,
   trainingCueAt = -Infinity,
   eventId = 0;
-let takeoverAt = -Infinity;
+let takeoverAt = -Infinity, arrivalPitch = null;
 let wheelCamera = null, launchingDrone = false, launchedEye = null, bodyRequest = null;
 // A wearable belongs to a seat. Never inherit another body's camera on entry.
 function hasWrist() {
@@ -1545,7 +1653,7 @@ const FOLLOW_AFTER_MS = 6000;
 let following = false, followSaid = null, followLook = null, flownAt = -Infinity, followFlight = null, eyeCarried = false;
 // ⏱️ Someone else's body as it is shown now: in its own steps when the server counts them (smooth whatever its link did), else on the snapshots' ticks.
 function shownBody(i, tick, now) {
-  const own = bodies.sample(i, simulationTime(now));
+  const own = bodies.sample(i, simulationTime(now), i===rival(duelPlayback.duel,seat));
   if (own) wire.body(own.delay, own.ahead > 0);
   return own ? { p: interpolate(bodyTracks.track(i) || history, own.tick, i, own.ahead, true), guessed: own.ahead > 0 }
     : { p: interpolate(history, tick, i, playback.ahead || 0), guessed: (playback.ahead || 0) > 0 };
@@ -1861,13 +1969,12 @@ const controller = new Controller({ doubleView: !!view.toggleWorldGlass });
 // A kiosk can show the code before the browser exposes the first gamepad.
 const tvMode = () => !!(consoleMode || controller.id);
 const radial = new Radial();
-const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
 // Use the touch HUD before the first gesture on a phone.
 const touchDevice = appleTouchDevice(iphoneDisplay, navigator);
 const touchDefault = !!touchDevice || (COARSE && !window.matchMedia?.('(any-pointer: fine)').matches);
+// First-person on glass. A free mouse keeps its click-to-walk controls.
+const touch = new TouchPad(touchDefault || query.has('sticks') ? 'sticks' : 'tap');
 touch.active = touchDefault;
-// 🎥 On a phone the body is seen from behind to begin with (2026-12-01, @jeffrey: "default to a 3rd person view"): a tap order is easier to follow with the body in the picture. A pinch brings the camera in, all the way to the eye.
-if (touch.active && touch.scheme === 'tap') third = true;
 // 🎮 Which hands were last on it, kept across a reload (2026-11-29, @jeffrey: "when rax restarts it doesn't remember I'm a controller user … when we do the live update"). A browser hides a pad from a page until a button is pressed on it after the page loads, so a reload showed the keys' controls and the mouse's pointer until then. 'pad' or 'keys'.
 const keptHands = () => { try { return localStorage.getItem('rax-hands'); } catch { return null; } };
 let padRemembered = !touchDefault && keptHands() === 'pad';
@@ -1879,6 +1986,8 @@ const controlMode = () => pointerSource === 'pad' ? 'pad' : touch.active ? 'touc
 function useControls(source) {
   if (pointerSource === source) return;
   pointerSource = source;
+  touch.scheme = source === 'touch' || query.has('sticks') ? 'sticks' : 'tap';
+  if (source === 'touch') tapWalk = tapShot = null;
   keepHands(source === 'pad' ? 'pad' : 'keys');
   if (source === 'pad') {
     for (const button of touch.pressed.values()) if (button.code) pressKey('keyup', button.code, button.key);
@@ -1936,6 +2045,17 @@ function holdSound(take) {
 const sfx = new Sfx({ audible: () => listeningToWorld() && !document.hidden && soundsHere, clock: () => roomUTC(),
   musicClock: () => netClock ? Date.now()+clockOffset : roomUTC() });
 const padPlayback = new PadPlayback(sfx,kick.pad);
+const duelPlayback = new DuelPlayback();
+let saberPreview = null, readyMove = null;
+function swingSound(name,at) {
+  sfx.noise(.17,{place:at,from:4100,to:name==='parry'?1900:320,volume:.08});
+}
+function saberSound(event) {
+  if (event.type==='saberMove') return swingSound(event.name,event.at);
+  const hz=event.type==='hit' ? 932 : event.seat==null ? 1175 : 1568;
+  for (const ratio of [1,1.011,2.71])
+    sfx.voice(hz*ratio,.53/ratio,{place:event.at,type:'sine',attack:.002,volume:.095/ratio});
+}
 function receivePads(run,tick,ack,life,now) {
   padPlayback.receive(run,{tick,seat,ack,life,rate:simulationRate,now,roomTick:matClock.tick(now) ?? tick});
 }
@@ -2315,6 +2435,39 @@ function keepTV(owner,grant) {
 }
 // The renderer owns placement and ink. The browser owns link semantics,
 // keyboard focus and the actual tap target, including in a split screen.
+const handleButton = document.getElementById('trial-handle');
+let trialHint = null, trialBopped = false, guestPlay = false;
+const wantsTrial = () => sheetOpen && !consoleMode && !ff1Player && !secondPlayer &&
+  !query.has('film') && !addressVisit && !visitPaint && !visitGarden && !visitRack &&
+  !window.raxSteam && !globalThis.liveSubjectSeat &&
+  (room === STAGE || room === GIB_ROOM);
+function remindGuest(reason) {
+  if (selfMember?.trial && !selfMember.handle) trialHint={reason,until:performance.now()+6500};
+}
+handleButton.onclick = () => { if (!handleButton.hidden) requestHandle(); };
+function requestHandle() {
+  if (!selfMember?.trial || selfMember.handle) return;
+  releaseInput();
+  if (locked()) document.exitPointerLock();
+  if (!selfMember.signedIn) return askAccount('account','signup',true);
+  // The standard Prompt shares this game's session and offers Create
+  // handle to verified users. Keep the body alive underneath it.
+  if (paper) return paper.show();
+  const host = sameOriginHost();
+  if (hosted && host?.acSEND) {
+    leave();
+    host.acSEND({type:'jump',content:{piece:'prompt~handle '}});
+    return;
+  }
+  askAccount('handle');
+}
+function showHandleControl(bounds) {
+  handleButton.hidden = !bounds;
+  if (!bounds) return;
+  const {left,top,width,height,label} = bounds;
+  if (handleButton.ariaLabel !== label) handleButton.ariaLabel=label;
+  Object.assign(handleButton.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
+}
 const steamLink = document.getElementById('steam-link');
 const steamSwitch = document.getElementById('steam-switch');
 let steamQR = false, steamPressed = false;
@@ -2676,6 +2829,11 @@ function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
   if (id && (guestInBowl() || crashed || wornTarget(id))) return;
   const face = id && !trackOnly && faceOf(id);
   if (id && !face && !canTarget(id)) return;
+  if (face===paintWall.panel && seat>=0) {
+    if (!player?.alive || player.bike || holding() || liveBowl()?.bowlScheme || !practiceHere()) return;
+    if (!paintPads.every(p=>canReachPad(player,p))) return approachPaint();
+    tapWalk=tapShot=null;
+  }
   if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
   if (id || lockOn) wheelCamera = null;
   if (face && !goIn(id, face)) return;
@@ -2727,8 +2885,10 @@ const airBefore = (face, most) => {
 };
 // A spectator can borrow the lens without ever acquiring a dock, keyboard,
 // pointer or gamepad. Fit the shared screen to this viewer's aspect ratio.
-function screenFor(who) {
-  const focus = members.find(m => m.seat === who && liveSubject(m))?.screenFocus;
+function screenFor(who, panel) {
+  const focus = panel
+    ? {id:'panel:'+panel.id,peekX:0,peekY:0,zoom:1}
+    : members.find(m => m.seat === who && liveSubject(m))?.screenFocus;
   const face = focus && faceOf(focus.id), scale = face && view.scale();
   if (!scale) return null;
   const clear = mirroredScreen?.id === focus.id && mirroredScreen.room === room
@@ -2766,13 +2926,13 @@ function liftPieceKeys() {
   for (const [code, held] of pieceKeys) held.panel.key('up', { key: held.key, code });
   pieceKeys.clear();
 }
-// Two people can arrive at the empty red screen before either presses
+// Two people can arrive at the empty red seat before either presses
 // gas. Carry the second driver's held inputs to blue, including their
 // eventual release, only if the switch actually succeeded.
 function chooseCart(id) {
   const from=keyPanel();
   if(from?.driftSide==null)return;
-  selectTarget('panel:'+id);
+  showGame('drift-carts',id,true);
   const to=keyPanel();
   if(to?.id!==id || to.driftSide==null || to===from)return;
   for(const [code,held] of pieceKeys)if(held.panel===from) {
@@ -3233,8 +3393,8 @@ if (raxDebug) window.raxMouseSound = mouseSound; // (?debug: the mouse's sounds,
 if (raxDebug) window.raxOskie = () => {
   const sources=view.textures.sources();
   const uploads=id=>sources.find(s=>s.name==='fn:pool-'+id+':256')?.frames ?? 0;
-  return {draws:view.textures.stats().frame, panel:gardenPanel.frame, uploads:uploads('oskie'),
-    drift:drift.stats(),rails:arcade.stats().map(s=>({...s,uploads:uploads(s.id)}))};
+  return {draws:view.textures.stats().frame, panel:station.frame, uploads:uploads('oskie'),
+    slug:stationTitle(), id:station.id, drift:drift.stats(), rails:arcade.stats()};
 };
 if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
@@ -3254,16 +3414,18 @@ if (query.has('debug'))
     yaw,
     pitch,
     locked: locked(),
+    touchPad: touch.state(movePad(shownButtons())), walkingToPoint: !!tapWalk,
     freeCursor, controlMode:controlMode(), pointerSource, touchButtons: shownButtons().map(({ name, x, y, w, h }) => ({ name, x, y, w, h })),
     origin: view.aimOrigin(),
     forward: view.aimForward(),
     floorAim,
     corrections: { ...corrections },
+    bodies: snapshot?.players?.flatMap((p,i)=>p?.alive?[i]:[]) || [],
     wristBounds: view.wristBounds(), wristButtons: deckOut() ? wristMenuPiece.buttons : [], wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
-    simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
+    simulationRate, hop, ballPreview, saberPreview, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
-    ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    trial:!!selfMember?.trial, ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -3353,8 +3515,7 @@ const agentSurface = createAgentSurface({
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
         BARE_STAGE && room === STAGE && snapshot?.stageScheme === 'practice' ?
-          [{id:paintScreen.id,name:'No Paint wall',x:paintScreen.x,y:paintScreen.y,z:paintScreen.z},
-           ...paintPads.map(p=>({id:p.id,name:p.text+' pad',x:p.x,y:p.y,z:p.z})),
+          [...paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})),
            stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
              {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
@@ -3362,7 +3523,9 @@ const agentSurface = createAgentSurface({
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
-        ...panels.list.filter((p) => !p.hidden && p.label).map((p) => ({ id: `panel:${p.id}`, x: p.x, z: p.z, name: `${p.label}, a piece to step into` })),
+        ...panels.list.filter((p) => !p.hidden && p.label).map(p => p===paintWall.panel
+          ? {id:p.id,name:'No Paint wall',x:p.x,y:p.y,z:p.z}
+          : {id:`panel:${p.id}`,x:p.x,z:p.z,name:`${p.label}, a piece to step into`}),
       ],
       half: half(), edges: aloft(room) ? [] : openEdges() || [], neighbours: park?.neighbours || null,
       said: chatLog.slice(-8).map((c) => ({ at: c.at, name: c.handle ? `@${c.handle}` : c.name || 'someone', text: c.text })),
@@ -3399,18 +3562,14 @@ function placePath() {
   // are all rax. Only a room outside the world has a word of its own.
   return ONE_ROOM && room === PLAZA ? `/rax~${PLAZA_WORD}` : inWorld(room) ? '/rax/' : `/rax~${room}`;
 }
-function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false) {
-  visitGarden = gameAddress(to);
-  automaticCart=to==='drift-carts';
+let enteringPrint = null, shopCrossing = false;
+function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false, gib = null) {
+  visitJukebox = to==='jukebox';
+  visitTitle = visitJukebox ? jukeboxAt(roomUTC()) : to;
+  visitGarden = gameAddress(visitTitle);
+  automaticCart=visitTitle==='drift-carts';
   visitRack = to === rackAddress;
   visitPaint = to === paintAddress;
-  if (stoneGames.has(to)) {
-    if (garden.title!==stoneGames.get(to)) {
-      garden=stoneGame(to);
-      gardenPanel.renew({piece:garden});
-      gardenPanel.label=garden.title;
-    }
-  }
   if (visitGarden || visitRack || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
@@ -3435,7 +3594,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
     if (a && b) { freecam = { ...freecam, x: freecam.x + wrap(a.i - b.i) * SPAN, z: freecam.z + wrap(a.j - b.j) * SPAN }; eyeCarried = true; followFlight = null; }
   }
   if (continuous) presentation.translate(dx, dz, floorHeight);
-  held = (receipt || here) && at && player && seat >= 0
+  held = from !== GIB_ROOM && to !== GIB_ROOM && (receipt || here) && at && player && seat >= 0
     ? { ...player, vx: 0, vz: 0, ...(walk ? at : { x: at.x, z: at.z }), walk, until: performance.now() + 20000 } : null;
   const owed = held && walk ? pending.filter((c) => c.seq > ack).slice(-HORIZON) : [];
   if (chosen) roamed = true;
@@ -3516,7 +3675,12 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
     // 🧵 The socket stays: the server has moved the body, and the next room's
     // words are next on this wire. Only what was known of the room left goes.
     coolDown();
+    const print = view.gib.frame;
+    const carry = here && to === GIB_ROOM && gib && print && print.room === from &&
+      print.seat === seat && print.life === gib.life && (print.kind === 'air') === (gib.kind === 'air');
     unseat(continuous);
+    shopCrossing = !!(gib || (from === GIB_ROOM && at?.midlife));
+    if (carry) enteringPrint = print;
   } else if (ws && ws.readyState !== WebSocket.CLOSED) {
     const old = ws;
     ws = null; // its close is ours, not an outage
@@ -3706,12 +3870,17 @@ function dropPicture(keepMotion = false) {
   pausedView = null;
   bowlTransfer?.abort();
   bowlPlayback.reset();
+  duelPlayback.reset();
+  saberPreview = readyMove = null;
+  ballPreview = ballStride = null;
   if (balls[0]?.panels) balls = [];
   showDepartures([]);
   showDeck.stop();
   camera.stop(Error('Left the recording room'));
   studioMonitor.setTape('');
   monitorAsked = false;
+  enteringPrint = null;
+  shopCrossing = false;
   view.gib.clear();
   gibShop.show(null);
   replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'xyz';
@@ -3771,6 +3940,8 @@ function connect(adopt = null) {
   // ask the server to keep the seat for the handle (no guest name first).
   const account = accountExpected() ? accountToken() : null;
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, mirror: '1', stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
+  guestPlay = false;
+  if (wantsTrial()) url.searchParams.set('trial','1');
   if (!adopt && coldBowl()) {
     url.searchParams.set('entry','sky');
     // This tab's last view is only a camera while the server verifies
@@ -3805,7 +3976,7 @@ function connect(adopt = null) {
   wire.reset();
   let ballClock = new BallClock();
   const calls = ballCalls(sfx, undefined, () => socket === ws && !replay && !deathShow && !voxLine && !updateVoice && !secondPlayer);
-  function receiveBalls(data, fast = false) {
+  function receiveBalls(data, fast = false, repeated = false) {
     const now = performance.now(), sim = simulationTime(now);
     const at = ballClock.sample(data.tick, sim);
     if (at === null) {
@@ -3814,12 +3985,23 @@ function connect(adopt = null) {
     }
     data.at = at;
     const tick = matClock.tick(now) ?? data.roomTick ?? snapshot?.tick;
-    const sound = bowlPlayback.receive(balls[0], data, sim, tick, seat, fast);
+    const sound = bowlPlayback.receive(balls[0], data, sim, tick, seat, fast, repeated);
     if (sound && data.panels?.cue && !replay && !deathShow) sfx.soccer(data.panels.cue, data);
     calls(replay || deathShow || secondPlayer ? null : data.panels, now, tick, simulationRate);
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || []).map(b => ({ ...b, at }))];
   }
   const lane = movement = movementChannel(socket, (state, source) => {
+    if (state.blades) {
+      if (socket!==ws || socket.readyState!==WebSocket.OPEN || state.epoch!==movementEpoch ||
+          state.room!==room || held || passage || replay || deathShow || !canPlayDuel(state,snapshot,seat,seq)) return false;
+      if (duelPlayback.receive(state.duel,{...state,now:simulationTime(performance.now())})) {
+        for (const event of state.blades) if (saberEvent(event) && duelPlayback.audible(event)) {
+          saberSound(event);
+          if (event.type==='saberClash') view.effect(event);
+        }
+      }
+      return false;
+    }
     if (state.pads) {
       if (socket!==ws || socket.readyState!==WebSocket.OPEN || state.epoch!==movementEpoch ||
           state.room!==room || !snapshot?.obby || state.pads.startedAt!==snapshot.obby.startedAt ||
@@ -3841,7 +4023,8 @@ function connect(adopt = null) {
       if (socket === ws && socket.readyState === WebSocket.OPEN && state.epoch === movementEpoch &&
           state.room === room && ball.type === 'ball' && Number.isSafeInteger(ball.tick)) {
         wire.datagram('ball');
-        if (state.ball || canPlayFlight(balls[0],ball,state.after)) receiveBalls(ball,true);
+        if (state.ball || canPlayFlight(balls[0],ball,state.after))
+          receiveBalls(ball,true,!!state.flight && ball.panels?.cue==='kick');
       }
       return false; // the movement diagnostic counts player corrections
     }
@@ -3895,6 +4078,9 @@ function connect(adopt = null) {
       movementEpoch = data.movementEpoch || 0;
       ballClock = new BallClock();
       bowlPlayback.reset();
+      duelPlayback.reset();
+      saberPreview = readyMove = null;
+      ballPreview = ballStride = null;
       calls(null);
       predictionTick = -1;
       bowlCorrection = null;
@@ -4037,7 +4223,7 @@ function connect(adopt = null) {
         prompt.open = false;
         prompt.busy = false;
         radial.close();
-        releaseInput();
+        releaseInput({ keepKeys:shopCrossing && seat>=0 });
         presentation.reset(null);
       }
     }
@@ -4053,12 +4239,17 @@ function connect(adopt = null) {
       return;
     }
     if (data.type === 'gate' || (data.type === 'auth' && data.state === 'failed')) setMicIdentity(null);
+    if (data.type === 'gib-full')
+      warpMessage(data.entering ? 'Shop full. Try the ring again later.' : 'Room full. Stay in the hole to wait for a place.');
+    if (data.type === 'handle-needed') remindGuest(data.reason || 'items');
     if (data.type === 'gate' && seat < 0) {
       gate = data.needs === 'handle' ? 'handle' : 'account';
       joiningUntil = 0; // Not joining: looking.
     }
     if (data.type === 'welcome') {
       bootMark('welcome');
+      guestPlay = !!data.guestPlay;
+      if (guestPlay && wantsTrial() && !url.searchParams.has('trial')) send({type:'guest-play'});
       send({ type: 'shapes-kept' });
       // Nobody signed in on this page and the room seats handles only.
       if (data.guests === false && seat < 0 && !account && !query.has('film')) {
@@ -4092,11 +4283,11 @@ function connect(adopt = null) {
       return;
     }
     if (data.type==='drift-state') {
-      if (room===STAGE && !gardenPanel.hidden && !document.hidden) drift.receive(data);
+      if (room===STAGE && !poolPanel.hidden && !document.hidden) drift.receive(data);
       return;
     }
     if (data.type?.startsWith('rail-')) {
-      if (room===STAGE && !gardenPanel.hidden && !document.hidden) arcade.receive(data);
+      if (room===STAGE && !poolPanel.hidden && !document.hidden) arcade.receive(data);
       return;
     }
     // 👥 Someone else's hand on a kiosk: its piece hears their pointer, numbered by their seat.
@@ -4166,7 +4357,7 @@ function connect(adopt = null) {
       return;
     }
     if (data.type === 'park') park = { neighbours: data.neighbours, plaza: data.plaza };
-    if (data.type === 'travel') travel(data.room, true, data.passage, data.ride || null, data.at || null, data.ack, data.here === true);
+    if (data.type === 'travel') travel(data.room, true, data.passage, data.ride || null, data.at || null, data.ack, data.here === true, data.gib);
     if (data.type === 'tower') {
       tower = data;
       if (Array.isArray(data.listed)) {
@@ -4185,6 +4376,7 @@ function connect(adopt = null) {
       scrollback.push({ at: performance.now(), handle: null, name: 'elevator', colors: null, seat: -1,
         text: String(data.error || data.note || '').slice(0, CHAT_MAX) });
     if (data.type === 'arrival') {
+      shopCrossing = false;
       // A walker looks where they were looking; a door or the car sets the facing.
       if (!held?.walk && Number.isFinite(data.yaw)) { yaw = data.yaw; pitch = data.pitch || 0; } followLook = null; // (a rider is given none: they look where they looked)
       passage = null;
@@ -4231,6 +4423,8 @@ function connect(adopt = null) {
       // Only a ready member gets self. A signed-in drone can use movement
       // without a seat. Anonymous watchers and the TV camera never need it.
       if (movementEpoch && selfMember?.seat < 0 && selfMember.handle) lane.start(false);
+      if (selfMember?.signedIn && takeHandleRequest() && selfMember.trial && !selfMember.handle && wantsTrial())
+        paper?.show();
       if (seat >= 0 && selfMember?.handle) arrive(selfMember.handle);
       if (selfMember?.canTakeBody) joiningUntil = 0; // 🪞 its body walks on another screen: this one looks on, it is not waiting for a seat (so a drone brought to the next room flies on at once)
     }
@@ -4525,7 +4719,12 @@ function connect(adopt = null) {
     if (snapshot?.decalEpoch !== data.decalEpoch) {
       stains = [];
       waveScore = null;
-      view.clearGore();
+      view.clearGore(room === GIB_ROOM);
+    }
+    if (enteringPrint) {
+      if (room === GIB_ROOM && seat >= 0 && data.players?.[seat]?.life === enteringPrint.life)
+        view.gib.enter(enteringPrint,seat,room);
+      enteringPrint = null;
     }
     // Recover a death transition when its short-lived event did not arrive in time.
     if (snapshot) for (const [i, p] of data.players.entries()) {
@@ -4554,6 +4753,9 @@ function connect(adopt = null) {
     if (!data.obby || replay || deathShow) {
       if (padPlayback.run) padPlayback.clear();
     } else receivePads(data.obby,data.tick,data.acks[seat],own?.life,messageAt);
+    if (data.duel || duelPlayback.duel)
+      duelPlayback.receive(replay || deathShow ? null : data.duel,
+        {tick:data.tick,seat,ack:data.acks[seat],life:own?.life,now:simulationTime(messageAt)});
     snapshot = data;
     if (lockOn && wornTarget(lockOn.id)) selectTarget(null);
     if (room === STAGE && !practiceHere()) {
@@ -4629,8 +4831,9 @@ function connect(adopt = null) {
           streakNote = { text: 'device down', until: performance.now() + 1500, color: 0xff6b6b };
         }
       }
+      const blade=saberEvent(event) && duelPlayback.audible(event);
       if (currentDecals) {
-        view.effect(event);
+        if (event.type!=='saberClash' || blade) view.effect(event);
         // Some impacts (including a drone collision) only announce the frag.
         const body = event.type === 'frag' && data.players[event.seat];
         if (body && !body.alive && !data.events.some(e => e.type === 'gib' && e.seat === event.seat && e.tick === event.tick)) {
@@ -4651,12 +4854,7 @@ function connect(adopt = null) {
       if (event.type === 'kick') sfx.noise(.15, {from:780, to:180, volume:.055, place:event.at});
       if (event.type === 'kickHit') sfx.voice(84, .14, {type:'triangle', slide:.32, volume:.21, place:event.at});
       if (event.type==='saberDraw') sfx.voice(event.blade ? 660 : 494,.38,{place:RACK,type:'triangle',slide:2.04,volume:.08});
-      if (event.type==='saberMove') sfx.noise(.17,{place:event.at,from:4100,to:event.name==='parry'?1900:320,volume:.08});
-      if (event.type==='saberClash' || (event.type==='hit' && typeof event.item==='string' && event.item.startsWith('saber-'))) {
-        const hz=event.type==='hit' ? 932 : event.seat==null ? 1175 : 1568;
-        for (const ratio of [1,1.011,2.71])
-          sfx.voice(hz*ratio,.53/ratio,{place:event.at,type:'sine',attack:.002,volume:.095/ratio});
-      }
+      if (blade) saberSound(event);
       if (event.type==='duelWon' && event.seat===seat)
         [659,784,988,1318].forEach((hz,i)=>sfx.voice(hz,.38,{at:i*.08,volume:.063}));
       if (event.type === 'punchHit') sfx.voice(112, .09, {type:'triangle', slide:.35, volume:.16, place:event.at});
@@ -4747,6 +4945,10 @@ function connect(adopt = null) {
       if (event.type === 'bossdown') sfx.blast();
       if (event.type === 'downed' && event.eye === myEye) watchDroneDeath(event.at, performance.now(), !!event.crash);
       if (event.type === 'bop') {
+        if (selfMember?.trial && !trialBopped && (event.attacker === seat || event.seat === seat)) {
+          trialBopped = true;
+          remindGuest('bops');
+        }
         sfx.bop(event.attacker === seat, event.combo);
         if (event.attacker === seat) face.grinAt = performance.now();
         if (event.drone !== undefined && event.attacker === seat) sfx.ricochet(0.6);
@@ -5237,7 +5439,7 @@ for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointermove', 'touch
         (type==='keydown' && !e.repeat && !e.metaKey && !e.ctrlKey &&
          ['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)))) playHere();
   }, { capture: true, passive: true });
-const sampleAudience = startRaxAudience(window, {
+const sampleAudience = openingAudience(window, startRaxAudience, {
   open: () => sheetOpen && sheetShown && !typing(),
   socket: () => ws && !ws.left && ws.readyState <= WebSocket.OPEN ? ws : null,
   send: message => ws?.audienceIdentified && send(message),
@@ -5364,7 +5566,8 @@ function tapWalkStep(now, elapsed, stick) {
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
   if (tapWalk.paint && player && !stick && far<.35 && !touch.look && !lockOn && now>=manualLookUntil) {
     agentSurface.api.look(paintScreen.id);
-    pitch=innerHeight>innerWidth ? -7 : -10;
+    selectTarget('panel:'+paintScreen.id);
+    return (tapWalk=null);
   }
   if (tapWalk.rack && !stoneEnabled(liveBowl()?.bowlScheme, 'saber')) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
@@ -5392,12 +5595,13 @@ const canBike = () => !!player && !saberFor(snapshot?.duel,seat) && rideable(fix
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
 insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none;';
 document.body.append(insetProbe);
-let fullscreenInsets = null, homeInset = 0, rightInset = 0;
+let fullscreenInsets = null, homeInset = 0, leftInset = 0, rightInset = 0;
 const fullscreenDisplay = matchMedia('(display-mode: fullscreen)');
 function readDisplayInsets() {
   const css = getComputedStyle(insetProbe);
   homeInset = parseFloat(css.height) || 0;
   rightInset = parseFloat(css.paddingRight) || 0;
+  leftInset = parseFloat(css.paddingLeft) || 0;
   let host = window;
   try { if (window.top.document) host = window.top; } catch {}
   // The native Mac window can go borderless without entering DOM fullscreen.
@@ -5406,7 +5610,7 @@ function readDisplayInsets() {
   const full = ff1Player || fullscreenDisplay.matches || document.fullscreenElement || document.webkitFullscreenElement ||
     host.document.fullscreenElement || host.document.webkitFullscreenElement || borderless;
   fullscreenInsets = full || iphoneDisplay ? {
-    x: Math.max(parseFloat(css.paddingLeft) || 0, rightInset),
+    x: Math.max(leftInset, rightInset),
     y: Math.max(parseFloat(css.paddingTop) || 0, homeInset),
   } : null;
 }
@@ -5432,9 +5636,13 @@ function playCaps() {
   const body = seat >= 0 && player?.alive;
   if (seat >= 0 && !body) return [];
   return playButtons({ body, skate: skating(), held: body && holding(), face: aimedDisplay(),
+    shot: heldKind() === 'shoot', ride: !!vehicleAction(),
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     docked: dock?.way > 0, extended: dock?.extended });
 }
+const movePad = caps => pointerSource === 'touch' &&
+  (caps.some(b => b.code === 'Space') || (seat>=0 && player?.midlife && !typing() && !radial.open))
+  ? stickHome(canvas.clientWidth, canvas.clientHeight, leftInset, bottomInset()) : null;
 const shownButtons = (includeShortcut = true) => {
   const mode = activeTouchMode();
   if (!mode) return [];
@@ -5444,6 +5652,10 @@ const shownButtons = (includeShortcut = true) => {
     device: touchDevice, rightInset,
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
+  if (room === GIB_ROOM && mode === 'play') {
+    if (gibShop.open && canvas.clientHeight > canvas.clientWidth) return [];
+    return caps.filter(b => b.code === 'Space' || (!gibShop.open && b.name === 'duck'));
+  }
   if (caps[0]?.act === 'hop') caps[0].y = view.guestHopY() ?? caps[0].y;
   const shortcut = includeShortcut && showMouseLookShortcut() && view.mouseLookBounds();
   if (shortcut) caps.push({ name: 'use [wasd]', mouseLook: true, ...shortcut });
@@ -5628,6 +5840,16 @@ canvas.addEventListener('pointerdown', (e) => {
       captureFinger(e.pointerId);
       return;
     }
+    if (!station.hidden && !watchOnly && !held && !wristControls() && !view.overHud(e.offsetX,e.offsetY) &&
+        (!dock || keyPanel()===station)) {
+      const eye=view.aimOrigin(), ray=view.aimRay(e.offsetX,e.offsetY);
+      const direction=eye && ray && jukeboxStepAt(eye,ray,dock ? Infinity : PANEL_REACH);
+      if (direction) {
+        e.preventDefault();
+        stepGame(direction);
+        return;
+      }
+    }
   }
   if (!locked() && !freeCursor && e.pointerType==='mouse' && e.button===0 &&
       gamePanel(keyPanel()) && beginScreenFinger(e)) {
@@ -5692,13 +5914,13 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   // ⌚ The wrist out (a death's tape, or tapped open): a tap on its face presses there, anywhere else puts it away.
-  if ((replay?.held && !replay.whole) || (deckOut() && touch.scheme === 'tap')) {
+  if ((replay?.held && !replay.whole) || deckOut()) {
     e.preventDefault();
     const point = view.wristPoint(e.offsetX, e.offsetY);
     if (reelPointer !== null) return;
     if (!point) {
       captureFinger(e.pointerId);
-      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+      touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), false, [], false, 'tap');
       return;
     }
     wristCursor = point;
@@ -5715,6 +5937,17 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.cornerHit(e.offsetX, e.offsetY)) return leaveScreen() || leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
+  // The resting stick always wins over a stone, instrument or canvas
+  // behind it. Keep the rest of those surfaces directly playable.
+  const home = movePad(caps);
+  const walking = home && moveZone(e.clientX, e.clientY, canvas.clientWidth, canvas.clientHeight);
+  if (walking && Math.hypot(e.clientX-home.x,e.clientY-home.y) <= home.r + 12) {
+    captureFinger(e.pointerId);
+    const had = [!!touch.stick, !!touch.look];
+    touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+    fingerSound(had);
+    return;
+  }
   if (!view.chatVoxAt(e.offsetX,e.offsetY) && pressWallStone(e.offsetX,e.offsetY)) { sightClick = true; return; }
   if (guestInBowl()) {
     if (watching && !view.chatVoxAt(e.offsetX,e.offsetY)) {
@@ -5724,7 +5957,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
-  if (touch.scheme === 'tap' && !third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
+  if (!third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
     touch.active = true; toggleWristPage(); return;
   }
   if (!typing() && !chalkMode && !radial.open && beginScreenFinger(e)) {
@@ -5751,15 +5984,17 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   captureFinger(e.pointerId);
   const first = !touch.active;
-  // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
-  if (!wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open && ((touch.stick && touch.look) || touch.pinch || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
+  // The trigger card and spare-finger shortcut are for layouts without
+  // a Use button. In thumbstick play, aiming or pinching must never fire.
+  if (!home && !wristControls() && !dock && seat >= 0 && holding() && !typing() && !radial.open &&
+      ((touch.stick && touch.look) || touch.pinch || (heldKind() === 'shoot' && view.triggerHit?.(e.offsetX, e.offsetY)))) {
     touch.active = true; gunFinger = e.pointerId; mouseFiring = holding(); useQueued = true;
     if (first) void capture();
     return;
   }
   const had = [!!touch.stick, !!touch.look];
-  const flight = e.pointerType === 'touch' && (seat < 0 || player?.midlife) && !typing() && !radial.open && !dock && !deckOut();
-  touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, shownButtons(), flight), true);
+  const flight = e.pointerType === 'touch' && (seat < 0 || (player?.midlife && touch.scheme === 'tap')) && !typing() && !radial.open && !dock && !deckOut();
+  touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, caps, flight), true);
   fingerSound(had);
   if (first) void capture();
 });
@@ -5884,13 +6119,16 @@ canvas.addEventListener('pointercancel', (e) => {
   if (headsetTap?.id === e.pointerId) headsetTap = null;
   endScreenFinger(e.pointerId, null);
   if (!touchy(e)) return;
-  if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; }
   const had = [!!touch.stick, !!touch.look];
-  const held = touch.cancel(e);
+  cancelTouch(e);
   fingerSound(had);
-  if (held?.code) pressKey('keyup', held.code, held.key);
 });
-canvas.addEventListener('lostpointercapture', e => { if (capDrag?.id===e.pointerId) capDrag=null; if (touch.look?.flight && touch.look.id === e.pointerId) touch.cancel(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
+function cancelTouch(e) {
+  if (gunFinger === e.pointerId) { gunFinger = null; mouseFiring = false; }
+  const held = touch.cancel(e);
+  if (held?.code) pressKey('keyup', held.code, held.key);
+}
+canvas.addEventListener('lostpointercapture', e => { if (capDrag?.id===e.pointerId) capDrag=null; cancelTouch(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
   broadcastTap = null;
   guestClick = null;
@@ -6179,6 +6417,12 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyZ' && (e.metaKey || e.ctrlKey || e.altKey)) return;
   // The focused piece receives the other keys. Escape leaves and Tab opens the prompt.
   const inside = keyPanel();
+  if (inside?.jukebox && !customGame() && !e.metaKey && !e.ctrlKey && !e.altKey &&
+      (e.code==='BracketLeft' || e.code==='BracketRight')) {
+    e.preventDefault();
+    if (!e.repeat) stepGame(e.code==='BracketRight' ? 1 : -1);
+    return;
+  }
   if (inside && !INSIDE_KEYS.has(e.code) && !e.metaKey && !e.ctrlKey) {
     e.preventDefault();
     pieceKeys.set(e.code, { panel: inside, key: e.key });
@@ -6636,7 +6880,7 @@ const keepBoom = () => {
   clearTimeout(boomSaveTimer);
   boomSaveTimer = setTimeout(() => { try { localStorage.setItem('rax-boom', boomLength.toFixed(2)); } catch {} }, 400);
 };
-// 🤏 Two fingers pinched (touch.mjs, tap scheme) move the third-person camera along its boom, as the wheel does: apart is closer, and closer than BOOM_NEAR is the eye itself; together from the eye steps back out behind the body. `amount`: the log of how much further apart the fingers went.
+// 🤏 Two camera fingers pinched move the third-person camera along its boom, as the wheel does: apart is closer, and closer than BOOM_NEAR is the eye itself; together from the eye steps back out behind the body. `amount`: the log of how much further apart the fingers went.
 // (A pinch that crosses between the eye and behind is caught there until its fingers lift, as a scroll is: the rest of it does not go on to close the lens or pull the camera out.)
 let pinchCaught = false;
 function pinchBoom(amount) {
@@ -7373,7 +7617,7 @@ const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares acros
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
 let billboardAsked = false;
 let screamStep = -1; // 😱 the last sixteenth a falling body's scream sounded on
-let titleBumpAt = -Infinity, gardenReleasing = false;
+let titleBumpAt = -Infinity, gardenReleasing = false, changingGame = 0;
 let startProgress = 0, holdMeter = null, holdStep = -1, throwHint = null;
 // 🧱 The build prompt, from the keys (G): for a thing of yours that is aimed at, or for a new one.
 function beginBuild() {
@@ -7772,6 +8016,7 @@ function applyPrediction() {
   const changedLife = !player || own.life !== player.life;
   const wasSwimming = !!player?.midlife;
   if (changedLife) {
+    arrivalPitch = null;
     fastKickHeld = false;
 
   }
@@ -7805,6 +8050,10 @@ function applyPrediction() {
     if (lockOn) selectTarget(null);
     yaw = own.yaw;
     pitch = SKY_ENTRY_PITCH;
+    if (room === STAGE && pointerSource === 'touch' && !third && !own.reborn) {
+      if (reducedMotion.matches) pitch = -9;
+      else arrivalPitch = pitch;
+    }
   } else if (back) { yaw = back.yaw; pitch = back.pitch; }
   else if (woke) { yaw = lastBody.yaw; pitch = lastBody.pitch; }
   else if (changedLife && !carried) { yaw = own.yaw; pitch = own.pitch; }
@@ -8035,6 +8284,7 @@ function step(now, xr) {
   const titlePad = titleControls() && !xr && !film;
   const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
   const pressed = padFocused ? padButtons & ~lastPadButtons : 0;
+  changingGame &= padButtons;
   const analog = gamepad.analog;
   const titleInput = titlePad && analog ? {
     ...analog, buttons:padButtons, bump:0, id:controller.id,
@@ -8062,12 +8312,27 @@ function step(now, xr) {
     const {startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld} = gamepad;
     gamepad = {...neutralPad(),startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld};
   } else if (gardenActive || gardenReleasing) {
-    // The cartridge owns both sticks and every game button. Consume View here,
+    // The cartridge owns both sticks. Consume View and the jukebox buttons here,
     // including its delayed release, before Rax can see a tap or double tap.
     controller.viewDownAt = controller.viewTapAt = null;
     if (gardenActive && dock.way > 0 && keyPanel() === dock.face && analog) {
       if (pressed & (1 << BUTTON.VIEW)) comeOut();
-      else cartridgePad = oskiePad(analog, controller.previous);
+      else if (dock.face===paintWall.panel) {
+        const tilt=analog.LS[0] || analog.RS[0];
+        if (gamepad.dleft || tilt<-.5) pointPaintChoice(0);
+        else if (gamepad.dright || tilt>.5) pointPaintChoice(1);
+        if (pressed & (1 << BUTTON.B)) paintShortcut(0);
+        else if (pressed & (1 << BUTTON.A)) paintShortcut(1);
+        else if (gamepad.use) choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
+      }
+      // A bumper tapped alone changes cartridges. Chords and imported
+      // games keep their own bindings. Swallow the tap until release.
+      else if (!customGame() && pressed===padButtons &&
+          (pressed===1<<BUTTON.LB || pressed===1<<BUTTON.RB)) {
+        changingGame=pressed;
+        stepGame(pressed===1<<BUTTON.LB ? -1 : 1);
+      } else cartridgePad = oskiePad(analog, changingGame
+        ? controller.previous.map((down,i)=>down && !(changingGame & (1<<i))) : controller.previous);
     }
     gardenReleasing = !!padButtons || !!(analog && (analog.LT > .06 || analog.RT > .06));
     gamepad = neutralPad();
@@ -8082,7 +8347,7 @@ function step(now, xr) {
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
-    noPaint: !liveBowl()?.bowlScheme && !paintWall.panel.hidden && !holding() && player?.alive &&
+    noPaint: !dock && !liveBowl()?.bowlScheme && !paintWall.panel.hidden && !holding() && player?.alive &&
       paintWall.offer(player,view.aimForward(),stone),
     soccer: stone === 'soccer', obby: stone === 'wings' ? 'wings' : stone === 'obby',
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
@@ -8313,7 +8578,7 @@ function step(now, xr) {
     if (event.type === 'tap' && !event.menu && !radial.open) {
       if (deckOut()) stowDeck();
       else if (guestInBowl() && !typing()) nextGuestShot();
-      else tapOrder(event.x, event.y, now);
+      else if (touch.scheme === 'tap') tapOrder(event.x, event.y, now);
     }
     if (event.type === 'tap' && radial.open && event.menu) {
       const ring = touchRing();
@@ -8577,6 +8842,17 @@ function step(now, xr) {
     }
   }
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
+  // In portrait the initial dive points at your feet. Raise the eye
+  // with the last part of the descent, unless the player has taken aim.
+  if (arrivalPitch !== null) {
+    if (!player?.alive || pointerSource !== 'touch' || third || dock || lockOn || typing() ||
+        touch.look || touch.pinch || pad.dx || pad.dy || pitch !== arrivalPitch) arrivalPitch = null;
+    else {
+      const t = player.skyEntry ? clamp((player.y - CFG.eyeHeight) / 18, 0, 1) : 0;
+      pitch = -9 + (SKY_ENTRY_PITCH + 9) * t*t*(3-2*t);
+      arrivalPitch = t > 0 ? pitch : null;
+    }
+  }
   const cameraStick = false; // (🦘 the left stick held in no longer moves the camera: 2026-12-06, @jeffrey: "we need to remove L3 as camera distance function now too". It is the jump. The wheel, a pinch and Y are the camera's.)
   if (!prompt.open) {
     const dragScale = touch.fingerInput && !wristInput ? TOUCH_LOOK_GAIN : touch.scheme === 'tap' && !wristInput ? LOOK.tap : LOOK.drag;
@@ -8619,7 +8895,7 @@ function step(now, xr) {
     const turnX = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')),
       turnY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
     // (Slower with the lens closed, as the stick and the mouse are; not at a screen, where the arrows are its pointer.)
-    const arrowDt = swim && !dock ? 0 : Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
+    const arrowDt = (swim || room === GIB_ROOM) && !dock ? 0 : Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
     yaw = (yaw - turnX * LOOK.arrowYaw * arrowDt + 360) % 360;
     pitch = clamp(pitch - turnY * LOOK.arrowPitch * arrowDt, -85, 85);
     if (player?.monowheel?.type === 'skateboard' && player.alive && !xr && !dock && !lockOn && !deckOut() && !radial.open && !replay && !lockGlide && !reducedMotion.matches) {
@@ -8765,13 +9041,13 @@ function step(now, xr) {
   if (bowlGuest && locked()) document.exitPointerLock();
   if (watchOnly && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
-  if (bowlGuest && visitPaint && connected && !joining() && !globalThis.liveSubjectSeat &&
+  if (bowlGuest && (visitPaint || visitJukebox) && connected && !joining() && !globalThis.liveSubjectSeat &&
       snapshot?.stageScheme==='practice' && atPool() && !liveBowl()?.bowlScheme) {
-    guestMode='nopaint';
-    visitPaint=false;
+    guestMode=visitPaint ? 'nopaint' : 'jukebox';
+    visitPaint=visitJukebox=visitGarden=false;
     hopping=null;
   }
-  if (guestMode==='nopaint') ghostOf=-1;
+  if (guestMode==='nopaint' || guestMode==='jukebox') ghostOf=-1;
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
@@ -9148,8 +9424,12 @@ function step(now, xr) {
   }
   const padCrouch = fencing ? gamepad.backHeld : player?.onGround && !player.trampoline && !player.swimming ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
   const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (padCrouch || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
-  const keyFwd = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
-  const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  // A held stroke should carry straight on through the gallery door.
+  const shopArrows = room === GIB_ROOM && !gibShop.open;
+  const keyFwd = Number(keys.has('KeyW') || (shopArrows && keys.has('ArrowUp'))) -
+    Number(keys.has('KeyS') || (shopArrows && keys.has('ArrowDown')));
+  const keyRight = Number(keys.has('KeyD') || (shopArrows && keys.has('ArrowRight'))) -
+    Number(keys.has('KeyA') || (shopArrows && keys.has('ArrowLeft')));
   const walking = !player?.bike && !dock && (keys.has('AltLeft') || keys.has('AltRight'));
   const keyPace = walking ? CFG.walkSpeed / CFG.runSpeed / Math.max(1, Math.hypot(keyFwd, keyRight)) : 1;
   const unarmedWalk = playing && (pointerSource !== 'touch' || keyFwd || keyRight) && !heldKind() && (!lockOn || third) &&
@@ -9322,11 +9602,18 @@ function step(now, xr) {
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
       if (padPlayback.run && !replay && !deathShow && (before.obbyRide || player.obbyRide || padPlayback.pending))
         padPlayback.predict(before,player,c.seq,worldTick);
+      readyMove = statsShown && duelPlayback.duel ? saberMove(player,c) : null;
+      if (c.use && duelPlayback.duel && !replay && !deathShow) {
+        const swing=duelPlayback.predict(player,c,simNow-debt*1000);
+        if (swing) swingSound(swing,player);
+      }
       if (balls[0]?.panels && !replay && !deathShow && !player.midlife && !player.skyEntry) {
         // The unacknowledged movement steps can reveal a stall before a
         // ping comes back. They are already counted in simulation time.
         const trip = Math.max(connection.rtt || 0, connection.timeSamples.at(-1)?.trip || 0);
-        const shot = bowlPlayback.touch(balls[0], player, seat, simNow, matClock.tick(now) ?? snapshot.tick,
+        // Several movement steps can share a frame. Meet the ball where
+        // it was at each step, then let the shot travel for the remainder.
+        const shot = bowlPlayback.touch(balls[0], player, seat, simNow-debt*1000, (matClock.tick(now) ?? snapshot.tick)-debt*HZ,
           Math.max(trip * simulationRate, pending.length*1000/HZ),c.seq);
         if (shot) sfx.soccer('kick', shot);
       }
@@ -9342,7 +9629,7 @@ function step(now, xr) {
         skateOrbitX = skateOrbitY = 0; landingFollowUntil = manualOrbitUntil = 0;
       }
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
-      if (player.alive && tookOff) kick.jump();
+      if (player.alive && tookOff) { kick.jump(); sampleAudience.jump?.(); }
       if (player.alive && before.airJump && player.airJump === false) sfx.doubleJump();
       if (player.obbyGrip && !before.obbyGrip) sfx.catchRim();
       if (player.obbyGrip?.vault===1 && !before.obbyGrip?.vault) sfx.hop();
@@ -9352,6 +9639,9 @@ function step(now, xr) {
       if (speed < 6.5 || !player.alive) fastKickHeld = false;
       hop = statsShown && player.alive && (skating() || (!player.bike && !wearing(false)))
         ? trackMotion(hop, before, player, c, worldTick, obstacles, fixed, flat(), openEdges(), half(), seaSeconds)
+        : null;
+      ballStride = statsShown && balls[0]?.panels?.phase === 'play' && player.alive && !player.midlife && !player.skyEntry
+        ? trackStride(ballStride, { player, input:c, tick:worldTick, objects:obstacles, fixed, flat:flat(), open:openEdges(), half:half(), seaSeconds })
         : null;
     }
     if (c.use && !c.drop && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
@@ -9816,11 +10106,28 @@ function step(now, xr) {
   const orbit = orbitStep();
   const miniature = orbit >= 0.94;
   const hideBank = miniature || !atPool();
-  if (hideBank && !gardenPanel.hidden) { gardenPanel.leave(); arcade.pause(); drift.pause(); }
-  for (const p of bankPanels) p.hidden=hideBank;
+  if (hideBank && !poolPanel.hidden) { station.leave(); arcade.pause(); drift.pause(); }
+  for (const p of bankPanels) p.hidden=hideBank || (!!p.jukebox && p!==station);
   const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot ? ghostOf : -1;
-  mirroredScreen = watchOnly && connected && followedSeat >= 0 && !feedCamera && !globalThis.liveStandby &&
-    !replay && !xr && !held && !down && !miniature ? screenFor(followedSeat) : null;
+  if (!hideBank && !document.hidden) {
+    // A local player owns their selection. Otherwise follow a borrowed lens,
+    // then a player at the glass, then the room's idle carousel.
+    if (dock?.face===station || station.pen.down) resumeAt=now+rotationMs;
+    else if (visitGarden && !watchOnly) showGame(visitTitle,visitGarden);
+    else {
+      const watching=watchOnly && followedSeat>=0;
+      const other=members.find(m=>m.seat!==seat && (!watching || m.seat===followedSeat) &&
+        gameFaces.has(m.screenFocus?.id));
+      const face=gameFaces.get(other?.screenFocus?.id);
+      if (face && (watching || now>=resumeAt)) showGame(face.ride?.slug ?? gardenSlug,face.id);
+      else if (now>=resumeAt) showGame(jukeboxAt(roomUTC(now)));
+    }
+  }
+  // Follow the glass as the cartridge changes, without taking a player's seat.
+  const guestPanel = bowlGuest && !hideBank &&
+    (guestMode==='nopaint' ? paintScreen : guestMode==='jukebox' ? station : null);
+  mirroredScreen = watchOnly && connected && (followedSeat >= 0 || guestPanel) && !feedCamera && !globalThis.liveStandby &&
+    !replay && !xr && !held && !down && !miniature ? screenFor(followedSeat,guestPanel) : null;
   if (mirroredScreen) {
     // The broadcast eye reports this position back to the room.
     const eye = mirroredScreen.eye;
@@ -9831,11 +10138,7 @@ function step(now, xr) {
     if (visitPaint && sheetShown && connected && !joining() && !held && !typing() &&
         !watchOnly && room===STAGE && snapshot?.stageScheme==='practice' && player?.alive && !player.skyEntry) {
       visitPaint=false;
-      if (!liveBowl()?.bowlScheme && !player.bike && !dock) {
-        agentSurface.api.look(paintScreen.id);
-        tapWalk={...paintApproach(seat,innerHeight>innerWidth),y:0,paint:true,until:now+15000,
-          last:{x:player.x,z:player.z},stuckAt:now};
-      }
+      if (!dock) selectTarget('panel:'+paintScreen.id);
     }
     if (visitRack && sheetShown && connected && !joining() && !held && !typing() &&
         !watchOnly && room===STAGE && snapshot.stageScheme==='practice' && player?.alive && !player.skyEntry) {
@@ -9850,24 +10153,30 @@ function step(now, xr) {
     }
     if (visitGarden && sheetShown && connected && snapshot && !joining() && !watchOnly && !held && !typing()) {
       if (automaticCart) visitGarden=drift.preferred(seat);
-      selectTarget('panel:'+visitGarden);
-      if (dock?.face?.id === visitGarden) visitGarden = false;
+      showGame(visitTitle,visitGarden);
+      if (dock?.face!==station) selectTarget('panel:'+visitGarden);
+      if (dock?.face?.id === visitGarden) visitGarden = visitJukebox = false;
     }
     const at = displayed || freecam;
     const near = mirroredScreen?.face === gardenPanel || Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
     const dockedPanel=!watchOnly && keyPanel();
-    // A docked cartridge owns the view and its render budget. The wall
-    // can seek back to the current turn on the first frame out of the dock.
-    if (!mirroredScreen && !dock && !dockedPanel) paintWall.tick(now,at,view.aimForward());
-    paintWall.panel.pulse=paintWall.pulse(now);
+    // A docked or mirrored screen owns the render budget. Keep the shared
+    // painting ticking in either view, even when the body faces away.
+    const readingPaint=(mirroredScreen || dock)?.face===paintWall.panel;
+    if (readingPaint || (!mirroredScreen && !dock))
+      paintWall.tick(now,at,view.aimForward(),readingPaint,!!liveBowl()?.bowlScheme);
     const pointer=!locked() && mouseAt && now-mouseAt.at<1500 && mouseAt;
-    paintWall.panel.aim=(pointer ? wallStone(pointer.x,pointer.y) : stone)?.slice(6);
-    garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
+    const target=pointer ? wallStone(pointer.x,pointer.y) : stone;
+    paintWall.panel.aim=dockedPanel===paintWall.panel ? paintPadAt(dock.cursor.x,dock.cursor.y)?.action :
+      target?.startsWith('paint-') ? target.slice(6) : undefined;
+    if (station===gardenPanel) garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
     // Blur releases keys and the pointer. While the window is still visible,
     // keep the ride running and release the pad too.
-    arcade.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face);
+    if (station.ride && station.driftSide==null) arcade.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face);
+    else arcade.pause();
     if (!visitGarden && dock?.face?.driftSide==null) automaticCart=false;
-    drift.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face,seat,automaticCart);
+    if (station.driftSide!=null) drift.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face,seat,automaticCart);
+    else drift.pause();
   } else if (!hideBank) { garden.pause(); arcade.pause(); drift.pause(); }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
@@ -10071,7 +10380,7 @@ function step(now, xr) {
     officePatrol: then ? then.officePatrol : officePatrol,
     flower: (then || snapshot)?.flower,
     flowerPaint, flowerBeat: then ? undefined : flowerBeat,
-    duel: (then || snapshot)?.duel,
+    duel: then ? then.duel : duelPlayback.frame(snapshot?.duel,simNow),
     heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
     replaying: plan.replaying,
     stains,
@@ -10127,6 +10436,10 @@ function step(now, xr) {
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
+    trial: selfMember?.trial && !selfMember.handle && seat>=0 && player?.alive && !player.midlife &&
+      sheetOpen && !down && !dock && !inHeadset && !plan.replaying && !radial.open && !typing() &&
+      !gibShop.open && !deckOut() && !wristControls() && !signal.shown && !archived
+      ? (trialHint?.until>now ? trialHint.reason : 'join') : null,
     gate: seat < 0 ? gate : null,
     pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
     tvMode: tvMode(),
@@ -10243,7 +10556,7 @@ function step(now, xr) {
           ready: !!prompt.text.trim(),
         }
       : null,
-    touch: touch.state(),
+    touch: touch.state(movePad(caps)),
     showMouseLookShortcut: showMouseLookShortcut(),
     mouseLookHovered: !!hovered?.mouseLook,
     touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
@@ -10374,6 +10687,12 @@ function step(now, xr) {
     scene.focusObject = null;
   }
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
+  // Sample after scene.balls has advanced playback exactly once for this draw.
+  const preview = scene.stats && scene.physicsDebug && !then && !scene.bare && !scene.camera && !scene.docked && !scene.deckIn && !xr;
+  ballPreview = preview ? trackBall(ballPreview, balls[0], bowlPlayback, ballStride) : null;
+  if (ballPreview) scene.physicsDebug.ball = ballPreview;
+  saberPreview = preview && duelPlayback.duel ? duelPreview(scene,readyMove,solids()) : null;
+  if (saberPreview) scene.physicsDebug.duel = saberPreview;
   const watching = !scene.bare && guestControls();
   if (!window.raxSteam && !scene.bare && !scene.replaying && !film && !xr && !down &&
       !typing() && !deckOut() && !dock && !signal.shown && !globalThis.liveSubjectSeat &&
@@ -10382,12 +10701,13 @@ function step(now, xr) {
     else if (watching) scene.steamMode = 'link';
   }
   tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror, watching);
-  const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !down && sheetOpen && !xr && !scene.bare && !scene.mirrored &&
+  const inShop = room === GIB_ROOM && player?.alive;
+  const shopping = (inShop || player?.midlife?.phase === 'hall') && seat >= 0 && !down && sheetOpen && !xr && !scene.bare && !scene.mirrored &&
     !typing() && !dock && !radial.open && !deckOut() && !signal.shown && !scene.camera && !scene.replaying &&
     !document.documentElement.classList.contains('rax-second-alone');
   // A predicted crossing can move back outside on the next snapshot.
   // Start the ticker only once the room has accepted this visit.
-  laklok.tick(connected && shopping && !archived && snapshot?.players?.[seat]?.midlife?.phase==='hall');
+  laklok.tick(connected && shopping && !archived && (inShop || snapshot?.players?.[seat]?.midlife?.phase==='hall'));
   if (shopping) {
     scene.gibShop = gibShop;
     scene.marquee = laklok.display;
@@ -10395,7 +10715,8 @@ function step(now, xr) {
   view.render(scene);
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);
-  const approach = !scene.bare && seat>=0 && player?.midlife?.phase;
+  showHandleControl(scene.trial && view.handleBounds());
+  const approach = !scene.bare && seat>=0 && (inShop ? 'hall' : player?.midlife?.phase);
   const roomLabel = approach==='fall' ? 'Move forward through the “o” in “gib shop”.' :
     approach==='sink' ? 'Swim forward through the “o” in “gib shop”.' :
     approach==='hall' && !gibShop.open ?
@@ -10403,7 +10724,7 @@ function step(now, xr) {
   const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
   const shopLabel = gibShop.label;
   const label = (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? 'watch' : scene.guestLogin])) || playLabel;
+    guestLabels[watching ? 'watch' : scene.guestLogin])) || (scene.trial ? trialLabel : playLabel);
   if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
   if (bootCover && ((connected && snapshot) || signal.shown)) {
     bootCover = false;
@@ -10471,7 +10792,7 @@ function changeSheet(open, live = false) {
   if (!open) {
     sheetShown = false;
     clearLogin();
-    visitGarden = visitRack = visitPaint = false;
+    visitGarden = visitJukebox = visitRack = visitPaint = false;
     addressVisit = null;
     entryView = null;
     if (wristControls()) stowDeck();
@@ -10498,6 +10819,9 @@ function changeSheet(open, live = false) {
   // Join while the paper is still down. The camera follows its progress.
   if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
   if (!open) return;
+  // The prompt's hidden preview never takes a player slot.
+  if (guestPlay && wantsTrial() && !selfMember?.handle && !selfMember?.trial) send({type:'guest-play'});
+  if (opening && selfMember?.trial && selfMember.signedIn) send({type:'handle-check'});
   if (!(seat >= 0 && player)) shownAt = performance.now();
   canvas.focus();
   void sfx.wake();

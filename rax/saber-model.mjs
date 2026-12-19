@@ -1,16 +1,14 @@
 import { model, tint } from './paint.mjs';
-import { stonePlug, band, mutedStone } from './stone-plug.mjs';
+import { stonePlug, band, stoneMesh, STONE_INK } from './stone-plug.mjs';
 import { RACK, SABERS, MOVES } from './raxette.mjs';
 import { gripPoint } from './sights.mjs';
 import { clamp } from './world.mjs';
 
 const gold = 0xffcb65, light = 0xfff8d2, night = 0x221931;
-// The stone bevel brightens this trim by up to four percent.
-const rack = stonePlug(RACK,0xf4c165);
+const rack = stonePlug(RACK);
 export const saberSocket = rack.socket;
 
-// Local +y runs from the pommel through the fist to the tip. The very
-// same blade fits the inlay on the wall and the moving hand in the bowl.
+// Local +y runs from the pommel through the fist to the tip.
 function saber({tri,quad},pt,ink) {
   const circle = (y,r,n=8) => Array.from({length:n},(_,i)=>{
     const a = i*2*Math.PI/n;
@@ -47,16 +45,23 @@ function saber({tri,quad},pt,ink) {
 
 export function saberRack(texture) {
   const stone = rack.plug(texture);
-  // Compress only the wall relief. The two layers cross without touching.
-  const inlays = SABERS.map(({color},i) => {
+  // A flat silhouette leaves the stone when its saber is drawn.
+  const inlays = SABERS.map((_,i) => {
     const side = i ? -1 : 1;
-    const point = (x,y,z) => rack.face(side*.44+.705*x-side*.67*y,
-      -.414+side*.67*x+.705*y,.018+i*.015+z*.09);
-    return model(brush=>saber(brush,point,color));
+    const p = (x,y) => rack.mark(side*.44+.705*x-side*.67*y,-.414+side*.67*x+.705*y);
+    return stoneMesh(texture,({quad,tri})=>{
+      const strip = (a,b,r,s=r) => quad(p(-r,a),p(r,a),p(s,b),p(-s,b),STONE_INK);
+      strip(-.19,-.13,.05);
+      strip(-.13,.10,.032);
+      strip(.10,.15,.144);
+      strip(.15,1.13,.052,.031);
+      tri(p(-.031,1.13),p(.031,1.13),p(0,1.38),STONE_INK);
+    });
   });
   return (draw,duel,enabled = true) => {
-    draw(enabled ? stone : mutedStone(stone));
-    for (const i of [0,1]) if (duel?.holders[i]==null) draw(enabled ? inlays[i] : mutedStone(inlays[i]));
+    draw(stone);
+    if (!enabled) return;
+    for (let i=0; i<inlays.length; i++) if (duel?.holders[i]==null) draw(inlays[i]);
   };
 }
 
@@ -98,12 +103,13 @@ export function saberPose(p,move,tick) {
     z:p.z+d*Math.cos(yaw)+right*Math.sin(yaw), yaw,pitch:angle-pitch,roll};
 }
 
-export function drawSabers(draw,duel,players,me,seat,tick,grips,still) {
+export function drawSabers(draw,duel,players,me,seat,worldTick,grips,still) {
   duel?.holders.forEach((id,i)=>{
     if (id==null) return;
     const p = id===seat && me ? me : players[id];
     if (!p?.alive || p.obbyGrip || p.limp) return;
     const move=duel.moves?.[i];
+    const tick=move?.age==null ? worldTick : move.at+move.age;
     const pose=saberPose(p,move,tick), {x,y,z,yaw,pitch,roll}=pose;
     grips.set(id,{...pose,pose,reach:1,socket,wrist:gripPoint(pose,socket.wrist)});
     draw(blades[i],x,y,z,yaw,pitch,1,roll);

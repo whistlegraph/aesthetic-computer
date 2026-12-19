@@ -91,11 +91,10 @@ try {
   assert.ok(await game.evaluate(()=>raxDebug().touchButtons.some(b=>b.name==='duck')));
   await capture('playing');
   const yaw = await game.evaluate(()=>raxDebug().yaw);
-  // Queue both points on the same CDP connection. Waiting on a slow
-  // software renderer between points turns a swipe into a hold.
+  // Start on the right. The camera thumb keeps aiming across the midpoint.
   await Promise.all([
-    cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:90,y:400}]}),
-    cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:290,y:400}]}),
+    cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:300,y:400}]}),
+    cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:100,y:400}]}),
   ]);
   await game.waitForFunction(start=>Math.abs((raxDebug().yaw-start+540)%360-180)>60,yaw,{timeout:5000});
   assert.equal(await game.locator('#rax-touch-look').count(),0);

@@ -14,7 +14,9 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   const base='http://127.0.0.1:'+app.server.address().port;
-  browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  const channel=process.env.RAX_CHROME_CHANNEL || undefined;
+  browser=await chromium.launch({channel,args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',
+    ...(channel && process.platform==='linux' ? ['--enable-gpu','--use-angle=gl'] : [])]});
   const viewer=await browser.newPage();
   await viewer.goto(base+'/health');
   await viewer.evaluate(async()=>{

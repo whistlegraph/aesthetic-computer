@@ -19,11 +19,15 @@ function contact(p, round) {
     dz: bank ? wheelGrade(p.x, p.z, 0, round) : 0 };
 }
 
+// Continue held controls, never replay a one-shot kick, flip or mount.
+export const heldControls = input => ({
+  ...input, bike: false, push: false, flip: false, jumpPressed: false, dashPressed: false,
+});
+
 export function projectHop(player, input, startSpeed, tick, objects, fixed, flat, open, half, seaSeconds) {
   const points = [];
   let body = player, airborne = !player.onGround;
-  // Continue held controls, never replay a one-shot kick, flip or mount.
-  const held = { ...input, bike: false, push: false, flip: false, jumpPressed: false, dashPressed: false };
+  const held = heldControls(input);
   const rolling = skating(player) && !airborne;
   const round = fixed?.find(b => b.slab)?.round;
   for (let step = 1; step <= HZ; step++) {

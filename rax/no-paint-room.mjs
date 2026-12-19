@@ -3,7 +3,7 @@
 // A late arrival needs at most 37 pairs of integers to rebuild the picture.
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { eyeHeightOf } from './world.mjs';
+import { CFG, eyeHeightOf } from './world.mjs';
 import { paintPads, onPaintPad, canReachPad, paintLimit, paintFrame, between, exhibition } from './no-paint.mjs';
 
 const valid=n=>Number.isSafeInteger(n) && n>=0 && n<Number.MAX_SAFE_INTEGER;
@@ -80,8 +80,8 @@ export function noPaintRoom(directory,sendText) {
       action=player=undefined;
       for (const ws of room.clients.keys()) { sent.delete(ws); contacts.delete(ws); }
     }
-    // A real downward landing, not walking across, loading in, or continuing
-    // to stand on the cap. Nothing is inferred from client-supplied positions.
+    // A jump can strike the tilted face on the way up or land at its lip.
+    // Track the original turn through the entire jump, including high arcs.
     for (const [ws,seat] of room.clients) {
       if (seat<0) continue;
       const p=match.seats[seat]?.player;
@@ -89,22 +89,26 @@ export function noPaintRoom(directory,sendText) {
         contacts.delete(ws);
         continue;
       }
-      const feet=p.y-eyeHeightOf(p);
       const before=contacts.get(ws);
-      if (p.onGround) {
-        if (before && before.life===p.life && before.tick===match.tick-1 && before.peak>.2 &&
-            before.descending && Math.abs(feet)<.15 && sent.get(ws)===last) {
-          const pad=paintPads.find(pad=>onPaintPad(pad,p.x,p.z));
-          if (pad) choose(match,seat,pad,before.round,before.turn);
+      if (!before && p.onGround) continue;
+      const feet=p.y-eyeHeightOf(p);
+      const jump=before?.life===p.life && before.tick===match.tick-1 ? before : null;
+      const strike=jump && !jump.hit && (p.onGround ?
+        jump.descending && jump.peak-feet>.2 : p.vy>0 && feet-jump.start>.2);
+      if (strike && sent.get(ws)===last) {
+        const pad=paintPads.find(pad=>onPaintPad(pad,p.x,p.z,feet,CFG.playerRadius));
+        if (pad) {
+          jump.hit=true;
+          choose(match,seat,pad,jump.round,jump.turn);
         }
-        if (before) contacts.delete(ws);
-      } else if (paintPads.some(pad=>canReachPad(p,pad))) {
-        const c=before?.life===p.life && before.tick===match.tick-1 ? before :
-          {life:p.life,peak:0,round:paper.round,turn:paper.turn};
+      }
+      if (p.onGround) contacts.delete(ws);
+      else if (jump || paintPads.some(pad=>canReachPad(p,pad))) {
+        const c=jump || {life:p.life,start:feet,peak:feet,round:paper.round,turn:paper.turn};
         c.tick=match.tick;
         c.descending=p.vy<0;
         c.peak=Math.max(c.peak,feet);
-        contacts.set(ws,c);
+        if (!jump) contacts.set(ws,c);
       } else if (before) contacts.delete(ws);
     }
     // Only on joining or a decision. Standing at the wall does not add

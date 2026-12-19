@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lensScales, SCREEN_TIERS, screenDetail, screenSeen, screenRows, carryPixels } from '../screen-lod.mjs';
+import { lensScales, WORLD_SCALES, SCREEN_TIERS, screenDetail, screenSeen, screenRows, carryPixels } from '../screen-lod.mjs';
 import { clearOfCar, inCar, CAR, CAR_Z, CAR_WALL } from '../elevator.mjs';
 
 test('screen supersampling leaves the wide image on its own grid', () => {
@@ -13,6 +13,22 @@ test('screen supersampling leaves the wide image on its own grid', () => {
   assert.deepEqual(lensScales({...focus, fovea:0}, canvas).sizes, [.5, 1/960]);
   assert.deepEqual(lensScales({...focus, aa:3}, canvas).sizes, [.75, 2560/960]);
   assert.equal(lensScales({...focus, aa:3}, {width:2560,height:1600}).sizes[1], 2.25);
+});
+
+test('a focused iPhone screen sheds extra samples without reducing its output grid', () => {
+  const canvas = {width:195, height:332};
+  const focus = {readingDisplay:true, fovea:.99};
+  const sizes = opts => lensScales({...focus, ...opts}, canvas).sizes;
+  const middle = WORLD_SCALES.map(worldScale => {
+    const phone = {iphoneDisplay:true, worldScale};
+    const [far, detail] = sizes(phone);
+    assert.equal(far, sizes({worldScale})[0]);
+    assert.ok(detail >= focus.fovea);
+    assert.deepEqual(sizes({...phone, aa:2}), sizes({worldScale, aa:2}));
+    return [Math.round(canvas.width * detail), Math.round(canvas.height * detail)];
+  });
+  assert.deepEqual(middle, [[386,657], [328,559], [278,473], [232,394], [193,329]]);
+  assert.deepEqual(sizes({iphoneDisplay:true}), sizes({}));
 });
 
 test('the play lens buys detail in the core only and sheds it under load', () => {

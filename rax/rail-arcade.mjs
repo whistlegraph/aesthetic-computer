@@ -1,5 +1,5 @@
-// Only the local player's cabinet opens an opaque .oskie cartridge. The
-// other five share a scratch surface for their covers and room snapshots.
+// Only the local player's game opens an opaque .oskie cartridge. Covers
+// and room snapshots share a scratch surface on the jukebox.
 import {cabinets} from './rail-bank.mjs';
 import {oskiePiece} from './pieces/oskie-panel.mjs';
 import {fresh,controls,duration,resultTicks} from './pieces/rail-rules.mjs';
@@ -38,7 +38,7 @@ function previewSurface() {
 
 export function railArcade({panels,send,sound,renderer}) {
   const slots=new Map();
-  let watching=false, subscribedAt=-Infinity, surface, active, next=0;
+  let watching=false, confirmed=false, subscribedAt=-Infinity, surface, active, next=0;
   function mount({ride,face}) {
     const {slug,title}=ride;
     const state={ride,rows:[],note:'',remote:null,paintAt:null,previewedAt:-Infinity,dirty:true,draws:0};
@@ -119,6 +119,7 @@ export function railArcade({panels,send,sound,renderer}) {
   const list=cabinets.map(mount);
   function receive(data) {
     if (!watching) return;
+    confirmed=true;
     if (data.type==='rail-boards') {
       for (const [slug,rows] of Object.entries(data.rows)) {
         const slot=slots.get(slug);
@@ -137,7 +138,7 @@ export function railArcade({panels,send,sound,renderer}) {
       if (active===slot) slot.stop();
       slot.remote={handle:data.handle,at:performance.now(),
         state:{...data.state,slug:data.slug,result:0}};
-      if (data.notes) {
+      if (data.notes && !slot.panel.hidden) {
         const mix=sound();
         if (mix.ready) for (const [hz,d] of data.notes)
           mix.voice(hz,d,{type:'sine',volume:.045,place:slot.panel});
@@ -149,14 +150,16 @@ export function railArcade({panels,send,sound,renderer}) {
     if (active) active.stop();
     if (!watching) return;
     send({type:'rail-watch',on:false});
-    watching=false;
+    watching=confirmed=false;
     for (const s of list) {
       if (s.remote) s.dirty=true;
       s.remote=null;
     }
   }
   function tick(now,focused,pad,mirror) {
-    if (!watching && now-subscribedAt>=120 && send({type:'rail-watch',on:true})) {
+    // Opening the glass can race the room handshake. The initial board is
+    // the server's acknowledgement. Retry until the subscription arrives.
+    if (!confirmed && now-subscribedAt>=(watching ? 1000 : 120) && send({type:'rail-watch',on:true})) {
       watching=true; subscribedAt=now;
     }
     if (active && active.panel!==focused) active.stop();
@@ -180,12 +183,11 @@ export function railArcade({panels,send,sound,renderer}) {
       // A borrowed camera gets a smooth view between room packets.
       if (slot.remote?.state.mode==='ride' && (panel===mirror || panel===focused)) slot.paintAt=now;
     }
-    // Spread even a six-screen arrival across draws. A quiet cover never
-    // gets painted, compared, or uploaded again until its leader changes.
+    // Only draw a cover when it comes onto the glass or its leader changes.
     for (let i=0;i<list.length;i++) {
       const slot=list[next];
       next=(next+1)%list.length;
-      if (!slot.dirty || slot.paintAt!==null) continue;
+      if (slot.panel.hidden || !slot.dirty || slot.paintAt!==null) continue;
       if (active===slot && slot.game().mode!=='ready' && slot.game().mode!=='board') continue;
       // Keep only the latest snapshot behind the camera. Focus and mirrors
       // were scheduled above. A result or a new high score always gets drawn.

@@ -67,7 +67,7 @@ test('dev log keeps notes and tool summaries, redacted', () => {
   assert.ok(!secret.includes('REDACTEDREDACTED'));
 });
 
-test('touch: left thumb moves, right thumb looks; a tap there is an order (2026-11-28), a hold is nothing', () => {
+test('touch: left thumb moves and right thumb looks. A tap or a hold gives no walking order', () => {
   const t = new TouchPad('sticks');
   t.down({ pointerId: 1, clientX: 100, clientY: 500 }, 800, 600, 0);
   t.move({ pointerId: 1, clientX: 100, clientY: 300 }, 800, 600);
@@ -75,7 +75,7 @@ test('touch: left thumb moves, right thumb looks; a tap there is an order (2026-
   assert.ok(moved.fwd > 0.99 && Math.abs(moved.right) < 0.01);
   t.down({ pointerId: 2, clientX: 600, clientY: 300 }, 800, 600, 20);
   t.up({ pointerId: 2, clientX: 600, clientY: 300 }, 120);
-  assert.deepEqual(t.sample(800, 600, 130).events, [{ type: 'tap', x: 600, y: 300 }]);
+  assert.deepEqual(t.sample(800, 600, 130).events, []);
   t.down({ pointerId: 3, clientX: 600, clientY: 300 }, 800, 600, 200);
   assert.deepEqual(t.sample(800, 600, 700).events, []);
   t.up({ pointerId: 3, clientX: 600, clientY: 300 }, 800);
@@ -90,7 +90,6 @@ test('the play surface takes gestures all the way to the bottom corners; editor 
   for (const [w, h] of [[390, 844], [844, 390], [1024, 768]]) {
     const t = new TouchPad('sticks'), buttons = touchButtons('play', w, h);
     assert.deepEqual(buttons, []);
-    // (The first finger down walks and the second looks, wherever each lands, 2026-11-29: both corners are still play surface.)
     t.down({ pointerId: 1, clientX: 25, clientY: h - 25 }, w, h, 0, false, buttons);
     assert.equal(t.stick?.id, 1, 'the first finger walks, from the bottom left corner');
     t.down({ pointerId: 3, clientX: w - 25, clientY: h - 25 }, w, h, 0, false, buttons);
@@ -98,7 +97,8 @@ test('the play surface takes gestures all the way to the bottom corners; editor 
     assert.equal(t.sample(w, h, 10).dx, -20, 'the second looks, from the bottom right');
     const other = new TouchPad('sticks');
     other.down({ pointerId: 1, clientX: w - 25, clientY: h - 25 }, w, h, 0, false, buttons);
-    assert.equal(other.stick?.id, 1, 'and from the right, for the other hand: it is by order, not by side');
+    assert.equal(other.look?.id, 1, 'right thumb can look first');
+    assert.equal(other.stick,null);
     const typing = touchButtons('typing', w, h * 0.55, { context: [{ name: 'ring' }] });
     assert.deepEqual(typing.map(b => b.name), ['send', 'cancel', 'ring']);
     assert.ok(typing.every(b => b.x >= 0 && b.y + b.h <= h * 0.55));
@@ -151,9 +151,9 @@ test('compact HUD codes use the smallest whole grid module and keep one white mo
   }
 });
 
-test('a tap is a finger down and up in one place; a drag or a long hold is not', async () => {
+test('the free cursor still distinguishes taps from swipes and holds', async () => {
   const { TAP_MS, TAP_PX } = await import('../touch.mjs');
-  const t = new TouchPad('sticks'), w = 844, h = 390;
+  const t = new TouchPad('tap'), w = 844, h = 390;
   for (const [id, x] of [[1, 100], [2, 700]]) { // (either half of the screen)
     t.down({ pointerId: id, clientX: x, clientY: 200 }, w, h, 0);
     t.up({ pointerId: id, clientX: x, clientY: 200 }, TAP_MS - 10);
@@ -168,7 +168,7 @@ test('a tap is a finger down and up in one place; a drag or a long hold is not',
 });
 
 test('tap scheme (2026-12-01): a drag looks, a tap orders, a hold runs, two fingers pinch', () => {
-  const w = 390, h = 844, t = new TouchPad();
+  const w = 390, h = 844, t = new TouchPad('tap');
   assert.equal(t.scheme, 'tap');
   t.down({ pointerId: 1, clientX: 200, clientY: 400 }, w, h, 0);
   t.move({ pointerId: 1, clientX: 240, clientY: 410 }, w, h);

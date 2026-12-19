@@ -24,7 +24,22 @@ const leap = [
 const up = ['..#', '.###', '#####', '..#', '..#', '..#'];
 const down = [...up].reverse();
 const board = ['#...........#', '.###########', '..#r#....#r#'];
+// An open hand, a sight and a board. Each active pose fits the same grid.
+const hand = [
+  '...##..##', '..#ww##ww###', '..#ww##ww#ww#', '###ww##ww#ww###',
+  '#w#ww##ww#ww#w#', '#w#wwwwwwwww#w#', '#wwwwwwwwwwwww#', '.#wwwwwwwwwww#',
+  '..#wwwwwwwww#', '...#ccwwwww#', '....#######', '....#rrrrr#', '....#######',
+];
+const sight = [
+  '.....###', '...###w###', '..#ww#w#ww#', '.#w..###..w#', '.#w.......w#',
+  '####..#..####', '#ww#.#r#.#ww#', '####..#..####', '.#w.......w#', '.#w..###..w#',
+  '..#ww#w#ww#', '...###w###', '.....###',
+];
+const ride = ['#.............#', '#w###########w#', '.#wwwwwwwwwww#', '..###########', '...#v#...#v#', '...###...###'];
 const poses = {
+  use: [[2,0,hand]],
+  fire: [[3,0,sight]],
+  ride: [[2,4,ride]],
   strike: [[2,0,[
     '.............###',
     '............#ww#',
@@ -140,6 +155,9 @@ const tuck = [
   '.####..####',
 ];
 const pressed = {
+  use: [[2,1,hand], [6,5,['..#','.###','##y##','.###','..#']]],
+  fire: [[3,1,sight], [7,5,['..y','.yry','yrwry','.yry','..y']]],
+  ride: [[2,7,ride],[7,0,up]],
   strike: [[0,1,[
     '..........#',
     '.....##....##',

@@ -54,6 +54,21 @@ test('contact follows the displayed ball when a ping moves the clock by five tic
   assert.ok(view.touch(b,{...runner,x:shown.x-.55,vx:15},0,1000/HZ,306));
 });
 
+test('a footstep can reach the visible ball during a correction without consuming a draw', () => {
+  const wire=new WireWatch(()=>0), view=new BowlPlayback(wire);
+  const start=sample({vx:2}), next=sample({x:1.6,vx:2,roomTick:301,at:1000/HZ});
+  view.receive(null,start,0,300,0);
+  view.frame(start,0,300);
+  view.receive(start,next,1000/HZ,301,0);
+  const shown=view.frame(next,1000/HZ,301), last=structuredClone(view.last);
+  const foot={...runner,x:shown.x-.6};
+  assert.ok(next.x-foot.x>CFG.playerRadius+BALL.r,'the raw packet is still out of reach');
+  assert.ok(view.touch(next,foot,0,1000/HZ,301,50,1));
+  assert.deepEqual(view.last,last);
+  assert.equal(next.x,1.6);
+  assert.equal(wire.tick(5000).ballFrames,2);
+});
+
 test('a new sample crossing the old prediction limit keeps the whole frame of travel', () => {
   const wire = new WireWatch(()=>0), view = new BowlPlayback(wire);
   const start = sample({vx:15,x:0});
@@ -252,15 +267,15 @@ test('a new ping cannot pull back a confirmation that started ahead of the previ
   assert.ok(view.frame(moving,500,324).x>next.x);
 });
 
-test('losing the fast kick holds the preview at the physics limit until the ordered echo', () => {
+test('losing the fast kick keeps the preview moving within its physics limit until the ordered echo', () => {
   const view=new BowlPlayback(), b=sample({at:-175,roomTick:294});
   view.receive(null,b,0,300,0);
   const hit=view.touch(b,{...runner,vx:10},0,0,300,76);
   const early=view.frame(b,0,300);
-  const cap=view.frame(b,250,315);
-  assert.equal(cap.x,bowlAt(hit,.25).x);
+  const before=view.frame(b,250,315);
+  const cap=bowlAt(hit,.25).x;
   const stalled=view.frame(b,267,316);
-  assert.equal(stalled.x,cap.x,'no slide back to the pre-kick packet');
+  assert.ok(early.x<before.x && before.x<stalled.x && stalled.x<cap,'pace the preview even on a previously fast link');
   assert.equal(stalled.panels.lastTouch,null,'the preview cannot award possession');
   assert.equal(view.touch(b,runner,0,267,316,76),undefined);
   // The authoritative contact was one tick into the shot. The delayed
@@ -280,24 +295,27 @@ test('a sudden ping spike cannot turn a pre-input snapshot into a miss and repla
   const view=new BowlPlayback(), b=sample();
   view.receive(null,b,0,300,0);
   const hit=view.touch(b,{...runner,vx:10},0,0,300,75,55);
-  const capped=view.frame(b,250,315);
+  const preview=view.frame(b,250,315);
   view.acknowledge(54,325);
   const early=sample({at:275,roomTick:325});
   view.receive(b,early,455,327,0);
-  assert.equal(view.frame(early,455,327).x,capped.x);
+  const waiting=view.frame(early,455,327);
+  assert.ok(waiting.x>preview.x);
   view.acknowledge(55,330);
   view.acknowledge(57,332);
   const late=sample({at:330,roomTick:329});
   view.receive(early,late,510,331,0);
-  assert.equal(view.frame(late,510,331).x,capped.x);
+  const stride=view.frame(late,510,331);
+  assert.ok(stride.x>waiting.x);
   const approach=sample({at:345,roomTick:331});
   view.receive(late,approach,525,332,0);
-  assert.equal(view.frame(approach,525,332).x,capped.x,'the delayed runner is still approaching');
+  const approaching=view.frame(approach,525,332);
+  assert.ok(approaching.x>stride.x && approaching.x<bowlAt(hit,.25).x,'the delayed runner is still approaching');
   const echo=sample({...bowlAt(hit,1/HZ),at:360,roomTick:332},{cue:'kick',lastTouch:0});
   assert.equal(view.receive(approach,echo,540,341,0),false);
   const shown=view.frame(echo,540,341);
-  assert.equal(shown.contacts.kick.tick,capped.contacts.kick.tick);
-  assert.ok(shown.x>=capped.x-.001);
+  assert.equal(shown.contacts.kick.tick,preview.contacts.kick.tick);
+  assert.ok(shown.x>approaching.x);
   assert.equal(view.pending,null);
 });
 
@@ -305,17 +323,17 @@ test('a delayed stride can accelerate a slower shot without a rewind or a second
   const view=new BowlPlayback(), b=sample();
   view.receive(null,b,0,300,0);
   view.touch(b,{...runner,vx:10},0,0,300,150,51);
-  const capped=view.frame(b,400,324);
+  const preview=view.frame(b,400,324);
   view.acknowledge(51,317);
   const first=sample({x:1.15,vx:6.75,at:240,roomTick:317},{cue:'kick',lastTouch:0});
   assert.equal(view.receive(b,first,420,327,0),false);
   const slow=view.frame(first,425,327);
-  assert.equal(slow.x,capped.x);
+  assert.ok(slow.x>preview.x && slow.x-preview.x<.1,'a slower confirmation still rolls forward');
   const faster=sample({x:2.1,vx:11.625,at:350,roomTick:323},{cue:'kick',lastTouch:0});
   assert.equal(view.receive(first,faster,520,333,0),false);
   const next=view.frame(faster,520,333);
-  assert.ok(next.x>=slow.x && next.vx>slow.vx);
-  assert.equal(next.contacts.kick.tick,capped.contacts.kick.tick);
+  assert.ok(next.x>slow.x && next.vx>slow.vx);
+  assert.equal(next.contacts.kick.tick,preview.contacts.kick.tick);
   const rebound=sample({x:4.8,vx:-8,at:560,roomTick:336},{lastTouch:0});
   view.receive(faster,rebound,730,346,0);
   assert.ok(view.frame(rebound,730,346).x<next.x,'a real rebound still reverses the shot');
@@ -365,6 +383,29 @@ test('local misses ease back, stale balls hold, new phases and visits clear prev
   assert.equal(view.pending,null);
   view.reset();
   assert.equal(view.frame(b,700,342).contacts,undefined);
+});
+
+test('a late denial returns smoothly without letting the foot kick the correction', () => {
+  for (const fps of [30,60,120,144,240]) {
+    const view=new BowlPlayback(), b=sample();
+    view.receive(null,b,0,300,0);
+    view.touch(b,{...runner,vx:10},0,0,300,50,1);
+    const span=1000/fps;
+    let shown=view.frame(b,550-span,333-HZ/fps);
+    const missed=sample({at:540,roomTick:333});
+    view.acknowledge(1,310);
+    view.receive(b,missed,550,333,0);
+    for (let i=0;i<=fps/2;i++) {
+      const now=550+i*span, tick=333+i*HZ/fps;
+      const next=view.frame(missed,now,tick);
+      assert.ok(next.x>=missed.x && shown.x-next.x<=15/fps+1e-6);
+      if (next.x>missed.x+.1)
+        assert.equal(view.touch(missed,{...runner,x:next.x-.5},0,now,tick,50,2),undefined);
+      shown=next;
+    }
+    assert.ok(shown.x-missed.x<.002);
+    assert.ok(view.touch(missed,runner,0,1060,364,50,3));
+  }
 });
 
 test('a rejected preview cannot swallow a different strike from the same seat', () => {

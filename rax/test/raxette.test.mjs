@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
-const { CFG, STAGE_HALF, STAGE, SCHEME_LEAD, SCHEME_CELEBRATION, roofBoxes } = await import('../world.mjs');
+const { CFG, HZ, STAGE_HALF, STAGE, SCHEME_LEAD, SCHEME_CELEBRATION, roofBoxes } = await import('../world.mjs');
 const { RACK, SABERS, MOVES, atRack, rackApproach, saberFor, rival, duelState } = await import('../raxette.mjs');
 const { dyePort } = await import('../bowl-wash.mjs');
 const { saberRack, drawSabers, saberPose } = await import('../saber-model.mjs');
+const { DuelPlayback } = await import('../raxette-playback.mjs');
 const { duelObjective, schemeDisplay } = await import('../scheme-line.mjs');
 const { drawSchemeCard } = await import('../scheme-scroll.mjs');
 const { Room } = await import('../room.mjs');
@@ -162,6 +163,37 @@ test('simultaneous strikes clash without a seat-order advantage', () => {
   assert.deepEqual(m.duel.moves.map(x=>x.name),['recoil','recoil']);
   assert.equal(m.events.filter(e=>e.type==='saberClash').length,1);
   assert.ok(m.seats.slice(0,2).every(s=>s.player.health===100));
+});
+
+test('a batched strike keeps its exact input and pose when the room confirms past that command',()=>{
+  const m=duel(), v=new DuelPlayback();
+  press(m,0,{use:false});
+  step(m,2); // one missing input tick before the batch
+  const p=m.seats[0].player;
+  const receive=now=>v.receive(m.snapshot().duel,{seat:0,life:p.life,ack:m.seats[0].ack,tick:m.tick,now});
+  receive(0);
+  const c={seq:2,fwd:0,right:0,use:true,yaw:0,pitch:0};
+  assert.equal(v.predict(p,c,0),'slash');
+  m.input(0,[c,{...c,seq:3,use:false}]);
+  step(m);
+  assert.equal(m.seats[0].ack,3);
+  const event=m.events.find(e=>e.type==='saberMove');
+  assert.equal(event.seq,2);
+  assert.equal(m.duel.moves[0].seq,2);
+  const now=MOVES.slash.contact*1000/HZ;
+  const draw=()=>{
+    const snapshot=m.snapshot(), grips=new Map();
+    drawSabers(()=>{},v.frame(snapshot.duel,now),snapshot.players,p,0,m.tick-6,grips,true);
+    return grips.get(0).pose;
+  };
+  const predicted=draw();
+  assert.deepEqual(predicted,saberPose(p,{name:'slash',at:0},MOVES.slash.contact));
+  receive(now);
+  assert.deepEqual(draw(),predicted);
+  assert.equal(v.audible(event),false);
+  assert.equal(m.seats[1].player.health,100);
+  step(m,MOVES.slash.contact);
+  assert.equal(m.seats[1].player.health,76);
 });
 
 test('the two fighters cannot involve a bystander, or be hit, blasted or rearmed by one', () => {

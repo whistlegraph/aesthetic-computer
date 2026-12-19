@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {frameBootstrap} from '../../public/oskie/runtime.mjs';
 
-function player(files) {
-  const parent={}, events={}, decoded=[], started=[];
+function player(files, getGamepads = () => []) {
+  const parent={}, events={}, decoded=[], started=[], input=[], timers=new Set();
   let worker;
   const canvas={style:{}, addEventListener(){}, transferControlToOffscreen:()=>({})};
   const frame={
     parent, addEventListener(k,fn){events[k]=fn;},
     innerWidth:640, innerHeight:480, Blob, atob, URL:{createObjectURL:()=>''},
     document:{body:{style:{},append(){}},createElement:()=>canvas},
-    setInterval(){}, clearInterval(){},
-    Worker:class {constructor(){worker=this;} postMessage(){} terminate(){}},
+    navigator:{getGamepads},
+    setInterval(fn){timers.add(fn);return fn;}, clearInterval(fn){timers.delete(fn);},
+    Worker:class {constructor(){worker=this;} postMessage(d){if(d.type==='input')input.push(d);} terminate(){}},
     AudioContext:class {
       currentTime=6;
       state='running';
@@ -30,10 +31,26 @@ function player(files) {
   };
   runInNewContext('('+frameBootstrap+')("worker")',frame);
   events.message({source:parent,ports:[{close(){}}],data:{type:'start',bundle:{files}}});
-  return {decoded,started,close:events.pagehide,
+  return {decoded,started,events,input,timers,close:events.pagehide,
     unlock:()=>events.keydown({code:'Space',preventDefault(){}}),
     send:(opts={})=>worker.onmessage({data:{type:'sample',name:'sound.mp3',volume:.5,offset:2,duration:1,...opts}})};
 }
+
+test('the canvas polls only connected pads and clears the final button state', () => {
+  let pads=[], reads=0;
+  const p=player({},()=>{reads++;return pads;});
+  assert.equal(p.timers.size,0);
+  p.unlock();
+  assert.equal(reads,1, 'key input does not poll a controller');
+  pads=[{axes:[],buttons:[{pressed:true}]}];
+  p.events.gamepadconnected();
+  assert.equal(p.timers.size,1);
+  assert.equal(p.input.at(-1).pads[0].down[0],'A');
+  pads=[];
+  p.events.gamepaddisconnected();
+  assert.equal(p.input.at(-1).pads.length,0);
+  assert.equal(p.timers.size,0);
+});
 
 const clip=id=>({base64:Buffer.from([id]).toString('base64'),type:'audio/mpeg'});
 const flush=()=>new Promise(resolve=>setImmediate(resolve));

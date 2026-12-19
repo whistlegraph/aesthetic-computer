@@ -4,6 +4,7 @@
 // RAX_RTC=1 with RAX_TEST_DROP_KICK=1 loses the first datagram. Set it
 // to all to force the ordered echo to win despite later motion packets.
 // RAX_TEST_OBSERVER=1 adds a second page without a local kick preview.
+// RAX_TEST_PREVIEW=1 checks the Backquote overlay before and after contact.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
@@ -16,6 +17,7 @@ const movementRTC = process.env.RAX_RTC === '1';
 const dropKick = process.env.RAX_TEST_DROP_KICK;
 const roundTrip = Number(process.env.RAX_TEST_RTT) || 0;
 const spike = process.env.RAX_TEST_SPIKE === '1';
+const preview = process.env.RAX_TEST_PREVIEW === '1';
 const app = createRaxServer({guests:true, movementRTC, listHandles:async()=>['tester','watcher'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 const errors = [];
@@ -38,6 +40,13 @@ async function join(handle) {
         view.render = props => {
           const ball = props.balls?.[0];
           window.shown = ball;
+          const path = props.physicsDebug?.ball;
+          if (path && window.trace) {
+            if (path.forecast.some(p=>p.kick)) window.aimed = true;
+            if (path.pending && path.here[2] > path.server[2]) window.predicted = true;
+            if (!path.pending && ball.panels.lastTouch != null && path.trail.length>1)
+              window.confirmed = true;
+          }
           if (ball?.contacts?.kick && window.trace) {
             trace.push({z:ball.z,at:performance.timeOrigin+performance.now(),
               hit:ball.contacts.kick.tick,owner:ball.panels.lastTouch});
@@ -75,9 +84,15 @@ try {
   }
   assert.ok(game.open({x:-10.2,y:CFG.eyeHeight,z:SERVE.z,alive:true}));
   for (let i=0;i<4*HZ;i++) game.step();
-  Object.assign(game.ball,{x:0,y:BALL.r,z:1.65,vx:0,vy:0,vz:0});
-  await page.waitForFunction(()=>window.shown?.z===1.65 && Math.abs(raxDebug().player.z)<.1);
-  if (observer) await observer.waitForFunction(()=>window.shown?.z===1.65);
+  const start = preview ? 3.65 : 1.65;
+  Object.assign(game.ball,{x:0,y:BALL.r,z:start,vx:0,vy:0,vz:0});
+  await page.waitForFunction(z=>window.shown?.z===z && Math.abs(raxDebug().player.z)<.1,start);
+  if (observer) await observer.waitForFunction(z=>window.shown?.z===z,start);
+  assert.equal(await page.evaluate(()=>raxDebug().ballPreview),null);
+  if (preview) {
+    await page.keyboard.press('Backquote');
+    await page.waitForFunction(()=>raxDebug().ballPreview?.forecast.length);
+  }
   const delay = roundTrip ? roundTrip/2 : 200;
   let echo, fast=0, repeats=0, flights=0, longest=0;
   for (const socket of clients.keys()) {
@@ -146,7 +161,7 @@ try {
   });
   // The game caps the simulation debt per render. On a slow adapter a
   // fixed wall-clock keypress can end before the foot reaches the ball.
-  await page.waitForFunction(()=>raxDebug().player.z>2.5,null,{timeout:5000});
+  await page.waitForFunction(z=>raxDebug().player.z>z+.85,start,{timeout:5000});
   await page.evaluate(()=>rax.stop());
   await Promise.all(tabs.map(tab=>tab.waitForFunction(seat=>shown.panels.lastTouch===seat,seat,{timeout:5000})));
   await page.waitForTimeout(300);
@@ -173,8 +188,14 @@ try {
     assert.equal(repeats,tabs.length,'one repeat per page in a flight slot');
     assert.ok(flights>0,'further movement sent over the fast lane');
   }
-  assert.ok(hits.some(p=>p.z>1.7 && p.at<echo),'the ball moved before the ordered echo');
+  assert.ok(hits.some(p=>p.z>start+.05 && p.at<echo),'the ball moved before the ordered echo');
   assert.ok(sounds[0]<echo,'the strike sounded before confirmation');
+  if (preview) {
+    assert.ok(await page.evaluate(()=>window.aimed && window.predicted && window.confirmed),
+      'saw the approaching foot, local shot and confirmed flight');
+    await page.keyboard.press('Backquote');
+    await page.waitForFunction(()=>raxDebug().ballPreview===null);
+  }
   await page.waitForFunction(()=>window.raxWire()?.ballFrames>0);
   // Wait for the real five-second report. A preview and its echo may land
   // in different windows, so check the room's per-page totals.

@@ -20,6 +20,7 @@ const matches = (doc, query) => Object.entries(query).every(([key, want]) => {
   if (want && typeof want === "object") {
     if ("$ne" in want) return doc[key] !== want.$ne;
     if ("$in" in want) return want.$in.includes(doc[key]);
+    if ("$exists" in want) return Object.hasOwn(doc, key) === want.$exists;
   }
   return doc[key] === want;
 });
@@ -45,11 +46,14 @@ function fakeCollection() {
       }
       for (const [key, value] of Object.entries(change.$pull || {})) doc[key] = doc[key].filter(item => !matches(item, value));
       for (const [key, value] of Object.entries(change.$push || {})) doc[key].push(...structuredClone(value.$each));
+      for (const key of Object.keys(change.$unset || {})) delete doc[key];
       return { matchedCount: 1 };
     },
     findOneAndUpdate: async (query, change) => {
+      const found = docs.find(doc => matches(doc, query));
+      if (!found) return null;
       await collection.updateOne(query, change);
-      return docs.find((doc) => matches(doc, query)) || null;
+      return structuredClone(found);
     },
   };
   return collection;
@@ -284,7 +288,7 @@ test("concurrent drops respect available storage", async () => {
   assert.ok((await storageFor(db, ME)).bytes <= HANDLE_LIMIT);
 });
 
-test("deleting a file or a sack removes the stored bytes", async () => {
+test("file removal is permanent, while older clients deleting a whole sack move it to Trash", async () => {
   const { call, db, store } = rig();
   await call("POST", { as: ME, body: { action: "begin", files: [{ name: "a", bytes: 3 }, { name: "b", bytes: 3 }] } });
   const [a, b] = db.docs[0].files;
@@ -295,7 +299,128 @@ test("deleting a file or a sack removes the stored bytes", async () => {
   assert.deepEqual(store.removed, [a.key]);
   assert.equal((await call("DELETE", { as: ME, query: { code: "sk1" } })).json.deleted, true);
   assert.equal((await call("GET", { query: { code: "sk1" } })).status, 404);
+  assert.deepEqual(store.removed, [a.key]);
+  assert.equal((await call("GET", { as: ME })).json.used, 3);
   assert.deepEqual((await storageFor(db, ME)), { bytes: 0, sacks: 0, files: 0 });
+});
+
+async function recordedSack() {
+  const { call, db, store } = rig();
+  const code = "sk1";
+  const post = (action, extra = {}, as = ME) => call("POST", { as, body: { action, code, ...extra } });
+  const bin = async (as = ME) => (await call("GET", { as, query: { trash: "1" } })).json.sacks;
+  await post("begin", { code: undefined, name: "Studio masters",
+    files: [{ name: "a.wav", type: "audio/wav", bytes: 3 }, { name: "b", bytes: 3 }] });
+  const files = db.docs[0].files.slice();
+  for (const f of files) store.objects.set(f.key, Buffer.from("abc"));
+  await post("commit", { ids: files.map(f => f.id) });
+  return { call, db, store, post, bin, code, files };
+}
+
+test("only the owner can trash a sack, see it in Trash, restore it or delete it forever", async () => {
+  const { call, db, store, post, bin, code, files: [file] } = await recordedSack();
+  assert.equal((await call("GET", { query: { trash: "1" } })).status, 401);
+  assert.equal((await post("trash", {}, OTHER)).status, 404);
+  assert.equal((await post("trash", { code: { $ne: "" } })).status, 400);
+  assert.equal((await call("DELETE", { as: ME, query: { code, file: "" } })).status, 404);
+  assert.equal((await call("GET", { as: ME, query: { only: code } })).json.sacks[0].code, code);
+  assert.deepEqual((await call("GET", { as: OTHER, query: { only: code } })).json.sacks, []);
+  assert.equal((await post("trash")).json.trashed, true);
+  assert.equal((await post("trash")).status, 404);
+  assert.deepEqual((await call("GET", { as: ME })).json.sacks, []);
+  assert.deepEqual(await bin(OTHER), []);
+  const [entry] = await bin();
+  assert.equal(entry.code, code);
+  assert.equal(entry.files, 2);
+  assert.equal(entry.bytes, 6);
+  assert.ok(entry.trashId);
+  assert.ok(!JSON.stringify(entry).includes(ME) && !JSON.stringify(entry).includes(file.key));
+  const target = { trashId: entry.trashId };
+  for (const action of ["restore", "purge"]) {
+    assert.equal((await post(action, target, OTHER)).status, 404);
+    assert.equal((await post(action, target, null)).status, 401);
+    assert.equal((await post(action)).status, 400);
+    assert.equal((await post(action, { trashId: { $exists: true } })).status, 400);
+  }
+  for (const extra of [{}, { zip: "1" }, { file: file.id }, { file: file.id, stream: "1" }, { file: file.id, waveform: "1" }])
+    assert.equal((await call("GET", { query: { code, ...extra } })).status, 404);
+  for (const action of ["rename", "begin", "commit"])
+    assert.equal((await post(action)).status, 404);
+  assert.equal((await call("DELETE", { as: ME, query: { code, file: file.id } })).status, 404);
+  assert.deepEqual(await storageFor(db, ME), { bytes: 0, sacks: 0, files: 0 });
+  assert.equal((await call("GET", { as: ME })).json.used, 6);
+  assert.equal(store.objects.size, 2);
+  assert.equal((await post("restore", target)).json.restored, true);
+  assert.deepEqual(await bin(), []);
+  const restored = (await call("GET", { query: { code } })).json.sack;
+  assert.equal(restored.name, "Studio masters");
+  assert.equal(restored.files.length, 2);
+  assert.ok(!("trashId" in restored));
+  const stream = await call("GET", { query: { code, file: file.id, stream: "1" } });
+  assert.match(stream.headers["Cache-Control"], /no-store/);
+  assert.equal(await new Response(stream.raw).text(), "abc");
+  assert.equal((await post("purge", target)).status, 404, "cannot purge an active sack");
+  await post("trash");
+  assert.equal((await post("purge", target)).status, 404, "a stale tab cannot purge a later deletion");
+  const next = { trashId: (await bin())[0].trashId };
+  assert.equal((await post("purge", next)).json.purged, true);
+  assert.equal(store.objects.size, 0);
+  assert.equal((await call("GET", { as: ME })).json.used, 0);
+  assert.deepEqual(await bin(), []);
+  assert.equal((await post("restore", next)).status, 404);
+  assert.equal(db.docs[0].code, code, "the old link cannot be reused for other files");
+});
+
+test("Trash retains quota and a failed purge stays private and retryable", async () => {
+  const { call, post, store, bin, code } = await recordedSack();
+  await post("begin", { files: [{ name: "pending", bytes: 1 }] });
+  await post("trash");
+  const target = { trashId: (await bin())[0].trashId };
+  const fill = () => post("begin", { code: undefined,
+    files: Array.from({ length: 5 }, () => ({ name: "big", bytes: FILE_LIMIT })) });
+  assert.equal((await fill()).status, 413);
+  const remove = store.remove;
+  store.remove = async keys => {
+    assert.equal((await post("restore", target)).status, 404, "purge wins the race before deleting any bytes");
+    await remove(keys.slice(0, 1));
+    throw new Error("storage interrupted");
+  };
+  assert.equal((await post("purge", target)).status, 503);
+  assert.equal((await bin())[0].purging, true);
+  assert.equal((await post("restore", target)).status, 404);
+  assert.equal((await call("GET", { query: { code } })).status, 404);
+  assert.equal((await fill()).status, 413);
+  store.remove = remove;
+  assert.equal((await post("purge", target)).status, 200);
+  assert.ok(store.aborted.length);
+  assert.equal(store.objects.size, 0);
+  assert.equal((await fill()).status, 200);
+});
+
+test("permanent deletion cleans up an upload that finishes while the sack is being purged", async () => {
+  const { call, post, store, bin, code, db } = await recordedSack();
+  await post("begin", { files: [{ name: "pending", bytes: 2 }] });
+  const pending = db.docs[0].files.at(-1);
+  const started = Promise.withResolvers(), finish = Promise.withResolvers();
+  store.complete = async key => {
+    started.resolve();
+    await finish.promise;
+    store.objects.set(key, Buffer.from("ok"));
+    return 2;
+  };
+  const commit = post("commit", { ids: [pending.id] });
+  await started.promise;
+  await post("trash");
+  const remove = store.remove;
+  store.remove = async keys => {
+    await remove(keys);
+    store.remove = remove;
+    finish.resolve();
+    assert.equal((await commit).status, 404);
+  };
+  assert.equal((await post("purge", { trashId: (await bin())[0].trashId })).status, 200);
+  assert.equal(store.objects.size, 0);
+  assert.equal((await call("GET", { query: { code } })).status, 404);
 });
 
 test("a zip past 4 GB keeps valid offsets", async () => {

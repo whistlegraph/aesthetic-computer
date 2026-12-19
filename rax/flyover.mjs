@@ -7,7 +7,7 @@ import { EYE_RADIUS } from './spectator-models.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { OSKIE_PANEL, POOL_PANEL } from './bowl-walk.mjs';
 import { cabinetAt } from './rail-bank.mjs';
-import { paintPads, paintScreen } from './no-paint.mjs';
+import { paintScreen } from './no-paint.mjs';
 import { dockPose, peek } from './dock.mjs';
 
 // 🛫 The idle flyover
@@ -162,13 +162,11 @@ export function wristDirector() {
 export function guestShot(mode, body, seconds, half, subject = 0) {
   let x, y, z, lx = 0, ly = 1.2, lz = 0, focalLength = 12;
   if (mode === 'nopaint') {
-    // A little above head height so a player at the pads can still be seen.
-    x = paintScreen.x * .47;
-    z = paintScreen.z * .47;
-    y = 2.38;
+    // The physical guest eye belongs at the same screen as the read-only view.
+    ({x,y,z}=dockPose(paintScreen,{sx:1,sy:1}));
     lx = paintScreen.x;
     lz = paintScreen.z;
-    ly = paintPads[0].y + .7;
+    ly = paintScreen.y;
     focalLength = 18;
   } else if (!body && mode !== 'overview') {
     const a = seconds / 9;
@@ -254,7 +252,8 @@ export function* guestLenses(guests, playerAt, seconds, half, offline) {
   for (const [key, {mode,subject,zoom}] of views) {
     const body = playerAt(subject);
     const focus = mode !== 'overview' && mode !== 'nopaint' && body?.alive && screens.get(subject);
-    const face = focus?.id === 'panel:oskie-panel' ? OSKIE_PANEL : focus?.id === 'panel:pool-panel' ? POOL_PANEL : focus && cabinetAt(focus.id)?.face;
+    const face = focus?.id === 'panel:oskie-panel' ? OSKIE_PANEL : focus?.id === 'panel:pool-panel' ? POOL_PANEL :
+      focus?.id === 'panel:no-paint' ? paintScreen : focus && cabinetAt(focus.id)?.face;
     const pose = face && dockPose(face,{sx:1,sy:1});
     const {x,y,z,yaw,pitch} = pose ? peek(pose,face,pose.back,focus.peekX,focus.peekY)
       : guestShot(mode,body?.alive ? body : null,seconds,half,subject);

@@ -231,7 +231,7 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
       });
       const put = (face, inks) => {
         push(face, inks);
-        if (bankFace && onBank && a===center) bankFace(...face, panel, vertices[0]);
+        if (bankFace && onBank && a===center) bankFace(...face, panel, vertices[0], inks);
       };
       if (bowlPaint && onBank && (!panel || (joint.has(b) && joint.has(c))))
         foldLip(vertices,colors,put,!!panel);

@@ -19,7 +19,8 @@ test('the mounted Rax server serves the same current and retired schemes as read
   assert.ok(controls.includes('Use a Gib sample</th><td>Aim + X or RT</td><td>Click or aim + F or E'));
   assert.ok(controls.includes('Move menu focus</th><td>D-pad or left stick'));
   assert.ok(controls.includes('Select a menu item</th><td>A or R3'));
-  for (const device of ['Xbox', 'iPhone', 'iPad']) assert.ok(controls.includes('<figcaption>' + device + '</figcaption>'));
+  for (const device of ['Xbox', 'Phone', 'Tablet']) assert.ok(controls.includes('<figcaption>' + device + '</figcaption>'));
+  assert.equal(controls.match(/<use href="#touch-use"/g)?.length, 4); // On foot, show the hand in both diagrams and keys.
   assert.match(controls, /Jump off<\/th><td>Click L3/);
   assert.equal(controls.match(/<use href="#touch-jump-off"/g)?.length, 4); // Two screens and two keys.
   assert.doesNotMatch(controls, />off</i);
@@ -29,13 +30,15 @@ test('the mounted Rax server serves the same current and retired schemes as read
   const { sections } = await index.json();
   assert.match(html, /swim through the blue ring/);
   assert.match(html, /move forward through the red ring/);
-  assert.match(html, /past both pairs of tables/);
+  assert.match(html, /between the two tables/);
   assert.match(html, /Drop through the .*rax bowl.* at the far end to return/);
   assert.match(html, /Choose options beside the item/);
   assert.match(html, /Select Subscribe or Get QR/);
   assert.match(html, /@handle and its colors/);
-  assert.match(html, /Gib T, matte print or laptop sleeve/);
-  assert.match(html, /Choose a color and size for the shirt/);
+  assert.match(html, /Gib T/);
+  assert.match(html, /Choose a color and size/);
+  assert.match(html, /Support AC for \$8 a month/);
+  assert.doesNotMatch(html, /matte print|laptop sleeve/i);
   assert.match(html, /Hold C, Shift or Left Ctrl to duck/);
   assert.doesNotMatch(JSON.stringify(sections), /\bcrouch(?:es|ed|ing)?\b/i);
   const roof = sections.filter(s => s.room === 'origin');

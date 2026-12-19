@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createRaxServer} from '../server.mjs';
 import {faceStone} from './stone-player.mjs';
+import {OSKIE_PANEL} from '../bowl-walk.mjs';
 
 const names=['redcart','bluecart','marshal'];
 const app=createRaxServer({
@@ -39,11 +40,7 @@ try {
     '--ignore-gpu-blocklist','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   ]});
   const viewer=await enter(base,names[2],'/',{width:1200,height:740});
-  const yaw=-163.3,rad=yaw*Math.PI/180;
-  await faceStone(app,viewer,{x:13.28*Math.sin(rad),z:13.28*Math.cos(rad),yaw,y:3.34});
-  await viewer.waitForFunction(()=>raxOskie().drift.panels.every(p=>p.loaded));
-  await viewer.waitForTimeout(450);
-  await photo(viewer,'bank');
+  await faceStone(app,viewer,OSKIE_PANEL);
   for(let i=0;i<2;i++) {
     const page=await enter(base,names[i],'/~drift-carts',{width:880,height:660});
     players.push(page);
@@ -54,6 +51,8 @@ try {
     await page.keyboard.press('ArrowUp');
     await page.waitForFunction(i=>raxOskie().drift.seats[i]===raxDebug().seat,i,{timeout:5500});
     if(!i) {
+      await viewer.waitForFunction(()=>raxOskie().drift.panels[0].loaded && !raxOskie().drift.panels[1].loaded);
+      await photo(viewer,'bank');
       await page.waitForTimeout(460);
       assert.equal((await read(page)).mode,'wait');
     }
@@ -65,7 +64,8 @@ try {
   const seats=await Promise.all(players.map(p=>p.evaluate(()=>raxDebug().seat)));
   assert.deepEqual((await read(viewer)).seats,seats);
   const frames=(await read(viewer)).panels.map(p=>p.frames);
-  assert.ok(frames.every(n=>n>5));
+  assert.ok(frames.some(n=>n>5));
+  assert.equal((await read(viewer)).panels.filter(p=>p.loaded).length,1);
   await Promise.all(players.map((p,i)=>photo(p,'driving-'+i)));
   await photo(viewer,'driving');
   await Promise.all([a.keyboard.down('ArrowRight'),b.keyboard.down('ArrowLeft')]);

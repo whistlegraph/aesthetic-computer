@@ -17,7 +17,7 @@ export const browserModules = [
   'reticle',
   'pair-desk',
   'pair-view',
-  'client', 'release-catalog', 'release-notice',
+  'client', 'entry-client', 'release-catalog', 'release-notice',
   'view', 'tiktok-ui',
   'departure',
   'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
@@ -27,7 +27,7 @@ export const browserModules = [
   'project',
   'presentation',
   'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',
-  'hop-preview',
+  'hop-preview', 'raxball-preview', 'raxette-preview',
   'net', 'movement-channel', 'movement-standby', 'body-packet',
   'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'meteors', 'water-motion', 'lens-water', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'spray-flight', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
   'objects',
@@ -58,7 +58,7 @@ export const browserModules = [
   'kidlisp-wall', 'roz-wallpaper', 'radio-visualizer',
   'screen-lod',
   'ball', 'bowl-soccer', 'soccer-panels', 'bowl-light', 'light-volume', 'light-shader', 'raxball-effects', 'raxball-playback', 'raxball-board',
-  'bank-stone', 'stone-plug', 'raxette', 'saber-model', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',
+  'bank-stone', 'stone-plug', 'raxette', 'raxette-playback', 'saber-model', 'ff80-mesh', 'flower-meshes', 'flower-cast', 'flower-rig', 'flower-fire', 'freaky-flower',
   'flower-lines', 'flower-score', 'flower-finish', 'flower-shader', 'flower-dome', 'flower-music',
   'flower-seeds', 'flower-garden',
   'obby', 'obby-grip', 'obby-shapes', 'obby-spring', 'obby-stones', 'obby-speakers', 'obby-playback', 'stone-glyphs',
@@ -108,7 +108,7 @@ export const browserModules = [
   'dive', // 🤿 the cliff over deep water: its measurements and drawing
   'solids',
   'sky',
-  'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'gib-showroom', 'gib-models', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-handle', 'gib-tag', 'gib-print', 'menu-controls', 'pop',
+  'sky-dome', 'mime-sky', 'outline', 'midlife', 'midlife-view', 'gib-showroom', 'gib-place', 'gib-models', 'sea-return', 'gib-t', 'gib-t-product', 'gib-gear', 'gib-handle', 'gib-tag', 'gib-print', 'menu-controls', 'pop',
   'shadow',
   'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
   'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)

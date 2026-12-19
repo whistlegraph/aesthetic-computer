@@ -17,6 +17,15 @@ Every input path MUST follow this decree. This includes keyboard, mouse, trackpa
 
 An action MUST use the same equipment checks and produce the same result across devices. Each device CAN use a different gesture. An unassigned control MUST stay inactive. The HUD and accessible instructions MUST describe the active control.
 
+### Guest play in Origin
+
+Join the public bowl on the web to run, jump, bop and play the Whistlegraph obby.
+Both players need handles for a bop to score. The first guest bop shows the
+reason. Movement stays live. Click or tap **Get a handle** or press H to
+sign up and unlock pickups and other games. Close the account flow to cancel.
+
+Spectators, Prompt previews and FF1 titles keep their controls.
+
 ### Golden eye title and pairing
 
 The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under raX to sign in. A, R3, B, Enter and Backspace leave the title in place. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
@@ -54,7 +63,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 
 ### Player controls and platform layouts
 
-| Action | Xbox | Keyboard and mouse | iPhone | iPad |
+| Action | Xbox | Keyboard and mouse | Phone | Tablet |
 | --- | --- | --- | --- | --- |
 | Focus a display | Aim + tap RB | Aim + F or E | Aim + focus | Aim + focus |
 | Zoom in a display | Click L3 for 2×, squeeze LT | Wheel or hold Z | Tap 2x or 1x | Tap 2x or 1x |
@@ -66,14 +75,18 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Select a menu item | A or R3 | Enter, Space or click | Tap | Tap |
 | Inspect the print | X or L3 | Z or click Print | Tap Print | Tap Print |
 | Go back one level | B | Escape or Backspace | Back | Back |
+| Change jukebox game | LB or RB alone | `[` or `]` | Tap side arrow | Tap side arrow |
 | Play an Oskie game | Both sticks and game buttons | Game keys | Touch the game | Touch the game |
 | Leave an Oskie game | View | Escape | Back | Back |
-| Ride a skateboard | Walk onto it | Walk onto it | Tap the board | Tap the board |
+| Ride a skateboard | Walk onto it | Walk onto it | Walk onto it | Walk onto it |
 | Ollie | A or R3 | Tap S twice | Ollie | Ollie |
 | Jump off | Click L3 | Space | Jump off | Jump off |
 | Step off | Tap Y | B | — | — |
-| Move | Left stick | WASD | Tap ground or hold to run | Tap ground or hold to run |
-| Look | Right stick | Mouse or arrows | Drag | Drag |
+| Move | Left stick | WASD | Drag the left stick | Drag the left stick |
+| Look | Right stick | Mouse or arrows | Swipe right side | Swipe right side |
+| Reach or use | RT | F or E | Use | Use |
+| Fire | RT | F or E | Fire | Fire |
+| Board or leave a bike | Y | B | Ride | Ride |
 | Jump | A or R3 | Space | Jump | Jump |
 | Dash on foot | Tilt the left stick and click L3 | Tap W, A, S or D twice | — | — |
 | Duck on foot | Tap B to toggle | Hold C, Shift or Left Ctrl | Hold Duck | Hold Duck |
@@ -85,7 +98,8 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Drop held item | Tap X | Tap X | Drop | Drop |
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
-| Keep or skip a No Paint suggestion | Land on a pad or aim and press RT | Jump onto a pad, click it or aim and press F | Tap a pad or jump onto it | Tap a pad or jump onto it |
+| Focus No Paint | Aim at the picture and press RT | Click the picture or aim and press F | Tap the picture | Tap the picture |
+| Choose No or Paint in focus | B or A, or stick and RT | N or P, arrows and Enter, or click | Tap a choice | Tap a choice |
 | Draw a Raxette saber at the east wall just south of the radio | RT | Click, F, O or / | Tap the rack | Tap the rack |
 | Strike with a saber | RT | Click, F or E | Strike | Strike |
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
@@ -197,7 +211,7 @@ When either player dies, the other wins. Both sabers return to the wall.
 If either player leaves, the duel ends without a winner.
 With the accessible controls, walk to **Raxette saber rack**, then choose **Use**.
 
-Approach the pink Freaky Flowers sign on the south wall empty-handed.
+Approach the faint Freaky Flowers lettering on the south wall empty-handed.
 One press faces you toward First Freak and gives each player without a saber a flower gun.
 The FF card shows the number, name and countdown to the next flower.
 Hold fire and press Tab to track the three outer parts, the face, then the stem.
@@ -209,7 +223,7 @@ If everyone falls, press the stone within a minute to retry that flower.
 With the accessible controls, walk to **flower stone**, then choose **Use**.
 Choose **Step left** or **Step right** when you hear the warning.
 
-In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
+In Origin, press the butterfly etched just right of the north mirror. The first step rises on your right.
 Stand on a pad to fill its dark groove with pink. The wall and your score follow the stroke.
 Jump over the rim of each stone. Its sides and underside are solid, even at the tips of the stars.
 Follow the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead
@@ -228,20 +242,29 @@ When everyone leaves an unfinished climb, the OBBY RESET bar counts down 30 seco
 Land on a stone or grab its rim to cancel the countdown.
 At zero, the spiral folds down from the summit and the spikes sink into the pool.
 
-Enter `rax nopaint` to walk to the two floor pads on the southeast side of Origin.
+Enter `rax nopaint` to walk to the southeast bank in Origin and focus the shared screen.
 **No** skips the current brush. **Paint** keeps the frame the room is showing.
-Jump onto a pad, click it, tap it, or aim and press **F** or **RT**.
-With accessible controls, walk to **No pad** or **Paint pad** and choose **Use**.
-The screen stays visible to everybody. Walking across a pad will not press it.
+Press **N** or controller **B** for No. Press **P** or controller **A** for Paint.
+You can also tap or click a choice, or select with left and right and confirm with **Enter** or **RT**.
+The room plays one low note for No or one high note for Paint when it accepts the choice.
+Press **Escape** or **View** to step back. From the bowl you can focus the picture or choose directly
+by jumping at a button, clicking it, tapping it, or aiming at it and pressing **F** or **RT**.
+With accessible controls, walk to **No button** or **Paint button** and choose **Use**.
+The screen stays visible to everybody. Walking past a button leaves it alone.
 Only the first answer counts. At 37 accepted marks, the next press after ten seconds starts a new painting.
 
-Press F at the COP stone on the southwest wall or enter `rax cop`.
+Press F at the jukebox on the southwest wall or enter `rax jukebox`.
+The idle display changes games every twelve seconds. Focus holds the game.
+Tap the side arrows or use the brackets or bumpers to switch.
+Custom `.oskie` files keep their own keys and buttons.
+
+Choose COP or enter `rax cop`.
 Fire to start. Click or drag over drones, use arrows and Space, or aim
 with either stick and fire with RT. Tag all 24 before the ride ends.
 Fire again to replay. Escape or View leaves the stone.
 Enter `rax island-crisis` or `rax bell-garden` for those games.
 
-The six games beside COP use the same controls. Press F at a screen or
+Six other rides use the same controls. Choose one on the jukebox or
 enter `rax floss-boss`, `rax egg-moon`, `rax sock-hop`, `rax croak`,
 `rax ghost-post` or `rax cow-tow`. Fire to start the 30-second ride.
 Release and fire again after the high scores appear to replay.
@@ -398,7 +421,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
 | Gib Room | Aim at a sample and press X or RT. Use the D-pad to move focus and A or R3 to select. Both sticks still control your player. X or L3 shows the print. Select Get QR to pay on your phone. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
-| Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
+| Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. In built-in games a single bumper changes titles. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
 | Raxette | Press RT to take one saber. After the countdown press RT to slash, move forward with RT to thrust, jump and press RT to cut down, or hold B and press RT to parry. |
 | RAX BALL | At the west stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |
@@ -435,7 +458,7 @@ a game inside a display keep their own controls.
 ### Gib Room
 
 Steer from the first stroke or fall. Use WASD, the arrows or the left stick.
-Aim with the mouse or right stick. On touch, hold to move and drag to steer.
+Aim with the mouse or right stick. On touch, move with the left stick and swipe to aim.
 
 In water, swim through the blue ring within four seconds of flatline.
 Space or A lifts you. C, Shift, Left Ctrl or B takes you down.
@@ -443,8 +466,11 @@ Space or A lifts you. C, Shift, Left Ctrl or B takes you down.
 After any other death, move forward through the red ring. C, Shift, Left
 Ctrl or B speeds up the fall. Miss the entrance to respawn as usual.
 
-Both rings form the **o** in **gib shop**. Once inside, walk or run past
-the tables to the **o** in **rax bowl** at the far end. Drop through it to
+Both rings form the **o** in **gib shop**. They lead to the same shared
+room at `0,-4,0`. Hold the stick or keys to walk through the door.
+Only you see your print. Visit `rax.ac/~gib` to browse without a print.
+
+Walk or run past the tables to the **o** in **rax bowl** at the far end. Drop through it to
 return. Space or A jumps. You can turn back to browse any table.
 
 Click a sample or aim at it and press F, E, X or RT. Its options appear
@@ -452,19 +478,18 @@ beside it. Use the arrows, Tab or D-pad to move focus. Press Enter, Space,
 A or R3 to select. Walk with WASD or the left stick. Turn away or walk
 past the sample to close its controls.
 
-Choose a color and size for the Gib T. The matte print and laptop sleeve
-each come in one size. Each print includes your @handle and its colors if
-you have one. Select **Print** or press X, L3 or Z to see the image.
+Choose a color and size for the Gib T. The print includes your @handle
+and its colors if you have one. Select **Print** or press X, L3 or Z to see the image.
 Escape, Backspace or B goes back one step.
 
 Select **Pop** twice to spend 8 banked bops on a lollipop. It stays on
 your face through respawns until you leave your seat.
 
-At **Handle colors**, choose a monthly amount for AC support. Select
+For **Handle colors**, support AC for $8 a month. Select
 **Subscribe** or **Get QR**. Sign in to AC on the device you use to pay.
 The handle editor opens after you subscribe.
 
-For a print, select **Checkout** or **Get QR** to upload the image. On TV,
+For the shirt, select **Checkout** or **Get QR** to upload the image. On TV,
 scan the code with your phone. On desktop, **Checkout** opens Stripe in a
 new tab and leaves a link and code beside the sample. On a phone it opens
 Stripe directly.
@@ -503,6 +528,7 @@ also opens the menu. The in-game build prompt stays on G.
 | X, riding with empty hands | press | Drop the board. |
 | Alt / Option | hold with WASD | Walk upright. |
 | C or Left Ctrl | hold | Duck on foot. Release to stand. |
+| H | press | With Get a handle visible, start signup. Ignore H while typing or choosing a shop option. |
 | G | press | Open the build prompt while standing with the gun put away. |
 | C | hold | Draw chalk. |
 | R | hold | Hold to raise the wrist. Tap to close. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
@@ -536,9 +562,9 @@ also opens the menu. The in-game build prompt stays on G.
 
 ## 7. Glass
 
-In the Gib Room, tap a sample and choose an option beside it. Tap **Print** to inspect your image. Tap **Checkout**, **Subscribe** or **Get QR** at the sample. Tap outside the controls and hold to walk away.
+In the Gib Room, tap a sample and choose an option beside it. Tap **Print** to inspect your image. Tap **Checkout**, **Subscribe** or **Get QR** at the sample. Use the left stick to walk away.
 
-The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
+Phones and tablets use the left stick to move and the right side to look. A tap on the ground leaves you still.
 
 ### iPhone and iPad
 
@@ -548,11 +574,11 @@ Use 68 pixel squares with a 10 pixel margin on iPhone. Use 80 pixel squares with
 Keep Play here wide enough for its label.
 Change the sprite on press. Keep the pose for 110 ms after release. End the input immediately.
 
-Keep the row above the home indicator and inside the right safe area. Anchor the primary action under the right thumb.
+Keep Jump at the lower right and Duck to its left. Use the row above for equipment. Both rows stay above the home indicator and inside the safe area.
 
 If another screen controls your player in the bowl, tap **Play here** to take control. Keep the colors unchanged. Hide the zoom bar and the microphone start hint while you watch.
 
-Leave the rest of the view free to steer or add a second finger.
+Keep the center of the view clear. Show a small aim point with a gun.
 
 On foot, tap the pal in the air to jump. Tap Jump again anytime before landing to double jump.
 
@@ -570,43 +596,31 @@ Inside a display show only the Back arrow and the next zoom level in a magnifier
 A button owns its finger until release. Cancel releases held keys and discards taps.
 Hide play buttons on the title, in menus and on controller input.
 
-### 7.1 Tap
+### 7.1 Movement and aim
 
-In drone view, touch the world to fly forward. Drag that finger to look as you fly. Lifting it releases the throttle.
+On a phone or tablet, start in first person. The view rises as you descend
+into Origin. A camera swipe takes over at once. Either thumb can go down first.
+Each keeps its job even if it crosses the center. A tap or hold on the
+ground leaves the player still.
 
-The bowl starts in first person without a wrist. On the home stage, the camera eases toward a loose gun or the current enemy. The player advances toward the gun and keeps a firing distance from enemies. Dragging, holding or tapping a destination takes over.
+| Input | Body on foot |
+| --- | --- |
+| Drag on the lower left | Move relative to the camera. Drag farther to run. Lift to stop. |
+| Swipe the right or upper part of the screen | Turn and tilt. Lift to stop turning. |
+| Jump | Jump or double jump. Land on a player to bop them. |
+| Blue hand | Reach for a nearby object or use what you hold. Aim at a stone to activate it. |
+| Sight | Fire an equipped gun. Hold for automatic fire on weapons that support it. |
+| Drag from Jump, Use or Fire | Aim while holding the button. |
+| Ride | Board a nearby vehicle or leave it. Walk onto a skateboard to ride. |
+| Two fingers outside the movement area | Pinch to pull the camera back. Spread to bring it closer. |
+| Tap your watch | Open the wrist. Tap the open wrist to press there or tap outside to close it. |
+| Touch a display | Use the display directly. |
+| Top left block | Go to Prompt. |
 
-| Input | Edge | Body on foot |
-| --- | --- | --- |
-| One finger, drag | analog | Turn and tilt, including while reading the wrist. |
-| Tap on the ground | tap | Walk to that place. |
-| Tap on a loose gun or a free bike | tap | Walk to it and take it. |
-| Tap an eligible combat target | tap | Lock on and follow it. An equipped gun fires once. |
-| Tap in the air or far off, gun in hand | tap | Turn to that place and fire. |
-| One finger, hold still | hold (`HOLD_MS`) | Run toward the ground under the finger. Slide the finger to steer. Release to stop. |
-| Two fingers, pinch | analog | Apart: move the camera nearer. At the nearest, go into first person. Together: move the camera back out. In first person, apart closes the lens. |
-| Third finger | press, hold | Use the item in hand. Fire a gun, and hold to repeat. |
-| Your own watch, in first person | tap | Open the wrist. |
-| Tap on the open wrist | tap | Press there. Drag outside the wrist to look around. Tap outside to close it. |
-| Finger on a screen | hold | Touch that screen. |
-| Lower right | press, hold | Use the iPhone and iPad controls above. |
-| Top left block | tap | Go to the prompt. |
+### 7.2 Drone and spectator
 
-### 7.2 Sticks
-
-| Input | Edge | Body on foot |
-| --- | --- | --- |
-| First finger, drag | analog | Move. The first finger is the stick. |
-| Second finger, drag | analog | Turn and tilt, including while reading the wrist. |
-| Third finger | press, hold | Use the item in hand. Fire a gun, and hold to repeat. |
-| Finger on the gun card | press, hold | Fire. |
-| Tap on the ground | tap | Walk to that place. |
-| Tap on a loose gun | tap | Walk to it and take it. |
-| Tap an eligible combat target | tap | Lock on and follow it. An equipped gun fires once. |
-| Finger on a screen | hold | Touch that screen. |
-| Device motion | analog | Turn the eye (gyro). |
-| Lower right | press, hold | Use the iPhone and iPad controls above. |
-| Top left block | tap | Go to the prompt. |
+In drone view, touch the world to fly forward. Drag that finger to look as you fly. Lift to release the throttle.
+Spectators use the gold eye controls in section 1.
 
 ## 8. Numbers
 
@@ -642,7 +656,9 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Mouse | 0.12 degrees per count | controller.mjs | `mouse: 0.12` |
 | Trackpad | 0.14 to 0.27 degrees per count | client.mjs | `0.14 * (1 + 0.9 * smooth(speed / 2.5))` |
 | Arrow keys, yaw and pitch | 130 and 90 degrees per second | controller.mjs | `arrowYaw: 130, arrowPitch: 90` |
-| Finger | 0.09 degrees per pixel in tap play, 0.25 on the wrist or sticks | controller.mjs | `drag: 0.25, tap: 0.09` |
+| Finger | 0.45 degrees per pixel in play | controller.mjs | `finger: 0.45` |
+| Wrist drag | 0.25 degrees per pixel | controller.mjs | `drag: 0.25` |
+| Free mouse drag | 0.09 degrees per pixel | controller.mjs | `tap: 0.09` |
 | Pitch limit | 85 degrees up and down | client.mjs | `gamepad.lookY * LOOK.stickPitch * dt, -85, 85` |
 
 - The yaw doubles after 0.25 s with the stick past the rim. It returns immediately when the stick comes in.

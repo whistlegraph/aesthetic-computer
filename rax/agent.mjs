@@ -60,7 +60,7 @@ export function createAgentSurface({ canvas, read, act }) {
     for (const o of w.objects) things.push(near(o, o.vehicle ? 'vehicle' : 'thing', o.name, {
       ...(Number.isFinite(o.y) && { y: round(o.y) }), ...(o.code && { code: o.code }), ...(o.description && { description: o.description }), ...(o.vehicle && { rider:o.rider })
     }));
-    for (const s of w.screens) things.push(near(s, 'screen', s.name));
+    for (const s of w.screens) things.push(near(s, 'screen', s.name, Number.isFinite(s.y) ? {y:round(s.y)} : {}));
     const half = w.half || 0;
     for (const side of w.edges || []) {
       const [ex, ez] = EDGE[side] || [];

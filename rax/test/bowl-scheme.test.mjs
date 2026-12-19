@@ -15,7 +15,8 @@ const { OBBY_BUTTON } = await import('../obby.mjs');
 const { FLOWER_BUTTON, stoneEnabled } = await import('../bank-stone.mjs');
 const { RACK } = await import('../raxette.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
-const { mutedStone, flowerStone } = await import('../stone-plug.mjs');
+const { flowerStone, stonePlane } = await import('../stone-plug.mjs');
+const { skinOf, SKIN_FLOATS } = await import('../skin.mjs');
 const { stoneCover } = await import('../soccer-panels.mjs');
 const { obbyStones } = await import('../obby-stones.mjs');
 const { saberRack } = await import('../saber-model.mjs');
@@ -141,29 +142,46 @@ test('the last Flower loan opens the release window without overlapping the next
   assert.deepEqual(running(m), ['obby']);
 });
 
-test('disabled reliefs keep their geometry, lose color, and recover the original cached meshes', () => {
-  const cover = stoneCover(), flower = flowerStone(), rack = saberRack(), pads = obbyStones();
-  for (const render of [
-    (draw,on) => cover(draw,null,null,on), (draw,on) => flower(draw,null,0,on),
-    (draw,on) => rack(draw,null,on), (draw,on) => pads(draw,null,0,true,null,null,null,null,null,on),
+test('each game mark is flat and gray, vanishes when locked and reuses the same stone', () => {
+  const texture=27;
+  const cover=stoneCover(texture), flower=flowerStone(texture), rack=saberRack(texture), pads=obbyStones(texture);
+  for (const [site,render] of [
+    [SERVE, (draw,on) => cover(draw,null,null,on)],
+    [FLOWER_BUTTON, (draw,on) => flower(draw,null,0,on)],
+    [RACK, (draw,on) => rack(draw,null,on)],
+    [OBBY_BUTTON, (draw,on) => pads(draw,null,0,true,null,null,null,null,null,on)],
   ]) {
-    const meshes = on => { const result=[]; render(m => result.push(m),on); return result; };
-    const bright = meshes(true), quiet = meshes(false), again = meshes(true);
-    assert.equal(quiet.length, bright.length);
-    assert.ok(bright.length > 0);
-    for (const [j,mesh] of bright.entries()) {
-      assert.equal(again[j], mesh);
-      assert.equal(quiet[j], mutedStone(mesh));
-      assert.equal(quiet[j].length, mesh.length);
-      let colored = false;
-      for (let i = 0; i < mesh.length; i += 6) {
-        for (let k=0; k<3; k++) assert.equal(quiet[j][i+k], mesh[i+k]);
-        assert.equal(quiet[j][i+3], quiet[j][i+4]);
-        assert.equal(quiet[j][i+4], quiet[j][i+5]);
-        if (mesh[i+3] !== mesh[i+5]) colored = true;
+    const meshes = on => { const result=[]; render(m=>result.push(m),on); return result; };
+    const marked=meshes(true), plain=meshes(false);
+    assert.equal(plain.length,1);
+    const [base]=plain;
+    assert.equal(base.length,site.edge.length*18,'only the unmarked face remains');
+    assert.deepEqual(marked[0].subarray(0,base.length),base);
+    assert.deepEqual(skinOf(marked[0]).subarray(0,skinOf(base).length),skinOf(base));
+    assert.equal(meshes(false)[0],base);
+    const again=meshes(true), {local}=stonePlane(site);
+    const faceDepth=local(base.subarray(0,3))[2];
+    let markVertices=0;
+    for (const [j,mesh] of marked.entries()) {
+      assert.equal(again[j],mesh);
+      const skin=skinOf(mesh);
+      assert.equal(skin.length,mesh.length/18*SKIN_FLOATS);
+      for (let i=0;i<skin.length;i+=SKIN_FLOATS) assert.equal(skin[i],texture);
+      for (let i=0;i<mesh.length;i+=6) {
+        const ink=mesh[i+3], depth=local(mesh.subarray(i,i+3))[2];
+        assert.equal(ink,mesh[i+4]);
+        assert.equal(ink,mesh[i+5]);
+        assert.ok(Math.abs(ink-base[3])<.18,'no bright trim or deep shadow');
+        if (j===0 && i<base.length) {
+          assert.ok(Math.abs(depth-faceDepth)<1e-5);
+        } else {
+          assert.ok(depth>faceDepth && depth-faceDepth<.006,'flat ink just above the face');
+          assert.ok(ink<base[3]-.05,'a faint mark remains up close');
+          markVertices++;
+        }
       }
-      assert.ok(colored);
     }
+    assert.ok(markVertices>0);
   }
 });
 

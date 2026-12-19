@@ -8,6 +8,8 @@ const { Match } = await import('../match.mjs');
 const { ObjectStore } = await import('../object-store.mjs');
 const { BARE_STAGE, STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, direction, move, spawn, spawnPoint, skyEntry, roofBoxes } = await import('../world.mjs');
 const { Trampoline, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
+const { bowlTrampolineMat } = await import('../trampoline-props.mjs');
+const { skinOf, SKIN_FLOATS } = await import('../skin.mjs');
 const { WASH_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DRAIN_RADIUS, arrival, matOpening, bowlSurface } = await import('../bowl-ship.mjs');
 const { WALK, walkTop } = await import('../bowl-walk.mjs');
 const dry = WASH_END-WASH_AT;
@@ -48,6 +50,47 @@ test('the round mat fits inside the court', () => {
   assert.ok(2 * mat.half >= 3 && 2 * mat.half <= 4 && mat.half + mat.ring < BOWL_COURT / 2);
   assert.ok(mat.dip < mat.pit && mat.pit < 0.46, 'the pit does not come out under the disc');
   assert.equal(trampolineHeight([], 0, 0, mat), 0);
+});
+
+test('the open mat is one sheet of Raxball rubber, with fresh colours after each wash', () => {
+  const rubber=12, rest=bowlTrampolineMat([],rubber,41), skin=skinOf(rest);
+  assert.equal(bowlTrampolineMat([],rubber,41),rest);
+  const colors=new Set();
+  for (let n=0,s=0;n<rest.length;n+=18,s+=SKIN_FLOATS) {
+    for (let j=0;j<3;j++) {
+      const i=n+6*j, x=rest[i], z=rest[i+2];
+      if (Math.hypot(x,z)<mat.half-.1) {
+        assert.equal(rest[i+1],0,'nothing printed above the bed');
+        assert.equal(skin[s],rubber);
+      }
+      if (skin[s]!==rubber) continue;
+      const u=skin[s+1+2*j],v=skin[s+2+2*j];
+      assert.ok(u>-65 && u<-62 && v>-65 && v<-62,'outside the rubber shader range');
+      assert.ok(Math.abs(u+63.5-x*.8)<1e-5 && Math.abs(v+63.5-z*.8)<1e-5);
+      colors.add(rest.slice(i+3,i+6).join(','));
+    }
+  }
+  assert.ok(colors.size>30);
+  assert.notDeepEqual(bowlTrampolineMat([],rubber,42),rest);
+  assert.equal(skinOf(bowlTrampolineMat()),null,'untextured preview');
+  assert.deepEqual(bowlTrampolineMat([],rubber,41),rest,'same wash upon rejoining');
+});
+
+test('a bounce carries the colours and studs down with the bed and leaves both rails in place', () => {
+  const bed=new Trampoline([],mat);
+  bed.press(.03,-.05,-400);
+  for (let i=0;i<5;i++) bed.step([],1/HZ);
+  const rest=bowlTrampolineMat([],12,1), dip=bowlTrampolineMat(bed,12,1);
+  assert.equal(skinOf(dip),skinOf(rest));
+  assert.ok(dip[1]<-.2);
+  for (let i=0;i<dip.length;i+=6) {
+    const x=rest[i],z=rest[i+2];
+    assert.equal(dip[i],x);
+    assert.equal(dip[i+2],z);
+    const y=Math.hypot(x,z)<mat.half-.01 ? trampolineHeight(bed,x,z) : rest[i+1];
+    assert.ok(Math.abs(dip[i+1]-y)<1e-6);
+  }
+  assert.equal(bowlTrampolineMat([],12,1),rest);
 });
 
 test('a walker steps on to the mat off the court with no step, and the cloth gives under the feet', () => {

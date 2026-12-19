@@ -1,5 +1,6 @@
 // Server only. Lith and its Rax process share a key. Derive a separate key
 // for short-lived, anonymous checkout tickets. Never put one in a snapshot.
+import { GIB_ROOM } from './partitions.mjs';
 import { product, orderable, validSize } from './gib-t-product.mjs';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
@@ -12,11 +13,15 @@ const sign = (key, body) => createHmac('sha256', key).update(body).digest('hex')
 
 export function issueGibT(member, player, key, now = Date.now(), color = 'black') {
   if (typeof color !== 'string' || !orderable(product(color))) return null;
-  if (!key || player?.midlife?.phase !== 'hall' || player.alive ||
-      !(player.drowned || player.midlife.kind === 'air') || !Number.isSafeInteger(player.life)) return null;
+  if (!key || !Number.isSafeInteger(player?.life)) return null;
+  const entry = player.alive ? member.gibVisit : player.midlife;
+  if (player.alive) {
+    if (member.room?.key !== GIB_ROOM || entry?.life !== player.life ||
+        entry.shopper !== member.room.match?.seats[member.seat] || entry.shopper?.player !== player) return null;
+  } else if (entry?.phase !== 'hall' || !(player.drowned || entry.kind === 'air')) return null;
   // The name and palette can arrive after the photo. A changed print
   // needs a fresh grant. Only the random ID goes into the ticket or QR.
-  const visit = JSON.stringify([member.room?.key,member.seat,player.life,player.midlife.kind,player.midlife.tick,
+  const visit = JSON.stringify([member.room?.key,member.seat,player.life,entry.kind,entry.tick,
     member.handle,member.colors]);
   if (member.gibT?.visit !== visit) {
     member.gibT = { visit, ids:new Map() };

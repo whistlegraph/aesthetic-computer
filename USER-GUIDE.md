@@ -57,6 +57,12 @@ For paintings you own, `hide #code` removes a painting from listings and `unhide
 4. Homepage signups arrive in `laklok`. Signing up from a piece returns you there.
 5. Read along or say hi. You can also visit https://laklok.com without an account to read.
 
+### D. Manage sacks
+
+Enter `sack` to see your sacks and their codes. Enter `delete sack` to choose a sack, or use `delete sack ax1` for the link `sack~ax1`. Confirm **Move to Trash** to disable the shared links.
+
+Enter `trash` to **Restore** a sack at its original link or **Delete forever** to free the space. Sacks stay in Trash until you choose. **Remove** permanently deletes a single file.
+
 For help with AC, enter `help` (also available at `chat`) to ask @jeffrey in public.
 
 To dive in more you can read the technical history [2] or try coding your own AC

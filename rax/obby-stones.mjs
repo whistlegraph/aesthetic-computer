@@ -2,13 +2,13 @@ import { HZ, seatColor } from './world.mjs';
 import { butterfly, butterflyFrame, engrave, IMAB, penStroke, strokeCut, strokeDuration, strokeFrames } from './stone-glyphs.mjs';
 import { model, smallGlyphs, smallWidth, tint } from './paint.mjs';
 import { OBBY_BUTTON, STONES, POOL_SPIKES, buttonDepth, heldPads, obbyWater, padVolume, spikeRise, stoneAt, stoneFoldAt, stoneRise, visitedPads, wingDrop } from './obby.mjs';
-import { band, stonePlane, stonePlug, mutedStone } from './stone-plug.mjs';
+import { band, stonePlane, stonePlug, STONE_INK } from './stone-plug.mjs';
 import { keyOf } from './texture-keys.mjs';
 import { blend } from './sky.mjs';
 import { lightTransform } from './light-volume.mjs';
 import { PAD_UV } from './light-shader.mjs';
 
-const gold = 0xffcb55, light = 0xffef9e, shadow = 0x392937;
+const gold = 0xffcb55, light = 0xffef9e;
 const turn = Math.PI*2;
 const north = stonePlug(OBBY_BUTTON);
 export const obbySocket = north.socket;
@@ -453,8 +453,9 @@ export function padStrokes() {
 }
 
 export function obbyStones(texture) {
-  const ready=north.plug(texture,({quad,face})=>
-    engrave(quad,(u,v,h)=>face(-1.4*u,1.18*v+.115,.006+.005*h),IMAB,light,shadow,false,.69));
+  const plain=north.plug(texture);
+  const ready=north.plug(texture,({quad,mark})=>
+    engrave(quad,(u,v)=>mark(-1.4*u,1.18*v+.115),IMAB,STONE_INK,null,false,.8));
   const drawHatch=wingHatch(ready), gem=crystal(), players=new Uint16Array(STONES.length);
   const faces=STONES.map(stoneFace);
   const strokes=padStrokes();
@@ -462,7 +463,7 @@ export function obbyStones(texture) {
   return (draw,run,tick,still,lights,speakers,pressure,popAt,volumes,enabled = true) => {
     if (!enabled || !run || popAt!=null) {
       if (wall) { strokes(null,tick); wall=null; }
-      if (!enabled) return north.press(draw,mutedStone(ready),.6);
+      if (!enabled) return draw(plain,0,0,0);
       if (popAt!=null) return drawHatch(draw,tick-popAt,still);
       return draw(ready,0,0,0);
     }

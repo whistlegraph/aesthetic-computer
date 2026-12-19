@@ -124,7 +124,7 @@ export function driftArcade({panels,send,sound,renderer,choose}) {
   function tick(now,focused,pad,mirror,seat,automatic=false) {
     const active=slots.find(s=>s.panel===focused && seat>=0);
     if(!active && !automatic && !slots.some(s=>s.panel===mirror ||
-        (!focused && !mirror && s.panel.previewHz>0)))return pause();
+        (!focused && !mirror && !s.panel.hidden && s.panel.previewHz>0)))return pause();
     if(!watching || (!Number.isFinite(at) && now-asked>600)) {
       if(now-asked>125 && send({type:'drift-watch',on:true})) {
         watching=true; asked=now;
@@ -168,6 +168,7 @@ export function driftArcade({panels,send,sound,renderer,choose}) {
     const picture=displayRace(race,now-at);
     for(const s of slots) {
       const {side,wall,panel}=s;
+      if (panel.hidden) continue;
       const here=active===s || panel===mirror;
       const occupied=seats[side]!==-1 && seats[side]!==seat;
       panel.rider=occupied?'P'+(side+1):null;
@@ -177,7 +178,7 @@ export function driftArcade({panels,send,sound,renderer,choose}) {
       const stamp=[race.mode,race.ready,occupied,race.mode==='podium'?race.frame>=90:
         race.mode==='wait'?0:Math.floor(picture.frame)].join('/');
       if(s.stamp===stamp && (wall.settled || (wall.inFlight && now-s.submitted<6000)))continue;
-      // Only the shared simulation goes to the two workers. Keyboard, pen
+      // Only the shared simulation goes to the display worker. Keyboard, pen
       // and pad bindings are never broadcast or supplied to the other side.
       if(wall.tick(now,true,false,{x:-1,y:-1,down:false},null,true,{race:picture,side,occupied})) {
         s.stamp=stamp; s.submitted=now;

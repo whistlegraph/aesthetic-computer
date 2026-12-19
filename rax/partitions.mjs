@@ -17,16 +17,18 @@
 // One more line here is one more partition; what stands in it is its own module's.
 import { cube, key, word, outside, same, middle, ORIGIN } from './lattice.mjs';
 
+export const GIB_PARTITION = Object.freeze({name:'gib',words:['gib','shop','store','gib-shop'],cube:cube(0,-4,0),key:key(cube(0,-4,0)),address:'0,-4,0'});
+export const GIB_ROOM = GIB_PARTITION.key;
 export const DIVE_PARTITION = Object.freeze({name:'dive',words:['dive','cliff','cliffs','cliffdive'],cube:cube(-4,0,0),key:key(cube(-4,0,0)),address:'-4,0,0',debug:'cliffs'});
 const configured = globalThis.process?.env?.RAX_DEBUG_REGIONS ??
   globalThis.document?.querySelector('meta[name="rax-debug-regions"]')?.content ?? '';
 const enabled = new Set(configured.split(',').map(s=>s.trim()));
-export const PARTITIONS = Object.freeze([DIVE_PARTITION].filter(p=>!p.debug || enabled.has(p.debug) || enabled.has('all'))); // ('all': every hidden region, as a film shoot asks: film/regions.mjs)
+export const PARTITIONS = Object.freeze([GIB_PARTITION,DIVE_PARTITION].filter(p=>!p.debug || enabled.has(p.debug) || enabled.has('all'))); // ('all': every hidden region, as a film shoot asks: film/regions.mjs)
 export const inactiveRegion = room => ['laklok','laer-klokken','klokken','c0x4y0z0','4,0,0'].includes(room) ||
   (!PARTITIONS.includes(DIVE_PARTITION) && [DIVE_PARTITION.key,DIVE_PARTITION.address,...DIVE_PARTITION.words].includes(room));
 
 // The partition a room's key or one of its words names, or null.
-export const partition = (room) => PARTITIONS.find((p) => p.key === room || p.words.includes(room)) || null;
+export const partition = (room) => PARTITIONS.find((p) => p.key === room || p.address === room || p.words.includes(room)) || null;
 export const partitionKey = (room) => partition(room)?.key || null;
 // Render landmarks and live activity in the same frame, wherever the observer stands.
 const centres = new Map(PARTITIONS.map(part => [part.key, middle(part.cube)]));
@@ -41,10 +43,10 @@ export function sightOffset(here, there, horizon) {
 // coordinates change at the bisector; its world position and velocity do not.
 export function roundRouter(room, home, horizon) {
   const here = latticeCentre(room, home);
-  if (!here) return null;
+  if (!here || room === GIB_ROOM) return null;
   const neighbours = [];
   for (const to of [home, ...centres.keys()]) {
-    if (to === room) continue;
+    if (to === room || to === GIB_ROOM) continue;
     const offset = sightOffset(here, latticeCentre(to, home), horizon);
     if (offset) neighbours.push({ to, ...offset });
   }

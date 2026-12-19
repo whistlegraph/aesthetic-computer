@@ -405,12 +405,20 @@ try {
   check("with the game up before the page's module, steps are taken and saved", seen.code === "t3st" && seen.version > lateBefore && seen.saved === seen.version && seen.ai?.free === 4000, `${seen.chip}, saved ${seen.saved}, free ${seen.ai?.free}`);
   wallet.free = 0;
 
-  // A guest. Painting takes a handle: on the lit title screen Sign In is the
-  // one thing that answers a tap.
+  // Guests can visit Rax. Painting still takes a handle.
   const before2 = { calls: calls.length, moves: moves.length };
   game = await open({ guest: true, stay: true });
-  check("the page lays nothing over the game", await game.page.evaluate(() => [...document.body.children].every((el) => ["CANVAS", "SCRIPT", "STYLE", "NOSCRIPT"].includes(el.tagName) || el.id === "fb-root" || !el.getBoundingClientRect().width)));
+  check("only the Rax link overlays the canvas", await game.page.evaluate(() => [...document.body.children].every((el) => ["CANVAS", "SCRIPT", "STYLE", "NOSCRIPT"].includes(el.tagName) || el.id === "fb-root" || el.id === "rax-link" || !el.getBoundingClientRect().width)));
   for (let i = 0; i < 40 && (await game.steps()).title?.who !== "Sign In"; i++) await wait(150);
+  const raxReady = async () => {
+    const { css } = await game.ask("look", { uid: 794 });
+    return (await game.ask("look", { uid: 795 })).text === "rax.ac" && await game.page.evaluate(([[x, y], [right, bottom]]) => {
+      const a = document.querySelector("#rax-link");
+      return a?.href === "https://rax.ac/" && a.target === "_blank" && a.relList.contains("noopener") &&
+        [[x + 2, y + 2], [right - 2, bottom - 2]].every(([u, v]) => document.elementFromPoint(u, v) === a);
+    }, css);
+  };
+  check("guests can visit Rax before turning on the lights", await raxReady());
   check("a guest's dark opening screen says SIGN IN on its yellow label", (await game.ask("look", { uid: 98 })).text === "SIGN IN" && (await game.steps()).title.lights === false, (await game.ask("look", { uid: 98 })).text);
   await game.lights();
   const slot = await game.ask("look", { uid: 114 });
@@ -419,7 +427,8 @@ try {
   check("with the lights on, Sign In is a button across the middle: black letters, large, on the game's plate turned yellow", /\[scale=3\]\[color=#000000\]Sign In/.test(slot.text) && Math.abs(slot.x + slot.width / 2 - 128) < 1.5
     && Math.abs(plate.x + plate.width / 2 - 128) < 1 && plate.y > 120 && plate.y + plate.height < 164 && plate.x < slot.x && plate.y < slot.y && (await tintOf(158)) === "1,0.92,0.2"
     && !(await game.ask("look", { uid: 398 })).shown && (await game.steps()).title.spots.join() === "in", `plate ${plate.width} x ${plate.height} at ${plate.x},${plate.y}; letters at ${slot.x},${slot.y}`);
-  check("the game's own buttons are reddened", (await tintOf(789)) === "1,0.35,0.35" && (await tintOf(710)) === "1,0.4,0.4" && (await tintOf(44)) === "0.8,0.1,0.1" && (await tintOf(9)) === "0.8,0.1,0.1", `Whistlegraph ${await tintOf(789)}, About ${await tintOf(44)}`);
+  check("the camera and About are shut for guests", (await tintOf(710)) === "1,0.4,0.4" && (await tintOf(44)) === "0.8,0.1,0.1");
+  check("the Rax title link stays available with the lights on", await raxReady());
   await game.page.screenshot({ path: join(OUT, "title-guest.png") });
   // The pointer: the game's hand over Sign In, which turns over; an arrow over everything shut.
   const cursor = async () => (await game.ask("stage")).things.find((thing) => thing.type === "Cursor")?.animation;
@@ -431,7 +440,7 @@ try {
   const off = { ...(await game.steps()).title, cursor: await cursor(), plate: await tintOf(158) };
   check("under the pointer Sign In turns over and the cursor is the game's hand", over.hot && over.cursor === "Over Button" && over.plate === "0,0,0" && /color=#ffff00/.test(over.words), `${over.cursor}, plate ${over.plate}`);
   check("over a shut button the cursor stays an arrow, and Sign In turns back", !off.hot && off.cursor === "Normal" && off.plate === "1,0.92,0.2", `${off.cursor}, plate ${off.plate}`);
-  // Everything else on the screen is shut: the middle (which starts a painting), About, Community, the corners.
+  // Everything else on the screen is shut: the middle (which starts a painting), About, the old footer, the corners.
   const middle = async (uid) => { const { css } = await game.ask("look", { uid }); return [(css[0][0] + css[1][0]) / 2, (css[0][1] + css[1][1]) / 2]; };
   for (const [x, y] of [[VIEW.W / 2, VIEW.H * 0.36], [VIEW.W / 2, VIEW.H * 0.6], await middle(44), await middle(9), [VIEW.W * 0.8, VIEW.H * 0.2], [VIEW.W * 0.85, VIEW.H * 0.75], [20, VIEW.H * 0.5]]) { await game.page.mouse.click(x, y); await wait(350); }
   await wait(800);
@@ -451,6 +460,7 @@ try {
   check("the dark opening screen shows the handle on its yellow label", opening.text === "@TESTER" && opening.shown && (await game.steps()).title.lights === false && (await game.ask("state")).layout === "Splash", opening.text);
   await game.page.screenshot({ path: join(OUT, "title-opening.png") });
   await game.lights();
+  check("signed-in painters can also visit Rax", await raxReady());
   const slot2 = await game.ask("look", { uid: 114 });
   check("with the lights on it is flush in the top-left corner, at its usual size", slot2.text === "@tester" && slot2.x === 0 && slot2.y === 0 && slot2.height === 16 && (await game.ask("state")).layout === "Splash", `${slot2.text} at ${slot2.x},${slot2.y}, ${slot2.height} high`);
   const plate2 = await game.ask("look", { uid: 158 });

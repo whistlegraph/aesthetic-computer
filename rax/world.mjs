@@ -23,7 +23,8 @@ import { descent, swim } from './midlife.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable, jumpsOffBoard } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
-import { inactiveRegion, partitionKey } from './partitions.mjs';
+import { shopWalls } from './gib-place.mjs';
+import { GIB_ROOM, inactiveRegion, partitionKey } from './partitions.mjs';
 import { DIVE_ROOM, diveBoxes } from './dive.mjs';
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
 
@@ -371,6 +372,7 @@ const trampolineRoofs = new Map(), trainingRoofs = new Map(), bareRoofs = new Ma
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice' || scheme === TRAINING);
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
+  if (room === GIB_ROOM) return shopWalls;
   if (room === STAGE && BARE_STAGE) {
     // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; and on the court by the mat, the glass: glass.mjs)
     if (!bareRoofs.has(half)) {
@@ -976,6 +978,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const railed = fixed.some((b) => b.walk === 'rail');
   const cfg = {
     ...CFG,
+    // The entire aisle is shorter than a two-second sprint in Origin.
+    // Keep the gallery's 5 m/s pace with the regular acceleration model.
+    ...(fixed.some(b=>b.shop) ? {runSpeed:5,walkSpeed:2.5} : {}),
     ...(wheel ? {...wheelMotion, ...(player.monowheel.type === 'skateboard' ? {runSpeed: SKATE.top, walkSpeed: SKATE.top} : {}), jumpVelocity: wheelMotion.jumpVelocity + (player.monowheel.type === 'skateboard' ? skatePop(player.monowheel) : Math.max(-1.5, Math.min(4.5, Math.tan(player.monowheel.slope)*player.monowheel.speed*.7))), hVelDecay: player.onGround ? .55 : .997} : {}),
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
     groundY: support ? padTop(support,player) : dome ?? ((slab?.shaftInset && feet < 0 || slab?.ship && feet < slab.yMin && !inPit(player)) ? ABYSS : floorHere),

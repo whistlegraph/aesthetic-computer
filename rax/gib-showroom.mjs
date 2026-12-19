@@ -1,3 +1,5 @@
+import { shopCentre, shopPose } from './gib-place.mjs';
+import { drawMarquee } from './laklok-marquee.mjs';
 import { gate, showroom, swimAxes, tables } from './midlife.mjs';
 import { model, smallWidth, tint } from './paint.mjs';
 import { rack, shopName } from './gib-t-product.mjs';
@@ -8,11 +10,11 @@ const {width,ceiling,end,exit}=showroom, floor=exit.y;
 const water={deep:0x041937,shade:0x09537e,accent:0x16a9e7,glow:0x81f7ff,sky:0xb8efff,glass:0x649dcc};
 const air={deep:0x320e2b,shade:0x98123f,accent:0xf6374b,glow:0xffb46a,sky:0xffe6d3,glass:0xed8293};
 
-// The last table holds two independent items. Neither is a print SKU.
+// The shirt has one table. Pop and the handle keyboard share the other.
 export const pop={sku:'pop',name:'Pop',hex:'#ff387b'};
 export const handleColors={sku:'handle-colors',name:'Handle colors',hex:'#b778f8'};
 export const exhibits=[...rack,pop,handleColors].map((item,index)=>{
-  const table=tables[Math.min(index,rack.length)];
+  const table=tables[item.color ? 0 : 1];
   const x=-table.x+(item===pop ? -.66 : item===handleColors ? .45 : 0);
   const z=table.z+(item===pop ? -.24 : item===handleColors ? .08 : 0);
   return {item,index,table,x,y:floor+table.height,z,yaw:-table.side*(.16+.07*Math.abs(x))};
@@ -250,7 +252,7 @@ function hitBox(p,mesh,x,y,z,yaw) {
 }
 
 let blanks;
-function drawTables(p,state,display) {
+function drawTables(p,state,display,plates=true) {
   const meshes=display?.meshes ?? (blanks??=samples());
   if(display) display.hits.length=0;
   for(const t of tables) p.draw(top,-t.x,floor,t.z);
@@ -261,12 +263,28 @@ function drawTables(p,state,display) {
     p.draw(mesh,x,y,z,yaw);
     const distance=Math.hypot(state.x+x,state.z-z);
     if(distance<6.5) {
-      p.draw(sample.plate??=nameplate(item),x,y-.07,table.z-table.depth/2-.004);
-      // Never put a distant row's button over a nearby one or the aisle.
+      if (plates) p.draw(sample.plate??=nameplate(item),x,y-.07,table.z-table.depth/2-.004);
       if(display && state.phase==='hall')
         display.hits[index]=hitBox(p,mesh,x,y,z,yaw);
     }
   }
+}
+
+// Keep the game's own camera, including prediction, lens, aspect and
+// interpolation. Translate the gallery and all hit tests by the same amount.
+export function drawShop(projector,body,display,marquee,now,still) {
+  const state=shopPose(body,display?.kind);
+  const room=interior(state.kind==='air'?air:water);
+  const p={
+    draw:(mesh,x=0,y=0,z=0,...rest)=>projector.draw(mesh,x,y-floor,z-shopCentre,...rest),
+    project:(x,y,z)=>projector.project(x,y-floor,z-shopCentre),
+  };
+  p.draw(room.gallery);
+  p.draw(room.floor);
+  p.draw(room.back);
+  p.draw(room.bowl,-exit.x,exit.y,exit.z,Math.atan2(state.x-exit.x,exit.z-state.z),Math.PI/2,exit.radius);
+  drawTables(p,state,display,false);
+  if (marquee) drawMarquee(p,state,marquee,now,still);
 }
 
 const smooth=t=>t*t*(3-2*t);

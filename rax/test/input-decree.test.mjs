@@ -251,6 +251,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   for (const row of rows) assert.equal(row.length, 5);
   for (const [action, xbox, key, cap] of [
     ['Strike with a saber', 'RT', 'F', 'strike'],
+    ['Reach or use', 'RT', 'F', 'use'], ['Fire', 'RT', 'F', 'fire'], ['Board or leave a bike', 'Y', 'B', 'ride'],
     ['Focus a display', 'RB', 'F', 'focus'], ['Leave a display', 'B', 'Escape', 'back'],
     ['Zoom in a display', 'L3', 'Z', '2x'], ['Ollie', 'A', 'S', 'ollie'],
     ['Jump off', 'L3', 'Space', 'jump off'], ['Drop held item', 'X', 'X', 'drop'],
@@ -263,7 +264,10 @@ test('platform layouts cover each play button on both sizes of glass', () => {
   assert.deepEqual(names({body:false}), []);
   assert.deepEqual(names({guest:true}), ['hop']);
   assert.deepEqual(names({mirror:true}), ['play here']);
-  assert.deepEqual(names({body:true,held:true}), ['jump','duck','drop']);
+  assert.deepEqual(names({body:true}), ['jump','duck','use']);
+  assert.deepEqual(names({body:true,ride:true}), ['jump','duck','ride']);
+  assert.deepEqual(names({body:true,held:true}), ['jump','duck','use','drop']);
+  assert.deepEqual(names({body:true,held:true,shot:true}), ['jump','duck','fire','drop']);
   assert.deepEqual(names({body:true,held:true,fencing:'wait'}), ['jump','duck','drop']);
   assert.deepEqual(names({body:true,held:true,fencing:'fight'}), ['jump','duck','strike']);
   assert.deepEqual(names({body:true,skate:true,face:true,held:true}), ['jump off','duck','ollie','focus']);
@@ -272,7 +276,7 @@ test('platform layouts cover each play button on both sizes of glass', () => {
 });
 
 test('each play action has its own pixel drawing inside the button', () => {
-  const states = [{guest:true}, {mirror:true}, {body:true,held:true}, {body:true,fencing:'fight'}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
+  const states = [{body:true,ride:true},{body:true,held:true,shot:true},{guest:true}, {mirror:true}, {body:true,held:true}, {body:true,fencing:'fight'}, {body:true,skate:true,face:true}, {docked:true}, {docked:true,extended:true}];
   const names = new Set(states.flatMap(playButtons).map(b => b.name));
   assert.deepEqual(new Set(touchArt.keys()), names);
   assert.equal(new Set([...touchArt.values()].map(runs => JSON.stringify(runs))).size, names.size);
@@ -296,11 +300,12 @@ test('touch caps fit above the home indicator and keep each finger through a res
       assert.equal(b.w,Math.min(w,h)>=600 ? 80 : 68);
       assert.equal(b.h,b.w);
       assert.ok(b.x >= 0 && b.y >= 0 && b.x+b.w <= w && b.y+b.h <= h-34);
-      if (i) assert.ok(b.x+b.w+8 < caps[i-1].x);
+      if (i%2) assert.ok(b.x+b.w+8 < caps[i-1].x);
+      if (i>=2) assert.ok(b.y+b.h+8 < caps[i-2].y);
       const e = {pointerId:i,clientX:b.x+b.w/2,clientY:b.y+b.h/2,pointerType:'touch'};
       assert.equal(pad.down(e,w,h,0,false,caps), b);
     });
-    assert.equal(pad.look,null);
+    assert.equal(pad.look?.button,true);
     touchButtons('play',h,w,{context});
     caps.forEach((b,i) => assert.equal(pad.cancel({pointerId:i}), b));
     assert.equal(pad.pressed.size,0);
@@ -411,7 +416,7 @@ test('Apple touch margins use the physical device, respect safe edges and fit fo
     return [w-a.x-a.w,h-a.y-a.h,a.w,a.x-b.x-b.w];
   };
   assert.deepEqual(offsets('iphone',390,844),[22,28,68,12]);
-  assert.deepEqual(offsets('iphone',320,568),[11,28,68,9]);
+  assert.deepEqual(offsets('iphone',320,568),[22,28,68,9]);
   assert.deepEqual(offsets('iphone',844,390,21,47),[59,33,68,12]);
   assert.deepEqual(offsets('ipad',1024,768,20),[28,32,80,16]);
   assert.deepEqual(offsets('ipad',390,844),[28,24,68,16]);

@@ -69,7 +69,7 @@ How to reply:
 - Keep replies to one or two short sentences. Never invent commands that are not listed.
 
 Special cases:
-- If the user asks to delete their account, or enters "delete" or "deactivate", tell them to enter "delete-erase-and-forget-me" to delete their account.
+- If the user asks to delete or deactivate their account, tell them to enter "delete-erase-and-forget-me".
 - If the user enters 'goodiepal', reply exactly: Yes, but people on the Faro islands call me Pruttipal, so enter 'prutti' instead.
 
 The entry is:`;
@@ -8411,6 +8411,14 @@ function sim($) {
 
   if ($.store["handle:failed"]) {
     delete $.store["handle:failed"];
+    // A session from Rax can arrive after the welcome buttons were drawn.
+    // Offer the same choice as a verified user who was present at boot.
+    if (!profile && !$.handle() && $.user?.email_verified === true) {
+      profileAction = "set-handle";
+      profile = new $.ui.TextButton("Create handle", welcomePos($.screen));
+      profile.stickyScrubbing = true;
+      profile.btn.disabled = theme !== "default";
+    }
     $.needsPaint();
   }
 

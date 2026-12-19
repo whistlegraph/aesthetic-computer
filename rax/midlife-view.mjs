@@ -91,7 +91,7 @@ export function gibDisplay(textures) {
       chooseShirt(shirt) {
         if(shirt===this.shirt) return;
         this.shirt=shirt;
-        this.meshes[0]=mockup(shirt,keys[0]);
+        this.meshes[0]=mockup(shirt,art?keys[0]:null);
         revision++;
       },
       proof(item) {
@@ -101,6 +101,14 @@ export function gibDisplay(textures) {
   }
   return {
     get frame() { return frame; },
+    // Only the original local seat can carry its captured image. No
+    // pixels or print reference ever travel over the room connection.
+    enter(print,seat,room) {
+      frame = print;
+      frame.seat = seat;
+      frame.room = room;
+      revision++;
+    },
     // Pop and handle colors work even if the camera couldn't get a shot.
     hall(seat,life,room,kind,member) {
       if(!frame && (!blanks || blanks.seat!==seat || blanks.life!==life || blanks.room!==room || blanks.kind!==kind))

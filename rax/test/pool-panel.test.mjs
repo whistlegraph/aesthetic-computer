@@ -10,9 +10,10 @@ import { poolPiece } from '../pieces/pool-panel.mjs';
 const stations = ['ac','kpbj','r8dio'].map(id => ({ id, label:id }));
 function listener(room, preferences = {}) {
   const piece = poolPiece({
+    focused:preferences.focused, visible:preferences.visible, now:preferences.now,
     initialVolume: preferences.volume,
     saveVolume: volume => preferences.volume = volume,
-    clock:() => 0, signal:() => ({}), stations:() => stations,
+    clock:preferences.now || (() => 0), signal:() => ({}), stations:() => stations,
     status:() => room.station || 'off',
     current:() => stations.find(s => s.id === room.station),
     tune:id => room.station = id,
@@ -78,6 +79,46 @@ test('the screen and speaker fit inside one flagstone, clear of the grout and wa
     const wall = bowlRay({x,y,z},dir,.07,WALK.inner);
     assert.ok(wall && wall.t > .005,'the physical bank cannot block aiming');
   }
+});
+
+test('the wall wakes without tuning, holds focus and sleeps without muting', () => {
+  let now=0, focused=false, visible=false;
+  const room = {station:'ac'};
+  const {panel,piece,tap} = listener(room,{now:()=>now,focused:()=>focused,visible:()=>visible});
+  assert.equal(piece.surface,'stone');
+  const frame=panel.frame, grain=panel.pixels.slice();
+  now+=40;
+  panel.step();
+  assert.equal(panel.frame,frame);
+  panel.act('move',86,98);
+  now+=120;
+  panel.step();
+  assert.equal(panel.frame,frame,'a reflection behind the camera does no work');
+  visible=true;
+  panel.step();
+  assert.equal(piece.surface,'stone');
+  assert.notDeepEqual(panel.pixels,grain,'the reflection moves without waking the radio');
+  tap(86,98);
+  assert.equal(piece.surface,'radio');
+  assert.equal(room.station,'ac');
+  tap(86,98);
+  assert.equal(room.station,'kpbj');
+  now+=31000;
+  panel.step();
+  assert.equal(piece.surface,'stone');
+  focused=true;
+  panel.step();
+  assert.equal(piece.surface,'radio');
+  now+=60000;
+  panel.step();
+  assert.equal(piece.surface,'radio');
+  focused=false;
+  panel.step();
+  now+=8100;
+  panel.step();
+  assert.equal(piece.surface,'stone');
+  assert.equal(room.station,'kpbj');
+  assert.equal(piece.volume,1);
 });
 
 test('Pool Panel shares station and off, but volume and tab stay local', () => {

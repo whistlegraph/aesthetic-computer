@@ -8,7 +8,7 @@ function moveControl(input,stickless) {
 export function movementHints(p, input, {still, learning, tried = {}, equipped, locked, touchScheme, stickless} = {}) {
   if (!p?.alive || p.obbyGrip || p.bike || p.boat || p.balloon || p.seaTicks || p.frozen || p.limp || p.skyEntry) return [];
   const pad = input === 'pad';
-  if (input === 'touch') return still ? [touchScheme === 'sticks' ? 'drag to move' : 'tap to move'] : [];
+  if (input === 'touch') return still && touchScheme === 'tap' ? ['tap to move'] : [];
   if (!pad && input !== 'keys') return [];
   const move = moveControl(input,stickless);
   if (still) {

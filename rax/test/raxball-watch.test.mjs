@@ -1,6 +1,63 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { links, watchBall } from './raxball-watch.mjs';
+import { links, watchBall, watchKick } from './raxball-watch.mjs';
+
+test('local kicks keep moving through delayed, slower and angled confirmations', () => {
+  for (const display of [{fps:30},{fps:60},{fps:120},{fps:144},{cadence:[8,17,50,9,16,33,17]}]) {
+    for (const link of [{rtt:80},{rtt:200},{rtt:350,measured:50},{rtt:450,measured:50}]) {
+      for (const stride of [{},{pace:6},{pace:6,side:.23},{side:.27}]) {
+        const row=watchKick({...display,...link,...stride});
+        const why=JSON.stringify({display,link,stride,row});
+        assert.equal(row.confirms,1,why);
+        assert.equal(row.holds+row.skips,0,why);
+        assert.ok(row.min>.2 && row.max<21,why);
+        assert.ok(row.change<8,why);
+        assert.ok(row.driftCm<3,why);
+      }
+    }
+  }
+});
+
+test('a kick keeps moving between 15 Hz updates when only the fast channel gets through', () => {
+  for (const fps of [30,60,120,144]) {
+    for (const rtt of [110,150,350,450]) {
+      for (const stride of [{},{pace:6,side:.23}]) {
+        const row=watchKick({fps,rtt,measured:50,fast:true,...stride});
+        const why=JSON.stringify({stride,row});
+        assert.equal(row.confirms,1,why);
+        assert.equal(row.holds+row.skips,0,why);
+        assert.ok(row.min>.2 && row.max<21,why);
+        // At 450 ms RTT even the next on-time packet can arrive outside
+        // the 250 ms prediction limit. Allow the picture to trail the room.
+        assert.ok(row.driftCm < (rtt>350 ? 36 : 9),why);
+      }
+    }
+  }
+});
+
+test('the ball changes speed gradually whether the first kick or its retry arrives', () => {
+  for (const display of [{fps:30},{fps:60},{fps:120},{fps:144},{cadence:[8,17,50,9,16,33,17]}]) {
+    for (const rtt of [90,240,290,320,400,420,450]) {
+      for (const dropKick of [false,true]) {
+        for (const stride of [{},{pace:6,side:.23}]) {
+          const row=watchKick({...display,rtt,measured:50,fast:true,dropKick,...stride});
+          const why=JSON.stringify({display,dropKick,stride,row});
+          assert.equal(row.confirms,1,why);
+          assert.equal(row.holds+row.skips,0,why);
+          assert.ok(row.min>.2 && row.max<21,why);
+          assert.ok(row.change<9,why);
+          assert.ok(row.driftCm < (dropKick ? 45 : 30),why);
+        }
+      }
+    }
+  }
+});
+
+test('a slow display finishes an angled correction without a jump at one second', () => {
+  const row=watchKick({fps:15,rtt:350,measured:50,pace:6,side:.23,after:1300});
+  assert.equal(row.skips,0);
+  assert.ok(row.min>0 && row.driftCm<1);
+});
 
 test('open passes track the room through jitter, a clock change and a bank shot', () => {
   for (const fps of [30,60,120,144]) {
