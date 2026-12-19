@@ -148,7 +148,9 @@ try {
   await focused(a);
   assert.equal((await report(a)).wall.turn,4,'focusing made a decision');
   await leave(a);
-  const landed=await a.evaluate(()=>rax.walkTo('paint-paint'));
+  // Walk onto the lip for the jump, closer than the usual Use distance.
+  const landed=await a.evaluate(()=>rax.walkTo('paint-paint',{within:1.15}));
+  assert.ok(landed.arrived,landed.error);
   console.log('walk',landed);
   await delay(400);
   const before=await report(a);
@@ -211,7 +213,11 @@ try {
   const watching=await still(guest);
   assert.equal(watching.checksum,accepted.checksum,'spectator missed the finished mark');
   assert.equal((await report(guest)).seat,-1);
+  const pointer=guest.locator('body > img[src="./precise.svg"]');
+  assert.equal(await pointer.isVisible(),false,'an idle spectator has a crosshair on the painting');
   await snap(guest,'spectator');
+  await guest.mouse.move(120,180);
+  await pointer.waitFor({state:'visible',timeout:3000});
   await guest.mouse.click(...await point(guest,.75,.87));
   await guest.waitForFunction(()=>raxDebug().guestMode!=='nopaint' && !raxDebug().mirroredScreen);
   assert.equal((await report(a)).wall.turn,7,'spectator made a choice');

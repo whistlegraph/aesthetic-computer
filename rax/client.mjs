@@ -262,7 +262,8 @@ function tendPagePointer(painting = false, watching = false) {
   const mouse = pointerSource === 'mouse' && !!pointerAt;
   // A spectator on glass taps anywhere. Only draw an actual mouse or
   // trackpad pointer there, including before the first touch.
-  const centered = watching && !mouse && !COARSE && pointerSource !== 'touch';
+  // Leave the shared picture unobstructed until a spectator moves the mouse.
+  const centered = watching && !mouse && !COARSE && pointerSource !== 'touch' && mirroredScreen?.face !== paintWall.panel;
   const swimming = player?.midlife && (player.midlife.phase !== 'hall' || gibShop.open);
   const on = !swimming && !painting && sheetOpen && !locked() && !document.hidden && (mouse || centered) && !badge;
   const cursor = badge ? 'pointer' : on || painting ? 'none' : '';
