@@ -101,8 +101,7 @@ export function audienceState(now=Date.now) {
 }
 
 export async function studioAudience({show,api,signal,chat=()=>"off",onTwitch,
-  tiktok=publicAudience,twitch=twitchReader(signal),connect=connectStation}) {
-  const state=audienceState();
+  tiktok=publicAudience,twitch=twitchReader(signal),connect=connectStation,state=audienceState()}) {
   const pause=ms=>delay(ms,null,{signal}).catch(()=>{});
   async function poll(name,read) {
     while (!signal.aborted) {

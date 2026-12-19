@@ -15,7 +15,7 @@ import { picture } from "./studio-picture.mjs";
 export { streamInfo } from "./studio-info.mjs";
 import { publicSession } from "./live-status.mjs";
 import { studioChat } from "./studio-chat.mjs";
-import { studioAudience } from "./studio-audience.mjs";
+import { audienceState, studioAudience } from "./studio-audience.mjs";
 import { youtubeApi, videoLink, myChannel, dedicatedStream, createShow,
   showStatus, transition, retireUpcoming } from "./studio-youtube.mjs";
 
@@ -107,6 +107,25 @@ async function waitFor(check,ms,signal=stop.signal) {
   throw Error("Timeout");
 }
 const targets = ["youtube","twitch","tiktok"];
+// A single private snapshot per show. Checking status never opens another
+// player or requests a second copy of the platform statistics.
+const viewerFile=show=>join(folder,"studio-"+show.session+".viewers");
+export function currentViewers(row,now=Date.now()) {
+  if (!Number.isSafeInteger(row?.at) || row.at>now || now-row.at>=15000 ||
+      !row.studio || typeof row.studio!=="object" || Array.isArray(row.studio)) return null;
+  const counts={};
+  for (const name of targets) {
+    if (!Object.hasOwn(row.studio,name)) continue;
+    const n=row.studio[name];
+    counts[name]=Number.isInteger(n) && n>=0 && n<1e9 ? n : null;
+  }
+  return counts;
+}
+async function saveViewers(show,studio) {
+  const path=viewerFile(show), tmp=path+".tmp";
+  await writeFile(tmp,JSON.stringify({at:Date.now(),studio}),{mode:0o600});
+  await rename(tmp,path);
+}
 const links = show=>({youtube:videoLink(show.event.id),twitch:"https://www.twitch.tv/whistlegraph",
   tiktok:"https://www.tiktok.com/@whistlegraph/live"});
 async function status() {
@@ -117,8 +136,15 @@ async function status() {
     show.event?showStatus(api,show.event).catch(()=>null):null,
     publicSession().then(s=>s?show.tiktok===s:false,()=>null),
     show.saved ? null : desktop("twitch-status",show).then(s=>s==="live" ? true : s==="offline" ? false : null,()=>null)]);
-  return {active:await active("rax-tv-studio"),camera:show.mode || "local",until:show.manual ? null : new Date(show.until).toISOString(),
-    youtube,tiktok,twitch,twitchConfirmedAt:show.twitchConfirmedAt,
+  const running=await active("rax-tv-studio");
+  const viewers=running && show.published ? await readFile(viewerFile(show),"utf8")
+    .then(JSON.parse).then(row=>currentViewers(row)).catch(()=>null) : null;
+  if (viewers && tiktok===false) delete viewers.tiktok;
+  if (viewers && youtube && youtube!=="live") delete viewers.youtube;
+  if (viewers && twitch===false) delete viewers.twitch;
+  return {active:running,camera:show.mode || "local",until:show.manual ? null : new Date(show.until).toISOString(),
+    youtube,tiktok,twitch:twitch ?? (Number.isInteger(viewers?.twitch) ? true : null),
+    twitchConfirmedAt:show.twitchConfirmedAt,viewers,
     relay:Object.fromEntries(targets.map(name=>[name,receiving(health,name,Date.now(),show.mode)])),
     resolution:Object.fromEntries(targets.map(name=>[name,pictureSize(health?.[name])])),
     ...(show.event && {links:links(show)})};
@@ -221,6 +247,7 @@ async function finish(show,camera,gpu) {
     return recover(show.session);
   };
   const [source,channels]=await Promise.allSettled([stopCamera(),finishChannels(show,camera)]);
+  for (const suffix of ["",".tmp"]) await unlink(viewerFile(show)+suffix).catch(()=>{});
   if (source.status!=="fulfilled") console.error("Camera cleanup pending. Run rax-tv studio-stop.");
   if (source.status!=="fulfilled" || channels.status!=="fulfilled") throw Error("Cleanup pending");
   await removeShow(show);
@@ -346,13 +373,15 @@ async function publish(minutes,profilePath,option) {
     if (mode!=="vps") chat=studioChat({id:show.session,event:show.event,signal:stop.signal,api,local:mode==="local",
       onTikTok:state=>{chatState=state;}})
       .catch(()=>{chatState="lost";console.warn("Studio chat unavailable");});
-    audience=studioAudience({show,api,signal:stop.signal,chat:()=>chatState,
+    const counts=audienceState();
+    audience=studioAudience({show,api,signal:stop.signal,state:counts,chat:()=>chatState,
       onTwitch:show.twitchConfirmedAt ? undefined : ()=>at(show.session,"touch twitch.public")})
       .catch(()=>console.warn("Audience unavailable"));
     let lastHealthy=Date.now();
     while (!stop.signal.aborted) {
       await sleep(Math.min(6000,Math.max(0,until-Date.now())),null,{signal:stop.signal}).catch(()=>{});
       if (Date.now()>=until) stop.abort();
+      if (!stop.signal.aborted) await saveViewers(show,counts.read()).catch(()=>{});
       if (tiktokPending && !stop.signal.aborted) {
         const session=await publicSession().catch(()=>null);
         if (session) {

@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { freshRows, speakable } from "./studio-chat.mjs";
 import { twitchLine } from "./studio-listeners.mjs";
 import { createShow, dedicatedStream, transition, youtubeRow } from "./studio-youtube.mjs";
-import { pictureSize, receiving, studioMinutes, streamInfo } from "./studio-control.mjs";
+import { currentViewers, pictureSize, receiving, studioMinutes, streamInfo } from "./studio-control.mjs";
 import { studioSession } from "./studio.mjs";
 import { studioSound } from "./live-audio.mjs";
 import { visitingPlayer, patchHandles } from "./live-overlay.mjs";
@@ -26,6 +26,16 @@ test("studio starts only on an explicit timed command, isolates a private show",
   assert.throws(()=>studioSound("class Speaker{}"));
   const mixer=await readFile(new URL("../../../rax/sfx.mjs",import.meta.url),"utf8");
   assert.match(studioSound(mixer),/roomRadio\(speaker,[^\n]+\{ return;/);
+});
+
+test("studio status shows only fresh per-platform counts and keeps zero distinct from unknown",()=>{
+  const at=45500;
+  const sample={at,studio:{tiktok:0,twitch:2,youtube:null,other:99},chat:"discard"};
+  assert.deepEqual(currentViewers(sample,at+14999),{tiktok:0,twitch:2,youtube:null});
+  assert.deepEqual(currentViewers({at,studio:{youtube:-1,twitch:"3",tiktok:1e9}},at),
+    {tiktok:null,twitch:null,youtube:null});
+  for(const row of [null,{at},{at,studio:[]},{...sample,at:at+1},{...sample,at:at-15000}])
+    assert.equal(currentViewers(row,at),null);
 });
 
 test("only current public IRC and YouTube text becomes a guest voice",()=>{

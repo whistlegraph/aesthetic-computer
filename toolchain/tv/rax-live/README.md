@@ -23,7 +23,7 @@ and cleanup. You can close the terminal. Keep that machine online.
 | `rax-tv studio-key twitch` | Save the Whistlegraph Twitch key once on Jasellite from a hidden terminal prompt. Refuses to overwrite an existing key. |
 | `rax-tv studio-check --station` | Check YouTube ownership, the reusable input, the relay, all saved destinations and the TikTok room without publishing. |
 | `rax-tv studio --publish 45m --station` | **Go public** with the simplified station drawing, not the game. Uses both VPS cameras and all three saved inputs. Choose 3–120 minutes including setup. |
-| `rax-tv studio-status` | Check each destination, video resolution, relay packet flow and cutoff. An unknown status needs a look at the player. |
+| `rax-tv studio-status` | Check each destination, current viewers, resolution, packet flow and cutoff. A null viewer count means the platform has no fresh reading. |
 | `rax-tv studio-stop` | Stop the camera and end the show. Repeat after an interrupted cleanup. Saved keys remain on the relay. |
 
 Jasellite renders two camera angles from each Rax snapshot at 30 fps.

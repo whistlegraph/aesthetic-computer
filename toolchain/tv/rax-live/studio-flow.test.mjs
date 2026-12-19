@@ -223,6 +223,7 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
       return existsSync("live")?"test-session":null;
     }`);
   await save("studio-audience.mjs",`
+    export const audienceState=()=>({read:()=>({youtube:0,twitch:1,tiktok:2})});
     export async function studioAudience({show,signal}){
       if (!show.published || !show.event || signal.aborted) throw Error("Unpublished show");
       await new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
