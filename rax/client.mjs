@@ -62,7 +62,7 @@ import { cabinetFor } from './rail-bank.mjs';
 import { railArcade } from './rail-arcade.mjs';
 import { driftArcade } from './drift-client.mjs';
 import { noPaintDisplay } from './no-paint-client.mjs';
-import { paintScreen, paintPads, paintApproach, aimPaintPad, onPaintPad, canReachPad } from './no-paint.mjs';
+import { paintScreen, paintPads, paintPadAt, paintApproach, aimPaintTarget, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { windChimes } from './pool-view.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
@@ -452,15 +452,54 @@ let bowlCorrection;
 function liveBowl() {
   return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
 }
-function pointedPaintPad(x,y) {
-  // A tap is directed at the place touched. Keyboard and pad use the sight,
-  // or the button within reach when looking up at the painting.
+function pointedPaint(x,y) {
+  // A tap lands where it was made. A jumper can also use the button underfoot.
   const aim=x==null ? view.aimForward() : view.aimRay(x,y);
-  const pad=aimPaintPad(view.aimOrigin(),aim) ||
+  const pad=aimPaintTarget(view.aimOrigin(),aim) ||
     (x==null && player.onGround && aim &&
       (paintScreen.x-player.x)*aim.x+(paintScreen.z-player.z)*aim.z>0 &&
       paintPads.find(p=>onPaintPad(p,player.x,player.z)));
-  if (pad && canReachPad(player,pad)) return pad;
+  if (pad) return pad===paintScreen || !canReachPad(player,pad) ? paintScreen : pad;
+}
+function approachPaint() {
+  agentSurface.api.look(paintScreen.id);
+  const now=performance.now();
+  tapWalk={...paintApproach(seat,innerHeight>innerWidth),y:0,paint:true,until:now+15000,
+    last:{x:player.x,z:player.z},stuckAt:now};
+}
+function choosePaint(pad) {
+  if (!pad || seat<0 || !canReachPad(player,pad) || !practiceHere() || liveBowl()?.bowlScheme ||
+      paintWall.panel.hidden || holding() || watchOnly || down || replay || deathShow || typing() ||
+      deckOut() || radial.open || chalkMode || saberFor(snapshot?.duel,seat)) return;
+  const input=paintWall.input();
+  if (input && send({type:'no-paint-press',in:room,action:pad.action,...input,
+      bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})})) {
+    tapWalk=tapShot=null;
+    if (!sfx.ready) void sfx.wake();
+  }
+}
+function pointPaintChoice(index) {
+  const {x,y,w,h}=paintPads[index].box;
+  dock.cursor={x:x+w/2,y:y+h/2};
+}
+function paintAct({event}) {
+  if (event.device==='remote') return;
+  if (event.is('touch')) {
+    if (dock && (dock.way<0 || dock.face!==paintWall.panel)) return;
+    const pad=paintPadAt(event.x,event.y);
+    if (pad) choosePaint(pad);
+    else if (!dock) selectTarget('panel:'+paintScreen.id);
+    return;
+  }
+  if (!event.is('keyboard:down') || event.repeat || dock?.face!==paintWall.panel) return;
+  switch (event.code) {
+    case 'ArrowLeft': case 'KeyA': return pointPaintChoice(0);
+    case 'ArrowRight': case 'KeyD': return pointPaintChoice(1);
+    case 'KeyN': return choosePaint(paintPads[0]);
+    case 'KeyP': return choosePaint(paintPads[1]);
+    case 'Enter': case 'NumpadEnter': case 'Space': case 'KeyF': case 'KeyE':
+      choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
+  }
 }
 function wallStone(x,y) {
   if (seat < 0 || !practiceHere() || !player?.alive || typing() || dock || deckOut() ||
@@ -469,7 +508,7 @@ function wallStone(x,y) {
   if (BARE_STAGE && snapshot?.stageScheme === 'practice') {
     if (saberFor(snapshot.duel,seat)) return null;
     if (!active && !paintWall.panel.hidden && !holding()) {
-      const pad=pointedPaintPad(x,y);
+      const pad=pointedPaint(x,y);
       if (pad) return pad.id;
     }
     if (stoneEnabled(active, 'saber') && !holding() && snapshot.duel?.startedAt == null && atRack(player)) return 'saber';
@@ -483,13 +522,12 @@ function wallStone(x,y) {
 let flowerPressUntil = 0;
 function pressWallStone(x,y) {
   const stone = wallStone(x,y);
+  if (stone===paintScreen.id) {
+    selectTarget('panel:'+paintScreen.id);
+    return true;
+  }
   if (stone?.startsWith('paint-')) {
-    const input=paintWall.input();
-    if (input && send({type:'no-paint-press',in:room,action:stone.slice(6),...input,
-        bowlTurn:liveBowl()?.bowlTurn || 0, ...(movementEpoch && {epoch:movementEpoch})})) {
-      tapWalk=tapShot=null;
-      if (!sfx.ready) void sfx.wake();
-    }
+    choosePaint(paintPads.find(p=>p.id===stone));
     // A second tap during the release must not turn into a walk.
     return true;
   }
@@ -595,12 +633,12 @@ const stoneGame = slug => oskiePiece({
 });
 let garden = stoneGame(stoneGames.has(askedRoom) ? askedRoom : 'cop');
 const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
-const paintWall=noPaintDisplay({panels,sound:()=>sfx,renderer:canvas.dataset.engine});
+const paintWall=noPaintDisplay({panels,sound:()=>sfx,renderer:canvas.dataset.engine,act:paintAct});
 const arcade=railArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
   send:data=>room===STAGE && send({...data,in:room})});
 const drift=driftArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
   send:data=>room===STAGE && send({...data,in:room}), choose:chooseCart});
-const gamePanel=p=>p===gardenPanel || !!p?.ride;
+const gamePanel=p=>p===gardenPanel || p===paintWall.panel || !!p?.ride;
 function gardenStatus(text) {
   scrollback.push({at:performance.now(),seat:-1,name:'Oskie',text});
 }
@@ -2694,6 +2732,11 @@ function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
   if (id && (guestInBowl() || crashed || wornTarget(id))) return;
   const face = id && !trackOnly && faceOf(id);
   if (id && !face && !canTarget(id)) return;
+  if (face===paintWall.panel && seat>=0) {
+    if (!player?.alive || player.bike || holding() || liveBowl()?.bowlScheme || !practiceHere()) return;
+    if (!paintPads.every(p=>canReachPad(player,p))) return approachPaint();
+    tapWalk=tapShot=null;
+  }
   if (dock && (padHolds || keyHolds)) { padHolds = keyHolds = false; panels.release(); }
   if (id || lockOn) wheelCamera = null;
   if (face && !goIn(id, face)) return;
@@ -2746,7 +2789,9 @@ const airBefore = (face, most) => {
 // A spectator can borrow the lens without ever acquiring a dock, keyboard,
 // pointer or gamepad. Fit the shared screen to this viewer's aspect ratio.
 function screenFor(who) {
-  const focus = members.find(m => m.seat === who && liveSubject(m))?.screenFocus;
+  const focus = who === -1 && guestMode === 'nopaint'
+    ? {id:'panel:'+paintScreen.id,peekX:0,peekY:0,zoom:1}
+    : members.find(m => m.seat === who && liveSubject(m))?.screenFocus;
   const face = focus && faceOf(focus.id), scale = face && view.scale();
   if (!scale) return null;
   const clear = mirroredScreen?.id === focus.id && mirroredScreen.room === room
@@ -3372,8 +3417,7 @@ const agentSurface = createAgentSurface({
         return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [],
         BARE_STAGE && room === STAGE && snapshot?.stageScheme === 'practice' ?
-          [{id:paintScreen.id,name:'No Paint wall',x:paintScreen.x,y:paintScreen.y,z:paintScreen.z},
-           ...paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})),
+          [...paintPads.map(p=>({id:p.id,name:p.text+' button',x:p.x,y:p.y,z:p.z})),
            stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
              {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
@@ -3381,7 +3425,9 @@ const agentSurface = createAgentSurface({
         (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
-        ...panels.list.filter((p) => !p.hidden && p.label).map((p) => ({ id: `panel:${p.id}`, x: p.x, z: p.z, name: `${p.label}, a piece to step into` })),
+        ...panels.list.filter((p) => !p.hidden && p.label).map(p => p===paintWall.panel
+          ? {id:p.id,name:'No Paint wall',x:p.x,y:p.y,z:p.z}
+          : {id:`panel:${p.id}`,x:p.x,z:p.z,name:`${p.label}, a piece to step into`}),
       ],
       half: half(), edges: aloft(room) ? [] : openEdges() || [], neighbours: park?.neighbours || null,
       said: chatLog.slice(-8).map((c) => ({ at: c.at, name: c.handle ? `@${c.handle}` : c.name || 'someone', text: c.text })),
@@ -5400,7 +5446,8 @@ function tapWalkStep(now, elapsed, stick) {
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
   if (tapWalk.paint && player && !stick && far<.35 && !touch.look && !lockOn && now>=manualLookUntil) {
     agentSurface.api.look(paintScreen.id);
-    pitch=4;
+    selectTarget('panel:'+paintScreen.id);
+    return (tapWalk=null);
   }
   if (tapWalk.rack && !stoneEnabled(liveBowl()?.bowlScheme, 'saber')) return (tapWalk = null);
   if (tapWalk.rack && player && !stick && far<.35 && !touch.look && !lockOn)
@@ -8128,6 +8175,12 @@ function step(now, xr) {
     controller.viewDownAt = controller.viewTapAt = null;
     if (gardenActive && dock.way > 0 && keyPanel() === dock.face && analog) {
       if (pressed & (1 << BUTTON.VIEW)) comeOut();
+      else if (dock.face===paintWall.panel) {
+        const tilt=analog.LS[0] || analog.RS[0];
+        if (gamepad.dleft || tilt<-.5) pointPaintChoice(0);
+        else if (gamepad.dright || tilt>.5) pointPaintChoice(1);
+        if (gamepad.select || gamepad.use) choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
+      }
       else cartridgePad = oskiePad(analog, controller.previous);
     }
     gardenReleasing = !!padButtons || !!(analog && (analog.LT > .06 || analog.RT > .06));
@@ -8143,7 +8196,7 @@ function step(now, xr) {
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!aimedDisplay(), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     swimming: !!player?.swimming, disabled: !!(player?.seaTicks || player?.frozen || player?.limp),
-    noPaint: !liveBowl()?.bowlScheme && !paintWall.panel.hidden && !holding() && player?.alive &&
+    noPaint: !dock && !liveBowl()?.bowlScheme && !paintWall.panel.hidden && !holding() && player?.alive &&
       paintWall.offer(player,view.aimForward(),stone),
     soccer: stone === 'soccer', obby: stone === 'wings' ? 'wings' : stone === 'obby',
     saber: stone === 'saber' ? snapshot.duel?.holders.some(id=>id!=null) ? 'join' : 'take' :
@@ -9901,7 +9954,8 @@ function step(now, xr) {
   if (hideBank && !gardenPanel.hidden) { gardenPanel.leave(); arcade.pause(); drift.pause(); }
   for (const p of bankPanels) p.hidden=hideBank;
   const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot ? ghostOf : -1;
-  mirroredScreen = watchOnly && connected && followedSeat >= 0 && !feedCamera && !globalThis.liveStandby &&
+  const watchingPaint = bowlGuest && guestMode==='nopaint' && !hideBank;
+  mirroredScreen = watchOnly && connected && (followedSeat >= 0 || watchingPaint) && !feedCamera && !globalThis.liveStandby &&
     !replay && !xr && !held && !down && !miniature ? screenFor(followedSeat) : null;
   if (mirroredScreen) {
     // The broadcast eye reports this position back to the room.
@@ -9913,11 +9967,7 @@ function step(now, xr) {
     if (visitPaint && sheetShown && connected && !joining() && !held && !typing() &&
         !watchOnly && room===STAGE && snapshot?.stageScheme==='practice' && player?.alive && !player.skyEntry) {
       visitPaint=false;
-      if (!liveBowl()?.bowlScheme && !player.bike && !dock) {
-        agentSurface.api.look(paintScreen.id);
-        tapWalk={...paintApproach(seat,innerHeight>innerWidth),y:0,paint:true,until:now+15000,
-          last:{x:player.x,z:player.z},stuckAt:now};
-      }
+      if (!dock) selectTarget('panel:'+paintScreen.id);
     }
     if (visitRack && sheetShown && connected && !joining() && !held && !typing() &&
         !watchOnly && room===STAGE && snapshot.stageScheme==='practice' && player?.alive && !player.skyEntry) {
@@ -9938,12 +9988,15 @@ function step(now, xr) {
     const at = displayed || freecam;
     const near = mirroredScreen?.face === gardenPanel || Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
     const dockedPanel=!watchOnly && keyPanel();
-    // A docked cartridge owns the view and its render budget. The wall
-    // can seek back to the current turn on the first frame out of the dock.
-    if (!mirroredScreen && !dock && !dockedPanel) paintWall.tick(now,at,view.aimForward());
-    paintWall.panel.pulse=paintWall.pulse(now);
+    // A docked or mirrored screen owns the render budget. Keep the shared
+    // painting ticking in either view, even when the body faces away.
+    const readingPaint=(mirroredScreen || dock)?.face===paintWall.panel;
+    if (readingPaint || (!mirroredScreen && !dock))
+      paintWall.tick(now,at,view.aimForward(),readingPaint,!!liveBowl()?.bowlScheme);
     const pointer=!locked() && mouseAt && now-mouseAt.at<1500 && mouseAt;
-    paintWall.panel.aim=(pointer ? wallStone(pointer.x,pointer.y) : stone)?.slice(6);
+    const target=pointer ? wallStone(pointer.x,pointer.y) : stone;
+    paintWall.panel.aim=dockedPanel===paintWall.panel ? paintPadAt(dock.cursor.x,dock.cursor.y)?.action :
+      target?.startsWith('paint-') ? target.slice(6) : undefined;
     garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
     // Blur releases keys and the pointer. While the window is still visible,
     // keep the ride running and release the pad too.

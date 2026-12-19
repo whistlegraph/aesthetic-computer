@@ -3189,7 +3189,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             ![data.zoom,data.peekX,data.peekY].every(Number.isFinite)) return;
         const id = data.id;
         if (typeof id !== 'string' || id.length > 100 || !(
-          (key === STAGE && (BARE_STAGE ? id === 'panel:oskie-panel' || id === 'panel:pool-panel' || cabinetAt(id) : id === 'panel:tower-dial')) ||
+          (key === STAGE && (BARE_STAGE ? id === 'panel:oskie-panel' || id === 'panel:pool-panel' ||
+            id === 'panel:no-paint' || cabinetAt(id) : id === 'panel:tower-dial')) ||
           (key === 'lobby' && kioskPlan(key).some(k => 'panel:'+k.id === id)) ||
           (id.startsWith('screen:') && store.screens(key).some(s => 'screen:'+s.id === id))
         )) return;

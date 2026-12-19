@@ -40,7 +40,7 @@ import { raxBall, ballSwatch, rollingBall, stoneCover, stoneSocket } from './soc
 import { flagstones, holed } from './flagstones.mjs';
 import { drawMarquee as initialMarquee } from './laklok-marquee.mjs';
 import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, POOL_SPEAKER } from './bowl-walk.mjs';
-import { paintCase, paintGlass, paintPadsModel } from './no-paint-model.mjs';
+import { paintCase, paintGlass } from './no-paint-model.mjs';
 import { allCabinets, cabinetAt, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
@@ -1228,7 +1228,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paint.hz = () => stone.hz;
     textures.register(name, paint);
   }
-  const drawPaintPads = paintPadsModel(model,screen);
   const drawCovers = stoneCover(flagstoneMaterial);
   const drawObby = obbyStones(flagstoneMaterial);
   const drawFlowerStone = flowerStone(flagstoneMaterial);
@@ -6068,7 +6067,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
           finally { projector.thin = thin; projector.resident = resident; }
         }
         if (bowl && BARE_STAGE) {
-          drawPaintPads(draw,stoneScreens.get('no-paint').panel,!!bowlScheme);
           drawCovers(draw, soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
           drawFlowerStone(draw, flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
           drawRack(draw,duel,stoneEnabled(bowlScheme, 'saber'));
@@ -7289,6 +7287,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!showDrops || !p?.alive || p.life !== drop.life || worldTime < drop.start) drops.delete(i);
     }
     let glassSelf = false; // 🪞 (this body is drawn through its own eye: the glass has it whole, after)
+    const readingPaint = camera?.face?.id==='no-paint' && camera.flat===1;
     for (let n = 0; n < inRoom + beyond.length; n++) {
       projector.ringed = false;
       glassHold = false;
@@ -7296,6 +7295,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const far = n >= inRoom ? beyond[n - inRoom] : null, i = far ? far.seat : n;
       let p = far || (i === seat && me ? me : players[i]);
       if (!p?.alive) continue;
+      // A jumper at the lip can stand between the lens and either choice.
+      // Omit nearby bodies only in the focused view, including a spectator's.
+      if (readingPaint && Math.hypot(p.x-camera.face.x,p.z-camera.face.z)<camera.back+CFG.playerRadius) continue;
       const form = !far && showDrops && p.reborn && p.skyEntry ? bodyForm(p.y-CFG.eyeHeight) : 1;
       if (!far && showDrops) {
         let drop = drops.get(i);
@@ -8501,7 +8503,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ? pad ? '[LS] move / [RS] aim / [RT] fire' : '{w}{a}{s}{d} move / click to fire'
         : input === 'touch' ? 'left stick to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O';
       const screenHint = docked && focusObject
-        ? focusObject.id === 'panel:oskie-panel' || cabinetAt(focusObject.id)
+        ? focusObject.id === 'panel:no-paint'
+          ? touchTargeting ? named(focusObject) : pad ? '[LS] choose / [RT] press\n[BACK] leave' : '{n} No / {p} Paint'
+          : focusObject.id === 'panel:oskie-panel' || cabinetAt(focusObject.id)
           ? [named(focusObject), stoneHint(named(focusObject))].join('\n')
           : [named(focusObject),
             ...(touchTargeting ? [focusObject.panel ? 'tap: pat' : ''] : [
@@ -8669,7 +8673,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const pad=held.context?.noPaint;
         if (pad && pad!=='done') {
           const key=device==='pad' ? '[RT]' : device==='touch' ? 'Tap' : '{F}';
-          paintOffer=pad==='new' ? 'Press a button to start again' :
+          paintOffer=pad==='focus' ? key+' focus' : pad==='new' ? 'Press a button to start again' :
             pad==='help' ? device==='touch' ? 'Tap a button or jump at it' : device==='pad' ?
               'Jump at a button or aim and press [RT]' : 'Click a button or jump at it' :
             key+(pad==='no' ? ' No' : ' Paint');
@@ -12166,7 +12170,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // looks (down its yaw and pitch to the floor, or forty metres out) is
     // projected into this view and marked with that seat's own small reticle,
     // drawn on whole pixels like your own (2026-11-27).
-    if (spectator && !bare && !radial) {
+    if (spectator && !bare && !radial && !readingPaint) {
       const { unit } = hud;
       const marks = [];
       players.forEach((p, i) => {
@@ -12970,6 +12974,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       }
       if (p.texturedFace || !p.cursor || pointerSource === 'touch' ||
+          (stone?.wall && (!readingPaint || pointerSource!=='mouse' || p.aim || !document.pointerLockElement)) ||
           (stone?.cabinet && camera?.face?.id===p.id)) continue;
       if (p.id === 'pool-panel' && poolSurface === 'visualizer') continue;
       if ((p.id === 'oskie-panel' || stone?.cabinet) && (!p.contains(p.cursor.x,p.cursor.y) ||

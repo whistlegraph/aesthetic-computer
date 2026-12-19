@@ -6,6 +6,7 @@ import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { BARE_STAGE, PROTOCOL, STAGE } from '../world.mjs';
 import { OSKIE_PANEL, POOL_PANEL } from '../bowl-walk.mjs';
+import { paintScreen } from '../no-paint.mjs';
 import { dockPose, peek } from '../dock.mjs';
 import { guestLenses, guestShot } from '../flyover.mjs';
 import { packPicture } from '../oskie-stream.mjs';
@@ -17,7 +18,7 @@ test('the physical gold eye tracks the subject’s stone and leaves overview alo
   const actor={seat:1};
   const lenses=()=>[...guestLenses([...watchers,actor],()=>player,2,16)];
   const normal=lenses();
-  for (const [id,face] of [['panel:oskie-panel',OSKIE_PANEL],['panel:pool-panel',POOL_PANEL]]) {
+  for (const [id,face] of [['panel:oskie-panel',OSKIE_PANEL],['panel:pool-panel',POOL_PANEL],['panel:no-paint',paintScreen]]) {
     actor.screenFocus={id,zoom:1,peekX:.2,peekY:-.4};
     const at=dockPose(face,{sx:1,sy:1});
     peek(at,face,at.back,.2,-.4);
@@ -33,6 +34,13 @@ test('the physical gold eye tracks the subject’s stone and leaves overview alo
   actor.idle=false;
   player.alive=false;
   assert.equal(lenses()[0].x,guestShot('orbit',null,2,16,1).x);
+});
+
+test('the No Paint guest eye faces the whole screen without following a player',()=>{
+  const guest={seat:-1,guestView:{mode:'nopaint',subject:-1}};
+  const [lens]=guestLenses([guest],()=>null,2,16);
+  const at=dockPose(paintScreen,{sx:1,sy:1});
+  for (const key of ['x','y','z','yaw','pitch']) assert.ok(Math.abs(lens[key]-at[key])<1e-6,key);
 });
 
 test('focus belongs to a seated player, is bounded and expires on silence and handover',async t=>{
@@ -100,6 +108,11 @@ test('focus belongs to a seated player, is bounded and expires on silence and ha
   const id=BARE_STAGE?'panel:pool-panel':'panel:tower-dial';
   next.send({...focus,id});
   await wait(()=>viewer.seen.at(-1)?.list[0]?.[1].id===id);
+  if (BARE_STAGE) {
+    await delay(80);
+    next.send({...focus,id:'panel:no-paint'});
+    await wait(()=>viewer.seen.at(-1)?.list[0]?.[1].id==='panel:no-paint');
+  }
   next.send({type:'screen-focus',in:STAGE,id:null});
   await wait(()=>viewer.seen.at(-1)?.list.length===0);
 });

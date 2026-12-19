@@ -4,11 +4,11 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {CFG} from '../world.mjs';
-import {panelAxes} from '../panel.mjs';
+import {painter,panelAxes,panelHit} from '../panel.mjs';
 import {bowlHeight} from '../skate-bowl.mjs';
-import {paintPadsModel} from '../no-paint-model.mjs';
+import {paintButtons,paintGlass} from '../no-paint-model.mjs';
 import {noPaintRoom} from '../no-paint-room.mjs';
-import {aimPaintPad,canReachPad,onPaintPad,paintApproach,paintPads,paintScreen,
+import {aimPaintTarget,canReachPad,onPaintPad,paintApproach,paintPadAt,paintPads,paintScreen,
   paintOrder,paintFrame,paintLimit,between,lastFrame,exhibition} from '../no-paint.mjs';
 
 const body=({x,z})=>({x,z,y:CFG.eyeHeight,vy:0,alive:true,life:1,onGround:true});
@@ -23,8 +23,9 @@ function setup(dir) {
   const send=(ws,action,version=wall.state())=>wall.press(room,ws,{action,round:version.round,turn:version.turn});
   return {a,b,viewer,match,room,wall,step,send,packets};
 }
-test('the two wall buttons have separate footprints and the screen cannot capture input',()=>{
-  assert.equal(paintScreen.contains(64,64),false);
+test('one focusable screen maps both buttons to their jump positions from either approach',()=>{
+  assert.equal(paintScreen.label,'No Paint');
+  assert.equal(paintScreen.w/paintScreen.cols,paintScreen.h/paintScreen.rows);
   for(const [i,pad] of paintPads.entries()) {
     const target=body(pad);
     assert.ok(onPaintPad(pad,pad.x,pad.z));
@@ -33,38 +34,58 @@ test('the two wall buttons have separate footprints and the screen cannot captur
     for (const phone of [true,false]) for (const seat of [0,1]) {
       const eye=body(paintApproach(seat,phone));
       const d=[target.x-eye.x,pad.y-eye.y,target.z-eye.z],r=Math.hypot(...d);
-      assert.equal(aimPaintPad(eye,{x:d[0]/r,y:d[1]/r,z:d[2]/r}),pad);
+      const ray={x:d[0]/r,y:d[1]/r,z:d[2]/r};
+      assert.equal(aimPaintTarget(eye,ray),pad);
+      const {x,y}=panelHit(paintScreen,eye,ray);
+      assert.ok(Math.abs(x-pad.box.x-pad.box.w/2)<1e-6);
+      assert.ok(Math.abs(y-pad.box.y-pad.box.h/2)<1e-6);
+      assert.equal(paintPadAt(x,y),pad);
       assert.ok(canReachPad(eye,pad));
-      assert.equal(aimPaintPad(eye,{x:0,y:1,z:0}),undefined);
+      assert.equal(aimPaintTarget(eye,{x:0,y:1,z:0}),undefined);
     }
   }
 });
-test('wall buttons clear the marble, travel into the bank and reject taps on the screen and floor',()=>{
-  const model=build=>{
-    const points=[];
-    build({quad:(a,b,c,d)=>points.push(a,b,c,d),tri:(a,b,c)=>points.push(a,b,c)});
-    return points;
-  };
-  const draw=paintPadsModel(model,m=>m);
+test('the entire glass clears the bank and the picture and divider never vote',()=>{
+  const points=[];
+  paintGlass((a,b,c)=>points.push(a,b,c),'wall');
+  const {across,up}=panelAxes(paintScreen);
+  assert.equal(points.length,6);
+  for (const [x,y,z] of points) {
+    assert.ok(y>bowlHeight(x,z,14),'glass clears the bank');
+    const delta=[x-paintScreen.x,y-paintScreen.y,z-paintScreen.z];
+    const extent=axis=>Math.abs(axis.reduce((n,k,i)=>n+k*delta[i],0));
+    assert.ok(Math.abs(extent(across)-paintScreen.w/2)<1e-6);
+    assert.ok(Math.abs(extent(up)-paintScreen.h/2)<1e-6);
+  }
   for (const [i,pad] of paintPads.entries()) {
-    const {through}=panelAxes(pad), meshes=[];
-    draw((...args)=>meshes.push(args),{pulse:{action:pad.action,age:0}});
-    const [points,...travel]=meshes[2*i+1];
-    for(const [x,y,z] of points) {
-      assert.ok(y>bowlHeight(x,z,14),'released cap clears the bank');
-      assert.ok(y+travel[1]>bowlHeight(x+travel[0],z+travel[2],14),'pressed cap clears the bank');
-    }
-    assert.deepEqual(travel,through.map(n=>n*.065));
     const eye=body(paintApproach(i));
     function ray(x,y,z) {
       const d=Math.hypot(x-eye.x,y-eye.y,z-eye.z);
       return {x:(x-eye.x)/d,y:(y-eye.y)/d,z:(z-eye.z)/d};
     }
-    assert.equal(aimPaintPad(eye,ray(paintScreen.x,paintScreen.y,paintScreen.z)),undefined);
-    assert.equal(aimPaintPad(eye,ray(pad.x*.81,.1,pad.z*.81)),undefined);
-    assert.equal(aimPaintPad(eye,ray((paintPads[0].x+paintPads[1].x)/2,pad.y,
-      (paintPads[0].z+paintPads[1].z)/2)),undefined);
+    assert.equal(aimPaintTarget(eye,ray(paintScreen.x,paintScreen.y,paintScreen.z)),paintScreen);
+    assert.equal(aimPaintTarget(eye,ray(pad.x*.81,.1,pad.z*.81)),undefined);
+    assert.equal(aimPaintTarget(eye,ray((paintPads[0].x+paintPads[1].x)/2,pad.y,
+      (paintPads[0].z+paintPads[1].z)/2)),paintScreen);
   }
+});
+test('local focus, a shared press and the exhibition only repaint the bottom strip',()=>{
+  const {cols,rows}=paintScreen, g=painter(cols,rows);
+  const art=g.screen.pixels.subarray(0,cols*cols*4);
+  const bar=g.screen.pixels.subarray(art.length);
+  paintButtons(g);
+  const normal=bar.slice();
+  paintButtons(g,'no');
+  assert.notDeepEqual(bar,normal);
+  paintButtons(g,undefined,'paint');
+  assert.notDeepEqual(bar,normal);
+  paintButtons(g,undefined,undefined,true);
+  const closed=bar.slice();
+  paintButtons(g,'paint','no',true);
+  assert.deepEqual(bar,closed);
+  assert.ok(art.every(v=>v===255));
+  for (const [x,y] of [[64,64],[0,127],[63,144],[64,158],[128,144],[60,160],[-1,150]])
+    assert.equal(paintPadAt(x,y),undefined);
 });
 test('one decision per turn and only compact, server-timed scores on change or join',()=>{
   const {a,b,viewer,room,wall,step,send,packets}=setup();
