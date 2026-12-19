@@ -1,0 +1,23 @@
+#!/bin/sh
+# rax-tv from any Mac: runs the command on the show operator (jastow) over ssh.
+#
+#   toolchain/live/rax-tv remote --publish 45m     go live (paid GPU)
+#   toolchain/live/rax-tv remote-wait 480          wait until it is public
+#   toolchain/live/rax-tv remote-status            phase, cutoff, fps, audio
+#   toolchain/live/rax-tv remote-stop              end the show early
+#
+# Join Origin on rax.ac as @jeffrey first: without the host on stage the
+# camera faults ("Camera fault host") and the rental is released unseen.
+# The show runs as a systemd unit on jastow, so closing this terminal is
+# safe. jastow must stay online until cleanup deletes the GPU.
+# Needs the jas.life tailnet: `tailscale switch` to it if jastow won't resolve.
+# RAX_TV_OPERATOR overrides the host.
+
+host="${RAX_TV_OPERATOR:-me@jastow}"
+# jastow's login shell is fish: single-quote each word, escaping ' and \.
+cmd="rax-tv"
+for a in "$@"; do
+  q=$(printf '%s' "$a" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
+  cmd="$cmd '$q'"
+done
+exec ssh -o ConnectTimeout=10 "$host" "$cmd"
