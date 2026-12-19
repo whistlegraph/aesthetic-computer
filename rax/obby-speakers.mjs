@@ -138,8 +138,10 @@ function note(audio,bank,i) {
   const out=harmony.getChannelData(0);
   const under=vowelWave(x,.976*rate,rate/hz,out.length,2*a,3);
   const over=vowelWave(x,.976*rate,rate/hz,out.length,2*b,3);
+  // A thin octave over the melody, as a treble line sits on a choir.
+  const sheen=vowelWave(x,.976*rate,rate/hz,out.length,4*melody,3);
   const scale=Math.min(5,level/(rms(under)||1));
-  for (let j=0;j<out.length;j++) out[j]=scale*(.17*under[j]+.15*over[j]);
+  for (let j=0;j<out.length;j++) out[j]=scale*(.17*under[j]+.15*over[j]+.08*sheen[j]);
 
   const end=Math.round((attackDelay+voiceMillis(i)/1000)*rate);
   x.fill(0,end);
@@ -186,10 +188,30 @@ export function coneLevels(buffer) {
   return levels;
 }
 
+// 👼 A tall stone room around the sung pads (2026-12-19, @jeffrey: "it could be a bit more angelic i think … the pads").
+// Two and a half seconds of decaying noise, brighter than it is deep, different in each ear.
+function hallImpulse(audio) {
+  const rate=audio.sampleRate, length=Math.round(2.6*rate), impulse=audio.createBuffer(2,length,rate);
+  let seed=7;
+  const noise=()=>((seed=(seed*1664525+1013904223)>>>0)/2147483648)-1;
+  for (let c=0;c<2;c++) {
+    const y=impulse.getChannelData(c);
+    let low=0;
+    for (let j=0;j<length;j++) {
+      const t=j/rate, white=noise();
+      low+=(white-low)*.08; // Take the rumble out: a halo, not a cellar.
+      y[j]=(white-low)*Math.min(1,t/.03)*Math.exp(-t/.62);
+    }
+  }
+  return impulse;
+}
+
 export class ObbySpeakers {
-  constructor(sfx,volume=1) {
+  // `hall`: how much of each voice rings on in the room (0: dry, as the tests measure it).
+  constructor(sfx,volume=1,hall=0) {
     this.sfx=sfx;
     this.volume=volume;
+    this.wet=hall;
     this.voices=new Map();
     this.notes=[];
   }
@@ -216,6 +238,23 @@ export class ObbySpeakers {
         this.loading=null;
       }
     })();
+  }
+
+  // One room for every pad, after each pad's own place in the bowl, so a
+  // far climber's halo is as far away as their voice.
+  hall() {
+    const a=this.sfx.audio;
+    if (!this.wet || !a.createConvolver || !this.sfx.output) return null;
+    if (this.room?.audio!==a) {
+      const send=a.createGain(), room=a.createConvolver(), air=a.createBiquadFilter();
+      send.gain.value=this.wet;
+      room.buffer=hallImpulse(a);
+      air.type='highpass';
+      air.frequency.value=380;
+      send.connect(room).connect(air).connect(this.sfx.output);
+      this.room={audio:a,send};
+    }
+    return this.room.send;
   }
 
   release(n) {
@@ -335,6 +374,9 @@ export class ObbySpeakers {
     gain.gain.value=joining ? 0 : this.volume*strength;
     if (joining) gain.gain.setTargetAtTime(this.volume*strength,start,.012);
     gain.connect(keyOne?.filter ?? pan);
+    // In the listener's own head there is no panner: send the voice itself.
+    const room=this.hall();
+    if (room) (pan===this.sfx.output ? gain : pan).connect(room);
     src.buffer=key.buffer;
     src.loop=true;
     src.loopStart=key.loopStart;
@@ -361,7 +403,8 @@ export class ObbySpeakers {
       v.harmony?.disconnect();
       v.blend?.disconnect();
       gain.disconnect();
-      if (!keyOne && (pan.positionX || pan.setPosition)) pan.disconnect();
+      // The room is still ringing with what came through this panner.
+      if (!keyOne && (pan.positionX || pan.setPosition)) room ? setTimeout(()=>pan.disconnect(),3000) : pan.disconnect();
     };
     src.start(start,offset);
     return true;
