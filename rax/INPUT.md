@@ -89,7 +89,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Open equipped wrist | Hold LB | Hold R or tap Tab without a target | Tap the watch | Tap the watch |
 | Serve RAX BALL at the west stone | RT | F, O or / | Tap the stone | Tap the stone |
 | Focus No Paint | Aim at the picture and press RT | Click the picture or aim and press F | Tap the picture | Tap the picture |
-| Choose No or Paint in focus | Stick or D-pad, then RT or A | N or P, arrows and Enter, or click | Tap a choice | Tap a choice |
+| Choose No or Paint in focus | B or A, or stick and RT | N or P, arrows and Enter, or click | Tap a choice | Tap a choice |
 | Draw a Raxette saber at the east wall just south of the radio | RT | Click, F, O or / | Tap the rack | Tap the rack |
 | Strike with a saber | RT | Click, F or E | Strike | Strike |
 | Parry with a saber | Hold B and press RT | Hold Shift and press F | Hold Duck and tap Strike | Hold Duck and tap Strike |
@@ -234,7 +234,9 @@ At zero, the spiral folds down from the summit and the spikes sink into the pool
 
 Enter `rax nopaint` to walk to the southeast bank in Origin and focus the shared screen.
 **No** skips the current brush. **Paint** keeps the frame the room is showing.
-Click or tap a choice, press **N** or **P**, or use left and right and confirm with **Enter**, **A** or **RT**.
+Press **N** or controller **B** for No. Press **P** or controller **A** for Paint.
+You can also tap or click a choice, or select with left and right and confirm with **Enter** or **RT**.
+The room plays one low note for No or one high note for Paint when it accepts the choice.
 Press **Escape** or **View** to step back. From the bowl you can focus the picture or choose directly
 by jumping at a button, clicking it, tapping it, or aiming at it and pressing **F** or **RT**.
 With accessible controls, walk to **No button** or **Paint button** and choose **Use**.

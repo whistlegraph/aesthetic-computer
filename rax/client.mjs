@@ -483,6 +483,10 @@ function pointPaintChoice(index) {
   const {x,y,w,h}=paintPads[index].box;
   dock.cursor={x:x+w/2,y:y+h/2};
 }
+function paintShortcut(index) {
+  pointPaintChoice(index);
+  choosePaint(paintPads[index]);
+}
 function paintAct({event}) {
   if (event.device==='remote') return;
   if (event.is('touch')) {
@@ -492,12 +496,12 @@ function paintAct({event}) {
     else if (!dock) selectTarget('panel:'+paintScreen.id);
     return;
   }
-  if (!event.is('keyboard:down') || event.repeat || dock?.face!==paintWall.panel) return;
+  if (!event.is('keyboard:down') || event.repeat || event.alt || dock?.face!==paintWall.panel) return;
   switch (event.code) {
     case 'ArrowLeft': case 'KeyA': return pointPaintChoice(0);
     case 'ArrowRight': case 'KeyD': return pointPaintChoice(1);
-    case 'KeyN': return choosePaint(paintPads[0]);
-    case 'KeyP': return choosePaint(paintPads[1]);
+    case 'KeyN': return paintShortcut(0);
+    case 'KeyP': return paintShortcut(1);
     case 'Enter': case 'NumpadEnter': case 'Space': case 'KeyF': case 'KeyE':
       choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
   }
@@ -8180,7 +8184,9 @@ function step(now, xr) {
         const tilt=analog.LS[0] || analog.RS[0];
         if (gamepad.dleft || tilt<-.5) pointPaintChoice(0);
         else if (gamepad.dright || tilt>.5) pointPaintChoice(1);
-        if (gamepad.select || gamepad.use) choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
+        if (pressed & (1 << BUTTON.B)) paintShortcut(0);
+        else if (pressed & (1 << BUTTON.A)) paintShortcut(1);
+        else if (gamepad.use) choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
       }
       else cartridgePad = oskiePad(analog, controller.previous);
     }

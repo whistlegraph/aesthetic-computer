@@ -21,7 +21,7 @@ const report=p=>p.evaluate(()=>{
   const d=window.raxDebug?.(), game=document.getElementById('game');
   return {seat:d?.seat,room:d?.room,player:d?.player,origin:d?.origin,angles:[d?.yaw,d?.pitch],
     backend:game?.raxStats?.backend,wall:d?.noPaint,screen:d?.focus,dock:d?.dock,
-    frame:game?.raxStats?.screenFrame,grid:game?.raxStats?.grid};
+    frame:game?.raxStats?.screenFrame,grid:game?.raxStats?.grid,tide:game?.raxStats?.wash?.age};
 });
 const snap=async(p,tag)=>{
   if(capture) await p.screenshot({path:join(capture,'communal-'+tag+'.png')});
@@ -32,6 +32,36 @@ const aim=async(p,id)=>{
   await p.waitForFunction(action=>raxDebug().noPaint?.aim===action,id.slice(6),{timeout:4500});
 };
 const choice=async(p,n)=>p.waitForFunction(n=>raxDebug().noPaint?.turn===n,n,{timeout:6000});
+// Listen to each decision on its way into the ordinary Rax mix. A counter
+// alone would also pass with a muted oscillator or a frozen audio context.
+function listen() {
+  const mix=window.raxSfx, voice=mix.voice.bind(mix);
+  window.paintNotes=[];
+  mix.voice=(hz,duration,options={})=>{
+    if (options.type!=='sine' || ![246.94,659.25].includes(hz) || ![.065,.095].includes(duration))
+      return voice(hz,duration,options);
+    const meter=mix.audio.createAnalyser();
+    meter.fftSize=32768;
+    meter.connect(mix.output);
+    const note={hz,source:options.place?.id || 'screen'};
+    paintNotes.push(note);
+    voice(hz,duration,{...options,bus:meter});
+    setTimeout(()=>{
+      const pcm=new Float32Array(meter.fftSize);
+      meter.getFloatTimeDomainData(pcm);
+      note.peak=pcm.reduce((peak,n)=>Math.max(peak,Math.abs(n)),0);
+      meter.disconnect();
+    },180);
+  };
+}
+async function heard(p,expected) {
+  await p.waitForFunction(n=>paintNotes.length>=n && paintNotes.every(note=>note.peak!=null),
+    expected.length,{timeout:3000});
+  const notes=await p.evaluate(()=>paintNotes);
+  console.log('No Paint audio',notes);
+  assert.deepEqual(notes.map(n=>[n.hz,n.source]),expected);
+  assert.ok(notes.every(n=>n.peak>.001 && n.peak<1),'audible, unclipped choice tones');
+}
 const focused=p=>p.waitForFunction(()=>{
   const d=raxDebug();
   return d.dock?.id==='panel:no-paint' && d.dock.t===1 && d.inside?.id==='no-paint' &&
@@ -90,6 +120,7 @@ try {
     // A player can coast a little after focus. Both choices must remain in reach.
     assert.ok(Math.hypot(body.x-spot.x,body.z-spot.z)<1,'missed the approach');
     assert.ok(paintPads.every(pad=>canReachPad(body,pad)),'focused outside reach');
+    await p.evaluate(listen);
     console.log('at wall',name,state);
     return p;
   }
@@ -106,6 +137,7 @@ try {
   await a.keyboard.press('Enter');
   await choice(a,1);
   assert.equal((await report(a)).wall.kept,1);
+  await heard(a,[[659.25,'screen']]);
   await snap(a,'accepted');
   const b=await enter('ice',true);
   const [seen,joined]=await Promise.all([still(a),still(b)]);
@@ -124,12 +156,14 @@ try {
   await b.touchscreen.tap(...await point(b,.25,.87));
   await Promise.all([choice(a,2),choice(b,2)]);
   assert.equal((await report(a)).wall.kept,1);
+  await heard(b,[[246.94,'screen']]);
   await delay(850);
   await Promise.all([a.keyboard.press('KeyP'),b.keyboard.press('KeyN')]);
   await Promise.all([choice(a,3),choice(b,3)]);
   await delay(700);
   const third=await report(a);
   assert.equal(third.wall.turn,3);
+  await heard(a,[[659.25,'screen'],[246.94,'screen'],[third.wall.action==='paint'?659.25:246.94,'screen']]);
   console.log('simultaneous',third.wall);
   await a.mouse.click(...await point(a,.75,.87));
   await Promise.all([choice(a,4),choice(b,4)]);
@@ -222,8 +256,37 @@ try {
   await guest.waitForFunction(()=>raxDebug().guestMode!=='nopaint' && !raxDebug().mirroredScreen);
   assert.equal((await report(a)).wall.turn,7,'spectator made a choice');
   console.log('Spectator joined at',watching.turn,watching.checksum);
+  // A and B choose immediately, even if the other button was highlighted.
+  // Outside the dock, the same notes come from the actual wall buttons.
+  await b.evaluate(()=>rax.look('no-paint'));
+  await b.waitForFunction(()=>raxDebug().focus==='panel:no-paint');
+  await b.keyboard.press('KeyF');
+  await focused(b);
+  for (const p of [a,b]) await p.evaluate(()=>{ paintNotes.length=0; });
+  await b.keyboard.press('ArrowRight');
+  for (const [button,turn,action] of [[1,8,'no'],[0,9,'paint']]) {
+    await b.evaluate(i=>{navigator.getGamepads()[0].buttons[i]={pressed:true,value:1};},button);
+    await Promise.all([choice(a,turn),choice(b,turn)]);
+    await delay(650);
+    await b.evaluate(i=>{navigator.getGamepads()[0].buttons[i]={pressed:false,value:0};},button);
+    const result=(await report(b)).wall;
+    assert.equal(result.turn,turn,'holding a face button repeated');
+    assert.equal(result.action,action);
+  }
+  await b.keyboard.down('KeyN');
+  await choice(b,10);
+  await delay(500);
+  await b.keyboard.down('KeyN');
+  await b.keyboard.up('KeyN');
+  await delay(150);
+  assert.equal((await report(b)).wall.turn,10,'a repeated key made another choice');
+  await b.keyboard.press('KeyP');
+  await Promise.all([choice(a,11),choice(b,11)]);
+  const tones=[246.94,659.25,246.94,659.25];
+  await heard(b,tones.map(hz=>[hz,'screen']));
+  await heard(a,tones.map(hz=>[hz,hz===246.94 ? 'paint-no':'paint-paint']));
   assert.deepEqual(errors,[]);
-  console.log('No Paint wall passed',accepted,watched);
+  console.log('No Paint passed',{turn:(await report(b)).wall.turn,sharedChecksum:accepted.checksum});
 } catch(e) {
   for(const [i,p] of players.entries()) {
     console.log('failed',i,await report(p).catch(()=>null));

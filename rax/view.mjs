@@ -4560,6 +4560,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
     const readingDisplay = wristOpen || !!(docked && !xr && (!bare || (watchOnly && camera?.face)));
+    const readingPaint = camera?.face?.id==='no-paint' && camera.flat===1;
     // Each paper pixel is repeated on HiDPI screens. Let the compositor
     // repeat it instead of running the lens shader once per device pixel.
     const usePaperGrid = blueprint && !grid && !stats && !host.mapRaster;
@@ -5559,7 +5560,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
     const inBowlWater = ship && eye.y >= 0 && Math.hypot(eye.x,eye.z) < WALK.inner;
-    const submerged = immersion(waterLevel, eye.y) * (inBowlWater ? .65 : 1);
+    const submerged = readingPaint ? 0 : immersion(waterLevel, eye.y) * (inBowlWater ? .65 : 1);
     if (lensNow && motion) {
       lensNow.seaBend = motion.bend;
       lensNow.seaFront = waveRadius(seaMix, returning, motion.rush);
@@ -5792,7 +5793,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (roomSky) mirrorView.replaySky(roomSky);
     }
     let waterSheet;
-    if (ship && orbit < 1 && !xr?.mixed) {
+    // The tide crosses the No Paint buttons. Keep the close-up clear until we step back.
+    if (ship && orbit < 1 && !xr?.mixed && !readingPaint) {
       const mist = (x,y,z,size,roll,alpha)=>{
         const far=(x-eye.x)*f[0]+(y-eye.y)*f[1]+(z-eye.z)*f[2];
         const fade=clamp((far-.35)/1.45,0,1);
@@ -7287,7 +7289,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!showDrops || !p?.alive || p.life !== drop.life || worldTime < drop.start) drops.delete(i);
     }
     let glassSelf = false; // 🪞 (this body is drawn through its own eye: the glass has it whole, after)
-    const readingPaint = camera?.face?.id==='no-paint' && camera.flat===1;
     for (let n = 0; n < inRoom + beyond.length; n++) {
       projector.ringed = false;
       glassHold = false;
@@ -8504,7 +8505,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : input === 'touch' ? 'left stick to walk' : pad ? '[LS] walk / [BACK] leave' : '{w}{a}{s}{d} or arrows to walk\ndrop .oskie or Ctrl/Cmd+O';
       const screenHint = docked && focusObject
         ? focusObject.id === 'panel:no-paint'
-          ? touchTargeting ? named(focusObject) : pad ? '[LS] choose / [RT] press\n[BACK] leave' : '{n} No / {p} Paint'
+          ? touchTargeting ? named(focusObject) : pad ? '[B] No / [A] Paint\n[BACK] leave' : '{n} No / {p} Paint'
           : focusObject.id === 'panel:oskie-panel' || cabinetAt(focusObject.id)
           ? [named(focusObject), stoneHint(named(focusObject))].join('\n')
           : [named(focusObject),

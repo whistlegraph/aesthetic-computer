@@ -141,7 +141,7 @@ The wrist and tabletop radio share a muted, six-frame-per-second rendering of @j
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.
 
-**No Paint.** Enter `rax nopaint` or open [rax.ac/~nopaint](https://rax.ac/~nopaint) to focus the shared screen on the southeast bank in Origin. Spectators can watch. Players can also click or tap the picture to focus it. Choose **No** to skip a suggestion or **Paint** to keep it. Press N or P, click or tap a choice, or move the stick and press RT. Escape or View steps back. You can still jump at a choice from the bowl. Each suggestion takes one answer. After 37 marks, the finished picture stays up for at least ten seconds. The next press starts a new painting.
+**No Paint.** Enter `rax nopaint` or open [rax.ac/~nopaint](https://rax.ac/~nopaint) to focus the shared screen on the southeast bank in Origin. Spectators can watch. Players can also click or tap the picture to focus it. **No** (N or controller B) skips a suggestion with a low note. **Paint** (P or controller A) keeps it with a high note. You can also click or tap a choice, or move the stick and press RT. Escape or View steps back. You can still jump at a choice from the bowl. Each suggestion takes one answer. After 37 marks, the finished picture stays up for at least ten seconds. The next press starts a new painting.
 
 [Download No Paint](https://rax.ac/oskie/examples/nopaint.oskie) for solo play in the [AC player](https://aesthetic.computer/oskie/). Drag to adjust a mark and tap the painting for Undo, Redo, New and Done.
 

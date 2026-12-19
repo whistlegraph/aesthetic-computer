@@ -4,9 +4,10 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {CFG} from '../world.mjs';
-import {painter,panelAxes,panelHit} from '../panel.mjs';
+import {createPanels,painter,panelAxes,panelHit} from '../panel.mjs';
 import {bowlHeight} from '../skate-bowl.mjs';
 import {paintButtons,paintGlass} from '../no-paint-model.mjs';
+import {noPaintDisplay} from '../no-paint-client.mjs';
 import {noPaintRoom} from '../no-paint-room.mjs';
 import {aimPaintTarget,canReachPad,onPaintPad,paintApproach,paintPadAt,paintPads,paintScreen,
   paintOrder,paintFrame,paintLimit,between,lastFrame,exhibition} from '../no-paint.mjs';
@@ -86,6 +87,40 @@ test('local focus, a shared press and the exhibition only repaint the bottom str
   assert.ok(art.every(v=>v===255));
   for (const [x,y] of [[64,64],[0,127],[63,144],[64,158],[128,144],[60,160],[-1,150]])
     assert.equal(paintPadAt(x,y),undefined);
+});
+test('choice sounds wait for audio, play once at the pad and expire without a replay',()=>{
+  const notes=[], mix={ready:false,protected:Promise.resolve(),voice:(...args)=>notes.push(args)};
+  const wall=noPaintDisplay({panels:createPanels(),sound:()=>mix});
+  wall.panel.previewHz=0; // No cartridge needed to hear a nearby player.
+  const receive=(turn,action,age=0)=>wall.receive({round:0,turn,marks:[],limit:paintLimit,action,age});
+  const tick=()=>wall.tick(performance.now(),{x:0,z:0});
+  receive(1,'paint');
+  tick();
+  receive(2,'no');
+  tick();
+  mix.ready=true;
+  tick();
+  assert.equal(notes.length,0);
+  mix.limiter={};
+  tick();
+  tick();
+  receive(2,'no');
+  tick();
+  assert.equal(notes.length,1);
+  assert.deepEqual(notes[0].slice(0,2),[246.94,.065]);
+  assert.equal(notes[0][2].place,paintPads[0]);
+  receive(3,'paint',between+1);
+  tick();
+  receive(4,'paint');
+  tick();
+  assert.equal(notes.length,2);
+  assert.deepEqual(notes[1].slice(0,2),[659.25,.095]);
+  assert.equal(notes[1][2].place,paintPads[1]);
+  receive(5,'no');
+  wall.leave();
+  receive(6,'paint');
+  tick();
+  assert.equal(notes.length,2);
 });
 test('one decision per turn and only compact, server-timed scores on change or join',()=>{
   const {a,b,viewer,room,wall,step,send,packets}=setup();

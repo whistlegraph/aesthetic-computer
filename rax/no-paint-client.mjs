@@ -14,7 +14,7 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
   const panel=panels.mount({...paintScreen,piece:{keys:true,act,paint,leave:wall.leave}});
   const picture=painter(size,size,panel.pixels.subarray(0,size*size*4));
   let current, started, sentFrame, submitted=-Infinity, checksum, arrived;
-  let aim, pressed, closed, flash;
+  let aim, pressed, closed, flash, pendingNote;
   function paint(api) {
     const changed=wall.paint(picture);
     if (changed!==false) checksum=undefined;
@@ -28,10 +28,8 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
   function receive(data) {
     const now=performance.now();
     const fresh=current && (data.round!==current.round || data.turn!==current.turn);
-    const pad=paintPads.find(p=>p.action===data.action);
-    if (fresh && pad && data.age<between && sound().ready) {
-      sound().voice(pad.action==='paint' ? 659.25:246.94,.12,{volume:.08,place:pad,type:'sine'});
-    }
+    // Only the winning choice sounds. Joining a painting never replays it.
+    if (fresh) pendingNote=paintPads.find(p=>p.action===data.action);
     started=now-data.age*1000/60;
     current={round:data.round,turn:data.turn,marks:data.marks,limit:data.limit,
       complete:data.marks.length===data.limit,action:data.action};
@@ -39,6 +37,18 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
   }
   function tick(now,eye,dir,focused=false,disabled=false) {
     if (!current) return;
+    // The first key can wake audio and choose on the same frame. Allow the
+    // mixer to start during the release, then discard any unheard note.
+    if (pendingNote) {
+      const mix=sound();
+      if (now-started>=between*1000/60) pendingNote=undefined;
+      else if (mix.ready && (!mix.protected || mix.limiter)) {
+        const keep=pendingNote.action==='paint';
+        mix.voice(keep ? 659.25:246.94,keep ? .095:.065,
+          {type:'sine',volume:.08,hold:.018,place:focused ? null:pendingNote});
+        pendingNote=undefined;
+      }
+    }
     panel.closed=disabled || (current.complete && now-started<exhibition*1000/60);
     flash=now-started<400 ? current.action : undefined;
     const dx=paintScreen.x-eye.x, dz=paintScreen.z-eye.z;
@@ -56,6 +66,7 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
   }
   function leave() {
     current=null;
+    pendingNote=undefined;
     sentFrame=undefined;
     wall.leave();
   }
