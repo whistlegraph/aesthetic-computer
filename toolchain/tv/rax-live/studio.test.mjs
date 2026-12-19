@@ -123,7 +123,7 @@ test("only a verified dedicated input is bound and only the requested event can 
     if(resource==="liveBroadcasts" && params.broadcastStatus) return {items:params.broadcastStatus==="upcoming"?
       [{status:{privacyStatus:"private"},contentDetails:{boundStreamId:streamId,enableAutoStart:auto}}]:[]};
     if(resource==="liveBroadcasts" && method==="POST") {
-      assert.equal(body.snippet.title,"raX");
+      assert.equal(body.snippet.title,"raX bowl cam");
       assert.ok(body.snippet.description.includes("#InteractiveArt"));
       assert.equal(body.contentDetails.enableAutoStart,false);
       writes++;

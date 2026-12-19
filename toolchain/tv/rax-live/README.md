@@ -54,6 +54,7 @@ public playback. Check the players after launch and after disconnect.
 | --- | --- |
 | `rax-tv studio-check --gpu` | Check the remote GPU plan and saved inputs without renting. |
 | `rax-tv studio --publish 45m --rent-gpu` | Rent a DigitalOcean GPU for a public show. The full client runs in remote headless Chromium. TikTok gets the 720×1280 view. YouTube and Twitch get a 1280×720 view of the same game. |
+| `RAX_TV_GPU=l40s rax-tv studio --publish 45m --rent-gpu` | The same show on an L40S at up to $1.57/hour, for when DigitalOcean has no RTX 4000 to rent. Set it on `studio-check --gpu` too. `studio-stop` needs no setting. |
 | `rax-tv studio --publish until-cut --rent-gpu` | **Go public and rent until stopped.** No scheduled cutoff. Keep the operator online and use `rax-tv studio-stop` to end the show and release the GPU. Check `rax-tv remote-status` for cleanup. |
 | `RAX_TV_WIDE=1 rax-tv preview /tmp/rax.mkv` | Record five seconds of both views privately on this machine. The file holds two pictures and one stereo track. |
 | `rax-tv studio --publish 45m --saved-inputs` | Run the full local client using the saved inputs, with both views as above. Skip dashboard setup and player windows. LIVE Center still confirms and ends TikTok. |

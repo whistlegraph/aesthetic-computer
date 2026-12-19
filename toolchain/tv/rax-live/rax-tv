@@ -92,7 +92,7 @@ case "${1:-status}" in
         --property=RuntimeMaxSec="$runtime" --property=TimeoutStopSec=360s \
         --property=KillMode=mixed --property=Restart=no --property=UMask=0077 \
         --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO \
-        --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY \
+        --setenv=RAX_TV_GPU --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY \
         "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/gpu-run" --studio "$3"
     fi
     display=(--setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY --setenv=RAX_TV_WALL)

@@ -9,12 +9,26 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+// The RTX 4000 is the plan. DigitalOcean sometimes has none to rent in any
+// region (2026-12-19: the order was refused for an hour-long show), so
+// RAX_TV_GPU=l40s names one approved fallback at about twice the rate. The
+// operator chooses it for one show; nothing falls back by itself.
+const plans = Object.freeze({
+  rtx4000:{slug:"gpu-4000adax1-20gb", maxHourly:0.76, bootMs:300000},
+  // (Its first order was granted and then not up in five minutes.)
+  l40s:{slug:"gpu-l40sx1-48gb", maxHourly:1.57, bootMs:600000},
+});
+const chosen = plans[process.env.RAX_TV_GPU || "rtx4000"];
+if (!chosen) throw Error("Use RAX_TV_GPU=rtx4000 or RAX_TV_GPU=l40s");
 export const plan = Object.freeze({
-  slug:"gpu-4000adax1-20gb", region:"tor1", maxHourly:0.76,
+  ...chosen, region:"tor1",
   image:"gpu-h100x1-base", tag:"rax-live-rtx",
 });
+// A lease is found and released whichever plan ordered it: cleanup run
+// without RAX_TV_GPU must still recognise and delete an L40S.
+const rentable = new Set(Object.values(plans).map(row => row.slug));
 const defaultPath = join(homedir(), ".local/state/rax-tv/order.json");
-const unavailable = () => Object.assign(Error("RTX 4000 unavailable at the approved rate"), { code:"GPU_UNAVAILABLE" });
+const unavailable = () => Object.assign(Error("GPU unavailable at the approved rate"), { code:"GPU_UNAVAILABLE" });
 const uncertain = () => Object.assign(Error("GPU cleanup requires operator attention"), { code:"GPU_CLEANUP" });
 const idOK = id => Number.isSafeInteger(id) && id > 0;
 const first = result => Array.isArray(result) && result.length === 1 ? result[0] : result;
@@ -72,7 +86,7 @@ export async function account(api) {
 
 function validate(machine, order) {
   if (!machine || !idOK(machine.id) || (order.id && machine.id !== order.id) ||
-      machine.name !== order.name || machine.size_slug !== plan.slug ||
+      machine.name !== order.name || !rentable.has(machine.size_slug) ||
       machine.region?.slug !== plan.region || !Array.isArray(machine.tags) ||
       !machine.tags.includes(plan.tag)) throw uncertain();
   return machine;
@@ -145,7 +159,7 @@ export function dropletLease({api = doctl, path = defaultPath, wait = delay, now
     await saveID(machine.id);
     signal.throwIfAborted();
     stage("booting");
-    const deadline = now() + 300000;
+    const deadline = now() + plan.bootMs;
     while (now() < deadline) {
       await wait(1500,null,{signal});
       const current = await lookup();
