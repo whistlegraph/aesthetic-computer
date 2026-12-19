@@ -8,7 +8,7 @@ import {
   TRAMPOLINE_POSTS,
   trampolineHeight,
 } from './trampoline.mjs';
-import { glyphs, ascent } from './chunky-font.mjs';
+import { setSkin, skinOf } from './skin.mjs';
 
 const { x, z, half, height, size } = TRAMPOLINE;
 const rim = half + 0.22;
@@ -187,54 +187,47 @@ export function towerTrampolineMat(state = []) {
   towerKey=key;
   return towerMesh;
 }
-// 🔤 The bowl mat's name, stamped on its cloth (2026-12-07, @jeffrey: "can
-// the origin tramp be on the tramp itself … the texture … an dso it bounces
-// iwrht the bounce"; it lies at 0,0,0, the world's origin). Twice round a
-// band of the cloth in the chunky face's pixels, the tops of the letters in
-// toward the middle, so it reads the right way up from anywhere round the
-// mat, and the first "origin" faces the south. Each pixel is a quad whose
-// corners are put on the cloth where they are (bowlTrampolineMat), a hair
-// over it, so the words go down and up with it.
-const MAT_NAME = 'origin tramp + ', MAT_LIFT = 0.012;
-const MAT_LETTERS = (() => {
-  const g = BOWL_TRAMPOLINE, turn = Math.PI * 2, text = MAT_NAME.repeat(2), face = (ch) => glyphs[ch] || glyphs['?'];
-  const wide = [...text].reduce((w, ch) => w + face(ch)[4], 0), da = turn / wide;
-  const outer = (g.half - .09) * .9, s = (outer - ascent * .07 / 2) * da, inner = outer - ascent * s; // (a pixel as tall as it is wide, halfway up the letters)
-  const name = [...'origin tramp'].reduce((w, ch) => w + face(ch)[4], 0);
-  const list = [];
-  let at = Math.PI - (name / 2) * da;
-  for (const ch of text) {
-    const [w, h, xoff, yoff, advance, rows] = face(ch), ink = ch === '+' ? 0xff5fb4 : 0xf4ead2;
-    for (let r = 0; r < h; r++)
-      for (let c = 0; c < w; c++) {
-        if (!(rows[r] & (128 >> c))) continue;
-        const a0 = at + (xoff + c) * da, r0 = inner + (ascent - yoff - h + r) * s;
-        list.push([a0, a0 + da, r0, r0 + s, ink]);
-      }
-    at += advance * da;
-  }
-  return list;
-})();
-// 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): the cloth, the dark of its springs over the pit, and a thin pad round it level with the court's stone (view.mjs leaves the floor open there: flagstones.mjs holed). Nothing stands over the floor, so a wheel is drawn rolling straight across.
-let bowlMesh, bowlKey;
-export function bowlTrampolineMat(state = []) {
+// A fresh cut of coloured rubber appears when the pool drains. Everyone
+// sees the same pieces, including a player arriving halfway through a wave.
+const sectors = 40, rings = 8;
+const palettes = [
+  [0x292049,0x5843a8,0x139899,0x62dcba,0xf86265,0xffbc63],
+  [0x21274e,0x275fb4,0x28b6dc,0x8cecc6,0xe05292,0xfdb06a],
+  [0x38203f,0x923760,0xf06150,0xf5af4d,0x358f9f,0x7cdec4],
+  [0x242244,0x6c3997,0xdc5487,0xff935b,0x45a892,0xdaed82],
+];
+function bowlPattern(cycle, rubber) {
   const g = BOWL_TRAMPOLINE, cloth = g.half - .09, pad = g.half + g.ring;
-  const packed = state.heights ? state.snapshot() : state;
-  const key = packed.filter((_,i) => !(i % 2)).map((h) => Math.round(h * 500)).join(',');
-  if (bowlMesh && key === bowlKey) return bowlMesh;
-  const sectors = 40, rings = 6;
-  const at = (i,r,y) => { const a = 2*Math.PI*i/sectors, x = g.x + r*Math.sin(a), z = g.z + r*Math.cos(a); return [x, y ?? trampolineHeight(state,x,z,g), z]; };
-  const nodes = Array.from({length:rings+1}, (_,ring) => Array.from({length:sectors}, (_,i) => at(i, ring*cloth/rings)));
-  bowlMesh = model(({tri,quad}) => {
+  const palette = palettes[(cycle >>> 0) % palettes.length];
+  let seed = Math.imul(cycle + 1, 0x9e3779b1);
+  const random = () => (seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296;
+  const twist = (random()<.5 ? -1 : 1) * (.75 + random()*.4);
+  const at = (i,r,y=0) => {
+    const a = 2*Math.PI*i/sectors + twist*Math.max(0,1-r/cloth);
+    return [g.x+r*Math.sin(a), y, g.z+r*Math.cos(a)];
+  };
+  // Raxball's rubber shader recognises UVs between -65 and -62. Keep
+  // its studs in one continuous sheet across all the seams and bounces.
+  const uv = ([x,,z]) => [-63.5 + (x-g.x)*.8, -63.5 + (z-g.z)*.8];
+  const nodes = Array.from({length:rings+1}, (_,n) => Array.from({length:sectors}, (_,i) => at(i,n*cloth/rings)));
+  const bands = [];
+  let color = Math.floor(random()*palette.length);
+  while (bands.length<sectors) {
+    for (let k=2+Math.floor(random()*5);k>0;k--) bands.push(palette[color]);
+    color = (color+1+Math.floor(random()*(palette.length-1))) % palette.length;
+  }
+  const surface = model(({tri,quad}) => {
+    for (let n=1; n<=rings; n++) for (let i=0; i<sectors; i++) {
+      const j=(i+1)%sectors, a=nodes[n-1][i], b=nodes[n][i], c=nodes[n][j], d=nodes[n-1][j];
+      const band=bands[(i+Math.floor(random()*1.6))%sectors];
+      const ink=tint(random()<.23 ? palette[Math.floor(random()*palette.length)] : band, .82+.18*random());
+      const skin=rubber==null ? null : {texture:rubber,uv:[uv(a),uv(b),uv(c),uv(d)]};
+      if (n===1) tri(a,b,c,ink,skin);
+      else quad(a,b,c,d,ink,skin);
+    }
     for (let i=0; i<sectors; i++) {
-      const j = (i+1)%sectors;
-      for (let n=1; n<=rings; n++) {
-        const a=nodes[n-1][i], b=nodes[n][i], c=nodes[n][j], d=nodes[n-1][j];
-        const color = tint(n === 1 ? 0x7dbdb3 : (n+(i>>1))%2 ? 0x2c3f49 : 0x384f58, Math.max(.65, Math.min(1.3, 1 + .9*(b[1]-a[1]))));
-        if (n === 1) tri(a,b,c,color);
-        else quad(a,b,c,d,color);
-      }
-      const rim = [at(i,g.half,0), at(j,g.half,0)], edge = [at(i,pad,0), at(j,pad,0)];
+      const j=(i+1)%sectors;
+      const rim = [at(i,g.half), at(j,g.half)], edge = [at(i,pad), at(j,pad)];
       quad(nodes[rings][i],rim[0],rim[1],nodes[rings][j], i%2 ? 0x0b0e11 : 0x59676d);
       // Recessed drain slots sit outside the springs. The rails stay
       // level with the approach so a skateboard rolls over the rim.
@@ -246,11 +239,44 @@ export function bowlTrampolineMat(state = []) {
         quad(at(k,inner,.004),at(k+.1,outer,.004),at(k+.23,outer,.004),at(k+.13,inner,.004),
           i%5 ? 0x7d959c : 0xffbb66);
     }
-    const on = (a, r) => { const x = g.x + r*Math.sin(a), z = g.z + r*Math.cos(a); return [x, trampolineHeight(state,x,z,g) + MAT_LIFT, z]; };
-    for (const [a0, a1, r0, r1, ink] of MAT_LETTERS) quad(on(a0,r0), on(a0,r1), on(a1,r1), on(a1,r0), ink); // 🔤
   });
+  // Sample each cloth point once, including where the spring meets the
+  // cloth. The other end of the spring and both drain rails stay fixed.
+  const points=new Map();
+  for (let i=0;i<surface.length;i+=6) {
+    const x=surface[i],z=surface[i+2];
+    if (Math.hypot(x-g.x,z-g.z)>cloth+.001) continue;
+    const key=x+','+z;
+    if (!points.has(key)) points.set(key,{x,z,vertices:[]});
+    points.get(key).vertices.push(i);
+  }
+  return {cycle,rubber,surface,points:[...points.values()]};
+}
+
+let pattern, bowlMesh, bowlKey;
+export function bowlTrampolineMat(state = [], rubber, cycle = 0) {
+  if (!pattern || cycle!==pattern.cycle || rubber!==pattern.rubber) {
+    pattern=bowlPattern(cycle,rubber);
+    bowlMesh=null;
+  }
+  const packed = state.heights ? state.snapshot() : state;
+  const key = packed.filter((_,i) => !(i % 2)).map((h) => Math.round(h * 500)).join(',');
+  if (bowlMesh && key === bowlKey) return bowlMesh;
   bowlKey = key;
-  return bowlMesh;
+  const {surface,points}=pattern;
+  if (!packed.length) return bowlMesh=surface;
+  const mesh=surface.slice(), skin=skinOf(surface);
+  if (skin) setSkin(mesh,skin);
+  for (const {x,z,vertices} of points) {
+    const y=trampolineHeight(state,x,z,BOWL_TRAMPOLINE), light=1+.65*y;
+    for (const i of vertices) {
+      mesh[i+1]=y;
+      mesh[i+3]*=light;
+      mesh[i+4]*=light;
+      mesh[i+5]*=light;
+    }
+  }
+  return bowlMesh=mesh;
 }
 export function drawTrampoline(draw, state) {
   draw(chassis, x, 0, z);
