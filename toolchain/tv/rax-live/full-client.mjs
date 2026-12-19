@@ -201,6 +201,7 @@ try {
     await page.addInitScript(installOverlay, {
       size: qr.size,
       modules: Array.from(qr.data),
+      badge: process.env.RAX_TV_BADGE !== "off",
     });
     await cameraRoute(page, "**/view.mjs*", async (route) => {
       const response = await route.fetch();

@@ -1,5 +1,184 @@
-export function installOverlay({ modules, size }) {
+// Runs in the broadcast browser before the page's own scripts. The QR is
+// always kept for the patch on the host's back. With `badge`, a sign also
+// shows on the page, which the screencast films, while the camera tours an
+// empty bowl: nobody is playing, so the viewer is told how to come in. It
+// goes away when the camera has someone to follow.
+// The sign is type set across the frame with no ground behind it, in the
+// manner of the game's guest title (rax/guest-title.mjs): every letter inked
+// round and dropped a hard shadow, "scan to enter" a letter to a lamp colour
+// and stepping, the raX mark with its glint, the code shaded cell by cell in
+// a pink and gold frame with its ring of chasing lamps. A phone cannot scan
+// its own screen, so the address is spelt as well.
+// `art` is { glyphs, mark, tiny }; left out, each comes from the game's
+// modules at `from`. Whatever cannot load is left off, down to the code alone.
+export function installOverlay({ modules, size, badge, art, from = "" }) {
   globalThis.liveQR = { modules, size };
+  if (!badge || globalThis.liveBadge) return;
+  globalThis.liveBadge = true;
+  const INK = "#210c22", SKY = "#bde9ff", PINK = "#ff4679";
+  const LAMPS = [PINK, "#ffad37", "#ffeb61", "#45ffde", "#5dadff", "#f579ff"];
+  const LIGHT = ["#fffdf2", "#fffaa8", "#ffecfa", "#d6fffa"];
+  const DARK = ["#09051a", "#280d37", "#151329", "#2d0738"];
+  const TINT = ["#eadcff", "#ffdcf5", "#ffedaa", "#ccfaff"];
+  // Two clear cells round the code: one tinted, one cream.
+  const margin = 2, pitch = 3, rim = 6, edge = 4;
+  const cells = size + 2 * margin, code = cells * pitch, frame = code + 2 * rim;
+  const toward = (color, white) => "#" + [1, 3, 5].map((i) => {
+    const v = parseInt(color.slice(i, i + 2), 16);
+    return Math.round(v + (255 - v) * white).toString(16).padStart(2, "0");
+  }).join("");
+
+  const compose = ({ glyphs, mark, tiny }) => {
+    // A glyph is [width, height, xoff, yoff, advance, rows] in an 8-row cell
+    // (lib/chunky-font.mjs), a row's leftmost dot 0x80.
+    const glyph = (ch) => glyphs[ch] || glyphs["?"];
+    const wide = (text) => [...text].reduce((w, ch) => w + glyph(ch)[4], -1);
+    const letters = (pen, text, x, y, s, color) => {
+      [...text].forEach((ch, i) => {
+        const [w, h, xoff, yoff, advance, rows] = glyph(ch);
+        pen.fillStyle = typeof color === "string" ? color : color(i);
+        for (let r = 0; r < h; r++)
+          for (let c = 0; c < w; c++)
+            if (rows[r] & (0x80 >> c)) pen.fillRect(x + (xoff + c) * s, y + (8 - yoff - h + r) * s, s, s);
+        x += advance * s;
+      });
+    };
+    // Ink on four sides and a shadow twice as far down and right, then the face.
+    const inked = (s, face) => {
+      const e = Math.max(1, Math.round(s * 0.45));
+      for (const [dx, dy] of [[-e, 0], [e, 0], [0, e], [0, -e], [e, 2 * e]]) face(dx, dy, INK);
+      face(0, 0);
+    };
+    const write = (pen, text, x, y, s, color) =>
+      inked(s, (dx, dy, ink) => letters(pen, text, x + dx, y + dy, s, ink ?? color));
+    const stamp = (pen, art, x, y, s, color) => inked(s, (dx, dy, ink) => {
+      for (const p of art.pixels) {
+        pen.fillStyle = ink ?? color(p);
+        pen.fillRect(x + dx + p.x * s, y + dy + p.y * s, s, s);
+      }
+    });
+    const star = (pen, cx, cy, r) => {
+      for (let i = -r; i <= r; i++) {
+        const d = Math.round(r * 0.56 * (1 - Math.sqrt(Math.abs(i / r))) ** 2);
+        pen.fillStyle = Math.abs(i) < r * 0.32 ? "#ffffff" : "#ffda59";
+        pen.fillRect(cx - d, cy + i, 2 * d + 1, 1);
+      }
+    };
+    const codeAt = (pen, x, y, tick) => {
+      pen.fillStyle = INK; pen.fillRect(x + 3, y + 3, frame, frame);
+      pen.fillStyle = "#e62268"; pen.fillRect(x, y, frame, frame);
+      pen.fillStyle = "#5c092d"; pen.fillRect(x + 1, y + 1, frame - 2, frame - 2);
+      pen.fillStyle = "#ffc459"; pen.fillRect(x + rim - 1, y + rim - 1, code + 2, code + 2);
+      for (let cy = 0; cy < cells; cy++)
+        for (let cx = 0; cx < cells; cx++) {
+          const ring = Math.min(cx, cy, cells - 1 - cx, cells - 1 - cy);
+          const shade = ((cx * 73 ^ cy * 151 ^ cx * cy * 37) >>> 2) & 3;
+          pen.fillStyle = ring < 1 ? TINT[shade] : ring < margin ? "#fffdf5"
+            : (modules[(cy - margin) * size + cx - margin] ? DARK : LIGHT)[shade];
+          pen.fillRect(x + rim + cx * pitch, y + rim + cy * pitch, pitch, pitch);
+        }
+      // Lamps round the rim, every fourth one lit, the lit ones stepping on.
+      const run = frame - rim, step = Math.max(1, Math.round(run / (1.25 * rim)));
+      const bulb = Math.max(1, Math.floor(rim * 0.54)), inset = Math.floor((rim - bulb) / 2);
+      for (let side = 0; side < 4; side++)
+        for (let i = 0; i < step; i++) {
+          const t = Math.round((i * run) / step), lamp = i + side * step;
+          const bx = x + [t, run, run - t, 0][side] + inset, by = y + [0, t, run, run - t][side] + inset;
+          const hot = (((lamp - tick) % 4) + 4) % 4 === 0;
+          if (hot) {
+            pen.fillStyle = "#ffffff";
+            pen.fillRect(bx - 1, by + 1, bulb + 2, bulb - 2);
+            pen.fillRect(bx + 1, by - 1, bulb - 2, bulb + 2);
+          }
+          pen.fillStyle = hot ? "#fffaca" : LAMPS[Math.floor((lamp * 6) / (4 * step))];
+          pen.fillRect(bx, by, bulb, bulb);
+        }
+    };
+    // The rows, top down: each its height, width, the gap under it and its pen.
+    const rows = [];
+    if (glyphs) {
+      // The dots of "empty..." come one at a time.
+      rows.push({ h: 16, w: wide("bowl is empty...") * 2, lead: 6,
+        draw: (pen, x, y, tick) => write(pen, "bowl is empty" + ".".repeat(1 + (tick >> 2) % 3), x, y, 2, SKY) });
+      rows.push({ h: 32, w: wide("scan to enter") * 4, lead: 10,
+        draw: (pen, x, y, tick) => write(pen, "scan to enter", x, y, 4, (i) => LAMPS[(((i - (tick >> 1)) % 6) + 6) % 6]) });
+      const bang = wide("!") * 5, name = mark ? mark.w * 5 : wide("raX") * 5, tall = mark ? mark.h * 5 : 40;
+      rows.push({ h: Math.max(frame, tall), w: frame + 8 + name + 10 + bang + 3 + 7, lead: 10,
+        draw(pen, x, y, tick) {
+          codeAt(pen, x, y + Math.floor((this.h - frame) / 2), tick);
+          const nx = x + frame + 8, ny = y + Math.floor((this.h - tall) / 2);
+          // A glint crosses the mark on a slant, as on the title.
+          const sweep = ((tick % 48) / 32) * 34 - 4;
+          if (mark) stamp(pen, mark, nx, ny, 5, (p) =>
+            toward(p.color, 0.9 * Math.max(0, 1 - Math.abs(p.x + p.y * 0.44 - sweep) / 3)));
+          else write(pen, "raX", nx, ny, 5, PINK);
+          write(pen, "!", nx + name + 10, ny + tall - 35, 5, PINK);
+          star(pen, nx + name + 10 + bang + 6, ny + 8, 3 + Math.round(1.5 * (1 + Math.sin(tick / 2.5))));
+        } });
+      const type = wide("or type") * 2;
+      if (tiny) rows.push({ h: Math.max(16, tiny.h * 4), w: type + 6 + tiny.w * 4, lead: 0,
+        draw(pen, x, y) {
+          write(pen, "or type", x, y + this.h - 14, 2, SKY);
+          stamp(pen, tiny, x + type + 6, y + this.h - tiny.h * 4, 4, (p) => p.color);
+        } });
+      else rows.push({ h: 16, w: wide("or type rax.ac") * 2, lead: 0,
+        draw: (pen, x, y) => write(pen, "or type rax.ac", x, y, 2, SKY) });
+    } else rows.push({ h: frame, w: frame, lead: 0, draw: (pen, x, y, tick) => codeAt(pen, x, y, tick) });
+    const inner = Math.max(...rows.map((row) => row.w));
+    const W = edge + inner + edge, H = edge + rows.reduce((h, row) => h + row.h + row.lead, 0) + edge;
+    const paint = (pen, tick) => {
+      pen.clearRect(0, 0, W, H);
+      let y = edge;
+      for (const row of rows) {
+        row.draw(pen, edge + Math.floor((inner - row.w) / 2), y, tick);
+        y += row.h + row.lead;
+      }
+    };
+    return { W, H, paint };
+  };
+  // Whole screen pixels to a dot, as the game's own HUD. A portrait frame is
+  // filled side to side, 13% down, below the host row TikTok draws; a wide
+  // one carries the sign smaller, in its top left corner.
+  const place = (sign) => {
+    const tall = innerHeight > innerWidth, style = sign.style;
+    const u = Math.max(2, Math.floor(tall ? innerWidth / 240 : innerHeight / 360));
+    style.position = "fixed"; style.zIndex = "2147483647"; style.pointerEvents = "none";
+    style.imageRendering = "pixelated";
+    style.width = sign.width * u + "px"; style.height = sign.height * u + "px";
+    style.left = (tall ? Math.floor((innerWidth - sign.width * u) / 2) : 8 * u) + "px";
+    style.top = (tall ? Math.round(innerHeight * 0.13) : 8 * u) + "px";
+  };
+  const show = async () => {
+    const load = (file, pick) => import(from + file).then(pick, () => null);
+    const { W, H, paint } = compose(art ?? {
+      glyphs: await load("/chunky-font.mjs", (m) => m.glyphs),
+      mark: await load("/rax-mark.mjs", (m) => m.raxMark({ glitch: 0, shadow: false })),
+      tiny: await load("/rax-mark.mjs", (m) => m.raxMarkTiny({ suffix: ".ac" })),
+    });
+    const sign = document.createElement("canvas");
+    sign.id = "live-badge"; sign.width = W; sign.height = H;
+    const pen = sign.getContext("2d");
+    paint(pen, 0);
+    place(sign);
+    addEventListener("resize", () => place(sign));
+    document.documentElement.append(sign);
+    // The camera calls liveTour each frame it has nobody to film. Three
+    // seconds of that is an empty bowl; a cut to a player takes the sign
+    // down within half a second. Without a tour (a test page) it stays up.
+    const tour = globalThis.liveTour;
+    let toured = -Infinity, since = null, tick = 0;
+    if (tour) globalThis.liveTour = (...shot) => { toured = performance.now(); return tour(...shot); };
+    sign.style.display = tour ? "none" : "block";
+    setInterval(() => {
+      const now = performance.now(), empty = !tour || now - toured < 400;
+      since = empty ? since ?? now : null;
+      const up = !tour || (empty && now - since >= 3000);
+      sign.style.display = up ? "block" : "none";
+      if (up) paint(pen, ++tick);
+    }, 125);
+  };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", show);
+  else show();
 }
 
 // This factory runs inside Rax's view module in the broadcast browser.
