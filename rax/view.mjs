@@ -941,11 +941,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const flagstoneMaterial = keyOf('fn:flagstone:256'), masonryMaterial = keyOf('fn:masonry:256');
   const roofMaterial = keyOf('fn:roof:256'), stoneMaterial=keyOf('fn:stone:256');
   let roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, visibleMetal = false;
+  const softLayers = [-1, -1, -1]; // 🧵 (cloth, flesh and bone, the pictures a body wears: the lit world keeps them matte and round, lens-host.mjs sunlit)
   projector.textures = (key) => {
     const layer = textures.resolve(key);
     if (key === MATERIAL.metal && layer >= 0) visibleMetal = true;
     if (key === roofMaterial) roofLayer = layer;
     if (key === flagstoneMaterial) flagstoneLayer = layer;
+    if (key === MATERIAL.cloth) softLayers[0] = layer; else if (key === MATERIAL.flesh) softLayers[1] = layer; else if (key === MATERIAL.bone) softLayers[2] = layer;
     if (key===stoneMaterial) stoneLayer=layer;
     return layer;
   };
@@ -4250,7 +4252,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawTapeActors((...part) => replayCamera.draw(...part), live, live.time);
       for (const part of live.roomParts || live.scenery?.parts || roomParts) replayCamera.draw(...part);
       lens.time ??= live.time;
-      replaySurface.present({ lens, clear: live.scenery?.sky || sky, roofLayer }, replayLayer);
+      replaySurface.present({ lens, clear: live.scenery?.sky || sky, roofLayer, softLayers }, replayLayer);
       lastPicture = { recording: live.recording, frame, zoom: live.zoom, aspect };
     }
     for (const p of quad) projector.includeScreenPoint(p.x, p.y);
@@ -8430,7 +8432,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         metal.seaEye = [x,y,z];
         metal.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
       }
-      mirrorSurface.present({ tiles: tileView, clear: sky, lens, metal });
+      mirrorSurface.present({ tiles: tileView, clear: sky, lens, metal, softLayers });
       if (tileView) tileSample = glassFrame;
       glassShown = now;
     }
@@ -13554,7 +13556,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const presentAt = performance.now();
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else {
-      const sceneFrame = { lights, volumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
+      const sceneFrame = { lights, volumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, softLayers, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return;
     }
     const presentMs = performance.now() - presentAt;

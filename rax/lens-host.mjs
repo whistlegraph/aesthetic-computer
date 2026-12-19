@@ -48,7 +48,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32, midnight: f32, gameLight: f32, goalWave: f32, ballLight: vec4f, paintFx: array<vec4f,${PAINT_VECTORS}> }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f, washMix: f32, paperLens: f32, paperEdge: vec2f, flakeTime: f32, midnight: f32, gameLight: f32, goalWave: f32, ballLight: vec4f, paintFx: array<vec4f,${PAINT_VECTORS}>, soft: vec4f }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -81,7 +81,8 @@ ${seaVertexShader(true)}
 // light's own measure and brought back to the screen's by a film curve. The fourth number is how much of the
 // face's brightness is the sky's and the ground's alone: what is left of it in a shadow (the lens: shadeAt).
 fn filmic(x: vec3f) -> vec3f { return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), vec3f(0.), vec3f(1.)); }
-fn sunlit(c: vec3f, place: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
+// (🧵 A soft face, cloth, flesh, bone or a smooth object, is shaded round by the page, corner by corner (view.mjs fleshShade), and its triangles' own flat faces would show through that as facets and a plastic gleam (2026-12-19, @jeffrey: "the characters look too plasticy / there is no more smooth shading on them"): it takes the sun and the sky evenly, matte, and keeps the page's roundness.)
+fn sunlit(c: vec3f, place: vec3f, dx: vec3f, dy: vec3f, soft: bool) -> vec4f {
   var n = normalize(cross(dx, dy) + vec3f(0., 0., 1e-12));
   if (dot(n, place) > 0.) { n = -n; }
   let v = -normalize(place);
@@ -101,14 +102,14 @@ fn sunlit(c: vec3f, place: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
   let hidden = (nl / (nl * (1. - k) + k)) * (nv / (nv * (1. - k) + k));
   let mirror = .04 + .96 * pow(1. - max(dot(h, v), 0.), 5.);
   let glance = a2 / (3.14159265 * spread * spread) * hidden * mirror / (4. * nl * nv + .0001);
-  let direct = ((1. - mirror) * matter + vec3f(glance) * 3.14159265) * sun * nl;
+  let direct = select(((1. - mirror) * matter + vec3f(glance) * 3.14159265) * sun * nl, matter * sun * .6, soft);
   // (The sky is never less than a dusk's worth: a night, or a room the sky's colour does not reach, is dim and not black.)
   let above = max(pow(mix(layer.sky.rgb, layer.zenith.rgb, .5), vec3f(2.2)) * (.55 + .45 * power), vec3f(.20, .22, .27));
   let below = vec3f(.16, .15, .14) * (sun * high + above * .5);
   let edge = .04 + .96 * pow(1. - nv, 5.) * (1. - rough);
   let r = reflect(-v, n);
   let around = mix(below, above, smoothstep(-.25, .35, dot(r, layer.up)));
-  let ambient = (1. - edge) * matter * mix(below, above, dot(n, layer.up) * .5 + .5) + edge * around;
+  let ambient = select((1. - edge) * matter * mix(below, above, dot(n, layer.up) * .5 + .5) + edge * around, matter * mix(below, above, .62), soft);
   let whole = pow(filmic((direct + ambient) * .78), vec3f(1. / 2.2));
   let shaded = pow(filmic(ambient * .78), vec3f(1. / 2.2));
   let grey = vec3f(.2126, .7152, .0722);
@@ -391,7 +392,8 @@ ${bowlInkShader(true)}
   }
   // ☀️ The face, lit (sunlit, above): not the sky's own dome, a screen, a thing seen through, the glass or the sea, which are light or carry their own. How much of it is not the sun's goes beside the screens' mark, under a half, where the lens's shadow reads it. The court's own lights (below) fall on it after.
   if (${LIT} && layer.daylight < .5 && out.screen.r < .5 && out.color.a >= .99 && invZ > .0008 && abs(in.tex.w - (${GLASS_SURFACE}.)) > .5 && abs(in.tex.w - (${OCEAN_SURFACE}.)) > .5) {
-    let s = sunlit(out.color.rgb, eyePoint, stoneDX, stoneDY);
+    let worn = floor(in.tex.w + .5);
+    let s = sunlit(out.color.rgb, eyePoint, stoneDX, stoneDY, in.tex.w < -1.5 || (textured && (worn == layer.soft.x || worn == layer.soft.y || worn == layer.soft.z)));
     out.color = vec4f(s.rgb, out.color.a);
     out.screen.r = s.a * .45;
   }
@@ -1480,7 +1482,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // Two pictures of the world: the whole of it, and its middle larger.
     this.undertow = null;
     this.drift = new FloaterDrift();
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 256 + PAINT_VECTORS*16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 272 + PAINT_VECTORS*16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     if (!this.isReplayTarget) this.scene.goo = new GooPass(device, this.gooPipe, this.layers, this.gooHudPipe);
     this.bindWorldLayers();
   }
@@ -1629,7 +1631,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ lights = unlit, volumes, strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
+  present({ lights = unlit, volumes, strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, softLayers = null, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { device, scene } = this;
     if (!this.outputView && givingWay()) return; // 🚦 (another window of this browser is coming up: the picture stands as it is)
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
@@ -1738,6 +1740,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       const sun = new Float32Array([...metal.up, metal.shift?.[0] || 0, ...metal.lamp, metal.shift?.[1] || 0, clear[0], clear[1], clear[2], metal.power || 0]);
       for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 16, sun);
     }
+    if (LIT) { const soft = new Float32Array([...(softLayers || [-1, -1, -1]), 0]); for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 256 + PAINT_VECTORS * 16, soft); } // 🧵 (the soft pictures' layers: sunlit)
     // 2. Through the lens to the screen, then the HUD over it, straight.
     let pass = encoder.beginRenderPass({
       colorAttachments: [{ view: this.outputView ?? this.context.getCurrentTexture().createView(), clearValue: clear, loadOp: 'clear', storeOp: 'store' }],

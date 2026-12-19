@@ -90,6 +90,7 @@ uniform vec4 paintFx[${PAINT_VECTORS}];
 uniform sampler2D deckPigment;
 uniform int stone;
 uniform highp int flagstone;
+uniform vec3 soft;
 uniform vec4 deckRows[36];
 uniform vec3 zenith;
 uniform sampler2DArray pictures;
@@ -105,7 +106,7 @@ layout(location = 1) out vec4 outScreen;
 // ✨ Metal (lens-host.mjs metallic, line for line: the why is there). 2026-11-29.
 // ☀️ A face lit by the sun and the sky as a real one is (lens-host.mjs, sunlit: line for line).
 vec3 filmic(vec3 x) { return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.); }
-vec4 sunlit(vec3 c, vec3 place, vec3 dx, vec3 dy) {
+vec4 sunlit(vec3 c, vec3 place, vec3 dx, vec3 dy, bool soft) {
   vec3 n = normalize(cross(dx, dy) + vec3(0., 0., 1e-12));
   if (dot(n, place) > 0.) n = -n;
   vec3 v = -normalize(place), l = normalize(lamp);
@@ -119,13 +120,13 @@ vec4 sunlit(vec3 c, vec3 place, vec3 dx, vec3 dy) {
   float hidden = (nl / (nl * (1. - k) + k)) * (nv / (nv * (1. - k) + k));
   float mirror = .04 + .96 * pow(1. - max(dot(h, v), 0.), 5.);
   float glance = a2 / (3.14159265 * spread * spread) * hidden * mirror / (4. * nl * nv + .0001);
-  vec3 direct = ((1. - mirror) * matter + vec3(glance) * 3.14159265) * sun * nl;
+  vec3 direct = soft ? matter * sun * .6 : ((1. - mirror) * matter + vec3(glance) * 3.14159265) * sun * nl;
   vec3 above = max(pow(mix(sky.rgb, zenith, .5), vec3(2.2)) * (.55 + .45 * power), vec3(.20, .22, .27));
   vec3 below = vec3(.16, .15, .14) * (sun * high + above * .5);
   float edge = .04 + .96 * pow(1. - nv, 5.) * (1. - rough);
   vec3 r = reflect(-v, n);
   vec3 around = mix(below, above, smoothstep(-.25, .35, dot(r, up)));
-  vec3 ambient = (1. - edge) * matter * mix(below, above, dot(n, up) * .5 + .5) + edge * around;
+  vec3 ambient = soft ? matter * mix(below, above, .62) : (1. - edge) * matter * mix(below, above, dot(n, up) * .5 + .5) + edge * around;
   vec3 whole = pow(filmic((direct + ambient) * .78), vec3(1. / 2.2)), shaded = pow(filmic(ambient * .78), vec3(1. / 2.2));
   vec3 grey = vec3(.2126, .7152, .0722);
   return vec4(whole, clamp(dot(shaded, grey) / max(dot(whole, grey), .0001), .02, 1.));
@@ -357,7 +358,8 @@ void main() {
     outColor.rgb += bevel * (vec3(.12, .20, .23) + .14 * outColor.rgb);
   // ☀️ (lens-host.mjs: the face, lit; how much of it is not the sun's goes beside the screens' mark, under a half.)
   if (${LIT} && !daylight && screen < .5 && outColor.a >= .99 && invZ > .0008 && abs(vTex.w - (${GLASS_SURFACE}.)) > .5 && abs(vTex.w - (${OCEAN_SURFACE}.)) > .5) {
-    vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY);
+    float worn = floor(vTex.w + .5);
+    vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY, vTex.w < -1.5 || (textured && (worn == soft.x || worn == soft.y || worn == soft.z)));
     outColor.rgb = s.rgb;
     outScreen.r = s.a * .45;
   }
@@ -970,7 +972,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','flakeTime','washMix','paintFx[0]','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','flakeTime','washMix','paintFx[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1236,7 +1238,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ lights = unlit, volumes, strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
+  present({ lights = unlit, volumes, strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, softLayers = null, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -1278,6 +1280,7 @@ export class LensScene3DGL {
       gl.uniform1i(P.at.deckPigment,3);
       gl.uniform1i(P.at.stone,stoneLayer);
       gl.uniform1i(P.at.flagstone,flagstoneLayer);
+      gl.uniform3fv(P.at.soft, softLayers || [-1, -1, -1]); // 🧵 (the soft pictures' layers: sunlit)
       if((!l.blueprint || l.paperCorner) && deckRows && stoneLayer>=0)gl.uniform4fv(P.at['deckRows[0]'],deckRows);
       gl.activeTexture(gl.TEXTURE0);
       if (this.scalesDirty || P !== this.worldProgram) gl.uniform2fv(P.at.scales, this.scaleData); // (the kept shapes' program is told each frame it draws: it may not have drawn when they last changed)
