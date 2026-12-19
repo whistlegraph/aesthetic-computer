@@ -549,6 +549,7 @@ export class Sfx {
     else o.connect(g).connect(output);
     o.start(t);
     o.stop(t + duration + 0.02);
+    return o;
   }
   // 🎙️ Aesel heard its name (voice-ask.mjs; 2026-12-14, @jeffrey: "it should play a chord / little series of tones whenever it hears aesel"): a major seventh rolled upward, then the ask taken (a fifth up) or let go (a step down). Fixed notes only, so nothing here can be other than finite.
   aeselHeard() {
@@ -953,41 +954,59 @@ export class Sfx {
     }
     return this.instruments;
   }
-  // One strike of one thing (`key`) at a place: a gain of its own to play into. The same thing struck again does not stop what still rings of it; that is eased to half, each time, so a roll on one bell stays one bell loud.
+  // One strike of one thing (`key`) at a place: what is handed back plays a tone into it. The same thing struck again does not stop what still rings of it; that is eased to half, each time, so a roll on one bell stays one bell loud.
+  // 🧮 What it costs is kept small (2026-12-19, @jeffrey: "so many sounds kills the sound engine"). A run round the piano was a new head-shaped panner and four oscillators a key, each for seconds: dozens of panners and a hundred oscillators at once. Now a place has one plain panner, kept; no more than STRUCK strikes ring at once, and two of one thing; the oldest is faded in a blink and its oscillators are stopped, not left to run silent.
   strike(key, at, seconds) {
-    const a = this.audio, t = a.currentTime, out = this.instrumentOutput();
-    const ringing = (this.struck.get(key) || []).filter(s => s.until > t);
-    for (const s of ringing) { s.level *= .5; s.gain.gain.setTargetAtTime(s.level, t, .045); }
-    const gain = a.createGain();
-    gain.connect(this.positionedOutput(at, 5, out));
-    ringing.push({gain, level:1, until:t+seconds});
-    this.struck.set(key, ringing);
-    return gain;
+    const a = this.audio, t = a.currentTime, out = this.instrumentOutput(), STRUCK = 10;
+    const end = (s, fade) => {
+      if (fade) { s.gain.gain.cancelScheduledValues(t); s.gain.gain.setTargetAtTime(0, t, .012); for (const o of s.tones) try { o.stop(t + .07); } catch {} s.until = t + .08; }
+      else s.gain.disconnect();
+    };
+    const live = this.strikes = (this.strikes || []).filter(s => s.until > t || end(s, false));
+    const ringing = live.filter(s => !s.fading), same = ringing.filter(s => s.key === key);
+    for (const s of same) { s.level *= .5; s.gain.gain.setTargetAtTime(s.level, t, .045); }
+    const drop = same.slice(0, -1), others = ringing.filter(s => !drop.includes(s));
+    drop.push(...others.slice(0, Math.max(0, others.length - (STRUCK - 1))));
+    for (const s of drop) { s.fading = true; end(s, true); }
+    let panner = this.struck.get(key);
+    if (!panner) {
+      panner = this.positionedOutput(at, 5, out, 'equalpower');
+      if (panner !== out && panner !== this.silent) this.struck.set(key, panner);
+    }
+    const gain = a.createGain(), tones = [];
+    gain.connect(panner);
+    live.push({key, gain, tones, level:1, until:t + seconds + .05});
+    return (hz, duration, options) => { const o = this.voice(hz, duration, {...options, bus:gain}); if (o) tones.push(o); };
   }
   // 🎹 A key of the walkway's piano under a foot (0 is A0): a struck string, longer and fuller low down, short and plain up high.
   // (`place`: which place on the ring, as the same note lies on both sides of it.)
   floorPad(at, key, strength, place = key) {
     if (!this.ready || !(strength > 0)) return;
-    const hz = 27.5 * 2 ** (key / 12), high = unit(key / 87), tail = 2.6 - 2 * high;
+    const hz = 27.5 * 2 ** (key / 12), high = unit(key / 87), tail = 1.7 - 1.2 * high;
     const volume = (.03 + .045 * unit(strength)) * (1 - .35 * high);
-    const bus = this.strike('key:' + place, at, tail);
+    const play = this.strike('key:' + place, at, tail);
     // (Under about C2 a small speaker has nothing of the note itself: its octave and twelfth carry it.)
     const low = 1 - unit((key - 3) / 24);
-    this.voice(hz, tail, {type:'sine', bus, volume:volume * (1 - .45 * low), attack:.005});
-    this.voice(hz * 2, tail * .6, {type:'sine', bus, volume:volume * (.3 + .5 * low), attack:.004});
-    this.voice(hz * 3.003, tail * .35, {type:'sine', bus, volume:volume * (.12 + .3 * low), attack:.003});
-    if (key < 76) this.voice(hz * 5.02, .07, {type:'triangle', bus, volume:volume * .1, attack:.002});
+    play(hz, tail, {type:'sine', volume:volume * (1 - .45 * low), attack:.005});
+    play(hz * 2, tail * .55, {type:'sine', volume:volume * (.3 + .5 * low), attack:.004});
+    play(hz * 3.003, tail * .3, {type:'sine', volume:volume * (.12 + .3 * low), attack:.003});
   }
   // (🎐 `hand`: rung by a hand on its cord, bell-grip.mjs: on the players' own lane, louder than the wind's, and brighter the harder it is struck.)
   windBell(at, step, strength, hand = false) {
     if (!this.ready || !(strength > 0)) return;
     const hz = note(step), volume = hand ? .02 + .06*unit(strength)**1.5 : .012 + .026*unit(strength);
-    const bus = hand ? this.strike('bell:' + (((step % 5) + 5) % 5), at, 3.3) : this.positionedOutput(at, 5, this.environmentOutput());
+    if (hand) {
+      const play = this.strike('bell:' + (((step % 5) + 5) % 5), at, 2.4);
+      play(hz, 2.4, {type:'sine', volume, attack:.006});
+      play(hz*1.003, 1.6, {type:'sine', volume:volume*.37, attack:.008});
+      play(hz*2.71, .5, {type:'sine', volume:volume*(.24 + .14*unit(strength)), attack:.003});
+      return;
+    }
+    const bus = this.positionedOutput(at, 5, this.environmentOutput());
     // A slowly beating pair under the short, inharmonic attack of the rim.
     this.voice(hz, 3.25, {type:'sine', bus, volume, attack:.006});
     this.voice(hz*1.003, 2.1, {type:'sine', bus, volume:volume*.37, attack:.008});
     this.voice(hz*2.71, .66, {type:'sine', bus, volume:volume*.24, attack:.003});
-    if (hand && strength > .35) this.voice(hz*5.4, .22, {type:'sine', bus, volume:volume*.16*unit(strength), attack:.002});
   }
   midlifeChime() {
     if (!this.ready) return;

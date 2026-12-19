@@ -100,7 +100,7 @@ export function windChimes() {
         const impulse = side*speed*1.4/1.18; // restitution .4, inertia ratio .18
         b.w -= impulse;
         b.v += .18*impulse;
-        if (speed > .13 && t-b.last > (pull != null ? .06 : 1)) {
+        if (speed > .13 && t-b.last > (pull != null ? .09 : 1)) {
           b.last = t;
           // A slow frame still advances the pendulums. Drop stale notes.
           if (!reset && now-tick <= hz/4) { b.rang = t; b.oct = hand?.oct || 0; } // 🎹 (the struck key is shown over it: drawChimes)
