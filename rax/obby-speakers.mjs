@@ -3,19 +3,8 @@ import { BPM } from './object-language.mjs';
 import { attackDelay, strokeDuration, voiceMillis } from './stone-glyphs.mjs';
 import { HZ } from './world.mjs';
 
-// One cycle inside the singer's vowel, measured in the 48 kHz recording.
-// Choose similar amplitudes and slopes at both ends so a single playhead
-// can repeat the vowel and continue through the final consonant on lift.
-const vowels = [
-  [20121,465],[19899,274],[18665,496],[15169,461],[22932,465],
-  [24493,464],[22233,243],[15682,468],[15691,461],[27940,496],
-  [14425,277],[19694,337],[20542,375],[22075,397],[15862,394],
-  [14988,365],[30734,449],[17367,503],[16205,462],[24891,459],
-];
-
-// The middle number is the Notepat melody. Keep the recording near its
-// own pitch by taking the nearer of the two other parts an octave down.
-// The softer pair sings the melody and the remaining part.
+// The middle number is the Notepat melody, which the syllable itself is
+// sung on (sounds/bake-imab.mjs). The softer pair sings the other two parts.
 const voicings = {
   60: [3,4,5], // G C E
   62: [4,6,5], // G D B
@@ -45,33 +34,117 @@ function vowelWave(x,center,period,size,cycles,radius) {
 
 const rms=x=>Math.sqrt(x.reduce((s,v)=>s+v*v,0)/x.length);
 
+// How many cycles of the sung note the held vowel repeats: the count that
+// comes closest to whole samples, so the playhead barely has to trim it.
+// It has to divide the chord's period, or the voice beats against the pair.
+export function loopCycles(period,chord) {
+  let best=1, error=Infinity;
+  for (let n=1;n<=4;n++) {
+    if (chord%n) continue;
+    const e=Math.abs(n*period-Math.round(n*period))/n;
+    if (e<error-1e-9) { error=e; best=n; }
+  }
+  return best;
+}
+
+// The steadiest place in the vowel to repeat: loud, the same shape one
+// cycle either side, centred, and closing on itself, so a single playhead
+// can circle there and go on to the final consonant on lift. The syllable
+// is sung flat on its note, so the loop's length is known; only where it
+// sits is looked for. "ping" is loud for a tenth of a second, so look
+// from as early in the word as a tap allows.
+export function vowelLoop(x,from,to,size,settle=8*size) {
+  from=Math.max(from,size);
+  // Track the level from a little before the first place, to tell a
+  // settled vowel from one still swelling or falling away.
+  const lead=Math.min(settle,from), start=from-lead, count=Math.max(1,to-from+1);
+  const energy=new Float64Array(lead+count), mean=new Float64Array(lead+count);
+  let peak=0, e=0, sum=0;
+  for (let k=0;k<size;k++) { e+=x[start+k]*x[start+k]; sum+=x[start+k]; }
+  for (let s=start;s<from+count;s++) {
+    energy[s-start]=e;
+    if (s>=from) peak=Math.max(peak,e);
+    mean[s-start]=sum/size;
+    e+=x[s+size]*x[s+size]-x[s]*x[s];
+    sum+=x[s+size]-x[s];
+  }
+  // Take the most periodic place that is also centred, closed and settled.
+  // If a word has none, take the best compromise.
+  let best=from, least=Infinity, clean=-1, cleanest=Infinity;
+  for (let s=from;s<from+count;s++) {
+    const e=energy[s-start];
+    if (e<.1*peak || e<.0036*size) continue;
+    let d=0;
+    for (let k=0;k<size;k++) {
+      const after=x[s+k]-x[s+size+k], before=x[s+k]-x[s-size+k];
+      d+=after*after+before*before;
+    }
+    const seam=Math.abs(x[s]-x[s+size]), dc=Math.abs(mean[s-start]);
+    let swell=0;
+    for (const back of [lead,lead>>1,lead>>2])
+      swell=Math.max(swell,Math.abs(Math.log(e/(energy[s-start-back]||e))));
+    // Between equals, take the middle of the word.
+    const shape=d/(2*e)+1e-4*Math.abs(2*(s-from)/(count-1||1)-1);
+    if (dc<.003 && seam<.02 && swell<.3 && shape<cleanest) { cleanest=shape; clean=s; }
+    const score=shape+(80*size*dc*dc+6*size*seam*seam)/e+.5*swell*swell;
+    if (score<least) { least=score; best=s; }
+  }
+  return clean<0 ? best : clean;
+}
+
+// The period actually sung at a place in the vowel, within a quarter tone
+// of the note. A loop cut to it closes on itself without a tick.
+export function sungPeriod(x,at,period) {
+  const span=Math.round(2*period), lo=Math.floor(period*.97), hi=Math.ceil(period*1.03);
+  const miss=l=>{ let d=0; for (let k=0;k<span;k++) { const v=x[at+k]-x[at+k+l]; d+=v*v; } return d; };
+  let best=Math.round(period), least=miss(best);
+  for (let l=lo;l<=hi;l++) { const d=miss(l); if (d<least*.98) { least=d; best=l; } }
+  if (best<=lo || best>=hi) return period;
+  const a=miss(best-1), c=miss(best+1), bend=a-2*least+c;
+  return bend>1e-12 ? best+.5*(a-c)/bend : period;
+}
+
+// Where one syllable's second of sound holds its vowel: [first sample, length, cycles].
+export function heldLoop(x,i,rate) {
+  const period=rate/padHz(i+1), cycles=loopCycles(period,2*voicings[MELODY[i]][1]);
+  const word=voiceMillis(i)/1000, rough=Math.round(cycles*period);
+  // A quick tap (an eighth of a second) has to be up before the first repeat.
+  // On lift the word goes on from the loop, so leave it a tenth of a second of ending.
+  let last=Math.round((attackDelay+word)*rate);
+  while (last>0 && Math.abs(x[last])<.02) last--;
+  const from=Math.round((attackDelay+Math.max(.13,.12*word))*rate);
+  const to=Math.max(from+rough,Math.min(Math.round((attackDelay+.75*word)*rate),last-Math.round(.115*rate)));
+  // The note is held flat, so measure its period once, then place a loop of exactly that length.
+  const size=Math.round(cycles*sungPeriod(x,vowelLoop(x,from,to-rough,rough),period));
+  return [vowelLoop(x,from,to-size,size,Math.round(.075*rate)),size,cycles];
+}
+
 function note(audio,bank,i) {
   const rate=bank.sampleRate, buffer=audio.createBuffer(1,rate,rate);
   const x=buffer.getChannelData(0);
   x.set(bank.getChannelData(0).subarray(i*rate,(i+1)*rate));
 
-  const [at,length]=vowels[i], first=Math.round(at*rate/48000);
-  const size=Math.round(length*rate/48000), loopEnd=(first+size)/rate;
-  const level=rms(x.subarray(first,first+size));
   const hz=padHz(i+1);
   const [a,melody,b]=voicings[MELODY[i]];
+  const [first,size,cycles]=heldLoop(x,i,rate);
+  const loopEnd=(first+size)/rate;
+  const level=rms(x.subarray(first,first+size));
   const base=hz/(2*melody);
-  const sungHz=rate/size;
-  const [low,high]=Math.abs(a*base-sungHz)<Math.abs(b*base-sungHz) ? [a,b] : [b,a];
+  const sungHz=cycles*rate/size;
 
-  // Fit the entire chord into one period of its common fundamental.
-  // Use the AesthetiVox sample only for the backing pair.
+  // Fit both backing parts into one period of the chord's common
+  // fundamental, from the AesthetiVox vowel kept after the word.
   const harmony=audio.createBuffer(1,Math.round(rate/base),rate);
   const out=harmony.getChannelData(0);
-  const tune=vowelWave(x,.976*rate,rate/hz,out.length,2*melody,3);
-  const part=vowelWave(x,.976*rate,rate/hz,out.length,2*high,3);
-  const scale=Math.min(2.5,level/(rms(tune)||1));
-  for (let j=0;j<out.length;j++) out[j]=scale*(.20*tune[j]+.14*part[j]);
+  const under=vowelWave(x,.976*rate,rate/hz,out.length,2*a,3);
+  const over=vowelWave(x,.976*rate,rate/hz,out.length,2*b,3);
+  const scale=Math.min(5,level/(rms(under)||1));
+  for (let j=0;j<out.length;j++) out[j]=scale*(.17*under[j]+.15*over[j]);
 
   const end=Math.round((attackDelay+voiceMillis(i)/1000)*rate);
   x.fill(0,end);
   return {buffer,harmony,end:end/rate,loopStart:first/rate,loopEnd,
-    speed:low*base/sungHz,harmonySpeed:harmony.duration*base,level:Math.min(1,level*4.4)};
+    speed:hz/sungHz,harmonySpeed:harmony.duration*base,level:Math.min(1,level*4.4)};
 }
 
 function liftHarmony(v,t) {

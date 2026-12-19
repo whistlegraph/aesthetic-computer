@@ -27,7 +27,8 @@ const parts=[
 // All times are in ms from the start of each source syllable.
 const attacks={
   flap:{breath:139,gain:9,fade:72,keep:214},
-  ping:{breath:73,gain:2.8,keep:112},
+  // (Sung, the p needs no lift: 2.8 made a burst the vowel fell away from.)
+  ping:{breath:73,gain:1.3,keep:112},
   for:{breath:129,gain:4,fade:24,keep:145},
 };
 const source=process.argv[2] || join(import.meta.dirname,
@@ -93,6 +94,65 @@ function vowel(part,key,center) {
   return held;
 }
 
+// 🎼 The whole syllable on its Notepat note (2026-12-19, @jeffrey: "the jeffrey syllables on the pads
+// arent pitched accurately / dnt sound angelic … they sounded pretty good before"). The take is sung
+// two to five semitones under the melody, in its own key, so a tap rang against the bowl's chord. The
+// AesthetiVox singer holds the word's own consonants and vowel flat on the note, as it did before the
+// recording replaced the update voice (e1d9eaf43c).
+function render(part,key,ms) {
+  const input=api.malloc(part.length*8);
+  new Float64Array(api.memory.buffer,input,part.length).set(part);
+  const singer=api.singer_create(input,part.length,rate);
+  api.singer_analyze_chunk(singer,0,api.singer_total_frames(singer));
+  const length=api.malloc(4);
+  const output=api.singer_render_glyph(singer,MELODY[key],ms,length);
+  const count=new Int32Array(api.memory.buffer,length,1)[0];
+  if (!output || !count) throw Error('Could not sing '+key);
+  const note=Float32Array.from(new Float64Array(api.memory.buffer,output,count));
+  api.free(output);
+  api.free(length);
+  api.singer_destroy(singer);
+  api.free(input);
+  return note;
+}
+// The singer lands within a quarter tone. Read the note it actually sang
+// from the voiced frames, as a ratio to the melody (1 is in tune).
+function sharp(clip,hz) {
+  const period=rate/hz, span=Math.round(3*period), found=[];
+  for (let at=0;at+span+Math.ceil(period*1.06)+1<clip.length;at+=samples(10)) {
+    const miss=l=>{ let d=0; for (let k=0;k<span;k++) { const v=clip[at+k]-clip[at+k+l]; d+=v*v; } return d; };
+    let energy=0;
+    for (let k=0;k<span;k++) energy+=clip[at+k]**2;
+    const lo=Math.floor(period*.95), hi=Math.ceil(period*1.05);
+    let best=lo, least=Infinity;
+    for (let l=lo;l<=hi;l++) { const d=miss(l); if (d<least) { least=d; best=l; } }
+    if (best<=lo || best>=hi || least>.12*energy) continue; // breath, consonant or silence
+    const a=miss(best-1), c=miss(best+1), bend=a-2*least+c;
+    found.push(period/(best+(bend>0 ? .5*(a-c)/bend : 0)));
+  }
+  if (found.length<3) return 1;
+  return found.sort((a,b)=>a-b)[found.length>>1];
+}
+// Sing the word, then play it back at the speed that puts it on the note.
+function sung(part,key,ms) {
+  const hz=440*2**((MELODY[key]-69)/12);
+  let ratio=1, out;
+  for (let pass=0;pass<3;pass++) {
+    const note=render(part,key,ms*ratio), count=Math.min(samples(ms),Math.floor(note.length*ratio));
+    out=new Float32Array(count);
+    for (let j=0;j<count;j++) {
+      const t=j/ratio, p=Math.floor(t);
+      out[j]=note[p]+((note[p+1] ?? note[p])-note[p])*(t-p);
+    }
+    // The resynthesis can sway far under the note. Nothing sung lives there.
+    out=filter(out,'highpass=f='+Math.round(hz*.6)+':poles=2').subarray(0,count);
+    const off=sharp(out,hz);
+    if (Math.abs(1200*Math.log2(off))<3) break;
+    ratio*=off;
+  }
+  return out;
+}
+
 function place(start,clip,drive,peak,attack,release) {
   const energy=rms(clip);
   if (!(energy>.001)) throw Error('Silent key at '+start/rate);
@@ -109,8 +169,8 @@ butterfly.forEach(([word],i)=>{
   for (let j=0;j<samples(breath);j++)
     part[j]*=1+(gain-1)*Math.min(1,(samples(breath)-j)/samples(fade));
   const ms=voiceMillis(i);
-  const spoken=pronounce(part,ms,keep);
-  if (spoken.length!==samples(ms) || attackDelay*1000+ms>950) throw Error('Invalid slot for '+word);
+  const spoken=sung(part,i,ms);
+  if (spoken.length>samples(ms) || spoken.length<samples(ms*.9) || attackDelay*1000+ms>950) throw Error('Invalid slot for '+word+' '+spoken.length+' '+samples(ms));
   place(i*rate+samples(attackDelay*1000),spoken,.26,.83,95,431);
   place(i*rate+samples(956),vowel(part,i,center),.33,.59,120,120);
 });

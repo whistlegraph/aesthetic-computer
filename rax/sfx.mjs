@@ -331,7 +331,8 @@ export class Sfx {
     this.musicClock = musicClock;
     this.parts = new Map();
     this.scheduledSpeech = new Set();
-    this.obbySpeakers = new ObbySpeakers(this,.55*MASTER*PAD_GAIN);
+    // (Quieter, 2026-12-19, @jeffrey: "a bit quieter too to be less disturbing for obby players": sung on the melody an octave up, the voice carries further than the low take did.)
+    this.obbySpeakers = new ObbySpeakers(this,.36*MASTER*PAD_GAIN);
     this.flowerMusic = new FlowerMusic(this);
   }
   // The entire speaker mix passes through here, including radio and replays.

@@ -201,7 +201,7 @@ test('one vowel follows the strongest foot and releases its ending once after th
 
 test('joining mid-word keeps the recording at its original speed until the first repeat',()=>{
   const s=instrument(), a=s.sfx.audio;
-  s.play(n,place,1,.335);
+  s.play(n,place,1,.1);
   const v=s.voices.get(n), key=s.notes[n-1];
   assert.ok(v.offset<key.loopStart);
   assert.equal(v.src.playbackRate.value,1);
@@ -245,7 +245,7 @@ test('a corrected lift reopens the vowel immediately without repeating the attac
   assert.equal(s.voices.get(n),restored);
 });
 
-test('the recorded vowel takes the nearest chord tone and both softer parts stay in tune',()=>{
+test('the sung vowel holds the melody and both softer parts stay in tune',()=>{
   const s=instrument(), rate=s.bank.sampleRate;
   const expected={60:[3/4,5/4],62:[2/3,5/6],64:[4/5,6/5],65:[3/4,5/4],67:[2/3,5/6],72:[5/8,3/4]};
   for (const stone of STONES) {
@@ -256,10 +256,13 @@ test('the recorded vowel takes the nearest chord tone and both softer parts stay
     s.strike(n,stone,1);
     const {src,harmony}=s.voices.get(n);
     const hz=padHz(n), dry=1/(src.loopEnd-src.loopStart);
-    const [low,high]=expected[MELODY[n-1]].sort((a,b)=>Math.abs(hz*a/2-dry)-Math.abs(hz*b/2-dry));
+    const [under,over]=expected[MELODY[n-1]];
     const [speed]=src.playbackRate.target;
-    assert.ok(Math.abs(dry*speed-hz*low/2)<.001);
-    assert.ok(Math.abs(1200*Math.log2(speed))<180,'large pitch jump on pad '+n);
+    // The loop holds whole cycles of the melody note, and the playhead only trims the rounding.
+    const cycles=Math.round(hz/dry);
+    assert.ok(cycles>=1 && Math.abs(dry*cycles*speed-hz)<.001);
+    // Only the rounding of the loop to whole samples is left to trim (this bank is 6 kHz).
+    assert.ok(Math.abs(Math.log2(speed))<=Math.log2(1+.6*hz/(cycles*rate)),'the held vowel leaves its note on pad '+n);
     const samples=harmony.buffer.getChannelData();
     const amplitude=ratio=>{
       const cycles=hz*ratio*harmony.buffer.duration/harmony.playbackRate.value;
@@ -272,8 +275,8 @@ test('the recorded vowel takes the nearest chord tone and both softer parts stay
       }
       return 2*Math.hypot(sin,cos)/samples.length/volume;
     };
-    assert.ok(Math.abs(amplitude(1)-.20)<.025 && Math.abs(amplitude(high)-.14)<.025);
-    assert.ok(amplitude(low)<.005,'no doubled lead');
+    assert.ok(Math.abs(amplitude(under)-.17)<.025 && Math.abs(amplitude(over)-.15)<.025);
+    assert.ok(amplitude(1)<.005,'no doubled lead');
     s.clear();
   }
 });
@@ -313,14 +316,15 @@ test('all twenty short taps finish their own word once and restart cleanly',()=>
     const {n}=stone;
     s.strike(n,stone,1);
     const voice=s.voices.get(n), key=s.notes[n-1];
-    a.currentTime=voice.start+.12;
+    a.currentTime=voice.start+.05;
     const off={...run,steps:[[0,n,null]]};
     s.sync(off,419);
     const forward=voice.src.buffer.getChannelData(0), count=Math.round(key.end*rate);
     assert.deepEqual(forward.subarray(0,count),pcm.subarray((n-1)*rate,(n-1)*rate+count));
     assert.equal(voice.src.stopped,voice.start+key.end);
-    assert.ok(key.loopStart>.12 && key.loopEnd<key.end-.07);
-    assert.ok(!voice.src.loop && voice.harmony.stopped<=voice.start+key.loopStart);
+    assert.ok(key.loopStart>.05 && key.loopEnd<key.end-.07);
+    // The chord waits for the first repeat. A tap silences it before it can swell.
+    assert.ok(!voice.src.loop && voice.blend.gain.target[0]===0 && voice.harmony.stopped<=a.currentTime+.085);
     assert.equal(voice.src.playbackRate.cleared,a.currentTime);
     assert.equal(voice.src.playbackRate.target[0],1);
     assert.equal(s.holding(n),false);
@@ -402,9 +406,9 @@ test('loading is shared, a missed attack is never replayed, and failed requests 
   assert.ok(s.bank);
   assert.equal(s.voices.size,0);
   assert.equal(fetch.mock.callCount(),1);
-  s.sync(down,410);
+  s.sync(down,408);
   const resumed=s.voices.get(n);
-  assert.equal(resumed.src.began[1],10/60,'join the in-progress word without replaying or skipping ahead');
+  assert.equal(resumed.src.began[1],8/60,'join the in-progress word without replaying or skipping ahead');
   assert.ok(resumed.harmony.began[0]>=resumed.start);
   assert.deepEqual(obbyTones(down,410,s),[]);
   s.clear();
