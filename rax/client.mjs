@@ -204,7 +204,8 @@ const consoleMode = query.has('console') ? query.get('console') !== '0' : (windo
 const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a finger, not a mouse
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
 // The address lands at a screen in Origin. Keep the same room and seat.
-let visitTitle = askedRoom==='jukebox' ? jukeboxAt(Date.now()) : askedRoom;
+let visitJukebox = askedRoom==='jukebox';
+let visitTitle = visitJukebox ? jukeboxAt(Date.now()) : askedRoom;
 let automaticCart=visitTitle==='drift-carts';
 const rackAddress = 'raxette';
 const paintAddress = 'nopaint';
@@ -2884,9 +2885,9 @@ const airBefore = (face, most) => {
 };
 // A spectator can borrow the lens without ever acquiring a dock, keyboard,
 // pointer or gamepad. Fit the shared screen to this viewer's aspect ratio.
-function screenFor(who) {
-  const focus = who === -1 && guestMode === 'nopaint'
-    ? {id:'panel:'+paintScreen.id,peekX:0,peekY:0,zoom:1}
+function screenFor(who, panel) {
+  const focus = panel
+    ? {id:'panel:'+panel.id,peekX:0,peekY:0,zoom:1}
     : members.find(m => m.seat === who && liveSubject(m))?.screenFocus;
   const face = focus && faceOf(focus.id), scale = face && view.scale();
   if (!scale) return null;
@@ -3563,7 +3564,8 @@ function placePath() {
 }
 let enteringPrint = null, shopCrossing = false;
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false, gib = null) {
-  visitTitle = to==='jukebox' ? jukeboxAt(roomUTC()) : to;
+  visitJukebox = to==='jukebox';
+  visitTitle = visitJukebox ? jukeboxAt(roomUTC()) : to;
   visitGarden = gameAddress(visitTitle);
   automaticCart=visitTitle==='drift-carts';
   visitRack = to === rackAddress;
@@ -9039,13 +9041,13 @@ function step(now, xr) {
   if (bowlGuest && locked()) document.exitPointerLock();
   if (watchOnly && (lockOn || dock)) selectTarget(null);
   if (!bowlGuest || (ghostOf < 0 && guestMode === 'chase')) guestMode = 'orbit';
-  if (bowlGuest && visitPaint && connected && !joining() && !globalThis.liveSubjectSeat &&
+  if (bowlGuest && (visitPaint || visitJukebox) && connected && !joining() && !globalThis.liveSubjectSeat &&
       snapshot?.stageScheme==='practice' && atPool() && !liveBowl()?.bowlScheme) {
-    guestMode='nopaint';
-    visitPaint=false;
+    guestMode=visitPaint ? 'nopaint' : 'jukebox';
+    visitPaint=visitJukebox=visitGarden=false;
     hopping=null;
   }
-  if (guestMode==='nopaint') ghostOf=-1;
+  if (guestMode==='nopaint' || guestMode==='jukebox') ghostOf=-1;
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
@@ -10121,9 +10123,11 @@ function step(now, xr) {
       else if (now>=resumeAt) showGame(jukeboxAt(roomUTC(now)));
     }
   }
-  const watchingPaint = bowlGuest && guestMode==='nopaint' && !hideBank;
-  mirroredScreen = watchOnly && connected && (followedSeat >= 0 || watchingPaint) && !feedCamera && !globalThis.liveStandby &&
-    !replay && !xr && !held && !down && !miniature ? screenFor(followedSeat) : null;
+  // Follow the glass as the cartridge changes, without taking a player's seat.
+  const guestPanel = bowlGuest && !hideBank &&
+    (guestMode==='nopaint' ? paintScreen : guestMode==='jukebox' ? station : null);
+  mirroredScreen = watchOnly && connected && (followedSeat >= 0 || guestPanel) && !feedCamera && !globalThis.liveStandby &&
+    !replay && !xr && !held && !down && !miniature ? screenFor(followedSeat,guestPanel) : null;
   if (mirroredScreen) {
     // The broadcast eye reports this position back to the room.
     const eye = mirroredScreen.eye;
@@ -10151,7 +10155,7 @@ function step(now, xr) {
       if (automaticCart) visitGarden=drift.preferred(seat);
       showGame(visitTitle,visitGarden);
       if (dock?.face!==station) selectTarget('panel:'+visitGarden);
-      if (dock?.face?.id === visitGarden) visitGarden = false;
+      if (dock?.face?.id === visitGarden) visitGarden = visitJukebox = false;
     }
     const at = displayed || freecam;
     const near = mirroredScreen?.face === gardenPanel || Math.hypot(at.x-gardenPanel.x, at.y-gardenPanel.y, at.z-gardenPanel.z) < 7;
@@ -10788,7 +10792,7 @@ function changeSheet(open, live = false) {
   if (!open) {
     sheetShown = false;
     clearLogin();
-    visitGarden = visitRack = visitPaint = false;
+    visitGarden = visitJukebox = visitRack = visitPaint = false;
     addressVisit = null;
     entryView = null;
     if (wristControls()) stowDeck();

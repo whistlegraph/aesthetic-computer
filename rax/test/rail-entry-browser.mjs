@@ -26,6 +26,24 @@ try {
   browser=await chromium.launch({channel,args:['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader',
     ...(channel && process.platform==='linux'?['--enable-gpu','--use-angle=gl','--ignore-gpu-blocklist']:[]),
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  // Opening the link without a handle watches the display, even between rides.
+  const guest=await browser.newPage({viewport:{width:390,height:812},hasTouch:true,isMobile:true});
+  const guestErrors=[];
+  guest.on('pageerror',e=>guestErrors.push(e.message));
+  await guest.goto(base+'/~jukebox?debug&gl=1');
+  const watching=async previous=>guest.waitForFunction(previous=>{
+    const d=window.raxDebug?.(),game=window.raxOskie?.();
+    return d?.watchOnly && d.guestMode==='jukebox' && !d.dock && !d.inside &&
+      game?.slug && game.slug!==previous && d.mirroredScreen?.id==='panel:'+game.id;
+  },previous,{timeout:16000});
+  await watching(null);
+  const initial=await guest.evaluate(()=>raxOskie().slug);
+  await watching(initial);
+  await guest.touchscreen.tap(180,400);
+  await guest.waitForFunction(()=>raxDebug().guestMode!=='jukebox' && !raxDebug().mirroredScreen);
+  assert.deepEqual(guestErrors,[]);
+  await guest.close();
+  console.log('Guest watches the jukebox rotate and taps to leave');
   for (const phone of [false,true]) {
     const page=await browser.newPage({viewport:phone?{width:390,height:812}:{width:960,height:640},hasTouch:phone,isMobile:phone});
     await page.addInitScript(probeGarden);
