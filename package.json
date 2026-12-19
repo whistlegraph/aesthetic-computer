@@ -228,7 +228,9 @@
     "vault": "fish aesthetic-computer-vault/vault-tool.fish",
     "vault:unlock": "fish aesthetic-computer-vault/vault-tool.fish unlock",
     "vault:lock": "fish aesthetic-computer-vault/vault-tool.fish lock",
-    "vault:status": "fish aesthetic-computer-vault/vault-tool.fish status"
+    "vault:status": "fish aesthetic-computer-vault/vault-tool.fish status",
+    "live": "node toolchain/live/live.mjs",
+    "live:watch": "node toolchain/live/live.mjs --watch 30"
   },
   "repository": {
     "type": "git",
