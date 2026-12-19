@@ -70,9 +70,10 @@ export async function tiktok(action, { shot, title } = {}) {
       if (Date.now() > limit) throw Error("The End panel did not open");
     }
     await end.click({ timeout: 8000 });
-    // Closing the browser at once drops the request. The timer goes when
-    // TikTok has ended the show.
-    await timer.waitFor({ state: "hidden", timeout: 20000 });
+    // Closing the browser at once drops the request. TikTok shows the
+    // show's summary when it has ended the room. The timer cannot tell: the
+    // open panel hides it from the page's roles.
+    await page.getByRole("button", { name: /^(got it|view analytics)$/i }).first().waitFor({ timeout: 25000 });
     return "ended";
   } catch (error) {
     // Leave a private picture of where the page stopped. Never print it.
