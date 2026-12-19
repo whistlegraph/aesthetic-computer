@@ -99,7 +99,7 @@ export const browserModules = [
   'pieces/keypad',
   'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker', 'pieces/oskie-scene', 'pieces/cop',
   'no-paint', 'no-paint-client', 'no-paint-model',
-  'rail-bank', 'rail-arcade', 'pieces/rail-rules', 'pieces/rail-ink', 'pieces/rail-stage', 'pieces/rail-cast', 'pieces/rail-worlds', 'pieces/rail-game', 'pieces/rail-radio',
+  'rail-bank', 'rail-arcade', 'pieces/rail-rules', 'pieces/rail-ink', 'pieces/rail-stage', 'pieces/rail-cast', 'pieces/rail-worlds', 'pieces/rail-game', 'pieces/rail-radio', 'pieces/voice-panel',
   'drift-client', 'pieces/drift-track', 'pieces/drift-rules',
   'pieces/tower-dial',
   'ac-piece', // 🧩 real AC disks on world panels

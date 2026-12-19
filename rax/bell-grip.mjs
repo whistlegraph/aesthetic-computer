@@ -23,17 +23,22 @@ function mount(post, step) {
 export const chimeMounts = () => CHIME.posts.map(mount);
 const MOUNTS = chimeMounts();
 
-// 🎹 A piano in the walkway's floor, all the way round the bowl: 96 keys, a step each, white and black as a piano's are (2026-12-19, @jeffrey: "line the whole perimeter with musical pads … so you can go around the whole ring and maybe it plays a whole piano"). It goes in a ring with no seam: from C2 across the bowl it rises four octaves each way round to C6 before the bells, so either way round is the same scale and no step is ever more than a semitone ("so its not like low low then jump to super high … it would be like symmetrical"). A foot put on a key sounds it. The black keys are the outer half of their place, toward the rail, and stand a little proud.
-export const PAD = { r: WALK.inner+1.15, deep: 1.1, count: 96, gap: .05, low: 36, at: Math.PI/2 };
+// 🎹 A piano in the walkway's floor, all the way round the bowl (2026-12-19, @jeffrey: "line the whole perimeter with musical pads … so you can go around the whole ring and maybe it plays a whole piano"). It goes in a ring with no seam: from C2 across the bowl it rises four octaves each way round to C6 before the bells, so either way round is the same scale ("so its not like low low then jump to super high … it would be like symmetrical"). White keys alone for now, 56 of them, each a wide slice of the walkway ("perhaps we shouldnt include semitones either for now"). A foot put on a key sounds it for as long as it stands there.
+export const PAD = { count: 56, low: 36, at: Math.PI/2, r: (WALK.inner+WALK.railAt)/2 };
 PAD.turn = 2*Math.PI/PAD.count;
+const WHITE = [0,2,4,5,7,9,11];
 // The note at a place (MIDI): highest at the middle place, before the bells.
-export const padMidi = k => PAD.low+PAD.count/2-Math.abs(k-PAD.count/2);
-export const blackKey = k => [1,3,6,8,10].includes(padMidi(k)%12);
+export const padMidi = k => { const d = PAD.count/2-Math.abs(k-PAD.count/2); return PAD.low+12*Math.floor(d/7)+WHITE[d%7]; };
 export const padMounts = () => Array.from({length:PAD.count}, (_,k) => {
-  const yaw = PAD.at+(k-PAD.count/2)*PAD.turn, black = blackKey(k), r = PAD.r+(black ? PAD.deep/4 : 0);
-  // (`step`: the key as the piano counts it, 0 for A0: sfx.mjs floorPad.)
-  return {k, yaw, black, x:Math.sin(yaw)*r, y:WALK.y+(black ? .03 : .012), z:Math.cos(yaw)*r, step:padMidi(k)-21, lit:-Infinity};
+  const yaw = PAD.at+(k-PAD.count/2)*PAD.turn;
+  // (`step`: the key as the piano counts it, 0 for A0: sfx.mjs keyOn.)
+  return {k, yaw, x:Math.sin(yaw)*PAD.r, y:WALK.y+.012, z:Math.cos(yaw)*PAD.r, step:padMidi(k)-21, lit:-Infinity, held:0};
 });
+// 🎛️ What the piano is voiced as, chosen for the room on a panel on the rail beside the bells (2026-12-19, @jeffrey: "a panel on the side by radio that can pick the midi voice").
+export const PIANO_VOICES = Object.freeze(['piano','organ','marimba','strings','square','bells']);
+const panelYaw = 13.55*Math.PI/32;
+export const VOICE_PANEL = Object.freeze({ x:Math.sin(panelYaw)*(WALK.railAt-.12), y:WALK.y+WALK.rail+.42, z:Math.cos(panelYaw)*(WALK.railAt-.12),
+  yaw:panelYaw*180/Math.PI, pitch:0, w:.5, h:.61, cols:64, rows:78 });
 // Which key a standing body's feet are on, or -1. A key is its whole slice of the walkway, from the bowl's lip to the rail, with no gap between it and the next (2026-12-19, @jeffrey: "can the hit area be the whole strip"); it was the drawn tile alone.
 export function padUnder(p) {
   if (p.onGround === false || !(p.y-WALK.y > .7 && p.y-WALK.y < 2.4)) return -1;

@@ -160,41 +160,48 @@ function makeChimes() {
   }));
 }
 
-// 🎹 The piano in the floor (bell-grip.mjs padMounts): whose feet are on which key, and its note as a foot comes on to one. A body first seen standing on one is not sounded, and one that lands on it from the air is louder.
+// 🎹 The piano in the floor (bell-grip.mjs padMounts): whose feet are on which key. A note begins as a foot comes on to a key (`ring`) and is let go as it leaves (`release`): it is held for as long as the foot is there. A body first seen standing on one is not sounded, and one that lands on it from the air is louder.
 export function musicPads() {
   const pads = padMounts(), on = new Map(), air = new Map();
-  return function step(seconds, bodies, ring) {
-    for (const id of on.keys()) if (!bodies.has(id)) { on.delete(id); air.delete(id); }
+  return function step(seconds, bodies, ring, release) {
+    for (const [id,k] of on) if (!bodies.has(id)) { if (k >= 0) release?.(id); on.delete(id); air.delete(id); }
+    for (const p of pads) p.held = 0;
     for (const [id,p] of bodies) {
       const k = padUnder(p), was = on.get(id);
-      if (was !== undefined && k >= 0 && k !== was) {
-        pads[k].lit = seconds;
-        ring?.({x:pads[k].x,y:pads[k].y,z:pads[k].z}, pads[k].step, air.get(id) ? 1 : .55, k);
+      if (was !== undefined && k !== was) {
+        if (was >= 0) release?.(id);
+        if (k >= 0) {
+          pads[k].lit = seconds;
+          ring?.({x:pads[k].x,y:pads[k].y,z:pads[k].z}, pads[k].step, air.get(id) ? 1 : .55, k, id);
+        }
       }
+      if (k >= 0 && was !== undefined) pads[k].held++;
       on.set(id,k);
       air.set(id,p.onGround === false);
     }
     return pads;
   };
 }
-// One key as a piece of the ring about the bowl's middle, laid at yaw 0 (turned to its place when drawn) or at its own place.
-const IVORY = 0xf3ead6, EBONY = 0x241d36;
-function keyQuads(quad, yaw, black, y, ink, edge) {
-  const half = (PAD.turn-PAD.gap/PAD.r)/2*(black ? .78 : 1), r0 = PAD.r-(black ? 0 : PAD.deep/2), r1 = PAD.r+PAD.deep/2;
+// One key is its whole slice of the walkway, from the bowl's lip to the rail, as it is under a foot (2026-12-19, @jeffrey: "make the pads / more graphics show the full hit area"): laid at yaw 0 (turned to its place when drawn) or at its own place. A band across it near the lip says its note: the Cs in gold.
+const IVORY = 0xf3ead6, SEAM = .03;
+function keyQuads(quad, yaw, y, ink, band) {
+  const half = PAD.turn/2, r0 = WALK.inner+.05, r1 = WALK.railAt-.14;
   const at = (a,r,h=y)=>[Math.sin(yaw+a)*r,h,Math.cos(yaw+a)*r];
-  quad(at(-half,r1),at(half,r1),at(half,r0),at(-half,r0),ink);
-  if (black) quad(at(-half,r0),at(half,r0),at(half,r0,y-.02),at(-half,r0,y-.02),edge);
-  else quad(at(-half*.8,r0+.1,y+.002),at(half*.8,r0+.1,y+.002),at(half*.8,r0+.16,y+.002),at(-half*.8,r0+.16,y+.002),edge);
+  // (A key a metre and more wide is a chord of the ring if it is one piece: three, so its ends keep to the circle.)
+  for (let i=0;i<3;i++) {
+    const a0 = -half+SEAM/r0+(i/3)*(2*half-2*SEAM/r0), a1 = -half+SEAM/r0+((i+1)/3)*(2*half-2*SEAM/r0);
+    quad(at(a0,r1),at(a1,r1),at(a1,r0),at(a0,r0),ink);
+    quad(at(a0,r0+.3,y+.002),at(a1,r0+.3,y+.002),at(a1,r0+.16,y+.002),at(a0,r0+.16,y+.002),band);
+  }
 }
 let keyboard, litKeys;
 function drawPads(draw, pads, seconds) {
   keyboard ||= model(({quad})=>{
-    for (const p of pads) keyQuads(quad,p.yaw,p.black,p.y,p.black ? EBONY : IVORY,p.black ? 0x120e20 : 0xcbbfa6);
+    for (const p of pads) keyQuads(quad,p.yaw,p.y,tint(IVORY,p.k%2 ? .93 : 1),(p.step+21)%12 ? 0xb9ad96 : 0xe9ab52);
   });
-  litKeys ||= [false,true].map(black=>colors.map(color=>model(({quad})=>
-    keyQuads(quad,0,black,0,tint(color,black ? .95 : 1.2),tint(color,.6)))));
+  litKeys ||= colors.map(color=>model(({quad})=>keyQuads(quad,0,0,tint(color,1.15),tint(color,.6))));
   draw(keyboard,0,0,0,0,0,1,0,false);
-  for (const p of pads) if (seconds-p.lit < .32) draw(litKeys[Number(p.black)][p.step%5],0,p.y+.006,0,p.yaw,0,1,0,false);
+  for (const p of pads) if (p.held || seconds-p.lit < .32) draw(litKeys[p.step%5],0,p.y+.006,0,p.yaw,0,1,0,false);
 }
 
 // 🎹 A small keyboard over a bell as it is struck, the key of its note lit in the bell's own colour (2026-12-19, @jeffrey: "when hitting the bell can it show a small music piano icon showing what note is being struck … like little piano notes"). It faces whoever looks, rises a little and is gone in a second.

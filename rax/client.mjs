@@ -66,6 +66,8 @@ import { noPaintDisplay } from './no-paint-client.mjs';
 import { paintScreen, paintPads, paintPadAt, paintApproach, aimPaintTarget, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
 import { windChimes, musicPads } from './pool-view.mjs';
+import { PIANO_VOICES, VOICE_PANEL } from './bell-grip.mjs';
+import * as voicePiece from './pieces/voice-panel.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -743,6 +745,10 @@ window.addEventListener('drop', e => {
   else gardenStatus('Choose an .oskie file');
 });
 const bankPanels = [poolPanel,paintWall.panel,...stationPanels];
+// 🎛️ The piano's voice, on the rail by the bells: chosen there for the whole room.
+const voicePanel = panels.mount({ id:'voice-panel', label:'piano voice', piece:voicePiece, ...VOICE_PANEL, deep:.02,
+  host:{ piano:{ voices:PIANO_VOICES, current:() => pianoVoice, pick:id => { send({ type:'piano-voice', voice:id, in:room }); sfx.ringBack?.(); } } } });
+voicePanel.hidden = true;
 for (const p of bankPanels) p.hidden=true;
 window.addEventListener('pagehide', () => { gardenPanel.leave(); paintWall.leave(); arcade.pause(); drift.pause(); });
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
@@ -2062,7 +2068,8 @@ function receivePads(run,tick,ack,life,now) {
 }
 const stepChimes = windChimes();
 const ringBell = (at, step, strength, hand) => sfx.windBell(at, step, strength, hand);
-const stepPads = musicPads(), ringPad = (at, step, strength, place) => sfx.floorPad(at, step, strength, place);
+let pianoVoice = 'piano'; // 🎛️ what the room has the walkway's piano voiced as (bell-grip.mjs PIANO_VOICES)
+const stepPads = musicPads(), ringPad = (at, step, strength, place, id) => sfx.keyOn(id, at, step, strength, place, pianoVoice), releasePad = id => sfx.keyOff(id);
 sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
@@ -4097,6 +4104,7 @@ function connect(adopt = null) {
       if (data.body) takeBody();
       return;
     }
+    if ((data.type === 'panels' || data.type === 'piano-voice') && PIANO_VOICES.includes(data.pianoVoice)) pianoVoice = data.pianoVoice;
     if ((data.type === 'panels' || data.type === 'tower-station') && typeof data.towerStation === 'string')
       towerChannel = wristStations.find(s => s.id === data.towerStation) || null;
     if (data.lifecycle) {
@@ -9968,7 +9976,7 @@ function step(now, xr) {
         if (q && q.alive !== false) bodies.set(i, i === seat && player ? player : q);
       }
       chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null, held);
-      chimes.pads = stepPads(worldClock/1000, bodies, listening ? ringPad : null);
+      chimes.pads = stepPads(worldClock/1000, bodies, listening ? ringPad : null, releasePad);
     }
     if (listening && ocean) {
       sfx.drain(ocean.wash);
@@ -10121,6 +10129,7 @@ function step(now, xr) {
   const hideBank = miniature || !atPool();
   if (hideBank && !poolPanel.hidden) { station.leave(); arcade.pause(); drift.pause(); }
   for (const p of bankPanels) p.hidden=hideBank || (!!p.jukebox && p!==station);
+  voicePanel.hidden = !atPool();
   const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot ? ghostOf : -1;
   if (!hideBank && !document.hidden) {
     // A local player owns their selection. Otherwise follow a borrowed lens,

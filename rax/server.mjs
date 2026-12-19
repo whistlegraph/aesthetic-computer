@@ -11,6 +11,7 @@ import { movementPeer } from '../lith/rax-movement-peer.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
 import { POOL_PANEL, OSKIE_PANEL } from './bowl-walk.mjs';
+import { PIANO_VOICES, VOICE_PANEL } from './bell-grip.mjs';
 import { oskieRelay } from './oskie-stream.mjs';
 import { rides } from './pieces/rail-rules.mjs';
 import { cabinetAt, cabinetFor, driftCabinets } from './rail-bank.mjs';
@@ -2610,6 +2611,7 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-tak
     const sendPanels = () => send(ws, {
       type: 'panels', kept: kiosks.of(key),
       towerStation: BARE_STAGE && key !== STAGE ? 'off' : savedStation(),
+      pianoVoice: store.data.pianoVoice ?? 'piano',
     });
     // A landed or hovering drone can operate the face in front of it. A docked
     // camera stands back by the panel's size (dockPose), particularly at Notepat.
@@ -3634,6 +3636,18 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-tak
         if (key !== 'lobby') return;
         if (data.type === 'notepat-watch') notepat.watch(ws);
         else if (member.seat >= 0 || data.way === 'up' || droneAtPanel(kioskPlan(key).find(k => k.id === 'yard-notepat'))) notepat.key(ws, data);
+        return;
+      }
+      // 🎛️ The walkway piano's voice, chosen on the panel by the bells for everyone at the bowl (bell-grip.mjs).
+      if (data?.type === 'piano-voice') {
+        if (key !== STAGE || !PIANO_VOICES.includes(data.voice) || (member.seat < 0 && !droneAtPanel(VOICE_PANEL))) return;
+        const now = Date.now();
+        if (now - (member.voicedAt || 0) < 200) return;
+        member.voicedAt = now;
+        void store.transact(d => { d.pianoVoice = data.voice; }).then(() => {
+          for (const client of rooms.get(STAGE)?.clients.keys() || [])
+            send(client, { type: 'piano-voice', pianoVoice: store.data.pianoVoice });
+        }).catch(() => {});
         return;
       }
       if (data?.type === 'tower-station') {
