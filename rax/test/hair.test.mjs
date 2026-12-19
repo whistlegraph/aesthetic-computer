@@ -73,3 +73,16 @@ test("Fifi's yellow afro stays round and clear of the eyes through a turn", () =
   assert.deepEqual(hair.pose(60,2,p,0,0,0),style.mesh);
   hair.destroy();
 });
+
+test('Reira wears the same cut in pink', () => {
+  const pink = hairStyle('Reira'), brown = hairStyle('jeffrey');
+  assert.equal(hairStyle('reira'),pink);
+  assert.deepEqual(pink.rest,brown.rest);
+  // Red leads and blue follows in every lit vertex: pink, not brown or black.
+  let lit = 0;
+  for (let i=0; i<pink.mesh.length; i+=6) {
+    const [r,g,b] = pink.mesh.subarray(i+3,i+6);
+    if (r > .3) { lit++; assert.ok(r > b && b > g, `not pink at ${i/6}`); }
+  }
+  assert.ok(lit > 100);
+});

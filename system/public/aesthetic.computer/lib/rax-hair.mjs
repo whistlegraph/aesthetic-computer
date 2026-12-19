@@ -23,6 +23,7 @@ const tint = (ink, light) =>
 const cuts = new Map([
   ['jeffrey', () => bob(JEFFREY_HAIR)],
   ['lenko', () => bob({ H: 0x060609, h: 0x131318, l: 0x303039 })],
+  ['reira', () => bob({ H: 0xb3246b, h: 0xf2579f, l: 0xffa3d3 })], // pink (2026-12-19, @jeffrey)
   ['fifi', afro],
 ]);
 const LOCKS = 24, POINTS = 7, SIZE = LOCKS * POINTS * 4;
