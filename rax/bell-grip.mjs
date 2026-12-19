@@ -23,20 +23,23 @@ function mount(post, step) {
 export const chimeMounts = () => CHIME.posts.map(mount);
 const MOUNTS = chimeMounts();
 
-// 🎹 A whole piano in the walkway's floor, all the way round the bowl: 88 keys, A0 to C8, a step each, white and black as a piano's are, middle C before the bells (2026-12-19, @jeffrey: "line the whole perimeter with musical pads … so you can go around the whole ring and maybe it plays a whole piano"). A foot put on a key sounds it. The black keys are the outer half of their place, toward the rail, and stand a little proud.
-export const PAD = { r: WALK.inner+1.15, deep: 1.1, count: 88, gap: .05, midi: 21, middle: 39.5, at: Math.PI/2 };
+// 🎹 A piano in the walkway's floor, all the way round the bowl: 96 keys, a step each, white and black as a piano's are (2026-12-19, @jeffrey: "line the whole perimeter with musical pads … so you can go around the whole ring and maybe it plays a whole piano"). It goes in a ring with no seam: from C2 across the bowl it rises four octaves each way round to C6 before the bells, so either way round is the same scale and no step is ever more than a semitone ("so its not like low low then jump to super high … it would be like symmetrical"). A foot put on a key sounds it. The black keys are the outer half of their place, toward the rail, and stand a little proud.
+export const PAD = { r: WALK.inner+1.15, deep: 1.1, count: 96, gap: .05, low: 36, at: Math.PI/2 };
 PAD.turn = 2*Math.PI/PAD.count;
-export const blackKey = k => [1,3,6,8,10].includes((PAD.midi+k)%12);
+// The note at a place (MIDI): highest at the middle place, before the bells.
+export const padMidi = k => PAD.low+PAD.count/2-Math.abs(k-PAD.count/2);
+export const blackKey = k => [1,3,6,8,10].includes(padMidi(k)%12);
 export const padMounts = () => Array.from({length:PAD.count}, (_,k) => {
-  const yaw = PAD.at+(k-PAD.middle)*PAD.turn, black = blackKey(k), r = PAD.r+(black ? PAD.deep/4 : 0);
-  return {k, yaw, black, x:Math.sin(yaw)*r, y:WALK.y+(black ? .03 : .012), z:Math.cos(yaw)*r, step:k, lit:-Infinity};
+  const yaw = PAD.at+(k-PAD.count/2)*PAD.turn, black = blackKey(k), r = PAD.r+(black ? PAD.deep/4 : 0);
+  // (`step`: the key as the piano counts it, 0 for A0: sfx.mjs floorPad.)
+  return {k, yaw, black, x:Math.sin(yaw)*r, y:WALK.y+(black ? .03 : .012), z:Math.cos(yaw)*r, step:padMidi(k)-21, lit:-Infinity};
 });
 // Which key a standing body's feet are on, or -1. A key is its whole slice of the walkway, from the bowl's lip to the rail, with no gap between it and the next (2026-12-19, @jeffrey: "can the hit area be the whole strip"); it was the drawn tile alone.
 export function padUnder(p) {
   if (p.onGround === false || !(p.y-WALK.y > .7 && p.y-WALK.y < 2.4)) return -1;
   const r = Math.hypot(p.x,p.z);
   if (r < WALK.inner || r > WALK.outer) return -1;
-  const k = Math.round((Math.atan2(p.x,p.z)-PAD.at)/PAD.turn+PAD.middle);
+  const k = Math.round((Math.atan2(p.x,p.z)-PAD.at)/PAD.turn+PAD.count/2);
   return ((k%PAD.count)+PAD.count)%PAD.count;
 }
 // The cord is held this far down from the pin; a hand reaches it from this near.

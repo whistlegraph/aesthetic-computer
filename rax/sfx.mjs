@@ -965,11 +965,12 @@ export class Sfx {
     return gain;
   }
   // 🎹 A key of the walkway's piano under a foot (0 is A0): a struck string, longer and fuller low down, short and plain up high.
-  floorPad(at, key, strength) {
+  // (`place`: which place on the ring, as the same note lies on both sides of it.)
+  floorPad(at, key, strength, place = key) {
     if (!this.ready || !(strength > 0)) return;
     const hz = 27.5 * 2 ** (key / 12), high = unit(key / 87), tail = 2.6 - 2 * high;
     const volume = (.03 + .045 * unit(strength)) * (1 - .35 * high);
-    const bus = this.strike('key:' + key, at, tail);
+    const bus = this.strike('key:' + place, at, tail);
     // (Under about C2 a small speaker has nothing of the note itself: its octave and twelfth carry it.)
     const low = 1 - unit((key - 3) / 24);
     this.voice(hz, tail, {type:'sine', bus, volume:volume * (1 - .45 * low), attack:.005});

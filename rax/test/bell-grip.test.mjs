@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WALK } from '../bowl-walk.mjs';
-import { BELL_GRIP, PAD, bellNear, blackKey, chimeMounts, padMounts, padUnder, stepBell } from '../bell-grip.mjs';
+import { BELL_GRIP, PAD, bellNear, chimeMounts, padMidi, padMounts, padUnder, stepBell } from '../bell-grip.mjs';
 import { direction, move } from '../world.mjs';
 import { musicPads, windChimes } from '../pool-view.mjs';
 
@@ -46,14 +46,19 @@ test('a drawn cord strikes the cup, and harder for a faster hand', () => {
   assert.ok(hits.every(h=>h.n===2-5 && h.hand && h.power>0 && h.power<=1));
 });
 
-test('the piano goes all the way round: 88 keys, each under its own place, black where a piano is', () => {
-  const pads = padMounts();
-  assert.equal(pads.length,88);
-  assert.deepEqual([0,1,2,3,39,40].map(blackKey),[false,true,false,false,false,true]);
+test('the piano goes round in a ring with no seam: C2 across the bowl, C6 before the bells, a semitone a place', () => {
+  const pads = padMounts(), n = pads.length;
+  assert.equal(n,96);
+  assert.equal(padMidi(0),36); assert.equal(padMidi(n/2),84);
   for (const p of pads) {
+    assert.equal(Math.abs(padMidi(p.k)-padMidi((p.k+1)%n)),1);
+    assert.equal(padMidi(p.k),padMidi((n-p.k)%n));
+    assert.equal(p.step,padMidi(p.k)-21);
+    assert.equal(p.black,[1,3,6,8,10].includes(padMidi(p.k)%12));
     assert.equal(padUnder({x:Math.sin(p.yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(p.yaw)*PAD.r,onGround:true}),p.k);
     assert.equal(padUnder({x:Math.sin(p.yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(p.yaw)*PAD.r,onGround:false}),-1);
   }
+  assert.ok(Math.hypot(pads[n/2].x-chimeMounts()[2].x,pads[n/2].z-chimeMounts()[2].z) < 1.6);
   assert.equal(padUnder({x:0,y:WALK.y+1.7,z:0,onGround:true}),-1);
   // The whole strip is the key: at the bowl's lip, at the rail, and between two tiles.
   const at = (yaw,r)=>({x:Math.sin(yaw)*r,y:WALK.y+1.7,z:Math.cos(yaw)*r,onGround:true});
@@ -64,7 +69,7 @@ test('the piano goes all the way round: 88 keys, each under its own place, black
 });
 
 test('a key sounds as a foot comes on to it, not for a body found standing there, and louder from the air', () => {
-  const step = musicPads(), pads = padMounts(), notes = [], ring = (at,k,power)=>notes.push([k,power]);
+  const step = musicPads(), pads = padMounts(), notes = [], ring = (at,key,power,k)=>notes.push([k,power,key]);
   const on = (k,onGround=true)=>new Map([[0,{x:Math.sin(pads[k].yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(pads[k].yaw)*PAD.r,onGround}]]);
   step(1,on(39),ring);
   assert.deepEqual(notes,[]);
@@ -72,6 +77,6 @@ test('a key sounds as a foot comes on to it, not for a body found standing there
   step(1.2,on(40),ring);
   step(1.3,on(41,false),ring);
   const lit = step(1.4,on(41),ring);
-  assert.deepEqual(notes,[[40,.55],[41,1]]);
+  assert.deepEqual(notes,[[40,.55,pads[40].step],[41,1,pads[41].step]]);
   assert.equal(lit[41].lit,1.4);
 });

@@ -169,7 +169,7 @@ export function musicPads() {
       const k = padUnder(p), was = on.get(id);
       if (was !== undefined && k >= 0 && k !== was) {
         pads[k].lit = seconds;
-        ring?.({x:pads[k].x,y:pads[k].y,z:pads[k].z}, k, air.get(id) ? 1 : .55);
+        ring?.({x:pads[k].x,y:pads[k].y,z:pads[k].z}, pads[k].step, air.get(id) ? 1 : .55, k);
       }
       on.set(id,k);
       air.set(id,p.onGround === false);
@@ -194,7 +194,7 @@ function drawPads(draw, pads, seconds) {
   litKeys ||= [false,true].map(black=>colors.map(color=>model(({quad})=>
     keyQuads(quad,0,black,0,tint(color,black ? .95 : 1.2),tint(color,.6)))));
   draw(keyboard,0,0,0,0,0,1,0,false);
-  for (const p of pads) if (seconds-p.lit < .32) draw(litKeys[Number(p.black)][p.k%5],0,p.y+.006,0,p.yaw,0,1,0,false);
+  for (const p of pads) if (seconds-p.lit < .32) draw(litKeys[Number(p.black)][p.step%5],0,p.y+.006,0,p.yaw,0,1,0,false);
 }
 
 // 🎹 A small keyboard over a bell as it is struck, the key of its note lit in the bell's own colour (2026-12-19, @jeffrey: "when hitting the bell can it show a small music piano icon showing what note is being struck … like little piano notes"). It faces whoever looks, rises a little and is gone in a second.

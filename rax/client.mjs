@@ -2062,7 +2062,7 @@ function receivePads(run,tick,ack,life,now) {
 }
 const stepChimes = windChimes();
 const ringBell = (at, step, strength, hand) => sfx.windBell(at, step, strength, hand);
-const stepPads = musicPads(), ringPad = (at, step, strength) => sfx.floorPad(at, step, strength);
+const stepPads = musicPads(), ringPad = (at, step, strength, place) => sfx.floorPad(at, step, strength, place);
 sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
