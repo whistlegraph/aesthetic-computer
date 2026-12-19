@@ -9956,7 +9956,15 @@ function step(now, xr) {
     sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
     const listening = at && listeningToWorld() && connected && !down && !replay && !watchingDeath() && !document.hidden;
     if (ocean && BARE_STAGE && atPool())
-      chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null);
+    {
+      // 🎐 Whose hands are on which bells (bell-grip.mjs): this body's own as it is predicted here, the others' as the room says.
+      const held = new Map();
+      for (const [i,q] of (snapshot?.players || []).entries()) {
+        const bell = (i === seat ? player : q)?.bell;
+        if (bell && q?.alive !== false) held.set(bell.n, bell.pull || 0);
+      }
+      chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null, held);
+    }
     if (listening && ocean) {
       sfx.drain(ocean.wash);
       sfx.meteors(ocean);

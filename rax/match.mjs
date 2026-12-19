@@ -1,3 +1,4 @@
+import { bellNear, canRing } from './bell-grip.mjs';
 import { approachingEntry, entryGrace, drop as sinkSeconds, falling } from './midlife.mjs';
 import { POP_COST } from './pop.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
@@ -1294,6 +1295,15 @@ export class Match {
       it = this.held(p.seat);
     if (it?.kind === 'saber') return this.duel.use(this,p,c);
     if (!p.alive || (c.punch && it && !c.drop)) return;
+    // 🎐 Empty hands at a bell on the bowl's rail take its cord (bell-grip.mjs): one hand to a bell.
+    if (c.use && !c.repeatUse && !c.drop && !it && !p.bell && !s.grab && this.slab?.ship && canRing(p)) {
+      const n = bellNear(p);
+      if (n >= 0 && !this.seats.some(o => o?.player.alive && o.player.bell?.n === n)) {
+        p.bell = {n, pull:0, age:0};
+        p.sitting = false;
+        return;
+      }
+    }
     if (this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const f = direction(p.yaw, p.pitch);
       const mode = c.stageScheme ?? (this.stageScheme === 'practice' ? 'flying-heads' : null);

@@ -1,3 +1,4 @@
+import { stepBell } from './bell-grip.mjs';
 import { TRAINING } from './drone-training.mjs';
 import { flippingGun, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
@@ -793,6 +794,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (!player.alive) return player.midlife
     ? { ...player, midlife:swim(player.midlife,cmd,DT) } : { ...player };
+  if (player.bell) {
+    player = stepBell(player, cmd, direction);
+    if (player.bell) return player;
+  }
   if (player.obbyGrip) {
     const {n,floor} = player.obbyGrip;
     const pad = fixed.find(b=>b.obby===n);

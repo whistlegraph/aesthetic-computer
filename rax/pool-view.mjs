@@ -1,5 +1,6 @@
 import { airAt } from './air.mjs';
 import { WALK } from './bowl-walk.mjs';
+import { CHIME, BELL_GRIP, chimeMounts } from './bell-grip.mjs';
 import { fromDeck } from './bowl-ship.mjs';
 import {rowboatGeometry} from './ride-geometry.mjs';
 import { model, tint } from './paint.mjs';
@@ -54,23 +55,17 @@ export function poolView() {
   };
 }
 
-// Five furin, one note of the room's pentatonic scale on each. A bracket
-// grows from a post and reaches .45 m along the rail to the pivot.
-const arm = .45, rise = 1.14, lip = .4, contact = Math.asin((.14-.043)/lip);
+const { arm, rise, lip } = CHIME, contact = Math.asin((.14-.043)/lip);
 const colors = [0x26e4d2,0xff6c88,0x9ea0ff,0xff913d,0x92ed69];
 const hz = 60;
-function mount(post, step) {
-  const yaw = post*Math.PI/32, dx = Math.cos(yaw), dz = -Math.sin(yaw);
-  const x = -dz*WALK.railAt+dx*arm, z = dx*WALK.railAt+dz*arm;
-  return {x, y:WALK.y+WALK.rail+rise, z, yaw, dx, dz, step, size:1.08-.04*step};
-}
 
 // The heavy cup and the long paper sail swing about the same pin. Only
 // contact with the inner rim transfers momentum and makes a sound.
 export function windChimes() {
-  const bells = [5,18,31,44,56].map(mount);
+  const bells = chimeMounts();
   let tick;
-  return function step(seconds, weather, course, place, ring) {
+  // 🎐 `held`: bell → how far its cord is drawn by a hand (bell-grip.mjs), -1 to 1. A held clapper goes where the hand takes it and no longer with the wind; it still meets the cup, and the cup still rings.
+  return function step(seconds, weather, course, place, ring, held = null) {
     const now = Math.floor(seconds*hz);
     const reset = tick == null || now < tick || now-tick > hz;
     if (reset) {
@@ -92,7 +87,9 @@ export function windChimes() {
         const flutter = (.5+.28*Math.sin(.63*t+phase+Math.sin(.21*t))+.22*Math.sin(1.13*t-phase)) *
           Math.sin((3.9+.10*b.step)*t+phase+.68*Math.sin(.57*t-phase));
         b.v += (1.5*wind - 40*Math.sin(b.cup+lean)/b.size - 2.2*b.v)/hz;
-        b.w += ((1.65+2.1*flutter)*wind - 18.2*Math.sin(b.sail+lean)/b.size - 1.1*b.w)/hz;
+        const pull = held?.get(b.step);
+        if (pull != null) b.w += (260*(pull*BELL_GRIP.swing-b.sail) - 22*b.w)/hz;
+        else b.w += ((1.65+2.1*flutter)*wind - 18.2*Math.sin(b.sail+lean)/b.size - 1.1*b.w)/hz;
         b.cup += b.v/hz;
         b.sail += b.w/hz;
         const gap = b.sail-b.cup;
@@ -103,9 +100,10 @@ export function windChimes() {
         const impulse = side*speed*1.4/1.18; // restitution .4, inertia ratio .18
         b.w -= impulse;
         b.v += .18*impulse;
-        if (speed > .13 && t-b.last > 1) {
+        if (speed > .13 && t-b.last > (pull != null ? .1 : 1)) {
           b.last = t;
           // A slow frame still advances the pendulums. Drop stale notes.
+          if (!reset && now-tick <= hz/4) b.rang = t; // 🎹 (the struck key is shown over it: drawChimes)
           if (!reset && ring && now-tick <= hz/4) {
             const offset = Math.sin(b.sail)*lip*b.size;
             ring({x:b.x+b.dx*offset, y:b.y-Math.cos(b.sail)*lip*b.size, z:b.z+b.dz*offset},
@@ -120,7 +118,7 @@ export function windChimes() {
 
 // All moving parts use the pin as the origin. Keep the metalwork and the
 // two moving meshes separate so swinging a bell only changes two transforms.
-let bracket, cups, sails;
+let bracket, cups, sails, pianos;
 function makeChimes() {
   bracket = model(({box})=>{
     const iron = 0x35475b, shade = 0x18293d, edge = 0x738ba0;
@@ -162,10 +160,27 @@ function makeChimes() {
   }));
 }
 
-export function drawChimes(draw, bells, reducedMotion) {
+// 🎹 A small keyboard over a bell as it is struck, the key of its note lit in the bell's own colour (2026-12-19, @jeffrey: "when hitting the bell can it show a small music piano icon showing what note is being struck … like little piano notes"). It faces whoever looks, rises a little and is gone in a second.
+const NOTE_SECONDS = 1.1, WHITE = 'CDEFGAB', BLACK = [0,1,3,4,5];
+function makePianos() {
+  pianos = colors.map((color,step)=>model(({box})=>{
+    const lit = WHITE.indexOf(CHIME.notes[step]), w = .034;
+    box(0,0,-.012,7*w+.02,.118,.012,0x241c33,0x17122a,0x3a3050);
+    for (let k=0;k<7;k++)
+      box((k-3)*w,k===lit ? -.006 : 0,0,w-.005,.1,.014,k===lit ? color : 0xfff6e2,k===lit ? tint(color,.7) : 0xd9cdb8,0xffffff);
+    for (const k of BLACK) box((k-2.5)*w,.02,.01,.019,.06,.012,0x1b1530,0x0d0a1c,0x3f3660);
+  }));
+}
+export function drawChimes(draw, bells, reducedMotion, eye = null, seconds = 0) {
   if (!bells) return;
   if (!bracket) makeChimes();
+  if (!pianos) makePianos();
   for (const b of bells) {
+    const age = seconds-b.rang;
+    if (eye && age >= 0 && age < NOTE_SECONDS) {
+      const k = age/NOTE_SECONDS, size = Math.min(1,age/.07)*(1-k*k*k)*1.5;
+      draw(pianos[b.step],b.x,b.y+.3+.16*k,b.z,Math.atan2(eye.x-b.x,eye.z-b.z),0,size,0,false);
+    }
     draw(bracket,b.x,b.y,b.z,b.yaw);
     draw(cups[b.step],b.x,b.y,b.z,b.yaw,0,b.size,reducedMotion ? 0 : b.cup,false);
     draw(sails[b.step],b.x,b.y,b.z,b.yaw,0,b.size,reducedMotion ? 0 : b.sail,false);

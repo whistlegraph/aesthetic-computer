@@ -126,3 +126,16 @@ export function carryPose(previous, target, holder, now) {
   return { pose, from: t < 1 ? from : null, began, holder, hand, time: now, startReach,
     reach: startReach + (Number(holder >= 0) - startReach) * weight };
 }
+
+// 🤾 The arm after a throw: where the hand is from the shoulder, `out` along
+// the look, `up`, and `across` the body, with how much of the arm it takes.
+// It starts high by the ear, snaps out, then falls across the hips.
+export const THROW_SWING = { seconds: .46, snap: .12 };
+export function throwSwing(age) {
+  const { seconds, snap } = THROW_SWING;
+  if (!(age >= 0) || age >= seconds) return { out: 0, up: 0, across: 0, weight: 0 };
+  const t = age < snap ? age / snap : 1, fall = age < snap ? 0 : (age - snap) / (seconds - snap);
+  const e = t * t * (3 - 2 * t), f = fall * fall * (3 - 2 * fall);
+  return { out: .08 + .52 * e - .22 * f, up: .30 - .22 * e - .52 * f, across: .26 * f,
+    weight: Math.min(1, age / .04) * (1 - f * f) };
+}

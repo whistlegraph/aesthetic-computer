@@ -17,7 +17,7 @@ import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
 import { boardType, isRollerSkates, isRideBoard, wheelGrade } from './monowheel.mjs';
-import { poseSkateboard, skateTip, DECK_UP, skateFoot, rollerFoot, surfaceBank } from './skateboard-model.mjs';
+import { poseSkateboard, skateTip, DECK_UP, skateFoot, rollerFoot, surfaceBank, BOARD_STEP, footLift } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource,skimboardGeometry} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
@@ -52,6 +52,7 @@ import { BANG_RADIUS } from './bang-nade.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, deckIndex, platformUV, reflectionRows, nextDeckReflection, stoneTexture, flagstoneTexture, masonryTexture, stoneCoordinates, aboveDeck } from './platform-material.mjs';
 import { pickupAvailable, wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, SCHEME_ROWS, schemeSwitchFor, buildCleanPad, CLEAN_PAD, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, buildGearTable, GEAR_TABLE, tableNade } from './stage-furniture.mjs';
 import { poolFloor, poolView, drawChimes } from './pool-view.mjs';
+import { bellHand } from './bell-grip.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
@@ -378,7 +379,7 @@ function flightDashBacking(left,top,w,h,unit,ink=0x18212b) {
 }
 
 import { radialSlots, ringGeometry } from './radial.mjs';
-import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, flippingGun, gripPoint, sprayGrip } from './sights.mjs';
+import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, flippingGun, gripPoint, sprayGrip, THROW_SWING, throwSwing } from './sights.mjs';
 import { profile } from './profile.mjs';
 import {
   THEME,
@@ -3294,7 +3295,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     projector.overlay(lensStatic.frames[reducedMotion?.matches ? 0 : Math.floor(now/105)%4],W,H);
   }
+  const throwsAt = new Map(); // 🤾 seat → when it last threw (performance.now): its arm swings through
   function effect(e) {
+    if (e.type === 'throw' && e.seat >= 0) throwsAt.set(e.seat, performance.now());
     if (e.type === 'pickup' || e.type === 'hit' || e.type === 'soldierStrike' || e.type === 'bop' || e.type === 'frag') {
       const at = performance.now();
       if (e.seat >= 0) {
@@ -6125,7 +6128,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           drawCovers(draw, soccer, raxball, stoneEnabled(bowlScheme, 'soccer'));
           drawFlowerStone(draw, flower, worldTime, stoneEnabled(bowlScheme, 'flower'));
           drawRack(draw,duel,stoneEnabled(bowlScheme, 'saber'));
-          drawChimes(draw, chimes, reducedMotion?.matches);
+          drawChimes(draw, chimes, reducedMotion?.matches, eye, windSeconds);
           padInk=drawObby(draw, obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
@@ -6741,7 +6744,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pitch -= .55 * pull;
           }
         }
-        if (object.item === 'shoot' || object.item === 'chalk' || tableNade(object)) {
+        // 🤲 Every object is carried into the hand and out of it (sights.mjs carryPose), not a gun, a chalk or a grenade alone: it comes from where it lay as the hand goes to it, and the hand goes out after it as it leaves (2026-12-19, @jeffrey: "when grabbing skateboard or ANY object … acquire / throw animations … per object we have"). An object made later is moved the same way with nothing said of it.
+        {
           if (object.item === 'shoot' && gunLock && it.holder === seat && !xr) {
             const dx = gunLock.x-at.x, dy = gunLock.y-at.y, dz = gunLock.z-at.z;
             yaw = Math.atan2(dx,dz);
@@ -6775,7 +6779,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             gripOf.set(carry.hand, grip);
           }
-        } else if (holder) gripOf.set(it.holder, { ...at, reach: 1 });
+        }
         if (object.item === 'chalk') {
           const drawChalk=()=>draw(chalkShape.vertices,at.x,at.y,at.z,yaw,pitch,.8);
           if(!holder && it.y>-10) {
@@ -7461,6 +7465,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const firing = !far && shotFlashes.some(f => f.seat === i && now - f.at < 400);
           stepVitals(rig, i, armed, firing, p.health, now, p);
         }
+        // 🛹 Getting on a board and off it are seen in the body (2026-12-19, @jeffrey: "custom walk on / walk off … animations"): the rig keeps when it last got on and off; the feet are put on the deck one after the other, the front one first, and the arms go out to the sides for balance and come back down. Off, the arms go out the same as the feet come to the ground.
+        const riding = !!p.monowheel;
+        if (rig.rode !== undefined && rig.rode !== riding) rig[riding ? 'onAt' : 'offAt'] = now;
+        rig.rode = riding;
+        const boardAge = (now - ((riding ? rig.onAt : rig.offAt) ?? -1e9)) / 1000, boardSettle = boardAge < BOARD_STEP.seconds ? 1 - boardAge / BOARD_STEP.seconds : 0;
         if (skating) {
           // 🏔️ The body stands out of the bank with the board, part of the way, and back over the tail when the stick is held back (2026-12-13, @jeffrey: "can we ad backleaning to skateboard").
           const f = direction(deckYaw * 180 / Math.PI), x = direction(deckYaw * 180 / Math.PI + 90), a = direction(p.yaw), r = direction(p.yaw - 90), back = lay.tip * 1.6;
@@ -7684,6 +7693,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
               want[2] += hipRight.z * along + go.z * .17 * down;
               want[1] -= (boardDeckHeight(p.monowheel) - .02) * down;
             }
+            if (skating && boardSettle > 0) {
+              const lift = footLift(boardAge, side);
+              want[1] += lift;
+              if (lift > .01) planted = undefined; // (in the air, the shoe follows the ankle)
+            }
             if (wall) {
               want[0] += wall.x * 0.33;
               want[1] = floorY + 0.29 - 0.16 * reachBeat;
@@ -7727,6 +7741,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             to[0] = S[0] + right.x * side * .34 + ahead.x * .13;
             to[1] = S[1] - .28 + lift;
             to[2] = S[2] + right.z * side * .34 + ahead.z * .13;
+          }
+          if (boardSettle > 0 && !flail && !wall) {
+            const out = boardSettle * boardSettle * (3 - 2 * boardSettle) * Math.sin(Math.PI * Math.min(1, boardAge / .14) / 2);
+            to[0] += right.x * side * BOARD_STEP.out * out; to[1] += BOARD_STEP.up * out; to[2] += right.z * side * BOARD_STEP.out * out;
           }
           if (wall) {
             to[0] = S[0] + wall.x * 0.35;
@@ -7783,7 +7801,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             // Climbing lifts the hands. Standing on a steep tile alone
             // should leave the elbows hanging comfortably by the ribs.
-            const effort = ship ? Math.min(1,rig.amp*1.7) : 1;
+            // (🧍 Standing still on the bowl's side too, not only on the boat: the hands stay down. 2026-12-19, @jeffrey: "when standing near side of pool can arm not go up to head".)
+            const effort = Math.min(1,rig.amp*1.7+(rig.gait.moving ? .3 : 0));
             const reach = Math.max(0,front)*(.095*effort+.13*pump);
             const spread = side*(slope-Math.max(0,front))*.18*(.35+.65*effort);
             to[0] += ahead.x*reach + right.x*spread;
@@ -7793,6 +7812,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           if (fidget) fidgetArm(fidget, side, to, pole, S, ahead, right);
           if (edge && !up) edgeArm(edge, side, to, pole, S, ahead, right, whole);
+          // 🙈 In its own eye a hand is kept low in the picture whatever the slope or the swell asks of it: no higher than a little over where the empty hands are held (2026-12-19, @jeffrey: "not obscure view in those idle animations").
+          if (ready > 0) {
+            const e = projector.eye, u = projector.up;
+            const over = (to[0]-e.x)*u[0] + (to[1]-e.y)*u[1] + (to[2]-e.z)*u[2] + .42*u[1] - .10;
+            if (over > 0) for (let k = 0; k < 3; k++) to[k] -= u[k] * over * ready;
+          }
           // 🙋 An emote holds the arms (emotes.mjs): the hand where it says from the shoulder, the elbow its way, eased in and out; the room's clock says how far in it is.
           const emote = p.emote && !far && !flail && !wall && !p.bike ? p.emote : null;
           if (emote) {
@@ -7817,6 +7842,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
             for (let k = 0; k < 3; k++) {
               const toward = S[k] + aim[k] * .56 + lift[k] * .24 - [right.x,0,right.z][k] * side * .13;
               to[k] += (toward - to[k]) * weight;
+            }
+          }
+          // 🎐 A hand on a bell's cord goes where the cord is (bell-grip.mjs, pool-view.mjs): the right one.
+          const cord = side === 1 && !far && !flail && p.bell && chimes?.[p.bell.n];
+          if (cord) { const at = bellHand(cord); for (let k = 0; k < 3; k++) to[k] = at[k]; }
+          // 🤾 A throw is swung through by the arm that had the thing (the right): up by the ear as it goes, then out along the look and down across the body (2026-12-19, @jeffrey: "throw animations"). The room lets go at the press, so the swing is the follow-through.
+          const threw = side === 1 && !far && !flail && !up && !p.monowheel ? (now - (throwsAt.get(i) ?? -1e9)) / 1000 : -1;
+          if (threw >= 0 && threw < THROW_SWING.seconds) {
+            const swing = throwSwing(threw), sight = direction(p.yaw, p.pitch);
+            const aim = whole ? [sight.x,sight.y,sight.z] : projector.forward, lift = whole ? [0,1,0] : projector.up;
+            for (let k = 0; k < 3; k++) {
+              const toward = S[k] + aim[k] * swing.out + lift[k] * swing.up - [right.x,0,right.z][k] * swing.across;
+              to[k] += (toward - to[k]) * swing.weight;
             }
           }
           if (p.balloonGrip > 0 && !grip && !far && !flail) {

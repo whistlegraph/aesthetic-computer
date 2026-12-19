@@ -189,3 +189,12 @@ export function skateWheelSpots(out, x, ground, z, heading, slope, ride, bank = 
   }
   return out;
 }
+
+// 🛹 The body's own part of getting on a board and off it (view.mjs): for
+// `seconds` the arms are out by `out` and up by `up` and come back; each
+// foot is lifted on to the deck in its turn, the front one (side 1) first.
+export const BOARD_STEP = { seconds: .5, out: .2, up: .17, high: .15, each: .24, gap: .13 };
+export function footLift(age, side) {
+  const u = (age - (side === 1 ? 0 : BOARD_STEP.gap)) / BOARD_STEP.each;
+  return u > 0 && u < 1 ? Math.sin(Math.PI * u) * BOARD_STEP.high : 0;
+}
