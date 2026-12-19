@@ -70,9 +70,10 @@ test('brackets sit on posts, meshes are reused and reduced motion keeps the chim
   assert.equal(normal.length,15);
   for (const b of bells) {
     const i=b.step*3;
-    assert.ok(Math.abs(Math.hypot(b.x-.45*b.dx,b.z-.45*b.dz)-WALK.railAt)<1e-9);
+    assert.ok(Math.abs(Math.hypot(b.x-.45*b.tx,b.z-.45*b.tz)-WALK.railAt)<1e-9);
     assert.ok(Math.abs(b.y-1.14-WALK.rail-WALK.y)<1e-9);
-    assert.ok(Math.abs(b.yaw*32/Math.PI-Math.round(b.yaw*32/Math.PI))<1e-9);
+    // (They stand a step apart now, to be played together: bell-grip.mjs CHIME.posts.)
+    assert.ok(Math.abs(b.yaw*32/Math.PI-16)<=1.4+1e-9);
     assert.equal(normal[i+1][7],b.cup);
     assert.equal(normal[i+2][7],b.sail);
     for (let j=i;j<i+3;j++) {

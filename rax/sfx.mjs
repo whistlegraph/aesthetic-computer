@@ -940,9 +940,20 @@ export class Sfx {
     this.voice(880, .68, { type:'sine', volume:.055, attack:.003, bus:this.monitor });
     this.voice(2222, .23, { type:'sine', volume:.016, attack:.002, bus:this.monitor });
   }
-  windBell(at, step, strength) {
+  // 🥁 A pad in the walkway's floor under a foot: a soft mallet, an octave of wood over it.
+  floorPad(at, step, strength) {
     if (!this.ready || !(strength > 0)) return;
-    const hz = note(step), volume = .012 + .026*unit(strength);
+    const hz = note(step), volume = .03 + .05*unit(strength);
+    const bus = this.positionedOutput(at, 5, this.environmentOutput());
+    this.voice(hz, 1.1, {type:'sine', bus, volume, attack:.004});
+    this.voice(hz*2, .28, {type:'triangle', bus, volume:volume*.3, attack:.002});
+    this.voice(hz*4.02, .09, {type:'sine', bus, volume:volume*.16, attack:.001});
+  }
+  // (🎐 `hand`: rung by a hand on its cord, bell-grip.mjs: louder than the wind's, and brighter the harder it is struck.)
+  windBell(at, step, strength, hand = false) {
+    if (!this.ready || !(strength > 0)) return;
+    const hz = note(step), volume = hand ? .02 + .085*unit(strength)**1.5 : .012 + .026*unit(strength);
+    if (hand && strength > .35) this.voice(hz*5.4, .22, {type:'sine', bus:this.positionedOutput(at, 5, this.environmentOutput()), volume:volume*.2*unit(strength), attack:.002});
     const bus = this.positionedOutput(at, 5, this.environmentOutput());
     // A slowly beating pair under the short, inharmonic attack of the rim.
     this.voice(hz, 3.25, {type:'sine', bus, volume, attack:.006});

@@ -65,7 +65,7 @@ import { driftArcade } from './drift-client.mjs';
 import { noPaintDisplay } from './no-paint-client.mjs';
 import { paintScreen, paintPads, paintPadAt, paintApproach, aimPaintTarget, onPaintPad, canReachPad } from './no-paint.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER, OSKIE_PANEL } from './bowl-walk.mjs';
-import { windChimes } from './pool-view.mjs';
+import { windChimes, musicPads } from './pool-view.mjs';
 import { dockPose, dockCamera, peek, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -2061,7 +2061,8 @@ function receivePads(run,tick,ack,life,now) {
   padPlayback.receive(run,{tick,seat,ack,life,rate:simulationRate,now,roomTick:matClock.tick(now) ?? tick});
 }
 const stepChimes = windChimes();
-const ringBell = (at, step, strength) => sfx.windBell(at, step, strength);
+const ringBell = (at, step, strength, hand) => sfx.windBell(at, step, strength, hand);
+const stepPads = musicPads(), ringPad = (at, step, strength) => sfx.floorPad(at, step, strength);
 sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
@@ -9960,12 +9961,14 @@ function step(now, xr) {
     if (ocean && BARE_STAGE && atPool())
     {
       // 🎐 Whose hands are on which bells (bell-grip.mjs): this body's own as it is predicted here, the others' as the room says.
-      const held = new Map();
+      const held = new Map(), bodies = new Map();
       for (const [i,q] of (snapshot?.players || []).entries()) {
         const bell = (i === seat ? player : q)?.bell;
-        if (bell && q?.alive !== false) held.set(bell.n, bell.pull || 0);
+        if (bell && q?.alive !== false) held.set(bell.n, bell);
+        if (q && q.alive !== false) bodies.set(i, i === seat && player ? player : q);
       }
       chimes = stepChimes(worldClock/1000, weather, ocean, placeOf(room), listening ? ringBell : null, held);
+      chimes.pads = stepPads(worldClock/1000, bodies, listening ? ringPad : null);
     }
     if (listening && ocean) {
       sfx.drain(ocean.wash);

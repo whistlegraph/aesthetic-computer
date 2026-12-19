@@ -11,17 +11,38 @@ import { WALK } from './bowl-walk.mjs';
 
 // Five furin, one note of the room's pentatonic scale on each. A bracket
 // grows from a post and reaches .45 m along the rail to the pivot.
-export const CHIME = { arm: .45, rise: 1.14, lip: .4, posts: [5,18,31,44,56], notes: ['G','A','B','D','E'] };
+export const CHIME = { fan: Math.PI/5, arm: .45, rise: 1.14, lip: .4, posts: [14.6,15.3,16,16.7,17.4], // (🎐 side by side, a step apart, so a few can play them together, on the bowl's beam, where the breeze of its own passage crosses them: 2026-12-19, @jeffrey: "more expressive and close together"; they were a fifth of the rail apart)
+  notes: ['G','A','B','D','E'] };
 function mount(post, step) {
-  const yaw = post*Math.PI/32, dx = Math.cos(yaw), dz = -Math.sin(yaw);
-  const x = -dz*WALK.railAt+dx*CHIME.arm, z = dx*WALK.railAt+dz*CHIME.arm;
-  return {x, y:WALK.y+WALK.rail+CHIME.rise, z, yaw, dx, dz, step, size:1.08-.04*step};
+  const yaw = post*Math.PI/32, tx = Math.cos(yaw), tz = -Math.sin(yaw);
+  const x = -tz*WALK.railAt+tx*CHIME.arm, z = tx*WALK.railAt+tz*CHIME.arm;
+  // (Side by side they would all swing one way and a wind along the rail would leave them still: each is hung turned a fifth of a half turn from the next, so any wind crosses some of them, and each is drawn its own way by a hand.)
+  const swing = yaw+(step-2)*CHIME.fan+CHIME.fan*.42, dx = Math.cos(swing), dz = -Math.sin(swing);
+  return {x, y:WALK.y+WALK.rail+CHIME.rise, z, yaw, swing, tx, tz, dx, dz, step, size:1.08-.04*step};
 }
 export const chimeMounts = () => CHIME.posts.map(mount);
+
+// 🥁 Ten pads in the walkway's floor before the bells, the octave under them and their own: a foot put on one sounds it (2026-12-19, @jeffrey: "add some musical pads too like on the floor of walk way").
+export const PAD = { r: WALK.inner+1.15, wide: .92, deep: 1.1, count: 10, low: -5 };
+export const padMounts = () => Array.from({length:PAD.count}, (_,k) => {
+  const yaw = 16*Math.PI/32 + (k-(PAD.count-1)/2)*(PAD.wide+.04)/PAD.r;
+  return {k, yaw, x:Math.sin(yaw)*PAD.r, y:WALK.y+.012, z:Math.cos(yaw)*PAD.r, step:PAD.low+k, lit:-Infinity};
+});
+// Which pad a standing body's feet are on, or -1.
+export function padUnder(p, pads) {
+  if (p.onGround === false || !(p.y-WALK.y > .7 && p.y-WALK.y < 2.4)) return -1;
+  if (Math.abs(Math.hypot(p.x,p.z)-PAD.r) > PAD.deep/2) return -1;
+  const a = Math.atan2(p.x,p.z);
+  for (const pad of pads) {
+    const d = Math.atan2(Math.sin(a-pad.yaw),Math.cos(a-pad.yaw))*PAD.r;
+    if (Math.abs(d) < PAD.wide/2) return pad.k;
+  }
+  return -1;
+}
 const MOUNTS = chimeMounts();
 
 // The cord is held this far down from the pin; a hand reaches it from this near.
-export const BELL_GRIP = { hold: .62, reach: 1.3, tall: 1.1, swing: .62, ease: .3 };
+export const BELL_GRIP = { hold: .62, reach: 1.3, tall: 1.1, swing: .7, ease: .5, high: 22 };
 export const bellHand = (b, sail = b.sail || 0) => {
   const L = BELL_GRIP.hold*b.size, s = Math.sin(sail)*L;
   return [b.x+b.dx*s, b.y-Math.cos(sail)*L, b.z+b.dz*s];
@@ -53,5 +74,7 @@ export function stepBell(player, cmd, direction) {
   const along = (f.x*fwd+r.x*right)*b.dx + (f.z*fwd+r.z*right)*b.dz + 1.2*(f.x*b.dx+f.z*b.dz);
   const target = Math.max(-1, Math.min(1, along));
   g.pull = Math.round((g.pull+(target-g.pull)*BELL_GRIP.ease)*100)/100;
+  // 🎹 The look picks the octave: up for the one above, down for the one below.
+  g.oct = p.pitch > BELL_GRIP.high ? 1 : p.pitch < -BELL_GRIP.high ? -1 : 0;
   return p;
 }

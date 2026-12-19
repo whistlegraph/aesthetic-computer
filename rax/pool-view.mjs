@@ -1,6 +1,6 @@
 import { airAt } from './air.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { CHIME, BELL_GRIP, chimeMounts } from './bell-grip.mjs';
+import { CHIME, BELL_GRIP, PAD, chimeMounts, padMounts, padUnder } from './bell-grip.mjs';
 import { fromDeck } from './bowl-ship.mjs';
 import {rowboatGeometry} from './ride-geometry.mjs';
 import { model, tint } from './paint.mjs';
@@ -87,8 +87,8 @@ export function windChimes() {
         const flutter = (.5+.28*Math.sin(.63*t+phase+Math.sin(.21*t))+.22*Math.sin(1.13*t-phase)) *
           Math.sin((3.9+.10*b.step)*t+phase+.68*Math.sin(.57*t-phase));
         b.v += (1.5*wind - 40*Math.sin(b.cup+lean)/b.size - 2.2*b.v)/hz;
-        const pull = held?.get(b.step);
-        if (pull != null) b.w += (260*(pull*BELL_GRIP.swing-b.sail) - 22*b.w)/hz;
+        const hand = held?.get(b.step), pull = hand?.pull;
+        if (pull != null) b.w += (420*(pull*BELL_GRIP.swing-b.sail) - 28*b.w)/hz;
         else b.w += ((1.65+2.1*flutter)*wind - 18.2*Math.sin(b.sail+lean)/b.size - 1.1*b.w)/hz;
         b.cup += b.v/hz;
         b.sail += b.w/hz;
@@ -100,14 +100,14 @@ export function windChimes() {
         const impulse = side*speed*1.4/1.18; // restitution .4, inertia ratio .18
         b.w -= impulse;
         b.v += .18*impulse;
-        if (speed > .13 && t-b.last > (pull != null ? .1 : 1)) {
+        if (speed > .13 && t-b.last > (pull != null ? .06 : 1)) {
           b.last = t;
           // A slow frame still advances the pendulums. Drop stale notes.
-          if (!reset && now-tick <= hz/4) b.rang = t; // 🎹 (the struck key is shown over it: drawChimes)
+          if (!reset && now-tick <= hz/4) { b.rang = t; b.oct = hand?.oct || 0; } // 🎹 (the struck key is shown over it: drawChimes)
           if (!reset && ring && now-tick <= hz/4) {
             const offset = Math.sin(b.sail)*lip*b.size;
             ring({x:b.x+b.dx*offset, y:b.y-Math.cos(b.sail)*lip*b.size, z:b.z+b.dz*offset},
-              b.step, Math.min(1,speed/1.25));
+              b.step+5*(hand?.oct || 0), Math.min(1,speed/(hand ? 2.4 : 1.25)), !!hand);
           }
         }
       }
@@ -160,6 +160,32 @@ function makeChimes() {
   }));
 }
 
+// 🥁 The floor pads (bell-grip.mjs padMounts): whose feet are on which, and a note as a foot comes on to one. A body first seen standing on one is not sounded, and one that lands on it from the air is louder.
+export function musicPads() {
+  const pads = padMounts(), on = new Map(), air = new Map();
+  return function step(seconds, bodies, ring) {
+    for (const id of on.keys()) if (!bodies.has(id)) { on.delete(id); air.delete(id); }
+    for (const [id,p] of bodies) {
+      const k = padUnder(p,pads), was = on.get(id);
+      if (was !== undefined && k >= 0 && k !== was) {
+        pads[k].lit = seconds;
+        ring?.({x:pads[k].x,y:pads[k].y,z:pads[k].z}, pads[k].step, air.get(id) ? 1 : .55);
+      }
+      on.set(id,k);
+      air.set(id,p.onGround === false);
+    }
+    return pads;
+  };
+}
+let padModels;
+function drawPads(draw, pads, seconds) {
+  padModels ||= [.5,1.25].map(light=>colors.map(color=>model(({box})=>{
+    box(0,0,0,PAD.wide,.024,PAD.deep,tint(color,light),tint(color,light*.6),tint(color,light*.8));
+    box(0,.013,0,PAD.wide-.2,.004,PAD.deep-.2,tint(color,light*1.25),tint(color,light*.7));
+  })));
+  for (const p of pads) draw(padModels[Number(seconds-p.lit < .3)][((p.step%5)+5)%5],p.x,p.y,p.z,p.yaw,0,1,0,false);
+}
+
 // 🎹 A small keyboard over a bell as it is struck, the key of its note lit in the bell's own colour (2026-12-19, @jeffrey: "when hitting the bell can it show a small music piano icon showing what note is being struck … like little piano notes"). It faces whoever looks, rises a little and is gone in a second.
 const NOTE_SECONDS = 1.1, WHITE = 'CDEFGAB', BLACK = [0,1,3,4,5];
 function makePianos() {
@@ -175,14 +201,15 @@ export function drawChimes(draw, bells, reducedMotion, eye = null, seconds = 0) 
   if (!bells) return;
   if (!bracket) makeChimes();
   if (!pianos) makePianos();
+  if (bells.pads) drawPads(draw, bells.pads, seconds);
   for (const b of bells) {
     const age = seconds-b.rang;
     if (eye && age >= 0 && age < NOTE_SECONDS) {
       const k = age/NOTE_SECONDS, size = Math.min(1,age/.07)*(1-k*k*k)*1.5;
-      draw(pianos[b.step],b.x,b.y+.3+.16*k,b.z,Math.atan2(eye.x-b.x,eye.z-b.z),0,size,0,false);
+      draw(pianos[b.step],b.x,b.y+.3+.16*k+.14*(b.oct || 0),b.z,Math.atan2(eye.x-b.x,eye.z-b.z),0,size,0,false);
     }
     draw(bracket,b.x,b.y,b.z,b.yaw);
-    draw(cups[b.step],b.x,b.y,b.z,b.yaw,0,b.size,reducedMotion ? 0 : b.cup,false);
-    draw(sails[b.step],b.x,b.y,b.z,b.yaw,0,b.size,reducedMotion ? 0 : b.sail,false);
+    draw(cups[b.step],b.x,b.y,b.z,b.swing,0,b.size,reducedMotion ? 0 : b.cup,false);
+    draw(sails[b.step],b.x,b.y,b.z,b.swing,0,b.size,reducedMotion ? 0 : b.sail,false);
   }
 }
