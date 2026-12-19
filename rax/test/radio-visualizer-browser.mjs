@@ -68,7 +68,7 @@ try {
   await page.route('**/api/mime?*', route=>route.abort());
   await page.route(/\/prompt:noglaze(\?[^/]*)?$/, route=>route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/?debug&film&room='+STAGE);
-  await page.waitForFunction(()=>window.raxDebug?.().tick > 5 && raxDebug().poolSurface === 'radio');
+  await page.waitForFunction(()=>window.raxDebug?.().tick > 5 && raxDebug().poolSurface === 'stone');
   await page.evaluate(()=>raxSfx.wake());
   const preference = () => page.evaluate(async()=>{
     const {radioVisualizer} = await import('/radio-visualizer.mjs');
@@ -106,6 +106,7 @@ try {
   const stations = [[86,98,'kpbj'],[86,128,'r8dio'],[86,68,'ac']];
   for (const [col,row,id] of stations) {
     await aim(col,row);
+    if (await page.evaluate(()=>raxDebug().poolSurface === 'stone')) await page.keyboard.press('Enter');
     await page.waitForFunction(()=>raxDebug().poolSurface === 'radio');
     await page.keyboard.press('Enter');
     await page.waitForFunction(id=>{
@@ -162,10 +163,26 @@ try {
     }
     assert.equal(await page.evaluate(()=>raxSfx.radios.get('tower')?.channel.id),id,'wake without tuning');
   }
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>!raxDebug().dock);
+  await aim(86,98);
+  await page.waitForFunction(()=>raxDebug().poolSurface === 'stone',null,{timeout:13000});
+  const asleep = await page.evaluate(()=>raxDebug().poolFrame);
+  await page.waitForFunction(frame=>raxDebug().poolFrame >= frame+3,asleep);
+  await shot('asleep');
+  assert.equal(await page.evaluate(()=>raxSfx.radios.get('tower')?.channel.id),'ac');
+  assert.ok(await page.evaluate(()=>raxSfx.radios.get('tower')?.scope?.audible),'music continues behind the stone');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForTimeout(300);
+  const still = await page.evaluate(()=>raxDebug().poolFrame);
+  await page.waitForTimeout(480);
+  assert.equal(await page.evaluate(()=>raxDebug().poolFrame),still,'reduced motion holds the stone still');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.waitForFunction(frame=>raxDebug().poolFrame > frame,still);
   assert.equal(await page.evaluate(()=>window.micRequests),0);
   assert.deepEqual(requests,[]);
   assert.deepEqual(errors,[]);
-  console.log('All three pool stations drove KidLisp, faded in while idle and woke without retuning.');
+  console.log('All three stations drove KidLisp and woke without retuning. The sleeping radio stayed audible and respected reduced motion.');
 } catch (error) {
   console.error(errors, await page?.evaluate(()=>{
     const s = window.raxDebug?.(), on = window.raxSfx?.radios?.get('tower');

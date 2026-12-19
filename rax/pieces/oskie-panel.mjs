@@ -13,7 +13,7 @@ export function oskiePad({ LS, RS }, pressed) {
 
 // A widescreen cartridge must draw entirely inside the angled stone.
 // The same rectangle maps presses back into its 1080-unit coordinates.
-export const wideScreen=Object.freeze({x:60,y:61,width:144,height:81});
+export const wideScreen=Object.freeze({x:8,y:60,width:240,height:135});
 function insetPicture(view, width, height) {
   const pixels=new Uint8ClampedArray(width*height*4);
   for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
@@ -347,6 +347,7 @@ export function oskiePiece({url, title, face, safe, viewport, sound, send, writa
 
   return {
     title, keys:true,
+    get custom() { return !!cartridge; },
     get hasPicture() { return !!picture; },
     get inFlight() { return !!session?.pending; },
     get failures() { return failures; },

@@ -148,7 +148,7 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
-**Pool radio.** Tune any station on the east wall of the bowl. After eight idle seconds the controls fade into a live KidLisp visualizer. Aim or walk up without interrupting the picture. Tap once to reveal the controls and again to use them. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
+**Pool radio.** Look for a glint in the stone on the east wall. A tap wakes the dial without tuning. The stone returns eight seconds after leaving focus or thirty seconds after a tap from outside. Playback continues. While focused, eight idle seconds bring up the live KidLisp visualizer. Aim or walk up without interrupting the picture. Tap once to reveal the controls and again to use them. **Viz** beside volume saves your preference on this device. It starts off if you prefer reduced motion. The visualizer reads the station’s stereo signal without using the microphone.
 
 Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test with Playwright and FFmpeg. Set `RAX_LIVE_RADIO_TEST=1` to use the broadcasts. Both runs check the height of the trace in [@jeffrey’s `$2rv`](https://aesthetic.computer/$2rv) against the receiver’s `amp`.
 
@@ -156,19 +156,21 @@ Run `node rax/test/radio-visualizer-browser.mjs` for a stereo MP3 playback test 
 
 [Download No Paint](https://rax.ac/oskie/examples/nopaint.oskie) for solo play in the [AC player](https://aesthetic.computer/oskie/). Drag to adjust a mark and tap the painting for Undo, Redo, New and Done.
 
-**COP** is the rail shooter on the southwest stone in Origin. Aim at the stone and press F, enter `rax cop` at the prompt or open [rax.ac/~cop](https://rax.ac/~cop). Fire to start a 33-second ride. Tag 24 flying drones by clicking, dragging, aiming with the arrows and pressing Space, or steering either stick and pressing RT. Each consecutive hit adds 100 points to the next hit up to 500. Letting a drone fly past resets the streak. Fire again after the score appears to replay.
+The [game jukebox](https://rax.ac/~jukebox) on the southwest wall in Origin rotates through ten `.oskie` games every twelve seconds when idle. Press F at the glass or enter `rax jukebox` to hold the current game. Tap the side arrows, press `[` or `]`, or use either controller bumper on its own to change games. Each player can choose independently. Escape or View leaves the cabinet. Drop an `.oskie` file onto the focused cabinet or use Ctrl+O to play your own game.
+
+For **COP**, enter `rax cop` at the prompt or open [rax.ac/~cop](https://rax.ac/~cop). Fire to start a 33-second ride. Tag 24 flying drones by clicking, dragging, aiming with the arrows and pressing Space, or steering either stick and pressing RT. Each consecutive hit adds 100 points to the next hit up to 500. Letting a drone fly past resets the streak. Fire again after the score appears to replay.
 
 The stone also plays [Island Crisis](https://rax.ac/~island-crisis) by Artur Matveichenkov and [Bell Garden](https://rax.ac/~bell-garden). Enter `rax island-crisis` or `rax bell-garden`. Drop a local `.oskie` file onto a focused stone or press Ctrl+O (Cmd+O on Mac). Signed-in players share the picture and sound in Origin. View or Escape steps away and releases the stone.
 
 [Download COP](https://rax.ac/oskie/examples/cop.oskie) to play it in a standalone AC player. The server packages [the game module](pieces/cop.mjs) directly, so the file always contains the tested source.
 
-**Drift Carts** takes two players on the red and blue screens beside COP. Open [rax.ac/~drift-carts](https://rax.ac/~drift-carts) or enter `rax drift-carts` for a free screen. Use `rax drift-carts-1` for red or `rax drift-carts-2` for blue. Both drivers press gas to start two laps of Breakwater.
+**Drift Carts** gives two drivers a red seat and a blue seat in the same cabinet. Open [rax.ac/~drift-carts](https://rax.ac/~drift-carts) or enter `rax drift-carts` for a free seat. Use `rax drift-carts-1` for red or `rax drift-carts-2` for blue. Both drivers press gas to start two laps of Breakwater.
 
 Hold W or Up for gas, steer with A and D or Left and Right, and hold Space or Down through a turn. Release the brake to boost. On a controller use RT, the left stick and LT. On touchscreens hold the glass, slide sideways to steer and drag down to drift. After the finish, release gas and press it again to request a rematch. Escape or View releases the seat.
 
 [Download Drift Carts](https://rax.ac/oskie/examples/drift-carts.oskie) for two players on one display. Red uses WASD and blue uses the arrows. Both can also use gamepads.
 
-**The six stones beside COP** each have one 30-second 3D ride. The camera moves for you. Aim at one and press F or use its prompt address. Fire to start. Click, drag, touch, use arrows and Space, or aim with either stick and hold RT. Release and fire again on the high-score screen to replay. Escape or View leaves the game.
+**Six 30-second rides** share the jukebox. The camera moves for you. Choose one with the arrows or use its prompt address. Fire to start. Click, drag, touch, use arrows and Space, or aim with either stick and hold RT. Release and fire again on the high-score screen to replay. Escape or View leaves the game.
 
 | Address | Clear the ride | Cartridge |
 | --- | --- | --- |
@@ -185,11 +187,11 @@ COP and the six rides each have a [spoken story](pieces/rail-radio.mjs). At 16 s
 
 The [camera and hit test](pieces/rail-rules.mjs) share a world-space point on each model. The [renderer](pieces/rail-stage.mjs) clips faces at the near plane and tests inverse depth at each pixel. It keeps only nearby sections of the track and reuses a single colour and depth buffer for the pool previews.
 
-The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. The original COP stone keeps its separate file loader and picture stream.
+The focused stone runs its `.oskie` in the opaque player. Rax sends timed shots to the room, which replays the [shared rules](pieces/rail-rules.mjs) and saves the result under the connected account. COP, Bell Garden, Island Crisis and custom cartridges share a file loader and picture stream.
 
 When a viewer’s connection fills up, the server keeps only the newest update per ride and sends the waiting screens in turn. Scores and exits go through immediately.
 
-The six games share a preview canvas. A viewer redraws at most one ordinary preview per room frame. Distant screens update less often. Outside the [view cone](screen-lod.mjs), a moving preview keeps the latest state without drawing or uploading pixels. Focused and mirrored cameras can draw every frame. Results and new leaders still reach all six screens.
+The six rides share one preview canvas. Only the visible title draws. Outside the [view cone](screen-lod.mjs), a moving preview keeps the latest state without drawing or uploading pixels. Focused and mirrored cameras can draw every frame. Returning to the rides fetches their latest scores.
 
 ```sh
 node --test rax/test/rail-*.test.mjs

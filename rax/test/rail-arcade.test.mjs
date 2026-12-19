@@ -6,11 +6,30 @@ import {validateGame} from '../../system/public/oskie/format.mjs';
 import {createRaxServer} from '../server.mjs';
 import {cabinets,cabinetAt,cabinetFor,railGlass,railCases} from '../rail-bank.mjs';
 import {bowlLevel,DRAIN_AT} from '../bowl-ship.mjs';
-import {panelAxes,panelHit} from '../panel.mjs';
+import {createPanels,panelAxes,panelHit} from '../panel.mjs';
+import {railArcade} from '../rail-arcade.mjs';
 import {guestLenses} from '../flyover.mjs';
 import {dockPose} from '../dock.mjs';
 import {rides,fresh,start,tick,targets,controls,duration,resultTicks,cooldown} from '../pieces/rail-rules.mjs';
 import {boot,paint,sim} from '../pieces/rail-game.mjs';
+
+test('the jukebox retries a lost ride subscription and stops on exit',()=>{
+  const requests=[];
+  const arcade=railArcade({panels:createPanels(),send:data=>requests.push(data)});
+  arcade.tick(0);
+  arcade.tick(500);
+  assert.deepEqual(requests,[{type:'rail-watch',on:true}]);
+  arcade.tick(1000);
+  assert.equal(requests.length,2);
+  arcade.receive({type:'rail-boards',rows:{}});
+  arcade.tick(2500);
+  assert.equal(requests.length,2);
+  arcade.pause();
+  arcade.pause();
+  assert.deepEqual(requests.slice(2),[{type:'rail-watch',on:false}]);
+  arcade.tick(3000);
+  assert.deepEqual(requests[3],{type:'rail-watch',on:true});
+});
 
 function enter(slug) {
   const g=fresh(slug);
@@ -171,7 +190,7 @@ test('cabinet glass, hit plane, dock and gold spectator lens agree above the wat
   for (const {face,ride} of cabinets) {
     const id='panel:'+face.id;
     assert.equal(cabinetAt(id),cabinetFor(ride.slug));
-    if (previous) assert.ok(Math.hypot(previous.x-face.x,previous.z-face.z)>face.w+.11);
+    if (previous) assert.equal(Math.hypot(previous.x-face.x,previous.z-face.z),0);
     previous=face;
     const {through:[x,y,z]}=panelAxes(face);
     const eye={x:face.x-x,y:face.y-y,z:face.z-z};

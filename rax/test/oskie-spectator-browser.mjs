@@ -14,7 +14,8 @@ import { faceStone } from './stone-player.mjs';
 import { gardenPlayer, probeGarden } from './oskie-probe.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(),'rax-eyes-'));
-const app = createRaxServer({stateDir,...gardenPlayer});
+// Exercise the public spectator lens, even when guest play is open by default.
+const app = createRaxServer({stateDir,...gardenPlayer,guestPlay:false});
 let browser;
 try {
   await app.ready;
@@ -154,7 +155,7 @@ try {
   await player.waitForFunction(()=>raxDebug().fov > raxDebug().dock.to.zoom*1.2);
   await Promise.all([mirror,guest].map(page=>page.waitForFunction(()=>{
     const {mirroredScreen,dock}=raxDebug();
-    return !dock && mirroredScreen?.id==='panel:pool-panel' && mirroredScreen.zoom>1;
+    return !dock && mirroredScreen?.id==='panel:pool-panel' && mirroredScreen.zoom>1 && raxDebug().poolSurface==='radio';
   })));
   await player.keyboard.press('Escape');
   await Promise.all([mirror,guest].map(page=>page.waitForFunction(()=>!raxDebug().mirroredScreen)));

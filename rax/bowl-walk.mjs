@@ -52,10 +52,24 @@ function stoneScreen(i, k, at, yaw, pitch, width, right = 0, rise = 0) {
   return {inset,panel,uv,span};
 }
 const radio = stoneScreen(11,0,{x:13.333,y:3.12,z:.62},87.4,16,1.66,.06,-.12);
-const garden = stoneScreen(-6,-11,{x:-6.176,y:3.413,z:-11.792},-152.3,20.5,1.67);
 export const {inset:POOL_INSET, panel:POOL_PANEL, span:poolSpan} = radio;
-export const {inset:OSKIE_INSET, panel:OSKIE_PANEL} = garden;
-export const BANK_INSETS = Object.freeze([POOL_INSET, OSKIE_INSET]);
+export const BANK_INSETS = Object.freeze([POOL_INSET]);
+// One square of glass on the southwest bank, with room for a button
+// on each side. Drivers, other cartridges and spectators share the plane.
+const yaw = -152.3, angle = yaw*Math.PI/180, width = 1.32, cut = 14;
+const spans = Array.from({length:256},(_,y)=>{
+  const edge = Math.max(0,cut-y,y-256+cut);
+  return [edge,256-edge];
+});
+export const OSKIE_PANEL = Object.freeze({
+  x:13.34*Math.sin(angle), y:3.35, z:13.34*Math.cos(angle), yaw, pitch:13.6,
+  w:width, h:width, fw:width*352/256, fh:width*1.09, cols:256, rows:256, cut,
+  span:y=>spans[Math.floor(y)],
+  contains(x,y) {
+    const bounds=spans[Math.floor(y)];
+    return !!bounds && x>=bounds[0] && x<bounds[1];
+  },
+});
 export const POOL_SPEAKER = Object.freeze({
   x:POOL_INSET.x-.39*POOL_INSET.across[0], y:POOL_INSET.y, z:POOL_INSET.z-.39*POOL_INSET.across[2],
 });
@@ -216,8 +230,8 @@ export function handrailMesh(model, metal, tint) {
 // picture never cuts through a stone, and leave the bevels unpainted.
 export function poolFaces() {
   const gallery = [], faces = new Map(BANK_INSETS.map(inset => [inset, []]));
-  function face(a,b,c,panel) {
-    if (faces.has(panel)) faces.get(panel).push([a,b,c]);
+  function face(a,b,c,panel,inks) {
+    if (faces.has(panel)) faces.get(panel).push({corners:[a,b,c], inks});
     else if (a[2] < -11 && Math.abs(a[0]) <= 2.2 && a[1] >= .6 && a[1] <= 3.5)
       gallery.push([a,b,c]);
   }
@@ -242,13 +256,13 @@ export function poolFaces() {
       tri(...points,0xffffff,{texture,uv:corners.map(uv)});
     }
   }
-  const glass = ({inset,uv}) => (tri, texture) => {
-    for (const corners of faces.get(inset)) {
+  const glass = ({inset,uv}) => (tri, texture, ambient=false) => {
+    for (const {corners,inks} of faces.get(inset)) {
       const points = corners.map(p => p.map((v,i) => v-inset.depth/2*inset.normal[i]));
-      tri(...points,0xffffff,{texture,uv:corners.map(uv)});
+      tri(...points,ambient ? inks : 0xffffff,{texture,uv:corners.map(uv)});
     }
   };
-  return {face,mural,dial:glass(radio),oskie:glass(garden)};
+  return {face,mural,dial:glass(radio)};
 }
 
 // Rectangular stencils, including the west-bank sign, also cover bevels.

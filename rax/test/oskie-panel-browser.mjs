@@ -146,10 +146,15 @@ try {
   await page.waitForTimeout(450);
   assert.equal(await page.evaluate(()=>!!document.fullscreenElement),false);
   assert.ok(await page.evaluate(() => !raxDebug().inside && raxDebug().sheetOpen));
-  // A second cartridge checks that rendering and input belong to the runtime.
-  await page.route('**/oskie/examples/bell-garden.oskie', route => route.fulfill({json:starterEngineGame()}));
-  await page.goto(base+'/~bell-garden?debug&gl=1');
-  await page.waitForFunction(() => window.raxDebug?.().dock?.t === 1 && raxDebug().inside?.id === 'oskie-panel');
+  // Drop a local cartridge onto a different title. The custom game keeps
+  // all its controls, including the jukebox shortcuts.
+  await page.goto(base+'/~floss-boss?debug&gl=1');
+  await page.waitForFunction(() => window.raxDebug?.().dock?.t === 1 && raxDebug().inside?.id === 'rail-floss-boss');
+  await page.evaluate(game=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([JSON.stringify(game)],'wheel.oskie'));
+    window.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer}));
+  },starterEngineGame());
   assert.equal(await page.evaluate(() => raxDebug().room),STAGE);
   const wheel=await page.waitForSelector('iframe[title="Monowheel garden"]',{state:'attached'});
   await page.waitForFunction(() => window.gamePixels?.[(10*256+128)*4+2]===49);

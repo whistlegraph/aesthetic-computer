@@ -5,7 +5,8 @@ import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 import { OSKIE_PANEL } from '../bowl-walk.mjs';
-import { faceStone } from './stone-player.mjs';
+import { faceStone, gameGlass } from './stone-player.mjs';
+import { wideScreen } from '../pieces/oskie-panel.mjs';
 import { gardenPlayer, probeGarden } from './oskie-probe.mjs';
 
 const app=createRaxServer(gardenPlayer);
@@ -38,25 +39,24 @@ try {
   };
   const wait=(fn,timeout=30000)=>p.waitForFunction(fn,null,{timeout,polling:60});
   const docked=()=>wait(()=>window.raxDebug?.().dock?.t===1 && raxDebug().inside?.id==='oskie-panel' && gameFrames>=2);
-  const point=(x,y)=>p.evaluate(([x,y])=>{
-    const canvas=document.querySelector('#game'), {screenFrame:f,grid}=canvas.raxStats;
-    const rect=canvas.getBoundingClientRect();
-    return {x:rect.left+(f.x+f.w*x/256)*rect.width/grid.width,y:rect.top+(f.y+f.h*y/256)*rect.height/grid.height};
-  },[x,y]);
+  const point=async(x,y)=>{
+    const {left,top,dx,dy}=await gameGlass(p);
+    return {x:left+x*dx,y:top+y*dy};
+  };
   if (process.env.RAX_ISLAND) {
     await p.goto(base+'/~island-crisis?debug&gl=1');
     await docked();
     await wait(()=>gameFrames>8);
     // The title's two red and yellow rows cover the middle of the frame.
     // Check that the game has entered the hall, not just animated the menu.
-    const redLetters=()=>p.evaluate(()=>{
+    const redLetters=()=>p.evaluate(({width:w,height:h})=>{
       let red=0;
-      for (let y=26;y<54;y++) for(let x=18;x<126;x++) {
-        const i=(y*144+x)*4;
+      for (let y=Math.round(h*.32);y<h*.67;y++) for(let x=w/8;x<w*7/8;x++) {
+        const i=(y*w+x)*4;
         if (gamePixels[i]>160 && gamePixels[i]-gamePixels[i+1]>80) red++;
       }
       return red;
-    });
+    },wideScreen);
     const menu=await redLetters();
     await shot('title');
     const frame=await (await p.locator('iframe[title="island-crisis"]').elementHandle()).contentFrame();
@@ -75,7 +75,7 @@ try {
     assert.ok(menu>80 && await redLetters()<menu*.5,'Start opened the hall');
     assert.deepEqual(await frame.evaluate(()=>seen.slice(0,2).map(a=>a.slice(0,2))),[['keydown','Enter'],['keyup','Enter']]);
     assert.ok(await frame.evaluate(()=>document.hasFocus()));
-    const aim=await point(132,101.5);
+    const aim=await point(wideScreen.x+wideScreen.width/2,wideScreen.y+wideScreen.height/2);
     await p.mouse.click(aim.x,aim.y);
     await frame.waitForFunction(()=>seen.some(e=>e[0]==='pointerup'),null,{polling:50,timeout:5000});
     const [,,x,y]=await frame.evaluate(()=>seen.find(e=>e[0]==='pointerdown'));
@@ -88,7 +88,10 @@ try {
     assert.deepEqual(errors,[]);
     console.log('Island Crisis plays in the shared stone sandbox.');
   } else {
-    await p.goto(base+'/?debug&gl=1');
+    await p.goto(base+'/~cop?debug&gl=1');
+    await docked();
+    await p.keyboard.press('Escape');
+    await wait(()=>!raxDebug().dock);
     await faceStone(app,p,OSKIE_PANEL);
     await wait(()=>raxDebug().focus==='panel:oskie-panel' && window.gameFrames>0);
     await shot('wall');

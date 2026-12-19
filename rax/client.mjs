@@ -59,7 +59,7 @@ import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { poolPiece } from './pieces/pool-panel.mjs';
 import { oskiePiece, oskiePad, wideScreen } from './pieces/oskie-panel.mjs';
-import { cabinetFor } from './rail-bank.mjs';
+import { gameAddress, jukeboxAt, jukeboxStepAt, nextGame, rotationMs, stoneGames } from './rail-bank.mjs';
 import { railArcade } from './rail-arcade.mjs';
 import { driftArcade } from './drift-client.mjs';
 import { noPaintDisplay } from './no-paint-client.mjs';
@@ -204,14 +204,12 @@ const consoleMode = query.has('console') ? query.get('console') !== '0' : (windo
 const COARSE = !!globalThis.matchMedia?.('(pointer: coarse)').matches; // 📱 a finger, not a mouse
 const askedRoom = decodeURIComponent(location.pathname).match(/\/~([a-z0-9:,-]{1,40})$/)?.[1] || query.get('room');
 // The address lands at a screen in Origin. Keep the same room and seat.
-const stoneGames = new Map([['cop','COP'],['bell-garden','Bell Garden'],['island-crisis','Island Crisis']]);
-const gameAddress = slug => stoneGames.has(slug) ? 'oskie-panel' :
-  slug==='drift-carts' ? 'drift-carts-1' : /^drift-carts-[12]$/.test(slug) ? slug : cabinetFor(slug)?.face.id;
-let automaticCart=askedRoom==='drift-carts';
+let visitTitle = askedRoom==='jukebox' ? jukeboxAt(Date.now()) : askedRoom;
+let automaticCart=visitTitle==='drift-carts';
 const rackAddress = 'raxette';
 const paintAddress = 'nopaint';
 let visitPaint = askedRoom === paintAddress;
-let visitGarden = gameAddress(askedRoom), visitRack = askedRoom === rackAddress;
+let visitGarden = gameAddress(visitTitle), visitRack = askedRoom === rackAddress;
 const requestedRoom = visitGarden || visitRack || visitPaint ? STAGE : cubeFromWord(askedRoom) ? cubeKey(cubeFromWord(askedRoom)) : askedRoom;
 // 🏷️ What this browser kept under the world's old name (dool, until
 // 2026-11-18) comes along: who you are, where you live, where you stood.
@@ -628,6 +626,8 @@ const towerDialPanel = panels.mount({
 });
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC,
+  focused: () => (dock?.face === poolPanel && dock.way > 0) || mirroredScreen?.face === poolPanel,
+  visible: () => poolPanel.previewHz !== 0,
   initialVolume: radioVolume('pool'),
   saveVolume: volume => saveRadioVolume('pool', volume),
   signal(hz = 10) {
@@ -646,21 +646,67 @@ const stoneGame = slug => oskiePiece({
   send:data => room === STAGE && send({...data,in:room}),
   writable:() => ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 8192,
   status:gardenStatus,
-  safe:{left:.23,right:.62,top:.1,bottom:.78,scale:1.75},
+  // Keep the enlarged score and round text inside the clipped glass.
+  safe:{left:.1,right:.8,top:.1,bottom:.9,scale:1.5},
 });
-let garden = stoneGame(stoneGames.has(askedRoom) ? askedRoom : 'cop');
+let gardenSlug = stoneGames.has(visitTitle) ? visitTitle : 'cop';
+let garden = stoneGame(gardenSlug);
 const gardenPanel = panels.mount({id:'oskie-panel', label:garden.title, piece:garden, ...OSKIE_PANEL});
 const paintWall=noPaintDisplay({panels,sound:()=>sfx,renderer:canvas.dataset.engine,act:paintAct});
 const arcade=railArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
   send:data=>room===STAGE && send({...data,in:room})});
 const drift=driftArcade({panels,sound:()=>sfx,renderer:canvas.dataset.engine,
   send:data=>room===STAGE && send({...data,in:room}), choose:chooseCart});
-const gamePanel=p=>p===gardenPanel || p===paintWall.panel || !!p?.ride;
+const gamePanel=p=>p===paintWall.panel || !!p?.jukebox;
+const stationPanels = [gardenPanel,...arcade.panels,...drift.panels];
+const gameFaces = new Map(stationPanels.map(p=>['panel:'+p.id,p]));
+for (const p of stationPanels) p.jukebox=true;
+let station = gardenPanel, resumeAt = 0;
+const stationTitle = () => station.ride?.slug ?? gardenSlug;
+const customGame = () => station===gardenPanel && garden.custom;
+function showGame(slug,id=gameAddress(slug),carry=false) {
+  const next = gameFaces.get('panel:'+id);
+  if (!next || (next===station && (next!==gardenPanel || slug===gardenSlug))) return;
+  const previous=station, playing=dock?.face===previous;
+  if (!carry) {
+    if (playing) {
+      liftPieceKeys();
+      padHolds=keyHolds=false;
+    }
+    for (const [pointer,f] of screenFingers) if (f.panel===previous) endScreenFinger(pointer,f);
+    if (panels.hot?.panel===previous) { panels.release(); panels.point(null); }
+  }
+  if (next!==previous) {
+    previous.leave();
+    previous.hidden=true;
+    previous.previewHz=0;
+  }
+  if (next===gardenPanel && slug!==gardenSlug) {
+    gardenSlug=slug;
+    garden=stoneGame(slug);
+    gardenPanel.renew({piece:garden});
+    gardenPanel.label=garden.title;
+  }
+  station=next;
+  station.hidden=poolPanel.hidden;
+  if (playing) {
+    // The plane stays put. Keep the original approach and exit camera.
+    dock.face=station;
+    dock.id='panel:'+station.id;
+  }
+}
+function stepGame(direction) {
+  const slug=nextGame(stationTitle(),direction);
+  automaticCart=slug==='drift-carts';
+  showGame(slug,automaticCart ? drift.preferred(seat) : gameAddress(slug));
+  resumeAt=performance.now()+rotationMs;
+}
 function gardenStatus(text) {
   scrollback.push({at:performance.now(),seat:-1,name:'Oskie',text});
 }
 async function openGame(file) {
-  if (!file || keyPanel() !== gardenPanel) return;
+  if (!file || !keyPanel()?.jukebox) return;
+  if (station!==gardenPanel) showGame('cop');
   try {
     const name = await garden.load(file);
     gardenStatus('Playing '+name);
@@ -669,7 +715,7 @@ async function openGame(file) {
   }
 }
 window.addEventListener('keydown', e => {
-  if (keyPanel() === gardenPanel && e.code === 'KeyO' && (e.ctrlKey || e.metaKey)) {
+  if (keyPanel()?.jukebox && e.code === 'KeyO' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     e.stopPropagation();
     if (!e.repeat) {
@@ -686,16 +732,16 @@ window.addEventListener('keydown', e => {
   }
 }, true);
 window.addEventListener('dragover', e => {
-  if (keyPanel() === gardenPanel && e.dataTransfer?.types.includes('Files')) e.preventDefault();
+  if (keyPanel()?.jukebox && e.dataTransfer?.types.includes('Files')) e.preventDefault();
 });
 window.addEventListener('drop', e => {
   const file=e.dataTransfer?.files[0];
-  if (keyPanel() !== gardenPanel || !file) return;
+  if (!keyPanel()?.jukebox || !file) return;
   e.preventDefault();
   if (/\.oskie$/i.test(file.name)) void openGame(file);
   else gardenStatus('Choose an .oskie file');
 });
-const bankPanels = [poolPanel,gardenPanel,paintWall.panel,...arcade.panels,...drift.panels];
+const bankPanels = [poolPanel,paintWall.panel,...stationPanels];
 for (const p of bankPanels) p.hidden=true;
 window.addEventListener('pagehide', () => { gardenPanel.leave(); paintWall.leave(); arcade.pause(); drift.pause(); });
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
@@ -2879,13 +2925,13 @@ function liftPieceKeys() {
   for (const [code, held] of pieceKeys) held.panel.key('up', { key: held.key, code });
   pieceKeys.clear();
 }
-// Two people can arrive at the empty red screen before either presses
+// Two people can arrive at the empty red seat before either presses
 // gas. Carry the second driver's held inputs to blue, including their
 // eventual release, only if the switch actually succeeded.
 function chooseCart(id) {
   const from=keyPanel();
   if(from?.driftSide==null)return;
-  selectTarget('panel:'+id);
+  showGame('drift-carts',id,true);
   const to=keyPanel();
   if(to?.id!==id || to.driftSide==null || to===from)return;
   for(const [code,held] of pieceKeys)if(held.panel===from) {
@@ -3346,8 +3392,8 @@ if (raxDebug) window.raxMouseSound = mouseSound; // (?debug: the mouse's sounds,
 if (raxDebug) window.raxOskie = () => {
   const sources=view.textures.sources();
   const uploads=id=>sources.find(s=>s.name==='fn:pool-'+id+':256')?.frames ?? 0;
-  return {draws:view.textures.stats().frame, panel:gardenPanel.frame, uploads:uploads('oskie'),
-    drift:drift.stats(),rails:arcade.stats().map(s=>({...s,uploads:uploads(s.id)}))};
+  return {draws:view.textures.stats().frame, panel:station.frame, uploads:uploads('oskie'),
+    slug:stationTitle(), id:station.id, drift:drift.stats(), rails:arcade.stats()};
 };
 if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
@@ -3517,17 +3563,11 @@ function placePath() {
 }
 let enteringPrint = null, shopCrossing = false;
 function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false, gib = null) {
-  visitGarden = gameAddress(to);
-  automaticCart=to==='drift-carts';
+  visitTitle = to==='jukebox' ? jukeboxAt(roomUTC()) : to;
+  visitGarden = gameAddress(visitTitle);
+  automaticCart=visitTitle==='drift-carts';
   visitRack = to === rackAddress;
   visitPaint = to === paintAddress;
-  if (stoneGames.has(to)) {
-    if (garden.title!==stoneGames.get(to)) {
-      garden=stoneGame(to);
-      gardenPanel.renew({piece:garden});
-      gardenPanel.label=garden.title;
-    }
-  }
   if (visitGarden || visitRack || visitPaint) to = STAGE;
   if (typeof to === 'string') to = placeFor(to); // (🏠 one room: nowhere else in the world to go)
   if (!/^[a-z0-9-]{1,32}$/.test(to) || to === room) return;
@@ -4241,11 +4281,11 @@ function connect(adopt = null) {
       return;
     }
     if (data.type==='drift-state') {
-      if (room===STAGE && !gardenPanel.hidden && !document.hidden) drift.receive(data);
+      if (room===STAGE && !poolPanel.hidden && !document.hidden) drift.receive(data);
       return;
     }
     if (data.type?.startsWith('rail-')) {
-      if (room===STAGE && !gardenPanel.hidden && !document.hidden) arcade.receive(data);
+      if (room===STAGE && !poolPanel.hidden && !document.hidden) arcade.receive(data);
       return;
     }
     // 👥 Someone else's hand on a kiosk: its piece hears their pointer, numbered by their seat.
@@ -5798,6 +5838,16 @@ canvas.addEventListener('pointerdown', (e) => {
       captureFinger(e.pointerId);
       return;
     }
+    if (!station.hidden && !watchOnly && !held && !wristControls() && !view.overHud(e.offsetX,e.offsetY) &&
+        (!dock || keyPanel()===station)) {
+      const eye=view.aimOrigin(), ray=view.aimRay(e.offsetX,e.offsetY);
+      const direction=eye && ray && jukeboxStepAt(eye,ray,dock ? Infinity : PANEL_REACH);
+      if (direction) {
+        e.preventDefault();
+        stepGame(direction);
+        return;
+      }
+    }
   }
   if (!locked() && !freeCursor && e.pointerType==='mouse' && e.button===0 &&
       gamePanel(keyPanel()) && beginScreenFinger(e)) {
@@ -6365,6 +6415,12 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyZ' && (e.metaKey || e.ctrlKey || e.altKey)) return;
   // The focused piece receives the other keys. Escape leaves and Tab opens the prompt.
   const inside = keyPanel();
+  if (inside?.jukebox && !customGame() && !e.metaKey && !e.ctrlKey && !e.altKey &&
+      (e.code==='BracketLeft' || e.code==='BracketRight')) {
+    e.preventDefault();
+    if (!e.repeat) stepGame(e.code==='BracketRight' ? 1 : -1);
+    return;
+  }
   if (inside && !INSIDE_KEYS.has(e.code) && !e.metaKey && !e.ctrlKey) {
     e.preventDefault();
     pieceKeys.set(e.code, { panel: inside, key: e.key });
@@ -7559,7 +7615,7 @@ const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares acros
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
 let billboardAsked = false;
 let screamStep = -1; // 😱 the last sixteenth a falling body's scream sounded on
-let titleBumpAt = -Infinity, gardenReleasing = false;
+let titleBumpAt = -Infinity, gardenReleasing = false, changingGame = 0;
 let startProgress = 0, holdMeter = null, holdStep = -1, throwHint = null;
 // 🧱 The build prompt, from the keys (G): for a thing of yours that is aimed at, or for a new one.
 function beginBuild() {
@@ -8226,6 +8282,7 @@ function step(now, xr) {
   const titlePad = titleControls() && !xr && !film;
   const padButtons = controller.previous.reduce((mask, down, i) => down ? mask | (1 << i) : mask, 0);
   const pressed = padFocused ? padButtons & ~lastPadButtons : 0;
+  changingGame &= padButtons;
   const analog = gamepad.analog;
   const titleInput = titlePad && analog ? {
     ...analog, buttons:padButtons, bump:0, id:controller.id,
@@ -8253,7 +8310,7 @@ function step(now, xr) {
     const {startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld} = gamepad;
     gamepad = {...neutralPad(),startHeld,worldGlass,debug,debugProgress,fullscreen,fullProgress,density,densityHeld};
   } else if (gardenActive || gardenReleasing) {
-    // The cartridge owns both sticks and every game button. Consume View here,
+    // The cartridge owns both sticks. Consume View and the jukebox buttons here,
     // including its delayed release, before Rax can see a tap or double tap.
     controller.viewDownAt = controller.viewTapAt = null;
     if (gardenActive && dock.way > 0 && keyPanel() === dock.face && analog) {
@@ -8266,7 +8323,14 @@ function step(now, xr) {
         else if (pressed & (1 << BUTTON.A)) paintShortcut(1);
         else if (gamepad.use) choosePaint(paintPadAt(dock.cursor.x,dock.cursor.y));
       }
-      else cartridgePad = oskiePad(analog, controller.previous);
+      // A bumper tapped alone changes cartridges. Chords and imported
+      // games keep their own bindings. Swallow the tap until release.
+      else if (!customGame() && pressed===padButtons &&
+          (pressed===1<<BUTTON.LB || pressed===1<<BUTTON.RB)) {
+        changingGame=pressed;
+        stepGame(pressed===1<<BUTTON.LB ? -1 : 1);
+      } else cartridgePad = oskiePad(analog, changingGame
+        ? controller.previous.map((down,i)=>down && !(changingGame & (1<<i))) : controller.previous);
     }
     gardenReleasing = !!padButtons || !!(analog && (analog.LT > .06 || analog.RT > .06));
     gamepad = neutralPad();
@@ -10040,9 +10104,23 @@ function step(now, xr) {
   const orbit = orbitStep();
   const miniature = orbit >= 0.94;
   const hideBank = miniature || !atPool();
-  if (hideBank && !gardenPanel.hidden) { gardenPanel.leave(); arcade.pause(); drift.pause(); }
-  for (const p of bankPanels) p.hidden=hideBank;
+  if (hideBank && !poolPanel.hidden) { station.leave(); arcade.pause(); drift.pause(); }
+  for (const p of bankPanels) p.hidden=hideBank || (!!p.jukebox && p!==station);
   const followedSeat = useMirror ? mirrorBody : bowlGuest && guestMode !== 'overview' && !wristShot ? ghostOf : -1;
+  if (!hideBank && !document.hidden) {
+    // A local player owns their selection. Otherwise follow a borrowed lens,
+    // then a player at the glass, then the room's idle carousel.
+    if (dock?.face===station || station.pen.down) resumeAt=now+rotationMs;
+    else if (visitGarden && !watchOnly) showGame(visitTitle,visitGarden);
+    else {
+      const watching=watchOnly && followedSeat>=0;
+      const other=members.find(m=>m.seat!==seat && (!watching || m.seat===followedSeat) &&
+        gameFaces.has(m.screenFocus?.id));
+      const face=gameFaces.get(other?.screenFocus?.id);
+      if (face && (watching || now>=resumeAt)) showGame(face.ride?.slug ?? gardenSlug,face.id);
+      else if (now>=resumeAt) showGame(jukeboxAt(roomUTC(now)));
+    }
+  }
   const watchingPaint = bowlGuest && guestMode==='nopaint' && !hideBank;
   mirroredScreen = watchOnly && connected && (followedSeat >= 0 || watchingPaint) && !feedCamera && !globalThis.liveStandby &&
     !replay && !xr && !held && !down && !miniature ? screenFor(followedSeat) : null;
@@ -10071,7 +10149,8 @@ function step(now, xr) {
     }
     if (visitGarden && sheetShown && connected && snapshot && !joining() && !watchOnly && !held && !typing()) {
       if (automaticCart) visitGarden=drift.preferred(seat);
-      selectTarget('panel:'+visitGarden);
+      showGame(visitTitle,visitGarden);
+      if (dock?.face!==station) selectTarget('panel:'+visitGarden);
       if (dock?.face?.id === visitGarden) visitGarden = false;
     }
     const at = displayed || freecam;
@@ -10086,12 +10165,14 @@ function step(now, xr) {
     const target=pointer ? wallStone(pointer.x,pointer.y) : stone;
     paintWall.panel.aim=dockedPanel===paintWall.panel ? paintPadAt(dock.cursor.x,dock.cursor.y)?.action :
       target?.startsWith('paint-') ? target.slice(6) : undefined;
-    garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
+    if (station===gardenPanel) garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
     // Blur releases keys and the pointer. While the window is still visible,
     // keep the ride running and release the pad too.
-    arcade.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face);
+    if (station.ride && station.driftSide==null) arcade.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face);
+    else arcade.pause();
     if (!visitGarden && dock?.face?.driftSide==null) automaticCart=false;
-    drift.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face,seat,automaticCart);
+    if (station.driftSide!=null) drift.tick(now,dockedPanel,padFocused ? cartridgePad : null,mirroredScreen?.face,seat,automaticCart);
+    else drift.pause();
   } else if (!hideBank) { garden.pause(); arcade.pause(); drift.pause(); }
   towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);

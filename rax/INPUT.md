@@ -75,6 +75,7 @@ The title, login code, chat, wrist, menus and Prompt take priority. A tap on a l
 | Select a menu item | A or R3 | Enter, Space or click | Tap | Tap |
 | Inspect the print | X or L3 | Z or click Print | Tap Print | Tap Print |
 | Go back one level | B | Escape or Backspace | Back | Back |
+| Change jukebox game | LB or RB alone | `[` or `]` | Tap side arrow | Tap side arrow |
 | Play an Oskie game | Both sticks and game buttons | Game keys | Touch the game | Touch the game |
 | Leave an Oskie game | View | Escape | Back | Back |
 | Ride a skateboard | Walk onto it | Walk onto it | Walk onto it | Walk onto it |
@@ -252,13 +253,18 @@ With accessible controls, walk to **No button** or **Paint button** and choose *
 The screen stays visible to everybody. Walking past a button leaves it alone.
 Only the first answer counts. At 37 accepted marks, the next press after ten seconds starts a new painting.
 
-Press F at the COP stone on the southwest wall or enter `rax cop`.
+Press F at the jukebox on the southwest wall or enter `rax jukebox`.
+The idle display changes games every twelve seconds. Focus holds the game.
+Tap the side arrows or use the brackets or bumpers to switch.
+Custom `.oskie` files keep their own keys and buttons.
+
+Choose COP or enter `rax cop`.
 Fire to start. Click or drag over drones, use arrows and Space, or aim
 with either stick and fire with RT. Tag all 24 before the ride ends.
 Fire again to replay. Escape or View leaves the stone.
 Enter `rax island-crisis` or `rax bell-garden` for those games.
 
-The six games beside COP use the same controls. Press F at a screen or
+Six other rides use the same controls. Choose one on the jukebox or
 enter `rax floss-boss`, `rax egg-moon`, `rax sock-hop`, `rax croak`,
 `rax ghost-post` or `rax cow-tow`. Fire to start the 30-second ride.
 Release and fire again after the high scores appear to replay.
@@ -415,7 +421,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Menu | Move focus with the D-pad or left stick. A or R3 selects. B goes back one level. |
 | Gib Room | Aim at a sample and press X or RT. Use the D-pad to move focus and A or R3 to select. Both sticks still control your player. X or L3 shows the print. Select Get QR to pay on your phone. |
 | Display | Aim at a panel, standing screen or display wall. Tap RB in a body or X as a drone. B or RB leaves an ordinary display. |
-| Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. Press View to leave. Game controls take priority over Rax shortcuts. |
+| Oskie game | The focused game receives both sticks, stick clicks, D-pad, triggers, bumpers, A, B, X, Y and Menu. In built-in games a single bumper changes titles. Press View to leave. Game controls take priority over Rax shortcuts. |
 | Skateboard | A or R3 ollies. L3 jumps off. Y steps off. A display takes priority while focused. |
 | Raxette | Press RT to take one saber. After the countdown press RT to slash, move forward with RT to thrust, jump and press RT to cut down, or hold B and press RT to parry. |
 | RAX BALL | At the west stone, press RT to serve when the hatch is ready. The countdown prevents a second serve. |

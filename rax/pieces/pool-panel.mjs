@@ -2,6 +2,7 @@
 // volume and tab. Only a private feed of Aesel asks can open the Aesel page.
 import { poolSpan, POOL_PANEL } from '../bowl-walk.mjs';
 import { painter } from '../panel.mjs';
+import { flagstoneTexture } from '../platform-material.mjs';
 import { radioVisualizer } from '../radio-visualizer.mjs';
 import { askQueue, paint as paintAsks } from './asks.mjs';
 
@@ -155,14 +156,45 @@ function control(x,y,tab,privateFeed) {
   }
   if ((y-55)%30 < 27) return row.id;
 }
+// The glass inherits its stone's vertex colours. Soften the mineral grain,
+// then let a pair of reflections drift over faint phosphor rows.
+function stoneScreensaver() {
+  const grain = new Uint8ClampedArray(256*256*4);
+  flagstoneTexture(grain,256,256);
+  const base = new Uint8Array(256*256);
+  const sample = k => grain[(k & 65535)*4+1];
+  for (let i=0; i<base.length; i++) {
+    base[i] = (4*sample(i)+sample(i-1)+sample(i+1)+sample(i-256)+sample(i+256))/8;
+  }
+  return (pixels,t) => {
+    const glint = 117+190*Math.sin(t*.26);
+    for (let y=0; y<256; y++) {
+      const row = (y & 1 ? 3 : 11) + 1.8*Math.sin(y*4+t*4);
+      const x0 = glint-.53*(y-96);
+      for (let x=0; x<256; x++) {
+        const i = y*256+x, d = x-x0;
+        const shine = 16/(1+d*d*.002)+27/(1+d*d*.32)+11/(1+(d-10)*(d-10)*.6);
+        const value = base[i]+row+shine;
+        pixels[4*i] = value;
+        pixels[4*i+1] = value+5;
+        pixels[4*i+2] = value+10;
+        pixels[4*i+3] = 255;
+      }
+    }
+  };
+}
+
 export function poolPiece(radio) {
   const queue = askQueue();
   const viz = radioVisualizer(radio);
   const timeNow = radio.now || (() => performance.now());
   let tab = 'radio', privateFeed = false, pressed, volume = radio.initialVolume ?? 100, asksPage;
   let dirty = true, next = 0;
+  let sleeping = false, focused = false, awakeUntil = 0, stone;
+  const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let still = false;
   return {
-    get surface() { return viz.active ? 'visualizer' : tab; },
+    get surface() { return sleeping ? 'stone' : viz.active ? 'visualizer' : tab; },
     get volume() { return volume / 100; },
     receive(board, now) {
       queue.receive(board, now);
@@ -177,7 +209,9 @@ export function poolPiece(radio) {
       // Walking past the radio also moves the crosshair over its glass.
       if (!e.is('touch') && !e.is('lift')) return;
       dirty = true;
-      if (viz.interact(timeNow())) {
+      const now = timeNow();
+      awakeUntil = now + 30000;
+      if (viz.interact(now) || sleeping) {
         pressed = null;
         return;
       }
@@ -198,6 +232,29 @@ export function poolPiece(radio) {
     paint(api) {
       const {wipe,ink,text,screen} = api;
       const now = timeNow();
+      const held = radio.focused?.() ?? true;
+      if (held !== focused) {
+        focused = held;
+        if (held) viz.interact(now);
+        else awakeUntil = now + 8000;
+      }
+      const idle = !held && now >= awakeUntil && !api.pen.down;
+      if (idle !== sleeping) {
+        sleeping = idle;
+        pressed = null;
+        dirty = true;
+        if (idle) viz.sleep();
+      }
+      if (sleeping) {
+        const freeze = !!reduce?.matches;
+        if (!dirty && still === freeze && (freeze || now < next || radio.visible?.() === false)) return false;
+        still = freeze;
+        stone ??= stoneScreensaver();
+        stone(screen.pixels,freeze ? 0 : radio.clock()/1000);
+        next = now + 125;
+        dirty = false;
+        return;
+      }
       if (!dirty && now < next) return false;
       const selected = radio.current();
       const signal = tab === 'radio' ? radio.signal(viz.active ? 20 : 10) : null;

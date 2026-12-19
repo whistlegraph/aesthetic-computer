@@ -32,7 +32,7 @@ test('the four game stones fit their grout without moving the two touch screens'
   assert.deepEqual(edges,stones.map(stone=>stone.edge));
 });
 
-test('the folded lip has no open edges, including the two inset screens and the mirror view', () => {
+test('the folded lip has no open edges, including the radio inset and the mirror view', () => {
   const key = point => point.map(v=>Math.round(v*1e6)).join(',');
   for (const bevel of [true,false]) {
     const mesh = flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF), {
