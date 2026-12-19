@@ -9126,7 +9126,43 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
-    if (broadcast && !bare && !xr && !watchOnly && !episodeCamera && !replaying && seat >= 0) {
+    const showBroadcast = broadcast && !bare && !xr && !watchOnly && !episodeCamera && !replaying && seat >= 0;
+    if (showBroadcast && broadcast.channels) {
+      // The studio is read-only. Each tile pairs one service with its own
+      // concurrent audience, even when the cards wrap on a narrow display.
+      const u = hud.unit, right = W / 2 - hud.safeX, top = H / 2 - chartTop;
+      const tiles = broadcast.channels.map(({platform, value}) => {
+        const width = value === null ? 6 : smallWidth(value);
+        return { platform, value, width, wide: 21 + width };
+      });
+      // This row sits below the prompt and clock. It can use the full
+      // width of the pane, including on phones with a long prompt hint.
+      const room = W - 2*hud.safeX;
+      const rows = [];
+      for (const tile of tiles) {
+        if (!rows.length || rows.at(-1).wide + (2 + tile.wide)*u > room) rows.push({wide:0,tiles:[]});
+        const line = rows.at(-1);
+        line.wide += (tile.wide + (line.tiles.length ? 2 : 0))*u;
+        line.tiles.push(tile);
+      }
+      const mesh = model(({ rect, small }) => {
+        const paint = flip(rect);
+        rows.forEach((line,i) => {
+          let left = right - line.wide;
+          const y = top - 16*i*u;
+          for (const {platform, value, width, wide} of line.tiles) {
+            paint(left, y - 14*u, 0.000004, wide*u, 14*u, 0x10131c);
+            drawSymbol(paint, platform, left + 2*u, y - 2*u, u);
+            if (value === null) paint(left + 15*u, y - 8*u, 0, 6*u, 2*u, 0xc3ccda);
+            else shadowed(small, value, left + (15 + width/2)*u, y - 4*u, u, 0xffffff);
+            paint(left + (wide-4)*u, y - 4*u, 0, 2*u, 2*u, 0xff637b);
+            left += (wide + 2)*u;
+          }
+        });
+      });
+      const placed = hudOverlay('studio', mesh, W, H, false);
+      if (placed) chartTop = Math.max(chartTop, placed.at.y + placed.at.h + 2*u);
+    } else if (showBroadcast) {
       const u = hud.unit, width = smallWidth(broadcast.text);
       const right = W / 2 - hud.safeX - 2*u, top = H / 2 - chartTop - 2*u;
       const choices = broadcast.choices || [], row = 20;
@@ -9596,7 +9632,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (chatting) {
         const { safeX, safeY } = hud;
         const left = -W / 2 + safeX + 5*unit, step = 11 * unit;
-        const columns = Math.max(12, Math.floor((W * 0.55) / (6 * unit)));
+        const chatWidth = Math.max(W * .55, Math.min(W * .78, 144 * unit));
+        const columns = Math.max(12, Math.floor(chatWidth / (6 * unit)));
         const base = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 64 * unit;
         let page;
         if (chat.scroll) {
@@ -9615,9 +9652,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             for (let row=layout.rows.length-1; row>=0; row--) page.push({line,layout,row});
           }
         }
-        const history = model(({ rect: worldRect, text }) => {
+        const history = model(({ rect: worldRect, text, small }) => {
           const rect = (x, y, z, w, h, color) => worldRect(-x - w, y, z, w, h, color);
-          const pen = { rect, text, unit };
+          const pen = { rect, text, small, unit };
           let y = base;
           chatVoxBoxes = [];
           if (chat.scroll && page.length) {
@@ -9632,14 +9669,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           }
           for (const {line,layout,row:k} of page) {
-            const { rows, indent } = layout;
+            const { rows, indent, pitch = 6 } = layout;
             const saying = chat.vox?.line === line ? chat.vox : null;
             if (k === 0 || (chat.scroll && page.at(-1).line===line && page.at(-1).row===k)) chatLabels.drawChatLabel(pen, layout, chatLabels.chatColors(line, members), left, y);
-            let end = left + indent * 6 * unit;
+            let end = left + indent * pitch * unit;
             for (const word of rows[k]) {
-              const x = left + (indent + word.offset) * 6 * unit;
+              const x = left + (indent + word.offset) * pitch * unit;
               const speaking = saying?.word === word.index;
-              if (speaking) rect(x - unit, y - 8 * unit, 0.000004, (word.width * 6 + 1) * unit, 10 * unit, 0x2c4a12);
+              if (speaking) rect(x - unit, y - 8 * unit, 0.000004, (word.width * pitch + 1) * unit, 10 * unit, 0x2c4a12);
               end = chatLabels.drawChatLetters(pen, word.letters, x, y, speaking ? voxInk('speaking') : THEME.text);
             }
             if (line.vox && k === rows.length - 1) {

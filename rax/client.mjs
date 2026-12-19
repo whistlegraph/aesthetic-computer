@@ -1604,7 +1604,8 @@ function readIncoming(line) {
 const partChat = partitionChat({ token: () => (accountExpected() ? accountToken() : null),
   heard: (line, live) => {
     const text = line.text.slice(0, CHAT_MAX);
-    scrollback.push({ at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text }, true);
+    scrollback.push({ at: performance.now(), receivedAt: live ? Date.now() : undefined,
+      handle: line.handle, name: line.name, colors: null, seat: -1, text }, true);
     if (live) readIncoming({type:'said',source:'partition',seat:-1,name:line.handle || line.name,text});
     sfx.ringMove(8);
   } });
@@ -3235,6 +3236,7 @@ const send = (data) => {
   return false;
 };
 const broadcast = tiktokPanel({
+  camera: () => tvEye && performance.now() - tvEye.at < 1200 ? tvEye.platforms : undefined,
   eligible: () => room === STAGE && seat >= 0 && selfMember?.signedIn && selfMember.seat === seat &&
     selfMember.handle?.toLowerCase() === 'jeffrey' && ws?.readyState === WebSocket.OPEN,
   send,
@@ -4521,7 +4523,7 @@ function connect(adopt = null) {
         if (login) { showLogin(login[1]); return; }
         if (/^(Codex connected|Sign-in ended\.|Codex worker offline)/.test(data.text)) clearLogin();
       }
-      scrollback.push({ at: performance.now(), room, handle: data.handle || null, name: data.name || null,
+      scrollback.push({ at: performance.now(), receivedAt: Date.now(), room, handle: data.handle || null, name: data.name || null,
         lineId: data.lineId, voiceId: data.voiceId, ahead: sfx.ready && data.voiceId && (hearStudio || !externalChat(data.source)) ? voiceAhead(socket.url, data.voiceId) : null,
         source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }, true);
       if (externalChat(data.source) && hearStudio && !data.lineId) readIncoming(data);

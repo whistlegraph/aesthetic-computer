@@ -37,10 +37,14 @@ export const checkPublic = async () => isPublic(await page());
 
 // Scope the dashboard's stop action to this specific broadcast. The
 // signed playback URLs and original service identifiers stay in memory.
-export async function publicSession() {
-  const room = publicRoom(await page());
-  return room ? createHash("sha256").update(channel+":"+room.streamId).digest("hex") : null;
+export function roomAudience(html) {
+  const room = publicRoom(html);
+  if (!room) return null;
+  return {session:createHash("sha256").update(channel+":"+room.streamId).digest("hex"),
+    viewers:room.liveRoomStats?.userCount};
 }
+export const publicAudience = async () => roomAudience(await page());
+export const publicSession = async () => (await publicAudience())?.session ?? null;
 
 // Read just the public playback path. The signed CDN URL stays in memory
 // and is never passed to a subprocess, terminal, status file or log.

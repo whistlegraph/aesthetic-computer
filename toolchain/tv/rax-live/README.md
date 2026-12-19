@@ -100,8 +100,12 @@ echo. **Reply** opens that site's own chat with the browser's current
 login. **Page** returns to the site's controls. The extension never sends
 a message. Set `RAX_TV_WALL=0` to skip opening the players at startup.
 
-With the matching Rax release, the gold eye shows a badge per confirmed
-destination. Seated Origin players receive filtered comments and local
+The gold eye shows each confirmed destination. The signed-in Origin host
+also sees separate TikTok, YouTube and Twitch viewer counts in the upper
+right. A dash means the current count is unavailable. A zero is the value
+reported by the platform. The studio badges have no auto-start or stop controls.
+
+Seated Origin players receive filtered comments and local
 viewer voices. TikTok arrival notices stay silent. Use `/livevoice off`
 or `/livevoice on` in Rax. On an older server, the local host can hear
 the reader while playing. Viewers on one service never receive the other

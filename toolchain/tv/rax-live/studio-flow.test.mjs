@@ -222,6 +222,11 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
       }
       return existsSync("live")?"test-session":null;
     }`);
+  await save("studio-audience.mjs",`
+    export async function studioAudience({show,signal}){
+      if (!show.published || !show.event || signal.aborted) throw Error("Unpublished show");
+      await new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
+    }`);
   await save("studio-chat.mjs",`
     import {appendFileSync} from "node:fs";
     export async function studioChat({local}){

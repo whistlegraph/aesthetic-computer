@@ -1,8 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chatLayout, chatColors, chatGlyphCache, drawChatLabel, drawChatLetters } from '../chat-label.mjs';
-import { PAPER } from '../paint.mjs';
+import { PAPER, smallWidth } from '../paint.mjs';
 import { commentProfile } from '../comment-voice.mjs';
+
+test('received chat keeps its local time, platform mark, MatrixChunky8 advances and voice indices', () => {
+  const receivedAt = new Date(2026, 0, 2, 9, 5, 3).getTime();
+  const line = {source:'tiktok',name:'TikTok @Rae',text:'hi hello 🛹',receivedAt,at:20};
+  const layout = chatLayout(line,40);
+  assert.equal(layout.stamp,'09:05:03');
+  assert.equal(layout.pitch,1);
+  assert.equal(layout.rows[0][1].offset,smallWidth('hi') + 1 + 3);
+  assert.equal(layout.rows[0][1].width,smallWidth('hello') + 1);
+  assert.equal(layout.rows[0][2].width,12);
+  assert.deepEqual(layout.rows[0].map(w=>w.index),[0,1,2]);
+  const text=[],dots=[];
+  const pen = {unit:1,rect:(...args)=>dots.push(args),text:()=>assert.fail('expected MatrixChunky8'),
+    small:(s,x,y,z)=>{if (!z) text.push([s,x]);}};
+  drawChatLabel(pen,layout,null,0,0);
+  assert.ok(dots.some(([x,,z,,,ink])=>x<10 && !z && ink===0x41f8f9));
+  assert.equal(text[0][0],'09:05:03');
+  assert.equal(text.slice(1).map(([s])=>s).join(''),'@Rae');
+  const first=layout.rows[0][0];
+  assert.equal(drawChatLetters(pen,first.letters,layout.indent,0,PAPER),layout.indent+first.width);
+  line.at=9999;
+  assert.equal(chatLayout(line,12).stamp,'09:05');
+  assert.equal(chatLayout(line,40).stamp,'09:05:03');
+  assert.equal(chatLayout({...line,receivedAt:undefined},40).stamp,'');
+  assert.equal(chatLayout({...line,receivedAt:new Date(2026,0,3,0,0,0).getTime()},40).stamp,'00:00:00');
+});
+
+test('timed comments wrap inside their measured width without cutting composed emoji', () => {
+  const line={receivedAt:Date.now(),name:'Twitch @long_handle_here',source:'twitch',
+    text:'WMW i 🧑🏽‍🎨 hello '.repeat(6).trim()};
+  for (const columns of [12,14,16,17,18,24,48,60]) {
+    const full=chatLayout(line,columns);
+    const letters=full.rows.flat().flatMap(r=>r.letters.map(g=>g.ch));
+    assert.ok(letters.includes('🧑🏽‍🎨'));
+    assert.equal(letters.join(''),line.text.replaceAll(' ',''));
+    for (const layout of [full,chatLayout(line,columns,true)]) {
+      assert.ok(layout.name.length);
+      for (const {offset,width} of layout.rows.flat()) assert.ok(offset+width+layout.indent<=columns*6);
+    }
+  }
+});
 
 test('only TikTok comments replace the prefix with the icon and reserve its width', () => {
   const line = { source: 'tiktok', name: 'TikTok @🧑🏽‍🎨🇯🇵❤️', text: 'hello' };

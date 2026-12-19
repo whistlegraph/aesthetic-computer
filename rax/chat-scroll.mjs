@@ -19,8 +19,8 @@ export class ChatScroll {
     if (this.recent.length <= 8) return;
     const first = this.recent.shift();
     if (this.received.has(first)) {
-      const {handle, name, seat, text, source, colors} = first;
-      this.older.push({handle, name, seat, text, source, colors});
+      const {handle, name, seat, text, source, colors, receivedAt} = first;
+      this.older.push({handle, name, seat, text, source, colors, receivedAt});
     } else if (this.bottom && this.bottom.index > this.older.length) {
       this.bottom.index--;
     }

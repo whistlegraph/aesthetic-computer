@@ -9,6 +9,21 @@ const feed = n => {
 };
 const text = (s,size=4) => s.page(28,size).map(r=>r.line.text).reverse();
 
+test('scrollback retains original receipt time after speech moves the animation clock',()=>{
+  const s=new ChatScroll();
+  const receivedAt=new Date(2026,0,2,18,7,32).getTime();
+  const line={name:'TikTok @bird',source:'tiktok',text:'+1 👋',receivedAt,at:123};
+  s.push(line,true);
+  line.at=4567;
+  for(let i=0;i<8;i++) s.push({name:'Tim',text:'more'},true);
+  s.key('Home');
+  const first=s.page(36,3).at(-1);
+  assert.equal(first.line.receivedAt,receivedAt);
+  assert.equal(first.layout.stamp,'18:07:32');
+  assert.equal(first.line.text,'+1 👋');
+  assert.equal(first.line.at,undefined);
+});
+
 test('a live label update redraws the cached rows without jumping to the latest chat',()=>{
   const s=feed(20);
   s.key('Home');

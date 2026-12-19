@@ -113,6 +113,10 @@ test('only a verified body and accepted input in Origin can request a camera', {
     await until(() => worker.latest('tv-presence').playing);
     host.send({type:'tv-control',enabled:false});
     await until(() => worker.latest('tv-mode')?.enabled === false);
+    const studio = {tiktok:3,youtube:0,twitch:null};
+    worker.send({type:'tv-status',phase:'live',chat:'incoming',studio,extra:'private'});
+    await until(() => host.latest('tv-status')?.studio);
+    assert.deepEqual(host.latest('tv-status'), {type:'tv-status',phase:'live',chat:'incoming',studio});
     for (const tab of [other, viewer, mirror]) {
       assert.equal(tab.latest('tv-status'),undefined);
       assert.equal(tab.latest('tv-mode'),undefined);
@@ -159,9 +163,9 @@ test('status expires and commands stay local to the verified host UI', () => {
   assert.equal(panel.read().text,'LIVE  chat both');
   assert.ok(panel.read().hint.includes('/tiktok'));
   now += 5001;
-  assert.equal(panel.read().text,'no link');
+  assert.equal(panel.read(),null);
   now += 4000;
-  assert.equal(panel.read().hint,undefined);
+  assert.equal(panel.read(),null);
   panel.command('/TiKtOk OFF');
   panel.command('/tiktok on');
   assert.deepEqual(sent,[{type:'tv-control',enabled:false},{type:'tv-control',enabled:true}]);
@@ -172,6 +176,48 @@ test('status expires and commands stay local to the verified host UI', () => {
   eligible = false;
   assert.equal(panel.read(),null);
   assert.equal(labels.at(-1),'');
+});
+
+test('studio cards pair a service with its own count and expire without claiming a false zero', () => {
+  let at=0, eligible=true, platforms=['youtube','twitch','tiktok'];
+  const labels=[], controls=[];
+  const panel=tiktokPanel({now:()=>at,eligible:()=>eligible,camera:()=>platforms,
+    announce:label=>labels.push(label),send:row=>controls.push(row)});
+  const live={phase:'live',chat:'incoming',studio:{twitch:null,tiktok:21,youtube:0}};
+  panel.receive(live);
+  panel.receive(live);
+  assert.deepEqual(panel.read().channels.map(c=>[c.platform,c.value]),
+    [['tiktok','21'],['youtube','0'],['twitch',null]]);
+  assert.deepEqual(labels,['Live. TikTok 21 viewers. YouTube 0 viewers. Twitch viewer count unavailable']);
+  panel.tap('menu');
+  panel.command('/tiktok off');
+  assert.equal(panel.read().buttons,undefined);
+  assert.deepEqual(controls,[]);
+  panel.receive({...live,studio:{youtube:1,twitch:15789}});
+  assert.equal(panel.read().text,'Live. YouTube 1 viewer. Twitch 15789 viewers');
+  assert.deepEqual(panel.read().channels.map(c=>c.value),['1','15K']);
+  at=5001;
+  assert.deepEqual(panel.read().channels.map(c=>c.value),[null,null,null]);
+  platforms=['twitch'];
+  assert.deepEqual(panel.read().channels.map(c=>c.platform),['twitch']);
+  panel.receive({phase:'offline'});
+  assert.equal(panel.read().channels[0].value,null);
+  platforms=[];
+  assert.equal(panel.read(),null);
+  panel.receive(live);
+  eligible=false;
+  assert.equal(panel.read(),null);
+  assert.equal(labels.at(-1),'');
+});
+
+test('studio reports only allow bounded concurrent counts from known services', () => {
+  const base={type:'tv-status',phase:'live',chat:'off'};
+  const studio={youtube:0,twitch:null,tiktok:42};
+  assert.deepEqual(tvReport({...base,studio,extra:'private'}),{phase:'live',chat:'off',studio});
+  for(const invalid of [null,[],false,{extra:0},{youtube:'2'},{twitch:-1},{tiktok:NaN},
+    {twitch:1.5},{youtube:1e9},{tiktok:{user:'hidden'}}])
+    assert.equal(tvReport({...base,studio:invalid}),undefined);
+  assert.equal(tvReport({...base,phase:'ending',studio}),undefined);
 });
 
 test('the private startup report accepts only known phases and bounded durations', () => {

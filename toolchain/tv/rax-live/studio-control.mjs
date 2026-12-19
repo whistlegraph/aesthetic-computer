@@ -15,6 +15,7 @@ import { picture } from "./studio-picture.mjs";
 export { streamInfo } from "./studio-info.mjs";
 import { publicSession } from "./live-status.mjs";
 import { studioChat } from "./studio-chat.mjs";
+import { studioAudience } from "./studio-audience.mjs";
 import { youtubeApi, videoLink, myChannel, dedicatedStream, createShow,
   showStatus, transition, retireUpcoming } from "./studio-youtube.mjs";
 
@@ -238,7 +239,7 @@ async function publish(minutes,profilePath,option) {
   for (const event of ["SIGINT","SIGTERM","SIGHUP"]) process.once(event,halt);
   const show={mode,saved,session:randomBytes(10).toString("hex"),until,brand:await loadBrand(),
     invocation:process.env.INVOCATION_ID};
-  let camera,chat,gpu,tiktokPending=false;
+  let camera,chat,gpu,audience,tiktokPending=false;
   const validate=()=>{if(stop.signal.aborted || Date.now()+5000>=until)throw Error("Show ended");};
   const verified=await check();
   validate();
@@ -338,8 +339,13 @@ async function publish(minutes,profilePath,option) {
     await rememberVideo(show.event.id).catch(()=>console.warn("Last video unavailable"));
     if (!saved && process.env.RAX_TV_WALL!=="0" && !stop.signal.aborted)
       void openWall(show.event.id).catch(()=>console.warn("Open the players with rax-tv studio-wall"));
-    if (mode!=="vps") chat=studioChat({id:show.session,event:show.event,signal:stop.signal,api,local:mode==="local"})
-      .catch(()=>console.warn("Studio chat unavailable"));
+    let chatState="off";
+    if (mode!=="vps") chat=studioChat({id:show.session,event:show.event,signal:stop.signal,api,local:mode==="local",
+      onTikTok:state=>{chatState=state;}})
+      .catch(()=>{chatState="lost";console.warn("Studio chat unavailable");});
+    audience=studioAudience({show,api,signal:stop.signal,chat:()=>chatState,
+      onTwitch:show.twitchConfirmedAt ? undefined : ()=>at(show.session,"touch twitch.public")})
+      .catch(()=>console.warn("Audience unavailable"));
     let lastHealthy=Date.now();
     while (!stop.signal.aborted) {
       await sleep(Math.min(6000,Math.max(0,until-Date.now())),null,{signal:stop.signal}).catch(()=>{});
@@ -364,7 +370,7 @@ async function publish(minutes,profilePath,option) {
     stop.abort();
     clearTimeout(timer);
     try {await finish(show,camera,gpu);}
-    finally {if (chat) await chat;}
+    finally {await Promise.all([chat,audience]);}
   }
 }
 async function main(args) {

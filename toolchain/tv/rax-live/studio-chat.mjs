@@ -141,7 +141,7 @@ export async function hostRoom(state,signal,url=originSocket) {
   }
 }
 
-export async function studioChat({id,event,signal,local=true,api=youtubeApi()}) {
+export async function studioChat({id,event,signal,local=true,api=youtubeApi(),onTikTok}) {
   const {directory}=studioSession(id);
   if (await myChannel(api)!==event.channelId) throw Error("Wrong chat channel");
   const count=Object.fromEntries(networks.map(n=>[n,{state:"waiting",comments:0,joins:0,delivered:0,spoken:0}]));
@@ -151,6 +151,7 @@ export async function studioChat({id,event,signal,local=true,api=youtubeApi()}) 
   function status(name,next) {
     if (!networks.includes(name) || !["incoming","lost"].includes(next) || next===count[name].state) return;
     count[name].state=next;
+    if (name==="tiktok") onTikTok?.(next);
     console.log(name,next);
   }
   const push=value=>{

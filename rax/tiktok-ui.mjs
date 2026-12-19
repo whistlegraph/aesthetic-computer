@@ -1,6 +1,6 @@
 // Keep status and controls out of the room chat and the spectator camera.
 const labels = new Map(Object.entries({
-  offline: 'no link', armed: 'auto', paused: 'paused', test: 'test ready',
+  offline: 'offline', armed: 'auto', paused: 'paused', test: 'test ready',
   'test-playing': 'test playing', starting: 'starting', checking: 'checking',
   center: 'preview  /tiktok center', unknown: 'unverified', ending: 'leaving',
   'checking-end': 'checking end', 'still-live': 'LIVE  /tiktok center', 'check-end': 'check end in Center',
@@ -52,10 +52,25 @@ export function tiktokBadge(phase, chat, gpu, quality) {
     left:center ? gpu.remaining : undefined, detail:'RTX 4000  ' + price };
 }
 
-export function tiktokPanel({ eligible, send, announce, openCenter, now = Date.now }) {
-  let badge, until = 0, helpUntil = 0;
+const platforms = [['tiktok','TikTok'], ['youtube','YouTube'], ['twitch','Twitch']];
+function liveBadges(studio) {
+  const channels = [];
+  for (const [platform, name] of platforms) {
+    if (!Object.hasOwn(studio, platform)) continue;
+    const count = studio[platform];
+    const value = count === null ? null : count < 10000 ? String(count) :
+      count < 1000000 ? Math.floor(count / 1000) + 'K' : Math.floor(count / 1000000) + 'M';
+    channels.push({ platform, value, label: name + (count === null ? ' viewer count unavailable' :
+      ' ' + count + (count === 1 ? ' viewer' : ' viewers')) });
+  }
+  return channels.length ? {channels, text:'Live. ' + channels.map(c => c.label).join('. ')} : null;
+}
+
+export function tiktokPanel({ eligible, send, announce, openCenter, camera = () => [], now = Date.now }) {
+  let badge = null, until = 0, helpUntil = 0;
+  let passive = false, fallback;
   function display(next) {
-    if (next && helpUntil > now()) {
+    if (next && !next.channels && helpUntil > now()) {
       const choices = next.center ? ['off'] : next.action && !next.cancel ? [next.action, 'center'] : ['center'];
       const buttons = choices.map(c => choiceText[c]);
       next = { ...next, choices, buttons, hint: choices.map((c,i) => buttons[i] + ' with /tiktok ' + c).join('. ') };
@@ -67,24 +82,45 @@ export function tiktokPanel({ eligible, send, announce, openCenter, now = Date.n
         next?.cancel ? ' Cancel with /tiktok off.' : '';
       const detail = next?.detail && next?.hint ? ' ' + next.detail + '.' : '';
       const health = next?.health && (next.hint || next.warning) ? ' ' + next.health + '.' : '';
-      announce(next ? 'TikTok ' + next.text + countdown + '.' + cancel + health + detail + ' ' +
+      announce(next?.channels ? next.text : next ? 'TikTok ' + next.text + countdown + '.' + cancel + health + detail + ' ' +
         (next.hint || 'Tap or type /tiktok in chat for controls.') : '');
     }
     badge = next;
   }
-  function clear() { helpUntil = 0; display(null); }
+  function clear() { helpUntil = until = 0; passive = false; fallback = undefined; display(null); }
+  function cameraOnly() {
+    // The signed camera can still see public outputs during a station
+    // reconnect. Never keep an expired viewer count on screen.
+    const names = camera() || [];
+    const key = names.join(',');
+    if (fallback === key) return;
+    until = helpUntil = 0;
+    fallback = key;
+    passive = names.length > 0;
+    display(liveBadges(Object.fromEntries(names.map(name => [name, null]))));
+  }
   function read() {
     if (!eligible()) clear();
-    else if (badge && now() >= until) { display(tiktokBadge('offline')); until = Infinity; }
+    else if (now() >= until) cameraOnly();
     else if (badge?.hint && now() >= helpUntil) {
       const { choices, buttons, hint, ...compact } = badge;
       display(compact);
     }
     return badge;
   }
-  function receive({ phase, chat, gpu, quality }) {
+  function receive({ phase, chat, gpu, quality, studio }) {
     if (!eligible()) return clear();
+    if (phase === 'offline') {
+      if (helpUntil <= now() || passive) cameraOnly();
+      return;
+    }
     until = now() + 5000;
+    fallback = undefined;
+    passive = !!studio;
+    if (passive) {
+      helpUntil = 0;
+      return display(liveBadges(studio));
+    }
     display(tiktokBadge(phase, chat, gpu, quality));
   }
   function command(text) {
@@ -93,9 +129,11 @@ export function tiktokPanel({ eligible, send, announce, openCenter, now = Date.n
     const action = text.slice(7).trim().toLowerCase();
     helpUntil = 0;
     if (action === 'center') openCenter();
+    else if (passive) return true;
     else if (action === 'off' || action === 'on') send({ type: 'tv-control', enabled: action === 'on' });
     else {
       helpUntil = now() + 9000;
+      if (!badge) { until = helpUntil; fallback = undefined; }
       display(badge ?? tiktokBadge('offline'));
     }
     return true;

@@ -14,6 +14,18 @@ export const activityWindow = 60_000;
 export function tvReport(data) {
   if (data?.type !== 'tv-status' || !phases.has(data.phase) || !chats.has(data.chat)) return;
   const report = { phase:data.phase, chat:data.phase === 'live' ? data.chat : 'off' };
+  if (data.studio !== undefined) {
+    if (!['live','unknown'].includes(data.phase) || !data.studio ||
+        typeof data.studio !== 'object' || Array.isArray(data.studio)) return;
+    report.studio = {};
+    // Presence means a confirmed public channel. A missing measurement is
+    // distinct from an actual zero. Never forward provider objects.
+    for (const [name, count] of Object.entries(data.studio)) {
+      if (!['tiktok','youtube','twitch'].includes(name) ||
+          (count !== null && (!Number.isInteger(count) || count < 0 || count > 999999999))) return;
+      report.studio[name] = count;
+    }
+  }
   if (data.quality !== undefined) {
     const { fps, audio } = data.quality ?? {};
     if (!Number.isInteger(fps) || fps < 0 || fps > 60 || !['ok','quiet','gap','peak'].includes(audio)) return;
