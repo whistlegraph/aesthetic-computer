@@ -713,7 +713,8 @@ try {
   const reset = !live && process.env.RAX_TV_PREVIEW_RESET === "1";
   const distances = [];
   const orbitPreview = !live && process.env.RAX_TV_PREVIEW_ORBIT === "1";
-  const end = due + (live ? 7200 : reset ? 26 : testGap ? 7 : orbitPreview ? 27 : 5) * 1000;
+  const manual = live && following && remote && gpuStudio && wide && process.env.RAX_TV_UNTIL_CUT==="1";
+  const end = manual ? Infinity : due + (live ? 7200 : reset ? 26 : testGap ? 7 : orbitPreview ? 27 : 5) * 1000;
   let navigation = 0, checking = false, reloading = false, unsafe = false;
   let standby = null, insertFrame = 0, restored = false;
   page.on("framenavigated", f => {

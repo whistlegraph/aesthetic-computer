@@ -109,11 +109,12 @@ export function createGpu({lease = dropletLease(), auth = credentials, archive =
       if (!ssh) throw Error("Camera is not ready");
       return capture(ssh,signal,started);
     },
-    launch({relayChat = false, density = "auto", studio = false} = {}) {
+    launch({relayChat = false, density = "auto", studio = false, manual = false} = {}) {
       if (!ssh) throw Error("Camera is not ready");
+      if (manual && !studio) throw Error("Manual cutoff requires a studio");
       const chat = studio ? "studio" : process.env.RAX_TV_CHAT === "off" ? "off" : relayChat ? "relay" : "incoming";
       const resolution = density === "720" ? " 720" : "";
-      return bridge(launch("ssh",[...ssh,asCamera+"node gpu-worker.mjs "+chat+resolution]));
+      return bridge(launch("ssh",[...ssh,asCamera+"node gpu-worker.mjs "+chat+resolution+(manual ? " --until-cut" : "")]));
     },
     async release() {
       ssh = null;

@@ -134,6 +134,9 @@ test("the worker needs a positive GPU probe, a private host pin and a fresh leas
   assert.match(sent[1].at(-1),/runuser -u rax -- node gpu-worker\.mjs (relay|off)$/);
   gpu.launch({studio:true,density:"720"});
   assert.match(sent[1].at(-1),/runuser -u rax -- node gpu-worker\.mjs studio 720$/);
+  assert.throws(()=>gpu.launch({manual:true}),/studio/);
+  gpu.launch({studio:true,density:"720",manual:true});
+  assert.match(sent[1].at(-1),/gpu-worker\.mjs studio 720 --until-cut$/);
   assert.ok(sent[1].includes("-oUserKnownHostsFile="+hosts));
   await gpu.release();
   assert.equal(deleted,1);

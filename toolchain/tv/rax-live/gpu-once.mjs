@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { account, checkPlan, doctl, dropletLease, plan } from "./gpu-droplet.mjs";
 import { relayArchive } from "./gpu.mjs";
 import { checkPublic, markPublic } from "./live-status.mjs";
-import { studioSession } from "./studio.mjs";
+import { studioSession, untilCut } from "./studio.mjs";
 
 const run = promisify(execFile);
 const state = join(homedir(),".local/state/rax-tv");
@@ -109,7 +109,8 @@ async function statusReport() {
         {lastRunMaxComputeUsd:+(Math.max(60,billable)*plan.maxHourly/3600).toFixed(4)} : {})};
   }
   const {name,until,presence} = show;
-  if (!validName(name) || !Number.isSafeInteger(until)) throw Error("Bad operator state");
+  const manual=show.manual===true && !!studioSession(show.studio);
+  if (!validName(name) || !(Number.isSafeInteger(until) || (manual && until===null))) throw Error("Bad operator state");
   const [report, visible, seconds] = await Promise.all([
     remote(`cd ${folder(name)} || exit 1
       if [[ -r phase ]]; then cat phase; else echo pending; fi
@@ -124,7 +125,8 @@ async function statusReport() {
     !report && seconds?.video !== undefined ? "unknown" :
     /^(connecting|preparing|camera|ready|live|ended|failed)$/.test(phase) ? phase :
     seconds?.boot !== undefined ? "booting" : seconds?.order !== undefined ? "ordering" : "starting",
-    public:visible, until:new Date(until).toISOString(), secondsLeft:Math.max(0,Math.ceil((until-Date.now())/1000)),
+    public:visible, until:manual ? null : new Date(until).toISOString(),
+    secondsLeft:manual ? null : Math.max(0,Math.ceil((until-Date.now())/1000)),
     gpu:plan.slug, region:plan.region, mode:show.studio?"studio":presence?"follow":"once", ...parseQuality(report||""),seconds};
 }
 
@@ -205,7 +207,10 @@ async function forget({name,team}) {
   const keys = () => doctl("compute","ssh-key","list");
   const id = verifiedKey(await keys(),name,pub);
   if (id) {
-    await doctl("compute","ssh-key","delete",id,"--force");
+    // A lost DELETE response can still mean the provider removed the key.
+    // Trust only a fresh inventory from the same account.
+    await doctl("compute","ssh-key","delete",id,"--force").catch(()=>{});
+    if (await account(doctl)!==team) throw Error("Wrong account");
     if (verifiedKey(await keys(),name,pub)) throw Error("Temporary key still registered");
   }
   await remote(`systemctl --user stop ${name}.service >/dev/null 2>&1 || :
@@ -241,12 +246,14 @@ export function remoteSession({presence=false,studio}={}) {
   const orderName = machineName(name);
   let acquired = false, owner, ready = false;
   async function acquire({signal,until,handoff=false,stage=log}) {
-    if (owner || session && handoff || !Number.isSafeInteger(until) || until-Date.now()<118000 || until-Date.now()>7200000)
+    const manual=!!session && until===untilCut;
+    if (owner || session && handoff || (!manual &&
+        (!Number.isSafeInteger(until) || until-Date.now()<118000 || until-Date.now()>7200000)))
       throw Error("Use a cutoff 2 to 120 minutes away");
     const [team,rate] = await Promise.all([account(doctl),checkPlan()]);
     signal.throwIfAborted();
     await mkdir(state,{mode:0o700,recursive:true});
-    const record = {name,team,until,orderName,presence,studio};
+    const record = {name,team,until:manual ? null : until,...(manual && {manual:true}),orderName,presence,studio};
     await writeFile(showPath,JSON.stringify(record),{mode:0o600,flag:"wx",flush:true});
     owner = record;
     log("preparing relay at $"+rate+"/h");
@@ -257,11 +264,11 @@ export function remoteSession({presence=false,studio}={}) {
     const {address,id} = await lease.create({key,signal,stage,expectedTeam:team,orderName});
     acquired = true;
     signal.throwIfAborted();
-    const left = Math.floor((until-Date.now())/1000);
+    const left = manual ? Infinity : Math.floor((until-Date.now())/1000);
     if (left<=30) throw Error("Not enough time");
     const command = `cd ${dir}
       exec systemd-run --quiet --user --collect ${presence?"--wait --pipe":""} --unit=${name} --working-directory="$PWD" \\
-        --property=RuntimeMaxSec=${left}s --property=TimeoutStopSec=5s \\
+        --property=RuntimeMaxSec=${manual?"infinity":left+"s"} --property=TimeoutStopSec=5s \\
         --setenv=RAX_TV_ON_RELAY=1 --setenv=RAX_TV_CHAT=${session || process.env.RAX_TV_CHAT==="off"?"off":"incoming"} --setenv=PATH \\
         --setenv=RAX_TV_DENSITY=${!session && process.env.RAX_TV_DENSITY==="auto"?"auto":"720"} \\
         /usr/bin/flock -n -F "$HOME/.local/state/rax-tv/remote.lock" "$(command -v node)" gpu-show.mjs ${id} ${address} ${key} ${until}${session?" --studio "+studio:presence?" --presence":""}`;
@@ -276,7 +283,7 @@ export function remoteSession({presence=false,studio}={}) {
     elif [[ -f phase ]]; then cat phase; else echo starting; fi`,8000);
   async function waitReady(signal) {
     if (!session || !owner || !acquired || ready) throw Error("No pending studio camera");
-    const end=Math.min(owner.until,Date.now()+360000);
+    const end=Math.min(owner.manual ? Infinity : owner.until,Date.now()+360000);
     let last, heard=Date.now();
     while (Date.now()<end) {
       signal.throwIfAborted();
@@ -300,7 +307,7 @@ export function remoteSession({presence=false,studio}={}) {
   }
   async function activate(signal) {
     signal.throwIfAborted();
-    if (!session || !owner || !ready || Date.now()>=owner.until) throw Error("Unready studio camera");
+    if (!session || !owner || !ready || (!owner.manual && Date.now()>=owner.until)) throw Error("Unready studio camera");
     ready=false;
     await remote(`cd ${dir}
       test "$(cat phase)" = ready

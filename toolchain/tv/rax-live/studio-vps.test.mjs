@@ -183,6 +183,23 @@ test("the old --vps name is refused with a pointer to the real game", async t =>
   }
 });
 
+test("only an explicit GPU studio publication may run until cut", async t => {
+  const cli=await fakeOperator(t);
+  for (const args of [[],["--station"],["--saved-inputs"],["--rent-gpu","extra"]]) {
+    const reply=await cli(["studio","--publish","until-cut",...args]);
+    assert.equal(reply.code,2);
+    assert.doesNotMatch(reply.stdout,/service|gpu-run/);
+  }
+  const args=["studio","--publish","until-cut","--rent-gpu"];
+  assert.equal((await cli(args,true)).code,1);
+  const reply=await cli(args);
+  assert.equal(reply.code,0);
+  assert.match(reply.stderr,/Billing continues until release/);
+  assert.match(reply.stdout,/RuntimeMaxSec=infinity/);
+  assert.match(reply.stdout,/Restart=no/);
+  assert.match(reply.stdout,/gpu-run --studio until-cut\n$/);
+});
+
 test("the explicit rental switch is the only studio path to gpu-run", async t => {
   const cli = await fakeOperator(t);
   for (const mode of ["--station","--rent-gpu","--saved-inputs"]) {

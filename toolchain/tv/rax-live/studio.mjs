@@ -1,3 +1,7 @@
+// Only the explicit GPU studio command accepts a manual cutoff. Numeric
+// durations, including the ordinary remote camera, retain their own bounds.
+export const untilCut = "until-cut";
+
 // One simultaneous show has one relay directory. Never fall back to the
 // default (TikTok) destination on an invalid or empty studio option.
 export function studioSession(id) {

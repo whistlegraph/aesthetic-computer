@@ -13,6 +13,7 @@ if (import.meta.main) {
       RAX_TV_FOLLOW:"1", RAX_TV_GPU:"1", RAX_TV_YOUTUBE:"0",
       RAX_TV_DENSITY:process.argv[3] === "720" ? "720" : "auto", RAX_TV_FPS:"30",
       RAX_TV_GPU_STUDIO:studio ? "1" : "0",
+      RAX_TV_UNTIL_CUT:studio && process.argv.at(-1)==="--until-cut" ? "1" : "0",
       // A studio show sends portrait and landscape pictures in one Matroska pipe.
       RAX_TV_WIDE:studio ? "1" : "0",
       RAX_TV_CHAT:relayChat ? "relay" : studio || process.argv[2] === "off" ? "off" : "incoming",

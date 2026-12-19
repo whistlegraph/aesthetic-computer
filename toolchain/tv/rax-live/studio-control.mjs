@@ -1,4 +1,4 @@
-// Operator for a single bounded show. Never print process output,
+// Operator for a single show. Never print process output,
 // raw API responses, chat data, the stream URL or any channel keys.
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile, mkdir, rename, unlink, access } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { studioSession } from "./studio.mjs";
+import { studioSession, untilCut } from "./studio.mjs";
 import { privateCheck, studioArchive, startVps, stopVps, vpsRequirements } from "./studio-vps.mjs";
 import { loadBrand } from "./studio-info.mjs";
 import { openWall, rememberVideo } from "./studio-wall.mjs";
@@ -86,7 +86,8 @@ export function receiving(health,name,now=Date.now(),mode) {
 async function loadShow() {
   const show=JSON.parse(await readFile(file,"utf8"));
   directory(show.session);
-  if (!Number.isSafeInteger(show.until) || ![undefined,"local","vps","gpu"].includes(show.mode) ||
+  const manual=show.manual===true && show.mode==="gpu";
+  if (!(Number.isSafeInteger(show.until) || (manual && show.until===null)) || ![undefined,"local","vps","gpu"].includes(show.mode) ||
       (["vps","gpu"].includes(show.mode) && show.saved!==true) ||
       (show.event && !/^[\w-]{11}$/.test(show.event.id))) throw Error("Invalid show");
   return show;
@@ -116,7 +117,7 @@ async function status() {
     show.event?showStatus(api,show.event).catch(()=>null):null,
     publicSession().then(s=>s?show.tiktok===s:false,()=>null),
     show.saved ? null : desktop("twitch-status",show).then(s=>s==="live" ? true : s==="offline" ? false : null,()=>null)]);
-  return {active:await active("rax-tv-studio"),camera:show.mode || "local",until:new Date(show.until).toISOString(),
+  return {active:await active("rax-tv-studio"),camera:show.mode || "local",until:show.manual ? null : new Date(show.until).toISOString(),
     youtube,tiktok,twitch,twitchConfirmedAt:show.twitchConfirmedAt,
     relay:Object.fromEntries(targets.map(name=>[name,receiving(health,name,Date.now(),show.mode)])),
     resolution:Object.fromEntries(targets.map(name=>[name,pictureSize(health?.[name])])),
@@ -233,11 +234,13 @@ async function removeShow(show) {
 async function publish(minutes,profilePath,option) {
   const mode=option==="--station"?"vps":option==="--rent-gpu"?"gpu":"local";
   const saved=mode!=="local" || option==="--saved-inputs";
-  const until=Date.now()+minutes*60000;
-  const timer=setTimeout(()=>stop.abort(),minutes*60000).unref();
+  const manual=minutes===untilCut && mode==="gpu";
+  const until=manual ? Infinity : Date.now()+minutes*60000;
+  const timer=manual ? null : setTimeout(()=>stop.abort(),minutes*60000).unref();
   const halt=()=>stop.abort();
   for (const event of ["SIGINT","SIGTERM","SIGHUP"]) process.once(event,halt);
-  const show={mode,saved,session:randomBytes(10).toString("hex"),until,brand:await loadBrand(),
+  const show={mode,saved,session:randomBytes(10).toString("hex"),until:manual ? null : until,
+    ...(manual && {manual:true}),brand:await loadBrand(),
     invocation:process.env.INVOCATION_ID};
   let camera,chat,gpu,audience,tiktokPending=false;
   const validate=()=>{if(stop.signal.aborted || Date.now()+5000>=until)throw Error("Show ended");};
@@ -255,7 +258,7 @@ async function publish(minutes,profilePath,option) {
     if (mode==="gpu") {
       const {remoteSession}=await import("./gpu-once.mjs");
       gpu=remoteSession({studio:show.session});
-      await gpu.acquire({signal:stop.signal,until});
+      await gpu.acquire({signal:stop.signal,until:manual ? untilCut : until});
       validate();
     }
     // YouTube schedules a public event with automatic start disabled.
@@ -406,7 +409,8 @@ async function main(args) {
     await finish(show);
   } else if (args[0]==="--publish" && (args.length===2 || (args.length===3 && ["--saved-inputs","--station","--rent-gpu"].includes(args[2])) ||
            (args.length===4 && args[2]==="--set-channel-picture" && args[3].startsWith("/")))) {
-    await publish(studioMinutes(args[1]),args[3],args[2]);
+    const manual=args[1]===untilCut && args[2]==="--rent-gpu";
+    await publish(manual ? untilCut : studioMinutes(args[1]),args[3],args[2]);
   }
   else throw Error("Expected a studio command");
 }

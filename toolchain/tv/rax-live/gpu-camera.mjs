@@ -22,7 +22,7 @@ export function bridgeCamera(source, {relay = openRelay, sign = signChallenge, n
   let platforms = [];
   const camera = new EventEmitter();
   let output, spool, signing = false, challengeAt = -Infinity, leaseAt = -Infinity, active = false;
-  let watchdog, live = false;
+  let watchdog, live = false, acknowledged = false;
   camera.connected = true;
   function finish(error) {
     if (!camera.connected) return;
@@ -48,7 +48,7 @@ export function bridgeCamera(source, {relay = openRelay, sign = signChallenge, n
     if (msg?.type !== "lease") return;
     leaseAt = now();
     active = msg.present === true;
-    live = active && msg.live === true && (!studio || platforms.length>0);
+    live = active && msg.live === true && (!studio || (acknowledged && platforms.length>0));
     send({type:"lease",present:active,live,...(studio && {platforms:live ? platforms : []})},cb);
   };
   // One signed spectator sends both the pose and the comments. The
@@ -111,16 +111,22 @@ export function bridgeCamera(source, {relay = openRelay, sign = signChallenge, n
       output = relay();
       guard(output);
       const receipt = createInterface({input:output.stdout});
-      receipt.once("line",line => {
+      receipt.on("line",line => {
         if (!camera.connected) return;
-        if (line !== "rax video" || !fresh()) return finish(true);
-        if (studio) receipt.on("line",line=>{
-          if (line.length>30 || !line.startsWith("public ")) return;
+        // During a handoff another destination can start before YouTube
+        // acknowledges the first muxed packet. Keep the latest public set,
+        // but never let a destination update acknowledge video.
+        if (studio && line.length<=30 && line.startsWith("public ")) {
           const names=line.slice(7).split(" ");
           const allowed=["youtube","tiktok","twitch"];
-          if (line==="public " || names.every(name=>allowed.includes(name)))
+          if (line==="public " || names.every(name=>allowed.includes(name))) {
             platforms=allowed.filter(name=>names.includes(name));
-        });
+            return;
+          }
+        }
+        if (acknowledged) return;
+        if (line !== "rax video" || !fresh()) return finish(true);
+        acknowledged=true;
         camera.emit("message",{type:"feeding"});
       });
       watchdog = setTimeout(()=>finish(true),20000).unref();

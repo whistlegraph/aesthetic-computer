@@ -121,6 +121,9 @@ async function rig(t) {
           process.exit(8);
         if(process.env.FIXTURE_STUDIO &&
            !script.includes(" --studio "+process.env.FIXTURE_STUDIO)) process.exit(8);
+        const manual=process.env.FIXTURE_MANUAL==="yes";
+        if (script.includes("RuntimeMaxSec=infinity")!==manual ||
+            script.includes(" until-cut --studio ")!==manual) process.exit(8);
         record("camera");
       }
       if(script.includes("touch go") && script.includes("/tiktok.go") && script.includes("/stop")) {
@@ -144,7 +147,9 @@ async function rig(t) {
       if(action==="compute ssh-key list") reply(exists("key")?[read("key")]:[]);
       if(action==="compute ssh-key delete" && args[3]==="456") {
         if(exists("machine")) process.exit(9);
-        record("unregister");fs.unlinkSync(base+"key");reply();
+        if(process.env.FIXTURE_DELETE==="refused") process.exit(1);
+        record("unregister");fs.unlinkSync(base+"key");
+        reply(undefined,process.env.FIXTURE_DELETE==="lost"?1:0);
       }
       if(action==="compute droplet list") reply(exists("machine")?[read("machine")]:[]);
       if(action==="compute droplet create") {
@@ -172,7 +177,7 @@ async function rig(t) {
   return {home,state,options,cli};
 }
 
-test("a studio order is bound to its relay and never falls back to TikTok alone",async t=>{
+for(const manual of [false,true]) test("a "+(manual?"manual":"timed")+" studio order stays bound to its relay",async t=>{
   const studio="b".repeat(20);
   for(const id of ["",null,"../relay","a".repeat(21)]) {
     assert.throws(()=>remoteSession({studio:id}));
@@ -186,14 +191,21 @@ test("a studio order is bound to its relay and never falls back to TikTok alone"
   assert.ok(command.at(-1).endsWith("/studio-"+studio));
   const {options,home,state}=await rig(t);
   options.env.FIXTURE_STUDIO=studio;
+  if (manual) {
+    options.env.FIXTURE_MANUAL="yes";
+    options.env.FIXTURE_DELETE="lost";
+  }
   const program=`
     import assert from "node:assert/strict";
     import {remoteSession,recover} from "./gpu-once.mjs";
     const studio=process.env.FIXTURE_STUDIO, signal=new AbortController().signal;
     const gpu=remoteSession({studio});
     await assert.rejects(gpu.activate(signal));
+    await assert.rejects(remoteSession().acquire({signal,until:"until-cut"}));
+    await assert.rejects(gpu.acquire({signal,until:null}));
+    await assert.rejects(gpu.acquire({signal,until:"until-cut",handoff:true}));
     try {
-      await gpu.acquire({signal,until:Date.now()+300000});
+      await gpu.acquire({signal,until:process.env.FIXTURE_MANUAL==="yes"?"until-cut":Date.now()+300000});
       await assert.rejects(recover("e".repeat(20)));
       await assert.rejects(recover());
       await assert.rejects(gpu.activate(signal));
@@ -209,6 +221,24 @@ test("a studio order is bound to its relay and never falls back to TikTok alone"
   const events=(await readFile(join(home,"events"),"utf8")).trim().split("\n");
   assert.deepEqual(events,["studio-inputs","archive","register","order","camera","studio-go",
     "delete","verified","unregister","forget"]);
+  assert.deepEqual(await readdir(state),[]);
+});
+
+test("a refused key removal preserves recovery state until absence is confirmed",async t=>{
+  const {options,home,state}=await rig(t);
+  const program=`
+    import assert from "node:assert/strict";
+    import {remoteSession,recover} from "./gpu-once.mjs";
+    const gpu=remoteSession();
+    await gpu.acquire({signal:new AbortController().signal,until:Date.now()+300000});
+    process.env.FIXTURE_DELETE="refused";
+    await assert.rejects(gpu.release(),/still registered/);
+    delete process.env.FIXTURE_DELETE;
+    await recover();
+  `;
+  await run(process.execPath,["--input-type=module","-e",program],{...options,timeout:15000});
+  const events=(await readFile(join(home,"events"),"utf8")).trim().split("\n");
+  assert.deepEqual(events,["archive","register","order","camera","delete","verified","unregister","forget"]);
   assert.deepEqual(await readdir(state),[]);
 });
 

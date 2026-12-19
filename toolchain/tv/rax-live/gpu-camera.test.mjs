@@ -53,6 +53,42 @@ test("the studio GPU learns only platforms confirmed by its own relay",async()=>
   camera.stop();
 });
 
+test("a studio handoff can report destinations before the video acknowledgement",async()=>{
+  const {camera,gpu,output,messages}=rig(true);
+  const pulse=()=>camera.send({type:"lease",present:true,live:true});
+  pulse();
+  gpu.stdout.write(Buffer.from("1a45dfa3","hex"));
+  await settle();
+  output.stdout.write("public tiktok\npublic tiktok twitch\n");
+  await settle();
+  pulse();
+  assert.ok(camera.connected);
+  assert.deepEqual(messages,[]);
+  output.stdout.write("rax video\nrax video\n");
+  await settle();
+  pulse();
+  assert.deepEqual(messages,[{type:"feeding"}]);
+  const rows=gpu.read().toString().trim().split("\n").map(row=>JSON.parse(row));
+  assert.deepEqual(rows.map(row=>row.live),[false,false,true]);
+  assert.deepEqual(rows.map(row=>row.platforms),[[],[],["tiktok","twitch"]]);
+  camera.stop();
+});
+
+test("an unexpected or stale first relay receipt cannot promote a camera",async()=>{
+  for (const [studio,line,age] of [[true,"public private",0],[false,"public twitch",0],
+      [true,"public tiktok\nrax video",4100]]) {
+    const {camera,gpu,output,state,messages}=rig(studio);
+    camera.send(active);
+    gpu.stdout.write(studio ? Buffer.from("1a45dfa3","hex") : header);
+    await settle();
+    state.now+=age;
+    output.stdout.write(line+"\n");
+    await settle();
+    assert.equal(camera.connected,false);
+    assert.deepEqual(messages,[]);
+  }
+});
+
 test("a studio camera that sends a single FLV picture never reaches the relay",async()=>{
   const {camera,gpu,state}=rig(true);
   const exit=new Promise(done=>camera.once("exit",done));

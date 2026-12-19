@@ -11,7 +11,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { createGpu } from "./gpu.mjs";
 import { bridgeCamera } from "./gpu-camera.mjs";
 import { listenPublic } from "./live-chat.mjs";
-import { studioSession } from "./studio.mjs";
+import { studioSession, untilCut } from "./studio.mjs";
 
 // Three states, one way. A broken control pipe must never turn a presence
 // show into a timed one. No commands, identity or media traverse the pipe.
@@ -67,12 +67,13 @@ export function relayCommand(directory, studio) {
 
 export async function runShow({id, address, key, until, directory, control, studio}) {
   const session = studioSession(studio);
+  const manual = !!session && until===untilCut;
   if (session && control) throw Error("Conflicting camera modes");
   if (!Number.isSafeInteger(id) || id < 1 || !isIPv4(address) || !/^[1-9]\d+$/.test(key) ||
-      !Number.isSafeInteger(until) || until <= Date.now() || until > Date.now()+7200_000 ||
+      (!manual && (!Number.isSafeInteger(until) || until <= Date.now() || until > Date.now()+7200_000)) ||
       process.env.RAX_TV_ON_RELAY !== "1") throw Error("Invalid camera lease");
   const file = name => directory + "/" + name;
-  const limit = AbortSignal.timeout(Math.min(until-Date.now(), 360000));
+  const limit = AbortSignal.timeout(manual ? 360000 : Math.min(until-Date.now(), 360000));
   const signal = control ? AbortSignal.any([limit,control.signal]) : limit;
   function phase(value) {
     writeFileSync(file("next"), value+"\n", {mode:0o600});
@@ -113,7 +114,7 @@ export async function runShow({id, address, key, until, directory, control, stud
     phase("camera");
     // The operator rechecks player presence and room occupancy here.
     if (control) await control.start();
-    camera = gpu.launch({relayChat:readChat, density:process.env.RAX_TV_DENSITY,studio:!!session});
+    camera = gpu.launch({relayChat:readChat, density:process.env.RAX_TV_DENSITY,studio:!!session,manual});
     const sample = () => {
       const lease = control?.current() ?? {present:true,live:true};
       if (lease.lost) return camera.stop();
@@ -143,7 +144,7 @@ export async function runShow({id, address, key, until, directory, control, stud
     control?.signal.addEventListener("abort",()=>camera.stop(),{once:true});
     sample();
     pulse = setInterval(sample,750);
-    deadline = setTimeout(() => camera.stop(),Math.max(0,until-Date.now()));
+    if (!manual) deadline = setTimeout(() => camera.stop(),Math.max(0,until-Date.now()));
     const [code] = await done;
     if (code || !feeding) throw Error("Camera lost");
     phase("ended");
@@ -168,6 +169,6 @@ if (import.meta.main) {
   if (!(process.argv.length===6 || (mode==="--presence" && process.argv.length===7) ||
       (mode==="--studio" && process.argv.length===8 && studioSession(studio))))
     throw Error("Invalid camera mode");
-  await runShow({id:Number(id),address,key,until:Number(until),directory:import.meta.dirname,
+  await runShow({id:Number(id),address,key,until:until===untilCut ? untilCut : Number(until),directory:import.meta.dirname,
     studio,control:mode==="--presence" ? presenceLease(process.stdin) : null});
 }

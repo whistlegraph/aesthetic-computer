@@ -199,7 +199,7 @@ switch(basename(process.argv[1])) {
 }
 `;
 for(const failure of ["none","draft","bind","after-click","saved","saved-auto","saved-stuck","vps","vps-missing","vps-interrupt","vps-offline",
-  "gpu","gpu-missing","gpu-startup","gpu-cleanup"])test("isolated operator cycle — "+failure,async t=>{
+  "gpu","gpu-manual","gpu-missing","gpu-startup","gpu-cleanup"])test("isolated operator cycle — "+failure,async t=>{
   const root=await mkdtemp(join(tmpdir(),"studio-dry-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const save=(file,text,mode=0o600)=>writeFile(join(root,file),text,{mode});
@@ -251,7 +251,10 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
     export function remoteSession({studio}){
       if(!/^[a-f0-9]{20}$/.test(studio))throw Error();
       return {
-        async acquire(){record("acquire");if(process.env.FAIL==="gpu-startup") throw Error("private key");},
+        async acquire({until}){
+          if ((process.env.FAIL==="gpu-manual")!==(until==="until-cut")) throw Error("Wrong deadline");
+          record("acquire");if(process.env.FAIL==="gpu-startup") throw Error("private key");
+        },
         async waitReady(){record("ready");},
         async activate(){record("activate");},
         async release(){record("release");if(process.env.FAIL==="gpu-cleanup")throw Error("private key");}
@@ -264,8 +267,8 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
     cwd:root,env:{HOME:root,PATH:join(root,"bin"),RAX_TV_INFO:join(root,"input.json"),RAX_TV_YOUTUBE_DIR:root,
       FAIL:failure,INVOCATION_ID:"a".repeat(32),RAX_TV_TIKTOK_WAIT_MS:"1",...env},timeout:15000
   }).then(r=>({...r,code:0}),err=>err);
-  const result=await invoke(["--publish","3m",...flags]);
-  const success=["saved","saved-auto","saved-stuck","none","vps","gpu"].includes(failure);
+  const result=await invoke(["--publish",failure==="gpu-manual"?"until-cut":"3m",...flags]);
+  const success=["saved","saved-auto","saved-stuck","none","vps","gpu","gpu-manual"].includes(failure);
   assert.equal(result.code,success?0:1);
   assert.doesNotMatch(result.stdout+result.stderr,/Private provider failure|test-session|private key/);
   const log=(await readFile(join(root,"calls"),"utf8")).trim().split("\n");

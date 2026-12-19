@@ -70,10 +70,16 @@ case "${1:-status}" in
     exec node studio-control.mjs "${1#studio-}" ;;
   studio)
     vps_renamed "${4:-}"
-    [[ ( $# == 3 || ( $# == 4 && ( $4 == --saved-inputs || $4 == --station || $4 == --rent-gpu ) ) || ( $# == 5 && $4 == --set-channel-picture && $5 == /* && -f $5 ) ) &&
-       $2 == --publish && $3 =~ ^[1-9][0-9]{0,2}m$ ]] || { echo 'Use rax-tv studio --publish 45m [--rent-gpu | --saved-inputs | --station]'; exit 2; }
-    minutes=${3%m}
-    ((minutes >= 3 && minutes <= 120)) || { echo 'Use 3 to 120 minutes'; exit 2; }
+    if [[ $# == 4 && $2 == --publish && $3 == until-cut && $4 == --rent-gpu ]]; then
+      runtime=infinity
+      echo 'GPU rental has no scheduled cutoff. Billing continues until release. Use rax-tv studio-stop to end it.' >&2
+    else
+      [[ ( $# == 3 || ( $# == 4 && ( $4 == --saved-inputs || $4 == --station || $4 == --rent-gpu ) ) || ( $# == 5 && $4 == --set-channel-picture && $5 == /* && -f $5 ) ) &&
+         $2 == --publish && $3 =~ ^[1-9][0-9]{0,2}m$ ]] || { echo 'Use rax-tv studio --publish 45m [--rent-gpu | --saved-inputs | --station]'; exit 2; }
+      minutes=${3%m}
+      ((minutes >= 3 && minutes <= 120)) || { echo 'Use 3 to 120 minutes'; exit 2; }
+      runtime="$((minutes*60+90))s"
+    fi
     require_no_remote
     for other in rax-full-live rax-full-live-next rax-tv-follow rax-tv-studio; do
       if systemctl --user is-active --quiet "$other"; then echo 'A camera is already active'; exit 1; fi
@@ -83,7 +89,7 @@ case "${1:-status}" in
     if [[ $# == 4 ]]; then node studio-control.mjs inputs; fi
     if [[ ${4:-} == --rent-gpu ]]; then
       exec systemd-run --user --collect --unit=rax-tv-studio --working-directory="$PWD" \
-        --property=RuntimeMaxSec="$((minutes*60+90))s" --property=TimeoutStopSec=360s \
+        --property=RuntimeMaxSec="$runtime" --property=TimeoutStopSec=360s \
         --property=KillMode=mixed --property=Restart=no --property=UMask=0077 \
         --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO \
         --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY \
@@ -91,7 +97,7 @@ case "${1:-status}" in
     fi
     display=(--setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY --setenv=RAX_TV_WALL)
     exec systemd-run --user --collect --unit=rax-tv-studio --working-directory="$PWD" \
-      --property=RuntimeMaxSec="$((minutes*60+90))s" --property=TimeoutStopSec=90s \
+      --property=RuntimeMaxSec="$runtime" --property=TimeoutStopSec=90s \
       --property=KillMode=mixed --property=CPUWeight=400 --property=UMask=0077 \
       --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO "${display[@]}" \
       "$(command -v flock)" -n -F "$state/operator.lock" "$(readlink -f "$(command -v node)")" \
