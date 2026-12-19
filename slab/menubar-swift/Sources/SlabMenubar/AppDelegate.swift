@@ -219,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.state ?? StateSnapshot()
         }
         ResourceGraph.shared.syncEnabled()
+        RaxAwareness.shared.sync()
         irisIconMenu.autoenablesItems = false
         irisIconMenu.delegate = self
         // The standalone Iris icon is retired; keep mission status in Work.

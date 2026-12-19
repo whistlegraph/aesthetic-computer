@@ -227,6 +227,14 @@ enum Paths {
     /// layer; this marker exists only once turned off from the menu.
     static var statusSoundsDisabledFlag: String { "\(slabHome)/state/status-sounds-off" }
 
+    /// Rax awareness — tones and words when someone enters Rax, walks or
+    /// leaves (RaxAwareness.swift). Off until switched on from the menu, so a
+    /// fresh Slab asks rax.ac nothing; the words have their own off switch,
+    /// and every event is kept with its time in the log.
+    static var raxAwarenessFlag: String { "\(slabHome)/state/rax-awareness" }
+    static var raxSpeechDisabledFlag: String { "\(slabHome)/state/rax-speech-off" }
+    static var raxAwarenessLog: String { "\(slabHome)/state/rax-awareness.log" }
+
     /// Game Mode — the GeForce NOW switch (GameMode.swift). Presence of the
     /// flag means engaged; the root awdl helper reads this exact path, so it
     /// is the handshake between the menubar and the daemon as well as the

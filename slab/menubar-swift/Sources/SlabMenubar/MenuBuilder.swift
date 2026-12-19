@@ -82,6 +82,7 @@ enum MenuBuilder {
         menu.addItem(section(inboxTitle, symbol: "tray.full.fill", submenu: inbox))
 
         menu.addItem(buildLoopboy(state: state, target: target))
+        menu.addItem(buildRax(target: target))
 
         let work = NSMenu()
         work.addItem(buildAsana(state: asana, target: target))
@@ -769,6 +770,59 @@ enum MenuBuilder {
         sub.addItem(textParent)
         parent.submenu = sub
         return parent
+    }
+
+    /// Rax awareness (RaxAwareness.swift): who is in the world now, what just
+    /// happened and when, and the switches. Reads the watcher's held view, so
+    /// opening the menu never waits on the network.
+    private static func buildRax(target: AppDelegate) -> NSMenuItem {
+        let view = RaxAwareness.shared.view
+        let sub = NSMenu()
+        let others = view.here.filter { !$0.own }.count
+        let title = !view.on ? "Rax: awareness off"
+            : !view.reachable ? "Rax: no signal"
+            : view.here.isEmpty ? "Rax: empty"
+            : "Rax: \(view.here.count) here" + (others == 0 ? " (you)" : "")
+
+        let on = item("Rax awareness", selector: #selector(AppDelegate.toggleRaxAwareness), target: target)
+        on.state = view.on ? .on : .off
+        on.toolTip = "A tone and a few words when someone enters Rax, starts to walk, or leaves. Reads rax.ac's public people page every few seconds."
+        sub.addItem(on)
+        let speaks = item("Say it aloud", selector: #selector(AppDelegate.toggleRaxSpeech), target: target)
+        speaks.state = view.speaks ? .on : .off
+        speaks.toolTip = "Off keeps the tones and drops the words."
+        sub.addItem(speaks)
+        let preview = item("Play rax sounds", selector: #selector(AppDelegate.previewRaxSounds), target: target)
+        preview.toolTip = "Enter, walking, exit — in that order."
+        sub.addItem(preview)
+
+        if view.on {
+            sub.addItem(.separator())
+            if !view.reachable {
+                sub.addItem(info("No answer from rax.ac"))
+            } else if view.here.isEmpty {
+                sub.addItem(info("Nobody has a body in the world"))
+            }
+            let now = Date()
+            for body in view.here {
+                let stayed = RaxEvent.short(max(0, Int(now.timeIntervalSince(body.since))))
+                let ground = body.walked ? "\(body.meters) m" : "standing"
+                sub.addItem(dotInfo("\(body.key)\(body.own ? " (you)" : "") · \(stayed) · \(ground)",
+                                    hue: body.key.hasPrefix("@") ? 0.33 : 0.13))
+            }
+            if view.watchers > 0 { sub.addItem(info("\(view.watchers) looking on")) }
+            if !view.recent.isEmpty {
+                sub.addItem(.separator())
+                let clock = DateFormatter()
+                clock.dateFormat = "HH:mm:ss"
+                for event in view.recent { sub.addItem(info("\(clock.string(from: event.at))  \(event.line)")) }
+            }
+        }
+
+        sub.addItem(.separator())
+        sub.addItem(item("Open rax.ac", selector: #selector(AppDelegate.openRax), target: target))
+        sub.addItem(item("Open rax log", selector: #selector(AppDelegate.openRaxLog), target: target))
+        return section(title, symbol: "figure.walk", submenu: sub)
     }
 
     private static func buildAgentAppearance(state: StateSnapshot, target: AppDelegate) -> NSMenuItem {
