@@ -31,6 +31,13 @@ const attacks={
   ping:{breath:73,gain:1.3,keep:112},
   for:{breath:129,gain:4,fade:24,keep:145},
 };
+// 🦋 What the take doesn't give a sung pad (2026-12-19, @jeffrey).
+// "the 'ter' in but ter loses the 't' part": he says "budder", a flap with no t in it, so "ter" borrows
+// the t of "tume" (ms in the source), at its own speed, ahead of the sung vowel.
+// "'ping' is a bit unstretched": seven tenths of the take's "ping" is the ng, which is thin on a high
+// note. Sing only its first `to` ms, so the vowel fills half the pad's time and the ng closes it.
+const borrowed={ter:{from:12928,to:12996,level:.8,lap:14}};
+const shortened={ping:{to:450}};
 const source=process.argv[2] || join(import.meta.dirname,
   '../../toolchain/whistlegraph/downloads/whistlegraph-7335667959647456555.wav');
 const rate=24000, samples=ms=>Math.round(ms*rate/1000);
@@ -133,6 +140,36 @@ function sharp(clip,hz) {
   if (found.length<3) return 1;
   return found.sort((a,b)=>a-b)[found.length>>1];
 }
+// Even out the body of a sung word (2026-12-19, @jeffrey: "'my' before my room is weird"). On the
+// note, a vowel that closes toward "ee" lands its first resonance on the pitch and comes out twice as
+// loud as the rest of the word ("my", "ter"), and a nasal falls away ("ping"). Bring the voiced part
+// most of the way to its own middle level. Breaths and consonants under a quarter of the peak stay as sung.
+function level(clip) {
+  const half=samples(15), env=new Float32Array(clip.length);
+  let sum=0;
+  for (let j=-half;j<clip.length+half;j++) {
+    if (j+half<clip.length) sum+=clip[j+half]**2;
+    if (j-half-1>=0) sum-=clip[j-half-1]**2;
+    if (j>=0 && j<clip.length) env[j]=Math.sqrt(Math.max(0,sum)/(2*half+1));
+  }
+  const top=env.reduce((p,v)=>Math.max(p,v),0), body=[...env].filter(v=>v>.25*top).sort((a,b)=>a-b);
+  const middle=body[body.length>>1];
+  if (!(middle>0)) return clip;
+  const out=new Float32Array(clip.length), ease=1/samples(12);
+  let gain=1;
+  for (let pass=0;pass<2;pass++) { // Smooth forward, then back, so the gain neither leads nor lags.
+    gain=1;
+    for (let k=0;k<clip.length;k++) {
+      const j=pass ? clip.length-1-k : k;
+      const body=Math.min(1,Math.max(0,(env[j]/top-.15)/.1));
+      const want=1+body*(Math.min(1.8,Math.max(.6,(middle/env[j])**.65))-1);
+      gain+=(want-gain)*ease;
+      out[j]=pass ? (out[j]+gain)/2 : gain;
+    }
+  }
+  for (let j=0;j<clip.length;j++) out[j]*=clip[j];
+  return out;
+}
 // Sing the word, then play it back at the speed that puts it on the note.
 function sung(part,key,ms) {
   const hz=440*2**((MELODY[key]-69)/12);
@@ -150,7 +187,7 @@ function sung(part,key,ms) {
     if (Math.abs(1200*Math.log2(off))<3) break;
     ratio*=off;
   }
-  return out;
+  return level(out);
 }
 
 function place(start,clip,drive,peak,attack,release) {
@@ -169,7 +206,22 @@ butterfly.forEach(([word],i)=>{
   for (let j=0;j<samples(breath);j++)
     part[j]*=1+(gain-1)*Math.min(1,(samples(breath)-j)/samples(fade));
   const ms=voiceMillis(i);
-  const spoken=sung(part,i,ms);
+  let voiced=part;
+  if (shortened[word]) {
+    voiced=part.slice(0,samples(shortened[word].to));
+    for (let j=0;j<samples(25);j++) voiced[voiced.length-1-j]*=j/samples(25);
+  }
+  let spoken=sung(voiced,i,ms);
+  if (borrowed[word]) {
+    const {from,to,level,lap}=borrowed[word];
+    const burst=filter(pcm.slice(samples(from),samples(to)),'highpass=f=1200:poles=2');
+    const scale=level*rms(spoken)/rms(burst), shift=burst.length-samples(lap);
+    const out=new Float32Array(Math.min(samples(ms),spoken.length+shift));
+    // Close the mouth first: the vowel waits behind the t, and comes up through its last few ms.
+    for (let j=shift;j<out.length;j++) out[j]=spoken[j-shift]*Math.min(1,(j-shift)/samples(lap));
+    for (let j=0;j<burst.length;j++) out[j]+=scale*burst[j]*Math.min(1,j/samples(3),(burst.length-j)/samples(lap));
+    spoken=out;
+  }
   if (spoken.length>samples(ms) || spoken.length<samples(ms*.9) || attackDelay*1000+ms>950) throw Error('Invalid slot for '+word+' '+spoken.length+' '+samples(ms));
   place(i*rate+samples(attackDelay*1000),spoken,.26,.83,95,431);
   place(i*rate+samples(956),vowel(part,i,center),.33,.59,120,120);
