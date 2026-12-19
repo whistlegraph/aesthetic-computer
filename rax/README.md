@@ -21,10 +21,10 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
-Only one scheme can run in the Bowl. The first valid press takes the court.
-The other stones turn gray and their prompts disappear. A second player can
+Four faint marks in the bank open the Bowl games. The first valid press takes the court.
+The other stones go blank and their prompts disappear. A second player can
 still draw the other saber and teammates can join a running flower fight.
-The stones light up again when the game ends. A ball left for a minute
+The marks return when the game ends. A ball left for a minute
 without a kick returns to its hatch. Sabers return to the rack after a minute
 without a draw or a move.
 
@@ -263,7 +263,7 @@ The renderer follows canvas resizes, adapts portrait camera framing and draws
 without antialiasing. Solid triangle faces, geometric bitmap letters and pixelated canvas
 scaling keep the pixel edges sharp. Resizing is supported.
 
-In Origin, walk up to the pink-rimmed stone on the south wall with empty hands.
+In Origin, walk up to the Freaky Flowers lettering on the south wall with empty hands.
 [FF 0, *Title Sign*](https://aesthetic.computer/ff~0) marks the start.
 Click, tap, press F or squeeze RT to wake [FF 1, *First Freak*](https://aesthetic.computer/ff~1).
 The stone turns you toward the flower and gives each player without a saber a flower SMG.

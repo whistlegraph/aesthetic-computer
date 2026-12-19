@@ -52,7 +52,7 @@ test('the folded lip has no open edges, including the two inset screens and the 
   }
 });
 
-test('the game stones, their trim and both sabers stay behind the skating surface', () => {
+test('game stones have neutral seams and stay behind the skating surface', () => {
   function embedded(mesh,dx=0,dy=0,dz=0) {
     assert.ok(mesh.length);
     for (let i=0;i<mesh.length;i+=6) {
@@ -61,7 +61,14 @@ test('the game stones, their trim and both sabers stay behind the skating surfac
         'a game stone protrudes through the bank');
     }
   }
-  for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket]) embedded(model(socket));
+  for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket]) {
+    const mesh=model(socket);
+    embedded(mesh);
+    for (let i=3; i<mesh.length; i+=6) {
+      assert.equal(mesh[i],mesh[i+1]);
+      assert.equal(mesh[i],mesh[i+2]);
+    }
+  }
   saberRack()(embedded);
   const cover=stoneCover(), flower=flowerStone(), climb=obbyStones();
   cover(embedded);

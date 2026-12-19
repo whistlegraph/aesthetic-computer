@@ -201,7 +201,7 @@ When either player dies, the other wins. Both sabers return to the wall.
 If either player leaves, the duel ends without a winner.
 With the accessible controls, walk to **Raxette saber rack**, then choose **Use**.
 
-Approach the pink Freaky Flowers sign on the south wall empty-handed.
+Approach the faint Freaky Flowers lettering on the south wall empty-handed.
 One press faces you toward First Freak and gives each player without a saber a flower gun.
 The FF card shows the number, name and countdown to the next flower.
 Hold fire and press Tab to track the three outer parts, the face, then the stem.
@@ -213,7 +213,7 @@ If everyone falls, press the stone within a minute to retry that flower.
 With the accessible controls, walk to **flower stone**, then choose **Use**.
 Choose **Step left** or **Step right** when you hear the warning.
 
-In Origin, press the raised butterfly stone just right of the north mirror. The first step rises on your right.
+In Origin, press the butterfly etched just right of the north mirror. The first step rises on your right.
 Stand on a pad to fill its dark groove with pink. The wall and your score follow the stroke.
 Jump over the rim of each stone. Its sides and underside are solid, even at the tips of the stars.
 Follow the arrows to the crystal. Release movement to brake and ride the stone. Aim ahead

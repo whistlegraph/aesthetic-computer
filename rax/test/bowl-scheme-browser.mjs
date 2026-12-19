@@ -1,5 +1,5 @@
 // A second player starts Obby while a real browser is looking at the rack.
-// The prompt vanishes along with the color and the browser stops sending F.
+// The prompt and crossed blades vanish and the browser stops sending F.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';

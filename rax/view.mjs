@@ -1266,10 +1266,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let court = stones;
         if (bowl) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
-          stoneSocket({quad});
-          obbySocket({quad,tri});
-          flowerSocket({quad,tri});
-          saberSocket({quad,tri});
+          for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket])
+            socket({quad,tri},flagstoneMaterial);
           railCases({quad});
           paintCase({quad});
         }

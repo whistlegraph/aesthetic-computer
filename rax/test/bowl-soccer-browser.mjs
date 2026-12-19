@@ -22,11 +22,17 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   const base = 'http://127.0.0.1:'+app.server.address().port+'/?debug&gl=1';
-  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  const channel = process.env.RAX_CHROME_CHANNEL || undefined;
+  const gpu = process.platform==='linux' && channel ? ['--enable-gpu','--use-angle=gl'] : [];
+  browser = await chromium.launch({channel,args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required',...gpu]});
   const errors = [];
   async function join(extra) {
     const page = await browser.newPage({viewport:process.env.SOCCER_CAPTURE && extra ? {width:720,height:480} : {width:320,height:200}, reducedMotion:'reduce'});
-    if (!extra) await page.addInitScript(()=>{ window.acTOKEN='tester'; localStorage.setItem('ac:fps-hud','1'); });
+    if (!extra) await page.addInitScript(()=>{
+      if (window !== top) return;
+      window.acTOKEN='tester';
+      localStorage.setItem('ac:fps-hud','1');
+    });
     page.on('pageerror', e=>{errors.push(e.message); console.error(e.message);});
     await page.goto(base+extra);
     await page.waitForFunction(()=>window.raxDebug?.().tick > 5);
@@ -57,22 +63,24 @@ try {
     return page;
   }
   const viewer = await join('&film');
+  const room = app.rooms.get(STAGE);
+  const {match} = room;
+  match.lastWash = null;
+  match.now = () => Date.UTC(2026,11,13); // dry court throughout the test
   if (process.env.SOCCER_CAPTURE) await viewer.evaluate(()=>setInterval(()=>raxLook({x:-8,y:2.4,z:0,yaw:-90,pitch:-5}),16));
   const actor = await join('');
   await actor.waitForFunction(()=>window.raxDebug().seat >= 0 && window.raxDebug().player?.x != null);
   const seat = await actor.evaluate(()=>raxDebug().seat);
-  const room = app.rooms.get(STAGE);
-  const {match} = room;
   const here = () => match.seats[seat].player;
-  match.lastWash = null;
-  match.now = () => Date.UTC(2026,11,13); // dry court throughout the test
   await actor.mouse.click(160,100);
   const hint = () => !!document.querySelector('#game').raxStats?.hudRegions?.some(r=>r.id==='serve-hint');
   assert.equal(await actor.evaluate(hint),false);
+  // A wave may have already left a board and skates before the viewer joined.
+  const parked = match.bikes.map(b=>b.id);
   await actor.keyboard.press('KeyO');
   await actor.waitForTimeout(300);
   assert.equal(room.bowlBall.panels.phase,'ready');
-  assert.equal(match.bikes.length,0);
+  assert.deepEqual(match.bikes.map(b=>b.id),parked);
   if (process.env.SOCCER_CAPTURE) await viewer.screenshot({path:process.env.SOCCER_CAPTURE});
   let goals=0;
   for (const key of process.env.SERVE_KEY ? [process.env.SERVE_KEY] : ['click','KeyF','Slash','KeyO']) {
