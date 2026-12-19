@@ -15,7 +15,8 @@ import { PROTOCOL, STAGE } from '../world.mjs';
 const palette = [0xff2171, 0xfd2e24, 0xff9933, 0xedff1f, 0x22ff11, 0x35deeb, 0x516eff, 0xcf25eb];
 const dir = await mkdtemp(join(tmpdir(), 'rax-ghost-phone-'));
 const app = createRaxServer({
-  guests: false, oneRoom: true, stateDir: dir, listHandles: async () => ['jeffrey', 'testpeer'],
+  // This fixture exercises the spectator-only mode on a phone.
+  guests: false, guestPlay: false, oneRoom: true, stateDir: dir, listHandles: async () => ['jeffrey', 'testpeer'],
   verifyIdentity: async token => ({ handle: token, sub: 'test:' + token }),
   resolveHandleColors: async () => palette.map(c => ({ r: c >> 16, g: c >> 8 & 255, b: c & 255 })),
 });

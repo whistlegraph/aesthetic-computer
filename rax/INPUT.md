@@ -17,6 +17,15 @@ Every input path MUST follow this decree. This includes keyboard, mouse, trackpa
 
 An action MUST use the same equipment checks and produce the same result across devices. Each device CAN use a different gesture. An unassigned control MUST stay inactive. The HUD and accessible instructions MUST describe the active control.
 
+### Guest play in Origin
+
+Join the public bowl on the web to run, jump, bop and play the Whistlegraph obby.
+Both players need handles for a bop to score. The first guest bop shows the
+reason. Movement stays live. Click or tap **Get a handle** or press H to
+sign up and unlock pickups and other games. Close the account flow to cancel.
+
+Spectators, Prompt previews and FF1 titles keep their controls.
+
 ### Golden eye title and pairing
 
 The TV icon appears at the top right on FF1, in console mode or with a detected controller. Guests see the large title in TV mode, even before an FF1 exposes its first controller. The title owns the controller. Scan the QR under raX to sign in. A, R3, B, Enter and Backspace leave the title in place. Hold START or press Escape for the prompt. Double-tap View or press Shift+P to toggle world glass on WebGPU. Suppress gameplay, targeting and their hints here. Guest cameras never acquire targets. Preserve the player's tracking preference for play.
@@ -451,8 +460,11 @@ Space or A lifts you. C, Shift, Left Ctrl or B takes you down.
 After any other death, move forward through the red ring. C, Shift, Left
 Ctrl or B speeds up the fall. Miss the entrance to respawn as usual.
 
-Both rings form the **o** in **gib shop**. Once inside, walk or run past
-the tables to the **o** in **rax bowl** at the far end. Drop through it to
+Both rings form the **o** in **gib shop**. They lead to the same shared
+room at `0,-4,0`. Hold the stick or keys to walk through the door.
+Only you see your print. Visit `rax.ac/~gib` to browse without a print.
+
+Walk or run past the tables to the **o** in **rax bowl** at the far end. Drop through it to
 return. Space or A jumps. You can turn back to browse any table.
 
 Click a sample or aim at it and press F, E, X or RT. Its options appear
@@ -510,6 +522,7 @@ also opens the menu. The in-game build prompt stays on G.
 | X, riding with empty hands | press | Drop the board. |
 | Alt / Option | hold with WASD | Walk upright. |
 | C or Left Ctrl | hold | Duck on foot. Release to stand. |
+| H | press | With Get a handle visible, start signup. Ignore H while typing or choosing a shop option. |
 | G | press | Open the build prompt while standing with the gun put away. |
 | C | hold | Draw chalk. |
 | R | hold | Hold to raise the wrist. Tap to close. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
@@ -545,7 +558,7 @@ also opens the menu. The in-game build prompt stays on G.
 
 In the Gib Room, tap a sample and choose an option beside it. Tap **Print** to inspect your image. Tap **Checkout**, **Subscribe** or **Get QR** at the sample. Use the left stick to walk away.
 
-The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add `?sticks` to the address to use it.
+Phones and tablets use the left stick to move and the right side to look. A tap on the ground leaves you still.
 
 ### iPhone and iPad
 

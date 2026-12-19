@@ -21,6 +21,12 @@ npm run rax
 Open http://127.0.0.1:8787/ to play and http://127.0.0.1:8787/manual for the
 stage guide, controls, agent examples and the retired flying-head scheme.
 
+Browser guests can run, jump, bop and start the Whistlegraph obby in Origin.
+A bop counts only when both players have handles. Press H or select **Get a
+handle** for pickups, scoring and other games. The server limits these seats
+to Origin and the shop. `RAX_GUEST_PLAY=0` returns them to spectator mode.
+`RAX_GUESTS=1` still grants unrestricted local play.
+
 Four faint marks in the bank open the Bowl games. The first valid press takes the court.
 The other stones go blank and their prompts disappear. A second player can
 still draw the other saber and teammates can join a running flower fight.
@@ -66,7 +72,10 @@ checks the listing on demand and shares the result for three minutes.
 Enter the **Gib Room** through the **o** in **gib shop**. In water, swim
 through the blue ring within four seconds of flatline. After any other
 death, move forward through the red ring. Miss it to respawn as usual.
-Both rings close behind you. Walk between the two tables and drop
+Both rings teleport you to [the shared shop](https://rax.ac/~gib) at
+[`0,-4,0`](https://rax.ac/~0,-4,0). You can see other shoppers. Only you
+see your print and checkout. The direct address opens a preview without
+a print. Walk between the two tables and drop
 through the **o** in **rax bowl** at the far end to return. You can stop,
 turn around and browse for as long as you like. No purchase is required.
 
@@ -118,6 +127,8 @@ checks monthly support and the return path for existing supporters.
 
 ```sh
 node --test system/tests/gib-t.test.mjs rax/test/input-decree.test.mjs rax/test/gib-{room,phone,t,showroom}.test.mjs
+node --test rax/test/trial.test.mjs
+node rax/test/guest-shop-browser.mjs
 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 node rax/test/gib-t-browser.mjs
 GIB_T_WALK=1 GIB_T_FF1=1 node rax/test/gib-t-browser.mjs

@@ -1,3 +1,5 @@
+import { shopCentre, shopPose } from './gib-place.mjs';
+import { drawMarquee } from './laklok-marquee.mjs';
 import { gate, showroom, swimAxes, tables } from './midlife.mjs';
 import { model, smallWidth, tint } from './paint.mjs';
 import { rack, shopName } from './gib-t-product.mjs';
@@ -250,7 +252,7 @@ function hitBox(p,mesh,x,y,z,yaw) {
 }
 
 let blanks;
-function drawTables(p,state,display) {
+function drawTables(p,state,display,plates=true) {
   const meshes=display?.meshes ?? (blanks??=samples());
   if(display) display.hits.length=0;
   for(const t of tables) p.draw(top,-t.x,floor,t.z);
@@ -261,11 +263,28 @@ function drawTables(p,state,display) {
     p.draw(mesh,x,y,z,yaw);
     const distance=Math.hypot(state.x+x,state.z-z);
     if(distance<6.5) {
-      p.draw(sample.plate??=nameplate(item),x,y-.07,table.z-table.depth/2-.004);
+      if (plates) p.draw(sample.plate??=nameplate(item),x,y-.07,table.z-table.depth/2-.004);
       if(display && state.phase==='hall')
         display.hits[index]=hitBox(p,mesh,x,y,z,yaw);
     }
   }
+}
+
+// Keep the game's own camera, including prediction, lens, aspect and
+// interpolation. Translate the gallery and all hit tests by the same amount.
+export function drawShop(projector,body,display,marquee,now,still) {
+  const state=shopPose(body,display?.kind);
+  const room=interior(state.kind==='air'?air:water);
+  const p={
+    draw:(mesh,x=0,y=0,z=0,...rest)=>projector.draw(mesh,x,y-floor,z-shopCentre,...rest),
+    project:(x,y,z)=>projector.project(x,y-floor,z-shopCentre),
+  };
+  p.draw(room.gallery);
+  p.draw(room.floor);
+  p.draw(room.back);
+  p.draw(room.bowl,-exit.x,exit.y,exit.z,Math.atan2(state.x-exit.x,exit.z-state.z),Math.PI/2,exit.radius);
+  drawTables(p,state,display,false);
+  if (marquee) drawMarquee(p,state,marquee,now,still);
 }
 
 const smooth=t=>t*t*(3-2*t);

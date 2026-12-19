@@ -6,7 +6,7 @@ import { Match } from '../match.mjs';
 import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
 import { BowlDye, drawWaterFire, paintWash, poolCover, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
-import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
+import { GIB_PARTITION, inactiveRegion, PARTITIONS } from '../partitions.mjs';
 import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
 import { WALK, walkBoxes } from '../bowl-walk.mjs';
@@ -108,8 +108,8 @@ test('the offshore fire stays on the water as the bowl turns and heels', () => {
   assert.deepEqual(sample(start), first);
 });
 
-test('the cliffs are opt-in and retired room names lead home', () => {
-  assert.equal(PARTITIONS.length, 0);
+test('the shop is public, the cliffs are opt-in and retired room names lead home', () => {
+  assert.deepEqual(PARTITIONS,[GIB_PARTITION]);
   for (const room of ['cliffs', '-4,0,0', 'laklok', '4,0,0']) assert.ok(inactiveRegion(room));
 });
 

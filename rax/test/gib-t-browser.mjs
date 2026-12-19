@@ -15,6 +15,8 @@ import { createRaxServer } from '../server.mjs';
 import { readGibT } from '../gib-t-ticket.mjs';
 import { rack, shopName, shirtColors } from '../gib-t-product.mjs';
 import { tables } from '../midlife.mjs';
+import { GIB_ROOM } from '../partitions.mjs';
+import { shopPose } from '../gib-place.mjs';
 import { exhibits } from '../gib-showroom.mjs';
 import { supportLink } from '../gib-t.mjs';
 import { SINK_TICKS, SWIM_TICKS } from '../world.mjs';
@@ -187,9 +189,10 @@ async function exercise() {
   // surface reflects the orange sky, so use a repeatable daylight sky.
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/rax/?debug&sun=0.42&'+(ff1?'console=ff1':'gl'));
   await page.waitForFunction(()=>window.raxDebug?.().seat>=0);
-  const room = [...app.rooms.values()].find(r=>r.match.seats.some(s=>s?.player));
+  let room = [...app.rooms.values()].find(r=>r.match.seats.some(s=>s?.player));
   room.match.now=()=>Date.UTC(2026,11,13);
-  const seat=room.match.seats[await page.evaluate(()=>raxDebug().seat)];
+  let seat=room.match.seats[await page.evaluate(()=>raxDebug().seat)];
+  const member=[...room.sessions.values()].find(m=>m.seat===seat.player.seat);
   let other;
   if(split) {
     await page.evaluate(()=>pads.push({...structuredClone(testPad),index:1}));
@@ -200,7 +203,11 @@ async function exercise() {
     await page.waitForFunction(()=>document.querySelector('#game').clientWidth===640);
     assert.equal(await other.locator('#game').evaluate(c=>c.clientWidth),640);
   }
-  const swim=()=>seat.player.midlife;
+  const swim=()=>{
+    if (member.room.key !== GIB_ROOM) return member.room.match.seats[member.seat]?.player.midlife;
+    const s=member.room.match.seats[member.seat];
+    return {...shopPose(s.player,member.gibVisit?.kind),forward:s.last.fwd||0};
+  };
   const wait=async test=>{
     for(let i=0;i<360 && !test();i++) await delay(50);
     assert.ok(test(),JSON.stringify({state:swim(),errors}));
@@ -225,6 +232,7 @@ async function exercise() {
   assert.ok(await tag.isHidden());
   assert.equal(await page.locator('#gib-offer,#gib-shop,.gib-product,dialog[open]').count(),0);
   const life=seat.player.life;
+  seat.bops=3;
   if(air){
     const p=seat.player;
     if(impact==='landing'){
@@ -254,7 +262,11 @@ async function exercise() {
     await shot('entry');
   }
   else assert.ok(seat.player.alive && swim().elapsed<0,'steering during the dissolve');
-  await wait(()=>swim()?.phase==='hall');
+  await wait(()=>member.room.key===GIB_ROOM);
+  room=member.room;
+  seat=room.match.seats[member.seat];
+  assert.ok(seat.player.alive && !seat.player.midlife,'in the shared shop as a walking player');
+  assert.equal(seat.bops,3,'keep the bank on arrival');
   if(ff1) await page.evaluate(()=>{testPad.axes[1]=0;});
   else await page.keyboard.up('w');
   await wait(()=>swim()?.forward===0);
@@ -296,7 +308,11 @@ async function exercise() {
   const back=async ()=>ff1?press(1):mobile?tap(tag.locator('.close')):page.keyboard.press('Escape');
   const touch=mobile && await page.context().newCDPSession(page);
   const walk=async stop=>{
-    if(touch) await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:480,y:300}]});
+    if(touch) {
+      const {x,y,r}=await page.evaluate(()=>raxDebug().touchPad.home);
+      await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:1,x,y}]});
+      await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{id:1,x,y:y-r-4}]});
+    }
     else if(ff1) await page.evaluate(()=>{testPad.axes[1]=-1;});
     else await page.keyboard.down('w');
     await wait(stop);
@@ -309,7 +325,11 @@ async function exercise() {
     await walk(()=>swim()?.phase===(air?'exit':'pull'));
     assert.ok(swim().z>tables.at(-1).z);
     await shot('exit');
-    await wait(()=>seat.player.life===life+1);
+    assert.notEqual(member.room.key,GIB_ROOM);
+    await wait(()=>member.room.match.seats[member.seat]?.player.life===life+1);
+    const returned=member.room.match.seats[member.seat];
+    assert.equal(!!returned.pop,!!seat.pop);
+    assert.equal(returned.bops||0,seat.bops||0);
     await closed();
     await wait(()=>closedFeeds===feeds);
     assert.equal(await page.locator('.gib-wall:visible').count(),0);

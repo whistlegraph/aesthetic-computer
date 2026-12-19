@@ -59,12 +59,18 @@ async function client() {
 // address. Nothing about place is carried: rax is one world, and the page
 // comes up where this browser last stood, as on any load (client.mjs).
 const returning = () => OWN && /[?&]code=/.test(location.search) && /[?&]state=/.test(location.search);
-let landed;
+let landed, requestedHandle = false;
+export function takeHandleRequest() {
+  const asked = requestedHandle;
+  requestedHandle = false;
+  return asked;
+}
 const land = () =>
   (landed ||= (async () => {
     if (!returning()) return;
     try {
       const back = await (await client()).handleRedirectCallback();
+      requestedHandle = back?.appState?.getHandle === true;
       // 📱 Signed in from a phone's pair page (pair.mjs signInToPair): back to that page, which signs the screen in.
       if (back?.appState?.pair && location.pathname !== '/pair') { location.replace(`/pair#${back.appState.pair}`); await new Promise(() => {}); }
     } catch {}
@@ -126,7 +132,7 @@ export function warmSignIn() {
   if (OWN && !secondPlayer) void import('./auth0.js').catch(() => {});
 }
 
-export function askAccount(needs = 'account', mode = 'signup') {
+export function askAccount(needs = 'account', mode = 'signup', getHandle = false) {
   if (secondPlayer) return; // Player two signs in through their own on-screen pairing code.
   const h = sameOriginHost();
   if (needs === 'account' && typeof h?.acLOGIN === 'function') return void h.acLOGIN(mode);
@@ -136,9 +142,11 @@ export function askAccount(needs = 'account', mode = 'signup') {
       if (location.pathname === '/prompt') sessionStorage.setItem(BACK, location.pathname + location.search + location.hash);
       else sessionStorage.removeItem(BACK); // A previous prompt login may have been cancelled.
     } catch {}
-    return client().then((auth) => auth.loginWithRedirect(mode === 'signup' ? { authorizationParams: { screen_hint: 'signup' } } : {}));
+    return client().then((auth) => auth.loginWithRedirect(mode === 'signup' ? {
+      authorizationParams: { screen_hint: 'signup' }, ...(getHandle && {appState:{getHandle:true}}),
+    } : {}));
   }
-  const to = needs === 'account' ? (mode === 'login' ? 'https://aesthetic.computer/hi' : 'https://aesthetic.computer/?signup') : 'https://aesthetic.computer/prompt';
+  const to = needs === 'account' ? (mode === 'login' ? 'https://aesthetic.computer/hi' : 'https://aesthetic.computer/?signup') : 'https://aesthetic.computer/prompt~handle%20';
   try {
     (window.top || window).location.href = to;
   } catch {

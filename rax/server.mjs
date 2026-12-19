@@ -2,7 +2,8 @@ import { freshComments, viewerName, hostComment } from './tiktok-chat.mjs';
 import { studioReader } from './studio-reader.mjs';
 import { broadcastOwner, tiktokStation } from './tiktok-station.mjs';
 import { emoteOf } from './emotes.mjs';
-import { PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
+import { openEntrance, shopSpawn, shopEntry, throughShopExit, shopExit } from './gib-place.mjs';
+import { GIB_ROOM, PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
 import { movementBackups } from './movement-backup.mjs';
 import { MovementInput } from './movement-input.mjs';
@@ -304,10 +305,10 @@ export function createRaxServer({
   debugClock = false,
   movementRTC = process.env.RAX_RTC === '1',
   devLogRooms = (process.env.RAX_DEV_LOG_ROOMS || 'studio').split(','),
-  // 🪪 A body, a seat and a floor belong to a handle. Without one a visitor
-  // flies over and looks (2026-11-17); RAX_GUESTS=1 seats anyone, for a
-  // private or local server with no accounts.
+  // Private local play may seat everyone without restrictions. Public
+  // browsers request a limited seat only when the game is in front.
   guests = process.env.RAX_GUESTS === '1',
+  guestPlay = process.env.RAX_GUEST_PLAY !== '0',
   pairDeviceClientId = process.env.RAX_PAIR_CLIENT_ID,
   pairLimits, // 📱 pairing.mjs PAIR_LIMITS, for a test
   // 🛰️ A satellite: a rax on another box (nearer some players) that keeps
@@ -1114,9 +1115,9 @@ export function createRaxServer({
   // reload or a new room would otherwise wait on two round trips every time.
   const verified = new Map();
   const VERIFY_MS = Number(process.env.RAX_VERIFY_MS) || 8000, VERIFY_TRIES = 3;
-  const verifyOnce = async (token) => {
+  const verifyOnce = async (token, refreshMissing = false) => {
     const known = verified.get(token);
-    if (known && known.until > Date.now()) return known.account;
+    if (known && known.until > Date.now() && (!refreshMissing || known.account?.handle)) return known.account;
     // (Asked with a limit: a check that never answers is a check that failed, and is asked again by whoever asked: identifyAccount.)
     let limit;
     const account = await Promise.race([verifyIdentity(token), new Promise((_, no) => { limit = setTimeout(() => no(new Error('verify timed out')), VERIFY_MS); limit.unref?.(); })]).finally(() => clearTimeout(limit));
@@ -2137,6 +2138,18 @@ export function createRaxServer({
   // every socket (the relay's lesson — per-socket stringify scales with the room).
   // Players plus as many watchers again.
 const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
+// Public guests can move, use the Whistlegraph stone, and browse the shop.
+// Keep transport, recovery, identity and pairing working on the same wire.
+// New game actions need an explicit decision here before trials can use them.
+const trialPlace = place => place === STAGE || place === GIB_ROOM;
+const trialMessages = new Set([
+  'identity','account','account-none','handle-check','pair','arrive','take-body','guest-play','seat-active',
+  'input','movement-open','movement-answer','movement-backup','ping','reticle','pad','device',
+  'frame-pace','wire-pace','stall','diagnostic','shapes-kept','shapes-lost','scores',
+  'bowl-resume','bowl-restored','bowl-wash-ready','linger','obby-open','gib-t',
+]);
+const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-take','no-paint-press',
+  'buy-pop','prompt','paint','restore','say','take-drone','drone-training']);
   const sendText = (ws, text, type) => {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 256 * 1024) {
@@ -2309,6 +2322,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       rooms.set(key, new Room(send, { guests, connections }));
       const opened = rooms.get(key);
       opened.key = key;
+      opened.match.handleNeeded = seat => {
+        for (const m of opened.sessions.values())
+          if (m.seat === seat && m.trial) m.needHandle?.();
+      };
+      if (key === GIB_ROOM) {
+        opened.match.shop = true;
+        opened.match.wristMode = 'off';
+        opened.match.spawnAt = seat => openEntrance(shopSpawn(seat),opened.match.seats);
+      }
       opened.match.routeRound = roundRouter(key, HOME_ROOM, HORIZON);
       // 🤖 Whose body is in a seat, for the lab's owned bikes (match.mjs parkLabBikes): only its owner gets in.
       opened.match.mayBoard = (seat, owner) => [...opened.sessions.values()].some((m) => m.seat === seat && m.handle?.toLowerCase() === owner);
@@ -2440,7 +2462,16 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     let passageAsked = url.searchParams.get('passage');
     const dropIn = key === STAGE && BARE_STAGE && !watching && !waiting && !passageAsked &&
       url.searchParams.get('entry') === 'sky';
-    const member = room.add(ws, nativeAccount || webAccount || watching || waiting, dropIn);
+    const canTrial = () => guestPlay && !guests && !watching && !waiting && stays &&
+      !nativeAccount && trialPlace(key);
+    const trial = canTrial() && url.searchParams.get('trial') === '1';
+    const member = room.add(ws, nativeAccount || webAccount || watching || waiting, dropIn, trial);
+    member.needHandle = (reason='items') => {
+      const now = Date.now();
+      if (now - (member.promptedAt || 0) < 3000) return;
+      member.promptedAt = now;
+      send(ws, {type:'handle-needed',reason});
+    };
     if (room.bowlBall) room.ballJoin = true;
     member.country = ws.country || null;
     // 🚁 drone=1: this screen looks on by choice (it left as a drone and comes back as one). It is given no body until it asks (`take-body`), even when it is the handle's only screen.
@@ -2448,7 +2479,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // Nobody with a handle is here: say what the seat waits for, so the
     // page can ask for it (an account, or a handle on the account).
     const gate = () => {
-      if (guests || watching || waiting || member.handle || !room.sessions.has(ws)) return;
+      if (guests || watching || waiting || member.trial || member.handle || !room.sessions.has(ws)) return;
       send(ws, { type: 'gate', needs: member.signedIn ? 'handle' : 'account' });
     };
     const seatGuest = () => {
@@ -2474,7 +2505,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // What stands in the room is solid for whoever comes into it.
     const furnish = () => {
       const at = key, here = room;
-      here.match.setObjects(store.objects(at));
+      here.match.setObjects(at === GIB_ROOM ? [] : store.objects(at));
       here.match.setWalls(solidsFor(at));
       // An old build in the way of the car or the entrance is stood aside.
       if (hasCar(at)) void builders.tidy(at).then((moved) => {
@@ -2611,13 +2642,24 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // where the line or the car left them, and the next room's words follow
     // the `travel` on the same wire, in order. → whether it was done (a page
     // that does not stay, or a room with no place left, takes a passage).
-    const relocate = (destination, position, { ride = null, told = {} } = {}) => {
+    const relocate = (destination, position, { ride = null, told = {}, visit = null } = {}) => {
+      if (member.trial && !trialPlace(destination)) return false;
       if (!stays || destination === key || keptAt(destination)) return false; // (a room kept elsewhere: a passage, not a move)
       const next = openRoom(destination);
       if (!next || next.clients.size >= ROOM_CONNECTIONS) return false;
       const from = room, fromKey = key;
+      const shop = destination === GIB_ROOM || fromKey === GIB_ROOM;
+      const leavingSeat = from.match.seats[member.seat];
+      if (shop && leavingSeat && !next.hasSpaceFor(member)) return false;
+      // Bops and a purchased Pop belong to this player. Inventory, movement
+      // commands and combo credit belong to the room they just left.
+      const wallet = shop && leavingSeat && {
+        bops:leavingSeat.bops || 0, best:leavingSeat.best || 0, pop:!!leavingSeat.pop,
+      };
+      if (visit) position = openEntrance(position,next.match.seats);
+      if (position.midlife) position.respawnAt = next.match.tick + 2;
       // 🎒 What is in hand goes over with the hand (object-store.mjs carry).
-      const heldId = member.seat >= 0 ? from.match.held(member.seat)?.id : null;
+      const heldId = !shop && member.seat >= 0 ? from.match.held(member.seat)?.id : null;
       send(ws, { type: 'travel', room: destination, here: true, at: position, ...told });
       letGo();
       from.remove(ws, true);
@@ -2629,6 +2671,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       key = destination;
       member.look = null;
       room = next;
+      member.gibVisit = visit;
+      member.gibT = null;
       room.adopt(member);
       if (room.bowlBall) room.ballJoin = true;
       furnish();
@@ -2639,6 +2683,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const body = room.match.seats[member.seat]?.player;
       if (body) {
         Object.assign(body, position);
+        if (wallet) Object.assign(room.match.seats[member.seat], wallet);
+        if (visit) visit.shopper = room.match.seats[member.seat];
+        if (position.midlife) room.match.seats[member.seat].deathWatched = true;
         if (room.match.stageScheme === 'tower-trampoline') room.match.liftOntoMat(body);
         // 🛗 Come by the car: its door is shut for the ride (world.mjs `shut`).
         if (ride) { member.ride = ride; body.shut = shutTicks(ride.seconds, HZ); }
@@ -2664,6 +2711,30 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       send(ws, builders.state(key, member, ws));
       if (member.seat >= 0) bringWatchers();
       return true;
+    };
+    // Only crossing the server's ring grants a print. A visitor arriving
+    // by address shares the same shop, with no other shopper's photo.
+    member.crossShop = () => {
+      const p = room.match.seats[member.seat]?.player;
+      if (!p || !stays) return;
+      if (key !== GIB_ROOM && !p.alive && p.midlife?.phase === 'hall') {
+        const { kind = 'water', tick } = p.midlife;
+        const visit = { source:key, life:p.life, kind, tick };
+        if (!relocate(GIB_ROOM, { ...shopEntry(p.midlife), y:CFG.eyeHeight, life:p.life, score:p.score },
+            { visit, told:{ gib:{ kind, life:p.life } } })) {
+          // No private copy of the shop while it is full. Respawn here.
+          p.midlife.phase = 'return';
+          p.respawnAt = room.match.tick+1;
+          send(ws,{type:'gib-full',entering:true});
+        }
+      } else if (key === GIB_ROOM && throughShopExit(p)) {
+        const { source = STAGE, kind = 'water' } = member.gibVisit || {};
+        if (member.shopRetry > room.match.tick) return;
+        if (!relocate(source, { ...shopExit(p,kind), life:p.life, score:p.score })) {
+          if (!member.shopRetry) send(ws,{type:'gib-full',entering:false});
+          member.shopRetry = room.match.tick + Math.ceil(HZ/2);
+        } else delete member.shopRetry;
+      } else delete member.shopRetry;
     };
     member.followBody = (destination, position) => relocate(destination, position);
     // 🏙️ Instagibbed: come back on the tower's roof, at its south edge, looking out over the city.
@@ -2695,6 +2766,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // wears the handle and builds on a guest's allowance), and the body
     // stands up here: going to where the handle last stood would open a new
     // socket, and the pairing is this socket's alone.
+    let pendingHandle;
     const signIn = (account, token, paired = false) => {
       if (member.accountId && member.accountId !== account?.sub) send(ws, { type: 'aesel-board', board: null });
       member.signedIn = !!account?.sub; // A verified account, with or without a handle yet.
@@ -2704,7 +2776,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const revoked = member.micGrant && member.micAccount !== micAccount;
       member.micAccount = micAccount;
       if (revoked) delete member.micGrant;
-      if (!handle) { room.broadcast(); return false; }
+      if (!handle) {
+        if (account?.sub && token && canTrial()) pendingHandle = { sub:account.sub, token };
+        room.broadcast();
+        return false;
+      }
+      pendingHandle = null;
       if (ws.readyState !== WebSocket.OPEN || !room.sessions.has(ws)) return false;
       // 🗺️ A handle has one home, settled the first time it arrives, and
       // its avatar wakes where it rested if that was this room. A reload
@@ -2725,6 +2802,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       member.colors = profile.colors || incumbent?.colors ||
         (member.handle === handle && member.colors) || previousColors(handle) || null;
       member.handle = handle;
+      member.trial = false;
       member.accountId = account.sub;
       agentLane.syncBoard(member);
       send(ws, { type: 'pad-colour', colour: scores.padOf(handle) }); // 🎨 the colour this handle's pad is drawn in (scores.mjs setPad)
@@ -2832,6 +2910,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       role: member.seat < 0 ? 'spectator' : 'player',
       protocol: PROTOCOL,
       guests,
+      ...(canTrial() && {guestPlay:true}),
       diagnostics: diagnostics.enabled,
       ...(debugClock && { simulationRate }),
       room: roomId,
@@ -2923,6 +3002,35 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         data = JSON.parse(raw.toString());
       } catch {
         if (!fast) ws.close(1008, 'Invalid JSON');
+        return;
+      }
+      if (!fast && data?.type === 'handle-check') {
+        // The Prompt just closed. Re-read only this connection's verified
+        // account, even if the five-minute cache still has an empty handle.
+        const pending = pendingHandle;
+        if (pending && member.trial && !pending.checking && !(pending.next > Date.now())) {
+          pending.checking = true;
+          pending.next = Date.now()+3000;
+          void verifyOnce(pending.token,true).then(account=>{
+            if (pendingHandle === pending && member.trial && room.sessions.has(ws) &&
+                account?.sub === pending.sub && handleOf(account))
+              signIn(account,pending.token);
+          }).catch(()=>{}).finally(()=>{pending.checking=false;});
+        }
+        return;
+      }
+      if (!fast && data?.type === 'guest-play') {
+        if (canTrial() && !member.handle && !member.trial && !member.ff1 && !member.drone) {
+          member.trial = true;
+          room.assign();
+          if (member.seat >= 0) send(ws,room.match.snapshot());
+        }
+        return;
+      }
+      if (member.trial && !trialMessages.has(data?.type)) {
+        if (needsHandle.has(data?.type)) member.needHandle(
+          data.type.endsWith('-open') || data.type==='no-paint-press' ? 'games' :
+          data.type==='buy-pop' ? 'bops' : data.type==='say' ? 'chat' : 'items');
         return;
       }
       // 🛸 A tab's word to an agent flying it, or asking to (agent-lane.mjs).
@@ -3261,7 +3369,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       if (data?.type === 'take-body') {
-        if (!member.ready || watching || waiting || member.seat >= 0 || !(member.handle || (guests && member.seatExpired))) return;
+        if (!member.ready || watching || waiting || member.seat >= 0 || !(member.handle || ((guests || member.trial) && member.seatExpired))) return;
         member.seatExpired = false;
         const chose = member.drone;
         member.drone = false;
@@ -3678,8 +3786,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const labWork = key === HOME_ROOM && labBuilder(member.handle) && inLab(labPose) && (
         (data?.type === 'prompt' && (!labTarget || (labTarget.y ?? 0) < -1)) || (data?.type === 'remove' && labTarget && (labTarget.y ?? 0) < -1 && labTarget.owner === owner));
       const labBay = labWork && data?.type === 'prompt' && !labTarget ? (Number.isInteger(data.bay) && LAB_BAYS[data.bay]) || bayAt(labPose.x, labPose.z, 99) : null;
-      if (key === HOME_ROOM && !labWork && process.env.RAX_ORIGIN_BUILD !== '1' && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
-        send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: 'building is off in the origin for now' });
+      if ((key === GIB_ROOM || (key === HOME_ROOM && !labWork && process.env.RAX_ORIGIN_BUILD !== '1')) && ['prompt', 'clear-room', 'remove', 'wall-res', 'kidlisp-mod', 'screen', 'paint', 'restore', 'chalk-clear', 'chalk-dust'].includes(data?.type)) {
+        send(ws, { type: 'build-result', rid: Builders.rid(data) || undefined, error: key === GIB_ROOM ? 'No building in the Gib Shop' : 'building is off in the origin for now' });
         if (data.type === 'paint') builders.broadcast(key);
         return;
       }
@@ -4450,6 +4558,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (room.match.bowlPaint && room.match.tick % 3 === 0)
           for (const [ws,seat] of room.clients) sendRoomPaint(ws, room.match, seat);
       }
+      // Transfer after every room has advanced. Never simulate the same
+      // body twice, even when both the shop and the source are awake.
+      for (const r of [...rooms.values()])
+        for (const m of [...r.sessions.values()])
+          if (m.seat >= 0 && (r.key === GIB_ROOM || r.match.seats[m.seat]?.player.midlife?.phase === 'hall'))
+            m.crossShop?.();
       // 🏙️ Gibbed bodies queued for the roof go up now, outside the loop over rooms (relocate changes it).
       for (const room of [...rooms.values()])
         for (const seat of room.match.toRoof.splice(0))

@@ -12,8 +12,8 @@ export const microphoneAllowed = r => !!(r.ready && r.signedIn && r.micAccount &
 export const keepsSeat = r => !!(r.ready && r.signedIn && r.accountId && r.handle?.toLowerCase() === 'jeffrey');
 
 export class Room {
-  // `guests`: seat a session with no handle too. The server turns it off, so
-  // only a handle holds a body and the rest look on.
+  // `guests` is unrestricted local play. A public trial is a distinct,
+  // limited seat, granted by the server to an active game page.
   constructor(send, { guests = true, connections = new Set() } = {}) {
     this.send = send;
     this.connections = connections;
@@ -25,7 +25,7 @@ export class Room {
     this.parked = new Map();
     this.members = Array(MAX_PLAYERS).fill(null);
   }
-  add(ws, pending = false, dropIn = false) {
+  add(ws, pending = false, dropIn = false, trial = false) {
     const record = {
       ws, room: this,
       seat: -1,
@@ -34,7 +34,7 @@ export class Room {
       owner: null,
       droneName: null,
       ready: !pending,
-      dropIn,
+      trial, dropIn,
       welcomed: false,
     };
     this.connections.add(record);
@@ -90,7 +90,7 @@ export class Room {
       if (r.seat < 0 || now - r.lastSeatInputAt < SEAT_IDLE_MS) continue;
       // A connected bowl player stays in first person even when still.
       // The shared console has its own timed seat rotation.
-      if ((this.key === STAGE && !r.ff1) || keepsSeat(r)) continue;
+      if ((this.key === STAGE && !r.ff1 && !r.trial) || keepsSeat(r)) continue;
       expired.add(this.person(r));
       this.send(r.ws, { type: 'seat-idle' });
     }
@@ -120,10 +120,17 @@ export class Room {
     for (const room of affected) room.assignLocal(winners);
     for (const room of affected) room.broadcast();
   }
+  // A transfer must keep the body, including its score. A waiting trial
+  // can't push a player out, but a handle gets the same priority as on join.
+  hasSpaceFor(r) {
+    if (this.handoff) return false;
+    if (this.match.seats.includes(null) || this.parked.has(this.person(r))) return true;
+    return !!r.handle && this.match.seats.some(s=>s?.trial);
+  }
   assignLocal(winners) {
     const latest = new Map();
     for (const r of this.sessions.values()) {
-      if (!r.ready || r.seatExpired || (r.handle ? winners.get(r.handle.toLowerCase()) !== r : !this.guests)) continue;
+      if (!r.ready || r.seatExpired || (r.handle ? winners.get(r.handle.toLowerCase()) !== r : !this.guests && !r.trial)) continue;
       latest.set(this.person(r), r);
     }
     for (const [key, r] of latest) {
@@ -142,9 +149,11 @@ export class Room {
     // Authentication may finish after an entire queue has connected.
     // Keep occupied seats first, then fill vacancies in arrival order.
     const candidates = [...latest.values()];
-    if (candidates.length > MAX_PLAYERS)
-      candidates.sort((a,b) => Number(b.seat >= 0) - Number(a.seat >= 0));
-    const selected = candidates.slice(0, MAX_PLAYERS);
+    const capacity = MAX_PLAYERS - this.parked.size;
+    if (candidates.length > capacity)
+      candidates.sort((a,b) => Number(!!a.trial) - Number(!!b.trial) ||
+        Number(b.seat >= 0) - Number(a.seat >= 0));
+    const selected = candidates.slice(0, capacity);
     for (const r of this.sessions.values())
       if (r.seat >= 0 && !selected.includes(r)) {
         this.match.leave(r.seat);
@@ -158,6 +167,7 @@ export class Room {
         if (r.seat >= 0) r.onSpawn?.(r.seat);
       }
       if (r.seat >= 0) {
+        this.match.seats[r.seat].trial = !!r.trial && !r.handle;
         r.dropIn = false;
         delete r.onSpawn;
       }
@@ -230,7 +240,7 @@ export class Room {
       const allowed = microphoneAllowed(r);
       if (allowed) r.micGrant ??= randomUUID();
       else delete r.micGrant;
-      this.send(r.ws, { ...message, self: r.ready ? { ...this.public(r), signedIn: !!r.signedIn, ...(allowed && {micGrant:r.micGrant}),
+      this.send(r.ws, { ...message, self: r.ready ? { ...this.public(r), ...(r.trial && {trial:true}), signedIn: !!r.signedIn, ...(allowed && {micGrant:r.micGrant}),
         drone: !!r.drone, canTakeBody: r.seat < 0 && (!!r.drone || !!this.counterpart(r.handle, r, true)) } : null });
     }
   }

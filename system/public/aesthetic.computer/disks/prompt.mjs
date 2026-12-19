@@ -8411,6 +8411,14 @@ function sim($) {
 
   if ($.store["handle:failed"]) {
     delete $.store["handle:failed"];
+    // A session from Rax can arrive after the welcome buttons were drawn.
+    // Offer the same choice as a verified user who was present at boot.
+    if (!profile && !$.handle() && $.user?.email_verified === true) {
+      profileAction = "set-handle";
+      profile = new $.ui.TextButton("Create handle", welcomePos($.screen));
+      profile.stickyScrubbing = true;
+      profile.btn.disabled = theme !== "default";
+    }
     $.needsPaint();
   }
 

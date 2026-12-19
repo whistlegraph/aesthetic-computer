@@ -98,7 +98,7 @@ import { profile } from './profiler.mjs';
 import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { idleSleep, livePaperPacer, APP_PAPER_FPS, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
-import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
+import { accountToken, accountExpected, askAccount, takeHandleRequest, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { BUTTON, readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { droneAxes } from '../system/public/aesthetic.computer/lib/drone-controls.mjs';
@@ -137,7 +137,7 @@ import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world pan
 import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
-import { partition, crossing as partitionCrossing } from './partitions.mjs';
+import { GIB_ROOM, partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { atServe } from './bowl-soccer.mjs';
@@ -183,7 +183,7 @@ const chalkTrail = new ChalkTrail();
 const canvas = view.canvas,
   keys = new Set();
 const gibShop = createGibShop({
-  localOnly:window.raxSteam===true,
+  localOnly:window.raxSteam===true, join:requestHandle,
   handheld:()=>touchDefault || navigator.userAgentData?.mobile || /Android|Mobile|iPhone|iPod/i.test(navigator.userAgent),
   sound:(cue,index)=>{
     if(cue==='move') sfx.ringMove(index);
@@ -246,6 +246,7 @@ const gameLabel = canvas.getAttribute('aria-label');
 const playLabel = window.raxSteam ? gameLabel
   .replace('Escape returns to the prompt', 'Escape opens the game menu')
   .replace('return to the prompt', 'open the game menu') : gameLabel;
+const trialLabel = 'Rax guest. WASD moves, mouse aims and Space jumps. On touch, drag the left stick to move and swipe right of it to look. Jump to bop other players. Both players need handles to score. Play the Whistlegraph obby, or press H or tap Get a handle for items and other games.';
 const guestLabels = {
   title: 'Rax gold eye. Scan the code under raX to log in.',
   watch: 'Rax gold eye. Tap the gold eye, tap or click the world, press V, or tap Y on a controller to change view. Pinch to zoom. Tap the upper-left corner, press Escape or hold Start to ' + (window.raxSteam ? 'open the game menu.' : 'return to Prompt.'),
@@ -264,7 +265,7 @@ function tendPagePointer(painting = false, watching = false) {
   // trackpad pointer there, including before the first touch.
   // Leave the shared picture unobstructed until a spectator moves the mouse.
   const centered = watching && !mouse && !COARSE && pointerSource !== 'touch' && mirroredScreen?.face !== paintWall.panel;
-  const swimming = player?.midlife && (player.midlife.phase !== 'hall' || gibShop.open);
+  const swimming = gibShop.open || (player?.midlife && player.midlife.phase !== 'hall');
   const on = !swimming && !painting && sheetOpen && !locked() && !document.hidden && (mouse || centered) && !badge;
   const cursor = badge ? 'pointer' : on || painting ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
@@ -392,7 +393,13 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (gibShop.key(e)) return;
-  if ((e.target === steamLink || e.target === steamSwitch) &&
+  if (e.code === 'KeyH' && !handleButton.hidden && !typing() && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    handleButton.click();
+    return;
+  }
+  if ((e.target === steamLink || e.target === steamSwitch || e.target === handleButton) &&
       (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) {
     e.stopImmediatePropagation();
     return;
@@ -527,6 +534,10 @@ function wallStone(x,y) {
 let flowerPressUntil = 0;
 function pressWallStone(x,y) {
   const stone = wallStone(x,y);
+  if (stone && stone!=='obby' && selfMember?.trial) {
+    remindGuest(stone==='wings'?'items':'games');
+    return true;
+  }
   if (stone===paintScreen.id) {
     selectTarget('panel:'+paintScreen.id);
     return true;
@@ -2376,6 +2387,39 @@ function keepTV(owner,grant) {
 }
 // The renderer owns placement and ink. The browser owns link semantics,
 // keyboard focus and the actual tap target, including in a split screen.
+const handleButton = document.getElementById('trial-handle');
+let trialHint = null, trialBopped = false, guestPlay = false;
+const wantsTrial = () => sheetOpen && !consoleMode && !ff1Player && !secondPlayer &&
+  !query.has('film') && !addressVisit && !visitPaint && !visitGarden && !visitRack &&
+  !window.raxSteam && !globalThis.liveSubjectSeat &&
+  (room === STAGE || room === GIB_ROOM);
+function remindGuest(reason) {
+  if (selfMember?.trial && !selfMember.handle) trialHint={reason,until:performance.now()+6500};
+}
+handleButton.onclick = () => { if (!handleButton.hidden) requestHandle(); };
+function requestHandle() {
+  if (!selfMember?.trial || selfMember.handle) return;
+  releaseInput();
+  if (locked()) document.exitPointerLock();
+  if (!selfMember.signedIn) return askAccount('account','signup',true);
+  // The standard Prompt shares this game's session and offers Create
+  // handle to verified users. Keep the body alive underneath it.
+  if (paper) return paper.show();
+  const host = sameOriginHost();
+  if (hosted && host?.acSEND) {
+    leave();
+    host.acSEND({type:'jump',content:{piece:'prompt~handle '}});
+    return;
+  }
+  askAccount('handle');
+}
+function showHandleControl(bounds) {
+  handleButton.hidden = !bounds;
+  if (!bounds) return;
+  const {left,top,width,height,label} = bounds;
+  if (handleButton.ariaLabel !== label) handleButton.ariaLabel=label;
+  Object.assign(handleButton.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
+}
 const steamLink = document.getElementById('steam-link');
 const steamSwitch = document.getElementById('steam-switch');
 let steamQR = false, steamPressed = false;
@@ -3328,11 +3372,12 @@ if (query.has('debug'))
     forward: view.aimForward(),
     floorAim,
     corrections: { ...corrections },
+    bodies: snapshot?.players?.flatMap((p,i)=>p?.alive?[i]:[]) || [],
     wristBounds: view.wristBounds(), wristButtons: deckOut() ? wristMenuPiece.buttons : [], wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
     simulationRate, hop, ballPreview, saberPreview, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt, voiceTiming,
-    ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    trial:!!selfMember?.trial, ghostOf, guestMode, guestHopping: !!hopping, eyeZoom, guestLogin: titleControls() ? 'title' : null, startProgress, guestCodeReady:!!guestPair, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -3469,7 +3514,8 @@ function placePath() {
   // are all rax. Only a room outside the world has a word of its own.
   return ONE_ROOM && room === PLAZA ? `/rax~${PLAZA_WORD}` : inWorld(room) ? '/rax/' : `/rax~${room}`;
 }
-function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false) {
+let enteringPrint = null, shopCrossing = false;
+function travel(to, chosen = true, receipt = null, riding = null, at = null, ack = null, here = false, gib = null) {
   visitGarden = gameAddress(to);
   automaticCart=to==='drift-carts';
   visitRack = to === rackAddress;
@@ -3505,7 +3551,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
     if (a && b) { freecam = { ...freecam, x: freecam.x + wrap(a.i - b.i) * SPAN, z: freecam.z + wrap(a.j - b.j) * SPAN }; eyeCarried = true; followFlight = null; }
   }
   if (continuous) presentation.translate(dx, dz, floorHeight);
-  held = (receipt || here) && at && player && seat >= 0
+  held = from !== GIB_ROOM && to !== GIB_ROOM && (receipt || here) && at && player && seat >= 0
     ? { ...player, vx: 0, vz: 0, ...(walk ? at : { x: at.x, z: at.z }), walk, until: performance.now() + 20000 } : null;
   const owed = held && walk ? pending.filter((c) => c.seq > ack).slice(-HORIZON) : [];
   if (chosen) roamed = true;
@@ -3586,7 +3632,12 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
     // 🧵 The socket stays: the server has moved the body, and the next room's
     // words are next on this wire. Only what was known of the room left goes.
     coolDown();
+    const print = view.gib.frame;
+    const carry = here && to === GIB_ROOM && gib && print && print.room === from &&
+      print.seat === seat && print.life === gib.life && (print.kind === 'air') === (gib.kind === 'air');
     unseat(continuous);
+    shopCrossing = !!(gib || (from === GIB_ROOM && at?.midlife));
+    if (carry) enteringPrint = print;
   } else if (ws && ws.readyState !== WebSocket.CLOSED) {
     const old = ws;
     ws = null; // its close is ours, not an outage
@@ -3785,6 +3836,8 @@ function dropPicture(keepMotion = false) {
   camera.stop(Error('Left the recording room'));
   studioMonitor.setTape('');
   monitorAsked = false;
+  enteringPrint = null;
+  shopCrossing = false;
   view.gib.clear();
   gibShop.show(null);
   replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'xyz';
@@ -3844,6 +3897,8 @@ function connect(adopt = null) {
   // ask the server to keep the seat for the handle (no guest name first).
   const account = accountExpected() ? accountToken() : null;
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, mirror: '1', stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
+  guestPlay = false;
+  if (wantsTrial()) url.searchParams.set('trial','1');
   if (!adopt && coldBowl()) {
     url.searchParams.set('entry','sky');
     // This tab's last view is only a camera while the server verifies
@@ -4125,7 +4180,7 @@ function connect(adopt = null) {
         prompt.open = false;
         prompt.busy = false;
         radial.close();
-        releaseInput();
+        releaseInput({ keepKeys:shopCrossing && seat>=0 });
         presentation.reset(null);
       }
     }
@@ -4141,12 +4196,17 @@ function connect(adopt = null) {
       return;
     }
     if (data.type === 'gate' || (data.type === 'auth' && data.state === 'failed')) setMicIdentity(null);
+    if (data.type === 'gib-full')
+      warpMessage(data.entering ? 'Shop full. Try the ring again later.' : 'Room full. Stay in the hole to wait for a place.');
+    if (data.type === 'handle-needed') remindGuest(data.reason || 'items');
     if (data.type === 'gate' && seat < 0) {
       gate = data.needs === 'handle' ? 'handle' : 'account';
       joiningUntil = 0; // Not joining: looking.
     }
     if (data.type === 'welcome') {
       bootMark('welcome');
+      guestPlay = !!data.guestPlay;
+      if (guestPlay && wantsTrial() && !url.searchParams.has('trial')) send({type:'guest-play'});
       send({ type: 'shapes-kept' });
       // Nobody signed in on this page and the room seats handles only.
       if (data.guests === false && seat < 0 && !account && !query.has('film')) {
@@ -4254,7 +4314,7 @@ function connect(adopt = null) {
       return;
     }
     if (data.type === 'park') park = { neighbours: data.neighbours, plaza: data.plaza };
-    if (data.type === 'travel') travel(data.room, true, data.passage, data.ride || null, data.at || null, data.ack, data.here === true);
+    if (data.type === 'travel') travel(data.room, true, data.passage, data.ride || null, data.at || null, data.ack, data.here === true, data.gib);
     if (data.type === 'tower') {
       tower = data;
       if (Array.isArray(data.listed)) {
@@ -4273,6 +4333,7 @@ function connect(adopt = null) {
       scrollback.push({ at: performance.now(), handle: null, name: 'elevator', colors: null, seat: -1,
         text: String(data.error || data.note || '').slice(0, CHAT_MAX) });
     if (data.type === 'arrival') {
+      shopCrossing = false;
       // A walker looks where they were looking; a door or the car sets the facing.
       if (!held?.walk && Number.isFinite(data.yaw)) { yaw = data.yaw; pitch = data.pitch || 0; } followLook = null; // (a rider is given none: they look where they looked)
       passage = null;
@@ -4319,6 +4380,8 @@ function connect(adopt = null) {
       // Only a ready member gets self. A signed-in drone can use movement
       // without a seat. Anonymous watchers and the TV camera never need it.
       if (movementEpoch && selfMember?.seat < 0 && selfMember.handle) lane.start(false);
+      if (selfMember?.signedIn && takeHandleRequest() && selfMember.trial && !selfMember.handle && wantsTrial())
+        paper?.show();
       if (seat >= 0 && selfMember?.handle) arrive(selfMember.handle);
       if (selfMember?.canTakeBody) joiningUntil = 0; // 🪞 its body walks on another screen: this one looks on, it is not waiting for a seat (so a drone brought to the next room flies on at once)
     }
@@ -4613,7 +4676,12 @@ function connect(adopt = null) {
     if (snapshot?.decalEpoch !== data.decalEpoch) {
       stains = [];
       waveScore = null;
-      view.clearGore();
+      view.clearGore(room === GIB_ROOM);
+    }
+    if (enteringPrint) {
+      if (room === GIB_ROOM && seat >= 0 && data.players?.[seat]?.life === enteringPrint.life)
+        view.gib.enter(enteringPrint,seat,room);
+      enteringPrint = null;
     }
     // Recover a death transition when its short-lived event did not arrive in time.
     if (snapshot) for (const [i, p] of data.players.entries()) {
@@ -4834,6 +4902,10 @@ function connect(adopt = null) {
       if (event.type === 'bossdown') sfx.blast();
       if (event.type === 'downed' && event.eye === myEye) watchDroneDeath(event.at, performance.now(), !!event.crash);
       if (event.type === 'bop') {
+        if (selfMember?.trial && !trialBopped && (event.attacker === seat || event.seat === seat)) {
+          trialBopped = true;
+          remindGuest('bops');
+        }
         sfx.bop(event.attacker === seat, event.combo);
         if (event.attacker === seat) face.grinAt = performance.now();
         if (event.drone !== undefined && event.attacker === seat) sfx.ricochet(0.6);
@@ -5525,7 +5597,8 @@ function playCaps() {
     fencing: body && heldKind()==='saber' && (snapshot.duel.startedAt == null ? 'wait' : 'fight'),
     docked: dock?.way > 0, extended: dock?.extended });
 }
-const movePad = caps => pointerSource === 'touch' && caps.some(b => b.code === 'Space')
+const movePad = caps => pointerSource === 'touch' &&
+  (caps.some(b => b.code === 'Space') || (seat>=0 && player?.midlife && !typing() && !radial.open))
   ? stickHome(canvas.clientWidth, canvas.clientHeight, leftInset, bottomInset()) : null;
 const shownButtons = (includeShortcut = true) => {
   const mode = activeTouchMode();
@@ -5536,6 +5609,10 @@ const shownButtons = (includeShortcut = true) => {
     device: touchDevice, rightInset,
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
+  if (room === GIB_ROOM && mode === 'play') {
+    if (gibShop.open && canvas.clientHeight > canvas.clientWidth) return [];
+    return caps.filter(b => b.code === 'Space' || (!gibShop.open && b.name === 'duck'));
+  }
   if (caps[0]?.act === 'hop') caps[0].y = view.guestHopY() ?? caps[0].y;
   const shortcut = includeShortcut && showMouseLookShortcut() && view.mouseLookBounds();
   if (shortcut) caps.push({ name: 'use [wasd]', mouseLook: true, ...shortcut });
@@ -5863,7 +5940,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   const had = [!!touch.stick, !!touch.look];
-  const flight = e.pointerType === 'touch' && (seat < 0 || player?.midlife) && !typing() && !radial.open && !dock && !deckOut();
+  const flight = e.pointerType === 'touch' && (seat < 0 || (player?.midlife && touch.scheme === 'tap')) && !typing() && !radial.open && !dock && !deckOut();
   touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, caps, flight), true);
   fingerSound(had);
   if (first) void capture();
@@ -8751,7 +8828,7 @@ function step(now, xr) {
     const turnX = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')),
       turnY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
     // (Slower with the lens closed, as the stick and the mouse are; not at a screen, where the arrows are its pointer.)
-    const arrowDt = swim && !dock ? 0 : Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
+    const arrowDt = (swim || room === GIB_ROOM) && !dock ? 0 : Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
     yaw = (yaw - turnX * LOOK.arrowYaw * arrowDt + 360) % 360;
     pitch = clamp(pitch - turnY * LOOK.arrowPitch * arrowDt, -85, 85);
     if (player?.monowheel?.type === 'skateboard' && player.alive && !xr && !dock && !lockOn && !deckOut() && !radial.open && !replay && !lockGlide && !reducedMotion.matches) {
@@ -9280,8 +9357,12 @@ function step(now, xr) {
   }
   const padCrouch = fencing ? gamepad.backHeld : player?.onGround && !player.trampoline && !player.swimming ? crouchToggled : sitPressAt !== null && gamepad.backHeld;
   const crouching = seat >= 0 && player?.alive && !player.bike && !flat() && !dock && !typing() && (padCrouch || shiftHeld || keys.has('ControlLeft') || (!chalkMode && keys.has('KeyC')));
-  const keyFwd = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
-  const keyRight = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  // A held stroke should carry straight on through the gallery door.
+  const shopArrows = room === GIB_ROOM && !gibShop.open;
+  const keyFwd = Number(keys.has('KeyW') || (shopArrows && keys.has('ArrowUp'))) -
+    Number(keys.has('KeyS') || (shopArrows && keys.has('ArrowDown')));
+  const keyRight = Number(keys.has('KeyD') || (shopArrows && keys.has('ArrowRight'))) -
+    Number(keys.has('KeyA') || (shopArrows && keys.has('ArrowLeft')));
   const walking = !player?.bike && !dock && (keys.has('AltLeft') || keys.has('AltRight'));
   const keyPace = walking ? CFG.walkSpeed / CFG.runSpeed / Math.max(1, Math.hypot(keyFwd, keyRight)) : 1;
   const unarmedWalk = playing && (pointerSource !== 'touch' || keyFwd || keyRight) && !heldKind() && (!lockOn || third) &&
@@ -10269,6 +10350,10 @@ function step(now, xr) {
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
+    trial: selfMember?.trial && !selfMember.handle && seat>=0 && player?.alive && !player.midlife &&
+      sheetOpen && !down && !dock && !inHeadset && !plan.replaying && !radial.open && !typing() &&
+      !gibShop.open && !deckOut() && !wristControls() && !signal.shown && !archived
+      ? (trialHint?.until>now ? trialHint.reason : 'join') : null,
     gate: seat < 0 ? gate : null,
     pair: guestPair = pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
     tvMode: tvMode(),
@@ -10530,12 +10615,13 @@ function step(now, xr) {
     else if (watching) scene.steamMode = 'link';
   }
   tendPagePointer(!!spraySight?.pointer && !scene.bare && !useMirror, watching);
-  const shopping = player?.midlife?.phase === 'hall' && seat >= 0 && !down && sheetOpen && !xr && !scene.bare && !scene.mirrored &&
+  const inShop = room === GIB_ROOM && player?.alive;
+  const shopping = (inShop || player?.midlife?.phase === 'hall') && seat >= 0 && !down && sheetOpen && !xr && !scene.bare && !scene.mirrored &&
     !typing() && !dock && !radial.open && !deckOut() && !signal.shown && !scene.camera && !scene.replaying &&
     !document.documentElement.classList.contains('rax-second-alone');
   // A predicted crossing can move back outside on the next snapshot.
   // Start the ticker only once the room has accepted this visit.
-  laklok.tick(connected && shopping && !archived && snapshot?.players?.[seat]?.midlife?.phase==='hall');
+  laklok.tick(connected && shopping && !archived && (inShop || snapshot?.players?.[seat]?.midlife?.phase==='hall'));
   if (shopping) {
     scene.gibShop = gibShop;
     scene.marquee = laklok.display;
@@ -10543,7 +10629,8 @@ function step(now, xr) {
   view.render(scene);
   const steamControl = scene.steamMode && view.steamBounds();
   showSteamControl(steamControl);
-  const approach = !scene.bare && seat>=0 && player?.midlife?.phase;
+  showHandleControl(scene.trial && view.handleBounds());
+  const approach = !scene.bare && seat>=0 && (inShop ? 'hall' : player?.midlife?.phase);
   const roomLabel = approach==='fall' ? 'Move forward through the “o” in “gib shop”.' :
     approach==='sink' ? 'Swim forward through the “o” in “gib shop”.' :
     approach==='hall' && !gibShop.open ?
@@ -10551,7 +10638,7 @@ function step(now, xr) {
   const steamLabel = steamControl?.mode === 'scan' ? 'Scan for raX on Steam. Press B to return to sign-in.' : '';
   const shopLabel = gibShop.label;
   const label = (shopLabel && roomLabel ? shopLabel+' '+roomLabel : shopLabel || roomLabel) || steamLabel || (!scene.bare && (scene.mirrorHint?.label ||
-    guestLabels[watching ? 'watch' : scene.guestLogin])) || playLabel;
+    guestLabels[watching ? 'watch' : scene.guestLogin])) || (scene.trial ? trialLabel : playLabel);
   if (canvas.ariaLabel !== label) canvas.ariaLabel = label;
   if (bootCover && ((connected && snapshot) || signal.shown)) {
     bootCover = false;
@@ -10646,6 +10733,9 @@ function changeSheet(open, live = false) {
   // Join while the paper is still down. The camera follows its progress.
   if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
   if (!open) return;
+  // The prompt's hidden preview never takes a player slot.
+  if (guestPlay && wantsTrial() && !selfMember?.handle && !selfMember?.trial) send({type:'guest-play'});
+  if (opening && selfMember?.trial && selfMember.signedIn) send({type:'handle-check'});
   if (!(seat >= 0 && player)) shownAt = performance.now();
   canvas.focus();
   void sfx.wake();

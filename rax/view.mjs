@@ -1,5 +1,6 @@
 import { exitTarget } from './prompt-layer.mjs';
-import { pullSeconds } from './midlife.mjs';
+import { pullSeconds, gate as shopGate } from './midlife.mjs';
+import { drawShop } from './gib-showroom.mjs';
 import { drawMidlife, gibDisplay } from './midlife-view.mjs';
 import { popOnFace } from './pop.mjs';
 import { renderImpact, seaImpact } from './gib-print.mjs';
@@ -472,7 +473,7 @@ import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './pai
 import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { ballOf } from './planet.mjs';
-import { PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
+import { GIB_ROOM, PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
 import { Gore, pose as ragPose } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
@@ -3130,7 +3131,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperRightCells = 0, paperBottomCells = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const streamMark = broadcastMark();
-  let guestHintMesh, guestSign, steamBounds, guestHopY;
+  let guestHintMesh, guestSign, steamBounds, guestHopY, handleBounds, trialBadge;
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const addressInkAt = (i,day=false) => day
     ? (i===0 ? 0xd4267f : i<=2 ? 0x0c8f6c : 0x2c6fd6)
@@ -4337,7 +4338,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     camera,
     spectator = false, spectatorFocus = null,
     idleCamera = null, idleEffect = 0,
-    gate = null, // 'account' | 'handle': what a visitor needs before a seat.
+    trial = null, gate = null, // 'account' | 'handle': what a visitor needs before a seat.
     tvMode = false, guestLogin = null, titleInput = null, steamMode = null, guestHint = null, mirrorHint = null, pair = null, // 📱 { url, number }: a code a phone signs this tab in with, while looking on signed out
     controller,
     padLayout = 'standard', // 🎮 'm30' or 'dpad': a pad with no sticks, and the hints are said in its buttons
@@ -4554,7 +4555,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       wheelDevice = null;
     }
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
-    steamBounds = guestHopY = null;
+    steamBounds = guestHopY = handleBounds = null;
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
     const readingDisplay = wristOpen || !!(docked && !xr && (!bare || (watchOnly && camera?.face)));
@@ -5272,8 +5273,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const crossing = ship && !blueprint && !xr && !orbit && !replaying && !camera &&
       !third && seat >= 0 && backend !== 'canvas2d' && me;
     if (gib.frame && (gib.frame.seat !== seat || gib.frame.life !== me?.life ||
-        gib.frame.room !== roomKey || (!me.midlife && !me.seaTicks) ||
-        (gib.frame.kind==='air') !== (me.midlife?.kind==='air'))) gib.clear();
+        gib.frame.room !== roomKey || (roomKey !== GIB_ROOM && ((!me.midlife && !me.seaTicks) ||
+        (gib.frame.kind==='air') !== (me.midlife?.kind==='air'))))) gib.clear();
     if (impactRecord && (impactRecord.life!==me?.life || impactRecord.seat!==seat ||
         impactRecord.room!==roomKey || !me?.midlife || impactRecord.tick!==me.midlife.tick)) impactRecord=null;
     const rawSink = crossing && me.alive ? sinkPhase(me) : 0;
@@ -5613,12 +5614,58 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (impactRecord && gibEvent && gibEvent.tick===depth.tick && gibEvent.seat===seat)
         impactRecord.event=gibEvent;
     }
+    function drawThumb(rect) {
+      const {unit}=hud;
+      const at=(x,y)=>[x*pixel-W/2,H/2-y*pixel];
+      if (thumb && stickRadius) {
+        const { x, y, ox=x, oy=y } = thumb;
+        const [baseX,baseY] = at(ox,oy), [tipX,tipY] = at(x,y);
+        const r = Math.round(stickRadius / unit) * unit;
+        const color = touch.stick ? 0xffe066 : 0x9de6ff;
+        // Four pixel arcs leave the terrain visible between the knob and rim.
+        // Draw the same silhouette under each pass for contrast on light floors.
+        for (const [offset, z, ink] of [[unit, .000003, INK], [0, .000002, color]]) {
+          const cx = baseX + offset, cy = baseY - offset;
+          const step = Math.max(unit, Math.round(r / (6*unit))*unit);
+          for (const sign of [-1,1]) {
+            const edge = sign > 0 ? r - 2*unit : -r;
+            rect(cx - 2*step, cy + edge, z, 4*step, 2*unit, ink);
+            rect(cx + edge, cy - 2*step, z, 2*unit, 4*step, ink);
+            for (const cross of [-1,1]) {
+              const end = cross > 0 ? 2*step : -3*step;
+              rect(cx + end, cy + edge - sign*unit, z, step, 2*unit, ink);
+              rect(cx + edge - sign*unit, cy + end, z, 2*unit, step, ink);
+            }
+          }
+        }
+        const k = Math.max(3*unit, Math.round(r*.35/unit)*unit);
+        const knob = (a, z, ink) => {
+          rect(tipX-k-a, tipY-k+unit-a, z, 2*(k+a), 2*(k-unit+a), ink);
+          rect(tipX-k+unit-a, tipY-k-a, z, 2*(k-unit+a), 2*(k+a), ink);
+        };
+        knob(unit, .000001, INK);
+        knob(0, 0, color);
+        rect(tipX-k+2*unit,tipY+k-2*unit,-.000001,2*k-4*unit,unit,PAPER);
+      }
+    }
+    // The camera's logical HUD grid also owns the projected shop controls.
+    const showShop = display => gibShop?.show(display, {
+        W, H, pixelScale, unit:hud.unit, pointerBox,
+        foot:input==='touch' && H>W ? H-Math.min(H,...touchButtons.filter(b=>b.code==='Space').map(b=>b.y*pixel))+2 : 0,
+        bops:bops[seat] || 0, pop:!!me.pop, trial:!!self?.trial,
+        safeX:Math.min(Math.floor(W/5),Math.max(hud.safeX,nameInset)),
+        safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY+(roomKey===GIB_ROOM?13*hud.unit:0),footInset)),
+        input:freeCursor && pointerSource === 'mouse' ? 'keys' : input, tvMode, consoleMode, padLayout,
+      });
     if (depth && (!me.alive || seaMix || (!crossing && sinkPhase(me) > .35))) {
       // The software ocean tint belongs to the previous frame.
       if (canvas.style.filter) canvas.style.filter = '';
       projector.frame();
       host.resident?.begin();
-      if (depth.phase==='hall' && W>1 && H>1 && impactRecord && !impactRecord.drawn && !gib.frame) {
+      // Finish the private image on approach. On a slow device the server's
+      // travel can arrive before a single predicted hall frame is drawn.
+      const nearRing=depth.forward>.18 && depth.z>shopGate.z-3 && Math.abs(depth.x)<shopGate.radius+1;
+      if ((depth.phase==='hall' || nearRing) && W>1 && H>1 && impactRecord && !impactRecord.drawn && !gib.frame) {
         impactRecord.drawn=true;
         const figure=fighterFor(seat,members.find(m=>m.seat===seat)?.colors);
         try {
@@ -5640,14 +5687,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : null;
       drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, display);
       if (marquee) drawMarquee(projector, depth, marquee, now, reducedMotion?.matches);
-      // Midlife presents before the ordinary HUD. Use this camera's logical
-      // pixels, even when its world is supersampled or shares the TV.
-      const shop = gibShop?.show(display, {
-        W, H, pixelScale, pointerBox, bops:bops[seat] || 0, pop:!!me.pop,
-        safeX:Math.min(Math.floor(W/5),Math.max(hud.safeX,nameInset)),
-        safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY,footInset)),
-        input:freeCursor && pointerSource === 'mouse' ? 'keys' : input, tvMode, consoleMode, padLayout,
-      });
+      const shop = showShop(display);
+      if (thumb && stickRadius) projector.overlay(model(({rect})=>drawThumb(flip(rect))),W,H);
       if (canvas.raxStats) {
         canvas.raxStats.grid = {width:W, height:H};
         canvas.raxStats.hudRegions = stats || inspectHud ? (shop ? [shop.region] : []) : undefined;
@@ -6016,9 +6057,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 📼 (What the room is made of is kept while a tape is to be drawn on the wrist this frame: the tape is of this room.)
     roomParts.length = 0;
-    const keepWorld = seat>=0 && me?.alive && !me.midlife && !xr && !camera && !replaying && !blueprint && !orbit;
+    const keepWorld = roomKey !== GIB_ROOM && seat>=0 && me?.alive && !me.midlife && !xr && !camera && !replaying && !blueprint && !orbit;
     roomRec = deathScenery?.parts || (keepWorld || (wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) || (face && me && !bare) ? roomParts : null);
-    if (realPlace) { for (const key of realPlace.keys) textures.hint(key, 0); draw(realPlace.model); } // (its pictures are the ground under the eye: always at their sharpest)
+    if (roomKey === GIB_ROOM) {
+      const display = gibShop && me?.alive && seat >= 0 && W>1 && H>1
+        ? gib.hall(seat,me.life,roomKey,gib.frame?.kind,self?.seat===seat ? self : members.find(m=>m.seat===seat))
+        : null;
+      drawShop(projector,me ?? eye,display,marquee,now,reducedMotion?.matches);
+      const shop = showShop(display);
+      if (shop) hudPack.claim('gib-item',shop.region);
+    }
+    else if (realPlace) { for (const key of realPlace.keys) textures.hint(key, 0); draw(realPlace.model); } // (its pictures are the ground under the eye: always at their sharpest)
     else if (basement) draw(cellar);
     else if (ledges) draw(ledgesFor(ledges));
     else if (tower?.here?.number > 0) draw(tower.here.roof ? towerParts().deck : towerParts().floor); // a floor of the tower: no walls, the world outside (on the roof no ceiling either)
@@ -6126,7 +6175,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const far = (W, bowl) => { const k = `${W}:${bowl ? 'bowl' : 'open'}:tower`; if (!arenas.has(k)) arenas.set(k, buildArena(PALETTES[paletteName], W, false, true, bowl)); if (bowl && BARE_STAGE) return [arenas.get(k)]; /* (🪨 the bare roof is a disc in the clouds: no tower under it) */ const c = `${W}:${paletteName}:shaftFar`; if (!arenas.has(c)) arenas.set(c, buildCity(PALETTES[paletteName], W, 'shaftFar')); return [arenas.get(k), arenas.get(c)]; };
         const here = latticeCentre(roomKey, STAGE);
         if (here) for (const part of PARTITIONS) {
-          if (part.key === roomKey) continue;
+          if (part.key === roomKey || part.key === GIB_ROOM) continue;
           const m = sightOffset(here, latticeCentre(part.key, STAGE), HORIZON);
           if (!m) continue;
           if (part.key === DIVE_ROOM) { draw(diveCliff ||= model(paintDive), m.x, m.y, m.z); continue; }
@@ -9111,6 +9160,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     section(7);
     // Measure the same identity row for layout, rendering and pointer input.
+    // On a phone the price card fills the foot of the screen. Moving the
+    // portrait above it would cover the sample. Keep the other shoppers visible.
+    const readingTag = roomKey === GIB_ROOM && gibShop?.open && H > W;
+    if (readingTag) face = null;
     const eyeSpace = ownEye ? (eyeAvatarWidth + 3) * hud.unit : 0;
     const labelColumns = Math.max(4, Math.floor((W - 2 * hud.safeX - donkeySpace - eyeSpace - Math.max(hud.qrSize, 90) - 18 * hud.unit) / (6 * hud.unit)));
     const labels = (profileMember ? [profileMember] : []).map((m) => ({
@@ -9124,7 +9177,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const splitFoot = seats ? 3 * hud.unit : 0;
     // On the guest title the eye and name own the bottom left, like Prompt
     // owns the top left. Only a player needs to dodge a virtual stick.
-    if (!bare && !xr && !guestFooter) {
+    if (!bare && !xr && !guestFooter && !readingTag) {
       const u = hud.unit, pad = 4*u;
       const w = Math.max(28*u + pad, nameWidth + eyeSpace + iconSpace + 2*pad + donkeySpace);
       const h = 47*u, x = nameInset-pad, y = H-footInset+splitFoot-h;
@@ -9148,7 +9201,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
     const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + footInset + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
-    if (!bare && !xr && !watchOnly) hudPack.claim('portrait', {
+    if (!bare && !xr && !watchOnly && !readingTag) hudPack.claim('portrait', {
       x: nameInset, y: H/2 - portraitY - 25*hud.unit, w: 28*hud.unit, h: 33*hud.unit,
     });
     // Both rows start at the portrait. Fit Aesel after the longer of the two.
@@ -9165,7 +9218,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const readings = face && !bare && profileReadings();
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
-    if (!episodeCamera && !xr && (ownEye || profileMember || connection || cells)) {
+    if (!readingTag && !episodeCamera && !xr && (ownEye || profileMember || connection || cells)) {
       const width = layoutWidth,
         height = layoutHeight,
         { unit, safeX, safeY, qrSize } = hud;
@@ -9814,7 +9867,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }));
       hudOverlay('touch-tricks', mesh, W, H);
     }
-    const hint = docked || me?.obbyGrip || spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
+    const hint = gibShop?.open || docked || me?.obbyGrip || spraying || tips.length ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch?.home && !touch.look && !touch.pinch ? gestureHint : null;
     if (hint && me && !watchOnly && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
@@ -9869,36 +9922,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             rect(left + run.x*u, upper - (run.y+1)*u, 0.000001, run.w*u, u, run.color);
           }
         }
-        if (thumb && stickRadius) {
-          const { x, y, ox=x, oy=y } = thumb;
-          const [baseX,baseY] = at(ox,oy), [tipX,tipY] = at(x,y);
-          const r = Math.round(stickRadius / unit) * unit;
-          const color = touch.stick ? 0xffe066 : 0x9de6ff;
-          // Four pixel arcs leave the terrain visible between the knob and rim.
-          // Draw the same silhouette under each pass for contrast on light floors.
-          for (const [offset, z, ink] of [[unit, .000003, INK], [0, .000002, color]]) {
-            const cx = baseX + offset, cy = baseY - offset;
-            const step = Math.max(unit, Math.round(r / (6*unit))*unit);
-            for (const sign of [-1,1]) {
-              const edge = sign > 0 ? r - 2*unit : -r;
-              rect(cx - 2*step, cy + edge, z, 4*step, 2*unit, ink);
-              rect(cx + edge, cy - 2*step, z, 2*unit, 4*step, ink);
-              for (const cross of [-1,1]) {
-                const end = cross > 0 ? 2*step : -3*step;
-                rect(cx + end, cy + edge - sign*unit, z, step, 2*unit, ink);
-                rect(cx + edge - sign*unit, cy + end, z, 2*unit, step, ink);
-              }
-            }
-          }
-          const k = Math.max(3*unit, Math.round(r*.35/unit)*unit);
-          const knob = (a, z, ink) => {
-            rect(tipX-k-a, tipY-k+unit-a, z, 2*(k+a), 2*(k-unit+a), ink);
-            rect(tipX-k+unit-a, tipY-k-a, z, 2*(k-unit+a), 2*(k+a), ink);
-          };
-          knob(unit, .000001, INK);
-          knob(0, 0, color);
-          rect(tipX-k+2*unit,tipY+k-2*unit,-.000001,2*k-4*unit,unit,PAPER);
-        }
+        drawThumb(rect);
       });
       projector.overlay(m, W, H);
     }
@@ -10875,6 +10899,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const {card,mesh}=schemeInk;
       hudOverlay('scheme',mesh,W,H,!card.frame,card.frame ? undefined : {spacing:0});
       cornerRows+=Math.ceil((card.height+(3+gap)*u)/(10*u));
+    }
+    // An optional signup target. Leave the camera and both thumbs
+    // available, and explain a missed reward only when it happens.
+    if (trial && !bare && !mirrored && !xr && !camera && !replaying && !orbit && !gibShop?.open) {
+      const u=hud.unit;
+      const reason=({bops:'to count bops',items:'to pick up items',games:'to play this game',chat:'to chat'})[trial];
+      const label='Get a handle';
+      const title=input==='keys' ? '[H] '+label : label;
+      const h=Math.max((reason?27:15)*u,input==='touch'?Math.ceil(44/pixelScale):0);
+      const w=(Math.max(smallWidth(title),reason?smallWidth(reason):0)+10)*u;
+      const at=hudPack.reserve('trial-handle','tc',w,h);
+      if (at) {
+        const left=at.x-W/2, top=H/2-at.y;
+        const key=[title,reason,u,left,top,w,h].join('|');
+        if (trialBadge?.key!==key) {
+          const mesh=model(({rect:raw,small})=>{
+            const rect=flip(raw);
+            rect(left,top-h,.000004,w,h,0x0e142e);
+            rect(left,top-h,.000003,w,u,reason?0xffdf87:0x9ef1d9);
+            const line=(word,y,ink)=>small(word,left+(w+smallWidth(word)%2*u)/2,top-y,0,u,ink);
+            line(title,Math.floor((h-(reason?19:9)*u)/2),0xfafffa);
+            if (reason) line(reason,Math.floor((h+u)/2),0xffdf87);
+          });
+          trialBadge={key,mesh};
+        }
+        projector.overlay(trialBadge.mesh,W,H);
+        const sx=pointerBox.width/W, sy=pointerBox.height/H;
+        handleBounds={label:reason?label+' '+reason:label,
+          left:pointerBox.left+at.x*sx,top:pointerBox.top+at.y*sy,width:w*sx,height:h*sy};
+      }
     }
     // A shared idle clock stays visible after stepping away from the button.
     // Reserve it after the standings so the two games can run together.
@@ -13535,7 +13589,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     },
     effect,
-    clearGore: () => { eyePaint.clear(); flashPulse = null; gore.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; gib.clear(); }, // 🩸 (a room left: what fell there stays there)
+    clearGore: keepPrint => { eyePaint.clear(); flashPulse = null; gore.clear(); lastPose.clear(); displayedGuns.clear(); gibWorld=impactRecord=null; if (!keepPrint) gib.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures,
@@ -13641,6 +13695,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The camera's eye and the unit ray through a CSS point on the canvas,
     // so a free mouse aims where it points instead of at the view's centre.
     steamBounds: () => steamBounds,
+    handleBounds: () => handleBounds,
     guestHopY: () => guestHopY,
     hudPixel: () => canvas.clientWidth / Math.max(1, layoutWidth),
     gunPose: id => displayedGuns.get(id)?.renderPose || displayedGuns.get(id)?.pose,

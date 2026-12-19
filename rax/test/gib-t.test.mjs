@@ -167,3 +167,58 @@ test('the landscape touch controls leave the middle open for walking',()=>{
     assert.ok(Math.min(box.w,box.h)*region.scale>=44);
   }
 });
+
+test('the shop tag uses the game HUD unit when there is room',()=>{
+  for(const [pixelScale,unit] of [[1,1],[1,2],[2,1],[2,2],[6,1]]) {
+    const view={W:960,H:600,pixelScale,unit,safeX:4,safeY:5};
+    const tag=tagLayout({item:rack[0],handle});
+    const box={x:220*pixelScale,y:50*pixelScale,w:31,h:27};
+    const region=tagPosition(view,box,tag,false,2);
+    assert.equal(region.scale,pixelScale*unit);
+    assert.equal(region.edge,'top');
+    assert.ok(region.y>box.y+box.h);
+  }
+});
+
+test('a live print grant belongs to the same visit, life and body in the shared shop',async()=>{
+  const {GIB_ROOM}=await import('../partitions.mjs');
+  const player={alive:true,life:2},seat={player},match={seats:[seat]};
+  const shopper={seat:0,room:{key:GIB_ROOM,match}};
+  const ask=()=>issueGibT(shopper,player,'test');
+  assert.equal(ask(),null);
+  shopper.gibVisit={life:2,kind:'air',tick:20,shopper:seat};
+  assert.ok(ask());
+  match.seats[0]={player};
+  assert.equal(ask(),null);
+  match.seats[0]=seat;
+  player.life++;
+  assert.equal(ask(),null);
+  player.life--;
+  shopper.room.key='elsewhere';
+  assert.equal(ask(),null);
+});
+
+test('ordinary movement in the shop stops at each stand and only crosses the exit on foot',async()=>{
+  const {move,spawn,HZ,roofBoxes}=await import('../world.mjs');
+  const {GIB_ROOM}=await import('../partitions.mjs');
+  const {showroom,tables}=await import('../midlife.mjs');
+  const {shopSpawn,shopPose,throughShopExit}=await import('../gib-place.mjs');
+  const fixed=roofBoxes(undefined,GIB_ROOM);
+  for(const x of [0,...tables.map(t=>-t.x),4.6]) {
+    let p={...spawn(0),...shopSpawn(0),x},crossed=false;
+    for(let tick=0;tick<4*HZ;tick++) {
+      const start=p.z;
+      p=move(p,{seq:tick+1,fwd:1,right:0,yaw:0,pitch:0,buttons:0},[],tick,fixed);
+      if(x===0 && tick>=HZ && tick<2*HZ)
+        assert.ok(Math.abs((p.z-start)*HZ-5)<.001,'steady aisle speed');
+      if(throughShopExit(p)) {
+        assert.equal(throughShopExit({...p,onGround:false}),false);
+        crossed=true;
+      }
+    }
+    assert.equal(crossed,x===0);
+    const table=tables.find(t=>t.x===-x);
+    const wall=table ? table.z-table.depth/2 : showroom.end;
+    assert.ok(Math.abs(shopPose(p).z-wall+.4)<.001);
+  }
+});
