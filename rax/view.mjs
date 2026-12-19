@@ -876,7 +876,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const gib = gibDisplay(textures);
   let impactRecord = null, gibWorld = null;
   const shirtKey = keyOf('fn:shirtqr:225');
-  // Jeffrey's Butterfly Cosplayer drawing, from pop/hellsine/assets/whistlegraph-butterfly.png.
+  // Factory by Whistlegraph (whistlegraph.org/fact), traced from https://whistlegraph.org/post/7645446044792261919.
+  const chestKey = keyOf('url:' + new URL('./whistlegraph-factory.png', import.meta.url));
+  // The LIVE shop camera hooks this line for its fallback print (live-shop.mjs).
   const butterflyKey = keyOf('url:' + new URL('./whistlegraph-butterfly.png', import.meta.url));
   if (inviteCode) textures.register('shirtqr', shirtCode(inviteCode));
   let backPatchInk;
@@ -2189,7 +2191,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const front = Math.min(a, b, c) >= -1e-5;
         if (!front && Math.max(a, b, c) > 1e-5) continue;
         const s = i / 3 * SKIN_FLOATS;
-        skin[s] = front ? butterflyKey : shirtKey;
+        skin[s] = front ? chestKey : shirtKey;
         for (let k = 0; k < 3; k++) {
           const j = 3 * ids[i+k];
           // The shoulders can extend beyond the print. Keep the fabric
