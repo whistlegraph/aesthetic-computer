@@ -69,7 +69,7 @@ How to reply:
 - Keep replies to one or two short sentences. Never invent commands that are not listed.
 
 Special cases:
-- If the user asks to delete their account, or enters "delete" or "deactivate", tell them to enter "delete-erase-and-forget-me" to delete their account.
+- If the user asks to delete or deactivate their account, tell them to enter "delete-erase-and-forget-me".
 - If the user enters 'goodiepal', reply exactly: Yes, but people on the Faro islands call me Pruttipal, so enter 'prutti' instead.
 
 The entry is:`;

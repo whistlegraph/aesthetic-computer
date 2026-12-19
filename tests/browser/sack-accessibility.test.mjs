@@ -157,6 +157,112 @@ async function measureLargeSack(page) {
   console.log("256-file performance " + JSON.stringify({ readyMs, focusObservedMs, ...metrics }));
 }
 
+async function checkTrash(ctx, page, base) {
+  const changes = [];
+  const item = { code: sack.code, name: sack.name, bytes: file.bytes, files: 1 };
+  let state = "active", purging = false;
+  await ctx.route("**/api/sack*", route => {
+    const request = route.request(), query = new URL(request.url()).searchParams;
+    if (request.method() === "GET") {
+      if (query.has("code")) return route.fulfill({ json: { sack } });
+      const entry = state === "trash" ? { ...item, trashId: "visit", purging } : item;
+      const visible = (query.has("trash") ? state === "trash" : state === "active")
+        && (!query.has("only") || query.get("only") === item.code);
+      return route.fulfill({ json: { ...mine, sacks: visible ? [entry] : [] } });
+    }
+    assert.equal(request.method(), "POST");
+    const { action, code, trashId } = request.postDataJSON();
+    assert.equal(code, item.code);
+    assert.equal(request.headers().authorization, "Bearer sack-fixture");
+    assert.equal(state, action === "trash" ? "active" : "trash");
+    if (state === "trash") assert.equal(trashId, "visit");
+    changes.push(action);
+    if (action === "purge" && !purging) {
+      purging = true;
+      return route.fulfill({ status: 503, json: { error: "Deletion incomplete. Retry in Trash." } });
+    }
+    state = { trash: "trash", restore: "active", purge: "gone" }[action];
+    const result = { trash: "trashed", restore: "restored", purge: "purged" }[action];
+    return route.fulfill({ json: { code, [result]: true } });
+  });
+  const visit = path => page.goto(base + path, { waitUntil: "domcontentloaded" });
+  const click = async (name, expected, accept = true) => {
+    const prompt = page.waitForEvent("dialog");
+    const pressed = page.getByRole("button", { name, exact: true }).click();
+    const dialog = await prompt;
+    const message = dialog.message();
+    if (accept) await dialog.accept();
+    else await dialog.dismiss();
+    await pressed;
+    assert.match(message, expected);
+  };
+  const move = "Move to Trash Studio masters (sack ax1)";
+  const restore = "Restore Studio masters (sack ax1)";
+  const purge = "Delete forever Studio masters (sack ax1)";
+  await page.setViewportSize({ width: 320, height: 640 });
+  await visit("/prompt~de");
+  const input = page.locator("#software-keyboard-input");
+  await page.waitForFunction(() => document.querySelector("#software-keyboard-input")?.value === "de");
+  await input.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type("lete sack ax1", { delay: 35 });
+  assert.equal(await input.inputValue(), "delete sack ax1");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: move }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/delete~sack~ax1");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: move }).waitFor();
+  await audit(page, "delete sack by code");
+  await checkTabOrder(page, ["Sack home", "Your sacks", "Trash", "Open", move]);
+  await click(move, /shared links will stop working/, false);
+  assert.deepEqual(changes, [], "neither following a link nor cancelling can delete a sack");
+  await visit("/delete~sack~missing");
+  await page.getByRole("alert").filter({ hasText: "No such sack of yours." }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /Move to Trash/ }).count(), 0);
+  await visit("/delete~account");
+  await page.getByRole("heading", { name: "Sacks" }).waitFor();
+  await visit("/sack");
+  await page.getByRole("link", { name: "Delete a sack" }).click();
+  await page.getByRole("button", { name: move }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Upload files" }).count(), 0);
+  await click(move, /sack ax1/);
+  await page.getByRole("button", { name: restore }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/trash");
+  await audit(page, "Trash at 320px");
+  await checkTabOrder(page, ["Sack home", "Your sacks", restore, purge]);
+  await click(purge, /cannot be undone/, false);
+  assert.deepEqual(changes, ["trash"]);
+  await click(restore, /original link/);
+  await page.getByRole("button", { name: "Delete sack Studio masters" }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/sack~ax1");
+  await click("Delete sack Studio masters", /Move .* to Trash/);
+  await page.getByRole("button", { name: purge }).waitFor();
+  await click(purge, /cannot be undone/);
+  await page.getByRole("alert").filter({ hasText: "Deletion incomplete" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: restore }).count(), 0);
+  await click("Retry deletion Studio masters (sack ax1)", /cannot be undone/);
+  await page.getByRole("status").filter({ hasText: "Deleted Studio masters forever." }).waitFor();
+  assert.deepEqual(changes, ["trash", "restore", "trash", "purge", "purge"]);
+  await visit("/trash");
+  await page.getByRole("status").filter({ hasText: "Trash is empty." }).waitFor();
+  console.log("Confirmed owner review, cancellation, Trash, restore and purge retry");
+
+  const guest = await ctx.browser().newPage({ serviceWorkers: "block" });
+  const requests = [];
+  await guest.route("**/api/sack*", route => {
+    requests.push(route.request().method());
+    return route.fulfill({ status: 401, json: { error: "Sign in" } });
+  });
+  for (const path of ["/trash", "/delete~sack~ax1"]) {
+    await guest.goto(base + path, { waitUntil: "domcontentloaded" });
+    await guest.getByRole("button", { name: "Log in", exact: true }).waitFor();
+    assert.equal(await guest.getByRole("button").count(), 1);
+  }
+  assert.deepEqual(requests, [], "signed-out views do not fetch sack data");
+  await guest.close();
+  console.log("Signed-out views offer login only");
+}
+
 let server, browser;
 try {
   let base = process.env.AC_TEST_URL;
@@ -231,7 +337,7 @@ try {
   await audit(page, "owner");
   const nav = ["Sack home", "@fixture", "Download ZIP", "Copy link"];
   const actions = ["Download Studio master.wav", "Remove Studio master.wav"];
-  await checkTabOrder(page, [...nav, "Upload files", "Play Studio master.wav", ...actions, "Delete sack Studio masters"]);
+  await checkTabOrder(page, [...nav, "Upload files", "Play Studio master.wav", ...actions, "Delete sack Studio masters", "Trash"]);
   const play = page.getByRole("button", { name: "Play Studio master.wav" });
   // Start at the landmark and reach the file through the page's native tab order.
   await page.getByRole("main").focus();
@@ -269,7 +375,7 @@ try {
   await checkCanvas(page);
   await audit(page, "320px, paused player");
   await checkTabOrder(page, [...nav, "Upload files", "Resume Studio master.wav", ...actions,
-    "Seek in Studio master.wav", "Stop Studio master.wav", "Delete sack Studio masters"]);
+    "Seek in Studio master.wav", "Stop Studio master.wav", "Delete sack Studio masters", "Trash"]);
   const main = page.getByRole("main");
   assert.ok(await main.evaluate(n => n.scrollWidth <= n.clientWidth), "no horizontal scroll");
   const small = await main.locator("button:visible, .button:visible").evaluateAll(nodes =>
@@ -316,6 +422,7 @@ try {
   assert.ok(await page.evaluate(({x,y}) => !document.elementFromPoint(x, y)?.closest("#sack"), corner));
   await page.mouse.click(corner.x, corner.y);
   await page.waitForURL(url => url.pathname === "/" || url.pathname === "/prompt", { timeout: 12000 });
+  await checkTrash(ctx, page, base);
 } finally {
   await browser?.close();
   server?.kill();

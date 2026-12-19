@@ -14,6 +14,10 @@ function fixture({ missing = false, fail = false } = {}) {
       },
       find() { return { async toArray() { return [{ _id: "private-user-id", handle: "jeffrey" }]; } }; },
     };
+    if (name === "sacks") return { find(query) {
+      assert.deepEqual(query, { user: "private-user-id", nuked: { $ne: true } }, "profiles exclude Trash");
+      return { async toArray() { return [{ files: [{ name: "never return", bytes: 42, done: true }] }]; } };
+    } };
     if (name === "moods") return { async countDocuments(query) { matches.push(query); return 288; }, find(query) {
       assert.equal(query.user, "private-user-id");
       assert.deepEqual(query.deleted, { $ne: true });
@@ -43,6 +47,7 @@ test("bounded public profile uses one identity and never exposes private fields"
   assert.equal(data.counts.painting, 410);
   assert.equal(data.counts.mood, 288);
   assert.equal(data.latestPainting.media.code, "f0");
+  assert.deepEqual(data.storage, { sacks: 1, files: 1, bytes: 42 });
   assert.equal(data.onlineTimeMs, null);
   assert.equal(data.posts, undefined);
   assert.equal(f.pipelines.length, 1);

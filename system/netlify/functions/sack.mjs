@@ -6,17 +6,20 @@
 // GET    ?code=X                 → { sack }                      (public)
 // GET    ?code=X&file=ID[&inline=1] → 302 to the file              (public)
 // GET    ?code=X&zip=1           → the whole sack as a .zip       (public)
-// GET                            → { handle, used, limit, fileLimit, sacks } (yours)
+// GET    [?only=X | ?trash=1]    → { handle, used, limit, fileLimit, sacks } (yours)
 // POST   { action: "begin", code?, name?, files: [{ name, bytes, type }] }
 //          → { code, partBytes, uploads: [{ id, name, parts: [url] }] }
 // PUT    each part (partBytes long, the last one shorter) to its url, in order.
 // POST   { action: "commit", code, ids: [ID] } → { sack, failed: [ID] }
 // POST   { action: "rename", code, name }      → { sack }
-// DELETE ?code=X[&file=ID]       → { sack } | { code, deleted: true }
+// POST   { action: "trash", code }            → { code, trashed: true }
+// POST   { action: "restore" | "purge", code, trashId } (from your Trash)
+// DELETE ?code=X                 → move to Trash (older clients)
+// DELETE ?code=X&file=ID         → remove one file permanently
 //
 // Storage: USER_SPACE_NAME bucket, key `<sub>/sack/<code>/<id>`, private ACL;
-// every read is a presigned GET. Mongo: `sacks` { user, code, name, when,
-// updated, files: [{ id, name, type, bytes, key, done, at, uploadId? }], nuked? }
+// Mongo: `sacks` { user, code, name, when, updated,
+// files: [{ id, name, type, bytes, key, done, at, uploadId? }], nuked?, trashId?, purging? }
 
 import { sampleWaveform } from "../../backend/sack-waveform.mjs";
 import { randomBytes } from "node:crypto";
@@ -32,7 +35,7 @@ import { respond } from "../../backend/http.mjs";
 import { generateUniqueCode } from "../../backend/generate-short-code.mjs";
 import {
   SACKS, sackLimits, fileCounts, PART_BYTES, cleanName, parseDrop, partCount, sackBytes,
-  showsInline, storageFor, zipStream,
+  showsInline, ownerStorage, zipStream,
 } from "../../backend/sack.mjs";
 
 const UPLOAD_SECONDS = 12 * 60 * 60;
@@ -77,9 +80,17 @@ function storage() {
       }
       return (await send(HeadObjectCommand, { Key })).ContentLength;
     },
-    abort: (Key, UploadId) => send(AbortMultipartUploadCommand, { Key, UploadId }).catch(() => {}),
-    remove: (keys) => keys.length
-      ? send(DeleteObjectsCommand, { Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true } }) : null,
+    abort: (Key, UploadId, strict = false) => send(AbortMultipartUploadCommand, { Key, UploadId }).catch(error => {
+      if (strict && error.name !== "NoSuchUpload") throw error;
+    }),
+    async remove(keys) {
+      // A sack can span many drops. A successful batch can still have failed keys.
+      for (let i = 0; i < keys.length; i += 1000) {
+        const Objects = keys.slice(i, i + 1000).map(Key => ({ Key }));
+        const result = await send(DeleteObjectsCommand, { Delete: { Objects, Quiet: true } });
+        if (result.Errors?.length) throw new Error("Storage could not delete every file.");
+      }
+    },
     readUrl: (Key, name, inline) => getSignedUrl(s3, new GetObjectCommand({
       Bucket, Key,
       ResponseContentDisposition: `${inline ? "inline" : "attachment"}; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
@@ -138,7 +149,7 @@ export function createHandler({
     catch (error) { return reply(400, { error: error.message }); }
 
     const adding = drop.reduce((sum, file) => sum + file.bytes, 0);
-    const { bytes: used } = await storageFor(db, user.sub);
+    const { bytes: used } = await ownerStorage(db, user.sub);
     if (used + adding > limit)
       return reply(413, { error: "That is more than your sack space has left.", used, limit, adding });
 
@@ -149,7 +160,7 @@ export function createHandler({
       await sacks.insertOne({ ...sack, updated: now });
     }
     const files = [], uploads = [];
-    const owner = { user: user.sub, code: sack.code, nuked: { $ne: true } };
+    const owner = { user: user.sub, code: sack.code };
     const release = async () => {
       await Promise.all(files.map(file => store.abort(file.key, file.uploadId)));
       await sacks.updateOne(owner, { $pull: { files: { id: { $in: files.map(file => file.id) } } } });
@@ -163,11 +174,12 @@ export function createHandler({
         for (let n = 1; n <= partCount(file.bytes); n++) parts.push(await store.partUrl(key, uploadId, n));
         uploads.push({ id, name: file.name, parts });
       }
-      const reserved = await sacks.updateOne(owner, { $push: { files: { $each: files } }, $set: { updated: now } });
+      const reserved = await sacks.updateOne({ ...owner, nuked: { $ne: true } },
+        { $push: { files: { $each: files } }, $set: { updated: now } });
       if (!reserved.matchedCount) throw new Error("Sack was removed during upload setup.");
       // Concurrent drops can both pass the first check. Count our reservation
       // before handing out its URLs, and release only this drop if it lost.
-      const total = (await storageFor(db, user.sub)).bytes;
+      const total = (await ownerStorage(db, user.sub)).bytes;
       if (total > limit) {
         await release();
         return reply(413, { error: "That is more than your sack space has left.", used: total - adding, limit, adding });
@@ -185,7 +197,7 @@ export function createHandler({
     if (!sack) return reply(404, { error: "No such sack of yours." });
     const ids = new Set(Array.isArray(body.ids) ? body.ids.map(String) : []);
     const failed = [];
-    let { bytes: used } = await storageFor(db, user.sub);
+    let { bytes: used } = await ownerStorage(db, user.sub);
     for (const file of sack.files) {
       if (file.done || !ids.has(file.id)) continue;
       const reserved = fileCounts(file) ? file.bytes : 0;
@@ -208,10 +220,12 @@ export function createHandler({
       }
       const done = { ...file, bytes, done: true, at: new Date() };
       delete done.uploadId;
-      const saved = await sacks.updateOne({ _id: sack._id, "files.uploadId": file.uploadId },
+      const keep = { _id: sack._id, purging: { $ne: true } };
+      const saved = await sacks.updateOne({ ...keep, "files.uploadId": file.uploadId },
         { $set: { "files.$": done, updated: done.at } });
       if (!saved.matchedCount) {
-        const kept = await sacks.findOne({ _id: sack._id, "files.id": file.id, nuked: { $ne: true } });
+        // A second commit can finish just before the owner moves the sack to Trash.
+        const kept = await sacks.findOne({ ...keep, "files.id": file.id });
         if (!kept) await store.remove([file.key]);
       }
       used += bytes - reserved;
@@ -231,21 +245,57 @@ export function createHandler({
     return reply(200, { sack: present(sack, await handleOf(user.sub)) });
   }
 
-  async function remove(store, db, user, params) {
+  async function trash(db, user, code) {
+    if (typeof code !== "string" || !code) return reply(400, { error: "Choose a sack." });
+    // Keep the existing public read gate. Only this particular trip to Trash
+    // carries a trashId, so a stale tab cannot purge a later deletion.
+    const moved = await db.collection(SACKS).updateOne(
+      { user: user.sub, code, nuked: { $ne: true } },
+      { $set: { nuked: true, trashId: fileId(), updated: new Date() } });
+    if (!moved.matchedCount) return reply(404, { error: "No such sack of yours." });
+    return reply(200, { code, deleted: true, trashed: true });
+  }
+
+  async function fromTrash(store, db, user, { action, code, trashId }) {
+    if (typeof code !== "string" || !code || typeof trashId !== "string" || !trashId)
+      return reply(400, { error: "Choose a sack from Trash." });
+    const sacks = db.collection(SACKS);
+    const match = { user: user.sub, code, nuked: true, trashId };
+    const missing = () => reply(404, { error: "That sack is no longer available in Trash." });
+    if (action === "restore") {
+      const restored = await sacks.updateOne({ ...match, purging: { $ne: true } },
+        { $unset: { nuked: "", trashId: "" }, $set: { updated: new Date() } });
+      return restored.matchedCount ? reply(200, { code, restored: true }) : missing();
+    }
+
+    // Claim the sack before touching storage. After a partial failure the
+    // owner can retry, but can never restore a sack with missing objects.
+    const sack = await sacks.findOneAndUpdate(match, { $set: { purging: true } }, { returnDocument: "after" });
+    if (!sack) return missing();
+    try {
+      for (const file of sack.files) if (file.uploadId) await store.abort(file.key, file.uploadId, true);
+      await store.remove(sack.files.map(file => file.key));
+    } catch {
+      return reply(503, { error: "Deletion incomplete. Retry in Trash." });
+    }
+    await sacks.updateOne(match, {
+      $set: { files: [], updated: new Date() }, $unset: { name: "", trashId: "", purging: "" },
+    });
+    return reply(200, { code, purged: true });
+  }
+
+  async function removeFile(store, db, user, params) {
     const sacks = db.collection(SACKS);
     const sack = await sacks.findOne({ user: user.sub, code: String(params.code || ""), nuked: { $ne: true } });
     if (!sack) return reply(404, { error: "No such sack of yours." });
-    const gone = params.file ? sack.files.filter((file) => file.id === params.file) : sack.files;
-    if (params.file && !gone.length) return reply(404, { error: "No such file in this sack." });
-    for (const file of gone) if (file.uploadId) await store.abort(file.key, file.uploadId);
-    await store.remove(gone.filter((file) => file.done).map((file) => file.key));
-    if (!params.file) {
-      await sacks.updateOne({ _id: sack._id }, { $set: { nuked: true, files: [], updated: new Date() } });
-      return reply(200, { code: sack.code, deleted: true });
-    }
-    const updated = await sacks.findOneAndUpdate({ _id: sack._id, nuked: { $ne: true } },
+    const file = sack.files.find(file => file.id === params.file);
+    if (!file) return reply(404, { error: "No such file in this sack." });
+    if (file.uploadId) await store.abort(file.key, file.uploadId, true);
+    await store.remove([file.key]);
+    // A concurrent move to Trash must not retain a reference to a removed file.
+    const updated = await sacks.findOneAndUpdate({ _id: sack._id },
       { $pull: { files: { id: params.file } }, $set: { updated: new Date() } }, { returnDocument: "after" });
-    if (!updated) return reply(404, { error: "No such sack of yours." });
+    if (!updated || updated.nuked) return reply(404, { error: "No such sack of yours." });
     return reply(200, { sack: present(updated, await handleOf(user.sub)) });
   }
 
@@ -271,7 +321,7 @@ export function createHandler({
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
       "X-Content-Type-Options": "nosniff",
       ...(inline ? {} : { "Content-Security-Policy": "sandbox; default-src 'none'" }),
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "private, no-store",
     } };
   }
 
@@ -321,7 +371,8 @@ export function createHandler({
     try {
       database = await connectDatabase();
       const db = database.db;
-      if (event.httpMethod === "GET" && params.code) return await open(store, db, params, event.headers || {});
+      if (event.httpMethod === "GET" && params.code && params.trash === undefined)
+        return await open(store, db, params, event.headers || {});
 
       const user = await authorize(event.headers);
       if (!user?.sub) return reply(401, { error: "Log in to keep a sack." });
@@ -329,17 +380,22 @@ export function createHandler({
       if (!handle) return reply(403, { error: "Sacks belong to handles. Claim one first." });
 
       if (event.httpMethod === "GET") {
-        const sacks = await db.collection(SACKS).find({ user: user.sub, nuked: { $ne: true } })
+        const inTrash = params.trash === "1";
+        const match = inTrash ? { nuked: true, trashId: { $exists: true } } : { nuked: { $ne: true } };
+        if (params.only !== undefined) match.code = String(params.only);
+        const sacks = await db.collection(SACKS).find({ user: user.sub, ...match })
           .sort({ updated: -1 }).limit(500).toArray();
-        const { bytes: used } = await storageFor(db, user.sub);
+        const { bytes: used } = await ownerStorage(db, user.sub);
         return reply(200, { handle, used, ...await sackLimits(db, user.sub), sacks: sacks.map((sack) => ({
           code: sack.code, name: sack.name, when: sack.when, updated: sack.updated,
+          ...(inTrash && { trashId: sack.trashId, purging: !!sack.purging }),
           bytes: sackBytes(sack), files: sack.files.filter((file) => file.done).length })) });
       }
-      if (event.httpMethod === "DELETE") return await remove(store, db, user, params);
+      if (event.httpMethod === "DELETE") return params.file === undefined
+        ? await trash(db, user, params.code) : await removeFile(store, db, user, params);
 
       let body;
-      try { body = JSON.parse(event.body || "{}"); }
+      try { body = JSON.parse(event.body || "{}") || {}; }
       catch { return reply(400, { error: "Body must be JSON." }); }
       if (body.action === "begin") {
         await db.collection(SACKS).createIndex({ code: 1 }, { unique: true });
@@ -348,7 +404,9 @@ export function createHandler({
       }
       if (body.action === "commit") return await commit(store, db, user, body, await sackLimits(db, user.sub));
       if (body.action === "rename") return await rename(db, user, body);
-      return reply(400, { error: "action must be begin, commit or rename." });
+      if (body.action === "trash") return await trash(db, user, body.code);
+      if (body.action === "restore" || body.action === "purge") return await fromTrash(store, db, user, body);
+      return reply(400, { error: "Unknown sack action." });
     } catch (error) {
       console.error("[sack] error:", error);
       return reply(500, { error: "Sack is unavailable. Try again." });

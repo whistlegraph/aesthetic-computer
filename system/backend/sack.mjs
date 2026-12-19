@@ -85,10 +85,14 @@ export const fileCounts = (file, now = Date.now()) =>
 export const sackBytes = (sack, now = Date.now()) =>
   (sack.files || []).reduce((sum, file) => sum + (fileCounts(file, now) ? file.bytes : 0), 0);
 
-// What a handle is charged across all its sacks, and how many it has.
-export async function storageFor(db, user, now = Date.now()) {
+// Public profiles omit Trash. The owner's quota counts those same bytes until
+// the objects are gone. Permanently deleted sacks reserve the code, with no files.
+export const storageFor = (db, user, now) => totals(db, { user, nuked: { $ne: true } }, now);
+export const ownerStorage = (db, user, now) => totals(db, { user }, now);
+
+async function totals(db, filter, now = Date.now()) {
   const sacks = await db.collection(SACKS)
-    .find({ user, nuked: { $ne: true } }, { projection: { files: 1 } }).toArray();
+    .find(filter, { projection: { "files.done": 1, "files.bytes": 1, "files.at": 1 } }).toArray();
   const kept = sacks.filter((sack) => (sack.files || []).some((file) => file.done));
   return {
     bytes: sacks.reduce((sum, sack) => sum + sackBytes(sack, now), 0),
