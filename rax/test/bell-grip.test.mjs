@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WALK } from '../bowl-walk.mjs';
+import { BELL_GRIP, PAD, bellNear, blackKey, chimeMounts, padMounts, padUnder, stepBell } from '../bell-grip.mjs';
+import { direction, move } from '../world.mjs';
+import { musicPads, windChimes } from '../pool-view.mjs';
+
+const docked = {up:[0,1,0],right:[1,0,0],forward:[0,0,1],speed:0,heading:0};
+const beside = (b, back = .8) => {
+  const r = Math.hypot(b.x,b.z), k = (r-back)/r;
+  return {alive:true,onGround:true,x:b.x*k,y:b.y-BELL_GRIP.hold,z:b.z*k,yaw:0,pitch:0,vx:0,vy:0,vz:0};
+};
+
+test('the bells stand a step apart and each is reached from beside it alone', () => {
+  const bells = chimeMounts();
+  for (const [n,b] of bells.entries()) {
+    assert.equal(bellNear(beside(b)), n);
+    if (n) assert.ok(Math.hypot(b.x-bells[n-1].x,b.z-bells[n-1].z) < 1.3);
+  }
+  assert.equal(bellNear({...beside(bells[0]),x:0,z:0}), -1);
+});
+
+test('a hand on the cord keeps the body still, draws the cord with movement and lets go at use, a jump or a duck', () => {
+  const b = chimeMounts()[2], start = {...beside(b), bell:{n:2,pull:0,age:0}};
+  let p = start;
+  for (let i=0;i<12;i++) p = move(p,{fwd:1,right:0,yaw:Math.atan2(b.dx,b.dz)*180/Math.PI,pitch:30,buttons:0});
+  assert.equal(p.x,start.x); assert.equal(p.z,start.z);
+  assert.ok(Math.abs(p.bell.pull) > .9);
+  assert.equal(p.bell.oct,1);
+  // (The press that took the cord is not the press that lets it go.)
+  assert.ok(stepBell({...start},{use:true,buttons:0},direction).bell);
+  for (const cmd of [{use:true,buttons:0},{buttons:1},{buttons:2}]) assert.equal(move(p,cmd).bell,undefined);
+  assert.ok(move(p,{use:true,repeatUse:true,buttons:0}).bell);
+});
+
+test('a drawn cord strikes the cup, and harder for a faster hand', () => {
+  const step = windChimes(), held = new Map(), hits = [];
+  let t = 1000;
+  step(t,null,docked,null,null,held);
+  for (let i=0;i<240;i++) {
+    t += 1/60;
+    held.set(2,{pull:Math.sin((t-1000)*7),oct:-1});
+    step(t,null,docked,null,(at,n,power,hand)=>hits.push({n,power,hand}),held);
+  }
+  assert.ok(hits.length >= 4);
+  assert.ok(hits.every(h=>h.n===2-5 && h.hand && h.power>0 && h.power<=1));
+});
+
+test('the piano goes all the way round: 88 keys, each under its own place, black where a piano is', () => {
+  const pads = padMounts();
+  assert.equal(pads.length,88);
+  assert.deepEqual([0,1,2,3,39,40].map(blackKey),[false,true,false,false,false,true]);
+  for (const p of pads) {
+    assert.equal(padUnder({x:Math.sin(p.yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(p.yaw)*PAD.r,onGround:true}),p.k);
+    assert.equal(padUnder({x:Math.sin(p.yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(p.yaw)*PAD.r,onGround:false}),-1);
+  }
+  assert.equal(padUnder({x:0,y:WALK.y+1.7,z:0,onGround:true}),-1);
+});
+
+test('a key sounds as a foot comes on to it, not for a body found standing there, and louder from the air', () => {
+  const step = musicPads(), pads = padMounts(), notes = [], ring = (at,k,power)=>notes.push([k,power]);
+  const on = (k,onGround=true)=>new Map([[0,{x:Math.sin(pads[k].yaw)*PAD.r,y:WALK.y+1.7,z:Math.cos(pads[k].yaw)*PAD.r,onGround}]]);
+  step(1,on(39),ring);
+  assert.deepEqual(notes,[]);
+  step(1.1,on(40),ring);
+  step(1.2,on(40),ring);
+  step(1.3,on(41,false),ring);
+  const lit = step(1.4,on(41),ring);
+  assert.deepEqual(notes,[[40,.55],[41,1]]);
+  assert.equal(lit[41].lit,1.4);
+});

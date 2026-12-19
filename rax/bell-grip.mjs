@@ -21,27 +21,25 @@ function mount(post, step) {
   return {x, y:WALK.y+WALK.rail+CHIME.rise, z, yaw, swing, tx, tz, dx, dz, step, size:1.08-.04*step};
 }
 export const chimeMounts = () => CHIME.posts.map(mount);
-
-// 🥁 Ten pads in the walkway's floor before the bells, the octave under them and their own: a foot put on one sounds it (2026-12-19, @jeffrey: "add some musical pads too like on the floor of walk way").
-export const PAD = { r: WALK.inner+1.15, wide: .92, deep: 1.1, count: 10, low: -5 };
-export const padMounts = () => Array.from({length:PAD.count}, (_,k) => {
-  const yaw = 16*Math.PI/32 + (k-(PAD.count-1)/2)*(PAD.wide+.04)/PAD.r;
-  return {k, yaw, x:Math.sin(yaw)*PAD.r, y:WALK.y+.012, z:Math.cos(yaw)*PAD.r, step:PAD.low+k, lit:-Infinity};
-});
-// Which pad a standing body's feet are on, or -1.
-export function padUnder(p, pads) {
-  if (p.onGround === false || !(p.y-WALK.y > .7 && p.y-WALK.y < 2.4)) return -1;
-  if (Math.abs(Math.hypot(p.x,p.z)-PAD.r) > PAD.deep/2) return -1;
-  const a = Math.atan2(p.x,p.z);
-  for (const pad of pads) {
-    const d = Math.atan2(Math.sin(a-pad.yaw),Math.cos(a-pad.yaw))*PAD.r;
-    if (Math.abs(d) < PAD.wide/2) return pad.k;
-  }
-  return -1;
-}
 const MOUNTS = chimeMounts();
 
+// 🎹 A whole piano in the walkway's floor, all the way round the bowl: 88 keys, A0 to C8, a step each, white and black as a piano's are, middle C before the bells (2026-12-19, @jeffrey: "line the whole perimeter with musical pads … so you can go around the whole ring and maybe it plays a whole piano"). A foot put on a key sounds it. The black keys are the outer half of their place, toward the rail, and stand a little proud.
+export const PAD = { r: WALK.inner+1.15, deep: 1.1, count: 88, gap: .05, midi: 21, middle: 39.5, at: Math.PI/2 };
+PAD.turn = 2*Math.PI/PAD.count;
+export const blackKey = k => [1,3,6,8,10].includes((PAD.midi+k)%12);
+export const padMounts = () => Array.from({length:PAD.count}, (_,k) => {
+  const yaw = PAD.at+(k-PAD.middle)*PAD.turn, black = blackKey(k), r = PAD.r+(black ? PAD.deep/4 : 0);
+  return {k, yaw, black, x:Math.sin(yaw)*r, y:WALK.y+(black ? .03 : .012), z:Math.cos(yaw)*r, step:k, lit:-Infinity};
+});
+// Which key a standing body's feet are on, or -1. (A place is one key for all its depth.)
+export function padUnder(p) {
+  if (p.onGround === false || !(p.y-WALK.y > .7 && p.y-WALK.y < 2.4)) return -1;
+  if (Math.abs(Math.hypot(p.x,p.z)-PAD.r) > PAD.deep/2) return -1;
+  const u = (Math.atan2(p.x,p.z)-PAD.at)/PAD.turn+PAD.middle, k = ((Math.round(u)%PAD.count)+PAD.count)%PAD.count;
+  return Math.abs(u-Math.round(u))*PAD.turn*PAD.r < (PAD.turn*PAD.r-PAD.gap)/2 ? k : -1;
+}
 // The cord is held this far down from the pin; a hand reaches it from this near.
+
 export const BELL_GRIP = { hold: .62, reach: 1.3, tall: 1.1, swing: .7, ease: .5, high: 22 };
 export const bellHand = (b, sail = b.sail || 0) => {
   const L = BELL_GRIP.hold*b.size, s = Math.sin(sail)*L;

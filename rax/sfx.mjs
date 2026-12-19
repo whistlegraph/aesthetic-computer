@@ -941,25 +941,52 @@ export class Sfx {
     this.voice(880, .68, { type:'sine', volume:.055, attack:.003, bus:this.monitor });
     this.voice(2222, .23, { type:'sine', volume:.016, attack:.002, bus:this.monitor });
   }
-  // 🥁 A pad in the walkway's floor under a foot: a soft mallet, an octave of wood over it.
-  floorPad(at, step, strength) {
-    if (!this.ready || !(strength > 0)) return;
-    const hz = note(step), volume = .03 + .05*unit(strength);
-    const bus = this.positionedOutput(at, 5, this.environmentOutput());
-    this.voice(hz, 1.1, {type:'sine', bus, volume, attack:.004});
-    this.voice(hz*2, .28, {type:'triangle', bus, volume:volume*.3, attack:.002});
-    this.voice(hz*4.02, .09, {type:'sine', bus, volume:volume*.16, attack:.001});
+  // 🎚️ What is played by hand or foot (the rail bells, the piano in the walkway) has a lane of its own (2026-12-19, @jeffrey: "make sure the bells and sounds all mix well / and dont cut off / im hearing weird cut offs"). It does not go through the room's air, which dips at every heartbeat and is ducked at a headshot: a long tail was heard to stop and come back. A compressor holds many hands together under the rest, so they do not drive the last limiter, which took the whole mix down with them.
+  instrumentOutput() {
+    if (!this.instruments) {
+      const a = this.audio, squeeze = a.createDynamicsCompressor();
+      Object.assign(squeeze.threshold, {value:-22}); Object.assign(squeeze.knee, {value:14}); Object.assign(squeeze.ratio, {value:3.5});
+      Object.assign(squeeze.attack, {value:.006}); Object.assign(squeeze.release, {value:.28});
+      this.instruments = a.createGain();
+      this.instruments.connect(squeeze).connect(this.output);
+      this.struck = new Map();
+    }
+    return this.instruments;
   }
-  // (🎐 `hand`: rung by a hand on its cord, bell-grip.mjs: louder than the wind's, and brighter the harder it is struck.)
+  // One strike of one thing (`key`) at a place: a gain of its own to play into. The same thing struck again does not stop what still rings of it; that is eased to half, each time, so a roll on one bell stays one bell loud.
+  strike(key, at, seconds) {
+    const a = this.audio, t = a.currentTime, out = this.instrumentOutput();
+    const ringing = (this.struck.get(key) || []).filter(s => s.until > t);
+    for (const s of ringing) { s.level *= .5; s.gain.gain.setTargetAtTime(s.level, t, .045); }
+    const gain = a.createGain();
+    gain.connect(this.positionedOutput(at, 5, out));
+    ringing.push({gain, level:1, until:t+seconds});
+    this.struck.set(key, ringing);
+    return gain;
+  }
+  // 🎹 A key of the walkway's piano under a foot (0 is A0): a struck string, longer and fuller low down, short and plain up high.
+  floorPad(at, key, strength) {
+    if (!this.ready || !(strength > 0)) return;
+    const hz = 27.5 * 2 ** (key / 12), high = unit(key / 87), tail = 2.6 - 2 * high;
+    const volume = (.03 + .045 * unit(strength)) * (1 - .35 * high);
+    const bus = this.strike('key:' + key, at, tail);
+    // (Under about C2 a small speaker has nothing of the note itself: its octave and twelfth carry it.)
+    const low = 1 - unit((key - 3) / 24);
+    this.voice(hz, tail, {type:'sine', bus, volume:volume * (1 - .45 * low), attack:.005});
+    this.voice(hz * 2, tail * .6, {type:'sine', bus, volume:volume * (.3 + .5 * low), attack:.004});
+    this.voice(hz * 3.003, tail * .35, {type:'sine', bus, volume:volume * (.12 + .3 * low), attack:.003});
+    if (key < 76) this.voice(hz * 5.02, .07, {type:'triangle', bus, volume:volume * .1, attack:.002});
+  }
+  // (🎐 `hand`: rung by a hand on its cord, bell-grip.mjs: on the players' own lane, louder than the wind's, and brighter the harder it is struck.)
   windBell(at, step, strength, hand = false) {
     if (!this.ready || !(strength > 0)) return;
-    const hz = note(step), volume = hand ? .02 + .085*unit(strength)**1.5 : .012 + .026*unit(strength);
-    if (hand && strength > .35) this.voice(hz*5.4, .22, {type:'sine', bus:this.positionedOutput(at, 5, this.environmentOutput()), volume:volume*.2*unit(strength), attack:.002});
-    const bus = this.positionedOutput(at, 5, this.environmentOutput());
+    const hz = note(step), volume = hand ? .02 + .06*unit(strength)**1.5 : .012 + .026*unit(strength);
+    const bus = hand ? this.strike('bell:' + (((step % 5) + 5) % 5), at, 3.3) : this.positionedOutput(at, 5, this.environmentOutput());
     // A slowly beating pair under the short, inharmonic attack of the rim.
     this.voice(hz, 3.25, {type:'sine', bus, volume, attack:.006});
     this.voice(hz*1.003, 2.1, {type:'sine', bus, volume:volume*.37, attack:.008});
     this.voice(hz*2.71, .66, {type:'sine', bus, volume:volume*.24, attack:.003});
+    if (hand && strength > .35) this.voice(hz*5.4, .22, {type:'sine', bus, volume:volume*.16*unit(strength), attack:.002});
   }
   midlifeChime() {
     if (!this.ready) return;
