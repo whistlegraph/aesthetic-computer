@@ -36,6 +36,8 @@ import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { Resident, RESIDENT_VERTEX } from './resident.mjs';
 import { cloudShader } from './smoke.mjs';
+// ☀️ Whether the world's faces are lit by the sun and the sky as real ones are (sunlit, below), which they are; ?lit=0 shows the light the painter gave them and nothing more. Read once, when the page loads: the shaders are built with it in them.
+export const LIT = typeof location !== 'undefined' && new URLSearchParams(location.search).get('lit') !== '0';
 const MASK = 'rgba8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
 // 🖼️ Textures: one array of square layers, each holding one picture (a
 // painting, a KidLisp piece's frame) at up to TEXTURE_SIZE a side, from its
@@ -70,6 +72,47 @@ ${seaVertexShader(true)}
   out.edge = vec3f(select(0.,1.,corner == 0u), select(0.,1.,corner == 1u), select(0.,1.,corner == 2u));
   out.at = position.xy; // (the place in the whole picture, whichever of the two is being drawn)
   return out;
+}
+// ☀️ A face lit by the sun and the sky as a real one is (LIT, above), over the light its painter gave it. The colour
+// that comes is taken as what the face is made of; the face's own normal is its plane's (the place's slopes across
+// the picture, as metallic's is, below); the sun falls on it by the cosine and glances off it as off a rough thing
+// that is not metal (GGX, a twenty-fifth mirrored face on, all of it edge on), the sky lights it from above and the
+// lit ground from below, and what the mirror share takes the matte share does not get. All of it is worked in
+// light's own measure and brought back to the screen's by a film curve. The fourth number is how much of the
+// face's brightness is the sky's and the ground's alone: what is left of it in a shadow (the lens: shadeAt).
+fn filmic(x: vec3f) -> vec3f { return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), vec3f(0.), vec3f(1.)); }
+fn sunlit(c: vec3f, place: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
+  var n = normalize(cross(dx, dy) + vec3f(0., 0., 1e-12));
+  if (dot(n, place) > 0.) { n = -n; }
+  let v = -normalize(place);
+  let l = normalize(layer.lamp);
+  let matter = pow(clamp(c, vec3f(0.), vec3f(1.)), vec3f(2.2));
+  let power = layer.sky.a;
+  let high = clamp(dot(l, layer.up), 0., 1.);
+  let sun = mix(vec3f(1., .62, .38), vec3f(1., .96, .90), smoothstep(0., .45, high)) * power * power * 2.3 * smoothstep(-.02, .08, dot(l, layer.up));
+  let nl = max(dot(n, l), 0.);
+  let nv = max(dot(n, v), .001);
+  let h = normalize(l + v);
+  let nh = max(dot(n, h), 0.);
+  let rough = .62;
+  let a2 = rough * rough * rough * rough;
+  let spread = nh * nh * (a2 - 1.) + 1.;
+  let k = (rough + 1.) * (rough + 1.) / 8.;
+  let hidden = (nl / (nl * (1. - k) + k)) * (nv / (nv * (1. - k) + k));
+  let mirror = .04 + .96 * pow(1. - max(dot(h, v), 0.), 5.);
+  let glance = a2 / (3.14159265 * spread * spread) * hidden * mirror / (4. * nl * nv + .0001);
+  let direct = ((1. - mirror) * matter + vec3f(glance) * 3.14159265) * sun * nl;
+  // (The sky is never less than a dusk's worth: a night, or a room the sky's colour does not reach, is dim and not black.)
+  let above = max(pow(mix(layer.sky.rgb, layer.zenith.rgb, .5), vec3f(2.2)) * (.55 + .45 * power), vec3f(.20, .22, .27));
+  let below = vec3f(.16, .15, .14) * (sun * high + above * .5);
+  let edge = .04 + .96 * pow(1. - nv, 5.) * (1. - rough);
+  let r = reflect(-v, n);
+  let around = mix(below, above, smoothstep(-.25, .35, dot(r, layer.up)));
+  let ambient = (1. - edge) * matter * mix(below, above, dot(n, layer.up) * .5 + .5) + edge * around;
+  let whole = pow(filmic((direct + ambient) * .78), vec3f(1. / 2.2));
+  let shaded = pow(filmic(ambient * .78), vec3f(1. / 2.2));
+  let grey = vec3f(.2126, .7152, .0722);
+  return vec4f(whole, clamp(dot(shaded, grey) / max(dot(whole, grey), .0001), .02, 1.));
 }
 // ✨ Metal (a gun: view.mjs MATERIAL.metal). 2026-11-29: it wore a brushed picture and nothing more, so it was grey card; now it shines.
 // No normal comes with a triangle, and none is needed: across a flat face 1/z runs straight over the picture, so its slope there and its value here give the face's plane, and the plane's normal, exact, from numbers already at hand (slope is taken by the caller, outside any branch, as WGSL asks).
@@ -346,6 +389,12 @@ ${bowlInkShader(true)}
   if (out.screen.r < .5 && out.color.a >= .99) {
     out.color = vec4f(out.color.rgb + bevel * (vec3f(.12, .20, .23) + .14 * out.color.rgb), out.color.a);
   }
+  // ☀️ The face, lit (sunlit, above): not the sky's own dome, a screen, a thing seen through, the glass or the sea, which are light or carry their own. How much of it is not the sun's goes beside the screens' mark, under a half, where the lens's shadow reads it. The court's own lights (below) fall on it after.
+  if (${LIT} && layer.daylight < .5 && out.screen.r < .5 && out.color.a >= .99 && invZ > .0008 && abs(in.tex.w - (${GLASS_SURFACE}.)) > .5 && abs(in.tex.w - (${OCEAN_SURFACE}.)) > .5) {
+    let s = sunlit(out.color.rgb, eyePoint, stoneDX, stoneDY);
+    out.color = vec4f(s.rgb, out.color.a);
+    out.screen.r = s.a * .45;
+  }
   if (matchInk && out.screen.b > .73) {
     // Keep the painting clear of its own light. Flash on impact.
     let hit = smoothstep(1.48,1.98,layer.ballLight.w);
@@ -588,6 +637,11 @@ fn hudRing(ndc:vec2f)->f32 {
 }
 fn ringed(at: vec2f, within: bool) -> f32 { return maskAt(at, within, nearest).b; }
 fn masked(at: vec2f, within: bool) -> f32 { return maskAt(at, within, nearest).r; }
+// ☀️ What a shadow leaves of a pixel. A lit face wrote how much of its brightness is the sky's and the ground's (the world's sunlit: beside the screens' mark, under a half), and keeps that much: the shadow takes the sun's share and no more. Anything else is darkened by the one shade, as it was.
+fn shadeAt(at: vec2f, within: bool) -> vec3f {
+  let kept = masked(at, within);
+  return select(u.shade, vec3f(clamp(kept / .45, 0., 1.)), kept > .004 && kept < .5);
+}
 // 🌫️ What the eye has of a pixel: smeared along the way the camera turned this frame (u.blur, in the far picture's measure), and out of focus by how far its surface is from the one the eye is on (u.focus is 1 over that distance; u.dof how much of it there is). Nearness is beside the screens' mask.
 fn inverseZ(m: vec4f) -> f32 {
   let g = m.g + m.a / 255.;
@@ -839,7 +893,7 @@ fn spill(at: vec2f, px: vec2f, within: bool) -> vec3f {
   for (var i = 0; i < 8; i++) {
     let angle = f32(i) * .785398 + .3;
     let d = vec2f(cos(angle), sin(angle)) * px * select(3., 6., i % 2 == 1);
-    let screen = masked(at + d, within);
+    let screen = step(.5, masked(at + d, within)); // (under a half it is a lit face's own number, not a screen: shadeAt)
     if (screen > 0.) { sum += look(at + d, within) * screen; }
   }
   return sum / 8.;
@@ -927,13 +981,15 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   var within = u.fovea > 0. && max(abs(inner.x), abs(inner.y)) < .985;
   let farWidth = fwidth(farAt);
   var detail = 1.;
+  // 👁️ The sharp middle is let into the wide picture over the outer fifth of it, not cut in at its edge: where the two met the grain of the picture changed along a line. (The foveated look has its own weight, next.)
+  if (u.fovea > 0. && u.reading < .5 && u.foveated < .5) { detail = 1. - smoothstep(.8, .97, max(abs(inner.x), abs(inner.y))); }
   if (within && u.foveated > .5) {
     detail = cropWeight(inner);
     within = detail > 0.;
   }
   if (u.reading > .5) {
     let edge = min(ndc - u.glassBounds.xy, u.glassBounds.zw - ndc) / max(2. * farWidth, vec2f(.000001));
-    detail = smoothstep(0., 3., min(edge.x, edge.y)) * masked(sharpAt, true);
+    detail = smoothstep(0., 3., min(edge.x, edge.y)) * step(.5, masked(sharpAt, true));
     within = within && detail > 0.;
   }
   // Displace the visible surface along the pressure wave in metres, then project it again.
@@ -1105,14 +1161,14 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
       if (screen > .5) {
         rgb = mix(rgb, glazed(at, px, within, in.position.xy, rgb), u.glaze);
       } else {
-        rgb = rgb * mix(u.shade, vec3f(1.), light);
+        rgb = rgb * mix(shadeAt(select(farBent, sharpBent, within), within), vec3f(1.), light);
         rgb = mix(rgb, graded(rgb, in.at), u.glaze);
         worldGrade = u.glaze;
       }
       // The screens' light falls a little way out over what is round them.
       if (nearScreen && u.qualityLevel < 3.) { rgb += spill(at, px, within) * .3 * u.glaze; }
     } else {
-      rgb *= mix(u.shade, vec3f(1.), light);
+      rgb *= mix(shadeAt(select(farBent, sharpBent, within), within), vec3f(1.), light);
     }
     if (u.idle > 0.) {
       let at = select(farAt, sharpAt, within);
@@ -1199,6 +1255,9 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
   }
   rgb = mix(rgb,vec3f(.034,.29,.31),poolMix) + vec3f(.76,.92,.79)*poolGlint;
   rgb = waterPigment(rgb,film)*(1.-drops.z) + vec3f(.86,.96,1.)*drops.w;
+  // 🎚️ The last thing before the eight bits (but for the sea's crossing, below): one step of noise, triangular, new every 24th of a second. A slow gradient (the sky under the vignette) then rounds to grain and not to rings, whatever the film grain is set to.
+  let speckAt = floor(in.position.xy) + vec2f(5., 9.) * floor(fract(u.time) * 24.);
+  rgb += (hash(speckAt + vec2f(7., 3.)) + hash(speckAt + vec2f(19., 41.)) - 1.) / 255.;
   if (in.capture == 1u || u.crossing.x > 0.) {
     let invZ = nearness(select(farAt, sharpAt, within), within);
     if (in.capture == 1u) { return vec4f(rgb, sqrt(.5*invZ)); }
@@ -1673,6 +1732,11 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       });
       copy.setPipeline(this.lensPipe); copy.setBindGroup(0, this.bind); copy.draw(3, 1, 0, 1); copy.end();
       this.undertow = {texture,view};
+    }
+    // ☀️ The sun's way for the lit faces, where nothing metal brought it (m, above, is null then, and the layers were written without it): up, the lamp and its power, over their own places in each layer's numbers.
+    if (LIT && lens && metal && !m) {
+      const sun = new Float32Array([...metal.up, metal.shift?.[0] || 0, ...metal.lamp, metal.shift?.[1] || 0, clear[0], clear[1], clear[2], metal.power || 0]);
+      for (const layer of this.layers) device.queue.writeBuffer(layer.zoom, 16, sun);
     }
     // 2. Through the lens to the screen, then the HUD over it, straight.
     let pass = encoder.beginRenderPass({

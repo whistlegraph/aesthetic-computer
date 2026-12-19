@@ -40,6 +40,7 @@ import { GLASS_SURFACE, OCEAN_SURFACE, GLOSS_SURFACE, PETAL_SURFACE, finishShade
 import { flowerShader } from './flower-shader.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { cloudShader } from './smoke.mjs';
+import { LIT } from './lens-host.mjs'; // ☀️
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
 
 const WORLD_VERTEX = `#version 300 es
@@ -102,6 +103,33 @@ uniform vec4 sky;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outScreen;
 // ✨ Metal (lens-host.mjs metallic, line for line: the why is there). 2026-11-29.
+// ☀️ A face lit by the sun and the sky as a real one is (lens-host.mjs, sunlit: line for line).
+vec3 filmic(vec3 x) { return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.); }
+vec4 sunlit(vec3 c, vec3 place, vec3 dx, vec3 dy) {
+  vec3 n = normalize(cross(dx, dy) + vec3(0., 0., 1e-12));
+  if (dot(n, place) > 0.) n = -n;
+  vec3 v = -normalize(place), l = normalize(lamp);
+  vec3 matter = pow(clamp(c, 0., 1.), vec3(2.2));
+  float power = sky.a, high = clamp(dot(l, up), 0., 1.);
+  vec3 sun = mix(vec3(1., .62, .38), vec3(1., .96, .90), smoothstep(0., .45, high)) * power * power * 2.3 * smoothstep(-.02, .08, dot(l, up));
+  float nl = max(dot(n, l), 0.), nv = max(dot(n, v), .001);
+  vec3 h = normalize(l + v);
+  float nh = max(dot(n, h), 0.), rough = .62, a2 = rough * rough * rough * rough;
+  float spread = nh * nh * (a2 - 1.) + 1., k = (rough + 1.) * (rough + 1.) / 8.;
+  float hidden = (nl / (nl * (1. - k) + k)) * (nv / (nv * (1. - k) + k));
+  float mirror = .04 + .96 * pow(1. - max(dot(h, v), 0.), 5.);
+  float glance = a2 / (3.14159265 * spread * spread) * hidden * mirror / (4. * nl * nv + .0001);
+  vec3 direct = ((1. - mirror) * matter + vec3(glance) * 3.14159265) * sun * nl;
+  vec3 above = max(pow(mix(sky.rgb, zenith, .5), vec3(2.2)) * (.55 + .45 * power), vec3(.20, .22, .27));
+  vec3 below = vec3(.16, .15, .14) * (sun * high + above * .5);
+  float edge = .04 + .96 * pow(1. - nv, 5.) * (1. - rough);
+  vec3 r = reflect(-v, n);
+  vec3 around = mix(below, above, smoothstep(-.25, .35, dot(r, up)));
+  vec3 ambient = (1. - edge) * matter * mix(below, above, dot(n, up) * .5 + .5) + edge * around;
+  vec3 whole = pow(filmic((direct + ambient) * .78), vec3(1. / 2.2)), shaded = pow(filmic(ambient * .78), vec3(1. / 2.2));
+  vec3 grey = vec3(.2126, .7152, .0722);
+  return vec4(whole, clamp(dot(shaded, grey) / max(dot(whole, grey), .0001), .02, 1.));
+}
 vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
   vec2 p = (at - shift) / scale;
   vec2 g = slope * scale;
@@ -327,6 +355,12 @@ void main() {
   if (c.r > 1.5) { float k = floor(c.r * .5 + .25); outColor = vec4(c.r - 2. * k, c.gb, k < 1.5 ? .42 : (k - 1.) / 8.); } // 🌫️ (a red of 4 and up says how much: lens-host.mjs)
   if (screen < .5 && outColor.a >= .99)
     outColor.rgb += bevel * (vec3(.12, .20, .23) + .14 * outColor.rgb);
+  // ☀️ (lens-host.mjs: the face, lit; how much of it is not the sun's goes beside the screens' mark, under a half.)
+  if (${LIT} && !daylight && screen < .5 && outColor.a >= .99 && invZ > .0008 && abs(vTex.w - (${GLASS_SURFACE}.)) > .5 && abs(vTex.w - (${OCEAN_SURFACE}.)) > .5) {
+    vec4 s = sunlit(outColor.rgb, eyePoint, stoneDX, stoneDY);
+    outColor.rgb = s.rgb;
+    outScreen.r = s.a * .45;
+  }
   if (matchInk && ring > .5) {
     float hit = smoothstep(1.48,1.98,ballLight.w);
     outColor.rgb = mix(outColor.rgb*1.22+vec3(.03,.14,.115),vec3(.96,1.,.94),.87*hit);
@@ -418,6 +452,11 @@ float hudRing(vec2 ndc) {
 vec4 maskAt(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.) : textureLod(farMask, turned(p), 0.); }
 float ringed(vec2 p, bool within) { return maskAt(p, within).b; }
 float masked(vec2 p, bool within) { return maskAt(p, within).r; }
+// ☀️ (lens-host.mjs: what a shadow leaves of a pixel; a lit face keeps the share that is not the sun's.)
+vec3 shadeAt(vec2 p, bool within) {
+  float kept = masked(p, within);
+  return kept > .004 && kept < .5 ? vec3(clamp(kept / .45, 0., 1.)) : shade;
+}
 // 🌫️ The smear, the focus and the air (lens-host.mjs nearness, air and soft, line for line: the why is there). 2026-11-29.
 float inverseZ(vec4 m) { float g = m.g + m.a / 255.; return 2. * g * g; }
 float nearness(vec2 p, bool within) { return inverseZ(maskAt(p, within)); }
@@ -608,7 +647,7 @@ vec3 spill(vec2 p, vec2 px, bool within) {
   for (int i = 0; i < 8; i++) {
     float angle = float(i) * .785398 + .3;
     vec2 d = vec2(cos(angle), sin(angle)) * px * (i % 2 == 1 ? 6. : 3.);
-    float screen = masked(p + d, within);
+    float screen = step(.5, masked(p + d, within)); // (lens-host.mjs: under a half it is a lit face's own number)
     if (screen > 0.) { sum += look(p + d, within) * screen; }
   }
   return sum / 8.;
@@ -686,13 +725,15 @@ void main() {
   bool within = fovea > 0. && max(abs(inner.x), abs(inner.y)) < .985;
   vec2 farWidth = fwidth(farAt);
   float detail = 1.;
+  // 👁️ (lens-host.mjs: the sharp middle let into the wide picture over its outer fifth.)
+  if (fovea > 0. && reading < .5 && foveated < .5) detail = 1. - smoothstep(.8, .97, max(abs(inner.x), abs(inner.y)));
   if (within && foveated > .5) {
     detail = cropWeight(inner);
     within = detail > 0.;
   }
   if (reading > .5) {
     vec2 edge = min(ndc - glassBounds.xy, glassBounds.zw - ndc) / max(2. * farWidth, vec2(.000001));
-    detail = smoothstep(0., 3., min(edge.x, edge.y)) * masked(sharpAt, true);
+    detail = smoothstep(0., 3., min(edge.x, edge.y)) * step(.5, masked(sharpAt, true));
     within = within && detail > 0.;
   }
   vec2 radioBend = vec2(0.);
@@ -837,14 +878,14 @@ void main() {
       if (screen > .5) {
         rgb = mix(rgb, glazed(p, px, within, pos, rgb), glaze);
       } else {
-        rgb = rgb * mix(shade, vec3(1.), light);
+        rgb = rgb * mix(shadeAt(within ? sharpBent : farBent, within), vec3(1.), light);
         rgb = mix(rgb, graded(rgb, at), glaze);
         worldGrade = glaze;
       }
       // The screens' light falls a little way out over what is round them.
       if (nearScreen && qualityLevel < 3.) rgb += spill(p, px, within) * .3 * glaze;
     } else {
-      rgb *= mix(shade, vec3(1.), light);
+      rgb *= mix(shadeAt(within ? sharpBent : farBent, within), vec3(1.), light);
     }
     if (idle > 0.) {
       vec2 p = within ? sharpAt : farAt;
@@ -913,6 +954,9 @@ void main() {
   }
   rgb = mix(rgb,vec3(.034,.29,.31),poolMix) + vec3(.76,.92,.79)*poolGlint;
   rgb = waterPigment(rgb,film)*(1.-drops.z) + vec3(.86,.96,1.)*drops.w;
+  // 🎚️ (lens-host.mjs: the last thing before the eight bits, one step of triangular noise.)
+  vec2 speckAt = floor(gl_FragCoord.xy) + vec2(5., 9.) * floor(fract(time) * 24.);
+  rgb += (hash(speckAt + vec2(7., 3.)) + hash(speckAt + vec2(19., 41.)) - 1.) / 255.;
   if (crossing.x != 0.) {
     float invZ = nearness(within ? sharpAt : farAt, within);
     if (crossing.x < 0.) { outColor = vec4(rgb, sqrt(.5*invZ)); return; }
@@ -1238,7 +1282,7 @@ export class LensScene3DGL {
       gl.activeTexture(gl.TEXTURE0);
       if (this.scalesDirty || P !== this.worldProgram) gl.uniform2fv(P.at.scales, this.scaleData); // (the kept shapes' program is told each frame it draws: it may not have drawn when they last changed)
       // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
-      const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = P.at;
+      const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0 || l.lit) ? metal : null, w = P.at;
       gl.uniform4fv(w.glassCrop, glassCrop);
       gl.uniform1f(w.seaBend, l.seaBend || 0);
       gl.uniform1f(w.seaFront, l.seaFront ?? 0);
