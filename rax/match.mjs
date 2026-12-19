@@ -1301,6 +1301,7 @@ export class Match {
       if (n >= 0 && !this.seats.some(o => o?.player.alive && o.player.bell?.n === n)) {
         p.bell = {n, pull:0, age:0};
         p.sitting = false;
+        this.emit('pickup', { seat: p.seat, bell: n }); // (heard and grinned at as any thing taken in hand is)
         return;
       }
     }
