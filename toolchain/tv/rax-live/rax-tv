@@ -1,0 +1,310 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+unit=rax-full-live
+state="$HOME/.local/state/rax-tv"
+if systemctl --user is-active --quiet rax-full-live-next 2>/dev/null; then
+  unit=rax-full-live-next
+fi
+relay_command() {
+  if [[ ${RAX_TV_ON_RELAY:-0} == 1 ]]; then
+    /bin/bash -c "$1"
+  else
+    ssh -T -o BatchMode=yes jasellite "$1"
+  fi
+}
+check_relay() {
+  relay_command 'cd ~/rax-live/toolchain/tv/rax-live && .venv/bin/python relay.py check && ! systemctl --user is-active --quiet rax-live && ! pgrep -f "^[.]venv/bin/python relay[.]py live"'
+}
+require_no_remote() {
+  if [[ -e "$state/studio.json" || -e "$state/studio-event.json" ]] || systemctl --user is-active --quiet rax-tv-studio; then
+    echo "Check rax-tv studio-status before starting another camera" >&2
+    exit 1
+  fi
+  if [[ -e "$state/remote-show.json" ]] || systemctl --user is-active --quiet rax-tv-remote; then
+    echo "Check rax-tv remote-status before starting another camera" >&2
+    exit 1
+  fi
+}
+# The simplified station drawing once went on air under a name that read
+# like the game on a VPS. Make the operator choose it by what it shows.
+vps_renamed() {
+  [[ $1 != --vps ]] || {
+    echo 'The --vps camera is the simplified station drawing, not the Rax game.' >&2
+    echo 'Use --rent-gpu (--gpu for a check) for the real game, or --station for the drawing.' >&2
+    exit 2
+  }
+}
+case "${1:-status}" in
+  studio-key)
+    [[ $# == 2 && $2 == twitch ]] || exit 2
+    exec python3 -B studio_key.py ;;
+  studio-wall|studio-open)
+    [[ $# -le 2 ]] || exit 2
+    shift; exec node studio-wall.mjs "$@" ;;
+  tiktok-check)
+    [[ $# == 1 ]] || exit 2
+    exec node studio-tiktok.mjs check ;;
+  tiktok-signin)
+    # TikTok refuses a sign-in from a headless browser. Sign in once in a
+    # window that keeps its cookies where the headless browser reads them.
+    [[ $# == 1 ]] || exit 2
+    exec google-chrome --user-data-dir="${RAX_TV_TIKTOK_PROFILE:-$HOME/.local/share/rax-tiktok-center}" \
+      --password-store=basic --no-first-run --new-window https://livecenter.tiktok.com/producer ;;
+  studio-plan)
+    [[ $# == 1 ]] || exit 2
+    exec node studio-info.mjs ;;
+  studio-picture)
+    shift
+    if [[ ${1:-} == --set ]]; then
+      mkdir -p -m 700 "$state"
+      exec flock -n -F "$state/operator.lock" "$(command -v node)" studio-picture.mjs "$@"
+    fi
+    exec node studio-picture.mjs "$@" ;;
+  studio-check)
+    vps_renamed "${2:-}"
+    [[ $# == 1 || ( $# == 2 && ( $2 == --station || $2 == --gpu || $2 == --saved-inputs ) ) ]] || exit 2
+    exec node studio-control.mjs check "${@:2}" ;;
+  studio-status|studio-rehearse)
+    [[ $# == 1 ]] || exit 2
+    exec node studio-control.mjs "${1#studio-}" ;;
+  studio)
+    vps_renamed "${4:-}"
+    [[ ( $# == 3 || ( $# == 4 && ( $4 == --saved-inputs || $4 == --station || $4 == --rent-gpu ) ) || ( $# == 5 && $4 == --set-channel-picture && $5 == /* && -f $5 ) ) &&
+       $2 == --publish && $3 =~ ^[1-9][0-9]{0,2}m$ ]] || { echo 'Use rax-tv studio --publish 45m [--rent-gpu | --saved-inputs | --station]'; exit 2; }
+    minutes=${3%m}
+    ((minutes >= 3 && minutes <= 120)) || { echo 'Use 3 to 120 minutes'; exit 2; }
+    require_no_remote
+    for other in rax-full-live rax-full-live-next rax-tv-follow rax-tv-studio; do
+      if systemctl --user is-active --quiet "$other"; then echo 'A camera is already active'; exit 1; fi
+    done
+    mkdir -p -m 700 "$state"
+    [[ ! -e "$state/order.json" ]] || { echo "Check the previous GPU order first" >&2; exit 1; }
+    if [[ $# == 4 ]]; then node studio-control.mjs inputs; fi
+    if [[ ${4:-} == --rent-gpu ]]; then
+      exec systemd-run --user --collect --unit=rax-tv-studio --working-directory="$PWD" \
+        --property=RuntimeMaxSec="$((minutes*60+90))s" --property=TimeoutStopSec=360s \
+        --property=KillMode=mixed --property=Restart=no --property=UMask=0077 \
+        --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO \
+        --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY \
+        "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/gpu-run" --studio "$3"
+    fi
+    display=(--setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY --setenv=RAX_TV_WALL)
+    exec systemd-run --user --collect --unit=rax-tv-studio --working-directory="$PWD" \
+      --property=RuntimeMaxSec="$((minutes*60+90))s" --property=TimeoutStopSec=90s \
+      --property=KillMode=mixed --property=CPUWeight=400 --property=UMask=0077 \
+      --setenv=PATH --setenv=SSH_AUTH_SOCK --setenv=RAX_TV_YOUTUBE_DIR --setenv=RAX_TV_INFO "${display[@]}" \
+      "$(command -v flock)" -n -F "$state/operator.lock" "$(readlink -f "$(command -v node)")" \
+      "$PWD/studio-control.mjs" "${@:2}" ;;
+  studio-stop)
+    [[ $# == 1 ]] || exit 2
+    if systemctl --user is-active --quiet rax-tv-studio; then
+      systemctl --user stop rax-tv-studio
+    fi
+    mkdir -p -m 700 "$state"
+    exec flock -n -F "$state/operator.lock" node studio-control.mjs cleanup ;;
+  note) shift; exec node live-note.mjs "$@" ;;
+  watch|chat|verify) exec node monitor.mjs "$1" ;;
+  status)
+    if [[ -f "$state/studio.json" ]]; then exec node studio-control.mjs status; fi
+    if command -v systemctl >/dev/null; then
+      printf 'Full Rax client on this machine: '
+      systemctl --user is-active "$unit" || true
+      printf 'Presence worker: '
+      systemctl --user is-active rax-tv-follow || true
+      if [[ -f "$state/remote-show.json" ]]; then node gpu-once.mjs status; fi
+    fi
+    relay_command 'echo "Simplified camera on Jasellite:"; systemctl --user show -p ActiveState rax-live; echo "Active relay processes:"; pgrep -c -f "^[.]venv/bin/python relay[.]py live"; cd ~/rax-live/toolchain/tv/rax-live; .venv/bin/python relay.py check && echo "Destination configured"' ;;
+  setup) exec ssh -t jasellite ./rax-live/setup ;;
+  check)
+    if systemctl --user is-active --quiet "$unit"; then exit 1; fi
+    check_relay
+    if [[ ${2:-} == --rtx ]]; then
+      relay_command 'cd ~/rax-live/toolchain/tv/rax-live && .venv/bin/python relay.py check confirm' |
+        grep -Fxq "Rax relay with video confirmation" || { echo "Update the relay before using RTX" >&2; exit 1; }
+    fi ;;
+  gpu-plan) exec node gpu.mjs plan ;;
+  follow-check) [[ $# == 1 ]] || exit 2; exec node follow.mjs --check ;;
+  remote-status) [[ $# == 1 ]] || exit 2; exec node gpu-once.mjs status ;;
+  public-status) [[ $# == 1 ]] || exit 2; exec node gpu-once.mjs public ;;
+  center) [[ $# == 1 ]] || exit 2; exec xdg-open 'https://livecenter.tiktok.com/producer' ;;
+  open) [[ $# == 1 ]] || exit 2; exec xdg-open 'https://www.tiktok.com/@whistlegraph/live' ;;
+  remote-probe) shift; exec node live-probe.mjs "$@" ;;
+  remote-wait)
+    [[ $# == 1 || ( $# == 2 && $2 =~ ^[0-9]+$ ) ]] || exit 2
+    shift; exec node gpu-once.mjs wait "$@" ;;
+  remote-stop)
+    [[ $# == 1 ]] || exit 2
+    if [[ -e "$state/studio.json" ]]; then echo "Use rax-tv studio-stop" >&2; exit 1; fi
+    if systemctl --user is-active --quiet rax-tv-follow; then
+      echo "A presence worker is armed. Use rax-tv unfollow" >&2
+      exit 1
+    fi
+    if systemctl --user is-active --quiet rax-tv-remote; then
+      systemctl --user stop rax-tv-remote
+    fi
+    if [[ -e "$state/remote-show.json" ]]; then
+      echo "Check rax-tv remote-status and recover with rax-tv remote-cleanup" >&2
+      exit 1
+    fi
+    exec node gpu-once.mjs stopped ;;
+  remote-cleanup)
+    [[ $# == 1 ]] || exit 2
+    if [[ -e "$state/studio.json" ]]; then echo "Use rax-tv studio-stop" >&2; exit 1; fi
+    mkdir -p -m700 "$state"
+    exec flock -n -F "$state/operator.lock" node gpu-once.mjs cleanup ;;
+  remote)
+    [[ $# == 3 && $2 == --publish ]] || { echo "Use rax-tv remote --publish 'YYYY-MM-DD HH:MM:SS TZ'" >&2; exit 2; }
+    [[ ${RAX_TV_CHAT:-incoming} =~ ^(off|incoming)$ && ${RAX_TV_DENSITY:-720} =~ ^(auto|720)$ ]] ||
+      { echo "Remote shows accept incoming or off for chat and 720 or auto for density" >&2; exit 2; }
+    require_no_remote
+    case "$3" in
+      [1-9]*m) [[ $3 =~ ^[1-9][0-9]{0,2}m$ ]] || exit 2; until_ms=$(( $(date +%s%3N) + ${3%m}*60000 )) ;;
+      [12]h) until_ms=$(( $(date +%s%3N) + ${3%h}*3600000 )) ;;
+      *) until_ms=$(date -d "$3" +%s%3N) ;;
+    esac
+    duration=$((until_ms/1000 - $(date +%s)))
+    (( duration >= 120 && duration <= 7200 )) || { echo "Choose a cutoff 2 to 120 minutes away" >&2; exit 2; }
+    if systemctl --user is-active --quiet rax-tv-follow; then echo "Presence worker already running" >&2; exit 1; fi
+    mkdir -p -m700 "$state"
+    [[ ! -e "$state/order.json" && ! -e "$state/remote-show.json" ]] || { echo "Check the previous order before renting" >&2; exit 1; }
+    current=none
+    if systemctl --user is-active --quiet "$unit"; then current="$unit"; fi
+    exec systemd-run --user --collect --unit=rax-tv-remote --working-directory="$PWD" \
+      --property=TimeoutStopSec=360s --property=KillMode=mixed --property=Restart=no \
+      --property=RuntimeMaxSec="$((duration+45))s" --property=CPUWeight=400 --property=MemoryLow=100M \
+      --setenv=RAX_TV_CHAT="${RAX_TV_CHAT:-incoming}" --setenv=RAX_TV_DENSITY="${RAX_TV_DENSITY:-720}" \
+      --setenv=PATH --setenv=SSH_AUTH_SOCK \
+      "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/gpu-run" --remote-show "$until_ms" "$current" ;;
+  gpu-preview)
+    [[ $# == 3 && $2 == --rent && $3 == /*.flv ]] || {
+      echo "Paid test only. Use gpu-preview --rent /absolute/new-file.flv" >&2; exit 2;
+    }
+    require_no_remote
+    mkdir -p -m700 "$state"
+    exec flock -n -F "$state/operator.lock" /bin/bash "$PWD/gpu-run" --rent-preview "$3" ;;
+  gpu-cleanup)
+    [[ $# == 1 ]] || exit 2
+    require_no_remote
+    mkdir -p -m700 "$state"
+    exec flock -n -F "$state/operator.lock" node gpu.mjs cleanup ;;
+  follow)
+    require_no_remote
+    if [[ $# == 1 ]]; then exec node follow.mjs; fi
+    if [[ $# == 3 && ( $2 == --rtx || $2 == --remote ) && $3 == --publish ]]; then
+      [[ ${RAX_TV_CHAT:-incoming} =~ ^(off|incoming)$ ]] || { echo "RTX supports incoming or off" >&2; exit 2; }
+      [[ $2 != --remote || ${RAX_TV_DENSITY:-720} =~ ^(auto|720)$ ]] || { echo "Use 720 or auto for density" >&2; exit 2; }
+      mkdir -p -m700 "$state"
+      [[ ! -e "$state/order.json" ]] || { echo "Check the previous GPU order first" >&2; exit 1; }
+      if [[ $2 == --remote ]]; then
+        ./rax-tv follow-check || { echo "Rax station route unavailable. No worker armed." >&2; exit 1; }
+        env -u RAX_TV_GPU_IDENTITY -u RAX_TV_GPU_KEY_ID node gpu.mjs plan
+      else
+        node gpu.mjs check
+      fi
+      ./rax-tv check --rtx
+      exec systemd-run --user --collect --unit=rax-tv-follow --working-directory="$PWD" \
+        --property=TimeoutStopSec=360s --property=KillMode=mixed --property=Restart=no \
+        --setenv=RAX_TV_DENSITY="${RAX_TV_DENSITY:-720}" \
+        --setenv=RAX_TV_CHAT="${RAX_TV_CHAT:-incoming}" --setenv=RAX_TV_GPU_KEY_ID \
+        --setenv=RAX_TV_GPU_IDENTITY --setenv=RAX_TV_ON_RELAY="${RAX_TV_ON_RELAY:-0}" --setenv=PATH --setenv=SSH_AUTH_SOCK \
+        "$(command -v flock)" -n -F "$state/operator.lock" /bin/bash "$PWD/gpu-run" "$2" --publish
+    fi
+    [[ $# == 2 && $2 == --publish ]] || { echo "Use follow, follow --publish or follow [--remote | --rtx] --publish" >&2; exit 2; }
+    ./rax-tv check
+    systemd-run --user --collect --unit=rax-tv-follow --working-directory="$PWD" \
+      --property=TimeoutStopSec=10s --property=CPUWeight=300 --property=Restart=no \
+      --setenv=RAX_TV_FPS="${RAX_TV_FPS:-30}" --setenv=RAX_TV_CHAT="${RAX_TV_CHAT:-incoming}" \
+      --setenv=RAX_TV_DENSITY="${RAX_TV_DENSITY:-auto}" --setenv=RAX_TV_CHAT_PROFILE \
+      --setenv=PATH --setenv=DISPLAY --setenv=XAUTHORITY --setenv=SSH_AUTH_SOCK \
+      "$(readlink -f "$(command -v node)")" "$PWD/follow.mjs" --publish ;;
+  unfollow) exec systemctl --user stop rax-tv-follow ;;
+  preview) RAX_TV_DENSITY="${RAX_TV_DENSITY:-auto}" exec node full-client.mjs preview "${2:?Provide an absolute output path ending in .flv}" ;;
+  start|switch)
+    require_no_remote
+    if systemctl --user is-active --quiet rax-tv-follow; then
+      echo "Stop the presence worker with rax-tv unfollow first" >&2
+      exit 1
+    fi
+    case "${2:-}" in
+      "") export RAX_TV_YOUTUBE=0 RAX_TV_DENSITY="${RAX_TV_DENSITY:-auto}" RAX_TV_FPS="${RAX_TV_FPS:-30}" ;;
+      --youtube|--whistlegraph)
+        # Require the channel-specific acknowledgement before handing off.
+        ssh -T -o BatchMode=yes jasellite 'cd ~/rax-live/toolchain/tv/rax-live && .venv/bin/python relay.py check whistlegraph' |
+          grep -Fxq 'Whistlegraph simulcast configured' || { echo "Whistlegraph relay unavailable" >&2; exit 1; }
+        export RAX_TV_YOUTUBE=whistlegraph ;;
+      *) echo "Unknown output" >&2; exit 2 ;;
+    esac
+    previous=""
+    duration=7200
+    if [[ $1 == switch ]]; then
+      systemctl --user is-active --quiet "$unit" || { echo "No camera to switch" >&2; exit 1; }
+      previous=$unit
+      if [[ $unit == rax-full-live ]]; then unit=rax-full-live-next; else unit=rax-full-live; fi
+      # Carry the original time limit through a warm camera change.
+      elapsed=$(ps -o etimes= -p "$(systemctl --user show "$previous" -p MainPID --value)")
+      limit=$(systemctl --user show "$previous" -p RuntimeMaxUSec --value)
+      duration=$(( $(systemd-analyze timespan "$limit" | awk '/μs:|usec:/ {print $2;exit}') / 1000000 - elapsed ))
+      (( duration > 30 )) || exit 1
+    else
+      if systemctl --user is-active --quiet "$unit"; then
+        echo "Full Rax client already running"
+        exit 0
+      fi
+      check_relay
+      if [[ -n ${RAX_TV_STOP_AT:-} ]]; then
+        duration=$(( $(date -d "$RAX_TV_STOP_AT" +%s) - $(date +%s) ))
+        (( duration > 30 && duration <= 7200 )) || exit 1
+      fi
+    fi
+    systemd-run --user --collect --unit="$unit" --working-directory="$PWD" \
+      --property=CPUWeight=300 \
+      --property=RuntimeMaxSec="${duration}s" --property=TimeoutStopSec=8s \
+      --setenv=RAX_TV_FPS="${RAX_TV_FPS:-60}" \
+      --setenv=RAX_TV_YOUTUBE --setenv=RAX_TV_CHAT="${RAX_TV_CHAT:-incoming}" \
+      --setenv=RAX_TV_DENSITY --setenv=RAX_TV_CHAT_PROFILE --setenv=PATH --setenv=DISPLAY --setenv=XAUTHORITY --setenv=SSH_AUTH_SOCK \
+      "$(readlink -f "$(command -v node)")" "$PWD/full-client.mjs" live "$previous"
+    if ! systemctl --user is-active --quiet rax-tv-status.service; then
+      systemd-run --user --collect --unit=rax-tv-status --working-directory="$PWD" \
+        "$(readlink -f "$(command -v node)")" "$PWD/live-status.mjs" || echo "LIVE indicator unavailable" >&2
+    fi ;;
+  stop)
+    if [[ -f "$state/studio.json" ]] || systemctl --user is-active --quiet rax-tv-studio; then
+      exec ./rax-tv studio-stop
+    fi
+    if systemctl --user is-active --quiet rax-tv-remote; then
+      systemctl --user stop rax-tv-remote
+    fi
+    if systemctl --user is-active --quiet rax-tv-follow; then
+      exec systemctl --user stop rax-tv-follow
+    fi
+    if command -v systemctl >/dev/null && systemctl --user is-active --quiet "$unit"; then
+      systemctl --user stop 'rax-full-live*.service'
+    fi
+    exec ssh -T jasellite systemctl --user stop rax-live ;;
+  help|-h|--help)
+    printf '%s\n' 'rax-tv studio-rehearse           Six seconds of the station drawing to private files' \
+      'rax-tv studio-check --gpu | --station   Check saved inputs without publishing or renting' \
+      'rax-tv tiktok-check | tiktok-signin     Headless LIVE Center sign-in state, or sign in once in a window' \
+      'rax-tv studio --publish 45m --station   Simplified station drawing, not the game' \
+      'rax-tv studio --publish 45m --rent-gpu   The real game on a paid GPU'
+    printf '%s\n' 'rax-tv studio-key twitch         Save the Whistlegraph key privately on Jasellite' 'rax-tv studio --publish 15m --saved-inputs   Saved keys. LIVE Center confirms and ends TikTok' 'rax-tv studio --publish 45m     Share a local camera on YouTube, Twitch and TikTok' \
+      'rax-tv studio-plan | studio-check | studio-status | studio-stop' \
+      'rax-tv studio-wall [video-id]    Open three signed-in players without publishing' \
+      'rax-tv studio-picture --check /path/photo.png | --set youtube|twitch|tiktok|all /path/photo.png'
+    printf '%s\n' 'rax-tv remote --publish 45m     One paid RTX show, including setup time' \
+      'rax-tv remote-wait [seconds]    Wait for public confirmation and print JSON' \
+      'rax-tv remote-status            Print status and stage times as JSON' \
+      'rax-tv remote-probe [seconds]   Decode public video and audio to measure quality' \
+      'rax-tv remote-stop              End the rental and wait for cleanup' \
+      'rax-tv public-status            Check the TikTok room independently' \
+      'rax-tv open | center            Open the public feed or LIVE Center' \
+      'rax-tv remote-cleanup           Recover an interrupted remote show' \
+      'rax-tv gpu-plan                 Check catalog without renting' \
+      'rax-tv follow-check             Test the station route without arming it' \
+      'rax-tv follow [--remote | --rtx] [--publish] | unfollow | status | setup | check' \
+      'rax-tv watch | chat | preview /tmp/rax.flv | start | switch | stop | verify' \
+      'start and switch also accept --whistlegraph or --youtube' \
+      'rax-tv gpu-preview --rent /absolute/new.flv | gpu-cleanup | note "public update"' ;;
+  *) echo "Use rax-tv --help" >&2; exit 2 ;;
+esac

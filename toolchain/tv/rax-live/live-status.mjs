@@ -1,0 +1,93 @@
+// One public check for all local terminals. No account session or ingest key.
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, writeFile, rm } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const channel = "whistlegraph";
+const dir = join(homedir(), ".cache", "rax-tv");
+const marker = join(dir, "tiktok-live");
+const run = promisify(execFile);
+
+function publicRoom(html) {
+  const raw = html.match(/<script\b[^>]*\bid="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+  if (!raw) throw Error("No room data");
+  const info = JSON.parse(raw).LiveRoom?.liveRoomUserInfo;
+  if (info?.user?.uniqueId !== channel || String(info.user.id) !== "6747493538319287301")
+    throw Error("Unknown channel");
+  if (info.liveRoom?.status === 4) return null;
+  if (info.liveRoom?.status === 2 && /^[1-9][0-9]*$/.test(String(info.liveRoom.streamId))) return info.liveRoom;
+  throw Error("Unknown room state");
+}
+
+export const isPublic = html => !!publicRoom(html);
+async function page() {
+  const result = await fetch("https://www.tiktok.com/@" + channel + "/live", {
+    headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" },
+    signal: AbortSignal.timeout(7000),
+  });
+  if (!result.ok) throw Error("Status unavailable");
+  return result.text();
+}
+
+export const checkPublic = async () => isPublic(await page());
+
+// Scope the dashboard's stop action to this specific broadcast. The
+// signed playback URLs and original service identifiers stay in memory.
+export async function publicSession() {
+  const room = publicRoom(await page());
+  return room ? createHash("sha256").update(channel+":"+room.streamId).digest("hex") : null;
+}
+
+// Read just the public playback path. The signed CDN URL stays in memory
+// and is never passed to a subprocess, terminal, status file or log.
+export async function publicVideo(ms) {
+  const room = publicRoom(await page());
+  if (!room) throw Error("Room offline");
+  const sources = JSON.parse(room.streamData.pull_data.stream_data).data;
+  const url = new URL(sources.hd?.main?.flv);
+  if (url.protocol!=="https:" || url.port || url.username || url.password ||
+      !/\.(?:tiktokcdn|tiktokcdn-us)\.com$/.test(url.hostname)) throw Error("Unavailable public feed");
+  const signal = AbortSignal.timeout(ms);
+  const response = await fetch(url,{signal,redirect:"error",headers:{
+    "user-agent":"Mozilla/5.0","referer":"https://www.tiktok.com/",
+  }});
+  if (!response.ok) throw Error("Playback unavailable");
+  const chunks = [];
+  let size = 0;
+  try {
+    for await (const chunk of response.body) {
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size>28*1024*1024) break;
+    }
+  } catch (error) { if (!signal.aborted) throw error; }
+  return Buffer.concat(chunks);
+}
+
+export async function markPublic(live) {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  if (live === true) await writeFile(marker, channel, {mode: 0o600});
+  else await rm(marker, {force: true});
+}
+
+async function monitor() {
+  let next = 0;
+  try {
+    while (await run("systemctl", ["--user", "is-active", "--quiet", "rax-full-live.service", "rax-full-live-next.service"]).then(() => true, () => false)) {
+      if (Date.now() >= next) {
+        const live = await checkPublic().catch(() => null);
+        if (live !== null) await markPublic(live);
+        next = Date.now() + 15000;
+      }
+      await sleep(2000);
+    }
+  } finally {
+    await rm(marker, { force: true });
+  }
+}
+
+if (import.meta.main) await monitor();

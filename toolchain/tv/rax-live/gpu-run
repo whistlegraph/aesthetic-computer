@@ -1,0 +1,42 @@
+#!/bin/bash
+# Foreground parent under the operator lock. Restarting a failed worker must
+# never order a replacement. Recover its own lease even if Node crashes.
+set -eu
+[[ $# == 2 || ( $# == 3 && $1 == --remote-show ) ]] || exit 2
+cd "$(dirname "$0")"
+[[ ! -e "$HOME/.local/state/rax-tv/order.json" ]] || exit 1
+cleanup() {
+  if [[ $mode == --studio ]]; then node studio-control.mjs cleanup-worker
+  elif [[ $mode == --remote-show || $mode == --remote ]]; then node gpu-once.mjs cleanup
+  else node gpu.mjs cleanup
+  fi
+}
+mode=$1
+if [[ $1 == --studio && $# == 2 ]]; then
+  [[ ! -e "$HOME/.local/state/rax-tv/remote-show.json" &&
+     ! -e "$HOME/.local/state/rax-tv/studio.json" &&
+     ! -e "$HOME/.local/state/rax-tv/studio-event.json" ]] || exit 1
+  node studio-control.mjs --publish "$2" --rent-gpu &
+elif [[ $1 == --remote-show && $# == 3 ]]; then
+  node gpu-once.mjs --publish "$2" "$3" &
+elif [[ ( $1 == --rtx || $1 == --remote ) && $2 == --publish ]]; then
+  node follow.mjs "$1" --publish &
+elif [[ $1 == --rent-preview && $2 == /*.flv ]]; then
+  node gpu.mjs --rent-preview "$2" &
+else
+  exit 2
+fi
+worker=$!
+finish() {
+  trap '' TERM INT HUP
+  kill -TERM "$worker" 2>/dev/null || true
+  wait "$worker" || true
+  cleanup
+  exit
+}
+trap finish INT TERM HUP
+result=0
+wait "$worker" || result=$?
+trap '' TERM INT HUP
+cleanup
+exit "$result"

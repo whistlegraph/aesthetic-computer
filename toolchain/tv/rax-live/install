@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run in the repository. Only the spectator dependencies and station go up.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+target=${1:?Pass the VPS SSH alias}
+ssh "$target" 'mkdir -p -m 700 ~/rax-live'
+tar -cf - rax/{spectator-state,spectator-scene,spectator-models,skate-bowl,flagstones}.mjs \
+  rax/wasm/project.{mjs,wasm} rax/film/camera.mjs \
+  toolchain/tv/rax-live/{*.mjs,run,setup,rax-tv,gpu-run,gpu-setup,relay.py,simulcast.py,rax-live.service,test-stream} |
+  ssh "$target" 'tar -C ~/rax-live -xf -'
+ssh "$target" 'bash -s' <<'VPS'
+set -eu
+cd ~/rax-live
+test -x .venv/bin/python || python3 -m venv .venv
+.venv/bin/pip install --only-binary=:all: av==16.1.0
+station=toolchain/tv/rax-live
+ln -sfn ../../../.venv "$station/.venv"
+ln -sfn "$station/setup" setup
+mkdir -p ~/.config/systemd/user
+install -m 644 "$station/rax-live.service" ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemd-analyze --user verify ~/.config/systemd/user/rax-live.service
+systemctl --user show -p ActiveState -p UnitFileState rax-live.service
+VPS

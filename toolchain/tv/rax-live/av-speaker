@@ -1,0 +1,53 @@
+#!/bin/bash
+# Run Chrome and a private, virtual speaker in a Linux bubblewrap sandbox.
+# No network, host audio sockets, microphone, hardware devices or user profile.
+set -euo pipefail
+if [[ ${1:-} != --inside ]]; then
+  mode=--file
+  if [[ $# == 3 && $3 == --live ]]; then
+    [[ $1 == */stream && -d $1 && ! -L $1 ]]
+    mode=--live
+  else
+    [[ $# == 2 && "$1" == *.mp4 && -f "$1" ]]
+  fi
+  umask 077
+  mkdir -m700 "$2"
+  lab=$(realpath "$2")
+  here=$(dirname "$(realpath "$0")")
+  modules=$(cd "$here" && node -p 'require("node:path").dirname(require.resolve("playwright-core/package.json"))')
+  # Keep the sandbox in the test driver's process group on an early abort.
+  timeout --foreground 155 bwrap --die-with-parent --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
+    --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt \
+    --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/lib /lib \
+    --proc /proc --dev /dev --tmpfs /dev/shm --tmpfs /run --tmpfs /tmp --tmpfs /var \
+    --bind "$lab" /lab --ro-bind "$(realpath "$1")" /input \
+    --ro-bind "$here/av-player.mjs" /test.mjs --ro-bind "$here/av-speaker" /test \
+    --ro-bind "$modules" /node_modules/playwright-core \
+    --ro-bind "$(realpath "$(command -v node)")" /bin-test/node \
+    --ro-bind "$(realpath "$(command -v ffmpeg)")" /bin-test/ffmpeg \
+    --ro-bind "${PULSE_ROOT:-}/usr" /audio/usr \
+    --chdir /lab --clearenv --setenv HOME /tmp/home --setenv PATH /bin-test:/usr/bin:/bin \
+    --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR /tmp/runtime --setenv PULSE_SERVER unix:/tmp/runtime/only-virtual \
+    --setenv PULSE_SINK private --setenv PULSE_SOURCE private.monitor \
+    /bin/bash /test --inside "$mode"
+  exec "${AV_PYTHON:-python3}" -B "$here/av-check.py" speaker "$lab" "$mode"
+fi
+
+[[ $PWD == /lab && $HOME == /tmp/home && ! -e /dev/snd && ! -e /run/user ]]
+umask 077
+mkdir -p /tmp/home /tmp/runtime /tmp/pulse
+export PULSE_RUNTIME_PATH=/tmp/pulse PULSE_STATE_PATH=/tmp/home/pulse-state
+modules=$(find /audio/usr/lib* -name module-null-sink.so -printf '%h\n' -quit)
+[[ -n "$modules" ]]
+LD_LIBRARY_PATH="/audio/usr/lib64:/audio/usr/lib64/pulseaudio:$modules" /audio/usr/bin/pulseaudio \
+  --log-target=stderr --log-level=error --exit-idle-time=-1 --disallow-exit --use-pid-file=no \
+  --realtime=no --high-priority=no --disable-shm --dl-search-path="$modules" -n \
+  -L "module-native-protocol-unix socket=/tmp/runtime/only-virtual" \
+  -L "module-null-sink sink_name=private rate=48000 channels=2" &
+pulse=$!
+trap 'kill "$pulse" 2>/dev/null || true' EXIT
+for i in {1..50}; do [[ -S /tmp/runtime/only-virtual ]] && break; sleep .03; done
+[[ -S /tmp/runtime/only-virtual ]]
+[[ $(pactl list short sources | cut -f2) == private.monitor ]]
+[[ $(pactl list short sinks | cut -f2) == private ]]
+node /test.mjs /input --speaker "$2"

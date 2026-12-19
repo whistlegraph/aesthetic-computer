@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd "$HOME/rax-live"
+exec .venv/bin/python toolchain/tv/rax-live/relay.py setup

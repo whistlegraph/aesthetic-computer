@@ -1,0 +1,342 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { tmpdir } from "node:os";
+import { mkdtemp, rm, mkdir, readFile, writeFile, copyFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { parseBrand } from "./studio-info.mjs";
+import { picture } from "./studio-picture.mjs";
+import { studioSession } from "./studio.mjs";
+import { retireUpcoming } from "./studio-youtube.mjs";
+import { monitors, openWall, wallVideo } from "./studio-wall.mjs";
+import { placements, serviceAt, videoIn, destinations } from "./wall/layout.mjs";
+const run=promisify(execFile);
+const display="Monitors: 2\n 0: +*DP-1 2560/700x1440/390+0+1440  DP-1\n 1: +DP-2 2560/600x1440/340+0+0  DP-2";
+const brand={title:"raX origin bowl",description:"Into the Bowl.",tags:["Art","Game"],hashtags:["Game"]};
+
+test("studio settings accept one public title and descriptive tags",()=>{
+  assert.deepEqual(parseBrand(brand),{title:brand.title,description:"Into the Bowl.\n\n#Game",tags:brand.tags});
+  for (const invalid of [{title:"--user"}, {title:"raX\nEnter"}, {tags:["One","one"]},
+    {hashtags:["!tag"]},{tags:[]},{title:"\n"},{description:"<script>"}])
+    assert.throws(()=>parseBrand({...brand,...invalid}));
+  for(const invalid of [[],null,["a".repeat(20)],"a".repeat(19)]) assert.throws(()=>studioSession(invalid));
+});
+
+test("profile changes require an explicit service, a checked file and the correct channel",async()=>{
+  const calls=[],image="/tmp/portrait.png",yt="UC"+"a".repeat(22);
+  const invoke=async (cmd,args)=>{
+    assert.equal(cmd,"python3");
+    assert.deepEqual(args.slice(0,2),["-B","studio_profile.py"]);
+    calls.push(args.slice(2));
+    return {stdout:"OK"};
+  };
+  const channel=async()=>yt;
+  for(const args of [[],["--set",image],["--set","unknown",image],["--check","../image.png"]])
+    await assert.rejects(picture(args,{invoke,channel}));
+  assert.deepEqual(calls,[]);
+  await picture(["--check",image],{invoke,channel});
+  assert.deepEqual(calls.splice(0),[["check",image]]);
+  await assert.rejects(picture(["--set","all",image],{invoke,channel:async()=>"wrong"}));
+  assert.deepEqual(calls.splice(0),[["check",image]]);
+  await picture(["--set","all",image],{invoke,channel});
+  assert.deepEqual(calls,[["check",image],["set",image,"youtube",yt],
+    ["set",image,"twitch","-"],["set",image,"tiktok","-"]]);
+});
+
+test("one marked signed-in window per service on the upper display",async()=>{
+  const calls=[];
+  await openWall("testvideo01",async (command,args)=>{
+    if (command==="xrandr") return {stdout:display};
+    assert.equal(command,join(import.meta.dirname,"studio-chrome"));
+    assert.deepEqual(args.map(x=>x.split("=")[0]),["--window-position","--window-size","--app"]);
+    calls.push(args);
+  });
+  const urls=calls.map(a=>a.at(-1).slice(6));
+  assert.deepEqual(urls,destinations("testvideo01"));
+  assert.deepEqual(urls.map(serviceAt),["YouTube","Twitch","TikTok"]);
+  assert.equal(videoIn(urls[0]),"testvideo01");
+  assert.deepEqual(calls.map(c=>c[0]),["--window-position=6,40","--window-position=857,40","--window-position=1708,40"]);
+  const negative=placements(monitors(display.replace("+0+0","-10-1440")));
+  assert.ok(negative.every(b=>b.top<0 && b.left+b.width<2550));
+  assert.equal(placements([]).length,3);
+  assert.throws(()=>destinations("../invalid"));
+  for(const bad of ["https://www.twitch.tv/whistlegraph/test","https://www.twitch.tv/whistlegraph2",
+       "https://www.tiktok.com/@whistlegraph/followers","https://www.youtube.com/watch?v=bad",
+       "https://www.youtube.com.example/watch?v=testvideo01"])assert.equal(serviceAt(bad),undefined);
+});
+
+test("a failed start can hide only its own untouched upcoming event",async()=>{
+  const event={id:"testvideo01",streamId:"stream",channelId:"owner",title:"raX"};
+  const b={id:event.id,status:{privacyStatus:"public",lifeCycleStatus:"ready"},
+    snippet:{channelId:"owner",title:"raX"},contentDetails:{boundStreamId:"stream",enableAutoStart:false}};
+  let changes=0;
+  const api=async (resource,query,method,body)=>{
+    if(!method) return {items:[b]};
+    assert.equal(method,"PUT");
+    assert.deepEqual(body,{id:event.id,status:{privacyStatus:"private"}});
+    ++changes;
+    return body;
+  };
+  for(const [field,key,value] of [["snippet","title","Other"],["snippet","channelId","other"],
+    ["snippet","actualStartTime","2026"],["contentDetails","boundStreamId","other"],
+    ["contentDetails","enableAutoStart",true],["status","lifeCycleStatus","live"]]){
+    const old=b[field][key];
+    b[field][key]=value;
+    assert.equal(await retireUpcoming(api,event),false);
+    b[field][key]=old;
+  }
+  assert.equal(changes,0);
+  assert.ok(await retireUpcoming(api,event));
+  assert.equal(changes,1);
+});
+
+// Use a temporary HOME, a private executable path containing only fakes, a
+// fake network transport, and no real camera or chat module. A typo cannot
+// reach a dashboard, SSH host, billing service or streaming provider.
+const provider = `
+import {createHash} from "node:crypto";
+import {appendFileSync,existsSync} from "node:fs";
+const record=line=>appendFileSync("calls",line+"\\n");
+if (process.env.FAIL==="vps") {
+  const end=setInterval(()=>{
+    if (existsSync("started")) {
+      clearInterval(end);
+      setTimeout(()=>process.kill(process.pid,"SIGTERM"),400);
+    }
+  },30).unref();
+}
+const id="testvideo01", channelId="operator", streamId="camera";
+let phase=process.env.RECOVER ? "complete" : "ready", privacyStatus="public",
+    bound=process.env.RECOVER ? streamId : undefined;
+function broadcast(){return {id,snippet:{title:"raX origin bowl",channelId},status:{lifeCycleStatus:phase,privacyStatus},
+ contentDetails:{boundStreamId:bound,enableAutoStart:false,enableAutoStop:false}};}
+globalThis.fetch=async (url,options)=>{
+ const u=new URL(url),resource=u.pathname.split("/").pop(),p=u.searchParams;
+ const ok=data=>({ok:true,json:async()=>data});
+ switch(resource) {
+  case "token":return ok({access_token:"test",expires_in:300});
+  case "channels":return ok({items:[{id:channelId,snippet:{customUrl:"@whistlegraph"}}]});
+  case "liveStreams":return ok({items:[{id:streamId,snippet:{title:"raX"},status:{
+    streamStatus:p.has("id")?"active":"inactive",healthStatus:{status:"good"}},
+    cdn:{ingestionInfo:{streamName:"test"}},contentDetails:{isReusable:true}}]});
+  case "liveBroadcasts":
+   if(options.method==="POST"){
+    if(JSON.parse(options.body).snippet.title!=="raX origin bowl") throw Error("Title missing");
+    record("create");return ok(broadcast());
+   }
+   if(options.method==="PUT"){record("privatize");privacyStatus="private";return ok(broadcast());}
+   return ok({items:p.has("id") ? [broadcast()] : []});
+  case "bind":
+   if(process.env.FAIL==="bind") throw Error("Private provider failure");
+   bound=p.get("streamId");record("bind");return ok(broadcast());
+  case "transition":phase=p.get("broadcastStatus");record("youtube-"+phase);return ok(broadcast());
+  default:throw Error("Unexpected request");
+ }
+};
+`;
+
+const fakeCommand = `
+const fs=require("node:fs"),{basename}=require("node:path"),{createHash}=require("node:crypto");
+const args=process.argv.slice(2),record=line=>fs.appendFileSync("calls",line+"\\n");
+switch(basename(process.argv[1])) {
+ case "tar":process.stdout.write("fake archive");break;
+ case "ssh":{
+  const command=args.at(-1);
+  if(command.includes("hashlib"))console.log(createHash("sha256").update("test").digest("hex"));
+  if(command.includes("studio.py check")){
+    console.log(process.env.FAIL.endsWith("-missing") ? "Studio ready: youtube, tiktok" :
+      "Studio ready: youtube, twitch, tiktok");
+  }
+  if(command.includes("cat health")){
+    const row={video:9,audio:6,age:.09,width:720,height:1280};
+    const wide=/^(vps|gpu)/.test(process.env.FAIL) ? {...row,width:1280,height:720} : row;
+    console.log(JSON.stringify({at:Date.now(),youtube:wide,twitch:wide,tiktok:row}));
+  }
+  const target=command.match(/touch ([a-z.]+)/);
+  if(target)record("relay-"+target[1]);
+  if(process.env.FAIL.startsWith("vps")){
+   if(/npm install|playwright|chrome/.test(command))record("unwanted-browser");
+   if(command.includes("systemd-run --user")){
+    if(!command.includes("station.mjs studio") || !command.includes("studio.py live --dual") ||
+       !command.includes("RuntimeMaxSec=") || !command.includes("UMask=0077"))process.exit(9);
+    record("vps-start");
+    if(process.env.FAIL==="vps-interrupt")process.kill(process.ppid,"SIGTERM");
+    else if(process.env.FAIL==="vps-offline")fs.writeFileSync("unconfirmed","1");
+   }
+   if(command.includes("touch twitch.go"))fs.writeFileSync("started","1");
+   if(command.includes("systemctl --user stop rax-studio-"))record("vps-stop");
+  }
+  // Only this scenario lets TikTok publish a saved input unprompted. A
+  // stopped feed never closes the room. That takes the LIVE Center button.
+  if(process.env.FAIL==="saved-auto" && command.includes("touch tiktok.go"))fs.writeFileSync("live","1");
+  if(command.includes("rm -f twitch.json"))record("keys-cleared");
+  if(command.includes("rm -rf --"))record("session-removed");
+  break;
+ }
+ case "systemd-run":
+  if(!args.includes("--property=ExitType=cgroup") || !args.includes("--service-type=exec") ||
+     !args.some(arg=>arg.endsWith("/google-chrome")) || !args.at(-1).endsWith("#rax-wall"))process.exit(9);
+  record("viewer");break;
+ case "xrandr":break;
+ case "python3":{
+  const action=args[2], brand=JSON.parse(process.env.RAX_TV_DASHBOARD);
+  if(brand.title!=="raX origin bowl")process.exit(3);
+  if(action!=="status" && !/^[a-f0-9]{20}$/.test(args[3]))process.exit(4);
+  record(action);
+  if(action==="prepare" && process.env.FAIL==="draft")process.exit(5);
+  if(action==="twitch-live")console.log("live");
+  if(action==="publish"){
+    if(process.env.FAIL==="saved-stuck")process.exit(5);
+    fs.writeFileSync("live","1");
+    if(process.env.FAIL==="after-click")process.exit(6);
+  }
+  if(action==="status" && fs.existsSync("live"))console.log("LIVE");
+  if(action==="stop")fs.rmSync("live",{force:true});
+  break;
+ }
+ default:process.exit(7);
+}
+`;
+for(const failure of ["none","draft","bind","after-click","saved","saved-auto","saved-stuck","vps","vps-missing","vps-interrupt","vps-offline",
+  "gpu","gpu-missing","gpu-startup","gpu-cleanup"])test("isolated operator cycle — "+failure,async t=>{
+  const root=await mkdtemp(join(tmpdir(),"studio-dry-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const save=(file,text,mode=0o600)=>writeFile(join(root,file),text,{mode});
+  await mkdir(join(root,"bin"));await mkdir(join(root,"wall"));
+  for(const file of ["studio-control.mjs","studio-vps.mjs","studio-wall.mjs","studio-picture.mjs","studio-info.json","studio-info.mjs","studio-youtube.mjs","studio.mjs","wall/layout.mjs"])
+    await copyFile(join(import.meta.dirname,file),join(root,file));
+  await copyFile(join(import.meta.dirname,"studio-chrome"),join(root,"studio-chrome"));
+  for(const name of ["ssh","tar","python3","xrandr","google-chrome","systemd-run"])
+    await save("bin/"+name,"#!"+process.execPath+"\n"+fakeCommand,0o700);
+  await save("network.mjs",provider);
+  await save("input.json",JSON.stringify(brand));
+  await save("client.json","{}");await save("whistlegraph-token.json","{}");
+  await save("live-status.mjs",`
+    import {existsSync,unlinkSync,appendFileSync} from "node:fs";
+    export async function publicSession() {
+      if(existsSync("unconfirmed")) {
+        unlinkSync("unconfirmed");
+        appendFileSync("calls","room-offline\\n");
+        process.kill(process.pid,"SIGTERM");
+      }
+      return existsSync("live")?"test-session":null;
+    }`);
+  await save("studio-chat.mjs",`
+    import {appendFileSync} from "node:fs";
+    export async function studioChat({local}){
+      if(/^(vps|gpu)/.test(process.env.FAIL))appendFileSync("calls",local?"local-chat\\n":"relay-chat\\n");
+      setTimeout(()=>process.kill(process.pid,"SIGTERM"),260);
+    }`);
+  // The headless LIVE Center browser of a saved-input show.
+  await save("studio-tiktok.mjs",`
+    import {appendFileSync,writeFileSync,rmSync} from "node:fs";
+    const action=process.argv[2];
+    if(JSON.parse(process.env.RAX_TV_DASHBOARD).title!=="raX origin bowl")process.exit(3);
+    appendFileSync("calls",action+"\\n");
+    if(action==="publish"){
+      if(process.env.FAIL==="saved-stuck")process.exit(5);
+      writeFileSync("live","1");
+    }
+    if(action==="stop")rmSync("live",{force:true});`);
+  await save("full-client.mjs",'if(process.env.RAX_TV_GPU!=="0" || /^(vps|gpu)/.test(process.env.FAIL))throw Error();setInterval(()=>{},500);');
+  await save("gpu-once.mjs",`
+    import {appendFileSync,writeFileSync} from "node:fs";
+    function record(event){appendFileSync("calls",event+"\\n");}
+    export function remoteSession({studio}){
+      if(!/^[a-f0-9]{20}$/.test(studio))throw Error();
+      return {
+        async acquire(){record("acquire");if(process.env.FAIL==="gpu-startup") throw Error("private key");},
+        async waitReady(){record("ready");},
+        async activate(){record("activate");},
+        async release(){record("release");if(process.env.FAIL==="gpu-cleanup")throw Error("private key");}
+      };
+    }
+    export async function recover(id){if(!/^[a-f0-9]{20}$/.test(id))throw Error();record("recover");}`);
+  const vps=failure.startsWith("vps"),gpu=failure.startsWith("gpu");
+  const flags=vps?["--station"]:gpu?["--rent-gpu"]:failure.startsWith("saved")?["--saved-inputs"]:[];
+  const invoke=(args,env={})=>run(process.execPath,["--import","./network.mjs","studio-control.mjs",...args],{
+    cwd:root,env:{HOME:root,PATH:join(root,"bin"),RAX_TV_INFO:join(root,"input.json"),RAX_TV_YOUTUBE_DIR:root,
+      FAIL:failure,INVOCATION_ID:"a".repeat(32),RAX_TV_TIKTOK_WAIT_MS:"1",...env},timeout:15000
+  }).then(r=>({...r,code:0}),err=>err);
+  const result=await invoke(["--publish","3m",...flags]);
+  const success=["saved","saved-auto","saved-stuck","none","vps","gpu"].includes(failure);
+  assert.equal(result.code,success?0:1);
+  assert.doesNotMatch(result.stdout+result.stderr,/Private provider failure|test-session|private key/);
+  const log=(await readFile(join(root,"calls"),"utf8")).trim().split("\n");
+  const dir=join(root,".local/state/rax-tv");
+  if(failure==="gpu-cleanup") {
+    assert.deepEqual((await readdir(dir)).sort(),["last-video","studio-event.json","studio.json"]);
+    assert.ok(log.includes("release") && log.includes("youtube-complete"));
+    assert.ok(!log.includes("session-removed"));
+    const other=await invoke(["cleanup-worker"],{RECOVER:"1",INVOCATION_ID:"b".repeat(32)});
+    assert.equal(other.code,1);
+    assert.doesNotMatch(await readFile(join(root,"calls"),"utf8"),/recover|session-removed/);
+    const retry=await invoke(["cleanup-worker"],{RECOVER:"1"});
+    assert.equal(retry.code,0);
+    assert.match(await readFile(join(root,"calls"),"utf8"),/recover[\s\S]*session-removed/);
+    assert.deepEqual(await readdir(dir),["last-video"]);
+    return;
+  }
+  assert.deepEqual(await readdir(dir),success?["last-video"]:[]);
+  assert.deepEqual(log.slice(-2),["keys-cleared","session-removed"]);
+  if(vps || gpu){
+    // An interrupted start may ask LIVE Center whether the room opened.
+    for(const word of ["prepare","viewer","twitch-live","unwanted-browser","local-chat"])
+      assert.ok(!log.includes(word),word);
+    if(failure.endsWith("-missing")){
+      assert.match(result.stderr,/Missing relay inputs — twitch/);
+      for(const word of ["create","acquire","vps-start","relay-tiktok.go","relay-twitch.go"])
+        assert.ok(!log.includes(word),word);
+    }else if(failure==="gpu-startup"){
+      assert.ok(log.includes("release") && !log.includes("create"));
+    }else if(failure==="vps-interrupt" || failure==="vps-offline"){
+      if(failure==="vps-offline")assert.ok(log.includes("room-offline"));
+      assert.ok(log.includes("vps-stop") && log.includes("privatize"));
+      assert.ok(!log.includes("relay-twitch.go") && !log.includes("youtube-live"));
+    }else{
+      for(const word of ["relay-tiktok.public","youtube-live","relay-twitch.go","youtube-complete","relay-stop"])
+        assert.ok(log.includes(word),word);
+      // The saved input only reaches the public after LIVE Center confirms it,
+      // and the room only closes when LIVE Center ends it.
+      assert.ok(log.indexOf("publish")<log.indexOf("relay-tiktok.public"));
+      assert.ok(log.includes("stop"));
+      assert.ok(log.indexOf("relay-tiktok.public")<log.indexOf("youtube-live"));
+      assert.ok(log.indexOf("youtube-live")<log.indexOf("relay-twitch.go"));
+      if(vps){
+        assert.ok(log.includes("vps-start") && log.includes("vps-stop") && !log.includes("relay-chat"));
+      }else{
+        assert.deepEqual(log.filter(x=>["acquire","ready","activate","release","relay-chat"].includes(x)),
+          ["acquire","ready","activate","relay-chat","release"]);
+      }
+    }
+  }else if(failure==="saved-stuck"){
+    // TikTok stays at its preview. The other two channels still go live.
+    assert.match(result.stdout,/TikTok is still at its preview/);
+    for(const word of ["publish","youtube-live","relay-twitch.go","youtube-complete","relay-stop"]) assert.ok(log.includes(word),word);
+    for(const word of ["relay-tiktok.public","privatize","stop"]) assert.ok(!log.includes(word),word);
+  }else if(failure.startsWith("saved")){
+    for(const word of ["prepare","viewer","twitch-live","status"]) assert.ok(!log.includes(word),word);
+    assert.equal(log.includes("publish"),failure==="saved");
+    assert.ok(log.includes("stop"));
+    assert.ok(!(await readdir(root)).includes("live"));
+    for(const word of ["relay-saved","youtube-live","relay-twitch.go","relay-tiktok.public","youtube-complete","relay-stop"])
+      assert.ok(log.includes(word),word);
+  }else if(failure==="none"){
+    assert.equal(await wallVideo(dir),"testvideo01");
+    assert.deepEqual(log.filter(s=>s!=="viewer" && s!=="stop" && s!=="relay-stop"),[
+      "prepare","create","bind","relay-tiktok.go","youtube-live","relay-twitch.go",
+      "relay-youtube.public","twitch-live","relay-twitch.public","publish","relay-tiktok.public",
+      "youtube-complete","keys-cleared","session-removed"]);
+    assert.equal(log.filter(s=>s==="viewer").length,3);
+    assert.ok(log.includes("stop")&&log.includes("relay-stop"));
+  }else if(failure==="after-click"){
+    for(const expected of ["publish","status","stop","youtube-complete","relay-stop"])
+      assert.ok(log.includes(expected),expected);
+    assert.equal(log.includes("viewer"),false);
+    assert.ok(!(await readdir(root)).includes("live"));
+  }else{
+    assert.equal(log.includes("youtube-live"),false);
+    assert.equal(log.includes("privatize"),failure==="bind");
+  }
+});

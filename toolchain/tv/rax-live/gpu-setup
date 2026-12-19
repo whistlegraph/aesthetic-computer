@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Only on the newly acquired Ubuntu 24.04 GPU. The private test path installs
+# the same browser and camera dependencies in a disposable CPU container.
+set -euo pipefail
+cd /opt/rax
+export DEBIAN_FRONTEND=noninteractive
+if [[ $1 == --container-check && -f /.dockerenv ]]; then
+  container=true
+else
+  container=false
+  [[ $1 =~ ^[1-9][0-9]+$ ]]
+  [[ $(curl --noproxy '*' -fsS --max-time 3 http://169.254.169.254/metadata/v1/id) == "$1" ]]
+  cloud-init status --wait >/dev/null
+  nvidia-smi --query-gpu=name --format=csv,noheader | grep -Fq 'RTX 4000'
+fi
+
+# On the stock image, fetch Node, the npm packages and Chromium while apt
+# installs the shared libraries. Retry after apt if a native build is needed.
+groupadd --force render
+useradd --create-home --groups video,render --shell /bin/bash rax
+chown -R rax:rax /opt/rax
+camera_packages() {
+  if ! command -v node >/dev/null || [[ $(node --version) != v24.21.0 ]]; then
+    curl --retry 2 -fsSLo /tmp/rax-node.tar.xz https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz || return 1
+    echo 'fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6  /tmp/rax-node.tar.xz' | sha256sum -c - || return 1
+    tar -C /usr/local --strip-components=1 -xJf /tmp/rax-node.tar.xz || return 1
+  fi
+  runuser -u rax -- npm install --no-fund --no-audit --no-save --fetch-retries=1 \
+    playwright-core@1.60.0 qrcode@1.5.4 canvas@3.2.0 || return 1
+  runuser -u rax -- node node_modules/playwright-core/cli.js install --no-shell chromium
+}
+packages=
+if command -v curl >/dev/null && command -v xz >/dev/null; then
+  camera_packages &
+  packages=$!
+fi
+runtime=(
+  ca-certificates curl xz-utils ffmpeg espeak-ng libvulkan1
+  fonts-liberation fonts-noto-color-emoji libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64
+  libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64
+  libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6
+  libxfixes3 libxkbcommon0 libxrandr2 libegl1 libxrender1 libxshmfence1
+)
+install_packages() {
+  apt-get -o DPkg::Lock::Timeout=40 -o Acquire::Retries=2 install -yqq --no-install-recommends "$@"
+}
+# cloud-init may have just refreshed the signed package lists. A new
+# index, a missing dependency or a stale download gets a normal update.
+if [[ -z $(find /var/lib/apt/lists -name '*_binary-amd64_Packages*' -cmin -10 -print -quit) ]] ||
+   ! install_packages "${runtime[@]}"; then
+  apt-get -o Acquire::Retries=2 -o Acquire::Languages=none -qq update
+  install_packages "${runtime[@]}"
+fi
+if [[ -z "$packages" ]]; then
+  camera_packages &
+  packages=$!
+fi
+if ! wait "$packages"; then
+  # Needed only if canvas has to be compiled from source.
+  install_packages libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev g++ make python3
+  camera_packages
+fi
+runuser -u rax -- env CHECK_CONTAINER="$container" node --input-type=module -e '
+  import {hasCameraPicture} from "./toolchain/tv/rax-live/live-tide.mjs";
+  import "./toolchain/tv/rax-live/live-shot.mjs";
+  import "qrcode";
+  import {chromium} from "playwright-core";
+  import {checkRenderer,gpuFlags} from "./toolchain/tv/rax-live/gpu-browser.mjs";
+  const cpu = process.env.CHECK_CONTAINER === "true";
+  const browser = await chromium.launch({channel:"chromium",headless:true,args:cpu?[]:["--enable-gpu",...gpuFlags]});
+  if (!cpu) await checkRenderer(browser);
+  const page = await browser.newPage();
+  await page.setContent("<p>Rax</p>");
+  if (await page.innerText("p") !== "Rax") process.exitCode = 1;
+  await browser.close();'
+if $container; then echo 'Camera dependencies ready'; exit 0; fi
+
+runuser -u rax -- ffmpeg -v error -nostdin -f lavfi -i color=size=720x1280 \
+  -frames:v 1 -c:v h264_nvenc -f null -
+echo 'RTX camera ready'

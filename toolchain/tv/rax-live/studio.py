@@ -1,0 +1,163 @@
+"""Route one or two Rax cameras to isolated YouTube, Twitch and TikTok writers."""
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.parse import urlsplit
+from time import monotonic, time
+
+import av
+from relay import config, exclusive_relay, youtube_target, read_target
+from simulcast import Output
+
+
+def targets(directory):
+    result = {"youtube": youtube_target("youtube-whistlegraph-rax.json")}
+    saved = (directory / "saved-inputs").is_file()
+    keyfile = config.with_name("twitch-whistlegraph-rax.json") if saved else directory / "twitch.json"
+    if keyfile.exists():
+        url = read_target(keyfile)
+        if not re.fullmatch(
+                r"rtmps://ingest\.global-contribute\.live-video\.net:443/app/"
+                r"live_[0-9]{1,14}_[a-zA-Z0-9_-]{10,180}", url):
+            raise ValueError("Unexpected Twitch destination")
+        result["twitch"] = url
+    producer = config if saved else directory / "tiktok" / "key.json"
+    if producer.exists():
+        url = read_target(producer)
+        endpoint = urlsplit(url)
+        if (endpoint.scheme != "rtmps" or endpoint.hostname != urlsplit(read_target(config)).hostname
+                or not endpoint.path.split("/")[-1].startswith("stream-")):
+            raise ValueError("Unexpected TikTok input")
+        result["tiktok"] = url
+    return result
+
+
+def live_targets(directory, destinations):
+    if set(destinations) != {"youtube", "twitch", "tiktok"}:
+        sys.exit("All three studio inputs are required.")
+    if (directory / "stop").exists():
+        sys.exit("The show is over.")
+    return destinations
+
+
+def health(directory, outputs):
+    now = monotonic()
+    summary = {"at": int(time() * 1000)}
+    for name, output in outputs.items():
+        video = next(s for s in output.streams if s.type == "video")
+        summary[name] = dict(video=output.video, audio=output.audio,
+                             width=video.width, height=video.height,
+                             failures=output.failures, overflows=output.overflows,
+                             age=round(now-output.last_media, 2) if output.last_media else None)
+    temp = directory / "health.tmp"
+    temp.write_text(json.dumps(summary)+"\n")
+    temp.replace(directory / "health")
+
+
+def tracks(source, dual):
+    video, audio = source.streams.video, source.streams.audio
+    if len(video) != (2 if dual else 1) or len(audio) != 1 or len(source.streams) != len(video) + 1:
+        raise ValueError("Unexpected camera tracks")
+    if dual:
+        # Match by actual dimensions. Stream ordering can change on remux.
+        by_size = {(s.width, s.height): s for s in video}
+        if (set(by_size) != {(720, 1280), (1280, 720)} or
+                any(s.codec_context.name != "h264" or s.codec_context.has_b_frames for s in video) or
+                audio[0].codec_context.name != "aac" or audio[0].channels != 2 or audio[0].rate != 48000 or
+                any(s.time_base.numerator != 1 or s.time_base.denominator != 1000 for s in source.streams)):
+            raise ValueError("Expected synchronized portrait and landscape cameras")
+        tall, wide = by_size[720, 1280], by_size[1280, 720]
+    else:
+        tall = wide = video[0]
+    return {name: (tall if name == "tiktok" else wide, audio[0])
+            for name in ("youtube", "twitch", "tiktok")}
+
+
+def send(feed, directory, destinations, *, dual=False):
+    outputs = {}
+    probe = {"fpsprobesize": "2", "analyzeduration": "80000"}
+    with av.open(feed, format="matroska" if dual else "flv", buffer_size=4096, container_options=probe) as source:
+        routes = tracks(source, dual)
+
+        def add(name):
+            outputs[name] = Output(name, destinations[name], routes[name])
+            outputs[name].thread.start()
+
+        add("youtube")
+        # At initial connection keep the AAC lead-in. A later destination
+        # must instead wait for the next independently decodable picture.
+        for platform in ("twitch", "tiktok"):
+            if platform in destinations and (directory / (platform+".go")).is_file():
+                add(platform)
+        last_health = 0
+        confirmed, public = False, ""
+        try:
+            for packet in source.demux():
+                # Matroska only stores presentation timestamps. The demuxer
+                # can leave DTS unset on the opening keyframe of each track.
+                # The VPS encoder disables B frames, so decode order is exact.
+                if dual and packet.stream.type == "video" and packet.pts is not None:
+                    if packet.dts is None:
+                        packet.dts = packet.pts
+                    elif packet.dts != packet.pts:
+                        raise ValueError("Unexpected reordered camera frames")
+                if packet.dts is None or packet.pts is None:
+                    continue
+                if packet.stream.type == "video" and packet.is_keyframe:
+                    if (directory / "stop").exists():
+                        break
+                    for platform in ("twitch", "tiktok"):
+                        if (platform in destinations and platform not in outputs and
+                                routes[platform][0].index == packet.stream.index and
+                                (directory / (platform+".go")).is_file()):
+                            add(platform)
+                for name, output in outputs.items():
+                    if packet.stream.type == "audio" or routes[name][0].index == packet.stream.index:
+                        output.offer(packet)
+                yt = outputs["youtube"]
+                if not confirmed and yt.video and yt.audio:
+                    print("rax video", flush=True)
+                    confirmed = True
+                now = monotonic()
+                if now - last_health >= 1:
+                    health(directory, outputs)
+                    last_health = now
+                    ready = " ".join(name for name, out in outputs.items()
+                                     if out.video and out.audio and now-out.last_media < 3
+                                     and (directory / (name+".public")).is_file())
+                    if ready != public:
+                        public = ready
+                        print("public " + public, flush=True)
+        finally:
+            for output in outputs.values():
+                output.finish()
+            deadline = monotonic() + 12
+            for output in outputs.values():
+                output.thread.join(max(0, deadline - monotonic()))
+                if output.thread.is_alive():
+                    raise TimeoutError("Relay did not close")
+            health(directory, outputs)
+    return outputs
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        directory = Path.cwd()
+        if directory.stat().st_mode & 0o077:
+            sys.exit("A private session directory is required.")
+        destinations = targets(directory)
+        with exclusive_relay():
+            if sys.argv[1:] == ["check"]:
+                print("Studio ready:", ", ".join(destinations))
+            elif sys.argv[1:] in (["live"], ["live", "--dual"]):
+                dual = sys.argv[1:] == ["live", "--dual"]
+                if dual and not (directory / "saved-inputs").is_file():
+                    sys.exit("VPS show requires the saved inputs.")
+                send(sys.stdin.buffer, directory, live_targets(directory, destinations), dual=dual)
+            else:
+                sys.exit("Expected check or live.")
+    except Exception:
+        sys.exit("Studio relay unavailable. Destination details suppressed.")

@@ -1,0 +1,14 @@
+[Unit]
+Description=Rax spectator stream to TikTok LIVE
+
+[Service]
+Type=exec
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/rax-live/toolchain/tv/rax-live
+ExecStart=%h/rax-live/toolchain/tv/rax-live/run live
+Restart=no
+RuntimeMaxSec=2h
+TimeoutStopSec=10s
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0

@@ -1,0 +1,9 @@
+#!/bin/bash
+# Keep the user's browser independent of both the launcher timeout and the
+# stream's cutoff. A cold Chrome stays attached to its initial process.
+set -eu
+chrome="$(command -v google-chrome)"
+exec systemd-run --user --quiet --collect --service-type=exec \
+  --property=ExitType=cgroup --property=StandardOutput=null --property=StandardError=null \
+  --setenv=PATH --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XAUTHORITY \
+  "$chrome" "$@"

@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$0")"
+output=$(mktemp --suffix=.flv)
+timeout 50 ffmpeg -nostdin -loglevel error -listen 1 -i rtmp://127.0.0.1:19435/live/private-test -c copy -y "$output" &
+listener=$!
+trap 'kill "$listener" 2>/dev/null || true; rm -f "$output"' EXIT
+sleep 1
+kill -0 "$listener"
+./run test
+wait "$listener"
+ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate -of compact "$output"
+test "$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$output")" = 300
