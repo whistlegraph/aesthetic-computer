@@ -87,6 +87,7 @@ export const manual = {
         ['Open wrist radio', 'Tab or hold R', 'Hold LB'],
       ],
       entries: [
+        { title: 'TikTok LIVE', text: 'As @jeffrey in Origin, keep playing while the four steps fill. Tap the badge for cost and controls or press T and type /tiktok. Cancel or /tiktok off stops the camera and pauses auto start. Use /tiktok on to resume. In preview, tap Center or type /tiktok center to finish going live. If the room stays live, end it there.' },
         { title: 'Gold eye', text: 'Tap the gold eye or the world, click the world, press V or tap Y on a controller. Pinch to zoom. Each press changes the view from orbit to a follow camera for each player, then to the whole bowl. An empty bowl has orbit and overhead views. Press Escape, hold Start or tap the upper-left corner to return to Prompt.' },
         { title: 'Watch Origin from AC OS', text: 'In Aesel, enter /rax for the overhead map or /rax 3d for the rooftop camera. Use WASD to fly and the arrow keys to look. Look up or down while flying forward to change height. The colored X, Y and Z coordinates track the camera. Esc returns to Aesel. The WebGPU spectator at /rax/spectate uses the same controls and watches the same room.' },
         { title: 'Microphone', text: 'As @jeffrey, press M or tap the mic beside your portrait to start private live captions. Press or tap again to stop. The mic starts off and turns off when you hide Rax or sign out.' },

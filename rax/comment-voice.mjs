@@ -1,3 +1,5 @@
+export const externalChat = source => ['tiktok', 'youtube', 'twitch'].includes(source);
+
 // A camera label is a tag, never an AC account or a personal voice selector.
 // Derive the same stock timbre when the viewer returns, without a user table.
 const colors = [0x83fff1, 0xffaad6, 0xffd58a, 0xbbffa0, 0xb4cfff, 0xf7b2ff, 0xb7ffff, 0xffef9c];
@@ -11,12 +13,12 @@ export function commentProfile(name) {
 
 export function commentLine(message) {
   if (message.type !== 'said' || message.seat !== -1 || message.handle ||
-      !['tiktok', 'partition'].includes(message.source) || typeof message.text !== 'string') return null;
+      (!externalChat(message.source) && message.source !== 'partition') || typeof message.text !== 'string') return null;
   const text = message.text.normalize('NFKC').trim().replace(/\s+/gu, ' ');
   // Skip join notices, links, markup, control sequences and repeated spam.
   if (text.length > 140 || !/\p{L}/u.test(text) ||
-      /https?:|www\.|\w+\.\w{2,}|[\p{C}<>\[\]]|(.)\1{5,}/iu.test(text)) return null;
-  const name = String(message.name || '').replace(/^TikTok @/, '').normalize('NFKC').slice(0, 64);
+      /^[\/!]|https?:|www\.|\w+\.\w{2,}|[\p{C}<>\[\]]|(.)\1{5,}/iu.test(text)) return null;
+  const name = String(message.name || '').replace(/^(?:TikTok|YouTube|Twitch) @/, '').normalize('NFKC').slice(0, 64);
   const tag = name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || (name && 'Viewer');
   return { name, tag, text, ...commentProfile(name) };
 }

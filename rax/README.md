@@ -630,11 +630,52 @@ routes retain their existing query rules. It is a standalone game entry, not an
 AC disk. Deploy committed, pushed `main` with `ac-deploy`, then verify the health
 response, browser assets and two-player connection at the public URL.
 
+## TikTok LIVE in Origin
+
+The screen controlling @jeffrey’s body shows the camera status below the clock.
+Tap the badge or press T and enter `/tiktok` for private controls. Use `/tiktok off` to
+stop the automatic camera and keep it paused or `/tiktok on` to resume.
+These commands stay out of room chat. They require a connected operator.
+
+With the on-demand RTX camera, play for five seconds to start. Tap Cancel
+during that countdown to skip the rental. Keep playing as Rax checks the
+relay, prepares the GPU, loads the camera and checks TikTok. The clock counts
+elapsed time. Tap the badge to see the estimated compute cost. Cancel also
+works during startup and keeps automatic starts paused until you resume.
+
+During preview or LIVE, tap the badge for the camera's fresh frames per
+second and game audio status. Slow video and audio gaps also appear while
+the controls are closed. A healthy camera can still encounter delays on the
+way to a viewer.
+
+Preview shows the time left to confirm in LIVE Center. Tap Center to open it.
+Rax checks for a public room every 15 seconds. If it cannot confirm the
+stream within two minutes, the camera stops. Releasing GPU means deletion is
+pending. If Check GPU bill appears, check the Droplet with the operator.
+
+`test playing` is a rehearsal. `/tiktok center` opens LIVE Center to check the
+preview or finish going live. Only a verified public room earns the LIVE label.
+If LIVE remains after stopping the camera, end the room in LIVE Center.
+`no link` and `unverified` mean Rax cannot confirm the public state.
+
+TikTok comments appear in public Origin chat. `chat in` receives comments.
+`chat both` also forwards @jeffrey’s public Rax lines to TikTok.
+The operator must explicitly enable sending. The RTX camera receives only.
+
+The operator signs a single-use challenge on `/rax/tv`. The server sends a
+play flag once per second and the owner’s pause or resume requests.
+Run `node --test rax/test/tiktok-{eye,station}.test.mjs` to check the signed
+camera, chat and controls.
+
 ## Chat voices
 
 With sound on, room chat plays from each character in order with timed captions. @jeffrey keeps his own voice. Other players and seated guests keep one of ten stock ElevenLabs voices by handle or drone name. Press the speaker beside a line to replay or stop it.
 
-Incoming TikTok comments have a colored @tag. A local voice reads the name and message through the room mix, including the LIVE camera. The same display name keeps its pitch, pace and voice. Only verified host events can speak as the seated host. Join notices, links, markup and spam stay silent.
+Each viewer has a colored @tag. A local voice reads the name and message. The same display name keeps its pitch, pace and voice. Join notices, links, markup and spam stay silent. Use `/livevoice off` to keep reading without automatic playback in this tab. Resume with `/livevoice on`.
+
+The TikTok-only camera hears its own viewer comments. Only verified host events can speak as the seated host. In [Studio](../toolchain/tv/rax-live/README.md), one gold eye shows the confirmed platform badges. A separately authenticated reader brings YouTube, Twitch and TikTok comments to seated Origin players. The camera and spectators receive neither the combined messages nor their speech. Each platform keeps its own native replies.
+
+Studio can use stock ElevenLabs voices with `RAX_STUDIO_ELEVEN_CHARS` set to a positive integer on the Rax server. This opts into sending the filtered display tag and message through AC's room speech endpoint to ElevenLabs. The character allowance covers all Studio requests in that server process and resets on restart. Attempts count even on failure. The default is zero. Lines over 140 characters including the spoken tag, failed requests and lines beyond the allowance use eSpeak NG. The TikTok-only reader stays local.
 
 Run Rax with eSpeak NG at `/opt/rax-voice/bin/espeak-ng` or `/usr/bin/espeak-ng`, or set `RAX_ESPEAK` to its executable. Viewer speech uses the private, temporary room audio cache. The caption highlights estimate word timing after the spoken name. Without eSpeak NG, browsers use installed English voices for comments. Fresh partition messages also use installed voices. Run `node rax/test/comment-voice-browser.mjs` with eSpeak NG to check two viewers on a signed loopback camera.
 

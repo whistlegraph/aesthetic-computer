@@ -16,11 +16,11 @@ function cells(s) {
 export function chatLayout(line, columns, compact = false) {
   const saved = layouts.get(line);
   if (saved?.columns === columns && saved.compact === compact) return saved;
-  const tiktok = line.source === 'tiktok';
-  const title = tiktok ? (line.name || '@viewer').replace(/^TikTok /, '') :
+  const platform = ['tiktok','youtube','twitch'].includes(line.source) ? line.source : null;
+  const title = platform ? (line.name || '@viewer').replace(/^(TikTok|YouTube|Twitch) /, '') :
     line.handle ? '@' + line.handle : line.name || 'guest ' + (line.seat + 1);
   const name = [];
-  let indent = tiktok ? 3 : 1; // two cells for the icon, one following the name
+  let indent = platform ? 3 : 1; // two cells for the icon, one following the name
   for (const glyph of cells(title)) {
     if (indent + glyph.width > columns - Math.min(8, Math.floor(columns / 2))) break;
     name.push(glyph);
@@ -63,14 +63,14 @@ export function chatLayout(line, columns, compact = false) {
     const offset = last.length ? last.at(-1).offset + last.at(-1).width : 0;
     last.push({ index: null, offset, width: 3, letters: cells('...') });
   }
-  const layout = { tiktok, columns, compact, name, indent, rows };
-  if (tiktok) layout.tagColor = commentProfile(title.replace(/^@/, '')).color;
+  const layout = { platform, tiktok:platform === 'tiktok', columns, compact, name, indent, rows };
+  if (platform) layout.tagColor = commentProfile(title.replace(/^@/, '')).color;
   layouts.set(line, layout);
   return layout;
 }
 
 export function chatColors(line, members) {
-  if (line.source === 'tiktok' || !line.handle) return null;
+  if (['tiktok','youtube','twitch'].includes(line.source) || !line.handle) return null;
   if (line.colors?.length) return line.colors;
   // Partition chat can arrive without colors. A seat may have changed owners.
   return members.find(m => m.handle?.toLowerCase() === line.handle.toLowerCase())?.colors || [];
@@ -115,9 +115,9 @@ export function chatGlyphCache(makeCanvas = () => document.createElement('canvas
 const glyph = chatGlyphCache();
 
 export function drawChatLabel({ rect, text, unit }, label, colors, x, y) {
-  if (label.tiktok) {
+  if (label.platform) {
     rect(x, y - 8 * unit, 0.000002, 10 * unit, 10 * unit, INK);
-    symbolSquares('tiktok', PAPER, (c, r, ink) =>
+    symbolSquares(label.platform, PAPER, (c, r, ink) =>
       rect(x + c * unit, y + (1 - r) * unit, 0, unit, unit, ink));
     x += 12 * unit;
   }

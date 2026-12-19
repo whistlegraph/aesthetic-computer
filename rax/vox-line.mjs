@@ -1,7 +1,7 @@
 // One render per voice and filtered line, shared by every screen in the room.
 import { createHash, randomUUID } from 'node:crypto';
 import { voxWords } from '../system/public/aesthetic.computer/lib/vox.mjs';
-import { commentLine } from './comment-voice.mjs';
+import { commentLine, externalChat } from './comment-voice.mjs';
 
 const SAY = process.env.RAX_SAY_URL || 'https://aesthetic.computer/api/say';
 const chatDelivery = { speed: .92, style: .08, stability: .75 };
@@ -64,7 +64,27 @@ async function render(text, spec, ask, signal, local) {
 
 // Only the unguessable /vox/ address and timings travel on the movement
 // socket. The same MP3 serves the initial download and stock voice replays.
-export function createChatVoices(ask, readComment) {
+export function createChatVoices(ask, readComment, viewerCharacters = 0) {
+  // A positive character allowance opts into stock voices for Studio only.
+  // Reserve before awaiting I/O. Timeout and failure still consume the allowance.
+  let remaining = Number.isSafeInteger(viewerCharacters) && viewerCharacters > 0 ? viewerCharacters : 0;
+  async function viewer(spec, audio, signal, present, studio) {
+    const prefix = (spec.tag || 'Viewer') + ' says, ';
+    const text = prefix + spec.text;
+    if (studio && text.length <= 140 && text.length <= remaining && present()) {
+      remaining -= text.length;
+      try {
+        const stock = chatVoice({name:spec.name,seat:-1});
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(4500)]);
+        const result = await render(text, stock, ask, deadline, audio);
+        if (result) {
+          result.voice.words.splice(0, prefix.trim().split(/\s+/).length);
+          if (result.voice.words.length) return result;
+        }
+      } catch { /* Use the local voice if the service is unavailable. */ }
+    }
+    return !signal.aborted ? readComment(spec, audio, signal) : null;
+  }
   const said = new Map(), clips = new Map(), closed = new AbortController();
   function forget(key, entry) {
     if (said.get(key) !== entry) return;
@@ -73,10 +93,10 @@ export function createChatVoices(ask, readComment) {
     clearTimeout(entry.timer);
   }
   function request(message, present = () => true) {
-    const external = message.source === 'tiktok';
+    const external = externalChat(message.source);
     const spec = external ? commentLine(message) : chatVoice(message);
     if (external && (!readComment || !spec)) return {};
-    const key = external ? JSON.stringify(['viewer', spec.name, spec.text])
+    const key = external ? JSON.stringify([message.studio ? 'studio' : 'viewer', spec.name, spec.text])
       : JSON.stringify([spec.provider, spec.voice, message.text]);
     if (said.has(key)) return { line: said.get(key).line };
     if (closed.signal.aborted) return { line: Promise.resolve(null) };
@@ -89,7 +109,7 @@ export function createChatVoices(ask, readComment) {
     said.set(key, entry);
     const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(25000)]);
     const audio = 'vox/' + entry.id;
-    const response = external ? readComment(spec, audio, signal) : render(message.text, spec, ask, signal, audio);
+    const response = external ? viewer(spec, audio, signal, present, message.studio) : render(message.text, spec, ask, signal, audio);
     entry.line = response.catch(() => null).then(result => {
       if (!result || !present() || signal.aborted) {
         forget(key, entry);

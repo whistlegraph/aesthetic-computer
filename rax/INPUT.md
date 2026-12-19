@@ -511,6 +511,8 @@ also opens the menu. The in-game build prompt stays on G.
 | Q | press | Switch between body and free drone when eligible. |
 | B | press | Board or leave a vehicle. |
 | T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
+| /tiktok or tap the TikTok badge | chat or tap | As @jeffrey in Origin, check the camera and GPU cost. Tap Cancel or type /tiktok off to stop and pause. Use /tiktok on to resume. Tap Center or type /tiktok center to open LIVE Center. |
+| /livevoice off, /livevoice on | chat | Mute or resume incoming viewer voices in this tab. The text stays visible. |
 | Wheel, swipe, arrows, Page Up / Down | chat | Scroll through the chat received in this tab. Up and down move one row. Home and End jump to the first and latest messages when the input is empty. |
 | /wave, /cheer, /point, /clap, /tap | chat | An emote: the body does it with its arms, and everyone in the room sees it. /point points where you look; /tap taps the shoulder of someone just in front of you. Nothing is said in chat. |
 | Tab, `$` | press | With a lock on, Tab releases it and stops tracking. With a gun in hand and no lock, Tab hunts: it tracks the nearest target. Otherwise Tab raises or lowers the wrist on its last page (R always does). `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |

@@ -61,3 +61,34 @@ test('installed eSpeak NG produces distinct tagged WAVs with caption timings aft
   };
   assert.notDeepEqual(await render('Luna'),await render('Scout'));
 });
+
+test('Studio stock speech shares a capped render and falls back locally without charging again', async t => {
+  const calls = [], fallback = [];
+  const api = async (_, {method, body}) => {
+    const data = JSON.parse(body);
+    calls.push(data);
+    assert.equal(method, 'PUT');
+    if (calls.length === 2) throw Error('unavailable');
+    const chars = [...data.from];
+    return {ok:true, json:async()=>({audio:'YWJj',alignment:{characters:chars,
+      character_start_times_seconds:chars.map((_,i)=>i/10),character_end_times_seconds:chars.map((_,i)=>(i+1)/10)}})};
+  };
+  const voices = createChatVoices(api, async (spec, audio) => {
+    fallback.push(spec.text);
+    return {bytes:Buffer.from('local'),voice:{audio}};
+  }, 2 * 'jeffrey says, Hello'.length);
+  t.after(()=>voices.close());
+  const row = {...msg, studio:true, name:'TikTok @jeffrey', text:'Hello'};
+  const a = voices.request(row);
+  assert.equal(voices.request(row).line, a.line);
+  assert.deepEqual((await a.line).words.map(w=>w.w),['Hello']);
+  assert.equal((await voices.clip(a.voiceId)).toString(),'abc');
+  await voices.request({...row,studio:false}).line;
+  await voices.request({...row,source:'youtube',text:'Again'}).line;
+  await voices.request({...row,source:'twitch',text:'Hey'}).line;
+  assert.deepEqual(fallback,['Hello','Again','Hey']);
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].provider,'eleven');
+  assert.equal(calls[0].format,'room');
+  assert.equal(calls[0].voice,calls[1].voice);
+});

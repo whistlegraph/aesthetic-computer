@@ -29,7 +29,7 @@ export class ChatScroll {
   muteComments() {
     for (const group of [this.older, this.recent]) {
       let kept = 0;
-      for (const line of group) if (line.source !== 'tiktok') group[kept++] = line;
+      for (const line of group) if (!['tiktok','youtube','twitch'].includes(line.source)) group[kept++] = line;
       group.length = kept;
     }
     this.end();

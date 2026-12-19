@@ -1,7 +1,8 @@
 import { ChatScroll } from './chat-scroll.mjs';
+import { tiktokPanel } from './tiktok-ui.mjs';
 import { createGibShop } from './gib-t.mjs';
 import { warning as swimWarning } from './midlife.mjs';
-import { commentVoice } from './comment-voice.mjs';
+import { commentVoice, externalChat } from './comment-voice.mjs';
 import { promptLayer, turnPaper } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
@@ -1398,7 +1399,7 @@ let chatAccount, chatDrag;
 let voxLine = null;
 const voxQueue = [];
 const liveComments = commentVoice(window);
-let muteLiveComments = false;
+let muteLiveComments = false, hearStudio = true;
 document.addEventListener('visibilitychange', () => { if (document.hidden) voxLeave(); });
 const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
 let captionTail = null, voiceTiming = null;
@@ -1441,7 +1442,7 @@ async function voxPlay(line, saidAt = null) {
     const buffer = await voxBuffers.get(key);
     if (voxLine !== my) return;
     my.duration = buffer.duration;
-    if (line.source === 'tiktok') my.voice = sfx.speech(buffer, null, { spatial: false, volume: .65 });
+    if (externalChat(line.source)) my.voice = sfx.speech(buffer, null, { spatial: false, volume: .65 });
     else my.voice = sfx.speech(buffer, voxMouth(line), { volume: quiet ? .56 : 1 });
     if (!my.voice) voxLine = null;
     else if (saidAt != null) voiceTiming = {
@@ -3073,6 +3074,16 @@ const send = (data) => {
   }
   return false;
 };
+const broadcast = tiktokPanel({
+  eligible: () => room === STAGE && seat >= 0 && selfMember?.signedIn && selfMember.seat === seat &&
+    selfMember.handle?.toLowerCase() === 'jeffrey' && ws?.readyState === WebSocket.OPEN,
+  send,
+  announce: text => {
+    const node = document.getElementById('rax-broadcast');
+    if (node) node.textContent = text;
+  },
+  openCenter: () => window.open('https://livecenter.tiktok.com/producer', '_blank', 'noopener,noreferrer'),
+});
 // The next animation frame may be minutes away when a tab goes to sleep.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
@@ -3366,7 +3377,7 @@ const agentSurface = createAgentSurface({
       else if (what === 'drop') dropQueued = true;
       else if (what === 'jump') queueJump();
     },
-    say: (text) => episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) }),
+    say: (text) => !/^\s*\/tiktok(?:\s|$)/i.test(text) && (episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) })),
     elevator: (to) => send({ type: 'elevator', to }),
     signIn: () => askAccount('account'),
     drone: () => takeDrone(),
@@ -3717,6 +3728,7 @@ function dropPicture(keepMotion = false) {
   bodyTracks.reset();
 }
 function setSeat(next) {
+  if (next !== seat) broadcast.clear();
   // A screen entered on foot has no drone home. End the old camera's
   // glide and release its controls before the new seat can draw a frame.
   if (next !== seat && dock) {
@@ -3729,6 +3741,7 @@ function setSeat(next) {
 // What was known of a room's match goes when the body leaves it: its
 // snapshots, its count of commands, what was predicted in it.
 function unseat(keepMotion = false, keepPicture = false) {
+  broadcast.clear();
   sfx.quiet();
   padPlayback.clear();
   hop = null;
@@ -4193,6 +4206,7 @@ function connect(adopt = null) {
       const member = members.find(m => m.seat === data.seat);
       if (member) member.reticle = data.stamp;
     }
+    if (data.type === 'tv-status') return broadcast.receive(data);
     if (data.type === 'presence') {
       members = data.members; roomSpectators=data.spectators || 0;
       if (departures.length) showDepartures(departures.filter(d => !d.handle || !members.some(m => m.handle?.toLowerCase() === d.handle.toLowerCase())));
@@ -4212,6 +4226,7 @@ function connect(adopt = null) {
       }
       setMicIdentity(data.self);
       selfMember = data.self ? {...data.self} : null;
+      broadcast.read();
       if (selfMember) delete selfMember.micGrant;
       // Only a ready member gets self. A signed-in drone can use movement
       // without a seat. Anonymous watchers and the TV camera never need it.
@@ -4306,16 +4321,16 @@ function connect(adopt = null) {
       showDepartures([...departures, line].slice(-8));
     }
     if (data.type === 'said' && typeof data.text === 'string' &&
-        !(data.source === 'tiktok' && muteLiveComments)) {
+        !(externalChat(data.source) && (muteLiveComments || (data.studio && seat < 0)))) {
       if (data.name === 'Aesel' && data.seat === -1 && !data.source && !data.handle) {
         const login = /^auth\.openai\.com\/codex\/device · ([A-Z0-9]{4,6}-[A-Z0-9]{4,6})$/.exec(data.text);
         if (login) { showLogin(login[1]); return; }
         if (/^(Codex connected|Sign-in ended\.|Codex worker offline)/.test(data.text)) clearLogin();
       }
       scrollback.push({ at: performance.now(), room, handle: data.handle || null, name: data.name || null,
-        lineId: data.lineId, voiceId: data.voiceId, ahead: sfx.ready && data.voiceId ? voiceAhead(socket.url, data.voiceId) : null,
+        lineId: data.lineId, voiceId: data.voiceId, ahead: sfx.ready && data.voiceId && (hearStudio || !externalChat(data.source)) ? voiceAhead(socket.url, data.voiceId) : null,
         source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }, true);
-      if (data.source === 'tiktok' && !data.lineId) readIncoming(data);
+      if (externalChat(data.source) && hearStudio && !data.lineId) readIncoming(data);
       if (seat >= 0 && data.seat === seat) liveComments.stop(false);
       sfx.ringMove(data.seat === seat ? 5 : 8);
       // 💬 (this page's own line, taken by the room: said in the partition's chat too, with where its body stands in the lattice)
@@ -4332,7 +4347,7 @@ function connect(adopt = null) {
       if (line && audio && words.length) {
         line.vox = { audio, words };
         // An older room can still send an earlier clip after a later one.
-        if (sfx.ready && !document.hidden && !chatLog.slice(chatLog.indexOf(line) + 1).some(l => l.room === room && l.seat === line.seat && l.vox)) {
+        if (sfx.ready && !document.hidden && (hearStudio || !externalChat(line.source)) && !chatLog.slice(chatLog.indexOf(line) + 1).some(l => l.room === room && l.seat === line.seat && l.vox)) {
           line.saidAt = line.at;
           line.at = performance.now();
           if (!voxLine && !voxQueue.length) void voxPlay(line, line.saidAt);
@@ -4746,6 +4761,7 @@ function connect(adopt = null) {
     calls(null);
     lane.close();
     if (socket !== ws) return;
+    broadcast.clear();
     bowlTransfer?.abort();
     setMissionBoard(null);
     garden.disconnected();
@@ -4800,6 +4816,7 @@ function connect(adopt = null) {
 }
 
 let headsetTap = null, headsetTappedAt = -Infinity, micTap = null;
+let broadcastTap = null;
 canvas.addEventListener('click', (e) => {
   if (sightClick) {
     sightClick = false;
@@ -5603,6 +5620,15 @@ canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     return;
   }
+  if (e.isTrusted && e.isPrimary && e.button === 0 && !locked() && !typing() && !radial.open) {
+    const choice = view.broadcastHit(e.offsetX,e.offsetY);
+    if (choice && broadcast.read()) {
+      e.preventDefault();
+      broadcastTap = { id:e.pointerId, x:e.clientX, y:e.clientY, choice };
+      captureFinger(e.pointerId);
+      return;
+    }
+  }
   if (!locked() && !freeCursor && e.pointerType==='mouse' && e.button===0 &&
       gamePanel(keyPanel()) && beginScreenFinger(e)) {
     e.preventDefault();
@@ -5795,6 +5821,14 @@ function enablePhoneLook() {
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
+  if (broadcastTap?.id === e.pointerId) {
+    const { choice, x, y } = broadcastTap;
+    broadcastTap = null;
+    sightClick = true;
+    if (e.isTrusted && !locked() && !typing() && !radial.open && Math.hypot(e.clientX-x,e.clientY-y) < 8 &&
+        choice === view.broadcastHit(e.offsetX,e.offsetY)) broadcast.tap(choice);
+    return;
+  }
   if (capDrag?.id === e.pointerId) { capDrag=null; sightClick=true; return; }
   if (chatDrag?.id === e.pointerId) {
     sightClick=chatDrag.moved;
@@ -5840,6 +5874,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
+  if (broadcastTap?.id === e.pointerId) { broadcastTap = null; return; }
   if (capDrag?.id === e.pointerId) { capDrag=null; return; }
   if (chatDrag?.id === e.pointerId) { chatDrag=null; return; }
   guestClick = null;
@@ -5857,6 +5892,7 @@ canvas.addEventListener('pointercancel', (e) => {
 });
 canvas.addEventListener('lostpointercapture', e => { if (capDrag?.id===e.pointerId) capDrag=null; if (touch.look?.flight && touch.look.id === e.pointerId) touch.cancel(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  broadcastTap = null;
   guestClick = null;
   wheelCamera = null;
   if (touch.look?.flight) touch.cancel({ pointerId: touch.look.id });
@@ -6121,7 +6157,7 @@ document.addEventListener('keydown', (e) => {
       const text = chat.text.trim();
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
-      else if (text && !episodeCommand(text) && !voiceCommand(text)) {
+      else if (text && !broadcast.command(text) && !episodeCommand(text) && !voiceCommand(text)) {
         const sent = send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
         if (sent && !liftLine && /^aesel\s+(?:codex\s+)?login$/i.test(text) && navigator.userActivation?.isActive)
           loginGesture = performance.now() + 5000;
@@ -6391,7 +6427,7 @@ document.addEventListener('mousedown', (e) => {
   if (e.button===0 && !freeCursor && !locked() && e.target===canvas && canSpray()) {
     const x=e.offsetX, y=e.offsetY;
     if (view.cornerHit(x,y) || view.linkAt(x,y) || view.pairHit(x,y) || view.chatVoxAt(x,y) ||
-        view.headsetHit(x,y) || (micAvailable() && view.micHit(x,y)) || pressWallStone(x,y)) return;
+        view.headsetHit(x,y) || view.broadcastHit(x,y) || (micAvailable() && view.micHit(x,y)) || pressWallStone(x,y)) return;
     e.preventDefault();
     useControls('mouse');
     mouseAt={x,y,at:performance.now()};
@@ -7460,6 +7496,17 @@ function postAskTape({ tape, id, grant }) {
   }).catch(() => {});
 }
 function voiceCommand(text) {
+  const live = /^\/livevoice(?:\s+(on|off))?$/i.exec(text.trim());
+  if (live) {
+    hearStudio = live[1] ? live[1].toLowerCase() === 'on' : !hearStudio;
+    if (!hearStudio) {
+      liveComments.stop();
+      if (externalChat(voxLine?.line?.source)) voxStop();
+      for (let i=voxQueue.length-1; i>=0; i--) if (externalChat(voxQueue[i].source)) voxQueue.splice(i,1);
+    }
+    aeselNote('LIVE voices ' + (hearStudio ? 'on' : 'off'));
+    return true;
+  }
   const asked = /^\/voice(?:\s+(.*))?$/i.exec(text.trim());
   if (!asked || !voiceAsk) return false;
   void sfx.wake();
@@ -9976,6 +10023,7 @@ function step(now, xr) {
   }
   const scene = {
     departures: exits,
+    broadcast: broadcast.read(),
     frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
     fullscreenInsets, matPhase,
     reveal: deathView?.reveal || null, deathRise: deathShow && showPhase(deathShow, now) === 'watch' ? { left: riseLeft(deathShow, now), of: SHOW.watch } : null, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
