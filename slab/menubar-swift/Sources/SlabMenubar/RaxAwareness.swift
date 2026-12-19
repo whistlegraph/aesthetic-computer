@@ -2,7 +2,8 @@ import AppKit
 import AVFoundation
 
 /// Rax awareness: slab knows when someone comes into Rax, starts to walk, or
-/// leaves, and says so — a tone for each, then the words.
+/// leaves, and says so — a tone for each, then the words, sung where a sung
+/// line is on disk (Paths.raxVoiceDir) and spoken by the system voice if not.
 ///
 /// Off until switched on from the menu (Paths.raxAwarenessFlag): a downloaded
 /// Slab does not ask rax.ac anything. On, it reads the game's public people
@@ -50,6 +51,8 @@ final class RaxAwareness {
     private let lock = NSLock()
     private var held = View()
     private let voice = AVSpeechSynthesizer()
+    private var singing: [(player: AVAudioPlayer, until: Date)] = []
+    private var asked = Set<String>()
 
     /// What the menu draws. Safe from any thread.
     var view: View {
@@ -144,7 +147,56 @@ final class RaxAwareness {
             if !cues.contains(cue) { cues.append(cue) }
         }
         RaxSound.play(cues.sorted())
-        if view.speaks, let words = RaxEvent.speech(for: events) { say(words, after: RaxSound.length(cues)) }
+        if view.speaks { aloud(events, after: RaxSound.length(cues)) }
+    }
+
+    /// One or two events with their sung lines on disk are sung; anything
+    /// else is said by the system voice. A name with a line missing is handed
+    /// to the helper once, so its lines are there the next time it comes.
+    private func aloud(_ events: [RaxEvent], after delay: TimeInterval) {
+        let fm = FileManager.default
+        let files = events.map { "\(Paths.raxVoiceDir)/\($0.clip)" }
+        let have = files.map { fm.fileExists(atPath: $0) }
+        for (event, there) in zip(events, have) where !there { render(RaxEvent.voiceName(event.who)) }
+        if events.count <= 2 && !have.contains(false) {
+            sing(files.map { URL(fileURLWithPath: $0) }, after: delay)
+        } else if let words = RaxEvent.speech(for: events) {
+            say(words, after: delay)
+        }
+    }
+
+    /// Play the lines one after another. A line's last second is its room
+    /// ringing out, so the next may begin over it.
+    func sing(_ files: [URL], after delay: TimeInterval) {
+        DispatchQueue.main.async {
+            let now = Date()
+            self.singing.removeAll { $0.until < now }
+            var at = delay
+            for file in files {
+                guard let player = try? AVAudioPlayer(contentsOf: file) else { continue }
+                player.volume = 0.85
+                player.prepareToPlay()
+                player.play(atTime: player.deviceCurrentTime + at)
+                self.singing.append((player, now.addingTimeInterval(at + player.duration + 1)))
+                at += max(0.5, player.duration - 0.7)
+            }
+        }
+    }
+
+    /// Ask the helper for a name's three lines. Once a name per run of the
+    /// app: a helper that fails is not asked again on every arrival.
+    private func render(_ name: String) {
+        guard asked.insert(name).inserted,
+              FileManager.default.isExecutableFile(atPath: Paths.raxVoiceHelper) else { return }
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: Paths.raxVoiceHelper)
+        helper.arguments = [name]
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
+        helper.environment = environment
+        helper.standardOutput = FileHandle.nullDevice
+        helper.standardError = FileHandle.nullDevice
+        try? helper.run()
     }
 
     /// Words wait for the tone to finish, and queue behind words still being
@@ -311,8 +363,13 @@ extension AppDelegate {
         RaxAwareness.shared.sync()
     }
 
+    /// The three cues, then the three sung guest lines where they exist.
     @objc func previewRaxSounds() {
         RaxSound.play(RaxSound.Cue.allCases)
+        let lines = ["enter", "walk", "exit"].map { "\(Paths.raxVoiceDir)/\($0)-guest.wav" }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+        RaxAwareness.shared.sing(lines.map { URL(fileURLWithPath: $0) },
+                                 after: RaxSound.length(RaxSound.Cue.allCases))
     }
 
     @objc func openRax() {

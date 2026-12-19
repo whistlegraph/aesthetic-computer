@@ -234,6 +234,11 @@ enum Paths {
     static var raxAwarenessFlag: String { "\(slabHome)/state/rax-awareness" }
     static var raxSpeechDisabledFlag: String { "\(slabHome)/state/rax-speech-off" }
     static var raxAwarenessLog: String { "\(slabHome)/state/rax-awareness.log" }
+    /// Sung lines for the words, one file an event and a name (RaxEvent.clip).
+    /// A machine with a `rax-voice` helper on its bin path has missing ones
+    /// made in the background; without it the system voice says the words.
+    static var raxVoiceDir: String { "\(slabHome)/sounds/rax" }
+    static var raxVoiceHelper: String { "\(slabBin)/rax-voice" }
 
     /// Game Mode — the GeForce NOW switch (GameMode.swift). Presence of the
     /// flag means engaged; the root awdl helper reads this exact path, so it

@@ -1,0 +1,31 @@
+#!/bin/bash
+# rax-voice — node-resolving wrapper around rax-voice.mjs (after slab/bin/iris).
+# The menu bar runs under launchd, whose PATH has no fnm shim, so it calls this
+# (linked at ~/.local/bin/rax-voice) and this finds a node itself.
+set -u
+SRC="${BASH_SOURCE[0]}"
+while [ -L "$SRC" ]; do
+  DIR="$(cd -P "$(dirname "$SRC")" && pwd)"
+  SRC="$(readlink "$SRC")"
+  [[ "$SRC" != /* ]] && SRC="$DIR/$SRC"
+done
+HERE="$(cd -P "$(dirname "$SRC")" && pwd)"
+
+find_node() {
+  if command -v node >/dev/null 2>&1; then command -v node; return; fi
+  local c
+  for c in \
+    "$HOME/.local/share/fnm/aliases/default/bin/node" \
+    "$HOME/.fnm/aliases/default/bin/node" \
+    /opt/homebrew/bin/node \
+    /usr/local/bin/node \
+    "$HOME/.volta/bin/node"; do
+    [ -x "$c" ] && { echo "$c"; return; }
+  done
+  c=$(ls -td "$HOME"/.local/share/fnm/node-versions/*/installation/bin/node 2>/dev/null | head -1)
+  [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return; }
+  return 1
+}
+
+NODE="$(find_node)" || { echo "rax-voice: no node" >&2; exit 1; }
+exec "$NODE" "$HERE/rax-voice.mjs" "$@"

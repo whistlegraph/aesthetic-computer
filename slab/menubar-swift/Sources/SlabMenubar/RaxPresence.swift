@@ -76,6 +76,32 @@ enum RaxEvent: Equatable {
         }
     }
 
+    /// The sung line for this event, by file name: "enter-guest.wav",
+    /// "exit-cheese.wav". Every guest shares one set; a handle has its own,
+    /// its name spelt in what a file name can hold. RaxAwareness plays the
+    /// file when it is there and uses the system voice when it is not.
+    var clip: String {
+        let kind: String
+        switch self {
+        case .entered: kind = "enter"
+        case .walking: kind = "walk"
+        case .left: kind = "exit"
+        }
+        return "\(kind)-\(RaxEvent.voiceName(who)).wav"
+    }
+
+    /// "guest 3" → "guest"; "@Two_Words" → "two-words".
+    static func voiceName(_ who: String) -> String {
+        guard who.hasPrefix("@") else { return "guest" }
+        var name = ""
+        for ch in who.dropFirst().lowercased() {
+            if ch.isASCII && (ch.isLetter || ch.isNumber) { name.append(ch) }
+            else if !name.hasSuffix("-") && !name.isEmpty { name.append("-") }
+        }
+        while name.hasSuffix("-") { name.removeLast() }
+        return name.isEmpty ? "guest" : name
+    }
+
     /// What is said aloud. A handle is said without its @; a guest has no name.
     var spoken: String {
         let name = who.hasPrefix("@") ? String(who.dropFirst()) : "a guest"
