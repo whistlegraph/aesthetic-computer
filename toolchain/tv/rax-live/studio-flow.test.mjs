@@ -230,7 +230,8 @@ for(const failure of ["none","draft","bind","after-click","saved","saved-auto","
     }`);
   await save("studio-chat.mjs",`
     import {appendFileSync} from "node:fs";
-    export async function studioChat({local}){
+    export async function studioChat({local,manual}){
+      if(manual!==(process.env.FAIL==="gpu-manual")) throw Error("Wrong chat reader");
       if(/^(vps|gpu)/.test(process.env.FAIL))appendFileSync("calls",local?"local-chat\\n":"relay-chat\\n");
       setTimeout(()=>process.kill(process.pid,"SIGTERM"),260);
     }`);

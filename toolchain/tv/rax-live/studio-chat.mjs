@@ -141,9 +141,10 @@ export async function hostRoom(state,signal,url=originSocket) {
   }
 }
 
-export async function studioChat({id,event,signal,local=true,api=youtubeApi(),onTikTok}) {
+export async function studioChat({id,event,signal,local=true,api=youtubeApi(),onTikTok,manual=false}) {
   const {directory}=studioSession(id);
   if (await myChannel(api)!==event.channelId) throw Error("Wrong chat channel");
+  const youtube=manual ? (await import("./studio-youtube-window.mjs")).listenYoutubeWindow : listenYoutube;
   const count=Object.fromEntries(networks.map(n=>[n,{state:"waiting",comments:0,joins:0,delivered:0,spoken:0}]));
   const state={count,lastEye:0,speech:0,playing:false,forward:null};
   const fresh=freshRows();
@@ -184,7 +185,7 @@ export async function studioChat({id,event,signal,local=true,api=youtubeApi(),on
   const timer=setInterval(report,15000);
   try {
     await Promise.all([publicReaders(directory,push,status,signal),hostRoom(state,signal),
-      listenYoutube(api,event,push,s=>status("youtube",s),signal),drain()]);
+      youtube(api,event,push,s=>status("youtube",s),signal),drain()]);
   } finally {clearInterval(timer);report();}
 }
 

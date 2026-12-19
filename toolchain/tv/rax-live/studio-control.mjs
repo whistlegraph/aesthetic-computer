@@ -370,7 +370,7 @@ async function publish(minutes,profilePath,option) {
     if (!saved && process.env.RAX_TV_WALL!=="0" && !stop.signal.aborted)
       void openWall(show.event.id).catch(()=>console.warn("Open the players with rax-tv studio-wall"));
     let chatState="off";
-    if (mode!=="vps") chat=studioChat({id:show.session,event:show.event,signal:stop.signal,api,local:mode==="local",
+    if (mode!=="vps") chat=studioChat({id:show.session,event:show.event,signal:stop.signal,api,manual,local:mode==="local",
       onTikTok:state=>{chatState=state;}})
       .catch(()=>{chatState="lost";console.warn("Studio chat unavailable");});
     const counts=audienceState();

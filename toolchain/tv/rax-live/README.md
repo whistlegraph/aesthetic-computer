@@ -106,6 +106,11 @@ also sees separate TikTok, YouTube and Twitch viewer counts in the upper
 right. A dash means the current count is unavailable. A zero is the value
 reported by the platform. The studio badges have no auto-start or stop controls.
 
+For an open-ended rental the Linux operator reads YouTube's public Live
+chat in Chrome on a private display. Install Google Chrome and `xvfb-run`
+on that machine. The window skips chat history and loads no video. This
+keeps API quota available for broadcast status and the manual stop.
+
 Seated Origin players receive filtered comments and local
 viewer voices. TikTok arrival notices stay silent. Use `/livevoice off`
 or `/livevoice on` in Rax. On an older server, the local host can hear
