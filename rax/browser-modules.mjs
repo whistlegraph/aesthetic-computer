@@ -17,7 +17,7 @@ export const browserModules = [
   'reticle',
   'pair-desk',
   'pair-view',
-  'client', 'release-catalog', 'release-notice',
+  'client', 'entry-client', 'release-catalog', 'release-notice',
   'view', 'tiktok-ui',
   'departure',
   'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',

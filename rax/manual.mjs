@@ -111,6 +111,7 @@ export const manual = {
         { title: 'Headphones', text: 'Walk up to the gear table east of the gun rack to put on a pair of headphones. A cord plugs them into your watch. Your wrist radio plays louder and in wide stereo. Enemy warnings come from further away and sound deeper. A loud radio shakes your head about, so it is harder to hit. Drop the gun, then the bag, then the headphones.' },
         { title: 'Bike', text: 'Tap Y beside an available cabin bike, or use D-pad left or keyboard B. Steer with your movement controls. Space or A lifts the bike, Shift or B lowers it. Press the boarding button again to jump out.' },
         { title: 'Botbop', text: 'Type botbop at the AC prompt for the side-on arena. Land on a head to bounce. Chain bops before your feet touch the ground to build a combo.' },
+        { title: 'Ad links', text: 'On a marked link, Rax counts focused opens, first controls and first jumps by video and whether this browser already had a Rax save. The daily totals last up to 35 days and contain no player names, identifiers or links. Do Not Track and Global Privacy Control turn these counts off.' },
         { title: 'Shared motion and tapes', text: 'The room advances the balloons, ropes and riders together. Two players can look at the same knot from opposite sides. The wrist can replay a recent fall with game audio. The tape archive holds finished wave games from the earlier roof.' },
       ],
     },

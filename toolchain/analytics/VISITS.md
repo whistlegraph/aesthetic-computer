@@ -129,6 +129,24 @@ was missing or the first observation predates the available lookback.
 `search` covers recognized search hosts and cannot establish a query,
 ranking or unique person. The report includes AC and standalone Rax.
 
+### Rax opening comparisons
+
+A direct visit to the Rax homepage can carry fixed campaign tags. Only the
+two approved creative labels and eight test slots are accepted. A visible,
+focused open, the first qualified input and the first predicted takeoff
+while jumping count once per page, on its original socket. A reconnect can
+lose a later milestone. Tags can be shared, so these counts cannot prove
+that an impression caused a visit.
+
+The client checks whether the browser already held its game save at startup.
+A fresh browser can belong to a returning player. Blocked storage is unknown.
+The game server writes only daily counters for each slot, label and save
+category in `entry-counts` under the Rax state directory. They expire after
+35 UTC days. No identifier, IP, URL or profile value is written there. Never
+join these totals to walk records. Reuse a slot only after its counts expire.
+Keep individual totals private. DNT, GPC, disabled tracking and automation
+exclusions also apply here.
+
 ## Storage and privacy
 
 `network-visits` stores one document per property + random visit UUID. A

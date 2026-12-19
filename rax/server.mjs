@@ -66,6 +66,7 @@ import { framePaceRow, stallRow } from './stalls.mjs';
 import { wireRow, wireSummary } from './wire.mjs';
 import { automatedVisit, visitReferrer } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
+import { entryCounts } from './entry-counts.mjs';
 import { ScoreStore } from './scores.mjs';
 import { originEpisode, lines as episodeLines } from './origin-episode.mjs';
 import { createTapes } from './tapes.mjs';
@@ -733,6 +734,7 @@ export function createRaxServer({
     }
     for (const at of [...awaySince.keys()]) { const [roomKey, key] = at.split('\n'); if (!rooms.get(roomKey)?.parked.has(key)) awaySince.delete(at); }
   }
+  const entries = entryCounts({ directory: stateDir && resolve(stateDir, 'entry-counts') });
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
   // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
   const scores = new ScoreStore(stateDir);
@@ -3180,6 +3182,11 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-tak
         }
         return;
       }
+      if (data?.type === 'entry-milestone') {
+        if (audienceAllowed && !waiting && !watching && data.version === 1 && member.ready)
+          entries.observe(ws, data);
+        return;
+      }
       if (data?.type === 'audience') {
         if (audienceAllowed && !waiting && !watching && data.version === 1 && typeof data.interacted === 'boolean')
           walks.observe(key, member, data.interacted,
@@ -4690,6 +4697,7 @@ const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-tak
       await store.queue;
       await geography.queue;
       await tower.queue;
+      await entries.close();
       await walks.close();
       await scores.close();
       await tapes.close();

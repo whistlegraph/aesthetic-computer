@@ -35,6 +35,7 @@ import { BASEMENT, DEPTH, cellarFixtures, canUseBoat, mooredBoats } from './base
 import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
+import { openingAudience } from './entry-client.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
 import { actionShot, cameraLenses, flyover, guestHop, guestShot, guestZoom, sharedZoom, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
@@ -5396,7 +5397,7 @@ for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointermove', 'touch
         (type==='keydown' && !e.repeat && !e.metaKey && !e.ctrlKey &&
          ['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)))) playHere();
   }, { capture: true, passive: true });
-const sampleAudience = startRaxAudience(window, {
+const sampleAudience = openingAudience(window, startRaxAudience, {
   open: () => sheetOpen && sheetShown && !typing(),
   socket: () => ws && !ws.left && ws.readyState <= WebSocket.OPEN ? ws : null,
   send: message => ws?.audienceIdentified && send(message),
@@ -9562,7 +9563,7 @@ function step(now, xr) {
         skateOrbitX = skateOrbitY = 0; landingFollowUntil = manualOrbitUntil = 0;
       }
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
-      if (player.alive && tookOff) kick.jump();
+      if (player.alive && tookOff) { kick.jump(); sampleAudience.jump?.(); }
       if (player.alive && before.airJump && player.airJump === false) sfx.doubleJump();
       if (player.obbyGrip && !before.obbyGrip) sfx.catchRim();
       if (player.obbyGrip?.vault===1 && !before.obbyGrip?.vault) sfx.hop();

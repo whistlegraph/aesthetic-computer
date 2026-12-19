@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once, on } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
@@ -92,16 +92,28 @@ test('the production socket and report deduplicate guest profiles and handles an
       }
       send({ type: 'audience', version: 1, interacted: false, country: 'FR', referrerHost: signed ? 'https://bad.example/path' : 'example.org' });
       if (input) for (let i = 0; i < 2; i++) send({ type: 'audience', version: 1, interacted: true, handle: 'spoof' });
+      for (const step of ['open', 'input', 'jump', 'jump'])
+        send({type:'entry-milestone',version:1,slot:1,step,take:'first',profile:'fresh',handle:'ignored'});
       ws.close(); await once(ws, 'close');
     } finally { await messages.return(); ws.terminate(); }
   }
   try {
-    for (const path of ['/rax-audience.mjs', '/visit-model.mjs']) assert.equal((await fetch(new URL(path, url))).status, 200);
+    for (const path of ['/rax-audience.mjs', '/visit-model.mjs', '/entry-client.mjs']) assert.equal((await fetch(new URL(path, url))).status, 200);
     assert.equal(cli().connectionsWithInput, null);
     await visit({ headers: { 'cf-ipcountry': 'DK' } }); await visit(); await visit({ signed: true }); await visit({ signed: true });
     await visit({ input: false }); await visit({ headers: { dnt: '1', 'cf-ipcountry': 'US' } });
     await visit({ headers: { 'user-agent': 'HeadlessChrome' } }); await visit({ flags: '&watch=1' });
   } finally { await app.close(); }
+  const folder = join(dir, 'entry-counts');
+  const totals = {open:0,input:0,jump:0};
+  for (const file of await readdir(folder)) {
+    for (const line of (await readFile(join(folder,file),'utf8')).trim().split('\n')) {
+      const row = JSON.parse(line);
+      assert.deepEqual(Object.keys(row).sort(), ['input','jump','open','profile','slot','take']);
+      for (const k of Object.keys(totals)) totals[k] += row[k];
+    }
+  }
+  assert.deepEqual(totals, {open:5,input:5,jump:5});
   const { visits } = cli(false);
   assert.deepEqual(visits.map(v => v.country).filter(Boolean), ['DK']);
   assert.deepEqual(visits.map(v => v.referrerHost).filter(Boolean), Array(3).fill('example.org'));
