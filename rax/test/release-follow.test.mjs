@@ -37,29 +37,29 @@ test('release notes use characters shared by both HUD fonts', () => {
   assert.deepEqual(releaseLines({ changes: ['Rax: “pad”', 'Rax: "pad"'] }), ['New in Rax. "pad".']);
 });
 
-test('one spoken sentence infers player actions or describes what the world does now', () => {
+test('one spoken sentence says the changes as they were written, with no "Now you can"', () => {
   const say = (...changes) => releaseSpeech({ changes });
   assert.equal(say('Rax 123abc: let players jump off boards', 'Rax: add gold paint', 'Rax: fly'),
-    'Now you can jump off boards and use gold paint.');
+    'Let players jump off boards and add gold paint.');
   assert.equal(say('Rax: the banks now rise', 'Rax: skaters lean on the rail'),
-    'Now the banks rise and skaters lean on the rail.');
-  assert.equal(say('Rax: align both names on TV'), 'Now Rax aligns both names on TV.');
-  assert.equal(say('Rax: improved TV pairing'), 'Now Rax improves TV pairing.');
-  assert.equal(say('Rax: Now you can hear what’s new when Rax updates.'), "Now you can hear what's new when Rax updates.");
-  assert.equal(say('Rax: show Play here on phones, hide mic hints'), 'Now you can see Play here on phones.');
+    'The banks now rise and skaters lean on the rail.');
+  assert.equal(say('Rax: align both names on TV'), 'Align both names on TV.');
+  assert.equal(say('Rax: improved TV pairing'), 'Improved TV pairing.');
+  assert.equal(say('Rax: Now you can hear what’s new when Rax updates.'), "Hear what's new when Rax updates.");
+  assert.equal(say('Rax: show Play here on phones, hide mic hints'), 'Show Play here on phones.');
   assert.equal(say('Rax: ride the rail and hop the bank', 'Rax: flip and skate and jump'),
-    'Now you can ride the rail and hop the bank.');
+    'Ride the rail and hop the bank.');
   assert.equal(say('Aesel: unrelated', 'Rax: [shouts] hello', 'Rax: test the jump', 'Rax: https://example.com'), '');
 });
 
 test('the announcer recognizes Rax games and the site name while still rejecting links', () => {
   const say = message => releaseSpeech({ message });
   assert.equal(say('Raxball: keep forward motion when the measured room clock shifts'),
-    'Now Rax keeps forward motion when the measured room clock shifts.');
+    'Keep forward motion when the measured room clock shifts.');
   assert.equal(say('Obby: sing Butterfly Cosplayer from moving speakers at the strength of each landing'),
-    'Now you can sing Butterfly Cosplayer from moving speakers at the strength of each landing.');
+    'Sing Butterfly Cosplayer from moving speakers at the strength of each landing.');
   assert.equal(say('Rax: prepare Prompt before Escape and use the rax.ac login'),
-    'Now you can prepare Prompt before Escape and use the Rax login.');
+    'Prepare Prompt before Escape and use the Rax login.');
   for (const message of ['XObby: jump', 'Raxball: visit https://rax.ac', 'Obby: see rax.ac/secret',
     'Rax: try x.rax.ac', 'Rax: use other.com', 'Rax: use rax.ac?from=home']) assert.equal(say(message), '');
 });
@@ -71,7 +71,7 @@ test('a full deploy of the same revision keeps both spoken changes in either fin
   for (const newer of [true, false]) {
     const release = installedRelease(sha,record,newer);
     assert.deepEqual(release.changes,changes);
-    assert.equal(releaseSpeech(release),"Now you can play Butterfly Cosplayer on twenty stones and follow Jeffrey's words as he sings updates.");
+    assert.equal(releaseSpeech(release),"Play Butterfly Cosplayer on twenty stones and follow Jeffrey's words as he sings updates.");
   }
   assert.equal(installedRelease(other,record,true).sha,sha);
   assert.deepEqual(installedRelease(other,record,false),{sha:other});
@@ -135,7 +135,7 @@ test('notes wait for the correct build and advance only while visible, once per 
   const health = { pageBuild:'b', commit:{ changes:['Rax: new paint','Rax: new rail poses'] } };
   assert.equal(fresh.arrive({ ...health, pageBuild:'c' }), undefined);
   assert.equal(fresh.note(0, true), null);
-  assert.equal(fresh.arrive(health), 'Now you can try new paint and try new rail poses.');
+  assert.equal(fresh.arrive(health), 'New paint and new rail poses.');
   assert.equal(fresh.arrive(health), undefined);
   assert.equal(fresh.note(1, false), null);
   assert.equal(fresh.note(10000, true).text, 'New in Rax. new paint.');
@@ -218,15 +218,15 @@ test('repeat releases stay quiet after playback but not if interrupted before pl
     page = new ReleaseFollower(build, tab, () => time);
     return page.arrive({ pageBuild: build, commit: { message } });
   }
-  assert.equal(update('b'), 'Now the banks rise.');
-  assert.equal(update('c'), 'Now the banks rise.');
+  assert.equal(update('b'), 'The banks now rise.');
+  assert.equal(update('c'), 'The banks now rise.');
   page.spoken();
   time += 5000;
   assert.equal(update('d'), undefined);
   assert.equal(page.note(0, true), null);
-  assert.equal(update('e', 'Rax: skaters lean on the rail'), 'Now skaters lean on the rail.');
+  assert.equal(update('e', 'Rax: skaters lean on the rail'), 'Skaters lean on the rail.');
   time += 130000;
-  assert.equal(update('f'), 'Now the banks rise.');
+  assert.equal(update('f'), 'The banks now rise.');
 });
 
 function livePage(build, water = '1', base = 'base') {
@@ -245,7 +245,7 @@ test('a live replacement changes only the edited module and queues the new notes
   assert.deepEqual(sets, [{ 'lens-water.mjs':'./lens-water.mjs?v=' + '4'.repeat(20) }]);
   assert.equal(r.target, null);
   assert.equal(r.take(), false);
-  assert.equal(r.arrive(next), 'Now the water glows.');
+  assert.equal(r.arrive(next), 'The water glows.');
   assert.equal(r.arrive(next), undefined);
   assert.equal(new ReleaseFollower('b', tab).updated, false);
   r.observe('c');

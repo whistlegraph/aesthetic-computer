@@ -173,7 +173,7 @@ try {
   await page.waitForFunction(() => releaseShown.wire === 'New in Rax. say "add a pad to splitscreen".');
   await page.waitForFunction(() => window.raxDebug().audible);
   await page.waitForFunction(() => sessionStorage.spoken);
-  const expected = ['Now you can say "add a pad to splitscreen" and skaters lean on the rail.'];
+  const expected = ['Say "add a pad to splitscreen" and skaters lean on the rail.'];
   assert.deepEqual(await spoken(), expected);
   await page.waitForFunction(() => releaseShown.caption?.said === 3);
   assert.equal(await page.evaluate(() => releaseShown.caption.text), expected[0]);
