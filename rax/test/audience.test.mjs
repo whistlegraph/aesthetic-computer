@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { createRaxServer } from '../server.mjs';
-import { PROTOCOL } from '../world.mjs';
+import { PROTOCOL, STAGE } from '../world.mjs';
 import { walkAudience } from '../walks.mjs';
 import { startRaxAudience } from '../../system/public/aesthetic.computer/lib/rax-audience.mjs';
 
@@ -131,6 +131,48 @@ test('the production socket and report deduplicate guest profiles and handles an
     other: { measuredConnections: 3, connectionsWithInput: 2 },
     noReferrer: { measuredConnections: 2, connectionsWithInput: 2 },
   });
+});
+
+// A fresh visitor to rax.ac plays as a guest on a trial seat (client.mjs wantsTrial: stay=1, trial=1). The server
+// filters what such a seat may send, and the two counting messages were left off that list: every opening from a
+// labelled link went uncounted for exactly the people it is for (2026-12-19).
+test('a guest on a trial seat is counted: the audience row and each entry milestone', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'rax-audience-trial-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const app = createRaxServer({ stateDir: dir, origins: ['rax.ac'], listHandles: async () => [] });
+  await app.ready;
+  app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
+  const host = '127.0.0.1:' + app.server.address().port;
+  try {
+    const ws = new WebSocket(`ws://${host}/play?room=${STAGE}&protocol=${PROTOCOL}&mirror=1&stay=1&trial=1`, { origin: 'https://rax.ac' });
+    const messages = on(ws, 'message', { signal: AbortSignal.timeout(4000) });
+    try {
+      let self;
+      for (;;) {
+        const { value: [raw] } = await messages.next();
+        const m = JSON.parse(raw);
+        if (m.type === 'welcome') ws.send(JSON.stringify({ type: 'identity' }));
+        if (m.type === 'presence' && m.self) self = m.self;
+        if (m.type === 'identity') break;
+      }
+      assert.equal(self?.trial, true, 'the visitor holds a trial seat');
+      const send = data => ws.send(JSON.stringify(data));
+      send({ type: 'audience', version: 1, interacted: false, referrerHost: 'example.org' });
+      send({ type: 'audience', version: 1, interacted: true });
+      for (const step of ['open', 'input', 'jump'])
+        send({ type: 'entry-milestone', version: 1, slot: 1, step, take: 'first', profile: 'fresh' });
+      ws.close(); await once(ws, 'close');
+    } finally { await messages.return(); ws.terminate(); }
+  } finally { await app.close(); }
+  const folder = join(dir, 'entry-counts');
+  const rows = [];
+  for (const file of await readdir(folder).catch(() => []))
+    rows.push(...(await readFile(join(folder, file), 'utf8')).trim().split('\n').map(line => JSON.parse(line)));
+  assert.deepEqual(rows, [{ slot: 1, take: 'first', profile: 'fresh', open: 1, input: 1, jump: 1 }]);
+  const report = JSON.parse(execFileSync(process.execPath, ['rax/walks-cli.mjs', '--json', '--audience', '--hours', '24'],
+    { env: { ...process.env, RAX_STATE_DIR: dir }, encoding: 'utf8' }));
+  assert.equal(report.measuredConnections, 1);
+  assert.equal(report.connectionsWithInput, 1);
 });
 
 test('source coverage follows the first observation and counts each connection once', () => {

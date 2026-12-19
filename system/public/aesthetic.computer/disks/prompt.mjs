@@ -104,7 +104,7 @@ import { shuffledMerry } from "../lib/merry-order.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
-import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=2535eb5c28e1";
+import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=652ee42d6ed0";
 import * as decemberBaby from "../lib/december-baby.mjs?v=1ef6863c7008";
 import * as aeselGuide from "../lib/aesel-guide.mjs?v=942764cd4085";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";

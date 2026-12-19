@@ -204,9 +204,12 @@
     # staleness to ~1min.)
     # (Not rax's: its own process says how long each of its files keeps, a stamped module for good and the
     # rest not at all; a second header from here made it two, and the no-store in them kept nothing cached.)
+    # (rax.ac is the same process at the root of its own name: there its paths are bare (/view.mjs), so the path
+    # alone let this header on beside rax's own and a browser kept a stamped module one minute, not a year. 2026-12-19.)
     @code {
         path *.mjs *.js *.css *.lisp *.lua
         not path /rax/* /dool/*
+        not host rax.ac p2.rax.ac p3.rax.ac p4.rax.ac
     }
     header @code Cache-Control "public, max-age=60, stale-while-revalidate=300"
     # `?` = set only if absent. The upstream Express app (server.mjs) already

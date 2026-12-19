@@ -198,6 +198,12 @@ const pairCallbackAtRoot = () => {
 // hidden frame, so Safari's cookie rules let it through. Once a tab; the
 // address is kept and put back. Signed in there: back with a code (land,
 // above). Not: back with login_required, and the visit is a guest's as before.
+// 📣 Not asked of a visitor who cannot be signed in there: one who followed a labelled link (an ad: utm_source), or
+// whose page is inside another app's own browser (Instagram, Facebook, TikTok, Snapchat), which keeps cookies of its
+// own. For them the question was only a second load of the whole game before the first frame (2026-12-19). They can
+// still sign in from "Get a handle".
+const arrivesNew = () => /[?&]utm_source=/.test(location.search) ||
+  /\b(FBAN|FBAV|FB_IAB|Instagram|Barcelona|musical_ly|BytedanceWebview|TikTok|Snapchat)\b/.test(navigator.userAgent || '');
 const ASKED = 'rax-asked-hi';
 const BACK = 'rax-asked-hi-back';
 const answered = () => OWN && /[?&]error=/.test(location.search) && /[?&]state=/.test(location.search);
@@ -217,7 +223,7 @@ if (!pairPage) {
   else if (returning()) await land().then(putBack);
   // The Steam session pairs by phone. Browser SSO would wait forever
   // for a navigation the launcher deliberately refuses.
-  else if (OWN && !window.raxSteam && window.top === window && !navigator.webdriver && !stored() && !handed()) {
+  else if (OWN && !window.raxSteam && window.top === window && !navigator.webdriver && !stored() && !handed() && !arrivesNew()) {
     let asked = true;
     try { asked = !!sessionStorage.getItem(ASKED); sessionStorage.setItem(ASKED, '1'); } catch {}
     if (!asked) {

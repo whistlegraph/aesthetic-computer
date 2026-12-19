@@ -2151,6 +2151,9 @@ const trialMessages = new Set([
   'input','movement-open','movement-answer','movement-backup','ping','reticle','pad','device',
   'frame-pace','wire-pace','stall','diagnostic','shapes-kept','shapes-lost','scores',
   'bowl-resume','bowl-restored','bowl-wash-ready','linger','obby-open','gib-t',
+  // 📏 Counting, not play: the walk log's audience row and the labelled-link milestones (entry-counts.mjs). Left off
+  // this list, a guest's open, first input and first jump were dropped here before their handlers below (2026-12-19).
+  'audience','entry-milestone',
 ]);
 const needsHandle = new Set(['soccer-open','flower-open','saber-open','wings-take','no-paint-press',
   'buy-pop','prompt','paint','restore','say','take-drone','drone-training']);
