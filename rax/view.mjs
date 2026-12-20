@@ -3202,6 +3202,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
   let wristOpen = false, layoutWidth = 1, layoutHeight = 1;
   let pendingGridSize = null, paperGrid = false;
+  // 🪡 Under the prompt the wires are drawn once per screen pixel, not once per prompt pixel, so their edges are soft (wireFine: screen pixels to a prompt pixel).
+  // wireCoarse holds the prompt's own grid for the rest of a visit once the picture has had to give up detail to keep its pace.
+  let wireAsked = false, wireFine = 1, wireCoarse = false;
   // 🫧 (An FF1 and a console's TV keep the chunky grid, the 60 fps theirs; so does software drawing. ?smooth=0 asks any screen for it.)
   const displayOptions = new URLSearchParams(location.search);
   const consoleDisplay = displayOptions.has('console') ? displayOptions.get('console') !== '0' : (globalThis.raxConsole ?? ff1Player);
@@ -3225,6 +3228,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const texel = map ? Math.max(1, Math.round(map.width / map.targetW)) : 1;
     let fine = Math.max(1, Math.floor(most));
     while (map && fine > 1 && texel % fine) fine--;
+    const whole = (devicePixelRatio || 1) * cssWidth / cols;
+    wireFine = 1;
+    if (wireAsked && grid && !map && smoothWorld && !iphoneDisplay && Math.abs(whole - devicePixels) < .01)
+      for (let f = devicePixels; f > 1 && wireFine === 1; f--) if (devicePixels % f === 0 && cols * rows * f * f <= 4.2e6) wireFine = f; // the finest whole division that stays near a 4K picture
+    if (wireFine > 1) fine = wireFine;
     worldFine = Math.min(2, fine);
     const size = map ? [map.targetW * fine, map.targetH * fine] : [cols * fine, rows * fine];
     // The parked world may draw slowly behind the transparent prompt.
@@ -4668,8 +4676,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Each paper pixel is repeated on HiDPI screens. Let the compositor
     // repeat it instead of running the lens shader once per device pixel.
     const usePaperGrid = blueprint && !grid && !stats && !host.mapRaster;
-    if (usePaperGrid !== paperGrid) {
+    if (!blueprint) wireCoarse = false;
+    else if (quality.level >= 2) wireCoarse = true;
+    const useWires = blueprint && !!grid && !wireCoarse;
+    if (usePaperGrid !== paperGrid || useWires !== wireAsked) {
       paperGrid = usePaperGrid;
+      wireAsked = useWires;
       resize();
     }
     setPadLayout(padLayout, held.analog);
@@ -13989,7 +14001,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const side = grid?.raxCornerSize ? Math.max(0, grid.raxCornerSize + paperRight + paperBottom) : 0;
       const span = (layoutWidth + layoutHeight - 2 * side) * lensNow.wide;
       Object.assign(lensNow, {
-        blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth,
+        blueprint, wire: wireFine, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth * wireFine,
         fovea: 0, readingDisplay: false, smooth: true,
         paperCorner: side && span > 0 ? [layoutWidth / span, -layoutHeight / span, lensNow.lens] : null,
       });

@@ -80,6 +80,7 @@ in vec2 vAt;
 in vec3 vEdge;
 in float vWave;
 uniform bool asleep, daylight, blueprint;
+uniform float wire; // the wire's width in picture texels: one prompt pixel
 uniform vec3 paperCorner;
 uniform float seaBend;
 uniform vec4 portalHead, portalFoot, portalMap;
@@ -202,8 +203,8 @@ void main() {
     vec3 dx = dFdx(vEdge), dy = dFdy(vEdge);
     vec3 span = inversesqrt(max(dx*dx + dy*dy, vec3(1e-8)));
     vec3 edge = vEdge * span;
-    float line = 1. - smoothstep(0., 1., min(edge.x, min(edge.y, edge.z)));
-    float weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
+    float line = 1. - smoothstep(0., wire, min(edge.x, min(edge.y, edge.z)));
+    float weight = smoothstep(2. * wire, 6. * wire, min(span.x, min(span.y, span.z)));
     float fade = .26 + .74 * smoothstep(.002, .09, vTex.z);
     vec2 ray = vAt / scale;
     float warp = mix(1., 2. / (1. + sqrt(1. + dot(ray,ray))), paperCorner.z);
@@ -1009,7 +1010,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','stones[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['midnight', 'gameLight', 'goalWave', 'ballLight', 'paperCorner', 'seaBend', 'seaFront', 'blueprint', 'wire', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','glowMap','flakeTime','washMix','paintFx[0]','stones[0]','deckPigment','stone','flagstone','soft','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1348,6 +1349,7 @@ export class LensScene3DGL {
       } else gl.uniform4f(w.portalHead,0,0,0,0);
       gl.uniform3fv(w.paperCorner, l.paperCorner || [0,0,0]);
       gl.uniform1i(w.blueprint, l.blueprint ? 1 : 0);
+      gl.uniform1f(w.wire, Math.max(1, l.wire || 1));
       gl.uniform1i(w.daylight, l.daylight ? 1 : 0);
       gl.uniform1i(w.asleep, l.asleep ? 1 : 0);
       gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);

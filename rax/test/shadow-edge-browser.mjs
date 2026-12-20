@@ -8,7 +8,10 @@ const app = createRaxServer({ guests: true });
 await app.ready;
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu'] });
+// Linux gives a headless Chrome only a software adapter: run there with xvfb-run -a node rax/test/shadow-edge-browser.mjs
+const linux = process.platform === 'linux';
+const browser = await chromium.launch({ channel: 'chrome', headless: !linux, args: ['--enable-unsafe-webgpu', ...(linux ? ['--enable-gpu', '--ignore-gpu-blocklist',
+  '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] : [])] });
 try {
   const page = await browser.newPage();
   await page.route('**/shadow-fixture', route => route.fulfill({ contentType: 'text/html', body: '<canvas></canvas>' }));

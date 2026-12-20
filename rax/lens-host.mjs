@@ -220,8 +220,9 @@ ${stoneShader(true)}
     let dy = dpdy(in.edge);
     let span = inverseSqrt(max(dx*dx + dy*dy, vec3f(1e-8)));
     let edge = in.edge * span;
-    let line = 1. - smoothstep(0., 1., min(edge.x, min(edge.y, edge.z)));
-    let weight = smoothstep(2., 6., min(span.x, min(span.y, span.z)));
+    // layer.blueprint is the wire's width in picture texels: one prompt pixel, however finely the picture is drawn.
+    let line = 1. - smoothstep(0., layer.blueprint, min(edge.x, min(edge.y, edge.z)));
+    let weight = smoothstep(2. * layer.blueprint, 6. * layer.blueprint, min(span.x, min(span.y, span.z)));
     let fade = .26 + .74 * smoothstep(.002, .09, in.tex.z);
     // Only the piece of the world under the lifted corner keeps its
     // materials. Apply the forward lens here so the crease stays straight.
@@ -1708,8 +1709,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const flakeTime = (l.time ?? performance.now()/1000) % 1000;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, l.paperCorner?.[2] || 0, l.paperCorner?.[0] || 0, l.paperCorner?.[1] || 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]));
-    if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, 0, 0, 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), l.blueprint ? Math.max(1, l.wire || 1) : 0, l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, l.paperCorner?.[2] || 0, l.paperCorner?.[0] || 0, l.paperCorner?.[1] || 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]));
+    if (fovea) device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([1 / fovea, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), l.blueprint ? Math.max(1, l.wire || 1) : 0, l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), l.seaFront ?? 0, this.bowlUploads.washMix, 0, 0, 0, flakeTime, ...lights, ...this.bowlUploads.uniforms]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     scene.goo?.upload();
     if (volumes?.count) {
