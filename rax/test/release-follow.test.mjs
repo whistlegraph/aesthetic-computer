@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ReleaseFollower, RejoinStatus, releaseLine, releaseLines, releaseSpeech, liveModules } from '../release-follow.mjs';
+import { ReleaseFollower, RejoinStatus, releaseLine, releaseLines, releaseSpeech, liveModules, reloadInOutage } from '../release-follow.mjs';
 import { releaseNotice } from '../release-notice.mjs';
 import { installedRelease, releaseRecord } from '../release-record.mjs';
 import { vowelSpan } from '../release-voice.mjs';
@@ -336,4 +336,16 @@ test('an active game cancels a countdown, and stale release windows cannot reloa
   r.observe('c');
   assert.equal(r.due(14500,false),false);
   assert.equal(releaseNotice({...r,now:14500}),null);
+});
+
+test('a page that only looked on takes a release in the outage; a body’s page only when nobody is mid-game', () => {
+  // Watch screens and the FF1: nothing a rejoin would keep, whatever is in play and whatever the server says.
+  assert.equal(reloadInOutage({ looking: true, playing: true, window: null }), true);
+  assert.equal(reloadInOutage({ looking: true, playing: false, window: { active: true } }), true);
+  // A body: at once when the room is at a break, by its own picture and the server's word.
+  assert.equal(reloadInOutage({ looking: false, playing: false, window: { active: false } }), true);
+  // Mid-game it rejoins to take the game up again, and so does a page the server did not answer.
+  assert.equal(reloadInOutage({ looking: false, playing: true, window: { active: false } }), false);
+  assert.equal(reloadInOutage({ looking: false, playing: false, window: { active: true } }), false);
+  assert.equal(reloadInOutage({ looking: false, playing: false, window: null }), false);
 });

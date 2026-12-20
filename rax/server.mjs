@@ -1865,7 +1865,9 @@ export function createRaxServer({
   const server = http.createServer((req, res) => {
     // ⏳ (a request holds the thread only up to its first wait: that piece is what `held` can name, by the first two steps of its path)
     const began = performance.now(), answer = handle(req, res);
-    holding('request:' + String(req.url).split('?')[0].split('/').slice(0, 3).join('/').slice(0, 40), began);
+    // (the painting's requests by their kind as well: a page of tiles, the preview, an older page's whole snapshot)
+    const path = String(req.url).split('?')[0], paint = /\/bowl-paint\/[^/]+\/[^/]+\/(v1|preview|page)?/.exec(path);
+    holding('request:' + (paint ? 'bowl-paint:' + (paint[1] || 'whole') : path.split('/').slice(0, 3).join('/').slice(0, 40)), began);
     return answer;
   });
   let stopWatching;

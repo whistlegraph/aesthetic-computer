@@ -150,6 +150,16 @@ export class ReleaseFollower {
   }
 }
 
+// 🔁 A page comes back to a restarted server and a new page is waiting for it. Take it now, while the room is down anyway?
+// A page that has only looked on (no body here, none it stepped out of) has nothing a rejoin would keep: yes, whatever is
+// in play (2026-12-19: watch screens and the FF1 rejoined a game that was not theirs, then were reloaded ten seconds on).
+// A body's page takes it only when nobody is mid-game, by its own picture and by the server's word; otherwise it rejoins to
+// take its game up again, and the release waits for a break.
+export function reloadInOutage({ looking, playing, window }) {
+  if (looking) return true;
+  return !playing && window?.active === false;
+}
+
 // A new socket can be healthy before the room knows who came back. Only a
 // verified seat confirmation can say the game resumed.
 export class RejoinStatus {

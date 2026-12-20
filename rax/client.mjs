@@ -126,7 +126,7 @@ import { PHONES, easeLoud, phonesLink } from './phones.mjs';
 import { ballCalls } from './ball-calls.mjs';
 import { trickVoice } from './trick-voice.mjs';
 import { prepareReleaseVoice } from './release-voice.mjs';
-import { ReleaseFollower, RejoinStatus, WorldCues } from './release-follow.mjs';
+import { ReleaseFollower, RejoinStatus, WorldCues, reloadInOutage } from './release-follow.mjs';
 import { releaseNotice as initialNotice } from './release-notice.mjs';
 import { signalStrength, signalStep, signalCut, reconnectNotice } from './no-signal.mjs';
 import { createPairDesk, ff1Player, ff1Artwork, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
@@ -1957,10 +1957,11 @@ const recovery = new RoomRecovery({
       // (2026-12-19: two interruptions a deploy, measured on every page). Read first, a release's new page is taken while the room is still down.
       if (!cueHost || cueHost === location.host) receiveTimeline(health.lifecycle);
       release.observe(health.pageBuild);
-      if (release.target && (!release.live || health.pageLive?.base !== release.live.base) && !playingThroughUpdate()) {
-        const play = await releaseJSON('./release-window').catch(() => null);
+      const looking = seat < 0 && lastSeat < 0, playing = playingThroughUpdate(); // 👀 (a page that never had a body here: release-follow.mjs reloadInOutage)
+      if (release.target && (!release.live || health.pageLive?.base !== release.live.base) && (looking || !playing)) {
+        const play = looking ? null : await releaseJSON('./release-window').catch(() => null);
         if (!current()) return;
-        if (play?.active === false && release.take(health.pageBuild)) {
+        if (reloadInOutage({ looking, playing, window: play }) && release.take(health.pageBuild)) {
           leavingFor = 'release';
           keepLook();
           location.reload();

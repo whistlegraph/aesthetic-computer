@@ -11,6 +11,7 @@ import { pageOf, pageTiles, PREVIEW_BYTES, PREVIEW_SIZE, packPage, sampleTile, r
 const zip = promisify(gzip),
   unzip = promisify(gunzip);
 const legacy = 'bowl-paint-v1.json.gz';
+const plainText = /^[A-Za-z0-9+/=]*$/; // (base64: nothing JSON would escape)
 
 // Lith installs sharp in system. A standalone room without it can still
 // serve the exact same preview grid as gzip, and all authoritative tiles.
@@ -254,12 +255,49 @@ export class BowlPaintStore {
         this.pages.set(index, {revision, count, epoch:this.map.epoch, digest:digests[index]});
     }
   }
+  // 🧊 A checkpoint used to encode every tile changed since the last one in a single piece, after a turn of the game's
+  // loop, where it held the thread 75–157 ms whenever a wave washed the painting (2026-12-19, by the server's own stop
+  // records). The changed tiles are now encoded a few milliseconds at a time with the loop turning between, and the
+  // snapshot after it only gathers what is ready. A tile changed meanwhile is encoded by the snapshot, as before.
+  async encodeSpread(budget = 3) {
+    let began = performance.now();
+    for (const id of [...this.map.tiles.keys()]) {
+      const tile = this.map.tiles.get(id);
+      if (!tile || tile.encoded) continue;
+      this.map.packet(id);
+      if (performance.now() - began < budget) continue;
+      await new Promise(resolve => setImmediate(resolve));
+      began = performance.now();
+    }
+  }
+  // The checkpoint's text, the same JSON as before ([[id, rev, text], …]), written into one buffer. A tile's text is
+  // base64, which needs no escaping, so its row is copied in and not written out as JSON again (megabytes, each time).
+  // A row that is anything else (a page's own text may carry spaces) is written by JSON, and marked so only once.
+  rows() {
+    const parts = [];
+    let size = 2;
+    for (const id of this.map.tiles.keys()) {
+      const [, rev, text] = this.map.packet(id), tile = this.map.tiles.get(id);
+      if (tile.plain !== text && tile.odd !== text) {
+        if (plainText.test(text)) tile.plain = text;
+        else tile.odd = text;
+      }
+      const head = (parts.length ? ',' : '') + (tile.plain === text ? '[' + id + ',' + rev + ',"' : JSON.stringify([id, rev, text]));
+      const body = tile.plain === text ? text : '', tail = tile.plain === text ? '"]' : '';
+      parts.push(head, body, tail);
+      size += head.length + body.length + tail.length;
+    }
+    const out = Buffer.allocUnsafe(size);
+    let at = out.write('[', 0, 'latin1');
+    for (const part of parts) if (part) at += out.write(part, at, 'latin1');
+    out.write(']', at, 'latin1');
+    return out;
+  }
   // Joiners and the disk checkpoint share one gzip job per map revision.
   snapshot() {
     const revision = this.map.revision;
     if (this.cached?.revision === revision) return this.cached;
-    const rows = Array.from(this.map.tiles.keys(), id => this.map.packet(id));
-    const bytes = zip(JSON.stringify(rows), { level: 3 });
+    const bytes = zip(this.rows(), { level: 3 });
     bytes.catch(() => { if (this.cached?.bytes === bytes) this.cached = null; });
     return this.cached = { revision, bytes };
   }
@@ -267,6 +305,7 @@ export class BowlPaintStore {
     if (!this.path || this.saved === this.map.revision) return this.queue;
     const write = async () => {
       if (this.saved === this.map.revision) return;
+      await this.encodeSpread();
       const { revision, bytes } = this.snapshot();
       const compressed = await bytes;
       await mkdir(this.directory, { recursive: true });
