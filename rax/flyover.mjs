@@ -157,6 +157,29 @@ export function wristDirector() {
   };
 }
 
+// The TV stays with a walker through short stops. If several people keep
+// moving, give them a turn in seat order, independent of roster updates.
+export function tvGuestDirector() {
+  let current = -1, since = 0, movingAt = 0;
+  const walking = p => p?.alive && !p.skyEntry && Math.hypot(p.vx, p.vz) > .5;
+  return (now, seat, members, players) => {
+    if (seat !== current) {
+      current = seat;
+      since = movingAt = now;
+    }
+    if (seat < 0) return seat;
+    if (walking(players[seat])) movingAt = now;
+    if (now - movingAt < 2000 && now - since < 9000) return seat;
+    let first = Infinity, next = Infinity;
+    for (const m of members) {
+      if (m.seat < 0 || m.seat === seat || m.idle || !walking(players[m.seat])) continue;
+      first = Math.min(first, m.seat);
+      if (m.seat > seat) next = Math.min(next, m.seat);
+    }
+    return next < Infinity ? next : first < Infinity ? first : seat;
+  };
+}
+
 // The guest camera and its gold eye use the same room clock and body pose.
 // Only a change of shot or subject needs to cross the network.
 export function guestShot(mode, body, seconds, half, subject = 0) {

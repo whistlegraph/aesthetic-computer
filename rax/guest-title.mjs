@@ -77,7 +77,7 @@ export function steamControl(W, H, mode, pixelScale, right, bottom) {
 
 // Reserve the title and its lamps together before placing any world labels.
 // A narrow split view drops the wings before shrinking the QR.
-export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = false, steam = null) {
+export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = false, steam = null, corner = false) {
   const addressWidth = domain.w + 1 + smallWidth('/'+address);
   const across = W - 2 * hud.safeX, tall = H - 2 * hud.safeY;
   const n = cells.length + 2 * margin;
@@ -85,7 +85,12 @@ export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = 
   // the controls and reduce the lettering before reducing the QR pitch.
   const controlTop = steam ? steam.y-2*(hud.unit || 1) : H-hud.safeY;
   const footer = {x:0, y:controlTop-padHeight, w:W, h:H-controlTop+padHeight};
-  for (let pitch = Math.floor(Math.min(across * .84, H * .47) / n); pitch >= 1; pitch--) {
+  // A TV following a player leaves the middle clear. Snap to whole modules
+  // and hold the sign still in the corner even as the player moves.
+  const start = corner ? Math.max(1, Math.round(Math.min(across * .26, H * .29) / n))
+    : Math.floor(Math.min(across * .84, H * .47) / n);
+  const stage = {x:W/3, y:H*.25, w:W/3, h:H*.5};
+  for (let pitch = start; pitch >= 1; pitch--) {
     const size = pitch * n, rim = Math.max(3, Math.round(.052 * size));
     const fullScale = Math.max(1, Math.floor((size + 2 * rim) / word.w));
     const font = Math.max(1, Math.floor(size / addressWidth));
@@ -93,16 +98,19 @@ export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = 
     const wings = Math.ceil(1.86 * size);
     const labelW = addressWidth * font;
     const compact = Math.max(size + 2 * rim, labelW) + 4;
-    for (const w of [wings, compact]) {
+    for (const w of corner ? [compact] : [wings, compact]) {
       if (w > across) continue;
-      const below = withPad && (across - w)/2 < padWidth + 2*(hud.unit || 1);
+      const below = withPad && !corner && (across - w)/2 < padWidth + 2*(hud.unit || 1);
       let scale = fullScale, rise, at;
       for (; scale >= (below ? 1 : fullScale); scale--) {
         rise = Math.max(1, Math.round(scale * .83));
         const h = rise*word.h + scale + gap + size + 2*rim + gap + 9*font;
         if (h > tall) continue;
-        at = pack.place('guest-title', {x:Math.round((W-w)/2),y:Math.round((H-h)/2),w,h},
-          {avoid:below ? [footer] : steam ? [steam] : undefined});
+        const x = corner ? hud.safeX : Math.round((W-w)/2);
+        const y = corner ? hud.safeY : Math.round((H-h)/2);
+        const avoid = below ? [footer] : steam ? [steam] : [];
+        if (corner) avoid.push(stage);
+        at = pack.place('guest-title', {x,y,w,h}, {avoid});
         if (at) break;
       }
       if (!at) continue;
@@ -116,10 +124,10 @@ export function titleLayout(pack, W, H, cells, hud, address = '0000', withPad = 
       const labelX = cx - Math.round(labelW/2);
       const x = Math.min(qr.x-rim, labelX), right = Math.max(qr.x+size+rim, labelX+labelW);
       const rect = { x, y: qr.y-rim, w: right-x, h: at.y+at.h-qr.y+rim };
-      return { at, cx, qr, rect, rim, pitch, scale, rise, font, wings: w === wings };
+      return { at, cx, qr, rect, rim, pitch, scale, rise, font, wings: !corner && w === wings };
     }
   }
-  return withPad ? titleLayout(pack,W,H,cells,hud,address,false,steam) : null;
+  return withPad && !corner ? titleLayout(pack,W,H,cells,hud,address,false,steam) : null;
 }
 
 function paintCode(W, H, layout, cells, pair) {

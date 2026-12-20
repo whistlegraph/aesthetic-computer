@@ -4,12 +4,14 @@ import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
+import WebSocket from 'ws';
+import { CFG, PROTOCOL, STAGE, spawn } from '../world.mjs';
 import { joinCode } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
 import { PAIR_URL } from '../pair-desk.mjs';
 import { createRaxServer } from '../server.mjs';
 
-const app = createRaxServer({guests:false,oneRoom:true,listHandles:async()=>[]});
+const app = createRaxServer({guests:false,guestPlay:true,oneRoom:true,listHandles:async()=>[]});
 let browser;
 try {
   await app.ready;
@@ -71,6 +73,7 @@ try {
   assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.tvMode),true);
   await page.waitForFunction(()=>document.querySelector('#rax-tv-status-description')?.textContent.includes('TV mode'));
   const steamSwitch = page.locator('#steam-switch');
+  await steamSwitch.waitFor({state:'visible'});
   const withoutPad = await steamSwitch.boundingBox();
   assert.ok(withoutPad);
   await firstPaint(true);
@@ -97,7 +100,7 @@ try {
     await waitForTitle();
   }
   let footer;
-  const checkCode = async (name='title',steam=false) => {
+  const checkCode = async (name='title',steam=false,following=false) => {
     const expected = steam ? joinCode('https://rax.ac/steam',ErrorCorrectLevel.L) : cells;
     const {grid, hudRegions, hudInset} = await page.evaluate(() => {
       const {grid, hudRegions, hudInset} = document.querySelector('#game').raxStats;
@@ -127,7 +130,14 @@ try {
     footer ??= {handle,control,pad};
     assert.deepEqual({handle,control,pad},footer,'switching codes and pressing buttons leave the footer fixed');
     assert.ok(qr.y > sign.y + sign.h*.2 && qr.y + qr.h < sign.y + sign.h);
-    assert.ok(Math.abs(qr.x+qr.w/2-grid.width/2)<=1 && qr.w===qr.h && qr.w>grid.height/3);
+    assert.equal(qr.w,qr.h);
+    if (following) {
+      assert.equal(sign.x,hudInset.x);
+      assert.ok(sign.y<grid.height/5 && sign.x+sign.w<grid.width/3);
+      assert.ok(qr.w>=grid.height/4 && qr.w<grid.height/3);
+      const tag = hudRegions.find(r=>r.id==='player-name');
+      assert.ok(tag && tag.x>sign.x+sign.w && tag.x<grid.width/2 && tag.x+tag.w>grid.width/2);
+    } else assert.ok(Math.abs(qr.x+qr.w/2-grid.width/2)<=1 && qr.w>grid.height/3);
     assert.ok(!hudRegions.some(r=>r.id==='guest-title-hint' || r.id==='invite'));
     assert.ok(cells, 'the local room sent the code being drawn');
     const pitch = qr.w / (expected.length + 8);
@@ -149,12 +159,17 @@ try {
     })),'base64') : await page.screenshot();
     if (capture) writeFileSync(capture+name+'.png',pixels);
     const shot = PNG.sync.read(pixels);
+    // On a slow software renderer the socket can renew the pairing code
+    // during capture. The entire frame must match one complete issued code.
+    const candidates = new Set([expected]);
+    if (!steam) candidates.add(cells);
     for (let row=-4;row<expected.length+4;row++) for (let col=-4;col<expected.length+4;col++) {
       const x = Math.floor(box.x+(qr.x+(col+4.5)*pitch)*box.width/grid.width);
       const y = Math.floor(box.y+(qr.y+(row+4.5)*pitch)*box.height/grid.height);
       const i = 4*(y*shot.width+x);
       const light = (shot.data[i]+shot.data[i+1]+shot.data[i+2])/3;
-      assert.ok(expected[row]?.[col] ? light<40 : light>215, 'fixed QR or quiet zone at '+[col,row]);
+      for (const code of candidates) if (!(code[row]?.[col] ? light<40 : light>215)) candidates.delete(code);
+      assert.ok(candidates.size, 'fixed QR or quiet zone at '+[col,row]);
     }
   };
   const checkTitle = async ()=>{
@@ -206,6 +221,29 @@ try {
   await checkCode('steam',true);
   await pressTitleButton(1);
   await checkCode('restored');
+  // A real trial guest in the first seat should get the middle of the TV.
+  const match = app.rooms.get(STAGE).match, clock = match.now;
+  const params = new URLSearchParams({room:STAGE,protocol:PROTOCOL,stay:'1',trial:'1'});
+  const walker = new WebSocket('ws://127.0.0.1:'+app.server.address().port+'/play?'+params);
+  try {
+    await once(walker,'open');
+    await page.waitForFunction(()=>raxDebug().ghostOf===0);
+    match.now = ()=>Date.UTC(2026,11,13);
+    const guest = match.seats[0];
+    guest.player = {...spawn(0,guest.player.life+1,match.half),x:3.5,y:CFG.eyeHeight,z:-6.5,onGround:true,skyEntry:false};
+    walker.send(JSON.stringify({type:'input',in:STAGE,commands:[{seq:1,fwd:.5,right:0,yaw:0,pitch:0,buttons:0}]}));
+    await page.waitForFunction(()=>document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='player-name'));
+    await checkCode('walking',false,true);
+    await pressTitleButton(2);
+    await checkCode('walking-steam',true);
+    await pressTitleButton(1);
+    await checkCode('walking-restored',false,true);
+  } finally {
+    walker.terminate();
+    match.now = clock;
+  }
+  await page.waitForFunction(()=>raxDebug().ghostOf===-1);
+  await checkCode('alone');
   await page.locator('#steam-switch').click();
   await page.waitForFunction(()=>document.querySelector('#game').ariaLabel.startsWith('Scan for raX'));
   await page.keyboard.press('x');

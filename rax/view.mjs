@@ -4685,6 +4685,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const pixel = W / Math.max(1, canvas.clientWidth);
     const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
     const showTitle = showPair && !pair.userCode && !pair.checking && !pair.needsHandle && !prompt?.open && !chat?.open && !wristOpen && guestLogin;
+    const tvSubject = showTitle && tvMode && !bare && steamMode !== 'scan' &&
+      spectatorFocus?.seat >= 0 && players[spectatorFocus.seat]?.alive ? spectatorFocus.seat : -1;
     let steam = steamMode && (showTitle || steamMode === 'link') &&
       !bare && !blueprint && !xr && !radial && !replaying && !mirrorHint && !wristOpen &&
       !pair?.userCode && !pair?.checking && !pair?.needsHandle &&
@@ -5353,7 +5355,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const flyer = !third && !xr && orbit <= 0 && me?.alive ? me : null;
     const flipping = firstPersonFlip(flyer); // (its spread still widens the sight's gap)
     // 24 mm short-axis gate. The same lens fits landscape and portrait camera tapes.
-    const shotFov = camera?.focalLength > 0 ? (2 * Math.atan(12 / camera.focalLength) * 180) / Math.PI : undefined;
+    let focalLength = camera?.focalLength;
+    if (tvSubject >= 0) {
+      // Frame about five metres around the person. Only the TV lens changes,
+      // so the gold eye still flies the same path in everyone else's bowl.
+      const distance = Math.hypot(eye.x - spectatorFocus.x, eye.y - spectatorFocus.y, eye.z - spectatorFocus.z);
+      focalLength = Math.max(focalLength, Math.min(64, 4.8 * distance));
+    }
+    const shotFov = focalLength > 0 ? (2 * Math.atan(12 / focalLength) * 180) / Math.PI : undefined;
     // A docked view moves with the ship. Fade out the offshore horizon correction on approach.
     const deckHeld = camera?.face ? (seat >= 0 ? 0 : 1 - (camera.flat || 0)) : 1;
     const offshore = ship && !xr && (orbit>0 || (camera && !camera.liveFollow && freeLook))
@@ -7417,7 +7426,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (p.bike && p.bikeTurn) p = { ...p, yaw: p.yaw + p.bikeTurn };
       const member = far ? null : members.find(m => m.seat === i);
       const f = fighterFor(i, far ? far.colors : member?.colors);
-      projector.ringed = !far && i !== seat && (ringTarget('seat:' + i) ||
+      projector.ringed = !far && i !== seat && (i === tvSubject || ringTarget('seat:' + i) ||
         (matchInk && !bare && ballEffects.raxballRival(p) ? 'rival' : false));
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
@@ -7650,7 +7659,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const tagY = base + 2.15 + (style?.lift ?? 0);
         if (!whole) { /* no tag over your own eye */ }
         else if (far) { if (far.name) tags.push({ label: far.name, seat: i, x: p.x, y: tagY, z: p.z, at: p }); }
-        else if (i !== seat) tags.push({ seat: i, x: p.x, y: tagY, z: p.z, at: p });
+        else if (i !== seat) tags.push({ seat: i, x: p.x, y: tagY, z: p.z, at: p, featured: i === tvSubject });
         const stride = p.bike ? 0 : rig.amp * (1 - rig.slide),
           right = direction(p.yaw - 90), ahead = direction(p.yaw);
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
@@ -8462,7 +8471,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         filterInk=ink;
         washFilter=model(({rect})=>rect(-1,-1,.00009,2,2,ink));
       }
-      projector.overlay(washFilter,2,2,true,opacity);
+      projector.overlay(washFilter,2,2,true,tvSubject >= 0 ? opacity * .4 : opacity);
     }
     if (wristRect) hudPack.claim('wrist', wristRect);
     if (radial) {
@@ -9704,7 +9713,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const names = model(({ rect, text, handleText, small, inkOffset, inkSince }) => {
           const occupied = [...blocks, ...nameBounds];
           for (const t of tags) t.distance2 = (t.x - eye.x) ** 2 + (t.z - eye.z) ** 2;
-          tags.sort((p, q) => p.distance2 - q.distance2);
+          tags.sort((p, q) => !!q.featured - !!p.featured || p.distance2 - q.distance2);
           for (const t of tags) {
             if (t.pop) continue;
             const point = visibleTag(t);
@@ -9768,6 +9777,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
                   at.y < b.y+b.h+7*unit && at.y+at.h+7*unit > b.y) nearby.push(b);
             }
             const start = stats && inkOffset();
+            if (t.featured) {
+              // Keep the handle's own colours against both sky and stone.
+              rect(W/2-at.x-at.w, y-9*unit, .000004, at.w, 11*unit, 0x151823);
+              for (let row=0; row<3; row++)
+                rect(-x-(3-row)*unit, y-(10+row)*unit, 0, (6-2*row)*unit, unit, 0xffdf45);
+            }
             if (country) {
               const flagRight = x - (label.length * 6 * unit) / 2 - 3 * unit;
               const dot = (c, r, color, w) => rect(-(flagRight - (w - c) * unit + unit), y - (r + 1) * unit, 0, unit, unit, color);
@@ -9799,7 +9814,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               handleText(label, x, y, 0, unit, member.colors);
             } else {
               text(label, x + unit, y - unit, 0.000002, unit, INK);
-              text(label, x, y, 0, unit, t.departure ? PAPER : t.guestEye ? 0xffdf45 : t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
+              text(label, x, y, 0, unit, t.departure ? PAPER : t.guestEye || t.featured ? 0xffdf45 : t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
             }
             if (parts.length) place(small, parts, x + reach, y);
             if (stats) meshPlate(t.departure ? 'departure-name' : t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', inkSince(start));
@@ -10451,7 +10466,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const scan = steam && steamMode === 'scan';
           const card = scan ? steamCard : pair;
           const cells = scan ? joinCode(card.url, ErrorCorrectLevel.L) : matrix;
-          const layout = titleLayout(hudPack, W, H, cells, hud, card.address, !!titleInput, steam?.at);
+          const layout = titleLayout(hudPack, W, H, cells, hud, card.address, !!titleInput, steam?.at, tvSubject >= 0);
           if (layout) {
             if (!scan) pairAt = { rect: layout.rect };
             if (stats || inspectHud) hudParts.push({id:scan?'steam-qr':'pair', parent:'guest-title', ...layout.qr});
@@ -13589,7 +13604,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
     }
-    if (targetRinged && lensNow) lensNow.ring = [...rgb(0x00ffff), 1];
+    if (tvSubject >= 0 && lensNow) lensNow.ring = [...rgb(0xffdf45), 1];
+    else if (targetRinged && lensNow) lensNow.ring = [...rgb(0x00ffff), 1];
     if (daylight && !xr) {
       monotoneLayers(host.scene, projector.hudRuns, stats ? hudStrokes : null);
       if (lensNow?.ring) lensNow.ring.fill(darkOutline ? 1 : 0, 0, 3);

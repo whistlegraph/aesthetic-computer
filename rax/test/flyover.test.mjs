@@ -4,7 +4,7 @@ import { WALK } from '../bowl-walk.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover, guestShot, guestHop, GUEST_HOP_MS, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, wristDirector, zoomDirector } from '../flyover.mjs';
+import { actionShot, flyover, guestShot, guestHop, GUEST_HOP_MS, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, tvGuestDirector, wristDirector, zoomDirector } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -69,6 +69,28 @@ test('idle eyes share a spaced flight pattern over origin and look toward one an
     const shot=homeDroneShot('tuyo',peers,10);
     assert.deepEqual([shot.lx,shot.ly,shot.lz],[0,2,0]);
   }
+});
+
+test('the TV holds brief pauses and shares the shot among walking guests only', () => {
+  const pick = tvGuestDirector();
+  const members = [4,1,0,-1,3,2,5].map(seat=>({seat,idle:seat===1}));
+  const players = Array.from({length:6},(_,i)=>({alive:i!==2,skyEntry:i===3,vx:1,vz:0}));
+  assert.equal(pick(0,-1,members),-1);
+  assert.equal(pick(100,0,members,players),0);
+  assert.equal(pick(900,0,members,players),0);
+  players[0].vx=0;
+  assert.equal(pick(2500,0,members,players),0,'pause for a moment');
+  assert.equal(pick(3000,0,members,players),4,'skip parked, dead and falling guests');
+  assert.equal(pick(3010,4,members,players),4);
+  assert.equal(pick(12000,4,members,players),4);
+  assert.equal(pick(12020,4,members.reverse(),players),5);
+  assert.equal(pick(12040,5,members,players),5);
+  players[0].vz=-1;
+  assert.equal(pick(21100,5,members,players),0,'wrap around to the first walking seat');
+  assert.equal(pick(21200,-1,members),-1);
+  assert.equal(pick(38000,5,members,players),5,'a fresh title starts a new shot');
+  players[0].vz=players[4].vx=0;
+  assert.equal(pick(48000,5,members,players),5,'stay when nobody else moves');
 });
 
 test('the gold eye and guest camera agree on the player, rim and empty bowl', () => {

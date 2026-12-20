@@ -37,7 +37,7 @@ import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { openingAudience } from './entry-client.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, cameraLenses, flyover, guestHop, guestShot, guestZoom, sharedZoom, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
+import { actionShot, cameraLenses, flyover, guestHop, guestShot, guestZoom, sharedZoom, homeDroneShot, liveFollowDirector, liveGroupDirector, raisedWatches, sprayEye, tvGuestDirector, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -2251,7 +2251,8 @@ let holdTime = 0,
 // ceiling and the dotted floor all show and the room reads as a room.
 const DRONE_HOME = { x: -3, y: 2.1, z: -WORLD + 2, yaw: 28, pitch: -7 };
 let freecam = { ...DRONE_HOME };
-// Passive cameras never publish a drone. A guest stays with one live player until they leave.
+// Passive cameras never publish a drone. Only the TV cycles through walkers.
+const tvGuest = tvGuestDirector();
 let ghostOf = -1, watchOnly = false;
 let guestMode = 'orbit', guestViewAt = -Infinity;
 let guestPose = null, hopping = null, eyeZoom = 1;
@@ -9087,6 +9088,12 @@ function step(now, xr) {
     hopping=null;
   }
   if (guestMode==='nopaint' || guestMode==='jukebox') ghostOf=-1;
+  const tvOrbit = bowlGuest && guestMode === 'orbit' && titleControls() && !steamQR && !guestPair?.userCode && !guestPair?.checking;
+  const walker = tvGuest(now, tvOrbit ? ghostOf : -1, members, snapshot?.players);
+  if (walker >= 0 && walker !== ghostOf) {
+    hopping = guestPose && !reducedMotion.matches ? { from: guestPose, at: now } : null;
+    ghostOf = walker;
+  }
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
@@ -10504,7 +10511,7 @@ function step(now, xr) {
     mirrored: useMirror,
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),
-    spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
+    spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz, seat: followedSeat },
     trial: selfMember?.trial && !selfMember.handle && seat>=0 && player?.alive && !player.midlife &&
       sheetOpen && !down && !dock && !inHeadset && !plan.replaying && !radial.open && !typing() &&
       !gibShop.open && !deckOut() && !wristControls() && !signal.shown && !archived

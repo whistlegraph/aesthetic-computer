@@ -42,6 +42,28 @@ test('a compact pairing fallback leaves no invisible Steam switch', () => {
   assert.deepEqual(pack.taken,[]);
 });
 
+test('a TV following a guest keeps the full scan margin in the upper left and the player clear', () => {
+  for (const [W,H] of [[640,360],[320,180],[320,360],[180,320],[960,540]]) {
+    const safe = 4 + Math.max(4,Math.ceil(Math.min(W,H)*.025));
+    const inset = {safeX:safe,safeY:safe};
+    const pack = createPack(W,H,inset);
+    pack.claim('status',{x:safe,y:safe,w:W-2*safe,h:12});
+    pack.claim('handle',{x:safe,y:H-safe-14,w:72,h:14});
+    const steam = steamControl(W,H,'title',2,safe,safe);
+    const {at,qr,pitch,rect,wings} = titleLayout(pack,W,H,cells,inset,pair.address,true,steam.at,true);
+    assert.equal(at.x,safe);
+    assert.equal(at.y,safe+14);
+    assert.ok(at.x+at.w < W/3);
+    assert.equal(wings,false);
+    assert.ok(Number.isInteger(pitch) && pitch >= (W>=320 ? 2 : 1));
+    assert.equal(qr.w,(cells.length+8)*pitch);
+    assert.equal(qr.w,qr.h);
+    assert.ok(rect.x<=qr.x && rect.y<=qr.y && rect.x+rect.w>=qr.x+qr.w && rect.y+rect.h>qr.y+qr.h);
+    assert.ok(padLayout(pack,W,H,steam.at));
+    assert.deepEqual(pack.overlaps(),[]);
+  }
+});
+
 test('one title reservation holds the code, address and lamps, even in a quarter of a TV', () => {
   for (const [width,height] of [[640,360],[320,360],[320,180],[240,320],[160,120],[1024,576]]) {
     const pack = createPack(width,height,hud);
