@@ -91,6 +91,18 @@ export function saberContact(match,p,q,move) {
 // The rival is displayed on a delayed movement clock. Keep at most 150 ms
 // of server poses per fighter. Never roll back a body, a guard or a wall.
 export const SABER_LAG_TICKS = Math.round(.15*HZ);
+// The defender's side of the same trip. A fighter sees the rival's blade
+// one way late and answers one way late, so a guard raised before the blade
+// arrives on their screen reaches the room up to a round trip after the
+// contact tick. The room holds a touch that long, no longer than 100 ms,
+// before it lands. A guard or a strike of the defender's own that arrives in
+// that time binds the blades. A fighter with no measured trip gets no hold.
+export const GUARD_LAG_TICKS = Math.round(.1*HZ);
+export function guardLag(match,seat) {
+  const link = match.seats[seat]?.link;
+  const trip = (link?.rtt || 0) + (link?.jitter || 0);
+  return trip > 0 ? Math.min(GUARD_LAG_TICKS, Math.ceil(trip*HZ/1000)) : 0;
+}
 const TRAIL_SIZE = SABER_LAG_TICKS+1;
 const closePose = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=1.25;
 
@@ -107,6 +119,7 @@ export class Duel {
     this.moves = [null,null];
     this.trail = [[],[]];
     this.contactSteps = [null,null];
+    this.held = null;
     this.startedAt = this.lastAction = null;
     this.result = result;
     if (returnGuns) this.onLaunchers([]);
@@ -224,7 +237,7 @@ export class Duel {
       const pose = this.trail[i][tick%TRAIL_SIZE] ??= {};
       Object.assign(pose,{tick,step,life:p.life,x:p.x,y:p.y,z:p.z,crouchT:p.crouchT,proneT:p.proneT});
     }
-    if (!this.moves.some(Boolean)) return;
+    if (!this.moves.some(Boolean) && !this.held) return;
     const players = this.holders.map(id=>seats[id].player);
     const hits = this.moves.map((move,i) => {
       if (!move) return false;
@@ -232,25 +245,49 @@ export class Duel {
       if (age >= spec.ticks-1) this.moves[i] = null;
       return age===spec.contact && this.contact(match,i,players[i],players[1-i],spec);
     });
-    if (!hits[0] && !hits[1]) return;
-    const i = hits[0] ? 0 : 1, j = 1-i, p = players[i], q = players[j];
-    const other = this.moves[j], dx = q.x-p.x, dz = q.z-p.z;
-    const parry = other?.name==='parry' && tick-other.at < MOVES.parry.guard && saberFacing(q,-dx,-dz,MOVES.parry.arc);
-    if (parry || hits[j]) {
-      // Equal-time strikes bind instead of awarding the lower seat a hit.
-      this.moves[i] = {name:'recoil',at:tick};
-      this.moves[j] = parry ? null : {name:'recoil',at:tick};
-      match.emit('saberClash', {seat:parry ? q.seat : null,
-        at:{x:(p.x+q.x)/2,y:(p.y+q.y)/2-.36,z:(p.z+q.z)/2}});
-      return;
+    const facing = (i) => saberFacing(players[1-i],players[i].x-players[1-i].x,players[i].z-players[1-i].z,MOVES.parry.arc);
+    if (this.held) {
+      // A touch is waiting out the defender's trip. A guard that reached
+      // the room since, or the defender's own strike, turns it aside.
+      const {i,at,until,name} = this.held, j = 1-i, other = this.moves[j];
+      const parry = other?.name==='parry' && other.at > at && facing(i);
+      if (parry || hits[j]) return this.bind(match,i,parry);
+      if (tick < until) return;
+      return this.land(match,i,name);
     }
-    const move = MOVES[this.moves[i].name];
-    const d = Math.hypot(dx,dz);
+    if (!hits[0] && !hits[1]) return;
+    const i = hits[0] ? 0 : 1, j = 1-i;
+    const other = this.moves[j], lag = guardLag(match,players[j].seat);
+    // The guard was raised a trip before the room heard of it, so it also
+    // comes down that much sooner. On the defender's screen it lasts the
+    // same twelve ticks at any ping.
+    const parry = other?.name==='parry' && tick-other.at < MOVES.parry.guard-lag && facing(i);
+    // Equal-time strikes bind instead of awarding the lower seat a hit.
+    if (parry || hits[j]) return this.bind(match,i,parry);
+    if (lag) { this.held = {i,at:tick,until:tick+lag,name:this.moves[i].name}; return; }
+    this.land(match,i,this.moves[i].name);
+  }
+
+  bind(match,i,parry) {
+    const {tick} = match, j = 1-i;
+    const p = match.seats[this.holders[i]].player, q = match.seats[this.holders[j]].player;
+    this.held = null;
+    this.moves[i] = {name:'recoil',at:tick};
+    this.moves[j] = parry ? null : {name:'recoil',at:tick};
+    match.emit('saberClash', {seat:parry ? q.seat : null,
+      at:{x:(p.x+q.x)/2,y:(p.y+q.y)/2-.36,z:(p.z+q.z)/2}});
+  }
+
+  land(match,i,name) {
+    const j = 1-i, move = MOVES[name];
+    const p = match.seats[this.holders[i]].player, q = match.seats[this.holders[j]].player;
+    this.held = null;
+    const dx = q.x-p.x, dz = q.z-p.z, d = Math.hypot(dx,dz);
     const dir = d > .01 ? {x:dx/d,z:dz/d} : direction(p.yaw);
     dir.y = move.lift;
     // Each touch sends a wounded rival farther up the bank.
     const push = move.push * (1 + (100-q.health)/100);
-    this.moves[j] = {name:'hurt',at:tick};
+    this.moves[j] = {name:'hurt',at:match.tick};
     match.hit(q,p.seat,move.damage,dir,push,SABERS[i].id);
   }
 

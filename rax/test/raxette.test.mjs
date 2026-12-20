@@ -6,7 +6,7 @@ const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
 const { CFG, HZ, STAGE_HALF, STAGE, SCHEME_LEAD, SCHEME_CELEBRATION, roofBoxes } = await import('../world.mjs');
-const { RACK, SABERS, MOVES, atRack, rackApproach, saberFor, rival, duelState } = await import('../raxette.mjs');
+const { RACK, SABERS, MOVES, GUARD_LAG_TICKS, guardLag, atRack, rackApproach, saberFor, rival, duelState } = await import('../raxette.mjs');
 const { dyePort } = await import('../bowl-wash.mjs');
 const { saberRack, drawSabers, saberPose } = await import('../saber-model.mjs');
 const { DuelPlayback } = await import('../raxette-playback.mjs');
@@ -163,6 +163,90 @@ test('simultaneous strikes clash without a seat-order advantage', () => {
   assert.deepEqual(m.duel.moves.map(x=>x.name),['recoil','recoil']);
   assert.equal(m.events.filter(e=>e.type==='saberClash').length,1);
   assert.ok(m.seats.slice(0,2).every(s=>s.player.health===100));
+});
+
+// The defender answers what is on their screen, which is the room a trip ago.
+test('a guard raised before the blade arrives on the defender\'s screen turns it aside at any ping', () => {
+  const contact=MOVES.slash.contact;
+  for (const rtt of [0,50,90,400]) {
+    const lag=rtt ? Math.min(GUARD_LAG_TICKS,Math.ceil(rtt*HZ/1000)) : 0;
+    // `late`: how many ticks after the room's contact tick the guard gets there.
+    for (const late of [-3,1,lag,lag+1]) {
+      const m=duel(), b=m.seats[1];
+      if (rtt) b.link={rtt,jitter:0};
+      assert.equal(guardLag(m,1),lag);
+      press(m,0);
+      for (let n=0; n<=contact+lag+2; n++) {
+        if (n===contact+late) press(m,1,{buttons:2});
+        step(m);
+        // Nothing lands while the room waits out the defender's trip.
+        if (n<contact+lag) assert.equal(b.player.health,100,`rtt ${rtt}, guard ${late}, tick ${n}`);
+      }
+      const inTime=late<=lag;
+      assert.equal(b.player.health,inTime ? 100 : 76,`rtt ${rtt}, guard ${late}`);
+      assert.equal(m.events.filter(e=>e.type==='saberClash').length,inTime ? 1 : 0,`rtt ${rtt}, guard ${late}`);
+      assert.equal(m.events.filter(e=>e.type==='hit').length,inTime ? 0 : 1);
+      assert.equal(m.duel.held,null);
+    }
+  }
+});
+
+test('a touch lands once after the hold, and the guard lasts twelve ticks on the defender\'s own clock', () => {
+  const contact=MOVES.slash.contact, guard=MOVES.parry.guard;
+  for (const rtt of [0,50,90]) {
+    const lag=rtt ? Math.ceil(rtt*HZ/1000) : 0;
+    // The guard reaches the room `early` ticks before the contact tick.
+    for (const early of [guard-lag-1,guard-lag]) {
+      const m=duel(), b=m.seats[1];
+      if (rtt) b.link={rtt,jitter:0};
+      for (let n=Math.min(0,contact-early); n<=contact+lag+2; n++) {
+        if (n===contact-early) press(m,1,{buttons:2});
+        if (n===0) press(m,0);
+        step(m);
+      }
+      const guarded=early<guard-lag;
+      assert.equal(b.player.health,guarded ? 100 : 76,`rtt ${rtt}, guard ${early} ticks ahead`);
+      assert.equal(m.events.filter(e=>e.type==='hit').length,guarded ? 0 : 1);
+    }
+    // Turned away, or dead, the guard does nothing and the hold ends with the duel.
+    const m=duel(), b=m.seats[1];
+    if (rtt) b.link={rtt,jitter:0};
+    press(m,0);
+    step(m,contact+1);
+    if (lag) {
+      assert.equal(m.duel.held?.i,0);
+      press(m,1,{buttons:2,yaw:0});
+      step(m,lag);
+    }
+    assert.equal(b.player.health,76,'a guard facing away');
+    press(m,0);
+    step(m,MOVES.slash.ticks);
+    press(m,0);
+    step(m,contact+1);
+    if (lag) assert.equal(m.duel.held?.i,0);
+    m.duel.death(m,1);
+    assert.equal(m.duel.held,null);
+    assert.equal(m.duel.result?.winner,0);
+    step(m,lag+2);
+    assert.equal(m.events.filter(e=>e.type==='hit').length,1,'a held touch does not outlive the bout');
+  }
+});
+
+test('strikes that each fighter saw land first bind, and neither ping wins the exchange', () => {
+  const contact=MOVES.slash.contact;
+  for (const [rtt,gap,bound] of [[0,0,true],[0,2,false],[60,2,true],[60,4,true],[60,5,false],[400,6,true],[400,7,false]]) {
+    for (const first of [0,1]) {
+      const m=duel(), second=1-first;
+      for (const s of m.seats.slice(0,2)) if (rtt) s.link={rtt,jitter:0};
+      press(m,first);
+      step(m,gap);
+      press(m,second);
+      step(m,contact+GUARD_LAG_TICKS+2);
+      const health=m.seats.slice(0,2).map(s=>s.player.health);
+      assert.equal(m.events.filter(e=>e.type==='saberClash').length,bound ? 1 : 0,`rtt ${rtt}, ${gap} ticks apart`);
+      assert.deepEqual(health,bound ? [100,100] : first ? [76,100] : [100,76],`rtt ${rtt}, ${gap} ticks apart, seat ${first} first`);
+    }
+  }
 });
 
 test('a delayed swing follows the displayed rival step through windup, never the client position', () => {
