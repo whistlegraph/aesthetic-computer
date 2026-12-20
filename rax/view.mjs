@@ -1485,6 +1485,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let hungNow = [];
   const oceans = [];
   let washMesh, washFire, washFrame, washShaded, dryCycle;
+  const washKeep = {}, clockKeep = {}, chartKeep = {}, chartBackKeep = {}; // 🧊 (paint.mjs `keep`: these three are made every frame and drawn in it. A film holds its frames, so it takes new ones.)
   const lensSpray = sprayLens();
   // Resolve the score layout and the paint functions together. A module's
   // own static imports still point to the page's original import map.
@@ -6006,7 +6007,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const dye = bowlDye.grid.size ? bowlDye : null;
           if (washShaded && !course.surge) host.texture(DYE_LAYER,bowlDye.picture(course.wash));
           washFire = waveFire(course);
-          washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake));
+          washMesh = model(mesh=>paintWash(mesh,course,washShaded,dye,waterMotion.wake), undefined, filmActors ? null : washKeep);
           // Canvas uses the same quarter-opacity marker as the ocean shader.
           if (!washShaded && age >= 8 && age < WASH_END)
             for (let i=3; i<washMesh.length; i+=6) washMesh[i]+=6;
@@ -10656,7 +10657,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               x += (w + 5) * unit;
             }
           });
-        });
+        }, undefined, filmActors ? null : clockKeep);
         if (stats || drawWorldNames || markers.length) clockInk = hudBounds(m, W, H);
         if (stats) textPlate('clock', clockInk);
         labelOverlay(m, W, H);
@@ -11021,12 +11022,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
               y += ROW;
             }
           }
-        });
+        }, undefined, filmActors ? null : chartKeep);
         const backing = model(({ rect }) => {
           const band = (y0, y1, ink) => rect(-left - width * unit, top - y1 * unit, .09, width * unit, (y1 - y0) * unit, blendInk(plateBase, ink, .34));
           band(0, shown[0]?.y ?? height, chartInk.get('frame'));
           for (const [i, g] of shown.entries()) band(g.y, shown[i + 1]?.y ?? height, g.ink);
-        });
+        }, undefined, filmActors ? null : chartBackKeep);
         projector.overlay(backing, W, H, true, .25);
         projector.overlay(m, W, H);
       }

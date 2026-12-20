@@ -154,7 +154,14 @@ const colorOf = (color) => {
 
 // Models contain only solid triangles. Text uses Oskiewar's exact block glyphs.
 const modelScratch = [], skinScratch = []; let modelDepth = 0;
-export function model(build, decorateRects) {
+// 🧊 A model made again every frame and used only inside that frame can pass `keep` (an object the caller holds): it is copied into the buffer kept there instead of a new one. New buffers of this size, a megabyte a frame between the wash, the clock and the frame chart, made V8 stop a frame for a whole collection every few seconds (2026-12-20, the Linux app: "external memory pressure", 24 to 60 ms each).
+const kept = (keep, name, from, n) => {
+  let room = keep[name];
+  if (!room || room.length < n) room = keep[name] = new Float32Array(Math.max(n, Math.ceil((room?.length || 0) * 1.5)));
+  room.set(from.subarray(0, n));
+  return room.subarray(0, n);
+};
+export function model(build, decorateRects, keep) {
   // Written straight into a growing float buffer: overlays rebuild every
   // frame, and per-vertex arrays and spreads made them a garbage storm that
   // stuttered the room while a build streamed (2026-11-08).
@@ -304,11 +311,11 @@ export function model(build, decorateRects) {
     solids = false; // the marks are not themselves audited, and cast nothing
     for (const s of marked) box(s.x, s.y, s.z, s.w + 0.01, s.h + 0.01, s.d + 0.01, AUDIT_INK, AUDIT_INK, AUDIT_INK);
   }
-  const made = data.slice(0, n);
+  const made = keep ? kept(keep, 'data', data, n) : data.slice(0, n);
   if (built.length) BOXES.set(made, built);
   if (skinEnd) {
     skinRoom((n / 18) * SKIN_FLOATS, 0); // Include trailing rectangles and text.
-    setSkin(made, skin.slice(0, skinEnd));
+    setSkin(made, keep ? kept(keep, 'skin', skin, skinEnd) : skin.slice(0, skinEnd));
   }
   return made;
   } finally { modelDepth--; }
