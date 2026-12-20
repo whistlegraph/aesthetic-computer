@@ -773,6 +773,12 @@ export function createRaxServer({
   }
   const paintWall = noPaintRoom(stateDir,(ws,text)=>sendText(ws,text,'no-paint'));
   const paintStore = new BowlPaintStore(stateDir), platformStore = new BowlPaintStore(stateDir,true);
+  // ⏳ (What the paint stores hold the thread for is named too, for `held`: a checkpoint's snapshot writes every tile out again,
+  // and runs after a turn of the loop, on nobody's record.)
+  for (const store of [paintStore, platformStore]) for (const work of ['snapshot', 'page', 'preview']) {
+    const run = store[work];
+    store[work] = function (...args) { const began = performance.now(); try { return run.apply(this, args); } finally { holding('paint:' + work, began); } };
+  }
   const store = new ObjectStore(stateDir),
     geography = new GeographyStore(stateDir), // 🗺️ who lives where (GEOGRAPHY.md)
     tower = new TowerStore(stateDir), // 🏢 who holds which floor (tower.mjs)
@@ -4494,6 +4500,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
   let previous = performance.now(),
     debt = 0;
   let diagnosticStart = previous, loopGapMaxMs = 0, tickMaxMs = 0;
+  let cpuWas = (({ user, system }) => user + system)(process.cpuUsage());
   let ranMs = 0, ranTicks = 0, ranStep = 0, ranSend = 0; // (what the last turn of the loop below took itself: in all, the ticks it ran, their steps, their snapshots and sends)
   const phaseTimer = setInterval(() => {
     if (!wss.clients.size) return;
@@ -4506,6 +4513,9 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
   }, 1000);
   const timer = setInterval(() => {
     const now = performance.now();
+    // ⏳ (the processor time this process had since the last turn, every thread of it: a stop it had little of was the machine's, not this code's)
+    const cpuNow = process.cpuUsage(), cpuMs = (cpuNow.user + cpuNow.system - cpuWas) / 1000;
+    cpuWas = cpuNow.user + cpuNow.system;
     if (diagnostics.enabled) loopGapMaxMs = Math.max(loopGapMaxMs, now - previous);
     // 🧊 The server's own stops: the world's clock is asked for every 16 ms,
     // and when it comes this late something else held the one thread (this
@@ -4514,7 +4524,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
     // how much of the wait was this loop's last turn (the world's step, its
     // snapshots and sends): the rest was something else on the thread.
     if (now - previous > 100 && rooms.size) {
-      loopStalls.push({ at: Date.now(), gap: Math.round(now - previous), own: Math.round(ranMs), ticks: ranTicks, step: Math.round(ranStep), send: Math.round(ranSend),
+      loopStalls.push({ at: Date.now(), gap: Math.round(now - previous), cpu: Math.round(cpuMs), own: Math.round(ranMs), ticks: ranTicks, step: Math.round(ranStep), send: Math.round(ranSend),
         ...(held.ms >= 5 && { held: held.what, heldMs: Math.round(held.ms) }), ...(held.gc >= 5 && { gc: Math.round(held.gc) }), rooms: rooms.size, clients: wss.clients.size });
       wireKept.add(loopStalls.at(-1));
       if (loopStalls.length > 300) loopStalls.shift();

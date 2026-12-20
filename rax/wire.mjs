@@ -245,9 +245,12 @@ export const WIRE_KINDS = ['seat', 'trial', 'drone', 'ff1', 'watch'];
 export const WIRE_ENDS = ['restart', 'release', 'reload', 'dropped', 'closed', 'timed-out'];
 // 🧊 What one of the server's own stops was made of, from what its record counted (server.mjs `held`): a single named piece of
 // work between two turns of the loop, a collection of garbage, or the turn before it (the world's steps, or its snapshots and sends).
-// Half the gap is enough to name it; a stop none of them fills was something off this process's record.
+// Half the gap is enough to name it; a stop none of them fills was something off this process's record. Before any of them:
+// a stop the process had little processor time in (`cpu`) was not this code's at all.
 export function stallCause(stall) {
-  const { gap = 0, own = 0, step = 0, send = 0, heldMs = 0, gc = 0 } = stall || {};
+  const { gap = 0, own = 0, step = 0, send = 0, heldMs = 0, gc = 0, cpu } = stall || {};
+  // The whole process (every thread of it) had the processor for under a third of the stop: the machine was busy elsewhere.
+  if (Number.isFinite(cpu) && cpu * 3 < gap) return 'starved';
   if (heldMs * 2 >= gap && stall.held) return stall.held;
   if (gc * 2 >= gap && gc > 0) return 'collection';
   if (own * 2 >= gap && own > 0) return !(step > 0 || send > 0) ? 'the turn before' : step >= send ? 'the world’s step' : 'snapshots and sends';

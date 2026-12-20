@@ -293,6 +293,8 @@ test('a stop of the server’s is named by what filled half of it', () => {
   assert.equal(stallCause({ gap: 120, own: 100, ticks: 7, step: 20, send: 75 }), 'snapshots and sends');
   assert.equal(stallCause({ gap: 120, own: 100 }), 'the turn before'); // (a record from before the parts were counted)
   assert.equal(stallCause({ gap: 400, own: 3 }), 'off the record');
+  assert.equal(stallCause({ gap: 300, cpu: 40, own: 250, ticks: 9, step: 120, send: 90 }), 'starved'); // (the turn was long by the clock, and the process barely ran)
+  assert.equal(stallCause({ gap: 300, cpu: 280, own: 250, ticks: 9, step: 120, send: 90 }), 'the world’s step');
   assert.deepEqual(stallCauses([{ gap: 300, held: 'join', heldMs: 280 }, { gap: 400, own: 3 }, { gap: 200, held: 'join', heldMs: 150 }]), { join: 2, 'off the record': 1 });
 });
 

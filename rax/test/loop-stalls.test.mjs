@@ -43,7 +43,9 @@ test('a late loop says whether its own turn or something else held the thread', 
     // …and it says what that turn was made of: the ticks it ran, their steps, and their snapshots and sends.
     for (const key of ['at', 'clients', 'gap', 'own', 'rooms', 'ticks', 'step', 'send']) assert.ok(Number.isFinite(own[key]), key);
     assert.ok(own.ticks > 1 && own.step + own.send <= own.own + 2, `the parts are within the turn (${own.ticks} ticks, ${own.step} + ${own.send} of ${own.own} ms)`);
-    assert.equal(stallCause(own) === 'the world’s step' || stallCause(own) === 'snapshots and sends', true, stallCause(own));
+    assert.ok(Number.isFinite(own.cpu), 'with the processor time the process had');
+    // (a machine busy with other work may give this process little of the turn: then the row says so)
+    assert.ok(['the world’s step', 'snapshots and sends', 'starved'].includes(stallCause(own)), stallCause(own));
   } finally {
     ws.terminate();
     await app.close?.();
