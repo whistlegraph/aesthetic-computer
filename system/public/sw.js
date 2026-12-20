@@ -25,6 +25,7 @@ const PRECACHE_MODULES = [
   '/aesthetic.computer/lib/pen.mjs',
   '/aesthetic.computer/lib/keyboard.mjs',
   '/aesthetic.computer/lib/loop.mjs',
+  '/aesthetic.computer/lib/frame-clock.mjs', // loop.mjs takes its frames from it
   '/aesthetic.computer/lib/store.mjs',
   '/aesthetic.computer/lib/headers.mjs',
   '/aesthetic.computer/lib/logs.mjs',
