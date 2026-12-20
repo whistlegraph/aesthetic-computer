@@ -3773,6 +3773,12 @@ export class Match {
       const dmg = p.seat === direct ? 100 : Math.ceil(80 * force * (r.rox && p.seat === r.owner ? ROCKET_SELF : 1)); // (🚀 a rox hurts its own shooter by half: a jump off one is paid for, not died of)
       const before = p.health;
       this.damage(p.seat, dmg, r.owner);
+      // Give rocket victims time to see the shop and move through the ring.
+      // Thrown explosives have no flight direction and keep their usual timer.
+      if (!p.alive && !this.waves && (r.rox || r.dir)) {
+        const shopTicks = Math.round(HZ * (r.rox ? 3 : 1.5));
+        p.respawnAt = Math.max(p.respawnAt, this.tick + shopTicks);
+      }
       if (rocket && before > p.health) rocket.hits.push({
         seat:p.seat, dmg:before-p.health, ...(p.seat===direct && {direct:true}),
         ...(airborne && {air:true}), ...(!p.alive && {ko:true}),
