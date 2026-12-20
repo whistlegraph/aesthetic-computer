@@ -26,6 +26,7 @@ try {
   if (capture) await mkdir(capture, { recursive: true });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (/is not defined|stopped drawing|TypeError|ReferenceError/.test(m.text())) errors.push(m.text().slice(0, 300)); });
   await page.addInitScript(() => { window.acTOKEN = 'jeffrey'; }); // (signed in: only a handle has a body)
   const snap = async (name) => { if (capture) await page.screenshot({ path: join(capture, 'jungle-' + name + '.png') }); };
   const until = async (what, test, ms = 10000) => {

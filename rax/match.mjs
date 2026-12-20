@@ -3870,6 +3870,7 @@ export class Match {
       ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
       ...(this.flower && {flower:flowerFrame(this.flower,this.tick/HZ)}),
       ...(this.slab?.ship && this.jungleDoor && { jungleDoor: this.jungleDoor, jungleDoorOpened: this.jungleDoorOpened }),
+      ...(this.away && { away: this.away }), // 🎥 (living bodies in the room the cameras share with this one: trail-cam.mjs)
       ...(this.mission && { mission: { name: this.mission.name, waves: this.mission.waves, done: this.missionDone !== null } }),
       ...(this.flowerRetry?.until>this.tick && {flowerRetry:this.flowerRetry.number}),
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)

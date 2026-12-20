@@ -144,6 +144,7 @@ import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
+import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
 import { JUNGLE_STONE, atJungleStone, doorOpen, inWallDoor } from './jungle-door.mjs';
 import { GIB_ROOM, partition, crossing as partitionCrossing } from './partitions.mjs';
 import { laklokFeed } from './laklok-marquee.mjs';
@@ -2532,6 +2533,7 @@ const wristFrames = new Map();
 // Start opens the room menu; Back opens the $code history.
 // Short notices for finished or failed builds, newest last.
 let notices = [];
+let camFollow = false, camMovedAt = 0, camLostAt = 0; // 🎥 this page is a camera gone to the trail; when it last changed rooms; when the body it kept to left the bowl
 let fromJungle = false, jungleDoorNotice = 0; // 🚪 back from the jungle and owed a way out of the wall; the count on the open door
 let missionNoticeUntil = 0; // 🎯 a mission's last word stays up this long (jungle.mjs)
 // 🗺️ A real place is a room of its own (2026-11-30, @jeffrey: "a separate rax map from 'origin'"): its land, streets and buildings from open data (real-place.mjs, bin/osm-place.mjs), at ./places/<room>.json with its pictures in ./places/<room>/. Which rooms are places is said once by ./places/index.json (["name", …]); where there is none, no room is.
@@ -3990,7 +3992,7 @@ function connect(adopt = null) {
   // 🔐 Signed in on this page: fetch the token while the socket opens, and
   // ask the server to keep the seat for the handle (no guest name first).
   const account = accountExpected() ? accountToken() : null;
-  url.search = new URLSearchParams({ room, protocol: PROTOCOL, mirror: '1', stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
+  url.search = new URLSearchParams({ room, protocol: PROTOCOL, mirror: '1', stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || camFollow === 'signed' || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
   guestPlay = false;
   if (wantsTrial()) url.searchParams.set('trial','1');
   if (!adopt && coldBowl()) {
@@ -9143,12 +9145,26 @@ function step(now, xr) {
   const ownMirror = !keepView && !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
   // 👻 (A ghost keeps to the body it rides in while that body lives, then takes the first living one.)
   const ghost = !keepView && ownMirror < 0 && !xr && (bowlEye() ||
-    (room !== STAGE && seat < 0 && connected && !joining() && !!selfMember && !selfMember.handle &&
+    (room !== STAGE && seat < 0 && connected && !joining() && !!selfMember && (!selfMember.handle || (camFollow && room === JUNGLE_ROOM)) &&
       !film && !held && !addressVisit && !(myEye && snapshot?.training?.eye === myEye)));
+  const trailGuest = !!camFollow && room === JUNGLE_ROOM && seat < 0 && connected && !xr; // 🎥 (a camera on the trail: trail-cam.mjs. It does not lean on `ghost`, which the LIVE operator rewrites for the bowl alone.)
   watchOnly = ghost || ownMirror >= 0;
   if (!ghost || !snapshot) ghostOf = -1;
   else if (!members.some(m => m.seat === ghostOf && liveSubject(m))) {
+    if (ghostOf >= 0 && room === STAGE) camLostAt = now;
     ghostOf = members.find(liveSubject)?.seat ?? -1;
+  }
+  // 🎥 A page that only looks on goes where the game is: to the trail when bodies are on it, and home when they are gone.
+  // (The TikTok LIVE operator goes only when it says it can: window.liveTrail, toolchain/tv/rax-live RAX_TV_TRAIL=1.)
+  if ((ghost || trailGuest) && connected && !joining() && !query.has('film') && !xr && !visitPaint && !visitJukebox &&
+      (camFollow || (globalThis.liveSubjectSeat ? !!globalThis.liveTrail : !selfMember?.handle)) &&
+      guestMode !== 'nopaint' && guestMode !== 'jukebox' && !guestPair?.userCode && !guestPair?.checking) {
+    const to = cameraRoom({ room, home: HOME_ROOM, here: members.filter(liveSubject).length, there: snapshot.away?.bodies || 0,
+      sinceMoved: now - camMovedAt, followedLeft: now - camLostAt < 2500 });
+    if (to !== room && (room === JUNGLE_ROOM ? camFollow : HOME_ROOM === STAGE && room === STAGE)) {
+      camFollow = to === JUNGLE_ROOM && (selfMember?.handle || globalThis.liveSubjectSeat ? 'signed' : true); camMovedAt = now; camLostAt = 0; // (signed in, it asks only to watch there: a handle would be given a body)
+      setTimeout(() => travel(to, false), 0); // (after this frame: the room's last picture is still being drawn)
+    }
   }
   // Keep the entry camera until the room resolves a cold entry.
   const bowlGuest = ghost && room === STAGE && (!entryView || !!gate || (connected && selfMember && !joining()));
@@ -9223,7 +9239,7 @@ function step(now, xr) {
       if (groupShot) globalThis.livePOV = false;
     }
   }
-  const mirrorBody = attract?.seat ?? zoomShot?.seat ?? (groupShot ? -1 : mirrorSeat);
+  const mirrorBody = trailGuest ? -1 : attract?.seat ?? zoomShot?.seat ?? (groupShot ? -1 : mirrorSeat);
   const useMirror = !wristShot && mirrorBody >= 0;
   if (player || useMirror || bowlGuest || gate || room !== STAGE) entryView = null;
   document.body.classList.toggle('body-mirror', ownMirror >= 0);
@@ -9239,6 +9255,11 @@ function step(now, xr) {
       yaw = body.yaw;
       pitch = body.pitch;
     }
+  } else if (trailGuest) {
+    const lead = trailLead(members.filter(liveSubject).map(m => shownBody(m.seat, tick, now).p ?? snapshot.players[m.seat]));
+    spectatorShot = trailShot(lead, worldClock / 1000);
+    ({ yaw, pitch } = spectatorShot);
+    Object.assign(freecam, { x: spectatorShot.x, y: spectatorShot.y, z: spectatorShot.z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
   } else if (bowlGuest) {
     const subject = ghostOf >= 0 ? shownBody(ghostOf, tick, now).p : null;
     const target = attract?.shot ?? wristShot ?? groupShot ?? guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf);
@@ -10364,17 +10385,17 @@ function step(now, xr) {
   // 🌴 A body that walks into the wall of the bowl while its stones stand apart is in the jungle. One that walks back through the arch there, or goes down the hole behind the ruin once the idol has fallen, comes out of the wall again (jungle-door.mjs).
   if (connected && seat >= 0 && player?.alive && !held && !query.has('film')) {
     const open = atPool() && doorOpen(snapshot?.jungleDoor, snapshot.tick);
-    if (open && !fromJungle && inWallDoor(player)) travel(JUNGLE_ROOM);
-    else if (room === JUNGLE_ROOM && (inDoor(JUNGLE_DOOR, player) || snapshot?.mission?.done && inHole(player))) { fromJungle = true; travel(HOME_ROOM); }
-    else if (fromJungle && atPool()) {
-      if (fromJungle === true) { send({ type: 'jungle-return', in: room }); fromJungle = now + 2500; } // (asked once, on arriving)
-      else if (!open && now > fromJungle) fromJungle = false; // (out, and the stones shut behind: the door is a door again)
-    }
     // The count, while the stones stand apart.
     const left = open && !fromJungle ? Math.ceil((snapshot.jungleDoor - snapshot.tick) / HZ) : 0;
     if (left !== jungleDoorNotice) {
       if (left) notice = 'THE WALL IS OPEN — ' + left; else if (notice.startsWith('THE WALL IS OPEN')) notice = '';
       jungleDoorNotice = left;
+    }
+    if (open && !fromJungle && inWallDoor(player)) travel(JUNGLE_ROOM);
+    else if (room === JUNGLE_ROOM && (inDoor(JUNGLE_DOOR, player) || snapshot?.mission?.done && inHole(player))) { fromJungle = true; travel(HOME_ROOM); }
+    else if (fromJungle && atPool()) {
+      if (fromJungle === true) { send({ type: 'jungle-return', in: room }); fromJungle = now + 2500; } // (asked once, on arriving)
+      else if (!open && now > fromJungle) fromJungle = false; // (out, and the stones shut behind: the door is a door again)
     }
   }
   if (missionNoticeUntil && now > missionNoticeUntil) { if (notice.startsWith('JUNGLE CLEARED')) notice = ''; missionNoticeUntil = 0; }
@@ -10623,7 +10644,7 @@ function step(now, xr) {
     airBoxes: fixedBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleEffect: seat < 0 ? smooth(droneIdleWeight) : 0,
-    camera: useMirror ? null : bowlGuest ? (eyeZoom === 1 ? spectatorShot : { ...spectatorShot, focalLength: spectatorShot.focalLength * eyeZoom }) : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? dockCamera(dock, seat < 0 ? droneRoll : 0) : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: useMirror ? null : trailGuest ? spectatorShot : bowlGuest ? (eyeZoom === 1 ? spectatorShot : { ...spectatorShot, focalLength: spectatorShot.focalLength * eyeZoom }) : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? dockCamera(dock, seat < 0 ? droneRoll : 0) : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     mirrored: useMirror,
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),

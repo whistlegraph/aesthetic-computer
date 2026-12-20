@@ -4625,6 +4625,10 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         if (room.match.bowlPaint && room.match.tick % (3*HZ) === 0)
           void Promise.all([paintStore.save(),platformStore.save()]).catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
         // Every tick (60 Hz): smaller gaps to interpolate across.
+        if (key === STAGE || key === JUNGLE_ROOM) { // 🎥 (so a camera in one knows of bodies in the other: trail-cam.mjs)
+          const bodies = rooms.get(key === STAGE ? JUNGLE_ROOM : STAGE)?.match.seats.filter((s) => s?.player.alive).length || 0;
+          if ((room.match.away?.bodies || 0) !== bodies) room.match.away = bodies ? { bodies } : null;
+        }
         const sendAt = performance.now();
         const state = room.match.snapshot();
         // Queue movement before serializing and recording the full snapshot.

@@ -208,6 +208,8 @@ try {
       ...(process.env.RAX_TV_CALL !== "off" && { call: { every: 120000, show: 15000, first: 40000 } }),
     });
     if (process.env.RAX_TV_CALL !== "off") await page.addInitScript(installCall, callVoice);
+    // 🎥 RAX_TV_TRAIL=1: the camera leaves the bowl for the jungle's trail when bodies are on it (rax/trail-cam.mjs). Off until it has been run on the rig.
+    if (process.env.RAX_TV_TRAIL === "1") await page.addInitScript(() => { window.liveTrail = true; });
     await cameraRoute(page, "**/view.mjs*", async (route) => {
       const response = await route.fetch();
       const source = await response.text();
