@@ -88,6 +88,13 @@ export const SYMBOLS = {
   macaw: ['#.....#', '##.#.##', '.#####.', '..###..', '...#...', '..#.#..'],
   beetle: ['..#...', '..##..', '.####.', '######', '######', '#.##.#'],
   'moss-idol': ['.######.', '########', '#kk##kk#', '########', '###..###', '#k#kk#k#', '########', '.##..##.'],
+  // ✏️ the drawn cast's (enemies.mjs DRAWN_ENEMIES): a grin and its teeth, a ghost with a hand out, a long dog on three legs under a hat, a box that is an eye, two bulbs under a flame, a head with ringed eyes, teeth and mushrooms
+  skittlemouth: ['#......#', '##....##', '#y#yy#y#', '.######.', '.#y##y#.', '..####..'],
+  'blue-muppet': ['.###....', '#o#o#...', '#####.#.', '#rr####.', '.###....', '.##.....', '##......'],
+  'chili-dog': ['....rr...', '#########', '.#..#..#.', '.##.##.##'],
+  'kissy-tic': ['#.#.#.#', '#######', '#ooooo#', '#obbko#', '#ooooo#', '#######', '.#.#.#.'],
+  onion: ['..a.a..', '...a...', '.#####.', '#k#b#k#', '.#####.', '..rrr..', '.#####.', '#######', '.#####.'],
+  fungushead: ['v..v..v.', '.######.', '#yk##ak#', '########', '#kk#####', '#oooooo#', '#okokok#', '.######.'],
   flower: ['....pp....', '.pppmmppp.', '.pm####mp.', 'pp#ok#ok#p', 'pm######mp', '.p#kkkk#p.', '.pp####pp.', '..pmccmp..', '.cc.cc.cc.', '...cccc...'],
   head: ['.######.', '########', '#ok##ok#', '########', '##kkkk##', '#okokok#', '.#kkkk#.', '..####..'],
   // a glass with its sand run half through: wait

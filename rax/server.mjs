@@ -80,6 +80,8 @@ import { BODY_PACKET_VERSION, encodeBodyPacket } from './body-packet.mjs';
 import { schemeFor } from './schemes.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
 import { JUNGLE_ROOM, JUNGLE, jungleSpawn } from './jungle.mjs';
+import { FUNGUS_ROOM, FUNGUS_ARRIVALS, fungusSpawn } from './fungus-room.mjs';
+import { DRAWN_MISSION } from './enemies.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { pageBuild, contentStamp, watchReleases, movingThroughRelease } from './page-build.mjs';
 import { createPublicKey, randomBytes, randomUUID, verify as verifySignature } from 'node:crypto';
@@ -2526,6 +2528,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         : { x: (seat % 2 ? -1 : 1) * 1.5 * Math.ceil((seat % 8 || 8) / 2), z: seat < 9 ? -6.3 : -7.2, yaw: 0 };
       if (key === JUNGLE_ROOM) { rooms.get(key).match.spawnAt = jungleSpawn; rooms.get(key).match.startMission(JUNGLE.mission); } // 🌴 (by the arch home, and the heads come once a gun is taken up)
       if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
+      if (key === FUNGUS_ROOM) { rooms.get(key).match.spawnAt = fungusSpawn; rooms.get(key).match.startMission({ ...DRAWN_MISSION, ...FUNGUS_ARRIVALS }); } // ✏️ (by the south wall, and the drawn cast comes from the north once a gun is taken up)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
       handoff.open(opened);
       return rooms.get(key);

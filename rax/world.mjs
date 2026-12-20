@@ -28,6 +28,7 @@ import { shopWalls } from './gib-place.mjs';
 import { GIB_ROOM, inactiveRegion, partitionKey } from './partitions.mjs';
 import { DIVE_ROOM, diveBoxes } from './dive.mjs';
 import { JUNGLE_ROOM, JUNGLE, jungleBoxes } from './jungle.mjs'; // 🌴 the mission behind the door in the pool
+import { FUNGUS_ROOM, FUNGUS, fungusBoxes } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
 
 export const HZ = 60;
@@ -116,7 +117,7 @@ export const TOWER_HALF = WORLD;
 // (The plain roof is a little larger than a room made by name, 2026-11-28: ten metres to an edge from its middle, twenty across.)
 // ⭕ (…and round, and larger again, 2026-11-29, @jeffrey: "make the building circular and larger so we can bunny hop more": a disc fourteen metres from its middle to its edge, twenty-eight across, with no corner to stop a run that curves. A room made by name keeps its square.)
 export const STAGE_HALF = TOWER_TRAMPOLINE.half;
-export const halfOf = (room) => (room === JUNGLE_ROOM ? JUNGLE.half : room === HOME_ROOM && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
+export const halfOf = (room) => (room === JUNGLE_ROOM ? JUNGLE.half : room === FUNGUS_ROOM ? FUNGUS.half : room === HOME_ROOM && PLAIN_ROOF ? STAGE_HALF : room === BASEMENT ? SEA_HALF : room === 'lobby' || /^(floor-|roof$)/.test(room || '') ? TOWER_HALF : WORLD);
 // The farthest a point in any room can be from its middle.
 export const MAX_HALF = Math.max(WORLD, TOWER_HALF, SEA_HALF);
 export const SCREEN = 40;
@@ -372,7 +373,7 @@ function officeRoof(half) {
 }
 const trampolineRoofs = new Map(), trainingRoofs = new Map(), bareRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
-let jungleRoof = null;
+let jungleRoof = null, fungusRoof = null;
 export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice' || scheme === TRAINING);
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === GIB_ROOM) return shopWalls;
@@ -406,6 +407,7 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
     return frames.get(decks);
   }
   if (room === JUNGLE_ROOM) return (jungleRoof ||= [slabOf(half), ...jungleBoxes()]); // 🌴 (the clearing: its block, and on it the thicket, trunks, stones and ruin)
+  if (room === FUNGUS_ROOM) return (fungusRoof ||= [slabOf(half), ...fungusBoxes()]); // ✏️ (the drawing's floor: its block, its walls and what stands on it)
   if (room === DIVE_ROOM) return diveBoxes(); // 🤿 (the cliff over the basin: its ledge, face, walls, steps and water, and no block)
   if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
   if (!roofs.has(half)) {

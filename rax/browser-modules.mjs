@@ -107,6 +107,7 @@ export const browserModules = [
   'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
   'partitions', 'partition-chat', 'laklok-marquee', 'chat-label', 'chat-scroll', 'comment-voice', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
   'dive', // 🤿 the cliff over deep water: its measurements and drawing
+  'fungus-room', 'fungus-stone', 'fungus-stone-paint', // ✏️ Fungushead's room, out of the drawing: its measurements and drawing, and the picture stone in the bowl that leads to it
   'jungle', 'jungle-door', 'jungle-door-paint', 'trail-cam', // 🌴 the mission behind the door in the pool: its measurements and drawing
   'solids',
   'sky',

@@ -298,9 +298,232 @@ export const JUNGLE_ENEMIES = {
     ],
   },
 };
+// ✏️ The drawn cast (2026-12-20): enemies read out of Jeffrey's drawings, the archive of 3,996 kept at
+// drawings-rey-sc.jas.life (papers/jeffrey-platter; each `drawing` below is its id there). Not the picture stood
+// up as a card: the character in it built again in the dialect, from its colours, its parts and what it is doing in
+// the picture, and given the law that suits it. (@jeffrey: "my illustrations with characters and worlds etc", "i
+// think those should be interpreted more".) Records as the jungle's are: among no wave of the tower's, only a
+// mission's (DRAWN_MISSION), which waits for a room, the first of the worlds in the drawings.
+// Skittlemouth (377, 2009): a grin with nothing round it, yellow lips and round yellow teeth. The lower lip chews.
+const SKITTLEMOUTH = `; Skittlemouth
+(move 0 (* .05 (sin (* time 7))) 0
+  (ink 14 11 6)
+  (capsule -.46 .22 0 -.32 .03 0 .19 4)
+  (capsule -.32 .03 0 -.16 -.11 0 .19 4)
+  (capsule -.16 -.11 0 0 -.15 0 .19 4)
+  (capsule 0 -.15 0 .16 -.11 0 .19 4)
+  (capsule .16 -.11 0 .32 .03 0 .19 4)
+  (capsule .32 .03 0 .46 .22 0 .19 4)
+  (ink 250 238 22)
+  (capsule -.46 .25 .02 -.32 .11 .02 .06 4)
+  (capsule -.32 .11 .02 -.16 0 .02 .06 4)
+  (capsule -.16 0 .02 0 -.03 .02 .06 4)
+  (capsule 0 -.03 .02 .16 0 .02 .06 4)
+  (capsule .16 0 .02 .32 .11 .02 .06 4)
+  (capsule .32 .11 .02 .46 .25 .02 .06 4)
+  (ink 255 226 40)
+  (orb -.34 .08 .1 .045 4) (orb -.17 -.04 .1 .045 4) (orb 0 -.08 .1 .045 4) (orb .17 -.04 .1 .045 4) (orb .34 .08 .1 .045 4)
+  (move 0 (* .035 (sin (* time 11))) 0
+    (ink 250 238 22)
+    (capsule -.46 .22 .02 -.32 -.04 .02 .06 4)
+    (capsule -.32 -.04 .02 -.16 -.22 .02 .06 4)
+    (capsule -.16 -.22 .02 0 -.28 .02 .06 4)
+    (capsule 0 -.28 .02 .16 -.22 .02 .06 4)
+    (capsule .16 -.22 .02 .32 -.04 .02 .06 4)
+    (capsule .32 -.04 .02 .46 .22 .02 .06 4)
+    (ink 255 226 40)
+    (orb -.34 .02 .1 .045 4) (orb -.17 -.15 .1 .045 4) (orb 0 -.21 .1 .045 4) (orb .17 -.15 .1 .045 4) (orb .34 .02 .1 .045 4)))`;
+// Blue Muppet (36, 2008): a blue ghost, two white scribbled eyes, a red line of a mouth, one hand held out and waving.
+const BLUE_MUPPET = `; Blue Muppet
+(move 0 (* .06 (sin (* time 4))) 0
+  (ink 34 44 150)
+  (orb 0 .16 0 .27 8)
+  (capsule 0 .02 0 -.16 -.3 -.06 .34 6)
+  (capsule -.16 -.3 -.06 -.36 -.56 -.14 .2 6)
+  (ink 236 238 250)
+  (orb -.11 .22 .21 .085 6)
+  (orb .08 .22 .22 .085 6)
+  (ink 34 44 150)
+  (orb -.11 .22 .275 .04 6)
+  (orb .08 .22 .285 .04 6)
+  (ink 176 34 36)
+  (slab -.15 .02 .2 .05 .06 .28)
+  (ink 34 44 150)
+  (move .12 -.06 .08
+    (rotate z (* .3 (sin (* time 5)))
+      (capsule 0 0 0 .34 .06 .12 .11 6)
+      (slab .3 -.02 .06 .44 .12 .18)
+      (slab .3 .12 .06 .34 .26 .18)
+      (slab .36 .12 .06 .4 .22 .18)
+      (slab .42 .1 .06 .46 .27 .18))))`;
+// Walking Chili Dog (368, 2009): a long yellow dog on three green legs, an eye at each end, a small smile, a red hat.
+const CHILI_DOG = `; Walking Chili Dog
+(move 0 (* .03 (sin (* time 6))) 0
+  (ink 244 236 96)
+  (slab -.56 -.05 -.13 .56 .07 .13)
+  (slab -.66 -.03 -.1 -.56 .06 .1)
+  (slab .56 -.03 -.1 .68 .05 .1)
+  (ink 20 18 14)
+  (slab -.5 0 .13 -.46 .04 .15)
+  (slab .44 .01 .13 .48 .05 .15)
+  (slab -.03 -.03 .13 .05 -.015 .15)
+  (ink 96 200 110)
+  (orb -.02 .025 .14 .02 6)
+  (orb .05 .025 .14 .02 6)
+  (ink 206 62 28)
+  (orb .1 .15 0 .1 6)
+  (orb .17 .2 0 .08 6)
+  (orb .12 .26 0 .07 6)
+  (ink 92 214 110)
+  (move -.3 -.05 0
+    (rotate x (* .5 (sin (+ 0 (* time 6))))
+      (capsule 0 0 0 0 -.36 0 .09 6)
+      (slab -.045 -.42 -.05 .13 -.34 .05)))
+  (move 0 -.05 0
+    (rotate x (* .5 (sin (+ 2.1 (* time 6))))
+      (capsule 0 0 0 0 -.36 0 .09 6)
+      (slab -.045 -.42 -.05 .13 -.34 .05)))
+  (move .3 -.05 0
+    (rotate x (* .5 (sin (+ 4.2 (* time 6))))
+      (capsule 0 0 0 0 -.36 0 .09 6)
+      (slab -.045 -.42 -.05 .13 -.34 .05))))`;
+// Kissy Tic (362, 2010): a black box that is nearly all eye, lashes like leaves along its top, thin legs under it.
+const KISSY_TIC = `; Kissy Tic
+(move 0 (* .04 (sin (* time 3))) 0
+  (ink 14 14 16)
+  (slab -.42 -.36 -.3 .42 .36 .3)
+  (move 0 (* .02 (sin (* time 3))) 0
+    (capsule -.3 .34 0 -.25 .62 0 .11 4)
+    (capsule -.14 .34 0 -.07 .62 0 .11 4)
+    (capsule .02 .34 0 .11 .62 0 .11 4)
+    (capsule .18 .34 0 .29 .62 0 .11 4)
+    (capsule .34 .34 0 .47 .62 0 .11 4))
+  (move -.24 -.36 .1 (rotate x (* .35 (sin (+ 0 (* time 12)))) (capsule 0 0 0 0 -.24 0 .045 4)))
+  (move -.08 -.36 .1 (rotate x (* .35 (sin (+ 1.6 (* time 12)))) (capsule 0 0 0 0 -.24 0 .045 4)))
+  (move .08 -.36 .1 (rotate x (* .35 (sin (+ 3.2 (* time 12)))) (capsule 0 0 0 0 -.24 0 .045 4)))
+  (move .24 -.36 .1 (rotate x (* .35 (sin (+ 4.8 (* time 12)))) (capsule 0 0 0 0 -.24 0 .045 4)))
+  (ink 208 244 226)
+  (move 0 .02 .3 (scale 1 .78 .25 (orb 0 0 0 .33 8)))
+  (ink 124 112 246)
+  (move (* .05 (sin (* time 1.7))) .02 .36
+    (scale 1 .8 .3 (orb 0 0 0 .2 8))
+    (ink 84 60 200)
+    (orb -.13 .08 .03 .025 4) (orb -.02 .13 .03 .025 4) (orb -.12 -.07 .03 .025 4) (orb 0 -.12 .03 .025 4)
+    (ink 14 14 16)
+    (move .07 0 .05 (scale 1 .7 .3 (orb 0 0 0 .1 6)))
+    (ink 240 244 255)
+    (slab -.02 0 .07 .12 .012 .09))
+  (ink 240 60 160)
+  (orb .38 -.26 .3 .07 6))`;
+// Onion (1396, 2008): two bulbs, the top a face with a hairy blue nose and a flame for hair, the lower asleep, and a small head on a neck looking on.
+const ONION = `; Onion
+(move 0 (* .08 (sin (* time 2))) 0
+  (ink 252 214 226)
+  (orb 0 -.42 0 .4 8)
+  (orb 0 .34 0 .38 8)
+  (ink 214 40 30)
+  (slab -.15 -.07 -.12 .15 .01 .18)
+  (ink 244 130 34)
+  (slab -.04 -.16 .12 .04 -.07 .18)
+  (move 0 .7 0
+    (rotate z (* .12 (sin (* time 9)))
+      (capsule 0 0 0 -.14 .26 0 .05 4)
+      (capsule 0 0 0 -.05 .34 0 .05 4)
+      (capsule 0 0 0 .06 .3 0 .05 4)
+      (capsule 0 0 0 .16 .22 0 .05 4)))
+  (ink 44 44 120)
+  (capsule 0 .5 .34 0 .22 .42 .1 4)
+  (ink 90 84 92)
+  (capsule -.09 .44 .34 -.09 .14 .36 .025 4)
+  (capsule .09 .44 .34 .09 .14 .36 .025 4)
+  (ink 196 70 56)
+  (orb -.2 .44 .3 .06 6)
+  (orb .2 .44 .3 .06 6)
+  (ink 60 150 70)
+  (orb -.2 .44 .35 .025 4)
+  (orb .2 .44 .35 .025 4)
+  (ink 44 44 120)
+  (orb 0 -.44 .4 .04 6)
+  (ink 30 28 30)
+  (slab -.13 -.33 .36 -.06 -.32 .4)
+  (slab .06 -.33 .36 .13 -.32 .4)
+  (capsule .26 .58 0 .5 .86 0 .06 4)
+  (capsule -.36 -.3 0 -.56 -.2 0 .05 4)
+  (capsule .36 -.3 0 .58 -.16 0 .05 4)
+  (ink 252 232 224)
+  (move .56 .92 0 (rotate z (* .25 (sin (* time 3))) (orb 0 0 0 .11 6) (ink 20 18 20) (orb .08 .04 .07 .025 4))))`;
+// Fungushead (3046, 2014): a head lying over on its side on a green box, two ringed eyes one over the other and a third lower down, a grin of square teeth, mushrooms growing out of it. Off its box it loses an eye and cracks; what is left at the end is the third eye, with four of the teeth.
+const FUNGUS_WHOLE = `; Fungushead
+(ink 176 196 40)
+(slab -.8 -1.5 -.7 .8 -.75 .7)
+(ink 96 204 190)
+(slab .1 -1.5 -.06 .22 1.45 .06)
+(move 0 .1 0
+  (rotate z (+ 1.2 (* .06 (sin (* time 2))))
+    (ink 242 206 206)
+    (orb 0 0 0 1 8)
+    (ink 212 62 62) (orb -.36 .42 .78 .26 6) (ink 250 222 44) (orb -.36 .42 .86 .19 6) (ink 24 20 30) (orb -.36 .42 .96 .09 4)
+    (ink 70 112 204) (orb .36 .42 .78 .26 6) (ink 250 152 34) (orb .36 .42 .86 .19 6) (ink 24 20 30) (orb .36 .42 .96 .09 4)
+    (ink 120 96 190) (orb .42 -.14 .78 .17 6) (ink 214 60 70) (orb .42 -.14 .86 .12 6) (ink 24 20 30) (orb .42 -.14 .96 .06 4)
+    (ink 24 20 30) (orb -.06 .08 .98 .07 4) (orb .08 .02 .98 .06 4)
+    (ink 26 22 34) (slab -.58 -.78 .7 .58 -.38 .8)
+    (ink 246 246 236) (slab -.5 -.72 .8 -.37 -.44 .85) (slab -.33 -.72 .8 -.19 -.44 .85) (slab -.15 -.72 .8 -.02 -.44 .85) (slab .02 -.72 .8 .15 -.44 .85) (slab .19 -.72 .8 .33 -.44 .85) (slab .37 -.72 .8 .5 -.44 .85)
+    (ink 226 214 204) (capsule -.5 .85 0 -.74 1.3 0 .1 4) (ink 150 112 196) (orb -.74 1.3 0 .13 4)
+    (ink 226 214 204) (capsule 0 1 0 0 1.46 0 .1 4) (ink 150 112 196) (orb 0 1.46 0 .13 4)
+    (ink 226 214 204) (capsule .5 .85 0 .8 1.26 0 .1 4) (ink 150 112 196) (orb .8 1.26 0 .13 4)))`;
+const FUNGUS_LOOSE = `; Fungushead loose
+(move 0 (* .1 (sin (* time 5))) 0
+  (rotate z (+ 1.2 (* .3 (sin (* time 2.5))))
+    (scale .82
+      (ink 232 190 196)
+      (orb 0 0 0 1 8)
+      (ink 212 62 62) (orb -.36 .42 .78 .26 6) (ink 250 222 44) (orb -.36 .42 .86 .19 6) (ink 24 20 30) (orb -.36 .42 .96 .09 4)
+      (ink 24 20 30) (orb .36 .42 .8 .22 6)
+      (ink 120 96 190) (orb .42 -.14 .78 .17 6) (ink 214 60 70) (orb .42 -.14 .86 .12 6) (ink 24 20 30) (orb .42 -.14 .96 .06 4)
+      (ink 24 20 30) (slab -.05 -.1 .9 .05 .95 1.0)
+      (ink 26 22 34) (slab -.66 -.78 .7 .66 -.38 .8)
+    (ink 246 246 236) (slab -.58 -.72 .8 -.45 -.44 .85) (slab -.41 -.72 .8 -.28 -.44 .85) (slab -.24 -.72 .8 -.11 -.44 .85) (slab -.07 -.72 .8 .07 -.44 .85) (slab .11 -.72 .8 .24 -.44 .85) (slab .28 -.72 .8 .41 -.44 .85) (slab .45 -.72 .8 .58 -.44 .85)
+      (ink 226 214 204) (capsule 0 1 0 0 1.46 0 .1 4) (ink 150 112 196) (orb 0 1.46 0 .13 4))))`;
+const FUNGUS_EYE = `; Fungushead eye
+(move 0 (* .06 (sin (* time 11))) 0
+  (ink 120 96 190)
+  (orb 0 0 0 .58 8)
+  (ink 214 60 70)
+  (orb 0 0 .3 .36 8)
+  (ink 24 20 30)
+  (move (* .08 (sin (* time 4))) 0 0 (orb 0 0 .56 .14 6))
+  (ink 246 246 236)
+  (slab -.42 -.62 .1 -.26 -.42 .3)
+  (slab -.18 -.68 .1 -.02 -.46 .3)
+  (slab .06 -.68 .1 .22 -.46 .3)
+  (slab .3 -.62 .1 .46 -.42 .3)
+  (ink 226 214 204)
+  (capsule 0 .5 0 0 .78 0 .1 4)
+  (ink 150 112 196)
+  (orb 0 .82 0 .14 6))`;
+export const DRAWN_ENEMIES = {
+  skittlemouth: { id: 'skittlemouth', tier: 'fodder', name: 'Skittlemouth', drawing: 377, hp: 1, r: 0.42, pace: 1.2, move: 'weave', body: SKITTLEMOUTH },
+  'blue-muppet': { id: 'blue-muppet', tier: 'fodder', name: 'Blue Muppet', drawing: 36, hp: 1, r: 0.42, pace: 1, move: 'swoop', body: BLUE_MUPPET },
+  'chili-dog': { id: 'chili-dog', tier: 'tough', name: 'Walking Chili Dog', drawing: 368, hp: 3, r: 0.6, pace: 0.8, move: 'drift', body: CHILI_DOG },
+  'kissy-tic': { id: 'kissy-tic', tier: 'tough', name: 'Kissy Tic', drawing: 362, hp: 3, r: 0.6, pace: 0.85, move: 'pulse', body: KISSY_TIC },
+  onion: { id: 'onion', tier: 'elite', name: 'Onion', symbol: 'onion', drawing: 1396, hp: 8, r: 0.8, pace: 1.1, move: 'orbit', body: ONION },
+  fungushead: {
+    id: 'fungushead', tier: 'boss', name: 'Fungushead', symbol: 'fungushead', drawing: 3046,
+    stages: [
+      { name: 'whole', hp: 12, r: 1.5, move: 'drift', speed: 2.4, body: FUNGUS_WHOLE },
+      { name: 'loose', hp: 8, r: 1.2, move: 'orbit', speed: 5, body: FUNGUS_LOOSE },
+      { name: 'eye', material: 'core', hp: 4, r: 0.7, move: 'seek', speed: 6.5, body: FUNGUS_EYE },
+    ],
+  },
+};
+// 🎯 Their mission (match.mjs startMission), as jungle.mjs keeps the jungle's: who comes in each wave, and Fungushead to close the last.
+export const DRAWN_MISSION = Object.freeze({ name: 'drawings', waves: 3, boss: 'fungushead',
+  ladder: Object.freeze([['skittlemouth', 'skittlemouth', 'blue-muppet'], ['blue-muppet', 'chili-dog', 'skittlemouth', 'kissy-tic'], ['skittlemouth', 'kissy-tic', 'blue-muppet', 'chili-dog', 'onion']].map(Object.freeze)) });
+
 // (code: each body published to AC's KidLisp store as @jeffrey, 2026-12-03, so an enemy is named by its $code in the world as a gun is: re-publish and change it when a body changes.)
 export const ENEMIES = {
   ...JUNGLE_ENEMIES,
+  ...DRAWN_ENEMIES,
   // Record zero: what the tower has always thrown. One round, and it is drawn by the page's own head (no body).
   head: { id: 'head', tier: 'fodder', name: 'red head', hp: 1, r: 0.42, move: 'seek', body: null, face: HEAD_FACE },
   // Fodder, the second kind: small and quick, and it does not come straight (it weaves across its way).

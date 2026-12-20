@@ -150,6 +150,8 @@ import { contactLevelAt, feetWet } from './water-motion.mjs';
 import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE_ROOM, JUNGLE_DOOR, inDoor, inHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
+import { FUNGUS_ROOM, inFungusDoor } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
+import { DRAWING_STONE, atDrawingStone } from './fungus-stone.mjs'; // ✏️ the picture stone in the bowl that leads to it
 import { cameraRoom, trailLead, trailShot } from './trail-cam.mjs'; // 🎥
 import { JUNGLE_STONE, atJungleStone, doorOpen, inWallDoor } from './jungle-door.mjs';
 import { GIB_ROOM, partition, crossing as partitionCrossing } from './partitions.mjs';
@@ -563,6 +565,7 @@ function wallStone(x,y) {
     if (wingPrize(snapshot.items || [],player)) return 'wings';
     if (!active && !holding() && atHeads(player) && facingStone(HEADS_BUTTON)) return 'flying-heads';
     if (!doorOpen(snapshot.jungleDoor, snapshot.tick) && atJungleStone(player) && facingStone(JUNGLE_STONE)) return 'jungle'; // 🚪
+    if (!holding() && atDrawingStone(player) && facingStone(DRAWING_STONE)) return 'drawing'; // ✏️
     if (!active && !snapshot.obby && atObby(player) && facingStone(OBBY_BUTTON) && !snapshot.items?.some(it=>it.loot==='obby' && it.popAt!=null)) return 'obby';
     if (stoneEnabled(active, 'flower') && !holding() && (!snapshot.flower || flowerStage(snapshot.flower) !== 'down') && atFlower(player) && facingStone(FLOWER_BUTTON)) return 'flower';
   }
@@ -592,6 +595,11 @@ function pressWallStone(x,y) {
   if (stone?.startsWith('paint-')) {
     choosePaint(paintPads.find(p=>p.id===stone));
     // A second tap during the release must not turn into a walk.
+    return true;
+  }
+  if (stone==='drawing') { // ✏️ (the picture stone asks the room nothing: the body that pushed it goes into the picture)
+    if (!sfx.ready) void sfx.wake(); else sfx.ringMove(2);
+    travel(FUNGUS_ROOM);
     return true;
   }
   const sent = !!stone && send({type:stone==='wings' ? 'wings-take' : stone+'-open', in:room,
@@ -3615,6 +3623,7 @@ const agentSurface = createAgentSurface({
            stoneEnabled(liveBowl()?.bowlScheme, 'flower') &&
              {id:'flower-stone',name:'flower stone',x:FLOWER_BUTTON.x,y:FLOWER_BUTTON.y,z:FLOWER_BUTTON.z},
            {id:'jungle-stone',name:'palm stone (opens the jungle door)',x:JUNGLE_STONE.x,y:JUNGLE_STONE.y,z:JUNGLE_STONE.z},
+           {id:'drawing-stone',name:"picture stone (leads to Fungushead's room)",x:DRAWING_STONE.x,y:DRAWING_STONE.y,z:DRAWING_STONE.z},
            !liveBowl()?.bowlScheme &&
              {id:'heads-stone',name:'Flying Heads stone',x:HEADS_BUTTON.x,y:HEADS_BUTTON.y,z:HEADS_BUTTON.z},
            stoneEnabled(liveBowl()?.bowlScheme, 'saber') &&
@@ -5097,7 +5106,7 @@ function connect(adopt = null) {
       if (event.type === 'bosshit' && event.hp > 0) sfx.creatureDink(event);
       if (event.type === 'bossstage' || event.type === 'boss') sfx.blast();
       if (event.type === 'bossdown') sfx.blast();
-      if (event.type === 'mission') { notice = 'JUNGLE CLEARED — THE HOLE BEHIND THE RUIN LEADS HOME'; missionNoticeUntil = performance.now() + 9000; }
+      if (event.type === 'mission') { notice = event.name === 'drawings' ? 'FUNGUSHEAD IS DOWN — THE PAPER DOOR BEHIND YOU LEADS HOME' : 'JUNGLE CLEARED — THE HOLE BEHIND THE RUIN LEADS HOME'; missionNoticeUntil = performance.now() + 9000; }
       if (event.type === 'jungle-door' && sfx.ready) { sfx.ringMove(2); sfx.voice(70, .5, { volume: .05, type: 'sawtooth' }); sfx.voice(55, .7, { volume: .04, type: 'sine', at: .1 }); } // 🚪 (stone on stone)
       if (event.type === 'downed' && event.eye === myEye) watchDroneDeath(event.at, performance.now(), !!event.crash);
       if (event.type === 'bop') {
@@ -10547,7 +10556,8 @@ function step(now, xr) {
       else if (!open && now > fromJungle) fromJungle = false; // (out, and the stones shut behind: the door is a door again)
     }
   }
-  if (missionNoticeUntil && now > missionNoticeUntil) { if (notice.startsWith('JUNGLE CLEARED')) notice = ''; missionNoticeUntil = 0; }
+  if (connected && seat >= 0 && !held && !query.has('film') && room === FUNGUS_ROOM && inFungusDoor(player)) travel(HOME_ROOM); // ✏️ (out by the paper door in the south wall)
+  if (missionNoticeUntil && now > missionNoticeUntil) { if (notice.startsWith('JUNGLE CLEARED') || notice.startsWith('FUNGUSHEAD IS DOWN')) notice = ''; missionNoticeUntil = 0; }
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
     const over = partitionCrossing(room, HOME_ROOM, freecam);

@@ -20,10 +20,12 @@ import { cube, key, word, outside, same, middle, ORIGIN } from './lattice.mjs';
 export const GIB_PARTITION = Object.freeze({name:'gib',words:['gib','shop','store','gib-shop'],cube:cube(0,-4,0),key:key(cube(0,-4,0)),address:'0,-4,0'});
 export const GIB_ROOM = GIB_PARTITION.key;
 export const DIVE_PARTITION = Object.freeze({name:'dive',words:['dive','cliff','cliffs','cliffdive'],cube:cube(-4,0,0),key:key(cube(-4,0,0)),address:'-4,0,0',debug:'cliffs'});
+// ✏️ Fungushead's room (fungus-room.mjs): the first world read out of one of Jeffrey's drawings, north of the origin's neighbourhood. The picture stone in the bowl's north bank leads to it (fungus-stone.mjs).
+export const FUNGUS_PARTITION = Object.freeze({name:'fungushead',words:['fungushead','fungus','drawings'],cube:cube(0,0,4),key:key(cube(0,0,4)),address:'0,0,4'});
 const configured = globalThis.process?.env?.RAX_DEBUG_REGIONS ??
   globalThis.document?.querySelector('meta[name="rax-debug-regions"]')?.content ?? '';
 const enabled = new Set(configured.split(',').map(s=>s.trim()));
-export const PARTITIONS = Object.freeze([GIB_PARTITION,DIVE_PARTITION].filter(p=>!p.debug || enabled.has(p.debug) || enabled.has('all'))); // ('all': every hidden region, as a film shoot asks: film/regions.mjs)
+export const PARTITIONS = Object.freeze([GIB_PARTITION,DIVE_PARTITION,FUNGUS_PARTITION].filter(p=>!p.debug || enabled.has(p.debug) || enabled.has('all'))); // ('all': every hidden region, as a film shoot asks: film/regions.mjs)
 export const inactiveRegion = room => ['laklok','laer-klokken','klokken','c0x4y0z0','4,0,0'].includes(room) ||
   (!PARTITIONS.includes(DIVE_PARTITION) && [DIVE_PARTITION.key,DIVE_PARTITION.address,...DIVE_PARTITION.words].includes(room));
 

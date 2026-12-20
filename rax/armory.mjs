@@ -11,6 +11,7 @@ import { WING_CODE } from './wings.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { STAGE, STAGE_RACK } from './world.mjs';
 import { JUNGLE_ROOM, JUNGLE_GUNS } from './jungle.mjs';
+import { FUNGUS_ROOM, FUNGUS_GUNS } from './fungus-room.mjs';
 import { sourceGeometry, fitItemSource } from './object-language.mjs';
 
 export const HOUSE = 'house';
@@ -228,6 +229,7 @@ export const houseRox = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoo
 
 export function rackFor(room, combatSlots = null, hatches = null) {
   if (room === JUNGLE_ROOM) return JUNGLE_GUNS.map(houseSmg); // 🌴 (on the flagstones by the way in)
+  if (room === FUNGUS_ROOM) return FUNGUS_GUNS.map(houseSmg); // ✏️ (on the floor in front of the arrivals)
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
   const scatter = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', scatter: true, effect: null, house: true,

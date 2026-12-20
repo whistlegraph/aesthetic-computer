@@ -520,6 +520,9 @@ import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './pai
 import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { JUNGLE_ROOM, paintJungle, paintHole } from './jungle.mjs'; // 🌴 the mission behind the door in the bowl's wall
+import { FUNGUS_ROOM, paintFungusRoom } from './fungus-room.mjs'; // ✏️ Fungushead's room, out of the drawing
+import { DRAWING_STONE } from './fungus-stone.mjs';
+import { drawingSocket, drawingStone } from './fungus-stone-paint.mjs';
 import { JUNGLE_STONE, doorGap, doorOpen } from './jungle-door.mjs';
 import { jungleSocket, jungleStone, doorway, doorLeaf, leafSlide } from './jungle-door-paint.mjs';
 import { ballOf } from './planet.mjs';
@@ -1290,7 +1293,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const drawCovers = stoneCover(flagstoneMaterial);
   const stoneFrames = new Map();
   for (const [name,site] of Object.entries({soccer:SERVE,flower:FLOWER_BUTTON,'flying-heads':HEADS_BUTTON,
-      saber:RACK,obby:OBBY_BUTTON,rocket:ROCKET_BUTTON,jungle:JUNGLE_STONE})) {
+      saber:RACK,obby:OBBY_BUTTON,rocket:ROCKET_BUTTON,jungle:JUNGLE_STONE,drawing:DRAWING_STONE})) {
     const {normal,rim} = stonePlane(site);
     // Only the hairline keeps its colour in deep shade. The engraving,
     // mineral face and bevel still take light from the court.
@@ -1302,6 +1305,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const drawFlowerStone = flowerStone(flagstoneMaterial);
   const drawHeadsStone = headsStone(flagstoneMaterial);
   const drawJungleStone = jungleStone(flagstoneMaterial); // 🚪
+  const drawDrawingStone = drawingStone(flagstoneMaterial); // ✏️
   const drawHatches = hatchModels(flagstoneMaterial);
   const drawRack = saberRack(flagstoneMaterial);
   const drawRocketStone = rocketStone(flagstoneMaterial);
@@ -1326,7 +1330,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, {
           court: BOWL_COURT, bankFace, bankInset: bowl && BANK_INSETS, bowlPaint:bowl, song:bowl && stoneSong,
-          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE], bevel,
+          socket: bowl && [SERVE, OBBY_BUTTON, FLOWER_BUTTON, RACK, HEADS_BUTTON, ROCKET_BUTTON, JUNGLE_STONE, DRAWING_STONE], bevel,
         });
         if (tiles) {
           tileMesh = tiles.mesh();
@@ -1352,7 +1356,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let court = stones;
         if (bowl) {
           court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring, BOWL_MAT_SIDES);
-          for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket,headsSocket,rocketSocket,jungleSocket])
+          for (const socket of [stoneSocket,obbySocket,flowerSocket,saberSocket,headsSocket,rocketSocket,jungleSocket,drawingSocket])
             socket({quad,tri},flagstoneMaterial);
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
@@ -1532,6 +1536,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lensWater = new LensWater();
   let drawMarquee = initialMarquee;
   let diveBasin = null, diveCliff = null; // 🤿
+  let fungusGround = null; // ✏️
   let jungleGround = null, holeShut = null, holeOpen = null, wallDoorway = null, wallLeaves = null; // 🌴
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
@@ -6299,7 +6304,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const kind = `${half}:${bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
       const jungle = roomKey === JUNGLE_ROOM && !scheme; // 🌴 (and so is the clearing)
+      const fungus = roomKey === FUNGUS_ROOM && !scheme; // ✏️ (and the drawing's floor)
       if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
+      else if (fungus) draw(fungusGround ||= model(paintFungusRoom));
       else if (jungle) { draw(jungleGround ||= model(paintJungle)); draw(mission?.done ? (holeOpen ||= model(paintHole(true))) : (holeShut ||= model(paintHole(false)))); }
       else {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
@@ -6361,6 +6368,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               for (const side of [-1, 1]) { const at = leafSlide(side, gap); draw(wallLeaves[side < 0 ? 0 : 1], at.x, 0, at.z); }
             } else drawJungleStone(nudged('jungle'), true, readyStone === 'jungle', doorOpen(jungleDoor, tick));
           }
+          drawDrawingStone(nudged('drawing'), readyStone === 'drawing', false); // ✏️ (the picture stone: fungus-stone.mjs)
           padInk=drawObby(nudged('obby'), obby, obbyTick, reducedMotion?.matches,
             projector.card || backend==='canvas2d' ? obbyLights : null, padSpeakers,
             !xr && obby ? (x,y,z,radius,level)=>{
@@ -6420,6 +6428,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const m = sightOffset(here, latticeCentre(part.key, STAGE), HORIZON);
           if (!m) continue;
           if (part.key === DIVE_ROOM) { draw(diveCliff ||= model(paintDive), m.x, m.y, m.z); continue; }
+          if (part.key === FUNGUS_ROOM) { draw(fungusGround ||= model(paintFungusRoom), m.x, m.y, m.z); continue; }
           for (const made of far(WORLD, false)) draw(made, m.x, m.y, m.z);
         }
         const home = roomKey !== STAGE && sightOffset(here, latticeCentre(STAGE, STAGE), HORIZON);
@@ -6430,7 +6439,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
       const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
       // 🪨 (The bare roof is a disc in the clouds and nothing more: no tower under it, no lab, no street. 2026-12-05, @jeffrey: "lots of space under building too … still detritus like leftover from the skyscraper".)
-      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff || jungle;
+      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff || jungle || fungus;
       if (!bareDisc && roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
       if (!bareDisc && !scheme && !(orbit > 0.02)) {
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
