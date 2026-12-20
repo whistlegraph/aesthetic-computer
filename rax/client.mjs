@@ -9956,9 +9956,12 @@ function step(now, xr) {
     sfx.edge(edge * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))));
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
     const aloft = seat >= 0 && !movingBody.onGround && !movingBody.swimming && !movingBody.boat;
-    if (continuous && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike)
+    // The mat has its own downstroke and release. Keep the shoe scuff and
+    // voiced hop off those two strokes.
+    const matStroke = movingBody.trampolineBeat?.phase;
+    if (continuous && matStroke !== 'rise' && !prev.wetFeet && prev.aloftAt == null && aloft && (movingBody.vy || 0) > 4 && !movingBody.bike)
       sfx.hop(null,prev.pad);
-    if (continuous && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && !movingBody.obbyRide && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
+    if (continuous && matStroke !== 'compress' && !wetFeet && prev.aloftAt != null && !aloft && movingBody.onGround && !movingBody.obbyRide && performance.now() - prev.aloftAt > 180 && prev.vy < -1.5) sfx.land(clamp(-prev.vy / 14, 0, 1));
     // 🦋 A flap is a whoosh; gliding, the wings flutter for as long as it lasts (wings.mjs).
     if (continuous && (movingBody.flaps || 0) > (prev.flaps || 0)) sfx.flap(movingBody.flaps);
     const flutterNow = seat >= 0 ? flutterLevel(movingBody) : 0; // (🎚️ as loud as the flutter's envelope pushes, over the glide's own hum)

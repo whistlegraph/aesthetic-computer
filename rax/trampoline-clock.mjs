@@ -26,9 +26,9 @@ export class MatClock {
 
 // Sound each stroke of the bed once, including when snapshots repeat.
 export function soundMat(previous, contact, beat, sfx) {
-  const phase = contact?.held ? 'load' : beat?.phase === 'rise' ? 'rebound' : null;
+  const phase = contact && beat?.phase === 'compress' ? 'load' : beat?.phase === 'rise' ? 'rebound' : null;
   if (phase && phase !== previous && sfx.ready) {
-    if (phase === 'load') sfx.voice(142, .20, {type:'triangle', slide:.43, volume:.055});
+    if (phase === 'load') sfx.matLoad(contact.impact);
     else sfx.matRebound(beat.launch, beat.load || 0);
   }
   return phase;

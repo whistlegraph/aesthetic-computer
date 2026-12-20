@@ -8,6 +8,7 @@ import { shower } from './meteors.mjs';
 import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, drainStrength, drainSurface, DRAIN_RADIUS, incomingWave, oilWave } from './bowl-ship.mjs';
 import { seaDub, SINK_BPM } from './gait.mjs';
 import { CFG, sinkPhase, slabEdge } from './world.mjs';
+import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
@@ -580,24 +581,48 @@ export class Sfx {
   aeselSleep() {
     [987.77, 783.99, 659.25, 523.25].forEach((hz, i) => this.voice(hz, 0.3, { volume: 0.015, type: 'sine', at: i * 0.09 }));
   }
-  matRebound(speed, load) {
+  // The downstroke starts at the feet and sinks into the rubber. A press
+  // from standing bends quietly, a returning body also strikes the cloth.
+  matLoad(impact = 0) {
+    const hit = Math.min(1, impact / BOWL_TRAMPOLINE.maxLaunch);
+    this.voice(138 + 68 * hit, .25 + .04 * hit, {
+      type: 'triangle', volume: .04 + .042 * hit, slide: .49 - .24 * hit,
+      attack: .008 - .005 * hit, sweep: .16, hold: .065,
+    });
+    if (hit > 0) this.noise(.055, { from: 680 + 900 * hit, to: 190, volume: .024 * hit });
+  }
+  matRebound(speed, load = 0) {
+    if (!this.ready || !(speed > 0)) return;
     const a = this.audio, now = a.currentTime;
-    const strength = Math.min(1, speed / 32), duration = .22 + strength * .26;
-    const root = 76 + 70 * strength, curve = new Float32Array(64);
-    for (let i = 0; i < curve.length; i++) {
-      const t = i / (curve.length - 1);
-      curve[i] = root * (1 + (.38 + .42 * load) * Math.exp(-4 * t) * Math.sin(t * 19 - 1));
+    const strength = Math.min(1, speed / BOWL_TRAMPOLINE.maxLaunch);
+    // Finish before the next impact, even on a little hop at the rim.
+    const duration = Math.min(.32 + .54 * strength, 1.8 * speed / CFG.gravity);
+    const root = 98 + 78 * strength, depth = .32 + .32 * strength + .23 * load;
+    const pitch = new Float32Array(128), ring = new Float32Array(pitch.length);
+    for (let i = 0; i < pitch.length; i++) {
+      const u = i / (pitch.length - 1), t = u * duration;
+      // A stretched spring snaps up from the low note. Its pitch swings
+      // slow and narrow while the bright partial settles onto the octave.
+      const turns = (7 + 3 * strength) * t * (1 - .29 * u);
+      const wobble = Math.sin(2 * Math.PI * turns) * Math.exp(-2.6 * u);
+      pitch[i] = root * 2 ** (depth * wobble - .78 * Math.exp(-32 * t));
+      ring[i] = pitch[i] * (2 + .16 * Math.exp(-8 * t));
     }
-    const spring = a.createOscillator(), envelope = a.createGain();
-    spring.type = 'triangle';
-    spring.frequency.setValueCurveAtTime(curve, now, duration);
-    envelope.gain.setValueAtTime(.0001, now);
-    envelope.gain.exponentialRampToValueAtTime((.06 + .05 * strength) * MASTER, now + .009);
-    envelope.gain.exponentialRampToValueAtTime(.0001, now + duration);
-    spring.connect(envelope).connect(this.output);
-    spring.start(now);
-    spring.stop(now + duration);
-    this.voice(root * 2.7, .12 + load * .10, {type:'sine', slide:.54, volume:.024});
+    const sound = (type, curve, level, length) => {
+      const spring = a.createOscillator(), envelope = a.createGain();
+      spring.type = type;
+      spring.frequency.setValueCurveAtTime(curve, now, duration);
+      const peak = level * MASTER;
+      envelope.gain.setValueAtTime(0, now);
+      envelope.gain.linearRampToValueAtTime(peak, now + .007);
+      envelope.gain.exponentialRampToValueAtTime(peak * .24, now + length * .55);
+      envelope.gain.exponentialRampToValueAtTime(.0001, now + length);
+      spring.connect(envelope).connect(this.output);
+      spring.start(now);
+      spring.stop(now + length);
+    };
+    sound('triangle', pitch, .048 + .047 * strength, duration);
+    sound('sine', ring, .011 + .013 * load, duration * .68);
   }
   environmentOutput() {
     if (!this.environment) {

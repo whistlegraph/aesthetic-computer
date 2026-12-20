@@ -26,10 +26,21 @@ test('two monotonic clocks with unrelated origins converge through asymmetric pa
   assert.equal(errors.length,2);
 });
 
-test('compression and rebound sound once each even across repeated frames', () => {
-  const calls=[], sfx={ready:true,voice:()=>calls.push('load'),matRebound:(v,p)=>calls.push([v,p])};
+test('both strokes sound once even after letting go and bouncing hands-free', () => {
+  const calls=[], sfx={ready:true,matLoad:v=>calls.push(['load',v]),matRebound:(v,p)=>calls.push([v,p])};
   let phase=null;
-  for(let i=0;i<6;i++) phase=soundMat(phase,{held:true},{phase:'compress'},sfx);
-  for(let i=0;i<6;i++) phase=soundMat(phase,null,{phase:'rise',load:.75,launch:19},sfx);
-  assert.deepEqual(calls,['load',[19,.75]]);
+  const frames = (contact,beat) => {
+    for(let i=0;i<6;i++) phase=soundMat(phase,contact,beat,sfx);
+  };
+  frames({held:false,impact:0},{phase:'ready'});
+  frames({held:true,impact:0},{phase:'compress'});
+  frames({held:false,impact:0},{phase:'compress'});
+  frames(null,{phase:'rise',load:.75,launch:19});
+  frames(null,{phase:'fall'});
+  frames({held:false,impact:18},{phase:'compress'});
+  frames(null,{phase:'rise',load:1,launch:26});
+  sfx.ready=false;
+  frames({held:false,impact:25},{phase:'compress'});
+  frames(null,{phase:'rise',load:1,launch:33});
+  assert.deepEqual(calls,[['load',0],[19,.75],['load',18],[26,1]]);
 });

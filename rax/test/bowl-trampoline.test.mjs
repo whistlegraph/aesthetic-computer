@@ -116,14 +116,33 @@ test('a walker steps on to the mat off the court with no step, and the cloth giv
 
 test('a jump in the middle gains height bounce after bounce, and the page replays the same flight', () => {
   const start = body(0, 0), w = walker(start);
-  const peaks = w.flights(600, (i) => ({ buttons: i < 20 ? 1 : 0 }));
-  assert.ok(peaks.length >= 4);
+  const peaks = w.flights(15 * HZ, (i) => ({ buttons: i < 20 ? 1 : 0 }));
+  assert.ok(peaks.length >= 5);
   for (let i = 1; i < 4; i++) assert.ok(peaks[i] > peaks[i - 1] + 1, `bounce ${i + 1}: ${peaks[i].toFixed(2)} m over ${peaks[i - 1].toFixed(2)}`);
-  assert.ok(peaks[0] > 2.5, 'the first is already more than a jump off the stone');
+  assert.ok(peaks[0] > 7 && peaks[3] > 30, 'the first jump clears the rim and three centred returns build to full height');
+  assert.ok(Math.abs(peaks[4] - peaks[3]) < .1 && peaks[4] < 32, 'further landings stay at the cap');
   assert.ok(w.low >= -mat.dip - 1e-9 && w.low < -0.2, 'the cloth goes down under a landing, and not through the pit');
   assert.equal(Math.hypot(w.p.x, w.p.z), 0, 'and it stays where it bounced');
   const replay = reconcile(start, w.inputs, 0, [], 0, roof, false, null, H, undefined, new Trampoline([], mat), []);
   assert.deepEqual(replay.player, w.p);
+});
+
+test('one tap starts a strong run through the inner half of the mat but the rail absorbs it', () => {
+  const tap = (r) => walker(body(r * mat.half, 0)).flights(5 * HZ, i => ({ buttons: i === 0 ? 1 : 0 }));
+  const centre = tap(0), halfway = tap(.5), rim = tap(.96);
+  assert.ok(centre[0] > 4 && centre[1] > 8);
+  assert.ok(halfway[0] > 1.5 && halfway[1] > halfway[0] && halfway[1] < centre[1]);
+  assert.ok(rim[0] < 1 && rim[1] < rim[0] && rim.length === 2);
+});
+
+test('the mat carries a landing for three tenths of a second and springs back without a press', () => {
+  const w = walker({ ...body(0, 0), onGround: false, vy: -12, y: CFG.eyeHeight + .1 });
+  assert.equal(w.step().trampolineBeat.phase, 'compress');
+  const contact = w.tick;
+  while (w.tick - contact < HZ && w.p.trampoline) w.step();
+  assert.equal(w.tick - contact + 1, HZ * .3);
+  assert.equal(w.p.trampolineBeat.phase, 'rise');
+  assert.ok(w.p.vy > 18);
 });
 
 test('a jump off the stone lands on the mat as a bounce, at any state of the cloth', () => {

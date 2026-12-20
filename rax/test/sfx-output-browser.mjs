@@ -49,6 +49,40 @@ try {
   assert(jumpCue.peak < .25 && jumpCue.push > .01 && jumpCue.ring > .01);
   assert.equal(jumpCue.tail, 0);
   console.log('double jump', jumpCue);
+  const springs = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const rate = 48000;
+    async function stroke(play) {
+      const sfx = new Sfx(), audio = new OfflineAudioContext(1, rate, rate);
+      sfx.audio = audio;
+      sfx.output = audio.destination;
+      Object.defineProperty(sfx, 'ready', { value: true });
+      play(sfx);
+      const wave = (await audio.startRendering()).getChannelData(0);
+      const rms = (from, to) => Math.sqrt(wave.subarray(from * rate, to * rate)
+        .reduce((sum, v) => sum + v * v, 0) / ((to - from) * rate));
+      // Measure successive periods of the actual sound, including its overtone.
+      const swings = (from, to) => {
+        const periods = [];
+        let last;
+        for (let i = from * rate; i < to * rate; i++) if (wave[i-1] < 0 && wave[i] >= 0) {
+          if (last) periods.push(i - last);
+          last = i;
+        }
+        return periods.length ? Math.max(...periods) / Math.min(...periods) : 0;
+      };
+      return { peak: wave.reduce((v, x) => Math.max(v, Math.abs(x)), 0),
+        attack: rms(0, .06), ring: rms(.4, .5), end: rms(.9, 1),
+        early: swings(.01, .22), late: swings(.4, .55) };
+    }
+    return Promise.all([stroke(s => s.matLoad(0)), stroke(s => s.matLoad(40)),
+      stroke(s => s.matRebound(4, 0)), stroke(s => s.matRebound(42, 1))]);
+  });
+  const [press, impact, edge, centre] = springs;
+  assert(springs.every(s => s.peak < .25 && s.attack > .01 && s.end === 0));
+  assert(impact.attack > press.attack * 1.5 && edge.ring === 0);
+  assert(centre.ring > .008 && centre.early > 2 && centre.late > 1 && centre.late < centre.early);
+  console.log('trampoline', springs);
   const coast = await page.evaluate(async () => {
     const { skateRoom, skateRollEnd } = await import('/skate-sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(2, 2 * rate, rate);
