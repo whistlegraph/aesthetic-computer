@@ -12,7 +12,7 @@ import { BUTTON, ULTIMATE_2, ULTIMATE_2_USB } from './gamepad.mjs';
 export { BUTTON, readGamepads } from './gamepad.mjs';
 const VIEW_DOUBLE_MS = 300;
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
-export const HOLD_MS = { wrist: 520, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 };
+export const HOLD_MS = { wrist: 520, remove: 600, leave: 700, drone: 700, debug: 600, full: 600, signOut: 1500 };
 // 🔫 A gun's trigger: the shot goes as the pressure passes TRIGGER_BREAK, and none goes again until it has come back under TRIGGER_RESET. One pair for the single shot and for an SMG's repeat (2026-11-29: the repeat went on from 0.5, the browser's own "pressed", below where a shot could begin).
 export const TRIGGER_BREAK = 0.62, TRIGGER_RESET = 0.3;
 // `state.down` is whether the trigger is past its break and not yet back under its reset; `fired` is the frame it broke.
@@ -132,6 +132,8 @@ export const neutralPad = () => ({
   debugProgress: null,
   fullProgress: null,
   fullscreen: false,
+  signOut: false,
+  signOutProgress: null,
   camera: false,
   cameraHeld: false,
   cameraRelease: false,
@@ -222,6 +224,8 @@ export class Controller {
     this.both = false;
     this.debugHoldAt = null;
     this.debugDone = false;
+    this.outHoldAt = null;
+    this.outDone = false;
     this.r3VoiceMs = 0;
     this.r3At = null;
     this.fullHoldAt = null;
@@ -329,6 +333,8 @@ export class Controller {
       this.viewDownAt = this.viewTapAt = null;
       this.debugHoldAt = null;
       this.debugDone = false;
+      this.outHoldAt = null;
+      this.outDone = false;
       this.fullHoldAt = null;
       this.fullDone = false;
       this.faceChord = false;
@@ -352,8 +358,20 @@ export class Controller {
       r3Tap = now - this.r3At < this.r3VoiceMs;
       this.r3At = null;
     }
-    // (START and View pressed together stay silent, as before: on a Mac that is the system's own shortcut, not rax's.)
-    if (buttons[BUTTON.VIEW] && buttons[BUTTON.START]) this.both = true;
+    // 🚪 START and View held together sign this view's player out (2026-12-19, @jeffrey: "so i can log out of rax on tvs / with controller"): a long hold, once, on the same meter as the other chords. Pressed and let go they stay silent, as before. (On a Mac the pair is the system's own shortcut, not rax's, so this is a television's chord.)
+    if (buttons[BUTTON.VIEW] && buttons[BUTTON.START]) {
+      this.both = true;
+      if (!focused || !this.focused || changed) { this.outHoldAt = null; this.outDone = false; }
+      else this.outHoldAt ??= now;
+      if (this.outHoldAt !== null && !this.outDone) {
+        result.signOutProgress = Math.min(1, (now - this.outHoldAt) / HOLD_MS.signOut);
+        if (result.signOutProgress === 1) result.signOut = this.outDone = true;
+      }
+      if (this.outDone) result.signOutProgress = 1;
+    } else {
+      this.outHoldAt = null;
+      this.outDone = false;
+    }
     if (buttons[BUTTON.L3] && buttons[BUTTON.R3]) {
       if (!this.sticksDown && focused && this.focused && !changed) this.debugHoldAt = now;
       this.sticksDown = true;

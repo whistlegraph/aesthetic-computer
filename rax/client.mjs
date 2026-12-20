@@ -102,7 +102,7 @@ import { profile } from './profiler.mjs';
 import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { idleSleep, livePaperPacer, APP_PAPER_FPS, BACKGROUND_PAPER_FPS } from './idle-sleep.mjs';
-import { accountToken, accountExpected, askAccount, takeHandleRequest, warmSignIn, sameOriginHost } from './account.mjs';
+import { accountToken, accountExpected, askAccount, promptAccount, takeHandleRequest, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { BUTTON, readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { droneAxes } from '../system/public/aesthetic.computer/lib/drone-controls.mjs';
@@ -2454,6 +2454,30 @@ function keepTV(owner,grant) {
     localStorage.setItem('rax:tv-grant',grant);
   } catch {}
 }
+function forgetTVHere(reload) {
+  try { localStorage.removeItem('rax:tv-grant'); } catch {}
+  try { sessionStorage.removeItem('rax:tv-profile'); } catch {}
+  if (reload) location.reload();
+}
+// 🚪 Signing this view's player out from the pad: Back and Start held together (controller.mjs; 2026-12-19, @jeffrey: "so i can log out of rax on tvs / with controller"). A television forgets the sign-in a phone gave it, as `forget tv` at the prompt does. A page that holds an account signs it out. A screen a phone signed in for this visit alone only loads again, and is a guest.
+let signingOut = false;
+function signOut() {
+  if (signingOut || !selfMember?.handle) return;
+  signingOut = true;
+  const { grant } = tvProfile();
+  if (ff1Player && grant) {
+    const home = ws?.readyState === WebSocket.OPEN && ws.url.startsWith('wss://') &&
+      ['rax.ac', 'aesthetic.computer'].includes(new URL(ws.url).hostname.replace(/^p[2-4]\.rax\.ac$/, 'rax.ac'));
+    if (home) send({ type: 'forget-tv', grant }); // (the server forgets it too and says so, and this view loads again on its word: 'forget-tv', below)
+    setTimeout(forgetTVHere, 1500, true); // (a slow line is not waited for: the television's own copy goes, and it comes up signed out)
+    return;
+  }
+  const host = sameOriginHost();
+  if ((host?.acTOKEN || host?.acUSER) && typeof host.acLOGOUT === 'function') return void host.acLOGOUT(); // (under the prompt the sign-in is the host's)
+  if (location.origin === 'https://rax.ac' && window === top && !secondPlayer && !window.raxSteam && accountExpected())
+    return void promptAccount('logout');
+  location.reload();
+}
 // The renderer owns placement and ink. The browser owns link semantics,
 // keyboard focus and the actual tap target, including in a split screen.
 const handleButton = document.getElementById('trial-handle');
@@ -4579,11 +4603,7 @@ function connect(adopt = null) {
       ['rax.ac', 'aesthetic.computer'].includes(new URL(socket.url).hostname.replace(/^p[2-4]\.rax\.ac$/, 'rax.ac')); // (🧵 a view apart is at p2, p3 or p4.rax.ac)
     if (tvSocket && data.type === 'remember-tv' && /^[a-f0-9]{64}$/.test(data.grant))
       keepTV(socket.tvOwner, data.grant);
-    if (tvSocket && data.type === 'forget-tv') {
-      try { localStorage.removeItem('rax:tv-grant'); } catch {}
-      try { sessionStorage.removeItem('rax:tv-profile'); } catch {}
-      if (data.reload) location.reload();
-    }
+    if (tvSocket && data.type === 'forget-tv') forgetTVHere(data.reload);
     if (data.type === 'identity') {
       if (tvSocket) {
         socket.tvOwner = data.token;
@@ -8539,7 +8559,9 @@ function step(now, xr) {
   if (debugStep < 0) debugLabel = statsShown ? 'hide debug' : 'show debug';
   // 🖥️ A + B + X + Y held is full screen (controller.mjs), on the same meter and clicks.
   if (debugStep < 0) fullLabel = document.fullscreenElement || document.webkitFullscreenElement ? 'leave full screen' : 'full screen';
-  const debugHold = gamepad.debugProgress != null ? { label: debugLabel, progress: gamepad.debugProgress }
+  // 🚪 Back + Start held signs this view's player out (signOut, above), on the same meter and clicks. Nobody signed in: nothing shows, and nothing happens.
+  const debugHold = gamepad.signOutProgress != null && selfMember?.handle ? { label: 'log out', progress: gamepad.signOutProgress, chord: '([BACK] + [START])' }
+    : gamepad.debugProgress != null ? { label: debugLabel, progress: gamepad.debugProgress }
     : gamepad.fullProgress != null ? { label: fullLabel, progress: gamepad.fullProgress } : null;
   const nextDebugStep = debugHold ? Math.floor(debugHold.progress * 5) : -1;
   if (nextDebugStep !== debugStep && nextDebugStep >= 0) {
@@ -8549,6 +8571,7 @@ function step(now, xr) {
   }
   debugStep = nextDebugStep;
   if (gamepad.debug) toggleStats();
+  if (gamepad.signOut) signOut();
   if (wristEntry) {
     if (down || xr || dock || radial.open || typing() || !player?.alive || player.bike || !sheetOpen || !padFocused) wristEntry = null;
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }

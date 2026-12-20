@@ -38,6 +38,7 @@ The left stick and D-pad move the glass. The right stick adjusts its spread and 
 A button press sounds once and lights the QR frame. Keep the code fixed. With reduced motion, the glass stays still.
 
 Hold L3 + R3 for 600 ms to toggle performance stats. Hold Start for 700 ms to return to Prompt.
+Hold View + Start for 1500 ms to sign out of this screen.
 View + D-pad up or down changes density. Hold all four face buttons for fullscreen.
 
 ### Gold eye spectator controls
@@ -327,6 +328,7 @@ Sticks:
 Chords:
 - On WebGPU, press VIEW again within 300 ms of releasing it to toggle world glass. A single tap waits out that window. Other renderers act immediately.
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
+- Hold VIEW + START together for 1500 ms to sign the player of this view out, on the same meter. A shorter press of both does nothing. A television forgets its paired sign-in, as `forget tv` does at the prompt. A page with its own account signs that account out. A guest sees no meter. macOS takes this pair for its own controller shortcuts, so the chord is for televisions.
 - Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none acts alone (B's remove, X's drop, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
 - Hold Y and push the left stick up to move from behind the body into first person. Keep pushing to aim down the sights of a held gun. Empty hands stop at 1×. Push down to back through first person and out again. Releasing Y after adjusting keeps the chosen view.
@@ -734,6 +736,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Hold Y for a drone | 700 ms | controller.mjs | `drone: 700` |
 | VIEW double-tap window | 300 ms | controller.mjs | `VIEW_DOUBLE_MS = 300` |
 | Hold A + B + X + Y for full screen | 600 ms | controller.mjs | `full: 600` |
+| Hold VIEW + START to sign out | 1500 ms | controller.mjs | `signOut: 1500` |
 | Shortest hold that shows the meter | 110 ms | client.mjs | `now - since < 110` |
 | Tap on glass, longest time | 280 ms | touch.mjs | `TAP_MS = 280` |
 | Tap on glass, longest travel | 12 px | touch.mjs | `TAP_PX = 12` |
