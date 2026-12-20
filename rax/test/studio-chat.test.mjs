@@ -76,6 +76,11 @@ test("studio identity is separate from the eye and chat is audible only at playe
         name:names[index]+" @guest",text:row.text});
     }
     assert.deepEqual(reader.receipts,platforms);
+    await delay(770);
+    reader.send({...row,user:"p.h.4.g.0.t",text:"hey Ph4G07"});
+    await until(()=>player.rows.length===4 && other.rows.length===4);
+    assert.equal(player.rows.at(-1).name,"Twitch @___________");
+    assert.equal(player.rows.at(-1).text,"hey ______");
     assert.deepEqual(player.rows,other.rows);
     for(const peer of [eye,reader,guest,impostor]) assert.deepEqual(peer.rows,[]);
     clearInterval(tick);
@@ -84,7 +89,7 @@ test("studio identity is separate from the eye and chat is audible only at playe
     await delay(750);
     reader.send({...row,text:"after camera left"});
     await delay(100);
-    assert.equal(player.rows.length,3);
+    assert.equal(player.rows.length,4);
   } finally {
     clearInterval(tick);
     for (const {ws} of peers) ws.close();

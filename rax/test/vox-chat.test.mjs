@@ -109,4 +109,47 @@ test('a room hears its players and guests once each, in the voice the server sel
   }
   assert.equal(requests.at(-1).from,full);
   assert.deepEqual(other.said, []);
+
+  const older = await enter('ph4g07', 'elsewhere');
+  older.send({ type: 'say', text: 'hey www.pH4g07.com and f.a.g.g.0.t' });
+  await waitFor(() => other.voiced.length);
+  const masked = 'hey www.__________ and ___________';
+  assert.equal(other.said[0].handle, '______');
+  assert.equal(other.said[0].text, masked);
+  assert.equal(other.voiced[0].text, masked);
+  assert.equal(requests.at(-1).from, masked);
+});
+
+test('a missing or throwing filter drops the line before chat and voice, then chat recovers', async t => {
+  let loads = 0;
+  const requests = [], said = [], peers = [];
+  const app = createRaxServer({
+    guests: true, listHandles: async () => [],
+    loadChatFilter: async () => {
+      if (++loads === 1) throw Error('filter unavailable');
+      if (loads === 2) return () => { throw Error('filter failed'); };
+      return (await import('../../shared/filter.mjs')).filterPlainText;
+    },
+    sayFetch: async (_, { body }) => { requests.push(JSON.parse(body).from); return { ok: false }; },
+  });
+  t.after(async () => {
+    for (const ws of peers) ws.terminate();
+    await app.close();
+  });
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  for (const text of ['first', 'second', 'back again']) {
+    const ws = new WebSocket('ws://127.0.0.1:' + app.server.address().port + '/play?protocol=' + PROTOCOL);
+    peers.push(ws);
+    ws.on('message', raw => {
+      const msg = JSON.parse(raw);
+      if (msg.type === 'welcome') ws.send(JSON.stringify({ type: 'say', text }));
+      if (msg.type === 'said' && ws === peers[0]) said.push(msg.text);
+    });
+    await waitFor(() => loads === peers.length);
+  }
+  await waitFor(() => said.includes('back again'));
+  assert.deepEqual(said, ['back again']);
+  assert.deepEqual(requests, ['back again']);
 });

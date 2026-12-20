@@ -5,7 +5,7 @@ const platforms = new Map([['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['twitc
 
 // A reader authenticates separately from the physical eye. It can never
 // move the camera, claim a seat, issue commands, or speak as an AC user.
-export function studioReader({room, ws, keys, send, speak, cleanChat, fresh, now = Date.now}) {
+export function studioReader({room, ws, keys, send, speak, fresh, now = Date.now}) {
   let challenge = randomBytes(24).toString('hex'), verified = false, next = 0;
   const connected = () => room.sessions.has(ws) && room.clients.get(ws) === -1 && ws.readyState === 1;
   const current = (eye, source) => verified && connected() && room.studioReader === ws &&
@@ -34,12 +34,11 @@ export function studioReader({room, ws, keys, send, speak, cleanChat, fresh, now
     const text = Array.from(data.text.normalize('NFKC').replace(/[\p{C}\s]+/gu, ' ').trim()).slice(0,140).join('');
     if (!user || !text || (data.join && (source !== 'tiktok' || text !== '+1 👋'))) return;
     next = now() + 700;
-    const clean = await cleanChat();
-    if (!current(eye, source) || !fresh(source + ':' + user, text, now())) return;
-    const message = { type:'said', source, studio:true, seat:-1, name:name + ' @' + clean(user), text:clean(text) };
+    if (!fresh(source + ':' + user, text, now())) return;
+    const message = { type:'said', source, studio:true, seat:-1, name:name + ' @' + user, text };
     // Use Rax's local stock voice with the same audience as the text.
     // The reader can never nominate its own audio, player ID or role.
-    if (speak(room, message, () => current(eye, source))) send(ws, {type:'studio-receipt',source});
+    if (await speak(room, message, () => current(eye, source))) send(ws, {type:'studio-receipt',source});
   }
   return { challenge, prove, comment };
 }

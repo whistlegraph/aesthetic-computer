@@ -10,6 +10,7 @@
 // message costs ElevenLabs once. Voice consent + veto gates live in
 // marketing/klokkentales/SCORE.md.
 
+import { chatText } from "../../../shared/chat-filter.mjs";
 import { cachedVoiceSample, chatSampleRequest } from "../../backend/voice-sample.mjs";
 import { connect, ObjectId } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
@@ -26,12 +27,12 @@ export async function handler(event) {
 
   const database = await connect();
   try {
-    let msg = null;
+    let msg = null, channel;
     for (const collection of ["chat-clock", "chat-system"]) {
       msg = await database.db
         .collection(collection)
         .findOne({ _id: new ObjectId(id) });
-      if (msg) break;
+      if (msg) { channel = collection; break; }
     }
     if (!msg || msg.deleted || !msg.user || !msg.text)
       return respond(404, { message: "No such message." });
@@ -41,16 +42,20 @@ export async function handler(event) {
     const speaker = account?.handle?.toLowerCase();
     if (speaker !== "jeffrey" && speaker !== "prutti") return respond(403, { message: "No chat voice for this author." });
 
+    if (channel === "chat-system" && await database.db.collection("chat-system-mutes").findOne({ user: msg.user })) {
+      return respond(404, { message: "No such message." });
+    }
+    const text = chatText(channel, msg.text);
     // Spoken text: the displayed tokens with unreadable ones swapped out,
     // 1:1 by index so the client can highlight the displayed word.
-    const tokens = [...msg.text.matchAll(/\S+/g)].map((m) => m[0]);
+    const tokens = [...text.matchAll(/\S+/g)].map((m) => m[0]);
     if (!tokens.length) return respond(422, { message: "Nothing to say." });
     const spoken = tokens
       .map((t) => (/^(https?:\/\/|www\.)/i.test(t) ? "link" : t))
       .join(" ");
 
     const sample = await cachedVoiceSample(database.db, chatSampleRequest(speaker, spoken, id));
-    return respond(200, { ...sample, text: msg.text });
+    return respond(200, { ...sample, text });
   } catch (error) {
     console.error("Pruttivox failed:", error);
     return respond(error.statusCode || 500, { message: error.statusCode ? error.message : "Voice unavailable." });

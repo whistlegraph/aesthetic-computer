@@ -8,7 +8,6 @@
 
 import {
   authorize,
-  userIDFromHandle,
   userIDFromHandleOrEmail,
   findSisterSub,
   userEmailFromID,
@@ -17,9 +16,9 @@ import {
   hasAdmin,
 } from "../../backend/authorization.mjs";
 
-import { validateHandle } from "../../public/aesthetic.computer/lib/text.mjs";
-import { filter } from "../../backend/filter.mjs";
+import { filterPlainText } from "../../backend/filter.mjs";
 import { connect } from "../../backend/database.mjs";
+import { invalidate } from "../../backend/cache.mjs";
 import * as KeyValue from "../../backend/kv.mjs";
 import { respond } from "../../backend/http.mjs";
 import * as logger from "../../backend/logger.mjs";
@@ -27,7 +26,7 @@ import { shell } from "../../backend/shell.mjs";
 import { updateAtprotoHandle } from "../../backend/at.mjs";
 import { handleQuarantined } from "../../backend/account-deletion.mjs";
 import { isBlueskySubject } from "../../backend/bluesky/subjects.mjs";
-import { heldByOther, releaseHold } from "../../backend/handle-hold.mjs";
+import { handlePattern, heldByOther, releaseHold, validateHandleClaim } from "../../backend/handle-hold.mjs";
 import { signupClaim, signupBody, signupReply, signupLookup, releaseAbandoned } from "../../backend/signup-handle.mjs";
 
 const dev = process.env.CONTEXT === "dev";
@@ -133,7 +132,7 @@ async function handleRequest(event, context, claimed) {
             const database = await connect();
             const handles = database.db.collection("@handles");
             const user = await handles.findOne({
-              handle: { $regex: new RegExp(`^${result}$`, "i") },
+              handle: handlePattern(result),
             });
             await database.disconnect();
 
@@ -162,7 +161,8 @@ async function handleRequest(event, context, claimed) {
     // Make sure we have a username present to set.
     body = JSON.parse(event.body);
 
-    let handle = body.handle;
+    let handle = body?.handle;
+    if (typeof handle !== "string") return respond(400, { message: "invalid" });
     if (handle[0] === "@") handle = handle.slice(1); // Remove any user prefixed "@".
 
     const tenant = body.tenant || "aesthetic"; // Could be 'sotce'.
@@ -173,19 +173,8 @@ async function handleRequest(event, context, claimed) {
       action !== "chat-system:mute" &&
       action !== "chat-system:unmute"
     ) {
-      // Make sure handle entry is well formed.
-      const validated = validateHandle(handle);
-
-      if (validated !== "valid") {
-        return respond(400, { message: validated });
-      }
-
-      // Filter handle for profanities.
-      if (filter(handle) !== handle) {
-        return respond(400, { message: "naughty" });
-      }
-
-      // ⚠️ "too long", "invalid", and "naughty" are invalid handle responses
+      const result = validateHandleClaim(handle);
+      if (result !== "valid") return respond(400, { message: result });
     }
 
     // And that we are logged in...
@@ -220,27 +209,24 @@ async function handleRequest(event, context, claimed) {
         if ((await hasAdmin(user)) === false) {
           return respond(500, { message: "unauthorized" });
         }
-        shell.log("🩹 Stripping handle from:", handle);
 
         let status, response;
         try {
-          const sub = await userIDFromHandle(handle, database, true);
-          const handledUser = await handles.findOne({ _id: sub });
-
-          if (handledUser) {
-            await handles.deleteOne({ _id: sub });
-            await KeyValue.del("@handles", handle); // Delete original handle cache.
-
-            // Delete sister network redis cache reference.
-            const sisterSub = await findSisterSub(sub);
+          // A cached handle-to-sub lookup can outlive a rename. Remove only
+          // the exact spelling still on the account at the time of the strip.
+          const stripped = await handles.findOneAndDelete({ handle }, { includeResultMetadata: false });
+          if (stripped) {
+            const sub = stripped._id;
+            await KeyValue.del("@handles", handle);
+            await KeyValue.del("userIDs", sub);
+            const sisterSub = await findSisterSub(sub, { prefixed: true });
             if (sisterSub) await KeyValue.del("userIDs", sisterSub);
-            await KeyValue.del("userIDs", sub); // Delete original cache.
+            await invalidate("give:chat:*");
 
             if (!sub.startsWith("sotce-")) {
-              await logger.log(`@${handle}'s handle was stripped!`, {
+              await logger.log("A handle was stripped.", {
                 user: sub,
                 action: "handle:strip",
-                value: "???",
               });
             }
             // ⚠️
@@ -330,9 +316,10 @@ async function handleRequest(event, context, claimed) {
           // 3. Log it and create a log event to update the message buffer
           //    for users.
           if (!inert) {
+            await invalidate("give:chat:*");
             const trueHandle = await handleFor(sub);
             await logger.log(
-              `${trueHandle ? ("@" + trueHandle) : "someone"} was ${action.split(":")[1]}d!`,
+              `${trueHandle ? ("@" + filterPlainText(trueHandle)) : "someone"} was ${action.split(":")[1]}d!`,
               {
                 user: sub,
                 action,
@@ -391,7 +378,7 @@ async function handleRequest(event, context, claimed) {
           // Replace existing handle or fail if the new handle is already taken
           // by someone else (case-insensitive).
           let existingHandle = await handles.findOne({ 
-            handle: { $regex: new RegExp(`^${handle}$`, 'i') }
+            handle: handlePattern(handle)
           });
           if (existingHandle && existingHandle._id !== sub && (await freed(handles, existingHandle))) existingHandle = null;
 
@@ -415,11 +402,11 @@ async function handleRequest(event, context, claimed) {
           }
 
           await handles.updateOne({ _id: primarySub }, { $set: { handle, updatedAt: new Date() } });
-          announce = { text: `@${existingUser.handle} is now @${handle}`, action: "handle:update" };
+          announce = { text: `@${filterPlainText(existingUser.handle)} is now @${handle}`, action: "handle:update" };
         } else {
           // Check for handle existence with case-insensitive search
           const existingHandle = await handles.findOne({ 
-            handle: { $regex: new RegExp(`^${handle}$`, 'i') }
+            handle: handlePattern(handle)
           });
           if (existingHandle && !(await freed(handles, existingHandle))) throw new Error("taken");
           // Recently deleted accounts' handles are held (account-deletion.mjs).

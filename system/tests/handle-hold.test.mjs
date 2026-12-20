@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHandleHoldHandler, heldByOther, HOLDS } from "../backend/handle-hold.mjs";
-import { validateHandle } from "../public/aesthetic.computer/lib/text.mjs";
 
 // Just enough of a Mongo collection for the queries handle-hold makes.
 function memoryDB(seed = {}) {
@@ -44,8 +43,6 @@ function setup(seed) {
   let clock = new Date("2026-10-08T12:00:00Z");
   const handler = createHandleHoldHandler({
     connect: async () => ({ db: store.db, disconnect: async () => {} }),
-    validateHandle,
-    filter: (text) => text.replace(/heck/gi, "****"),
     handleQuarantined: async (_db, handle) => handle.toLowerCase() === "gone",
     now: () => clock,
   });
@@ -65,7 +62,7 @@ test("availability names taken, quarantined, invalid and filtered handles", asyn
   assert.equal((await get("jeffrey")).status, "taken"); // case-insensitive
   assert.equal((await get("gone")).status, "taken");
   assert.equal((await get("a..b")).status, "invalid");
-  assert.equal((await get("oheck")).reason, "naughty");
+  assert.equal((await get("pH4g07")).reason, "naughty");
   assert.equal((await get("pinkfrog")).status, "free");
   // A dot in a handle is literal, not a regex wildcard.
   assert.equal((await get("a.b")).status, "free");

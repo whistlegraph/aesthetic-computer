@@ -5,8 +5,6 @@ import { handleFor, getAccessToken } from "../../backend/authorization.mjs";
 import { accountLocked } from "../../backend/account-lock.mjs";
 import { handleQuarantined } from "../../backend/account-deletion.mjs";
 import { handleStatus } from "../../backend/handle-hold.mjs";
-import { filter } from "../../backend/filter.mjs";
-import { validateHandle } from "../../public/aesthetic.computer/lib/text.mjs";
 import { createLogin, json, unavailable } from "../../backend/bluesky/login.mjs";
 import { createIdentity, PATH } from "../../backend/bluesky/identity.mjs";
 import { storage } from "../../backend/bluesky/storage.mjs";
@@ -20,7 +18,7 @@ async function setup() {
   const store = await storage(db, root);
   const accounts = accountManager({ managementToken: async () => getAccessToken((await import("got")).got) });
   const available = async name => {
-    const check = await handleStatus(db, name, null, { validateHandle, filter, handleQuarantined });
+    const check = await handleStatus(db, name, null, { handleQuarantined });
     return check.status === "free";
   };
   return createLogin({ root, identity, store, accounts, accountLocked, handleFor, available });

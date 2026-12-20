@@ -285,6 +285,7 @@ export function createRaxServer({
   builderToken = process.env.RAX_BUILDER_TOKEN,
   verifyIdentity = verifyAccount,
   sayFetch = (...args) => fetch(...args),
+  loadChatFilter = async () => (await import('../shared/filter.mjs')).filterPlainText,
   readComment = localComments(),
   viewerCharacters = Number(process.env.RAX_STUDIO_ELEVEN_CHARS || 0),
   resolveHandleColors = handleColors,
@@ -719,13 +720,6 @@ export function createRaxServer({
   const recording = releaseRecording();
   // Elapsed time to the timed MP3, including storage. No line or session data.
   const voiceService = { requests:0, failures:0, totalMs:0, maxMs:0 };
-  // AC's profanity filter, loaded on first use (a static import of a module
-  // with its own dependencies has taken lith down before); without it the
-  // line passes as typed.
-  let chatFilterLoad = null;
-  const chatFilter = () => (chatFilterLoad ||= import('../shared/filter.mjs')
-    .then((m) => (text) => { try { return String(m.filter(text)); } catch { return text; } })
-    .catch(() => (text) => text));
   // 📡 (Both lists are kept through a restart: wire-keep.mjs. A release used to empty them, and the hour asked for was the ten minutes since.)
   const WIRE_ROWS = 6000, wireKept = wireKeep(stateDir && resolve(stateDir, 'wire'), { most: WIRE_ROWS }), wireWas = wireKept.load();
   const loopStalls = wireWas.loop; // 🧊 when this process's own clock came late (over 100 ms), newest last
@@ -2207,9 +2201,20 @@ export function createRaxServer({
   function sayInRoom(room, member, text, source) {
     const who = room.public(member);
     const present = () => room.sessions.get(member.ws) === member && member.seat === who.seat && member.handle === who.handle;
-    speakInRoom(room, { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) }, present);
+    void speakInRoom(room, { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text, ...(source && { source }) }, present);
   }
-  function speakInRoom(room, message, present) {
+  async function speakInRoom(room, message, present) {
+    // Load lazily so a missing dependency cannot take down the game. Nothing
+    // reaches the room, voice cache or synthesizer if moderation is offline.
+    try {
+      const clean = await loadChatFilter();
+      if (!present()) return false;
+      message.text = clean(message.text);
+      if (message.name) message.name = clean(message.name);
+      if (message.handle) message.handle = clean(message.handle);
+    } catch {
+      return false;
+    }
     // Never put merged service chat into the camera or a spectator replay.
     // Check seats again when synthesis finishes, including after a handoff.
     const listening = client => {
@@ -2571,7 +2576,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
       ? randomBytes(24).toString('hex') : null;
     let cameraVerified = false;
     const reader = watching && key === STAGE && url.searchParams.get('camera') === 'studio-chat'
-      ? studioReader({room, ws, keys:cameraKeys, send, speak:speakInRoom, cleanChat:chatFilter, fresh:freshComment}) : null;
+      ? studioReader({room, ws, keys:cameraKeys, send, speak:speakInRoom, fresh:freshComment}) : null;
     // 🚪 wait=1 stands at the door: a walker near a seam opens the next
     // room ahead of the step and says who they are, and is seated only when
     // they hand in the passage (an `arrive` message). So the step over the
@@ -3405,21 +3410,17 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         const host = room.tvEye.platforms.includes('tiktok') && hostComment(data);
         if (!user || !text || !(host ? freshComment('#host', data.commentId, now) : freshComment(user, text, now))) return;
         saidAt = now;
-        void chatFilter().then(clean => {
-          if (room.tvEye?.ws !== ws || !room.sessions.has(ws)) return;
-          if (host && room.tvEye.platforms.includes('tiktok')) {
-            const speaker = [...room.sessions.values()].find(r => r.seat >= 0 && keepsSeat(r));
-            if (speaker) {
-              // The host's line stays in public chat and voice. The queue
-              // receipt goes only to the signed-in keeper's game socket.
-              sayInRoom(room, speaker, clean(text), 'tiktok-host');
-              agentLane.mission(speaker, text, { source: 'tiktok', room: key, commentId: data.commentId });
-              return;
-            }
+        if (host) {
+          const speaker = [...room.sessions.values()].find(r => r.seat >= 0 && keepsSeat(r));
+          if (speaker) {
+            // Only the keeper receives the private queue receipt.
+            sayInRoom(room, speaker, text, 'tiktok-host');
+            agentLane.mission(speaker, text, { source: 'tiktok', room: key, commentId: data.commentId });
+            return;
           }
-          const message = { type: 'said', seat: -1, source: 'tiktok', name: 'TikTok @' + clean(user), text: clean(text) };
-          speakInRoom(room, message, () => room.sessions.has(ws));
-        });
+        }
+        const message = { type: 'said', seat: -1, source: 'tiktok', name: 'TikTok @' + user, text };
+        void speakInRoom(room, message, () => room.tvEye?.ws === ws && room.sessions.has(ws));
         return;
       }
       // A TV lens is never a seat or a drone.
@@ -3656,11 +3657,7 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
         };
         if (agentLane.mission(member, text, { source: data.voice === true ? 'voice' : 'chat', room: key, heard })) return;
         if (member.seat < 0) return;
-        const here = room, { seat, handle } = member;
-        void chatFilter().then(clean => {
-          if (room === here && here.sessions.get(ws) === member && member.seat === seat && member.handle === handle)
-            sayInRoom(here, member, clean(text));
-        });
+        sayInRoom(room, member, text);
         return;
       }
       // 🚪 The one at the door steps in with their passage. Not yet known

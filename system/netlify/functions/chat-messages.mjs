@@ -13,6 +13,8 @@
 // Response is chronological (oldest → newest) per page UNLESS searching.
 // Redis caching: 2 min TTL, keyed on (instance, limit, before, search).
 
+import { createHash } from "node:crypto";
+import { chatFont, chatName, chatText } from "../../../shared/chat-filter.mjs";
 import { ensureChatCode, chatRoom } from "../../backend/chat-code.mjs";
 import { connect } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
@@ -33,6 +35,9 @@ export async function handler(event, context) {
     const instance = params.instance || "system";
     const limit = parseInt(params.limit || "50", 10);
 
+    if (!Number.isInteger(limit) || limit < 1) {
+      return respond(400, { message: "Limit must be positive" });
+    }
     if (limit > 100) {
       return respond(400, { message: "Limit cannot exceed 100" });
     }
@@ -58,8 +63,10 @@ export async function handler(event, context) {
     const escaped = searchRaw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const fromRaw = (params.from || "").trim().replace(/^@+/, "");
 
-    // Cache key includes instance, limit, pagination cursor, and search
-    const cacheKey = `give:chat:${instance}:v3:${limit}:${before ? before.toISOString() : "head"}:${searching ? "q=" + searchRaw.toLowerCase() : "noq"}:${fromRaw ? "from=" + fromRaw.toLowerCase() : "anyone"}`;
+    // Cache only moderated responses. The cache logs its keys, so keep
+    // free-form queries and handle lookups out of them.
+    const query = createHash("sha256").update(JSON.stringify([searchRaw, fromRaw])).digest("hex");
+    const cacheKey = `give:chat:${instance}:v4:${limit}:${before ? before.toISOString() : "head"}:${query}`;
 
     const result = await getOrCompute(
       cacheKey,
@@ -67,7 +74,7 @@ export async function handler(event, context) {
         shell.log(
           `📨 Fetching ${limit} messages for chat instance: ${instance}` +
             (before ? ` (before ${before.toISOString()})` : "") +
-            (searching ? ` (search "${searchRaw}")` : ""),
+            (searching ? " (search)" : ""),
         );
 
         const database = await connect();
@@ -137,10 +144,28 @@ export async function handler(event, context) {
           }
         }
 
+        // Apply the same channel policy as the live socket before search
+        // results, permalinks or cached pages can expose a stored original.
+        const muted = new Set();
+        if (uniqueUserIds.length && instances.some((inst) => inst !== "clock")) {
+          const rows = await database.db.collection("chat-system-mutes")
+            .find({ user: { $in: uniqueUserIds } }, { projection: { user: 1 } }).toArray();
+          for (const row of rows) muted.add(row.user);
+        }
+        const visible = [];
+        for (const msg of messages) {
+          const channel = msg.__instance === "clock" ? "chat-clock" : "chat-system";
+          const hidden = channel === "chat-system" && muted.has(msg.user);
+          let text = msg.deleted ? "[deleted]" : chatText(channel, msg.text);
+          if (searching && (hidden || msg.deleted || !text.toLowerCase().includes(searchRaw.toLowerCase()))) continue;
+          if (hidden && !msg.deleted) text = text.replace(/\S/g, "_");
+          visible.push({ ...msg, text, muted: hidden });
+        }
+
         // Join heart counts per source instance (heart `type` is chat-<instance>).
         const heartMap = {};
         for (const inst of instances) {
-          const idsForInst = messages
+          const idsForInst = visible
             .filter((m) => (m.__instance || instance) === inst)
             .map((m) => m._id.toString());
           if (idsForInst.length === 0) continue;
@@ -154,35 +179,32 @@ export async function handler(event, context) {
           for (const h of heartCounts) heartMap[h._id] = h.count;
         }
 
-        const messagesWithHandles = await Promise.all(messages.map(async (msg) => ({
+        const messagesWithHandles = await Promise.all(visible.map(async (msg) => ({
           id: msg._id.toString(),
-          permalink: !msg.deleted && handleMap.has(msg.user) && ["system", "clock"].includes(msg.__instance || instance)
+          permalink: !msg.deleted && !msg.muted && handleMap.has(msg.user) && ["system", "clock"].includes(msg.__instance || instance)
             ? "https://mime.ac/" + chatRoom(msg.__instance || instance) + "~" + await ensureChatCode(database.db, msg.__instance || instance, msg._id) : undefined,
           // Service-relay rows (via: "youtube") carry their visitor name in
           // `from` instead of a user sub — surface it rather than "anon".
-          from: (msg.user && handleMap.get(msg.user)) || msg.from || "anon",
+          from: chatName((msg.user && handleMap.get(msg.user)) || msg.from) || "anon",
           via: msg.via || undefined,
           link: msg.link || undefined,
-          // Deletes are soft — the flag lives in the row while `text` keeps the
-          // original, so mask here or the REST surface leaks deleted messages.
-          text: msg.deleted ? "[deleted]" : msg.text,
+          text: msg.text,
           when: msg.when,
           instance: msg.__instance || instance,
           hearts: heartMap[msg._id.toString()] ?? 0,
           deleted: msg.deleted || undefined,
           edited: msg.edited || undefined,
-          font: msg.font || undefined,
+          font: msg.font ? chatFont(msg.font) : undefined,
         })));
 
         await database.disconnect();
 
         shell.log(`✅ Found ${messagesWithHandles.length} messages for instance: ${instance}`);
 
-        // `nextBefore` = the oldest `when` in this page (works whether the
-        // page is chronological or newest-first relevance).
+        // A hidden search hit must not leak its timestamp through the cursor.
         const oldest =
-          messagesWithHandles.length > 0
-            ? messagesWithHandles.reduce((acc, m) => {
+          visible.length > 0
+            ? visible.reduce((acc, m) => {
                 const t = m.when instanceof Date ? m.when : new Date(m.when);
                 return t < acc ? t : acc;
               }, new Date(8640000000000000))

@@ -8,7 +8,7 @@ import fetch from "node-fetch";
 import https from "https";
 import { createHmac, timingSafeEqual } from "crypto";
 
-import { filter } from "./filter.mjs";
+import { chatFont, chatName, chatText } from "../shared/chat-filter.mjs";
 import { redact, unredact } from "./redact.mjs";
 import { ensureIndexes as ensureHeartsIndexes, toggleHeart, countHearts } from "./hearts.mjs";
 
@@ -19,7 +19,6 @@ import { mediaFor } from "../shared/push-media.mjs"; // A picture for each notif
 import {
   MAX_CHARS,
   chatCapabilities,
-  profanityFiltered,
 } from "../shared/chat-capabilities.mjs";
 
 const MAX_MESSAGES = 500;
@@ -88,6 +87,7 @@ export class ChatManager {
         connectionId: 0,
         authorizedConnections: {},
         subsToHandles: {},
+        mutedUsers: new Set(),
         subsToSubscribers: {},
       };
     }
@@ -205,38 +205,32 @@ export class ChatManager {
         });
       }
 
-      // Check mutes for chat-system
-      if (collectionName === "chat-system") {
-        for (const msg of combinedMessages) {
-          if (await this.isMuted(instance, msg.user)) {
-            redact(msg);
-          }
-        }
-      }
-
       instance.messages = [];
       for (const message of combinedMessages) {
         let from;
         if (message.user) {
-          from = await this.getHandleFromSub(instance, message.user);
+          from = (await this.getHandleFromSub(instance, message.user)) || "@unknown";
         } else {
-          from = message.from || "deleted";
+          from = chatName(message.from) || "deleted";
         }
 
         const msg = {
           from,
           text: message.deleted
             ? "[deleted]"
-            : (instance.config.name === "chat-clock" ? message.text : filter(message.text, this.filterDebug)) || "message forgotten",
-          redactedText: message.redactedText,
+            : chatText(collectionName, message.text, this.filterDebug) || "message forgotten",
           when: message.when,
           sub: message.user || undefined,
-          font: message.font || "font_1", // 🔤 Include font from DB (default for old messages)
+          font: chatFont(message.font),
         };
         if (message.via) msg.via = message.via; // 📺 e.g. "youtube" — service relays
         if (message.link) msg.link = message.link; // 📺 walk-back to the live chat
         if (message._id) msg.id = message._id.toString();
         if (message.deleted) msg.deleted = true;
+        // Unmuting may restore only the filtered version. Keep it server-side.
+        if (!msg.deleted && collectionName === "chat-system" && await this.isMuted(instance, msg.sub)) {
+          redact(msg);
+        }
         instance.messages.push(msg);
       }
       
@@ -351,7 +345,7 @@ export class ChatManager {
           message: `Joined \`${instance.config.name}\` • 🧑‍🤝‍🧑 ${Object.keys(instance.connections).length}`,
           chatters: Object.keys(instance.connections).length,
           handles: this.getOnlineHandles(instance),
-          messages: instance.messages,
+          messages: instance.messages.map(({ redactedText, ...visible }) => visible),
           heartCounts,
           // The handshake: what this channel accepts. Clients read their limit
           // and syntax from here instead of hardcoding a copy of it.
@@ -383,6 +377,7 @@ export class ChatManager {
       return;
     }
 
+    if (!msg || typeof msg !== "object") return;
     msg.id = id;
 
     // Check the authoritative identity on every Sotce mutation, including
@@ -438,15 +433,15 @@ export class ChatManager {
     const via = String(msg.content.via || "youtube").slice(0, 16);
     // Visitor names are foreign input: strip control chars and our color-code
     // delimiter, clamp, and fall back rather than ever posting an empty name.
-    const name =
+    const name = chatName(
       String(msg.content.name || "")
         .replace(/[\u0000-\u001f\\@]/g, "")
         .trim()
-        .slice(0, 24) || "viewer";
+        .slice(0, 24)) || "viewer";
     let text = String(msg.content.text || "").trim();
     if (!text) return;
     if (text.length > MAX_CHARS) text = text.slice(0, MAX_CHARS);
-    if (profanityFiltered(instance.config.name)) text = filter(text, this.filterDebug);
+    text = chatText(instance.config.name, text, this.filterDebug);
 
     // Optional walk-back link (the broadcast's popout chat) — YouTube only.
     let link;
@@ -480,28 +475,28 @@ export class ChatManager {
     instance.messages.push(out);
     if (instance.messages.length > MAX_MESSAGES) instance.messages.shift();
     this.broadcast(instance, this.pack("message", out));
-    console.log(`💬 [${instance.config.name}] 📺 via ${via}: ${name} (${text.length} chars)`);
+    console.log(`💬 [${instance.config.name}] Service message (${text.length} chars)`);
   }
 
   async handleChatMessage(instance, ws, id, msg) {
-    console.log(
-      `💬 [${instance.config.name}] Message from ${msg.content.sub} (${msg.content.text.length} chars)`
-    );
-
-    // Mute check
-    if (await this.isMuted(instance, msg.content.sub)) {
-      ws.send(this.pack("muted", { message: "Your user has been muted." }));
+    const message = msg.content;
+    if (typeof message?.text !== "string" || !message.text.trim()) {
+      ws.send(this.pack("error", { message: "Nothing to say." }));
+      return;
+    }
+    if (typeof message.token !== "string" || !message.token) {
+      ws.send(this.pack("unauthorized", { message: "Please login." }, id));
       return;
     }
 
     // Length limit. Counted in UTF-16 code units — see shared/chat-capabilities.
-    if (msg.content.text.length > MAX_CHARS) {
+    if (message.text.length > MAX_CHARS) {
       ws.send(
         this.pack("too-long", {
           message: `Please limit to ${MAX_CHARS} characters.`,
           maxChars: MAX_CHARS,
           countedAs: "utf16-code-units",
-          was: msg.content.text.length,
+          was: message.text.length,
         }),
       );
       return;
@@ -509,16 +504,13 @@ export class ChatManager {
 
     // Authorization (Auth0 token or AC device token)
     let authorized;
-    if (instance.authorizedConnections[id]?.token === msg.content.token) {
+    if (instance.authorizedConnections[id]?.token === message.token) {
       authorized = instance.authorizedConnections[id].user;
-      console.log("💬 Pre-authorized");
     } else {
-      console.log("💬 Authorizing...", "handle:", msg.content.handle, "token:", msg.content.token?.slice(0, 10) + "...", "content-type:", typeof msg.content);
-      authorized = await this.authorize(instance, msg.content.token);
+      authorized = await this.authorize(instance, message.token);
       // Fallback: AC device token (from ac-native device-token API)
-      if (!authorized && msg.content.handle && msg.content.token) {
-        console.log("💬 Trying device token auth for @" + msg.content.handle);
-        authorized = await this.authorizeDeviceToken(instance, msg.content.handle, msg.content.token);
+      if (!authorized && typeof message.handle === "string" && message.handle) {
+        authorized = await this.authorizeDeviceToken(instance, message.handle, message.token);
       }
       // An account waiting to be deleted is locked out of chat too
       // (system/backend/account-deletion.mjs).
@@ -528,52 +520,42 @@ export class ChatManager {
       }
       if (authorized) {
         instance.authorizedConnections[id] = {
-          token: msg.content.token,
+          token: message.token,
           user: authorized,
         };
       }
     }
 
-    // Get handle
-    let handle, subscribed;
-    if (authorized) {
-      handle = await this.getHandleFromSub(instance, authorized.sub);
-      
-      // Store handle in authorizedConnections for online list
-      instance.authorizedConnections[id].handle = handle;
-      
-      // Broadcast updated online handles to all clients
-      this.broadcastOnlineHandles(instance);
-      
-      // Subscription check for sotce
-      if (instance.config.name === "chat-sotce") {
-        subscribed = await this.checkSubscription(instance, authorized.sub, msg.content.token);
-      } else {
-        subscribed = true;
-      }
+    // Bind moderation, persistence, and attribution to the authenticated
+    // subject. Device clients may omit sub, but cannot choose another one.
+    const fromSub = authorized?.sub;
+    if (!fromSub || (message.sub !== undefined && message.sub !== fromSub)) {
+      ws.send(this.pack("unauthorized", { message: "Please login." }, id));
+      return;
     }
-
-    if (!authorized || !handle || !subscribed) {
-      console.error("💬 Unauthorized:", { authorized: !!authorized, handle, subscribed });
+    if (await this.isMuted(instance, fromSub)) {
+      ws.send(this.pack("muted", { message: "Your user has been muted." }));
+      return;
+    }
+    const handle = await this.getHandleFromSub(instance, fromSub);
+    if (!handle) {
+      ws.send(this.pack("unauthorized", { message: "Please choose a handle." }, id));
+      return;
+    }
+    if (instance.config.name === "chat-sotce" &&
+        !(await this.checkSubscription(instance, fromSub, message.token))) {
       ws.send(this.pack("unauthorized", { message: "Please login and/or subscribe." }, id));
       return;
     }
+    const connection = instance.authorizedConnections[id];
+    if (connection?.user?.sub !== fromSub) return;
+    connection.handle = handle;
+    this.broadcastOnlineHandles(instance);
 
     // Process and store message
     try {
-      const message = msg.content;
-      const fromSub = message.sub;
-      let filteredText;
-      const userIsMuted = await this.isMuted(instance, fromSub);
-
-      if (userIsMuted) {
-        redact(message);
-        filteredText = message.text;
-      } else {
-        filteredText = profanityFiltered(instance.config.name)
-          ? filter(message.text, this.filterDebug)
-          : message.text;
-      }
+      const filteredText = chatText(instance.config.name, message.text, this.filterDebug);
+      const font = chatFont(message.font);
 
       // Get server time
       let when = new Date();
@@ -594,13 +576,13 @@ export class ChatManager {
       // message stays in memory with `sub` and no `id`, which is exactly what
       // the periodic persistAllMessages flush looks for once Mongo recovers.
       let insertedId;
-      if (!this.dev && !userIsMuted && this.db) {
+      if (!this.dev && this.db) {
         try {
           const dbmsg = {
-            user: message.sub,
+            user: fromSub,
             text: message.text,
             when,
-            font: message.font || "font_1", // 🔤 Store user's font preference
+            font,
           };
           const collection = this.db.collection(instance.config.name);
           await collection.createIndex({ when: 1 });
@@ -612,13 +594,15 @@ export class ChatManager {
         }
       }
 
+      // A strip, mute or logout may have arrived during the clock/DB calls.
+      const current = instance.authorizedConnections[id];
+      if (current?.user?.sub !== fromSub || current.handle !== handle || instance.mutedUsers.has(fromSub)) return;
       const out = {
         from: handle,
         text: filteredText,
-        redactedText: message.redactedText,
         when,
         sub: fromSub,
-        font: message.font || "font_1", // 🔤 Include font in broadcast
+        font,
       };
       if (insertedId) out.id = insertedId;
 
@@ -654,7 +638,7 @@ export class ChatManager {
 
       // Push notification (production only, non-muted). chat-sotce rides its
       // own "chat-sotce" topic, which only sotce.net readers opt into.
-      if (!this.dev && !userIsMuted) {
+      if (!this.dev) {
         this.notify(instance, handle, filteredText, when);
       }
     } catch (err) {
@@ -663,11 +647,15 @@ export class ChatManager {
   }
 
   async handleDeleteMessage(instance, ws, id, msg) {
-    const { token, sub, id: messageId } = msg.content;
+    const { token, sub, id: messageId } = msg.content || {};
     console.log(
       `💬 [${instance.config.name}] Delete request from ${sub} for message ${messageId}`
     );
 
+    if (!token || typeof token !== "string" || typeof sub !== "string") {
+      ws.send(this.pack("unauthorized", { message: "Please login." }, id));
+      return;
+    }
     if (!messageId) {
       ws.send(this.pack("error", { message: "Missing message id." }));
       return;
@@ -759,8 +747,8 @@ export class ChatManager {
       return;
     }
 
-    if (await this.isMuted(instance, sub)) {
-      ws.send(this.pack("muted", { message: "Your user has been muted." }));
+    if (!token || typeof token !== "string" || typeof sub !== "string") {
+      ws.send(this.pack("unauthorized", { message: "Please login." }, id));
       return;
     }
 
@@ -796,9 +784,15 @@ export class ChatManager {
       return;
     }
 
-    const filteredText = profanityFiltered(instance.config.name)
-      ? filter(text, this.filterDebug)
-      : text;
+    if (await this.isMuted(instance, authorized.sub)) {
+      ws.send(this.pack("muted", { message: "Your user has been muted." }));
+      return;
+    }
+    if (!(await this.getHandleFromSub(instance, authorized.sub))) {
+      ws.send(this.pack("unauthorized", { message: "Please choose a handle." }, id));
+      return;
+    }
+    const filteredText = chatText(instance.config.name, text, this.filterDebug);
     const editedWhen = new Date();
 
     // Update MongoDB (raw text, matching how sends are stored)
@@ -929,7 +923,7 @@ export class ChatManager {
 
   async getHandleFromSub(instance, fromSub) {
     if (instance.subsToHandles[fromSub]) {
-      return "@" + instance.subsToHandles[fromSub];
+      return chatName("@" + instance.subsToHandles[fromSub]);
     }
 
     try {
@@ -945,14 +939,14 @@ export class ChatManager {
         const data = await response.json();
         if (data.handle) {
           instance.subsToHandles[fromSub] = data.handle;
-          return "@" + data.handle;
+          return chatName("@" + data.handle);
         }
       }
     } catch (err) {
       console.error("💬 Handle lookup error:", err);
     }
 
-    return "@unknown";
+    return null;
   }
 
   async checkSubscription(instance, sub, token) {
@@ -988,13 +982,17 @@ export class ChatManager {
   }
 
   async isMuted(instance, sub) {
-    if (!sub || !this.db) return false;
+    if (!sub) return false;
+    // A temporary database outage must not lift a known mute.
+    if (!this.db) return instance.mutedUsers.has(sub);
     try {
       const mutesCollection = this.db.collection(instance.config.name + "-mutes");
       const mute = await mutesCollection.findOne({ user: sub });
+      if (mute) instance.mutedUsers.add(sub);
+      else instance.mutedUsers.delete(sub);
       return !!mute;
     } catch (err) {
-      return false;
+      return instance.mutedUsers.has(sub);
     }
   }
 
@@ -1034,7 +1032,7 @@ export class ChatManager {
   // Handle HTTP log endpoint
   async handleLog(instance, body, authHeader) {
     const token = authHeader?.split(" ")[1];
-    if (token !== this.loggerKey) {
+    if (!this.loggerKey || token !== this.loggerKey) {
       return { status: 403, body: { status: "error", message: "Forbidden" } };
     }
 
@@ -1049,18 +1047,17 @@ export class ChatManager {
         return { status: 200, body: { status: "success", message: "Account erased" } };
       }
 
-      instance.messages.push(parsed);
+      if (parsed.action) await this.handleLogAction(instance, parsed);
+      // Control values belong to their action, never to the chat transcript.
+      const { value, redactedText, ...visible } = parsed;
+      visible.from = chatName(parsed.from) || "log";
+      visible.text = chatText(instance.config.name, parsed.text, this.filterDebug);
+      instance.messages.push(visible);
       if (instance.messages.length > MAX_MESSAGES) instance.messages.shift();
 
-      // Handle actions (mute/unmute, handle updates)
-      if (parsed.action) {
-        await this.handleLogAction(instance, parsed);
-      }
-
-      this.broadcast(instance, this.pack("message", parsed));
-
+      this.broadcast(instance, this.pack("message", visible));
       if (instance.config.name === "chat-system") {
-        this.notify(instance, "log 🪵", parsed.text, new Date());
+        this.notify(instance, "log 🪵", visible.text, new Date());
       }
 
       return { status: 200, body: { status: "success", message: "Log received" } };
@@ -1090,34 +1087,43 @@ export class ChatManager {
     if (object === "chat-system" && (behavior === "mute" || behavior === "unmute")) {
       const user = parsed.users[0];
       if (behavior === "mute") {
+        instance.mutedUsers.add(user);
         instance.messages.forEach((msg) => {
-          if (msg.sub === user) redact(msg);
+          if (msg.sub === user && !msg.deleted && msg.redactedText === undefined) redact(msg);
         });
       } else {
+        instance.mutedUsers.delete(user);
         instance.messages.forEach((msg) => {
-          if (msg.sub === user) unredact(msg);
+          if (msg.sub === user) {
+            unredact(msg);
+            delete msg.redactedText;
+          }
         });
       }
       this.broadcast(instance, this.pack(parsed.action, { user }));
     }
 
     if (object === "handle") {
+      const user = parsed.users[0];
       if (behavior === "colors") {
-        // Broadcast handle color changes to all connected clients.
         const data = JSON.parse(parsed.value);
-        this.broadcast(instance, this.pack("handle:colors", { user: parsed.users[0], handle: data.handle, colors: data.colors }));
-      } else {
-        instance.subsToHandles[parsed.users[0]] = parsed.value;
-
-        if (behavior === "update" || behavior === "strip") {
-          const from = behavior === "update" ? "@" + parsed.value : "nohandle";
-          instance.messages.forEach((msg) => {
-            if (msg.sub === parsed.users[0]) {
-              msg.from = from;
-            }
-          });
-          this.broadcast(instance, this.pack(parsed.action, { user: parsed.users[0], handle: from }));
+        this.broadcast(instance, this.pack("handle:colors", { user, handle: chatName(data.handle), colors: data.colors }));
+        return;
+      }
+      // A strip is a missing handle, not a valid cached name like "???".
+      if (behavior === "strip") delete instance.subsToHandles[user];
+      else if (parsed.value) instance.subsToHandles[user] = parsed.value;
+      if (behavior === "update" || behavior === "strip") {
+        const handle = behavior === "update" ? chatName("@" + parsed.value) : null;
+        for (const auth of Object.values(instance.authorizedConnections)) {
+          if (auth.user?.sub === user) auth.handle = handle;
         }
+        const from = handle || "nohandle";
+        for (const msg of instance.messages) {
+          if (msg.sub === user) msg.from = from;
+        }
+        this.broadcast(instance, this.pack(parsed.action, { user, handle: from }));
+        this.broadcastOnlineHandles(instance);
       }
     }
   }

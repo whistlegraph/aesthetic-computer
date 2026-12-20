@@ -3051,9 +3051,11 @@ wss.on("connection", async (ws, req) => {
 
         // Intercept chats and filter them (skip for laer-klokken).
         if (label === "write") {
-          if (piece !== "laer-klokken") msg.content = filter(msg.content);
-          const chatText =
-            typeof msg.content === "string" ? msg.content : msg.content?.text;
+          const text = typeof msg.content === "string" ? msg.content : msg.content?.text;
+          if (typeof text !== "string") return;
+          const chatText = piece === "laer-klokken" ? text : filter(text);
+          if (typeof msg.content === "string") msg.content = chatText;
+          else msg.content.text = chatText;
           if (chatText) {
             emitProfileActivity(worldHandle, {
               type: "chat",

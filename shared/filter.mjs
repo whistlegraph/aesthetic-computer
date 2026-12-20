@@ -1,16 +1,16 @@
 // filter, 24.04.10.19.23
 // This module filters words for obscenities.
 
-/* #region 🏁 TODO 
-  - [🟡] Populate the list of replacement "niceties".
-#endregion */
-
-const niceties = ["apple", "banana"];
-
 import {
   RegExpMatcher,
   englishDataset,
   englishRecommendedTransformers,
+  collapseDuplicatesTransformer,
+  createSimpleTransformer,
+  remapCharactersTransformer,
+  resolveConfusablesTransformer,
+  skipNonAlphabeticTransformer,
+  toAsciiLowerCaseTransformer,
   DataSet,
   pattern,
 } from "obscenity";
@@ -53,71 +53,104 @@ const matcher = new RegExpMatcher({
   ...englishRecommendedTransformers,
 });
 
-const whitelist = ["rapper", "arse"];
+const whitelist = new Set(["rapper", "arse"]);
 
-// Regex to match URLs (http://, https://, or www.)
-const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
+// Separators, repeated letters and lookalikes. Joining every English word in
+// the main list would flag ordinary sentences ("finish it", "of a game").
+// Keep short forms bounded and leave two g's distinct from one (e.g. Niger).
+const slurPatterns = {
+  phaggot: pattern`phag[g]ot`,
+  faggot: pattern`fag[g]ot`,
+  phaqot: pattern`phaq[q]ot`,
+  faqot: pattern`faq[q]ot`,
+  phaggit: pattern`phag[g]it`,
+  faggit: pattern`fag[g]it`,
+  nigger: pattern`nigger`,
+  nigga: pattern`nigga`,
+  phag: pattern`phag[g][s]`,
+  fag: pattern`fag[g][s]`,
+};
 
-// Filter text for profanities by replacing them with underscores and optionally log matches.
-// URLs are protected from filtering.
-export function filter(text, debug = false) {
-  // Extract and protect URLs before filtering
-  const urls = [];
-  const placeholder = "\u0000URL\u0000"; // Use null chars as unlikely placeholder
-  let protectedText = text.replace(urlRegex, (match) => {
-    urls.push(match);
-    return placeholder + (urls.length - 1) + placeholder;
-  });
+const joined = new RegExpMatcher({
+  blacklistedTerms: Object.entries({
+    ...slurPatterns,
+    fuck: pattern`fuck`,
+    shit: pattern`shit`,
+    bitch: pattern`bitch`,
+    cunt: pattern`cunt`,
+  }).map(([id, pattern]) => ({ id, pattern })),
+  whitelistedTerms: [
+    "snigger", "phagotroph", "phagotherap", "phagotyp", "esophagotom",
+    "contrafagotto", "unfagoted", "shitake", "shiitake",
+  ],
+  whitelistMatcherTransformers: englishRecommendedTransformers.whitelistMatcherTransformers,
+  blacklistMatcherTransformers: [
+    // Normalize styled letters individually to retain the source indices.
+    createSimpleTransformer((c) => c < 128 ? c : String.fromCodePoint(c).normalize("NFKD").codePointAt(0)),
+    resolveConfusablesTransformer(),
+    toAsciiLowerCaseTransformer(),
+    remapCharactersTransformer({ a: "@4", e: "3", g: "69", i: "1!|", o: "0", s: "$5", t: "7+" }),
+    // Collapse repeats inside each word before joining words. Otherwise
+    // the last letter in "up" can swallow the first p in the next word.
+    createSimpleTransformer((c) => /[a-z\s]/u.test(String.fromCodePoint(c)) ? c : undefined),
+    collapseDuplicatesTransformer({ customThresholds: new Map([["g", 2]]) }),
+    skipNonAlphabeticTransformer(),
+  ],
+});
 
-  let out = protectedText.replaceAll("n166er", "n!gger");
-  out = out.replace(new RegExp("n i g g e r", "gi"), "n_i_g_g_e_r");
-
-  if (matcher.hasMatch(out)) {
-    if (debug) {
-      console.log("🫢 Profanities found in:", text);
+function joinedMatches(text) {
+  return joined.getAllMatches(text).filter(({ termId, startIndex, endIndex }) => {
+    const startsWord = !/[\p{L}\p{N}]/u.test(text[startIndex - 1] || "");
+    if (termId === "phag" || termId === "fag") {
+      return startsWord && /^[g69]*[s5]?(?:$|[^\p{L}\p{N}])/iu.test(text.slice(endIndex + 1));
     }
-    const matches = matcher.getAllMatches(out, true);
-    for (const match of matches) {
-      if (debug) {
-        console.log("🧨 Match:", match);
-      }
-      const phraseMetadata =
-        aestheticDataset.getPayloadWithPhraseMetadata(match);
-      if (debug) {
-        console.log("🧨 Match details:", phraseMetadata);
-      }
-      let { startIndex: start, endIndex: end } = phraseMetadata;
-      // Extend end index to the next space or the end of the string
-      const nextSpaceIndex = out.indexOf(" ", end);
-      if (nextSpaceIndex !== -1) {
-        end = nextSpaceIndex;
-      } else {
-        end = out.length;
-      }
-      const len = end - start;
-      const matchedSubstring = out.substring(start, end);
-      if (debug) {
-        console.log("🧨 Matched substring:", matchedSubstring);
-      }
-
-      // Skip if the match is inside a URL placeholder
-      if (!matchedSubstring.includes(placeholder) && !whitelist.includes(matchedSubstring)) {
-        out = out.substring(0, start) + "_".repeat(len) + out.substring(end);
-      }
+    if (termId === "phaggit" || termId === "faggit") {
+      return startsWord && !/[a-z]/i.test(text[endIndex + 1] || "");
     }
-  }
-
-  // Restore URLs
-  out = out.replace(new RegExp(placeholder + "(\\d+)" + placeholder, "g"), (_, index) => {
-    return urls[parseInt(index, 10)];
+    // Allow long slurs in compound handles, but never start halfway
+    // through another word when joining a sentence.
+    return startsWord || (Object.hasOwn(slurPatterns, termId) && !/\s/u.test(text.slice(startIndex, endIndex + 1)));
   });
-
-  // console.log("🧹 Post-filtered message:", out);
-  return out;
 }
 
-// Check if a URL contains sensitive/profane content (for UI blurring)
-// Returns true if the URL should be shown with a "click to reveal" warning
+// Handles, speaker names and voiced chat have no link exemption. Keep indices
+// in the original string (including UTF-16 pairs), never the folded spelling.
+export function filterPlainText(text, debug = false) {
+  const matches = [...matcher.getAllMatches(text), ...joinedMatches(text)];
+  if (!matches.length) return text;
+  if (debug) console.log("Profanity filter matches:", matches.length);
+  matches.sort((a, b) => a.startIndex - b.startIndex);
+  let out = "", cursor = 0;
+  for (const { startIndex, endIndex } of matches) {
+    if (endIndex < cursor) continue;
+    const start = Math.max(cursor, startIndex);
+    let end = endIndex + 1;
+    while (end < text.length && !/\s/u.test(text[end])) end++;
+    const word = text.slice(start, end);
+    if (whitelist.has(word.toLowerCase())) continue;
+    out += text.slice(cursor, start) + word.replace(/\S/g, "_");
+    cursor = end;
+  }
+  return out + text.slice(cursor);
+}
+
+// Preserve ordinary links for AC's click-to-reveal UI without using a
+// placeholder that a sender can forge. Never exempt @mentions or treat
+// a bare "www.word" handle as a URL.
+const urlRegex = /(?<![\w@])(?:https?:\/\/|www\.)(?:[^\s./]+\.)+[^\s./]+\S*/gi;
+export function filter(text, debug = false) {
+  let out = "", cursor = 0;
+  for (const match of text.matchAll(urlRegex)) {
+    const { index } = match;
+    const url = match[0];
+    out += filterPlainText(text.slice(cursor, index), debug);
+    const hide = joinedMatches(url).some(({ termId }) => Object.hasOwn(slurPatterns, termId));
+    out += hide ? "_".repeat(url.length) : url;
+    cursor = index + url.length;
+  }
+  return out + filterPlainText(text.slice(cursor), debug);
+}
+
 export function isSensitiveUrl(url) {
-  return matcher.hasMatch(url);
+  return matcher.hasMatch(url) || joinedMatches(url).length > 0;
 }

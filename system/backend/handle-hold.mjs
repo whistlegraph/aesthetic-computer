@@ -11,11 +11,22 @@
 // index, so an abandoned attempt frees the name on its own.
 
 import { respond } from "./http.mjs";
+import { filterPlainText } from "./filter.mjs";
+import { validateHandle } from "../public/aesthetic.computer/lib/text.mjs";
 
 export const HOLDS = "handle-holds";
 export const HOLD_MS = 10 * 60 * 1000;
 const attemptID = (value) => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
-const exactly = (handle) => new RegExp(`^${handle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+export const handlePattern = (handle) => new RegExp(`^${handle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+
+// The same server check runs for previews, reservations and final writes.
+// A dot is part of a handle, even if the whole name looks like a link.
+export function validateHandleClaim(handle) {
+  if (typeof handle !== "string") return "invalid";
+  const syntax = validateHandle(handle);
+  if (syntax !== "valid") return syntax;
+  return filterPlainText(handle) === handle ? "valid" : "naughty";
+}
 
 // True when someone else's live hold covers this handle. `/handle` calls this
 // before it creates or renames, passing the attempt id the claimant brought.
@@ -29,18 +40,17 @@ export async function releaseHold(db, handle) {
   await db.collection(HOLDS).deleteOne({ _id: String(handle).toLowerCase() });
 }
 
-export async function handleStatus(db, handle, attempt, { validateHandle, filter, handleQuarantined, now = () => new Date() }) {
-  const valid = validateHandle(handle);
+export async function handleStatus(db, handle, attempt, { handleQuarantined, now = () => new Date() }) {
+  const valid = validateHandleClaim(handle);
   if (valid !== "valid") return { status: "invalid", reason: valid };
-  if (filter(handle) !== handle) return { status: "invalid", reason: "naughty" };
-  if (await db.collection("@handles").findOne({ handle: exactly(handle) }, { projection: { _id: 1 } })) return { status: "taken" };
+  if (await db.collection("@handles").findOne({ handle: handlePattern(handle) }, { projection: { _id: 1 } })) return { status: "taken" };
   if (await handleQuarantined(db, handle, now())) return { status: "taken" };
   const hold = await db.collection(HOLDS).findOne({ _id: handle.toLowerCase(), until: { $gt: now() } });
   if (hold) return { status: hold.attempt === attempt ? "yours" : "held" };
   return { status: "free" };
 }
 
-export function createHandleHoldHandler({ connect, validateHandle, filter, handleQuarantined, now = () => new Date() }) {
+export function createHandleHoldHandler({ connect, handleQuarantined, now = () => new Date() }) {
   const rates = new Map();
   let indexed = false;
 
@@ -66,14 +76,15 @@ export function createHandleHoldHandler({ connect, validateHandle, filter, handl
       try { ({ handle, attempt } = JSON.parse(event.body || "{}")); } catch { return reply(400, { message: "Invalid JSON" }); }
       if (!attemptID(attempt)) return reply(400, { message: "Invalid attempt" });
     }
-    handle = String(handle || "").trim().replace(/^@/, "");
+    if (typeof handle !== "string") return reply(400, { status: "invalid", reason: "invalid" });
+    handle = handle.trim().replace(/^@/, "");
     if (!handle || handle.length > 32) return reply(400, { status: "invalid", reason: "empty" });
 
     let database;
     try {
       database = await connect();
       const { db } = database;
-      const current = await handleStatus(db, handle, attempt, { validateHandle, filter, handleQuarantined, now });
+      const current = await handleStatus(db, handle, attempt, { handleQuarantined, now });
       if (event.httpMethod === "GET") return reply(200, current);
       if (current.status !== "free" && current.status !== "yours") return reply(409, current);
 
