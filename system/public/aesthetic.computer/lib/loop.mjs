@@ -204,8 +204,13 @@ function start(inputFun, updateAndRenderFun) {
   input = inputFun;
   updateAndRender = updateAndRenderFun;
   lastNow = performance.now();
-  paused = false;
-  schedule();
+  // 💤 A pause asked for before the loop began holds: `resume` is what wakes
+  // it. Starting used to clear it, so a prompt put to sleep under the rax
+  // world while it was still booting ran every frame there, with
+  // `__acLoopPaused` still true and nobody left to pause it again
+  // (2026-12-20: about 150 frames a second under the game, a quarter of
+  // the main thread).
+  if (!paused) schedule();
 }
 
 function pause() {
