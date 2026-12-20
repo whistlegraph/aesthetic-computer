@@ -367,13 +367,35 @@ export function drainBell(rate = 24000) {
   });
 }
 
-export function ringDrain(audio, output, gain, ended) {
+// The pool clock's own small speaker: a piezo square with a thin body, one
+// beep a second. Every fifth second is higher, the last five are doubled,
+// and the last second of all is tripled, so the count is heard without looking.
+export function clockBeep(left, rate = 24000) {
+  const last = left <= 5, hz = last ? 1760 : left % 5 === 0 ? 1568 : 1175;
+  const count = left <= 1 ? 3 : last ? 2 : 1, each = last ? .055 : .075, gap = .105;
+  const out = new Float32Array(Math.floor(rate*((count-1)*gap+each+.03)));
+  for (let n=0; n<count; n++) {
+    const start = Math.floor(n*gap*rate);
+    for (let i=0; start+i<out.length; i++) {
+      const t = i/rate, phase = tau*hz*t;
+      // Three odd partials make the square. The cone rings on a little after the drive stops.
+      const body = Math.sin(phase)+.31*Math.sin(3*phase)+.16*Math.sin(5*phase);
+      const drive = Math.min(1,t*900)*(t<each ? 1 : Math.exp(-(t-each)*170));
+      if (t>each+.03) break;
+      out[start+i] += .56*body*drive;
+    }
+  }
+  return out;
+}
+
+// Play one short generated sound through `output`, then let go of its nodes.
+export function strike(audio, output, gain, samples, ended) {
   const source = audio.createBufferSource(), volume = audio.createGain();
-  const bell = drainBell();
-  source.buffer = audio.createBuffer(1, bell.length, 24000);
-  source.buffer.getChannelData(0).set(bell);
+  source.buffer = audio.createBuffer(1, samples.length, 24000);
+  source.buffer.getChannelData(0).set(samples);
   volume.gain.value = gain;
   source.connect(volume).connect(output);
   source.onended = () => { source.disconnect(); volume.disconnect(); ended?.(); };
   source.start();
 }
+export const ringDrain = (audio, output, gain, ended) => strike(audio, output, gain, drainBell(), ended);

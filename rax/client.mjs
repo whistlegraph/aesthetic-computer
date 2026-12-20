@@ -10118,6 +10118,7 @@ function step(now, xr) {
       chimes.pads = stepPads(worldClock/1000, bodies, listening ? ringPad : null, releasePad);
     }
     if (listening && ocean) {
+      sfx.poolClock(ocean.wash);
       sfx.drain(ocean.wash);
       sfx.meteors(ocean);
     }

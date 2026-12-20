@@ -27,6 +27,13 @@ const incoming = cycle => (cycle*bearingStep)%(2*Math.PI);
 export const WASH_AT = 10;
 export const FULL_AT = 12, DRAIN_AT = FULL_AT + 30, WASH_END = 58;
 export const SEA_PERIOD = WASH_END + 150 - FLOOD_AT;
+// The pool clock counts whole seconds of full depth. `beat` is how far the
+// present second has run: the speaker beeps at 0, and its digits dim to 1.
+export function poolBeat(age) {
+  if (!(age >= FULL_AT) || age >= DRAIN_AT) return null;
+  const left = DRAIN_AT - age, second = Math.ceil(left);
+  return {left:second, beat:second-left};
+}
 // The next crest is already offshore while the deck clock is still dry.
 export const APPROACH = 24;
 export const oilWave = cycle => (cycle % 4 + 4) % 4 === 2;

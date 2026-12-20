@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cssColors } from '../../system/public/aesthetic.computer/lib/num.mjs';
-import { FULL_AT, DYE_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DYE_SIZE, bowlLevel, drainStrength, voyage } from '../bowl-ship.mjs';
-import { BowlDye, poolInk, poolInks, secondsLeft, paintPoolClock, paintJet, paintDyePipe, poolShade, dyePort } from '../bowl-wash.mjs';
+import { FULL_AT, DYE_AT, DRAIN_AT, WASH_END, SEA_PERIOD, DYE_SIZE, bowlLevel, drainStrength, voyage, poolBeat } from '../bowl-ship.mjs';
+import { BowlDye, poolInk, poolInks, secondsLeft, paintPoolClock, clockFlash, poolCover, paintJet, paintDyePipe, poolShade, dyePort } from '../bowl-wash.mjs';
 import { WALK } from '../bowl-walk.mjs';
 import { WaterMotion } from '../water-motion.mjs';
 import { model } from '../paint.mjs';
-import { drainBell } from '../water-sfx.mjs';
+import { drainBell, clockBeep } from '../water-sfx.mjs';
 import { Sfx } from '../sfx.mjs';
 
 test('each wave brings one new CSS ink and thirty seconds of full depth', () => {
@@ -144,4 +144,65 @@ test('waterlines retain the last pool across a new cycle and joiners see the sam
   assert.deepEqual(dry.slice(8,20),next.slice(12,24));
   assert.deepEqual(dry.slice(6),pixels(7,120).slice(6));
   assert.notDeepEqual(dry.slice(8),pixels(19,WASH_END).slice(8));
+});
+
+test('the pool clock beats once a second and its face flashes on the beat', () => {
+  assert.equal(poolBeat(FULL_AT-.01), null);
+  assert.equal(poolBeat(DRAIN_AT), null);
+  assert.deepEqual(poolBeat(FULL_AT), {left:30, beat:0});
+  for (let age=FULL_AT; age<DRAIN_AT; age+=.05) {
+    const {left, beat} = poolBeat(age);
+    assert.equal(left, secondsLeft(age));
+    assert.ok(beat >= 0 && beat < 1);
+  }
+  // Bright on the beat, then three dimmer steps. Steady before the count and at its end.
+  assert.deepEqual([0,.1,.2,.5,.9].map(beat => clockFlash(FULL_AT+7+beat)), [4,4,3,2,1]);
+  assert.equal(clockFlash(FULL_AT-.2), 3);
+  assert.equal(clockFlash(DRAIN_AT), 3);
+  // Each step is another cover, and all of one second's steps show the same count.
+  const colors = age => {
+    const cover = poolCover(age, 0x66ffff), seen = new Set();
+    for (let i=0; i<cover.length; i+=6) seen.add(cover.slice(i+3, i+6).join());
+    return seen;
+  };
+  const steps = [0,.2,.5,.9].map(beat => colors(FULL_AT+7+beat));
+  assert.ok(steps[0].has('1,1,1'), 'white on the beat');
+  for (let i=1; i<steps.length; i++) {
+    assert.notDeepEqual(steps[i], steps[i-1]);
+    assert.ok(!steps[i].has('1,1,1'));
+  }
+  assert.equal(poolCover(FULL_AT+7.5, 0x66ffff), poolCover(FULL_AT+7.6, 0x66ffff), 'one mesh a step');
+  // The speaker is in the face on the reader's side, inside the ring of sectors.
+  let grille = 0;
+  paintPoolClock({tri(){}, quad(a, b, c) { if ([a,b,c].every(([x,,z]) => Math.hypot(x, z+.385) < .08)) grille++; }}, FULL_AT+3, 0x66ffff);
+  assert.equal(grille, 7);
+});
+
+test('its speaker beeps each second, doubles the last five and is silent for a late ear', () => {
+  const peak = s => s.reduce((v, x) => Math.max(v, Math.abs(x)), 0);
+  const bursts = s => { let n = 0, on = false; for (let i=0; i<s.length; i+=24) { const loud = peak(s.subarray(i, i+24)) > .05; if (loud && !on) n++; on = loud; } return n; };
+  assert.deepEqual([30,17,5,2,1].map(left => bursts(clockBeep(left))), [1,1,2,2,3]);
+  for (const left of [30,29,5,1]) {
+    const beep = clockBeep(left);
+    assert.ok(peak(beep) > .4 && peak(beep) < 1 && beep.length < 24000*.35);
+    assert.ok(peak(beep.slice(-48)) < .02, 'it ends quietly');
+  }
+  let beeps = 0;
+  const audio = {
+    createBufferSource:()=>({connect:v=>v,start:()=>beeps++}),
+    createGain:()=>({gain:{},connect:v=>v}),
+    createBuffer:(_,size)=>({getChannelData:()=>new Float32Array(size)}),
+  };
+  const sfx = {audio,ready:true,environmentOutput:()=>null,positionedOutput:()=>null};
+  for (let frame=0; frame<=60*60; frame++) Sfx.prototype.poolClock.call(sfx,{age:FULL_AT-10+frame/60,cycle:4});
+  assert.equal(beeps, 30);
+  // The next wave counts again. A tab that comes back half way through a second waits for the next.
+  Sfx.prototype.poolClock.call(sfx,{age:FULL_AT+.01,cycle:5});
+  assert.equal(beeps, 31);
+  Sfx.prototype.poolClock.call(sfx,{age:FULL_AT+9.5,cycle:6});
+  assert.equal(beeps, 31);
+  Sfx.prototype.poolClock.call(sfx,{age:FULL_AT+10.02,cycle:6});
+  assert.equal(beeps, 32);
+  Sfx.prototype.poolClock.call({...sfx,ready:false},{age:FULL_AT+12,cycle:7});
+  assert.equal(beeps, 32);
 });

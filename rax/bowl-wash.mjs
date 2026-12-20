@@ -8,7 +8,7 @@ import { sprayRadius } from './bowl-paint.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
 import { model, tint } from './paint.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { impactDepth, incomingWave, oilWave, oilFront } from './bowl-ship.mjs';
+import { impactDepth, incomingWave, oilWave, oilFront, poolBeat } from './bowl-ship.mjs';
 
 const turn=2*Math.PI;
 function smooth(t) {
@@ -122,24 +122,61 @@ function pipeInk(wash,x,z,base) {
 }
 
 // The closed iris counts down in thirty sectors. Digits face the first seat.
+// Each second flashes on the beep and dims as it runs out (2026-12-19,
+// @jeffrey: "can the segmeents of numebrs flash in accordance witht hat second
+// to show progress"): the lit segments of both digits, and the one sector that
+// second is spending. Four steps a second, so the cover is rebuilt four times.
+const FLASH=[.12,.36,.66];
+export function clockFlash(age) {
+  const tick=poolBeat(age);
+  if (!tick) return 3; // (before the count and at its end the face is steady)
+  const step=FLASH.findIndex(edge=>tick.beat<edge);
+  return step<0 ? 1 : 4-step;
+}
+const blend=(from,to,k)=>[16,8,0].reduce((rgb,n)=>rgb | Math.round(((from>>n)&255)*(1-k)+((to>>n)&255)*k)<<n,0);
+const OFF=0x263342, GHOST=0x121f2c;
+// The clock's speaker: a round grille in the face under the digits, on the
+// reader's side. Its holes light with each beep (sfx.mjs poolClock).
+const SPEAKER={z:-.385,r:.1};
+function paintClockSpeaker({quad,tri}, lit) {
+  const {z:cz,r}=SPEAKER, at=(a,d,h)=>[Math.sin(a)*d,h,cz+Math.cos(a)*d];
+  for (let i=0;i<12;i++) {
+    const a=i*turn/12, b=a+turn/12;
+    tri([0,.03,cz],at(a,r,.03),at(b,r,.03),0x05090f);
+    quad(at(a,r,.031),at(b,r,.031),at(b,r+.014,.031),at(a,r+.014,.031),0x3a4c5e);
+  }
+  const hole=(x,z,size)=>quad([x-size,.033,z-size],[x+size,.033,z-size],[x+size,.033,z+size],[x-size,.033,z+size],lit);
+  hole(0,cz,.017);
+  for (let i=0;i<6;i++) hole(Math.sin(i*turn/6)*.058,cz+Math.cos(i*turn/6)*.058,.013);
+}
 export function paintPoolClock({quad,tri}, age, ink) {
   if (matOpening(age)>0) return;
   const left=secondsLeft(age), light=left<=5?0xffbc35:0xfffdef;
+  const flash=clockFlash(age), glow=blend(OFF,light,[.6,.74,.88,1][flash-1]);
+  const counting=!!poolBeat(age);
   for (let i=0;i<30;i++) {
     const a=i*turn/30,b=a+turn/36;
     tri([0,.026,0],point(a,.38,.026),point(a+turn/30,.38,.026),0x091420);
+    // The sector this second is spending goes out step by step.
+    const spending=counting && i===left-1;
     quad(point(a,.52,.029),point(b,.52,.029),point(b,.64,.029),point(a,.64,.029),
-      i<left?(i%5===0?light:ink):0x263342);
+      spending ? blend(OFF,0xffffff,flash/4) : i<left?(i%5===0?light:ink):OFF);
   }
   const masks=[63,6,91,79,102,109,125,7,127,111];
   const bars=[[0,2,1,0],[1,1,0,1],[1,-1,0,1],[0,-2,1,0],[-1,-1,0,1],[-1,1,0,1],[0,0,1,0]];
   for (const [i,digit] of [Math.floor(left/10),left%10].entries()) {
     for (const [j,[x,z,w,d]] of bars.entries()) {
-      if (!(masks[digit] & (1<<j))) continue;
-      const pos=(u,v)=>[(.5-i)*.28-.085*x+u*(.067*w+.016),.034,.086*z+v*(.067*d+.016)];
-      quad(pos(-1,-1),pos(1,-1),pos(1,1),pos(-1,1),light);
+      const on=masks[digit] & (1<<j);
+      const pos=(u,v,grow=0)=>[(.5-i)*.28-.085*x+u*(.067*w+.016+grow),on?.034:.032,.086*z+v*(.067*d+.016+grow)];
+      // On the beep a lit bar is white with the ink round it, then its own colour dimming.
+      if (on && flash===4 && counting) {
+        const halo=(u,v)=>{ const [px,,pz]=pos(u,v,.012); return [px,.033,pz]; };
+        quad(halo(-1,-1),halo(1,-1),halo(1,1),halo(-1,1),ink);
+      }
+      quad(pos(-1,-1),pos(1,-1),pos(1,1),pos(-1,1),on ? (flash===4 && counting ? 0xffffff : glow) : GHOST);
     }
   }
+  paintClockSpeaker({quad,tri}, !counting ? 0x4a5d70 : flash===4 ? 0xffffff : flash===3 ? light : 0x4a5d70);
 }
 
 // Premultiplied pigment and concentration on a one-metre deck grid.
@@ -253,7 +290,7 @@ let coverKey, cover;
 export function poolCover(age, ink) {
   const open = matOpening(age);
   if (open === 1) return null;
-  const key = [Math.ceil(open*90),secondsLeft(age),ink].join('/');
+  const key = [Math.ceil(open*90),secondsLeft(age),clockFlash(age),ink].join('/');
   if (coverKey === key) return cover;
   coverKey = key;
   const radius = BOWL_TRAMPOLINE.half;

@@ -29,7 +29,7 @@ export const browserModules = [
   'mic-meter', 'mic-worklet', 'browser-speech', 'voice-ask', 'voice-tape', 'ask-word',
   'hop-preview', 'raxball-preview', 'raxette-preview',
   'net', 'movement-channel', 'movement-standby', 'body-packet',
-  'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'meteors', 'water-motion', 'lens-water', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'spray-flight', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+  'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'pool-life', 'meteors', 'water-motion', 'lens-water', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'spray-flight', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
   'objects',
   'object-language', 'goo',
   'prompt',

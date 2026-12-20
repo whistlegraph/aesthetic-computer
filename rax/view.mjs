@@ -45,6 +45,7 @@ import { drawWalk, handrailMesh, poolFaces, WALK, BANK_INSETS, OSKIE_PANEL, POOL
 import { paintCase, paintGlass } from './no-paint-model.mjs';
 import { cabinetAt, railCases, railGlass } from './rail-bank.mjs';
 import { BowlDye, poolInk, poolShade, SPRAY_END, poolCover, paintDyePipe, paintJet, drawWaterFire, waveFire, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
+import { poolLife, lifePose } from './pool-life.mjs';
 import { DYE_LAYER, FULL_AT, bowlLevel, matOpening, paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, deckWaterLevel, stabilize, incomingWave } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, refreshBankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -6545,6 +6546,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cover = poolCover(age, course ? poolInk(course.wash.cycle)[1] : 0x80fff0);
       if (cover) draw(cover);
       if (gibWorld) { gibWorld.mat=mat; gibWorld.cover=cover; }
+      // 🐟 What the wave brought (pool-life.mjs): drawn here, under the water sheet that is laid over the court last.
+      // (All of one kind swim on the same clock, so each kind's program is run once a frame.)
+      if (course && stageScheme === 'practice') {
+        let swum;
+        for (const animal of poolLife(course.wash)) {
+          let made = (swum ||= new Map()).get(animal.shape);
+          if (!made) swum.set(animal.shape, made = filmSource(animal.shape, worldTime));
+          draw(made, ...lifePose(animal), 0, false);
+        }
+      }
     }
     if (!(roomKey === STAGE && BARE_STAGE) && towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);

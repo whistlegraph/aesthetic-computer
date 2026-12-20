@@ -2,10 +2,10 @@ import { takeoffCards, hzOf } from './device.mjs';
 import { STONES, heldPads, padHz, padVolume, speakerDepth, stoneAt } from './obby.mjs';
 import { ObbySpeakers } from './obby-speakers.mjs';
 import { FlowerMusic } from './flower-music.mjs';
-import { WaterSynth, ringDrain } from './water-sfx.mjs';
+import { WaterSynth, ringDrain, strike, clockBeep } from './water-sfx.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { shower } from './meteors.mjs';
-import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, drainStrength, drainSurface, DRAIN_RADIUS, incomingWave, oilWave } from './bowl-ship.mjs';
+import { SHIP_SEA, APPROACH, breaker, DRAIN_AT, WASH_END, drainStrength, drainSurface, DRAIN_RADIUS, incomingWave, oilWave, poolBeat } from './bowl-ship.mjs';
 import { seaDub, SINK_BPM } from './gait.mjs';
 import { CFG, sinkPhase, slabEdge } from './world.mjs';
 import { BOWL_TRAMPOLINE } from './trampoline.mjs';
@@ -2018,6 +2018,17 @@ export class Sfx {
       gain.gain.setTargetAtTime(0,t+.19,.045);
       source.stop(t+.48);
     }
+  }
+  // ⏲️ The pool clock beeps each second it counts (2026-12-19, @jeffrey: "can the clock make beep as it digns down with speaker built into the clock"): from the grille in its face, under the water, so it is heard from where it is. One beep a second and no more; a second already a third gone (a late join, a tab come back) is left silent.
+  poolClock({age, cycle}) {
+    const tick = this.ready && poolBeat(age);
+    if (!tick) return;
+    const key = cycle*32+tick.left;
+    if (key === this.clockTick) return;
+    this.clockTick = key;
+    if (tick.beat > .3) return;
+    const bus = this.environmentOutput(), out = this.positionedOutput({x:0,y:.1,z:0}, 5, bus);
+    strike(this.audio, out, (tick.left <= 5 ? .085 : .06)*MASTER, clockBeep(tick.left), () => { if (out !== bus) out.disconnect(); });
   }
   drain({age, cycle}) {
     // A resumed tab or a late join hears only the flow already in progress.
