@@ -1535,6 +1535,15 @@ export function createRaxServer({
       }
       res.writeHead(204).end(); return;
     }
+    // 🖼️ Finished No Paint pictures (no-paint-room.mjs), newest first, as the turns and frames
+    // that redraw them. ?limit=N (100 at most) and ?before=NUMBER page back through the shelf.
+    if (path === '/raxbowl/paintings' && req.method === 'GET') {
+      await ready;
+      const limit = Number(url.searchParams.get('limit')) || undefined, before = Number(url.searchParams.get('before')) || undefined;
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' })
+        .end(JSON.stringify(paintWall.paintings(limit, before)));
+      return;
+    }
     if (path === '/stalls' && req.method === 'GET') {
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })

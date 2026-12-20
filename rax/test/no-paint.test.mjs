@@ -6,8 +6,8 @@ import {tmpdir} from 'node:os';
 import {CFG} from '../world.mjs';
 import {createPanels,painter,panelAxes,panelHit} from '../panel.mjs';
 import {bowlHeight} from '../skate-bowl.mjs';
-import {paintButtons,paintGlass} from '../no-paint-model.mjs';
-import {noPaintDisplay} from '../no-paint-client.mjs';
+import {paintButtons,paintGlass,handPose} from '../no-paint-model.mjs';
+import {noPaintDisplay,climbNote} from '../no-paint-client.mjs';
 import {noPaintRoom} from '../no-paint-room.mjs';
 import {aimPaintTarget,canReachPad,onPaintPad,paintApproach,paintPadAt,paintPads,paintScreen,
   paintOrder,paintFrame,paintLimit,between,lastFrame,exhibition} from '../no-paint.mjs';
@@ -88,6 +88,30 @@ test('local focus, a shared press and the exhibition only repaint the bottom str
   for (const [x,y] of [[64,64],[0,127],[63,144],[64,158],[128,144],[60,160],[-1,150]])
     assert.equal(paintPadAt(x,y),undefined);
 });
+test('the strip animates a wagging hand, progress and the finish without touching the picture',()=>{
+  const {cols,rows}=paintScreen, g=painter(cols,rows);
+  const art=g.screen.pixels.subarray(0,cols*cols*4);
+  const bar=g.screen.pixels.subarray(art.length);
+  const draw=(aim,pressed,closed,fx)=>{ paintButtons(g,aim,pressed,closed,fx); return bar.slice(); };
+  const fx={now:0,since:5000,action:'paint',kept:0,number:1,total:10000};
+  // The finger leans left, stands, leans right and stands again over No. It stays up over Paint.
+  assert.deepEqual([0,2,4,6,8].map(beat=>handPose('no',beat)),[0,1,2,1,0]);
+  assert.deepEqual([0,2,4,6].map(beat=>handPose('paint',beat)),[1,1,1,1]);
+  const hand={x:20,y:140}, plain=draw('no',undefined,false,{...fx,now:1000});
+  const left=draw('no',undefined,false,{...fx,now:1000,hand}), right=draw('no',undefined,false,{...fx,now:1000+4*83,hand});
+  assert.notDeepEqual(left,plain);
+  assert.notDeepEqual(left,right);
+  // The pointer may sit on the top row of the bar. The hand still stays below the picture.
+  draw('paint',undefined,false,{...fx,hand:{x:100,y:cols}});
+  // Each kept mark lights one more pip. A release throws flecks for a moment.
+  assert.notDeepEqual(draw(undefined,undefined,false,{...fx,kept:1}),draw(undefined,undefined,false,fx));
+  assert.notDeepEqual(draw(undefined,'paint',false,{...fx,since:100}),draw(undefined,'paint',false,{...fx,since:5000}));
+  // The finished picture gets a moving banner. A screen closed for another game stays grey.
+  const party={...fx,kept:paintLimit,complete:true,celebrate:true};
+  assert.notDeepEqual(draw(undefined,undefined,true,party),draw(undefined,undefined,true,{...party,celebrate:false}));
+  assert.notDeepEqual(draw(undefined,undefined,true,party),draw(undefined,undefined,true,{...party,now:400}));
+  assert.ok(art.every(v=>v===255));
+});
 test('choice sounds wait for audio, play once at the pad and expire without a replay',()=>{
   const notes=[], mix={ready:false,protected:Promise.resolve(),voice:(...args)=>notes.push(args)};
   const wall=noPaintDisplay({panels:createPanels(),sound:()=>mix});
@@ -106,21 +130,43 @@ test('choice sounds wait for audio, play once at the pad and expire without a re
   tick();
   receive(2,'no');
   tick();
-  assert.equal(notes.length,1);
+  // No is two falling notes. Both come from its pad.
+  assert.equal(notes.length,2);
   assert.deepEqual(notes[0].slice(0,2),[246.94,.065]);
-  assert.equal(notes[0][2].place,paintPads[0]);
+  assert.equal(notes[1][0],196);
+  assert.ok(notes.every(n=>n[2].place===paintPads[0]));
   receive(3,'paint',between+1);
   tick();
   receive(4,'paint');
   tick();
-  assert.equal(notes.length,2);
-  assert.deepEqual(notes[1].slice(0,2),[659.25,.095]);
-  assert.equal(notes[1][2].place,paintPads[1]);
+  assert.equal(notes.length,4);
+  assert.deepEqual(notes[2].slice(0,2),[659.25,.095]);
+  assert.equal(notes[2][2].place,paintPads[1]);
+  assert.equal(notes[3][0],climbNote(0));
   receive(5,'no');
   wall.leave();
   receive(6,'paint');
   tick();
-  assert.equal(notes.length,2);
+  assert.equal(notes.length,4);
+  // The grace note climbs two octaves by the last mark, which rings a fanfare from the screen.
+  assert.ok(climbNote(36)>climbNote(18) && climbNote(18)>climbNote(0));
+  assert.equal(climbNote(36),659.25*4);
+  const full=Array.from({length:paintLimit},(_,i)=>[i,1]);
+  wall.receive({round:0,turn:paintLimit+6,marks:full,limit:paintLimit,action:'paint',age:0});
+  tick();
+  const fanfare=notes.slice(5);
+  assert.equal(fanfare.length,9);
+  assert.ok(fanfare.every(n=>n[2].place===paintScreen));
+  // The next press clears the wall with one falling note.
+  wall.receive({round:1,turn:0,marks:[],limit:paintLimit,action:'no',age:0});
+  tick();
+  assert.deepEqual(notes.slice(14).map(n=>n[0]),[246.94,1174.66]);
+  // Settling on a choice ticks once, for this player only.
+  wall.panel.aim='paint';
+  tick();
+  tick();
+  assert.equal(notes.length,17);
+  assert.equal(notes[16][2].place,undefined);
 });
 test('one decision per turn and only compact, server-timed scores on change or join',()=>{
   const {a,b,viewer,room,wall,step,send,packets}=setup();
@@ -273,14 +319,44 @@ test('save, rejoin and a full 37-mark picture with a deliberate next round',asyn
   await back.wall.load();
   back.step();
   assert.deepEqual(back.wall.state(),final);
+  // The finished picture is on the shelf, numbered, and a restart finds it there once.
+  const shelf=JSON.parse(await readFile(join(dir,'raxbowl-paintings.json'),'utf8'));
+  assert.equal(shelf.paintings.length,1);
+  assert.deepEqual({...shelf.paintings[0],finishedAt:0},{...final,finishedAt:0});
+  assert.ok(Date.now()-shelf.paintings[0].finishedAt<60000);
+  assert.deepEqual(back.wall.paintings(),{total:1,limit:paintLimit,paintings:[{number:1,...shelf.paintings[0]}]});
   s.step(exhibition);
   assert.ok(s.send(s.b,'paint'));
   s.step(200);
   assert.equal(s.send(s.a,'paint',final),false);
   assert.deepEqual(s.wall.state(),{round:1,turn:0,marks:[]});
   await s.wall.flush();
+  // An unfinished round is not a painting. The next finished one is listed first.
+  assert.equal(s.wall.paintings().total,1);
+  for (let i=0;i<paintLimit;i++) {
+    assert.ok(s.send(s.a,i%2 ? 'paint':'no') || true);
+    s.step(42);
+  }
+  for (let i=0;s.wall.state().marks.length<paintLimit;i++) {
+    s.send(s.a,'paint');
+    s.step(42);
+  }
+  const second=s.wall.state();
+  assert.deepEqual(s.wall.paintings().paintings.map(p=>p.number),[2,1]);
+  assert.deepEqual(s.wall.paintings(1).paintings.map(p=>p.number),[2]);
+  assert.deepEqual(s.wall.paintings(5,2).paintings.map(p=>p.number),[1]);
+  s.step(exhibition);
+  assert.ok(s.send(s.b,'paint'));
+  s.step(200);
+  await s.wall.flush();
+  // A wall saved before the shelf existed puts its finished pictures there on the next start.
+  await rm(join(dir,'raxbowl-paintings.json'));
+  const moved=setup(dir);
+  await moved.wall.load();
+  assert.deepEqual(moved.wall.paintings().paintings.map(p=>[p.number,p.finishedAt]),[[2,0]]);
+  assert.deepEqual(moved.wall.paintings().paintings[0].marks,second.marks);
   const onDisk=JSON.parse(await readFile(join(dir,'no-paint.json'),'utf8'));
-  assert.deepEqual(onDisk.previous,final);
+  assert.deepEqual(onDisk.previous,second);
   assert.deepEqual(onDisk.paper,s.wall.state());
   const bad=JSON.stringify({...onDisk,paper:{...final,marks:[[1,8],[1,11]]}});
   await writeFile(join(dir,'no-paint.json'),bad);

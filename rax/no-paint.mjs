@@ -52,9 +52,11 @@ export function canReachPad(body, pad) {
     Math.hypot(body.x-pad.x,body.z-pad.z)<5.7 && body.y>0 && body.y<3.65;
 }
 
-export function aimPaintTarget(eye, ray) {
+// `at` receives the point struck, in the screen's own pixels, for the hand drawn there.
+export function aimPaintTarget(eye, ray, at) {
   if (!eye || !ray) return;
   const hit=panelHit(paintScreen,eye,ray,7);
+  if (hit && at) { at.x=hit.x; at.y=hit.y; }
   if (hit) return paintPadAt(hit.x,hit.y) || paintScreen;
 }
 

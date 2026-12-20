@@ -1,6 +1,7 @@
 // One shared game in Origin. The server accepts only No or Paint on a
 // particular turn, never a file, a frame number, a bitmap, or a score.
 // A late arrival needs at most 37 pairs of integers to rebuild the picture.
+// Every finished picture is kept the same way, as a Raxbowl painting.
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { CFG, eyeHeightOf } from './world.mjs';
@@ -13,8 +14,13 @@ function validPaper(p) {
       (i===0 || a[0]>p.marks[i-1][0]) && valid(a[1]) && a[1]===paintFrame(a[1]+between-1,a[0]));
 }
 const fresh = round=>({round,turn:0,marks:[]});
+const whole = p=>validPaper(p) && p.marks.length===paintLimit;
+// The newest paintings a single request may list.
+export const galleryPage=100;
 export function noPaintRoom(directory,sendText) {
   const file=directory && resolve(directory,'no-paint.json');
+  const shelf=directory && resolve(directory,'raxbowl-paintings.json');
+  let gallery=[], kept=Promise.resolve();
   let paper=fresh(0), previous=null, last, action, player, origin;
   const contacts=new WeakMap(), sent=new WeakMap();
   let saving=Promise.resolve(), loaded=!file;
@@ -31,7 +37,32 @@ export function noPaintRoom(directory,sendText) {
         return;
       }
     }
+    // An unreadable shelf never overwrites what is on disk. The wall still plays.
+    try {
+      const state=JSON.parse(await readFile(shelf,'utf8'));
+      if (state.version!==1 || !Array.isArray(state.paintings)) throw Error('Bad shelf');
+      gallery=state.paintings.filter(p=>whole(p) && valid(p.finishedAt));
+    } catch (error) {
+      if (error.code!=='ENOENT') {
+        console.warn('Raxbowl paintings unavailable:',error.message);
+        gallery=null;
+      }
+    }
     loaded=true;
+    // Pictures finished before the shelf existed join it once, undated.
+    for (const p of [previous,paper]) if (whole(p)) keep(p,0);
+  }
+  function keep(p,finishedAt=Date.now()) {
+    if (!gallery || gallery.some(g=>g.round===p.round)) return;
+    gallery.push({round:p.round,turn:p.turn,marks:p.marks.map(m=>[...m]),finishedAt});
+    gallery.sort((a,b)=>a.round-b.round);
+    if (!shelf) return;
+    const bytes=JSON.stringify({version:1,paintings:gallery});
+    kept=kept.then(async()=>{
+      await mkdir(directory,{recursive:true});
+      await writeFile(shelf+'.pending',bytes);
+      await rename(shelf+'.pending',shelf);
+    }).catch(e=>console.warn('Raxbowl painting save:',e.message));
   }
   function save() {
     if (!file) return;
@@ -55,6 +86,7 @@ export function noPaintRoom(directory,sendText) {
     } else {
       if (pad.action==='paint') paper.marks.push([turn,paintFrame(age,turn)]);
       paper.turn++;
+      if (paper.marks.length===paintLimit) keep(paper);
     }
     action=pad.action;
     player=seat;
@@ -123,5 +155,10 @@ export function noPaintRoom(directory,sendText) {
     }
   }
   return {load,step,press,leave:ws=>{sent.delete(ws);contacts.delete(ws);},
-    flush:()=>saving, state:()=>structuredClone(paper)};
+    flush:()=>Promise.all([saving,kept]), state:()=>structuredClone(paper),
+    // Finished paintings, newest first: {number, round, turn, marks, finishedAt}. A painting's number is its round plus one.
+    paintings(limit=galleryPage,before=Infinity) {
+      const all=gallery || [], list=all.filter(p=>p.round+1<before).slice(-Math.max(1,Math.min(galleryPage,limit))).reverse();
+      return {total:all.length,limit:paintLimit,paintings:list.map(p=>({number:p.round+1,...structuredClone(p)}))};
+    }};
 }

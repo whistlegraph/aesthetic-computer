@@ -1,7 +1,11 @@
 import { oskiePiece } from './pieces/oskie-panel.mjs';
 import { painter } from './panel.mjs';
 import { paintButtons } from './no-paint-model.mjs';
-import { paintScreen, paintPads, canReachPad, paintFrame, between, exhibition } from './no-paint.mjs';
+import { paintScreen, paintPads, paintPadAt, canReachPad, paintFrame, between, exhibition } from './no-paint.mjs';
+
+// Each kept mark adds a grace note a step higher: two octaves of a pentatonic scale over 37 marks.
+const CLIMB=[0,2,4,7,9,12,14,16,19,21,24];
+export const climbNote=kept=>659.25*2**(CLIMB[Math.min(CLIMB.length-1,Math.floor(kept*CLIMB.length/37))]/12);
 
 // The cartridge only receives the room's score. Local input belongs to the
 // two choices under its square picture, even when the screen has focus.
@@ -14,16 +18,28 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
   const panel=panels.mount({...paintScreen,piece:{keys:true,act,paint,leave:wall.leave}});
   const picture=painter(size,size,panel.pixels.subarray(0,size*size*4));
   let current, started, sentFrame, submitted=-Infinity, checksum, arrived;
-  let aim, pressed, closed, flash, pendingNote;
+  let flash, pendingNote, shown, lively=-Infinity, heard;
+  // The hand follows the pointer over a choice. Keys, a stick and a jumper's feet rest it beside the word.
+  function handAt(action) {
+    const pad=paintPads.find(p=>p.action===action), at=panel.hand;
+    if (!pad) return;
+    return at && paintPadAt(at.x,at.y)===pad ? at : {x:pad.box.x+pad.box.w-13,y:pad.box.y+13};
+  }
   function paint(api) {
     const changed=wall.paint(picture);
     if (changed!==false) checksum=undefined;
-    const disabled=!current || panel.closed;
-    if (aim===panel.aim && pressed===flash && closed===disabled) return changed;
-    aim=panel.aim;
-    pressed=flash;
-    closed=disabled;
-    paintButtons(api,aim,pressed,closed);
+    const now=performance.now(), disabled=!current || panel.closed, aim=panel.aim;
+    const since=current ? now-started : Infinity, total=exhibition*1000/60;
+    const celebrate=!!current?.complete && since<total;
+    const at=!disabled && handAt(aim);
+    // Redraw the strip twelve times a second, and only while something on it moves.
+    const moving=now<lively && !panel.cover && (at || since<700 || celebrate);
+    const key=[aim,flash,disabled,celebrate,current?.marks.length,current?.complete,
+      moving ? Math.floor(now/83) : -1, at && Math.round(at.x)+','+Math.round(at.y)].join();
+    if (key===shown) return changed;
+    shown=key;
+    paintButtons(api,aim,flash,disabled,current && now<lively ? {now,since,total,celebrate,hand:at,
+      action:current.action,kept:current.marks.length,complete:current.complete,number:current.round+1} : undefined);
   }
   function receive(data) {
     const now=performance.now();
@@ -31,7 +47,9 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
     // Only the winning choice sounds. Joining a painting never replays it.
     if (fresh) {
       panel.wake?.(now);
-      pendingNote=paintPads.find(p=>p.action===data.action);
+      const pad=paintPads.find(p=>p.action===data.action);
+      pendingNote=pad && {pad,kept:data.marks.length,
+        kind:data.round!==current.round ? 'new' : data.marks.length===data.limit ? 'done' : data.action};
     }
     started=now-data.age*1000/60;
     current={round:data.round,turn:data.turn,marks:data.marks,limit:data.limit,
@@ -46,11 +64,27 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
       const mix=sound();
       if (now-started>=between*1000/60) pendingNote=undefined;
       else if (mix.ready && (!mix.protected || mix.limiter)) {
-        const keep=pendingNote.action==='paint';
-        mix.voice(keep ? 659.25:246.94,keep ? .095:.065,
-          {type:'sine',volume:.08,hold:.018,place:focused ? null:pendingNote});
+        const {pad,kind,kept}=pendingNote, keep=pad.action==='paint', place=focused ? null:pad;
+        mix.voice(keep ? 659.25:246.94,keep ? .095:.065,{type:'sine',volume:.08,hold:.018,place});
+        // No says "uh-uh". Paint answers a little higher with every mark kept.
+        if (kind==='no') mix.voice(196,.11,{type:'sine',volume:.07,hold:.03,at:.09,place});
+        else if (kind==='paint') mix.voice(climbNote(kept),.16,{type:'triangle',volume:.045,at:.07,place});
+        else if (kind==='done') {
+          // The last mark rings the whole scale up and holds a chord.
+          const wall=focused ? null:paintScreen;
+          [523.25,659.25,783.99,1046.5,1318.51].forEach((hz,i)=>
+            mix.voice(hz,.34,{type:'triangle',volume:.05,at:.08+i*.085,place:wall}));
+          for (const hz of [523.25,783.99,1046.5,1567.98])
+            mix.voice(hz,1.1,{type:'sine',volume:.03,at:.52,place:wall});
+        } else mix.voice(1174.66,.5,{type:'sine',volume:.04,slide:.25,at:.05,place:focused ? null:paintScreen});
         pendingNote=undefined;
       }
+    }
+    // A tick as the local pointer, stick or keys settle on a choice. Nobody else hears it.
+    if (panel.aim!==heard) {
+      heard=panel.aim;
+      const mix=heard && !panel.closed && sound();
+      if (mix?.ready) mix.voice(heard==='paint' ? 1318.51:987.77,.03,{type:'triangle',volume:.018});
     }
     panel.closed=disabled || (current.complete && now-started<exhibition*1000/60);
     if (panel.cover) return;
@@ -60,6 +94,7 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
     // Coming back seeks directly to this turn's time, even during Spin.
     const hz=focused ? 60 : panel.previewHz;
     if (hz===0 || (!focused && dir && dx*dir.x+dz*dir.z < -1.6)) return;
+    lively=now+400;
     if (sentFrame!==undefined && hz>0 && hz<60 && now-submitted<1000/hz) return;
     const frame=current.complete ? 0 : paintFrame(Math.max(0,Math.floor((now-started)*.06)),current.turn);
     if (frame===sentFrame && (wall.settled || (wall.inFlight && now-submitted<6000))) return;
@@ -72,6 +107,7 @@ export function noPaintDisplay({panels,sound,renderer,act}) {
     current=null;
     pendingNote=undefined;
     sentFrame=undefined;
+    lively=-Infinity;
     wall.leave();
   }
   return {

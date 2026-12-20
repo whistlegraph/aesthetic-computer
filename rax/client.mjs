@@ -463,13 +463,16 @@ let bowlCorrection;
 function liveBowl() {
   return snapshot && bowlCorrection?.tick > snapshot.tick ? bowlCorrection : snapshot;
 }
+let paintPoint; // Where the last aim met the No Paint glass, for its hand.
 function pointedPaint(x,y) {
   // A tap lands where it was made. A jumper can also use the button underfoot.
-  const aim=x==null ? view.aimForward() : view.aimRay(x,y);
-  const pad=aimPaintTarget(view.aimOrigin(),aim) ||
+  const aim=x==null ? view.aimForward() : view.aimRay(x,y), at={};
+  paintPoint=null;
+  const pad=aimPaintTarget(view.aimOrigin(),aim,at) ||
     (x==null && player.onGround && aim &&
       (paintScreen.x-player.x)*aim.x+(paintScreen.z-player.z)*aim.z>0 &&
       paintPads.find(p=>onPaintPad(p,player.x,player.z)));
+  if (pad && at.x!==undefined) paintPoint=at;
   if (pad) return paintWall.panel.cover || pad===paintScreen || !canReachPad(player,pad) ? paintScreen : pad;
 }
 function approachPaint() {
@@ -10209,6 +10212,7 @@ function step(now, xr) {
     const target=pointer ? wallStone(pointer.x,pointer.y) : stone;
     paintWall.panel.aim=dockedPanel===paintWall.panel ? paintPadAt(dock.cursor.x,dock.cursor.y)?.action :
       target?.startsWith('paint-') ? target.slice(6) : undefined;
+    paintWall.panel.hand=dockedPanel===paintWall.panel ? dock.cursor : paintPoint;
     if (station===gardenPanel && !station.cover) garden.tick(now,near,padFocused && dockedPanel===gardenPanel,gardenPanel.pen,cartridgePad,watchOnly);
     else if (station===gardenPanel && !wasCovered) garden.pause();
     // Blur releases keys and the pointer. While the window is still visible,
