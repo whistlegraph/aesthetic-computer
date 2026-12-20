@@ -17,6 +17,15 @@ test('the mirror uses both bytes of U+1FA9E and leaves neighbouring letters inta
   assert.equal(mixed.width, mixed.letters[2].left + key.width);
 });
 
+test('a code stands a whole Unifont cell to a letter, with each letter\'s own pixels', () => {
+  const code = unifontLine('QW-0 8', true);
+  assert.equal(code.width, 6 * 8);
+  [...'QW-0 8'].forEach((ch, i) => {
+    assert.equal(code.letters[i].left, 8 * i);
+    assert.deepEqual(code.letters[i].map(([x, y]) => [x - 8 * i, y]), [...unifontLine(ch).letters[0]]);
+  });
+});
+
 test('label and handle geometry covers every source glyph pixel once, including at double scale',()=>{
   let faces=0, originalPixels=0;
   for(const [letter,rows] of Object.entries(glyphRows)) {

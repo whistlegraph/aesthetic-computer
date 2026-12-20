@@ -14,6 +14,19 @@ frame the logo as a TV. The successful event alone gets a Pals TV in
 place of the checkmark. Pairing keeps the application name, code, warning
 and Cancel action. Denials keep Auth0’s original error notice.
 
+On the two code screens the code is set in GNU Unifont at 32px, the letters a
+Rax screen draws its sign-in code in, so the phone and the screen can be
+compared shape for shape. The face is the printable ASCII of Unifont, embedded
+in `card.css` as `AC Unifont Code` (`--ac-screen-code-font`). Rebuild it with
+`uv run rax/bin/unifont-webfont.py`, then run `build.mjs`.
+
+Code entry shows eight slots with a fixed dash (`ac-device-code` in
+`template.html`, `.ac-code-slots` in `login.css`). Auth0's own field stays
+underneath for editing and validation. The slots were live before they were in
+this directory: on 2026-12-19 the script and its styles were copied back from
+the served page. Compare `auth0 api get branding/templates/universal-login`
+with `template.html` before the next template publish.
+
 Both `login-id` and `login-password` use their English text blocks for Log In.
 The email-code label lives in the `login-password` form footer partial.
 A template-only update leaves those labels unchanged. The post-handle card also requires

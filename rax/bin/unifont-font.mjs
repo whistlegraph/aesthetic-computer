@@ -25,7 +25,8 @@ export const glyphs = {
 ${body}
 };
 // One line: each letter's pixels as [x, y] (y down from the line's top) and the line's width.
-export function unifontLine(text) {
+// \`cells\` gives every letter its whole cell, as a code is set on the page that types it.
+export function unifontLine(text, cells = false) {
   let pen = 0;
   const letters = Array.from(String(text).replaceAll('🪞\\uFE0F', '🪞'), (ch) => {
     const rows = glyphs[ch] || glyphs['?'], pixels = [];
@@ -33,10 +34,10 @@ export function unifontLine(text) {
     let right = 0;
     rows.forEach((bits, r) => { for (let c = 0; c < width; c++) if (bits & (1 << (width - 1 - c))) { pixels.push([pen + c, r]); right = Math.max(right, c + 1); } });
     pixels.left = pen;
-    pen += ch === ' ' ? 5 : right + 1; // (set close, by each letter's own ink)
+    pen += cells ? width : ch === ' ' ? 5 : right + 1; // (set close, by each letter's own ink)
     return pixels;
   });
-  return { letters, width: Math.max(0, pen - 1) };
+  return { letters, width: cells ? pen : Math.max(0, pen - 1) };
 }
 `);
 console.log(Object.keys(glyphs).length, 'glyphs');

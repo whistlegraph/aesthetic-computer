@@ -299,11 +299,82 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
   box-shadow: 0 0 0 3px #c5a3fc, 0 4px 0 3px #744299,
     0 8px 0 -1px #351b4f, 0 38px 0 -26px #744299 !important;
 }
-.ac-tv-code #ac-login-stage input:is([readonly], [disabled]):not([type=hidden]) {
-  font: 26px/1.2 ac-device-processing, monospace !important;
-  letter-spacing: .07em;
+/* The code, shown back or typed, in the letters the screen draws it in
+   (GNU Unifont, card.css): two CSS pixels to each of the font's. The
+   second selector is the plain field, when the slots below are not made. */
+.ac-tv-code #ac-login-stage input:is([readonly], [disabled]):not([type=hidden]),
+.ac-tv-code #ac-login-stage :not(.ac-code-field) > input[name="code"] {
+  font: 32px/1.2 var(--ac-screen-code-font) !important;
+  letter-spacing: 2px;
   text-align: center;
-  opacity: 1;
+}
+.ac-tv-code #ac-login-stage input:is([readonly], [disabled]):not([type=hidden]) { opacity: 1; }
+/* Device activation only. The original labeled input covers all eight slots. */
+#ac-login-stage:has(.ac-code-field) #screen-header,
+#ac-login-stage div:has(> form .ac-code-field) {
+  padding-inline: clamp(16px, 20vw - 48px, 40px) !important;
+}
+#ac-login-stage .ac-code-field {
+  position: relative;
+  background: transparent;
+  container-type: inline-size;
+}
+#ac-login-stage .ac-code-field > label {
+  position: absolute;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+#ac-login-stage .ac-code-field > input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: none;
+  opacity: 0;
+  font-family: var(--ac-code-font, monospace) !important;
+  letter-spacing: calc(12.5cqi - 1ch);
+}
+.ac-code-slots {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: clamp(3px, 1.6cqi, 6px);
+  direction: ltr;
+  text-align: center;
+  font: 400 32px/1 var(--ac-screen-code-font, monospace);
+  font-variant-numeric: tabular-nums slashed-zero;
+  color: var(--font-default-color);
+  pointer-events: none;
+  user-select: none;
+}
+.ac-code-slots > span {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: clamp(46px, 17cqi, 56px);
+  border: 1px solid var(--input-border-color);
+  border-radius: clamp(5px, 2.5cqi, 8px);
+  background: var(--input-background-color);
+  box-shadow: var(--ac-field-shadow, none);
+}
+.ac-code-field input[aria-invalid="true"] + .ac-code-slots > span {
+  border-color: var(--error-color);
+}
+.ac-code-field input:focus + .ac-code-slots > :is(.current, .selected) {
+  border-color: var(--base-focus-color);
+  outline: 1px solid var(--base-focus-color);
+}
+.ac-code-field input:focus + .ac-code-slots > .current:empty::before {
+  content: "";
+  width: 2px;
+  height: 1em;
+  background: var(--base-focus-color);
+}
+.ac-code-field input:focus + .ac-code-slots > .selected {
+  background: var(--base-focus-color);
+  color: var(--widget-background-color);
 }
 .ac-tv-code #ac-login-stage button[name="action"][value="cancel"] {
   border: 2px solid var(--input-border-color) !important;

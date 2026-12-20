@@ -65,6 +65,10 @@ body {
 }
 .ac-card input[autocomplete="one-time-code"]::placeholder { font-size: 16px; letter-spacing: normal; }
 
+/* 🔤 A code shown on a screen is set in GNU Unifont there (rax/unifont.mjs) and here, so the phone and the screen show the same letters. It is 8×16 pixels: set it at 16px or a whole multiple. Copyright Unifont contributors, SIL OFL 1.1 (system/public/aesel/UNIFONT-OFL-1.1.txt). The next line is made by rax/bin/unifont-webfont.py: run it again rather than editing it. */
+@font-face { font-family: "AC Unifont Code"; src: url(data:font/woff2;base64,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) format("woff2"); }
+:root { --ac-screen-code-font: "AC Unifont Code", var(--ac-code-font); }
+
 /* Account cards include device sign-in, consent and CLI callbacks. */
 .ac-card :is(button, .ac-button) { box-shadow: var(--ac-button-shadow); }
 .ac-card input:not([type=hidden], [type=checkbox], [type=radio]),
@@ -426,11 +430,82 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
   box-shadow: 0 0 0 3px #c5a3fc, 0 4px 0 3px #744299,
     0 8px 0 -1px #351b4f, 0 38px 0 -26px #744299 !important;
 }
-.ac-tv-code #ac-login-stage input:is([readonly], [disabled]):not([type=hidden]) {
-  font: 26px/1.2 ac-device-processing, monospace !important;
-  letter-spacing: .07em;
+/* The code, shown back or typed, in the letters the screen draws it in
+   (GNU Unifont, card.css): two CSS pixels to each of the font's. The
+   second selector is the plain field, when the slots below are not made. */
+.ac-tv-code #ac-login-stage input:is([readonly], [disabled]):not([type=hidden]),
+.ac-tv-code #ac-login-stage :not(.ac-code-field) > input[name="code"] {
+  font: 32px/1.2 var(--ac-screen-code-font) !important;
+  letter-spacing: 2px;
   text-align: center;
-  opacity: 1;
+}
+.ac-tv-code #ac-login-stage input:is([readonly], [disabled]):not([type=hidden]) { opacity: 1; }
+/* Device activation only. The original labeled input covers all eight slots. */
+#ac-login-stage:has(.ac-code-field) #screen-header,
+#ac-login-stage div:has(> form .ac-code-field) {
+  padding-inline: clamp(16px, 20vw - 48px, 40px) !important;
+}
+#ac-login-stage .ac-code-field {
+  position: relative;
+  background: transparent;
+  container-type: inline-size;
+}
+#ac-login-stage .ac-code-field > label {
+  position: absolute;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+#ac-login-stage .ac-code-field > input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: none;
+  opacity: 0;
+  font-family: var(--ac-code-font, monospace) !important;
+  letter-spacing: calc(12.5cqi - 1ch);
+}
+.ac-code-slots {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: clamp(3px, 1.6cqi, 6px);
+  direction: ltr;
+  text-align: center;
+  font: 400 32px/1 var(--ac-screen-code-font, monospace);
+  font-variant-numeric: tabular-nums slashed-zero;
+  color: var(--font-default-color);
+  pointer-events: none;
+  user-select: none;
+}
+.ac-code-slots > span {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: clamp(46px, 17cqi, 56px);
+  border: 1px solid var(--input-border-color);
+  border-radius: clamp(5px, 2.5cqi, 8px);
+  background: var(--input-background-color);
+  box-shadow: var(--ac-field-shadow, none);
+}
+.ac-code-field input[aria-invalid="true"] + .ac-code-slots > span {
+  border-color: var(--error-color);
+}
+.ac-code-field input:focus + .ac-code-slots > :is(.current, .selected) {
+  border-color: var(--base-focus-color);
+  outline: 1px solid var(--base-focus-color);
+}
+.ac-code-field input:focus + .ac-code-slots > .current:empty::before {
+  content: "";
+  width: 2px;
+  height: 1em;
+  background: var(--base-focus-color);
+}
+.ac-code-field input:focus + .ac-code-slots > .selected {
+  background: var(--base-focus-color);
+  color: var(--widget-background-color);
 }
 .ac-tv-code #ac-login-stage button[name="action"][value="cancel"] {
   border: 2px solid var(--input-border-color) !important;
@@ -464,6 +539,76 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
     <div id="rax-pair-mark"><svg class="rax-mark" viewBox="0 0 43 11" width="172" height="44" style="width:2.6875em;height:0.6875em;vertical-align:-0.0625em" shape-rendering="crispEdges" role="img" aria-label="raX.ac"><style>.rax-rb0{fill:var(--raxmark-r-b0,var(--raxmark-r,var(--raxmark-ink,#e7bedf)))}.rax-rb1{fill:var(--raxmark-r-b1,var(--raxmark-r,var(--raxmark-ink,#d9a6cf)))}.rax-rb2{fill:var(--raxmark-r-b2,var(--raxmark-r,var(--raxmark-ink,#f3d9ee)))}.rax-rc0{fill:var(--raxmark-r-c0,var(--raxmark-r,var(--raxmark-ink,#ff5ff0)))}.rax-ab0{fill:var(--raxmark-a-b0,var(--raxmark-a,var(--raxmark-ink,#ff2bd6)))}.rax-ab1{fill:var(--raxmark-a-b1,var(--raxmark-a,var(--raxmark-ink,#39ff14)))}.rax-ab2{fill:var(--raxmark-a-b2,var(--raxmark-a,var(--raxmark-ink,#00e5ff)))}.rax-ab3{fill:var(--raxmark-a-b3,var(--raxmark-a,var(--raxmark-ink,#ffe600)))}.rax-ab4{fill:var(--raxmark-a-b4,var(--raxmark-a,var(--raxmark-ink,#1fa83a)))}.rax-ab5{fill:var(--raxmark-a-b5,var(--raxmark-a,var(--raxmark-ink,#ff6a00)))}.rax-ab6{fill:var(--raxmark-a-b6,var(--raxmark-a,var(--raxmark-ink,#a45bff)))}.rax-dotb0{fill:var(--raxmark-dot-b0,var(--raxmark-dot,var(--raxmark-ink,#ff5ff0)))}.rax-dotb1{fill:var(--raxmark-dot-b1,var(--raxmark-dot,var(--raxmark-ink,#e7bedf)))}.rax-dotb2{fill:var(--raxmark-dot-b2,var(--raxmark-dot,var(--raxmark-ink,#b967ff)))}.rax-dotb3{fill:var(--raxmark-dot-b3,var(--raxmark-dot,var(--raxmark-ink,#8a4fff)))}.rax-dotb4{fill:var(--raxmark-dot-b4,var(--raxmark-dot,var(--raxmark-ink,#d9a6cf)))}.rax-x{fill:var(--raxmark-x,var(--raxmark-x,var(--raxmark-ink,#e5322d)))}.rax-y{fill:var(--raxmark-y,var(--raxmark-y,var(--raxmark-ink,#2fbf3a)))}.rax-z{fill:var(--raxmark-z,var(--raxmark-z,var(--raxmark-ink,#3a5bff)))}.rax-s{fill:var(--raxmark-shadow,#000)}</style><rect class="rax-s" x="1" y="3" width="1" height="1"/><rect class="rax-s" x="3" y="3" width="1" height="1"/><rect class="rax-s" x="4" y="3" width="1" height="1"/><rect class="rax-s" x="5" y="3" width="1" height="1"/><rect class="rax-s" x="1" y="4" width="1" height="1"/><rect class="rax-s" x="2" y="4" width="1" height="1"/><rect class="rax-s" x="6" y="4" width="1" height="1"/><rect class="rax-s" x="2" y="5" width="1" height="1"/><rect class="rax-s" x="7" y="5" width="1" height="1"/><rect class="rax-s" x="2" y="6" width="1" height="1"/><rect class="rax-s" x="1" y="7" width="1" height="1"/><rect class="rax-s" x="1" y="8" width="1" height="1"/><rect class="rax-s" x="2" y="9" width="1" height="1"/><rect class="rax-s" x="1" y="10" width="1" height="1"/><rect class="rax-s" x="11" y="3" width="1" height="1"/><rect class="rax-s" x="12" y="3" width="1" height="1"/><rect class="rax-s" x="13" y="3" width="1" height="1"/><rect class="rax-s" x="14" y="3" width="1" height="1"/><rect class="rax-s" x="9" y="4" width="1" height="1"/><rect class="rax-s" x="14" y="4" width="1" height="1"/><rect class="rax-s" x="13" y="5" width="1" height="1"/><rect class="rax-s" x="10" y="6" width="1" height="1"/><rect class="rax-s" x="11" y="6" width="1" height="1"/><rect class="rax-s" x="12" y="6" width="1" height="1"/><rect class="rax-s" x="13" y="6" width="1" height="1"/><rect class="rax-s" x="14" y="6" width="1" height="1"/><rect class="rax-s" x="9" y="7" width="1" height="1"/><rect class="rax-s" x="14" y="7" width="1" height="1"/><rect class="rax-s" x="8" y="8" width="1" height="1"/><rect class="rax-s" x="13" y="8" width="1" height="1"/><rect class="rax-s" x="8" y="9" width="1" height="1"/><rect class="rax-s" x="12" y="9" width="1" height="1"/><rect class="rax-s" x="13" y="9" width="1" height="1"/><rect class="rax-s" x="9" y="10" width="1" height="1"/><rect class="rax-s" x="10" y="10" width="1" height="1"/><rect class="rax-s" x="11" y="10" width="1" height="1"/><rect class="rax-s" x="13" y="10" width="1" height="1"/><rect class="rax-s" x="17" y="1" width="1" height="1"/><rect class="rax-s" x="22" y="1" width="1" height="1"/><rect class="rax-s" x="17" y="2" width="1" height="1"/><rect class="rax-s" x="22" y="2" width="1" height="1"/><rect class="rax-s" x="18" y="3" width="1" height="1"/><rect class="rax-s" x="21" y="3" width="1" height="1"/><rect class="rax-s" x="18" y="4" width="1" height="1"/><rect class="rax-s" x="21" y="4" width="1" height="1"/><rect class="rax-s" x="19" y="5" width="1" height="1"/><rect class="rax-s" x="20" y="5" width="1" height="1"/><rect class="rax-s" x="19" y="6" width="1" height="1"/><rect class="rax-s" x="20" y="6" width="1" height="1"/><rect class="rax-s" x="18" y="7" width="1" height="1"/><rect class="rax-s" x="21" y="7" width="1" height="1"/><rect class="rax-s" x="18" y="8" width="1" height="1"/><rect class="rax-s" x="21" y="8" width="1" height="1"/><rect class="rax-s" x="17" y="9" width="1" height="1"/><rect class="rax-s" x="22" y="9" width="1" height="1"/><rect class="rax-s" x="17" y="10" width="1" height="1"/><rect class="rax-s" x="22" y="10" width="1" height="1"/><rect class="rax-s" x="17" y="6" width="1" height="1"/><rect class="rax-s" x="18" y="6" width="1" height="1"/><rect class="rax-s" x="19" y="6" width="1" height="1"/><rect class="rax-s" x="20" y="6" width="1" height="1"/><rect class="rax-s" x="21" y="6" width="1" height="1"/><rect class="rax-s" x="22" y="6" width="1" height="1"/><rect class="rax-s" x="25" y="9" width="1" height="1"/><rect class="rax-s" x="26" y="9" width="1" height="1"/><rect class="rax-s" x="25" y="10" width="1" height="1"/><rect class="rax-s" x="26" y="10" width="1" height="1"/><rect class="rax-s" x="29" y="3" width="1" height="1"/><rect class="rax-s" x="30" y="3" width="1" height="1"/><rect class="rax-s" x="31" y="3" width="1" height="1"/><rect class="rax-s" x="32" y="3" width="1" height="1"/><rect class="rax-s" x="28" y="4" width="1" height="1"/><rect class="rax-s" x="33" y="4" width="1" height="1"/><rect class="rax-s" x="33" y="5" width="1" height="1"/><rect class="rax-s" x="29" y="6" width="1" height="1"/><rect class="rax-s" x="30" y="6" width="1" height="1"/><rect class="rax-s" x="31" y="6" width="1" height="1"/><rect class="rax-s" x="32" y="6" width="1" height="1"/><rect class="rax-s" x="33" y="6" width="1" height="1"/><rect class="rax-s" x="28" y="7" width="1" height="1"/><rect class="rax-s" x="33" y="7" width="1" height="1"/><rect class="rax-s" x="28" y="8" width="1" height="1"/><rect class="rax-s" x="33" y="8" width="1" height="1"/><rect class="rax-s" x="28" y="9" width="1" height="1"/><rect class="rax-s" x="32" y="9" width="1" height="1"/><rect class="rax-s" x="33" y="9" width="1" height="1"/><rect class="rax-s" x="29" y="10" width="1" height="1"/><rect class="rax-s" x="30" y="10" width="1" height="1"/><rect class="rax-s" x="31" y="10" width="1" height="1"/><rect class="rax-s" x="33" y="10" width="1" height="1"/><rect class="rax-s" x="37" y="3" width="1" height="1"/><rect class="rax-s" x="38" y="3" width="1" height="1"/><rect class="rax-s" x="39" y="3" width="1" height="1"/><rect class="rax-s" x="40" y="3" width="1" height="1"/><rect class="rax-s" x="36" y="4" width="1" height="1"/><rect class="rax-s" x="41" y="4" width="1" height="1"/><rect class="rax-s" x="36" y="5" width="1" height="1"/><rect class="rax-s" x="36" y="6" width="1" height="1"/><rect class="rax-s" x="36" y="7" width="1" height="1"/><rect class="rax-s" x="36" y="8" width="1" height="1"/><rect class="rax-s" x="36" y="9" width="1" height="1"/><rect class="rax-s" x="41" y="9" width="1" height="1"/><rect class="rax-s" x="37" y="10" width="1" height="1"/><rect class="rax-s" x="38" y="10" width="1" height="1"/><rect class="rax-s" x="39" y="10" width="1" height="1"/><rect class="rax-s" x="40" y="10" width="1" height="1"/><rect class="rax-rb0" x="0" y="2" width="1" height="1"/><rect class="rax-rb0" x="2" y="2" width="1" height="1"/><rect class="rax-rb0" x="3" y="2" width="1" height="1"/><rect class="rax-rb0" x="4" y="2" width="1" height="1"/><rect class="rax-rb1" x="0" y="3" width="1" height="1"/><rect class="rax-rb1" x="1" y="3" width="1" height="1"/><rect class="rax-rb1" x="5" y="3" width="1" height="1"/><rect class="rax-rb1" x="1" y="4" width="1" height="1"/><rect class="rax-rb1" x="6" y="4" width="1" height="1"/><rect class="rax-rb0" x="1" y="5" width="1" height="1"/><rect class="rax-rb0" x="0" y="6" width="1" height="1"/><rect class="rax-rb1" x="0" y="7" width="1" height="1"/><rect class="rax-rc0" x="1" y="8" width="1" height="1"/><rect class="rax-rb1" x="0" y="9" width="1" height="1"/><rect class="rax-ab5" x="10" y="2" width="1" height="1"/><rect class="rax-ab0" x="11" y="2" width="1" height="1"/><rect class="rax-ab0" x="12" y="2" width="1" height="1"/><rect class="rax-ab6" x="13" y="2" width="1" height="1"/><rect class="rax-ab6" x="8" y="3" width="1" height="1"/><rect class="rax-ab0" x="13" y="3" width="1" height="1"/><rect class="rax-ab4" x="12" y="4" width="1" height="1"/><rect class="rax-ab5" x="9" y="5" width="1" height="1"/><rect class="rax-ab6" x="10" y="5" width="1" height="1"/><rect class="rax-ab3" x="11" y="5" width="1" height="1"/><rect class="rax-ab5" x="12" y="5" width="1" height="1"/><rect class="rax-ab4" x="13" y="5" width="1" height="1"/><rect class="rax-ab1" x="8" y="6" width="1" height="1"/><rect class="rax-ab2" x="13" y="6" width="1" height="1"/><rect class="rax-ab4" x="7" y="7" width="1" height="1"/><rect class="rax-ab5" x="12" y="7" width="1" height="1"/><rect class="rax-ab6" x="7" y="8" width="1" height="1"/><rect class="rax-ab2" x="11" y="8" width="1" height="1"/><rect class="rax-ab2" x="12" y="8" width="1" height="1"/><rect class="rax-ab5" x="8" y="9" width="1" height="1"/><rect class="rax-ab5" x="9" y="9" width="1" height="1"/><rect class="rax-ab3" x="10" y="9" width="1" height="1"/><rect class="rax-ab0" x="12" y="9" width="1" height="1"/><rect class="rax-x" x="16" y="0" width="1" height="1"/><rect class="rax-z" x="21" y="0" width="1" height="1"/><rect class="rax-x" x="16" y="1" width="1" height="1"/><rect class="rax-z" x="21" y="1" width="1" height="1"/><rect class="rax-x" x="17" y="2" width="1" height="1"/><rect class="rax-z" x="20" y="2" width="1" height="1"/><rect class="rax-x" x="17" y="3" width="1" height="1"/><rect class="rax-z" x="20" y="3" width="1" height="1"/><rect class="rax-x" x="18" y="4" width="1" height="1"/><rect class="rax-z" x="19" y="4" width="1" height="1"/><rect class="rax-z" x="18" y="5" width="1" height="1"/><rect class="rax-x" x="19" y="5" width="1" height="1"/><rect class="rax-z" x="17" y="6" width="1" height="1"/><rect class="rax-x" x="20" y="6" width="1" height="1"/><rect class="rax-z" x="17" y="7" width="1" height="1"/><rect class="rax-x" x="20" y="7" width="1" height="1"/><rect class="rax-z" x="16" y="8" width="1" height="1"/><rect class="rax-x" x="21" y="8" width="1" height="1"/><rect class="rax-z" x="16" y="9" width="1" height="1"/><rect class="rax-x" x="21" y="9" width="1" height="1"/><rect class="rax-y" x="16" y="5" width="1" height="1"/><rect class="rax-y" x="17" y="5" width="1" height="1"/><rect class="rax-y" x="18" y="5" width="1" height="1"/><rect class="rax-y" x="19" y="5" width="1" height="1"/><rect class="rax-y" x="20" y="5" width="1" height="1"/><rect class="rax-y" x="21" y="5" width="1" height="1"/><rect class="rax-dotb0" x="24" y="8" width="1" height="1"/><rect class="rax-dotb2" x="25" y="8" width="1" height="1"/><rect class="rax-dotb1" x="24" y="9" width="1" height="1"/><rect class="rax-dotb2" x="25" y="9" width="1" height="1"/><rect class="rax-dotb3" x="28" y="2" width="1" height="1"/><rect class="rax-dotb3" x="29" y="2" width="1" height="1"/><rect class="rax-dotb3" x="30" y="2" width="1" height="1"/><rect class="rax-dotb3" x="31" y="2" width="1" height="1"/><rect class="rax-dotb4" x="27" y="3" width="1" height="1"/><rect class="rax-dotb2" x="32" y="3" width="1" height="1"/><rect class="rax-dotb3" x="32" y="4" width="1" height="1"/><rect class="rax-dotb3" x="28" y="5" width="1" height="1"/><rect class="rax-dotb2" x="29" y="5" width="1" height="1"/><rect class="rax-dotb1" x="30" y="5" width="1" height="1"/><rect class="rax-dotb1" x="31" y="5" width="1" height="1"/><rect class="rax-dotb0" x="32" y="5" width="1" height="1"/><rect class="rax-dotb4" x="27" y="6" width="1" height="1"/><rect class="rax-dotb3" x="32" y="6" width="1" height="1"/><rect class="rax-dotb1" x="27" y="7" width="1" height="1"/><rect class="rax-dotb2" x="32" y="7" width="1" height="1"/><rect class="rax-dotb2" x="27" y="8" width="1" height="1"/><rect class="rax-dotb4" x="31" y="8" width="1" height="1"/><rect class="rax-dotb2" x="32" y="8" width="1" height="1"/><rect class="rax-dotb2" x="28" y="9" width="1" height="1"/><rect class="rax-dotb4" x="29" y="9" width="1" height="1"/><rect class="rax-dotb1" x="30" y="9" width="1" height="1"/><rect class="rax-dotb3" x="32" y="9" width="1" height="1"/><rect class="rax-dotb0" x="36" y="2" width="1" height="1"/><rect class="rax-dotb2" x="37" y="2" width="1" height="1"/><rect class="rax-dotb4" x="38" y="2" width="1" height="1"/><rect class="rax-dotb2" x="39" y="2" width="1" height="1"/><rect class="rax-dotb2" x="35" y="3" width="1" height="1"/><rect class="rax-dotb4" x="40" y="3" width="1" height="1"/><rect class="rax-dotb0" x="35" y="4" width="1" height="1"/><rect class="rax-dotb0" x="35" y="5" width="1" height="1"/><rect class="rax-dotb2" x="35" y="6" width="1" height="1"/><rect class="rax-dotb1" x="35" y="7" width="1" height="1"/><rect class="rax-dotb4" x="35" y="8" width="1" height="1"/><rect class="rax-dotb1" x="40" y="8" width="1" height="1"/><rect class="rax-dotb4" x="36" y="9" width="1" height="1"/><rect class="rax-dotb3" x="37" y="9" width="1" height="1"/><rect class="rax-dotb4" x="38" y="9" width="1" height="1"/><rect class="rax-dotb1" x="39" y="9" width="1" height="1"/></svg></div>
     {% endif %}
     {%- auth0:widget -%}
+    <script id="ac-device-code">
+      // Keep Auth0's field for editing and validation. Add the fixed dash
+      // to the form data so arrow keys and Backspace cross it in one step.
+      (() => {
+        if (document.body.dataset.acScreen !== 'device-code-activation') return;
+        const input = document.querySelector('#ac-login-stage .ulp-field > input[name="code"][type="text"]');
+        if (!input?.form || input.readOnly || input.disabled || !window.FormDataEvent ||
+            !CSS.supports('width', '1cqi')) return;
+
+        const row = document.createElement('span');
+        row.className = 'ac-code-slots';
+        row.setAttribute('aria-hidden', 'true');
+        const slots = Array.from({ length: 8 }, (_, i) => {
+          if (i === 4) row.append('-');
+          const slot = document.createElement('span');
+          row.append(slot);
+          return slot;
+        });
+        function paint() {
+          const { value, selectionStart: start, selectionEnd: end } = input;
+          slots.forEach((slot, i) => {
+            const character = value[i] || '';
+            if (slot.textContent !== character) slot.textContent = character;
+            slot.classList.toggle('current', start === end && i === Math.min(start, slots.length - 1));
+            slot.classList.toggle('selected', i >= start && i < end);
+          });
+        }
+        const clean = text => text.replace(/[^a-z0-9]/gi, '').toUpperCase();
+        function edit(event) {
+          if (event?.isComposing) return;
+          let code = clean(input.value);
+          let caret = Math.min(slots.length, clean(input.value.slice(0, input.selectionStart)).length);
+          // Pasting a whole code replaces a partial entry. A correction
+          // to a full code overwrites the slots at the caret.
+          const overflow = code.length - slots.length;
+          if (overflow > 0) {
+            const inserted = clean(event?.data || '');
+            if (inserted.length >= slots.length) {
+              code = inserted.slice(0, slots.length);
+              caret = slots.length;
+            } else {
+              code = code.slice(0, caret) + code.slice(caret + overflow);
+            }
+          }
+          if (code !== input.value) {
+            input.value = code;
+            input.setSelectionRange(caret, caret);
+          }
+          paint();
+        }
+        input.addEventListener('input', edit);
+        input.addEventListener('compositionend', edit);
+        document.addEventListener('selectionchange', paint);
+        input.addEventListener('click', event => {
+          if (event.detail !== 1 || input.selectionStart !== input.selectionEnd) return;
+          const i = slots.findIndex(slot => event.clientX <= slot.getBoundingClientRect().right);
+          if (i >= 0) input.setSelectionRange(i, i + 1);
+        });
+        input.form.addEventListener('formdata', event => {
+          const code = event.formData.get(input.name);
+          if (code?.length === slots.length) event.formData.set(input.name, code.slice(0, 4) + '-' + code.slice(4));
+        });
+        input.autocapitalize = 'characters';
+        input.setAttribute('autocorrect', 'off');
+        input.dir = 'ltr';
+        input.after(row);
+        input.parentElement.classList.add('ac-code-field');
+        edit();
+      })();
+    </script>
     {% if application.id == 'LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt' and rax_pair == false %}
     {% if prompt.screen.name == 'login-id' %}
     <script>

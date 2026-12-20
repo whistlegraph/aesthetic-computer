@@ -11264,11 +11264,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const letterShadow = day ? 0xcdbbe6 : INK;
       const title = [{ text: 'sign in code', color: day ? 0x9a6a00 : 0xffdb99 }];
       const under = [{ text: 'same on your phone? tap continue   ', color: day ? 0x5a4a6e : THEME.dim }, { text: Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'), color: day ? 0x9a6a00 : 0xffd866 }];
-      const ink = smallWidth(letters), gaps = letters.length - 1, textW = Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit));
-      // (As big as a whole unit step lets it be: six times the HUD's own letters at most, within six tenths of the picture's width and half its height. A capital stands seven rows, the first a row over the pen's line.)
-      const k = Math.max(1, Math.min(6, Math.floor((W * 0.6) / ((ink + gaps / 2) * unit)), Math.floor((H * 0.5 - 37 * unit) / (7 * unit))));
-      const big = k * unit, track = Math.floor(k / 2) * unit, wide = ink * big + gaps * track; // (half a big pixel more between letters: a whole one ran them together)
-      const bigTop = 18 * unit, underTop = bigTop + 7 * big + 6 * unit;
+      const textW = Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit));
+      // 🔤 The code in GNU Unifont, a cell to a letter (2026-12-19, @jeffrey: "can the rax sign in codes … displayed on tv be in gnu unifont and also in gnu unifont on the auth0 entry"): the letters the phone sets it in on hi.aesthetic.computer (system/public/auth0/card.css), so the two are compared shape for shape. It was the HUD's own small letters, up to six times over.
+      // (As big as a whole unit step lets it be: four units a pixel at most, within six tenths of the picture's width and half its height. A capital stands ten rows, from the cell's fifth.)
+      const code = unifontLine(letters, true), capTop = 4, capRows = 10;
+      const k = Math.max(1, Math.min(4, Math.floor((W * 0.6) / (code.width * unit)), Math.floor((H * 0.5 - 37 * unit) / (capRows * unit))));
+      const big = k * unit, wide = code.width * big;
+      const bigTop = 18 * unit, underTop = bigTop + capRows * big + 6 * unit;
       const w = Math.ceil(Math.max(textW, wide) / unit) * unit + 2 * pad, h = underTop + 13 * unit;
       const at = hudPack.place('pair-code', { x: Math.round((W - w) / 2 / unit) * unit, y: Math.max(hud.safeY, Math.round((H * 0.38 - h / 2) / unit) * unit), w, h }); // (over the middle, clear of a body standing there)
       if (at) {
@@ -11288,12 +11290,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
             paint(left + unit + x * (w - 3 * unit), top - 2 * unit - y * (h - 3 * unit), .000001, unit, unit, x ? sideR : sideL);
           drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: letterShadow });
           // (The first four in the frame's mint, the last four in its pink, each over its shadow a pixel down and across, as the HUD's small letters are.)
-          let x = cx - wide / 2;
-          [...letters].forEach((ch, i) => {
-            const gw = smallWidth(ch) * big, color = i < letters.length / 2 ? sideL : sideR;
-            small(ch, x + gw / 2 + unit, top - bigTop - big - unit, .000002, big, letterShadow);
-            small(ch, x + gw / 2, top - bigTop - big, 0, big, color);
-            x += gw + big + track;
+          const x0 = cx - wide / 2, y0 = top - bigTop + capTop * big;
+          code.letters.forEach((pixels, i) => {
+            const color = i < code.letters.length / 2 ? sideL : sideR;
+            for (const [x, y] of pixels) {
+              paint(x0 + x * big + unit, y0 - (y + 1) * big - unit, .000002, big, big, letterShadow);
+              paint(x0 + x * big, y0 - (y + 1) * big, 0, big, big, color);
+            }
           });
           drawSpans(pen, under, cx, top - underTop, unit, { shadow: letterShadow, tiny: true });
         }), W, H);
