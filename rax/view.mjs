@@ -4060,6 +4060,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let stoneBoards=null,deckSurface,deckView,deckReceiver=null,deckAt=-Infinity,deckTriangles=0;
   let bankReflection, bankDrawing = false;
   let reflectionHold = false;
+  let approachOnly = false; // (🌊 the Gib Shop approach has the picture: nothing of the world is drawn after it, only the HUD)
   const LIVE_MIRROR = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mirror');
   const BANK_BUDGET = 2; // ms of tracing a frame for the bowl's reflection
   let mirrorSurface, mirrorView, mirrorDrawing = false, mirrorReady = false, mirrorAt = -Infinity;
@@ -4107,6 +4108,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let revealing = null;
   const REVEAL_CHUNK = 24, REVEAL_DROP = 40, REVEAL_EDGE = 60;
   const draw = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, staticShadow = true, recorded = made) => {
+    if (approachOnly) return;
     if (oldPatchKey !== null && skinOf(made)?.[0] === oldPatchKey) return;
     if (revealing) {
       const cx = (Math.floor(x / REVEAL_CHUNK) + 0.5) * REVEAL_CHUNK, cz = (Math.floor(z / REVEAL_CHUNK) + 0.5) * REVEAL_CHUNK;
@@ -4608,7 +4610,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
     // 🧩 This function is drawn in parts (the `draw…` arrows below), each small enough for the engine to optimize and to throw away on its own. As one body of 9,500 lines it was rebuilt whole on every deoptimization: about a second of compiling and 670 MB each time, the frame running slow meanwhile and collections waiting on the compiler (2026-12-20, 80 fps on a 165 Hz screen at scene changes and fast turns). What more than one part uses is declared here.
-    let ship, course, skyPose, bankOf, waterAt, contactLevel, equipped, fallenWrist, readingDisplay, readingPaint, darkOutline, shotMesh, hudInk, hudShadow,
+    let approachScene = null, approachClear = null, ship, course, skyPose, bankOf, waterAt, contactLevel, equipped, fallenWrist, readingDisplay, readingPaint, darkOutline, shotMesh, hudInk, hudShadow,
       textTheme, ledges, start, now, hasGun, gunEquipped, parked, solidObjects, topConnection, seats, side, inFlower, idleSeconds, primaryHud, roomHud, cells,
       marginW, marginH, hud, paperHud, paperUnit, footInset, nameInset, wristFrame, promptX, promptY, bump, modeIcon, hudPack, W, H, pixel, showPair,
       showTitle, tvSubject, steam, thumb, stickRadius, PLACE_SYMBOLS, hostUpdate, flip, captionText, profileMember, profileIcon, donkeySpace, modeBox,
@@ -4951,6 +4953,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     host.beginFrame();
     hudRuns.length = 0;
     hudStrokes.count = 0;
+    approachOnly = false;
     projector.hudRuns = !xr && backend !== 'canvas2d' ? hudRuns : null;
     if (noSignal && noSignal.cut == null && !xr) { drawNoSignal(noSignal, hud, now, input === 'touch' && freeCursor ? 'keys' : input); return true; } // 📡 (no signal: no world, below)
     screenBounds[0] = screenBounds[1] = Infinity;
@@ -5803,9 +5806,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         safeY:Math.min(Math.floor(H/5),Math.max(hud.safeY+(roomKey===GIB_ROOM?13*hud.unit:0),footInset)),
         input:freeCursor && pointerSource === 'mouse' ? 'keys' : input, tvMode, consoleMode, padLayout,
       });
-    if (depth && (!me.alive || seaMix || (!crossing && sinkPhase(me) > .35))) {
-      // The software ocean tint belongs to the previous frame.
-      if (canvas.style.filter) canvas.style.filter = '';
+    // 🌊 The Gib Shop approach takes the world's place in the picture, and
+    // nothing else: the meters, the corner, the clock and the line being
+    // typed stay where they were. The world's stages still run, so what
+    // the HUD reads of them is this frame's; their geometry is let go
+    // where the HUD begins (drawRounds1) and this is drawn in its place.
+    if (depth && (!me.alive || seaMix || (!crossing && sinkPhase(me) > .35))) approachScene = () => {
+      host.beginFrame();
+      hudRuns.length = 0;
+      tags = [];
       projector.frame();
       host.resident?.begin();
       // Finish the private image on approach. On a slow device the server's
@@ -5834,29 +5843,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawMidlife(projector, depth, aspect, now/1000, reducedMotion?.matches, me.swimLook ?? me, display, me.pop);
       if (marquee) drawMarquee(projector, depth, marquee, now, reducedMotion?.matches);
       const shop = showShop(display);
-      // A team wipe goes straight into the Gib Shop transition. Keep the
-      // result visible here too, clear of the centre opening and shop.
-      if (roomHud && headsRound?.result && !bare && !prompt?.open && !shop) {
-        const panel = headsPanel(headsRound,waveTick,0,false,true,
-          (id,w,h)=>hudPack.claim(id,{x:Math.round((W-w)/2),y:hud.safeY,w,h}),markerFace,flip,hud.unit,W,H);
-        if (panel) projector.overlay(panel,W,H);
-      }
-      if (thumb && stickRadius) projector.overlay(model(({rect})=>drawThumb(flip(rect))),W,H);
-      if (canvas.raxStats) {
-        canvas.raxStats.grid = {width:W, height:H};
-        canvas.raxStats.hudRegions = stats || inspectHud ? (shop ? [shop.region] : hudPack.taken) : undefined;
-        canvas.raxStats.tvMode = tvMode;
-      }
+      if (shop) hudPack.claim('gib-item',shop.region);
       if (lensNow) Object.assign(lensNow, {
         sx:projector.sx, sy:projector.sy, water:0, dof:0, blur:null,
         flow:0, spray:null, crossing:pull && seaMix ? .001 : seaMix,
       });
-      const clear=depth.kind==='air' ? (depth.y<0 ? [1,.61,.27,1] : [.12,.025,.15,1]) : [.012,.082,.16,1];
-      if (host.present({clear,lens:lensNow,hudRuns:projector.hudRuns}) !== false) onSubmit?.();
-      return true;
-    }
+      approachOnly = true;
+      casting = false; // (no world: no shadow volumes over the picture)
+      return depth.kind==='air' ? (depth.y<0 ? [1,.61,.27,1] : [.12,.025,.15,1]) : [.012,.082,.16,1];
+    };
     if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
-    grade = blueprint ? '' : grade.trim();
+    // (The software ocean tint belongs to the frame before the approach.)
+    grade = blueprint || approachScene ? '' : grade.trim();
     if (canvas.style.filter !== grade) canvas.style.filter = grade;
     };
     if (drawSetup5()) return;
@@ -8668,6 +8666,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (age > 1) effects.splice(i, 1);
       else draw(blast, e.at.x, e.at.y, e.at.z, 0, 0, (0.2 + age * 1.5) * (e.size || 1));
     }
+    if (approachScene) approachClear = approachScene();
     // Keep HUD geometry out of the reflections. Submit them after the world panels.
     reflectionHold = true;
     filmActors = null;
@@ -8711,7 +8710,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     wornSpots = null;
     // Carry the pool color across the whole view before the HUD. Leave
     // controls, text, the blueprint and the Gib Room in their own colors.
-    if (course && !blueprint && !daylight) {
+    if (course && !blueprint && !daylight && !approachScene) {
       const {ink,opacity} = poolShade(course.wash);
       if (ink!==filterInk) {
         filterInk=ink;
@@ -13753,7 +13752,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const m of veiled) draw(m, 0, 0, 0);
     veiled.length = 0;
     // 🫧 The bubble's skin, from inside the planet: after all the world, so what lies beyond shows through it (lens-host.mjs).
-    if (under && projector.card && skyline && !ledges && orbit < 0.6) {
+    if (under && projector.card && skyline && !ledges && orbit < 0.6 && !approachOnly) {
       const from = host.scene.triangleCount;
       projector.halvings = 13;
       projector.draw(towerParts().dome, skyline.dx, skyline.dy, skyline.dz);
@@ -13992,7 +13991,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash,
       stones, textures.picture(walkMaterial), paintedBowl);
     else {
-      const sceneFrame = { lights, stones, volumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, softLayers, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
+      const sceneFrame = approachClear ? { clear: approachClear, lens: lensNow, hudRuns: projector.hudRuns, daylight, darkOutline, strokes: stats ? hudStrokes : null } : { lights, stones, volumes, blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, softLayers, deckRows, mirrorReady, bankReady, glassCrop: glassFrame };
       if (host.present(sceneFrame) === false) return true;
     }
     const presentMs = performance.now() - presentAt;
