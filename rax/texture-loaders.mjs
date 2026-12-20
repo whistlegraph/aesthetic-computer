@@ -18,6 +18,10 @@ async function picture(url, size) {
 }
 
 export const loaders = {
+  async videotramp(host) {
+    const { videotramp } = await import('./roz-tramp.mjs');
+    return videotramp(host);
+  },
   painting: (code, size) => picture(`${AC}/media/paintings/${encodeURIComponent(code)}.png`, size),
   image: (url, size) => picture(url, size),
   async kidlisp(code, { width, height }) {

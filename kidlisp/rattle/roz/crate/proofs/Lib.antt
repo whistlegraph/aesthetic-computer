@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ◌-◌
+from native.Nat use mul-le-mul_left
+from Rattle.kidlisp.crate.needs use channel-cast-result-goal
+from native.List use get_elem?-eq-get_or
+from Rattle.kidlisp.crate.needs use spin_zoom-in_bounds-spin-goal, spin_zoom-returns-goal, checked-spin_zoom-requires-goal
+
+pub spin_zoom-in_bounds-spin {𝓁} : spin_zoom-in_bounds-spin-goal {𝓁}
+spin_zoom-in_bounds-spin known =
+    grind (get_elem?-eq-get_or known.args.zoom.now 0)
+
+pub spin_zoom-returns {𝓁} : spin_zoom-returns-goal {𝓁}
+spin_zoom-returns known =
+    grind (get_elem?-eq-get_or known.args.zoom.now 0, get_elem?-eq-get_or known.args.spin.now 0)
+
+pub checked-spin_zoom-requires {𝓁} : checked-spin_zoom-requires-goal {𝓁}
+checked-spin_zoom-requires known =
+    grind (get_elem?-eq-get_or known.args.zoom.now 0)
+
+-- Both weights are nonnegative and add to 256. A weighted sum of two
+-- bytes is at most 256 * 255 before the final shift.
+pub channel-cast-result {𝓁} : channel-cast-result-goal {𝓁}
+channel-cast-result known =
+    let front = mul-le-mul_left {m = known.args.src} {n = 255} known.a.result (omega only known.ranges.src) in
+    let back = mul-le-mul_left {m = known.args.bg} {n = 255} (256 - known.a.result) (omega only known.ranges.bg) in
+    omega only (known.a.is, known.mix.is, known.ranges.alpha, front, back)

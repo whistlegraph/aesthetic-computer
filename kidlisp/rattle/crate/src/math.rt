@@ -1,0 +1,30 @@
+//! Arithmetic for KidLisp numeric-v1. NaNs compare by class, zeros retain their sign.
+
+pub type Number = core::num::MaybeNan<f64>;
+
+#[total]
+pub fn over(a: Number, b: Number) -> Number
+    ensures { result ≡ specs.over a b }
+{
+    if b == 0.0 { return a; }
+    a / b
+}
+
+#[total]
+pub fn modulo(a: Number, b: Number) -> Number
+    ensures { result ≡ specs.modulo a b }
+{
+    if b == 0.0 { return 0.0; }
+    a % b
+}
+
+// Ties go toward positive infinity. Adding 0.5 before flooring loses precision.
+#[total]
+pub fn nearest(x: Number) -> Number
+    ensures { result ≡ specs.nearest x }
+{
+    if (x >= -0.5) & (x < 0.0) { return -0.0; }
+    let down = x.floor();
+    if x - down < 0.5 { return down; }
+    down + 1.0
+}

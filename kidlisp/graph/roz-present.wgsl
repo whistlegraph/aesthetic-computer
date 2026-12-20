@@ -13,3 +13,18 @@ fn unpack(p:u32)->vec4f{return vec4f(f32(p&255u),f32((p>>8u)&255u),f32((p>>16u)&
   let i=p.x+p.y*view.size.x;let color=unpack(pixels[i]);
   return vec4f(color.rgb*color.a+unpack(background[i]).rgb*(1.0-color.a),1);
 }
+
+// A texture receives the same bytes as graph.mjs paste() over the opaque
+// first-line gradient. Keep this blend out of the next frame's feedback.
+fn rgb(word: u32) -> vec3u {
+  return vec3u(word & 255u, (word >> 8u) & 255u, (word >> 16u) & 255u);
+}
+
+@fragment fn paste(v: Vertex) -> @location(0) vec4f {
+  let p = vec2u(v.position.xy);
+  let i = p.x + p.y * view.size.x;
+  let alpha = pixels[i] >> 24u;
+  let a = select(alpha + 1u, 0u, alpha == 0u);
+  let color = (a * rgb(pixels[i]) + (256u - a) * rgb(background[i])) >> vec3u(8u);
+  return vec4f(vec3f(color) / 255.0, 1.0);
+}

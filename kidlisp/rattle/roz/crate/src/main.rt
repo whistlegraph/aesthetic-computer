@@ -1,0 +1,66 @@
+//! One source index for a spin pass followed by a zoom pass.
+ghost { from native.List use get_or };
+
+#[total]
+pub fn spin_zoom(spin: &[u32], zoom: &[u32], i: usize) -> u32
+    requires { i < length zoom.now }
+    requires { get_or zoom.now i 0 < length spin.now }
+    ensures { result ≡ specs.address spin.now zoom.now i }
+{
+    spin[zoom[i] as usize]
+}
+
+#[total]
+fn checked(spin: &[u32], zoom: &[u32], i: usize) -> Option<u32> {
+    if i >= zoom.len() { return None; }
+    let j = zoom[i] as usize;
+    if j >= spin.len() { return None; }
+    Some(spin_zoom(spin, zoom, i))
+}
+
+// One channel of graph.mjs paste() over the opaque $roz background.
+#[total]
+pub fn channel(src: u8, bg: u8, alpha: u8) -> u8
+    ensures { alpha ≡ 0 → result ≡ bg }
+    ensures { 0 < alpha → result ≡ ((alpha + 1) * src + (255 - alpha) * bg) / 256 }
+{
+    if alpha == 0 { return bg; }
+    let a = alpha as u32 + 1;
+    let mix = a * src as u32 + (256 - a) * bg as u32;
+    (mix >> 8) as u8
+}
+
+use std::io::{self, Read};
+
+const PIXELS: usize = 16384;
+
+#[unconfined]
+fn read_map(table: &mut [u32]) -> Option<()> {
+    let mut bytes = [0u8; 4];
+    for value in table {
+        io::stdin().read_exact(&mut bytes).ok()?;
+        let address = u32::from_le_bytes(bytes);
+        if address >= 16384 { return None; }
+        *value = address;
+    }
+    Some(())
+}
+
+// One zoom table, then the spin tables for -2, -1, +1 and +2.
+#[unconfined]
+fn main() -> u8 {
+    if channel(23, 0, 254) != 22 || channel(64, 255, 0) != 255 || channel(128, 0, 255) != 128 {
+        return 5;
+    }
+    let mut zoom = [0u32; PIXELS];
+    let mut spin = [0u32; PIXELS];
+    if read_map(&mut zoom).is_none() { return 1; }
+    for _ in 0..4 {
+        if read_map(&mut spin).is_none() { return 2; }
+        for i in 0..PIXELS {
+            let Some(address) = checked(&spin, &zoom, i) else { return 3; };
+            if io::write_all(1, &address.to_le_bytes()).is_err() { return 4; }
+        }
+    }
+    0
+}

@@ -1,0 +1,30 @@
+//! Each request is a one-byte expression index followed by its binary64 inputs.
+
+mod math;
+mod expressions;
+
+use core::num::MaybeNan;
+use std::io::{self, Read};
+
+#[unconfined]
+fn read_number() -> Option<math::Number> {
+    let mut bytes = [0u8; 8];
+    io::stdin().read_exact(&mut bytes).ok()?;
+    Some(MaybeNan::new(f64::from_le_bytes(bytes)))
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut tag = [0u8; 1];
+    loop {
+        match io::stdin().read(&mut tag) {
+            Ok(0) => return 0,
+            Ok(1) => {},
+            _ => return 1,
+        }
+        let Some(value) = expressions::run(tag[0]) else { return 2; };
+        if io::write_all(1, &value.to_bits().to_le_bytes()).is_err() {
+            return 3;
+        }
+    }
+}

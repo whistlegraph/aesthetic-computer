@@ -12,13 +12,13 @@ try {
   const page=await browser.newPage();page.on("pageerror",e=>errors.push(e.message));
   await page.setViewport({width:1140,height:940});
   await page.evaluateOnNewDocument(()=>{
-    if(!navigator.gpu)return;
-    const request=navigator.gpu.requestAdapter.bind(navigator.gpu);
-    navigator.gpu.requestAdapter=async(...args)=>{
-      const adapter=await request(...args);if(!adapter)return adapter;
-      const device=adapter.requestDevice.bind(adapter);
-      adapter.requestDevice=async(...args)=>{const d=await device(...args);window.liveRozDevice ||= d;return d;};
-      return adapter;
+    // Resize replaces the preview device. Offscreen parity contexts also
+    // create devices, so track the one bound to the visible canvas.
+    if (!globalThis.GPUCanvasContext) return;
+    const configure = GPUCanvasContext.prototype.configure;
+    GPUCanvasContext.prototype.configure = function (options) {
+      configure.call(this, options);
+      if (this.canvas.id === "gpu") window.liveRozDevice = options.device;
     };
   });
   await page.goto(pathToFileURL(join(out,"preview.html")).href);

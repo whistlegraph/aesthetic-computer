@@ -18,3 +18,38 @@ export function validateRozNodes(nodes) {
   }
   return nodes;
 }
+
+// Only the pinned order permits one read from the previous frame per pixel.
+// Missing spin/contrast/scroll nodes mean identity at that step.
+export function resolveRozFrame(nodes) {
+  validateRozNodes(nodes);
+  let i = 0;
+  const take = op => nodes[i]?.op === op ? nodes[i++] : null;
+  const line = take("line"), spin = take("spin"), zoom = take("zoom");
+  const contrast = take("contrast"), scroll = take("scroll"), circle = take("circle");
+  if (!line || !zoom || !circle || i !== nodes.length || ![24,64].includes(line.color[3])) {
+    throw new TypeError("Expected the pinned $roz drawing order and ink");
+  }
+  return {
+    table: (spin ? "spin:" + spin.value : "zoom") + "/" + circle.radius,
+    line: line.color, circle: circle.color, contrast: !!contrast,
+    x: scroll?.x ?? 0, y: scroll?.y ?? 0,
+  };
+}
+
+// Check every composed address once on the host, before allocating GPU buffers.
+export function validateRozFrameMaps(assets, combined) {
+  const { width, height, maps } = assets;
+  if (width !== 128 || height !== 128) throw new RangeError("Expected $roz:128 tables");
+  const count = width * height;
+  const result = { zoom: maps.zoom };
+  for (const n of [-2,-1,1,2]) {
+    const key = "spin:" + n, table = combined[key];
+    if (!(table instanceof Uint32Array) || table.length !== count ||
+        !table.every((v, i) => v < count && v === maps[key][maps.zoom[i]])) {
+      throw new RangeError("Invalid composed $roz map " + key);
+    }
+    result[key] = table;
+  }
+  return result;
+}

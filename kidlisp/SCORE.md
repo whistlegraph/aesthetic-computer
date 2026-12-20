@@ -43,6 +43,7 @@ Every implementation in the monorepo, with claimed conformance level and current
 | **Common Lisp** (AC Native) | `fedac/native/cl/kidlisp-*.lisp` | `'26: Core + Render` (target) | in progress | Tree-walker, DRM/KMS framebuffer; replacing QuickJS path |
 | **Swift** (Menuband) | `slab/menuband/` | `'26: Core + Render` (planned) | not started | This document's motivating port; Metal blit + CPU framebuffer |
 | **WASM** | `kidlisp-wasm/`; `lib/kidlisp-plan-wasm.mjs` | unclaimed | experimental | Existing f32 renderer compiler; separate f64 `numeric-v1` backend preserves audited JS arithmetic (§9) |
+| **Rattle** | [`kidlisp/rattle/`](rattle/README.md) | unclaimed | experimental | Offline `numeric-v1` compiler and `$roz` sampling and blending contracts for x86-64 Linux (§9) |
 | **WebGPU benchmark** | `kidlisp/benchmarks/raytrace-gpu.mjs` | unclaimed | experimental | f32 WGSL ray kernel lowered from the numeric plan; bounded handwritten scene host, CPU fallback (§9) |
 | **WebGPU feedback graph** | `kidlisp/graph/` | unclaimed | experimental | Pinned `$roz` reference controls → ordered integer GPU effects; persistent buffers and 2D preview (§9) |
 | **Playdate** | `kidlisp-playdate/` | unclaimed | experimental | C runtime for Panic Playdate |
@@ -262,6 +263,16 @@ f64 Wasm, retaining reference division, remainder, rounding, NaN, and signed-zer
 behavior. It imports only pure remainder when needed, validates inputs, and
 charges the supplied execution ledger before running. It is an explicit backend,
 not the default evaluator. The older f32 compiler remains a separate experiment.
+
+[`kidlisp/rattle/`](rattle/README.md) emits arithmetic from the unfolded plan
+and AnTT contracts from the expression tree. It checks individual functions
+with Rattle and compares executable results with the reference, plan and Wasm.
+The parser, code generator, input protocol and rendering host remain outside
+the arithmetic proof. The [videotramp experiment](rattle/README.md#the-bowl-videotramp)
+checks spin/zoom composition and the final color blend in Rattle. An AnTT
+proof gives the sampling order for a single feedback pass. Browser tests
+compare the shader's feedback and pasted texture with the CPU, including a
+local Rax Bowl run on its own GPU device.
 
 `kidlisp/benchmarks/ray-sphere.lisp` is a first rendering-kernel workload: three
 spheres, a checker floor, hard shadows, and two reflection bounces. The benchmark

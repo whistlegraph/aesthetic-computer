@@ -14551,6 +14551,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorSurface?.destroy();
       replaySurface?.destroy();
       for (const hair of hairByStyle.values()) hair.destroy();
+      textures.destroy();
       host.destroy();
     },
   };

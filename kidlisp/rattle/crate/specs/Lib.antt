@@ -1,0 +1,65 @@
+-- Values and operations used in the contracts generated from the KidLisp tree.
+from RattleIeee.Arithmetic use add, div, mul, rem, sub, to_whole, toward_negative, toward_positive
+from RattleIeee.Compare use eq, le, lt
+from RattleIeee.Float use Float, binary64, canonicalize, fin, neg
+from RattleIntegers.Integer use negsuc, pos
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub zero : Float
+zero = fin false 0 (pos 0)
+
+abbrev pub one : Float
+one = fin false 1 (pos 0)
+
+abbrev half : Float
+half = fin false 1 (negsuc 0)
+
+abbrev pub plus : Float → Float → Float
+plus = add binary64
+
+abbrev pub minus : Float → Float → Float
+minus = sub binary64
+
+abbrev pub times : Float → Float → Float
+times = mul binary64
+
+abbrev pub negate : Float → Float
+negate x = canonicalize (neg x)
+
+abbrev pub over : Float → Float → Float
+over a b = cond (eq b zero) a (div binary64 a b)
+
+-- Both signs of zero leave every accumulator unchanged.
+pub skip_zero : (x : Float) (sign : Bool) → over x (fin sign 0 (pos 0)) ≡ x
+skip_zero x false = refl
+skip_zero x true = refl
+
+-- (/ 10 0 2) = 5. A finite value is sign, significand, binary exponent.
+pub example : over (over (fin false 5 (pos 1)) zero) (fin false 1 (pos 1)) ≡ fin false 5 (pos 0)
+example = refl
+
+abbrev pub modulo : Float → Float → Float
+modulo a b = cond (eq b zero) zero (rem binary64 a b)
+
+pub remainder_zero : (x : Float) (sign : Bool) → modulo x (fin sign 0 (pos 0)) ≡ zero
+remainder_zero x false = refl
+remainder_zero x true = refl
+
+abbrev pub floor : Float → Float
+floor = to_whole toward_negative binary64
+
+abbrev pub ceil : Float → Float
+ceil = to_whole toward_positive binary64
+
+abbrev pub nearest : Float → Float
+nearest x =
+    let down = floor x in
+    cond (le (neg half) x && lt x zero) (fin true 0 (pos 0))
+      (cond (lt (minus x down) half) down (plus down one))
+
+pub positive_tie : nearest half ≡ one
+positive_tie = refl
+
+pub negative_tie : nearest (neg half) ≡ fin true 0 (pos 0)
+negative_tie = refl

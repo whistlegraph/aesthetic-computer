@@ -1857,11 +1857,15 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     } else {
       this.device.queue.copyExternalImageToTexture({ source: picture }, { texture: this.pictures, origin: [0, 0, layer] }, [width, height]);
     }
+    this.textureScale(layer, width, height);
+    return width * height * 4;
+  }
+  // Direct texture renders and uploaded pictures share the same UV scale.
+  textureScale(layer, width, height) {
     const at = layer * 4;
     if (this.scaleData[at] !== width / TEXTURE_SIZE || this.scaleData[at + 1] !== height / TEXTURE_SIZE) {
       this.scaleData[at] = width / TEXTURE_SIZE; this.scaleData[at + 1] = height / TEXTURE_SIZE; this.scalesDirty = true;
     }
-    return width * height * 4;
   }
   setPlatformPaint(source) {
     this.deckUploads.update(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.deckTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));

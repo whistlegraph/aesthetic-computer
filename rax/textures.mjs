@@ -143,7 +143,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
   const resident = new Array(layers).fill(null); // layer → key
   const drawn = {}; // functions by name, for fn: textures
   const finishes = new Map();
-  let frame = 0;
+  let frame = 0, destroyed = false;
   const totals = { uploads: 0, bytes: 0, steps: 0, stepMs: 0, evictions: 0 };
   // 🎛️ Overrides for the bench: a size or a rate for all, still for all, or no budget.
   const config = { size: 0, hz: 0, still: false, budgetMs: 4, budgetBytes: 2 << 20, keepFrames: 120 };
@@ -192,7 +192,20 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
       const size = sizeOf(s);
       if (s.kind === 'painting') s.picture = await loaders.painting(s.ref, size);
       else if (s.kind === 'url') s.picture = await loaders.image(s.ref, size);
-      else if (s.kind === 'kidlisp') { s.runner = await loaders.kidlisp(s.ref, { width: size, height: size }); s.runnerSize = size; }
+      else if (s.kind === 'kidlisp') {
+        // Start the active interpreter first. Each instance consumes a random
+        // seed at construction, including the CPU screen kept for fallback.
+        if (!destroyed && s.name === '$roz:128' && size === 128 && !stillOf(s) &&
+            host?.device && host.pictures && host.textureScale && loaders.videotramp) {
+          try {
+            const gpu = await loaders.videotramp(host);
+            if (destroyed) gpu?.dispose();
+            else s.gpu = gpu;
+          } catch { /* Use the ordinary screen below. */ }
+        }
+        s.runner = await loaders.kidlisp(s.ref, { width: size, height: size });
+        s.runnerSize = size;
+      }
       else if (s.kind === 'fn') {
         if (!drawn[s.ref]) throw Error(`nothing registered as fn:${s.ref}`);
         const height=Math.min(maxSize,Math.max(1,Math.round(size/(drawn[s.ref].aspect || 1))));
@@ -201,6 +214,8 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
       s.state = 'ready';
       s.dirty = true;
     } catch (error) {
+      s.gpu?.dispose();
+      s.gpu = null;
       s.state = 'failed'; s.error = String(error?.message || error);
     }
   }
@@ -208,6 +223,13 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
   return {
     config,
     keyOf,
+    destroy() {
+      destroyed = true;
+      for (const s of sources.values()) {
+        s.gpu?.dispose();
+        s.gpu = null;
+      }
+    },
     picture(key) {
       const s = sources.get(key);
       return s?.layer >= 0 ? s.latest : null;
@@ -252,11 +274,31 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
           if (!stillOf(s) && !(config.size || s.size) && sizeOf(s) !== s.runnerSize) { s.state = 'new'; s.runner = null; continue; }
           if (!stillOf(s) && t < s.dueAt) continue;
           const begun = now();
+          if (s.gpu && !stillOf(s)) {
+            try {
+              if (s.gpu.failure) throw s.gpu.failure;
+              // Leave both the previous picture and the interpreter untouched
+              // until a slot and a layer are available. Never block the Bowl.
+              if (s.gpu.pending >= 2 || (s.layer < 0 && claim(s) < 0)) continue;
+              s.gpu.step(s.layer);
+              s.latest = null;
+              totals.steps++; totals.stepMs += now() - begun;
+              s.frames++;
+              s.dueAt = t + 1000 / hzOf(s);
+              continue;
+            } catch {
+              s.gpu.dispose();
+              s.gpu = null;
+            }
+          }
           const pixels = s.runner.step();
           totals.steps++; totals.stepMs += now() - begun;
           s.frames++;
           s.dueAt = t + 1000 / hzOf(s);
-          if (stillOf(s) && s.frames >= STILL_FRAMES) { s.picture = { width: s.runner.width, height: s.runner.height, pixels: pixels.slice() }; s.runner = null; }
+          if (stillOf(s) && s.frames >= STILL_FRAMES) {
+            s.picture = { width: s.runner.width, height: s.runner.height, pixels: pixels.slice() };
+            if (!s.gpu) s.runner = null;
+          }
           bytes += send(s, { width: s.runnerSize, height: s.runnerSize, pixels });
         } else if (s.kind === 'fn') {
           // (A function marked `still` draws once: its picture is kept and only sent again when its layer was given up.)
@@ -288,6 +330,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
         live: all.filter((s) => s.layer >= 0 && s.usedAt >= frame - 2).length,
         failed: all.filter((s) => s.state === 'failed').map((s) => `${s.name}: ${s.error}`) };
     },
-    sources: () => [...sources.values()].map(({ name, kind, state, layer, frames, distance }) => ({ name, kind, state, layer, frames, distance })),
+    sources: () => [...sources.values()].map(({ name, kind, state, layer, frames, distance, gpu }) =>
+      ({ name, kind, state, layer, frames, distance, ...(gpu ? { backend: 'webgpu' } : {}) })),
   };
 }

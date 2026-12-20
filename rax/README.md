@@ -168,6 +168,11 @@ Edit the folded drone in `rax/wrist-pickup.mjs`. Run `node rax/publish-wrist.mjs
 
 The wrist and tabletop radio share a muted, six-frame-per-second rendering of @jeffrey’s KidLisp piece `$roz`. Its 32 × 24 pixel wallpaper runs the score published on August 25, 2025. [Original score](https://aesthetic.computer/api/store-kidlisp?code=roz)
 
+The Bowl’s videotramp runs the same piece at 128 × 128. On WebGPU, KidLisp
+chooses the drawing commands and one compute pass updates the feedback.
+The mat holds its last picture while the GPU is busy. Other renderers and
+failed GPU setup use the CPU screen. [Rebuild and test the baked tables](../kidlisp/rattle/README.md#rax-release).
+
 A pale rim marks the radio, No Paint and the arcade in the bowl. Their screens look like stone until someone uses them. Walk up to the No Paint buttons to see both choices before jumping.
 
 **Who is that.** Close the lens (Z, scroll or LT) on another player. A line under their name shows how long they have been a raxer, their total bops, kills and deaths, heart rate and health.

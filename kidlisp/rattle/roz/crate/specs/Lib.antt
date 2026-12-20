@@ -1,0 +1,34 @@
+from native.List use get_or
+from std.List use List
+from Prim.Native.Nat use ℕ
+from std.Path use refl, ◌≡◌
+
+-- Each pass pulls the source pixel at its lookup address.
+abbrev pub gather : (ℕ → ℕ) → List ℕ → ℕ → ℕ
+gather pixels table i = pixels (get_or table i 0)
+
+abbrev pub address : List ℕ → List ℕ → ℕ → ℕ
+address spin zoom i = get_or spin (get_or zoom i 0) 0
+
+pub fuse : (pixels : ℕ → ℕ) (spin zoom : List ℕ) (i : ℕ)
+    → gather (gather pixels spin) zoom i ≡ pixels (address spin zoom i)
+fuse pixels spin zoom i = refl
+
+-- A mark can depend on its screen location as well as on the old pixel.
+-- A color adjustment need only see the pixel. Scroll gives the read index.
+abbrev pub mark : (ℕ → ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ
+mark draw pixels i = draw i (pixels i)
+
+abbrev pub adjust : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ
+adjust tone pixels i = tone (pixels i)
+
+abbrev pub move : (ℕ → ℕ) → (ℕ → ℕ) → ℕ → ℕ
+move scroll pixels i = pixels (scroll i)
+
+-- Pull scroll and both lookups back to the previous frame. Line coverage
+-- belongs at the source. Circle coverage belongs at the destination.
+pub frame : (pixels : ℕ → ℕ) (line circle : ℕ → ℕ → ℕ) (spin zoom : List ℕ)
+    (contrast scroll : ℕ → ℕ) (i : ℕ)
+    → mark circle (move scroll (adjust contrast (gather (gather (mark line pixels) spin) zoom))) i
+      ≡ circle i (contrast (line (address spin zoom (scroll i)) (pixels (address spin zoom (scroll i)))))
+frame pixels line circle spin zoom contrast scroll i = refl
