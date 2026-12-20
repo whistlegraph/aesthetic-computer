@@ -61,6 +61,8 @@ window.acElectron = {
     ipcRenderer.sendToHost('ac-open-window', { url, index, total });
   },
   
+  quitApp: () => ipcRenderer.send('ac:quit'),
+
   // Close this window
   closeWindow: () => {
     console.log('[webview-preload] closeWindow');

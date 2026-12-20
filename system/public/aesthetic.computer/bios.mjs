@@ -8517,31 +8517,40 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
 
-    if (type === "window:close") {
+    if (type === "window:quit" || type === "window:close") {
+      if (type === "window:quit" && !currentPiece?.endsWith("/disks/prompt")) return;
+      if (type === "window:quit" && window.webkit?.messageHandlers?.acQuit) {
+        window.webkit.messageHandlers.acQuit.postMessage("quit");
+        return;
+      }
+      if (type === "window:quit" && window.acElectron?.quitApp) {
+        window.acElectron.quitApp();
+        return;
+      }
+      if (window.acElectron?.closeWindow) {
+        window.acElectron.closeWindow();
+        return;
+      }
       const isElectron = /Electron/i.test(navigator.userAgent || "");
       if (isElectron) {
-        // Use the Electron webview preload API if available (preferred)
-        if (window.acElectron?.closeWindow) {
-          console.log('[bios] Using acElectron.closeWindow');
-          window.acElectron.closeWindow();
-        } else {
-          // Fallback: window.open with ac://close triggers setWindowOpenHandler
-          console.log('[bios] Using window.open ac://close');
-          try {
-            const result = window.open("ac://close", "_blank");
-            if (!result) {
-              // If popup blocked, try navigation (will-navigate handler catches it)
-              location.href = "ac://close";
-            }
-          } catch (err) {
-            location.href = "ac://close";
-          }
+        // Older desktop hosts intercept this URL in setWindowOpenHandler.
+        try {
+          if (!window.open("ac://close", "_blank")) location.href = "ac://close";
+        } catch {
+          location.href = "ac://close";
         }
       } else {
-        try {
-          window.close();
-        } catch (err) {
-          // ignore
+        try { window.close(); } catch { /* An embedded browser can refuse close. */ }
+        if (type === "window:quit" && !window.closed) {
+          let hint = "Close this tab to exit";
+          if (Platform.AestheticIOSApp || window.matchMedia("(display-mode: standalone)").matches) {
+            hint = "Close the app to exit";
+          } else if (Platform.MacOS) {
+            hint = "Press Cmd+W to close this tab";
+          } else if (Platform.Desktop && navigator.maxTouchPoints <= 1) {
+            hint = "Press Ctrl+W to close this tab";
+          }
+          send({ type: "notice", content: hint });
         }
       }
       return;

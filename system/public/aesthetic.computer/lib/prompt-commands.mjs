@@ -98,6 +98,8 @@ export const commandDescriptions = {
   handprint: "Handprint stamp",
   
   // 🔧 Utilities
+  exit: "Quit the AC app or close this tab",
+  quit: "Quit the AC app or close this tab",
   zoom: "Zoom in/out",
   paste: "Paste from clipboard",
   encode: "Encode data",

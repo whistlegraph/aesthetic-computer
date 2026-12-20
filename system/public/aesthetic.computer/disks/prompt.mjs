@@ -224,6 +224,7 @@ function finalizePackTimeline(timeline) {
 
 // 🎄 Autorun state (for URL-based command execution like merry URLs)
 let pendingAutorun = null; // { text: string, api: object }
+const quitCommand = /^(?:exit|quit)$/i;
 let firstBrush;
 
 // Manual adjustment for ꜩ symbol (unifont has yOffset: -2 which shifts it down)
@@ -1623,6 +1624,8 @@ async function boot({
       text = text.slice(0, -"~!autorun".length);
     }
 
+    // A quit link fills the prompt. Only a submitted command can end the session.
+    if (quitCommand.test(text.trim())) hasAutorun = false;
     if (isPaintingCommand(text)) hasAutorun = false;
 
     // Only show text visually if not autorunning — prevents command text flash
@@ -1699,6 +1702,10 @@ async function boot({
 
 // 🛑 Halt: (Intercept input and route it to commands.)
 async function halt($, text) {
+  if (quitCommand.test(text?.trim())) {
+    $.send({ type: "window:quit" });
+    return true;
+  }
   if (!/^new(?:\s|~|$)/i.test(text?.trim())) firstBrush = undefined;
   if (isPaintingCommand(text)) {
     if (await paintingCommand($, text)) $.system.prompt.input.blank();

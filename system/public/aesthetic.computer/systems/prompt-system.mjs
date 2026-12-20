@@ -66,7 +66,7 @@ export async function prompt_boot(
     async (text) => {
       // Shortcuts for exiting back to the prompt if we are not in it.
       const exits = ["q", "quit", "leave", "exit", "forget", "bye"];
-      if (exits.indexOf(text) !== -1 && $.slug !== "prompt") {
+      if (exits.includes(text) && ($.piece ?? $.slug) !== "prompt") {
         await conversation.forget();
         input.blank();
         if ($.slug.indexOf("botce") > -1) {

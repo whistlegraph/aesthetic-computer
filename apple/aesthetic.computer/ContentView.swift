@@ -602,6 +602,13 @@ final class BootStatus: ObservableObject {
             return
         }
         #if os(macOS)
+        if message.name == "acQuit" {
+            let origin = message.frameInfo.securityOrigin
+            guard message.frameInfo.isMainFrame, origin.protocol == "https",
+                  origin.host == "aesthetic.computer" else { return }
+            NSApp.terminate(nil)
+            return
+        }
         if message.name == "acPointerLock" {
             PointerLock.handle(message)
             return
@@ -844,6 +851,7 @@ struct WebView: ACWebViewRepresentable {
         config.userContentController.addUserScript(WKUserScript(
             source: "window.acNativeWindowColor = true;",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.add(context.coordinator, name: "acQuit")
         // Every frame, so the rax iframe can capture the mouse for mouse-look
         // (WKWebView never grants the Pointer Lock API itself).
         config.userContentController.add(context.coordinator, name: "acPointerLock")

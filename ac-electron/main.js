@@ -1488,6 +1488,13 @@ function togglePaneFullscreen(win) {
   win.setFullScreen(false);
 }
 
+// The AC prompt in the pane can quit the app just like the tray's Quit item.
+ipcMain.on('ac:quit', (event) => {
+  const frame = event.senderFrame;
+  if (!frame || frame !== event.sender.mainFrame || !event.sender.hostWebContents) return;
+  if (['https://aesthetic.computer', 'http://localhost:8888'].includes(frame.origin)) app.quit();
+});
+
 // Any AC page in a pane may ask (rax and uni both do), from its top frame only.
 ipcMain.on('rax:toggle-fullscreen', (event) => {
   const guest = event.sender;
