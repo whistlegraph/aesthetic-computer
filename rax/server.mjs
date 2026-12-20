@@ -3751,9 +3751,10 @@ const needsHandle = new Set(['jungle-open','jungle-return','soccer-open','flower
           garden.frame(ws,data,room.clients,now);
         return;
       }
-      if (data?.type === 'notepat-watch' || data?.type === 'notepat-key') {
+      if (data?.type === 'notepat-watch' || data?.type === 'notepat-key' || data?.type === 'notepat-program') {
         if (key !== 'lobby') return;
         if (data.type === 'notepat-watch') notepat.watch(ws);
+        else if (data.type === 'notepat-program') { if (member.seat >= 0 || droneAtPanel(kioskPlan(key).find(k => k.id === 'yard-notepat'))) notepat.program(ws, data.program); }
         else if (member.seat >= 0 || data.way === 'up' || droneAtPanel(kioskPlan(key).find(k => k.id === 'yard-notepat'))) notepat.key(ws, data);
         return;
       }

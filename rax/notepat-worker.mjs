@@ -61,14 +61,17 @@ else {
   }
   for (const pointer of down) panel.act('lift', -1, -1, 'touch', pointer);
 }
-let saved = '', lastFrame = -1;
+let saved = '', lastFrame = -1, voice;
 function publish() {
+  const settings = device.instrumentSettings();
+  // The voice the MIDI pad shows: the General MIDI program, or none on a plain wave.
+  const now = settings.wave === 'gm' ? program ?? settings.program : null;
+  if (now !== voice) { voice = now; soundChanged = true; }
   if (soundChanged) {
-    parentPort.postMessage({ type: 'notepat-sound', at: Date.now() + 65, voices: [...voices.values()], program, releases: Object.fromEntries(releases) });
+    parentPort.postMessage({ type: 'notepat-sound', at: Date.now() + 65, voices: [...voices.values()], program: voice, releases: Object.fromEntries(releases) });
     releases.clear();
     soundChanged = false;
   }
-  const settings = device.instrumentSettings();
   const text = JSON.stringify(settings);
   if (text !== saved) { saved = text; parentPort.postMessage({ type: 'settings', settings }); }
 }
@@ -87,7 +90,11 @@ parentPort.on('message', msg => {
     clearInterval(timer);
     if (msg.active) { frame(); timer = setInterval(frame, 50); }
   } else if (msg.type === 'key') panel.key(msg.way, msg);
-  else if (msg.type === 'pointer') panel.act(msg.name, msg.x, msg.y, 'touch', msg.pointer);
+  else if (msg.type === 'program') {
+    // The MIDI pad types the number as a hand would. The key before it ends any number half typed.
+    for (const key of ['F24', ...String(msg.program + 1)])
+      for (const way of ['down', 'up']) panel.key(way, { key, code: key.length > 1 ? key : 'Digit' + key });
+  } else if (msg.type === 'pointer') panel.act(msg.name, msg.x, msg.y, 'touch', msg.pointer);
   else if (msg.type === 'flush') { publish(); parentPort.postMessage({ type: 'flushed' }); return; }
   publish();
 });

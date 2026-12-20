@@ -91,5 +91,7 @@ export function createNotepatScreen({ at, sfx, audible, clock, send }) {
       silence();
     },
     get voices() { return live.size; },
+    // The board's General MIDI voice (0 to 127), or null on a plain wave.
+    get program() { return latest?.program ?? null; },
   };
 }

@@ -97,7 +97,7 @@ export const browserModules = [
   'kiosks-plan', // 🧩 which kiosks stand where
   'panel', 'stone-screen', // 🖼️ world panels, and the pieces on them
   'dock', // 🖥️ going in to a screen: its sums
-  'pieces/keypad',
+  'pieces/keypad', 'pieces/midi-pad',
   'pieces/asks', 'pieces/pool-panel', 'pieces/oskie-panel', 'oskie-stream', 'pieces/oskie-worker', 'pieces/oskie-scene', 'pieces/cop',
   'no-paint', 'no-paint-client', 'no-paint-model',
   'rail-bank', 'rail-arcade', 'pieces/rail-rules', 'pieces/rail-ink', 'pieces/rail-stage', 'pieces/rail-cast', 'pieces/rail-worlds', 'pieces/rail-game', 'pieces/rail-radio', 'pieces/voice-panel',

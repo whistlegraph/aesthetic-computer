@@ -85,6 +85,12 @@ export function createCommunalNotepat({ kiosks, send, sendText }) {
       keyCounts.set(key, count + 1);
       if (!count) worker?.postMessage({ ...event, type: 'key', way: 'down' });
     },
+    // The MIDI pad beside the board: a General MIDI voice by its number, 0 to 127.
+    program(ws, program) {
+      if (!viewers.has(ws) || !Number.isInteger(program) || program < 0 || program > 127) return;
+      if (!worker) start();
+      worker?.postMessage({ type: 'program', program });
+    },
     pointer(ws, name, finger, x, y) {
       if (!worker) start();
       const held = hands(ws);
