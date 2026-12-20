@@ -121,6 +121,31 @@ export class Trampoline {
         this.velocities[j * size + i] = (packed[n++] || 0) / 100;
       }
   }
+  // Find the first downward crossing of the cloth within a rocket step.
+  // A flush bed shares the court's collision plane when the cloth dips.
+  rocketContact(from, dir, distance) {
+    if (dir.y >= 0) return null;
+    const g = this.geometry;
+    const gap = t => {
+      const x = from.x + dir.x * t, z = from.z + dir.z * t;
+      const top = trampolineHeight(this, x, z);
+      return from.y + dir.y * t - (g.flush ? Math.max(g.height, top) : top);
+    };
+    if (gap(0) < 0) return null;
+    let lo = 0;
+    for (let i = 1; i <= 4; i++) {
+      let hi = distance * i / 4;
+      if (gap(hi) > 1e-8) { lo = hi; continue; }
+      for (let k = 0; k < 14; k++) {
+        const mid = (lo + hi) / 2;
+        if (gap(mid) > 0) lo = mid;
+        else hi = mid;
+      }
+      const x = from.x + dir.x * hi, z = from.z + dir.z * hi;
+      return radiusAt(g, x, z) < g.half ? hi : null;
+    }
+    return null;
+  }
   // A footprint loads several nodes; at the edge the pinned rail takes a
   // progressively larger share. Force sums from every player before stepping.
   press(x, z, force) {

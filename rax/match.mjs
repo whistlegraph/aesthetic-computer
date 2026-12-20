@@ -47,7 +47,7 @@ function washPaint(paint, p, point, nozzle) {
 }
 import { BOWL_COURT, bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline, poolLean } from './bowl-ship.mjs';
+import { tide, voyage, oilContact, WASH_AT, bowlLevel, bowlSurface, waterSurface, drainCurrent, drainStrength, DRAIN_RADIUS, boardWaterline, poolLean, matOpening } from './bowl-ship.mjs';
 import { clock, skyOf, skyAt } from './sky.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { atFlower, atHeads, stoneEnabled } from './bank-stone.mjs';
@@ -3177,7 +3177,7 @@ export class Match {
       this.stepNoodles();
       this.trampoline?.step(this.seats.map(s => s?.player), 1/HZ);
       this.balloons?.step(this.tick, this.seats, this.weather, (type, fields) => this.emit(type, fields), this.now() / 1000);
-      this.stepRockets();
+      this.stepRockets(front);
       this.stepItems();
       if (this.waves) this.aimHeads();
       this.stepPracticeDrone();
@@ -3779,14 +3779,25 @@ export class Match {
     }
   }
 
-  stepRockets() {
+  stepRockets(front) {
     if (!this.rockets.length) return;
+    let mat = this.trampoline;
+    if (this.slab?.ship && mat?.geometry === BOWL_TRAMPOLINE) {
+      const wash = front ?? voyage(this.now() / 1000).wash;
+      if (matOpening(wash.age) < 1) mat = null;
+    }
     const remaining = [];
     for (const r of this.rockets) {
       if (this.phase !== 'playing' && this.phase !== 'waiting') break;
       const duel = isLauncher(r.weaponId);
       if (duel && !this.liveLauncher(r)) continue;
-      const travel = ROCKET_SPEED * DT;
+      if (this.stepRocket(r, duel, ROCKET_SPEED * DT, mat)) remaining.push(r);
+    }
+    this.rockets = this.phase === 'playing' || this.phase === 'waiting'
+      ? remaining.filter(r=>!isLauncher(r.weaponId) || this.liveLauncher(r)) : [];
+  }
+
+  stepRocket(r, duel, travel, mat) {
       let distance = duel ? Math.min(travel,this.firstSurface(r,r.dir,travel)) : (this.officeSolids.length && r.y < 0 ?
         surfaceHit(r,r.dir,travel,this.objects,this.tick/HZ,this.half,this.open,this.slab,this.officeSolids)?.t ?? travel :
         wallDistance(r, r.dir, travel, this.objects, this.tick / HZ, this.half)),
@@ -3809,16 +3820,26 @@ export class Match {
         const hit = rayBalloon(r, r.dir, b, distance);
         if (hit < distance) { distance = hit; direct = -1; balloon = b; creature=null; }
       }
+      if (r.rox && mat && r.dir.y < 0 && this.tick - r.born <= 3 * HZ) {
+        const hit = mat.rocketContact(r, r.dir, distance);
+        if (hit !== null && (hit < distance || (direct === -1 && !creature && !balloon))) {
+          Object.assign(r, along(r, r.dir, hit));
+          mat.press(r.x, r.z, 120 * r.dir.y);
+          r.dir = { ...r.dir, y: -r.dir.y };
+          // Trace the rest of this tick once, including any target above the mat.
+          return hit >= travel || this.stepRocket(r, duel, travel - hit, null);
+        }
+      }
       if (creature) this.hitCreature(creature,{...along(r,r.dir,distance),owner:r.owner},r.dir);
       if (balloon) this.popBalloon(balloon, r.owner);
       // Keep explosions just outside the wall so cover occlusion works from the impact.
       const next = along(r, r.dir, Math.max(0, distance - (distance < travel ? 0.01 : 0)));
       Object.assign(r, next);
-      if (distance < travel || this.tick - r.born > 3 * HZ) this.explode(r, direct);
-      else remaining.push(r);
-    }
-    this.rockets = this.phase === 'playing' || this.phase === 'waiting'
-      ? remaining.filter(r=>!isLauncher(r.weaponId) || this.liveLauncher(r)) : [];
+      if (distance < travel || this.tick - r.born > 3 * HZ) {
+        this.explode(r, direct);
+        return false;
+      }
+      return true;
   }
 
   // ✈️ What is in the air, or lies where it was thrown: put by when a room
