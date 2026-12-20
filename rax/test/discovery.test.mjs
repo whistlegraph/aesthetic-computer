@@ -52,6 +52,13 @@ for (const prefix of ['', '/rax']) test(`discover Rax without JavaScript at ${pr
   assert.equal(titles.size, pages.length);
   assert.equal(descriptions.size, pages.length);
   const [home, guide, manual, controls] = docs;
+  assert.match(home, /src="\.\/client\.mjs\?v=/);
+  for (const path of ['./', '?embed=prompt', 'prompt', '~studio', 'spectate']) {
+    const response = await fetch(new URL(path, base), { headers: { 'user-agent': 'Lightpanda/1.0' } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('vary'), /User-Agent/i);
+    assert.equal(await response.text(), guide, 'Lightpanda reads the static guide at ' + path);
+  }
   const data = html => JSON.parse(html.match(/application\/ld\+json">([^<]+)/)[1]);
   const graph = data(home)['@graph'];
   const site = graph.find(item => item['@type'] === 'WebSite');

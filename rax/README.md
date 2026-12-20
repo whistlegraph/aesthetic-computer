@@ -1338,6 +1338,10 @@ Reconnects and satellite rooms use the same reservation. Clearing the profile’
 Rax identity starts a new drone. Presence and walk reports show the drone name
 and mark clients that identify themselves as FF1 artwork players. Existing drones keep their crash ledger when they receive a short name.
 
+Browsers identifying as Lightpanda receive the static guide on game and spectator
+pages. Rax closes their play sockets with code 4005 before they enter a room,
+reserve a drone name or take a seat.
+
 ### Feral File Art Computer
 
 The `rax-dev` MCP uses Node 22+ and `ff-cli` 4.3.0. Configure the FF1 with

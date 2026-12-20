@@ -60,6 +60,31 @@ test('Rax qualifies foreground controls once, including the first input during s
   assert.equal(sent.length, 8);
 });
 
+async function expectLightpandaClosed(url, userAgent = 'Lightpanda/1.0') {
+  const ws = new WebSocket(url, { origin: 'https://rax.ac', headers: { 'user-agent': userAgent } });
+  try {
+    const messages = [];
+    ws.on('message', raw => messages.push(JSON.parse(raw).type));
+    const [code] = await once(ws, 'close', { signal: AbortSignal.timeout(4000) });
+    assert.equal(code, 4005, 'stop reconnecting');
+    assert.deepEqual(messages, []);
+  } finally { ws.terminate(); }
+}
+
+test('Lightpanda never enters a room or gets a guest identity, even with a cached game page', async t => {
+  const app = createRaxServer({ prefix: '/rax', alias: '/dool', origins: ['rax.ac'], listHandles: async () => [] });
+  t.after(() => app.close());
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const base = `ws://127.0.0.1:${app.server.address().port}`;
+  for (const [path, flags] of [['/rax/play', 'stay=1&trial=1'], ['/rax/play', 'watch=1'],
+    ['/rax/play', 'movement=backup'], ['/dool/play', 'wait=1']]) {
+    await expectLightpandaClosed(`${base}${path}?room=${STAGE}&protocol=${PROTOCOL}&${flags}`);
+    assert.equal(app.rooms.size, 0);
+  }
+});
+
 test('the production socket and report deduplicate guest profiles and handles and exclude unqualified connections', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'rax-audience-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -144,7 +169,8 @@ test('a guest on a trial seat is counted: the audience row and each entry milest
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const host = '127.0.0.1:' + app.server.address().port;
   try {
-    const ws = new WebSocket(`ws://${host}/play?room=${STAGE}&protocol=${PROTOCOL}&mirror=1&stay=1&trial=1`, { origin: 'https://rax.ac' });
+    const url = `ws://${host}/play?room=${STAGE}&protocol=${PROTOCOL}&mirror=1&stay=1&trial=1`;
+    const ws = new WebSocket(url, { origin: 'https://rax.ac', headers: { 'user-agent': 'Mozilla/5.0' } });
     const messages = on(ws, 'message', { signal: AbortSignal.timeout(4000) });
     try {
       let self;
@@ -156,6 +182,14 @@ test('a guest on a trial seat is counted: the audience row and each entry milest
         if (m.type === 'identity') break;
       }
       assert.equal(self?.trial, true, 'the visitor holds a trial seat');
+      const room = app.rooms.get(STAGE);
+      const body = room.match.seats.find(Boolean).player;
+      await expectLightpandaClosed(url);
+      await expectLightpandaClosed(url, 'Mozilla/5.0 (compatible; lightpanda/1.1)');
+      assert.equal(room.sessions.size, 1);
+      assert.equal(room.parked.size, 0);
+      assert.equal(room.match.seats.filter(Boolean).length, 1);
+      assert.equal(room.match.seats.find(Boolean).player, body, 'the original guest keeps their body');
       const send = data => ws.send(JSON.stringify(data));
       send({ type: 'audience', version: 1, interacted: false, referrerHost: 'example.org' });
       send({ type: 'audience', version: 1, interacted: true });

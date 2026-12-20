@@ -255,6 +255,7 @@ function readBuild(site, rax) {
 
 // 🧵 The addresses a split screen's other views are loaded from (pair-desk.mjs `viewOrigin`): rax.ac under another name, to the browser a place of its own.
 const VIEW_HOST = /^p[2-4]\.rax\.ac$/;
+const isLightpanda = req => /\bLightpanda\b/i.test(req.headers['user-agent'] || '');
 // Verification keys for the two broadcast cameras. No platform credential
 // or account login is needed to show the lens.
 const tvCameraKeys = [
@@ -1781,8 +1782,13 @@ export function createRaxServer({
     // (`/~word` is the page itself, asked for a room by name: client.mjs reads the word.)
     // 🗣️ (A clip is served by its name's shape, from the folder: the list read as the server started named only the clips of that moment, and a deploy that remade some lines left this process, which a page's change does not restart, refusing the new clips and failing on the old: 2026-11-29, the voice gone.)
     // (`/prompt` is the page too: the address while the prompt is laid over the game, rax/prompt-layer.mjs `restore`.)
-    const asset = assets.get(/^\/~[a-z0-9:,-]{1,40}$/.test(decodeURIComponent(path)) || path === '/prompt' ? '/' : path)
+    let asset = assets.get(/^\/~[a-z0-9:,-]{1,40}$/.test(decodeURIComponent(path)) || path === '/prompt' ? '/' : path)
       || (/^\/voice\/clips\/[a-z0-9-]{1,80}\.mp3$/.test(path) ? [path.slice(1), 'audio/mpeg'] : undefined); // (a room's word, or a cube's: ~studio, ~1,0,-2, ~2:0,0,0)
+    // Lightpanda runs page scripts. Give it the static guide so a read never starts a game or a reconnect loop.
+    if (asset?.[0] === 'index.html' || asset?.[0] === 'spectate.html') {
+      res.setHeader('Vary', 'User-Agent');
+      if (isLightpanda(req)) asset = assets.get('/about');
+    }
     // (HEAD is answered as GET without its body: some link previewers ask that first.)
     if (!['GET', 'HEAD'].includes(req.method) || !asset) {
       res.writeHead(404).end();
@@ -2080,6 +2086,14 @@ export function createRaxServer({
     ) {
       socket.destroy();
       return;
+    }
+    // Already loaded pages and direct sockets: 4005 stops the client's retries.
+    // Close before opening a room, assigning a drone or registering a movement socket.
+    if (isLightpanda(req)) {
+      return wss.handleUpgrade(req, socket, head, ws => {
+        ws.on('error', () => ws.terminate());
+        ws.close(4005, 'read only');
+      });
     }
     if (url.searchParams.get('movement') === 'backup')
       return backups.upgrade(req, socket, head);
